@@ -10,3 +10,7 @@ captures/
 # OS
 .DS_Store
 Thumbs.db
+
+# Native solver: build tree and fetched deps (native/setup_thirdparty.sh)
+native/build/
+native/thirdparty/
