@@ -14,3 +14,6 @@ Thumbs.db
 # Native solver: build tree and fetched deps (native/setup_thirdparty.sh)
 native/build/
 native/thirdparty/
+
+# Claude Code worktrees
+.claude/worktrees/
