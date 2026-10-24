@@ -17,3 +17,8 @@ native/thirdparty/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Dev screenshots and tool leftovers
+shots/
+__pycache__/
+*.blend1
