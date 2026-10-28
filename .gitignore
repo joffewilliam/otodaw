@@ -241,3 +241,6 @@ assets/models/lapidary/textures/wooden_hammer_01_nor_gl_1k.jpg*
 
 # rendered smoke clips (large; the joined videos are kept)
 reports/room_transition/clips/
+
+# Stylized kit: picture copies taken from the current models (rebuilt by kit_stylized.py)
+tools/blender/classroom/kit/src/stylized_pictures/
