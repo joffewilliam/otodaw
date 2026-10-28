@@ -238,3 +238,6 @@ assets/models/lapidary/textures/wooden_display_shelves_01_nor_gl_2k.jpg*
 assets/models/lapidary/textures/wooden_hammer_01_arm_1k.jpg*
 assets/models/lapidary/textures/wooden_hammer_01_diff_1k.jpg*
 assets/models/lapidary/textures/wooden_hammer_01_nor_gl_1k.jpg*
+
+# land-hold captures: raw frames (the clips and contact sheet are kept)
+reports/land_hold/frames/
