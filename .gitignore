@@ -244,3 +244,6 @@ reports/room_transition/clips/
 
 # Stylized kit: picture copies taken from the current models (rebuilt by kit_stylized.py)
 tools/blender/classroom/kit/src/stylized_pictures/
+
+# land-hold captures: raw frames (the clips and contact sheet are kept)
+reports/land_hold/frames/
