@@ -250,3 +250,6 @@ reports/land_hold/frames/
 
 # Windows build temp files
 *.TMP
+
+# Stylized models are read at run time; importing them makes collision shapes from the *_col-colonly meshes
+assets/models/**/*_stylized*.glb.import
