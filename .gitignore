@@ -254,3 +254,6 @@ reports/land_hold/frames/
 # Stylized models are read at run time; importing them makes collision shapes from the *_col-colonly meshes
 assets/models/**/*_stylized*.glb.import
 assets/models/**/stylized_tex/*.import
+
+# A friend's own Godot download for the play scripts
+/godot/
