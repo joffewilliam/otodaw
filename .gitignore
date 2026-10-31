@@ -6,6 +6,8 @@ export_credentials.cfg
 # Builds and dev captures
 build/
 captures/
+# (captures of the built menu, kept with the menu redesign)
+!reports/menu_redesign/build/
 
 # OS
 .DS_Store
