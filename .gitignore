@@ -258,3 +258,6 @@ assets/models/**/stylized_tex/*.import
 # A friend's own Godot download for the play scripts
 /godot/
 /tools/godot/
+
+# expo toy captures (stills and clips for the user, not committed)
+reports/expo_toys/
