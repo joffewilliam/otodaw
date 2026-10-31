@@ -251,6 +251,8 @@ reports/land_hold/frames/
 # carnival clips (tools/shot_carnival.gd; Movie Maker's raw AVI and the trimmed MP4)
 reports/carnival/*.avi
 reports/carnival/*.mp4
+# hoop shoot pose stills and contact sheets (tools/shot_hoop_pose.gd, tools/hoop_pose_sheet.py)
+reports/carnival/hoopshoot_pose/
 
 # Windows build temp files
 *.TMP
