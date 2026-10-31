@@ -261,3 +261,4 @@ assets/models/**/stylized_tex/*.import
 
 # Godot import files next to cloud renders
 reports/clouds/**/*.import
+reports/clouds/in_game/slope_sky/*.jpg
