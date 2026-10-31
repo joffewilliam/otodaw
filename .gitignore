@@ -248,6 +248,10 @@ tools/blender/classroom/kit/src/stylized_pictures/
 # land-hold captures: raw frames (the clips and contact sheet are kept)
 reports/land_hold/frames/
 
+# carnival clips (tools/shot_carnival.gd; Movie Maker's raw AVI and the trimmed MP4)
+reports/carnival/*.avi
+reports/carnival/*.mp4
+
 # Windows build temp files
 *.TMP
 
