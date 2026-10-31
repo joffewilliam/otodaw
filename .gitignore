@@ -248,6 +248,9 @@ tools/blender/classroom/kit/src/stylized_pictures/
 # land-hold captures: raw frames (the clips and contact sheet are kept)
 reports/land_hold/frames/
 
+# expo carnival clips (large; filmed by tools/shot_carnival.gd and shot_hoops.gd)
+reports/carnival/*.mp4
+
 # Windows build temp files
 *.TMP
 
