@@ -248,6 +248,9 @@ tools/blender/classroom/kit/src/stylized_pictures/
 # land-hold captures: raw frames (the clips and contact sheet are kept)
 reports/land_hold/frames/
 
+# ragdoll clips for the user to judge (kept out of git, docs/next_features.md §1.6)
+reports/ragdoll/
+
 # Windows build temp files
 *.TMP
 
