@@ -273,4 +273,5 @@ assets/models/**/stylized_tex/*.import
 # Godot import files next to cloud renders
 reports/clouds/**/*.import
 reports/clouds/in_game/slope_sky/*.jpg
-reports/expo_toys/door/
+# expo toy captures (stills and clips for the user, not committed)
+reports/expo_toys/
