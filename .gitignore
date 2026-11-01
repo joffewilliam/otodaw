@@ -253,6 +253,10 @@ reports/land_hold/frames/
 # ragdoll clips for the user to judge (kept out of git, docs/next_features.md §1.6)
 reports/ragdoll/
 
+# carnival clips (tools/shot_carnival.gd; Movie Maker's raw AVI and the trimmed MP4)
+reports/carnival/*.avi
+reports/carnival/*.mp4
+
 # Windows build temp files
 *.TMP
 
