@@ -279,5 +279,9 @@ reports/expo_toys/
 # landing cut clips for the pick page (tools/sim_cut_capture.sh; served by pickserve, not committed)
 docs/pages/sim_cut_digitize/clips/
 
+# follow camera before/after clips (tools/film_cam_replays.py; served by pickserve, not committed)
+docs/pages/follow_camera/clips/
+docs/pages/follow_camera/*.picks.json
+
 # Written at export time (FlightLog.commit), packed by export_presets include_filter
 /build_commit.txt
