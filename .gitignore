@@ -286,3 +286,7 @@ docs/pages/follow_camera/*.picks.json
 
 # Written at export time (FlightLog.commit), packed by export_presets include_filter
 /build_commit.txt
+# back-nine pick page shots and maps (tools/hole_candidate_shots.gd, docs/pages/back_nines/make_page.py; not committed)
+docs/pages/back_nines/harbour/
+docs/pages/back_nines/gate7/
+docs/pages/back_nines/*.svg
