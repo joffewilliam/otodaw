@@ -300,3 +300,6 @@ reports/snag_tests/
 reports/mapkit/
 reports/mapkit_game/
 reports/mapkit_land/
+
+# expo layout C agents: captures and logs
+reports/expo_c_*/
