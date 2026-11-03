@@ -295,3 +295,6 @@ reports/golf_par/
 # golf roots trail run logs
 reports/*.log
 reports/snag_tests/
+
+# map kit scratch exports and logs
+reports/mapkit/
