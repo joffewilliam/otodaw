@@ -302,3 +302,6 @@ reports/mapkit_game/
 reports/mapkit_land/
 # expo layout C course windows: bake logs and captures
 reports/expo_c_windows/
+
+# diorama window comparison captures and logs (tools/shot_expo_c_windows_run.gd --mode=compare)
+reports/diorama_compare/
