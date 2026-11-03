@@ -299,3 +299,4 @@ reports/snag_tests/
 # map kit scratch exports and logs
 reports/mapkit/
 reports/mapkit_game/
+reports/mapkit_land/
