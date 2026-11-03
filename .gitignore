@@ -306,3 +306,7 @@ reports/expo_c_*/
 
 # diorama window comparison captures and logs (tools/shot_expo_c_windows_run.gd --mode=compare)
 reports/diorama_compare/
+
+# expo surfaces pick page: captures and picks (tools/expo_surfaces_sweep.gd)
+docs/pages/expo_surfaces/img/
+docs/pages/expo_surfaces/*.picks.json
