@@ -320,3 +320,5 @@ assets/models/**/*_stylized*_parts/
 # shader screen pick page picks (pickserve)
 docs/pages/shader_screen/*.picks.json
 reports/shader_screen/*.log
+reports/shader_screen/*.out
+reports/shader_screen/*.txt
