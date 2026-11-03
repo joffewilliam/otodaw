@@ -290,3 +290,13 @@ docs/pages/follow_camera/*.picks.json
 docs/pages/back_nines/harbour/
 docs/pages/back_nines/gate7/
 docs/pages/back_nines/*.svg
+reports/golf_par/
+
+# golf roots trail run logs
+reports/*.log
+reports/snag_tests/
+
+# map kit scratch exports and logs
+reports/mapkit/
+reports/mapkit_game/
+reports/mapkit_land/
