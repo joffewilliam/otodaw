@@ -316,3 +316,6 @@ reports/map_bake/raw/
 assets/models/**/*_stylized*_parts/
 # Except the Classroom's: its stylized .import files are tracked.
 !assets/models/classroom/**/*_stylized*_parts/
+
+# shader screen pick page picks (pickserve)
+docs/pages/shader_screen/*.picks.json
