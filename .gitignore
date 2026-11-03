@@ -290,3 +290,6 @@ docs/pages/follow_camera/*.picks.json
 docs/pages/back_nines/harbour/
 docs/pages/back_nines/gate7/
 docs/pages/back_nines/*.svg
+
+# map bake: raw probe and check logs (results.md is kept)
+reports/map_bake/raw/
