@@ -295,14 +295,9 @@ docs/pages/back_nines/*.svg
 reports/map_bake/raw/
 
 # Model parts the import saves to files of their own (tools/map_bake/extract_parts.sh sets
-# which, in the .glb's .import): import output, made again by the import on any machine.
-# The folder stays (.gitkeep): the import saves a part only into a folder that is there.
-# Stylized models' parts stay local, like their .import files.
-assets/**/*_parts/*
-!assets/**/*_parts/.gitkeep
+# which, in the .glb's .import) are committed with their .import files (Git LFS): models
+# and cache files link them by UID, so every machine needs the same files.
+# Stylized models' parts stay local, like their .import files (export_game.sh sets them up).
 assets/models/**/*_stylized*_parts/
-# Except the Classroom's: its stylized .import files are tracked, so their parts folders
-# keep a .gitkeep too.
+# Except the Classroom's: its stylized .import files are tracked.
 !assets/models/classroom/**/*_stylized*_parts/
-assets/models/classroom/**/*_stylized*_parts/*
-!assets/models/classroom/**/*_stylized*_parts/.gitkeep
