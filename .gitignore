@@ -300,3 +300,5 @@ reports/snag_tests/
 reports/mapkit/
 reports/mapkit_game/
 reports/mapkit_land/
+# expo layout C course windows: bake logs and captures
+reports/expo_c_windows/
