@@ -303,3 +303,6 @@ reports/mapkit_land/
 
 # expo layout C agents: captures and logs
 reports/expo_c_*/
+
+# diorama window comparison captures and logs (tools/shot_expo_c_windows_run.gd --mode=compare)
+reports/diorama_compare/
