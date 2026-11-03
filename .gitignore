@@ -286,6 +286,8 @@ docs/pages/follow_camera/*.picks.json
 
 # Written at export time (FlightLog.commit), packed by export_presets include_filter
 /build_commit.txt
+# Baked levels (tools/map_bake/bake.gd, run by tools/export_game.sh): build output the export packs
+/baked/
 # back-nine pick page shots and maps (tools/hole_candidate_shots.gd, docs/pages/back_nines/make_page.py; not committed)
 docs/pages/back_nines/harbour/
 docs/pages/back_nines/gate7/
@@ -303,3 +305,14 @@ reports/mapkit_land/
 
 # expo layout C agents: captures and logs
 reports/expo_c_*/
+
+# map bake: raw probe and check logs (results.md is kept)
+reports/map_bake/raw/
+
+# Model parts the import saves to files of their own (tools/map_bake/extract_parts.sh sets
+# which, in the .glb's .import) are committed with their .import files (Git LFS): models
+# and cache files link them by UID, so every machine needs the same files.
+# Stylized models' parts stay local, like their .import files (export_game.sh sets them up).
+assets/models/**/*_stylized*_parts/
+# Except the Classroom's: its stylized .import files are tracked.
+!assets/models/classroom/**/*_stylized*_parts/
