@@ -293,3 +293,11 @@ docs/pages/back_nines/*.svg
 
 # map bake: raw probe and check logs (results.md is kept)
 reports/map_bake/raw/
+
+# Model parts the import saves to files of their own (tools/map_bake/extract_parts.sh sets
+# which, in the .glb's .import): import output, made again by the import on any machine.
+# The folder stays (.gitkeep): the import saves a part only into a folder that is there.
+# Stylized models' parts stay local, like their .import files.
+assets/**/*_parts/*
+!assets/**/*_parts/.gitkeep
+assets/models/**/*_stylized*_parts/
