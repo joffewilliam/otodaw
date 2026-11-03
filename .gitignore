@@ -286,6 +286,8 @@ docs/pages/follow_camera/*.picks.json
 
 # Written at export time (FlightLog.commit), packed by export_presets include_filter
 /build_commit.txt
+# Baked levels (tools/map_bake/bake.gd, run by tools/export_game.sh): build output the export packs
+/baked/
 # back-nine pick page shots and maps (tools/hole_candidate_shots.gd, docs/pages/back_nines/make_page.py; not committed)
 docs/pages/back_nines/harbour/
 docs/pages/back_nines/gate7/
