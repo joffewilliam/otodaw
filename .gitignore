@@ -301,3 +301,8 @@ reports/map_bake/raw/
 assets/**/*_parts/*
 !assets/**/*_parts/.gitkeep
 assets/models/**/*_stylized*_parts/
+# Except the Classroom's: its stylized .import files are tracked, so their parts folders
+# keep a .gitkeep too.
+!assets/models/classroom/**/*_stylized*_parts/
+assets/models/classroom/**/*_stylized*_parts/*
+!assets/models/classroom/**/*_stylized*_parts/.gitkeep
