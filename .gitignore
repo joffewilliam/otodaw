@@ -292,6 +292,19 @@ docs/pages/follow_camera/*.picks.json
 docs/pages/back_nines/harbour/
 docs/pages/back_nines/gate7/
 docs/pages/back_nines/*.svg
+reports/golf_par/
+
+# golf roots trail run logs
+reports/*.log
+reports/snag_tests/
+
+# map kit scratch exports and logs
+reports/mapkit/
+reports/mapkit_game/
+reports/mapkit_land/
+
+# expo layout C agents: captures and logs
+reports/expo_c_*/
 
 # map bake: raw probe and check logs (results.md is kept)
 reports/map_bake/raw/
