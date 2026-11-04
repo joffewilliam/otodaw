@@ -357,3 +357,6 @@ fold_table/reports/
 reports/carnival_free_move/
 reports/carnival_skee/
 reports/cfm_*.log
+
+# sound captures (tools/capture_sound.sh)
+reports/sound/
