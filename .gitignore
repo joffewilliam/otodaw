@@ -329,3 +329,5 @@ reports/shader_screen/*.txt
 # review videos for the sprint leap pick page (rendered by tools/record_expo_walk.gd)
 docs/pages/sprint_leap/v/
 docs/pages/sprint_leap/*.picks.json
+docs/pages/run_stride/v/
+docs/pages/run_stride/*.picks.json
