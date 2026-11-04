@@ -325,3 +325,10 @@ docs/pages/shader_screen/*.picks.json
 reports/shader_screen/*.log
 reports/shader_screen/*.out
 reports/shader_screen/*.txt
+
+# expo surfaces pick page: captures and picks (tools/expo_surfaces_sweep.gd)
+docs/pages/expo_surfaces/img/
+docs/pages/expo_surfaces/*.picks.json
+# expo corners pick page: captures and picks (tools/expo_corners_shot.gd)
+docs/pages/expo_corners/img/
+docs/pages/expo_corners/*.picks.json
