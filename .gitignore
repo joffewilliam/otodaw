@@ -341,6 +341,9 @@ docs/pages/run_stride/*.picks.json
 # expo turning pick page videos and picks (tools/record_expo_walk.gd --move; not committed)
 docs/pages/turning/videos/
 docs/pages/turning/*.picks.json
+# expo stop fix pick page videos and picks (tools/record_expo_walk.gd; not committed)
+docs/pages/stop_fix/videos/
+docs/pages/stop_fix/*.picks.json
 # folding project pick page picks (pickserve)
 docs/pages/folding_project/*.picks.json
 # Folding table project (fold_table/): its own import cache and test logs
