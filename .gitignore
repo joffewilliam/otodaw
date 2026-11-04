@@ -341,3 +341,5 @@ docs/pages/run_stride/*.picks.json
 # expo turning pick page videos and picks (tools/record_expo_walk.gd --move; not committed)
 docs/pages/turning/videos/
 docs/pages/turning/*.picks.json
+# folding project pick page picks (pickserve)
+docs/pages/folding_project/*.picks.json
