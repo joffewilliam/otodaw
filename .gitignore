@@ -337,3 +337,7 @@ docs/pages/sprint_leap/v/
 docs/pages/sprint_leap/*.picks.json
 docs/pages/run_stride/v/
 docs/pages/run_stride/*.picks.json
+
+# expo turning pick page videos and picks (tools/record_expo_walk.gd --move; not committed)
+docs/pages/turning/videos/
+docs/pages/turning/*.picks.json
