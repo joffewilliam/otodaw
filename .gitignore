@@ -337,3 +337,5 @@ docs/pages/sprint_leap/v/
 docs/pages/sprint_leap/*.picks.json
 docs/pages/run_stride/v/
 docs/pages/run_stride/*.picks.json
+# folding project pick page picks (pickserve)
+docs/pages/folding_project/*.picks.json
