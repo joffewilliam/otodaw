@@ -332,3 +332,8 @@ docs/pages/expo_surfaces/*.picks.json
 # expo corners pick page: captures and picks (tools/expo_corners_shot.gd)
 docs/pages/expo_corners/img/
 docs/pages/expo_corners/*.picks.json
+# review videos for the sprint leap pick page (rendered by tools/record_expo_walk.gd)
+docs/pages/sprint_leap/v/
+docs/pages/sprint_leap/*.picks.json
+docs/pages/run_stride/v/
+docs/pages/run_stride/*.picks.json
