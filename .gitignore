@@ -350,6 +350,7 @@ docs/pages/folding_project/*.picks.json
 fold_table/.godot/
 fold_table/reports/
 
-# carnival free-move review clips and test logs
+# carnival free-move and skee-merge review clips and test logs
 reports/carnival_free_move/
+reports/carnival_skee/
 reports/cfm_*.log
