@@ -258,6 +258,8 @@ reports/carnival/*.avi
 reports/carnival/*.mp4
 # hoop shoot pose stills and contact sheets (tools/shot_hoop_pose.gd, tools/hoop_pose_sheet.py)
 reports/carnival/hoopshoot_pose/
+# skee cabinet before/after review page, its stills, clip and test logs
+reports/skee_cabinet/
 
 # Windows build temp files
 *.TMP
