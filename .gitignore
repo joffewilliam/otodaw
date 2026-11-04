@@ -343,3 +343,7 @@ docs/pages/turning/videos/
 docs/pages/turning/*.picks.json
 # folding project pick page picks (pickserve)
 docs/pages/folding_project/*.picks.json
+# Folding table project (fold_table/): its own import cache and test logs
+# (fold_table/tools/run_tests.sh). tools/fold_table_sync.sh logs to reports/fold_table_sync*.log.
+fold_table/.godot/
+fold_table/reports/
