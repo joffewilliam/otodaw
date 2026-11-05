@@ -8,9 +8,10 @@
 //   4. __meas.next("<videoId>", "<name>")  loads another video in the same tab and measures it.
 //   5. __meas.queue([["<videoId>", "<name>"], ...])  measures a list, one after another.
 // YouTube's page blocks fetching scripts from 127.0.0.1, so paste the file text in.
-// Several tabs can record at once, but a background tab can stall the player. The recorder drops
-// blocks while the video clock is stopped and the audio is silent; tools/save_measurement.py
-// refuses a result that still has silent bars.
+// The tab is silent while it records (see quiet()); the recording still gets the full sound.
+// Record one tab at a time, with the browser pane showing. A background tab can stall the player;
+// the recorder pauses while the video clock is stopped, and tools/save_measurement.py refuses a
+// result with silent bars or a clock_ratio more than 0.5 % off.
 //
 // Measurements (same methods as tools/music/band_profile.py where they overlap):
 //   loudness (BS.1770 integrated, short-term range, peak-to-loudness), five-band balance and
@@ -25,9 +26,11 @@
 // and 140 BPM (read 140.08, 144.02, 140.09). On dense mixes, swing reads "can't tell" (null)
 // rather than a number when off-beat onsets are scattered, and drum grids pick up other parts in
 // the same band.
+// Version 4 (2026-11-05): the 15 pilot tracks, downloaded and analysed with measure_local.py, match
+// all 14 published BPMs within 2 % (half or double on 2).
 (() => {
-  if (window.__meas && window.__meas.version === 2) return "already loaded";
-  const M = window.__meas = { version: 2, results: {}, status: "idle" };
+  if (window.__meas && window.__meas.version === 4) return "already loaded";
+  const M = window.__meas = { version: 4, results: {}, status: "idle" };
 
   // ---------------------------------------------------------------- FFT (radix-2, in place)
   const fftCache = {};
@@ -266,7 +269,14 @@
       if (m > bestMag) { bestMag = m; best = bpm; }
     }
     const top = picked[0].s;
-    return { bpm: r2(best), candidates: picked.map(p => ({ bpm: p.bpm, score: r2(p.s / top) })), o };
+    // Clear only if no other tempo, apart from half or double, scores close to the winner. Tracks
+    // without a steady pulse (rubato orchestra, brushed bossa nova, swung lo-fi) score almost flat
+    // and the winner is then just near the 115 BPM preference. 0.88 separates the 15 pilot tracks
+    // checked against published BPMs (wrong ones: 0.89-0.99, right ones: 0.41-0.82) plus our three
+    // renders (up to 0.87). The margin is thin; "unclear" is the safe side.
+    const harmonic = p => [0.5, 2].some(k => Math.abs(p.bpm / picked[0].bpm / k - 1) < 0.03);
+    const rival = Math.max(0, ...picked.slice(1).filter(p => !harmonic(p)).map(p => p.s / top));
+    return { bpm: r2(best), clear: rival < 0.88, rival_score: r2(rival), candidates: picked.map(p => ({ bpm: p.bpm, score: r2(p.s / top) })), o };
   }
   function grid(on, bpm, o, durS) {
     // Beat grid that follows slow tempo drift: the beat phase is measured in 4-bar windows every
@@ -493,12 +503,12 @@
     const mono = new Float64Array(L.length);
     for (let i = 0; i < L.length; i++) mono[i] = (L[i] + R[i]) / 2;
     const durS = mono.length / sr;
-    const out = { ...meta, seconds: r1(durS), sample_rate: sr, measure_version: 2 };
+    const out = { ...meta, seconds: r1(durS), sample_rate: sr, measure_version: 4 };
     out.loudness = loudness(L, R, sr);
     Object.assign(out, spectrum(L, R, mono, sr));
     const on = onsets(mono, sr);
     const tp = tempo(on);
-    out.tempo = { bpm: tp.bpm, candidates: tp.candidates };
+    out.tempo = { bpm: tp.bpm, clear: tp.clear, rival_score: tp.rival_score, candidates: tp.candidates };
     const g = grid(on, tp.bpm, tp.o, durS);
     out.grid = { bars: g.bars, first_bar_s: r2(g.barStart[0] || 0), mean_bpm_from_beats: g.mean_bpm_from_beats, feel: g.feel };
     out.drums = g.drums;
@@ -513,76 +523,82 @@
   M.analyse = analyse;
 
   // ---------------------------------------------------------------- record from the page's video
-  function setup() {
-    const video = document.querySelector("video");
-    if (!M.ctx) {
-      M.ctx = new AudioContext();
-      M.video = video;
-      M.src = M.ctx.createMediaElementSource(video);
-      M.proc = M.ctx.createScriptProcessor(4096, 2, 2);
-      M.silent = M.ctx.createGain(); M.silent.gain.value = 0;
-      M.src.connect(M.proc); M.proc.connect(M.silent); M.silent.connect(M.ctx.destination);
-      M.proc.onaudioprocess = e => {
-        if (!M.rec) return;
-        const player = document.querySelector("#movie_player");
-        if (player && player.classList.contains("ad-showing")) return;
-        if (M.video.paused || M.video.seeking || M.video.readyState < 3) return;
-        const L = e.inputBuffer.getChannelData(0), R = e.inputBuffer.getChannelData(1);
-        // A background tab can stall the player: the video clock stops and the audio goes silent
-        // without the video pausing. Drop those blocks. Silence while the clock runs is part of
-        // the song and stays.
-        const ct = M.video.currentTime, stalled = ct === M.lastTime;
-        M.lastTime = ct;
-        if (stalled) {
-          let peak = 0;
-          for (let i = 0; i < L.length; i += 4) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
-          if (peak < 1e-4) return;
-        }
-        M.rec.L.push(Float32Array.from(L));
-        M.rec.R.push(Float32Array.from(R));
-        M.rec.n += 4096;
-      };
-    }
-    return M.video;
-  }
+  // MediaRecorder on the video's own audio track records in real time with no lost audio. An
+  // earlier ScriptProcessor recorder lost 0.3-1.4 % of its blocks, which read tempos fast.
+  // Opus at 510 kbps reads the same loudness as PCM within 0.01 dB and needs about 20 MB for
+  // 5 minutes (PCM came out as 8 channels at 3 MB/s). Decoding resamples to 48 kHz.
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const player = () => document.querySelector("#movie_player");
+  const adShowing = () => !!player()?.classList.contains("ad-showing");
+  const contentTime = video => player()?.getCurrentTime ? player().getCurrentTime() : video.currentTime;
+  // Silence the tab for the person watching: the video's sound goes into a Web Audio graph that ends
+  // at zero gain. captureStream still gets the full signal, so the recording is unaffected. A video
+  // can be attached to only one graph, so this fails harmlessly if the page already did it.
+  async function quiet(video) {
+    if (M.quiet) return M.quiet.ctx.resume();
+    const ctx = new AudioContext(), src = ctx.createMediaElementSource(video), gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(gain); gain.connect(ctx.destination);
+    M.quiet = { ctx, src, gain };
+    return ctx.resume();
+  }
   M.start = async (name, opts = {}) => {
     const maxS = opts.maxSeconds || 300;
-    const video = setup();
-    await M.ctx.resume();
+    const video = document.querySelector("video");
+    await quiet(video).catch(() => {});
     M.status = "waiting for ads";
     video.muted = false;
     if (video.paused) await video.play().catch(() => {});
-    for (let i = 0; i < 240; i++) {
-      const p = document.querySelector("#movie_player");
-      if (!(p && p.classList.contains("ad-showing"))) break;
+    for (let i = 0; i < 240 && adShowing(); i++) {
       document.querySelector(".ytp-skip-ad-button, .ytp-ad-skip-button-modern")?.click();
       await sleep(1000);
     }
     const title = document.querySelector("h1.ytd-watch-metadata, h1.title")?.textContent.trim() || document.title;
     const channel = document.querySelector("ytd-watch-metadata ytd-channel-name a, #owner #channel-name a")?.textContent.trim() || "";
     const meta = { name, title, channel, url: location.href.split("&")[0], measured: new Date().toISOString() };
-    video.currentTime = 0;
     video.volume = 1;
+    video.currentTime = 0;
     await video.play().catch(() => {});
-    M.rec = { L: [], R: [], n: 0 };
-    const sr = M.ctx.sampleRate;
+    for (let i = 0; i < 40 && (video.seeking || video.readyState < 3); i++) await sleep(250);
+
+    const track = video.captureStream().getAudioTracks()[0];
+    if (!track) { M.status = `failed ${name}: the video has no audio track`; return M.status; }
+    const chunks = [], rec = new MediaRecorder(new MediaStream([track]),
+      { mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 510000 });
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise(ok => rec.onstop = ok);
+    // Record only while the song plays. A buffering or background tab can stop the video clock
+    // without pausing the video; the clock check pauses the recorder for those stretches too.
+    let recordedVideoS = 0, lastT = contentTime(video), pauses = 0;
+    const playing = () => !video.paused && !video.seeking && video.readyState >= 3 && !adShowing();
+    rec.start(1000);
     const stopAt = Math.min(maxS, (video.duration || maxS) - 0.5);
     while (true) {
-      await sleep(500);
+      await sleep(100);
       if (video.volume !== 1) video.volume = 1;
-      if (video.paused && !video.ended) await video.play().catch(() => {});
-      const t = M.rec.n / sr;
+      if (video.paused && !video.ended && !adShowing()) video.play().catch(() => {});
+      const t = contentTime(video), moved = t > lastT && t - lastT < 1;
+      if (playing() && moved) {
+        // Count only stretches the recorder was running for from start to end.
+        if (rec.state === "recording") recordedVideoS += t - lastT; else rec.resume();
+      } else if (rec.state === "recording" && !moved) {
+        rec.pause(); pauses++;
+      }
+      lastT = t;
       M.status = `recording ${name}: ${t.toFixed(0)} / ${stopAt.toFixed(0)} s`;
       if (t >= stopAt || video.ended) break;
     }
+    rec.stop(); await stopped;
     video.pause();
-    const rec = M.rec; M.rec = null;
     M.status = `measuring ${name}`;
-    await sleep(50);
-    const join = parts => { const out = new Float32Array(parts.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
     try {
-      M.results[name] = analyse(join(rec.L), join(rec.R), sr, meta);
+      const blob = new Blob(chunks, { type: "audio/webm" });
+      chunks.length = 0;
+      const buf = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await blob.arrayBuffer());
+      // Recorded time against video time: 1.0 means no audio was lost or added.
+      meta.clock_ratio = Math.round(buf.duration / Math.max(1e-3, recordedVideoS) * 10000) / 10000;
+      meta.recorder_pauses = pauses;
+      M.results[name] = analyse(buf.getChannelData(0), buf.getChannelData(Math.min(1, buf.numberOfChannels - 1)), buf.sampleRate, meta);
       M.status = `done ${name}`;
     } catch (err) {
       M.status = `failed ${name}: ${err && err.stack || err}`;

@@ -29,6 +29,17 @@ def toml_str(s):
     return json.dumps(s, ensure_ascii=False)
 
 
+def pub(m):
+    b = m["published_tempo"]["bpm"]
+    return '"unknown"' if b is None else str(b)
+
+
+def genre_bpm(m):
+    if m["published_tempo"]["bpm"] is not None:
+        return m["published_tempo"]["bpm"]
+    return m["tempo"]["bpm"] if m["tempo"]["clear"] else None
+
+
 def section(gid):
     files = sorted((ROOT / "measurements" / gid).glob("*.json"))
     if not files:
@@ -40,10 +51,12 @@ def section(gid):
            "tracks = ["]
     for p, m in zip(files, ms):
         out.append(f"  {{ file = {toml_str(p.name)}, artist = {toml_str(m['artist'])}, track = {toml_str(m['track'])}, "
-                   f"bpm = {m['tempo']['bpm']}, feel = {toml_str(m['grid']['feel'])}, key_guess = {toml_str(m['key'][0]['key'])}, "
+                   f"bpm = {m['tempo']['bpm']}, bpm_clear = {str(m['tempo']['clear']).lower()}, "
+                   f"published_bpm = {pub(m)}, matches_published = {toml_str(m['published_tempo']['measured_matches'] or 'unknown')}, "
+                   f"feel = {toml_str(m['grid']['feel'])}, key_guess = {toml_str(m['key'][0]['key'])}, "
                    f"seconds_measured = {m['seconds']} }},")
     out.append("]")
-    out.append(f"bpm = {rng([m['tempo']['bpm'] for m in ms])}")
+    out.append(f"bpm = {rng([genre_bpm(m) for m in ms])}  # published tempo where known, else a clear measured reading")
     out.append("bpm_other_readings = [" + ", ".join(
         "[" + ", ".join(str(c["bpm"]) for c in m["tempo"]["candidates"][1:]) + "]" for m in ms) + "]  # half, double or other metres")
     out.append(f"swing_16ths = [{', '.join('null' if m['swing']['sixteenths'] is None else str(m['swing']['sixteenths']) for m in ms)}]".replace("null", '"unclear"'))
