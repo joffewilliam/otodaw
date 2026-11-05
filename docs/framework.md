@@ -34,6 +34,9 @@ Paths below are relative to `tools/music/`.
 4. **Sound design.** `framework/sound.py` builds each part's instrument from a genre recipe:
    Surge XT parameters drawn inside the recipe's ranges, or a sample-library instrument from the
    catalogue. The result goes into `Song.instruments` under the track's instrument name.
+   Recipes: `framework/recipes/<genre>.toml`. `drums` returns `{piece: spec}` (kick, snare,
+   hat_closed, hat_open, perc), each with `note`, the key that plays it; `song_instruments` names
+   them `drums_<piece>`. Check: `framework/test_sound.py`.
 5. **Render.** The existing engine and mix layer, with master loudness from the genre's
    `[mix]` and `[measured]` sections instead of the fixed -16 LUFS game target.
 6. **Checks.** The existing checks, plus:
@@ -110,6 +113,47 @@ A broken part writer or sound fails its own track with a clear error; the others
 - **Sameness check**: a weight per field (hook 3, sounds 3, drums 2, chords 2, tempo, key and
   register 1 each); flagged at 6 or more. The rules are in the `framework/sameness.py` docstring. A
   song with the same name as a stored one replaces its entry.
+
+## Surge XT parameters
+
+How `framework/sound.py` sets Surge XT from code (Surge XT 1.3 in Pedalboard, checked 2026-11-05).
+
+- **Two layers of names.** Pedalboard exposes 775 VST parameters (`a_osc_1_type`, `a_filter_1_cutoff`,
+  `a_lfo_1_rate`, `fx_a1_param_3`, ...). They cover scene A/B, the FX slots and the macros, but not
+  modulation routing (which LFO moves which knob), so `load_surge(patch, params)` alone can't build a
+  moving sound. `sound.py` edits the patch XML instead and writes a `.fxp` under
+  `<tools>/cache/framework_patches/`; the spec's `source` is that absolute path.
+- **Patch layout.** `.fxp` = 60-byte header, then `sub3`, uint32 XML size, six uint32 wavetable sizes,
+  the XML, then wavetable data. Base patch: `Templates/Init Saw` (CC0, no wavetables).
+- **XML names differ from the VST names:** `a_osc1_type`, `a_osc1_param0`-`param6` (meaning depends on the
+  oscillator type), `a_filter1_cutoff`, `a_fb_config` (filter configuration), `a_ws_type`/`a_ws_drive`
+  (waveshaper), `a_env1_*` (amp env), `a_env2_*` (filter env), `a_lfo0_*`-`a_lfo5_*` (voice LFO 1-6),
+  `a_lfo6_*`-`a_lfo11_*` (scene LFO 1-6), `a_level_o1`/`a_mute_o1` (mixer), `a_polymode` (play mode).
+- **Discrete values** are stored as the index into the list Surge shows (Pedalboard's `valid_values`
+  gives the same order): oscillator type (`Classic` 0, `Sine` 1, `Wavetable` 2, `FM3` 5, `FM2` 6,
+  `Modern` 8, `Twist` 10), filter type (34 types: `LP 24 dB` 2, `BP 12 dB` 6, `FX Comb +` 8,
+  `FX Allpass` 26, ...), waveshaper type (43 types: `Soft` 1, `Hard` 2, `Single Fold` 14,
+  `West Coast Fold` 16, ...), LFO shape (`Sine` 0, `Triangle` 1, `Square` 2, `Sawtooth` 3,
+  `Sample & Hold` 5), LFO trigger (`Freerun`, `Keytrigger`, `Random`), play mode (`Poly` 0, `Mono` 1),
+  filter configuration (`Serial 1` 0 ... `Dual 1` 3 ... `Wide` 7). The full lists are in `sound.py`
+  (`OSC_TYPES`, `FILTER_TYPES`, `WS_TYPES`, ...). There is no vowel filter type: formants are two
+  band-pass filters in `Dual 1` moved in opposite directions.
+- **Oscillator params change type with the oscillator.** Each `<a_oscN_paramK type="0|2">` must carry
+  the oscillator's own type (0 = whole number): Classic param6 (unison voices), FM2 param1 and param3
+  (ratios), Sine param0/2/6, and others (`OSC_INT_PARAMS`). A float where Surge wants a whole number
+  loads as a wrong value.
+- **Stored units:** cutoff in semitones from 440 Hz; envelope and LFO times in log2 seconds; LFO rate
+  in log2 Hz; volume as amplitude^(1/3); waveshaper drive and FM depth in dB; percent knobs 0-1.
+  `sound.to_surge` converts from the recipe units (Hz, ms, note values, dB).
+- **Modulation:** `<a_filter1_cutoff ...><modrouting source="17" depth="12" muted="0" source_index="0" /></a_filter1_cutoff>`.
+  Sources: 1 velocity, 2 keytrack, 6 mod wheel, 7-14 macros, 15 amp env, 16 filter env, 17-22 voice
+  LFO 1-6, 23-28 scene LFO 1-6. Depth is in the target's stored unit (cutoff depth 12 = ±12 semitones
+  for a bipolar LFO, measured).
+- **Tempo sync.** Pedalboard gives the plugin no host tempo, so `temposync` LFOs would run at 120 BPM.
+  `sound.py` sets free LFO rates from the song bpm (1/8 at 150 BPM = 5 Hz) with `Keytrigger`, so each
+  note restarts the LFO on the grid.
+- **Loading.** Surge applies a new state on the next audio block, and the VST parameter readback lags
+  by a patch. Render a short silent block after setting `raw_state` (engine.py already does).
 
 ## Test
 
