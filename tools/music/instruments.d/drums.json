@@ -1,0 +1,143 @@
+{
+ "_doc": "Instruments for the drums group. Same fields as instruments.json, plus vel_range, key_range, trim_db, sfz_overrides, keep_keys (docs/music_pipeline.md, Sample libraries).",
+ "instruments": {
+  "big_rusty_kit": {
+   "engine": "sfizz",
+   "source": "libs:big_rusty_drums/Programs/02-basic.sfz",
+   "library": "big_rusty_drums",
+   "licence": "Big Rusty Drums (Karoryfer Samples), CC0 1.0",
+   "use": "drums, funk / breakbeat kit: 36 kick, 37 sidestick, 38 snare, 40 rimshot, 42 closed hat, 44 pedal hat, 46 open hat",
+   "key_range": [
+    36,
+    46
+   ],
+   "keep_keys": [
+    36,
+    37,
+    38,
+    40,
+    42,
+    44,
+    46
+   ],
+   "test_note": 38,
+   "pitched": false,
+   "gain_db": -0.5,
+   "vel_range": [
+    16,
+    127
+   ],
+   "trim_db": {
+    "37": 6.0,
+    "42": 3.0
+   },
+   "sfz_overrides": [
+    {
+     "keys": [
+      37,
+      37
+     ],
+     "vel": [
+      32,
+      63
+     ],
+     "opcodes": {
+      "amp_velcurve_32": 0.214
+     }
+    },
+    {
+     "keys": [
+      37,
+      37
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.609
+     }
+    },
+    {
+     "keys": [
+      38,
+      38
+     ],
+     "vel": [
+      14,
+      25
+     ],
+     "opcodes": {
+      "amp_velcurve_14": 0.485
+     }
+    },
+    {
+     "keys": [
+      38,
+      38
+     ],
+     "vel": [
+      52,
+      64
+     ],
+     "opcodes": {
+      "amp_velcurve_52": 0.627
+     }
+    },
+    {
+     "keys": [
+      38,
+      38
+     ],
+     "vel": [
+      65,
+      76
+     ],
+     "opcodes": {
+      "amp_velcurve_65": 0.653
+     }
+    },
+    {
+     "keys": [
+      40,
+      40
+     ],
+     "vel": [
+      43,
+      63
+     ],
+     "opcodes": {
+      "amp_velcurve_43": 0.605
+     }
+    },
+    {
+     "keys": [
+      42,
+      42
+     ],
+     "vel": [
+      64,
+      79
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.591
+     }
+    },
+    {
+     "keys": [
+      42,
+      42
+     ],
+     "vel": [
+      96,
+      111
+     ],
+     "opcodes": {
+      "amp_velcurve_96": 0.65
+     }
+    }
+   ],
+   "_notes": "sfz_overrides lower the bottom of velocity layers that came in 2.4-10.5 dB louder than the layer below (measure_instrument.py); trims lift the sidestick and closed hat."
+  }
+ }
+}

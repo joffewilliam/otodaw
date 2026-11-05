@@ -518,16 +518,44 @@ def check_key(rep, song, heard):
     rep.add("PASS" if agree else "WARN", "key (analyzer)", said + ("; relative key" if agree == "relative" else ""))
 
 
+def check_instrument_levels(rep, catalogue, measurements=None):
+    """Velocity-layer jumps and hot notes, from reports/music/instruments/<name>.json
+    (measure_instrument.py). Every instruments.d entry must be measured and pass inside its vel_range
+    and key_range, after trim_db: no step over 3 dB between neighbouring measured velocities, no
+    pitched note over 3 dB off its neighbours. instruments.json entries (VSCO 2 CE, VCSL, Surge) are
+    exempt unless a measurement exists for them. measurements: {name: dict} to use instead of files."""
+    import measure_instrument as mi
+    fails, ok, skipped = [], [], 0
+    for name, spec in sorted(catalogue.items()):
+        meas = (measurements or {}).get(name) if measurements is not None else mi.load(name)
+        if meas is None:
+            if spec.get("group_file"):
+                fails.append(f"{name} not measured (run measure_instrument.py {name})")
+            else:
+                skipped += 1
+            continue
+        problems, _ = mi.evaluate(meas, spec)
+        if problems:
+            fails.append(f"{name}: " + "; ".join(problems[:3]) + (f" (+{len(problems) - 3} more)" if len(problems) > 3 else ""))
+        else:
+            ok.append(name)
+    rep.add("PASS" if not fails else "FAIL", "instrument levels (layer steps, hot notes)",
+            f"{len(ok)} measured instruments pass, {skipped} exempt" + ("; " + "; ".join(fails) if fails else ""))
+    return fails
+
+
 def run(render_info, song=None, versions=None, analysis=None):
     """analysis: a callable returning the parsed analyzer report (listen.parse) or None; called
     after the other checks, so the analyzer can run while they do."""
     rep = Report()
-    cat = json.loads((HERE / "instruments.json").read_text(encoding="utf-8"))["instruments"]
+    import catalogue
+    cat = catalogue.load_catalogue()
     stats = check_audio(rep, render_info)
     stats["spikes"] = check_spikes(rep, render_info, song)
     if song is not None:
         check_score(rep, song, cat)
     check_tuning(rep, cat)
+    check_instrument_levels(rep, cat)
     if analysis is not None and song is not None:
         check_key(rep, song, analysis())
     head = [f"check report: {render_info['song']}  ({render_info['bpm']} BPM, intro {render_info['intro_s']:.2f} s, "
