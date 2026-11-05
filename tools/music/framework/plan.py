@@ -7,7 +7,13 @@ Note text: one bar per `|`. Each bar is split on whitespace into tokens; the tok
 the bar evenly on the genre grid (1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 tokens), so "1 . b3 ." is four
 quarter-note steps and sixteen tokens are sixteenth notes. A token is a scale degree with optional
 `b`/`#` in front and octave marks after (`1'` one octave up, `5,` one octave down, `b3''`), `.`
-continues the previous note (or the previous rest), `-` is a rest.
+continues the previous note (or the previous rest), `-` is a rest. A plain degree is the song's own
+scale degree (3 in F minor is Ab); a degree written with b or # is measured from the major scale
+(b3 is the minor third, b2, b5, #4), so "1 . b3 ." means the same in every mode. Roman numerals
+follow the same rule (VI in F minor is Db, bVII is always ten semitones up).
+
+Plan keys beyond docs/framework.md: `swing` (number or "roll") and, per section, `name` (intro,
+build, false_drop, drop, break, outro), `drums` and `bass` (a pattern name from the genre file).
 """
 from __future__ import annotations
 
