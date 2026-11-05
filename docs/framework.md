@@ -97,6 +97,20 @@ Note text: one bar per `|`, steps on the genre's grid (16 per bar by default), s
 
 A broken part writer or sound fails its own track with a clear error; the others still render.
 
+## Checks (as built)
+
+- **Loudness** (`check.py`): the loop is checked against `song.master["target_lufs"]` when the song
+  sets one, else -16, both +-0.5 LUFS. A mix file's `master.target_lufs` is not read here.
+- **Genre check**: the numbers are ported from `measure.js` (same bands, gates and frame sizes,
+  scaled to the sample rate). Each is allowed the reference min-max extended by range / (tracks - 1)
+  per side, with a small floor per number. The bar-based numbers (bass and mid movement) need the
+  song's tempo: bars are cut from that tempo, not found in the audio. The reference peak-to-loudness
+  (9 to 12.7 dB) was measured on lossy decodes with sample peaks above 0 dBFS; a master limited to
+  -1 dBTP at -7 LUFS reaches about 6 dB, so that line can WARN on a correct render.
+- **Sameness check**: a weight per field (hook 3, sounds 3, drums 2, chords 2, tempo, key and
+  register 1 each); flagged at 6 or more. The rules are in the `framework/sameness.py` docstring. A
+  song with the same name as a stored one replaces its entry.
+
 ## Test
 
 One riddim plan written by Opus 5.5 (medium effort), three seeds, three 30 s songs, on a local
