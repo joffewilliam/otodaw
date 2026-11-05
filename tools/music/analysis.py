@@ -62,11 +62,34 @@ def lufs(x, sr):
     return pyloudnorm.Meter(sr).integrated_loudness(np.asarray(x, dtype=np.float64).T)
 
 
+def oversampled_peaks(x, oversample=4, parts=8, pad=256):
+    """Per input sample: the largest |x| over the channels and the oversample sub-samples of x
+    upsampled with resample_poly. Runs in overlapping time slices on threads; each slice keeps pad
+    input samples of context on both sides, so the numbers equal one resample_poly call on the
+    whole signal (checked bit for bit). x: (channels, samples), any float dtype."""
+    from concurrent.futures import ThreadPoolExecutor
+    x = np.atleast_2d(x)
+    n = x.shape[1]
+    step = -(-n // parts)
+    jobs = [(c, s0, min(n, s0 + step)) for c in range(x.shape[0]) for s0 in range(0, n, step)]
+
+    def run(job):
+        c, s0, e = job
+        a, b = max(0, s0 - pad), min(n, e + pad)
+        up = np.abs(resample_poly(x[c, a:b], oversample, 1))
+        return c, s0, up[oversample * (s0 - a): oversample * (e - a)].reshape(e - s0, oversample).max(axis=1)
+
+    out = np.zeros(n, dtype=x.dtype)
+    with ThreadPoolExecutor(max_workers=min(len(jobs), 16)) as ex:
+        for c, s0, pk in ex.map(run, jobs):
+            np.maximum(out[s0:s0 + len(pk)], pk, out=out[s0:s0 + len(pk)])
+    return out
+
+
 def true_peak_db(x, oversample=4):
     """True peak in dBTP by 4x oversampling (BS.1770 style)."""
     x = np.atleast_2d(np.asarray(x, dtype=np.float64))
-    up = resample_poly(x, oversample, 1, axis=1)
-    p = max(np.max(np.abs(up)), np.max(np.abs(x)))
+    p = max(float(oversampled_peaks(x, oversample).max()), np.max(np.abs(x)))
     return 20 * np.log10(max(p, 1e-12))
 
 

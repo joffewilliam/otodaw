@@ -14,7 +14,7 @@ import hashlib
 import os
 import json
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -25,11 +25,14 @@ from scipy.signal import resample_poly
 
 import analysis
 import fx as fxm
+import mix as mixm
 import plugins
 from compose import Note, Song, Track
 from paths import CACHE, HERE, SR, TOOLS
 
 CATALOGUE = HERE / "instruments.json"
+CACHE_ONLY = False   # render.py --mix-only: never load a plugin; a missing stem is an error
+MIX_THREADS = 6      # tracks processed at once after the instrument render (same result as one at a time)
 STEM_VERSION = 2   # bump when plugin loading changes, so cached stems are rendered again
 MASTER_DEFAULTS = {
     "target_lufs": -16.0, "ceiling_dbtp": -1.0, "hpf_hz": 28.0,
@@ -121,6 +124,8 @@ def plugin_render(spec: dict, events, dur_s: float):
     hash, because loading a VST3 in Pedalboard on Windows waits 10-40 s (waits, not CPU)."""
     p = _cached(spec, events, dur_s)
     if p is None:
+        if CACHE_ONLY:
+            raise NotCached([spec.get("source", "?")])
         with plugin_lock():
             p = _render_to_cache(spec, events, dur_s)
     return np.load(p)
@@ -153,6 +158,8 @@ def render_plugins_parallel(jobs, workers=None):
             out[name] = np.load(p)
         else:
             todo[name] = args
+    if todo and CACHE_ONLY:
+        raise NotCached(sorted(todo))
     if todo:
         with plugin_lock():
             with ProcessPoolExecutor(max_workers=min(workers, len(todo))) as ex:
@@ -160,6 +167,15 @@ def render_plugins_parallel(jobs, workers=None):
                 for name, f in futs.items():
                     out[name] = np.load(f.result())
     return out
+
+
+class NotCached(RuntimeError):
+    """--mix-only found a track whose instrument stem is not in the cache."""
+
+    def __init__(self, names):
+        self.names = names
+        super().__init__("not in the stem cache: " + ", ".join(names) +
+                         ". Run a full render (render.py <song> without --mix-only) first.")
 
 
 class plugin_lock:
@@ -220,9 +236,21 @@ def apply_fx(x, chain, song):
 
 
 def pan_gain(x, pan, level_db):
+    """Equal-power balance and level. Works in time slices into one output array (no big
+    temporaries); the arithmetic per sample is x * cos(th) * sqrt(2) * g, in that order."""
     g = 10 ** (level_db / 20)
     th = (pan + 1) * np.pi / 4           # equal-power balance
-    return np.stack([x[0] * np.cos(th) * np.sqrt(2) * g, x[1] * np.sin(th) * np.sqrt(2) * g])
+    k = (np.cos(th), np.sin(th))
+    r2 = np.sqrt(2)
+    out = np.empty((2, x.shape[1]), dtype=np.result_type(x.dtype, k[0], r2, g))
+    step = 1 << 18
+    for s0 in range(0, x.shape[1], step):
+        for ch in (0, 1):
+            o = out[ch, s0:s0 + step]
+            np.multiply(x[ch, s0:s0 + step], k[ch], out=o)
+            o *= r2
+            o *= g
+    return out
 
 
 # ---------------------------------------------------------------- limiter / mastering
@@ -230,8 +258,7 @@ def tp_limit(x, ceiling_db=-1.2, lookahead_ms=1.5, release_ms=60.0):
     """Look-ahead limiter on 4x-oversampled peaks, so true peak stays at the ceiling."""
     c = 10 ** (ceiling_db / 20)
     n = x.shape[1]
-    up = np.abs(resample_poly(x, 4, 1, axis=1)).max(axis=0)
-    peak = np.maximum(up[: n * 4].reshape(n, 4).max(axis=1), np.abs(x).max(axis=0))
+    peak = np.maximum(analysis.oversampled_peaks(x, 4), np.abs(x).max(axis=0))
     req = np.minimum(1.0, c / np.maximum(peak, 1e-12))
     blk = 16
     m = np.concatenate([req, np.ones((-n) % blk)]).reshape(-1, blk).min(axis=1)
@@ -247,9 +274,11 @@ def tp_limit(x, ceiling_db=-1.2, lookahead_ms=1.5, release_ms=60.0):
     return (x * g).astype(np.float32), float(20 * np.log10(g.min()))
 
 
-def master(mix, song, seg):
-    """Mix bus + master + loudness. seg = (a, b) samples of the loop used for measuring."""
-    cfg = {**MASTER_DEFAULTS, **song.master}
+def master(mix, song, seg, cfg=None, post=None):
+    """Mix bus + master + loudness. seg = (a, b) samples of the loop used for measuring.
+    cfg: the master settings (default MASTER_DEFAULTS + song.master); post: a callable run on the
+    bus output before the limiter (the mix file's master EQ)."""
+    cfg = cfg or {**MASTER_DEFAULTS, **song.master}
     bus = pb.Pedalboard([
         pb.HighpassFilter(cfg["hpf_hz"]),
         pb.LowShelfFilter(cfg["low_shelf_hz"], cfg["low_shelf_db"], 0.7),
@@ -257,6 +286,8 @@ def master(mix, song, seg):
         pb.Compressor(cfg["glue_threshold_db"], cfg["glue_ratio"], cfg["glue_attack_ms"], cfg["glue_release_ms"]),
     ])
     y = np.asarray(bus(mix, SR), dtype=np.float32)
+    if post is not None:
+        y = np.asarray(post(y), dtype=np.float32)
     a, b = seg
     target = cfg["target_lufs"]
     ceiling = cfg["ceiling_dbtp"] - 0.25
@@ -301,14 +332,34 @@ def write_stems(folder: Path, stems, returns, intro_n, a, loop_n, master_gain_db
 
 
 # ---------------------------------------------------------------- song render
-def render(song: Song, out_dir: Path, log=print):
+def _sliced(n, fn, parts=8):
+    """Run fn(slice) over parts time slices of 0..n on threads (numpy frees the GIL)."""
+    step = -(-n // parts)
+    with ThreadPoolExecutor(max_workers=parts) as ex:
+        list(ex.map(fn, [slice(i, min(n, i + step)) for i in range(0, n, step)]))
+
+
+def _shared_plugins(song):
+    """True when one Pedalboard plugin object sits in more than one track's fx (then the tracks are
+    processed one at a time, because a plugin keeps state while it runs)."""
+    seen = set()
+    for t in song.tracks:
+        ids = {id(f) for f in t.fx if isinstance(f, pb.Plugin)}
+        if ids & seen:
+            return True
+        seen |= ids
+    return False
+
+
+def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
+    """mix: the song's mix file as a dict (mix.load), applied after each track's own chain, or None.
+    write_midi=False skips the MIDI files (--mix-only: the notes did not change)."""
     t0 = time.time()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cat = load_catalogue()
     dur = total_seconds(song)
     n = int(round(dur * SR))
-    stems = {}
     jobs = {}
     for t in song.tracks:
         if t.instrument == "sampler":
@@ -318,85 +369,146 @@ def render(song: Song, out_dir: Path, log=print):
         jobs[t.name] = (cat[t.instrument], midi_events(song, timeline_notes(song, t.notes), timeline_cc(song, t.cc),
                                                      cat[t.instrument].get("transpose", 0)), dur)
     raw = render_plugins_parallel(jobs)
-    for t in song.tracks:
+    phase = {"instrument stems": time.time() - t0}
+    mixer = mixm.Mixer(mix, song, n) if mix else None
+
+    def track_stage(t):
         if t.instrument == "sampler":
             x = t.sampler.render(song, timeline_notes(song, t.notes), dur)
         else:
-            x = raw[t.name] * 10 ** (cat[t.instrument].get("gain_db", 0.0) / 20)
+            x = raw.pop(t.name) * 10 ** (cat[t.instrument].get("gain_db", 0.0) / 20)
         x = np.pad(x, ((0, 0), (0, max(0, n - x.shape[1]))))[:, :n]
         chain = list(t.fx)
         for kind, cur in t.automation.items():
             chain.append(fxm.auto_filter(kind, cur, t.automation.get("q", 0.707)) if kind != "q" else None)
         x = apply_fx(x, [c for c in chain if c is not None], song)
         x = np.pad(x, ((0, 0), (0, max(0, n - x.shape[1]))))[:, :n]
-        stems[t.name] = pan_gain(x, t.pan, t.level_db)
-        log(f"  track {t.name:12s} {t.instrument:24s} peak {20*np.log10(np.abs(stems[t.name]).max()+1e-12):6.1f} dBFS")
+        if mixer is None:
+            return pan_gain(x, t.pan, t.level_db)
+        x = mixer.pre(t, x)
+        return mixer.post(t, pan_gain(x, *mixer.pan_level(t)))
+
+    threads = 1 if _shared_plugins(song) else MIX_THREADS
+
+    def stage_and_peak(t):
+        x = track_stage(t)
+        return x, float(20 * np.log10(np.abs(x).max() + 1e-12))
+
+    tp = time.time()
+    with ThreadPoolExecutor(max_workers=threads) as ex:
+        done = list(ex.map(stage_and_peak, song.tracks))
+    phase["tracks"] = time.time() - tp
+    tp = time.time()
+    stems = {}
+    for t, (x, peak) in zip(song.tracks, done):
+        stems[t.name] = x
+        log(f"  track {t.name:12s} {t.instrument:24s} peak {peak:6.1f} dBFS")
+    del done
     for t in song.tracks:
-        if t.duck:
-            src = stems[t.duck["source"]]
-            g = fxm.duck_envelope(src, SR, t.duck.get("depth_db", 6), t.duck.get("attack_ms", 5),
-                                  t.duck.get("release_ms", 120), t.duck.get("threshold", 0.05))
+        duck = mixer.duck(t) if mixer else t.duck
+        if duck and duck.get("depth_db", 6):
+            src = stems[duck["source"]]
+            g = fxm.duck_envelope(src, SR, duck.get("depth_db", 6), duck.get("attack_ms", 5),
+                                  duck.get("release_ms", 120), duck.get("threshold", 0.05))
             stems[t.name] = stems[t.name] * g
-    mix = np.zeros((2, n), dtype=np.float32)
-    for name, x in stems.items():
-        mix += x
+    # Sums run in time slices on threads. Every sample is still summed in the same order, so the
+    # result is bit-identical to one plain loop.
+    mix_sum = np.zeros((2, n), dtype=np.float32)
+    _sliced(n, lambda c: [mix_sum[:, c].__iadd__(x[:, c]) for x in stems.values()])
     returns = {}   # reverb bus returns (wet audio, gain), kept for the MUSIC_STEMS files
-    for bus_name, cfg in song.sends.items():
-        send = np.zeros((2, n), dtype=np.float32)
-        used = False
+    buses = mixer.buses(song.sends) if mixer else song.sends
+
+    def bus_return(item):
+        bus_name, cfg = item
+        parts = []
         for t in song.tracks:
-            s = t.sends.get(bus_name, 0.0)
+            if mixer is None:
+                s, env = t.sends.get(bus_name, 0.0), None
+            else:
+                s, env = mixer.send(t, bus_name)
             if s:
-                send += stems[t.name] * s
-                used = True
-        if not used:
+                parts.append((stems[t.name], s, env))
+        if not parts:
+            return None
+        send = np.zeros((2, n), dtype=np.float32)
+
+        def add(c):
+            for x, s, env in parts:
+                send[:, c] += x[:, c] * (s if env is None else s * env[c])
+        _sliced(n, add)
+        if cfg.get("kind") == "delay":   # tempo delay bus (mix files): beats, feedback
+            fxchain = [pb.Delay(delay_seconds=song.sec(cfg.get("beats", 0.75)), feedback=cfg.get("feedback", 0.3), mix=1.0)]
+        else:
+            ir = fxm.make_ir(cfg.get("kind", "plate"), cfg.get("decay", 2.0), cfg.get("predelay_ms", 20), SR,
+                             width=cfg.get("width", 1.0))
+            fxchain = [pb.Convolution(str(ir), 1.0)]
+        ret = pb.Pedalboard([pb.HighpassFilter(cfg.get("hpf_hz", 180)), pb.LowpassFilter(cfg.get("lpf_hz", 9000))]
+                            + fxchain)
+        return np.asarray(ret(send, SR), dtype=np.float32)[:, :n]
+
+    with ThreadPoolExecutor(max_workers=max(1, len(buses))) as ex:
+        wets = list(ex.map(bus_return, buses.items()))
+    for (bus_name, cfg), wet in zip(buses.items(), wets):
+        if wet is None:
             continue
-        ir = fxm.make_ir(cfg.get("kind", "plate"), cfg.get("decay", 2.0), cfg.get("predelay_ms", 20), SR,
-                         width=cfg.get("width", 1.0))
-        ret = pb.Pedalboard([pb.HighpassFilter(cfg.get("hpf_hz", 180)), pb.LowpassFilter(cfg.get("lpf_hz", 9000)),
-                             pb.Convolution(str(ir), 1.0)])
-        wet = np.asarray(ret(send, SR), dtype=np.float32)[:, :n]
-        mix += wet * 10 ** (cfg.get("return_db", 0.0) / 20)
-        returns[bus_name] = (wet, 10 ** (cfg.get("return_db", 0.0) / 20))
+        g = 10 ** (cfg.get("return_db", 0.0) / 20)
+        _sliced(n, lambda c: mix_sum[:, c].__iadd__(wet[:, c] * g))
+        returns[bus_name] = (wet, g)
+    del wets
+    phase["ducks, sums, sends, reverbs"] = time.time() - tp
+    tp = time.time()
     loop_n = int(round(song.sec(song.loop_beats) * SR))
     intro_n = int(round(song.sec(song.intro_beats) * SR))
     a = intro_n + loop_n                      # pass 2
-    full, mlog = master(mix, song, (a, a + loop_n))
+    mcfg = {**MASTER_DEFAULTS, **song.master}
+    if mixer is None:
+        full, mlog = master(mix_sum, song, (a, a + loop_n))
+    else:
+        mix_sum = mixer.bus(mix_sum)
+        mcfg = mixer.master_cfg(mcfg)
+        full, mlog = master(mix_sum, song, (a, a + loop_n), mcfg, mixer.master_eq())
+    del mix_sum
+    phase["mix bus, master, loudness"] = time.time() - tp
+    tp = time.time()
     loop = full[:, a:a + loop_n]
     intro = full[:, :intro_n]
     paths = {}
 
     def write(tag, x):
-        cfg = {**MASTER_DEFAULTS, **song.master}
         w = out_dir / f"{song.name}_{tag}.wav"
         o = out_dir / f"{song.name}_{tag}.ogg"
         sf.write(str(w), x.T, SR, subtype="PCM_24")
         # libsndfile's Vorbis encoder overflows the stack on large writes on Windows: write in blocks
         with sf.SoundFile(str(o), "w", SR, 2, format="OGG", subtype="VORBIS",
-                          compression_level=1.0 - cfg["ogg_quality"]) as f:
+                          compression_level=1.0 - mcfg["ogg_quality"]) as f:
             xt = np.ascontiguousarray(x.T)
             for s0 in range(0, xt.shape[0], 4096):
                 f.write(xt[s0:s0 + 4096])
-        paths[tag] = {"wav": str(w), "ogg": str(o)}
+        return tag, {"wav": str(w), "ogg": str(o)}
 
-    write("loop", loop)
+    files = [("loop", loop)]
+    if intro_n:
+        files += [("intro", intro), ("full", np.concatenate([intro, loop], axis=1))]   # Godot: loop_offset = intro s
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        for tag, pth in ex.map(lambda f: write(*f), files):
+            paths[tag] = pth
     stem_dir = None
     if os.environ.get("MUSIC_STEMS", "").strip() not in ("", "0"):
         stem_dir = write_stems(out_dir / "stems", stems, returns, intro_n, a, loop_n, mlog[-1]["gain_db"])
     elif (out_dir / "stems").exists():   # stems from an older render no longer match this one
         import shutil
         shutil.rmtree(out_dir / "stems")
-    if intro_n:
-        write("intro", intro)
-        write("full", np.concatenate([intro, loop], axis=1))   # Godot: loop_offset = intro seconds
+    phase["write audio and stems"] = time.time() - tp
     midi = out_dir / f"{song.name}.mid"
-    song.export_midi(midi)
-    for t in song.tracks:   # one MIDI per track as well
-        s1 = Song(song.name, song.bpm, song.meter, song.intro_bars, song.loop_bars, [t])
-        s1.export_midi(out_dir / f"{song.name}_{t.name}.mid")
+    if write_midi:
+        song.export_midi(midi)
+        for t in song.tracks:   # one MIDI per track as well
+            s1 = Song(song.name, song.bpm, song.meter, song.intro_bars, song.loop_bars, [t])
+            s1.export_midi(out_dir / f"{song.name}_{t.name}.mid")
     info = {"song": song.name, "bpm": song.bpm, "beats_per_bar": song.beats_per_bar, "sr": SR,
             "intro_s": intro_n / SR, "loop_s": loop_n / SR,
             "loop_offset_s": intro_n / SR, "files": paths, "stems": stem_dir, "midi": str(midi), "master_log": mlog,
-            "render_s": round(time.time() - t0, 1)}
+            "mix": str(mixm.mix_path(song.name)) if mix else None, "mix_log": mixer.log if mixer else [],
+            "render_s": round(time.time() - t0, 1), "phase_s": {k: round(v, 1) for k, v in phase.items()}}
     (out_dir / f"{song.name}_render.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     return info, {"full": full, "loop": loop, "intro": intro, "stems": stems}

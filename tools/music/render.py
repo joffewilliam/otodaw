@@ -10,6 +10,13 @@ loop_offset), MIDI per track, <name>_render.json and <name>_check.txt (with tool
 Exit code 1 if any check fails. MUSIC_WORKERS=<n> limits plugin worker processes (default 8);
 MUSIC_NO_CACHE=1 renders every plugin stem fresh. MUSIC_STEMS=1 also writes each track's stem to
 reports/music/<name>/stems/, so the spike checks can name the tracks behind each loud moment.
+
+A song's mix file (tools/music/mixes/<name>.json, see mix.py) is applied when it exists.
+Options:
+  --mix-only   remix from the cached instrument stems: loads no plugin, never waits for the render
+               lock, skips the MIDI files. Fails and names the tracks when a stem is not cached.
+  --no-mix     ignore the mix file (renders the song as written).
+  --out DIR    write to DIR instead of reports/music/<name>/ (one song only).
 """
 import importlib.util
 import platform
@@ -35,6 +42,29 @@ def versions():
     return {"python": platform.python_version(), "pedalboard": pv("pedalboard"), "numpy": pv("numpy"),
             "scipy": pv("scipy"), "soundfile": pv("soundfile"), "pyloudnorm": pv("pyloudnorm"), "mido": pv("mido"), "surge-xt": ver.get("surge-xt", "1.3.4"), "sfizz": ver.get("sfizz", "1.2.3"),
             "VSCO-2-CE": git_head(VSCO), "VCSL": git_head(VCSL)}
+
+
+def peak_ram_gb():
+    """Peak working set of this process in GB (Windows), or 0 when it can't be read."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+        c = PMC()
+        c.cb = ctypes.sizeof(PMC)
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+        k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(c), c.cb)
+        return c.PeakWorkingSetSize / 2 ** 30
+    except Exception:
+        return 0.0
 
 
 def load_song(name):
@@ -65,23 +95,49 @@ def song_modules():
     return songs, skipped
 
 
-def render_one(name):
+def render_one(name, mix_only=False, no_mix=False, out=None):
+    import time
     import check
     import engine
+    import mix as mixm
+    t0 = time.time()
+    engine.CACHE_ONLY = mix_only
     song = load_song(name)
-    out = REPORTS / song.name
-    print(f"render {song.name} -> {out}")
-    info, _ = engine.render(song, out)
+    out = Path(out) if out else REPORTS / song.name
+    mix = None if no_mix else mixm.load(song.name)
+    print(f"render {song.name} -> {out}" + (f"  (mix file {mixm.mix_path(song.name).name})" if mix else "")
+          + ("  (mix only, from cached stems)" if mix_only else ""))
+    try:
+        info, _ = engine.render(song, out, mix=mix, write_midi=not mix_only)
+    except engine.NotCached as e:
+        print(f"--mix-only: {e}")
+        return 1
+    t1 = time.time()
+    for line in info.get("mix_log", []):
+        print(f"  mix: {line}")
     text, rep, stats = check.run(info, song, versions())
     (out / f"{song.name}_check.txt").write_text(text + "\n", encoding="utf-8")
     import json
     (out / f"{song.name}_spikes.json").write_text(json.dumps(stats["spikes"], indent=1), encoding="utf-8")
     print(text)
+    print("render phases: " + ", ".join(f"{k} {v:.1f} s" for k, v in info.get("phase_s", {}).items()))
+    print(f"times: build + render {t1 - t0:.1f} s, checks {time.time() - t1:.1f} s, total {time.time() - t0:.1f} s"
+          + (f", peak RAM of this process {peak_ram_gb():.1f} GB" if peak_ram_gb() else ""))
     return rep.fails
 
 
 def main():
     args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 2
+    flags = {a for a in args if a in ("--mix-only", "--no-mix")}
+    out = None
+    if "--out" in args:
+        k = args.index("--out")
+        out = args[k + 1]
+        args = args[:k] + args[k + 2:]
+    args = [a for a in args if a not in flags]
     if not args:
         print(__doc__)
         return 2
@@ -92,8 +148,11 @@ def main():
     else:
         names = args
     fails = 0
+    if out and len(names) != 1:
+        print("--out takes one song")
+        return 2
     for n in names:
-        fails += render_one(n)
+        fails += render_one(n, "--mix-only" in flags, "--no-mix" in flags, out)
     return 1 if fails else 0
 
 
