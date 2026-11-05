@@ -49,6 +49,12 @@ def target_lufs(song, rendered=None):
     return DEFAULT_TARGET_LUFS if t is None else float(t)
 
 
+def skipped(song, line):
+    """The reason the song gives for skipping a check line (Song.check_skip, set by framework/make.py),
+    or None. Songs without the attribute run every line."""
+    return (getattr(song, "check_skip", None) or {}).get(line) if song is not None else None
+
+
 def check_loudness(rep, L, song=None, rendered=None):
     """Integrated loudness of the loop against the song's own target (same tolerance for every target)."""
     t = target_lufs(song, rendered)
@@ -156,6 +162,10 @@ def check_audio(rep, render_info, song=None):
     rep.add("PASS" if corr > 0.2 and drop < 3 else "WARN", "stereo / mono",
             f"L-R correlation {corr:.2f} (warn under 0.2); mono fold-down loses {drop:.1f} dB (warn over 3)")
     # band balance
+    skip = skipped(song, "band balance vs reference")
+    if skip:
+        rep.add("SKIP", "band balance vs reference", skip)
+        return {"lufs": L, "tp": tp}
     spec = np.abs(np.fft.rfft(m)) ** 2
     freqs = np.fft.rfftfreq(len(m), 1 / sr)
     total = spec[(freqs >= 20) & (freqs <= 20000)].sum()
@@ -425,8 +435,14 @@ def check_spikes(rep, render_info, song=None):
     mx = float(ex[cand].max()) if len(cand) else 0.0
     st = status(mx, None, ENTRANCE_FAIL_LU)
     evs = _events(flagged, ex, lambda v: status(v, None, ENTRANCE_FAIL_LU))
-    rep.add(st, "sudden entrances", f"{len(evs)} over +{ENTRANCE_FAIL_LU:g} LU against the previous 4 s; "
-            f"largest rise {mx:+.1f} LU at {tlm.place(int(np.argmax(ex)))['label']}")
+    detail = (f"{len(evs)} over +{ENTRANCE_FAIL_LU:g} LU against the previous 4 s; "
+              f"largest rise {mx:+.1f} LU at {tlm.place(int(np.argmax(ex)))['label']}")
+    skip = skipped(song, "sudden entrances")
+    if skip:
+        rep.add("SKIP", "sudden entrances", f"{skip} (measured: {detail})")
+        result["entrances"] = {"status": "SKIP", "max_rise_lu": round(mx, 2), "events": []}
+        return result
+    rep.add(st, "sudden entrances", detail)
     result["entrances"] = {"status": st, "max_rise_lu": round(mx, 2), "events": listing("entrance", evs, "LU")}
     return result
 

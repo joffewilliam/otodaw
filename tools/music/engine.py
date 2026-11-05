@@ -268,6 +268,8 @@ def master(mix, song, seg, cfg=None, post=None):
     target = cfg["target_lufs"]
     ceiling = cfg["ceiling_dbtp"] - 0.25
     gain_db = target - analysis.lufs(y[:, a:b], SR)
+    if cfg.get("bus_clip_db") is not None:
+        return _master_clipped(y, seg, cfg, gain_db)
     log = []
     for it in range(8):
         lim, gr = tp_limit(y * 10 ** (gain_db / 20), ceiling)
@@ -280,6 +282,60 @@ def master(mix, song, seg, cfg=None, post=None):
         if abs(L - target) <= 0.1:
             break
         gain_db += target - L
+    return lim, log
+
+
+def bus_clip(x, threshold_db, shape="hard", oversample=4, parts=8):
+    """Clip the bus at threshold_db (dBFS) at oversample x the rate, in time slices with overlap so
+    the resampling filters see their neighbours (one slice at a time keeps memory down)."""
+    from scipy.signal import resample_poly
+    thr = 10 ** (threshold_db / 20)
+    n = x.shape[1]
+    out = np.empty_like(x, dtype=np.float32)
+    step, pad = -(-n // parts), 1024
+    for s0 in range(0, n, step):
+        s1 = min(n, s0 + step)
+        p0, p1 = max(0, s0 - pad), min(n, s1 + pad)
+        up = resample_poly(x[:, p0:p1], oversample, 1, axis=1)
+        if shape == "soft":
+            up = thr * np.tanh(up / thr)
+        else:
+            np.clip(up, -thr, thr, out=up)
+        dn = resample_poly(up, 1, oversample, axis=1)[:, :p1 - p0]
+        out[:, s0:s1] = dn[:, s0 - p0:s0 - p0 + (s1 - s0)]
+    return out
+
+
+def _master_clipped(y, seg, cfg, gain_db):
+    """Loudness loop with the bus clipper (cfg bus_clip_db, dB over the limiter ceiling) before the
+    limiter. The clipper makes loudness grow slower than the gain, so each step divides the error by
+    the measured slope of loudness against gain (secant), clamped to 0.15..1."""
+    a, b = seg
+    target = cfg["target_lufs"]
+    tol = cfg.get("loudness_tol_lu", 0.1)
+    ceiling = cfg["ceiling_dbtp"] - 0.25
+    log, prev = [], None
+    lim = y
+    for it in range(20):
+        g = y * 10 ** (gain_db / 20)
+        clipped = bus_clip(g, ceiling + cfg["bus_clip_db"], cfg.get("bus_clip_shape", "hard"),
+                           int(cfg.get("bus_clip_oversample", 4)))
+        lim, gr = tp_limit(clipped, ceiling)
+        L = analysis.lufs(lim[:, a:b], SR)
+        tp = analysis.true_peak_db(lim)
+        log.append(dict(iter=it, gain_db=round(gain_db, 2), lufs=round(L, 2), tp=round(tp, 2), max_gr_db=round(gr, 2),
+                        bus_clip_dbfs=round(ceiling + cfg["bus_clip_db"], 2)))
+        if tp > cfg["ceiling_dbtp"]:
+            ceiling -= tp - cfg["ceiling_dbtp"] + 0.05
+            prev = None
+            continue
+        if abs(L - target) <= tol:
+            break
+        slope = 1.0
+        if prev is not None and abs(gain_db - prev[0]) > 1e-3:
+            slope = min(1.0, max(0.15, (L - prev[1]) / (gain_db - prev[0])))
+        prev = (gain_db, L)
+        gain_db += (target - L) / slope
     return lim, log
 
 
