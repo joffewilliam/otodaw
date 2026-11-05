@@ -2,7 +2,7 @@
 
     venv/Scripts/python.exe tools/music/check.py <render folder> [song name]
 
-Audio: loudness (-16 +-0.5 LUFS), true peak (<= -1 dBTP), clipping, loop seam (sample jump and
+Audio: loudness (the song's own target, Song.master["target_lufs"], else -16, +-0.5 LUFS), true peak (<= -1 dBTP), clipping, loop seam (sample jump and
 spectral jump across the wrap, on WAV and decoded OGG, and the intro->loop join), silence and
 dropouts, stereo correlation / mono fold-down, band balance against a reference curve.
 Spikes: momentary loudness (400 ms), short-term loudness range (3 s), presence-band (2-6 kHz) spikes
@@ -35,6 +35,22 @@ REFERENCE_BANDS = {"sub 20-60": -9.0, "bass 60-250": -4.0, "low-mid 250-500": -9
 BAND_EDGES = {"sub 20-60": (20, 60), "bass 60-250": (60, 250), "low-mid 250-500": (250, 500),
               "mid 500-2k": (500, 2000), "high-mid 2k-6k": (2000, 6000), "air 6k-20k": (6000, 20000)}
 BAND_TOL_DB = 6.0
+DEFAULT_TARGET_LUFS = -16.0                         # the game target, for songs that set none
+LOUDNESS_TOL_LU = 0.5
+
+
+def target_lufs(song):
+    """Loudness the song was mastered to: Song.master["target_lufs"] when set, else the game target."""
+    master = getattr(song, "master", None) or {}
+    t = master.get("target_lufs")
+    return DEFAULT_TARGET_LUFS if t is None else float(t)
+
+
+def check_loudness(rep, L, song=None):
+    """Integrated loudness of the loop against the song's own target (same tolerance for every target)."""
+    t = target_lufs(song)
+    rep.add("PASS" if abs(L - t) <= LOUDNESS_TOL_LU else "FAIL", "loudness (loop)",
+            f"{L:.2f} LUFS integrated (target {t:g} +-{LOUDNESS_TOL_LU:g})")
 
 
 class Report:
@@ -90,13 +106,13 @@ def check_seam(rep, name, x, sr, a_end, b_start):
             f"(99th pct {fref:.1f}, median {fmed:.1f})")
 
 
-def check_audio(rep, render_info):
+def check_audio(rep, render_info, song=None):
     files = render_info["files"]
     loop, sr = sf.read(files["loop"]["wav"], always_2d=True, dtype="float32")
     loop = loop.T
     L = analysis.lufs(loop, sr)
     tp = analysis.true_peak_db(loop)
-    rep.add("PASS" if abs(L + 16) <= 0.5 else "FAIL", "loudness (loop)", f"{L:.2f} LUFS integrated (target -16 +-0.5)")
+    check_loudness(rep, L, song)
     rep.add("PASS" if tp <= -1.0 else "FAIL", "true peak (loop)", f"{tp:.2f} dBTP (limit -1.0)")
     clip = int(np.sum(np.abs(loop) >= 0.999))
     rep.add("PASS" if clip == 0 else "FAIL", "clipping", f"{clip} samples at full scale")
@@ -550,7 +566,7 @@ def run(render_info, song=None, versions=None, analysis=None):
     rep = Report()
     import catalogue
     cat = {**catalogue.load_catalogue(), **(getattr(song, "instruments", None) or {})}
-    stats = check_audio(rep, render_info)
+    stats = check_audio(rep, render_info, song)
     stats["spikes"] = check_spikes(rep, render_info, song)
     if song is not None:
         check_score(rep, song, cat)
