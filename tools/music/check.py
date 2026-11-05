@@ -39,16 +39,19 @@ DEFAULT_TARGET_LUFS = -16.0                         # the game target, for songs
 LOUDNESS_TOL_LU = 0.5
 
 
-def target_lufs(song):
-    """Loudness the song was mastered to: Song.master["target_lufs"] when set, else the game target."""
+def target_lufs(song, rendered=None):
+    """Loudness the song was mastered to: the engine's recorded target (song, mix file or default)
+    when given, else Song.master["target_lufs"] when set, else the game target."""
+    if rendered is not None:
+        return float(rendered)
     master = getattr(song, "master", None) or {}
     t = master.get("target_lufs")
     return DEFAULT_TARGET_LUFS if t is None else float(t)
 
 
-def check_loudness(rep, L, song=None):
+def check_loudness(rep, L, song=None, rendered=None):
     """Integrated loudness of the loop against the song's own target (same tolerance for every target)."""
-    t = target_lufs(song)
+    t = target_lufs(song, rendered)
     rep.add("PASS" if abs(L - t) <= LOUDNESS_TOL_LU else "FAIL", "loudness (loop)",
             f"{L:.2f} LUFS integrated (target {t:g} +-{LOUDNESS_TOL_LU:g})")
 
@@ -112,7 +115,7 @@ def check_audio(rep, render_info, song=None):
     loop = loop.T
     L = analysis.lufs(loop, sr)
     tp = analysis.true_peak_db(loop)
-    check_loudness(rep, L, song)
+    check_loudness(rep, L, song, render_info.get("target_lufs"))
     rep.add("PASS" if tp <= -1.0 else "FAIL", "true peak (loop)", f"{tp:.2f} dBTP (limit -1.0)")
     clip = int(np.sum(np.abs(loop) >= 0.999))
     rep.add("PASS" if clip == 0 else "FAIL", "clipping", f"{clip} samples at full scale")
@@ -121,11 +124,16 @@ def check_audio(rep, render_info, song=None):
         tpi = analysis.true_peak_db(intro)
         rep.add("PASS" if tpi <= -1.0 else "FAIL", "true peak (intro)", f"{tpi:.2f} dBTP")
     n = int(0.25 * sr)
-    check_seam(rep, "loop seam (wav)", loop, sr, loop[:, -n:], loop[:, :n])
+    one_shot = render_info.get("one_shot", False)   # a song that plays once (passes == 1) has no seam
+    if one_shot:
+        rep.add("SKIP", "loop seam", "one-shot song, not a loop")
+    else:
+        check_seam(rep, "loop seam (wav)", loop, sr, loop[:, -n:], loop[:, :n])
     ogg = sf.read(files["loop"]["ogg"], always_2d=True, dtype="float32")[0].T
     rep.add("PASS" if ogg.shape[1] == loop.shape[1] else "WARN", "ogg length",
             f"{ogg.shape[1]} samples vs wav {loop.shape[1]}")
-    check_seam(rep, "loop seam (ogg)", ogg, sr, ogg[:, -n:], ogg[:, :n])
+    if not one_shot:
+        check_seam(rep, "loop seam (ogg)", ogg, sr, ogg[:, -n:], ogg[:, :n])
     if "intro" in files:
         check_seam(rep, "intro -> loop join", loop, sr, intro[:, -n:], loop[:, :n])
     # silence / dropouts inside the loop
@@ -330,7 +338,8 @@ def check_spikes(rep, render_info, song=None):
              else np.zeros((2, 0), dtype=np.float32))
     intro_n, loop_n = intro.shape[1], loop.shape[1]
     tail_n = min(loop_n, int(SPIKE_TAIL_S * sr))
-    tl = np.concatenate([intro, loop, loop[:, :tail_n]], axis=1)
+    head = np.zeros_like(loop[:, :tail_n]) if render_info.get("one_shot") else loop[:, :tail_n]   # one-shot: no wrap
+    tl = np.concatenate([intro, loop, head], axis=1)
     kb = analysis.k_blocks(tl, sr)
     bb = analysis.band_blocks(tl, sr, *PRESENCE_BAND)
     mom = analysis.lu(analysis.window_mean(kb, _MOM))

@@ -440,7 +440,7 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
     tp = time.time()
     loop_n = int(round(song.sec(song.loop_beats) * SR))
     intro_n = int(round(song.sec(song.intro_beats) * SR))
-    a = intro_n + loop_n                      # pass 2
+    a = intro_n + (loop_n if song.passes > 1 else 0)   # pass 2; a one-shot song (passes == 1) keeps pass 1
     mcfg = {**MASTER_DEFAULTS, **song.master}
     if mixer is None:
         full, mlog = master(mix_sum, song, (a, a + loop_n))
@@ -487,7 +487,8 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
             s1 = Song(song.name, song.bpm, song.meter, song.intro_bars, song.loop_bars, [t])
             s1.export_midi(out_dir / f"{song.name}_{t.name}.mid")
     info = {"song": song.name, "bpm": song.bpm, "beats_per_bar": song.beats_per_bar, "sr": SR,
-            "intro_s": intro_n / SR, "loop_s": loop_n / SR,
+            "intro_s": intro_n / SR, "loop_s": loop_n / SR, "one_shot": song.passes == 1,
+            "target_lufs": mcfg["target_lufs"],
             "loop_offset_s": intro_n / SR, "files": paths, "stems": stem_dir, "midi": str(midi), "master_log": mlog,
             "mix": str(mixm.mix_path(song.name)) if mix else None, "mix_log": mixer.log if mixer else [],
             "render_s": round(time.time() - t0, 1), "phase_s": {k: round(v, 1) for k, v in phase.items()}}
