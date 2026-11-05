@@ -198,6 +198,16 @@ def _section_name(song, bar0):
     return None
 
 
+def _bar_beat(t, bar_s, beat_s):
+    """(0-based bar, 1-based beat cut to 0.1) of a time in seconds. Float error at a bar line goes
+    to the later bar, so a beat never reads past the end of its bar."""
+    bar = int(t // bar_s)
+    rem = t - bar * bar_s
+    if rem >= bar_s - 1e-9:
+        bar, rem = bar + 1, rem - bar_s
+    return bar, int(max(rem, 0.0) / beat_s * 10 + 1e-9) / 10 + 1
+
+
 class _Timeline:
     """Maps a window start (block index) in intro + loop + loop head to file times and bars."""
 
@@ -213,8 +223,8 @@ class _Timeline:
         c = t0 + 0.2                          # the window centre names the bar
         d = {"start_s": round(t0, 2)}
         if c < self.intro_s:
-            bar = int(c // self.bar_s)
-            d.update(where="intro", bar=bar + 1, beat=round((c - bar * self.bar_s) / self.beat_s + 1, 1),
+            bar, beat = _bar_beat(c, self.bar_s, self.beat_s)
+            d.update(where="intro", bar=bar + 1, beat=beat,
                      loop_s=None, full_s=round(t0, 2), section="intro")
             d["label"] = f"intro bar {bar + 1} beat {d['beat']:.1f}, {t0:.1f} s in _full"
             return d
@@ -222,10 +232,10 @@ class _Timeline:
         wrap = p >= self.loop_s
         if wrap:
             p -= self.loop_s
-        bar = int(p // self.bar_s)
+        bar, beat = _bar_beat(p, self.bar_s, self.beat_s)
         join = bool(self.intro_s) and not wrap and p < 4.0
         d.update(where="loop wrap" if wrap else ("intro -> loop join" if join else "loop"),
-                 bar=bar + 1, beat=round((p - bar * self.bar_s) / self.beat_s + 1, 1),
+                 bar=bar + 1, beat=beat,
                  loop_s=round(t0 - self.intro_s - (self.loop_s if wrap else 0), 2),
                  full_s=None if wrap else round(t0, 2), section=_section_name(self.song, bar))
         sec = f" (section {d['section']})" if d["section"] else ""
