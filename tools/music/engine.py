@@ -26,8 +26,9 @@ import analysis
 import fx as fxm
 import mix as mixm
 import plugins
+from renderlock import WorkersStuck, plugin_lock, wait_workers  # noqa: F401 (engine.plugin_lock)
 from compose import Note, Song, Track
-from paths import CACHE, HERE, SR, TOOLS
+from paths import CACHE, HERE, SR
 
 CATALOGUE = HERE / "instruments.json"
 CACHE_ONLY = False   # render.py --mix-only: never load a plugin; a missing stem is an error
@@ -163,6 +164,7 @@ def render_plugins_parallel(jobs, workers=None):
         with plugin_lock():
             with ProcessPoolExecutor(max_workers=min(workers, len(todo))) as ex:
                 futs = {name: ex.submit(_render_to_cache, *args) for name, args in todo.items()}
+                wait_workers(list(futs.values()), ex)   # raises WorkersStuck instead of hanging
                 for name, f in futs.items():
                     out[name] = np.load(f.result())
     return out
@@ -175,44 +177,6 @@ class NotCached(RuntimeError):
         self.names = names
         super().__init__("not in the stem cache: " + ", ".join(names) +
                          ". Run a full render (render.py <song> without --mix-only) first.")
-
-
-class plugin_lock:
-    """One plugin render at a time on this PC, across every process and worktree. A render's
-    plugin workers peak around 13 GB at MUSIC_WORKERS=3, so two at once can run the PC out of
-    RAM. Cache hits don't take the lock. The OS frees it if the holder dies. Re-entrant within one
-    process, so a song's own plugin_render() calls and its main render can nest."""
-
-    PATH = TOOLS / "render.lock"
-    _depth = 0
-
-    def __enter__(self):
-        import msvcrt
-        plugin_lock._depth += 1
-        if plugin_lock._depth > 1:
-            return self
-        self.PATH.parent.mkdir(parents=True, exist_ok=True)
-        self._f = open(self.PATH, "a+b")
-        waited = False
-        while True:
-            try:
-                self._f.seek(0)
-                msvcrt.locking(self._f.fileno(), msvcrt.LK_NBLCK, 1)
-                return self
-            except OSError:
-                if not waited:
-                    print("waiting for another render to finish its plugin pass", flush=True)
-                    waited = True
-                time.sleep(2.0)
-
-    def __exit__(self, *exc):
-        import msvcrt
-        plugin_lock._depth -= 1
-        if plugin_lock._depth > 0:
-            return
-        self._f.seek(0)
-        msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
-        self._f.close()
 
 
 def timeline_cc(song, cc):
