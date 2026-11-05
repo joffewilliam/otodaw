@@ -26,3 +26,6 @@ tools/music/**/*.7z
 tools/music/**/*.rar
 tools/music/**/*.tar.*
 tools/music/**/*.npy
+
+# Claude Code worktrees
+.claude/
