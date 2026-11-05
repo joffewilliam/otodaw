@@ -119,7 +119,10 @@ def _cached(spec, events, dur_s):
 def plugin_render(spec: dict, events, dur_s: float):
     """Render MIDI events [(bytes, seconds)] through one plugin, in this process. Cached by content
     hash, because loading a VST3 in Pedalboard on Windows waits 10-40 s (waits, not CPU)."""
-    p = _cached(spec, events, dur_s) or _render_to_cache(spec, events, dur_s)
+    p = _cached(spec, events, dur_s)
+    if p is None:
+        with plugin_lock():
+            p = _render_to_cache(spec, events, dur_s)
     return np.load(p)
 
 
@@ -162,12 +165,17 @@ def render_plugins_parallel(jobs, workers=None):
 class plugin_lock:
     """One plugin render at a time on this PC, across every process and worktree. A render's
     plugin workers peak around 13 GB at MUSIC_WORKERS=3, so two at once can run the PC out of
-    RAM. Cache hits don't take the lock. The OS frees it if the holder dies."""
+    RAM. Cache hits don't take the lock. The OS frees it if the holder dies. Re-entrant within one
+    process, so a song's own plugin_render() calls and its main render can nest."""
 
     PATH = TOOLS / "render.lock"
+    _depth = 0
 
     def __enter__(self):
         import msvcrt
+        plugin_lock._depth += 1
+        if plugin_lock._depth > 1:
+            return self
         self.PATH.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.PATH, "a+b")
         waited = False
@@ -184,6 +192,9 @@ class plugin_lock:
 
     def __exit__(self, *exc):
         import msvcrt
+        plugin_lock._depth -= 1
+        if plugin_lock._depth > 0:
+            return
         self._f.seek(0)
         msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
         self._f.close()
