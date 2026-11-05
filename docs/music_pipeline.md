@@ -14,8 +14,8 @@ outside the repo in `D:\New folder\tools\music\`.
    ```
 
    The script creates the venv from `tools/music/requirements.txt` (pinned versions), downloads
-   every plugin from the URL in `tools/music/assets.lock.json`, checks its SHA-256, clones the
-   sample libraries at their pinned commits, and writes the SFZ mappings. It needs no admin
+   every plugin and the audio analyzer from the URL in `tools/music/assets.lock.json`, checks its
+   SHA-256, clones the sample libraries at their pinned commits, and writes the SFZ mappings. It needs no admin
    rights and opens no window. The sample libraries are about 15 GB with their git history.
 3. Check an existing install without changing it:
 
@@ -147,10 +147,38 @@ render (`theme_a_menu`, `MUSIC_NO_CACHE=1`, `MUSIC_WORKERS=3`, 2026-11-04): 13.4
 Plan for about 15 GB per render at 3 workers.
 
 Render lock: only one render on the PC runs its plugin pass at a time, across every worktree
-(`engine.plugin_lock`, a lock on `D:\New folder\tools\music\render.lock`). A second render prints
-"waiting for another render to finish its plugin pass" and starts when the first is done. Cache
-hits skip the lock, so re-renders with unchanged notes don't wait. Several agents can compose at
-once; their fresh renders queue.
+(`engine.plugin_lock`, in `tools/music/renderlock.py`, a lock on
+`D:\New folder\tools\music\render.lock`). A second render prints "waiting for another render to
+finish its plugin pass", with the holder's PID, start time and command, and starts when the first
+is done. Cache hits skip the lock, so re-renders with unchanged notes don't wait. Several agents
+can compose at once; their fresh renders queue.
+
+The OS frees the lock when its holder dies. A holder that hangs without dying is stopped:
+
+- The holder writes `render.lock.owner.json` next to the lock (PID, process create time, command
+  line, start time) and deletes it when it lets go.
+- A waiting render checks the holder every 30 s. If the holder and all its child processes
+  together used less than 0.5 s of CPU time over the last `MUSIC_LOCK_STUCK_S` seconds (default
+  300), it prints a line starting "render lock: the holder used no CPU for ..." with the holder's
+  PID, start time and command, kills the holder and its children, and takes the lock. Plugin loads
+  wait 10 to 40 s with little CPU and real renders always use CPU, so 5 minutes at no CPU means
+  stuck. The time counts from when the waiter starts watching, so a holder that hung earlier is
+  stopped `MUSIC_LOCK_STUCK_S` seconds after the next render starts waiting.
+- The create time in the owner file must match the running process, so a PID that Windows has
+  reused for another program is never killed. An owner file whose PID is dead is ignored.
+- The holder watches its own plugin workers too. If they make no CPU progress for
+  `MUSIC_LOCK_STUCK_S`, `render_plugins_parallel` kills them and stops with `WorkersStuck` ("... made
+  no CPU progress ...") instead of hanging with the lock held. Render again; if it hangs again,
+  render with `MUSIC_WORKERS=1` to find the instrument that hangs.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MUSIC_LOCK_STUCK_S` | 300 | Seconds at no CPU before a holder or a worker pool counts as stuck |
+| `MUSIC_LOCK_POLL_S` | 30 | Seconds between checks of the holder's CPU time |
+| `MUSIC_LOCK_PATH` | `D:\New folder\tools\music\render.lock` | Another lock file. Tests use a temp file so they never block real renders |
+
+Lock tests (about 30 s, headless, temp lock files only):
+`"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tests/test_renderlock.py`.
 
 Loop start: a note that humanize moved up to 50 ms (`engine.LOOP_WRAP_MS`) before the loop start
 belongs to the loop. The renderer plays it once where it is (the first pass keeps its downbeat
@@ -189,6 +217,7 @@ Godot options:
 | instrument ranges | notes outside the catalogue range (FAIL) |
 | mud | more than 3 non-drum voices under 250 Hz at once (WARN) |
 | catalogue tuning | every pitched instrument within 10 cents (from `catalogue.py`) |
+| key (analyzer) | the audio analyzer hears `Song.key` or its relative key (WARN). Only when the song sets `key`, for example `Song(..., key="E major")` or `"C# minor"` |
 
 Set `Song.chords` (the chord map `progression` returns) and track roles, or the score checks
 have nothing to read.
@@ -240,6 +269,55 @@ Game music plays for a long time under play. Nothing may jump out of it.
 - High percussion (hats, shakers, bells, tambourine) is sparse and quiet: ghost notes, not
   every 16th.
 - Every new track runs the spike checks with `MUSIC_STEMS=1` and fixes every `FAIL` before review.
+
+## Listening report
+
+Every render (full and `--mix-only`) runs the audio analyzer, audio-analyzer-rs 1.0.0
+(`D:\New folder\tools\audio-analyzer\v1.0.0\cli.exe`, pinned in `assets.lock.json`), on the
+`_full` WAV (the `_loop` WAV when the song has no intro). It runs while the checks do, so it adds
+almost no time. The whole report goes to `reports/music/<song>/analysis.txt`; the render summary
+prints the lines below after the checks. If the analyzer is missing, the render prints one line
+saying so and carries on. `MUSIC_ANALYZER=<path to cli.exe>` uses another copy.
+
+| Line | What it means |
+|---|---|
+| key | The key the analyzer hears, with its confidence (0 to 1). Below about 0.5 it is a guess |
+| tempo guess | Often double or half the real tempo. Nothing checks it |
+| brightness | Spectral centroid: the average frequency, weighted by energy. Higher sounds brighter |
+| rolloff | Most of the energy sits below this frequency |
+| bands | Energy of 7 bands (sub_bass 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, upper_mid 2k-4k, presence 4k-6k, brilliance 6k-20k), in dB of their sum |
+| crest factor | Peak over RMS in dB. Higher is more dynamic, lower is more compressed |
+| section boundaries | Times where energy, spectrum, harmony or texture change, with the bar (bar 1 = file start, intro included) and confidence |
+
+Read the numbers against another render, not as targets: compare the same song before and after a
+change, or against a theme that sounds right.
+
+- Too dark or muffled: brightness falls (theme_c_lobby measures 2593 Hz), and upper_mid, presence
+  and brilliance drop further below bass.
+- Too harsh: brightness rises, and upper_mid or presence climbs toward mid. The presence spike
+  check catches short harsh moments; the bands show the whole song.
+- Boomy: bass or sub_bass rise against the other bands, compared with a reference song.
+- Section boundaries that fall on bar lines where the song changes section show the change is
+  heard. A section change with no boundary near it may be too subtle.
+
+Compare with an older version: copy `reports/music/<song>/<song>_full.ogg` out of the render
+folder, for example to `reports/music/<song>_before.ogg`, then render with `--compare`:
+
+```
+"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <song> --compare reports/music/<song>_before.ogg
+```
+
+The render overwrites the files in its folder, so `--compare` refuses a file from there. The analyzer's A/B compare goes to
+`reports/music/<song>/compare.txt` (A is the new render, B the old file); the summary prints only
+the rows that changed. Two files without a render:
+`... tools/music/listen.py compare <new> <old> [<out.txt>]`. One file:
+`... tools/music/listen.py <file>` (prints the summary, saves `<file>.analysis.txt`).
+
+Agents in new Claude sessions also have the analyzer as the MCP server `audio-analyzer`
+(`mcp-server.exe`, registered for the user), so they can ask it about any audio file directly.
+Sessions that started before it was registered don't have it; use `listen.py` there.
+
+Analyzer tests (about 5 s): `... tools/music/tests/test_listen.py`.
 
 ## Mixing
 
@@ -459,7 +537,9 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 | `tools/music/` | Code, SFZ mappings, catalogue, lock files (committed) |
 | `tools/music/songs/` | One Python file per song |
 | `tools/music/mixes/` | One mix file per song that has one (JSON) |
-| `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches (not in git) |
+| `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches, `render.lock` (not in git) |
+| `D:\New folder\tools\audio-analyzer\v1.0.0\` | Audio analyzer `cli.exe` and `mcp-server.exe` (not in git) |
+| `tools/music/tests/` | Lock and analyzer tests (Python `unittest`, run each file directly) |
 | `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
 
 ## Licences
@@ -472,6 +552,8 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 | VSCO 2 CE | CC0 1.0 | Samples (Versilian asks: don't resell the raw samples, credit welcome) |
 | VCSL | CC0 1.0 | Samples |
 | innoextract 1.9 | zlib | Unpacks the sfizz installer |
+| audio-analyzer-rs 1.0.0 | MIT | Listening reports and the MCP server |
+| psutil 7.2.2 | BSD-3-Clause | Render lock: finds and stops a stuck render |
 | ElevenLabs chops | Free plan, not for commercial use | Placeholders only |
 
 All are logged in `assets/third_party/CREDITS.md`.
