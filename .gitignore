@@ -366,4 +366,23 @@ reports/sound/
 # Music pipeline renders and logs (tools/music)
 reports/music/
 tools/music/**/__pycache__/
+# Sample libraries, downloads and caches live in D:\New folder\tools\music (outside the repo). These
+# rules stop them landing here if PAPERWING_MUSIC_TOOLS ever points inside the repo, and keep any
+# sample audio, archive or wrapper SFZ cache out of tools/music. Several libraries forbid
+# redistribution (tools/music/CREDITS.md).
+tools/music/libs/
+tools/music/incoming/
+tools/music/dl/
+tools/music/cache/
+tools/music/**/*.wav
+tools/music/**/*.flac
+tools/music/**/*.aif
+tools/music/**/*.aiff
+tools/music/**/*.ogg
+tools/music/**/*.mp3
+tools/music/**/*.zip
+tools/music/**/*.7z
+tools/music/**/*.rar
+tools/music/**/*.tar.*
+tools/music/**/*.npy
 reports/lockfix/
