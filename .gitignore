@@ -359,3 +359,6 @@ reports/carnival_skee/
 reports/cfm_*.log
 reports/ball_revenge/
 reports/ragdoll_getup/
+
+# sound captures (tools/capture_sound.sh)
+reports/sound/
