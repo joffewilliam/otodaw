@@ -1,0 +1,3660 @@
+# Family tree of music styles. Written 2026-11-05 by a Sonnet 5.5 research agent.
+#
+# Levels
+#   family    top of a branch (parent = ""). No bpm, feel or can_be_made.
+#   genre     broad style that groups subgenres, or a style that stands alone.
+#   subgenre  the unit that gets one research file in genres/<id>.toml. A subgenre can have
+#             subgenre children (for example lofi_hip_hop -> chillhop).
+# A few subgenres sit directly under a family (for example lofi_hip_hop -> hip_hop) because the
+# pilot files fixed those parent ids.
+#
+# Fields
+#   bpm                      usual tempo range. Omitted for families and for beatless styles.
+#   feel                     rhythmic feel in one or two words.
+#   background_music_demand  how often YouTube creators use the style as background music.
+#                            This is the agent's judgment from general knowledge of creator
+#                            libraries and genre guides. It is not measured data.
+#   can_be_made              "yes", "needs vocals" or "needs live recording".
+#   sources                  1-3 URLs. Every URL was checked to load (HTTP 200) on 2026-11-05.
+
+[[node]]
+id = "electronic"
+name = "Electronic"
+parent = ""
+level = "family"
+sets_apart = "Dance and studio music made with synths, samplers and drum machines"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Electronic_music", "https://musicmap.info/"]
+
+[[node]]
+id = "house"
+name = "House"
+parent = "electronic"
+level = "genre"
+bpm = { min = 118, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Four-on-the-floor kick, off-beat open hat and a looped bass line; disco-derived club music"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/House_music", "https://genreexplorer.futureproofmusicschool.com/genre/house"]
+
+[[node]]
+id = "chicago_house"
+name = "Chicago House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 124 }
+feel = "four-on-the-floor"
+sets_apart = "Raw drum-machine kick, clap and hat with sparse sampled bass; rougher and plainer than deep house"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chicago_house"]
+
+[[node]]
+id = "deep_house"
+name = "Deep House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 124 }
+feel = "four-on-the-floor"
+sets_apart = "Warm jazzy 7th and 9th chords with a soft kick and rounded sub; calmer than tech house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Deep_house", "https://genreexplorer.futureproofmusicschool.com/genre/deep-house"]
+
+[[node]]
+id = "tech_house"
+name = "Tech House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 124, max = 128 }
+feel = "four-on-the-floor"
+sets_apart = "Techno rolling bass and minimal grooves with house swing and percussion; less chordal than deep house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Tech_house", "https://genreexplorer.futureproofmusicschool.com/genre/tech-house"]
+
+[[node]]
+id = "progressive_house"
+name = "Progressive House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 120, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Long evolving builds with layered arpeggios and pads; slower build and less drop-led than big room"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Progressive_house", "https://genreexplorer.futureproofmusicschool.com/genre/progressive-house"]
+
+[[node]]
+id = "acid_house"
+name = "Acid House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Squelchy resonant TB-303 bass lines on a house kick; techno-adjacent acid is harder and faster"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Acid_house"]
+
+[[node]]
+id = "electro_house"
+name = "Electro House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 126, max = 132 }
+feel = "four-on-the-floor"
+sets_apart = "Distorted saw bass and aggressive synth leads on a house kick; harder than progressive house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Electro_house"]
+
+[[node]]
+id = "big_room_house"
+name = "Big Room House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 126, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Stadium drops with a punchy kick, sparse lead and big risers; simpler and louder than electro house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Big_room_house"]
+
+[[node]]
+id = "future_house"
+name = "Future House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 120, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Metallic pitched bass stabs and bouncy off-beat groove; lighter than bass house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Future_house"]
+
+[[node]]
+id = "bass_house"
+name = "Bass House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 125, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "House groove with wobbling, growling bass in the dubstep and UK garage manner; darker than future house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Bass_house"]
+
+[[node]]
+id = "afro_house"
+name = "Afro House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 125 }
+feel = "four-on-the-floor"
+sets_apart = "House with African percussion, chants and tribal drums; more organic than deep house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Afro_house"]
+
+[[node]]
+id = "melodic_house_and_techno"
+name = "Melodic House and Techno"
+parent = "house"
+level = "subgenre"
+bpm = { min = 120, max = 126 }
+feel = "four-on-the-floor"
+sets_apart = "Emotional minor-key arpeggios and long pads on a steady kick; more melodic than tech house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Melodic_techno"]
+
+[[node]]
+id = "tropical_house"
+name = "Tropical House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 100, max = 115 }
+feel = "four-on-the-floor"
+sets_apart = "Soft marimba, steel drum and plucks over a gentle house beat; slower and sunnier than deep house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Tropical_house"]
+
+[[node]]
+id = "organic_house"
+name = "Organic House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 115, max = 124 }
+feel = "four-on-the-floor"
+sets_apart = "Hand drums, acoustic guitar and world textures on a slow house beat; softer than afro house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Organic_house"]
+
+[[node]]
+id = "lofi_house"
+name = "Lo-fi House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 125 }
+feel = "four-on-the-floor"
+sets_apart = "Dusty, tape-saturated and low-passed house drums with muffled chords; rougher than deep house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Lo-fi_house"]
+
+[[node]]
+id = "techno"
+name = "Techno"
+parent = "electronic"
+level = "genre"
+bpm = { min = 120, max = 140 }
+feel = "four-on-the-floor"
+sets_apart = "Repetitive machine-driven grooves, hypnotic and mostly instrumental; harder and less chord-based than house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Techno", "https://genreexplorer.futureproofmusicschool.com/genre/techno"]
+
+[[node]]
+id = "detroit_techno"
+name = "Detroit Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 120, max = 135 }
+feel = "four-on-the-floor"
+sets_apart = "Warm string pads and futurist melodies over a funky drum machine; softer than German techno"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Detroit_techno"]
+
+[[node]]
+id = "minimal_techno"
+name = "Minimal Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 122, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Very sparse arrangement with small shifting percussive details; sparser than tech house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Minimal_techno"]
+
+[[node]]
+id = "dub_techno"
+name = "Dub Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 112, max = 125 }
+feel = "four-on-the-floor"
+sets_apart = "Chord stabs with heavy delay and reverb and a muffled kick; deeper and calmer than melodic techno"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dub_techno"]
+
+[[node]]
+id = "acid_techno"
+name = "Acid Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 130, max = 145 }
+feel = "four-on-the-floor"
+sets_apart = "Squelchy 303 bass line on a hard kick; harder than acid house"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Acid_techno"]
+
+[[node]]
+id = "hard_techno"
+name = "Hard Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 140, max = 160 }
+feel = "four-on-the-floor"
+sets_apart = "Fast, rumbling distorted kick with offbeat bass and little melody; faster than industrial techno"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Hard_techno"]
+
+[[node]]
+id = "melodic_techno"
+name = "Melodic Techno"
+parent = "techno"
+level = "subgenre"
+bpm = { min = 120, max = 128 }
+feel = "four-on-the-floor"
+sets_apart = "Driving techno with big emotional arpeggios and pads; harder than melodic house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Melodic_techno"]
+
+[[node]]
+id = "trance"
+name = "Trance"
+parent = "electronic"
+level = "genre"
+bpm = { min = 130, max = 150 }
+feel = "four-on-the-floor"
+sets_apart = "Four-on-the-floor with rolling bass, long builds and euphoric arpeggiated leads; more melodic than techno"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trance_music", "https://genreexplorer.futureproofmusicschool.com/genre/trance"]
+
+[[node]]
+id = "uplifting_trance"
+name = "Uplifting Trance"
+parent = "trance"
+level = "subgenre"
+bpm = { min = 136, max = 142 }
+feel = "four-on-the-floor"
+sets_apart = "Big major-key supersaw hooks and emotional breakdowns; brighter than progressive trance"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Uplifting_trance"]
+
+[[node]]
+id = "goa_trance"
+name = "Goa Trance"
+parent = "trance"
+level = "subgenre"
+bpm = { min = 135, max = 150 }
+feel = "four-on-the-floor"
+sets_apart = "Rolling 16th bass, Indian-influenced melodies and squelchy acid; psychedelic roots"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Goa_trance"]
+
+[[node]]
+id = "dark_psytrance"
+name = "Dark Psytrance"
+parent = "trance"
+level = "subgenre"
+bpm = { min = 145, max = 165 }
+feel = "four-on-the-floor"
+sets_apart = "Fast, dissonant psychedelic trance with eerie samples and twisted effects; darker than full-on"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dark_psytrance"]
+
+[[node]]
+id = "bass_music"
+name = "Bass Music"
+parent = "electronic"
+level = "genre"
+bpm = { min = 60, max = 175 }
+feel = "mixed"
+sets_apart = "Umbrella for bass-driven club styles from dubstep to trap and future bass; not a single sound"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Bass_music"]
+
+[[node]]
+id = "dubstep"
+name = "Dubstep"
+parent = "bass_music"
+level = "genre"
+bpm = { min = 138, max = 150 }
+feel = "half-time"
+sets_apart = "Half-time drums with heavy sub bass and wobbles; darkest in UK 140 form, loudest in American form"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dubstep", "https://genreexplorer.futureproofmusicschool.com/genre/dubstep"]
+
+[[node]]
+id = "riddim"
+name = "Riddim"
+parent = "dubstep"
+level = "subgenre"
+bpm = { min = 140, max = 150 }
+feel = "half-time"
+sets_apart = "Minimal repetitive bass motif with triplet-feel hits and little melody; sparser and more repetitive than brostep"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Riddim_(genre)", "https://genreexplorer.futureproofmusicschool.com/genre/riddim"]
+
+[[node]]
+id = "brostep"
+name = "Brostep"
+parent = "dubstep"
+level = "subgenre"
+bpm = { min = 140, max = 150 }
+feel = "half-time"
+sets_apart = "American-style loud mid-range growls and screeching bass with big drops; louder and more melodic than deep dubstep"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Brostep"]
+
+[[node]]
+id = "melodic_dubstep"
+name = "Melodic Dubstep"
+parent = "dubstep"
+level = "subgenre"
+bpm = { min = 140, max = 150 }
+feel = "half-time"
+sets_apart = "Emotional chords, vocals and piano with a soft bass drop; softer than riddim"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Melodic_dubstep"]
+
+[[node]]
+id = "deep_dubstep"
+name = "Deep Dubstep"
+parent = "dubstep"
+level = "subgenre"
+bpm = { min = 138, max = 142 }
+feel = "half-time"
+sets_apart = "Original UK sound: sub bass, space and dark minimal rhythm; sparser than brostep"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dubstep"]
+
+[[node]]
+id = "tearout"
+name = "Tearout"
+parent = "dubstep"
+level = "subgenre"
+bpm = { min = 145, max = 155 }
+feel = "half-time"
+sets_apart = "Aggressive, distorted, fast chaotic bass and screams; harsher than brostep"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dubstep"]
+
+[[node]]
+id = "future_bass"
+name = "Future Bass"
+parent = "bass_music"
+level = "subgenre"
+bpm = { min = 130, max = 165 }
+feel = "half-time"
+sets_apart = "Wide detuned supersaw chords, pitched vocal chops and bouncy trap drums; brighter than melodic dubstep"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Future_bass", "https://genreexplorer.futureproofmusicschool.com/genre/future-bass"]
+
+[[node]]
+id = "trap_edm"
+name = "Trap (EDM)"
+parent = "bass_music"
+level = "subgenre"
+bpm = { min = 140, max = 155 }
+feel = "half-time"
+sets_apart = "808 kicks, rolling hats and big synth stabs in festival form; more EDM than hip-hop trap"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trap_(EDM)"]
+
+[[node]]
+id = "future_garage"
+name = "Future Garage"
+parent = "bass_music"
+level = "subgenre"
+bpm = { min = 130, max = 140 }
+feel = "swung"
+sets_apart = "Muted shuffling garage drums, vocal fragments and wet pads; moodier than UK garage"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Future_garage", "https://genreexplorer.futureproofmusicschool.com/genre/future-garage"]
+
+[[node]]
+id = "drum_and_bass"
+name = "Drum and Bass"
+parent = "electronic"
+level = "genre"
+bpm = { min = 160, max = 180 }
+feel = "breakbeat"
+sets_apart = "Fast syncopated breakbeat with rolling sub bass; faster than dubstep and garage"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Drum_and_bass"]
+
+[[node]]
+id = "jungle"
+name = "Jungle"
+parent = "drum_and_bass"
+level = "subgenre"
+bpm = { min = 155, max = 170 }
+feel = "breakbeat"
+sets_apart = "Chopped Amen breaks, reggae samples and ragga vocals; rawer than DnB"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Jungle_music"]
+
+[[node]]
+id = "liquid_dnb"
+name = "Liquid Drum and Bass"
+parent = "drum_and_bass"
+level = "subgenre"
+bpm = { min = 168, max = 176 }
+feel = "breakbeat"
+sets_apart = "Smooth soulful chords, rolling bass and vocals; softer than neurofunk"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Liquid_funk"]
+
+[[node]]
+id = "neurofunk"
+name = "Neurofunk"
+parent = "drum_and_bass"
+level = "subgenre"
+bpm = { min = 170, max = 178 }
+feel = "breakbeat"
+sets_apart = "Dark twisted reese bass and precise tech drums; darker than liquid"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Neurofunk"]
+
+[[node]]
+id = "jump_up"
+name = "Jump-Up"
+parent = "drum_and_bass"
+level = "subgenre"
+bpm = { min = 170, max = 176 }
+feel = "breakbeat"
+sets_apart = "Bouncy wobbling bass and simple party hooks; simpler than neurofunk"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Jump-up"]
+
+[[node]]
+id = "uk_garage"
+name = "UK Garage"
+parent = "electronic"
+level = "genre"
+bpm = { min = 128, max = 140 }
+feel = "swung"
+sets_apart = "Skippy shuffled 2-step drums, pitched vocal and sub bass; swung unlike straight house"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/UK_garage", "https://genreexplorer.futureproofmusicschool.com/genre/uk-garage"]
+
+[[node]]
+id = "two_step_garage"
+name = "2-Step Garage"
+parent = "uk_garage"
+level = "subgenre"
+bpm = { min = 130, max = 138 }
+feel = "swung"
+sets_apart = "Missing second and fourth kick, R&B vocals; sparse unlike speed garage"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/2-step_garage"]
+
+[[node]]
+id = "grime"
+name = "Grime"
+parent = "uk_garage"
+level = "subgenre"
+bpm = { min = 135, max = 145 }
+feel = "syncopated"
+sets_apart = "Cold square-wave synths, 140 BPM and rap MCs; MC-led unlike 2-step; sources also tie it to hip-hop"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Grime_(music_genre)"]
+
+[[node]]
+id = "breakbeat"
+name = "Breakbeat"
+parent = "electronic"
+level = "genre"
+bpm = { min = 120, max = 150 }
+feel = "breakbeat"
+sets_apart = "Funk and Amen breakbeat drums replace the four-on-the-floor kick"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Breakbeat"]
+
+[[node]]
+id = "big_beat"
+name = "Big Beat"
+parent = "breakbeat"
+level = "subgenre"
+bpm = { min = 110, max = 135 }
+feel = "breakbeat"
+sets_apart = "Rock-sized distorted breaks, funk samples and acid riffs; heavier than nu-skool breaks"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Big_beat"]
+
+[[node]]
+id = "breakbeat_hardcore"
+name = "Breakbeat Hardcore"
+parent = "breakbeat"
+level = "subgenre"
+bpm = { min = 135, max = 150 }
+feel = "breakbeat"
+sets_apart = "Early 90s rave with piano stabs, pitched vocals and fast breaks; origin of jungle"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Breakbeat_hardcore"]
+
+[[node]]
+id = "electro_swing"
+name = "Electro Swing"
+parent = "electronic"
+level = "genre"
+bpm = { min = 100, max = 130 }
+feel = "swung"
+sets_apart = "Vintage swing and jazz samples or live horns on house beats"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Electro_swing"]
+
+[[node]]
+id = "hard_dance"
+name = "Hard Dance"
+parent = "electronic"
+level = "genre"
+bpm = { min = 140, max = 230 }
+feel = "four-on-the-floor"
+sets_apart = "Fast distorted kicks and aggressive synths; faster and harsher than techno"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Hard_dance"]
+
+[[node]]
+id = "hardstyle"
+name = "Hardstyle"
+parent = "hard_dance"
+level = "genre"
+bpm = { min = 150, max = 160 }
+feel = "four-on-the-floor"
+sets_apart = "Reverse-bass kick with distorted screech leads; slower than hardcore"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Hardstyle"]
+
+[[node]]
+id = "euphoric_hardstyle"
+name = "Euphoric Hardstyle"
+parent = "hardstyle"
+level = "subgenre"
+bpm = { min = 150, max = 160 }
+feel = "four-on-the-floor"
+sets_apart = "Trance-like uplifting leads over a hardstyle kick; brighter than rawstyle"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Hardstyle"]
+
+[[node]]
+id = "gabber"
+name = "Gabber"
+parent = "hard_dance"
+level = "subgenre"
+bpm = { min = 160, max = 200 }
+feel = "four-on-the-floor"
+sets_apart = "Distorted overdriven kick drum, fast and harsh; slower than speedcore"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Gabber"]
+
+[[node]]
+id = "happy_hardcore"
+name = "Happy Hardcore"
+parent = "hard_dance"
+level = "subgenre"
+bpm = { min = 165, max = 180 }
+feel = "four-on-the-floor"
+sets_apart = "Fast kick with sugary piano riffs and pitched vocals; more cheerful than gabber"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Happy_hardcore"]
+
+[[node]]
+id = "synthwave"
+name = "Synthwave"
+parent = "electronic"
+level = "genre"
+bpm = { min = 80, max = 118 }
+feel = "straight"
+sets_apart = "80s synths, gated reverb drums and arpeggios as nostalgic soundtrack"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Synthwave"]
+
+[[node]]
+id = "outrun"
+name = "Outrun"
+parent = "synthwave"
+level = "subgenre"
+bpm = { min = 90, max = 118 }
+feel = "straight"
+sets_apart = "Driving 80s action-movie sound with bright saw leads; brighter than darksynth. Many sources treat retrowave and outrun as synonyms"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Synthwave"]
+
+[[node]]
+id = "darksynth"
+name = "Darksynth"
+parent = "synthwave"
+level = "subgenre"
+bpm = { min = 100, max = 140 }
+feel = "straight"
+sets_apart = "Dark distorted horror-film synths and heavy bass; darker than outrun"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Darksynth"]
+
+[[node]]
+id = "vaporwave"
+name = "Vaporwave"
+parent = "electronic"
+level = "genre"
+bpm = { min = 60, max = 100 }
+feel = "straight"
+sets_apart = "Slowed, chopped and pitched 80s pop and muzak with heavy reverb"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Vaporwave"]
+
+[[node]]
+id = "future_funk"
+name = "Future Funk"
+parent = "vaporwave"
+level = "subgenre"
+bpm = { min = 110, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Sped-up disco and city pop samples with sidechain; livelier than vaporwave (sources disagree on parent: vaporwave or nu-disco)"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Future_funk"]
+
+[[node]]
+id = "downtempo"
+name = "Downtempo"
+parent = "electronic"
+level = "genre"
+bpm = { min = 70, max = 110 }
+feel = "straight"
+sets_apart = "Slow electronic groove and mellow texture for chilling; less danceable than house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Downtempo"]
+
+[[node]]
+id = "trip_hop"
+name = "Trip Hop"
+parent = "downtempo"
+level = "subgenre"
+bpm = { min = 70, max = 100 }
+feel = "half-time"
+sets_apart = "Dark dusty slow breaks, vinyl crackle and moody vocals; darker than chillout"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trip_hop"]
+
+[[node]]
+id = "chillout"
+name = "Chillout"
+parent = "downtempo"
+level = "subgenre"
+bpm = { min = 80, max = 110 }
+feel = "straight"
+sets_apart = "Soft pads, plain beats and beach mood; lighter than trip hop"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chill-out_music"]
+
+[[node]]
+id = "chillwave"
+name = "Chillwave"
+parent = "downtempo"
+level = "subgenre"
+bpm = { min = 80, max = 110 }
+feel = "straight"
+sets_apart = "Hazy, washed lo-fi synths with reverb and nostalgia; hazier than chillout"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chillwave"]
+
+[[node]]
+id = "electro"
+name = "Electro"
+parent = "electronic"
+level = "genre"
+bpm = { min = 110, max = 135 }
+feel = "syncopated"
+sets_apart = "Syncopated 808 drums with vocoder and robotic sounds; funkier than techno"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Electro_(music)"]
+
+[[node]]
+id = "eurodance"
+name = "Eurodance"
+parent = "electronic"
+level = "genre"
+bpm = { min = 120, max = 150 }
+feel = "four-on-the-floor"
+sets_apart = "90s dance pop with rap verse and sung chorus; poppier than house"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Eurodance"]
+
+[[node]]
+id = "glitch"
+name = "Glitch"
+parent = "electronic"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "mixed"
+sets_apart = "Digital errors as rhythm and texture"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Glitch_(music)"]
+
+[[node]]
+id = "breakcore"
+name = "Breakcore"
+parent = "electronic"
+level = "subgenre"
+bpm = { min = 160, max = 300 }
+feel = "breakbeat"
+sets_apart = "Hyper-fast chopped Amen with noise; busier than jungle"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Breakcore"]
+
+[[node]]
+id = "chiptune"
+name = "Chiptune"
+parent = "electronic"
+level = "genre"
+bpm = { min = 90, max = 170 }
+feel = "straight"
+sets_apart = "Sound-chip waves with fast arpeggios; thin 8-bit timbre"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chiptune"]
+
+[[node]]
+id = "jersey_club"
+name = "Jersey Club"
+parent = "electronic"
+level = "subgenre"
+bpm = { min = 130, max = 140 }
+feel = "syncopated"
+sets_apart = "Bed-squeak kick pattern with vocal chops; bouncier than Baltimore club"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Jersey_club"]
+
+[[node]]
+id = "footwork"
+name = "Footwork and Juke"
+parent = "electronic"
+level = "subgenre"
+bpm = { min = 155, max = 165 }
+feel = "syncopated"
+sets_apart = "Fast triplet-feel Chicago drums with chopped vocals and sub"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Juke_(music)"]
+
+[[node]]
+id = "nu_disco"
+name = "Nu-Disco"
+parent = "disco"
+level = "subgenre"
+bpm = { min = 110, max = 125 }
+feel = "four-on-the-floor"
+sets_apart = "Modern disco revival with filtered sample loops and live bass; more electronic than disco"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Nu-disco"]
+
+[[node]]
+id = "hip_hop"
+name = "Hip-Hop"
+parent = ""
+level = "family"
+sets_apart = "Rap vocals or beat-led music built on sampled or programmed drums and bass; born in the Bronx in the 1970s"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Hip_hop_music", "https://musicmap.info/"]
+
+[[node]]
+id = "boom_bap"
+name = "Boom Bap"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 85, max = 96 }
+feel = "swung"
+sets_apart = "Hard kick and snare on sampled breaks with chopped soul loops; grittier than lo-fi hip-hop"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Boom_bap"]
+
+[[node]]
+id = "old_school_hip_hop"
+name = "Old-School Hip-Hop"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 95, max = 125 }
+feel = "funk"
+sets_apart = "Breakbeat and drum-machine funk with simple party rhymes; lighter than boom bap"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Old-school_hip_hop"]
+
+[[node]]
+id = "g_funk"
+name = "G-Funk"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 85, max = 100 }
+feel = "swung"
+sets_apart = "Slow P-funk synth whine, deep bass and sung hooks; mellower than gangsta rap"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/G-funk"]
+
+[[node]]
+id = "gangsta_rap"
+name = "Gangsta Rap"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 85, max = 100 }
+feel = "swung"
+sets_apart = "Street-narrative rhymes over hard West and East coast beats; lyrics are core"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Gangsta_rap"]
+
+[[node]]
+id = "jazz_rap"
+name = "Jazz Rap"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 85, max = 100 }
+feel = "swung"
+sets_apart = "Live-style jazz chords, upright bass and rap; more jazz than boom bap"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Jazz_rap"]
+
+[[node]]
+id = "instrumental_hip_hop"
+name = "Instrumental Hip-Hop"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 75, max = 100 }
+feel = "swung"
+sets_apart = "Rap-less beat tapes with sampled loops; drums more forward than lo-fi"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Instrumental_hip_hop"]
+
+[[node]]
+id = "lofi_hip_hop"
+name = "Lo-fi Hip-Hop"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 60, max = 90 }
+feel = "swung"
+sets_apart = "Dusty jazz-chord loops, vinyl crackle, laid-back swung drums; softer and more repetitive than boom bap"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Lo-fi_music"]
+
+[[node]]
+id = "chillhop"
+name = "Chillhop"
+parent = "lofi_hip_hop"
+level = "subgenre"
+bpm = { min = 70, max = 95 }
+feel = "swung"
+sets_apart = "Clean, warm jazz and soul loops with live-feel instruments; cleaner than lo-fi"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chillhop"]
+
+[[node]]
+id = "cloud_rap"
+name = "Cloud Rap"
+parent = "hip_hop"
+level = "subgenre"
+bpm = { min = 60, max = 90 }
+feel = "half-time"
+sets_apart = "Hazy dreamy atmospheric beats with sleepy vocals; spacier than trap"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Cloud_rap"]
+
+[[node]]
+id = "trap"
+name = "Trap (Hip-Hop)"
+parent = "hip_hop"
+level = "genre"
+bpm = { min = 130, max = 170 }
+feel = "half-time"
+sets_apart = "808 bass, rolling hi-hats with triplets and sparse dark melody"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trap_music", "https://genreexplorer.futureproofmusicschool.com/genre/trap"]
+
+[[node]]
+id = "melodic_trap"
+name = "Melodic Trap"
+parent = "trap"
+level = "subgenre"
+bpm = { min = 130, max = 150 }
+feel = "half-time"
+sets_apart = "Sung-style melodic hooks, pads and trap drums; softer than hard trap"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trap_music"]
+
+[[node]]
+id = "rage_rap"
+name = "Rage"
+parent = "trap"
+level = "subgenre"
+bpm = { min = 140, max = 170 }
+feel = "half-time"
+sets_apart = "Distorted synth leads and hard 808s with ad-libs; more distorted than melodic trap"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Rage_(music_genre)"]
+
+[[node]]
+id = "drill"
+name = "Drill"
+parent = "hip_hop"
+level = "genre"
+bpm = { min = 130, max = 150 }
+feel = "half-time"
+sets_apart = "Dark sliding 808 and sparse triplet hi-hat; colder than trap"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Drill_music"]
+
+[[node]]
+id = "chicago_drill"
+name = "Chicago Drill"
+parent = "drill"
+level = "subgenre"
+bpm = { min = 130, max = 150 }
+feel = "half-time"
+sets_apart = "The original dark drill with thick sliding bass"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Drill_music"]
+
+[[node]]
+id = "uk_drill"
+name = "UK Drill"
+parent = "drill"
+level = "subgenre"
+bpm = { min = 138, max = 145 }
+feel = "half-time"
+sets_apart = "Sliding 808 with skippy snare and cold strings; skippier than Chicago drill"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/UK_drill"]
+
+[[node]]
+id = "southern_hip_hop"
+name = "Southern Hip-Hop"
+parent = "hip_hop"
+level = "genre"
+bpm = { min = 70, max = 150 }
+feel = "mixed"
+sets_apart = "Bass-heavy beats from the American South"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Southern_hip_hop"]
+
+[[node]]
+id = "crunk"
+name = "Crunk"
+parent = "southern_hip_hop"
+level = "subgenre"
+bpm = { min = 70, max = 80 }
+feel = "half-time"
+sets_apart = "Shouted chants, big synth stabs and 808s; party; Southern"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Crunk"]
+
+[[node]]
+id = "chopped_and_screwed"
+name = "Chopped and Screwed"
+parent = "southern_hip_hop"
+level = "subgenre"
+bpm = { min = 55, max = 75 }
+feel = "half-time"
+sets_apart = "Slowed, pitched down, DJ-scratch edits; woozy"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Chopped_and_screwed"]
+
+[[node]]
+id = "memphis_rap"
+name = "Memphis Rap"
+parent = "southern_hip_hop"
+level = "subgenre"
+bpm = { min = 65, max = 75 }
+feel = "half-time"
+sets_apart = "Lo-fi dark horror beats, 808 cowbells; origin of phonk"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Memphis_rap"]
+
+[[node]]
+id = "phonk"
+name = "Phonk"
+parent = "hip_hop"
+level = "genre"
+bpm = { min = 120, max = 150 }
+feel = "half-time"
+sets_apart = "Memphis rap samples, cowbell and distorted 808 as instrumental"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Phonk"]
+
+[[node]]
+id = "drift_phonk"
+name = "Drift Phonk"
+parent = "phonk"
+level = "subgenre"
+bpm = { min = 130, max = 160 }
+feel = "half-time"
+sets_apart = "Fast aggressive cowbell melodies, heavy distortion; used for car edits; harder than Memphis phonk"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Phonk"]
+
+[[node]]
+id = "pop"
+name = "Pop"
+parent = ""
+level = "family"
+sets_apart = "Mainstream song-centred music with strong hooks and a vocal lead"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Pop_music", "https://musicmap.info/"]
+
+[[node]]
+id = "synthpop"
+name = "Synthpop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 100, max = 130 }
+feel = "straight"
+sets_apart = "Synths as lead instrument with a clear verse-chorus; 80s heritage"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Synth-pop"]
+
+[[node]]
+id = "dance_pop"
+name = "Dance-Pop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 110, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Pop songs built for the club; four-on-the-floor kick"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Dance-pop"]
+
+[[node]]
+id = "indie_pop"
+name = "Indie Pop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 100, max = 135 }
+feel = "straight"
+sets_apart = "Jangly guitar, light synth and shy vocals; lower budget than mainstream"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Indie_pop"]
+
+[[node]]
+id = "bedroom_pop"
+name = "Bedroom Pop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 80, max = 120 }
+feel = "straight"
+sets_apart = "DIY lo-fi home-recorded dreamy pop"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Bedroom_pop"]
+
+[[node]]
+id = "hyperpop"
+name = "Hyperpop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 140, max = 180 }
+feel = "mixed"
+sets_apart = "Extreme pitched vocals, distorted bass and glitchy maximalism"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Hyperpop"]
+
+[[node]]
+id = "singer_songwriter"
+name = "Singer-Songwriter"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 60, max = 120 }
+feel = "straight"
+sets_apart = "Voice and guitar or piano with personal lyrics"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Singer-songwriter"]
+
+[[node]]
+id = "acoustic_pop"
+name = "Acoustic Pop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 80, max = 120 }
+feel = "straight"
+sets_apart = "Strummed guitar, handclaps and warm vocals; gentler than indie pop"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Acoustic_music"]
+
+[[node]]
+id = "traditional_pop"
+name = "Traditional Pop"
+parent = "pop"
+level = "subgenre"
+bpm = { min = 60, max = 140 }
+feel = "swung"
+sets_apart = "Standards sung with big band or orchestra, pre-rock"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Traditional_pop"]
+
+[[node]]
+id = "rock"
+name = "Rock"
+parent = ""
+level = "family"
+sets_apart = "Guitar, bass and drum kit with backbeat, from rock and roll to modern bands"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Rock_music", "https://musicmap.info/"]
+
+[[node]]
+id = "rockabilly"
+name = "Rockabilly"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 130, max = 190 }
+feel = "shuffle"
+sets_apart = "Slap bass and twangy guitar"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Rockabilly"]
+
+[[node]]
+id = "surf_rock"
+name = "Surf Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 140, max = 180 }
+feel = "straight"
+sets_apart = "Reverb-drenched guitar with fast tremolo picking"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Surf_music"]
+
+[[node]]
+id = "garage_rock"
+name = "Garage Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 110, max = 160 }
+feel = "straight"
+sets_apart = "Raw loud 3-chord rock; rougher than classic rock"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Garage_rock"]
+
+[[node]]
+id = "classic_rock"
+name = "Classic Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 90, max = 150 }
+feel = "backbeat"
+sets_apart = "Riff-led 60s-70s guitar rock"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Classic_rock"]
+
+[[node]]
+id = "hard_rock"
+name = "Hard Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 100, max = 160 }
+feel = "backbeat"
+sets_apart = "Heavy distorted riff, loud drums and screaming vocals"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Hard_rock"]
+
+[[node]]
+id = "psychedelic_rock"
+name = "Psychedelic Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "mixed"
+sets_apart = "Phase, fuzz, sitar-like drones and long jams"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Psychedelic_rock"]
+
+[[node]]
+id = "progressive_rock"
+name = "Progressive Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 60, max = 160 }
+feel = "mixed"
+sets_apart = "Long suites, odd meters and virtuoso synth"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Progressive_rock"]
+
+[[node]]
+id = "yacht_rock"
+name = "Yacht Rock"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 80, max = 115 }
+feel = "backbeat"
+sets_apart = "Silky 70s-80s West Coast jazz chords and polished grooves"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Yacht_rock"]
+
+[[node]]
+id = "punk"
+name = "Punk"
+parent = "rock"
+level = "genre"
+bpm = { min = 150, max = 220 }
+feel = "double-time"
+sets_apart = "Fast three-chord, raw and short songs"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Punk_rock"]
+
+[[node]]
+id = "hardcore_punk"
+name = "Hardcore Punk"
+parent = "punk"
+level = "subgenre"
+bpm = { min = 180, max = 250 }
+feel = "double-time"
+sets_apart = "Faster, shouted and harsher than punk"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Hardcore_punk"]
+
+[[node]]
+id = "pop_punk"
+name = "Pop Punk"
+parent = "punk"
+level = "subgenre"
+bpm = { min = 150, max = 200 }
+feel = "double-time"
+sets_apart = "Punk speed with melodic sing-along hooks; cleaner than hardcore"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Pop_punk"]
+
+[[node]]
+id = "post_punk"
+name = "Post-Punk"
+parent = "rock"
+level = "subgenre"
+bpm = { min = 100, max = 160 }
+feel = "straight"
+sets_apart = "Angular bass-driven, cold, gloomy; art-minded"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Post-punk"]
+
+[[node]]
+id = "alternative_rock"
+name = "Alternative Rock"
+parent = "rock"
+level = "genre"
+bpm = { min = 90, max = 150 }
+feel = "backbeat"
+sets_apart = "Umbrella for 80s-90s indie and non-mainstream rock"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Alternative_rock"]
+
+[[node]]
+id = "grunge"
+name = "Grunge"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 80, max = 150 }
+feel = "backbeat"
+sets_apart = "Sludgy distorted guitar with quiet-loud dynamics"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Grunge"]
+
+[[node]]
+id = "indie_rock"
+name = "Indie Rock"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 100, max = 150 }
+feel = "backbeat"
+sets_apart = "Jangly or lo-fi guitar with independent feel"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Indie_rock"]
+
+[[node]]
+id = "britpop"
+name = "Britpop"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 100, max = 140 }
+feel = "backbeat"
+sets_apart = "Catchy guitar anthems with British accent"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Britpop"]
+
+[[node]]
+id = "shoegaze"
+name = "Shoegaze"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "straight"
+sets_apart = "Wall of reverb and pedal guitar, buried vocals"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Shoegaze"]
+
+[[node]]
+id = "post_rock"
+name = "Post-Rock"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 70, max = 150 }
+feel = "mixed"
+sets_apart = "Long instrumental crescendos with guitar textures"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Post-rock"]
+
+[[node]]
+id = "emo"
+name = "Emo"
+parent = "alternative_rock"
+level = "subgenre"
+bpm = { min = 100, max = 190 }
+feel = "backbeat"
+sets_apart = "Confessional lyrics and dynamic guitar"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Emo"]
+
+[[node]]
+id = "metal"
+name = "Metal"
+parent = ""
+level = "family"
+sets_apart = "Heavy distorted guitar riffs, powerful drums and aggressive or operatic vocals"
+background_music_demand = "low"
+sources = ["https://en.wikipedia.org/wiki/Heavy_metal_music", "https://musicmap.info/"]
+
+[[node]]
+id = "heavy_metal"
+name = "Heavy Metal"
+parent = "metal"
+level = "genre"
+bpm = { min = 90, max = 160 }
+feel = "backbeat"
+sets_apart = "The original: power chords, galloping riffs and high wailing vocals"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Heavy_metal_music"]
+
+[[node]]
+id = "thrash_metal"
+name = "Thrash Metal"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 150, max = 230 }
+feel = "double-time"
+sets_apart = "Fast, palm-muted, aggressive riffs; harsher than speed metal"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Thrash_metal"]
+
+[[node]]
+id = "death_metal"
+name = "Death Metal"
+parent = "metal"
+level = "genre"
+bpm = { min = 120, max = 250 }
+feel = "double-time"
+sets_apart = "Growled vocals, blast beats and downtuned riffs"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Death_metal"]
+
+[[node]]
+id = "melodic_death_metal"
+name = "Melodic Death Metal"
+parent = "death_metal"
+level = "subgenre"
+bpm = { min = 130, max = 200 }
+feel = "double-time"
+sets_apart = "Harmonised guitar leads over growls; more melodic than brutal death metal"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Melodic_death_metal"]
+
+[[node]]
+id = "black_metal"
+name = "Black Metal"
+parent = "metal"
+level = "genre"
+bpm = { min = 120, max = 220 }
+feel = "double-time"
+sets_apart = "Tremolo-picked cold riffs, blast beats and shrieks"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Black_metal"]
+
+[[node]]
+id = "atmospheric_black_metal"
+name = "Atmospheric Black Metal"
+parent = "black_metal"
+level = "subgenre"
+bpm = { min = 90, max = 170 }
+feel = "double-time"
+sets_apart = "Synth washes and long songs; more ambient than raw black metal"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Atmospheric_black_metal"]
+
+[[node]]
+id = "doom_metal"
+name = "Doom Metal"
+parent = "metal"
+level = "genre"
+bpm = { min = 40, max = 100 }
+feel = "slow"
+sets_apart = "Very slow, heavy down-tuned riffs and grim mood"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Doom_metal"]
+
+[[node]]
+id = "power_metal"
+name = "Power Metal"
+parent = "metal"
+level = "genre"
+bpm = { min = 140, max = 200 }
+feel = "double-time"
+sets_apart = "Fast, soaring, fantasy-themed with high clean vocals"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Power_metal"]
+
+[[node]]
+id = "symphonic_metal"
+name = "Symphonic Metal"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 100, max = 170 }
+feel = "backbeat"
+sets_apart = "Orchestra and operatic soprano with metal band"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Symphonic_metal"]
+
+[[node]]
+id = "progressive_metal"
+name = "Progressive Metal"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 80, max = 200 }
+feel = "mixed"
+sets_apart = "Long odd-meter metal, virtuoso"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Progressive_metal"]
+
+[[node]]
+id = "djent"
+name = "Djent"
+parent = "progressive_metal"
+level = "subgenre"
+bpm = { min = 100, max = 170 }
+feel = "syncopated"
+sets_apart = "Palm-muted polyrhythmic low-string chugs; tight and clean"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Djent"]
+
+[[node]]
+id = "folk_metal"
+name = "Folk Metal"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 100, max = 180 }
+feel = "backbeat"
+sets_apart = "Folk instruments like flute and fiddle with metal"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Folk_metal"]
+
+[[node]]
+id = "nu_metal"
+name = "Nu Metal"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "backbeat"
+sets_apart = "Downtuned groove riffs, DJ scratches, rap-rock"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Nu_metal"]
+
+[[node]]
+id = "metalcore"
+name = "Metalcore"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 100, max = 200 }
+feel = "backbeat"
+sets_apart = "Metal riffs with hardcore breakdowns and clean choruses"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Metalcore"]
+
+[[node]]
+id = "grindcore"
+name = "Grindcore"
+parent = "metal"
+level = "subgenre"
+bpm = { min = 180, max = 300 }
+feel = "double-time"
+sets_apart = "Very short, very fast, noisy"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Grindcore"]
+
+[[node]]
+id = "jazz"
+name = "Jazz"
+parent = ""
+level = "family"
+sets_apart = "Improvisation, swing and extended harmony from New Orleans onward"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Jazz", "https://musicmap.info/"]
+
+[[node]]
+id = "dixieland"
+name = "Dixieland"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 100, max = 200 }
+feel = "swung"
+sets_apart = "New Orleans collective improvisation with trumpet, clarinet and trombone"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Dixieland"]
+
+[[node]]
+id = "swing_jazz"
+name = "Swing"
+parent = "jazz"
+level = "genre"
+bpm = { min = 100, max = 220 }
+feel = "swung"
+sets_apart = "Danceable 1930s big-band swing"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Swing_music"]
+
+[[node]]
+id = "bebop"
+name = "Bebop"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 180, max = 300 }
+feel = "swung"
+sets_apart = "Fast, complex, virtuosic small-group improvisation"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Bebop"]
+
+[[node]]
+id = "cool_jazz"
+name = "Cool Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 80, max = 160 }
+feel = "swung"
+sets_apart = "Relaxed, light-toned, restrained after bebop"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Cool_jazz"]
+
+[[node]]
+id = "free_jazz"
+name = "Free Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 60, max = 250 }
+feel = "free"
+sets_apart = "Free of fixed chords and rhythm"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Free_jazz"]
+
+[[node]]
+id = "jazz_fusion"
+name = "Jazz Fusion"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 90, max = 180 }
+feel = "mixed"
+sets_apart = "Jazz with rock electric instruments and odd meters"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Jazz_fusion"]
+
+[[node]]
+id = "smooth_jazz"
+name = "Smooth Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 70, max = 120 }
+feel = "straight"
+sets_apart = "Polished easy-listening jazz with soft sax"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Smooth_jazz"]
+
+[[node]]
+id = "nu_jazz"
+name = "Nu Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 90, max = 125 }
+feel = "swung"
+sets_apart = "Jazz with electronic grooves; more jazz than chillout"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Nu_jazz"]
+
+[[node]]
+id = "latin_jazz"
+name = "Latin Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 100, max = 220 }
+feel = "clave"
+sets_apart = "Jazz with Afro-Cuban clave rhythms"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Latin_jazz"]
+
+[[node]]
+id = "gypsy_jazz"
+name = "Gypsy Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 120, max = 240 }
+feel = "swung"
+sets_apart = "Fast acoustic guitar with la pompe rhythm"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Gypsy_jazz"]
+
+[[node]]
+id = "coffee_shop_jazz"
+name = "Coffee Shop Jazz"
+parent = "jazz"
+level = "subgenre"
+bpm = { min = 70, max = 110 }
+feel = "swung"
+sets_apart = "Soft piano trio and brushed drums as ambience; calmer than cool jazz"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Cool_jazz"]
+
+[[node]]
+id = "blues"
+name = "Blues"
+parent = ""
+level = "family"
+sets_apart = "12-bar form, blue notes and call-and-response"
+background_music_demand = "low"
+sources = ["https://en.wikipedia.org/wiki/Blues", "https://musicmap.info/"]
+
+[[node]]
+id = "delta_blues"
+name = "Delta Blues"
+parent = "blues"
+level = "subgenre"
+bpm = { min = 60, max = 120 }
+feel = "shuffle"
+sets_apart = "Solo acoustic slide guitar and rough voice"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Delta_blues"]
+
+[[node]]
+id = "chicago_blues"
+name = "Chicago Blues"
+parent = "blues"
+level = "subgenre"
+bpm = { min = 70, max = 140 }
+feel = "shuffle"
+sets_apart = "Amplified band with harmonica and electric guitar"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Chicago_blues"]
+
+[[node]]
+id = "texas_blues"
+name = "Texas Blues"
+parent = "blues"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "shuffle"
+sets_apart = "Single-note guitar lines with swing"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Texas_blues"]
+
+[[node]]
+id = "rnb_soul_funk"
+name = "R&B, Soul and Funk"
+parent = ""
+level = "family"
+sets_apart = "Black American grooves with gospel-derived vocals: R&B, soul, funk, disco"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Rhythm_and_blues", "https://musicmap.info/"]
+
+[[node]]
+id = "rhythm_and_blues"
+name = "Rhythm and Blues"
+parent = "rnb_soul_funk"
+level = "subgenre"
+bpm = { min = 70, max = 150 }
+feel = "shuffle"
+sets_apart = "1940s-50s jump-blues-based band music"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Rhythm_and_blues"]
+
+[[node]]
+id = "funk"
+name = "Funk"
+parent = "rnb_soul_funk"
+level = "genre"
+bpm = { min = 90, max = 130 }
+feel = "syncopated"
+sets_apart = "One-chord syncopated groove with slap bass"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Funk"]
+
+[[node]]
+id = "boogie"
+name = "Boogie"
+parent = "funk"
+level = "subgenre"
+bpm = { min = 100, max = 125 }
+feel = "syncopated"
+sets_apart = "Slick 80s synth bass funk-disco"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Boogie_(genre)"]
+
+[[node]]
+id = "disco"
+name = "Disco"
+parent = "rnb_soul_funk"
+level = "genre"
+bpm = { min = 100, max = 130 }
+feel = "four-on-the-floor"
+sets_apart = "Four-on-the-floor kick, strings, octave bass and open hat"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Disco"]
+
+[[node]]
+id = "neo_soul"
+name = "Neo-Soul"
+parent = "rnb_soul_funk"
+level = "subgenre"
+bpm = { min = 60, max = 100 }
+feel = "swung"
+sets_apart = "Warm jazz chords and live-feel drums, introspective"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Neo_soul"]
+
+[[node]]
+id = "contemporary_rnb"
+name = "Contemporary R&B"
+parent = "rnb_soul_funk"
+level = "subgenre"
+bpm = { min = 60, max = 110 }
+feel = "half-time"
+sets_apart = "Smooth melismatic vocals with drum-machine grooves"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Contemporary_R%26B"]
+
+[[node]]
+id = "country_folk"
+name = "Country and Folk"
+parent = ""
+level = "family"
+sets_apart = "Acoustic roots music: country, bluegrass, folk, Americana"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Country_music", "https://musicmap.info/"]
+
+[[node]]
+id = "country"
+name = "Country"
+parent = "country_folk"
+level = "genre"
+bpm = { min = 70, max = 160 }
+feel = "backbeat"
+sets_apart = "Twangy guitar, steel guitar, fiddle and story lyrics"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Country_music"]
+
+[[node]]
+id = "honky_tonk"
+name = "Honky Tonk"
+parent = "country"
+level = "subgenre"
+bpm = { min = 100, max = 160 }
+feel = "shuffle"
+sets_apart = "Bar-room piano and steel guitar, shuffle"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Honky-tonk"]
+
+[[node]]
+id = "outlaw_country"
+name = "Outlaw Country"
+parent = "country"
+level = "subgenre"
+bpm = { min = 90, max = 140 }
+feel = "backbeat"
+sets_apart = "Rough, rock-influenced, non-Nashville"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Outlaw_country"]
+
+[[node]]
+id = "bluegrass"
+name = "Bluegrass"
+parent = "country"
+level = "subgenre"
+bpm = { min = 110, max = 190 }
+feel = "fast"
+sets_apart = "Banjo, mandolin and fiddle; fast acoustic virtuosity"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Bluegrass_music"]
+
+[[node]]
+id = "cowboy_western"
+name = "Cowboy and Western"
+parent = "country"
+level = "subgenre"
+bpm = { min = 60, max = 120 }
+feel = "gallop"
+sets_apart = "Whistling, lonely guitar, campfire songs"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Western_music_(North_America)"]
+
+[[node]]
+id = "folk"
+name = "Folk"
+parent = "country_folk"
+level = "genre"
+bpm = { min = 60, max = 140 }
+feel = "straight"
+sets_apart = "Acoustic instruments, simple tunes and storytelling"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Folk_music"]
+
+[[node]]
+id = "indie_folk"
+name = "Indie Folk"
+parent = "folk"
+level = "subgenre"
+bpm = { min = 70, max = 130 }
+feel = "straight"
+sets_apart = "Intimate guitar/banjo and layered harmony"
+background_music_demand = "high"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Indie_folk"]
+
+[[node]]
+id = "stomp_and_holler"
+name = "Stomp and Holler"
+parent = "indie_folk"
+level = "subgenre"
+bpm = { min = 110, max = 140 }
+feel = "backbeat"
+sets_apart = "Foot-stomp, claps and shouted gang vocals; popular for vlogs"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Indie_folk"]
+
+[[node]]
+id = "sea_shanty"
+name = "Sea Shanty"
+parent = "folk"
+level = "subgenre"
+bpm = { min = 80, max = 130 }
+feel = "work-song"
+sets_apart = "Work-song call-and-response for sailors"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Sea_shanty"]
+
+[[node]]
+id = "latin"
+name = "Latin"
+parent = ""
+level = "family"
+sets_apart = "Spanish- and Portuguese-language dance and song from Cuba, Mexico, Colombia and beyond"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Latin_music", "https://musicmap.info/"]
+
+[[node]]
+id = "salsa"
+name = "Salsa"
+parent = "latin"
+level = "genre"
+bpm = { min = 160, max = 220 }
+feel = "clave"
+sets_apart = "Son-clave, brass, piano montuno and congas"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Salsa_music"]
+
+[[node]]
+id = "bachata"
+name = "Bachata"
+parent = "latin"
+level = "subgenre"
+bpm = { min = 110, max = 140 }
+feel = "syncopated"
+sets_apart = "Dominican arpeggiated guitar and bongos"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Bachata_(music)"]
+
+[[node]]
+id = "cumbia"
+name = "Cumbia"
+parent = "latin"
+level = "genre"
+bpm = { min = 80, max = 110 }
+feel = "syncopated"
+sets_apart = "Colombian lilt with gaita and drums"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Cumbia"]
+
+[[node]]
+id = "reggaeton"
+name = "Reggaeton"
+parent = "latin"
+level = "genre"
+bpm = { min = 85, max = 100 }
+feel = "dembow"
+sets_apart = "Dembow beat, sung/rapped vocals; Puerto Rico (sources split between Latin and Caribbean)"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Reggaeton"]
+
+[[node]]
+id = "latin_trap"
+name = "Latin Trap"
+parent = "latin"
+level = "subgenre"
+bpm = { min = 130, max = 150 }
+feel = "half-time"
+sets_apart = "Spanish rap over trap beats"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Latin_trap"]
+
+[[node]]
+id = "latin_pop"
+name = "Latin Pop"
+parent = "latin"
+level = "subgenre"
+bpm = { min = 90, max = 130 }
+feel = "straight"
+sets_apart = "Spanish-language pop"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Latin_pop"]
+
+[[node]]
+id = "tango"
+name = "Tango"
+parent = "latin"
+level = "genre"
+bpm = { min = 110, max = 135 }
+feel = "march"
+sets_apart = "Argentine bandoneon, strings, dramatic"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Tango_music"]
+
+[[node]]
+id = "mariachi"
+name = "Mariachi"
+parent = "latin"
+level = "subgenre"
+bpm = { min = 90, max = 160 }
+feel = "waltz"
+sets_apart = "Trumpets, violins, guitarrón"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Mariachi"]
+
+[[node]]
+id = "corridos_tumbados"
+name = "Corridos Tumbados"
+parent = "latin"
+level = "subgenre"
+bpm = { min = 80, max = 110 }
+feel = "straight"
+sets_apart = "Mexican trap-meets-acoustic corrido"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Corridos_tumbados"]
+
+[[node]]
+id = "brazilian"
+name = "Brazilian"
+parent = ""
+level = "family"
+sets_apart = "Music from Brazil"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Brazil", "https://musicmap.info/"]
+
+[[node]]
+id = "samba"
+name = "Samba"
+parent = "brazilian"
+level = "genre"
+bpm = { min = 90, max = 130 }
+feel = "syncopated"
+sets_apart = "2/4 surdo bass, tamborim, cavaquinho; Rio"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Samba"]
+
+[[node]]
+id = "bossa_nova"
+name = "Bossa Nova"
+parent = "samba"
+level = "subgenre"
+bpm = { min = 110, max = 140 }
+feel = "straight"
+sets_apart = "Soft nylon-guitar syncopation, jazz harmony; softer and sparser than samba"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Bossa_nova"]
+
+[[node]]
+id = "baile_funk"
+name = "Baile Funk"
+parent = "brazilian"
+level = "subgenre"
+bpm = { min = 125, max = 135 }
+feel = "syncopated"
+sets_apart = "Tamborzao drum pattern, Rio favela party"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Funk_carioca"]
+
+[[node]]
+id = "funk_automotivo"
+name = "Funk Automotivo"
+parent = "baile_funk"
+level = "subgenre"
+bpm = { min = 130, max = 150 }
+feel = "syncopated"
+sets_apart = "Fast, distorted car-sound funk, phonk-linked"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Funk_carioca"]
+
+[[node]]
+id = "african"
+name = "African"
+parent = ""
+level = "family"
+sets_apart = "Popular and traditional music from Africa"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Africa", "https://musicmap.info/"]
+
+[[node]]
+id = "afrobeat"
+name = "Afrobeat"
+parent = "african"
+level = "subgenre"
+bpm = { min = 100, max = 130 }
+feel = "polyrhythmic"
+sets_apart = "Fela Kuti-style long jams: horns, polyrhythm, funk bass"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Afrobeat"]
+
+[[node]]
+id = "afrobeats"
+name = "Afrobeats"
+parent = "african"
+level = "genre"
+bpm = { min = 95, max = 115 }
+feel = "syncopated"
+sets_apart = "Modern West African pop with dancehall-like bounce; softer than afrobeat"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Afrobeats"]
+
+[[node]]
+id = "amapiano"
+name = "Amapiano"
+parent = "african"
+level = "genre"
+bpm = { min = 108, max = 115 }
+feel = "syncopated"
+sets_apart = "South African house: log-drum bass and piano chords; slower than house"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Amapiano"]
+
+[[node]]
+id = "gqom"
+name = "Gqom"
+parent = "african"
+level = "subgenre"
+bpm = { min = 120, max = 130 }
+feel = "stripped"
+sets_apart = "Durban minimal dark percussive house, no melody"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Gqom"]
+
+[[node]]
+id = "desert_blues"
+name = "Desert Blues"
+parent = "african"
+level = "subgenre"
+bpm = { min = 80, max = 130 }
+feel = "groove"
+sets_apart = "Tuareg trance guitar"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Desert_blues"]
+
+[[node]]
+id = "west_african_drumming"
+name = "West African Drumming"
+parent = "african"
+level = "subgenre"
+bpm = { min = 90, max = 150 }
+feel = "polyrhythmic"
+sets_apart = "Djembe and dunun polyrhythm"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Djembe"]
+
+[[node]]
+id = "caribbean"
+name = "Caribbean"
+parent = ""
+level = "family"
+sets_apart = "Music of the Caribbean islands"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_the_Caribbean", "https://musicmap.info/"]
+
+[[node]]
+id = "ska"
+name = "Ska"
+parent = "caribbean"
+level = "subgenre"
+bpm = { min = 120, max = 170 }
+feel = "offbeat"
+sets_apart = "Offbeat guitar chop, walking bass and horns"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Ska"]
+
+[[node]]
+id = "reggae"
+name = "Reggae"
+parent = "caribbean"
+level = "genre"
+bpm = { min = 60, max = 90 }
+feel = "one-drop"
+sets_apart = "One-drop drum, offbeat guitar skank and heavy bass"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Reggae"]
+
+[[node]]
+id = "dub"
+name = "Dub"
+parent = "reggae"
+level = "subgenre"
+bpm = { min = 60, max = 90 }
+feel = "one-drop"
+sets_apart = "Reverb and echo-soaked instrumental remix, drum and bass focus"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dub_music"]
+
+[[node]]
+id = "reggae_pop"
+name = "Reggae Pop"
+parent = "reggae"
+level = "subgenre"
+bpm = { min = 70, max = 100 }
+feel = "one-drop"
+sets_apart = "Sunny acoustic guitar and chill beach-style reggae"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Reggae_fusion"]
+
+[[node]]
+id = "dancehall"
+name = "Dancehall"
+parent = "caribbean"
+level = "genre"
+bpm = { min = 90, max = 110 }
+feel = "dembow"
+sets_apart = "Digital Jamaican riddim with toasting"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Dancehall"]
+
+[[node]]
+id = "soca"
+name = "Soca"
+parent = "caribbean"
+level = "genre"
+bpm = { min = 120, max = 170 }
+feel = "four-on-the-floor"
+sets_apart = "Trinidad carnival dance: fast, brass, energetic"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Soca_music"]
+
+[[node]]
+id = "zouk"
+name = "Zouk"
+parent = "caribbean"
+level = "subgenre"
+bpm = { min = 80, max = 120 }
+feel = "slow"
+sets_apart = "Antillean slow sensual groove"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Zouk"]
+
+[[node]]
+id = "steelpan"
+name = "Steelpan"
+parent = "caribbean"
+level = "subgenre"
+bpm = { min = 90, max = 140 }
+feel = "straight"
+sets_apart = "Steel drum ensemble sound"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Steelpan"]
+
+[[node]]
+id = "asian"
+name = "Asian"
+parent = ""
+level = "family"
+sets_apart = "Pop and traditional music of East, South and Southeast Asia"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Asia", "https://musicmap.info/"]
+
+[[node]]
+id = "j_pop"
+name = "J-Pop"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 90, max = 170 }
+feel = "straight"
+sets_apart = "Bright idol-style pop with fast changes and Japanese vocals"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/J-pop"]
+
+[[node]]
+id = "city_pop"
+name = "City Pop"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 90, max = 125 }
+feel = "straight"
+sets_apart = "Late 70s-80s Japanese fusion with slick jazz chords, slap bass and synths"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/City_pop"]
+
+[[node]]
+id = "vocaloid"
+name = "Vocaloid"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 130, max = 190 }
+feel = "straight"
+sets_apart = "Synthesised voice with intricate fast pop"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Vocaloid"]
+
+[[node]]
+id = "enka"
+name = "Enka"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 60, max = 100 }
+feel = "slow"
+sets_apart = "Japanese sentimental ballad with vibrato"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Enka"]
+
+[[node]]
+id = "japanese_traditional"
+name = "Japanese Traditional (Wafuu)"
+parent = "asian"
+level = "genre"
+bpm = { min = 50, max = 120 }
+feel = "rubato"
+sets_apart = "Koto, shamisen, taiko and shakuhachi"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Japan"]
+
+[[node]]
+id = "wafuu_modern"
+name = "Wafuu Fusion"
+parent = "japanese_traditional"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "straight"
+sets_apart = "Japanese instruments over modern beats; game and anime scenes"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Japan"]
+
+[[node]]
+id = "k_pop"
+name = "K-Pop"
+parent = "asian"
+level = "genre"
+bpm = { min = 90, max = 170 }
+feel = "straight"
+sets_apart = "Polished idol group pop with rap, dance and genre switches in one song"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/K-pop"]
+
+[[node]]
+id = "mandopop"
+name = "Mandopop"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "straight"
+sets_apart = "Mandarin ballads and pop"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Mandopop"]
+
+[[node]]
+id = "cantopop"
+name = "Cantopop"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "straight"
+sets_apart = "Hong Kong Cantonese pop"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Cantopop"]
+
+[[node]]
+id = "guofeng"
+name = "Guofeng"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "straight"
+sets_apart = "Chinese-style modern pop with guzheng and erhu"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Guofeng"]
+
+[[node]]
+id = "chinese_traditional"
+name = "Chinese Traditional"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 50, max = 120 }
+feel = "rubato"
+sets_apart = "Guzheng, erhu, pipa on pentatonic scales"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Chinese_traditional_music"]
+
+[[node]]
+id = "bollywood"
+name = "Bollywood"
+parent = "asian"
+level = "genre"
+bpm = { min = 80, max = 160 }
+feel = "straight"
+sets_apart = "Film songs with Hindi vocal, orchestral and dance"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Hindi_film_music"]
+
+[[node]]
+id = "hindustani_classical"
+name = "Hindustani Classical"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 40, max = 200 }
+feel = "raga"
+sets_apart = "North Indian raga, tabla, sitar"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Hindustani_classical_music"]
+
+[[node]]
+id = "carnatic"
+name = "Carnatic Music"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 60, max = 180 }
+feel = "tala"
+sets_apart = "South Indian raga/tala, violin, mridangam"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Carnatic_music"]
+
+[[node]]
+id = "qawwali"
+name = "Qawwali"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "clap"
+sets_apart = "Sufi devotional group singing"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Qawwali"]
+
+[[node]]
+id = "gamelan"
+name = "Gamelan"
+parent = "asian"
+level = "subgenre"
+bpm = { min = 50, max = 120 }
+feel = "cyclic"
+sets_apart = "Javanese/Balinese metallophone ensemble"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Gamelan"]
+
+[[node]]
+id = "middle_eastern"
+name = "Middle Eastern"
+parent = ""
+level = "family"
+sets_apart = "Music of Arabic, Persian, Turkish and Israeli traditions"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_the_Middle_East", "https://musicmap.info/"]
+
+[[node]]
+id = "arabic_pop"
+name = "Arabic Pop"
+parent = "middle_eastern"
+level = "subgenre"
+bpm = { min = 80, max = 130 }
+feel = "straight"
+sets_apart = "Arabic-language pop with oud/ qanun colour"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Arabic_pop_music"]
+
+[[node]]
+id = "rai"
+name = "Rai"
+parent = "middle_eastern"
+level = "subgenre"
+bpm = { min = 90, max = 130 }
+feel = "syncopated"
+sets_apart = "Algerian pop with synth and rebellious vocals (also filed under African in some sources)"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Rai_music"]
+
+[[node]]
+id = "mahraganat"
+name = "Mahraganat"
+parent = "middle_eastern"
+level = "subgenre"
+bpm = { min = 100, max = 140 }
+feel = "syncopated"
+sets_apart = "Egyptian electronic street-wedding music with autotune"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Mahraganat"]
+
+[[node]]
+id = "arabic_classical"
+name = "Arabic Classical (Maqam)"
+parent = "middle_eastern"
+level = "subgenre"
+bpm = { min = 50, max = 130 }
+feel = "maqam"
+sets_apart = "Oud, qanun, microtonal maqam"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Arabic_maqam"]
+
+[[node]]
+id = "persian_classical"
+name = "Persian Classical"
+parent = "middle_eastern"
+level = "subgenre"
+bpm = { min = 50, max = 130 }
+feel = "dastgah"
+sets_apart = "Santur, tar, setar"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Persian_traditional_music"]
+
+[[node]]
+id = "european_regional"
+name = "European Regional"
+parent = ""
+level = "family"
+sets_apart = "Folk and traditional dance music from European countries"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Europe", "https://musicmap.info/"]
+
+[[node]]
+id = "flamenco"
+name = "Flamenco"
+parent = "european_regional"
+level = "subgenre"
+bpm = { min = 60, max = 200 }
+feel = "compas"
+sets_apart = "Spanish guitar, palmas, cante"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Flamenco"]
+
+[[node]]
+id = "fado"
+name = "Fado"
+parent = "european_regional"
+level = "subgenre"
+bpm = { min = 50, max = 100 }
+feel = "slow"
+sets_apart = "Portuguese melancholic guitar"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Fado"]
+
+[[node]]
+id = "french_chanson"
+name = "French Chanson"
+parent = "european_regional"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "waltz"
+sets_apart = "French lyric-driven cabaret ballads"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Chanson"]
+
+[[node]]
+id = "musette"
+name = "Musette Accordion"
+parent = "european_regional"
+level = "subgenre"
+bpm = { min = 90, max = 130 }
+feel = "waltz"
+sets_apart = "Paris cafe accordion waltz"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Bal-musette"]
+
+[[node]]
+id = "celtic"
+name = "Celtic Music"
+parent = "european_regional"
+level = "genre"
+bpm = { min = 70, max = 160 }
+feel = "jig"
+sets_apart = "Irish/Scottish fiddle, whistle, bodhran"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Celtic_music"]
+
+[[node]]
+id = "celtic_new_age"
+name = "Celtic New Age"
+parent = "celtic"
+level = "subgenre"
+bpm = { min = 60, max = 110 }
+feel = "rubato"
+sets_apart = "Synth-washed harp and pennywhistle, spiritual; Enya-like"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "nordic_folk"
+name = "Nordic Folk"
+parent = "european_regional"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "straight"
+sets_apart = "Nyckelharpa, kantele, deep drones, viking-sound"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Nordic_folk_music"]
+
+[[node]]
+id = "indigenous_and_oceanic"
+name = "Indigenous and Oceanic"
+parent = ""
+level = "family"
+sets_apart = "Traditional music of Pacific and indigenous cultures"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Oceania", "https://musicmap.info/"]
+
+[[node]]
+id = "hawaiian_music"
+name = "Hawaiian Music"
+parent = "indigenous_and_oceanic"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "straight"
+sets_apart = "Slack-key guitar, ukulele and steel guitar"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Hawaii"]
+
+[[node]]
+id = "polynesian_island"
+name = "Polynesian Island"
+parent = "indigenous_and_oceanic"
+level = "subgenre"
+bpm = { min = 70, max = 140 }
+feel = "drum"
+sets_apart = "Log drums, chant, tiki mood"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Music_of_Polynesia"]
+
+[[node]]
+id = "native_american"
+name = "Native American"
+parent = "indigenous_and_oceanic"
+level = "subgenre"
+bpm = { min = 50, max = 120 }
+feel = "drum"
+sets_apart = "Frame drum, cedar flute, chant"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Native_American_music"]
+
+[[node]]
+id = "classical"
+name = "Classical"
+parent = ""
+level = "family"
+sets_apart = "Western art music from chant to the present"
+background_music_demand = "medium"
+sources = ["https://en.wikipedia.org/wiki/Classical_music", "https://musicmap.info/"]
+
+[[node]]
+id = "gregorian_chant"
+name = "Gregorian Chant"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 50, max = 90 }
+feel = "free"
+sets_apart = "Unison monophonic Latin plainsong"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Gregorian_chant"]
+
+[[node]]
+id = "medieval"
+name = "Medieval and Early Music"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 60, max = 120 }
+feel = "dance"
+sets_apart = "Lute, recorder and modal tunes (tavern vibe for fantasy)"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Medieval_music"]
+
+[[node]]
+id = "baroque"
+name = "Baroque"
+parent = "classical"
+level = "genre"
+bpm = { min = 60, max = 160 }
+feel = "terraced"
+sets_apart = "Harpsichord, counterpoint, basso continuo"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Baroque_music"]
+
+[[node]]
+id = "classical_period"
+name = "Classical Period"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 60, max = 180 }
+feel = "balanced"
+sets_apart = "Clear forms; Mozart/Haydn-style balance"
+background_music_demand = "medium"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Classical_period_(music)"]
+
+[[node]]
+id = "romantic_classical"
+name = "Romantic Classical"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 40, max = 160 }
+feel = "rubato"
+sets_apart = "Big emotional, expressive orchestra and piano"
+background_music_demand = "high"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Romantic_music"]
+
+[[node]]
+id = "minimalism"
+name = "Minimalism"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 60, max = 180 }
+feel = "pulse"
+sets_apart = "Repeating patterns with gradual shifts"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Minimal_music"]
+
+[[node]]
+id = "neoclassical"
+name = "Neoclassical (Modern)"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 50, max = 100 }
+feel = "rubato"
+sets_apart = "Felt piano with strings, emotional and sparse; common for video"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Modern_classical_music"]
+
+[[node]]
+id = "solo_piano"
+name = "Solo Piano"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 40, max = 110 }
+feel = "rubato"
+sets_apart = "Single piano, expressive"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Piano"]
+
+[[node]]
+id = "opera"
+name = "Opera"
+parent = "classical"
+level = "subgenre"
+bpm = { min = 40, max = 160 }
+feel = "dramatic"
+sets_apart = "Sung drama with orchestra"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Opera"]
+
+[[node]]
+id = "film_game_production"
+name = "Film, Game and Production"
+parent = ""
+level = "family"
+sets_apart = "Music written to fit a picture, a game or a brand"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Film_score", "https://musicmap.info/"]
+
+[[node]]
+id = "film_score"
+name = "Film Score"
+parent = "film_game_production"
+level = "genre"
+bpm = { min = 40, max = 160 }
+feel = "mixed"
+sets_apart = "Underscore for picture: themes, cues and mood"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "cinematic_orchestral"
+name = "Cinematic Orchestral"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 60, max = 140 }
+feel = "straight"
+sets_apart = "Full orchestra with big dynamics and themes; broader than trailer music"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "epic_trailer"
+name = "Epic Trailer"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 70, max = 160 }
+feel = "pulse"
+sets_apart = "Pulsing hits, risers and braams, hybrid orchestra with drums"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Trailer_music"]
+
+[[node]]
+id = "hybrid_score"
+name = "Hybrid Orchestral-Electronic"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 70, max = 130 }
+feel = "pulse"
+sets_apart = "Orchestra and synths or sound design together"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "horror_score"
+name = "Horror Score"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 40, max = 120 }
+feel = "free"
+sets_apart = "Dissonance, stingers and low drones"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "suspense_thriller"
+name = "Suspense and Thriller"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 60, max = 120 }
+feel = "pulse"
+sets_apart = "Low ostinato, ticking pulse, tension"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "scifi_score"
+name = "Sci-Fi Score"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 50, max = 120 }
+feel = "floating"
+sets_apart = "Synth pads, space ambience, big brass"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "fantasy_score"
+name = "Fantasy Score"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 60, max = 130 }
+feel = "flowing"
+sets_apart = "Choir, harp, flute and sweeping strings"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "romantic_underscore"
+name = "Romantic Underscore"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 50, max = 90 }
+feel = "rubato"
+sets_apart = "Soft piano and strings for love scenes"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Film_score"]
+
+[[node]]
+id = "comedy_quirky"
+name = "Quirky Comedy"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 100, max = 140 }
+feel = "staccato"
+sets_apart = "Pizzicato, xylophone, bassoon and playful steps"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "documentary_underscore"
+name = "Documentary Underscore"
+parent = "film_score"
+level = "subgenre"
+bpm = { min = 60, max = 110 }
+feel = "pulse"
+sets_apart = "Minimal piano, pulses, mallets; neutral"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "game_music"
+name = "Game Music"
+parent = "film_game_production"
+level = "genre"
+bpm = { min = 60, max = 200 }
+feel = "mixed"
+sets_apart = "Looping, interactive music for gameplay"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "jrpg_orchestral"
+name = "JRPG Orchestral"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 60, max = 160 }
+feel = "straight"
+sets_apart = "Memorable melodic themes with band/orchestra"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "boss_battle"
+name = "Boss Battle"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 130, max = 180 }
+feel = "driving"
+sets_apart = "Fast driving orchestral-rock with choir"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "tavern_town"
+name = "Tavern and Town Theme"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 80, max = 130 }
+feel = "dance"
+sets_apart = "Lute, fiddle and flute, fantasy village"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "dungeon_ambient"
+name = "Dungeon Ambient"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 40, max = 90 }
+feel = "free"
+sets_apart = "Dark drones, echo, slow tension"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "fm_16bit_game"
+name = "16-bit FM Game"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 110, max = 160 }
+feel = "straight"
+sets_apart = "Genesis/SNES style synth bass and FM leads"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "platformer_upbeat"
+name = "Platformer Upbeat"
+parent = "game_music"
+level = "subgenre"
+bpm = { min = 110, max = 160 }
+feel = "straight"
+sets_apart = "Bouncy cheerful loops"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Video_game_music"]
+
+[[node]]
+id = "production_music"
+name = "Production Music"
+parent = "film_game_production"
+level = "genre"
+bpm = { min = 80, max = 140 }
+feel = "straight"
+sets_apart = "Library music written for ads, video and TV"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "corporate_uplifting"
+name = "Corporate Uplifting"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 100, max = 130 }
+feel = "straight"
+sets_apart = "Bright piano, claps, strings and building crescendos"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "corporate_tech"
+name = "Corporate Tech"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 90, max = 125 }
+feel = "straight"
+sets_apart = "Pulsing synth arps and light drums"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "upbeat_acoustic"
+name = "Upbeat Acoustic"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 100, max = 130 }
+feel = "backbeat"
+sets_apart = "Ukulele, claps, whistling and glockenspiel; happy vlog sound"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "inspirational_piano"
+name = "Inspirational Piano"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 60, max = 100 }
+feel = "rubato"
+sets_apart = "Piano with swelling strings, emotional"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "funky_commercial"
+name = "Funky Commercial"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 100, max = 125 }
+feel = "syncopated"
+sets_apart = "Clean funk guitar and horns"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "sports_stadium"
+name = "Sports and Stadium"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 110, max = 150 }
+feel = "backbeat"
+sets_apart = "Rock guitars, stomp and clap, energy"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "kids_cartoon"
+name = "Kids and Cartoon"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 90, max = 150 }
+feel = "bouncy"
+sets_apart = "Playful tuned percussion and brass"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "christmas_holiday"
+name = "Christmas and Holiday"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 70, max = 140 }
+feel = "swung"
+sets_apart = "Sleigh bells, choirs, jazz Christmas"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Christmas_music"]
+
+[[node]]
+id = "motivational_epic"
+name = "Motivational Epic"
+parent = "production_music"
+level = "subgenre"
+bpm = { min = 80, max = 140 }
+feel = "pulse"
+sets_apart = "Rising drums, strings; triumphant sports/gym videos"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Production_music"]
+
+[[node]]
+id = "easy_listening"
+name = "Easy Listening"
+parent = ""
+level = "family"
+sets_apart = "Light, unobtrusive music for rooms and waiting areas"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Easy_listening", "https://musicmap.info/"]
+
+[[node]]
+id = "lounge"
+name = "Lounge"
+parent = "easy_listening"
+level = "subgenre"
+bpm = { min = 70, max = 120 }
+feel = "swung"
+sets_apart = "Vibraphone, Rhodes and soft bossa groove"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Lounge_music"]
+
+[[node]]
+id = "cafe_music"
+name = "Cafe Music"
+parent = "easy_listening"
+level = "subgenre"
+bpm = { min = 70, max = 110 }
+feel = "swung"
+sets_apart = "Light acoustic jazz-pop for cafes"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Easy_listening"]
+
+[[node]]
+id = "spa_music"
+name = "Spa and Wellness"
+parent = "easy_listening"
+level = "subgenre"
+bpm = { min = 50, max = 80 }
+feel = "floating"
+sets_apart = "Soft piano, flute, bowls"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "ambient_new_age"
+name = "Ambient and New Age"
+parent = ""
+level = "family"
+sets_apart = "Beatless or slow textural music for atmosphere, focus and sleep"
+background_music_demand = "high"
+sources = ["https://en.wikipedia.org/wiki/Ambient_music", "https://musicmap.info/"]
+
+[[node]]
+id = "ambient"
+name = "Ambient"
+parent = "ambient_new_age"
+level = "genre"
+feel = "beatless"
+sets_apart = "Texture and atmosphere over rhythm; ignorable as well as listenable"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Ambient_music", "https://genreexplorer.futureproofmusicschool.com/genre/ambient"]
+
+[[node]]
+id = "dark_ambient"
+name = "Dark Ambient"
+parent = "ambient"
+level = "subgenre"
+feel = "beatless"
+sets_apart = "Ominous drones and eerie field sounds"
+background_music_demand = "medium"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dark_ambient"]
+
+[[node]]
+id = "space_music"
+name = "Space Music"
+parent = "ambient"
+level = "subgenre"
+feel = "beatless"
+sets_apart = "Cosmic pads and slow arpeggios"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Space_music"]
+
+[[node]]
+id = "cinematic_ambient"
+name = "Cinematic Ambient"
+parent = "ambient"
+level = "subgenre"
+bpm = { min = 40, max = 90 }
+feel = "floating"
+sets_apart = "Big pad and piano with slow swells"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Ambient_music"]
+
+[[node]]
+id = "focus_study_ambient"
+name = "Focus and Study Ambient"
+parent = "ambient"
+level = "subgenre"
+bpm = { min = 50, max = 90 }
+feel = "steady"
+sets_apart = "Soft repetitive pad bed without melody change"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Ambient_music"]
+
+[[node]]
+id = "sleep_music"
+name = "Sleep Music"
+parent = "ambient"
+level = "subgenre"
+feel = "beatless"
+sets_apart = "Very slow soft pads, warm and without surprises"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Ambient_music"]
+
+[[node]]
+id = "new_age"
+name = "New Age"
+parent = "ambient_new_age"
+level = "genre"
+bpm = { min = 50, max = 100 }
+feel = "floating"
+sets_apart = "Soothing melodic music for spiritual and relaxation use"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "meditation_music"
+name = "Meditation Music"
+parent = "new_age"
+level = "subgenre"
+feel = "beatless"
+sets_apart = "Singing bowls, drones, flutes"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "nature_new_age"
+name = "Nature and Healing"
+parent = "new_age"
+level = "subgenre"
+bpm = { min = 50, max = 90 }
+feel = "floating"
+sets_apart = "Soft piano with rain and bird sounds"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "new_age_piano"
+name = "New Age Piano"
+parent = "new_age"
+level = "subgenre"
+bpm = { min = 50, max = 90 }
+feel = "rubato"
+sets_apart = "Simple soft arpeggios for peace"
+background_music_demand = "high"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/New-age_music"]
+
+[[node]]
+id = "experimental"
+name = "Experimental"
+parent = ""
+level = "family"
+sets_apart = "Music that breaks accepted forms, instruments or sound sources"
+background_music_demand = "low"
+sources = ["https://en.wikipedia.org/wiki/Experimental_music", "https://musicmap.info/"]
+
+[[node]]
+id = "avant_garde"
+name = "Avant-Garde"
+parent = "experimental"
+level = "subgenre"
+feel = "free"
+sets_apart = "Pushes form and material"
+background_music_demand = "low"
+can_be_made = "needs live recording"
+sources = ["https://en.wikipedia.org/wiki/Avant-garde_music"]
+
+[[node]]
+id = "noise_music"
+name = "Noise"
+parent = "experimental"
+level = "subgenre"
+feel = "free"
+sets_apart = "Noise and distortion as main material"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Noise_music"]
+
+[[node]]
+id = "musique_concrete"
+name = "Musique Concrete"
+parent = "experimental"
+level = "subgenre"
+feel = "free"
+sets_apart = "Tape-edited recorded sounds"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Musique_concr%C3%A8te"]
+
+[[node]]
+id = "ebm"
+name = "EBM"
+parent = "experimental"
+level = "subgenre"
+bpm = { min = 110, max = 140 }
+feel = "four-on-the-floor"
+sets_apart = "Sequenced bass and shouted vocals; more danceable than power electronics"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Electronic_body_music"]
+
+[[node]]
+id = "samba_jazz"
+name = "Samba Jazz"
+parent = "samba"
+level = "subgenre"
+bpm = { min = 130, max = 160 }
+feel = "fast, syncopated"
+sets_apart = "Samba rhythm with jazz soloing and a busier ride-led drummer than bossa nova"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Samba-jazz"]
+
+[[node]]
+id = "mpb"
+name = "MPB"
+parent = "brazilian"
+level = "genre"
+feel = "varied"
+sets_apart = "Post-1960s Brazilian song with bossa harmony, electric band and modern production"
+background_music_demand = "low"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/M%C3%BAsica_popular_brasileira"]
+
+[[node]]
+id = "soulful_house"
+name = "Soulful House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 118, max = 126 }
+feel = "four on the floor"
+sets_apart = "Gospel and soul vocals, live keys and warm chords over a house groove"
+background_music_demand = "medium"
+can_be_made = "needs vocals"
+sources = ["https://en.wikipedia.org/wiki/Soulful_house"]
+
+[[node]]
+id = "minimal_house"
+name = "Minimal House"
+parent = "house"
+level = "subgenre"
+bpm = { min = 120, max = 128 }
+feel = "four on the floor"
+sets_apart = "Few parts, clicky percussion and small changes over long stretches"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Minimal_techno"]
+
+[[node]]
+id = "colour_bass"
+name = "Colour Bass"
+parent = "bass_music"
+level = "subgenre"
+bpm = { min = 140, max = 150 }
+feel = "half-time"
+sets_apart = "Dubstep drops where the bass plays chords and melody, pitched with the harmony"
+background_music_demand = "low"
+can_be_made = "yes"
+sources = ["https://en.wikipedia.org/wiki/Dubstep"]
+
+[summary]
+total_nodes = 296
+
+[summary.nodes_by_level]
+family = 22
+genre = 53
+subgenre = 221
+
+[summary.nodes_by_family]
+# Counts include the family node itself.
+electronic = 70
+hip_hop = 22
+pop = 9
+rock = 20
+metal = 16
+jazz = 12
+blues = 4
+rnb_soul_funk = 8
+country_folk = 10
+latin = 10
+brazilian = 5
+african = 7
+caribbean = 9
+asian = 17
+middle_eastern = 6
+european_regional = 8
+indigenous_and_oceanic = 4
+classical = 10
+film_game_production = 29
+easy_listening = 4
+ambient_new_age = 11
+experimental = 5
+
+[summary.demand_counts]
+# Genres and subgenres only.
+high = 90
+medium = 108
+low = 76
+
+[summary.can_be_made_counts]
+"yes" = 158
+"needs vocals" = 45
+"needs live recording" = 71
+
+[summary.research_order]
+# The 30 subgenres with high background-music demand and can_be_made = "yes", in
+# suggested research order (judgment: biggest and most distinct creator demand first).
+ids = [
+  "lofi_hip_hop",
+  "cinematic_orchestral",
+  "corporate_uplifting",
+  "upbeat_acoustic",
+  "deep_house",
+  "epic_trailer",
+  "outrun",
+  "tropical_house",
+  "boom_bap",
+  "inspirational_piano",
+  "focus_study_ambient",
+  "drift_phonk",
+  "future_bass",
+  "melodic_dubstep",
+  "coffee_shop_jazz",
+  "cinematic_ambient",
+  "hybrid_score",
+  "neoclassical",
+  "chillhop",
+  "chillout",
+  "liquid_dnb",
+  "bossa_nova",
+  "tavern_town",
+  "horror_score",
+  "corporate_tech",
+  "stomp_and_holler",
+  "melodic_trap",
+  "sleep_music",
+  "documentary_underscore",
+  "reggae_pop",
+]
+
+[summary.also_high_and_makeable]
+# Other subgenres that also meet the test but are not in the top 30.
+ids = ["melodic_house_and_techno", "nu_disco", "instrumental_hip_hop", "acoustic_pop", "smooth_jazz", "neo_soul", "cowboy_western", "city_pop", "wafuu_modern", "guofeng", "celtic_new_age", "polynesian_island", "solo_piano", "suspense_thriller", "scifi_score", "fantasy_score", "romantic_underscore", "comedy_quirky", "jrpg_orchestral", "boss_battle", "dungeon_ambient", "fm_16bit_game", "platformer_upbeat", "funky_commercial", "christmas_holiday", "motivational_epic", "lounge", "cafe_music", "spa_music", "space_music", "meditation_music", "nature_new_age", "new_age_piano"]
+
+[summary.source_disagreements]
+notes = [
+  "riddim: Wikipedia and the genre guides agree it is a dubstep subgenre. Most give about 140 BPM in half-time (reads as 70); one guide says 130-135. The range here is 140-150.",
+  "bass_music: used as an umbrella, not one sound. Mixgraph groups dubstep, UK garage, drum and bass, breaks, future bass and trap as \"Bass / Breaks\"; Musicmap places dubstep near drum and bass and jungle. Dubstep sits under bass_music here.",
+  "grime: Wikipedia derives it from UK garage, jungle and dancehall with hip-hop influence. It is placed under uk_garage; many hip-hop maps file it under hip-hop.",
+  "future_garage: placed under bass_music. Wikipedia describes it as descending from UK garage, 2-step and dubstep, so uk_garage is also defensible.",
+  "trap: two nodes. trap (Hip-Hop) is under hip_hop; trap_edm is under bass_music. Both come from Southern US trap but sound different (festival synths vs. rap beats).",
+  "reggaeton: filed under latin. Some maps file it as Caribbean (Puerto Rico) or under reggae and dancehall roots.",
+  "rai: filed under middle_eastern. Some sources file it under African (Algeria).",
+  "future_funk: filed under vaporwave. It sounds closer to nu-disco and city pop, so sources differ.",
+  "outrun, retrowave, synthwave: many sources use these as synonyms. outrun is kept as the bright driving subgenre.",
+  "disco and nu_disco: disco is under rnb_soul_funk. Electronic guides put nu-disco in house or dance, but it is under disco here.",
+  "blues_rock: filed under rock. Some genre maps also list it under blues.",
+  "nu_jazz: filed under jazz. Many sources call it electronic or downtempo.",
+  "gospel: filed under rnb_soul_funk. Musicmap groups gospel with the blues cluster.",
+  "hardcore: the word means punk hardcore in rock and rave hardcore in electronic. Musicmap splits them. hardcore_punk (rock) and hard_dance (electronic) are separate here.",
+  "lofi_hip_hop: its parent is the hip_hop family (fixed by the pilot), so it has no genre node above it.",
+  "BPM: sources disagree by a few BPM (house 118-130 vs 118-132; trance 128-140 vs 128-150; dubstep 135-145 vs 138-142). The ranges here are the wide common range.",
+  "background_music_demand and can_be_made: set by the research agent's judgment, not measured from a library.",
+]

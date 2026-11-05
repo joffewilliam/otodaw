@@ -1,0 +1,208 @@
+{
+ "subgenre": "bossa_nova",
+ "artist": "Stan Getz & João Gilberto",
+ "track": "The Girl from Ipanema",
+ "youtube_channel": "Jazz & Blues",
+ "url": "https://www.youtube.com/watch?v=sx0TLkdWFEU",
+ "measured": "2026-11-05T21:09:43.368Z",
+ "seconds": 300.5,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -18,
+  "short_term_range_lu": 8.2,
+  "short_term_max_lufs": -12.2,
+  "momentary_max_lu_over_integrated": 8.1,
+  "sample_peak_dbfs": -1.8,
+  "peak_to_loudness_db": 16.2
+ },
+ "bands_percent": {
+  "sub": 3.5,
+  "low": 51.7,
+  "mid": 42,
+  "presence": 1.8,
+  "air": 1
+ },
+ "centroid_hz": 352,
+ "key": [
+  {
+   "key": "Ab major",
+   "r": 0.67
+  },
+  {
+   "key": "Eb major",
+   "r": 0.58
+  },
+  {
+   "key": "Eb minor",
+   "r": 0.51
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.11,
+  "C#": 0.127,
+  "D": 0.057,
+  "Eb": 0.169,
+  "E": 0.066,
+  "F": 0.087,
+  "F#": 0.055,
+  "G": 0.053,
+  "Ab": 0.081,
+  "A": 0.042,
+  "Bb": 0.087,
+  "B": 0.067
+ },
+ "stereo_side_to_mid_db": {
+  "sub": 0.7,
+  "low": -3.2,
+  "mid": -5.1,
+  "presence": -9.5,
+  "air": -3.6
+ },
+ "stereo_correlation": 0.56,
+ "tempo": {
+  "bpm": 86.98,
+  "candidates": [
+   {
+    "bpm": 88,
+    "score": 1
+   },
+   {
+    "bpm": 128,
+    "score": 0.99
+   },
+   {
+    "bpm": 134,
+    "score": 0.9
+   },
+   {
+    "bpm": 140.5,
+    "score": 0.89
+   }
+  ]
+ },
+ "grid": {
+  "bars": 108,
+  "first_bar_s": 0.51,
+  "mean_bpm_from_beats": 86.75,
+  "feel": "no clear backbeat"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 81,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.26, 0.22, 0.19, 0.2, 0.19, 0.17, 0.17, 0.12, 0.16, 0.23, 0.19, 0.17, 0.14, 0.26, 0.2, 0.17]
+  },
+  "snare": {
+   "bars_playing": 100,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.26, 0.2, 0.19, 0.24, 0.24, 0.17, 0.22, 0.18, 0.21, 0.16, 0.27, 0.18, 0.27, 0.21, 0.13, 0.22]
+  },
+  "hat": {
+   "bars_playing": 102,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.24, 0.24, 0.18, 0.16, 0.25, 0.25, 0.19, 0.17, 0.2, 0.18, 0.24, 0.16, 0.24, 0.2, 0.13, 0.18]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 569,
+  "off_16ths_spread": 0.37,
+  "off_8ths_used": 333,
+  "off_8ths_spread": 0.42
+ },
+ "energy_per_bar_db": [-7, -7, -9, -7, -6, -8, -7, -11, -7, -5, -5, -5, -10, -6, -7, -7, -7, -6, -6, -6, -7, -4, -4, -4, -5, -4, -5, -4, -9, -7, -7, -7, -9, -10, -8, -9, -8, -9, -10, -9, -9, -9, -7, -8, -8, -8, -6, -8, -7, -8, -8, -7, -8, -9, -9, -1, -2, -2, -6, -11, -1, 0, -2, -6, -6, -2, -1, -6, 0, -1, -2, 0, -1, 0, -2, -3, -4, -4, -3, -2, -7, -10, -8, -9, -9, -11, -11, -8, -7, -8, -10, -11, -2, -6, -4, -2, -7, -4, -4, -3, -8, -7, -7, -4, -3, -5, -2, -5],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 28,
+    "change_db": -3
+   },
+   {
+    "bar": 54,
+    "change_db": 4.5
+   },
+   {
+    "bar": 60,
+    "change_db": 3
+   },
+   {
+    "bar": 68,
+    "change_db": 3
+   },
+   {
+    "bar": 79,
+    "change_db": -3.2
+   },
+   {
+    "bar": 83,
+    "change_db": -3.2
+   },
+   {
+    "bar": 92,
+    "change_db": 5.5
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 23,
+  "bass": {
+   "centroid_hz": {
+    "p10": 102,
+    "p50": 152,
+    "p90": 213
+   },
+   "timbre_change": 0.025,
+   "flatness": 0.312,
+   "brightness_level_corr": 0.13,
+   "modulation_rates": [
+    {
+     "rate": "1/2T",
+     "share": 0.26
+    },
+    {
+     "rate": "1/2",
+     "share": 0.18
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.17
+    },
+    {
+     "rate": "1/4",
+     "share": 0.12
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 386,
+    "p50": 531,
+    "p90": 875
+   },
+   "timbre_change": 0.027,
+   "flatness": 0.041,
+   "brightness_level_corr": 0.02,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.22
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.21
+    },
+    {
+     "rate": "1/4",
+     "share": 0.15
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.12
+    }
+   ]
+  }
+ }
+}

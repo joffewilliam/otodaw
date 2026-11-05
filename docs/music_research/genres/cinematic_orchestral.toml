@@ -1,0 +1,1184 @@
+# Cinematic orchestral. Genre research, follows docs/music_research/template.toml.
+# Source tags in notes: (src: name) = a listed source says it; (inference) = the author's
+# reasoning from several sources or general orchestration practice; (unknown) = no source.
+# All weights and probabilities are estimates unless a note says a source gave a number. No corpus
+# count backs them. See sources.confidence.
+# Pitches are scale degrees or MIDI register numbers only. No melody, bass line or
+# chord-and-rhythm sequence from a real piece is written down here.
+
+[meta]
+id = "cinematic_orchestral"
+name = "Cinematic orchestral"
+parent = "film_score"
+family = "film_game_production"
+aka = ["epic orchestral", "orchestral cinematic", "cinematic underscore", "epic cinematic", "hybrid orchestral (when synths and sound design are added)", "orchestral trailer-style"]
+origin = "Hollywood film scoring, grown into production music for trailers (first trailer-music houses in the 1990s, e.g. Immediate Music from 1993) and then into stock and YouTube music in the 2000s and 2010s. Hans Zimmer's synth-plus-orchestra scores (1990s onward) and sample-library 'mockup' production set the modern sound."
+neighbours = ["film_score", "epic_trailer", "romantic_classical", "cinematic_ambient", "jrpg_orchestral", "neoclassical"]
+background_music_demand = "high"
+summary = "A sampled-orchestra sound: sustained or rhythmic strings, low and mid brass, big orchestral drums, often one repeated string or piano figure that drives a long build toward one big full-orchestra moment, with a few hybrid hits and risers on top. It differs from general film score by being self-contained and loopable as music (a clear build, peak and ending, with no picture to follow) and by using repetition and layering instead of the theme development, wide harmony and mid-cue changes of a film cue."
+sets_apart = [
+  "Versus film_score (parent): film score follows picture, so it changes mood, tempo and key at scene points and develops themes. Cinematic orchestral is a self-contained shape: one mood, one tempo, one repeating engine (ostinato or pulse), one arc, one peak.",
+  "Versus epic_trailer: epic trailer is built from hits, stopdowns, braams and sound design and often has two or three false peaks in 90 seconds. Cinematic orchestral keeps the orchestra in front, uses hybrid elements as seasoning, and has fewer, longer sections with a melody that is meant to be heard.",
+  "Versus romantic_classical: romantic orchestral writes for a real concert hall with wide dynamics, modulates through many keys, develops themes and changes harmony every beat or two. Cinematic orchestral sits in one key or a mode, changes a chord every 1-2 bars, repeats a short loop, uses sampled-orchestra articulations (ostinato spiccato, marcato brass hits, cinematic taiko) and is mixed loud and wide.",
+  "Versus cinematic_ambient: ambient score has no pulse, no melody that peaks and no big percussion. Cinematic orchestral always has a rise toward a loud, full-section peak, even in its quiet mood.",
+  "Versus jrpg_orchestral: game music is built to loop with no ending and to stay under gameplay. Cinematic orchestral has a beginning, a peak and a finish, and is allowed to take over the listener's attention.",
+  "Mood changes the habits but not the identity: heroic, tense, wonder and sad cues all keep orchestral sections in front, slow chord changes and a built-in arc; they differ in tempo, mode, register, which section leads and how loud the peak is (see tempo.notes, harmony.colour and melody.role).",
+]
+
+[tempo]
+shared_with_parent = false
+bpm = { min = 50, max = 165, common = 108 }
+feel = "straight; 8th-note or 16th-note pulse in the ostinato over a 'big beat' of low drums on the quarter notes or half bars; slow cues feel in 2 or in 8ths"
+meters = [
+  { meter = "4/4", weight = 0.75 },
+  { meter = "6/8", weight = 0.08 },
+  { meter = "3/4", weight = 0.05 },
+  { meter = "12/8", weight = 0.04 },
+  { meter = "5/4", weight = 0.04 },
+  { meter = "7/8", weight = 0.04 },
+]
+swing = { min = 0.0, max = 0.08, common = 0.0 }
+notes = "Stock-library tags for epic and trailer-style orchestral tracks cluster at about 80-165 BPM, with driving string-ostinato tracks mostly 100-150 (src: Shockwave-Sound and Motion Array listings; seller tags, not a standard). Game Developer's epic-music guide says a battle cue is a moderate tempo that feels fast through busy rhythm, while non-battle epic cues drop the tempo noticeably and keep heavy downbeats (src). Mood bands (inference, with stock-listing support): heroic 95-140; tense 70-135 (pulse mood) or 50-80 (drone mood); wonder 60-100, often in 6/8, 12/8 or 3/4 with a rolling 8th feel; sad 50-80 (a listing for a piano-and-strings cue is tagged 55 BPM). A bar count for a 30 s piece is about 0.125 x BPM bars (14 bars at 110). Odd groupings inside 4/4 (3+3+2, or 6+5 accents across 11 pulses) are used for drive instead of odd meters (src: cuebycue on a Zimmer score's 11-accent 6+5 drum theme). Swing is nearly absent: orchestral spiccato and taiko are played straight; at most a 5-8 percent lilt in wonder 6/8 cues."
+
+[drums]
+shared_with_parent = false
+# In this genre the 'drums' are orchestral and epic percussion: no drum-kit backbeat.
+# Grid use in the patterns below: kick = low drum (bass drum, taiko, low toms), snare = high drum
+# (snare ensemble, rim, high taiko, tom), hat = fast metallic or shaker pulse. other = timpani,
+# cymbals, string ostinato rhythm and notes.
+# 'x' = hit, 'X' = accent, 'g' = ghost, '.' = rest.
+kit = [
+  { piece = "orchestral bass drum (low drum)", character = "deep, round boom with a long soft tail; felt more than heard below 80 Hz", recipe = "sampled concert bass drum, big soft beater, hall recording; layer a sine sub (see bass recipe hybrid_sub_layer) under accented hits", tuning = "unpitched; low body around 45-70 Hz", processing = "light compression, gentle high shelf for beater click, parallel saturation 10-25 percent, reverb tail 2-3.5 s on accents only (src: Cinematic Composing says big wet hits suit single hits and muddy ostinatos)" },
+  { piece = "taiko ensemble", character = "large, barrel drums played by a group; tight attack, wide stereo body", recipe = "multi-sampled ensemble with hits across the stereo field; use the center hit for accents, flams for crescendo builds", tuning = "unpitched; low body 60-100 Hz", processing = "recorded with ambience, so each set sounds particular (src: MusicRadar); use less added reverb than for single bass-drum hits; layer a short sub on beat 1 of the peak" },
+  { piece = "timpani", character = "pitched, round, ringing; rolls swell and fade", recipe = "sampled set of four (about 23 to 32 inch), hits and a roll patch (src: compendium for the set of four)", tuning = "tune to the chord root and fifth (scale degree 1 and 5), occasionally the flat 2 or 7; low D to low C range roughly MIDI 38-55 (inference)", processing = "short roll swells of 1-4 beats up into a hit; reverb moderate" },
+  { piece = "concert toms and epic toms", character = "tuned pairs and trios; punchy; used as a march figure or fills", recipe = "sampled low-mid toms plus a short hall impulse", tuning = "descending set of 3-5 tones for fills", processing = "gate or short decay for patterns, long for single hits" },
+  { piece = "snare ensemble (marching or battle snare)", character = "crisp, wide, often several players; rolls and press rolls", recipe = "sampled ensemble snares, rim and snares-off patches", tuning = "unpitched", processing = "high-pass about 120 Hz, little reverb for patterns, more for the last roll before a peak" },
+  { piece = "cymbals, gong and tam-tam", character = "crash swell, suspended cymbal roll, big gong or tam-tam at the peak", recipe = "sampled swells (reverse swells are common) and hits", tuning = "unpitched", processing = "high shelf, long tail; reverse a crash to make a riser of 1-4 s that ends on the beat" },
+  { piece = "high metal accents (anvil, rim, triangle, cowbell)", character = "bright eighth-note texture in battle cues (src: Game Developer)", recipe = "sampled or synth metallic hits on eighth notes, with 2-3 hits per bar removed in moving positions", tuning = "unpitched", processing = "low level, high-pass, mono-ish with some pan movement" },
+  { piece = "shaker, tambourine, frame drum (folk and hybrid texture)", character = "fine continuous pulse; used under wonder and sad cues or as folk colour", recipe = "sampled loops played as 8ths or 16ths with velocity variation", tuning = "unpitched", processing = "light" },
+  { piece = "impact and sub drop (hybrid element)", character = "short, huge, followed by silence or decay; three layers: transient, body, sub (src: Violet Recording)", recipe = "layer a taiko or bass drum hit, a filtered noise burst, a falling sine; time-align attacks", tuning = "sub falls roughly from 80 Hz to 40 Hz over 0.3-0.6 s (src: Soundcy on braams; applied here to sub drops, inference)", processing = "parallel distortion, long dark reverb, EQ and compression after distortion (src: Ableton article)" },
+]
+
+fills = [
+  "Timpani or snare crescendo roll of 1-4 beats before a new phrase; a roll every 8 bars is a standard 'engine' element (src: Pitch Innovations).",
+  "Reverse cymbal swell of 1-4 s that ends on the downbeat of the peak.",
+  "Descending toms in 16ths across the last 2 beats of a 4-bar phrase (author inference).",
+  "Flam hits and ensemble build-ups so the percussion never stays static (src: Pitch Innovations).",
+  "Stopdown: remove everything for about one beat before the final hit so the impact feels larger (src: Violet Recording, Rareform Audio).",
+  "Break the groove with rests just before the peak, then re-enter with the full ensemble, crash, sub and impact (src: Pitch Innovations).",
+]
+variation = "Percussion density changes by section, not by bar: nothing or a single deep hit in the intro, quarter-note low drum at the start of the build, 8ths added at the second half of the build, full pattern with rolls at the peak. Vary phrases by dropping to a solo drum pattern for 1-2 bars then returning harder (src: Pitch Innovations). Hit harder about every 20-30 s (src: Pitch Innovations). Avoid ostinato patterns on very wet hits, since conflicting tails turn muddy (src: Cinematic Composing)."
+humanize = "Sampled orchestral percussion is played loose: timing +-5-15 ms, velocity 55-120 with the accent about 20 above the base, round-robin or alternating samples for repeated hits. Hybrid sub and synth pulses are quantised. Rolls are drawn by hand with a crescendo curve, not with a looped sample. (inference; src: Computer Music tutorial via search summary says to program percussion by hand)."
+
+[[drums.patterns]]
+name = "power_pulse"
+weight = 0.28
+steps = 16
+kick = "X...x...x...x..."
+snare = "....x.......x..."
+hat = "x.x.x.x.x.x.x.x."
+other = { timpani = "root on beat 1 of each bar, roll across the last 2 beats of every 4th or 8th bar", string_ostinato = "straight 8ths on the chord root or a 3-note figure, spiccato", cymbal = "swell into bar 1 of each new 4 or 8 bar phrase" }
+notes = "The default 'big beat' for heroic and tense cues: low drum on all four beats, high drum answering on 2 and 4, fast metallic or shaker on 8ths. Drop the hat line in intro and breakdown. (inference from src: Game Developer, Pitch Innovations)"
+
+[[drums.patterns]]
+name = "syncopated_1_and2_4"
+weight = 0.20
+steps = 16
+kick = "X.....x.....x..."
+snare = ".......x........"
+hat = "................"
+other = { timpani = "doubles the low drum on beat 1 only", string_ostinato = "16th-note spiccato, accent on beats 1 and 3", cymbal = "none until the peak" }
+notes = "Accents on beat 1, the 'and' of 2 and beat 4 for a clear groove that is still punchy (src: Pitch Innovations: 'Clarity > complexity'). Good for the first 4 bars of the build."
+
+[[drums.patterns]]
+name = "battle_eighths_gappy"
+weight = 0.18
+steps = 16
+kick = "X.......x......."
+snare = "....x.......x..."
+hat = "x.x...x.x.x.x..."
+other = { timpani = "off", string_ostinato = "8ths with accent on every downbeat", metal = "8th grid with 2-3 of 8 hits removed each bar, moving the gaps every bar" }
+notes = "Chaotic-feeling battle pattern: high metal on every 8th, then remove 2-3 per bar and move the gaps each bar (src: Game Developer). The hat line shown is one example bar."
+
+[[drums.patterns]]
+name = "gallop"
+weight = 0.12
+steps = 16
+kick = "X.......x......."
+snare = "................"
+hat = "x.xxx.xxx.xxx.xx"
+other = { string_ostinato = "same gallop rhythm: an 8th then two 16ths per beat (hat line shows the rhythm)", timpani = "roll on the last beat of the 4th bar" }
+notes = "Forward-driving 1 + 2 16ths figure for chase, charge and heroic cues. Usually carried by strings, with percussion on the quarter notes only. (inference; gallop figure is a standard orchestral device)"
+
+[[drums.patterns]]
+name = "three_three_two"
+weight = 0.10
+steps = 16
+kick = "X..x..x.X..x..x."
+snare = "................"
+hat = "................"
+other = { string_ostinato = "same 3+3+2 grouping on one repeated note per chord", timpani = "unison with kick on the accents only" }
+notes = "3+3+2 grouping inside 4/4: strongest odd-feel option without changing the meter. Also use 4+4+4+4 against it. (inference; src: cuebycue on odd accent groupings)"
+
+[[drums.patterns]]
+name = "sparse_hits_only"
+weight = 0.12
+steps = 32
+kick = "X.......................X......."
+snare = "................................"
+hat = "................................"
+other = { timpani = "single deep hits and 2-4 beat rolls into the next hit", cymbal = "reverse swell then a single crash or gong on the hit", string_ostinato = "none or very quiet tremolo" }
+notes = "Two bars at the written tempo. For sad, wonder and slow-burn tense cues: no pulse, just placed hits (bar 1 beat 1 and bar 2 beat 3). Use it for intros and for the whole piece in sad mood. (inference)"
+
+[bass]
+shared_with_parent = false
+role = "Low end of the harmony and the weight of the build: cellos and basses (often with low brass in unison) carry the root and the repeating rhythm; sub and low drums add physical weight at hits. The bass also doubles as part of the engine when the ostinato is in the low strings."
+register = { low_midi = 26, high_midi = 60 }
+note_choice = "Roots on beat 1 of the chord, then fifth or octave for a 2-note figure; stepwise bass lines (a rising or falling 3-5 note line over 4 bars) are common in building sections (src: Game Developer says to start with a stepwise minor-key bass line and keep progressions simple). Pedal on the tonic under moving chords for tense cues (src: suspense-writing guides). Chromatic neighbor notes add friction around a held pitch for dread. Slides and glissandi are rare in strings and brass (only for tense or sad moods)."
+relation_to_kick = "Unison with the low drum on beat 1 of every bar; between beats, the ostinato moves while the drum stays on the quarters (interlocking). Sub layer is ducked 2-6 dB for 80-200 ms under the largest hits so they do not blur (src: Violet Recording says duck the bed under each hit). Cellos and basses in octaves; low brass joins at the peak (src: Garritan lesson for the octave pairs)."
+
+[[bass.rhythm]]
+name = "long_pedal"
+weight = 0.24
+steps = 16
+grid = "X..............."
+notes = "One sustained note per bar or per 2 bars. Slow and tense cues, intros, sad cues."
+
+[[bass.rhythm]]
+name = "half_notes"
+weight = 0.12
+steps = 16
+grid = "X.......x......."
+notes = "Root then fifth or octave. Wonder and heroic quiet sections."
+
+[[bass.rhythm]]
+name = "pulsing_8ths"
+weight = 0.20
+steps = 16
+grid = "X.x.x.x.X.x.x.x."
+notes = "Spiccato or staccato 8ths in cellos and basses; accent on beats 1 and 3. Standard build engine."
+
+[[bass.rhythm]]
+name = "16ths_accented"
+weight = 0.16
+steps = 16
+grid = "XxxxXxxxXxxxXxxx"
+notes = "Fast tense or action cue; notes about 40-60 percent of the grid length, velocity 70-100."
+
+[[bass.rhythm]]
+name = "gallop"
+weight = 0.10
+steps = 16
+grid = "X.xxx.xxx.xxx.xx"
+notes = "8th then two 16ths per beat."
+
+[[bass.rhythm]]
+name = "hit_and_ring"
+weight = 0.10
+steps = 16
+grid = "X.....x........."
+notes = "Short marcato hit on beat 1, answer on the 'and' of 2, ring out. Low brass hits and piano low octaves."
+
+[[bass.rhythm]]
+name = "six_eight_roll"
+weight = 0.08
+steps = 12
+grid = "X..x..X..x.."
+notes = "12 steps = one bar of 6/8 in 16ths. Wonder and sad cues in 6/8."
+
+[[bass.recipes]]
+name = "cello_bass_ostinato_unison"
+weight = 0.30
+source = "cellos (with double basses an octave lower) from a sampled string library, short-note patch"
+oscillators = "n/a (acoustic): 8-12 cellos plus 6-8 basses; cellos about MIDI 36-55, basses about 28-43; optional tuba or bass trombone in unison at forte"
+filter = "none on the instruments; high-pass the bus at 30-40 Hz; low-pass nothing; EQ dip 200-350 Hz by 1-3 dB to clear mud"
+modulation = "none; accent pattern and note length are the movement"
+distortion = "none or 5-15 percent parallel saturation on the bass bus for bite"
+fx = "short chamber or hall, 1.5-2.5 s, wet 8-18 percent; dry enough that the pattern stays tight"
+envelope = "note length 40-60 percent of the written value, attack fast; velocity 70-100 with accents about +15"
+ranges = { note_length_percent = [40, 60], velocity = [70, 100], accent_boost = [10, 20], low_midi = 28, high_midi = 55 }
+how_it_moves = "Repeats the rhythm grid every bar. Pitch follows the chord root (and optionally a 2-3 note figure); the rhythm stays fixed while harmony moves, the standard way to keep an ostinato going (src: Geek and Duke devlog; Zimmer-style ostinato breakdown via search summary)."
+notes = "Short notes much shorter than written are a programming rule for staccato and spiccato libraries (src: Beat Kitchen BBC SO guide). Low-brass staccato often adds accents to the same pattern (src: VI-Control, via search summary)."
+
+[[bass.recipes]]
+name = "low_brass_pedal_and_hits"
+weight = 0.22
+source = "tuba, bass trombone, tenor trombones, horns in lowest octave; marcato and sustained patches"
+oscillators = "n/a (acoustic): 2 tubas, 3-4 trombones, 4-6 horns; film scores often use 6 horns, 4 trumpets, 4 trombones and 2 tubas (src: compendium, unverified)"
+filter = "n/a; high-pass about 35 Hz"
+modulation = "dynamics do the work: swell from mp to f over 1-2 bars into a marcato hit"
+distortion = "none, or mild saturation (5-10 percent) on the brass bus for a harder edge in heroic and tense moods"
+fx = "hall reverb 2-3 s, wet 10-20 percent; brass is placed behind the strings in the mix"
+envelope = "hits: attack 5-20 ms, held 0.25-1 beat, release 0.3-1.2 s; pedals: attack 80-250 ms, release 0.5-1.5 s"
+ranges = { low_midi = 26, high_midi = 55, hit_length_beats = [0.25, 1.0], swell_beats = [4, 8] }
+how_it_moves = "Holds the chord root as a pedal under the ostinato, or plays a short marcato hit on beat 1 of key bars; at the peak, joins the cellos and basses in unison or octaves for the rhythm."
+notes = "Recent film-scoring writing asks for brass in very low registers, especially horns in their lowest octave (src: Robin Hoffmann's film-scoring blog, via search summary). Horn unison of 4-8 players gives a wall of sound (src: vectree page, unverified). Lone low-brass hits are a core hybrid element (src: Sascha Ende track descriptions)."
+
+[[bass.recipes]]
+name = "sustained_root_pad"
+weight = 0.16
+source = "basses and cellos legato; add contrabassoon or bass clarinet for darker mood"
+oscillators = "n/a (acoustic): basses on the root, cellos on root and fifth"
+filter = "none"
+modulation = "slow swell; one note per bar or per 2 bars"
+distortion = "none"
+fx = "hall reverb; low level"
+envelope = "attack 150-400 ms, release 0.8-2 s; legato patches need overlapping notes of 10-20 ticks (src: Beat Kitchen)"
+ranges = { low_midi = 28, high_midi = 52, velocity = [60, 90] }
+how_it_moves = "Changes on the chord change only; the dynamics breathe by 2-3 steps over a bar."
+notes = "Legato velocities of 60-90 are the usual comfortable range; 100 and above only for accents or phrase starts (src: Beat Kitchen)."
+
+[[bass.recipes]]
+name = "hybrid_sub_layer"
+weight = 0.14
+source = "sine or triangle sub synth, low-passed saw for warmth, added under low strings and hits"
+oscillators = "1 sine at the chord root, MIDI 24-36; optional 2nd saw an octave up, low-passed"
+filter = "low-pass at 120-250 Hz for the saw; sine unfiltered"
+modulation = "envelope follows hit shape; for sub drops, pitch falls about an octave in 0.3-0.6 s"
+distortion = "none on the sine; the saw layer gets drive 5-20 percent"
+fx = "sidechain duck 2-6 dB with 80-200 ms release when the low drum or hit plays; no reverb on the sub itself"
+envelope = "attack 5-30 ms (a short fade-in so it punches, not clicks; src: Violet Recording), release 0.3-1.2 s"
+ranges = { low_midi = 24, high_midi = 36, duck_db = [2, 6], drop_hz = [80, 40] }
+how_it_moves = "Plays only on hits and on beat 1 of peak bars, not constantly; doubles the root."
+notes = "This is the hybrid element: it adds weight that sampled orchestra low end lacks. Keep it out of the intro. Without it the piece stays purely orchestral (a valid choice, see break_ideas)."
+
+[[bass.recipes]]
+name = "piano_harp_low_octaves"
+weight = 0.08
+source = "grand piano low octaves with pedal, or harp low strings"
+oscillators = "n/a (acoustic): octave on the root, MIDI 28-48"
+filter = "none"
+modulation = "none"
+distortion = "none"
+fx = "hall reverb, long tail"
+envelope = "natural decay; sustain pedal on for 1 bar"
+ranges = { low_midi = 28, high_midi = 48, velocity = [50, 95] }
+how_it_moves = "Octave on beat 1 of each chord, sometimes a 2nd on the 'and' of 2."
+notes = "Wonder and sad cues. Piano plays the repeating figure in some famous ostinato-led pieces (src: Geek and Duke devlog uses piano ostinato with horn and cello harmony)."
+
+[[bass.recipes]]
+name = "tremolo_low_strings_rumble"
+weight = 0.10
+source = "low string tremolo patch, with optional contrabassoon"
+oscillators = "n/a (acoustic): basses and cellos, tremolo, ppp-p"
+filter = "none"
+modulation = "slow swell over 2-4 bars, optional slow gliss up or down by a semitone"
+distortion = "none"
+fx = "dark hall, long tail, high-cut above 4 kHz"
+envelope = "attack 300-800 ms, long release"
+ranges = { low_midi = 28, high_midi = 48, velocity = [30, 70] }
+how_it_moves = "Holds the tonic or a cluster of two neighbour notes; changes only on section changes."
+notes = "Tremolo at pianissimo is called one of the most evocative orchestral textures (src: BBC SO programming guide via search summary). Tense and suspense mood; also used as a drone bed (src: Rick Beato drone video via search summary: single note, octave, or root with fourth or fifth)."
+
+[harmony]
+shared_with_parent = false
+modes = [
+  { mode = "natural minor (aeolian)", weight = 0.38 },
+  { mode = "major (ionian)", weight = 0.20 },
+  { mode = "dorian", weight = 0.10 },
+  { mode = "lydian", weight = 0.07 },
+  { mode = "mixolydian", weight = 0.06 },
+  { mode = "phrygian", weight = 0.05 },
+  { mode = "harmonic minor", weight = 0.05 },
+  { mode = "no fixed mode (pedal with clusters or modal mixture, chromatic mediants)", weight = 0.09 },
+]
+keys = "Minor keys dominate; D minor is named as the common Zimmer-style minor key (src: MusicRadar, via search summary) and works because cellos (low C2 to about MIDI 36-55) and basses (low E1) have open strings in D, A, E, C and G; keys that put the root near MIDI 33-41 (A1-F2) give the biggest low end. Common roots: D, C, A, E, G minor; B-flat and F minor for darker brass. Sampled libraries do not force any key, so any key is possible. Keys: ranges, not a rule. Major-key heroic cues favour D, F, G, B-flat, E-flat major for horn and trumpet comfort (inference)."
+chord_types = "Triads (root-position triads dominate), power-fifths with no third for the ostinato and bass, sus2 and sus4 for wonder and sad, add9 and add2 (with piano), minor and major 7ths only in sad and wonder moods, clusters and open-fifth drones for tense mood. Chromatic mediants are mostly plain triads without extensions (src: Maxime Goulet)."
+harmonic_rhythm = "Slow: one chord per bar or per 2 bars is the default (weights: 1 bar 0.45, 2 bars 0.35, half bar 0.10, 4 bars or static pedal 0.10). Faster only in the last bar before a peak or at an action peak. A new element every ~4 bars is the pacing rule for layers (src: Geek and Duke devlog)."
+voicing = """Register map (MIDI): sub 24-35 (basses, tuba, contrabassoon, sub synth); low 36-47 (cellos, trombones, bass drum); tenor 48-59 (violas, horns, upper cellos, trombones); alto 60-71 (violins II, upper horns, clarinets, trumpet 2); soprano 72-87 (violins I, flutes, oboes, trumpet 1); air 88+ (piccolo, glockenspiel, harp harmonics, violin harmonics). Orchestral ranges: cello C2-E6, viola C3-E6, violin from G3 (ensemble top about C7), horn B1-B-flat5 sounding, tenor trombone E2-F5, tuba D1-F4 (src: compendium orchestration page, unverified; the ranges agree with standard texts).
+Sustained chord (strings): basses on the root (octave below cellos), cellos on root and fifth, violas on the third or fifth, violins II and I on upper chord tones; 6-8 distinct pitches total at the peak, 3-4 at the start. Keep the lowest two chord tones an octave or fifth apart; avoid thirds below about MIDI 48 (mud). Close position in the middle (tenor-alto) for blend; open voicing in low and high registers where each pitch needs its own space (src: Open Music Theory via search summary says tight voicing blends and wide spacing gives each note its own colour; highest registers usually want wider spacing).
+Brass chord: 3-4 horns in close position in the alto-tenor range (MIDI 55-72) carry the harmony, the 4th horn often doubling the 1st an octave lower; trombones and tuba lay out the bottom in open spacing; trumpets join at the top only at a climax because they sound empty in wide spacing at low dynamics, while trombones stay full in either spacing (src: youngcomposers orchestration exercise via search summary). Unison brass: 4-8 horns playing the same line gives the wall of sound (src: vectree page, unverified).
+Melody doubling: violins I with violas (when the lower octave stays above the open G) or with cellos for a more resonant line; violas with cellos when violins are busy; cellos with basses for the bass line; unison doubling of each part in middle ranges gives a severe but beautiful tone (src: Garritan lesson 5, Rimsky-Korsakov-based). Melodies very high are doubled an octave below, very low an octave above (src: Garritan). Extreme registers alone tire the ear unless doubled in the central register (src: Garritan). Woodwinds add body when they share the string plane and brightness when they double an octave higher: flute with violins I an octave up, oboe with cello in octaves, clarinet with viola in unison, bassoon with cello in unison, horn with viola in unison (src: compendium page, unverified, plus Garritan/Open Music Theory summaries). Do not triple the bass line in octaves except for an intentionally heavy bass (src: Garritan).
+Who carries the melody: intro and quiet sections: one solo voice (piano, solo cello, solo horn, flute, English horn) so it can be heard over the bed; build: violas, cellos and horns in mid register, legato, while the ostinato keeps the pulse; peak: violins I + II in octaves with violas or cellos, horns in unison or two octaves, optionally trumpet on the top at the climax, choir doubling the strings (inference with the above sources); breakdown or sad mood: solo piano or solo cello with a quiet string chord."""
+colour = """Mood changes the colour. Heroic: minor-to-major lift (the 'raised' chord is bVI or bVII from modal mixture, or a chromatic mediant such as the major chord a third below or above), power-fifth ostinato, pedal tonic under changing chords; major key with bVII and bVI borrowed chords for the 'rising' feel. Tense: pedal tone or drone with a chromatic neighbour (b2, #4) or cluster above, a repeated bass note under moving harmony (src: suspense-writing guide via search summary), tremolo and sul ponticello on high strings, no resolution (src: stringsection.co.uk, yamaha hub via search). Wonder: major triads with chromatic mediant moves (a third apart), lydian #4, major 7th and add9 colours; Lehman's Hollywood Harmony treats chromatic harmony as the sound of film wonder (src: Frank Lehman, via search summary). Sad: slow harmonic rhythm with suspensions (sus4 resolving down), minor mode with a major IV or Dorian raised 6th, descending bass lines; sparse chords (src: composing-emotions pages via search summary). Oberlin senior-symposium abstract says chromatic mediants underlie much heroic-adventure and horror film music (src; presenter's claim only). A key change of a whole step or minor third up at the final peak is a classic lift but it is rare in this genre (prob about 0.12). (inference for the lift)."""
+
+[[harmony.progressions]]
+degrees = "i - VI - III - VII"
+bars_each = 1
+weight = 0.16
+notes = "Loops of 3-4 chords; the last chord often moves to the first by a third (chromatic mediant) so the loop reconnects (src: Maxime Goulet). The Zimmer-style minor loop (src: MusicRadar via search summary names this progression's chord pattern in D minor). The most common and the most overused (see sameness_traps). Use bars_each 2 for slow cues."
+
+[[harmony.progressions]]
+degrees = "i - VII - VI - VII"
+bars_each = 1
+weight = 0.10
+notes = "Aeolian rocking between VI and VII; heroic and ominous. Works well with a tonic pedal in the bass."
+
+[[harmony.progressions]]
+degrees = "i - iv - VI - V"
+bars_each = 1
+weight = 0.07
+notes = "Minor with a major V from the harmonic minor; classical-leaning, good for sad build and heroic build."
+
+[[harmony.progressions]]
+degrees = "i - bIII - i - bVI"
+bars_each = 1
+weight = 0.09
+notes = "Chromatic-mediant-style third relations: the minor i moves to a major bIII, back to i, then to bVI (src: Maxime Goulet minor example). The loop reconnects to its first chord. Heroic or mysterious."
+
+[[harmony.progressions]]
+degrees = "i - VII - VI - V"
+bars_each = 1
+weight = 0.08
+notes = "Descending minor line to a half-close; tense and tragic; works with a stepwise falling bass."
+
+[[harmony.progressions]]
+degrees = "I - V - vi - IV"
+bars_each = 1
+weight = 0.09
+notes = "Major, uplifting and 'inspiring' end of the genre; the most pop-like loop, used in motivational and hopeful cues. Voice with open string fifths and horn pad for orchestral feel."
+
+[[harmony.progressions]]
+degrees = "I - bVII - bVI - bVII"
+bars_each = 1
+weight = 0.07
+notes = "Major with borrowed flat chords from the parallel minor; heroic, triumphant."
+
+[[harmony.progressions]]
+degrees = "I - bIII - I - bVI"
+bars_each = 1
+weight = 0.06
+notes = "Major chromatic-mediant example (src: Maxime Goulet); wonder and fantasy sound."
+
+[[harmony.progressions]]
+degrees = "I - III - bVI - I"
+bars_each = 1
+weight = 0.04
+notes = "Major chords a third apart, going to the major III and bVI (src: Maxime Goulet); shimmery and adventurous; the last chord is the tonic so the loop closes."
+
+[[harmony.progressions]]
+degrees = "i (tonic pedal) - bII - i - bVII"
+bars_each = 1
+weight = 0.07
+notes = "Tense: the bass stays on the tonic while the upper chords move; the bII colour is phrygian. Repeated bass under moving harmony (src: suspense-writing guide)."
+
+[[harmony.progressions]]
+degrees = "i (single chord, drone with cluster or open fifth)"
+bars_each = 4
+weight = 0.07
+notes = "No chord changes. Rhythm, register and added notes (b2, #4, 9th) create the movement. Tense slow-burn; the drone is a single note, an octave, or a root with a fourth or fifth (src: Rick Beato drone video via search summary)."
+
+[[harmony.progressions]]
+degrees = "vi - IV - I - V"
+bars_each = 2
+weight = 0.06
+notes = "Sad or yearning major-key loop that starts on the minor chord; slow, with piano and strings."
+
+[[harmony.progressions]]
+degrees = "i - III - v - bVII"
+bars_each = 1
+weight = 0.04
+notes = "Minor third-relation example: i to a major III, then a minor v, then bVII (src: Maxime Goulet). Mysterious and wonder-tinged."
+
+[melody]
+shared_with_parent = false
+role = """Hook plus emotional line, arriving after the foundation exists (src: Game Developer says to add melody only after bass and chords; mood cues should put chords before a catchy tune). Mood changes who plays it: heroic = horns or trumpet with violins in octaves; tense = barely a melody (a 2-3 note motif, a single cello note or a sparse piano note) or a high violin line over a drone; wonder = solo piano, flute, celesta, harp or a female voice over shimmering strings; sad = solo cello, piano or horn over a slow string bed. Background-music use for YouTube: tracks with a strong hook compete with a voiceover, so provide a low-melody variant (see layers and rules) with the melody in a narrow register and long notes, or dropped for the intro and body (src: stock-library and editor guidance via search summary; low confidence)."""
+register = { low_midi = 48, high_midi = 91 }
+scale_use = "Mostly diatonic to the mode; heroic themes lean on scale degrees 1, 3, 5 and the 6 and 7 for approach; leaps of a fifth or sixth, then stepwise fill. Wonder themes use #4 (lydian) and chromatic-mediant chords under diatonic notes. Tense lines use b2, #4 and tritones. 7-note scale plus 1-2 chromatic passing notes at most in sad and heroic."
+contour = "Typical shapes (style only): (1) rise to a high note over 2 bars then step down (arch), most common in heroic and wonder; (2) slow descending line of 3-5 steps, sad; (3) 2-3 note oscillation or repeated note with a rising tail, tense; (4) leap up a fifth or sixth then stepwise fall, heroic fanfare; (5) static one-note drone melody with colour changes underneath, tense and ambient crossover. Melodies often peak on the first strong beat of the peak section."
+rhythm = "Long notes (half, whole, tied) against a faster ostinato is the standard contrast; dotted quarter-eighth figures for fanfare; syncopation is rare; ends of phrases rest for a beat or two (sparse). Keep note values at least 2-4 times longer than the ostinato's note values (inference). Rests let the listener hear the bed in the intro."
+motif = "Short: 3-5 notes (2-4 beats), repeated 2-4 times with changes of length, register or harmony rather than new notes; motifs are repeated and varied instead of developed (src: cuebycue on a Zimmer score). Call and response between sections: horns answer strings, or piano answers strings, over 2 + 2 bars. A second statement of the motif in a higher octave or with more doubling at the peak. Counter-melody in cellos or horns at the peak (src: online string tutorial via search summary mentions long strings, spiccato, melody and counter-melody)."
+
+[[melody.sounds]]
+name = "horn_section_unison_legato"
+weight = 0.23
+source = "4-8 French horns, legato or sustained patch"
+oscillators = "n/a (acoustic): horns in unison, mid register MIDI 55-77"
+filter = "none"
+modulation = "dynamics from mp to f over the phrase"
+distortion = "none"
+fx = "hall reverb about 2-3 s, wet 15-25 percent; sits slightly behind the strings"
+envelope = "attack 40-120 ms (legato), long release"
+ranges = { low_midi = 55, high_midi = 77, velocity = [70, 110] }
+how_it_moves = "Carries the heroic theme on the first statement or doubles the strings at the peak."
+notes = "Three or four horns in the alto range with a fourth doubling the first an octave down is the classic harmony voicing (src: orchestration exercise via search summary)."
+
+[[melody.sounds]]
+name = "violins_octaves_with_violas_or_cellos"
+weight = 0.25
+source = "violins I and II legato in octaves, violas or cellos adding the lower octave"
+oscillators = "n/a (acoustic): violins I at MIDI 67-91, violins II or violas a octave below"
+filter = "none; gentle high-shelf EQ at 8-10 kHz for air"
+modulation = "vibrato fixed; dynamic swells"
+distortion = "none"
+fx = "hall reverb, wet 20-30 percent"
+envelope = "attack 60-150 ms legato"
+ranges = { low_midi = 55, high_midi = 91, velocity = [60, 105] }
+how_it_moves = "Main theme at the peak. Octave doubling prevents the line from sounding like an isolated plane (src: Garritan lesson: violins in octaves give expression, fullness and firmness; violins + cellos in octaves are more resonant when cellos play on the A or D strings)."
+notes = "Violins I and II with violas or cellos suit tense full cantabile melody and forte (src: Garritan)."
+
+[[melody.sounds]]
+name = "solo_cello"
+weight = 0.12
+source = "solo cello legato"
+oscillators = "n/a (acoustic): MIDI 43-79"
+filter = "none"
+modulation = "vibrato"
+distortion = "none"
+fx = "hall reverb, wet 15-30 percent"
+envelope = "attack 80-200 ms"
+ranges = { low_midi = 43, high_midi = 79, velocity = [50, 95] }
+how_it_moves = "Sad and wonder melodies; also a single note for dark tension."
+notes = "The cello is the most expressive single string instrument with lyric lines on the A string (src: compendium page, unverified). Solo cello builds to a full climax is a common stock-music pattern (src: stock listings)."
+
+[[melody.sounds]]
+name = "solo_piano"
+weight = 0.10
+source = "grand piano, soft felt, pedal on"
+oscillators = "n/a (acoustic): MIDI 55-88"
+filter = "none"
+modulation = "none"
+distortion = "none"
+fx = "hall reverb with long tail"
+envelope = "natural decay"
+ranges = { low_midi = 55, high_midi = 88, velocity = [40, 90] }
+how_it_moves = "Sparse melody or repeating ostinato figure; an intro hook that returns later."
+notes = "Piano-to-climax arcs are a common stock-music selling point (src: stock listings)."
+
+[[melody.sounds]]
+name = "trumpets_at_climax"
+weight = 0.08
+source = "2-4 trumpets, sustained or marcato, with horns"
+oscillators = "n/a (acoustic): MIDI 60-84"
+filter = "none"
+modulation = "dynamic only"
+distortion = "none"
+fx = "hall reverb"
+envelope = "attack 20-60 ms"
+ranges = { low_midi = 60, high_midi = 84, velocity = [85, 120] }
+how_it_moves = "Joins on the top of the horns for the last statement or fanfare."
+notes = "Trumpets sound empty in wide spacing (src: orchestration exercise summary), so double them with horns and keep close."
+
+[[melody.sounds]]
+name = "woodwinds_flute_oboe_clarinet"
+weight = 0.12
+source = "flute, oboe, clarinet or English horn"
+oscillators = "n/a (acoustic): flute MIDI 72-96, oboe 58-93, clarinet 50-90"
+filter = "none"
+modulation = "none"
+distortion = "none"
+fx = "hall reverb, wet 20-30 percent"
+envelope = "attack 30-100 ms"
+ranges = { low_midi = 58, high_midi = 96, velocity = [50, 95] }
+how_it_moves = "Quiet melodies in wonder and sad; doubling strings an octave higher at the peak for brightness."
+notes = "Piccolo is the brightest woodwind and cuts through everything: use it sparingly (src: compendium page)."
+
+[[melody.sounds]]
+name = "choir_or_female_voice_ooh_aah"
+weight = 0.05
+source = "wordless choir (ooh or aah) or a single female voice"
+oscillators = "n/a (voice): MIDI 55-81"
+filter = "none"
+modulation = "none"
+distortion = "none"
+fx = "hall reverb, wet 25-35 percent"
+envelope = "attack 100-250 ms"
+ranges = { low_midi = 55, high_midi = 81, velocity = [55, 100] }
+how_it_moves = "Doubles the main line at the peak or carries a wonder theme."
+notes = "Choirs appear in many stock trailer-style descriptions (src: stock listings). Use of real words/text would change the genre."
+
+[[melody.sounds]]
+name = "harp_celesta_glock_arps"
+weight = 0.05
+source = "harp, celesta, glockenspiel, vibraphone"
+oscillators = "n/a (acoustic/tuned percussion): MIDI 72-100"
+filter = "none"
+modulation = "none"
+distortion = "none"
+fx = "hall reverb with long tail"
+envelope = "natural decay"
+ranges = { low_midi = 72, high_midi = 100, velocity = [40, 85] }
+how_it_moves = "Shimmer around a melody in wonder cues."
+notes = "Glockenspiel, harp and high strings make shimmering cascades around a melody in a famous celesta-led film theme (src: Berlin Philharmonic program note); pitched metallic percussion (celesta, vibraphone, glockenspiel) is a core part of magic and fantasy scoring (src: Cinematic Composing course note); celesta has a gentle clear resonance (src: Yamaha)."
+
+[layers]
+shared_with_parent = false
+
+[[layers.parts]]
+part = "string ostinato, spiccato or staccato (mid-high strings)"
+level = "common"
+prob = 0.62
+role = "rhythmic engine of the build"
+recipe = "violins II and violas (or violins I and II in octaves) on 8ths or 16ths; short notes 40-60 percent of the grid; velocity 55-100; entering at bar 1-3 and thickening with each 4 bars; pitches follow the chord, rhythm fixed"
+notes = "Pattern types: constant 8ths, constant 16ths, gallop, 3+3+2. Often the first element after the drone. Fast spiccato lines are sometimes done with spiccato patches shortened to 32nds as a stand-in for tremolo (src: forum via search summary). Pizzicato, col legno and piano or harp can replace it (see break_ideas)."
+
+[[layers.parts]]
+part = "sustained string chord (legato)"
+level = "common"
+prob = 0.80
+role = "harmonic body and warmth"
+recipe = "all five string sections legato or long-note patch; divisi at the peak; swells of 2 bars; velocity 55-95"
+notes = "Divisi violins in octaves thin the melody and suit small orchestras (src: Garritan); keep them for deliberate thin effects."
+
+[[layers.parts]]
+part = "string tremolo (mid-high)"
+level = "common"
+prob = 0.35
+role = "tension and shimmer"
+recipe = "tremolo patch, ppp-mf, in violins and violas; sometimes sul ponticello for eerie colour"
+notes = "A pianissimo violin tremolo is one of the most evocative textures (src: BBC SO guide); sul ponticello brings out high harmonics for an eerie sound (src: stringsection.co.uk and Yamaha hub via search). Strong in tense and wonder."
+
+[[layers.parts]]
+part = "low brass chord or hits (horns, trombones, tuba)"
+level = "common"
+prob = 0.60
+role = "weight and power at the peak"
+recipe = "marcato hits on beat 1, swell pads of 1-2 bars, 4-6 horns low and trombones; trumpets only at the final climax"
+notes = "A guide argues brass drives the epic feel and is often added too late: sketch it early (src: Cinematic Composing product page). Brass is the most powerful family but the least agile (src: compendium)."
+
+[[layers.parts]]
+part = "woodwind runs and doublings"
+level = "common"
+prob = 0.35
+role = "colour, brightness and flourishes at the peak"
+recipe = "flutes and piccolo doubling violin I an octave up; clarinets and oboes doubling strings; fast rising runs over the last beat of a bar"
+notes = "High woodwind flourishes are an 'extra epic' device (src: youngcomposers thread via search summary)."
+
+[[layers.parts]]
+part = "timpani and orchestral percussion (see drums)"
+level = "common"
+prob = 0.78
+role = "pulse and impact"
+recipe = "see [drums]"
+notes = "Timpani supports the brass (src: youngcomposers)."
+
+[[layers.parts]]
+part = "taiko and epic drum ensemble"
+level = "common"
+prob = 0.45
+role = "extra weight at the peak and in heroic or action moods"
+recipe = "ensemble samples; parallel sub; quarter-note or syncopated pulse"
+notes = "Taiko and large percussion are common in epic trailer-style writing (src: youngcomposers)."
+
+[[layers.parts]]
+part = "braam or low brass hit"
+level = "common"
+prob = 0.35
+role = "single big impact at the peak, a section change or the end"
+recipe = "3-5 s (src: VI-Control thread via search summary) of layered low brass or low woodwind between C1 and C2 (MIDI 24-36), stacked in octave-spaced copies, with differing intonation, a distortion automation rise, pitch down in small steps, then a long reverb tail (src: Ableton article, Violet Recording)"
+notes = "Hybrid element. Keep brass texture realistic (brass sample plus sub) in cinematic orchestral; the more distorted and synthetic it is, the more it moves toward epic_trailer."
+
+[[layers.parts]]
+part = "riser"
+level = "common"
+prob = 0.50
+role = "tension before a peak"
+recipe = "stretch an existing orchestral sound, or reverse cymbal / string scrub sweeping upward 1-4 s, or a noise sweep plus a pitched riser; peak lands on the downbeat of the hit (src: Violet Recording; MusicRadar riser tutorial via search summary describes scrubbing violins and sliding pitch upward)"
+notes = "Prefer an acoustic riser (reverse cymbal, violin bow-scrub, tom roll) to keep it orchestral."
+
+[[layers.parts]]
+part = "sub drop and impact"
+level = "common"
+prob = 0.35
+role = "weight at the peak and the final hit"
+recipe = "sine falling about an octave over 0.3-0.6 s under a bass drum or taiko hit; duck bed 2-6 dB"
+notes = "Minimum trailer toolkit: tension drone, riser, whoosh, big hit and sub drop (src: Violet Recording)."
+
+[[layers.parts]]
+part = "drone or tension bed"
+level = "common"
+prob = 0.45
+role = "intro and tense mood foundation"
+recipe = "low strings, low brass or a synth pad on the tonic or tonic plus fifth; slow swell; filter and level movement"
+notes = "Cut to near silence for about a beat before the final hit so the impact feels larger by contrast (src: Violet Recording)."
+
+[[layers.parts]]
+part = "piano (ostinato or sparse notes)"
+level = "common"
+prob = 0.30
+role = "intro hook or ostinato, sad mood melody"
+recipe = "grand piano, soft, pedal on, 8th-note figure or single notes; velocity 40-90"
+notes = "Piano can act as the ostinato and return when the texture is sparse (src: Geek and Duke devlog)."
+
+[[layers.parts]]
+part = "harp, celesta, glockenspiel shimmer"
+level = "common"
+prob = 0.22
+role = "wonder and sparkle"
+recipe = "arpeggios and sustained high notes with long reverb; MIDI 72-100"
+notes = "See melody.sounds harp_celesta_glock_arps."
+
+[[layers.parts]]
+part = "choir or vocal pad (ooh, aah)"
+level = "common"
+prob = 0.22
+role = "grandeur at the peak"
+recipe = "wordless choir in octaves with the strings; velocity 55-100; long reverb"
+notes = "Remove for a purely orchestral variant; real words or chants push the sound toward epic_trailer."
+
+[[layers.parts]]
+part = "synth pulse or arpeggio (hybrid)"
+level = "common"
+prob = 0.25
+role = "modern drive under or beside the ostinato"
+recipe = "saw or pluck at 8ths or 16ths, low-pass 400-2000 Hz, sidechain duck from kick 2-4 dB, mono under 120 Hz"
+notes = "Hybrid orchestral palette includes synth bass and pads, designed percussion, processed brass and electronic textures layered over strings (src: IRPR sound design page). Keeps pulses quantised; use it to push toward hybrid."
+
+[[layers.parts]]
+part = "solo instrument (solo violin, cello, horn, duduk-like winds)"
+level = "rare"
+prob = 0.15
+role = "personal, intimate colour in sad or wonder moods"
+recipe = "solo patch with expressive vibrato, close mic'd dry, small room reverb"
+notes = "Wagner tubas or slightly detuned horns can give an ancient flavour (src: Game Developer); folk textures (bone whistles, wooden pipes, frame drums) are also named there for ancient-world epic."
+
+[[layers.parts]]
+part = "stopdown and silence"
+level = "common"
+prob = 0.45
+role = "attention reset before the peak or final hit"
+recipe = "cut everything for 1 beat to about 1 s; let reverb tail of the last chord fall; then the full hit"
+notes = "Stopdowns can occur almost anywhere; drops rarely occur in the opening act (src: Rareform Audio)."
+
+[[layers.parts]]
+part = "whoosh or downlifter"
+level = "rare"
+prob = 0.12
+role = "transition between sections in hybrid versions"
+recipe = "filtered noise with pitch and volume automated, panned across the field"
+notes = "Hybrid only; leave out for a pure orchestral version (src: Violet Recording for whoosh method)."
+
+[arrangement]
+shared_with_parent = false
+song_length_s = { min = 30, max = 300, common = 150 }
+transitions = "Four ways, in order of frequency: (1) layered riser: reverse cymbal or string scrub or timpani roll into a hit on the downbeat (src: Violet Recording; Ableton); (2) drum fill or roll of 1-4 beats; (3) stopdown, a beat or more of near silence, then the full entry (src: Rareform Audio); (4) harmonic-only: the bass moves to the dominant or a pedal and the dynamics swell, with no effects. A pitched riser paired with a noise riser adds melodic and energetic lift (src: Skool summary via search). Drops usually come in the second or third act, not in the opening (src: Rareform Audio); a drop with no build-up feels hollow, and a build with no payoff feels wasted (src: Rareform Audio)."
+entries_and_exits = "Entries: one new element about every 4 bars (src: Geek and Duke devlog), bottom-up: sustained low note or drone, then the ostinato, then low drums, then brass pad, then melody, then percussion rolls and extras. Starting too full leaves nowhere to go (src: Songer blog via search summary, low quality). Exits: for a breakdown, remove percussion and brass first, then ostinato, leaving one sustained string chord and a solo voice. At the end: let all parts ring out together into a hall tail (1.5-3 s), or a final hit then silence; a gradual fade is rare. Elements that were in the intro return near the end to give the piece identity and closure (src: Taxi forum thread via search summary: something from the intro is teased again at the end)."
+short_form_30s = """Budget: bars = about 0.125 x BPM (about 14 bars at 110 BPM, 9 at 70, 17 at 140). The last note starts no later than about 27 s so the hall tail (1.5-3 s) ends inside 30 s; do not cut the tail off.
+Default plan at 100-125 BPM (bar about 2.0-2.4 s), energy numbers 0-10:
+0-4 s: 2 bars intro bed. Sustained low strings or a drone, a quiet piano or solo note, nothing rhythmic or only a deep drum hit at bar 1. Energy 2-3.
+4-12 s: 3-4 bars build. The ostinato enters at bar 2 or 3 (8ths first, 16ths from the second half), then low drum quarters, then brass pad or horns; melody not yet or only a 2-3 note fragment. Energy 4-6.
+12-15 s: 1 bar of rising roll plus riser; for the stopdown variant, the last 1-2 beats go silent (0.3-1.0 s) just before the peak. Energy 7, then 3 for the silent beat.
+14-26 s: 5-6 bars peak. Bar 1: impact (bass drum or taiko, sub, cymbal swell resolves, low brass). The melody enters in violins I and II + horns (octaves). Bar 3 changes something so the peak is not flat: add the counter-melody, add the choir, raise the melody an octave or lift the chord. Energy 8-10.
+26-30 s: final hit (optional) and ring-out. Strings and brass hold a final chord, a roll tapers, the hall tail rings; the last note ends by about 27.5 s. Energy 6 fading to 1.
+Peak placement: 40-60 percent of the time (12-18 s). Because a true drop usually needs a third act (src: Rareform), in 30 s compress to two acts (build, peak) plus the intro; do not try for two peaks.
+Mood variants. Heroic: tempo 105-135, ostinato in 8ths/16ths and low drums early, the peak melody in horns and violins; end with a held major or power chord. Tense: tempo 80-130 with pulse or 55-75 with drone; strings tremolo, a repeating bass note, hits start sparse, the peak is a wall of low brass and percussion, no resolution, an abrupt cut or low rumble tail. Wonder: tempo 65-95, 6/8 or 3/4 feel optional, solo piano or harp opens, strings enter on bar 3, melody in flute or violins with celesta shimmer, the peak is soft but wide (choir optional), no heavy drums, ring-out on a major or lydian chord. Sad: tempo 50-75, 4-6 bars: solo cello or piano melody alone for 2 bars, strings sustain, melody doubles in violins at the end, no big drums; peak is the fullest string sound at about 60-80 percent through, energy max 6-7, long decay.
+Keep from the genre: one repeating engine, a slow chord rate, the section-by-section addition, a hall tail. Cut: second build, second breakdown, bridge, key change, any section longer than 6 bars.
+If the framework needs a background-music variant, keep the melody quiet or skip it and let the ostinato and chords carry the 30 s."""
+
+[[arrangement.sections]]
+name = "intro_bed"
+bars = { min = 2, max = 8, common = 4 }
+energy = 2
+what_plays = "Drone or sustained low strings; solo piano, harp, cello or horn motif or nothing melodic; optional deep single drum hit; ambience."
+
+[[arrangement.sections]]
+name = "theme_statement"
+bars = { min = 4, max = 8, common = 4 }
+energy = 3
+what_plays = "Melody stated once or hinted, quietly (solo instrument or violas and cellos), sparse chord; ostinato not yet fully started."
+
+[[arrangement.sections]]
+name = "build"
+bars = { min = 4, max = 16, common = 8 }
+energy = 5
+what_plays = "Ostinato enters and thickens, low drums start, brass pad and horns, tom or timpani rolls every 4-8 bars, riser at the end; harmony loops."
+
+[[arrangement.sections]]
+name = "stopdown"
+bars = { min = 0, max = 1, common = 0 }
+energy = 1
+what_plays = "Silence for a beat to a bar with the reverb of the last chord, or a single deep note."
+
+[[arrangement.sections]]
+name = "peak"
+bars = { min = 4, max = 16, common = 8 }
+energy = 9
+what_plays = "Full melody in violins + horns (+ trumpets or choir), full ostinato, bass drum or taiko pulse, timpani, low brass, cymbal swell, sub; mid-section change at bar 3-5."
+
+[[arrangement.sections]]
+name = "breakdown"
+bars = { min = 4, max = 8, common = 4 }
+energy = 3
+what_plays = "Drums and brass removed; one sustained string chord and a solo voice or the motif; ostinato returns quietly, then rebuilds."
+
+[[arrangement.sections]]
+name = "final_peak"
+bars = { min = 4, max = 16, common = 8 }
+energy = 10
+what_plays = "As the peak, with a lift: higher octave, more doubling, added choir or trumpets, possible key lift (prob about 0.12)."
+
+[[arrangement.sections]]
+name = "tail_or_outro"
+bars = { min = 1, max = 8, common = 2 }
+energy = 2
+what_plays = "Ostinato thins out, strings and brass hold a final chord with a swell or roll; a last hit; long reverb tail; or a solo instrument restating the motif."
+
+[[arrangement.orders]]
+order = "intro_bed - theme_statement - build - peak - breakdown - build - final_peak - tail_or_outro"
+weight = 0.30
+
+[[arrangement.orders]]
+order = "intro_bed - build - peak - tail_or_outro"
+weight = 0.20
+
+[[arrangement.orders]]
+order = "intro_bed (motif alone) - build (ostinato enters late) - peak - tail_or_outro"
+weight = 0.20
+
+[[arrangement.orders]]
+order = "intro_bed - build - stopdown - peak - tail_or_outro"
+weight = 0.15
+
+[[arrangement.orders]]
+order = "theme_statement (strings and piano) - build - peak (theme in brass) - breakdown - tail_or_outro"
+weight = 0.15
+
+[mix]
+shared_with_parent = false
+loudness_lufs = { min = -20, max = -8, common = -14 }
+balance = "Strings carry the middle (200 Hz - 5 kHz); low end is bass drum, tuba and sub below 100 Hz; brass sits 150-800 Hz (src: vectree page, unverified: horns 200-800 Hz, trombones 100-500 Hz); loud brass can mask cellos and violas, so carve 1-3 dB for them. Presence (3-6 kHz) comes from spiccato strings, trumpets and snare; air (above 8 kHz) from violins, cymbals and glock. Reported: strings with bite cut through low-end rumble (src: Sascha Ende listing review). Tune per mood: wonder and sad keep the sub quiet and the air bright; heroic and tense push low-mid and sub."
+space = "Large hall: reverb time 2.0-3.5 s, pre-delay 15-40 ms, wet 15-30 percent on strings, 10-20 percent on brass, 5-15 percent on drums except accent hits (wetter). Depth from early reflections and fader level rather than tail alone (src: VI-Control thread via search summary). Sections on separate submixes feeding one hall bus is the common routing (src: VI-Control). In a dry cinema the tail is hard to hear (src: VI-Control)."
+dynamics = "Compress gently: bus 1.5-3 dB gain reduction, slow attack to keep transients; sidechain ducking of 1-3 dB for 100-250 ms under big hits on the bed (src: Violet Recording says duck the bed under each hit). Limiter on the master at -1 dBTP. Dynamic range wide for sad and wonder (8-14 LU), narrow for peaks (4-8 LU) in trailer-like use."
+character = "Clean and wide with a little saturation on the master (tape or soft clip); stereo width 100-130 percent; synth sub and drums mono below 120 Hz, while the orchestra keeps its room width down there (see [measured]). Reported loudness numbers disagree: forum posters give about -9 to -8 LUFS for aggressive trailer masters and -20 to -24 for trailer mixes in cinema, and one chart says theatrical sits -27 to -31 LUFS (src: VI-Control and Cinematic Composing via search summary). For YouTube background use, -14 LUFS is a normalisation reference, not a target, and quiet-to-loud music loses dynamic range if forced to it (src: VI-Control via search summary). The range above is the author's compromise (inference)."
+
+[[rules.list]]
+rule = "Orchestral sections (strings, brass, woodwinds, orchestral percussion) carry the main sound; synths and sound design are seasoning."
+level = "required"
+prob = 1.0
+breakable = false
+break_ideas = []
+
+[[rules.list]]
+rule = "No drum-kit backbeat. Percussion is orchestral or epic (bass drum, taiko, timpani, toms, snare ensemble, cymbals)."
+level = "required"
+prob = 1.0
+breakable = false
+break_ideas = []
+
+[[rules.list]]
+rule = "There is a clear energy arc: it rises from a quiet start to a peak and then falls to a finish. No flat-loud or flat-quiet track."
+level = "required"
+prob = 1.0
+breakable = false
+break_ideas = []
+
+[[rules.list]]
+rule = "Chord changes are slow: one chord per bar or per 2 bars (loop length 3-4 chords) with the bass on the root."
+level = "common"
+prob = 0.85
+breakable = true
+break_ideas = ["a single drone chord for the whole piece", "a pedal tone with changing chords above it", "two chords per bar only in the last bar before the peak", "uneven chord lengths (3 + 1 bars)"]
+
+[[rules.list]]
+rule = "Layers enter bottom-up, about one new element every 4 bars: low note or drone, then ostinato, then drums, then brass, then melody."
+level = "common"
+prob = 0.70
+breakable = true
+break_ideas = ["melody first, alone, with the foundation entering after it", "start with percussion only", "start with full orchestra, then strip down to a breakdown", "the ostinato enters last, as a surprise lift"]
+
+[[rules.list]]
+rule = "A repeating ostinato (8ths or 16ths, spiccato or staccato strings) is the engine of the build."
+level = "common"
+prob = 0.62
+breakable = true
+break_ideas = ["piano, harp, pizzicato, woodwind or horn figure instead", "a rhythm only in percussion", "no engine at all: sustained harmony and a slow melody (wonder or sad)", "a rhythm in the bass (low strings) with only sustained chords above", "a pulse made of repeated low-brass hits"]
+
+[[rules.list]]
+rule = "Minor mode (or modal minor) is the default tonal centre."
+level = "common"
+prob = 0.60
+breakable = true
+break_ideas = ["major key with borrowed bVI and bVII for heroic", "lydian or mixolydian for wonder", "ambiguous centre with a drone and clusters", "start in minor and finish in the parallel major (picardy-style lift)", "dorian for a lighter minor colour"]
+
+[[rules.list]]
+rule = "The melody comes after the foundation (after the bass, chords and ostinato) and is carried by violins and horns in octaves at the peak."
+level = "common"
+prob = 0.65
+breakable = true
+break_ideas = ["solo cello or piano opens with the melody", "melody in the low brass or low strings at the peak", "melody given to woodwinds or choir", "no melody: the ostinato and chords are the hook"]
+
+[[rules.list]]
+rule = "At the peak, the melody is doubled: violins I + II or violins + violas/cellos in octaves, with horns in unison; extreme registers are not left alone."
+level = "common"
+prob = 0.70
+breakable = true
+break_ideas = ["a single unaccompanied solo at the peak", "violins thin and high in octaves with nothing below for a stripped, bright climax", "a unison without octaves for a severe, tough tone (Garritan)", "a quiet peak: the full orchestra plays softly"]
+
+[[rules.list]]
+rule = "A low-drum plus low-brass hit marks bar 1 of the peak, with a cymbal swell or riser ending on it."
+level = "common"
+prob = 0.75
+breakable = true
+break_ideas = ["no hit: the peak arrives through a gradual swell", "the hit comes one beat late or on the 'and' of 4", "everything stops for a beat, then the peak starts with no hit", "the hit is silence and a single pitched note"]
+
+[[rules.list]]
+rule = "A stopdown of about a beat of near silence comes just before the peak or the final hit."
+level = "common"
+prob = 0.45
+breakable = true
+break_ideas = ["a long swell with no stop", "stop mid-peak instead of before it", "stop on the final bar, so the ending is the silence", "hold a quiet drone through the stop"]
+
+[[rules.list]]
+rule = "Brass sits in mid and low registers (horns and trombones) and trumpets are saved for the final climax."
+level = "common"
+prob = 0.70
+breakable = true
+break_ideas = ["a trumpet solo opens the piece", "high brass throughout for a fanfare character", "no brass at all: strings and woodwinds only", "horns only"]
+
+[[rules.list]]
+rule = "Percussion grows by section: single hits at first, a pulse in the build, rolls and a full pattern at the peak; a roll about every 8 bars."
+level = "common"
+prob = 0.60
+breakable = true
+break_ideas = ["percussion only in the first half", "the peak has no drums, only strings and brass", "march snare from bar 1", "rhythm in the strings alone, drums enter at the very end"]
+
+[[rules.list]]
+rule = "Large hall reverb (2-3.5 s) with pre-delay; hits are wetter than patterns."
+level = "common"
+prob = 0.85
+breakable = true
+break_ideas = ["dry, close-mic'd chamber strings for intimacy", "gated reverb on the hits", "huge reverb only on the last chord", "a cathedral tail on the whole mix for a sacred feel"]
+
+[[rules.list]]
+rule = "Hybrid elements (sub, braam, riser, synth pulse) are used sparingly, 1-3 of them per piece, and never replace the orchestra."
+level = "common"
+prob = 0.55
+breakable = true
+break_ideas = ["fully acoustic: no synth at all", "a synth ostinato carries the engine and the orchestra enters on top", "glitch or granular treatment of a string recording", "an unexpected electric guitar or modular synth line"]
+
+[[rules.list]]
+rule = "A choir or vocal pad doubles strings or sings the melody at the peak."
+level = "rare"
+prob = 0.22
+breakable = true
+break_ideas = ["a solo voice for sad mood", "choir at the intro only", "choir on a drone", "male chant instead of female aah"]
+
+[[rules.list]]
+rule = "A key change or a chromatic-mediant lift happens at the final peak."
+level = "rare"
+prob = 0.12
+breakable = true
+break_ideas = ["lift the melody by an octave instead", "lift by changing the mode (minor to major) while the key stays", "drop to a lower, darker chord instead of a lift"]
+
+[[rules.list]]
+rule = "The ending is a long reverb ring-out on a held chord, often after a final hit."
+level = "common"
+prob = 0.70
+breakable = true
+break_ideas = ["abrupt cut after a final hit", "a quiet solo motif after the peak", "the ostinato continues as the last sound and fades", "an unresolved chord or single low note"]
+
+[creativity]
+sameness_traps = [
+  "Every song is the same D-minor-ish i - VI - III - VII loop with the same 1-bar-per-chord rate (this loop is the single most-named pattern in the research).",
+  "A 16th-note spiccato string ostinato on the root, always with the same accent on beat 1, with identical entry order (strings, drums, brass, then the melody).",
+  "The same shape for every song: riser, braam and peak at about 50 percent, with a sub drop at the final hit.",
+  "The same hero fanfare melody contour: rising to the high note in violins and horns, then stepping down, always at the peak, always doubled with a choir.",
+  "Always 4/4 at 100-120 BPM with the same low-drum quarter-note pulse.",
+  "Same huge hall reverb on everything, same stereo width, same loudness; every piece sounds like one library.",
+  "A piano intro with an 8th-note arpeggio every time; or a solo cello intro every time for emotional pieces.",
+  "Always the same eight-bar section length and the same four-bar layer entry rule, so the arrangement grid is audible.",
+  "Mid-high strings always carry the ostinato and low strings always carry the bass.",
+]
+fresh_moves = [
+  "Give the ostinato to a different instrument family: harp, pizzicato basses, woodwinds, marimba or vibraphone, piano with the lid closed, horns in repeated notes, or a synth pluck.",
+  "Use an odd grouping on the ostinato (3+3+2, 2+3+3, 5+5+6 over 16 steps), or an odd meter (5/4, 7/8) just for the engine while the melody stays in 4.",
+  "Start with the peak material played quietly (a 'memory') and bring the big version later.",
+  "Swap the roles: low strings and brass carry the melody while violins hold the ostinato.",
+  "Delay the percussion: no drums until the final peak, build with strings and brass dynamics only.",
+  "Make the stopdown the ending: end on the silence after a hit instead of on a long tail.",
+  "Use unusual instruments from the orchestra on top: Wagner tubas or slightly detuned horns (src: Game Developer), bass flute, contrabassoon, bass clarinet for the bed, or celesta and glockenspiel for wonder.",
+  "Change the mode at the section: minor in the build, dorian or lydian in the peak, then back to minor.",
+  "Mix recording colour: a rough, close-mic'd quartet in the intro, then the big hall for the peak.",
+  "Use a long pedal tone with the harmony moving above it for the whole build (tense, ancient), instead of a 4-chord loop.",
+  "Reverse and resample an orchestral phrase (e.g. violin swell reversed) to make an organic riser instead of a synth sweep.",
+  "Layer a regional or folk percussion (frame drum, bodhran, South Indian drums) on the pulse instead of the usual taiko (src: Pitch Innovations; Game Developer names frame drums).",
+]
+
+[[creativity.blends]]
+with = "epic_trailer"
+what_to_take = "stopdowns, braams, risers and wider hits; a more distorted brass hit; faster 16th ostinatos"
+notes = "Pushes cinematic orchestral toward trailer music. Keep the orchestra audible and the melody stated clearly, or it becomes epic_trailer."
+
+[[creativity.blends]]
+with = "cinematic_ambient"
+what_to_take = "drones, long pads, no pulse, quiet solo instruments, sparse piano"
+notes = "Good for tense and sad moods; ensure a rise to a peak or the piece becomes pure ambient."
+
+[[creativity.blends]]
+with = "neoclassical"
+what_to_take = "piano-led ostinato and melody, soft string bed, reverb, intimate dynamics"
+notes = "Best for wonder and sad; drums optional."
+
+[[creativity.blends]]
+with = "jrpg_orchestral"
+what_to_take = "folk instruments, heroic fantasy modes (dorian, mixolydian), march rhythms, short loopable phrases"
+notes = "A loopable ending (last chord a mediant from the first) makes the piece usable as background music."
+
+[[creativity.blends]]
+with = "romantic_classical"
+what_to_take = "wider harmony (secondary dominants, key changes), faster harmonic rhythm, longer melodic phrases, string-quartet-style textures"
+notes = "Loosens the repetitive loop; keep a pulse and a clear peak to stay cinematic."
+
+[[creativity.blends]]
+with = "synthwave"
+what_to_take = "analog synth arps, gated drums and bass pulses under orchestral strings"
+notes = "A hybrid sci-fi variant; retain orchestral sections at the peak."
+
+[measured]
+# Numbers from real tracks, measured with tools/measure.js. See README "Measured tracks" for
+# how far to trust each one. Generated by tools/summarize_measurements.py; notes are by hand.
+tracks = [
+  { file = "audiomachine_breath_and_life.json", artist = "Audiomachine", track = "Breath and Life", bpm = 121.69, feel = "backbeat on 2 and 4", key_guess = "F major", seconds_measured = 106.3 },
+  { file = "hans_zimmer_time.json", artist = "Hans Zimmer", track = "Time (Inception)", bpm = 116.13, feel = "no clear backbeat", key_guess = "F# major", seconds_measured = 272.6 },
+  { file = "two_steps_from_hell_heart_of_courage.json", artist = "Two Steps From Hell", track = "Heart of Courage", bpm = 140.98, feel = "half-time (snare on beat 3)", key_guess = "C# major", seconds_measured = 117.8 },
+]
+bpm = { min = 116.1, max = 141.0, median = 121.7 }
+bpm_other_readings = [[117, 61, 81], [100.5, 140.5, 128], [134, 117, 156]]  # half, double or other metres
+swing_16ths = ["unclear", "unclear", "unclear"]
+swing_8ths = ["unclear", "unclear", "unclear"]
+short_term_range_lu = { min = 10.1, max = 20.6, median = 12.3 }
+peak_to_loudness_db = { min = 10, max = 12.5, median = 10.7 }
+integrated_lufs = { min = -12.1, max = -8.7, median = -9.1 }  # of the upload, within about 1 dB
+band_sub_percent = { min = 9.5, max = 34.2, median = 19.4 }
+band_low_percent = { min = 18.6, max = 41, median = 38.1 }
+band_mid_percent = { min = 26.3, max = 60.3, median = 44.4 }
+band_presence_percent = { min = 1.2, max = 3.7, median = 1.7 }
+band_air_percent = { min = 0.1, max = 1.4, median = 0.2 }
+centroid_hz = { min = 176, max = 435, median = 416 }
+stereo_correlation = { min = 0.22, max = 0.5, median = 0.29 }
+side_to_mid_low_db = { min = -5, max = -2.3, median = -3.4 }
+side_to_mid_mid_db = { min = -2.1, max = -0.4, median = -1.1 }
+side_to_mid_presence_db = { min = -3.2, max = -1.1, median = -1.6 }
+kick_grid_16 = ["....g...g.......", ".......g........", "................"]  # x = most bars, g = some bars
+snare_grid_16 = ["....x...g...x...", "................", "....g...g......."]  # x = most bars, g = some bars
+hat_grid_16 = ["g.......x...g...", "....g...g.......", "....g...g...g..."]  # x = most bars, g = some bars
+sections_changes = [[{ bar = 4, db = 3.5 }, { bar = 8, db = 5.3 }, { bar = 39, db = -5.5 }, { bar = 43, db = -3.7 }, { bar = 48, db = -4 }], [{ bar = 12, db = 3.8 }, { bar = 28, db = 4 }, { bar = 73, db = 4.3 }, { bar = 100, db = -4.7 }, { bar = 104, db = -9.5 }, { bar = 111, db = -4 }, { bar = 115, db = -15 }, { bar = 120, db = -4.2 }, { bar = 125, db = -3.7 }], [{ bar = 13, db = -3.2 }, { bar = 18, db = 3 }, { bar = 54, db = -3.2 }, { bar = 58, db = -4.7 }, { bar = 62, db = -7 }]]
+drop_bars = [[7], [], []]
+bass_40_250hz_centroid_p50_hz = { min = 105, max = 128, median = 119 }
+bass_40_250hz_centroid_p10_p90_hz = [[91, 190], [78, 144], [99, 149]]
+bass_40_250hz_timbre_change = { min = 0.023, max = 0.037, median = 0.025 }
+bass_40_250hz_brightness_level_corr = { min = -0.48, max = -0.28, median = -0.44 }  # near 1 = plain filter sweep
+bass_40_250hz_top_modulation_rates = [["1/4", "1/2"], ["1/2", "1/2T"], ["1/2", "1/2T"]]
+mids_250_3000hz_centroid_p50_hz = { min = 632, max = 851, median = 816 }
+mids_250_3000hz_centroid_p10_p90_hz = [[505, 807], [675, 964], [590, 1035]]
+mids_250_3000hz_timbre_change = { min = 0.029, max = 0.036, median = 0.033 }
+mids_250_3000hz_brightness_level_corr = { min = -0.29, max = 0.54, median = -0.12 }  # near 1 = plain filter sweep
+mids_250_3000hz_top_modulation_rates = [["1/2", "1/4"], ["1/2", "1/2T"], ["1/2", "1/2T"]]
+notes = """
+Agrees with the research:
+- Loudness: -12.1 to -8.7 LUFS. The two trailer-music tracks (Two Steps From Hell, Audiomachine)
+  read -8.7 and -9.1, matching the -9 to -8 forum figure for trailer masters in [mix]. [mix]
+  loudness max moved from -9 to -8 to include them. Hans Zimmer's soundtrack release reads -12.1.
+- Wide dynamics: short-term range 10-21 LU. Zimmer's "Time" is one long build from -24 dB to the
+  peak over about 100 bars, then a fall. Hard drops are rare (one, at Audiomachine's bar 7 entry).
+- Clean top: presence 1-4 %, air under 1.5 %.
+- Big-beat feel: Heart of Courage reads half-time at 141 BPM (a 70 BPM pulse), Audiomachine a
+  backbeat at 122 BPM. Both inside [tempo] 50-165.
+
+Differs or can't be checked:
+- Stereo: much wider than the research suggests, low end included. Correlation 0.22-0.50, and in
+  the sub band the side is only 2-8 dB under the mid, so these mixes are not mono below 120 Hz as
+  [mix] says. Hall recordings and wide sample libraries keep the room in the low end. Keep mono
+  below 120 Hz for synth sub and drums, not for the orchestra.
+- Hans Zimmer "Time" has no drum pulse. The tempo finder's top readings (117, 100.5, 140.5, 128)
+  score almost the same, so its 116 BPM is not a real reading.
+- Band balance varies a lot: Audiomachine is mid-led (60 %), Zimmer is low-led (sub and low 72 %).
+- Drum grids and swing: too sparse or too reverberant to read. Swing unclear on all three.
+"""
+
+[references]
+# For listening study only. Never copy from them. Notes come from the author's general knowledge of
+# these pieces plus the cited sources; they were not verified by fetching the recordings.
+
+[[references.listen]]
+artist = "Hans Zimmer"
+track = "Time"
+year = 2010
+listen_for = "Slow patient build from a quiet piano-and-pad bed to a very large full-orchestra peak; how little the harmony changes and how much the layering and dynamics do the work; long hall tail."
+
+[[references.listen]]
+artist = "Hans Zimmer"
+track = "The Thin Red Line, 'Journey to the Line'"
+year = 1998
+listen_for = "A nine-minute build on a recurring theme over four chords with a ticking motif (src: Wikipedia, Hans Zimmer); how the ostinato and the theme layer; very slow harmonic rhythm."
+
+[[references.listen]]
+artist = "Two Steps From Hell"
+track = "Heart of Courage"
+year = 2010
+listen_for = "Classic trailer-style orchestral build: ostinato strings, layered percussion, choir, brass-led heroic peak, a stopdown before the last section. Album year; cue first appeared on trailers earlier. Compare the clarity of each layer entry."
+
+[[references.listen]]
+artist = "Two Steps From Hell"
+track = "Star Sky"
+year = 2012
+listen_for = "Emotional piano-and-strings cue: how the melody is stated simply, how strings and choir swell, and how a large orchestral peak is reached without a heavy drum groove."
+
+[[references.listen]]
+artist = "Ramin Djawadi"
+track = "Light of the Seven"
+year = 2016
+listen_for = "A repeating piano figure as the engine, cello and string layers entering over it, and how the piece stays in one mood while the texture grows."
+
+[[references.listen]]
+artist = "Hans Zimmer"
+track = "Cornfield Chase"
+year = 2014
+listen_for = "Wonder mood: arpeggiated organ-and-synth figure, long melody over it, strings lifting the texture; how a repeated figure carries the cue."
+
+[[references.listen]]
+artist = "Basil Poledouris"
+track = "Anvil of Crom"
+year = 1982
+listen_for = "Heroic orchestral weight before the sample-library era: brass and percussion writing, march-like rhythm and heavy downbeats; recommended by Game Developer as a model of heroic epic scoring (src)."
+
+[[references.listen]]
+artist = "Hans Zimmer"
+track = "Supermarine"
+year = 2017
+listen_for = "Tense mood: pulse and rising tension, rhythmic ticking motif, how long the build is held, how low brass and strings stack."
+
+[[references.listen]]
+artist = "John Williams"
+track = "Hedwig's Theme"
+year = 2001
+listen_for = "Wonder shimmer: celesta, glockenspiel, harp and high strings around the melody (src: Berlin Philharmonic program note). A film-score contrast: much more harmonic and melodic development than a cinematic orchestral loop."
+
+[[references.listen]]
+artist = "Hans Zimmer and Lisa Gerrard"
+track = "Now We Are Free"
+year = 2000
+listen_for = "Sad / emotional mood: wordless voice over a slow string bed, a few chord changes, a soft climax; compare how it ends."
+
+[sources]
+confidence = """Thin or disputed: (1) No source gives probabilities. Every weight and prob in this file is the author's estimate from many descriptions, not a count from a corpus of tracks; treat as starting values. (2) No source printed drum grids; the percussion patterns are built from general principles plus a few sourced hints (accent positions, removed 8ths, rolls every 8 bars), so the grids are inference. (3) Loudness numbers come from forum posts and a chart and disagree by 10+ LU between 'trailer in cinema' and 'trailer master'; the range given is a compromise. (4) Many pages (MusicRadar tutorials, Open Music Theory, the Vi-Control threads, Cinematic Composing, Dharma) either blocked fetching or returned only site navigation, so their content here comes from search summaries, not full text; tagged 'via search summary'. (5) The compendium orchestration page and the vectree page are low-quality aggregators; their register and frequency figures agree with standard texts but are marked unverified. (6) Stock-library listings and seller tags (BPM, 'braam', 'choir') show what is sold, not what creators ranked; I found no creator survey of what YouTubers look for. (7) Mood-specific advice (tense, wonder, sad) comes from a few pages plus common practice; there is no deep analysis source. (8) Reference-track notes are from general knowledge and were not verified against the recordings. (9) Sources agree on: slow harmonic rhythm, ostinato as engine, bottom-up layering, octave doubling of string melody, brass and percussion for weight, the stopdown and build-then-drop structure. (10) Family and neighbour ids were matched to tree.toml after it was written."""
+
+[[sources.list]]
+title = "Garritan, Principles of Orchestration (Rimsky-Korsakov), Melody lesson 5"
+url = "https://www.garritan.com/principles-of-orchestration/melody-lessons-3-10/lesson-5/"
+used_for = "string octave doubling pairs, register rules for melody doubling, tripling cautions"
+
+[[sources.list]]
+title = "Game Developer: Getting/Making Game Music that Fits, Classic Genre Series: Epic Music"
+url = "https://www.gamedeveloper.com/audio/getting-making-game-music-that-fits---classic-genre-series---epic-music"
+used_for = "battle vs non-battle epic tempo and percussion, building order bass-chords-melody, Wagner tubas and folk textures, Conan reference"
+
+[[sources.list]]
+title = "Rareform Audio: Trailer music drop vs stopdown"
+url = "https://www.rareformaudio.com/blog/trailer-music-drop-vs-stopdown"
+used_for = "drop and stopdown definitions, timing in the second/third act"
+
+[[sources.list]]
+title = "Violet Recording: Sound design for trailers"
+url = "https://violetrecording.com/sound-design-for-trailers/"
+used_for = "braam, hit, riser, sub drop, drone, ducking, silence before the final hit"
+
+[[sources.list]]
+title = "Ableton: How to make high-impact sounds for movies and trailers (German page)"
+url = "https://www.ableton.com/de/blog/learn-how-to-make-high-impact-sounds-for-movies-and-trailers/"
+used_for = "braam construction from low woodwinds (C1-C2) in octave stacks, distortion then EQ, riser by stretching"
+
+[[sources.list]]
+title = "Pitch Innovations: How to create epic South Indian percussion for trailers"
+url = "https://pitchinnovations.com/blog/how-to-create-epic-south-indian-percussion-for-trailers/"
+used_for = "4/4 accent positions (1, and of 2, 4), rolls every 8 bars, call-and-response density, breaking the groove before the final hit"
+
+[[sources.list]]
+title = "Beat Kitchen: Programming strings (BBC Symphony Orchestra)"
+url = "https://beatkitchen.io/guides/orchestral/06-programming-strings/"
+used_for = "legato overlap, short-note length, velocity ranges for legato and pizzicato"
+
+[[sources.list]]
+title = "Maxime Goulet: Chromatic mediants"
+url = "https://edu.maximegoulet.com/?p=1018"
+used_for = "chromatic mediant progressions in degrees, root-position triads, loop endings"
+
+[[sources.list]]
+title = "Oberlin Senior Symposium 2018: The Restricted Section, Chromatic Mediants and Their Effect on Film Music (abstract)"
+url = "https://digitalcommons.oberlin.edu/seniorsymp/2018/presentations/8"
+used_for = "claim that chromatic mediants underlie heroic and horror film music (abstract only)"
+
+[[sources.list]]
+title = "Frank Lehman, Hollywood Harmony: Musical Wonder and the Sound of Cinema (Oxford, 2018), via search summaries"
+url = "https://muse.jhu.edu/article/743082/pdf"
+used_for = "chromatic harmony as the sound of wonder in film (summary only, book not read)"
+
+[[sources.list]]
+title = "Cue by Cue: Man of Steel (Zimmer, 2013) blog"
+url = "https://cuebycue.blogspot.com/2016/04/man-of-steel-zimmer-2013.html"
+used_for = "motif repetition and variation, odd accent groups (11 accents split 6 and 5), ostinato over brass chords, layering themes"
+
+[[sources.list]]
+title = "Geek and Duke: Devlog 3, Ostinatos and using repetition"
+url = "https://geekanduke.itch.io/fantasy-rpg-music-pack/devlog/213599/devlog-3-composing-another-loop-ostinatos-and-using-repetition-at-the-right-time"
+used_for = "ostinato fixed rhythm while harmony moves, new element every ~4 bars, piano ostinato with horn and cello"
+
+[[sources.list]]
+title = "IRPR Sound Design: Hybrid orchestral"
+url = "https://sounddesign.irpr.agency/styles/hybrid-orchestral/"
+used_for = "hybrid palette: live orchestra, synth bass and pads, designed percussion, electronic textures, processed brass"
+
+[[sources.list]]
+title = "Wikipedia: Hans Zimmer"
+url = "https://en.wikipedia.org/wiki/Hans_Zimmer"
+used_for = "Journey to the Line (four chords, nine minutes), Inception horn adopted by trailers, orchestral-electronic hybrid"
+
+[[sources.list]]
+title = "Wikipedia: Ostinato"
+url = "https://en.wikipedia.org/wiki/Ostinato"
+used_for = "definition; film use of ostinato (Gorbman: propels scenes lacking dynamic visual action)"
+
+[[sources.list]]
+title = "Epic music (Wikipedia mirror), via search summary"
+url = "https://bafybeiemxf5abjwjbikoz4mc3a3dla6ual3jsgpdr4cjr3oz3evfyavhwq.ipfs.dweb.link/wiki/Epic_music.html"
+used_for = "origin: trailer-music companies from the 1990s (Immediate Music 1993); epic music as a stand-alone genre"
+
+[[sources.list]]
+title = "Compendium: Orchestration deep reference (aggregator, low quality)"
+url = "https://compendium-01j.pages.dev/Arts-and-Energy/Music/orchestration-deep"
+used_for = "instrument ranges, film-score brass counts, doubling pairs; unverified"
+
+[[sources.list]]
+title = "Open Music Theory: Core principles of orchestration (search summary; page fetch blocked)"
+url = "https://viva.pressbooks.pub/openmusictheory/chapter/core-principles-of-orchestration/"
+used_for = "tight voicing blends, wide spacing separates colours, high registers want wider spacing"
+
+[[sources.list]]
+title = "Young Composers: orchestration part 1 woodwinds exercises (search summary)"
+url = "https://www.youngcomposers.com/t10192/orchestration-part-1-woodwinds-exercises/"
+used_for = "horn close voicing in alto range, trumpets thin in wide spacing, trombones full"
+
+[[sources.list]]
+title = "Young Composers: writing epic music with an orchestra (search summary)"
+url = "https://www.youngcomposers.com/t31980/writing-epic-music-with-an-orchestra"
+used_for = "brass with timpani and high strings, high woodwind flourishes, taiko in epic writing"
+
+[[sources.list]]
+title = "VI-Control threads: slow burn trailer tracks structure (171675), trailer music buildup (117929), making braams (121447), how do you get that orchestral film score sound (101659), reverb and the modern cinematic sound (142634), what do you put on your master for trailer music (118156) (search summaries; fetch blocked)"
+url = "https://vi-control.net/community/threads/slow-burn-trailer-tracks-structure-form.171675/"
+used_for = "act length 30-60 s, three or four acts, braam length 3-5 s, braam layering, section submixes to a hall bus, depth from early reflections, trailer master loudness claims"
+
+[[sources.list]]
+title = "MusicRadar: A quick guide to the music theory of cinematic music (search summary; fetch blocked)"
+url = "https://www.musicradar.com/how-to/a-quick-guide-to-the-music-theory-of-cinematic-music"
+used_for = "the common minor loop in D minor attributed to Zimmer-style writing"
+
+[[sources.list]]
+title = "Cinematic Composing blog posts: How to write epic percussion; Mastering orchestral mockups (search summaries); product page notes on brass"
+url = "https://learn.cinematiccomposing.com/blog/how-to-write-epic-percussion"
+used_for = "wet hits with reverb, avoid wet hits in ostinatos, brass added too late, trailer loudness remarks"
+
+[[sources.list]]
+title = "Stock-library listings: Shockwave-Sound, Motion Array, Sascha Ende (filmmusic.io / ende.app), Tunepocket, The Musicase"
+url = "https://www.shockwave-sound.com/browse/production-type/epic-trailers"
+used_for = "BPM tags 80-165, ostinato-plus-brass-plus-choir descriptions, solo cello to climax, piano-to-climax, creator-use cases and monetisation messaging (seller copy, not creator data)"
+
+[[sources.list]]
+title = "Suspense scoring: Yamaha eight spooky string techniques; stringsection.co.uk; Rick Beato drone video page (search summaries)"
+url = "https://hub.yamaha.com/strings/s-how-to/eight-spooky-string-techniques"
+used_for = "sul ponticello harmonics, tremolo for tension, drone as single note/octave/root plus fourth or fifth"
+
+[[sources.list]]
+title = "Berlin Philharmonic digital concert hall program note on film music (search summary); Yamaha celesta trivia; IU Establishing Shot blog"
+url = "https://www.digitalconcerthall.com/en/playlist/92"
+used_for = "glockenspiel, harp and high strings shimmer; celesta in film scores; harp-heavy ethereal scoring"
+
+[[sources.list]]
+title = "Taxi forum: Movie trailer 'Three Act' format (search summary)"
+url = "https://forums.taxi.com/post483850.html"
+used_for = "three-act trailer structure and teasing intro material at the end"
+
+[[sources.list]]
+title = "Soundcy: What makes the braams sound (search summary)"
+url = "https://soundcy.com/article/what-makes-the-braams-sound"
+used_for = "pitch sweep of about 80 to 40 Hz for falling-object impression"

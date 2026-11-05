@@ -1,0 +1,188 @@
+{
+ "subgenre": "deep_house",
+ "artist": "Kerri Chandler",
+ "track": "Rain (Original Mix)",
+ "youtube_channel": "Kerri Chandler",
+ "url": "https://www.youtube.com/watch?v=kqy4gpiTPaA",
+ "measured": "2026-11-05T21:04:44.073Z",
+ "seconds": 300.2,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -13.6,
+  "short_term_range_lu": 1.9,
+  "short_term_max_lufs": -12.7,
+  "momentary_max_lu_over_integrated": 1.8,
+  "sample_peak_dbfs": 0.3,
+  "peak_to_loudness_db": 13.9
+ },
+ "bands_percent": {
+  "sub": 25.2,
+  "low": 40.8,
+  "mid": 18.5,
+  "presence": 10.8,
+  "air": 4.6
+ },
+ "centroid_hz": 388,
+ "key": [
+  {
+   "key": "C# major",
+   "r": 0.75
+  },
+  {
+   "key": "Bb minor",
+   "r": 0.66
+  },
+  {
+   "key": "Ab major",
+   "r": 0.56
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.083,
+  "C#": 0.129,
+  "D": 0.024,
+  "Eb": 0.077,
+  "E": 0.088,
+  "F": 0.067,
+  "F#": 0.109,
+  "G": 0.056,
+  "Ab": 0.144,
+  "A": 0.048,
+  "Bb": 0.14,
+  "B": 0.036
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -32.5,
+  "low": -20.2,
+  "mid": -7.3,
+  "presence": -16,
+  "air": -16.2
+ },
+ "stereo_correlation": 0.95,
+ "tempo": {
+  "bpm": 126.75,
+  "candidates": [
+   {
+    "bpm": 126.5,
+    "score": 1
+   },
+   {
+    "bpm": 63.5,
+    "score": 0.62
+   },
+   {
+    "bpm": 84.5,
+    "score": 0.56
+   },
+   {
+    "bpm": 130.5,
+    "score": 0.29
+   }
+  ]
+ },
+ "grid": {
+  "bars": 158,
+  "first_bar_s": 0.32,
+  "mean_bpm_from_beats": 126.74,
+  "feel": "no clear backbeat"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 156,
+   "as_grid_16": "......x...g...g.",
+   "hit_odds_16": [0.06, 0.12, 0.26, 0.08, 0.12, 0.01, 0.77, 0.06, 0.06, 0.06, 0.56, 0.04, 0.04, 0.26, 0.37, 0.03]
+  },
+  "snare": {
+   "bars_playing": 143,
+   "as_grid_16": "x.x.x...x.x.x...",
+   "hit_odds_16": [0.66, 0.01, 0.7, 0.01, 0.8, 0.01, 0.15, 0.01, 0.78, 0.01, 0.79, 0.03, 0.76, 0, 0.12, 0.06]
+  },
+  "hat": {
+   "bars_playing": 148,
+   "as_grid_16": "x.g.x...x...x...",
+   "hit_odds_16": [0.94, 0, 0.32, 0, 0.95, 0.01, 0.11, 0, 0.97, 0, 0.26, 0.01, 0.96, 0, 0.11, 0.01]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 197,
+  "off_16ths_spread": 0.26,
+  "off_8ths_used": 360,
+  "off_8ths_spread": 0.49
+ },
+ "energy_per_bar_db": [-15, -13, -15, -14, -13, -13, -15, -14, -13, -2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -9, -2, -1, -1, 0, 0, -1, -1, 0, 0, -1, -1, 0, 0, -1, -1, -1, 0, -1, -1, 0, 0, -1, -1, -1, 0, -1, -1, -4, -3, -1, -1, 0, 0, -1, -1, 0, 0, -1, -1, 0, -1, -1, -2, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, -1, 0, 0, -1, -1, 0, -1, -1, -1, -4, -2, 0, -1, 0, 0, -1, -1, -1, -1, 0, -1, 0, 0, -1, -1, 0, -1, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, 0, 0, -3, -1, -1, 0, 0, 0, -1, -1, -1, 0, -1, -1, 0, 0, 0, -1, 0, 0, -1, -1, 0, 0, -1, -1, -1, -1, -1, -1, 0, 0, -1, -1, 0, 0, -1, -1, -2, -1],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 7,
+    "change_db": 6.3
+   },
+   {
+    "bar": 11,
+    "change_db": 6.5
+   }
+  ],
+  "drop_bars": [7]
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 146,
+  "bass": {
+   "centroid_hz": {
+    "p10": 60,
+    "p50": 86,
+    "p90": 180
+   },
+   "timbre_change": 0.034,
+   "flatness": 0.194,
+   "brightness_level_corr": -0.11,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.3
+    },
+    {
+     "rate": "1/8",
+     "share": 0.21
+    },
+    {
+     "rate": "1/8T",
+     "share": 0.12
+    },
+    {
+     "rate": "1/2",
+     "share": 0.09
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 346,
+    "p50": 532,
+    "p90": 1315
+   },
+   "timbre_change": 0.038,
+   "flatness": 0.104,
+   "brightness_level_corr": -0.09,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.23
+    },
+    {
+     "rate": "1/2",
+     "share": 0.14
+    },
+    {
+     "rate": "1/8",
+     "share": 0.14
+    },
+    {
+     "rate": "1/8T",
+     "share": 0.13
+    }
+   ]
+  }
+ }
+}

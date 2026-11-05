@@ -1,0 +1,325 @@
+# Lo-fi hip-hop. Research file, follows docs/music_research/template.toml.
+# Source note: most lo-fi write-ups are producer blogs and plugin-vendor pages, and their numbers vary.
+# Where a number comes from one source it says so. Settings marked "derived" are the researcher's
+# translation of tutorial advice into synthesizer terms; no source states them directly.
+# Swing scale: the framework's 0 = straight, 1 = full triplet. MPC swing percent maps as
+# (percent - 50) / 16.7, so 54% = 0.24, 58% = 0.48, 62% = 0.72, 66.7% = 1.0.
+
+[meta]
+id = "lofi_hip_hop"
+name = "Lo-fi hip-hop"
+parent = "hip_hop"
+family = "hip_hop"
+aka = ["lofi hip hop", "lo-fi beats", "chillhop (overlapping, often cleaner)", "study beats", "beats to relax/study to", "jazzhop (jazz-heavier branch)"]
+origin = "Underground beat-making scene of the 2000s (SP-303/SP-404 era; Nujabes and J Dilla as forebears), popular on YouTube radio streams from about 2013-2015 onward."
+neighbours = ["boom_bap", "jazz_rap", "chillhop", "lofi_house", "downtempo", "instrumental_hip_hop", "vaporwave"]
+background_music_demand = "high"
+summary = "Slow, dusty instrumental hip-hop built on a looped jazz or soul chord sample, a soft swung boom-bap drum loop, a quiet bass and a constant layer of vinyl and tape noise. It differs from its parent boom bap by being instrumental, mellow rather than hard-hitting, and driven by chord-and-texture loops instead of a vocal and a punchy break."
+sets_apart = [
+  "Instrumental, loop-first and mood-first: a 1-4 bar jazzy chord loop repeats for the whole track with only small changes, so there is no vocal verse to build around. Unlike boom bap, which exists to carry a rapper.",
+  "Soft drums: low-passed, bit-reduced, rounded kick and snare, ghost notes and loose timing, with no hard transient or snap. Unlike boom bap, which keeps hard punchy 'boom' and 'bap'.",
+  "Constant texture is part of the song: vinyl crackle, tape hiss, wow and flutter, and a low-passed top end are mixed in on purpose and are audible all the way through. Unlike chillhop, which is described as cleaner and brighter.",
+  "Harmony is extended jazz chords (maj7, m7, 9ths, 11ths) held for a bar or more, played on Rhodes, piano or clean guitar. Unlike lo-fi house, which keeps the same textures but uses a steady four-on-the-floor kick and a house tempo.",
+  "Level and moderate: sits near -14 to -11 LUFS with 2-4 dB of master compression and rarely a sudden climax, because it is made for background listening. Unlike jazz rap, which puts a vocal and a hard beat forward.",
+  "Sample-flip identity: a tape-warped, pitched-down, chopped chord sample is the hook, often with a tape stop or telephone-filter move at the loop end."
+]
+
+[tempo]
+shared_with_parent = false
+bpm = { min = 65, max = 95, common = 80 }
+feel = "straight 4/4 at slow tempo, often felt as half-time (backbeat snare on beat 2 and 4 of a slow bar, or on beat 3 of a 32-step half-time bar); swung 16ths or 8ths"
+meters = [ { meter = "4/4", weight = 0.97 }, { meter = "3/4", weight = 0.03 } ]
+swing = { min = 0.0, max = 0.9, common = 0.45 }
+notes = "Sources agree on 70-90 BPM (Music Production Wiki says 75-85 is most common for background use; Lunacy says 65-95; one tutorial says 70-95; Big Noise Radio suggests 82-92 for Dilla-style). Swing sources: 55-62% (one guide), 55-65% (another), forum users say 53-54% on an MPC 3000 is the trick and 58% is clearly swung. Several sources add 20-40 ms of lateness on hats or clap rather than a swing percentage. 3/4 is a rare flip (a sample in 3/4 re-cut to 4/4 is documented for Dilla; 3/4 itself in lo-fi is inferred). At 30 seconds, bars = BPM / 8, so 80 BPM gives exactly 10 bars and 72 BPM gives 9."
+
+[drums]
+shared_with_parent = false
+kit = [
+  { piece = "kick", character = "Soft, round, short, slightly dull. Sources say you will not hear a booming 808; it is snappy with some low end. Often two layered kicks: a simple low one plus a clean one with a click, the clean one shelved so the lows do not fight.", recipe = "Sampled one-shot from a dusty break or an old drum-machine kick, or synthesized (derived): sine oscillator with pitch envelope from about 150-220 Hz down to 45-65 Hz over 30-90 ms, amp decay 120-350 ms, plus 2-5 ms band-passed noise click (1.5-4 kHz), low-pass 5-9 kHz.", tuning = "Fundamental about 45-65 Hz (MIDI 25-36); tune to the key's root or fifth about 50% of the time, or leave untuned.", processing = "Bit-reduce to 12-bit and about 22-26 kHz sample rate (SP-1200 sampled 12-bit at 26.04 kHz); tape saturation 5-8 dB drive for drums; high-pass 60-100 Hz; 'Bite'-style rate reduction to 13 kHz was used on a drum bus in one tutorial; sidechain source for hats, shaker and music." },
+  { piece = "snare", character = "Dry, short, a little papery or cracked. Alternatives named in sources: crunchy rim shot, side-stick (mellower, clickier), filtered clap, short shaker hit, noise burst, or found sounds such as paper ripping, a match lighting or a stylus scuff.", recipe = "Sampled dry snare, side-stick or clap, or synthesized (derived): noise (white, pink or 'tape hiss' coloured) through band-pass 1.5-6 kHz with 80-200 ms decay, plus a triangle or sine body at 170-230 Hz with 40-80 ms decay and a small downward pitch drop; side-stick variant is a 1-1.5 kHz band-passed click of 15-40 ms with short room.", tuning = "Body 170-230 Hz; high-passed around 150-250 Hz in the mix.", processing = "12-bit / 22 kHz crush; tape saturation 5-8 dB; short small-room reverb (one tutorial used 16% wet, short decay); pre-delay above 15 ms if a plate is used. Back-beat clap or snare pushed about 20 ms late for human feel (Splice tutorial); some tutorials drag every second snare late." },
+  { piece = "closed hat", character = "Quiet, dull, often just on the offbeats or soft 8ths; understated, 'almost dissolves into the atmosphere'. Busy 16th hats are called rare.", recipe = "Sample, or synthesized (derived): six square oscillators at metallic ratios or high-passed noise, high-pass 6-8 kHz, band-pass peak near 8-10 kHz, amp decay 15-60 ms, low-pass 8-10 kHz so it is soft.", tuning = "Unpitched.", processing = "Second hat of each pair 20-35 ms late with lower velocity (Splice tutorial pushed the offbeat hat 35 ms late); sidechain compressed by the kick with fast attack and high ratio; low-pass or shelf -4 to -6 dB at 10-12 kHz." },
+  { piece = "open hat / shaker", character = "Shaker loop or occasional open hat adding air on offbeats. Shaker has low end cut.", recipe = "Shaker sample, or synthesized (derived): pink or white noise, band-pass 5-9 kHz, amp envelope attack 8-25 ms, decay 80-150 ms; high-pass the sample at about 400 Hz.", tuning = "Unpitched.", processing = "High-pass about 400 Hz (Splice); group with hat and sidechain to kick; low-pass 10 kHz; played freehand and loosely quantized." },
+  { piece = "extra percussion", character = "Rim, finger snap, soft conga or bongo, tambourine, ride tick; occasional tom. Dramatic tom fills are named as rare.", recipe = "Samples or short sine/triangle blips (derived): pitch envelope 20-40% fall over 15-40 ms, band-limited noise burst for rim click.", tuning = "Congas around 150-350 Hz (derived).", processing = "Same crush and low-pass as the drum bus; ghost-note velocities 20-45% of full." }
+]
+patterns = [
+  { name = "Simple backbeat", weight = 0.22, steps = 16, kick = "X.......x.......", snare = "....X.......X...", hat = "x.x.x.x.x.x.x.x.", other = { shaker = "..x...x...x...x." }, notes = "The base pattern every source starts with: kick on 1 and 3, snare on 2 and 4, 8th hats. Swing the odd 16ths per the swing range; drag every second hat and snare slightly late." },
+  { name = "Syncopated kick", weight = 0.24, steps = 16, kick = "X.....x...x.x...", snare = "....X.......X...", hat = "x.x.x.x.x.x.x.x.", other = { }, notes = "Lunacy-style variants: extra kick just before beat 3 and on the 'and' of 3, with a third variant that removes the beat-3 kick. Rest of the grid stays still so the loop breathes." },
+  { name = "Stumbling pickups (Dilla-leaning)", weight = 0.18, steps = 16, kick = "X..x......x....x", snare = "....X.......X..g", hat = "x.xgx.xgx.xgx.xg", other = { rim = "..............g." }, notes = "Kick lands late against early snare; ghost snare and ghost hats low in velocity. Sources: kicks played late, snares early, hats swung freehand; exact offsets are not documented (the 20-40 ms behind-the-beat figure is from one wiki page and is unverified). Keep hats soft and not busy." },
+  { name = "Half-time (two bars)", weight = 0.14, steps = 32, kick = "X.......x.....x.........x.......", snare = "........X...............X.......", hat = "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", other = { }, notes = "32 steps = two bars at the written tempo, snare on beat 3 of each bar so the groove feels half the speed. Use at the faster end of the range." },
+  { name = "Triplet shuffle", weight = 0.10, steps = 12, kick = "X.....X.....", snare = "...X.....X..", hat = "x.xx.xx.xx.x", other = { }, notes = "12 steps per 4/4 bar (triplet grid, 3 steps per beat). Full-swing shuffle at the high end of the swing range. Pattern shape is inferred from the swing-to-triplet mapping; sources only say the genre can reach triplet feel at about 66% MPC swing." },
+  { name = "Intro / sparse", weight = 0.07, steps = 16, kick = "................", snare = "................", hat = "x.....x.....x...", other = { shaker = "..x...x...x...x.", rim = "............x..." }, notes = "No kick or snare. A strip-down drumless intro is recommended in several tutorials. Used for the first 2-8 bars or for a breakdown." },
+  { name = "Kick-only ghost bed", weight = 0.05, steps = 16, kick = "X.......x..x....", snare = "........g.......", hat = "..x...x...x...x.", other = { }, notes = "Used when a chord sample is busy and needs room: kick and one ghost snare only. Inferred from the advice to keep drums simple and let the loop breathe." }
+]
+fills = [
+  "Fills are short, at the end of a 4- or 8-bar loop only: a few ghost snares, a tom pair, or a rimshot pickup in the last 1-2 beats. Dramatic tom fills are rare.",
+  "Non-drum fills: tape stop or pitch-down on the last beat of the loop (named in several tutorials), a laugh or spoken sample, a reverse chime, a telephone-filter switch on the master for one beat, or simply dropping the kick for the last bar.",
+  "Roughly half of loops have no drum fill at all and just restart."
+]
+variation = "Vary the kick-snare pattern every few bars (extra or missing kick, ghost snare added); mute or add one layer per section (hats out in the breakdown, shaker in on the final loop); swap the pattern from simple backbeat to the syncopated kick on the second loop. The chord loop itself rarely changes."
+humanize = "Loose, not tight. Quantise lightly or not at all. Sources: nudge every second hat and snare 20-35 ms late; randomise timing about +-15-30 ms (one wiki page); lower the velocity of the second hat of each pair and of off-beat kicks; add ghost notes. Hat and clap lateness is often applied as a track delay instead of a swing percentage. Kick tends late and snare slightly early in the Dilla-style approach. A 20 ms track delay on the clap and 35 ms on the hat is one documented tutorial setting."
+
+[bass]
+shared_with_parent = false
+role = "Quiet support under the chord loop. Outlines the roots and chord tones, adds slow forward motion, and is sometimes missing altogether (the sample carries the low end) or is a filtered copy of the sample itself (Nujabes-style). Jazz-leaning tracks have a melodic, almost counter-melody upright or electric bass line."
+register = { low_midi = 28, high_midi = 52 }
+note_choice = "Mostly chord roots on beat 1 and chord tones on beat 3; passing notes are stepwise and mostly descending (descending feels relaxed; upward moves are used sparingly). Chromatic approach notes are allowed between chord tones if strong beats stay on chord tones. A Dorian or minor pentatonic-leaning line over ii-V changes is the jazzier option. About 25% of simple tracks use one held note per chord or a pure sub tone; about 15-25% have no separate bass at all."
+rhythm = [
+  { name = "Root and hold", weight = 0.25, steps = 16, grid = "X...............", notes = "One long root per bar. Sub or sine bass. Safest option under a busy chord sample." },
+  { name = "Root, answer on beat 3", weight = 0.30, steps = 16, grid = "X.......x.......", notes = "Roots on 1 and 3, matching the simple kick. Longer notes, slight swing on the second." },
+  { name = "Syncopated pickup", weight = 0.25, steps = 16, grid = "X.....x...x.x...", notes = "Interlocks with the syncopated kick pattern; second hit on a chord tone or a fifth." },
+  { name = "Walking-ish 8ths with rests", weight = 0.12, steps = 16, grid = "x.x...x.x...x.g.", notes = "Jazz-leaning: stepwise, mostly descending, with ghost notes and rests. Velocity soft on the weak notes." },
+  { name = "Off-beat answer", weight = 0.08, steps = 16, grid = "....x.....x...x.", notes = "Bass answers the kick rather than doubling it; leaves the downbeat to the kick and sample." }
+]
+relation_to_kick = "Either unison with the low kick (bass hits where the kick hits), interlocking (bass on the gaps), or soft sidechain from the kick/snare (a 4:1 ratio with slow attack is documented in one example; one tutorial sidechains the whole music bus). A pumping duck is mild, not EDM-style. Bass is kept mono and centered."
+recipes = [
+  { name = "Filtered sine / soft 808", weight = 0.32, source = "Synthesized (derived from the 'filtered 808' and 'sine or triangle with a drum-like envelope' advice).", oscillators = "Sine, optionally blended 10-20% with a triangle or a second sine one octave up for audibility on small speakers; mono voice, no unison.", filter = "12 dB low-pass, cutoff 200-600 Hz (sources give a bass low-pass of 400-600 Hz and say to soften the attack), resonance low (0-15%).", modulation = "Pitch envelope: start 5-12 semitones up and fall to pitch over 8-30 ms (soft thump); optional slow drift LFO 0.1-0.5 Hz, +-5-12 cents, to hint at tape wobble.", distortion = "Tape-style or soft-clip saturation, 3-6 dB drive, enough to add 2nd/3rd harmonics so the note reads on small speakers.", fx = "High-pass 30-40 Hz; optional tape wow and flutter +-0.2%; sidechain duck against the kick.", envelope = "Attack 1-6 ms, hold 0-80 ms, decay 250-700 ms, sustain 0-0.4, release 80-200 ms.", ranges = { cutoff_hz = "200-600", drive_db = "3-6", decay_ms = "250-700", mono = "true", sidechain_ratio = "4:1" }, how_it_moves = "A short thump at the front, then a smooth round decay; the filter stays fixed or opens slightly (+100-300 Hz) with velocity.", notes = "Pure sub means the notes rely on saturation to be heard. Good under thick chord samples." },
+  { name = "Upright / electric bass, plucked", weight = 0.30, source = "Sampled upright or electric bass, or physically modeled (derived).", oscillators = "Modeled: Karplus-Strong or noise burst into a short feedback delay (period tuned to the note) with damping low-pass in the loop; or one triangle plus one sine at the same pitch with 2-6 ms of noise click. Sampled: a one-shot upright/electric from a loop pack, set in tune and octave with a sampler.", filter = "Low-pass 600-1200 Hz at soft velocity, rising to 1500-2500 Hz when played hard; high-pass 40 Hz.", modulation = "Velocity to cutoff, plus slow tape wobble +-0.15-0.3% at 0.3-1.5 Hz; occasional glide of 1-3 semitones into notes (35% of notes).", distortion = "Light tape saturation 2-5 dB; optional parallel overdrive at 10-15% blend for presence.", fx = "Short room (decay 0.3-0.8 s, low mix), optional chorus used as slow pitch instability (low rate, deep depth).", envelope = "Attack 1-4 ms, decay 150-500 ms to sustain 0.2-0.5, release 60-150 ms.", ranges = { cutoff_hz = "600-2500", drive_db = "2-5", glide_prob = "0.2-0.4", tape_depth_pct = "0.15-0.3" }, how_it_moves = "Pluck transient fades into a round, slightly woody tone as the string damps; low-pass opens on louder notes.", notes = "Chillhop basses are said to have more upper-mid and high content than hip-hop basses while still holding sine-like fundamentals (Cubase tutorial)." },
+  { name = "Filtered sample bass", weight = 0.22, source = "Copy of the chord sample (Nujabes ran a filtered layer of the same sample underneath as a bassline).", oscillators = "Sample of the same loop, pitched down 12 semitones or sliced to the root of each chord.", filter = "24 dB low-pass, cutoff 120-300 Hz, resonance 0-25%; high-pass 35 Hz.", modulation = "None required; the sample's own tape wobble carries through.", distortion = "Tape saturation 3-6 dB.", fx = "Mono-sum, mild compression, sidechain to kick.", envelope = "Amp: attack 5-20 ms, release 100-300 ms, played as chords change.", ranges = { cutoff_hz = "120-300", pitch_shift_semitones = "-12 to -7", drive_db = "3-6" }, how_it_moves = "Rises and falls with the chord changes; no separate pluck.", notes = "Sounds like a mud-free low layer of the same material; the easiest way to keep bass and chords from clashing." },
+  { name = "Soft analog synth bass", weight = 0.16, source = "Synthesized (named as an option: soft analog synth bass).", oscillators = "Saw and square (or saw plus sub sine one octave down), mono, slight detune 3-8 cents.", filter = "24 dB low-pass (ladder), cutoff 250-900 Hz, resonance 10-30%, filter envelope depth 150-500 Hz.", modulation = "Filter envelope fast attack, 120-300 ms decay; slow vibrato 4-5.5 Hz, +-6-10 cents, delayed 150 ms.", distortion = "Tape saturation 3-6 dB.", fx = "Chorus off or very low; sidechain duck; short plate/room.", envelope = "Attack 3-10 ms, decay 300 ms, sustain 0.4-0.7, release 80-180 ms.", ranges = { cutoff_hz = "250-900", resonance_pct = "10-30", drive_db = "3-6", detune_cents = "3-8" }, how_it_moves = "A soft bwop on each note as the filter envelope closes, then a steady tone.", notes = "Used when a punchier, funkier sound is wanted instead of a subby 808 (LANDR tutorial)." }
+]
+
+[harmony]
+shared_with_parent = false
+modes = [ { mode = "minor (natural or dorian-leaning)", weight = 0.32 }, { mode = "major (Ionian)", weight = 0.30 }, { mode = "dorian", weight = 0.15 }, { mode = "mixolydian", weight = 0.08 }, { mode = "lydian", weight = 0.05 }, { mode = "harmonic / melodic minor colours", weight = 0.10 } ]
+keys = "Sources don't rank keys. They show examples in B minor, A minor and C minor, and the choice follows the sample or the comfortable range of bass and Rhodes (roots between MIDI 28 and 48). In practice, A, D, E, G, C and F centres are the easiest for bass; sharp keys such as B and F# are common for sampled piano. Treat any key as allowed; transposing a sample down 1-5 semitones to fit tempo and darken it is normal."
+progressions = [
+  { degrees = "ii7 - V7 - Imaj7", bars_each = 1, weight = 0.17, notes = "The jazz cadence named in many tutorials; hold each chord a bar or two. Voice the V7 with a #5 or b9 for colour." },
+  { degrees = "Imaj7 - vi7 - ii7 - V7", bars_each = 1, weight = 0.17, notes = "Turnaround (I-vi-ii-V) cited as circling and unresolved, suited to a loop." },
+  { degrees = "Imaj7 - vi7 - IVmaj7 - V7", bars_each = 1, weight = 0.12, notes = "The pop four-chord loop with sevenths added; softer and more wistful than plain triads." },
+  { degrees = "i7 - iv7 - bVImaj7 - bIIImaj7", bars_each = 1, weight = 0.15, notes = "Minor loop with maj7 on the borrowed chords (the i - IV - VI - III shape with a dominant IV in one source); dusty and sad." },
+  { degrees = "i9 - bIIm7", bars_each = 2, weight = 0.10, notes = "Two chords a half-step apart, held for a long time (one source lists i - bII); little motion and a lot of colour." },
+  { degrees = "Imaj9 - IVmaj13", bars_each = 2, weight = 0.09, notes = "Two-chord vamp; spread voicing, long sustain." },
+  { degrees = "i11 - v11 - i9 - viidim7", bars_each = 1, weight = 0.06, notes = "Minor with a diminished turn, from one chord-progression guide." },
+  { degrees = "single chord (maj9 or m9), held", bars_each = 4, weight = 0.08, notes = "One lush chord for several bars; space matters more than movement." },
+  { degrees = "iim7 - IVmaj7", bars_each = 2, weight = 0.06, notes = "Smooth two-chord move that shares three notes between chords." }
+]
+chord_types = "maj7 and m7 as the base (maj7 warm, m7 mellow); dominant 7 for bluesy tension; 9ths, 11ths and 13ths for colour; sus, add9 and 6th chords for dreaminess; dominant 7#5 and diminished 7 as rare passing colours. Loops use 2-4 chords; some use one or two. Triads are rare."
+harmonic_rhythm = "Slow: one chord per bar is the norm; one chord per 2 bars for sparse tracks; some tracks use 2 chords per bar in the ii-V position. Loops are 1-4 bars; 4 bars is the usual starting loop length. Sources: hold chords for a bar or more; avoid abrupt chord changes."
+voicing = "Spread voicings across about two octaves, roughly MIDI 48-76; shared notes between chords for smooth voice leading; inversions used to stay close; extensions placed an octave up (9th, 11th); sustain pedal or long release so chords overlap. Chords are often rolled/strummed with 5-30 ms offsets and with softer top notes."
+colour = "Minor 7 (soulful), borrowed bVI/bII chords in minor, dominant 7#5 for tension, diminished passing chords, chromatic neighbours in the bass, modal mixture between major and minor IV, tritone substitution for the V7 now and then. The dusty feel comes mostly from the sample being tape-wobbled, not from complicated harmony."
+
+[melody]
+shared_with_parent = false
+role = "A short sampled or played top-line over the chord loop: a hook of one to two bars, often a chopped phrase of the sample itself; counter-melody on a second instrument. Many tracks have no separate melody and the chord sample is the hook."
+register = { low_midi = 55, high_midi = 84 }
+scale_use = "Mostly chord tones and 7ths/9ths of the current chord, plus pentatonic and Dorian/major scale notes; light chromatic neighbour tones; blues notes (b3, b5, b7) now and then. About 70% of melody notes are chord tones."
+contour = "Gentle arch or descending lines; small steps and occasional leaps of a third to a fifth; phrases end on the 3rd, 5th or 7th and rarely on the tonic."
+rhythm = "Sparse and behind the beat: long and medium notes, lots of rests, a few syncopated short notes; no run of 16ths. Notes pushed 10-30 ms late by hand; phrases unfold over multiple bars as a counter-melody."
+motif = "1-2 bar motif repeated with slight changes (one note moved, one rhythm shifted); call-and-response between sample and played instrument; loops of different lengths (e.g. 2-bar chord loop, 3-bar melody) are sometimes layered so the combined pattern evolves."
+sounds = [
+  { name = "Electric piano (Rhodes-like)", weight = 0.30, source = "Synthesized FM or sampled (derived).", oscillators = "Two-operator FM: sine carrier + sine modulator at ratio 1:1 for the body and a second short modulator at ratio 14:1 (tine/bell attack) decaying in 30-80 ms; modulation index 1-4 at attack falling to 0.3-1.", filter = "Low-pass 3-6 kHz; high-pass 100-200 Hz.", modulation = "Tremolo or auto-pan 3-6 Hz at 10-35% depth; wow and flutter +-0.1-0.3%; velocity to modulation index.", distortion = "Tape saturation 2-5 dB; mild bitcrush to 12 bits.", fx = "Short room or spring reverb; chorus/phaser at low rate; vinyl noise layered.", envelope = "Attack 2-6 ms, decay 0.8-2.5 s, sustain 0.1-0.35, release 300-800 ms.", ranges = { lowpass_hz = "3000-6000", tremolo_hz = "3-6", wow_depth_pct = "0.1-0.3", index_attack = "1-4" }, how_it_moves = "A bell-like tine at the start that mellows to a soft sine tone; tremolo adds slow pulsing.", notes = "Piano and Rhodes dominate the genre. Tutorial notes: reverb-heavy electric or acoustic piano, or clean jazz guitar, sustained chords." },
+  { name = "Warped piano (sampled)", weight = 0.20, source = "Sampled acoustic piano loop, pitched and time-stretched.", oscillators = "Sample, pitched down 1-5 semitones (often 3) or by an octave for a darker tone; time-stretch with a granular/complex algorithm so digital artifacts remain.", filter = "Low-pass 2-6 kHz; high-pass 100-250 Hz; optional band-pass 300 Hz-3.4 kHz for telephone mode.", modulation = "Pitch wobble: LFO 0.3-1.5 Hz, +-0.1-0.3% (wow) plus 5-12 Hz flutter at +-0.05-0.1%, random variation; tape stop on the final beat of the loop.", distortion = "Tape saturation 3-6 dB; bitcrush 12-bit, 22-26 kHz.", fx = "Short reverb, vinyl layer; noise 18-24 dB below the music.", envelope = "Original sample envelope; fade 2-5 ms at chop edges to avoid clicks (or leave clicks in on purpose, as Nujabes did).", ranges = { pitch_shift_semitones = "-12 to -1", lowpass_hz = "2000-6000", bit_depth = "12", sample_rate_khz = "22-26" }, how_it_moves = "Notes come out soft and slightly wobbly; the filter can be automated open over the intro.", notes = "Main sample-flip sound. Stronger pitch-down gives a darker feel; pitching up 3-7 semitones is chipmunk soul, which is the opposite of the lo-fi default." },
+  { name = "Clean guitar / nylon pluck", weight = 0.15, source = "Karplus-Strong plucked string or sampled DI guitar through clean amp.", oscillators = "Plucked-string model: noise burst into delay line with low-pass damping; or sampled guitar chord stabs.", filter = "Low-pass 2.5-5 kHz.", modulation = "Chorus with low rate and high depth for warble; wow and flutter; vibrato none.", distortion = "Tape saturation 2-4 dB.", fx = "Spring or short plate reverb; delay (1/8 or dotted 1/8) at 15-30% mix.", envelope = "Decay 0.5-1.5 s, no sustain.", ranges = { lowpass_hz = "2500-5000", reverb_decay_s = "0.5-1.5", delay_mix_pct = "15-30" }, how_it_moves = "Plucked attack with a quick filter close, notes ring and fade.", notes = "Named as a main chord instrument (clean jazz guitar)." },
+  { name = "Vibraphone / mallet / bell", weight = 0.12, source = "Additive or sampled mallet.", oscillators = "Additive sines at partial ratios about 1 : 4 : 10 (vibraphone) with the higher partials decaying faster; or sampled marimba, xylophone, glockenspiel, vibes.", filter = "Low-pass 4-7 kHz.", modulation = "Motor tremolo 4-6 Hz at 20-40% depth (vibes); slight wow.", distortion = "Tape saturation 1-3 dB.", fx = "Reverb with decay 1-2 s, pre-delay above 15 ms; delay 20% mix.", envelope = "Attack 1-3 ms, long decay 1-3 s.", ranges = { tremolo_hz = "4-6", reverb_decay_s = "1-2" }, how_it_moves = "Single strike at the chord start, then a slow shimmer; arpeggiated variant plays chord tones.", notes = "Mallets are listed as chord-tone instruments: single hit at chord start or arpeggiated." },
+  { name = "Breathy flute / sax lick / muted trumpet", weight = 0.13, source = "Sampled or synthesized.", oscillators = "Synthesized flute (derived): triangle/sine plus 10-25% band-passed noise (center 2-4 kHz); sax: saw with formant filters at about 700 Hz and 1.2 kHz; muted trumpet: saw through band-pass 600 Hz-2.5 kHz.", filter = "Low-pass 3-5 kHz.", modulation = "Vibrato 4.5-6 Hz delayed 200-400 ms, +-10-25 cents.", distortion = "Tape saturation 2-4 dB, light noise.", fx = "Reverb 1-2 s; the same lo-fi treatment as keys.", envelope = "Attack 40-120 ms, sustain 0.6-0.9, release 150-400 ms.", ranges = { vibrato_hz = "4.5-6", attack_ms = "40-120" }, how_it_moves = "Breath-like onset, vibrato blooms after the note starts.", notes = "Sax or flute sampled lines are mentioned as background depth; a fan-site claims jazz piano and flute on the Nujabes album Modal Soul (unverified)." },
+  { name = "Music box / kalimba / pluck", weight = 0.10, source = "Synthesized.", oscillators = "Sine plus a high partial at ratio 4-6x with fast decay; or a short triangle with a quick pitch-envelope.", filter = "Low-pass 5-8 kHz.", modulation = "Gentle wow; velocity to level.", distortion = "Bitcrush to 12-bit.", fx = "Reverb and delay for wash.", envelope = "Attack under 2 ms, decay 300-900 ms.", ranges = { decay_ms = "300-900" }, how_it_moves = "Plink at the start, soft ring-out.", notes = "Synthetic melody is the less common route; the Cubase tutorial says synths are rarely used for melody in this style, preferring jazzy timbres." }
+]
+
+[layers]
+shared_with_parent = false
+parts = [
+  { part = "vinyl crackle / dust", level = "common", prob = 0.85, role = "Constant texture between notes; the audible mark of the genre.", recipe = "Sampled vinyl loop or synthesized (derived): sparse random impulses (clicks) at 2-10 per second with random amplitude plus a band-passed noise bed 1-6 kHz, low-passed at 8-10 kHz; keep -24 to -18 dBFS (nearly inaudible around -22; conscious at -18; competing above -15).", notes = "Can swell during quiet sections. Sampled loop may be chopped rhythmically. 'Subliminal' to 'clear' range." },
+  { part = "tape hiss", level = "common", prob = 0.6, role = "Continuous noise floor.", recipe = "Pink or white noise high-passed at 2 kHz, low-passed at 9 kHz, 18-24 dB below the music.", notes = "Cassette-style hiss is slightly bandpassed and louder in the lows." },
+  { part = "tape wow and flutter", level = "common", prob = 0.8, role = "Pitch instability on the bus or on keys and samples.", recipe = "Pitch LFO: wow 0.1-2 Hz plus flutter 5-20 Hz, combined depth +-0.1 to +-0.3% for harmonic content; above +-0.5% sounds seasick; up to +-0.5% tolerated on percussion; plus random drift.", notes = "One source: +-0.1% to +-0.5% at 0.5-3 Hz; another example used about +-0.15% at 1.2 Hz." },
+  { part = "ambient or field recording", level = "common", prob = 0.3, role = "Atmosphere: rain, city, cafe, birds, forest, waterfall, crowd murmur.", recipe = "Looped field recording filtered 200 Hz-6 kHz, 20-28 dB below music.", notes = "Fits study or cafe visuals; keeps background-music mood." },
+  { part = "pad / drone", level = "common", prob = 0.35, role = "Hold the chord under the sample and add warmth.", recipe = "Two detuned saws (5-12 cents) + triangle through low-pass 800-2500 Hz, attack 0.4-1.5 s, release 1-3 s; slow LFO on cutoff 0.05-0.2 Hz; tape saturation.", notes = "Sidechain duck against kick. Sometimes a reversed or time-stretched chime for shimmer." },
+  { part = "vocal chop / spoken sample", level = "common", prob = 0.3, role = "Hook accent: anime or film dialogue, a phrase from a vocal sample, laugh sample at the end of the loop.", recipe = "Sampled vocal, pitched down 1-4 semitones, band-pass 300 Hz-3.4 kHz or telephone filter, short reverb, chopped to 1/8 or 1/4 notes.", notes = "Sample sources named: retro video games, old cartoons, self-help tapes, public access TV. Mind the licence." },
+  { part = "tape stop / pitch drop", level = "common", prob = 0.4, role = "Loop-end transition.", recipe = "Playback-rate ramp to 0 over 0.25-1 beat on the last beat, or pitch-down curve of 12-24 semitones.", notes = "Named by several tutorials as a standard transition." },
+  { part = "telephone / band-pass filter move", level = "common", prob = 0.25, role = "Colour a fill or intro.", recipe = "Band-pass 300 Hz-3.4 kHz (or 400 Hz-4 kHz) on the master, toggled for 1-2 beats.", notes = "Splice tutorial used EQ Three on the master with low and high bands muted." },
+  { part = "shaker / percussion loop", level = "common", prob = 0.45, role = "Offbeat air and motion.", recipe = "See kit: band-passed noise shaker, high-pass 400 Hz.", notes = "Side-chained to the kick." },
+  { part = "strings", level = "rare", prob = 0.12, role = "Sampled string section or soft synthetic strings lifting the final loop.", recipe = "Layered saws with chorus and low-pass 2-4 kHz, attack 0.3-0.8 s; or sampled orchestral strings.", notes = "Nujabes-style jazz/orchestral samples used strings." },
+  { part = "counter-melody", level = "common", prob = 0.35, role = "Second instrument that plays a slow answer and enters in the final loop.", recipe = "Any of the melody sounds, an octave above or below.", notes = "'Add an extra lead element in the final section' (Native Instruments tutorial); also spreads phrases across multiple bars." },
+  { part = "reverse swell / riser", level = "rare", prob = 0.10, role = "Subtle transition.", recipe = "Reversed chime or reversed reverb tail, 1-2 beats, low-passed at 6 kHz.", notes = "Used sparingly. Big risers belong to EDM and would make the track too loud and busy." },
+  { part = "ring-mod or tape-saturated glitch accents", level = "rare", prob = 0.05, role = "Dilla-style experiments.", recipe = "Ring modulator at 40-300 Hz on a short phrase; or tape-stop stutters.", notes = "Dilla used ring modulation on two Donuts tracks (Tracklib)." }
+]
+
+[arrangement]
+shared_with_parent = false
+song_length_s = { min = 60, max = 240, common = 130 }
+sections = [
+  { name = "intro", bars = { min = 2, max = 16, common = 4 }, energy = 2, what_plays = "Vinyl crackle and the chord sample, usually filtered (low-pass fading open); drums absent or only hats; sometimes a spoken sample." },
+  { name = "loop A (main groove)", bars = { min = 4, max = 32, common = 16 }, energy = 5, what_plays = "Full drums, bass, chord sample, texture; the hook plays; layers may be muted or unmuted every 4 bars." },
+  { name = "breakdown", bars = { min = 2, max = 8, common = 4 }, energy = 3, what_plays = "Kick drops or the drums thin to hats; chords and texture continue; sometimes telephone filter." },
+  { name = "loop B (variation)", bars = { min = 4, max = 16, common = 8 }, energy = 6, what_plays = "Full groove again plus one new element: counter-melody, extra percussion, or a different drum variant; strongest part of the track." },
+  { name = "outro", bars = { min = 2, max = 16, common = 4 }, energy = 2, what_plays = "Elements drop out, filter closes, noise remains; ends on a tape stop, ring-out or fade; often built to loop into the intro." }
+]
+orders = [
+  { order = "intro - loop A - breakdown - loop B - outro", weight = 0.38 },
+  { order = "intro (no drums) - loop A - loop A with new layer - outro", weight = 0.28 },
+  { order = "single loop with layers entering and leaving every 4 bars - tape-stop end", weight = 0.22 },
+  { order = "loop A - breakdown - loop A - fade (no intro)", weight = 0.12 }
+]
+transitions = "Mostly by subtraction and filter, not by risers: tape stop or pitch-down on the last beat of a loop; mute kick or drums for a bar; low-pass or telephone filter closing then opening; vinyl crackle swell during gaps; a short fill at the end of a 4- or 8-bar loop; one-shot sample (laugh, reverse chime) at the loop end. Avoid abrupt climaxes or mood shifts."
+entries_and_exits = "Parts enter in this order most often: noise and chords, then hats/shaker, then kick and snare, then bass, then the hook or counter-melody. Leave in reverse. One or two layers are muted per section so the track evolves, usually on 4-bar boundaries. Filters fading in slowly on intro elements is a documented trick."
+short_form_30s = "Pick a tempo where 30 s is a whole number of bars (bars = BPM / 8): 72 BPM = 9 bars, 80 BPM = 10 bars, 88 BPM = 11, 96 BPM = 12. Suggested 10-bar plan at 80 BPM: bars 1-2 intro (crackle, tape wobble and the chord sample with a low-pass at 1.5-3 kHz opening, hats only or no drums); bars 3-6 full groove with the hook, which is the energy peak (keep one hook and no extra sections); bars 7-8 variation or short breakdown (kick drops, telephone filter or a counter-melody enters); bars 9-10 groove returns lighter, ends with a tape stop on the last beat, a ring-out, or a 1-bar fade that leaves vinyl noise. Do not use risers or big drops. Start the first note inside the first beat so the 30 s are used. Keep the loop point clean so the 30 s can repeat. Keep texture, swing and filtering at normal settings; they are what make it lo-fi. Alternative 9-bar plan at 72 BPM: 1 bar crackle/chords, 4 bars groove, 2 bars breakdown, 2 bars groove with tape stop."
+
+[mix]
+shared_with_parent = false
+loudness_lufs = { min = -18, max = -11, common = -12 }   # max and common moved to match [measured] (-13.3 to -11.7 LUFS on three uploads)
+balance = "Warm and dark: sub and low-mids lead, a soft presence band around 1-3 kHz carries the sample, air is rolled off. High-pass 60-100 Hz on most tracks; bass low-pass 400-600 Hz; top shelf -4 to -6 dB starting at 8-14 kHz (12 kHz, -4 to -6 dB for a soft top; 8 kHz, -8 dB for a muffled phone sound); stronger low-pass at 3-6.5 kHz for an 'underwater' sound. Sources vary between 2 and 14 kHz for the low-pass."
+space = "Short and warm: small room, spring or plate reverb with decay about 0.3-1.5 s for keys; reverb pre-delay above 15 ms; tape or BBD-style delay at 15-30% mix; limited stereo width on drums (kick, bass and snare centered, bass mono), wider on pads, noise and ambience. Do not bathe everything in long reverb."
+dynamics = "Soft, glued compression: 2-4 dB gain reduction on the master bus (analog-style bus compressor); gentle sidechain pump from the kick and snare on music, hats and shaker (fast attack, high ratio on hats; slower attack and 4:1 on music); no hard limiting; dynamic range kept moderate and crest factor higher than pop."
+character = "Tape saturation 1-2 dB on the bus (2-4 dB general, 5-8 dB on drums); bit reduction to 12-bit and about 22-26 kHz on drums, 12-16-bit on keys (12-bit hip-hop textures are standard; 8-bit is 'game console'); wow and flutter +-0.1-0.3%; vinyl noise at -24 to -18 dBFS; optional bounce to 16-bit. Sample-rate reduction to 11 kHz gives an AM-radio sound and is too extreme for most tracks."
+
+[rules]
+list = [
+  { rule = "Tempo lives between about 65 and 95 BPM (usually 70-90).", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "The top end is rolled off and softened; the track never sounds bright or hi-fi.", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Noise or texture (vinyl crackle, tape hiss or wow) is audible under the music.", level = "required", prob = 0.95, breakable = false, break_ideas = [] },
+  { rule = "Chords are jazz-extended (maj7, m7, 9th and similar), not plain triads.", level = "required", prob = 0.92, breakable = false, break_ideas = [] },
+  { rule = "Drums are soft, with a boom-bap backbeat feel and loose timing; the kick and snare never have a hard, bright transient.", level = "required", prob = 0.95, breakable = false, break_ideas = [] },
+  { rule = "The track is instrumental or has only samples/chops as vocals.", level = "required", prob = 0.9, breakable = false, break_ideas = [] },
+  { rule = "Drums are swung or humanized (hats/snare/clap pushed 20-35 ms late, ghost notes).", level = "common", prob = 0.88, breakable = true, break_ideas = ["Fully quantized grid with a heavily swung bass instead", "One drum part swung hard and the rest dead straight", "Tempo drift of 1-3 BPM across the loop like a tape slowing"] },
+  { rule = "A looped sampled chord progression of 1-4 bars is the hook.", level = "common", prob = 0.85, breakable = true, break_ideas = ["Percussion or bass line as the hook", "Hook is a vocal chop pitched down", "Let the chords change every 3 beats against a 4-beat drum loop"] },
+  { rule = "Kick on 1 and around 3 with snare on 2 and 4 (boom-bap backbeat).", level = "common", prob = 0.8, breakable = true, break_ideas = ["Snare on beat 3 only (half-time)", "No snare, only a rim or clap", "Kick on the offbeats with a silent downbeat", "Triplet shuffle"] },
+  { rule = "Samples are pitched down and time-stretched, often 1-5 semitones, so they sound slower and darker.", level = "common", prob = 0.7, breakable = true, break_ideas = ["Pitch up 3-7 semitones for a chipmunk-soul flip", "Leave the sample at original speed and slow only the drums", "Reverse the chop"] },
+  { rule = "Bass is quiet, low, mostly roots and chord tones, with descending motion.", level = "common", prob = 0.8, breakable = true, break_ideas = ["No bass at all, sample carries the low end", "Bass plays the melody", "Ascending walking line", "Sub follows a different rhythm from the kick"] },
+  { rule = "Hats are sparse (offbeat or soft 8ths), not busy.", level = "common", prob = 0.75, breakable = true, break_ideas = ["Quiet 16th ghost hats", "No hats, just shaker", "Hats only on the upbeats of beats 2 and 4"] },
+  { rule = "The track has a mild sidechain duck on the music from kick and snare.", level = "common", prob = 0.55, breakable = true, break_ideas = ["No sidechain, let the groove sit loose", "Sidechain only the pad", "Sidechain from the hat"] },
+  { rule = "The loop ends with a transition such as a tape stop or filter move.", level = "common", prob = 0.5, breakable = true, break_ideas = ["Hard cut with noise only", "A reverb tail ring-out", "Crossfade the next section"] },
+  { rule = "Reverb is short and warm, not cathedral.", level = "common", prob = 0.8, breakable = true, break_ideas = ["Long dark wash on only the pad", "Dry everything, then use spring reverb on one hit", "Gated reverb snare"] },
+  { rule = "Keys (Rhodes, piano or clean guitar) play the main chord loop.", level = "common", prob = 0.85, breakable = true, break_ideas = ["Vibraphone or harp as chords", "Reversed sax chord stabs", "Muted horns", "Pitched-down synth pad instead of keys"] },
+  { rule = "Structure changes little: one section repeated with small layer changes.", level = "common", prob = 0.8, breakable = true, break_ideas = ["A key change up a whole tone in the last loop", "A drum-only break of 2 bars", "Drop the chord sample for two bars and play a solo bass phrase"] },
+  { rule = "Master level stays moderate, about -14 to -11 LUFS (measured uploads: -13.3 to -11.7).", level = "common", prob = 0.7, breakable = true, break_ideas = ["Louder, -9 LUFS, with saturation doing the loudness", "Dynamic range wide, with a quiet intro 6 dB under the groove"] },
+  { rule = "Bit reduction or sample-rate reduction on drums (12-bit feel).", level = "common", prob = 0.7, breakable = true, break_ideas = ["Crush only the sample, keep drums clean", "Push the crush to 8-bit on a breakdown", "Use the cassette effect instead of bit-crush"] },
+  { rule = "Dilla-style off-grid kick and early snare.", level = "rare", prob = 0.2, breakable = true, break_ideas = ["Use it for just one bar", "Apply the offset to the bass only"] },
+  { rule = "A live-played or heavily rendered instrument replaces the sampled one.", level = "rare", prob = 0.15, breakable = true, break_ideas = ["Record the take loose, then chop it as if it were a sample"] }
+]
+
+[creativity]
+blends = [
+  { with = "boom_bap", what_to_take = "Harder drum transients and more dust on the break; more rhythmic bass motion.", notes = "Sources note that lo-fi is often called boom bap with a new name; blend toward boom bap by making the kick/snare punchier and the loop shorter." },
+  { with = "jazz_rap", what_to_take = "Live-sounding upright bass, more chord changes (ii-V runs), horn samples and busier drums.", notes = "Brighter and more assertive sample-led approach; keep the tape wobble to stay lo-fi." },
+  { with = "chillhop", what_to_take = "Cleaner highs, live guitar or sax, bright warm major keys, higher-quality drums.", notes = "Chillhop is described as cleaner and brighter and sitting between lo-fi and jazz hop." },
+  { with = "lofi_house", what_to_take = "Four-on-the-floor kick, offbeat hat, 110-125 BPM and a hypnotic repeated chord stab, while keeping the tape and vinyl texture.", notes = "Source: lo-fi house keeps the textures but uses a regular house pulse; BPM range inferred (not stated in sources found)." },
+  { with = "downtempo", what_to_take = "Longer pads, slower harmonic rhythm, spacious reverbs, less snare.", notes = "Wikipedia lists downtempo and chill-out as stylistic roots." },
+  { with = "vaporwave", what_to_take = "Heavy slowed samples, cassette degradation, telephone-band filtering.", notes = "Telephone filtering 300 Hz-3.4 kHz is attributed to vaporwave in one wiki page." }
+]
+sameness_traps = [
+  "Every track is a Rhodes or piano playing maj7/m7 chords, a soft backbeat at about 80 BPM with the same 8th hats, and vinyl crackle: the framework needs to vary instrument family, tempo within 65-95 and drum variant.",
+  "The same four chords every time (the ii-V-I or I-vi-ii-V turnaround in a minor key): vary mode, root motion and chord rhythm.",
+  "Always a pitched-down, low-passed piano sample as the hook, followed by a tape stop at the end: change the hook source or the end move.",
+  "The same drum samples with the same 8th hats on the offbeat and the same swing amount: vary swing from near-straight to near-triplet, change sample character (side-stick, clap, rim).",
+  "A fixed 4-bar loop with identical dynamics from start to end, so nothing moves: add a mid-loop texture shift, filter move or one-bar dropout.",
+  "Bass is always a sine root note that holds a bar: choose among pluck, filtered sample, and syncopated line.",
+  "Crackle, hiss and wobble are always at the same level and always present: vary or time them (swell, dropouts, bandwidth).",
+  "Short, 2-bar, 4-chord progression and a melody that is always the pentatonic descending line over it."
+]
+fresh_moves = [
+  "Switch the loop to an odd length (3 or 5 beats of melody against a 4-beat drum loop) so the loops phase against each other.",
+  "Hook from a non-keyboard source: vibraphone, a plucked string, a breathy flute, a chopped vocal, a kalimba or a field-recording pitch.",
+  "Replace the usual downbeat kick with a rim, finger snap or clap pattern, or give the groove no kick for a verse.",
+  "Make the sample itself the bass: pitch the chord loop down an octave and low-pass at 150-250 Hz (Nujabes-style filtered copy underneath).",
+  "Tempo or pitch drift: bend the whole loop 1-3% slower across its length like a tape running down.",
+  "Resample in stages: chop the loop, play it through a vinyl simulator, pitch down one octave, re-record, repeat (a forum tip for the SP-404 vinyl sim).",
+  "Leave the original chop clicks in or reverse a slice to use as a pickup, instead of cleaning every edge.",
+  "Use a minor-mode sample and answer it with a major-key counter-melody (mixture) for a bittersweet turn.",
+  "Move the swing: swing the hats but keep the kick straight, or swing only every second bar.",
+  "Add a one-bar telephone-filtered break and return the full-band loop on the following downbeat."
+]
+
+[measured]
+# Numbers from real tracks, measured with tools/measure.js. See README "Measured tracks" for
+# how far to trust each one. Generated by tools/summarize_measurements.py; notes are by hand.
+tracks = [
+  { file = "idealism_controlla.json", artist = "idealism", track = "controlla", bpm = 80.9, feel = "backbeat on 2 and 4", key_guess = "Bb minor", seconds_measured = 106.8 },
+  { file = "jinsang_affection.json", artist = "Jinsang", track = "affection", bpm = 117.1, feel = "no clear backbeat", key_guess = "Ab major", seconds_measured = 115.9 },
+  { file = "kupla_owls_of_the_night.json", artist = "Kupla", track = "Owls of the Night", bpm = 79.07, feel = "backbeat on 2 and 4", key_guess = "E major", seconds_measured = 139.6 },
+]
+bpm = { min = 79.1, max = 117.1, median = 80.9 }
+bpm_other_readings = [[162, 108, 148], [88, 156.5, 100.5], [157, 81, 162]]  # half, double or other metres
+swing_16ths = ["unclear", "unclear", "unclear"]
+swing_8ths = ["unclear", "unclear", "unclear"]
+short_term_range_lu = { min = 5.7, max = 13.6, median = 6.6 }
+peak_to_loudness_db = { min = 12.5, max = 13.4, median = 12.8 }
+integrated_lufs = { min = -13.3, max = -11.7, median = -11.9 }  # of the upload, within about 1 dB
+band_sub_percent = { min = 10.7, max = 21.5, median = 15.5 }
+band_low_percent = { min = 29, max = 40.3, median = 35.6 }
+band_mid_percent = { min = 32.9, max = 57.5, median = 43.2 }
+band_presence_percent = { min = 1, max = 5.5, median = 2.4 }
+band_air_percent = { min = 0.1, max = 4.4, median = 0.6 }
+centroid_hz = { min = 279, max = 576, median = 414 }
+stereo_correlation = { min = 0.51, max = 0.9, median = 0.89 }
+side_to_mid_low_db = { min = -14.7, max = -9.8, median = -13.1 }
+side_to_mid_mid_db = { min = -8.1, max = -0.8, median = -7 }
+side_to_mid_presence_db = { min = -13.9, max = -8.9, median = -10.1 }
+kick_grid_16 = ["g.......g......g", ".........g......", "x..........g...."]  # x = most bars, g = some bars
+snare_grid_16 = [".g..x.......x...", "............g..g", "g...x.......x..."]  # x = most bars, g = some bars
+hat_grid_16 = [".g..g...........", "................", "x...x...x...x..."]  # x = most bars, g = some bars
+sections_changes = [[{ bar = 4, db = 15.3 }, { bar = 26, db = -4.7 }, { bar = 30, db = -17 }], [{ bar = 4, db = 19.3 }, { bar = 12, db = 3.3 }, { bar = 39, db = -3.2 }, { bar = 48, db = -4.2 }, { bar = 52, db = -20.9 }], [{ bar = 4, db = 5.3 }, { bar = 40, db = -6.2 }]]
+drop_bars = [[4], [4], []]
+bass_40_250hz_centroid_p50_hz = { min = 144, max = 183, median = 146 }
+bass_40_250hz_centroid_p10_p90_hz = [[72, 195], [62, 214], [63, 186]]
+bass_40_250hz_timbre_change = { min = 0.019, max = 0.03, median = 0.026 }
+bass_40_250hz_brightness_level_corr = { min = -0.69, max = -0.57, median = -0.62 }  # near 1 = plain filter sweep
+bass_40_250hz_top_modulation_rates = [["1/2", "1/2T"], ["1/4", "1/2T"], ["1/2", "1/2T"]]
+mids_250_3000hz_centroid_p50_hz = { min = 425, max = 547, median = 515 }
+mids_250_3000hz_centroid_p10_p90_hz = [[437, 700], [344, 626], [369, 1171]]
+mids_250_3000hz_timbre_change = { min = 0.025, max = 0.031, median = 0.03 }
+mids_250_3000hz_brightness_level_corr = { min = -0.18, max = 0.32, median = 0.3 }  # near 1 = plain filter sweep
+mids_250_3000hz_top_modulation_rates = [["1/2", "1/4"], ["1/2T", "1/4T"], ["1/4", "1/4T"]]
+notes = """
+Agrees with the research:
+- Tempo: idealism 81 and Kupla 79 BPM, inside [tempo] 65-95. Both read a backbeat on 2 and 4.
+- Warm and dark: low and mid bands lead, presence 1-6 %, air under 5 % (0.1 % on Jinsang). Matches
+  the rolled-off top in [mix].
+- Bass centred (side 10-15 dB under mid in the low band); the bass gets darker as it gets louder
+  on all three (brightness-to-level -0.57 to -0.69), so no filter sweeps.
+- Arrangement: the beat comes in at bar 4 on two tracks, then little changes until the fade. No
+  climaxes, as [arrangement] says.
+- Short-term range is small on two tracks (5.7 and 6.6 LU). idealism reads 13.6 LU because of its
+  long fade-out.
+
+Differs:
+- Loudness: the uploads read -13.3 to -11.7 LUFS, louder than the -18 to -12 (common -15) the
+  sources gave. [mix] loudness and the master-level rule now say -14 to -11, common -12.
+- Jinsang reads 117 BPM with 88 BPM nearly as strong (0.94), and no backbeat. 117 is outside the
+  genre range and 88 is inside it, so 88 is the likely tempo; the swung, sparse drums fool the
+  finder.
+- Swing: unclear on all three. The swing in [tempo] is not confirmed or ruled out.
+- Width: idealism is wide in the mids (correlation 0.51); the other two are narrow (0.89-0.90).
+  [mix] "limited stereo width" fits two of three.
+"""
+
+[references]
+listen = [
+  { artist = "Nujabes", track = "Feather (feat. Cise Starr and Akin)", year = 2005, listen_for = "Breezy piano loop and soft drums from Modal Soul; how little the drums do, where the sample leaves room, how the sample stays warm without sounding scrubbed." },
+  { artist = "Nujabes", track = "Aruarian Dance", year = 2004, listen_for = "Warbling guitar and string sample chopped from one source, understated drums; hats almost disappear; a sample-led hook with long sustained notes." },
+  { artist = "Nujabes", track = "Reflection Eternal", year = 2003, listen_for = "A sped-up piano sample with a vocal sample layered; shows the opposite pitch treatment to the pitched-down norm." },
+  { artist = "J Dilla", track = "Time: The Donut of the Heart", year = 2006, listen_for = "Off-grid timing, short chopped sample phrase and gritty drums; how the loop feels laid back and stumbling." },
+  { artist = "J Dilla", track = "Don't Cry", year = 2006, listen_for = "Chopping a soul vocal sample for emotional effect; the loop's rhythmic displacement." },
+  { artist = "Madvillain", track = "Accordion", year = 2004, listen_for = "Madvillainy is a 'shared touchstone' for the genre: a looped tiny sample, dusty drums and minimal arrangement, but with a rapper, so note what is missing in lo-fi." },
+  { artist = "Tomppabeats", track = "Monday Loop", year = 2016, listen_for = "Loop-based lo-fi on Harbor LP; very popular on streaming, dusty, wobbly sample and very restrained drums." },
+  { artist = "Jinsang", track = "Affection", year = 0, listen_for = "Hazy, dazed left-field beat-tape lo-fi; year unverified. Listen for soft keys, slow tempo and how the arrangement stays one loop." },
+  { artist = "Lofi Girl (formerly ChilledCow) radio stream", track = "lofi hip hop radio - beats to relax/study to", year = 2015, listen_for = "How a long stream plays many short loops back to back at a similar level; the genre's background-music use case. Year is when the stream began according to Wikipedia mirrors; another source says 2017." }
+]
+
+[sources]
+list = [
+  { title = "Splice: How to make a lo-fi beat, Origin Sound on key sounds and tricks", url = "https://splice.com/blog/?p=6189", used_for = "Drum layering, 20 ms and 35 ms track delays, hat shaker sidechain, 3-semitone pitch-down, tape stop, telephone filter" },
+  { title = "Splice: How to make lo-fi chord progressions", url = "https://splice.com/blog/lo-fi-chord-progressions/", used_for = "Chord extensions, voicing, ii-V-I, two-chord loops, sample tempos" },
+  { title = "Wikipedia: Lofi hip-hop (via fetch)", url = "https://en.wikipedia.org/wiki/Lofi_hip_hop", used_for = "Origins, SP-303/SP-404 lo-fi effect, YouTube history, Pitchfork quotes, sample sources" },
+  { title = "Music Production Wiki: Lo-fi", url = "https://musicproductionwiki.com/bible/lo-fi", used_for = "Bit depth, sample rate, wow/flutter, noise floor, filters, LUFS (a wiki; some numbers unverified)" },
+  { title = "Lunacy Audio: How to make lofi music", url = "https://lunacy.audio/how-to-make-lofi-music/", used_for = "Tempo 65-95, drum pattern variants, mallets and plucks, drum sounds" },
+  { title = "Reason Studios: How to make lo-fi hip-hop beats", url = "https://www.reasonstudios.com/news/post/how-make-lofi-hip-hop-beats", used_for = "Sampling, chopping, vintage funk/soul sources" },
+  { title = "Mastering The Mix: How to make lo-fi hip hop", url = "https://www.masteringthemix.com/blogs/learn/how-to-make-lo-fi-hip-hop", used_for = "SP-1200 26.04 kHz, saturation range, tape pitch modulation" },
+  { title = "Native Instruments: How to make lofi music", url = "https://www.native-instruments.com/blogs/blog/how-to-make-lofi-music", used_for = "Drum humanizing, bass, keys, rate reduction 13 kHz, short reverb, arrangement tips" },
+  { title = "LANDR: How to make a lo-fi hip-hop beat in 6 steps", url = "https://blog.landr.com/how-to-make-lo-fi-hip-hop", used_for = "Sample warping, bass as momentum, texture, counter-melody" },
+  { title = "LANDR: Lo-fi mixing", url = "https://blog.landr.com/lo-fi-mixing", used_for = "Qualitative mixing advice (no numbers given)" },
+  { title = "Flat.io: Lofi chord progressions", url = "https://blog.flat.io/lofi-chord-progressions/", used_for = "Progressions and chord feel, held chords, 70-80 BPM" },
+  { title = "Unison: Lofi chord progressions", url = "https://unison.audio/lofi-chord-progressions/", used_for = "Extended chord types and minor loop shapes" },
+  { title = "Lo-Fi Weekly: Crafting Dilla-inspired basslines", url = "https://www.lofiweekly.com/2021/12/08/crafting-jazzy-basslines-for-lofi-hip-hop", used_for = "Bass note choice, rhythm, descending motion, chromatic approach" },
+  { title = "Big Noise Radio: Unveiling Dilla Time", url = "https://bignoiseradio.com/dilla-time-simple-complex-music-production-techniques/", used_for = "MPC swing range 50-75%, 66% triplet, kick late and snare early, 82-92 BPM" },
+  { title = "MusicTech: Light as a feather, Nujabes", url = "https://musictech.com/features/interviews/nujabes-lasting-impact-on-hip-hop-and-electronic-music", used_for = "Gear, sampling approach, filtered sample bass, clicks left in chops" },
+  { title = "Tracklib: Remembering J Dilla and Nujabes through samples", url = "https://tracklib.com/blog/jdilla-nujabes-sampling-howto-beats", used_for = "Chopping examples, pitch/time treatment, ring mod on Donuts, Brazilian and jazz sample sources" },
+  { title = "Cubase / Steinberg tutorial via Yamaha Hub: How to create lo-fi", url = "https://hub.yamaha.com/proaudio/recording/how-to-create-lo-fi", used_for = "70-90 BPM, bass range, side-stick snare, 8-bit crush, low-pass 2-4 kHz, chorus as wow, jazzy melody timbres" },
+  { title = "Plugin Boutique: Essential production techniques for lo-fi hip hop", url = "https://www.pluginboutique.com/articles/1788-Essential-Production-Techniques-for-Lo-Fi-Hip-Hop", used_for = "Chopping at transients, vinyl bounce, drum basics" },
+  { title = "AudioPlugin.Deals: Ultimate guide to lofi hip-hop production", url = "https://audioplugin.deals/blog/the-ultimate-guide-to-lofi-hip-hop-production", used_for = "Section lengths in bars; 16-bit bounce; bass sound options" },
+  { title = "Mastrng Substack: Lofi plugins", url = "https://mastrng.substack.com/p/lofi-plugins", used_for = "High-cut 10-12 kHz, mono low end, short reverb" },
+  { title = "Snobhop: The history of lofi hip-hop", url = "https://snobhop.substack.com/p/the-history-of-lofi-hip-hop", used_for = "History, Toonami and anime link, ChilledCow and Chillhop channels, lo-fi vs boom bap (opinion piece)" },
+  { title = "Search results: lofi vs chillhop vs jazz hop (Jack Righteous, Wikipedia, others)", url = "https://en.wikipedia.org/wiki/Lofi_hip-hop", used_for = "Distinction between lo-fi, chillhop and jazz hop; stylistic overlap; lo-fi house vs lo-fi hip-hop" },
+  { title = "Tomppabeats Bandcamp: Monday Loop", url = "https://tomppabeats.bandcamp.com/track/monday-loop-2", used_for = "Release date of Monday Loop (6 May 2016, Harbor LP)" },
+  { title = "Search results: SP-404, SP-1200 and MPC 3000 forums and product pages", url = "https://www.roland.com/au/products/sp-404/", used_for = "Vinyl sim, resampling workflow, SP-1200 12-bit 26.04 kHz, MPC swing range and forum values (forum claims)" },
+  { title = "Search results: lofi royalty-free and loop vendors (Tunepocket, Thematic, SnapMuse)", url = "https://hellothematic.com/best-lofi-songs-and-music-artists/", used_for = "What background-music creators ask for: seamless loops, clear licences, calm mood" }
+]
+confidence = "Solid (several sources agree): tempo 70-90 BPM, 4/4, vinyl crackle and tape saturation as signature, jazz-extended chords (maj7/m7/9ths), simple soft backbeat drums with loose timing, low-passed top end, loop-based short structure, tape stop transition. Thin or disagreeing: (1) Swing amount and exact timing offsets: sources give 53-65% MPC swing or 20-40 ms lateness, the Dilla timing numbers come from one wiki page and forums and are unverified; (2) Loudness, bit depth, wow/flutter and noise-floor numbers mostly come from one wiki page and vendor blogs, and sources disagree on the low-pass cutoff (2 kHz to 14 kHz); (3) Song length and arrangement: no source gives data on typical track length; section lengths come from two tutorials (one gives 8/32/8/8 bars, another 8-16/16-32/8/16/8-16); (4) Key preference, bass recipes and all synthesis recipes (kick, snare, Rhodes FM ratios, flute and sax formants, additive vibraphone) are the researcher's derivations from tutorial advice, not documented lo-fi practice; (5) Lofi Girl stream start year: Wikipedia mirrors say 2015, one history says 2017; (6) YouTube creator demand is documented only through vendor pages: seamless loopable tracks, clear licences, calm mood for study and vlog use; no independent survey was found; (7) lo-fi house tempo and four-on-the-floor kick are inferred (sources only say it follows a house pulse); (8) the Jinsang track year is unverified. Many sources are producer blogs or AI-written guides and the genre labels (lo-fi, chillhop, jazz hop) are used loosely."

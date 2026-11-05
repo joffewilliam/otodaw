@@ -1,0 +1,337 @@
+# Deep house research. Follows docs/music_research/template.toml.
+# Convention in this file: facts the sources state are written plainly. Numeric synth settings are
+# starting ranges built from general synthesis practice (the sources describe the structure of the
+# sounds, almost never the numbers). The [sources] confidence note says which is which.
+
+[meta]
+id = "deep_house"
+name = "Deep house"
+parent = "house"
+family = "electronic"
+aka = ["deep", "soulful deep house", "classic deep house", "jazzy house"]
+origin = "Chicago, mid-1980s (Larry Heard / Mr. Fingers); grew in New York / New Jersey and Detroit in the 1990s"
+neighbours = ["house", "chicago_house", "soulful_house", "tech_house", "minimal_house", "lofi_house", "dub_techno", "tropical_house", "afro_house"]
+background_music_demand = "high"
+summary = "Four-on-the-floor house at a relaxed 118-124 BPM, carried by jazzy minor-7th and 9th chords on electric piano, organ and soft pads over a muted, sustained bass. It stays hypnotic and builds and holds instead of dropping, and the harmony and the mood matter more than the beat."
+sets_apart = [
+  "Chords are the identity: minor 7th, 9th, 11th and 13th chords from jazz-funk, not plain triads or a repeated piano stab. Chicago house (classic) leans on raw drum-machine grooves and piano or sample stabs; deep house leans on harmony.",
+  "Slower and sparser than tech house: about 118-124 BPM (modal 122) against tech house at 125-128, closed hats on eighths not sixteenths, 4-5 percussion elements not 5-7.",
+  "The bass is felt more than heard: sustained or 2-4 notes per bar, soft and round. Tech house has a rolling 16th-note bass; minimal house has percussive stabs.",
+  "No big drop. Energy builds and holds over 6-8 minutes; breakdowns are small (kick out, chords stay). Parent house and bass-heavy 'deep' tracks from the 2010s drop and peak.",
+  "Warm and clean, not degraded. Lo-fi house deliberately adds tape wobble, bit crush, hiss and a muffled kick; deep house keeps a full-range, wide, soft sound (any grit is gentle).",
+  "Soulful, often full-length vocal performances or short breathy snippets, in contrast to tech house's chopped-phrase hooks and minimal house's abstract voice textures.",
+]
+
+[tempo]
+shared_with_parent = false
+bpm = { min = 112, max = 127, common = 122 }
+feel = "straight (4/4 with light 16th swing); half of the band 118-124 is the core"
+meters = [ { meter = "4/4", weight = 1.0 } ]
+swing = { min = 0.0, max = 0.65, common = 0.35 }   # template scale: 0 = straight 16ths, 1 = full triplet
+notes = "Sources: 120-124 modal 122 (Producer School); 124 and 125 starting points (Native Instruments, EDM Prod, whose 120-128 is the 'average' range); 123 starting point, 120-126 typical, commercial up to 130 (Mode Audio); 110-125 (Wikipedia, Toolroom, Futureproof). The 110-117 end is old Chicago / Detroit style; the 126-130 end is commercial. Swing: EDM Prod uses an MPC 16th swing groove at 61 (on the MPC scale 50 = straight, 66.7 = triplet, so about 0.65 on this scale); Mode Audio only says 16th swing or groove quantise; most producers sit lighter (MPC 54-58 is about 0.25-0.5). Kick stays exactly on the grid; swing is on hats, shakers, clap, stabs and bass."
+
+[drums]
+shared_with_parent = false
+kit = [
+  { piece = "kick", character = "Warm, round, medium decay; softer than a tech house kick but with more body. Short downward pitch drop on the attack. A deep 909 kick is the classic.", recipe = "Sine body with a fast pitch envelope: start 110-200 Hz, drop to the base note over 15-50 ms (exponential), amp decay 120-350 ms (shorter pushes toward micro house, longer toward trap), a click of 2-6 ms of high-passed noise or a 1-3 kHz sine blip for the beat. Sampled 909 / 808 kicks are equally common.", tuning = "Base pitch 44-60 Hz, tuned to the key root or a fifth below it, or pitched down 1 semitone from a stock 909 (one tutorial does this).", processing = "Low-pass above 6-9 kHz for softness, slight tanh or tape saturation (5-20%), no compression pumping of its own; it is the sidechain source for everything else. Usually mono." },
+  { piece = "clap", character = "909-style clap with a long, reverberant tail; often two claps of slightly different tone layered, one slightly late.", recipe = "Band-passed white noise (1-2.5 kHz centre) through 3-4 quick retriggers of 8-15 ms spacing then a decay of 150-400 ms. Layer a second clap 3-12 ms late, detuned a few semitones. Sampled 909 clap works.", tuning = "Noise centre 1.2-2.5 kHz.", processing = "Plate or room reverb send with a 0.8-2.0 s tail, high shelf boost +2-4 dB above 6 kHz, high-pass 200-300 Hz." },
+  { piece = "rim_snare", character = "Rimshot or small snare on 2 and 4 as an alternative to the clap; noisy burst, short.", recipe = "Enveloped white noise (decay 80-200 ms) plus a short 180-350 Hz triangle body. Can be glued to a sampled tambourine with light bit crush. Boss DR-100 / 909 snare samples are cited.", tuning = "Body 180-350 Hz.", processing = "Light room reverb, high-pass 150 Hz." },
+  { piece = "closed_hat", character = "Short, soft 808 or 909 closed hat, mostly on eighth notes (not sixteenths); roughly half the high-frequency content of tech house hats.", recipe = "Six detuned square oscillators (808-style metallic cluster), band-passed 6-9 kHz, amp decay 25-70 ms. Or samples.", tuning = "Metallic centre 6-9 kHz.", processing = "Low-pass at 11-14 kHz to soften, velocity 55-100." },
+  { piece = "open_hat", character = "909-style open hat on the offbeat eighths (between the kicks).", recipe = "Same metallic cluster as the closed hat, amp decay 120-300 ms; choked by the next closed hat.", tuning = "As closed hat.", processing = "Velocity about 80 (one tutorial uses 83); sidechain-ducked slightly by the kick; high-pass 400-700 Hz." },
+  { piece = "shaker", character = "16th-note shaker or tambourine loop, swung, often the quiet motor of the groove; a second shaker may enter only on repeats.", recipe = "Band-passed noise burst (centre 5-9 kHz) with a soft attack of 3-10 ms and decay 40-90 ms, or a sampled shaker loop.", tuning = "unknown", processing = "Pan slightly off centre, send to a short room, velocity 25-90." },
+  { piece = "percussion", character = "Rimshots, clipped or alternate snares, small perc, congas, bell, 909 ride, toms for fills. Kept to 4-5 active elements at once.", recipe = "Short sampled hits; sine bell (ratio 3.5-5.4 partials, decay 150-400 ms) for an offbeat bell; 909 toms: sine with pitch drop 60-100 Hz over 80 ms.", tuning = "Pitch to the key where tonal (bells, toms).", processing = "Spread across the stereo field; mono some elements and place them by pan; reverb and ping-pong delay for breaks." },
+  { piece = "texture_hit", character = "Short vinyl noise or crackle hit on every 4th clap, or a continuous low-level crackle bed.", recipe = "Sampled vinyl noise or filtered impulse noise, -40 to -30 dB.", tuning = "n/a", processing = "High-pass 300 Hz, low-pass 9 kHz." },
+]
+patterns = [
+  { name = "offbeat_open_hat", weight = 0.28, steps = 16, kick = "X...X...X...X...", snare = "....x.......x...", hat = "x.o.x.o.x.o.x.o.", other = { shaker = "xgxgxgxgxgxgxgxg" }, notes = "The standard house skeleton. Clap on 2 and 4, open hat on the offbeat eighths, light closed hat on the beat, a quiet swung 16th shaker. Sources: Mode Audio, Native Instruments." },
+  { name = "eighth_hat_and_rim", weight = 0.18, steps = 16, kick = "X...X...X...X...", snare = "....x.......x...", hat = "x.x.x.x.x.x.x.x.", other = { open_hat = "..o...o...o...o." }, notes = "Closed hats on eighths only, rim on 2 and 4, open hat added on repeats. Spacious: Producer School says this halves the high-frequency content against 16th hats." },
+  { name = "swung_shaker_ghosts", weight = 0.17, steps = 16, kick = "X...X...X...X...", snare = "....x.......x...", hat = "x.xgx.xgx.xgx.xg", other = { rim = "...g..g....g..g." }, notes = "Hat in sixteenths with ghost notes, all swung; ghost rim fills the gaps. More tech-house-leaning; keep velocity range wide (25-100)." },
+  { name = "loose_detroit", weight = 0.10, steps = 16, kick = "X...X...X..gX...", snare = "....x.......x...", hat = "x.x.x.x.x.x.x.x.", other = { perc = "..g...g...g..g..", shaker = "..x...x...x...x." }, notes = "Behind-the-beat feel after Moodymann / Theo Parrish: swing 0.5-0.65, clap 10-30 ms late, kick lags slightly (kick stays on the grid in cleaner styles). Source thin: one Bandcamp description of jazz-like lag." },
+  { name = "ghost_snares_between_claps", weight = 0.10, steps = 16, kick = "X...X...X...X...", snare = "....X.......X...", hat = "x.x.x.x.x.x.x.x.", other = { ghost_snare = "...g.g.....g..g.", bell = "..x...x...x...x." }, notes = "Minimal-leaning deep house: 808 ghost snares between long-tail 909 claps, offbeat bell, vinyl hit on every 4th clap. Source: Producer School (Marsolo tutorial)." },
+  { name = "extra_kick_push", weight = 0.07, steps = 16, kick = "X...X...X...X.x.", snare = "....x.......x...", hat = "x.o.x.o.x.o.x.o.", other = { }, notes = "Extra kick near the end of a 4-bar loop, or eighth-note kicks pushing across the bar line. Use at the end of a 4-bar phrase only. Source: Mode Audio." },
+  { name = "kickless_groove", weight = 0.10, steps = 16, kick = "................", snare = "....x.......x...", hat = "x.x.x.x.x.x.x.x.", other = { shaker = "xgxgxgxgxgxgxgxg" }, notes = "Breakdown: keep the whole beat but remove the kick (EDM Prod, Native Instruments). The return of the kick is the 'drop'." },
+]
+fills = [
+  "Short and rare: 1 bar before a new section, usually the last bar of an 8 or 16 bar phrase.",
+  "Kick fill: double the kick to eighths in the last bar, or put eighth-note kicks across the bar line into the next bar (Mode Audio).",
+  "Muting the kick for 1-2 beats (or 1 bar) is itself the fill and signals the transition (EDM Prod).",
+  "909-style toms and snare roll, 1 bar, repeated 8 bars later with a variation (EDM Prod); tom pitch falling 8-12 semitones.",
+  "Open hat / ride swells, reverse clap, or a filtered noise riser instead of drums; delay throw on the last clap.",
+]
+variation = "Change slowly. A new element enters or leaves every 8 or 16 bars (a second shaker only on repeats, open hat for the second half of a drop, bell or ride in the second section). Core kick, clap and hat stay fixed. Sections are mapped in 8-bar blocks; changes land on bar 9, 17, 33 and so on. Within a section only velocity and ghost notes drift."
+humanize = "Kick exactly on the grid (Mode Audio). Hats, shaker, clap on groove or swing with 16th swing 0.2-0.65; velocity of hats 55-100, open hat about 80; random timing 0-10 ms on percussion; second clap layer 5-15 ms late; ghost notes in the 25-45 velocity range. Detroit style lags clap and perc 10-30 ms. Fully quantised drums are possible but sound mechanical."
+
+[bass]
+shared_with_parent = false
+role = "Low-end foundation that follows the chord roots; felt more than heard. Sustained and soft rather than the rolling 16th-note bass of tech house. In some tracks it is a second voice (organ bass or FM bass) with its own hook."
+register = { low_midi = 28, high_midi = 52 }   # E1 to E3; sub roots mostly 28-43
+note_choice = "Chord roots, mostly one note held per chord. Move to the third (or fifth, or octave up) on the last beat or the second half of the chord. 2-4 notes per bar. Octave jumps, short pickups and small slides add life. Chromatic walks are rare. Bass stays in the key's low register so the fundamental is 40-90 Hz."
+rhythm = [
+  { name = "between_kicks", weight = 0.25, steps = 16, grid = "..x...x...x...x.", notes = "Offbeat eighths between the kicks. EDM Prod: place the bass between the kick hits." },
+  { name = "three_held_notes", weight = 0.25, steps = 16, grid = "x.......x.....x.", notes = "Two or three notes per bar, each held (long gates, 50-100% of the gap). The core deep house bass." },
+  { name = "one_note_per_bar", weight = 0.15, steps = 16, grid = "X...............", notes = "One long root per bar or two; the chords carry movement. Sustained 4-8 beat notes, release 80-300 ms." },
+  { name = "syncopated_groove", weight = 0.15, steps = 16, grid = "x..x..x...x.x...", notes = "Copy of the drum groove onto the bass so they lock (EDM Prod); gates short (30-60% of step gaps). Sits closer to tech house." },
+  { name = "pickup_and_hold", weight = 0.12, steps = 16, grid = "x.....x...x..x..", notes = "Hold on beat 1, then two light syncopated pickups; last pickup leads into the next chord." },
+  { name = "eighth_pulse", weight = 0.08, steps = 16, grid = "x.x.x.x.x.x.x.x.", notes = "Steady eighths on the root. Pop / commercial deep house and organ-bass style. Louder risk of sameness." },
+]
+relation_to_kick = "Bass is ducked by the kick (sidechain, fast attack, 80-200 ms release, ducking only below 150-200 Hz works well), or interlocks by sitting between kicks. Kick owns the sub below about 80 Hz in most mixes; bass often starts around 100 Hz in percussive recipes. Mono and legato (no overlapping notes)."
+recipes = [
+  { name = "juno_style_sub", weight = 0.26, source = "Analogue-modelled polysynth (Juno-60 style) in mono. Larry Heard's original bassline for 'Can You Feel It' came from a Juno-60.", oscillators = "One saw or pulse (width 40-50%) plus a square sub one octave down at 60-100% level; noise 0-3%.", filter = "24 dB low-pass (4 pole), cutoff 100-500 Hz, resonance 0.0-0.25, key tracking 30-60%.", modulation = "Filter envelope to cutoff: amount 20-50%, attack 0-5 ms, decay 150-400 ms. Slow chorus 0.3-1.0 Hz, depth low (if the model has one). Optional LFO to pulse width 0.1-0.5 Hz, 5-15%.", distortion = "Soft tanh or tape saturation 5-25% drive.", fx = "Chorus (stereo only above 150 Hz, keep bass mono), no reverb on the sub.", envelope = "Amp: A 2-8 ms, D 150-500 ms, S 0.4-0.8, R 60-200 ms. Mono, legato, glide 0-35 ms.", ranges = { cutoff_hz = [100, 500], resonance = [0.0, 0.25], env_amount = [0.2, 0.5], decay_ms = [150, 400], sub_level = [0.6, 1.0], drive = [0.05, 0.25] }, how_it_moves = "Each note opens the filter briefly then settles into a dark, round sustain; a hollow bounce on the attack. The sound barely changes across a bar.", notes = "Muted, hollow-sounding bass is the classic deep house signature (Wikipedia, Roland)." },
+  { name = "sine_sub", weight = 0.24, source = "Plain synth, mono. Described as background bass: a sine, or a saw filtered until it is nearly a sine, or two detuned squares heavily filtered toward sine (Mode Audio).", oscillators = "Sine (pure), or a saw low-passed at 80-150 Hz, or two square oscillators detuned 3-12 cents low-passed to sine.", filter = "12 dB or 24 dB low-pass, cutoff 80-250 Hz, resonance 0-0.1.", modulation = "None to a small velocity-to-cutoff (0-30%). Optional slow LFO 1/4 or 1/2 note on gain at 3-8%.", distortion = "Subtle saturation 5-20% to add 2nd and 3rd harmonics so the note shows on small speakers.", fx = "None; a gentle high-passed layer one octave up in the low-mid (150-500 Hz) to translate to small speakers (iZotope).", envelope = "Amp: A 2-10 ms, D 100-400 ms, S 0.6-0.95, R 40-150 ms. Mono, legato, glide 0-40 ms.", ranges = { cutoff_hz = [80, 250], drive = [0.05, 0.20], attack_ms = [2, 10], release_ms = [40, 150] }, how_it_moves = "Almost static: a steady round tone with the sidechain pump as its main movement.", notes = "Safest recipe; very common; sameness risk if used every song." },
+  { name = "fm_forward_bass", weight = 0.12, source = "Two-operator FM synth or a synth with FM routing (Mode Audio: forward bass rich in harmonics, built with FM).", oscillators = "Carrier sine at the note pitch; modulator sine at an odd-integer ratio (1, 3 or 5 times the carrier).", filter = "Low-pass after the attack, cutoff 700-2500 Hz, 12 dB, to round the sound; high-pass 30 Hz.", modulation = "Modulation index envelope: start 2-5, fall to 0.3-1.0 over 80-250 ms. LFO to index 1/4 note rate, depth 0.2-0.6 (rare).", distortion = "Tape or tube saturation 5-20%; avoid hard clipping.", fx = "Short chorus on mids only (above 200 Hz).", envelope = "Amp: A 1-5 ms, D 120-300 ms, S 0.3-0.7, R 60-150 ms. Mono.", ranges = { ratio = [1, 5], index_start = [2, 5], index_end = [0.3, 1.0], cutoff_hz = [700, 2500] }, how_it_moves = "Bright bite at the start of each note that mellows within a quarter note; harmonics change with the index, not just the filter.", notes = "Use when the bass is also the hook." },
+  { name = "reese_pad_bass", weight = 0.12, source = "Detuned saws in mono, legato (Native Instruments describes a weighty, legato Reese-style line).", oscillators = "Two or three saws detuned 5-25 cents total, one sub sine at the octave below.", filter = "12 or 24 dB low-pass, cutoff 200-700 Hz, resonance 0.05-0.3.", modulation = "LFO to cutoff 1/4, 1/2 or 1 bar rate, depth 5-15%; second slow LFO 0.1-0.3 Hz on detune 2-8 cents.", distortion = "Soft clip 10-25%.", fx = "Chorus or phaser at low depth on mids; keep sub mono.", envelope = "Amp: A 5-20 ms, D 300 ms-1 s, S 0.7-0.95, R 100-300 ms; legato, glide 20-80 ms.", ranges = { detune_cents = [5, 25], cutoff_hz = [200, 700], lfo_depth = [0.05, 0.15] }, how_it_moves = "Slow beating between the detuned saws; the sound seems to breathe over 1-4 beats.", notes = "Use for darker or more atmospheric deep house." },
+  { name = "organ_pluck_bass", weight = 0.18, source = "Korg M1 style organ bass (house classic); analogue-style synth.", oscillators = "Square or pulse plus triangle, one octave apart; or 4 oscillators panned slightly left and right (Sound on Sound).", filter = "Low-pass 24 dB, start cutoff at minimum (100-200 Hz), envelope amount 60-80%, resonance 0.05-0.25.", modulation = "Filter envelope: attack fastest, decay 0.4-0.8 s (shorter is snappier), sustain 0, release medium; envelope depth driven by note velocity.", distortion = "Light saturation 5-15%.", fx = "None, or a short plate on the upper layer.", envelope = "Amp: A 1-3 ms, D 200-600 ms, S 0.3-0.7, R 60-200 ms.", ranges = { decay_s = [0.4, 0.8], env_amount = [0.5, 0.8], cutoff_hz = [100, 200], velocity_to_env = [0.3, 0.8] }, how_it_moves = "A plucked 'blup' on each note: bright for 100-200 ms then dark.", notes = "Pairs with the eighth_pulse or between_kicks rhythm. Sources: MusicRadar and Sound on Sound tutorials (read via search summaries only)." },
+  { name = "acid_squelch", weight = 0.08, source = "Saw or square hybrid, high resonance (Producer School Marsolo tutorial).", oscillators = "Saw and square mixed 50/50, sub 0.", filter = "24 dB low-pass, cutoff 300-900 Hz, resonance 0.5-0.8.", modulation = "Envelope to cutoff 50-80%, decay 80-250 ms; sequenced accent raises the amount.", distortion = "Drive 15-30%.", fx = "Ping-pong delay at low send; band-split sidechain below 200 Hz only.", envelope = "Amp: A 2 ms, D 200-300 ms, S 0.5, R 60 ms.", ranges = { cutoff_hz = [300, 900], resonance = [0.5, 0.8] }, how_it_moves = "Squelchy sweep on every accented note; sparse pattern with deliberate drop-outs.", notes = "Rare in classic deep house; used in modern Detroit-leaning minimal deep." },
+]
+
+[harmony]
+shared_with_parent = false
+modes = [
+  { mode = "aeolian (natural minor)", weight = 0.45 },
+  { mode = "dorian", weight = 0.25 },
+  { mode = "major / ionian with maj7 chords", weight = 0.15 },
+  { mode = "mixolydian", weight = 0.05 },
+  { mode = "lydian", weight = 0.05 },
+  { mode = "phrygian", weight = 0.05 },
+]
+keys = "Mostly minor keys (Native Instruments). Roots that put the bass in 30-45 MIDI (A, B, C, D, E, F, G minor); the sources used F minor, B minor, A minor, E minor and C minor. Pick the key so the bass root sits at 40-90 Hz. Original Chicago records were also in whatever key the synth patch sounded best in; no preference is documented."
+progressions = [
+  { degrees = "i7 - bVII", bars_each = 2, weight = 0.20, notes = "Two chord minor loop with parallel minor-to-major or minor-to-minor motion, no resolution. Backbone of many house loops (BeatKey, KVR)." },
+  { degrees = "i9 - v9", bars_each = 2, weight = 0.15, notes = "Parallel minor-9th chords a fifth apart (Mode Audio gives a two-chord min9 example). Record one chord and transpose the shape." },
+  { degrees = "i7 - v7 - iv7", bars_each = 1, weight = 0.15, notes = "Three minor 7ths descending in feel; the 7th of each chord is kept and the voicing moved so the top notes make a falling line (Attack Magazine)." },
+  { degrees = "IVmaj7 - iii7", bars_each = 2, weight = 0.10, notes = "Major-key two-chord loop with maj7 then min7; soft and sunny (Attack Magazine example). Use with a major or lydian key." },
+  { degrees = "i7 - bIIImaj7 - v7", bars_each = 1, weight = 0.10, notes = "Minor tonic, relative major 7th, minor dominant. Often a string or pad loop (Attack Magazine)." },
+  { degrees = "i9 (one chord)", bars_each = 4, weight = 0.12, notes = "Pedal / vamp: one min9 or min11 chord for 4-8 bars; movement comes from voicing, inversions and the top-note line rather than root changes." },
+  { degrees = "i7 - IVmaj7 - V9 - i7", bars_each = 1, weight = 0.08, notes = "One author's suggestion with a major-7th IV and dominant 9th V for tension and release (dlishdance blog). Single source; treat as an option." },
+  { degrees = "i7 - IV9 (dorian)", bars_each = 2, weight = 0.10, notes = "Dorian vamp: minor 7th to a dominant 9th a fourth up; this is general jazz-funk practice and is not directly stated in the sources." },
+]
+chord_types = "7th chords (m7, maj7) at the core, with 9ths and 11ths added; 13ths in jazzier tracks (Mode Audio: use 7ths and 13ths, not triads). 2-4 parallel chords sharing one flavour (all maj7, or all min9). Sus2 / sus4 / add9 are fine. Plain triads and power chords are not typical. The stab or pad often omits the root so the bass can play it."
+harmonic_rhythm = "Slow: one chord per 1-2 bars is typical, 4 bars for a vamp, 2 chords per bar is rare. The 4-8 bar loop repeats with small changes for most of the track; a section change often brings a new chord or the same chords an octave or inversion higher."
+voicing = "Close, thick voicing in the mid range (about MIDI 48-72) with the root left to the bass. Min9 example intervals: 0, 3, 7, 10, 14 semitones; or 0, 3, 10, 14, 19 (fifth moved up an octave, easier to play and more open). Rootless voicings and third-inversion voicings (Kerri Chandler is credited with a favourite m7 inversion in the Attack article). Move the 7th down an octave to keep notes closer and the voice leading smooth. The highest note is the melody: pick it on purpose. Double the chords with a second instrument at a low level for body."
+colour = "9ths and 11ths (11 gives a darker, blurrier cluster; 9 sits on top of the chord or in the middle), modal mixture (borrowing a major IV in minor), maj7 on IV, dominant 9 on V, parallel chord movement with no resolution, bass notes that change the chord's name (a Cm7 over an Eb bass sounds like Eb add6). Chromatic passing chords are rare."
+
+[melody]
+shared_with_parent = false
+role = "Often no lead at all. The hook is the chord stab or loop, a vocal snippet, or a simple 2-4 note motif on electric piano, pluck or sine that enters late (Native Instruments: first lead enters at bar 17, a second lead 8 bars later). When there is a vocal, it is the lead."
+register = { low_midi = 60, high_midi = 86 }
+scale_use = "Chord tones and extensions (7ths, 9ths) of the current chord, with the scale's remaining notes as passing tones. Mostly diatonic; a blue note (b5 or b3 over a major chord) appears occasionally. Pentatonic subsets are easy and safe."
+contour = "Falling or arch shaped, small steps of 1-3 semitones with a leap of a third or fourth to start a phrase; the top note of the chord loop often draws a slowly falling line (for example 7th - 6th - 5th)."
+rhythm = "Sparse and off-beat: 2-6 notes per 2 bars, long notes with gaps, syncopated entries on the 'and' of 2 or 4 or 16th offbeats, matching the stab pattern. Swung like the hats. Leave bars with nothing."
+motif = "Short, 2-5 notes, repeated unchanged for 4 bars then varied at the end (call and response between two instruments or between lead and vocal). Few melodic variations; the hook is in the loop's repetition."
+sounds = [
+  { name = "ep_lead", weight = 0.30, source = "Electric piano voice (FM or sampled Rhodes style) played as a melody", oscillators = "Two FM operator pairs: carrier 1 : modulator 1 for the body; carrier 1 : modulator 14 (high ratio) with a very fast decay (20-80 ms) for the tine bell. Index 1.5-3.5.", filter = "Low-pass 3-7 kHz, 12 dB, resonance 0.", modulation = "Velocity to index (0.2-0.6) and to amp. Auto-pan / tremolo 2-6 Hz, depth 10-40%, or a slow auto-filter LFO at about 1.5 Hz (Mode Audio).", distortion = "Light tube or tape saturation 5-20% (adds the Rhodes bark; the tine and pickup are non-linear).", fx = "Chorus 0.4-0.9 Hz, depth 10-25%; delay (dotted eighth or quarter, feedback 25-40%); plate reverb 1.5-2.5 s, 15-30% wet.", envelope = "A 1-4 ms, D 600-1500 ms, S 0.15-0.4, R 200-600 ms.", ranges = { tine_ratio = [8, 14], index = [1.5, 3.5], tremolo_hz = [2, 6], lp_hz = [3000, 7000] }, how_it_moves = "Bell attack then a soft bloom; tremolo moves the stereo image; velocity changes brightness.", notes = "Warm and soft. The most common deep house electric piano." },
+  { name = "soft_pluck", weight = 0.18, source = "Analogue-style pluck", oscillators = "Saw and triangle, slight detune 4-10 cents.", filter = "24 dB low-pass, cutoff 500-2000 Hz, resonance 0.1-0.3.", modulation = "Filter envelope amount 30-60%, decay 120-300 ms.", distortion = "Soft clip 5-15%.", fx = "Quarter-note or dotted-eighth delay 30-45% feedback; hall reverb 2-3 s.", envelope = "A 1-3 ms, D 200-500 ms, S 0-0.2, R 150-400 ms.", ranges = { cutoff_hz = [500, 2000], decay_ms = [120, 300] }, how_it_moves = "Each note opens then closes; delay repeats are progressively darker.", notes = "Do not make it the high bright 'do-do-doo' pluck; keep it low or mid register." },
+  { name = "sine_motif", weight = 0.12, source = "Pure sine or soft triangle", oscillators = "Sine, plus a 2nd harmonic at 10-25% or an octave-up sine at 10%.", filter = "Low-pass 2-4 kHz.", modulation = "Vibrato 4.5-6 Hz depth 3-8 cents after 150-300 ms (delayed vibrato).", distortion = "none", fx = "Ping-pong delay 1/8 dotted; reverb 2-4 s, 25% wet.", envelope = "A 5-30 ms, D 400-900 ms, S 0.5, R 300-700 ms.", ranges = { vibrato_hz = [4.5, 6], vibrato_cents = [3, 8] }, how_it_moves = "Gentle swell, vibrato blooms.", notes = "Quiet and understated; low or mid register to avoid the stock bright hook." },
+  { name = "vibes_marimba_bell", weight = 0.15, source = "Modal / FM mallet voice", oscillators = "FM with ratio 3.5 or 4.0 modulator (vibes), or sine plus inharmonic partials at 2.76x and 5.4x (marimba / bell).", filter = "Low-pass 5-9 kHz.", modulation = "Index decays quickly (50-200 ms). Optional tremolo 4-6 Hz on vibes.", distortion = "none", fx = "Delay dotted eighth, reverb 1.5-2.5 s.", envelope = "A 0-2 ms, D 500 ms-2 s (vibes) or 150-400 ms (marimba), S 0, R 200 ms.", ranges = { partial_ratio = [2.76, 5.4], decay_s = [0.15, 2.0] }, how_it_moves = "Struck, then rings and fades.", notes = "Tropical house leans on marimba; use sparsely if you do not want that neighbour." },
+  { name = "vocal_lead", weight = 0.25, source = "Sample (soulful female or male vocal phrase) or a vocal-formant synth voice", oscillators = "Sampled; if synthesised: band-limited saw through two parallel band-pass filters at vowel formants (for 'ah': about 700 Hz and 1100 Hz; 'oh': 450 and 800 Hz).", filter = "High-pass 150-250 Hz; low-pass 9-14 kHz.", modulation = "Formant shift -2 to +2 semitones; pitch correction light; vibrato 5-6 Hz.", distortion = "Light, 0-10%. Optional radio / telephone band-pass 400-3000 Hz for a lo-fi feel.", fx = "Delay 1/4 or dotted 1/8 with 25-40% feedback; plate reverb 1.5-3.5 s; throw reverb tail on the last word of a phrase.", envelope = "Sample envelope; fade 5-20 ms.", ranges = { formant_shift_st = [-2, 2], reverb_s = [1.5, 3.5] }, how_it_moves = "Phrase with long reverb tail; delay throw on the last word.", notes = "See layers for chop treatments." },
+]
+
+[layers]
+shared_with_parent = false
+parts = [
+  { part = "electric_piano_chords", level = "common", prob = 0.65, role = "Main chord instrument: Rhodes or Wurlitzer style playing the chord loop as stabs, held chords or arpeggiated comping.", recipe = "FM e-piano as in the melody ep_lead recipe (modulator ratio 1 and 14, index envelope fast, tremolo 2-6 Hz, tube saturation 5-20%), played as 3-5 note min7 / min9 voicings, velocity 60-100. Chorus 0.5 Hz, plate reverb 1.5-2.5 s at 15-25%, dotted eighth or quarter-note delay (feedback 20-40%) on the tail. Sidechain duck 2-5 dB.", notes = "Rhodes, Wurlitzer and Hammond B3 are the named instruments in Toolroom and BeatKey." },
+  { part = "organ_chords", level = "common", prob = 0.5, role = "Rhythmic organ stab or sustained pad under the chords, following the bass root (Native Instruments: pattern following the bass root, dotted eighth delay).", recipe = "Additive drawbar organ: sines at 1x, 2x, 3x and 4x the fundamental (levels 1.0, 0.6, 0.4, 0.2) plus a sub sine; or (Producer School) a high-passed triangle plus two sines stacked 7 semitones up. Key click: 2-10 ms burst of the 3rd harmonic. Leslie-style rotary: 0.7 Hz slow or 6.5 Hz fast amplitude and pitch modulation, depth 10-25%. Chain: soft clip, chorus, downsampler (light), delay, reverb; low-cut the organ below 150-200 Hz so bass owns the sub. Amp: A 2-8 ms, S 1.0, R 40-120 ms (stab) or longer (pad).", notes = "For gospel / church organ colour use more upper harmonics (levels up to 0.8)." },
+  { part = "stab_dub_chords", level = "common", prob = 0.45, role = "Short chord hits placed on offbeat 16ths with a long delay tail (the dub chord). Rhythm avoids the main drum hits; some hits sustained, some short, in call and response.", recipe = "Two detuned saws or a saw and a pulse (detune 5-15 cents), low-pass cutoff at its minimum (250-600 Hz) with a heavy filter envelope (amount 50-80%, decay 80-250 ms), a little resonance 0.1-0.3, amp A 0-3 ms, D 120-300 ms, S 0-0.3, R 80-250 ms. Chorus, then tape-style or analogue-style delay (quarter or dotted eighth, feedback 35-55%, wow 0.3-0.8 Hz, tone low-pass at 3-5 kHz). Reverb density low, 1-2 s. Notes: 3-4 chord tones, root omitted.", notes = "Sources agree on the structure: low filter, big envelope, snappy amp, delay as part of the sound (Gearspace forum, Audiotent, Native Instruments, Attack Magazine)." },
+  { part = "pad", level = "common", prob = 0.70, role = "Background wash under the chords; never the loudest element (Producer School). Fills the gap during breaks.", recipe = "Juno-style: two saws or pulses with slow PWM LFO 0.2-0.6 Hz depth 20-40%, low-pass 400-1500 Hz (Native Instruments pads at 400 Hz), 12 dB, slow filter automation open over 8-16 bars. Amp attack 300-1200 ms, release 1.5-4 s. Chorus I or II, stereo width 60-100%. Alternatively a reversed, pitched, high-passed loop with light bit reduction and a mono switch (EDM Prod). Pads and strings can be a Spitfire-LABS-type string sample. High-pass 150-250 Hz.", notes = "Pad plays the full chord, 7th and 9th included; sidechain duck 3-6 dB." },
+  { part = "strings_layer", level = "rare", prob = 0.20, role = "Soft string loop doubling a chord line in the breakdown or second half.", recipe = "Sampled or modelled ensemble strings, slow attack 80-250 ms, low-pass 4-8 kHz, plate reverb 2-3 s 25-35%, ensemble chorus.", notes = "Native Instruments and Attack both show string loops." },
+  { part = "vocal_chops", level = "common", prob = 0.50, role = "Short vocal snippets (1-4 syllables) used as an extra rhythmic hook, played on the offbeat or at phrase ends.", recipe = "Slice a soulful phrase to 0.15-1.5 s, pitch into the key (+/- 0 to 4 semitones), high-pass 150-250 Hz, formant shift -2 to +2 st, plate reverb 1.5-3.5 s at 20-40% wet, delay dotted eighth or quarter feedback 25-45%, optional radio band-pass 400-3000 Hz. A layer pitched down two octaves and high-passed blends in for warmth (Loopcloud).", notes = "Keep the mix of dry and wet so the tail is audible between chops. Vocals in these songs should be breathy and held back." },
+  { part = "vocal_phrase", level = "common", prob = 0.40, role = "A real vocal performance (gospel / R&B / soul style) carrying a verse or hook.", recipe = "Sampled or synthesised vocal; compress lightly (2-3 dB), high-pass 100-150 Hz, short plate 1.0-1.8 s, delay throws on phrase ends. Keep 2-8 words per phrase, with long gaps.", notes = "Producer School: deep house often has full vocal performances; vocals are predominantly gospel-inspired, often female (Toolroom)." },
+  { part = "ambient_vocal_texture", level = "rare", prob = 0.15, role = "A stretched vocal or word cloud under breakdowns.", recipe = "Time-stretch a vocal 4-16x until the words dissolve; heavy reverb 4-8 s; rhythmic volume gate on a 1/16 or 1/32 grid; delay, EQ, radio filter, phaser. Level well under the chords.", notes = "From the Marsolo tutorial." },
+  { part = "shaker_perc_loop", level = "common", prob = 0.70, role = "Top-end motor and groove.", recipe = "Swung 16th shaker or tambourine loop, band-passed noise 5-9 kHz, velocity 25-90, plus congas / rim ghosts. Second shaker enters only on repeats.", notes = "Part of the 4-5 percussion elements at once." },
+  { part = "background_arp_or_pluck", level = "rare", prob = 0.25, role = "Quiet synth arpeggio or pluck that enters in the second 16-bar round of a 32-bar section.", recipe = "Triangle or filtered saw pluck, 1/8 or 1/16 notes, cutoff 800-2500 Hz, decay 100-250 ms, level -18 dB under chords, dotted eighth delay.", notes = "Loopmasters: add and remove such parts in different combinations to shape energy." },
+  { part = "noise_crackle_bed", level = "common", prob = 0.30, role = "Low-level vinyl crackle or room noise under the whole track for warmth.", recipe = "Sampled crackle or sparse impulse noise filtered 300 Hz-9 kHz, level -40 to -30 dB.", notes = "Keep it subtle; high levels become lo-fi house." },
+  { part = "risers_downlifters", level = "common", prob = 0.50, role = "Transitions: noise riser, reverse cymbal, downlifter at section ends.", recipe = "White or pink noise with high-pass sweeping 200 Hz to 6 kHz over 4-16 bars, resonance 0.2-0.4, or a resonant synth sweep; downlifter is the inverse. Quarter-note delay on the FX channel. Place one every 16 bars, not every 8.", notes = "Native Instruments uses one effect on bar 2 and again every 16 bars." },
+  { part = "field_recording_or_atmos", level = "rare", prob = 0.15, role = "Ambient wash or field recording.", recipe = "Low-passed room tone, city or crowd murmur, -35 to -25 dB, long reverb.", notes = "Loopmasters mentions field recordings as background parts." },
+  { part = "sfx_hit_and_bell", level = "rare", prob = 0.20, role = "Offbeat bell or ride in a second drop.", recipe = "Sine bell with partials at 2.76x and 5.4x, decay 150-400 ms; 909 ride sample.", notes = "From the Marsolo tutorial (offbeat bell and 909 ride in drop 2)." },
+]
+
+[arrangement]
+shared_with_parent = false
+song_length_s = { min = 240, max = 540, common = 360 }
+sections = [
+  { name = "intro", bars = { min = 8, max = 32, common = 16 }, energy = 2, what_plays = "Beats and hats and background elements first; the chords and shaker from bar 1 or 3, kick may enter on bar 1; organ at bar 9, bass at bar 9-17. DJ-friendly 16-32 bars of drums." },
+  { name = "build", bars = { min = 8, max = 16, common = 8 }, energy = 4, what_plays = "Filter open on pad, bass in, second percussion, risers; first lead enters at bar 17 (Native Instruments)." },
+  { name = "groove_a", bars = { min = 8, max = 32, common = 16 }, energy = 6, what_plays = "Kick, clap, hats, bass, chord stab, pad. Elements change at bar 9 or 17." },
+  { name = "groove_b", bars = { min = 8, max = 32, common = 16 }, energy = 7, what_plays = "A plus vocal or second lead, open hat in the second half, extra percussion. Peak of the track." },
+  { name = "breakdown", bars = { min = 4, max = 16, common = 8 }, energy = 3, what_plays = "Either the full beat without kick, or no drums and no bass leaving chords, pad and vocal; ends with a riser and the kick returning." },
+  { name = "outro", bars = { min = 8, max = 32, common = 16 }, energy = 3, what_plays = "Strip back in reverse of the intro: leads, then bass and chords, leaving beats and hats for the DJ." },
+]
+orders = [
+  { order = "intro - groove A - groove B - breakdown - groove A - groove B - outro", weight = 0.40 },
+  { order = "intro - build - groove (drop) - breakdown - groove (drop) - outro", weight = 0.25 },
+  { order = "intro - add layer 1 - add layer 2 - add layer 3 - strip back - outro (no breakdown, continuous evolution)", weight = 0.20 },
+  { order = "intro - verse - hook - verse - breakdown - hook - outro (vocal form)", weight = 0.15 },
+]
+transitions = "Mostly subtle. Changes land on 8 or 16 bar lines. Tools: removing the kick for 1-2 beats or 1 bar, a filter sweep opening the pad or closing a stab, a noise riser every 16 bars, a short snare or tom fill in the last bar, a reverb or delay throw on the last clap or vocal word, a reverse cymbal. No big silence before a drop is needed; the mood is hypnotic."
+entries_and_exits = "Layers enter and leave over 8-16 bars: the organ or a second percussion loop enters 8 bars after the first, the lead 8 bars later. Quiet background parts are added in the second 16-bar round of a 32-bar section. Elements are recombined after all have appeared. Exits: reverse order, with filters closing and delays feeding back."
+short_form_30s = "Aim for 15-16 bars at 122-125 BPM (15.5 bars is 30 s at 124 BPM; 16 bars is about 31.5 s at 122, so cut or fade the last bar). Plan: bars 1-2 chords or pad and shaker/hat only (low-passed, no kick); bars 3-4 kick and clap enter, filter on the chords opens; bars 5-8 bass and stab/organ enter, the groove settles (energy 5-6); bars 9-12 peak (energy 7): everything plus the vocal chop or lead motif, open hat; bar 13 mini-break (kick out for 1-2 beats or the whole bar, chord and delay throw remain); bars 14-15 return thinned, then the last 1-2 bars ring out: stop the drums on bar 15 beat 1 and let the stab, delay and reverb tails decay, or loop the last chord with a closing filter. Peak lands around 16-24 s. Keep the kick sidechain pump and the chord voicing identical to a full-length track so it still sounds like deep house. Do not add a hard drop; use a 1-bar kick gap instead. Skip the long intro and breakdown from full-length forms."
+
+[mix]
+shared_with_parent = false
+loudness_lufs = { min = -15, max = -7, common = -9 }   # min from [measured] (classic tracks near -14); max and common unsourced modern dance masters
+balance = "Low end is the kick (50-80 Hz) with the bass sitting under or between it; warm low-mids kept clear by cutting 200-400 Hz in pads and chords; presence 2-5 kHz from claps, stabs and vocals; air is soft (hats low-passed). Melodic parts are EQ'd to avoid overlap in the low-mids."
+space = "Reverb and delay used sparingly but audibly: plate / room reverb 1-3 s on claps, stabs and vocals; dotted-eighth or quarter-note delays as part of the chords; high-pass reverb and delay sends so bass-heavy sounds do not get muddy. Percussion spread across the stereo field and pad widened; bass and kick mono. Widen with a stereo imager but check mono compatibility."
+dynamics = "Sidechain compression from the kick on all non-drum parts (group), fast attack and fast release, peak mode, enough to pump without ducking the hat. Alternatives: band-limited sidechain ducking only the sub below 150-200 Hz; or a gentle 3 dB dip on the bass for 20-30 ms after the kick attack. Drum bus lightly processed (gain staging); glue compression on the master 1-2 dB, multiband and limiter."
+character = "Warm and soft: tape or tube saturation 5-20% on chords and bass, analogue-style chorus, soft top end. A touch of vinyl or room noise is fine; deliberate heavy lo-fi (bit crush, wow and flutter, muffled kick) belongs to lo-fi house, not here."
+
+[rules]
+list = [
+  { rule = "4/4 meter with a kick on every beat (four on the floor) in the main sections.", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Tempo between about 112 and 127 BPM, centred near 122.", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Chords are 7ths, 9ths, 11ths or 13ths (jazz-funk colour), not plain triads or power chords.", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Mood stays warm, smooth and hypnotic; no aggressive or distorted lead.", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Clap, snare or rim on beats 2 and 4.", level = "common", prob = 0.85, breakable = true, break_ideas = ["Clap only on beat 4 of every second bar", "Shift the clap to the 'and' of 2 and 4 (late clap)", "Rim on the offbeat sixteenths with no backbeat", "Replace the clap with a tom or conga on 2 and 4"] },
+  { rule = "Open hat on the offbeat eighths; closed hats on eighths, sparse.", level = "common", prob = 0.75, breakable = true, break_ideas = ["Ride cymbal pattern instead", "Closed hats only, no open hat", "Shaker only", "Hat pattern in a 3-against-4 loop (12-step phrase over 16)"] },
+  { rule = "Bass sustains: 2-4 notes per bar, round, ducked by the kick.", level = "common", prob = 0.75, breakable = true, break_ideas = ["Rolling 16th-note bass for one section", "Bass only in the second half", "Bass and kick unison (no ducking)", "Move the bass an octave up in the peak"] },
+  { rule = "Sidechain pump on chords, pads and bass from the kick.", level = "common", prob = 0.80, breakable = true, break_ideas = ["No sidechain; use a cut on the chord instead", "Pump only on pad, chords play straight", "Pump on the clap instead of the kick", "Reverse (swell into the kick)"] },
+  { rule = "Light swing on 16th hats, shaker and stabs.", level = "common", prob = 0.70, breakable = true, break_ideas = ["Straight, quantised grid for a machine feel", "Heavy swing at 0.6+ for a Detroit lag", "Swing on the bass only"] },
+  { rule = "Chord instrument is electric piano (Rhodes / Wurlitzer), organ or a soft pad.", level = "common", prob = 0.85, breakable = true, break_ideas = ["Vibraphone, kalimba or nylon-style plucked chords", "Choir or string chords", "Muted guitar-style pluck", "Detuned pulse-wave keys"] },
+  { rule = "Chord hits are off-beat stabs avoiding the kick.", level = "common", prob = 0.60, breakable = true, break_ideas = ["Held chords with no rhythm", "On-beat stab on 1 only", "Arpeggiate the chord in 16ths", "Stab only on the 'and' of 4"] },
+  { rule = "Stabs and vocals are delayed with a dotted-eighth or quarter-note echo.", level = "common", prob = 0.70, breakable = true, break_ideas = ["Dry stab with room reverb only", "Triplet or 3/16 delay", "Reverse reverb into the chord", "Ping-pong delay at 1/8 with feedback to 60%"] },
+  { rule = "Soulful, usually female vocal (gospel / R&B), or a snippet of one, as a hook.", level = "common", prob = 0.55, breakable = true, break_ideas = ["Instrumental", "Spoken word or whispered speech", "Male low vocal", "Pitched-down, formant-shifted vocal as a texture"] },
+  { rule = "Build and hold; no big drop. Sections change on 8 / 16 bar lines.", level = "common", prob = 0.75, breakable = true, break_ideas = ["One clear drop after a 4-bar kick-out", "12-bar or 10-bar sections", "Change on odd bars"] },
+  { rule = "Breakdown keeps the beat and drops only the kick (or removes drums and bass).", level = "common", prob = 0.50, breakable = true, break_ideas = ["Drop the chords and keep the groove", "Drop everything but a vocal", "No breakdown at all"] },
+  { rule = "Warm 909 / 808 style drum sounds.", level = "common", prob = 0.80, breakable = true, break_ideas = ["Acoustic-percussion kit (brush kick, hand drums)", "Foley percussion", "FM or glitch percussion"] },
+  { rule = "Minor key with the chords centred on i.", level = "common", prob = 0.60, breakable = true, break_ideas = ["Major or lydian maj7 loop", "Modal vamp on IV", "Key change up a semitone or whole tone for the last section"] },
+  { rule = "Sparse percussion: 4-5 elements active at once.", level = "common", prob = 0.60, breakable = true, break_ideas = ["Dense polyrhythmic percussion (afro / latin)", "Kick, clap and chords only"] },
+  { rule = "Clean, full-range mix (not degraded).", level = "common", prob = 0.75, breakable = true, break_ideas = ["Slight tape wow on the chords", "Telephone filter on the vocal"] },
+  { rule = "Heavy chromatic parallel chord slides or tritone substitutions.", level = "rare", prob = 0.10, breakable = true, break_ideas = ["Use once as a transition chord"] },
+  { rule = "Latin / afro percussion layers or tribal toms.", level = "rare", prob = 0.12, breakable = true, break_ideas = ["Use only in the second half"] },
+  { rule = "Sub-110 BPM downtempo-feel.", level = "rare", prob = 0.08, breakable = true, break_ideas = ["Stay under 117 for a lazier Detroit mood"] },
+]
+
+[creativity]
+blends = [
+  { with = "lofi_house", what_to_take = "Tape wobble, muffled kick and detuned keys", notes = "Keep the chord language; add 0.3-0.8 Hz wow and a low-pass kick for a hazy deep house." },
+  { with = "tech_house", what_to_take = "16th hats, rolling bass and chopped-vocal hook", notes = "Raise tempo to 124-126; keep the chords as the hook." },
+  { with = "dub_techno", what_to_take = "Long dub-chord echoes and dark filtered pads", notes = "Stab chords sent to a feedback delay at 50-70% with low-pass in the feedback loop." },
+  { with = "minimal_house", what_to_take = "Sparse percussion, ghost snares, offbeat bell", notes = "Reduce to 3 percussion elements; leave long gaps." },
+  { with = "afro_house", what_to_take = "Polyrhythmic percussion and chants", notes = "Add congas and a 3-against-4 shaker; keep deep house chords." },
+  { with = "tropical_house", what_to_take = "Marimba and plucked leads, light vocal hook", notes = "Slow to 110-118; bright, major-key lydian colour." },
+  { with = "chicago_house", what_to_take = "Raw drum-machine swing and piano stab", notes = "Replace the electric piano with an organ-like piano stab, keep the 7th chords." },
+]
+sameness_traps = [
+  "Every song a two-chord minor-7th loop on a chorus-washed electric piano at 122-124 BPM with the same sidechain pump.",
+  "The same offbeat open hat plus clap on 2 and 4 with no variation across the song or across songs.",
+  "A low sine sub that follows the chord root with a single long note every bar and no other bass movement.",
+  "Always the same breathy female 'ooh/ahh' vocal chop with dotted-eighth delay and a big plate reverb.",
+  "A bright, high pluck or sine lead for the hook, entering at bar 17 every time.",
+  "The same 16 / 32 bar intro, build, groove, breakdown, groove, outro layout with elements entering in the same order.",
+  "Same key and root every time (A minor or F minor), so the bass sounds identical.",
+  "Wide, soft reverb tails on everything leaving no air or dry contrast.",
+  "Every chord rhythm is offbeat 16th stabs in the same pattern.",
+]
+fresh_moves = [
+  "Choose rarely used voicings: maj7#11, sus2/sus4 with 9, rootless 13ths, or quartal stacks, and keep the top-note line moving.",
+  "Move the chords by inversion or voice-lead one note per bar while the bass stays on the root (pedal bass).",
+  "Use a vocal snippet as a rhythm element (gated 1/16 or 3/16) or as the bass-octave texture instead of the hook.",
+  "Put the groove in a polymeter: a 5- or 12-step shaker/perc loop over the 16-step beat, so it shifts across bars.",
+  "Take the kick out for one beat before a chord change and let a delay throw fill the gap.",
+  "Swap the electric piano for vibes, kalimba, harp or a choir pad, or layer two keyboard timbres with different attacks.",
+  "Automate tape-style delay time and feedback, or low-pass the delay's feedback loop so repeats get darker.",
+  "Use a second bass voice: an organ bass pluck on the offbeats under a sub sine.",
+  "Modulate up a semitone or whole tone for the last section, or change the mode (aeolian to dorian) at the second groove.",
+  "Use an odd phrase length (6 or 12 bars) for one section so the 16-bar rule is broken.",
+  "Pitch a reversed pad or vocal swell to lead into the downbeat instead of a noise riser.",
+]
+
+[measured]
+# Numbers from real tracks, measured with tools/measure.js. See README "Measured tracks" for
+# how far to trust each one. Generated by tools/summarize_measurements.py; notes are by hand.
+tracks = [
+  { file = "kerri_chandler_rain.json", artist = "Kerri Chandler", track = "Rain (Original Mix)", bpm = 126.75, feel = "no clear backbeat", key_guess = "C# major", seconds_measured = 300.2 },
+  { file = "moodymann_cant_kick_this_feelin.json", artist = "Moodymann", track = "I Can't Kick This Feeling When It Hits", bpm = 121.47, feel = "backbeat on 2 and 4", key_guess = "Bb minor", seconds_measured = 300.4 },
+  { file = "mr_fingers_can_you_feel_it.json", artist = "Mr. Fingers", track = "Can You Feel It (Instrumental)", bpm = 116.44, feel = "half-time (snare on beat 3)", key_guess = "Ab major", seconds_measured = 300.4 },
+]
+bpm = { min = 116.4, max = 126.8, median = 121.5 }
+bpm_other_readings = [[63.5, 84.5, 130.5], [60.5, 81, 97], [77.5, 93, 155.5]]  # half, double or other metres
+swing_16ths = ["unclear", "unclear", "unclear"]
+swing_8ths = ["unclear", "unclear", "unclear"]
+short_term_range_lu = { min = 1.9, max = 9.8, median = 5.7 }
+peak_to_loudness_db = { min = 13.9, max = 15.8, median = 14.1 }
+integrated_lufs = { min = -14.8, max = -13.2, median = -13.6 }  # of the upload, within about 1 dB
+band_sub_percent = { min = 9.6, max = 25.8, median = 25.2 }
+band_low_percent = { min = 40.8, max = 57.4, median = 42.5 }
+band_mid_percent = { min = 12.3, max = 38.3, median = 18.5 }
+band_presence_percent = { min = 1, max = 10.8, median = 7 }
+band_air_percent = { min = 2.6, max = 4.6, median = 3.5 }
+centroid_hz = { min = 299, max = 673, median = 388 }
+stereo_correlation = { min = 0.85, max = 0.95, median = 0.92 }
+side_to_mid_low_db = { min = -25.5, max = -15.5, median = -20.2 }
+side_to_mid_mid_db = { min = -14.5, max = -7.3, median = -11 }
+side_to_mid_presence_db = { min = -18.5, max = -4.5, median = -16 }
+kick_grid_16 = ["......x...g...g.", "g...g...g...g...", "g.g.....g......."]  # x = most bars, g = some bars
+snare_grid_16 = ["x.x.x...x.x.x...", "x...x...x...x..g", "x.......x...g..."]  # x = most bars, g = some bars
+hat_grid_16 = ["x.g.x...x...x...", "x..gx...x..gx...", "x...g...x...g..."]  # x = most bars, g = some bars
+sections_changes = [[{ bar = 7, db = 6.3 }, { bar = 11, db = 6.5 }], [{ bar = 16, db = 4.3 }, { bar = 33, db = -3.2 }, { bar = 37, db = -3.2 }, { bar = 46, db = 4.3 }, { bar = 70, db = 3.3 }], [{ bar = 6, db = 3.3 }, { bar = 76, db = -4.2 }, { bar = 80, db = -3.2 }, { bar = 84, db = 4.5 }, { bar = 88, db = 4.8 }, { bar = 127, db = 3.3 }]]
+drop_bars = [[7], [], []]
+bass_40_250hz_centroid_p50_hz = { min = 86, max = 125, median = 89 }
+bass_40_250hz_centroid_p10_p90_hz = [[60, 180], [74, 174], [63, 132]]
+bass_40_250hz_timbre_change = { min = 0.024, max = 0.034, median = 0.033 }
+bass_40_250hz_brightness_level_corr = { min = -0.54, max = -0.11, median = -0.39 }  # near 1 = plain filter sweep
+bass_40_250hz_top_modulation_rates = [["1/4", "1/8"], ["1/4", "1/2"], ["1/4", "1/8"]]
+mids_250_3000hz_centroid_p50_hz = { min = 519, max = 843, median = 532 }
+mids_250_3000hz_centroid_p10_p90_hz = [[346, 1315], [494, 1366], [440, 665]]
+mids_250_3000hz_timbre_change = { min = 0.032, max = 0.043, median = 0.038 }
+mids_250_3000hz_brightness_level_corr = { min = -0.09, max = 0.13, median = 0.07 }  # near 1 = plain filter sweep
+mids_250_3000hz_top_modulation_rates = [["1/4", "1/2"], ["1/4T", "1/4"], ["1/4", "1/2"]]
+notes = """
+Agrees with the research:
+- Tempo 116-127 BPM sits inside [tempo] 112-127. Mr. Fingers (1986) is at the old Chicago end.
+- No big drops. The largest section change is 6.5 dB, and the only "drop" is Kerri Chandler's drums
+  coming in after the intro. Energy builds and holds, as [arrangement] says.
+- Low end leads (low band 41-57 %), presence and air stay small (air 3-5 %). Matches "soft air" in [mix].
+- Bass and kick are close to mono (side 15-26 dB under mid in the low band). Overall width is narrow
+  (correlation 0.85-0.95).
+- Bass and mids move most at 1/4 notes in all three tracks, which fits kick sidechain pumping. The
+  bass gets darker as it gets louder (negative brightness-to-level), so no filter-sweep wobble.
+
+Differs or can't be checked:
+- Loudness: all three read -15 to -13 LUFS with 14-16 dB peak-to-loudness, quieter and less
+  squashed than the -12 to -7 LUFS in [mix] (which is unsourced). Treat [mix] loudness as advice
+  for a modern club master; classic deep house is near -14.
+- Drum grids: Moodymann reads four on the floor with hits on 2 and 4. Kerri Chandler's kick reads on
+  steps 2, 6, 10 and 14: four on the floor with the beat found an eighth late. Mr. Fingers reads as
+  half-time, which is the beat found one beat off. The pulse is right, the downbeat is not.
+- Swing: unclear on all three, so the 0.35 swing in [tempo] is not confirmed or ruled out.
+"""
+
+[references]
+listen = [
+  { artist = "Mr. Fingers (Larry Heard)", track = "Can You Feel It", year = 1986, listen_for = "Hollow, muted Juno-60 bass; sparse 909 drums; three-chord synth line of tightly clustered notes; one-take, tape-made feel; no drop, just a steady hypnotic groove." },
+  { artist = "Mr. Fingers (Larry Heard)", track = "Mystery of Love", year = 1985, listen_for = "Origin of the jazzier house chords; Jupiter-6 / Juno-era synths; simple 1-4-5 style progression with intricate voicings; soft pads." },
+  { artist = "Kerri Chandler", track = "Atmosphere EP", year = 1993, listen_for = "New Jersey style: organ and keyboard chords, raw but warm drums, bass that rocks the groove, slightly off-key character." },
+  { artist = "Moodymann", track = "Music People", year = 1997, listen_for = "Sample-based Detroit style: the kick plays like a jazz swing and lags behind the grid; layered samples as a conversation; a ten-minute evolving loop." },
+  { artist = "Soul Capsule", track = "Lady Science (NYC Sunrise)", year = 1999, listen_for = "Sparse synths, warm analogue bass and an emotive vocal riff; how few elements carry a whole track." },
+  { artist = "Dream 2 Science", track = "My Love Turns to Liquid", year = 1990, listen_for = "Early deep house at the Chicago / New York edge: fluid pads and a floating mood." },
+  { artist = "Faze Action", track = "In The Trees", year = 1997, listen_for = "UK-made, live-instrument feel in a deep house frame; organic percussion and warm chords (a Loft classic)." },
+  { artist = "A'ba-Cus", track = "The Earthly Pleasures EP", year = 1996, listen_for = "Mid-1990s house with soul and jazz-funk harmony; relaxed swing." },
+  { artist = "Black Coffee feat. Sabrina Claudio", track = "SBCNCSLY", year = 2020, listen_for = "Modern deep house with afro influence: layered percussion, a vocal as the lead, long smooth build." },
+]
+
+[sources]
+list = [
+  { title = "How to make a deep house track (Native Instruments)", url = "https://www.native-instruments.com/blogs/blog/how-to-make-a-deep-house-track", used_for = "124 BPM, drum layout, chord pad at 400 Hz, organ and stab parts, delays, intro/lead timing, sidechain group" },
+  { title = "How to Make Classic Deep House (EDM Prod)", url = "https://www.edmprod.com/how-to-make-classic-deep-house/", used_for = "125 BPM, MPC swing groove at 61, bass between kicks, mono legato, sidechain, 8-bar mapping, kickless breakdown, fills" },
+  { title = "Deep House: 5 Production Essentials (Mode Audio)", url = "https://modeaudio.com/magazine/deep-house-5-production-essentials", used_for = "123 BPM, drum patterns, kick envelope, forward FM bass vs sine background bass, 2-4 parallel chords, 16-bar sections, fills" },
+  { title = "Turn Any Synth into a Deep House Chord (Mode Audio)", url = "https://modeaudio.com/magazine/turn-any-synth-into-a-deep-house-chord", used_for = "min9 chord intervals and voicing" },
+  { title = "Passing Notes: Deep House Chords (Attack Magazine)", url = "https://www.attackmagazine.com/technique/passing-notes/passing-notes-deep-house-chords/", used_for = "7th / 9th / 11th chords, loops, voice leading, top-note line" },
+  { title = "Passing Notes: Levelling up your chord stabs (Attack Magazine)", url = "https://www.attackmagazine.com/technique/passing-notes/levelling-up-your-chord-stabs/", used_for = "stab placement off the beat, rootless voicings, 9th and 11th additions, inversion" },
+  { title = "A history of deep house (Toolroom Academy)", url = "https://toolroomacademy.com/features/a-history-of-deep-house/", used_for = "history, eras, 110-125 BPM, instruments, vocals, reference tracks" },
+  { title = "Deep house (Wikipedia)", url = "https://en.wikipedia.org/wiki/Deep_house", used_for = "definition, 110-125 BPM, Juno-60 / 909 gear, hypnotic repetition, 2010s label drift" },
+  { title = "The Producer's Guide to Tech House vs Deep House vs Minimal (Producer School)", url = "https://theproducerschool.com/blogs/featured-blogs/the-producers-guide-to-tech-house-vs-deep-house-vs-minimal-the-differences-that-actually-matter", used_for = "120-124 modal 122, hats on eighths, 4-5 percussion elements, sustained bass of 2-4 notes per bar, 6-8 min arrangements, comparison" },
+  { title = "How to Make Minimal and Deep House Like Marsolo (Producer School)", url = "https://theproducerschool.com/blogs/featured-blogs/how-to-make-minimal-deep-house-like-marsolo-complete-production-tutorial", used_for = "909 kick, ghost snares, organ and pad recipes, acid bass, vocal treatments, noise bed, sidechain band" },
+  { title = "Deep House Production Tips Part 1 (Loopmasters)", url = "https://loopmasters.com/articles/1954-Deep-House-Production-Tips-Part-1-", used_for = "swing / groove, kick stays on the beat, electric piano auto-filter 1.5 Hz, delay then reverb, stereo width" },
+  { title = "Sound Behind the Song: Can You Feel It (Roland)", url = "https://articles.roland.com/?p=17260", used_for = "Juno-60 and TR-909 only, one-take cassette recording, hollowed-out bass" },
+  { title = "Deep House genre (Futureproof Music School Genre Explorer)", url = "https://genreexplorer.futureproofmusicschool.com/genre/deep-house", used_for = "110-125 BPM, jazz-funk 7th and 9th chords carrying the track, restrained bass" },
+  { title = "Deep House (Soundbridge)", url = "https://soundbridge.io/deep-house/", used_for = "no big peak, minimal structure, 1990s golden age, Detroit influence" },
+  { title = "9 tips for producing and mixing house music (iZotope)", url = "https://www.izotope.com/en/learn/9-tips-for-producing-and-mixing-house-music", used_for = "kick owns low end, sidechain, low-mid doubling layer, stripped intros/outros" },
+  { title = "Web search summaries: dlishdance deep house chord progressions, BeatKey, KVR, Suno library", url = "https://dlishdance.com/blog/deep-house-chord-progressions", used_for = "progression ideas (single-author, low reliability), i - bVII backbone, parallel minor motion" },
+  { title = "Web search summaries: Gearspace stab threads, Audiotent dub chord sound design", url = "https://www.audiotent.com/blogs/production-tips/dub-techno-chord-sound-design", used_for = "stab recipe: low filter, big envelope, snappy amp, essential delay (dub techno source, applied to deep house)" },
+  { title = "Web search summaries: MusicRadar M1 organ bass; Sound on Sound organ cloner", url = "https://www.musicradar.com/tuition/tech/how-to-create-a-korg-m1-style-organ-bass-sound-642650", used_for = "organ bass filter envelope (article body could not be fetched; search summary only)" },
+  { title = "Web search summaries: Bandcamp Daily Moodymann list; NPR; Insomniac on Mr. Fingers", url = "https://daily.bandcamp.com/lists/moodymann-list", used_for = "Moodymann kick lag, Detroit speed-up, the 1984 Juno-60 / TR-909 session and the 110 BPM prototype" },
+  { title = "Rhodes piano (Wikipedia / Sound on Sound summaries)", url = "https://en.wikipedia.org/wiki/Rhodes_piano", used_for = "tine and pickup non-linearity, bell tone, tremolo as the common stereo effect" },
+  { title = "Vocal chop techniques (Loopcloud, NI, iZotope summaries)", url = "https://www.loopcloud.com/cloud/blog/5335-Eight-Vocal-Chain-Ideas-for-Professional-Results-in-Any-Style", used_for = "pitched-down high-passed vocal layer, formant shifting, reverb and delay on chops" },
+  { title = "Lo-fi house (search summaries: ADSR, Splice, Stereofox)", url = "https://www.adsrsounds.com/live/what-is-lo-fi-house/", used_for = "lo-fi house contrast: 116-122 BPM, tape, hiss, muffled kick (article body not read)" },
+]
+confidence = "Solid (several sources agree): tempo 120-124 modal 122 within a wider 110-127 band, four-on-the-floor with clap on 2 and 4, offbeat open hat, minor 7th and 9th chords, Rhodes/organ/pad, kick sidechain, long evolving arrangements, Juno-60 / 909 origin. Thin or disagreeing: (1) swing amount, sources give only an MPC 61 example and 'use swing'; (2) sound design numbers: sources describe structure (low filter + big envelope, FM at odd ratios, sine-like background bass, organ recipe) but almost never numbers, so cutoffs, decay times, LFO rates and reverb times here are starting ranges from general synthesis practice, not quotes; the DX7-style 1:14 tine ratio, drawbar levels, Leslie rates and vowel formants are from general knowledge, not from fetched sources; (3) Moodymann / Parrish drum feel rests on one description; (4) loudness target is unsourced; (5) Wikipedia says the 'deep' label drifted onto bassline-driven house in the 2010s and critics dispute it, so this file describes the classic/soulful-jazzy sound, not that variant (tropical, Brazilian bass, deep tech); (6) the dlishdance progression is a single blogger's suggestion; (7) Sources disagree on kick tail length and the role of sidechain (some say pumping is essential; one says deep forms use it less); (8) family and neighbour ids were matched to tree.toml after it was written; (9) Several search results were low-quality or machine-generated pages; those were used only where they agreed with better sources; (10) Lo-fi house comparison is from two or three weak sources. Background music demand is a judgement call, not sourced."

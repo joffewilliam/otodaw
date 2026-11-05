@@ -1,0 +1,375 @@
+# Bossa nova research. Follows docs/music_research/template.toml.
+# Grid conventions for this file: one character per 16th-note step. A "bar" is a 4/4 bar. Bossa is
+# often written in 2/4 (one 2/4 bar = half a 4/4 bar, 2/4 eighth = 4/4 quarter, 2/4 sixteenth =
+# 4/4 eighth). Every grid below uses the 4/4 count. Two-bar patterns use steps = 32.
+# Step numbers (0-based): beat 1 = 0, "and" of 1 = 2, beat 2 = 4, "and" of 2 = 6, beat 3 = 8,
+# "and" of 3 = 10, beat 4 = 12, "and" of 4 = 14, "a" of 4 = 15.
+# Sources are numbered in [sources].list; "src" notes below point to those titles by short name.
+
+[meta]
+id = "bossa_nova"
+name = "Bossa nova"
+parent = "samba"
+family = "brazilian"
+aka = ["bossa", "jazz bossa", "bossa jazz (US name for jazz-played bossa)"]
+origin = "Rio de Janeiro (Zona Sul, Copacabana clubs, Beco das Garrafas), late 1950s to early 1960s; first audible on Elizeth Cardoso's 1958 record, landmark João Gilberto album 1959"
+neighbours = ["samba", "samba_jazz", "cool_jazz", "latin_jazz", "lounge", "mpb"]
+# background_music_demand is the author's judgement (cafe, lounge and study playlists); no source measured it.
+background_music_demand = "high"
+summary = "A quiet, intimate samba reduced to nylon-string guitar (thumb on a steady bass, fingers on syncopated chords), soft brush or rim-click drums and a close, almost spoken vocal over jazz-coloured seventh, ninth and thirteenth chords with moving bass lines. It differs from samba by being slow, light and harmonically chromatic, and from cool jazz by playing straight eighths over a samba clave cycle instead of swinging."
+sets_apart = [
+  "Samba (parent): no batucada, no dance steps, no big percussion section. The samba drum ensemble is reduced to a guitar's thumb (surdo-like pulse) and fingers (tamborim-like syncopation), and the dynamic stays soft. Delivery is spoken-sung and close, not brassy or operatic.",
+  "Samba (parent): the chords. Bossa uses sevenths, sixths and ninths everywhere, tritone substitutes, borrowed minor chords and chromatic bass lines. The home chord appears rarely (one analysis found the tonic only four times in 37 bars). Plain samba harmony is simpler.",
+  "Cool jazz: bossa is played straight (no swing) on a two-bar clave cycle, with no walking bass and no ride-cymbal swing pattern. Cool jazz is swung, usually in 4/4 with walking bass, even when it is soft.",
+  "Latin jazz / samba jazz: bossa keeps drums near piano dynamics (brushes, rim click, light hat) and has no conga, timbale or brass punches. Latin jazz and samba jazz are louder, faster (about 120-160 bpm) and give the solos and the percussion the lead.",
+  "Lounge / easy listening: bossa's core is voice plus guitar with chromatic harmony and a deliberately offset vocal. Lounge versions put the tune on organ, vibes or choir with simpler chords, stock string pads and a bouncier, even rhythm.",
+  "Solo guitar and voice is a complete bossa arrangement. No neighbour makes the guitar the whole rhythm section."
+]
+
+[tempo]
+shared_with_parent = false
+# bpm is the quarter note in the 4/4 count (the 2/4 'half note' pulse = bpm/2). Sources disagree; see notes.
+bpm = { min = 70, max = 150, common = 116 }
+feel = "straight; steady, laid-back pulse; felt in two (half-note pulse) with a two-bar clave cycle"
+meters = [ { meter = "4/4", weight = 0.9 }, { meter = "2/4", weight = 0.1 } ]
+swing = { min = 0.0, max = 0.15, common = 0.03 }
+notes = "Source ranges: 'many performances' 100-160 bpm (Soundbrenner); classic 90-130, romantic ballad 60-90, samba-jazz 120-160 (one producer guide, BeatKey, who gives about 126 for the most famous tune); about 132 for a drum chart (Nebraska All-State sheet, search snippet). Nobody measured per-song BPM from the original recordings, so common = 116 is a centre of the agreeing ranges, not a measurement. The pulse is stable: Wikipedia and the studies say bossa is typically played without swing. Slight early guitar attacks and slightly late singing are described in words only; no source gives milliseconds (unknown). Bossa can be counted in 2/4 or 4/4; count it in 4/4 for a sequencer and keep the two-bar cycle."
+
+[drums]
+shared_with_parent = false
+kit = [
+  { piece = "brush snare", character = "soft wire-brush sweep on a coated snare head, a continuous hiss with a light pat on beats 2 and 4", recipe = "sampled snare with wire brushes; sweep samples looped (one circle per half note) or round-robin brush taps at velocity 20-50; no snares-off, snares on but loose", tuning = "medium-high snare tuning, little ring", processing = "high-pass about 200 Hz, light parallel compression, room reverb; no transient shaping" },
+  { piece = "cross-stick (rim click)", character = "dry wooden click that stands in for the tamborim and carries the clave timeline", recipe = "sampled side-stick on a snare, 3-4 round-robins, velocity 40-80", tuning = "snare tuned medium, a little wood body (not a sharp rimshot)", processing = "little compression, short room tail, sits behind the guitar" },
+  { piece = "closed hi-hat", character = "light, even eighth notes that keep the pulse, played on the surface not the edge", recipe = "sampled hat played with sticks or fingers, velocity 25-55, no accents", tuning = "mid-weight hat, low pitch", processing = "high-pass 300 Hz, gentle high shelf cut above 10 kHz for old-record feel" },
+  { piece = "hi-hat foot / open hat", character = "foot chick on beats 2 and 4; sometimes a very soft open hat on the 'and' of 1 and 3, closed right after", recipe = "sampled pedal chick plus a short open sample", tuning = "same hat", processing = "keep the open hit as quiet as the closed ones (a lesson source insists on this)" },
+  { piece = "ride cymbal", character = "soft stick on a small jazz ride, optional bell on beats 2 and 4, played in place of the hat", recipe = "sampled thin ride, velocity 25-55, bell hit at 40-60", tuning = "dark small ride (18-20 inch)", processing = "no heavy air boost, short plate or room reverb" },
+  { piece = "kick", character = "small, soft, felt-beater kick played heel down; no accents; part of the surdo role", recipe = "sampled 18-20 inch kick, felt beater, front head on or muffled, velocity 30-60", tuning = "tuned fairly high and dry; no sub", processing = "high-pass 50 Hz, almost no compression" },
+  { piece = "shaker / cabasa / ganza", character = "steady, light shaken stream that fills the gaps; Wikipedia gives the cabasa a steady sixteenth stream (in the 2/4 count)", recipe = "sampled egg shaker or cabasa loop, round-robin, accent on the first of each pair of notes", tuning = "n/a", processing = "pan off-centre, 5-10 dB below the guitar" },
+  { piece = "pandeiro", character = "light jingle and skin tones in a samba hand pattern, used as colour, not as drive", recipe = "sampled pandeiro (thumb, edge, jingle round-robins); one performer on Milton Banana's famous album also doubled drums and pandeiro", tuning = "medium", processing = "keep short; off-centre" },
+  { piece = "tamborim / woodblock / clave", character = "dry, high percussion on the clave timeline; rare in the quietest versions", recipe = "sampled tamborim with stick, or a dry wood click for the clave line", tuning = "high", processing = "very low in the mix" },
+  { piece = "surdo", character = "low drum on the second beat; a boomy surdo is a samba trait and is usually replaced by the thumb or the kick in bossa", recipe = "muffled floor-tom or surdo sample, velocity 30-50, only in fuller samba-leaning versions", tuning = "low, but not sub", processing = "roll off below 60 Hz" }
+]
+# Patterns use the 4/4 count. steps = 32 means two 4/4 bars; steps = 16 is one bar that repeats.
+patterns = [
+  { name = "standard bossa: hat eighths, kick doubles, cross-stick clave", weight = 0.35, steps = 32, kick = "x.....x.x.....x.x.....x.x.....x.", snare = "x.....x.....x.......x.....x.....", hat = "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", other = { shaker = "optional steady eighths or sixteenths, soft" }, notes = "Three agreeing sources: the kick plays one hit, then two in a row, then pairs throughout (steps 0, 6, 8, 14 each bar, the surdo-like 'dotted quarter + eighth'); the snare rim click plays the 3-2 clave across two bars (beat 1, 'and' of 2, beat 4, then beat 2 and 'and' of 3) with the 'two' side pushed by an eighth compared with Cuban son clave; the hat plays soft steady eighths. Swap the two halves for the 2-3 form of the clave on some songs (odds in the rules)." },
+  { name = "brush bossa", weight = 0.25, steps = 32, kick = "x.....x.x.....x.x.....x.x.....x.", snare = "....x.......x.......x.......x...", hat = "....x.......x.......x.......x...", other = { brush_sweep = "continuous soft sweep or circle under the snare hits, one circle per half note (the stroke carries 'g' ghost energy on every step)", hat_role = "hi-hat played by the foot on beats 2 and 4 (the hat row above)" }, notes = "Brushes sweep the snare, light taps on beats 2 and 4, occasional cross-stick for the clave. Sources describe this in words only (BeatKey: 'brushed snare on beats 2 and 4, with sparse cross-stick or rim accents'; a lesson page: 'soft wire brushes sweeping on snare'). The exact right-hand figure is unknown; do not claim it as transcribed." },
+  { name = "ride bossa with foot hat", weight = 0.15, steps = 32, kick = "x.....x.x.....x.x.....x.x.....x.", snare = "x.....x.....x.......x.....x.....", hat = "....x.......x.......x.......x...", other = { ride = "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x. (soft eighths), ride bell on steps 4 and 12 in some bars", note = "right hand moves from hat to ride; left foot closes the hat on beats 2 and 4" }, notes = "A lesson source's ride version: right hand ride playing the standard bossa pattern, foot hat on 2 and 4, optional bell with each foot chick, ride tapped quieter after the bell." },
+  { name = "open-hat bossa", weight = 0.1, steps = 16, kick = "x.....x.x.....x.", snare = "................", hat = "x.o.x.x.x.o.x.x.", other = { note = "o = a very soft open hat on the 'and' of 1 and 3, closed again right after on beats 2 and 4" }, notes = "From a lesson source (beat 2 and beat 6 there). The open hits are as quiet as the closed ones. Adding the cross-stick clave on top gives the 'beat 6' version." },
+  { name = "cross-stick quarters", weight = 0.08, steps = 16, kick = "x.....x.x.....x.", snare = "x...x...x...x...", hat = "x.x.x.x.x.x.x.x.", other = { }, notes = "Cross-stick on every quarter note, from a lesson page; the hand can move to ride. A plainer, lounge-friendly feel. It is not the clave, so it sounds more even and less Brazilian." },
+  { name = "hi-hat only, tamborim-like accents", weight = 0.07, steps = 32, kick = "................................", snare = "................................", hat = "X...x.g...g.g.g.X...x.g...g.g.g.", other = { note = "four 2/4 bars of 8 steps each. Only the accents at steps 0, 4, 16, 20 and the empty downbeats at steps 8 and 24 come from the source; the g ghosts are illustrative filler" }, notes = "A drummer on the famous 1963 record plays only a hi-hat in a telecoteco-based pattern (blog transcription): bars 1 and 3 of each 4-bar line open with two eighth notes (2/4 count), bars 2 and 4 have no note on the downbeat. He varies within a note or two, splitting an eighth into two sixteenths or dropping one, and rarely repeats a phrase twice in a row. The full accent grid was in images that could not be read; see confidence." }
+]
+fills = [
+  "Almost none. A bar-long fill is rare and quiet: a soft rim-click or brush roll in the last half bar before a new section, 1-2 beats long.",
+  "More common than a fill: drop out. Remove the kick or the clave for one or two bars, or leave only the hat/brush, before a new section.",
+  "A one-beat tamborim-style roll (two or three sixteenths) on beat 4 every 4 or 8 bars, at velocity 30-50, in fuller versions only.",
+  "Cymbal swell or a soft ride bell on beat 1 of a new section, rare, mostly in orchestrated versions with strings."
+]
+variation = "The drummer almost never changes the pattern. Changes come from adding or removing layers between sections: hat only in the intro, rim click and kick added with the vocal, ride or open hat on the second A or the bridge, drop to brush sweep only on the last chorus. Milton Banana on a famous record plays only a hi-hat (telecoteco-based), staying within a note or two of the stock figure and rarely repeating a phrase twice in a row (blog transcription). Other limbs vary by moving a single hit by a sixteenth or turning an eighth into two sixteenths."
+humanize = "Velocity range about 25-60 for percussion, 60-95 for guitar (BeatKey). Timing offsets of 5-20 ms random. No accents on the kick. Hat strokes even and light; open hat as soft as closed. Everything stays below the guitar and voice. Slightly lazy placement of the rim click is common but unquantified (unknown)."
+
+[bass]
+shared_with_parent = false
+role = "Quiet low root-and-fifth pulse that sets the chord and joins the guitar's thumb; walking and showy lines are avoided. It is melodic only in small steps (approach notes into the next root, chromatic descent in turnarounds). On solo guitar and voice the guitar's thumb is the bass part."
+register = { low_midi = 28, high_midi = 55 }
+note_choice = "Root on beat 1, fifth (or the lowered fifth on m7b5 and #11 chords) on beat 3 (two-feel). The fifth can sit above or below the root, so the line moves in smooth steps. When a chord lasts only half a bar, play just its root. Chromatic steps (a semitone, up or down) join two roots, and tritone-substitute chords make the bass fall by a semitone. Inversions (3rd or 7th in the bass) are a way to keep a descending line (about 20% of changes in busy turnarounds; judgement, not measured). Avoid scale runs and arpeggio fills; one source warns against syncopated, arpeggio or scalar lines on a gig."
+rhythm = [
+  { name = "two-feel root and fifth", weight = 0.4, steps = 16, grid = "x.......x.......", notes = "Root on 1, fifth on 3, long notes (about 70% of a half bar), source: lesson page. The most basic bossa bass." },
+  { name = "dotted quarter + eighth (surdo-like)", weight = 0.35, steps = 16, grid = "x.....x.x.....x.", notes = "Hits on 1, 'and' of 2, 3, 'and' of 4. Notes on the 'and' of 2 and 'and' of 4 are anticipations (the fifth or the next root). Same rhythm as the kick. One lesson source calls it the common bossa pattern; its note-by-note placement is unknown, so the pitch choice here is the research author's reading (root on the long note, fifth or next-root approach on the short one)." },
+  { name = "half-bar chord change", weight = 0.15, steps = 16, grid = "x.......x.......", notes = "Two different roots, one per half bar, when the chord changes every two beats. Hold each root about half a bar." },
+  { name = "two-bar anticipation", weight = 0.1, steps = 32, grid = "x.....x.x.....x.x.....x.x.......", notes = "The last note of the second bar is cut early or left out so that the bass breathes before the next section. The shape is a reading of the 'two-bar patterns usually syncopate into the second bar' idea for the guitar. Medium-low confidence." }
+]
+relation_to_kick = "Interlocking, not sidechained. The bass and the kick share the dotted-quarter/eighth rhythm (1, 'and' of 2, 3, 'and' of 4), or the bass plays the two-feel while the kick plays the dotted pair. No ducking. If the kick is left out, the bass carries the surdo role alone."
+recipes = [
+  { name = "upright, pizzicato, soft and round", weight = 0.55, source = "sampled acoustic upright bass, pizzicato, fingers, single-note legato not allowed", oscillators = "none (sample)", filter = "low-pass 700-2000 Hz, high-pass about 40-50 Hz, no resonance", modulation = "none; slow natural decay only", distortion = "very mild tape/tube saturation, drive 0-15%", fx = "dry; at most a short room tail", envelope = "attack 5-15 ms, short hold, release 80-250 ms; note length about 0.35-0.8 of the gap to the next hit", ranges = { velocity = { min = 45, max = 85, common = 65 }, lowpass_hz = { min = 700, max = 2000, common = 1100 }, note_length_beats = { min = 0.3, max = 1.8, common = 0.9 } }, how_it_moves = "Each hit is a fresh pluck; velocity varies by about 10 between notes, anticipated notes are slightly softer.", notes = "A pop-music recording guide gives: low-pass about 300 Hz, boost about 100 Hz, cut 200-250 Hz, 3:1 compression, fast attack. Treat these as one opinion." },
+  { name = "upright, felt and dark", weight = 0.2, source = "sampled upright bass with a damped, fatter sound (thumb or flat finger near the fingerboard)", oscillators = "none (sample)", filter = "low-pass 500-1200 Hz", modulation = "none", distortion = "none", fx = "dry", envelope = "attack 10-25 ms, release 150-350 ms", ranges = { velocity = { min = 35, max = 75, common = 55 }, lowpass_hz = { min = 500, max = 1200, common = 800 } }, how_it_moves = "Shorter, rounder notes with less string noise; a good choice for slow ballads under 90 bpm.", notes = "Judgement from mix descriptions; no source measures it." },
+  { name = "electric bass, flatwound, thumb or palm muted", weight = 0.15, source = "sampled electric bass, flatwound strings, soft fingers, a little palm muting", oscillators = "none (sample)", filter = "low-pass 900-2500 Hz", modulation = "none", distortion = "none", fx = "dry; slight chorus is lounge, not core", envelope = "attack 8-20 ms, release 120-300 ms", ranges = { velocity = { min = 45, max = 85, common = 65 }, lowpass_hz = { min = 900, max = 2500, common = 1400 } }, how_it_moves = "The same grids as the upright; rounder and with a longer sustain.", notes = "Later MPB/neo-bossa and lounge versions; early records used upright. Confidence: judgement." },
+  { name = "guitar thumb only (no bass track)", weight = 0.1, source = "nylon guitar, thumb on strings 6, 5 and 4", oscillators = "none (sample)", filter = "none beyond the guitar's EQ", modulation = "none", distortion = "none", fx = "none", envelope = "natural nylon pluck: fast attack, 300-700 ms decay", ranges = { velocity = { min = 55, max = 85, common = 70 } }, how_it_moves = "Steady thumb on beats 1 and 3 (or the surdo-like rhythm), root and fifth alternating, as the only bass.", notes = "The purest form (guitar and voice). Source: Wikipedia, Getz/Gilberto-era descriptions, guitar lessons." }
+]
+
+[harmony]
+shared_with_parent = false
+modes = [ { mode = "major (ionian with lydian and mixolydian colour)", weight = 0.6 }, { mode = "minor (dorian or natural minor, with ii-V-i)", weight = 0.25 }, { mode = "relative major and minor traded back and forth", weight = 0.15 } ]
+keys = "Guitar-friendly keys dominate: C, F, G, D major, and A minor, C minor (BeatKey); Bb and Eb also occur. One famous tune appears in G (original), Db (most Brazilian performances) and F (most American ones), so key is chosen for the singer more than by tradition. Nylon-guitar open strings (E, A, D) and the bass range (E1 and up) also favour C, F, G, A, D, E. A bridge or middle section often moves to a distant key centre (a whole step, a third or a tritone away) through a ii-V."
+progressions = [
+  { degrees = "Imaj7 - vi7 - ii7 - V7", bars_each = 1, weight = 0.15, notes = "Basic turnaround. V7 usually carries a 9 or 13 (V9, V13). Loop for 2 bars with two chords each, or four bars with one each. The most plain choice; use as a base for reharmonising." },
+  { degrees = "iii7 - VI7 - ii7 - V7 - Imaj7", bars_each = 1, weight = 0.15, notes = "A chain of dominants resolving by fifths (VI7 = V7/ii). Often adds a tritone sub: iii7 - bIII7 - ii7 - bII7 - Imaj7, which makes the bass fall by a semitone (3 - b3 - 2 - b2 - 1) with the top voices barely moving." },
+  { degrees = "Imaj7 - bIIImaj7 - IVmaj7 - Imaj7 (variants: Imaj7 - bVIImaj7 - Imaj7; vi7 - bVImaj7 - Imaj7)", bars_each = 1, weight = 0.1, notes = "Modal mixture (borrowed chords from the parallel minor). The bIII and bVI major sevenths are called 'Jobim-style' in one source; treat them as a colour step, not a cadence." },
+  { degrees = "iiø7 - V7(b9) - i6 | ii7 - V7 - Imaj7", bars_each = 1, weight = 0.12, notes = "Minor ii-V-i, then the relative major ii-V-I (the minor-to-major pivot used in one famous film theme; relative keys share all notes). Minor tonic is often m6 instead of m7." },
+  { degrees = "Imaj7 - II7(#11) - ii7 - V7", bars_each = 1, weight = 0.1, notes = "'Dominant II': a lydian-dominant chord a whole step above the tonic before the ii-V; it comes from the lydian/melodic-minor sound. Often followed by a tritone sub (II7#11 - bII7 - Imaj7)." },
+  { degrees = "iv7 - bVII7 - Imaj7 (or iii7 as a deceptive landing)", bars_each = 1, weight = 0.08, notes = "Backdoor cadence: borrowed minor iv, then bVII7, then home, or into iii7 (which shares most of the tonic's notes, so the tonic is implied and not stated)." },
+  { degrees = "Imaj7 - #I°7 - ii7 - #ii°7 - iii7", bars_each = 1, weight = 0.05, notes = "Rising diminished-seventh passing chords between diatonic degrees, one chord per half bar; each diminished chord is a V7(b9) with the root missing. Needs careful timing." },
+  { degrees = "ii7 - bVII7 | IV(maj7) - bVII7 (bridge moves that never resolve to I)", bars_each = 1, weight = 0.1, notes = "Bridge idiom: movement by ii-bVII or IV-bVII in another key centre, then sequencing the same shape a step or third higher, then return to the home key through a ii-V. The bridge leaves the home key without a clear resolution." },
+  { degrees = "Imaj7(9) - IV6/9 (static two-chord vamp) or Imaj7 - ii7 over a repeated melody note", bars_each = 2, weight = 0.05, notes = "Slow two-chord vamp; the melody repeats one pitch while the harmony moves below it, a signature habit." },
+  { degrees = "i7 - bVImaj7 - ii7b5 - V7(b9) (minor loop); the V7 may be replaced by a minor-6 chord on bVI, which shares the V7's guide tones", bars_each = 1, weight = 0.1, notes = "Minor loop. 'Substituting a minor-6 chord for the dominant' is a Jobim device: bVIm6 and V7 share the 3rd/7th (tritone). Low confidence on the weights." }
+]
+chord_types = "Four-note seventh chords with extensions are the norm; plain triads sound wrong (BeatKey). Major: maj7, maj9, 6, 6/9, maj7(#11) (lydian). Minor: m7, m9, m6 (as tonic), m9 with the 5th omitted, m11. Half-diminished: m7b5 (iiø7). Dominant: 7, 9, 13 (with 3rd/7th kept), 7(#11) (lydian dominant), 7(b9), 7(b13), 7sus4 (a held 'tension before the ii'), bII7 (tritone sub). Diminished seventh as a passing or V7(b9) substitute. Slash chords with the 3rd or 7th in the bass for a falling line. Dominants over 9 and 13 usually leave the 5th out; 6/9 and m9 shapes often omit the 3rd or the 5th because a guitar has only four or five usable strings per shape."
+harmonic_rhythm = "One chord per bar is the base (about 50%). Two chords per bar (half-bar changes) in ii-V turnarounds and bridges (about 35%). Two bars on one chord for the tonic or a vamp (about 15%). Changes land on the beat or are anticipated by an eighth or a sixteenth (the 'a' of 4 before the new bar). Phrases are often 4 or 8 bars, but irregular groupings (3+2+2+1) also occur (Berklee analysis)."
+voicing = "Guitar: thumb on the 6th, 5th or 4th string plays the root (or fifth); three or four fingers pluck a 3-4 note upper structure on strings 4-1 or 3-1. Shapes are compact (within a tenth) with the 5th or 3rd left out, so the 7th and an extension (9, 13, #11) sit on top. Common top notes are the 9, 13, #11 and maj7. Piano: rootless right-hand voicings (3rd and 7th as guide tones plus a 9 or 13), left hand root-and-fifth or a root-7th/root-3rd-7th shell on beat 1 and a short fill on the 'and' of 2 or 3. Strings and flute hold single notes (a 7th, 9th or the melody's tension) or move in thirds and sixths beneath the melody. Everything sits between about MIDI 48 and 81; the lowest sounding notes are the bass. Move voices the shortest way: keep common tones, move other voices by a semitone or a tone."
+colour = "Tritone substitution (bII7 for V7, bIII7 for VI7), backdoor ii-V, borrowed minor iv and bVI/bVII, a dominant II (II7#11), diminished passing chords, deceptive resolutions (V7 to iii7 or IVmaj7 instead of I), dual-function chords (a chord that is ii of one key and I of another), minor-6 substituted for a dominant, chromatic bass (descending is the norm), pedal tones, a bridge in another key centre. Voice leading: (1) guide tones: the 3rd of ii7 (4th degree) is held as the 7th of V7 and falls a semitone to the 3rd of I (3rd degree); the 7th of ii7 (1st degree) falls a semitone to the 3rd of V7 (7th degree), then is the maj7 of I. (2) Inner line on the dominant: 3rd degree of the key (13th of V7) to b3 (b13 of V7) to 2nd degree (9th of Imaj7), semitone then semitone; this line gives a smooth resolution. (3) Tritone sub: the 3rd and 7th swap roles between V7 and bII7, so the upper voices stay put while the bass falls a semitone. (4) A repeated melody note (the 5th, 3rd, 6th or 4th degree) stays while the chords change under it. (5) Tonic is withheld: the home chord appears rarely and often only in the last bars (one analysis found 4 tonic chords in 37 bars)."
+
+[melody]
+shared_with_parent = false
+role = "Sung tune (or a flute/sax/vibes/piano line in instrumental versions) laid on top of the guitar. It is spoken-sung, close to the microphone, with little vibrato. Instrumental solos on later (jazz) records are in a quiet, breathy tone."
+register = { low_midi = 52, high_midi = 76 }
+scale_use = "Mostly the chord's own scale. The melody often sits on chord extensions (the 9th, 13th or #11) rather than on chord roots or fifths. Chromatic neighbour notes and enclosures appear, but runs are rare. Many tunes use a narrow range (a sixth to an octave) and repeated notes."
+contour = "Narrow and falling, or arch-shaped over 2-4 bars. A phrase often starts with a long held or repeated note and then steps down. Long tied notes across barlines. Peak note near the end of the first A, resolved late in the last phrase."
+rhythm = "Syncopated, speech-like: notes land on the 'and' of a beat or are anticipated across the barline; ties across bars; a rest for a breath on beat 1 in many phrases. The voice stays slightly behind the beat while the guitar attacks slightly early (sources describe this as a push-pull; no source gives a number, so size is unknown). Sung 8ths are straight."
+motif = "A 1-2 bar motif or a single repeated pitch is stated and repeated while the chords change under it (the tune is the stable thing, the harmony moves). Phrase groups of 2 or 4 bars; irregular groups (3+2+2+1) occur. Call and response between the voice and flute/sax or piano is the usual way to break the repetition."
+sounds = [
+  { name = "intimate voice", weight = 0.4, source = "sampled or synthesised human voice (Portuguese or English), mezzo-piano, close microphone", oscillators = "none (sample/voice)", filter = "high-pass 100 Hz, dip about 300 Hz, lift about 3-5 kHz (one guide)", modulation = "vibrato rate 4-5 Hz, depth very small, mostly absent on held notes", distortion = "none", fx = "plate or chamber reverb, pre-delay 15-30 ms (one guide); compression 3:1 to 4:1", envelope = "soft onset, no breath emphasis", ranges = { velocity = { min = 45, max = 80, common = 62 } }, how_it_moves = "Notes are pitched with little ornament; pitch bends are small and late; each phrase ends with a quick fade.", notes = "Delivery is softer and more nasal than earlier Brazilian singing, which was brassy and almost operatic (Wikipedia). If no vocal sample is available, use the flute or sax recipes." },
+  { name = "flute", weight = 0.2, source = "sampled concert flute, soft breath tone, mezzo-piano", oscillators = "none (sample)", filter = "high-pass 200 Hz, lift 8-12 kHz for air (one guide)", modulation = "slow vibrato (5 Hz) fading in after the note starts", distortion = "none", fx = "large hall or plate, RT60 about 2-3 s (one guide)", envelope = "soft attack 40-100 ms, release 150-400 ms", ranges = { velocity = { min = 40, max = 80, common = 60 } }, how_it_moves = "Phrases breathe; ends of phrases have a small fall; flutter-tongue or grace notes are rare.", notes = "Used as answer to the voice or obbligato in orchestrated versions." },
+  { name = "tenor saxophone, soft", weight = 0.15, source = "sampled tenor sax, breathy, little attack, played softly (jazz-samba/Getz-style)", oscillators = "none (sample)", filter = "gentle low-pass 6-8 kHz", modulation = "light vibrato late on long notes", distortion = "none", fx = "room reverb 1-1.5 s", envelope = "soft tongue, attack 20-50 ms", ranges = { velocity = { min = 45, max = 85, common = 65 } }, how_it_moves = "Long phrases that start behind the beat; fewer, longer notes than a bebop solo.", notes = "Source: Stan Getz recorded the key 1962 and 1963 jazz-bossa albums. How he phrased is not described in the sources I could read." },
+  { name = "piano melody", weight = 0.12, source = "sampled grand or upright piano, soft, short sustain", oscillators = "none (sample)", filter = "none", modulation = "none", distortion = "none", fx = "room reverb 1.5 s", envelope = "natural", ranges = { velocity = { min = 40, max = 75, common = 58 } }, how_it_moves = "Single notes with sparse, minimal left-hand shells (a described approach for the composer's own playing is 'only what is needed').", notes = "" },
+  { name = "vibraphone", weight = 0.07, source = "sampled vibraphone, motor on and slow", oscillators = "none (sample)", filter = "none", modulation = "motor vibrato 3-5 Hz", distortion = "none", fx = "plate reverb", envelope = "natural, pedalled ring", ranges = { velocity = { min = 40, max = 75, common = 58 } }, how_it_moves = "Soft mallets; sparse notes; thirds and sixths in the bridge.", notes = "More often a lounge/cool-jazz colour than core bossa; keep low odds." },
+  { name = "nylon guitar lead", weight = 0.06, source = "sampled nylon guitar playing single notes, played with the pad of the finger", oscillators = "none (sample)", filter = "none", modulation = "none", distortion = "none", fx = "small room", envelope = "natural pluck", ranges = { velocity = { min = 45, max = 80, common = 62 } }, how_it_moves = "The melody played over the batida, a little behind the thumb, as in solo-guitar bossa.", notes = "Instrumental guitar bossa; the thumb pattern continues under the line." }
+]
+
+[layers]
+shared_with_parent = false
+parts = [
+  { part = "nylon-string guitar (the batida)", level = "required", prob = 0.9, role = "Rhythm section and harmony in one instrument: thumb plays the bass, fingers play syncopated chord voicings.", recipe = "Sampled nylon-string classical guitar played fingerstyle, velocity 55-95, thumb and finger notes as separate tracks (thumb 55-80, fingers 60-95). No pick. Bass notes on strings 6/5/4 (about MIDI 40-55), chords on strings 4-1 (about MIDI 52-79). Slight early attacks on the finger chords (5-20 ms), thumb on the grid. A palm-muted thumb shortens the bass notes; add subtle string-slide and finger noise. Pan near centre or slightly off-centre, high-pass about 80 Hz, cut 400-600 Hz, lift 5-8 kHz, gentle 2:1 compression (one guide).", notes = "Steel strings or a pick sound too bright and are wrong for the genre. Prob 0.9 because piano-trio versions leave the guitar out. See [[layers.guitar_patterns]] for the grids." },
+  { part = "upright bass", level = "common", prob = 0.8, role = "Root and fifth pulse (see [bass]).", recipe = "see [bass].recipes", notes = "Left out in solo guitar-voice versions (the thumb is the bass) and in the first A of some arrangements." },
+  { part = "brush / rim-click drum kit", level = "common", prob = 0.8, role = "Quiet time and the clave.", recipe = "see [drums]", notes = "Absent in the most intimate version (guitar + voice only), where the guitar carries the rhythm." },
+  { part = "light percussion (shaker, pandeiro, cabasa, tamborim)", level = "common", prob = 0.35, role = "Fills the gaps in the eighths; pushes the pulse without volume.", recipe = "Sampled shaker or cabasa playing steady soft eighths or sixteenths, accent on the first of each pair; pandeiro in a thin samba hand pattern; keep 5-10 dB below the guitar.", notes = "The cabasa plays a steady sixteenth stream in the 2/4 count (Wikipedia). Often replaces the hat." },
+  { part = "piano comping", level = "common", prob = 0.35, role = "Sparse offbeat chords, sometimes just the guide tones and a single-note fill. Has the same push on the 'and' as the guitar.", recipe = "Sampled grand/upright piano, velocity 40-75, rootless right-hand voicings (3rd and 7th plus a 9 or 13), left hand shell on beat 1 (root and 5th or 7th), occasional single-note fills. High-pass about 120 Hz, medium-hall reverb 1.5-2 s (one guide).", notes = "A composer's own piano is described as minimalist, only what is needed (Wikipedia, on the Getz/Gilberto record)." },
+  { part = "string section", level = "common", prob = 0.3, role = "Sustained chords at the bridge or the last A, or a high long note over the tune; counter-line in the bridge.", recipe = "Sampled strings (about 8-17 players on the famous Jobim orchestrated record), legato sustains, velocity 35-70, long attack 100-250 ms, in thirds or sixths, no tremolo or sharp staccato. High-pass 200 Hz, large hall RT60 2-3 s (one guide), -6 to -9 dB under the voice.", notes = "Orchestrated versions (a conductor-arranger such as Claus Ogerman wrote the strings on a 1967 Jobim album, 17 players per one review). Strings enter late (second A or bridge) in most cases." },
+  { part = "flute obbligato", level = "common", prob = 0.3, role = "Answers the voice in rests; holds a high note over the chord; takes the A on the repeat.", recipe = "see [melody].sounds (flute)", notes = "Flute features on many orchestrated bossa records." },
+  { part = "backing voices / doubled vocal", level = "rare", prob = 0.15, role = "A second voice in unison or a third above, soft.", recipe = "Sampled voices, one or two, mezzo-piano, doubled in unison; harmony parts are rarer than unison (one source says Brasil '66's two singers mostly sang in unison).", notes = "Pop-bossa and lounge versions more than purist bossa." },
+  { part = "organ / electric piano pad", level = "rare", prob = 0.12, role = "Warm sustained chords or a lead line (Hammond, Rhodes).", recipe = "Sampled Hammond with a slow rotary or a Rhodes with light tremolo, velocity 40-70, no overdrive.", notes = "This is the lounge direction (an organ lead record from 1966 was a major seller). Using it moves the song toward the lounge neighbour." },
+  { part = "tenor sax / trombone / vibes colours", level = "rare", prob = 0.15, role = "One answering phrase or solo; a soft trombone section in the bridge.", recipe = "see [melody].sounds; trombones (two) with bucket mute or soft attack.", notes = "Jazz-oriented versions: saxophone solo is the best-known; trombones appear on a 1967 album." },
+  { part = "room tone, finger and string noise, breath", level = "common", prob = 0.4, role = "Closeness and realism.", recipe = "Low-level noise bed (-60 dB), finger slides, soft thumb thumps, a breath before a vocal phrase; no vinyl crackle unless the song asks for old-record sound.", notes = "Guitar is close-miked; the voice is close and quiet. Production details of the original records are not described in sources I could read (unknown)." }
+]
+
+# Guitar rhythm grids for the nylon guitar. steps = 32 (two 4/4 bars), 16 steps per bar.
+# thumb = bass notes on strings 6/5/4. fingers = chord notes on strings 4-1 together.
+[[layers.guitar_patterns]]
+name = "basic two-pulse batida (Wikipedia/lesson reading)"
+weight = 0.4
+steps = 32
+thumb = "x.......x.......x.......x......."
+fingers = "x...x.....x.....x...x.....x....."
+notes = "Thumb on beats 1 and 3 (the 2/4 'beats 1 and 2'), fingers on 1, 2 and the 'and' of 3 each bar. This is the 4/4 version of Wikipedia's one-bar pattern (thumb on beats 1 and 2, fingers on the two eighths of beat 1 and the second sixteenth of beat 2 in the 2/4 count). Lessons give the same shape as the finger pattern 'p - i - p - m'. Two-bar patterns syncopate into the second bar, so vary bar 2 with a pushed hit (see next two)."
+
+[[layers.guitar_patterns]]
+name = "clave-shaped two-bar batida"
+weight = 0.35
+steps = 32
+thumb = "x.......x.......x.......x......."
+fingers = "x.....x.....x.......x.....x....."
+notes = "Fingers follow the 3-2 clave accents from a rhythm guide (beat 1, 'and' of 2, beat 4, then beat 2 and 'and' of 3); thumb stays on the root/fifth pulse. The 'conflictless contradiction': bass regular, chords irregular (Walter Garcia, as summarised in secondary sources). Rotate to the 2-3 side for variety."
+
+[[layers.guitar_patterns]]
+name = "anticipation batida"
+weight = 0.15
+steps = 32
+thumb = "x.......x.......x.......x......."
+fingers = "x.........x....xx.........x....x"
+notes = "Adds an anticipation: the chord for the next bar lands on the 'a' of 4 (step 15 and 31), ahead of the downbeat. A rhythm guide describes chords landing on 'the a of 4'. The chord on 'and' of 3 remains. Medium confidence on exact weights."
+
+[[layers.guitar_patterns]]
+name = "surdo-thumb batida"
+weight = 0.1
+steps = 32
+thumb = "x.....x.x.....x.x.....x.x.....x."
+fingers = "..x...x.....x.....x...x.....x..."
+notes = "The thumb plays the dotted-quarter/eighth surdo rhythm (the same as the bass and the kick), fingers on the offbeats. This is the research author's reading of 'thumb stylises the surdo', not a transcription; low-medium confidence. Use for livelier, samba-leaning songs."
+
+[arrangement]
+shared_with_parent = false
+# Real recordings: Brazilian LP tracks are short (the debut LP's tracks run from 1:16 to about 2:20); jazz-bossa records run 4-6 minutes.
+song_length_s = { min = 75, max = 330, common = 150 }
+sections = [
+  { name = "intro", bars = { min = 2, max = 8, common = 4 }, energy = 2, what_plays = "Solo guitar batida stating the groove and the first chords; or guitar plus piano; or hat/brush only for one bar. A 1-2 bar vamp. The lead is not yet in." },
+  { name = "A (first)", bars = { min = 8, max = 16, common = 8 }, energy = 3, what_plays = "Voice (or flute/sax) and guitar; bass in from bar 1 or bar 3; hat or brushes and rim click enter with the vocal." },
+  { name = "A (repeat)", bars = { min = 8, max = 16, common = 8 }, energy = 3, what_plays = "Same tune; the ride or open hat, a soft piano comp or flute answer is added; the harmony may be reharmonised (tritone subs)." },
+  { name = "B / bridge", bars = { min = 8, max = 16, common = 8 }, energy = 4, what_plays = "New key centre, chords from ii-bVII or IV-bVII or a ii-V ladder; strings or flute enter; the highest note and the loudest point of the song." },
+  { name = "A (return) / solo chorus", bars = { min = 8, max = 32, common = 8 }, energy = 3, what_plays = "Last A with full group, or an instrumental chorus (flute, sax, piano or guitar) over the same changes before the last A." },
+  { name = "outro / tag", bars = { min = 2, max = 8, common = 4 }, energy = 2, what_plays = "Thins to guitar and voice; a repeated ii-V or I-IV tag; ends on a held Imaj7(9) or 6/9; sometimes a fade. Ritardando in the last bar is common on live recordings." }
+]
+orders = [
+  { order = "intro - A - A - B - A - outro", weight = 0.35 },
+  { order = "intro - A - B - A - solo chorus - A - outro", weight = 0.25 },
+  { order = "intro - A - A - B - A - tag (guitar and voice only, no drums, bass joins on the second A)", weight = 0.2 },
+  { order = "intro - instrumental head - piano or sax solo - head out - tag", weight = 0.15 },
+  { order = "intro - A (16 bars) - A' with strings (16 bars) - outro (through-composed 16-bar tune)", weight = 0.05 }
+]
+transitions = "Soft and non-dramatic. Drop one layer (the kick or the clave) for a bar before a section, add one (ride, strings) on the first beat of the next. A section change is often marked only by a new key centre, a held chord, or the guitar leaving the batida for a plain strum for one bar. No risers, no impacts, no cymbal crashes, no filtered sweeps. A quiet cymbal swell or ride bell on beat 1 of a bridge is the biggest gesture."
+entries_and_exits = "The guitar comes first and leaves last. Order of entry is usually guitar, then bass (bar 1 or 3 of the first A), then hat/brush and rim click with the lead, then percussion (shaker), then piano or flute (second A), then strings (bridge or last A). Parts exit in reverse, or all but the guitar stop on the tag's last bar. The lead rests while the next phrase enters: a one-bar answer from flute or piano fills the gap."
+short_form_30s = """30 seconds is about 12 to 16 bars at 100-130 bpm (bars = 30 x bpm / 240; 100 bpm = 12.5, 116 = 14.5, 120 = 15, 128 = 16). Do not squeeze a 32-bar AABA tune in. Keep the identity (the batida from the first bar, extended chords from the first beat, quiet dynamics, a ii-V turn, a held final chord) and cut the form to intro + one A + a short turn + tag.
+Plan A (weight 0.45), 15 bars at 120 bpm: bars 1-2 intro, guitar alone with the batida on the first chord and its extension (the ear needs to hear the key and the pulse in 4 s); bars 3-10 one 8-bar A with the lead, bass from bar 1 of A (or bar 3), brush/hat and rim click from bar 1 of A; bars 11-14 a 4-bar turn that leaves the home key (ii-V ladder, or ii-bVII, or a tritone-sub fall) with the strings or flute entering; bar 15 the last chord (Imaj7(9) or 6/9), guitar rolls it softly, all stop except a reverb tail, no fade.
+Plan B (weight 0.3): cold open, no intro. Guitar and lead from bar 1 (the batida and the tune begin together), bass at bar 3, drums at bar 5. 8-bar A, 4-bar turnaround (ii-V, tritone sub, chromatic bass), 2-3 bar tag with a ritardando of 5-10% in the last 2 bars. Fits 12-14 bars at 100-110 bpm, or 15 at 120.
+Plan C (weight 0.25): quieter, solo guitar plus voice only. 4-bar intro vamp on 2 chords, 8 bars of tune, 2-bar tag, bass or brush on the last 4 bars only. Use at 80-100 bpm (10-12 bars).
+Peak: energy about 4-5 of 10 at 60-75% of the song (bars 9-13), when the strings or the flute answer joins. No drop, no build, no climax; a rise of 3-5 dB in total level at most. First 3 seconds: the guitar plays; the first lead note is not later than 5-8 s. End: land on the tonic chord on bar 15 downbeat (not later than 28 s) and let it ring into the reverb tail to 30 s; or end on an unresolved chord (a bII or a minor-6 on bVI) held for a bar. Avoid a fade; avoid a loud last chord. Keep the number of layers to 4-6 maximum in a 30-second song, and keep the lead's register from the previous song different (voice vs flute vs sax)."""
+
+[mix]
+shared_with_parent = false
+loudness_lufs = { min = -23, max = -13, common = -16 }   # min -23 from [measured] (a mono recording)
+balance = "Mid-forward and warm. The guitar and voice live in 200 Hz - 5 kHz; presence 3-6 kHz is for the vocal and the guitar's finger noise; the bass is round (80-200 Hz, little below 60 Hz); highs are gentle (a shelf down above 10-12 kHz for an old-record feel is common, the opposite of a bright modern mix). Brushes and hat sit lowest. Source numbers (one producer guide): guitar high-pass 80 Hz, cut 400-600 Hz, lift 5-8 kHz; bass low-pass 300 Hz (as a reduction filter), lift 100 Hz, cut 200-250 Hz; drums high-pass 200 Hz; voice high-pass 100 Hz, dip 300 Hz, lift 3-5 kHz; piano high-pass 120 Hz; strings/flute high-pass 200 Hz with air at 8-12 kHz."
+space = "Close, small, dry-ish. Guitar in a small room or plate (RT60 about 0.8-1.2 s), voice in a plate or chamber with 15-30 ms pre-delay, drums in a room (1.5-2.5 s per the guide) at low level, strings and flute in a large hall (2-3 s) pushed back. Narrow to moderate width: the guitar close to the centre or slightly to one side, bass centre, brushes slightly off-centre. Original 1960s releases were mono or narrow stereo (the 50th-anniversary edition of the famous Getz/Gilberto record has both mono and stereo mixes); their panning is unknown to me."
+dynamics = "Light and natural. 2:1 compression on the guitar, 3:1 on the bass and 3-4:1 on the voice, with slow-ish release; no sidechain pumping, no heavy limiting (mix-bus compression 2:1 maximum, master -16 to -14 LUFS, true peak -1 dBTP in the producer guide). Wide dynamic range kept: voice and guitar are very quiet, the peak of the song is only a few dB above the intro."
+character = "Warm, intimate, acoustic, slightly rolled-off. Tape or tube saturation mild at most. Clean. Room tone and finger noise are kept. No bitcrush, no lo-fi vinyl unless the song asks for an old-record look. The ambience of a small studio or a church is the right setting (the 1962 jazz-bossa album was recorded in a church for its acoustics)."
+
+[rules]
+list = [
+  { rule = "The groove is a steady pulse in the bass (thumb, bass or kick on beats 1 and 3, or the dotted-quarter/eighth shape) against syncopated upper parts (fingers, rim click) on a two-bar cycle", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Eighths are straight (no swing, no shuffle)", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "No loud backbeat: no snare on 2 and 4 as a loud hit, no crash cymbals, no kick on every beat", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Dynamics stay soft: mezzo piano at most for the whole song; the voice is close and quiet", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+  { rule = "Chords are sevenths, sixths or extended chords (maj7, m7, 7(9/13), m6, 6/9); plain triads are not used", level = "required", prob = 0.95, breakable = false, break_ideas = [] },
+  { rule = "The tonic chord is not hammered: it appears rarely, is reached late or implied (iii7 for I, deceptive resolution)", level = "common", prob = 0.6, breakable = true, break_ideas = ["a static tonic vamp on Imaj7(9) for 4 bars", "start on the tonic and stay for the whole A", "land on I at the end of every phrase"] },
+  { rule = "At least one ii-V (major or minor) per phrase, and the bridge leaves the home key", level = "common", prob = 0.85, breakable = true, break_ideas = ["a modal vamp with no ii-V", "a bridge that stays in the key but changes the bass", "one long dominant pedal"] },
+  { rule = "A tritone substitute or a chromatic bass fall appears at least once", level = "common", prob = 0.55, breakable = true, break_ideas = ["all-diatonic song", "only chromatic rise, not fall", "the substitute on the first chord"] },
+  { rule = "A borrowed minor chord (iv, bVII, bVI, bIII) colours a major-key song", level = "common", prob = 0.5, breakable = true, break_ideas = ["pure diatonic major", "borrow from the lydian side (#IV, II7) instead"] },
+  { rule = "The bass plays root and fifth in a two-feel or the dotted-quarter/eighth shape; no walking bass", level = "common", prob = 0.85, breakable = true, break_ideas = ["a melodic obbligato bass with long notes", "a pedal tone for 4 bars", "bass only on beat 1"] },
+  { rule = "The drums use a rim-click clave, soft hat eighths and a small kick, or brushes", level = "common", prob = 0.8, breakable = true, break_ideas = ["hat-only drummer", "no drums at all", "ride and foot hat only", "brushes on a cardboard box (sound effect, still soft)"] },
+  { rule = "The guitar is nylon-string, played with fingers: thumb on the bass, fingers on syncopated chords", level = "common", prob = 0.9, breakable = true, break_ideas = ["piano takes the batida", "vibraphone or marimba plays the finger pattern", "two guitars: one thumb, one fingers"] },
+  { rule = "The vocal is soft, close, with little vibrato, sung slightly behind the guitar", level = "common", prob = 0.6, breakable = true, break_ideas = ["instrumental flute lead", "the vocal sits exactly on the guitar", "a whispered doubled vocal"] },
+  { rule = "The melody rests on repeated notes and chord extensions (9, 13, #11), in a narrow range", level = "common", prob = 0.6, breakable = true, break_ideas = ["a wide-leap melody", "a melody built on chord roots", "a melody that only moves in whole tones"] },
+  { rule = "Form is 8-bar A sections in AABA or ABA, 16 or 32 bars", level = "common", prob = 0.65, breakable = true, break_ideas = ["through-composed 12 bars", "3+2+2+1 bar phrase groups", "two A's and a long coda"] },
+  { rule = "The song ends on a held, soft major-7th/6-9 chord or a thin tag; no fade as the default", level = "common", prob = 0.6, breakable = true, break_ideas = ["fade", "end on an unresolved chord", "end on a single guitar harmonic"] },
+  { rule = "Strings and organ pads are added only at the bridge or last A", level = "rare", prob = 0.3, breakable = true, break_ideas = ["strings from bar 1", "no strings at all"] },
+  { rule = "6/8 or 3/4 bossa", level = "rare", prob = 0.03, breakable = true, break_ideas = [] }
+]
+
+[creativity]
+blends = [
+  { with = "samba_jazz", what_to_take = "faster tempo 130-150, ride cymbal on the cycle, a sax or piano solo, drums more active", notes = "Samba jazz is the louder, busier neighbour; keep the batida but allow the drummer more freedom." },
+  { with = "cool_jazz", what_to_take = "lush four-note chords, pianoless or vibes-led trio, light ballad tempo, soft sax tone", notes = "Keep straight eighths and the clave cycle, or the blend turns into a swung ballad." },
+  { with = "lounge", what_to_take = "vibraphone or organ lead, string sweetening, wordless chorus", notes = "Simplify the harmony only slightly, or it sounds like muzak." },
+  { with = "latin_jazz", what_to_take = "congas and bells at very low level, a montuno-like piano figure in the bridge, a brass hit", notes = "Keep the drum set in brushes." },
+  { with = "mpb", what_to_take = "electric bass and drums with a modern sound, longer modal sections, a different vocal timbre", notes = "Post-1960s Brazilian pop; harmony stays complex." },
+  { with = "samba", what_to_take = "full batucada sounds (surdo, tamborim, pandeiro) in the last A, a faster section", notes = "Going all the way is samba, so keep the guitar at the centre." }
+]
+sameness_traps = [
+  "Always Imaj7 - vi7 - ii7 - V7 in C or F major at about 120 bpm with Cmaj7 - Am7 - Dm7 - G7 spelled the same way.",
+  "The same guitar pattern for every bar and every song; no pushed hits, no thumb variation, no rests.",
+  "The same trio every time (nylon guitar, upright bass, rim click) with no change of layer between sections.",
+  "A breathy female voice or a flute in thirds above the same register every time.",
+  "A tritone sub on the last ii-V every time (the 'Ipanema' sound) and a descent to the tonic in bar 8 every time.",
+  "Strings entering at the bridge every time, always as a pad of sustained thirds.",
+  "A fade-out or a cocktail-bar 'maj7' ending every time.",
+  "Rim-click clave in every song at the same 3-2 orientation.",
+  "The melody always starts on beat 1 of bar 1 and hovers around the third and fifth of the scale.",
+  "A model's default 'bossa' prompt: warm, soft, nostalgic, with the same four ingredients and no surprise."
+]
+fresh_moves = [
+  "Reharmonise a repeated melody note: keep the melody the same and move the chords under it by tritone subs, bIII/bVI colours or a slash-chord chromatic bass.",
+  "Start with the guitar alone for 4 bars and bring the bass in only for the bridge.",
+  "Use a different first instrument: vibraphone, marimba or harp takes the finger pattern; the guitar plays only thumb notes.",
+  "Move the bridge to a distant key (a minor third or a tritone) and return through a ii-V that only lands on the last beat.",
+  "Use an irregular phrase group (3+2+2+1 bars) so the form does not sit on a square 8.",
+  "Play the clave on the 2-3 side, or leave the rim click out and use a brush on beats 2 and 4 only.",
+  "Make the bass melodic: long notes, an obbligato line a tenth below the melody.",
+  "Hat-only drummer (telecoteco accents) or no drums; the shaker carries the groove.",
+  "Add a dominant-pedal tag: 4 bars on V7sus4 before the last Imaj7.",
+  "Use a minor-key bossa in dorian with a long modal vamp and one ii-V to the relative major.",
+  "End on an unresolved chord (bII7 or m6) and let the guitar ring out alone.",
+  "Change the lead timbre: a muted trumpet, a bass flute, an accordion or a cello for the tune."
+]
+
+[measured]
+# Numbers from real tracks, measured with tools/measure.js. See README "Measured tracks" for
+# how far to trust each one. Generated by tools/summarize_measurements.py; notes are by hand.
+tracks = [
+  { file = "getz_gilberto_girl_from_ipanema.json", artist = "Stan Getz & João Gilberto", track = "The Girl from Ipanema", bpm = 86.98, feel = "no clear backbeat", key_guess = "Ab major", seconds_measured = 300.5 },
+  { file = "jobim_wave.json", artist = "Antônio Carlos Jobim", track = "Wave", bpm = 115.7, feel = "no clear backbeat", key_guess = "G minor", seconds_measured = 171.8 },
+  { file = "luiz_bonfa_manha_de_carnaval.json", artist = "Luiz Bonfá", track = "Manhã de Carnaval", bpm = 116.95, feel = "no clear backbeat", key_guess = "F major", seconds_measured = 145.9 },
+]
+bpm = { min = 87.0, max = 117.0, median = 115.7 }
+bpm_other_readings = [[128, 134, 140.5], [74, 100.5, 140.5], [108, 100.5, 140.5]]  # half, double or other metres
+swing_16ths = ["unclear", "unclear", "unclear"]
+swing_8ths = ["unclear", "unclear", "unclear"]
+short_term_range_lu = { min = 5.8, max = 8.2, median = 7 }
+peak_to_loudness_db = { min = 13.1, max = 20, median = 16.2 }
+integrated_lufs = { min = -22.5, max = -16.2, median = -18 }  # of the upload, within about 1 dB
+band_sub_percent = { min = 0.5, max = 4.3, median = 3.5 }
+band_low_percent = { min = 51.7, max = 59.2, median = 51.7 }
+band_mid_percent = { min = 39.2, max = 43.3, median = 42 }
+band_presence_percent = { min = 0.4, max = 1.8, median = 0.9 }
+band_air_percent = { min = 0.2, max = 1, median = 0.3 }
+centroid_hz = { min = 279, max = 352, median = 311 }
+stereo_correlation = { min = 0.56, max = 1, median = 0.66 }
+side_to_mid_low_db = { min = -37.1, max = -3.2, median = -8.5 }
+side_to_mid_mid_db = { min = -36, max = -5.1, median = -5.1 }
+side_to_mid_presence_db = { min = -35.4, max = -6.1, median = -9.5 }
+kick_grid_16 = ["................", "................", "g..............."]  # x = most bars, g = some bars
+snare_grid_16 = ["................", "g...g...g...g...", ".g..g...g...g..."]  # x = most bars, g = some bars
+hat_grid_16 = ["................", ".g..............", "................"]  # x = most bars, g = some bars
+sections_changes = [[{ bar = 28, db = -3 }, { bar = 54, db = 4.5 }, { bar = 60, db = 3 }, { bar = 68, db = 3 }, { bar = 79, db = -3.2 }, { bar = 83, db = -3.2 }, { bar = 92, db = 5.5 }], [{ bar = 47, db = -3 }, { bar = 71, db = -3.5 }, { bar = 75, db = -10 }, { bar = 79, db = -27.7 }], [{ bar = 20, db = 3.5 }, { bar = 24, db = -4.7 }, { bar = 43, db = 3.8 }, { bar = 47, db = -6 }, { bar = 61, db = 3.5 }, { bar = 65, db = -4.7 }]]
+drop_bars = [[], [], []]
+bass_40_250hz_centroid_p50_hz = { min = 132, max = 155, median = 152 }
+bass_40_250hz_centroid_p10_p90_hz = [[102, 213], [101, 187], [108, 209]]
+bass_40_250hz_timbre_change = { min = 0.022, max = 0.025, median = 0.023 }
+bass_40_250hz_brightness_level_corr = { min = -0.36, max = 0.13, median = -0.04 }  # near 1 = plain filter sweep
+bass_40_250hz_top_modulation_rates = [["1/2T", "1/2"], ["1/2", "1/2T"], ["1/2", "1/2T"]]
+mids_250_3000hz_centroid_p50_hz = { min = 456, max = 531, median = 492 }
+mids_250_3000hz_centroid_p10_p90_hz = [[386, 875], [374, 581], [375, 763]]
+mids_250_3000hz_timbre_change = { min = 0.027, max = 0.028, median = 0.027 }
+mids_250_3000hz_brightness_level_corr = { min = -0.24, max = 0.02, median = -0.17 }  # near 1 = plain filter sweep
+mids_250_3000hz_top_modulation_rates = [["1/2", "1/2T"], ["1/2", "1/2T"], ["1/4", "1/2"]]
+notes = """
+Agrees with the research:
+- Tempo: Wave 116 and Manhã de Carnaval 117 BPM, at the [tempo] common value of 116. The Girl
+  from Ipanema reads 88 with 128 almost as strong (0.99); both are inside 70-150.
+- Very little sub (0.5-4.3 %): the bass is round and sits above 60 Hz, as [mix] says.
+- Soft, rolled-off top: presence under 2 %, air under 1 %.
+- Dynamic and gentle: peak-to-loudness 13-20 dB, short-term range 5.8-8.2 LU, no drops, section
+  changes of 3-6 dB. Matches "the peak is only a few dB above the intro".
+- Bass and mids move most at 1/2 and 1/2T notes, which fits "felt in two".
+
+Differs or can't be checked:
+- Loudness: -22.5 to -16.2 LUFS. Manhã de Carnaval (a mono recording) reads -22.5, under the
+  [mix] min of -19. Min moved to -23 for an old-record sound; -16 stays the common value.
+- Width varies by era: Manhã de Carnaval is mono (correlation 1.0). Getz/Gilberto (1964) is wide,
+  with instruments panned hard (sub side level equal to mid), wider than "narrow to moderate".
+- Drum grids are empty or flat: brushes and guitar give no clear kick, snare or hat onsets.
+  The batida and clave patterns in [drums] can't be checked this way. Swing unclear on all three.
+"""
+
+[references]
+# For listening study only. Never copy from them.
+listen = [
+  { artist = "Elizeth Cardoso (guitar: João Gilberto)", track = "Chega de Saudade", year = 1958, listen_for = "Where the guitar beat first appears on record: the thumb's steady pulse against the syncopated chords, behind a classical-style voice." },
+  { artist = "João Gilberto", track = "Chega de Saudade", year = 1959, listen_for = "The voice and guitar alone as the model: spoken-sung vocal, the guitar's attack a little ahead of the voice, very quiet dynamics, a short track." },
+  { artist = "João Gilberto", track = "Bim Bom", year = 1959, listen_for = "A bare two-chord-feeling tune with the beat on view; how little the voice moves and how steady the thumb is." },
+  { artist = "Stan Getz and João Gilberto", track = "The Girl from Ipanema", year = 1964, listen_for = "Piano, upright bass and a brush/hat drummer under the guitar; vocal in Portuguese then English; a long saxophone chorus; the bridge that does not resolve home; the tritone-sub fall in the A." },
+  { artist = "Stan Getz and João Gilberto", track = "Corcovado", year = 1964, listen_for = "A borrowed minor iv and backdoor move with an ambiguous start; soft piano shells; a slow, intimate pulse." },
+  { artist = "Antonio Carlos Jobim", track = "Wave", year = 1967, listen_for = "Orchestrated bossa: string section arranged for the album, flute and trombones, piano bridge into strings; chord movement with secondary dominants; very little improvisation." },
+  { artist = "Stan Getz and Charlie Byrd", track = "Desafinado", year = 1962, listen_for = "Jazz samba contrast: two guitars and a jazz rhythm section in a church room, with a swinging saxophone over the batida; compare with the Brazilian originals." },
+  { artist = "Walter Wanderley", track = "Summer Samba (So Nice)", year = 1966, listen_for = "The lounge direction: organ lead, simpler harmony and a bouncier rhythm. Hear what the neighbour does differently." },
+  { artist = "Sergio Mendes and Brasil '66", track = "Mas Que Nada", year = 1966, listen_for = "Pop bossa: two female voices singing mostly in unison, a piano riff, and a punchier samba beat." },
+  { artist = "João Gilberto", track = "João Voz e Violão (album)", year = 2000, listen_for = "Solo voice and guitar: the push-pull between the voice (late) and the thumb/finger pattern, in an almost empty room." },
+  { artist = "Frank Sinatra and Antonio Carlos Jobim", track = "Dindi", year = 1967, listen_for = "A minor-key borrowed iv-I cadence, and a sixth-chord substitution for the dominant; a big singer made quiet." }
+]
+
+[sources]
+list = [
+  { title = "Bossa nova (Wikipedia)", url = "https://en.wikipedia.org/wiki/Bossa_nova", used_for = "origin, instrumentation, the thumb and finger split, the samba-percussion reading, no-swing statement, vocal change" },
+  { title = "Bossa Nova Chord Progressions (Learn Jazz Standards)", url = "https://www.learnjazzstandards.com/blog/bossa-nova-chord-progressions/", used_for = "chord types (6/9, m9, 7#11), dominant II, tritone sub, backdoor, minor-6 for dominant, chromatic bass, voicing intervals, guitar omissions" },
+  { title = "Harmonic Analysis of a Brazilian tune (Berklee)", url = "https://berklee.edu/node/2385661", used_for = "chord types, substitutions, rare tonic, deceptive resolutions, chromatic bass, modal interchange, irregular phrase groups" },
+  { title = "Getz/Gilberto (Wikipedia)", url = "https://en.wikipedia.org/wiki/Getz/Gilberto", used_for = "recording facts: A&R Studios, engineer Phil Ramone, producer Creed Taylor, rhythm section, quiet vocal, minimal piano, track lengths" },
+  { title = "The Girl from Ipanema (Wikipedia)", url = "https://en.wikipedia.org/wiki/The_Girl_from_Ipanema", used_for = "keys of the best-known tune (G, Db, F), single edit length" },
+  { title = "Chega de Saudade (album, Wikipedia)", url = "https://en.wikipedia.org/wiki/Chega_de_Saudade_(album)", used_for = "track lengths 1:16 to 2:21, release, reception" },
+  { title = "Jazz Samba (Wikipedia)", url = "https://en.wikipedia.org/wiki/Jazz_Samba", used_for = "church recording, personnel, genre labels 'bossa nova, samba-jazz'" },
+  { title = "How Stan Getz and Jazz Samba conquered the world (uDiscoverMusic)", url = "https://www.udiscovermusic.com/stories/jazz-samba/", used_for = "context for jazz samba vs Brazilian bossa; thin" },
+  { title = "Cool jazz (Wikipedia)", url = "https://en.wikipedia.org/wiki/Cool_jazz", used_for = "contrast: tempo, swing, arrangement, instrumentation" },
+  { title = "Samba (Wikipedia)", url = "https://en.wikipedia.org/wiki/Samba", used_for = "parent: 2/4, batucada, percussion, vocal style" },
+  { title = "10 Bossa Nova Drum Beats and Patterns (Drum Helper)", url = "https://drumhelper.com/?p=14819", used_for = "kick pairs, hat eighths, cross-stick 3-2 clave, open hat, ride version, tips on light touch" },
+  { title = "Bossa nova rhythm (Soundbrenner)", url = "https://www.soundbrenner.com/blogs/articles/bossa-nova-rhythm", used_for = "two-bar accent map, 'a of 4' anticipation, tempo 100-160, 2/4 vs 4/4, thumb root-fifth" },
+  { title = "How to make bossa nova music (BeatKey)", url = "https://beatkey.pages.dev/how-to-make-bossa-nova-music", used_for = "bpm ranges, keys, structure, instrumentation, velocity and humanize numbers, mix EQ/reverb numbers (single, pop-producer-style source; low authority)" },
+  { title = "Bossa Nova Bass Lines - A Beginners Guide (Talking Bass)", url = "https://www.talkingbass.net/bossa-nova-bass-lines-beginners/", used_for = "two-feel root-fifth, dotted quarter + eighth bass, fifth above or below, root only for half-bar chords" },
+  { title = "Bossa nova chord and rhythm guide (Toca Aquela, in Portuguese)", url = "https://tocaaquela.com/blog/acordes-bossa-nova-progressoes-classicas", used_for = "progression list in chord names, thumb on 1 and 3 with P-i-P-m, common-tone and chromatic-bass tips, tempo" },
+  { title = "João Gilberto and the nylon guitar (Siccas Guitars)", url = "https://www.siccasguitars.com/blogs/stories/joao-gilberto-classical-nylon-guitar", used_for = "nylon guitar, soft playing, voice slightly ahead/behind the beat (note: this page says Van Gelder engineered Getz/Gilberto, which conflicts with Wikipedia)" },
+  { title = "Transcription: Milton Banana - Doralice (That Drum Blog)", url = "https://thatdrumblog.blogspot.com/2020/07/transcription-milton-banana-doralice.html", used_for = "hi-hat-only drummer, telecoteco accents, variation habits" },
+  { title = "A page of Brazilian rhythms (Cruise Ship Drummer)", url = "https://cruiseshipdrummer.com/?p=3383", used_for = "rim clicks emulate tamborim; vary articulation (notation was an image, not readable)" },
+  { title = "Bim Bom (Música Brasileira review of Walter Garcia's book)", url = "https://musicabrasileira.org/bim-bom/", used_for = "regular bass against non-regular chords; first appearance of the beat on the 1958 Cardoso record" },
+  { title = "How bossa nova was born from samba music (Splice)", url = "https://splice.com/sounds/packs/soul-surplus/elevador-brazilian-bossa-nova/story", used_for = "thumb as surdo and fingers as tamborim; Castro's view that the beat is a simplified samba-school beat" },
+  { title = "Antonio Carlos Jobim: Wave (All About Jazz)", url = "https://www.allaboutjazz.com/antonio-carlos-jobim-wave-antonio-carlos-jobim-by-chris-may", used_for = "Ogerman strings (about 17 players), flute and trombones, short tracks (search result snippet; not fetched)" },
+  { title = "Jazz.com encyclopedia entry on João Gilberto", url = "https://jazz.com/encyclopedia/gilberto-joo-prado-pereira-de-oliveira", used_for = "voice ahead or behind the beat against the guitar (search snippet only)" },
+  { title = "Miami Herald obituary of João Gilberto (via PressReader)", url = "https://www.pressreader.com/usa/miami-herald/20190711/281904479745882", used_for = "push-pull between voice and guitar (search snippet only)" },
+  { title = "On Rhythmic Pattern Extraction in Bossa Nova Music (ISMIR 2008)", url = "https://ir.webis.de/anthology/2008.ismir_conference-2008.102/", used_for = "existence of a catalogue of 21 guitar patterns; the paper PDF could not be read, so no patterns taken (search snippet only)" },
+  { title = "Bossa nova piano lessons (Pianogroove, Jovino Santos Neto)", url = "https://www.pianogroove.com/live-seminars/bossa-vocal-accompaniment", used_for = "rootless right-hand voicings, root or shell left hand (search snippets only)" },
+  { title = "Bossa nova guitar chords (Bossanova-Gitarre)", url = "https://bossanova-gitarre.de/?p=21098", used_for = "four-note chords with 9/11/13 extensions; Dm7(9), Cmaj7(9), G7(13) (search snippet only)" },
+  { title = "Sergio Mendes and Brasil '66 (search results)", url = "https://en.wikipedia.com/wiki/Brasil_66", used_for = "pop-bossa vocals in unison, easy listening label (search snippets only; some results were unreliable)" }
+]
+confidence = "Solid (several sources agree): the thumb-and-fingers split and its samba origin, the 3-2 clave cycle, the kick pairs and straight hat eighths, the cross-stick, nylon guitar, soft dynamics, straight eighths, extended chords, tritone subs, the dominant II, backdoor cadence, chromatic bass lines, borrowed minor chords. Thin or disagreeing: (1) Bass: only one lesson page gives patterns (root-fifth, dotted quarter + eighth); the pitch choices and the two-bar anticipation shape are the author's reading. (2) Brushes: the brush sweep and its right-hand figure are described only in words; the Banana hi-hat pattern's accent grid was in images I could not read; the hat-only telecoteco row keeps only the two features the page states in text. (3) Mix and sound: reverb times, EQ and loudness come from one pop-producer guide (BeatKey); I found no source on the original microphone setup, panning or room for the classic records; one source credits Rudy Van Gelder as engineer of the best-known record while Wikipedia credits Phil Ramone at A&R Studios (Wikipedia taken). (4) Tempo: ranges disagree (60-90 ballad up to 160 jazz samba); no measured per-song BPM. (5) Voice-guitar offset: sources agree in words (voice late, guitar early) but none gives milliseconds, and the best source (Walter Garcia's Bim Bom book, in Portuguese) could not be read; the ISMIR pattern paper could not be read. (6) Where jazz samba ends and bossa begins is only discussed in a sentence or two in the sources found; the sets_apart line against samba jazz is the author's synthesis. (7) Batida grids: thumb on 1 and 3 (4/4 count) vs 'beats 1 and 2' (2/4 count) is a counting difference, not a disagreement. Finger placement differs among sources (Wikipedia pattern vs the clave map); both are given. The progression weights are judgement, not counts of a corpus."

@@ -1,0 +1,216 @@
+{
+ "subgenre": "cinematic_orchestral",
+ "artist": "Hans Zimmer",
+ "track": "Time (Inception)",
+ "youtube_channel": "WaterTower Music",
+ "url": "https://www.youtube.com/watch?v=c56t7upa8Bk",
+ "measured": "2026-11-05T21:09:57.692Z",
+ "seconds": 272.6,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -12.1,
+  "short_term_range_lu": 20.6,
+  "short_term_max_lufs": -6.2,
+  "momentary_max_lu_over_integrated": 6.3,
+  "sample_peak_dbfs": 0.5,
+  "peak_to_loudness_db": 12.5
+ },
+ "bands_percent": {
+  "sub": 34.2,
+  "low": 38.1,
+  "mid": 26.3,
+  "presence": 1.2,
+  "air": 0.2
+ },
+ "centroid_hz": 176,
+ "key": [
+  {
+   "key": "F# major",
+   "r": 0.46
+  },
+  {
+   "key": "E major",
+   "r": 0.43
+  },
+  {
+   "key": "F# minor",
+   "r": 0.42
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.062,
+  "C#": 0.088,
+  "D": 0.04,
+  "Eb": 0.055,
+  "E": 0.101,
+  "F": 0.036,
+  "F#": 0.138,
+  "G": 0.097,
+  "Ab": 0.131,
+  "A": 0.087,
+  "Bb": 0.095,
+  "B": 0.07
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -7.8,
+  "low": -3.4,
+  "mid": -0.4,
+  "presence": -1.1,
+  "air": -1
+ },
+ "stereo_correlation": 0.5,
+ "tempo": {
+  "bpm": 116.13,
+  "candidates": [
+   {
+    "bpm": 117,
+    "score": 1
+   },
+   {
+    "bpm": 100.5,
+    "score": 0.95
+   },
+   {
+    "bpm": 140.5,
+    "score": 0.94
+   },
+   {
+    "bpm": 128,
+    "score": 0.89
+   }
+  ]
+ },
+ "grid": {
+  "bars": 131,
+  "first_bar_s": 0.93,
+  "mean_bpm_from_beats": 116.85,
+  "feel": "no clear backbeat"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 74,
+   "as_grid_16": ".......g........",
+   "hit_odds_16": [0.22, 0.19, 0.16, 0.14, 0.22, 0.2, 0.18, 0.3, 0.2, 0.18, 0.16, 0.18, 0.23, 0.19, 0.2, 0.14]
+  },
+  "snare": {
+   "bars_playing": 78,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.23, 0.23, 0.09, 0.15, 0.23, 0.18, 0.1, 0.14, 0.24, 0.13, 0.08, 0.13, 0.18, 0.09, 0.17, 0.12]
+  },
+  "hat": {
+   "bars_playing": 48,
+   "as_grid_16": "....g...g.......",
+   "hit_odds_16": [0.19, 0.21, 0.21, 0.1, 0.31, 0.27, 0.15, 0.1, 0.31, 0.15, 0.19, 0.25, 0.23, 0.25, 0.1, 0.17]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 540,
+  "off_16ths_spread": 0.33,
+  "off_8ths_used": 345,
+  "off_8ths_spread": 0.49
+ },
+ "energy_per_bar_db": [-24, -23, -18, -20, -23, -20, -22, -22, -21, -19, -19, -21, -19, -18, -13, -15, -12, -14, -14, -15, -12, -14, -15, -13, -14, -14, -17, -13, -14, -10, -10, -8, -10, -11, -10, -11, -11, -11, -8, -10, -10, -10, -10, -10, -9, -6, -8, -8, -7, -6, -10, -8, -8, -7, -9, -10, -7, -11, -8, -6, -5, -8, -8, -5, -8, -9, -8, -6, -9, -9, -7, -7, -11, -5, -3, -3, -6, -4, -2, -4, -5, -3, -1, -4, -4, -3, -2, -5, -1, -1, -1, -2, -1, 0, -1, -2, 0, 0, -2, -1, 0, -1, -5, -16, -13, -16, -14, -17, -17, -15, -16, -17, -18, -21, -25, -27, -35, -33, -46, -25, -40, -34, -42, -40, -30, -42, -37, -46, -36, -46, -39],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 12,
+    "change_db": 3.8
+   },
+   {
+    "bar": 28,
+    "change_db": 4
+   },
+   {
+    "bar": 73,
+    "change_db": 4.3
+   },
+   {
+    "bar": 100,
+    "change_db": -4.7
+   },
+   {
+    "bar": 104,
+    "change_db": -9.5
+   },
+   {
+    "bar": 111,
+    "change_db": -4
+   },
+   {
+    "bar": 115,
+    "change_db": -15
+   },
+   {
+    "bar": 120,
+    "change_db": -4.2
+   },
+   {
+    "bar": 125,
+    "change_db": -3.7
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 21,
+  "bass": {
+   "centroid_hz": {
+    "p10": 78,
+    "p50": 105,
+    "p90": 144
+   },
+   "timbre_change": 0.025,
+   "flatness": 0.348,
+   "brightness_level_corr": -0.44,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.2
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.19
+    },
+    {
+     "rate": "1/4",
+     "share": 0.14
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.11
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 675,
+    "p50": 816,
+    "p90": 964
+   },
+   "timbre_change": 0.029,
+   "flatness": 0.153,
+   "brightness_level_corr": -0.12,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.18
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.18
+    },
+    {
+     "rate": "1/4",
+     "share": 0.14
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.12
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,192 @@
+{
+ "subgenre": "lofi_hip_hop",
+ "artist": "idealism",
+ "track": "controlla",
+ "youtube_channel": "idealism",
+ "url": "https://www.youtube.com/watch?v=LkhPi6J5Xg0",
+ "measured": "2026-11-05T21:10:12.779Z",
+ "seconds": 106.8,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -11.9,
+  "short_term_range_lu": 13.6,
+  "short_term_max_lufs": -10,
+  "momentary_max_lu_over_integrated": 4,
+  "sample_peak_dbfs": 0.9,
+  "peak_to_loudness_db": 12.8
+ },
+ "bands_percent": {
+  "sub": 10.7,
+  "low": 29,
+  "mid": 57.5,
+  "presence": 2.4,
+  "air": 0.6
+ },
+ "centroid_hz": 414,
+ "key": [
+  {
+   "key": "Bb minor",
+   "r": 0.71
+  },
+  {
+   "key": "F# major",
+   "r": 0.58
+  },
+  {
+   "key": "C# major",
+   "r": 0.49
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.127,
+  "C#": 0.128,
+  "D": 0.029,
+  "Eb": 0.082,
+  "E": 0.072,
+  "F": 0.05,
+  "F#": 0.1,
+  "G": 0.037,
+  "Ab": 0.092,
+  "A": 0.049,
+  "Bb": 0.157,
+  "B": 0.076
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -16,
+  "low": -9.8,
+  "mid": -0.8,
+  "presence": -10.1,
+  "air": -10.4
+ },
+ "stereo_correlation": 0.51,
+ "tempo": {
+  "bpm": 80.9,
+  "candidates": [
+   {
+    "bpm": 81,
+    "score": 1
+   },
+   {
+    "bpm": 162,
+    "score": 0.78
+   },
+   {
+    "bpm": 108,
+    "score": 0.51
+   },
+   {
+    "bpm": 148,
+    "score": 0.46
+   }
+  ]
+ },
+ "grid": {
+  "bars": 35,
+  "first_bar_s": 1.63,
+  "mean_bpm_from_beats": 81,
+  "feel": "backbeat on 2 and 4"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 29,
+   "as_grid_16": "g.......g......g",
+   "hit_odds_16": [0.31, 0.1, 0.17, 0.21, 0.07, 0.1, 0.28, 0.07, 0.34, 0.03, 0.1, 0.24, 0.14, 0.21, 0.14, 0.38]
+  },
+  "snare": {
+   "bars_playing": 28,
+   "as_grid_16": ".g..x.......x...",
+   "hit_odds_16": [0.11, 0.32, 0.14, 0, 0.71, 0, 0.07, 0, 0.18, 0.18, 0.07, 0.04, 0.75, 0, 0.18, 0.11]
+  },
+  "hat": {
+   "bars_playing": 24,
+   "as_grid_16": ".g..g...........",
+   "hit_odds_16": [0.29, 0.42, 0.08, 0.08, 0.33, 0, 0.08, 0.08, 0.29, 0.21, 0.08, 0.04, 0.13, 0, 0.13, 0.17]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 136,
+  "off_16ths_spread": 0.3,
+  "off_8ths_used": 106,
+  "off_8ths_spread": 0.47
+ },
+ "energy_per_bar_db": [-30, -22, -16, -3, -3, -3, -3, -1, -3, -4, -3, -1, -1, -2, -1, -1, -2, -2, -2, 0, -1, -2, -1, 0, -1, -2, -1, -3, -7, -12, -14, -19, -25, -33, -46],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 4,
+    "change_db": 15.3
+   },
+   {
+    "bar": 26,
+    "change_db": -4.7
+   },
+   {
+    "bar": 30,
+    "change_db": -17
+   }
+  ],
+  "drop_bars": [4]
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 24,
+  "bass": {
+   "centroid_hz": {
+    "p10": 72,
+    "p50": 144,
+    "p90": 195
+   },
+   "timbre_change": 0.026,
+   "flatness": 0.279,
+   "brightness_level_corr": -0.62,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.3
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.11
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 437,
+    "p50": 515,
+    "p90": 700
+   },
+   "timbre_change": 0.025,
+   "flatness": 0.045,
+   "brightness_level_corr": 0.3,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.19
+    },
+    {
+     "rate": "1/4",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.15
+    },
+    {
+     "rate": "1/8",
+     "share": 0.15
+    }
+   ]
+  }
+ }
+}

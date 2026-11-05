@@ -1,0 +1,204 @@
+{
+ "subgenre": "deep_house",
+ "artist": "Mr. Fingers",
+ "track": "Can You Feel It (Instrumental)",
+ "youtube_channel": "Mr. Fingers - Topic",
+ "url": "https://www.youtube.com/watch?v=R053WSFegFk",
+ "measured": "2026-11-05T20:58:45.271Z",
+ "seconds": 300.4,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -13.2,
+  "short_term_range_lu": 5.7,
+  "short_term_max_lufs": -10.4,
+  "momentary_max_lu_over_integrated": 4.6,
+  "sample_peak_dbfs": 1,
+  "peak_to_loudness_db": 14.1
+ },
+ "bands_percent": {
+  "sub": 25.8,
+  "low": 57.4,
+  "mid": 12.3,
+  "presence": 1,
+  "air": 3.5
+ },
+ "centroid_hz": 299,
+ "key": [
+  {
+   "key": "Ab major",
+   "r": 0.53
+  },
+  {
+   "key": "Bb minor",
+   "r": 0.51
+  },
+  {
+   "key": "C# major",
+   "r": 0.4
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.099,
+  "C#": 0.092,
+  "D": 0.012,
+  "Eb": 0.063,
+  "E": 0.107,
+  "F": 0.061,
+  "F#": 0.045,
+  "G": 0.035,
+  "Ab": 0.179,
+  "A": 0.089,
+  "Bb": 0.191,
+  "B": 0.029
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -16.2,
+  "low": -15.5,
+  "mid": -11,
+  "presence": -4.5,
+  "air": -1.5
+ },
+ "stereo_correlation": 0.92,
+ "tempo": {
+  "bpm": 116.44,
+  "candidates": [
+   {
+    "bpm": 116.5,
+    "score": 1
+   },
+   {
+    "bpm": 77.5,
+    "score": 0.67
+   },
+   {
+    "bpm": 93,
+    "score": 0.67
+   },
+   {
+    "bpm": 155.5,
+    "score": 0.65
+   }
+  ]
+ },
+ "grid": {
+  "bars": 145,
+  "first_bar_s": 0.85,
+  "mean_bpm_from_beats": 116.42,
+  "feel": "half-time (snare on beat 3)"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 121,
+   "as_grid_16": "g.g.....g.......",
+   "hit_odds_16": [0.41, 0.12, 0.36, 0.02, 0.21, 0.21, 0.13, 0.13, 0.35, 0.25, 0.12, 0.08, 0.22, 0.16, 0.29, 0.02]
+  },
+  "snare": {
+   "bars_playing": 112,
+   "as_grid_16": "x.......x...g...",
+   "hit_odds_16": [0.69, 0.03, 0.13, 0.05, 0.29, 0.15, 0.03, 0.04, 0.79, 0.16, 0.06, 0.03, 0.54, 0, 0.1, 0.02]
+  },
+  "hat": {
+   "bars_playing": 50,
+   "as_grid_16": "x...g...x...g...",
+   "hit_odds_16": [0.8, 0.08, 0.02, 0.02, 0.44, 0.2, 0, 0.02, 0.92, 0.06, 0.04, 0.02, 0.46, 0.1, 0.14, 0.14]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 461,
+  "off_16ths_spread": 0.34,
+  "off_8ths_used": 439,
+  "off_8ths_spread": 0.33
+ },
+ "energy_per_bar_db": [-8, -7, -7, -6, -4, -5, -5, -3, -1, 0, -1, -1, 0, -1, -1, -1, -2, -2, -2, -1, -1, -3, -2, -2, -4, -3, -3, -3, -3, -2, -2, -3, -3, -2, -3, -2, -2, -2, -2, -3, -5, -4, -6, -4, -3, -3, -3, -3, -3, -2, -4, -3, -3, -3, -3, -3, -2, -2, -3, -2, -3, -1, -2, -3, -2, -2, -2, -2, -4, -2, -3, -3, -2, -3, -3, -3, -7, -6, -6, -9, -11, -11, -11, -8, -7, -6, -6, -4, -1, -1, -1, -1, -2, -2, -2, -3, -2, -2, -3, -2, -3, -2, -2, -4, -3, -3, -3, -2, -3, -3, -3, -4, -6, -6, -6, -6, -8, -8, -8, -8, -6, -6, -6, -5, -6, -6, -6, -4, -3, -1, -2, -2, -2, -2, -3, -3, -4, -3, -4, -4, -3, -2, -4, -3, -4],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 6,
+    "change_db": 3.3
+   },
+   {
+    "bar": 76,
+    "change_db": -4.2
+   },
+   {
+    "bar": 80,
+    "change_db": -3.2
+   },
+   {
+    "bar": 84,
+    "change_db": 4.5
+   },
+   {
+    "bar": 88,
+    "change_db": 4.8
+   },
+   {
+    "bar": 127,
+    "change_db": 3.3
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 96,
+  "bass": {
+   "centroid_hz": {
+    "p10": 63,
+    "p50": 89,
+    "p90": 132
+   },
+   "timbre_change": 0.024,
+   "flatness": 0.171,
+   "brightness_level_corr": -0.54,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.22
+    },
+    {
+     "rate": "1/8",
+     "share": 0.16
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.13
+    },
+    {
+     "rate": "1/2",
+     "share": 0.12
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 440,
+    "p50": 519,
+    "p90": 665
+   },
+   "timbre_change": 0.032,
+   "flatness": 0.064,
+   "brightness_level_corr": 0.07,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.23
+    },
+    {
+     "rate": "1/2",
+     "share": 0.16
+    },
+    {
+     "rate": "1/16",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.13
+    }
+   ]
+  }
+ }
+}

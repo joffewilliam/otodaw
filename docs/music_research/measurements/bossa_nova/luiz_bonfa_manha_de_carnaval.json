@@ -1,0 +1,204 @@
+{
+ "subgenre": "bossa_nova",
+ "artist": "Luiz Bonfá",
+ "track": "Manhã de Carnaval",
+ "youtube_channel": "Luiz Bonfá - Topic",
+ "url": "https://www.youtube.com/watch?v=FNK-OaWhwGU",
+ "measured": "2026-11-05T20:59:03.493Z",
+ "seconds": 145.9,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -22.5,
+  "short_term_range_lu": 7,
+  "short_term_max_lufs": -17.9,
+  "momentary_max_lu_over_integrated": 8.5,
+  "sample_peak_dbfs": -2.5,
+  "peak_to_loudness_db": 20
+ },
+ "bands_percent": {
+  "sub": 0.5,
+  "low": 59.2,
+  "mid": 39.2,
+  "presence": 0.9,
+  "air": 0.2
+ },
+ "centroid_hz": 279,
+ "key": [
+  {
+   "key": "F major",
+   "r": 0.37
+  },
+  {
+   "key": "G minor",
+   "r": 0.32
+  },
+  {
+   "key": "F minor",
+   "r": 0.3
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.042,
+  "C#": 0.041,
+  "D": 0.04,
+  "Eb": 0.05,
+  "E": 0.047,
+  "F": 0.131,
+  "F#": 0.083,
+  "G": 0.128,
+  "Ab": 0.125,
+  "A": 0.147,
+  "Bb": 0.119,
+  "B": 0.047
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -28.4,
+  "low": -37.1,
+  "mid": -36,
+  "presence": -35.4,
+  "air": -36.7
+ },
+ "stereo_correlation": 1,
+ "tempo": {
+  "bpm": 116.95,
+  "candidates": [
+   {
+    "bpm": 117,
+    "score": 1
+   },
+   {
+    "bpm": 108,
+    "score": 0.97
+   },
+   {
+    "bpm": 100.5,
+    "score": 0.91
+   },
+   {
+    "bpm": 140.5,
+    "score": 0.84
+   }
+  ]
+ },
+ "grid": {
+  "bars": 70,
+  "first_bar_s": 0.74,
+  "mean_bpm_from_beats": 117.78,
+  "feel": "no clear backbeat"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 62,
+   "as_grid_16": "g...............",
+   "hit_odds_16": [0.31, 0.19, 0.13, 0.26, 0.26, 0.18, 0.15, 0.21, 0.08, 0.15, 0.16, 0.16, 0.13, 0.16, 0.21, 0.13]
+  },
+  "snare": {
+   "bars_playing": 67,
+   "as_grid_16": ".g..g...g...g...",
+   "hit_odds_16": [0.19, 0.3, 0.15, 0.27, 0.37, 0.16, 0.18, 0.16, 0.33, 0.16, 0.1, 0.21, 0.31, 0.18, 0.18, 0.27]
+  },
+  "hat": {
+   "bars_playing": 57,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.16, 0.25, 0.09, 0.16, 0.28, 0.09, 0.11, 0.07, 0.25, 0.14, 0.12, 0.11, 0.25, 0.14, 0.11, 0.18]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 282,
+  "off_16ths_spread": 0.34,
+  "off_8ths_used": 171,
+  "off_8ths_spread": 0.53
+ },
+ "energy_per_bar_db": [-9, -8, -5, -8, -8, -6, -6, -4, -9, -9, -6, -2, -8, -7, -5, -6, -5, -11, -5, -9, -3, -5, -3, -5, -8, -6, -10, -11, -5, -6, -9, -8, -6, -6, -7, -8, -7, -5, -8, -6, -5, -4, -8, -1, -2, -2, -3, -6, -7, -10, -9, -6, -9, -7, -6, -8, -4, -6, -8, -6, -8, -5, -5, -2, -2, 0, -1, -10, -22, -48],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 20,
+    "change_db": 3.5
+   },
+   {
+    "bar": 24,
+    "change_db": -4.7
+   },
+   {
+    "bar": 43,
+    "change_db": 3.8
+   },
+   {
+    "bar": 47,
+    "change_db": -6
+   },
+   {
+    "bar": 61,
+    "change_db": 3.5
+   },
+   {
+    "bar": 65,
+    "change_db": -4.7
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 11,
+  "bass": {
+   "centroid_hz": {
+    "p10": 108,
+    "p50": 155,
+    "p90": 209
+   },
+   "timbre_change": 0.022,
+   "flatness": 0.177,
+   "brightness_level_corr": -0.04,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.32
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.18
+    },
+    {
+     "rate": "1/4",
+     "share": 0.18
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.13
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 375,
+    "p50": 492,
+    "p90": 763
+   },
+   "timbre_change": 0.028,
+   "flatness": 0.045,
+   "brightness_level_corr": -0.24,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.19
+    },
+    {
+     "rate": "1/2",
+     "share": 0.16
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.16
+    }
+   ]
+  }
+ }
+}

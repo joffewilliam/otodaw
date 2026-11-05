@@ -1,0 +1,200 @@
+{
+ "subgenre": "cinematic_orchestral",
+ "artist": "Two Steps From Hell",
+ "track": "Heart of Courage",
+ "youtube_channel": "Two Steps From Hell",
+ "url": "https://www.youtube.com/watch?v=K2iC1aCPbKA",
+ "measured": "2026-11-05T20:57:36.442Z",
+ "seconds": 117.8,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -8.7,
+  "short_term_range_lu": 10.1,
+  "short_term_max_lufs": -4.9,
+  "momentary_max_lu_over_integrated": 4.8,
+  "sample_peak_dbfs": 2,
+  "peak_to_loudness_db": 10.7
+ },
+ "bands_percent": {
+  "sub": 9.5,
+  "low": 41,
+  "mid": 44.4,
+  "presence": 3.7,
+  "air": 1.4
+ },
+ "centroid_hz": 416,
+ "key": [
+  {
+   "key": "C# major",
+   "r": 0.9
+  },
+  {
+   "key": "Bb minor",
+   "r": 0.81
+  },
+  {
+   "key": "F# major",
+   "r": 0.68
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.057,
+  "C#": 0.142,
+  "D": 0.037,
+  "Eb": 0.092,
+  "E": 0.063,
+  "F": 0.093,
+  "F#": 0.106,
+  "G": 0.063,
+  "Ab": 0.116,
+  "A": 0.056,
+  "Bb": 0.126,
+  "B": 0.049
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -8.4,
+  "low": -2.3,
+  "mid": -1.1,
+  "presence": -1.6,
+  "air": -1.1
+ },
+ "stereo_correlation": 0.22,
+ "tempo": {
+  "bpm": 140.98,
+  "candidates": [
+   {
+    "bpm": 140.5,
+    "score": 1
+   },
+   {
+    "bpm": 134,
+    "score": 0.89
+   },
+   {
+    "bpm": 117,
+    "score": 0.85
+   },
+   {
+    "bpm": 156,
+    "score": 0.79
+   }
+  ]
+ },
+ "grid": {
+  "bars": 67,
+  "first_bar_s": 0.05,
+  "mean_bpm_from_beats": 138.44,
+  "feel": "half-time (snare on beat 3)"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 44,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.23, 0.23, 0.23, 0.23, 0.18, 0.14, 0.27, 0.14, 0.16, 0.14, 0.18, 0.11, 0.09, 0.2, 0.11, 0.11]
+  },
+  "snare": {
+   "bars_playing": 43,
+   "as_grid_16": "....g...g.......",
+   "hit_odds_16": [0.12, 0.16, 0.05, 0.07, 0.33, 0.05, 0.09, 0.14, 0.42, 0.14, 0.14, 0.09, 0.21, 0.19, 0.09, 0.14]
+  },
+  "hat": {
+   "bars_playing": 55,
+   "as_grid_16": "....g...g...g...",
+   "hit_odds_16": [0.22, 0.15, 0.11, 0.15, 0.35, 0.11, 0.04, 0.09, 0.38, 0.2, 0.09, 0.15, 0.35, 0.25, 0.09, 0.15]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 278,
+  "off_16ths_spread": 0.32,
+  "off_8ths_used": 208,
+  "off_8ths_spread": 0.52
+ },
+ "energy_per_bar_db": [-10, -7, -7, -8, -7, -6, -6, -9, -6, -5, -5, -7, -4, -7, -9, -12, -6, -8, -5, -8, -4, -6, -4, -7, -3, -5, -3, -5, -3, -5, -3, -5, -2, -5, -3, -3, -3, -4, -2, -3, -1, 0, 0, 0, 0, -1, 0, 0, 0, -1, 0, -1, 0, 0, -1, -1, 0, -12, -7, -8, -7, -11, -10, -13, -16, -22, -31],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 13,
+    "change_db": -3.2
+   },
+   {
+    "bar": 18,
+    "change_db": 3
+   },
+   {
+    "bar": 54,
+    "change_db": -3.2
+   },
+   {
+    "bar": 58,
+    "change_db": -4.7
+   },
+   {
+    "bar": 62,
+    "change_db": -7
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 27,
+  "bass": {
+   "centroid_hz": {
+    "p10": 99,
+    "p50": 119,
+    "p90": 149
+   },
+   "timbre_change": 0.037,
+   "flatness": 0.464,
+   "brightness_level_corr": -0.28,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.18
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.17
+    },
+    {
+     "rate": "1/4",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.11
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 590,
+    "p50": 851,
+    "p90": 1035
+   },
+   "timbre_change": 0.036,
+   "flatness": 0.177,
+   "brightness_level_corr": 0.54,
+   "modulation_rates": [
+    {
+     "rate": "1/2",
+     "share": 0.2
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4",
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.14
+    }
+   ]
+  }
+ }
+}

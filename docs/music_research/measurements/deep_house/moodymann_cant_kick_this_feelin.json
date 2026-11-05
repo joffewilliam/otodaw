@@ -1,0 +1,200 @@
+{
+ "subgenre": "deep_house",
+ "artist": "Moodymann",
+ "track": "I Can't Kick This Feeling When It Hits",
+ "youtube_channel": "moodymann - Topic",
+ "url": "https://www.youtube.com/watch?v=HN-VLcK3N_Y",
+ "measured": "2026-11-05T20:52:57.666Z",
+ "seconds": 300.4,
+ "sample_rate": 96000,
+ "measure_version": 2,
+ "loudness": {
+  "integrated_lufs": -14.8,
+  "short_term_range_lu": 9.8,
+  "short_term_max_lufs": -11.7,
+  "momentary_max_lu_over_integrated": 4.6,
+  "sample_peak_dbfs": 1,
+  "peak_to_loudness_db": 15.8
+ },
+ "bands_percent": {
+  "sub": 9.6,
+  "low": 42.5,
+  "mid": 38.3,
+  "presence": 7,
+  "air": 2.6
+ },
+ "centroid_hz": 673,
+ "key": [
+  {
+   "key": "Bb minor",
+   "r": 0.86
+  },
+  {
+   "key": "C# major",
+   "r": 0.49
+  },
+  {
+   "key": "Bb major",
+   "r": 0.43
+  }
+ ],
+ "pitch_classes": {
+  "C": 0.132,
+  "C#": 0.128,
+  "D": 0.022,
+  "Eb": 0.088,
+  "E": 0.072,
+  "F": 0.102,
+  "F#": 0.077,
+  "G": 0.048,
+  "Ab": 0.067,
+  "A": 0.057,
+  "Bb": 0.164,
+  "B": 0.043
+ },
+ "stereo_side_to_mid_db": {
+  "sub": -27.2,
+  "low": -25.5,
+  "mid": -14.5,
+  "presence": -18.5,
+  "air": -17.3
+ },
+ "stereo_correlation": 0.85,
+ "tempo": {
+  "bpm": 121.47,
+  "candidates": [
+   {
+    "bpm": 121.5,
+    "score": 1
+   },
+   {
+    "bpm": 60.5,
+    "score": 0.58
+   },
+   {
+    "bpm": 81,
+    "score": 0.41
+   },
+   {
+    "bpm": 97,
+    "score": 0.39
+   }
+  ]
+ },
+ "grid": {
+  "bars": 151,
+  "first_bar_s": 1.16,
+  "mean_bpm_from_beats": 121.68,
+  "feel": "backbeat on 2 and 4"
+ },
+ "drums": {
+  "kick": {
+   "bars_playing": 113,
+   "as_grid_16": "g...g...g...g...",
+   "hit_odds_16": [0.45, 0.11, 0.11, 0.12, 0.47, 0.05, 0.13, 0.14, 0.32, 0.08, 0.08, 0.11, 0.47, 0.09, 0.23, 0.13]
+  },
+  "snare": {
+   "bars_playing": 117,
+   "as_grid_16": "x...x...x...x..g",
+   "hit_odds_16": [0.65, 0.05, 0.03, 0.03, 0.74, 0.01, 0.03, 0.26, 0.72, 0.08, 0.03, 0.12, 0.76, 0.01, 0.03, 0.38]
+  },
+  "hat": {
+   "bars_playing": 114,
+   "as_grid_16": "x..gx...x..gx...",
+   "hit_odds_16": [0.87, 0.03, 0.02, 0.33, 0.64, 0.03, 0.01, 0.05, 0.9, 0.04, 0.01, 0.42, 0.66, 0.01, 0.04, 0.11]
+  }
+ },
+ "swing": {
+  "sixteenths": null,
+  "eighths": null,
+  "off_16ths_used": 890,
+  "off_16ths_spread": 0.23,
+  "off_8ths_used": 496,
+  "off_8ths_spread": 0.16
+ },
+ "energy_per_bar_db": [-9, -11, -9, -11, -9, -10, -10, -12, -10, -11, -10, -11, -9, -13, -15, -14, -8, -8, -8, -10, -9, -10, -10, -14, -11, -12, -10, -11, -10, -9, -9, -9, -7, -9, -11, -14, -13, -16, -15, -15, -14, -15, -15, -14, -14, -15, -13, -10, -9, -9, -10, -10, -11, -12, -10, -10, -10, -9, -9, -11, -11, -11, -11, -10, -10, -11, -11, -10, -9, -9, -8, -7, -6, -5, -5, -4, -4, -3, -2, -2, -2, -2, -2, -2, -1, -1, -1, -1, -1, -1, 0, 0, 0, -1, -1, -1, -1, 0, -1, -2, -2, -2, -2, -2, -2, -2, -2, -1, -2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -2, -2, -1, -1, -1, 0, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, 0],
+ "sections": {
+  "boundaries": [
+   {
+    "bar": 16,
+    "change_db": 4.3
+   },
+   {
+    "bar": 33,
+    "change_db": -3.2
+   },
+   {
+    "bar": 37,
+    "change_db": -3.2
+   },
+   {
+    "bar": 46,
+    "change_db": 4.3
+   },
+   {
+    "bar": 70,
+    "change_db": 3.3
+   }
+  ],
+  "drop_bars": []
+ },
+ "movement_in_loud_bars": {
+  "loud_bars": 74,
+  "bass": {
+   "centroid_hz": {
+    "p10": 74,
+    "p50": 125,
+    "p90": 174
+   },
+   "timbre_change": 0.033,
+   "flatness": 0.326,
+   "brightness_level_corr": -0.39,
+   "modulation_rates": [
+    {
+     "rate": "1/4",
+     "share": 0.32
+    },
+    {
+     "rate": "1/2",
+     "share": 0.16
+    },
+    {
+     "rate": "1/8",
+     "share": 0.12
+    },
+    {
+     "rate": "1/8T",
+     "share": 0.12
+    }
+   ]
+  },
+  "growl": {
+   "centroid_hz": {
+    "p10": 494,
+    "p50": 843,
+    "p90": 1366
+   },
+   "timbre_change": 0.043,
+   "flatness": 0.194,
+   "brightness_level_corr": 0.13,
+   "modulation_rates": [
+    {
+     "rate": "1/4T",
+     "share": 0.21
+    },
+    {
+     "rate": "1/4",
+     "share": 0.16
+    },
+    {
+     "rate": "1/8",
+     "share": 0.15
+    },
+    {
+     "rate": "1/16",
+     "share": 0.13
+    }
+   ]
+  }
+ }
+}
