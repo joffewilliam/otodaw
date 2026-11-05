@@ -519,6 +519,132 @@ is a version number, the `.sfz` path as a length-prefixed string, then its setti
 `tools/music/plugins.py` builds both. Surge loads a new patch on its next audio block, so the
 engine renders 0.5 s of silence first.
 
+## Sample libraries
+
+The sample libraries found on 2026-11-05 (drums, bass and guitar, keys and orchestra, vocals and
+FX) are listed in the `libraries` part of `tools/music/assets.lock.json`: URL, SHA-256 and size of
+every file, archive kind, licence, author, credit line, and two flags, `redistribute` and `ai_ok`.
+`setup.py` installs each one to `D:\New folder\tools\music\libs\<name>\`. The research reports
+and original downloads are in `D:\New folder\tools\music\incoming\<group>\REPORT.md`.
+
+| Command | What it does |
+|---|---|
+| `setup.py --libs big_rusty_drums,akir` | Installs only these libraries |
+| `setup.py --seed "D:/New folder/tools/music/incoming"` | Hard-links files already on disk into the download cache (`dl\`) when their SHA-256 matches, then installs |
+| `setup.py --verify` | Checks every cached file's SHA-256 and that each library is unpacked from the locked files |
+
+Some hosts block scripts (Google Drive for BJAM, the Sonniss host, the Sonic Palimpsest page).
+For those, `setup.py` stops and prints the source, the file name, the folder to put it in and the
+expected SHA-256. A file placed there by hand is accepted when its SHA-256 matches.
+
+Instrument groups have their own catalogue files in `tools/music/instruments.d/`: `drums.json`,
+`bass_guitar.json`, `keys_orch.json` and `vox_fx.json`. `catalogue.load_catalogue()` merges them
+with `instruments.json` and stops with an error when a name appears twice. Don't change
+`instruments.json` entries: old songs must render the same.
+
+### Add a library
+
+1. Add an entry to `libraries` in `assets.lock.json`: `name`, `group`, `kind` (`zip`, `7z`, `rar`,
+   `tar` or `files`), `dest` (`libs/<name>`), `files` (each with `url`, `sha256`, `size` and
+   `name`, or `path` for `kind: files`), `licence`, `author`, `home`, `credit` (the credit line, for
+   CC BY), `redistribute`, `ai_ok`, `use`, and `manual` when the host blocks scripts.
+2. Run `setup.py --libs <name>` (add `--seed <folder>` when the file is already on disk).
+3. Run `credits.py`. It rewrites `tools/music/CREDITS.md` and the CC BY lines in
+   `assets/third_party/CREDITS.md`. `tests/test_samples.py` fails while either is out of date.
+
+### Add an instrument
+
+1. Add an entry to your group's file in `instruments.d/`. Required: `engine` (`sfizz`), `source`
+   (`libs:<library>/<path to .sfz>`), `licence`, `use`, `key_range` (or `range`), `test_note`,
+   `pitched` and `gain_db` (start at 0). Optional: `library`, `keep_keys`, `vel_range`, `trim_db`,
+   `sfz_overrides`, `params`, `transpose`, `fine_tune_cents`.
+2. Measure it: `MUSIC_WORKERS=3 venv/Scripts/python.exe tools/music/measure_instrument.py <name>`.
+   The table shows level by velocity per key, the largest step and where, the offset from
+   neighbouring keys (pitched instruments), the round-robin spread, a suggested `gain_db` and the
+   tuning. It ends with the check result.
+3. Fix what the check reports, then measure again:
+   - A velocity-layer jump: lower the bottom of that layer with an `sfz_overrides` rule, or raise
+     `vel_range`'s low end past it.
+   - A hot or quiet note: a `trim_db` entry for that key.
+   - A dead or broken key: leave it out of `key_range` or `keep_keys`.
+4. Copy the suggested `gain_db` and, for pitched instruments, the measured `tune_cents` into the
+   entry. `check_tuning` fails a render when a pitched instrument has no `tune_cents`.
+5. Render a short pattern with `render.py` and read the check report.
+
+The new fields:
+
+| Field | Meaning |
+|---|---|
+| `key_range` | `[low, high]` usable keys. Also the playable range that `check.py` checks the score against. |
+| `keep_keys` | Only these keys are kept; the wrapper drops every other region (for example a kit without toms). |
+| `vel_range` | `[low, high]` usable velocities. The engine clamps every note's velocity into it. |
+| `trim_db` | `{"<key>": dB}` per-key level change. The wrapper adds it to each region's inherited `volume`; a region that covers keys with different trims is split per key. |
+| `sfz_overrides` | `[{"keys": [lo, hi], "vel": [lo, hi], "opcodes": {...}}]`. Opcodes appended to every region on those keys whose velocity layer overlaps `vel`, so they win over the library's own values. Typical use: `amp_velcurve_<layer bottom>` to lower a layer that comes in too loud. |
+
+How it works: when an instrument has `keep_keys`, `trim_db` or `sfz_overrides`, `sfzwrap.py`
+writes a flattened copy of the library's `.sfz` into `D:\New folder\tools\music\cache\sfz_wrap\`,
+with includes inlined, defines filled in and `default_path` pointing at the library. Library files
+are never edited. The stem cache key includes these fields only when they are set, so existing
+instruments keep their cached stems.
+
+### Measuring and the check
+
+`measure_instrument.py` renders hits through the same plugin path as a song (sfizz with the
+wrapper, but without `trim_db`). Each grid point is hit 4 times to walk the round robins, 0.4 s
+apart, and its level is the RMS of the first 0.25 s. Velocities run 1 to 127 in steps of 2, plus
+100 and 127. Instruments with up to 16 keys are swept on every key; wider ones get the sweep on 16
+keys across the range and every key at velocities 32, 64, 96 and 120 for the neighbour test.
+Renders are cached, so a repeat run with the same settings takes seconds. A 7-key multi-mic kit
+takes about 2 minutes with `MUSIC_WORKERS=3`. The results go to
+`reports/music/instruments/<name>.json` and `.txt` (ignored by git).
+
+`check.py` runs "instrument levels" on every render. It reads the saved measurements, applies
+`vel_range`, `key_range`, `keep_keys` and `trim_db`, and fails when:
+
+- an `instruments.d` instrument has no measurement, or it is out of date (source, overrides or
+  `keep_keys` changed since);
+- any key steps more than 3 dB between neighbouring measured velocities inside `vel_range`;
+- a pitched instrument's key sits more than 3 dB off the median of up to 3 measured keys each side;
+- a key is silent inside `vel_range`.
+
+Drum kits skip the neighbour test: their keys are different drums. `instruments.json` entries
+(VSCO 2 CE, VCSL, Surge) are exempt unless someone measures them.
+
+sfizz prints "Someone asked for a buffer of size 2048; only 1024 available... exiting callback"
+during renders. It does so for the VCSL kit too. A check on 1,500 rendered blocks of the Big
+Rusty kit found no silent block, so the message does not drop audio.
+
+### Reverb from recorded impulse responses
+
+A reverb bus (in `Song.sends` or a mix file's `buses`) can use a recorded IR:
+`{"kind": "ir", "ir": "palimpsest_slip", "predelay_ms": 10, "low_cut_hz": 200, "high_cut_hz": 9000, "tail_s": 2.5, "return_db": -4}`.
+`ir` is a name from `fx.IR_FILES` or a path relative to the libs folder. `fx.load_ir` resamples
+the file to 48 kHz, cuts the silence before the direct sound, applies the pre-delay, cuts and
+tail (with a 50 ms fade), and normalizes it like the synthetic IRs. The result is cached in
+`cache\ir\`. The bus's own `hpf_hz` and `lpf_hz` still apply before the convolution.
+
+| Name | Source |
+|---|---|
+| `palimpsest_room` | Sonic Palimpsest, Commissioner's House drawing room (small room) |
+| `palimpsest_ropery` | Sonic Palimpsest, Ropery (about 0.9 s, medium hall) |
+| `palimpsest_slip` | Sonic Palimpsest, Number 3 Covered Slip (3 to 4.6 s, big hall) |
+| `voxengo_musikverein` | Voxengo, Musikvereinsaal (1.45 s) |
+| `voxengo_church` | Voxengo, St Nicolaes Church (3.4 s) |
+| `akir_spring`, `akir_spring_small`, `akir_spring_dual` | Adventure Kid spring IRs |
+
+### Licence rules
+
+- Allowed: CC0, CC BY (with a credit line) and licences that clearly allow commercial music.
+- CC BY libraries need their credit line in the game credits. `credits.py` keeps
+  `assets/third_party/CREDITS.md` up to date.
+- `redistribute: false` (SampleRadar, Sonniss, Voxengo, Philharmonia): use only inside rendered
+  music. Never ship their files or loose one-shots in the game, never commit them.
+- `ai_ok: false` (Sonniss): never send this audio to ElevenLabs or any other AI tool. The code
+  pipeline (Python, Pedalboard, sfizz, Surge XT) is fine.
+- Rejected or unclear, not in the lock: Dim Cabasa, FreePats FSS Steel-String (GPL), Splendid
+  Grand Piano, and everything in the reports' "Rejected" tables.
+- The full list with authors and licences: `tools/music/CREDITS.md`.
+
 ## Vocal chops
 
 No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
@@ -539,7 +665,9 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 | `tools/music/mixes/` | One mix file per song that has one (JSON) |
 | `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches, `render.lock` (not in git) |
 | `D:\New folder\tools\audio-analyzer\v1.0.0\` | Audio analyzer `cli.exe` and `mcp-server.exe` (not in git) |
-| `tools/music/tests/` | Lock and analyzer tests (Python `unittest`, run each file directly) |
+| `tools/music/tests/` | Lock, analyzer and sample library tests (Python `unittest`, run each file directly) |
+| `tools/music/instruments.d/` | Instrument catalogue files per group (drums, bass_guitar, keys_orch, vox_fx) |
+| `D:New folder	oolsmusicibs` | Sample libraries installed by `setup.py` (not in git) |
 | `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
 
 ## Licences
