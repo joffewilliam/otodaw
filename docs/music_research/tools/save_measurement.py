@@ -52,5 +52,5 @@ p = d / (name[len(sub) + 1:] + ".json")
 txt = json.dumps(out, indent=1, ensure_ascii=False)
 # Keep number lists on one line.
 txt = re.sub(r"\[\s+([-0-9.,\s]+?)\s+\]", lambda m: "[" + ", ".join(x.strip() for x in m.group(1).split(",")) + "]", txt)
-p.write_text(txt + "\n", encoding="utf-8")
+p.write_text(txt + "\n", encoding="utf-8", newline="\n")
 print(p, r["tempo"]["bpm"], r["grid"]["feel"])
