@@ -138,6 +138,546 @@
     }
    ],
    "_notes": "sfz_overrides lower the bottom of velocity layers that came in 2.4-10.5 dB louder than the layer below (measure_instrument.py); trims lift the sidestick and closed hat."
+  },
+  "swirly_bongos": {
+   "engine": "sfizz",
+   "source": "libs:swirly_drums/Programs/Percussion_bus.sfz",
+   "library": "swirly_drums",
+   "licence": "Swirly Drums (Karoryfer Samples), CC0 1.0",
+   "use": "hand percussion, bongos: 69 low bongo, 71 high bongo",
+   "key_range": [
+    69,
+    71
+   ],
+   "keep_keys": [
+    69,
+    71
+   ],
+   "test_note": 71,
+   "pitched": false,
+   "gain_db": 7.6,
+   "vel_range": [
+    14,
+    127
+   ],
+   "trim_db": {
+    "69": 2.0
+   },
+   "_notes": "Velocities below 14 are clamped (bottom layers jump 10 dB). Low bongo trimmed +2 dB to match the high bongo."
+  },
+  "swirly_djembe": {
+   "engine": "sfizz",
+   "source": "libs:swirly_drums/Programs/Percussion_bus.sfz",
+   "library": "swirly_drums",
+   "licence": "Swirly Drums (Karoryfer Samples), CC0 1.0",
+   "use": "hand percussion, djembe: 65 (one key, a single mid-low hand drum)",
+   "key_range": [
+    65,
+    65
+   ],
+   "keep_keys": [
+    65
+   ],
+   "test_note": 65,
+   "pitched": false,
+   "gain_db": 2.8,
+   "vel_range": [
+    14,
+    127
+   ],
+   "sfz_overrides": [
+    {
+     "keys": [
+      65,
+      65
+     ],
+     "vel": [
+      117,
+      127
+     ],
+     "opcodes": {
+      "amp_velcurve_117": 0.702
+     }
+    },
+    {
+     "keys": [
+      65,
+      65
+     ],
+     "vel": [
+      96,
+      106
+     ],
+     "opcodes": {
+      "amp_velcurve_96": 0.738
+     }
+    }
+   ],
+   "_notes": "Velocities below 14 are clamped (bottom layers jump 9 dB). One override flattens the 3 dB jump where the loudest layers enter (96 and 117)."
+  },
+  "swirly_darbouka": {
+   "engine": "sfizz",
+   "source": "libs:swirly_drums/Programs/Percussion_bus.sfz",
+   "library": "swirly_drums",
+   "licence": "Swirly Drums (Karoryfer Samples), CC0 1.0",
+   "use": "hand percussion, darbouka: 70 (one key)",
+   "key_range": [
+    70,
+    70
+   ],
+   "keep_keys": [
+    70
+   ],
+   "test_note": 70,
+   "pitched": false,
+   "gain_db": 4.6,
+   "vel_range": [
+    14,
+    127
+   ],
+   "_notes": "Velocities below 14 are clamped (bottom layers jump 10 dB)."
+  },
+  "swirly_cowbell": {
+   "engine": "sfizz",
+   "source": "libs:swirly_drums/Programs/Percussion_bus.sfz",
+   "library": "swirly_drums",
+   "licence": "Swirly Drums (Karoryfer Samples), CC0 1.0",
+   "use": "hand percussion, cowbell: 66 (one key)",
+   "key_range": [
+    66,
+    66
+   ],
+   "keep_keys": [
+    66
+   ],
+   "test_note": 66,
+   "pitched": false,
+   "gain_db": 16.0,
+   "vel_range": [
+    14,
+    127
+   ],
+   "_notes": "Velocities below 14 are clamped (bottom layers jump 13 dB). The library level is low: gain_db 16 brings a velocity-100 hit to -12 dBFS peak."
+  },
+  "swirly_cajon": {
+   "engine": "sfizz",
+   "source": "libs:swirly_drums/Programs/Kick_bus.sfz",
+   "library": "swirly_drums",
+   "licence": "Swirly Drums (Karoryfer Samples), CC0 1.0",
+   "use": "hand percussion, cajon kick: 35 (one key, deep bass hit)",
+   "key_range": [
+    35,
+    35
+   ],
+   "keep_keys": [
+    35
+   ],
+   "test_note": 35,
+   "pitched": false,
+   "gain_db": -0.1,
+   "vel_range": [
+    14,
+    127
+   ],
+   "_notes": "Cajon kick from the Kick bus program, key 35. Velocities below 14 are clamped (bottom layers jump 11 dB)."
+  },
+  "gogodze_bobobo": {
+   "engine": "sfizz",
+   "source": "libs:gogodze_phu_1/Gogodze_Phu_vol_I/Programs/Bobobo.sfz",
+   "library": "gogodze_phu_1",
+   "licence": "Gogodze Phu Vol I (Karoryfer Samples), CC0 1.0",
+   "use": "Ghanaian bobobo drums: 36 bass, 38/39 large tenor, 40/41 small tenor, 43/44 large treble, 45/46 small treble",
+   "key_range": [
+    36,
+    46
+   ],
+   "keep_keys": [
+    36,
+    38,
+    39,
+    40,
+    41,
+    43,
+    44,
+    45,
+    46
+   ],
+   "test_note": 36,
+   "pitched": false,
+   "gain_db": 2.5,
+   "vel_range": [
+    22,
+    127
+   ],
+   "sfz_overrides": [
+    {
+     "keys": [
+      36,
+      36
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_95": 0.857
+     }
+    },
+    {
+     "keys": [
+      38,
+      38
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.86
+     }
+    },
+    {
+     "keys": [
+      39,
+      39
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.705
+     }
+    },
+    {
+     "keys": [
+      39,
+      39
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.518
+     }
+    },
+    {
+     "keys": [
+      40,
+      40
+     ],
+     "vel": [
+      32,
+      63
+     ],
+     "opcodes": {
+      "amp_velcurve_32": 0.41,
+      "amp_velcurve_63": 0.615
+     }
+    },
+    {
+     "keys": [
+      40,
+      40
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_95": 0.782
+     }
+    },
+    {
+     "keys": [
+      41,
+      41
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.612
+     }
+    },
+    {
+     "keys": [
+      41,
+      41
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_95": 0.749
+     }
+    },
+    {
+     "keys": [
+      45,
+      45
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.774
+     }
+    },
+    {
+     "keys": [
+      41,
+      41
+     ],
+     "vel": [
+      32,
+      63
+     ],
+     "opcodes": {
+      "amp_velcurve_63": 0.811
+     }
+    },
+    {
+     "keys": [
+      46,
+      46
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.665
+     }
+    },
+    {
+     "keys": [
+      43,
+      43
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_95": 0.863
+     }
+    },
+    {
+     "keys": [
+      36,
+      36
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.849
+     }
+    },
+    {
+     "keys": [
+      43,
+      43
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.761
+     }
+    }
+   ],
+   "trim_db": {
+    "38": 2.5,
+    "39": 7.0,
+    "41": 6.0,
+    "44": 5.0,
+    "45": 1.0,
+    "46": 4.0
+   },
+   "_notes": "Measured with --repeats 8 (4 left round-robin noise above 3 dB between neighbouring velocities). Layer-boundary jumps of 3-5 dB flattened with sfz_overrides; velocities below 22 are clamped (the bottom layer rises 8-10 dB per step there). Trims even out the drums: 39, 41 and 44 are 5-7 dB quieter than the bass drum."
+  },
+  "gogodze_cajon": {
+   "engine": "sfizz",
+   "source": "libs:gogodze_phu_1/Gogodze_Phu_vol_I/Programs/Cajon.sfz",
+   "library": "gogodze_phu_1",
+   "licence": "Gogodze Phu Vol I (Karoryfer Samples), CC0 1.0",
+   "use": "cajon strokes: 48-52 and 54 left-hand strokes, 55-56 right-hand strokes",
+   "key_range": [
+    48,
+    56
+   ],
+   "keep_keys": [
+    48,
+    49,
+    50,
+    51,
+    52,
+    55,
+    56
+   ],
+   "test_note": 48,
+   "pitched": false,
+   "gain_db": -5.4,
+   "vel_range": [
+    22,
+    127
+   ],
+   "sfz_overrides": [
+    {
+     "keys": [
+      48,
+      48
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.49
+     }
+    },
+    {
+     "keys": [
+      50,
+      50
+     ],
+     "vel": [
+      32,
+      63
+     ],
+     "opcodes": {
+      "amp_velcurve_32": 0.431
+     }
+    },
+    {
+     "keys": [
+      51,
+      51
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.549
+     }
+    },
+    {
+     "keys": [
+      56,
+      56
+     ],
+     "vel": [
+      0,
+      31
+     ],
+     "opcodes": {
+      "amp_velcurve_31": 0.859
+     }
+    }
+   ],
+   "trim_db": {
+    "50": 1.5,
+    "51": 4.0,
+    "52": 8.0
+   },
+   "_notes": "Key 53 (sl7 stroke, 20 dB layer jump) and key 54 (single sample, 40 dB quieter than the rest) and key 57 (roll) are left out. Velocities below 22 are clamped. Trims lift the quiet strokes 51 and 52."
+  },
+  "gogodze2_kit": {
+   "engine": "sfizz",
+   "source": "libs:gogodze_phu_2/Gogodze_Phu_vol_II/Programs/Kit.sfz",
+   "library": "gogodze_phu_2",
+   "licence": "Gogodze Phu Vol II (Karoryfer Samples), CC0 1.0",
+   "use": "dry 1970s kit: 36 kick, 37 sidestick, 38 snare centre, 40 snare edge, 41 low tom, 43 mid tom, 45 high tom, 42 tight hat, 44 foot hat, 46 closed hat",
+   "key_range": [
+    36,
+    46
+   ],
+   "keep_keys": [
+    36,
+    37,
+    38,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46
+   ],
+   "test_note": 38,
+   "pitched": false,
+   "gain_db": -1.4,
+   "vel_range": [
+    26,
+    127
+   ],
+   "sfz_overrides": [
+    {
+     "keys": [
+      37,
+      37
+     ],
+     "vel": [
+      64,
+      95
+     ],
+     "opcodes": {
+      "amp_velcurve_64": 0.58
+     }
+    },
+    {
+     "keys": [
+      44,
+      44
+     ],
+     "vel": [
+      44,
+      85
+     ],
+     "opcodes": {
+      "amp_velcurve_85": 0.606
+     }
+    }
+   ],
+   "trim_db": {
+    "36": -3.0,
+    "37": 12.0,
+    "42": 11.0,
+    "43": 2.0,
+    "44": 14.0,
+    "45": 3.0,
+    "46": 8.0
+   },
+   "_notes": "Key 46 is the closed hat: the library picks closed, loose, half-open or open hat on key 46 with CC4, which a note cannot set, so only the closed hat is reachable. Velocities below 26 are clamped (bottom layers rise 9-10 dB per step; sidestick and hats have a loud bottom layer that drops 9-11 dB). Hats, sidestick and toms are trimmed up 2-14 dB; kick -3 dB."
+  },
+  "jsteeldrum": {
+   "engine": "sfizz",
+   "source": "libs:jsteeldrum/jlearman.SteelDrum-main/jSteelDrum.sfz",
+   "library": "jsteeldrum",
+   "licence": "jSteelDrum v2 (John Learman), Unlicense",
+   "use": "steel drum, pitched melody: C4 to B5 (60-83)",
+   "key_range": [
+    60,
+    82
+   ],
+   "test_note": 72,
+   "pitched": true,
+   "gain_db": -3.7,
+   "vel_range": [
+    41,
+    127
+   ],
+   "tune_cents": 5.6,
+   "_notes": "Velocities below 41 are clamped: layer 1 is 40+ dB under the loud layers and the long ring hides the quiet hits. Key 83 (B5) is out of key_range: round-robin samples differ 4 dB between neighbouring velocities. The library rings 4 s or more, so notes overlap. tune_cents 5.6 measured at C5."
   }
  }
 }
