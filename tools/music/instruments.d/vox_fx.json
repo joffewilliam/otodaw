@@ -1,0 +1,4 @@
+{
+ "_doc": "Instruments for the vox_fx group. Same fields as instruments.json, plus vel_range, key_range, trim_db, sfz_overrides, keep_keys (docs/music_pipeline.md, Sample libraries).",
+ "instruments": {}
+}

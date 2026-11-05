@@ -91,6 +91,56 @@ ENTRIES = {
 }
 
 
+GROUP_DIR = HERE / "instruments.d"     # one file per instrument group: drums, bass_guitar, keys_orch, vox_fx
+REQUIRED = ("engine", "source", "licence", "use", "test_note", "pitched", "gain_db")
+
+
+def _check_entry(name, spec, where):
+    missing = [k for k in REQUIRED if k not in spec]
+    if missing:
+        raise ValueError(f"{where}: instrument '{name}' lacks {', '.join(missing)}")
+    if "range" not in spec and "key_range" not in spec:
+        raise ValueError(f"{where}: instrument '{name}' needs range or key_range")
+    for f in ("vel_range", "key_range", "range"):
+        r = spec.get(f)
+        if r is not None and not (len(r) == 2 and 0 <= r[0] <= r[1] <= 127):
+            raise ValueError(f"{where}: instrument '{name}' {f} must be [low, high] within 0-127, got {r}")
+    if spec.get("vel_range") and spec["vel_range"][0] < 1:
+        raise ValueError(f"{where}: instrument '{name}' vel_range starts at 1 or more")
+    for k in spec.get("trim_db") or {}:
+        if not str(k).isdigit():
+            raise ValueError(f"{where}: instrument '{name}' trim_db keys are MIDI note numbers, got '{k}'")
+
+
+def load_catalogue(main=None, group_dir=None):
+    """instruments.json plus tools/music/instruments.d/*.json, merged into one {name: spec}.
+
+    Group files look like instruments.json: {"_doc": ..., "instruments": {name: spec}}. A name may
+    exist only once across all files. key_range, when given, is also the playable range."""
+    main = Path(main or HERE / "instruments.json")
+    group_dir = Path(group_dir or GROUP_DIR)
+    cat = dict(json.loads(main.read_text(encoding="utf-8"))["instruments"])
+    origin = {k: main.name for k in cat}
+    for f in sorted(group_dir.glob("*.json")) if group_dir.exists() else []:
+        try:
+            entries = json.loads(f.read_text(encoding="utf-8")).get("instruments", {})
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{f}: not valid JSON ({e})") from None
+        for name, spec in entries.items():
+            if name in cat:
+                raise ValueError(f"instrument '{name}' is in both {origin[name]} and instruments.d/{f.name}; "
+                                 "names must be unique")
+            _check_entry(name, spec, f"instruments.d/{f.name}")
+            spec = dict(spec)
+            spec.setdefault("range", spec.get("key_range"))
+            spec.setdefault("transpose", 0)
+            spec.setdefault("fine_tune_cents", 0.0)
+            spec["group_file"] = f.name
+            cat[name] = spec
+            origin[name] = f"instruments.d/{f.name}"
+    return cat
+
+
 def sfz_range(name):
     keys = [int(k) for k in re.findall(r"(?:lokey|hikey|key)=(\d+)", (SFZ_TEMPLATES / f"{name}.sfz").read_text())]
     return [min(keys), max(keys)]

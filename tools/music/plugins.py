@@ -95,12 +95,13 @@ def resolve_sfz(sfz: str) -> Path:
     return out
 
 
-def load_sfizz(sfz: str, params: dict | None = None):
+def load_sfizz(sfz: str | Path, params: dict | None = None, resolved: bool = False):
+    """resolved=True: sfz is a finished file (a library .sfz or a sfzwrap wrapper), loaded as it is."""
     plug = pedalboard.load_plugin(str(SFIZZ_VST3), plugin_name="sfizz")
     comp = get_component(plug.raw_state)
     (ln,) = struct.unpack_from("<i", comp, 8)
     rest = comp[12 + ln:]
-    path = str(resolve_sfz(sfz)).encode("utf-8") + b"\0"
+    path = str(Path(sfz) if resolved else resolve_sfz(sfz)).encode("utf-8") + b"\0"
     plug.raw_state = make_state(comp[:8] + struct.pack("<i", len(path)) + path + rest)
     for k, v in (params or {}).items():
         setattr(plug, k, v)
@@ -115,5 +116,8 @@ def load_instrument(spec: dict):
         params = dict(spec.get("params") or {})
         if spec.get("fine_tune_cents"):   # measured sample detune, corrected through A4 reference
             params["tuning_frequency_hz"] = 440.0 * 2 ** (-spec["fine_tune_cents"] / 1200)
+        if spec["source"].startswith("libs:"):   # sample library in <tools>/libs, see sfzwrap.py
+            import sfzwrap
+            return load_sfizz(sfzwrap.build(spec, trims=spec.get("_trims", True)), params, resolved=True)
         return load_sfizz(spec["source"], params)
     raise ValueError(spec["engine"])

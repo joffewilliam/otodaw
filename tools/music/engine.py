@@ -43,7 +43,9 @@ MASTER_DEFAULTS = {
 
 
 def load_catalogue():
-    return json.loads(CATALOGUE.read_text(encoding="utf-8"))["instruments"]
+    """instruments.json plus every tools/music/instruments.d/*.json (catalogue.load_catalogue)."""
+    import catalogue
+    return catalogue.load_catalogue()
 
 
 # ---------------------------------------------------------------- note expansion
@@ -77,15 +79,18 @@ def total_seconds(song: Song):
     return song.sec(song.intro_beats + song.passes * song.loop_beats) + MASTER_DEFAULTS["tail_s"]
 
 
-def midi_events(song: Song, notes, cc=(), transpose=0):
+def midi_events(song: Song, notes, cc=(), transpose=0, vel_range=None):
     """Notes -> [(midi bytes, seconds)]. transpose: the catalogue's octave fix for patches that
-    sound an octave off their written note."""
+    sound an octave off their written note. vel_range [lo, hi]: the catalogue's usable velocities;
+    note velocities are clamped into it."""
+    lo, hi = vel_range or (1, 127)
     ev = []
     for x in notes:
         x = Note(x.start, x.dur, x.pitch + transpose, x.vel)
         t0 = song.sec(x.start)
         t1 = song.sec(x.start + max(x.dur, 0.01))
-        ev.append((t0, 1, bytes([0x90, x.pitch & 127, max(1, min(127, int(x.vel)))])))
+        v = max(1, min(127, int(x.vel)))
+        ev.append((t0, 1, bytes([0x90, x.pitch & 127, max(lo, min(hi, v))])))
         ev.append((t1, 0, bytes([0x80, x.pitch & 127, 0])))
     for beat, ctl, val in cc:
         ev.append((song.sec(beat), 0, bytes([0xB0, ctl & 127, int(val) & 127])))
@@ -94,10 +99,18 @@ def midi_events(song: Song, notes, cc=(), transpose=0):
 
 
 # ---------------------------------------------------------------- per track
+# Catalogue fields that change a library instrument's sound (sfzwrap.py). They join the stem key only
+# when set, so stems of instruments without them keep their old cache keys.
+WRAP_FIELDS = ("trim_db", "sfz_overrides", "keep_keys", "_trims")
+
+
 def stem_path(spec: dict, events, dur_s: float) -> Path:
-    key = hashlib.sha256(json.dumps([STEM_VERSION, spec["engine"], spec["source"], spec.get("params"),
-                                     spec.get("fine_tune_cents"), dur_s, SR,
-                                     [(b.hex(), round(t, 6)) for b, t in events]]).encode()).hexdigest()[:24]
+    parts = [STEM_VERSION, spec["engine"], spec["source"], spec.get("params"),
+             spec.get("fine_tune_cents"), dur_s, SR, [(b.hex(), round(t, 6)) for b, t in events]]
+    wrap = {k: spec[k] for k in WRAP_FIELDS if spec.get(k) is not None}
+    if wrap:
+        parts.append(wrap)
+    key = hashlib.sha256(json.dumps(parts, sort_keys=False).encode()).hexdigest()[:24]
     return CACHE / "stems" / f"{key}.npy"
 
 
@@ -328,9 +341,10 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
         if t.instrument == "sampler":
             continue
         if t.instrument not in cat:
-            raise KeyError(f"track {t.name}: instrument '{t.instrument}' is not in instruments.json")
+            raise KeyError(f"track {t.name}: instrument '{t.instrument}' is not in instruments.json or instruments.d")
         jobs[t.name] = (cat[t.instrument], midi_events(song, timeline_notes(song, t.notes), timeline_cc(song, t.cc),
-                                                     cat[t.instrument].get("transpose", 0)), dur)
+                                                     cat[t.instrument].get("transpose", 0),
+                                                     cat[t.instrument].get("vel_range")), dur)
     raw = render_plugins_parallel(jobs)
     phase = {"instrument stems": time.time() - t0}
     mixer = mixm.Mixer(mix, song, n) if mix else None
@@ -401,6 +415,10 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
         _sliced(n, add)
         if cfg.get("kind") == "delay":   # tempo delay bus (mix files): beats, feedback
             fxchain = [pb.Delay(delay_seconds=song.sec(cfg.get("beats", 0.75)), feedback=cfg.get("feedback", 0.3), mix=1.0)]
+        elif cfg.get("kind") == "ir":   # recorded IR from the sample libraries (fx.IR_FILES name or libs path)
+            ir = fxm.load_ir(cfg["ir"], SR, cfg.get("predelay_ms", 0.0), cfg.get("low_cut_hz"), cfg.get("high_cut_hz"),
+                             cfg.get("tail_s"))
+            fxchain = [pb.Convolution(str(ir), 1.0)]
         else:
             ir = fxm.make_ir(cfg.get("kind", "plate"), cfg.get("decay", 2.0), cfg.get("predelay_ms", 20), SR,
                              width=cfg.get("width", 1.0))
