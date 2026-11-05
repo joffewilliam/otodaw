@@ -667,7 +667,7 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 | `D:\New folder\tools\audio-analyzer\v1.0.0\` | Audio analyzer `cli.exe` and `mcp-server.exe` (not in git) |
 | `tools/music/tests/` | Lock, analyzer and sample library tests (Python `unittest`, run each file directly) |
 | `tools/music/instruments.d/` | Instrument catalogue files per group (drums, bass_guitar, keys_orch, vox_fx) |
-| `D:New folder	oolsmusicibs` | Sample libraries installed by `setup.py` (not in git) |
+| `D:\New folder\tools\music\libs\` | Sample libraries installed by `setup.py` (not in git) |
 | `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
 
 ## Licences
