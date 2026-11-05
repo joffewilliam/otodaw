@@ -134,7 +134,8 @@ Sampler, breaks and scratches (`tools/music/sampler.py`):
 5. Loops: the loop is played 3 times (`Song.passes`) and pass 2 is kept, so the reverb tails
    from the loop end are already inside the loop start.
 6. Writes to `reports/music/<song>/`: `_loop`, `_intro`, `_full` as 48 kHz 24-bit WAV and OGG
-   Vorbis (quality 0.6), MIDI for the song and for each track, `_render.json`, `_check.txt`.
+   Vorbis (quality 0.6), MIDI for the song and for each track, `_render.json`, `_check.txt`,
+   `_spikes.json` (every spike-check event), and `stems/` when `MUSIC_STEMS=1` is set.
 
 Worker limit: plugin tracks render in at most 8 worker processes. Set the environment variable
 `MUSIC_WORKERS=<n>` (a whole number of 1 or more) to use fewer, for example when several agents
@@ -177,6 +178,10 @@ Godot options:
 | silence / dropouts | no 50 ms window under -60 dBFS, no digital silence over 10 ms (WARN) |
 | stereo / mono | L-R correlation over 0.2 and mono fold-down loses under 3 dB (WARN) |
 | band balance | each band within 6 dB of a rough pop/game reference (WARN, a guide only) |
+| momentary loudness (400 ms) | loudest 400 ms window at most 4 LU above the integrated loudness (WARN over +4, FAIL over +6) |
+| short-term loudness range | 10th to 95th percentile of the 3 s loudness, EBU gating (WARN over 8 LU) |
+| presence band 2-6 kHz | every 400 ms window's 2-6 kHz energy within 6 dB of that band's median (WARN over +6 dB, FAIL over +9 dB) |
+| sudden entrances | no 400 ms window more than 6 LU louder than the 4 s before it (FAIL) |
 | melody vs chords | `role="melody"` notes on beats 1 and 3 that sit a minor 2nd above a chord tone (WARN) |
 | parallel 5ths / 8ves | in `role="chords"` tracks (WARN) |
 | instrument ranges | notes outside the catalogue range (FAIL) |
@@ -185,6 +190,54 @@ Godot options:
 
 Set `Song.chords` (the chord map `progression` returns) and track roles, or the score checks
 have nothing to read.
+
+### Spike checks
+
+Every song is mastered to -16 LUFS integrated, so a part that comes in far too loud only shows up
+in short windows. Four checks in `check.check_spikes` look for it, on every render:
+
+- Windows are 400 ms long and step by 100 ms. Loudness is BS.1770 K-weighted (the same meter as the
+  integrated loudness). The presence band is a 4th-order 2-6 kHz band-pass, where the ear is most
+  sensitive: a high part at the same meter level sounds much louder there.
+- The checks read the intro, the loop and the first 5 s of the loop again, so the intro -> loop
+  join and the loop wrap are inside the windows. Windows that cross the wrap are listed as "after
+  the loop wrap".
+- Sudden entrances skip the first 4 s of the file (it starts from silence) and windows quieter
+  than integrated - 10 LU (a quiet part rising from silence is not a spike).
+- Each flagged run of windows (windows less than 0.5 s apart merge) is listed under its check with
+  the loudest window's time in `_loop` and `_full`, its loop bar and beat (bar 1 is the loop's first
+  bar; beats in song beats), and its section when the song file has a `SECTIONS` map
+  (`{name: (first bar, end bar)}` or `{name: first bar}`, 0-based loop bars).
+  The text report lists the 12 worst per check; `<song>_spikes.json` has all of them.
+
+Find the tracks behind each spike: set the environment variable `MUSIC_STEMS=1` and render as
+usual. It writes `reports/music/<song>/stems/`: one 32-bit float WAV per track (after its
+effects, level, pan and ducking, before the mix bus and master), one per reverb return
+(`bus_plate.wav`, ...), and `stems.json` with the master gain. The stems are laid out like
+`<song>_full.wav` (intro, then loop pass 2). They take about 70 MB per track for a 3-minute song.
+The mastered files are bit-identical with and without stems. A render without `MUSIC_STEMS`
+deletes old stems, so they never describe a different render.
+
+With stems, every flagged window names its top 3 tracks:
+
+- momentary loudness: ranked by K-weighted loudness in the window, with each track's share.
+- presence band: ranked by 2-6 kHz energy, with each track's share of the band.
+- sudden entrances: ranked by how much each track rose against its own previous 4 s.
+
+Track levels are the stem level plus the master gain. The mix-bus compressor and the limiter are
+not applied, so they are close, not exact.
+
+### Soft mix rules
+
+Game music plays for a long time under play. Nothing may jump out of it.
+
+- High-register parts (glockenspiel, xylophone, ocarina, recorder, high flute, formant vocal chops,
+  scratches, bells) sit at least 6 dB below the lead in the 2-6 kHz band.
+- Parts enter with a fade (`gain_curve`, a filter sweep) or at low velocity, never at full level on
+  a downbeat after a quiet bar.
+- High percussion (hats, shakers, bells, tambourine) is sparse and quiet: ghost notes, not
+  every 16th.
+- Every new track runs the spike checks with `MUSIC_STEMS=1` and fixes every `FAIL` before review.
 
 ## Instruments
 

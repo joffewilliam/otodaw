@@ -5,6 +5,9 @@
 Audio: loudness (-16 +-0.5 LUFS), true peak (<= -1 dBTP), clipping, loop seam (sample jump and
 spectral jump across the wrap, on WAV and decoded OGG, and the intro->loop join), silence and
 dropouts, stereo correlation / mono fold-down, band balance against a reference curve.
+Spikes: momentary loudness (400 ms), short-term loudness range (3 s), presence-band (2-6 kHz) spikes
+and sudden entrances, over the intro, the loop and the loop wrap; with stems (MUSIC_STEMS=1) every
+flagged window names its top 3 tracks.
 Score (needs the Song): melody vs chord clashes on strong beats, parallel 5ths/8ves in chord
 voicings, notes outside the instrument range, mud (too many voices under 250 Hz), and the
 catalogue tuning results (instruments.json tune_cents, measured by catalogue.py).
@@ -42,6 +45,10 @@ class Report:
         elif status == "WARN":
             self.warns += 1
         self.lines.append(f"{status:4s}  {name:28s} {detail}")
+
+    def note(self, detail):
+        """An indented detail line under the last check; not counted as a pass, warn or fail."""
+        self.lines.append(f"{'':6s}{detail}")
 
     def text(self):
         return "\n".join(self.lines + [f"\nresult: {self.fails} fail, {self.warns} warn"])
@@ -137,6 +144,254 @@ def check_audio(rep, render_info):
         parts.append(f"{band} {db:+.1f} ({dev:+.1f}){flag}")
     rep.add("PASS" if worst <= BAND_TOL_DB else "WARN", "band balance vs reference", "; ".join(parts))
     return {"lufs": L, "tp": tp}
+
+
+# ---------------------------------------------------------------- spike checks
+# Loud moments inside a track. Every song is mastered to -16 LUFS integrated, so a part that comes in
+# far louder than the rest only shows up in short windows. The checks run on the intro, the loop and
+# the first SPIKE_TAIL_S of the loop again, so the intro -> loop join and the loop wrap are inside
+# the windows.
+MOMENTARY_WARN_LU, MOMENTARY_FAIL_LU = 4.0, 6.0      # max 400 ms loudness above the integrated loudness
+LRA_WARN_LU = 8.0                                    # loudness range of the 3 s values (10th-95th pct)
+PRESENCE_BAND = (2000.0, 6000.0)                     # where the ear is most sensitive
+PRESENCE_WARN_DB, PRESENCE_FAIL_DB = 6.0, 9.0        # 400 ms band energy above the band's median
+ENTRANCE_FAIL_LU = 6.0                               # 400 ms loudness above the previous 4 s
+ENTRANCE_FLOOR_LU = -10.0                            # windows quieter than integrated - 10 LU are ignored
+SPIKE_TAIL_S = 5.0
+SPIKE_LIST_MAX = 12                                  # events listed per check in the text report
+_MOM, _SHORT, _PREV = 4, 30, 40                      # 100 ms blocks in 400 ms, 3 s and 4 s
+
+
+def _events(idx, excess, status_of, gap=5):
+    """Flagged window indices -> events: windows within gap blocks merge; each event keeps its
+    loudest window."""
+    out = []
+    for i in idx:
+        i = int(i)
+        if out and i - out[-1]["last"] <= gap:
+            e = out[-1]
+            e["last"] = i
+            if excess[i] > e["excess"]:
+                e["i"], e["excess"] = i, float(excess[i])
+        else:
+            out.append({"i": i, "first": i, "last": i, "excess": float(excess[i])})
+    for e in out:
+        e["status"] = status_of(e["excess"])
+    return out
+
+
+def _section_name(song, bar0):
+    """Section of 0-based loop bar bar0 from the song file's SECTIONS map: {name: (first, end)} or
+    {name: first}."""
+    sec = getattr(song, "sections", None) if song is not None else None
+    if not sec:
+        return None
+    items = []
+    for name, v in sec.items():
+        items.append((name, v[0], v[1]) if isinstance(v, (tuple, list)) else (name, v, None))
+    items.sort(key=lambda t: t[1])
+    for k, (name, a, b) in enumerate(items):
+        if b is None:
+            b = items[k + 1][1] if k + 1 < len(items) else 10 ** 9
+        if a <= bar0 < b:
+            return name
+    return None
+
+
+class _Timeline:
+    """Maps a window start (block index) in intro + loop + loop head to file times and bars."""
+
+    def __init__(self, info, song, intro_s, loop_s):
+        self.intro_s, self.loop_s = intro_s, loop_s
+        bpb = info.get("beats_per_bar") or (song.beats_per_bar if song is not None else 4)
+        self.beat_s = 60.0 / info["bpm"]
+        self.bar_s = bpb * self.beat_s
+        self.song = song
+
+    def place(self, i):
+        t0 = i * 0.1
+        c = t0 + 0.2                          # the window centre names the bar
+        d = {"start_s": round(t0, 2)}
+        if c < self.intro_s:
+            bar = int(c // self.bar_s)
+            d.update(where="intro", bar=bar + 1, beat=round((c - bar * self.bar_s) / self.beat_s + 1, 1),
+                     loop_s=None, full_s=round(t0, 2), section="intro")
+            d["label"] = f"intro bar {bar + 1} beat {d['beat']:.1f}, {t0:.1f} s in _full"
+            return d
+        p = c - self.intro_s
+        wrap = p >= self.loop_s
+        if wrap:
+            p -= self.loop_s
+        bar = int(p // self.bar_s)
+        join = bool(self.intro_s) and not wrap and p < 4.0
+        d.update(where="loop wrap" if wrap else ("intro -> loop join" if join else "loop"),
+                 bar=bar + 1, beat=round((p - bar * self.bar_s) / self.beat_s + 1, 1),
+                 loop_s=round(t0 - self.intro_s - (self.loop_s if wrap else 0), 2),
+                 full_s=None if wrap else round(t0, 2), section=_section_name(self.song, bar))
+        sec = f" (section {d['section']})" if d["section"] else ""
+        where = "after the loop wrap, " if wrap else ("after the intro -> loop join, " if join else "")
+        times = f"{d['loop_s']:.1f} s in _loop"
+        if self.intro_s and not wrap:
+            times += f", {t0:.1f} s in _full"
+        d["label"] = f"{where}loop bar {bar + 1} beat {d['beat']:.1f}{sec}, {times}"
+        return d
+
+
+def _stem_windows(stem_dir, intro_n, loop_n, tail_n, sr):
+    meta = json.loads((Path(stem_dir) / "stems.json").read_text(encoding="utf-8"))
+    out = []
+    for st in meta["stems"]:
+        x = sf.read(str(Path(stem_dir) / st["file"]), always_2d=True, dtype="float32")[0].T
+        tl = np.concatenate([x, x[:, intro_n:intro_n + tail_n]], axis=1)
+        kb = analysis.k_blocks(tl, sr)
+        bb = analysis.band_blocks(tl, sr, *PRESENCE_BAND)
+        out.append({"name": st["name"], "mom": analysis.window_mean(kb, _MOM), "band": analysis.window_mean(bb, _MOM),
+                    "prev": analysis.window_mean(kb, _PREV)})
+    return out, meta.get("master_gain_db", 0.0)
+
+
+def _culprits(kind, i, stems, gain_db):
+    """Top 3 tracks for window i. kind: momentary (rank by loudness), presence (rank by 2-6 kHz
+    energy), entrance (rank by how much each track rose against its own previous 4 s). Levels are
+    stem levels plus the master gain: before the mix-bus compressor and the limiter, so approximate."""
+    mom = np.array([s["mom"][i] for s in stems])
+    band = np.array([s["band"][i] for s in stems])
+    prev = np.array([s["prev"][i - _PREV] if i >= _PREV else 0.0 for s in stems])
+    if kind == "presence":
+        key = band
+    elif kind == "entrance":
+        key = np.maximum(mom - prev, 0.0)
+    else:
+        key = mom
+    out = []
+    for k in np.argsort(-key)[:3]:
+        if key[k] <= 0:
+            break
+        c = {"track": stems[k]["name"], "lufs": round(float(analysis.lu(mom[k]) + gain_db), 1),
+             "loudness_share": round(float(mom[k] / max(mom.sum(), 1e-20)), 3),
+             "band_db": round(float(10 * np.log10(max(band[k], 1e-20)) + gain_db), 1),
+             "band_share": round(float(band[k] / max(band.sum(), 1e-20)), 3)}
+        if kind == "entrance":
+            c["prev_lufs"] = round(float(analysis.lu(prev[k]) + gain_db), 1)
+            c["rise_share"] = round(float(key[k] / max(key.sum(), 1e-20)), 3)
+        out.append(c)
+    return out
+
+
+def _culprit_text(kind, cs):
+    parts = []
+    for c in cs:
+        if kind == "presence":
+            parts.append(f"{c['track']} {c['band_share']:.0%} of 2-6 kHz ({c['band_db']:.1f} dB), {c['lufs']:.1f} LUFS")
+        elif kind == "entrance":
+            parts.append(f"{c['track']} {c['lufs']:.1f} LUFS, {c['prev_lufs']:.1f} over the previous 4 s "
+                         f"({c['rise_share']:.0%} of the rise), {c['band_share']:.0%} of 2-6 kHz")
+        else:
+            parts.append(f"{c['track']} {c['lufs']:.1f} LUFS ({c['loudness_share']:.0%} of the loudness), "
+                         f"{c['band_share']:.0%} of 2-6 kHz")
+    return "; ".join(parts)
+
+
+def check_spikes(rep, render_info, song=None):
+    """Momentary loudness, short-term loudness range, presence-band spikes and sudden entrances, with
+    the tracks behind each flagged window when the render wrote stems (MUSIC_STEMS=1)."""
+    files = render_info["files"]
+    loop, sr = sf.read(files["loop"]["wav"], always_2d=True, dtype="float32")
+    loop = loop.T
+    intro = (sf.read(files["intro"]["wav"], always_2d=True, dtype="float32")[0].T if "intro" in files
+             else np.zeros((2, 0), dtype=np.float32))
+    intro_n, loop_n = intro.shape[1], loop.shape[1]
+    tail_n = min(loop_n, int(SPIKE_TAIL_S * sr))
+    tl = np.concatenate([intro, loop, loop[:, :tail_n]], axis=1)
+    kb = analysis.k_blocks(tl, sr)
+    bb = analysis.band_blocks(tl, sr, *PRESENCE_BAND)
+    mom = analysis.lu(analysis.window_mean(kb, _MOM))
+    short = analysis.lu(analysis.window_mean(kb, _SHORT))
+    band = 10 * np.log10(np.maximum(analysis.window_mean(bb, _MOM), 1e-20))
+    prev = analysis.lu(analysis.window_mean(kb, _PREV))
+    integ = analysis.lufs(loop, sr)
+    end_s = (intro_n + loop_n) / sr
+    nw = len(mom)
+    starts = np.arange(nw) * 0.1
+    checked = np.flatnonzero(starts < end_s + 4.0)           # every window once, plus the loop wrap
+    unique = np.flatnonzero(starts < end_s)                  # one pass of the music, for range and median
+    unique_s = unique[unique < len(short)]
+    tlm = _Timeline(render_info, song, intro_n / sr, loop_n / sr)
+    stems, gain_db = None, 0.0
+    if render_info.get("stems") and Path(render_info["stems"], "stems.json").exists():
+        stems, gain_db = _stem_windows(render_info["stems"], intro_n, loop_n, tail_n, sr)
+    result = {"integrated_lufs": round(float(integ), 2), "stems": bool(stems)}
+
+    def listing(kind, events, unit):
+        events = sorted(events, key=lambda e: -e["excess"])
+        for e in events:
+            e.update(tlm.place(e["i"]))
+            e["span_s"] = round((e["last"] - e["first"]) * 0.1 + 0.4, 1)
+            if stems:
+                e["culprits"] = _culprits(kind, e["i"], stems, gain_db)
+        for e in events[:SPIKE_LIST_MAX]:
+            line = f"{e['status']} {e['excess']:+.1f} {unit} at {e['label']}"
+            if stems:
+                line += ": " + (_culprit_text(kind, e["culprits"]) or "no track rose")
+            rep.note(line)
+        if len(events) > SPIKE_LIST_MAX:
+            rep.note(f"... and {len(events) - SPIKE_LIST_MAX} more (all in <song>_spikes.json)")
+        if events and not stems:
+            rep.note("(no stems: render with MUSIC_STEMS=1 to name the tracks)")
+        return [{k: v for k, v in e.items() if k not in ("i", "first", "last")} for e in events]
+
+    def status(x, warn, fail):
+        return "FAIL" if x > fail else ("WARN" if warn is not None and x > warn else "PASS")
+
+    # a. momentary loudness
+    over = mom[checked] - integ
+    k = int(np.argmax(over))
+    mx = float(over[k])
+    st = status(mx, MOMENTARY_WARN_LU, MOMENTARY_FAIL_LU)
+    rep.add(st, "momentary loudness (400 ms)",
+            f"max {integ + mx:.1f} LUFS = integrated {mx:+.1f} LU at {tlm.place(int(checked[k]))['label']} "
+            f"(warn over +{MOMENTARY_WARN_LU:g}, fail over +{MOMENTARY_FAIL_LU:g})")
+    ex = np.full(nw, -99.0)
+    ex[checked] = over
+    flagged = checked[over > MOMENTARY_WARN_LU]
+    evs = _events(flagged, ex, lambda v: status(v, MOMENTARY_WARN_LU, MOMENTARY_FAIL_LU))
+    result["momentary"] = {"status": st, "max_lufs": round(integ + mx, 2), "max_over_integrated_lu": round(mx, 2),
+                           "events": listing("momentary", evs, "LU")}
+    # b. short-term loudness range
+    lra, p10, p95 = analysis.loudness_range(short[unique_s])
+    st = "WARN" if lra > LRA_WARN_LU else "PASS"
+    rep.add(st, "short-term loudness range", f"{lra:.1f} LU (3 s windows, 10th pct {p10:.1f}, 95th pct {p95:.1f} LUFS, "
+            f"max {short[unique_s].max():.1f}; warn over {LRA_WARN_LU:g})")
+    result["short_term"] = {"status": st, "range_lu": round(lra, 2), "p10_lufs": round(p10, 2), "p95_lufs": round(p95, 2),
+                            "max_lufs": round(float(short[unique_s].max()), 2)}
+    # c. presence-band spikes
+    med = float(np.median(band[unique]))
+    over = band[checked] - med
+    k = int(np.argmax(over))
+    mx = float(over[k])
+    st = status(mx, PRESENCE_WARN_DB, PRESENCE_FAIL_DB)
+    rep.add(st, "presence band 2-6 kHz", f"max {mx:+.1f} dB over the band's median at {tlm.place(int(checked[k]))['label']} "
+            f"(warn over +{PRESENCE_WARN_DB:g}, fail over +{PRESENCE_FAIL_DB:g})")
+    ex = np.full(nw, -99.0)
+    ex[checked] = over
+    flagged = checked[over > PRESENCE_WARN_DB]
+    evs = _events(flagged, ex, lambda v: status(v, PRESENCE_WARN_DB, PRESENCE_FAIL_DB))
+    result["presence"] = {"status": st, "max_over_median_db": round(mx, 2), "events": listing("presence", evs, "dB")}
+    # d. sudden entrances: a window much louder than the 4 s before it. Skips the first 4 s of the file
+    # (it starts from silence) and windows quieter than integrated + ENTRANCE_FLOOR_LU.
+    cand = checked[checked >= _PREV]
+    jump = mom[cand] - prev[cand - _PREV]
+    loud = mom[cand] >= integ + ENTRANCE_FLOOR_LU
+    ex = np.full(nw, -99.0)
+    ex[cand] = np.where(loud, jump, -99.0)
+    flagged = cand[(jump > ENTRANCE_FAIL_LU) & loud]
+    mx = float(ex[cand].max()) if len(cand) else 0.0
+    st = status(mx, None, ENTRANCE_FAIL_LU)
+    evs = _events(flagged, ex, lambda v: status(v, None, ENTRANCE_FAIL_LU))
+    rep.add(st, "sudden entrances", f"{len(evs)} over +{ENTRANCE_FAIL_LU:g} LU against the previous 4 s; "
+            f"largest rise {mx:+.1f} LU at {tlm.place(int(np.argmax(ex)))['label']}")
+    result["entrances"] = {"status": st, "max_rise_lu": round(mx, 2), "events": listing("entrance", evs, "LU")}
+    return result
 
 
 # ---------------------------------------------------------------- score checks
@@ -241,6 +496,7 @@ def run(render_info, song=None, versions=None):
     rep = Report()
     cat = json.loads((HERE / "instruments.json").read_text(encoding="utf-8"))["instruments"]
     stats = check_audio(rep, render_info)
+    stats["spikes"] = check_spikes(rep, render_info, song)
     if song is not None:
         check_score(rep, song, cat)
     check_tuning(rep, cat)

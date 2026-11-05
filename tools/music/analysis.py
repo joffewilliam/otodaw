@@ -68,3 +68,65 @@ def true_peak_db(x, oversample=4):
     up = resample_poly(x, oversample, 1, axis=1)
     p = max(np.max(np.abs(up)), np.max(np.abs(x)))
     return 20 * np.log10(max(p, 1e-12))
+
+
+# ---------------------------------------------------------------- short-window loudness (spike checks)
+BLOCK_S = 0.1   # 100 ms blocks: 400 ms momentary windows and 3 s short-term windows step by one block
+
+
+def _block_mean(power, sr, block_s=BLOCK_S):
+    """Per-sample power (samples,) -> mean power of each whole block."""
+    n = int(round(block_s * sr))
+    k = len(power) // n
+    return power[: k * n].reshape(k, n).mean(axis=1)
+
+
+def k_blocks(x, sr, block_s=BLOCK_S):
+    """K-weighted power per block, summed over channels (BS.1770 channel weight 1 for L and R).
+    x: (channels, samples). The loudness of any run of blocks is -0.691 + 10 log10(mean of them)."""
+    x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+    meter = pyloudnorm.Meter(sr)
+    p = np.zeros(x.shape[1])
+    for ch in x:
+        y = ch
+        for stage in meter._filters.values():
+            y = stage.apply_filter(y)
+        p += y * y
+    return _block_mean(p, sr, block_s)
+
+
+def band_blocks(x, sr, lo=2000.0, hi=6000.0, block_s=BLOCK_S):
+    """Power per block in the lo..hi band (4th-order Butterworth band-pass), summed over channels."""
+    from scipy.signal import butter, sosfilt
+    x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+    sos = butter(4, [lo, hi], btype="bandpass", fs=sr, output="sos")
+    p = np.zeros(x.shape[1])
+    for ch in x:
+        y = sosfilt(sos, ch)
+        p += y * y
+    return _block_mean(p, sr, block_s)
+
+
+def window_mean(blocks, nblocks):
+    """Mean of each run of nblocks consecutive blocks; entry i covers blocks i .. i+nblocks-1."""
+    c = np.concatenate([[0.0], np.cumsum(blocks)])
+    return (c[nblocks:] - c[:-nblocks]) / nblocks
+
+
+def lu(power):
+    """K-weighted mean power -> LUFS."""
+    return -0.691 + 10 * np.log10(np.maximum(power, 1e-20))
+
+
+def loudness_range(short_term_lufs):
+    """EBU Tech 3342 loudness range of short-term (3 s) values: absolute gate -70 LUFS, relative gate
+    20 LU under the power mean of the rest, then the 95th minus the 10th percentile.
+    Returns (range, p10, p95)."""
+    s = np.asarray(short_term_lufs)
+    s = s[s > -70]
+    if not len(s):
+        return 0.0, -70.0, -70.0
+    gate = lu(np.mean(10 ** ((s + 0.691) / 10))) - 20
+    s = s[s > gate]
+    p10, p95 = np.percentile(s, 10), np.percentile(s, 95)
+    return float(p95 - p10), float(p10), float(p95)

@@ -8,7 +8,8 @@ reports/music/<name>/ : <name>_loop.wav/.ogg, <name>_intro.*, <name>_full.* (int
 loop_offset), MIDI per track, <name>_render.json and <name>_check.txt (with toolchain versions).
 --all renders every file in songs/ that defines build() and lists the files it skips.
 Exit code 1 if any check fails. MUSIC_WORKERS=<n> limits plugin worker processes (default 8);
-MUSIC_NO_CACHE=1 renders every plugin stem fresh.
+MUSIC_NO_CACHE=1 renders every plugin stem fresh. MUSIC_STEMS=1 also writes each track's stem to
+reports/music/<name>/stems/, so the spike checks can name the tracks behind each loud moment.
 """
 import importlib.util
 import platform
@@ -43,7 +44,10 @@ def load_song(name):
     spec = importlib.util.spec_from_file_location(f"song_{path.stem}", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.build()
+    song = mod.build()
+    if getattr(mod, "SECTIONS", None) and not hasattr(song, "sections"):
+        song.sections = mod.SECTIONS   # loop-bar section map, used to name sections in the spike checks
+    return song
 
 
 def song_modules():
@@ -68,8 +72,10 @@ def render_one(name):
     out = REPORTS / song.name
     print(f"render {song.name} -> {out}")
     info, _ = engine.render(song, out)
-    text, rep, _ = check.run(info, song, versions())
+    text, rep, stats = check.run(info, song, versions())
     (out / f"{song.name}_check.txt").write_text(text + "\n", encoding="utf-8")
+    import json
+    (out / f"{song.name}_spikes.json").write_text(json.dumps(stats["spikes"], indent=1), encoding="utf-8")
     print(text)
     return rep.fails
 

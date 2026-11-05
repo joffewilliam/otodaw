@@ -276,6 +276,30 @@ def master(mix, song, seg):
     return lim, log
 
 
+# ---------------------------------------------------------------- analysis stems
+def write_stems(folder: Path, stems, returns, intro_n, a, loop_n, master_gain_db):
+    """MUSIC_STEMS=1: write each track's final stem (after fx, level, pan and ducking, before the mix
+    bus and master) and each reverb bus return, as 32-bit float WAV laid out like <song>_full.wav
+    (the intro, then loop pass 2; just the loop when there is no intro). The stems are not mastered:
+    stems.json holds the master gain, so a stem level plus that gain is roughly its level in the
+    finished file (the mix-bus compressor and the limiter are not applied)."""
+    import shutil
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    listing = []
+    parts = [("track", k, v) for k, v in stems.items()] + [("bus", k, w * g) for k, (w, g) in returns.items()]
+    for kind, name, x in parts:
+        y = np.concatenate([x[:, :intro_n], x[:, a:a + loop_n]], axis=1)
+        f = f"{kind}_{name}.wav"
+        sf.write(str(folder / f), y.T, SR, subtype="FLOAT")
+        listing.append({"name": name if kind == "track" else f"{name} reverb", "kind": kind, "file": f})
+    (folder / "stems.json").write_text(json.dumps({
+        "layout": "intro then loop pass 2, like _full.wav", "intro_samples": intro_n, "loop_samples": loop_n,
+        "master_gain_db": master_gain_db, "stems": listing}, indent=2), encoding="utf-8")
+    return str(folder)
+
+
 # ---------------------------------------------------------------- song render
 def render(song: Song, out_dir: Path, log=print):
     t0 = time.time()
@@ -316,6 +340,7 @@ def render(song: Song, out_dir: Path, log=print):
     mix = np.zeros((2, n), dtype=np.float32)
     for name, x in stems.items():
         mix += x
+    returns = {}   # reverb bus returns (wet audio, gain), kept for the MUSIC_STEMS files
     for bus_name, cfg in song.sends.items():
         send = np.zeros((2, n), dtype=np.float32)
         used = False
@@ -332,6 +357,7 @@ def render(song: Song, out_dir: Path, log=print):
                              pb.Convolution(str(ir), 1.0)])
         wet = np.asarray(ret(send, SR), dtype=np.float32)[:, :n]
         mix += wet * 10 ** (cfg.get("return_db", 0.0) / 20)
+        returns[bus_name] = (wet, 10 ** (cfg.get("return_db", 0.0) / 20))
     loop_n = int(round(song.sec(song.loop_beats) * SR))
     intro_n = int(round(song.sec(song.intro_beats) * SR))
     a = intro_n + loop_n                      # pass 2
@@ -354,6 +380,12 @@ def render(song: Song, out_dir: Path, log=print):
         paths[tag] = {"wav": str(w), "ogg": str(o)}
 
     write("loop", loop)
+    stem_dir = None
+    if os.environ.get("MUSIC_STEMS", "").strip() not in ("", "0"):
+        stem_dir = write_stems(out_dir / "stems", stems, returns, intro_n, a, loop_n, mlog[-1]["gain_db"])
+    elif (out_dir / "stems").exists():   # stems from an older render no longer match this one
+        import shutil
+        shutil.rmtree(out_dir / "stems")
     if intro_n:
         write("intro", intro)
         write("full", np.concatenate([intro, loop], axis=1))   # Godot: loop_offset = intro seconds
@@ -362,8 +394,9 @@ def render(song: Song, out_dir: Path, log=print):
     for t in song.tracks:   # one MIDI per track as well
         s1 = Song(song.name, song.bpm, song.meter, song.intro_bars, song.loop_bars, [t])
         s1.export_midi(out_dir / f"{song.name}_{t.name}.mid")
-    info = {"song": song.name, "bpm": song.bpm, "sr": SR, "intro_s": intro_n / SR, "loop_s": loop_n / SR,
-            "loop_offset_s": intro_n / SR, "files": paths, "midi": str(midi), "master_log": mlog,
+    info = {"song": song.name, "bpm": song.bpm, "beats_per_bar": song.beats_per_bar, "sr": SR,
+            "intro_s": intro_n / SR, "loop_s": loop_n / SR,
+            "loop_offset_s": intro_n / SR, "files": paths, "stems": stem_dir, "midi": str(midi), "master_log": mlog,
             "render_s": round(time.time() - t0, 1)}
     (out_dir / f"{song.name}_render.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     return info, {"full": full, "loop": loop, "intro": intro, "stems": stems}
