@@ -44,7 +44,8 @@ outside the repo in `D:\New folder\tools\music\`.
    ```
 
 4. Read `reports/music/<name>/<name>_check.txt`. Fix every `FAIL`; read every `WARN`.
-5. Render every song: `render.py --all`.
+5. Render every song: `render.py --all`. It renders each file in `songs/` that defines `build()` and
+   prints the files it skips (helpers such as `theme_a_common.py`).
 6. When a track is approved, copy `<name>_loop.ogg` (and `<name>_intro.ogg`, or `<name>_full.ogg`)
    into `assets/music/`. This step is manual on purpose.
 
@@ -134,6 +135,18 @@ Sampler, breaks and scratches (`tools/music/sampler.py`):
    from the loop end are already inside the loop start.
 6. Writes to `reports/music/<song>/`: `_loop`, `_intro`, `_full` as 48 kHz 24-bit WAV and OGG
    Vorbis (quality 0.6), MIDI for the song and for each track, `_render.json`, `_check.txt`.
+
+Worker limit: plugin tracks render in at most 8 worker processes. Set the environment variable
+`MUSIC_WORKERS=<n>` (a whole number of 1 or more) to use fewer, for example when several agents
+render at the same time. Each worker holds one loaded plugin and its stem. Measured peak RAM of one fresh
+render (`theme_a_menu`, `MUSIC_NO_CACHE=1`, `MUSIC_WORKERS=3`, 2026-11-04): 13.4 GB working set,
+14.9 GB private memory, summed over the main process and its workers (5 processes at the peak).
+Plan for about 15 GB per render at 3 workers.
+
+Loop start: a note that humanize moved up to 50 ms (`engine.LOOP_WRAP_MS`) before the loop start
+belongs to the loop. The renderer plays it once where it is (the first pass keeps its downbeat
+hit) and also one loop later, at the end of every pass, just before the seam. The loop file keeps
+the hit. Write loop notes at the loop start and humanize freely; songs need no workaround.
 
 Godot options:
 

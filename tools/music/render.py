@@ -6,7 +6,9 @@
 A song is tools/music/songs/<name>.py with a build() -> compose.Song function. Output goes to
 reports/music/<name>/ : <name>_loop.wav/.ogg, <name>_intro.*, <name>_full.* (intro + loop, use
 loop_offset), MIDI per track, <name>_render.json and <name>_check.txt (with toolchain versions).
-Exit code 1 if any check fails.
+--all renders every file in songs/ that defines build() and lists the files it skips.
+Exit code 1 if any check fails. MUSIC_WORKERS=<n> limits plugin worker processes (default 8);
+MUSIC_NO_CACHE=1 renders every plugin stem fresh.
 """
 import importlib.util
 import platform
@@ -44,6 +46,21 @@ def load_song(name):
     return mod.build()
 
 
+def song_modules():
+    """(songs, skipped): song files that define build(), and helper files that do not. A file whose
+    name starts with _ is ignored. Files are told apart by reading the source, so helpers that
+    import heavy modules are not run."""
+    import ast
+    songs, skipped = [], []
+    for p in sorted((HERE / "songs").glob("*.py")):
+        if p.stem.startswith("_"):
+            continue
+        tree = ast.parse(p.read_text(encoding="utf-8"), str(p))
+        has_build = any(isinstance(n, ast.FunctionDef) and n.name == "build" for n in tree.body)
+        (songs if has_build else skipped).append(p.stem)
+    return songs, skipped
+
+
 def render_one(name):
     import check
     import engine
@@ -62,7 +79,12 @@ def main():
     if not args:
         print(__doc__)
         return 2
-    names = sorted(p.stem for p in (HERE / "songs").glob("*.py") if not p.stem.startswith("_")) if args[0] == "--all" else args
+    if args[0] == "--all":
+        names, skipped = song_modules()
+        print(f"--all: {len(names)} songs: {', '.join(names)}")
+        print(f"--all: skipped {len(skipped)} files with no build(): {', '.join(skipped) or 'none'}")
+    else:
+        names = args
     fails = 0
     for n in names:
         fails += render_one(n)

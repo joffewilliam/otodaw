@@ -44,16 +44,29 @@ def load_catalogue():
 
 
 # ---------------------------------------------------------------- note expansion
+LOOP_WRAP_MS = 50.0   # a note this close before the loop start still belongs to the loop
+
+
 def timeline_notes(song: Song, notes):
-    """Intro notes once, loop notes song.passes times."""
+    """Intro notes once, loop notes song.passes times.
+
+    A note that sits up to LOOP_WRAP_MS before the loop start (humanize moved a first-downbeat note
+    early) belongs to the loop. It still plays once where it is, so the first pass has its downbeat
+    hit. It also gets a copy one loop later, so it plays at the end of every pass, just before the
+    seam. The loop file keeps the hit and the seam stays clean (its tail is already inside the next
+    pass). Songs without an intro have no notes before the loop start, so nothing changes there."""
     ib, lb = song.intro_beats, song.loop_beats
+    wrap = song.bpm / 60000.0 * LOOP_WRAP_MS   # ms -> beats
     out = []
     for x in notes:
         if x.start < ib - 1e-9:
             out.append(x)
-        else:
-            for k in range(song.passes):
-                out.append(Note(x.start + k * lb, x.dur, x.pitch, x.vel, x.opts))
+            if ib > 0 and x.start >= ib - wrap:
+                x = Note(x.start + lb, x.dur, x.pitch, x.vel, x.opts)   # wrapped copy: first pass starts at k=0
+            else:
+                continue
+        for k in range(song.passes):
+            out.append(Note(x.start + k * lb, x.dur, x.pitch, x.vel, x.opts))
     return out
 
 
@@ -110,9 +123,26 @@ def plugin_render(spec: dict, events, dur_s: float):
     return np.load(p)
 
 
-def render_plugins_parallel(jobs, workers=8):
+def worker_limit(default=8):
+    """Most worker processes one render may start. MUSIC_WORKERS overrides the default of 8, so
+    several renders running at once can each use fewer."""
+    raw = os.environ.get("MUSIC_WORKERS", "").strip()
+    if not raw:
+        return default
+    try:
+        n = int(raw)
+    except ValueError:
+        raise ValueError(f"MUSIC_WORKERS must be a whole number of 1 or more, got '{raw}'") from None
+    if n < 1:
+        raise ValueError(f"MUSIC_WORKERS must be a whole number of 1 or more, got '{raw}'")
+    return n
+
+
+def render_plugins_parallel(jobs, workers=None):
     """jobs: {name: (spec, events, dur)} -> {name: audio}. Cache hits load here; misses render in
-    worker processes (one plugin load each) and hand back a file path, not the audio."""
+    worker processes (one plugin load each) and hand back a file path, not the audio.
+    workers: at most this many processes; default is worker_limit() (8, or MUSIC_WORKERS)."""
+    workers = workers or worker_limit()
     out, todo = {}, {}
     for name, args in jobs.items():
         p = _cached(*args)
