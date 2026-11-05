@@ -18,6 +18,10 @@
    "dest": "VSCO-2-CE", "licence": "CC0 1.0 (LICENSE in repo)"},
   {"name": "VCSL", "version": "git c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e", "kind": "git",
    "url": "https://github.com/sgossner/VCSL.git", "commit": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
-   "dest": "VCSL", "licence": "CC0 1.0 (LICENSE in repo)"}
+   "dest": "VCSL", "licence": "CC0 1.0 (LICENSE in repo)"},
+  {"name": "audio-analyzer", "version": "1.0.0", "kind": "zip",
+   "url": "https://github.com/JuzzyDee/audio-analyzer-rs/releases/download/v1.0.0/audio-analyzer-x86_64-pc-windows-msvc.zip",
+   "sha256": "591b503019f87f3abe99e9a1f6b97791052814006131e26ae6e3678a38a428bb",
+   "dest": "../audio-analyzer/v1.0.0", "licence": "MIT (tool only: cli.exe for render reports, mcp-server.exe for Claude sessions)"}
  ]
 }

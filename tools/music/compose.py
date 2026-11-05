@@ -72,6 +72,7 @@ class Song:
                                                  "room": {"kind": "room", "decay": 0.6, "predelay_ms": 5}})
     master: dict = field(default_factory=dict)    # overrides for engine.MASTER_DEFAULTS
     passes: int = 3                               # loop passes rendered (keeps pass 2)
+    key: str = ""                                 # e.g. "E major", "C# minor"; check.py warns when the analyzer hears another
 
     @property
     def beats_per_bar(self):

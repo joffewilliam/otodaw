@@ -17,6 +17,13 @@ Options:
                lock, skips the MIDI files. Fails and names the tracks when a stem is not cached.
   --no-mix     ignore the mix file (renders the song as written).
   --out DIR    write to DIR instead of reports/music/<name>/ (one song only).
+  --compare F  after the render, diff the new full file against F (an older version; copy it out of
+               the render folder first) with the audio analyzer; saves compare.txt (one song only).
+
+Every render also runs the audio analyzer (listen.py) on the full file while the checks run: the
+report goes to analysis.txt and its key lines (key, tempo guess, brightness, bands, crest factor,
+section boundaries) are printed after the checks. A missing analyzer prints one line and the
+render carries on.
 """
 import importlib.util
 import platform
@@ -95,15 +102,24 @@ def song_modules():
     return songs, skipped
 
 
-def render_one(name, mix_only=False, no_mix=False, out=None):
+def render_one(name, mix_only=False, no_mix=False, out=None, compare=None):
     import time
     import check
     import engine
+    import listen
     import mix as mixm
     t0 = time.time()
     engine.CACHE_ONLY = mix_only
     song = load_song(name)
     out = Path(out) if out else REPORTS / song.name
+    if compare is not None:
+        compare = Path(compare).resolve()
+        if not compare.exists():
+            print(f"--compare: {compare} does not exist")
+            return 1
+        if compare.parent == out.resolve() and compare.name.startswith(song.name + "_"):
+            print(f"--compare: this render overwrites {compare}; copy it out of {out} first")
+            return 1
     mix = None if no_mix else mixm.load(song.name)
     print(f"render {song.name} -> {out}" + (f"  (mix file {mixm.mix_path(song.name).name})" if mix else "")
           + ("  (mix only, from cached stems)" if mix_only else ""))
@@ -115,11 +131,41 @@ def render_one(name, mix_only=False, no_mix=False, out=None):
     t1 = time.time()
     for line in info.get("mix_log", []):
         print(f"  mix: {line}")
-    text, rep, stats = check.run(info, song, versions())
+    full = info["files"].get("full", info["files"]["loop"])["wav"]
+    atxt = out / "analysis.txt"
+    atxt.unlink(missing_ok=True)
+    proc = listen.start(full, atxt)   # runs while the checks do
+    heard = {}
+
+    def analysis():
+        if "done" not in heard:
+            text, err = listen.finish(proc, atxt)
+            heard.update(done=True, err=err, data=listen.parse(text) if text else None)
+        return heard["data"]
+
+    text, rep, stats = check.run(info, song, versions(), analysis=analysis)
+    analysis()
     (out / f"{song.name}_check.txt").write_text(text + "\n", encoding="utf-8")
     import json
     (out / f"{song.name}_spikes.json").write_text(json.dumps(stats["spikes"], indent=1), encoding="utf-8")
     print(text)
+    if heard["err"]:
+        print(heard["err"])
+    else:
+        print(f"\nlistening report ({atxt.name}, from {Path(full).name}):")
+        bar_s = song.sec(song.beats_per_bar)
+        for line in listen.summary_lines(heard["data"], bar_s):
+            print("  " + line)
+    if compare is not None:
+        ctxt = out / "compare.txt"
+        ctext, err = listen.compare(full, compare, ctxt)
+        if err:
+            print(err)
+        else:
+            rows = listen.compare_lines(ctext)
+            print(f"\ncompare ({ctxt.name}): A = this render, B = {compare}")
+            for line in rows or ["no differences beyond ~same"]:
+                print("  " + line)
     print("render phases: " + ", ".join(f"{k} {v:.1f} s" for k, v in info.get("phase_s", {}).items()))
     print(f"times: build + render {t1 - t0:.1f} s, checks {time.time() - t1:.1f} s, total {time.time() - t0:.1f} s"
           + (f", peak RAM of this process {peak_ram_gb():.1f} GB" if peak_ram_gb() else ""))
@@ -132,10 +178,14 @@ def main():
         print(__doc__)
         return 2
     flags = {a for a in args if a in ("--mix-only", "--no-mix")}
-    out = None
+    out = compare = None
     if "--out" in args:
         k = args.index("--out")
         out = args[k + 1]
+        args = args[:k] + args[k + 2:]
+    if "--compare" in args:
+        k = args.index("--compare")
+        compare = args[k + 1]
         args = args[:k] + args[k + 2:]
     args = [a for a in args if a not in flags]
     if not args:
@@ -148,11 +198,11 @@ def main():
     else:
         names = args
     fails = 0
-    if out and len(names) != 1:
-        print("--out takes one song")
+    if (out or compare) and len(names) != 1:
+        print("--out and --compare take one song")
         return 2
     for n in names:
-        fails += render_one(n, "--mix-only" in flags, "--no-mix" in flags, out)
+        fails += render_one(n, "--mix-only" in flags, "--no-mix" in flags, out, compare)
     return 1 if fails else 0
 
 

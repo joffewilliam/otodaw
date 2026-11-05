@@ -9,6 +9,7 @@ Installs into D:/New folder/tools/music (or PAPERWING_MUSIC_TOOLS):
   surge-xt/        Surge XT portable (VST3 + factory data); 3rd-party patches moved to surge_unused/
   sfizz_x/         sfizz VST3 unpacked from the official installer with innoextract (no install, no admin)
   VSCO-2-CE/, VCSL/  sample libraries cloned at the pinned commit
+  ../audio-analyzer/v1.0.0/  audio-analyzer-rs cli.exe (listening reports) and mcp-server.exe
 Then regenerates the SFZ mappings (make_sfz.py). No window opens; nothing needs admin rights.
 """
 import hashlib

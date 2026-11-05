@@ -8,6 +8,7 @@ dropouts, stereo correlation / mono fold-down, band balance against a reference 
 Spikes: momentary loudness (400 ms), short-term loudness range (3 s), presence-band (2-6 kHz) spikes
 and sudden entrances, over the intro, the loop and the loop wrap; with stems (MUSIC_STEMS=1) every
 flagged window names its top 3 tracks.
+Key (needs the Song's key and the analyzer, render.py only): the analyzer's key against Song.key (WARN).
 Score (needs the Song): melody vs chord clashes on strong beats, parallel 5ths/8ves in chord
 voicings, notes outside the instrument range, mud (too many voices under 250 Hz), and the
 catalogue tuning results (instruments.json tune_cents, measured by catalogue.py).
@@ -23,6 +24,7 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import analysis  # noqa: E402
+import listen  # noqa: E402
 from compose import chord_tones  # noqa: E402
 from paths import HERE, SR  # noqa: E402
 
@@ -502,7 +504,23 @@ def check_tuning(rep, catalogue, used=None):
             + ("; not measured: " + ", ".join(missing) if missing else ""))
 
 
-def run(render_info, song=None, versions=None):
+def check_key(rep, song, heard):
+    """WARN when the analyzer's key is neither the song's declared key nor its relative key.
+    Skipped when the song declares no key or the analyzer gave none."""
+    declared = getattr(song, "key", "") or ""
+    if not declared or not heard or "key" not in heard:
+        return
+    if listen.key_pc(declared) is None:
+        rep.add("WARN", "key (analyzer)", f"Song.key '{declared}' is not like 'E major' or 'C# minor'")
+        return
+    agree = listen.keys_agree(declared, heard["key"])
+    said = f"song says {declared}, analyzer hears {heard['key']} (confidence {heard['key_confidence']:.2f})"
+    rep.add("PASS" if agree else "WARN", "key (analyzer)", said + ("; relative key" if agree == "relative" else ""))
+
+
+def run(render_info, song=None, versions=None, analysis=None):
+    """analysis: a callable returning the parsed analyzer report (listen.parse) or None; called
+    after the other checks, so the analyzer can run while they do."""
     rep = Report()
     cat = json.loads((HERE / "instruments.json").read_text(encoding="utf-8"))["instruments"]
     stats = check_audio(rep, render_info)
@@ -510,6 +528,8 @@ def run(render_info, song=None, versions=None):
     if song is not None:
         check_score(rep, song, cat)
     check_tuning(rep, cat)
+    if analysis is not None and song is not None:
+        check_key(rep, song, analysis())
     head = [f"check report: {render_info['song']}  ({render_info['bpm']} BPM, intro {render_info['intro_s']:.2f} s, "
             f"loop {render_info['loop_s']:.2f} s, Godot loop_offset for the _full file = {render_info['loop_offset_s']:.4f} s)"]
     if versions:
