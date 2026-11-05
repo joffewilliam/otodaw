@@ -1,0 +1,125 @@
+# Genre research template. Copy to genres/<id>.toml and fill every section.
+# Conventions:
+# - Ranges are { min, max, common }. Weighted lists are arrays of tables with a `weight` (0-1, a
+#   list's weights add up to 1).
+# - `level` is "required", "common" or "rare". `prob` is how often a "common" or "rare" habit
+#   shows up in real songs of this subgenre (0-1).
+# - `shared_with_parent = true` marks a section that is the same in the parent genre.
+# - Drum and rhythm grids: one character per step, 16 steps per 4/4 bar unless `steps` says
+#   otherwise. x = hit, X = accent, g = ghost, o = open hat, . = rest. Half-time patterns use
+#   32 steps (two bars at the written tempo) and say so.
+# - Pitches are scale degrees or intervals, never note names from a real song.
+# - Write "unknown" where the sources don't say, rather than guessing.
+
+[meta]
+id = ""                      # snake_case, matches the file name
+name = ""
+parent = ""                  # id of the parent in tree.toml
+family = ""                  # top-level family in tree.toml
+aka = []                     # other names
+origin = ""                  # place and years, one line
+neighbours = []              # ids of the closest subgenres (siblings, ancestors, cousins)
+background_music_demand = "" # "high", "medium" or "low": how much YouTube creators use it as background music
+summary = ""                 # two sentences: what it sounds like and what sets it apart from its parent
+sets_apart = []              # the 3-6 traits that make it this subgenre and not a neighbour, each naming the neighbour
+
+[tempo]
+shared_with_parent = false
+bpm = { min = 0, max = 0, common = 0 }
+feel = ""                    # "straight", "half-time", "double-time", ...
+meters = [ { meter = "4/4", weight = 1.0 } ]
+swing = { min = 0.0, max = 0.0, common = 0.0 }  # 0 = straight 16ths, 1 = full triplet swing
+notes = ""
+
+[drums]
+shared_with_parent = false
+# Each kit piece: what it sounds like and how it is made (sample type or synthesis recipe).
+kit = [
+  # { piece = "kick", character = "", recipe = "", tuning = "", processing = "" },
+]
+# Main patterns, weighted. Add as many as the sources support (3-8 is typical).
+patterns = [
+  # { name = "", weight = 0.0, steps = 16, kick = "", snare = "", hat = "", other = { }, notes = "" },
+]
+fills = []                   # how fills work: length, where, which pieces
+variation = ""               # how patterns change across sections and within a section
+humanize = ""                # timing and velocity habits (quantised, loose, ghost notes, ...)
+
+[bass]
+shared_with_parent = false
+role = ""                    # what the bass does in the song
+register = { low_midi = 0, high_midi = 0 }
+note_choice = ""             # roots, octaves, one note, chord tones, chromatic, slides, ...
+rhythm = []                  # weighted rhythm grids, same format as drums
+relation_to_kick = ""        # sidechain, interlocking, unison, ...
+# Sound recipes: how the bass sound is built. Several, weighted. Each setting gets a range.
+recipes = [
+  # { name = "", weight = 0.0, source = "", oscillators = "", filter = "", modulation = "",
+  #   distortion = "", fx = "", envelope = "", ranges = { }, how_it_moves = "", notes = "" },
+]
+
+[harmony]
+shared_with_parent = false
+modes = [ ]                  # { mode = "minor", weight = 0.0 }
+keys = ""                    # common keys and why (range of the bass, tradition, ...)
+progressions = [ ]           # { degrees = "i - VI - III - VII", bars_each = 1, weight = 0.0, notes = "" }
+chord_types = ""             # triads, 7ths, 9ths, sus, power chords, single notes, ...
+harmonic_rhythm = ""         # how often chords change
+voicing = ""                 # spread, register, inversions, drop voicings, ...
+colour = ""                  # borrowed chords, modal mixture, chromatic moves, pedal tones, ...
+
+[melody]
+shared_with_parent = false
+role = ""                    # hook, lead, vocal line, none, ...
+register = { low_midi = 0, high_midi = 0 }
+scale_use = ""               # which notes, how chromatic
+contour = ""                 # shapes that are typical
+rhythm = ""                  # note lengths, syncopation, rests
+motif = ""                   # motif length, repetition, call and response
+sounds = [ ]                 # recipes, same fields as bass recipes
+
+[layers]
+shared_with_parent = false
+# Everything that isn't drums, bass or the lead: pads, chords, plucks, arps, vocals and chops,
+# FX (risers, impacts, noise, vinyl), field recordings, ...
+parts = [
+  # { part = "", level = "common", prob = 0.0, role = "", recipe = "", notes = "" },
+]
+
+[arrangement]
+shared_with_parent = false
+song_length_s = { min = 0, max = 0, common = 0 }
+sections = [ ]               # { name = "", bars = { min = 0, max = 0, common = 0 }, energy = 0, what_plays = "" }  energy 0-10
+orders = [ ]                 # { order = "intro - build - drop - break - drop - outro", weight = 0.0 }
+transitions = ""             # how sections hand over: risers, gaps, fills, filter sweeps, ...
+entries_and_exits = ""       # how parts come in and drop out
+# How the subgenre fits in 30 seconds while still sounding like itself: which sections to keep,
+# their lengths, where the peak lands, and how to end.
+short_form_30s = ""
+
+[mix]
+shared_with_parent = false
+loudness_lufs = { min = 0, max = 0, common = 0 }
+balance = ""                 # which bands lead (sub, low-mid, presence, air)
+space = ""                   # reverb, delay, width
+dynamics = ""                # compression, sidechain pumping, limiting
+character = ""               # saturation, tape, vinyl, bitcrush, clean, ...
+
+[rules]
+# The habits that make the subgenre. Every rule has a level. Common rules say if they can be broken.
+list = [
+  # { rule = "", level = "required", prob = 1.0, breakable = false, break_ideas = [] },
+]
+
+[creativity]
+blends = [ ]                 # { with = "<id>", what_to_take = "", notes = "" }
+sameness_traps = []          # what makes songs in this subgenre sound the same
+fresh_moves = []             # ways real producers keep it fresh inside the style
+
+[references]
+# For listening study only. Never copy from them.
+listen = [ ]                 # { artist = "", track = "", year = 0, listen_for = "" }
+
+[sources]
+list = [ ]                   # { title = "", url = "", used_for = "" }
+confidence = ""              # where the sources are thin or disagree
