@@ -1,0 +1,23 @@
+# Test plan for the framework (framework/make.py). Written by hand for testing only; the real test
+# plan comes from another model. Tempo, key, drum grid, bass rhythm and the hook are rolled.
+genre = "riddim"
+mood = "night, tense"
+seconds = 30
+tempo = "roll"
+key = "roll"
+break_rules = []
+avoid = ["high bright pluck hook"]
+
+sections = [
+  { name = "intro", bars = 2, energy = 0.2, parts = ["pad", "lead", "growl", "fx"] },
+  { name = "build", bars = 2, energy = 0.5, parts = ["drums", "pad", "growl", "fx"] },
+  { name = "drop", bars = 4, energy = 0.8, parts = ["drums", "sub", "growl", "fx"] },
+  { name = "drop", bars = 4, energy = 0.9, parts = ["drums", "sub", "growl", "fx"] },
+  { name = "drop", bars = 4, energy = 1.0, parts = ["drums", "sub", "growl", "fx"] },
+]
+
+[sounds]
+growl = "metallic, talking, dark"
+sub = "clean sine sub"
+pad = "dark wide pad"
+lead = "eerie low bell"
