@@ -37,6 +37,13 @@ from framework.parts.common import bar_beat, in_range  # noqa: E402
 from framework.roll import roll  # noqa: E402
 
 PARENT_PART = {"growl_answer": "growl", "impact": "fx", "riser": "fx"}
+# Track name -> the part name framework.sound builds for it. None = no recipe fits; use the fallback
+# (the impact track plays GM crash + kick notes, which a drum kit covers).
+SOUND_PART = {"growl_answer": "growl", "impact": None}
+# GM drum note -> drum piece in the genre's [drums] recipes. Notes not listed stay on a "drums_kit"
+# track played by the fallback kit.
+DRUM_PIECE = {36: "kick", 38: "snare", 39: "snare", 40: "snare", 42: "hat_closed", 44: "hat_closed",
+              46: "hat_open", 37: "perc"}
 PART_RANGES = {"sub": (28, 44), "growl": (40, 60), "pad": (48, 72)}
 REGISTER_RANGES = {"low": (36, 55), "mid": (48, 67), "high": (58, 72)}
 
@@ -101,6 +108,52 @@ def hand_part(name, spec, plan, rolls, song, log):
     return [Track(name, name, notes=notes, role=role, level_db=level, sends={"plate": 0.2 if role != "bass" else 0.05})]
 
 
+def split_drums(t, pieces, song, genre, words, rng, bpm, log):
+    """framework.sound gives one spec per drum piece. The drum writer's single GM-note track becomes one
+    track per piece, each note moved to the pitch that plays that piece; other GM notes (crash, toms)
+    stay on a drums_kit track played by the fallback kit."""
+    by_piece, rest = {}, []
+    for x in t.notes:
+        piece = DRUM_PIECE.get(x.pitch)
+        if piece in pieces:
+            by_piece.setdefault(piece, []).append(x)
+        else:
+            rest.append(x)
+    out = []
+    for piece, notes in by_piece.items():
+        spec = pieces[piece]
+        name = f"fw_drums_{piece}"
+        song.instruments[name] = spec
+        play = int(spec.get("note", notes[0].pitch))
+        out.append(Track(f"drums_{piece}", name, notes=[Note(x.start, x.dur, play, x.vel, dict(x.opts)) for x in notes],
+                         level_db=t.level_db, pan=t.pan, sends=dict(t.sends), fx=list(t.fx), role="drums",
+                         cc=list(t.cc), duck=t.duck, automation=dict(t.automation)))
+        log.append(f"sound drums_{piece}: framework.sound -> {spec.get('recipe', '?')}"
+                   f" note {play}, {len(notes)} hits")
+    if rest:
+        spec = sound_fallback.build(genre, "drums", words, rng, bpm)
+        song.instruments["fw_drums_kit"] = spec
+        out.append(Track("drums_kit", "fw_drums_kit", notes=rest, level_db=t.level_db, pan=t.pan,
+                         sends=dict(t.sends), role="drums"))
+        log.append(f"sound drums_kit: fallback -> {spec.get('_fallback')} for GM notes "
+                   f"{sorted({x.pitch for x in rest})}, {len(rest)} hits")
+    return out
+
+
+def hold_riser(t, log):
+    """The noise riser recipe rises over one held note; the riser writer steps a new note each beat.
+    Back-to-back notes become one held note per run, so the patch's own rise plays through."""
+    held = []
+    for x in sorted(t.notes, key=lambda x: x.start):
+        if held and x.start - (held[-1].start + held[-1].dur) < 0.1:
+            last = held[-1]
+            held[-1] = Note(last.start, x.start + x.dur - last.start, last.pitch, max(last.vel, x.vel), dict(last.opts))
+        else:
+            held.append(Note(x.start, x.dur, x.pitch, x.vel, dict(x.opts)))
+    log.append(f"track {t.name}: {len(t.notes)} stepped notes held as {len(held)} for the noise riser")
+    t.notes = held
+
+
 def build_song(plan_path, seed):
     log = []
     plan = P.load(plan_path)
@@ -149,15 +202,23 @@ def build_song(plan_path, seed):
 
     sound = load_sound(log)
     kept = []
-    for t in tracks:
+    for t in list(tracks):
         words = plan["sounds"].get(t.name) or plan["sounds"].get(PARENT_PART.get(t.name, ""), "")
         rng = random.Random(seed * 31 + zlib.crc32(t.name.encode()))
         spec, src = None, None
-        if sound is not None:
+        sound_part = SOUND_PART.get(t.name, t.name)
+        if sound is not None and sound_part is None:
+            log.append(f"sound {t.name}: no recipe for this track; using the fallback")
+        elif sound is not None:
             try:
-                spec, src = sound.build(genre, t.name, words, rng, bpm), "framework.sound"
+                spec, src = sound.build(genre, sound_part, words, rng, bpm), "framework.sound"
             except Exception as e:
                 log.append(f"sound {t.name}: framework.sound failed ({type(e).__name__}: {e}); using the fallback")
+        if spec is not None and t.name == "drums" and all(isinstance(v, dict) for v in spec.values()):
+            kept += split_drums(t, spec, song, genre, words, rng, bpm, log)
+            continue
+        if spec is not None and spec.get("recipe") == "noise_riser":
+            hold_riser(t, log)
         if spec is None:
             try:
                 spec, src = sound_fallback.build(genre, t.name, words, rng, bpm), "fallback"
@@ -173,6 +234,8 @@ def build_song(plan_path, seed):
         kept.append(t)
     names = {t.name for t in kept}
     for t in kept:
+        if t.duck and t.duck.get("source") == "drums" and "drums" not in names and "drums_kick" in names:
+            t.duck = dict(t.duck, source="drums_kick")      # the drums were split per piece; duck to the kick
         if t.duck and t.duck.get("source") not in names:
             log.append(f"track {t.name}: duck source {t.duck['source']} is missing, ducking off")
             t.duck = None
@@ -218,7 +281,29 @@ def main(argv=None):
         return 0
     import render
     fails = render.render_one(song.name, out=out, song=song)
+    fails += framework_checks(song, genre, rolls, out)
     return 1 if fails else 0
+
+
+def framework_checks(song, genre, rolls, out):
+    """Genre check and sameness check on the rendered song. Writes <name>_framework_check.txt next to the
+    existing check report and returns the FAIL count (both checks only WARN or flag)."""
+    import soundfile as sf
+    from check import Report
+    from framework import genre_check, sameness
+    rep = Report()
+    wav = out / f"{song.name}_loop.wav"
+    if not wav.exists():
+        rep.add("FAIL", "genre check", f"{wav.name} not found in {out}")
+    else:
+        audio, sr = sf.read(wav, always_2d=True, dtype="float32")
+        genre_check.run(rep, audio.T, sr, genre, bpm=song.bpm, first_bar_s=0.0, beats_per_bar=song.beats_per_bar)
+    fp = sameness.fingerprint(song, rolls, song.instruments)
+    sameness.check(rep, fp, HERE / "songs" / "fingerprints.json")
+    text = f"framework checks: {song.name}\n\n" + rep.text()
+    (out / f"{song.name}_framework_check.txt").write_text(text + "\n", encoding="utf-8")
+    print("\n" + text)
+    return rep.fails
 
 
 if __name__ == "__main__":
