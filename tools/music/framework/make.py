@@ -240,8 +240,30 @@ def build_song(plan_path, seed):
             log.append(f"track {t.name}: duck source {t.duck['source']} is missing, ducking off")
             t.duck = None
     song.tracks = kept
+    from framework import mix as MX
+    MX.apply(song, genre.id, log)
+    song.check_skip = check_skips(genre, rolls, log)
     log += rolls.get("writer_log", [])
     return song, plan, genre, rolls, rlog, log
+
+
+def check_skips(genre, rolls, log):
+    """Game-only lines of check.py that a framework song skips, with the reason (check.py reads
+    Song.check_skip). The band balance line compares against a game music curve; the genre check's
+    band balance compares against the genre's measured tracks. Sudden entrances flag a loud window
+    after a quiet one, which is what a drop after a gap is meant to do."""
+    skip = {}
+    meas = genre.sec("measured")
+    if all(f"band_{b}_percent" in meas for b in ("sub", "low", "mid", "presence", "air")):
+        skip["band balance vs reference"] = ("framework song: the genre check's band balance compares the bands "
+                                             "with the genre's measured tracks")
+    drops = [s for s in rolls["sections"] if s["kind"] in ("drop", "false_drop")]
+    if rolls.get("gap_beats") and drops:
+        skip["sudden entrances"] = (f"framework song: the plan puts {rolls['gap_beats']:g} beats of silence before "
+                                    f"{len(drops)} drops, so a loud entrance after quiet is wanted")
+    for k, v in skip.items():
+        log.append(f"check skip {k}: {v}")
+    return skip
 
 
 def summary(song, rolls):

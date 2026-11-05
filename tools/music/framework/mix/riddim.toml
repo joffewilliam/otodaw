@@ -1,0 +1,204 @@
+# Mix stage for riddim: read by framework/mix.py after the sounds are built.
+# "genre" = docs/music_research/genres/riddim.toml (quoted section and key).
+# "measured" = seed 1-3 renders of songs/riddim_example.plan.toml on framework/mix (2026-11-05).
+# Levels are peak levels in dBFS after each track's own chain (the clipper output is scaled to
+# this peak), so they do not depend on the instrument's own gain. The master raises the whole mix.
+
+[mix_stage]
+# genre [mix] balance: "Everything below 150 to 200 Hz mono." 150 Hz keeps the growl's lowest
+# harmonics in the side signal out; the width stage starts at 200 Hz (genre [mix] space).
+mono_below_hz = 150
+# genre [mix] space: "gentle stereo widening of the bass above 200 Hz only".
+width_above_hz = 200
+# Clippers run at 4x oversampling (aliasing from hard clips folds back under 24 kHz otherwise).
+oversample = 4
+
+[mix_stage.master]
+# genre [mix] dynamics: "Clipping at each stage ... with a final limiter". The bus clipper sits this
+# many dB above the limiter ceiling, so the limiter only catches what the clip's
+# downsampling puts back over it (measured: 1 to 3 dB of limiter gain reduction).
+bus_clip_db = 0.5
+# genre [mix] character: "Hard clipped"; "soft" uses tanh.
+bus_clip_shape = "hard"
+# Loudness loop tolerance (LU); the check allows 0.5.
+loudness_tol_lu = 0.1
+# Master glue compressor off: the clippers are the glue (genre [mix] character: "saturation and
+# clipping are the glue"); a slow bus compressor pumps against the kick sidechain.
+glue_ratio = 1.0
+
+[mix_stage.buses.plate]
+# genre [mix] space: "Mostly dry and tight in the drop with a short reverb on the snare/clap".
+# Short decay so the drop stays dry; wide IR adds side signal above the bus high-pass.
+kind = "plate"
+decay = 1.1
+predelay_ms = 15      # genre [drums] snare processing: "reverb pre-delay 10 to 20 ms"
+hpf_hz = 250
+lpf_hz = 9000
+width = 1.0
+return_db = -3.0
+
+# Per track. Keys:
+#   clip_db      dB shaved off the track's measured peak by the clipper (threshold = peak - clip_db)
+#   clip_shape   "hard" or "soft"
+#   peak_db      track peak after its chain, dBFS
+#   ott          parallel 3-band compression depth (0-1)
+#   presence_db  peak EQ after the clipper at presence_hz
+#   presence_ratio  2-6 kHz band compression after that EQ (ratio)
+#   width        "chorus" or "delay": side signal made above width_above_hz
+#   width_db     side level against the track
+#   duck_db      sidechain depth from drums_kick
+#   sends        reverb send gains
+
+[mix_stage.tracks.drums_kick]
+# genre [drums] kick recipe: "Soft clip or hard clip at 3 to 9 dB of drive"; processing "clip once
+# before the group". 6 dB = middle of that range.
+clip_db = 6.0
+clip_shape = "hard"
+# Kick and sub share the top of the mix; measured: lower and the kick is lost under the sub.
+peak_db = -6.0
+# genre [drums] kick processing: "high-pass 25 to 30 Hz".
+hpf_hz = 28
+sends = {}
+
+[mix_stage.tracks.drums_snare]
+# genre [mix] dynamics: clip the snare/clap stage; [drums] snare processing "clip the claps group".
+clip_db = 6.0
+clip_shape = "hard"
+peak_db = -8.0
+# genre [mix] balance: "Snare and clap sit at 1.5 to 4 kHz". A cut there keeps the snare from
+# spiking over the presence band (measured: +14.8 dB over the band median on main).
+presence_db = -3.0
+presence_hz = 3000
+sends = { plate = 0.25 }   # genre [mix] space: short reverb on the snare/clap
+
+[mix_stage.tracks.drums_hat_closed]
+# genre [drums] hat processing: "high-pass 200 Hz, EQ boost 2 to 4 kHz for bite, clip".
+clip_db = 3.0
+clip_shape = "soft"
+hpf_hz = 200
+presence_db = 2.0
+presence_hz = 3000
+# genre [drums] hats: "level -9 to -12 dB under the kick" (kick peak -6).
+peak_db = -16.5
+width = "delay"
+width_db = -10.0
+sends = {}
+
+[mix_stage.tracks.drums_hat_open]
+# genre [drums] open hat: "same as closed hat; used sparingly".
+clip_db = 3.0
+clip_shape = "soft"
+hpf_hz = 200
+presence_db = 2.0
+presence_hz = 3000
+peak_db = -18.0
+width = "delay"
+width_db = -10.0
+sends = {}
+
+[mix_stage.tracks.drums_perc]
+# genre [drums] perc processing: "tape or dub-style delay, high-pass 300 Hz".
+clip_db = 3.0
+clip_shape = "soft"
+hpf_hz = 300
+peak_db = -18.0
+width = "delay"
+width_db = -8.0
+sends = { plate = 0.15 }
+
+[mix_stage.tracks.drums_kit]
+# GM notes outside the split pieces (crash, toms): clipped like the other drum stages.
+clip_db = 3.0
+clip_shape = "soft"
+hpf_hz = 200
+peak_db = -16.0
+sends = { plate = 0.15 }
+
+[mix_stage.tracks.sub]
+# genre [mix] dynamics: clip the bass group; sine sub, so a soft clip (saturation, genre [mix]
+# character "saturation and clipping are the glue") adds harmonics for small speakers.
+clip_db = 2.0
+clip_shape = "soft"
+peak_db = -6.0
+# genre [bass] relation_to_kick: "6 to 8 dB gain reduction, 10 to 20 ms attack, release at 1/8 or
+# 1/16"; "The sub layer is ducked by the kick more than the mid bass is."
+duck_db = 8.0
+duck_attack_ms = 10
+duck_release_beats = 0.5    # 1/8 note
+sends = {}
+
+[mix_stage.tracks.growl]
+# genre [mix] dynamics: "OTT or multiband compression at 30 to 40 percent depth on the bass".
+ott = 0.35
+# genre [mix] dynamics: clip the bass group.
+clip_db = 4.0
+clip_shape = "hard"
+peak_db = -8.0
+# genre [mix] balance / research: EQ after distortion; presence 2-6 kHz must be present (measured
+# band share on main 2.3 %, reference 5.2-11 %). Shelf from 2 kHz brings the drive harmonics up.
+presence_db = 11.0
+presence_hz = 3500
+presence_q = 0.6
+# genre [mix] balance: "presence at 2 to 4 kHz must be controlled, so drive peaks are cut there".
+# 2-6 kHz band compressor after the boost; measured: without it the growl's own 2-6 kHz peaks
+# read +7 dB over the band median (presence spike WARN) and the boost barely moved the share.
+presence_ratio = 4.0
+# genre [mix] space: widening above 200 Hz only; "Wide delays on the mid bass".
+width = "chorus"
+width_db = -5.0
+# genre [bass] relation_to_kick: "The sub layer is ducked by the kick more than the mid bass is."
+# 4 dB (the growl writer's own depth): measured at 6 dB the growl drops so far in the drops that
+# its unducked intro teaser reads +7 dB over the presence band median.
+duck_db = 4.0
+duck_attack_ms = 10
+duck_release_beats = 0.25   # 1/16 note
+sends = { plate = 0.04 }
+
+[mix_stage.tracks.growl_answer]
+ott = 0.35
+clip_db = 4.0
+clip_shape = "hard"
+peak_db = -9.0
+presence_db = 11.0
+presence_hz = 3500
+presence_q = 0.6
+# genre [mix] balance: "presence at 2 to 4 kHz must be controlled, so drive peaks are cut there".
+# 2-6 kHz band compressor after the boost; measured: without it the growl's own 2-6 kHz peaks
+# read +7 dB over the band median (presence spike WARN) and the boost barely moved the share.
+presence_ratio = 4.0
+# The answer voice uses the delay so it does not smear into the call's chorus.
+width = "delay"
+width_db = -5.0
+duck_db = 4.0   # same as growl
+duck_attack_ms = 10
+duck_release_beats = 0.25
+sends = { plate = 0.04 }
+
+[mix_stage.tracks.lead]
+clip_db = 2.0
+clip_shape = "soft"
+peak_db = -12.0
+width = "delay"
+width_db = -5.0
+sends = { plate = 0.25 }
+
+[mix_stage.tracks.pad]
+# Pads sit back (intro and break, genre [mix] space: deep reverbs there).
+clip_db = 0.0
+peak_db = -16.0
+width = "chorus"
+width_db = -2.0
+sends = { plate = 0.4 }
+
+[mix_stage.tracks.impact]
+clip_db = 3.0
+clip_shape = "soft"
+peak_db = -10.0
+sends = { plate = 0.3 }
+
+[mix_stage.tracks.riser]
+clip_db = 0.0
+peak_db = -16.0
+width = "chorus"
+width_db = -4.0
+sends = { plate = 0.35 }

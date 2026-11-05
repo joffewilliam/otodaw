@@ -37,9 +37,21 @@ Paths below are relative to `tools/music/`.
    Recipes: `framework/recipes/<genre>.toml`. `drums` returns `{piece: spec}` (kick, snare,
    hat_closed, hat_open, perc), each with `note`, the key that plays it; `song_instruments` names
    them `drums_<piece>`. Check: `framework/test_sound.py`.
-5. **Render.** The existing engine and mix layer, with master loudness from the genre's
-   `[mix]` and `[measured]` sections instead of the fixed -16 LUFS game target.
-6. **Checks.** The existing checks, plus:
+5. **Mix stage.** `framework/mix.py` reads `framework/mix/<genre>.toml` `[mix_stage]` and adds a
+   chain to each named track: high-pass, parallel 3-band compression, a clipper that shaves
+   `clip_db` off the track's measured peak (4x oversampled), presence EQ and 2-6 kHz band
+   compression after the clipper, mono below `mono_below_hz`, mid/side width above
+   `width_above_hz` (chorus or short delay in the side signal), then the track's peak level. It
+   also sets sends, the kick sidechain (`Track.duck` from `drums_kick`), the reverb buses and the
+   master: `bus_clip_db` turns on the engine's bus clipper before the limiter (off by default,
+   so game songs render as before), with a loudness loop that converges through the clipper.
+   Each number in the mix file has a comment saying where it comes from.
+6. **Render.** The existing engine and mix layer, with master loudness from the genre's
+   `[mix]` and `[measured]` sections instead of the fixed -16 LUFS game target. make.py sets
+   `Song.check_skip`: check.py prints SKIP with the reason for "band balance vs reference" when
+   the genre check measures the bands, and for "sudden entrances" when the plan puts silence
+   before its drops.
+7. **Checks.** The existing checks, plus:
    - **Genre check** (`framework/genre_check.py`): the render's tempo, loudness, band balance, stereo
      width per band and, for basses, brightness-to-level correlation and timbre change, against
      the genre's `[measured]` ranges. Out of range is a WARN with the number and the range.
