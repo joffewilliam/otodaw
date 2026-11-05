@@ -29,3 +29,6 @@ tools/music/**/*.npy
 
 # Claude Code worktrees
 .claude/
+
+# Sameness store: local per machine
+tools/music/songs/fingerprints.json
