@@ -21,7 +21,6 @@ import numpy as np
 import pedalboard as pb
 import soundfile as sf
 from scipy.ndimage import minimum_filter1d, uniform_filter1d
-from scipy.signal import resample_poly
 
 import analysis
 import fx as fxm

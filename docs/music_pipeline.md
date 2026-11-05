@@ -126,7 +126,9 @@ Sampler, breaks and scratches (`tools/music/sampler.py`):
    sampler). Plugin tracks run in parallel processes and are cached by content hash in
    `D:\New folder\tools\music\cache\stems`, because loading a VST3 in Pedalboard on Windows takes
    10 to 40 seconds (it waits, it doesn't compute). A re-render with unchanged notes is fast.
-2. Applies track effects, filter automation, level and pan, then sidechain ducks.
+2. Applies track effects, filter automation, level and pan, then the song's mix file if it has one
+   (see Mixing), then sidechain ducks. Tracks are processed 6 at a time on threads; the result is
+   bit-identical to one at a time.
 3. Sums sends into the reverb buses: `plate` and `room` by default (`Song.sends`; kinds `plate`,
    `hall`, `room`, `chamber`). Reverbs are convolution with seeded synthetic impulse responses.
 4. Mix bus: high-pass, shelves, glue compression. Master: true-peak limiter, then gain is
@@ -239,6 +241,184 @@ Game music plays for a long time under play. Nothing may jump out of it.
   every 16th.
 - Every new track runs the spike checks with `MUSIC_STEMS=1` and fixes every `FAIL` before review.
 
+## Mixing
+
+The mix layer changes how a finished song sounds without touching its notes: levels, volume rides,
+fades, EQ, a presence tamer, compression, transient softening, warmth, width, sends and the master.
+It runs after the instrument render, so a remix loads no plugin.
+
+### The mix file
+
+Each song may have `tools/music/mixes/<song>.json` (`<song>` is the `Song` name). A song without
+one renders exactly as before (bit-identical). Every key is optional. Per track, in the order the
+engine applies them:
+
+| Key | What it does |
+|---|---|
+| `eq` | List of bands: `{"type": "highpass" or "lowpass", "hz", "slope": 12}` (6 to 48 dB per octave), `{"type": "low_shelf" or "high_shelf", "hz", "db", "q": 0.707}`, `{"type": "bell", "hz", "db", "q": 1.0}` |
+| `tame` | Presence tamer: a dynamic EQ cut on one band that only acts while the band is loud. `low_hz` 2000, `high_hz` 6000, `above_db` 3 (threshold over the part's typical band level) or `threshold_db`, `ratio` 4, `attack_ms` 5, `release_ms` 120, `knee_db` 6, `max_cut_db` 9 |
+| `comp` | Compressor (stereo-linked, RMS per 1.3 ms block): `threshold_db` or `above_db` 0, `ratio` 3, `attack_ms` 10, `release_ms` 150, `knee_db` 6, `makeup_db` 0 |
+| `limit` | Soft limiter: `ceiling_db` -6, `release_ms` 80 |
+| `soften` | Transient softener (turns down the start of each hit, like a slower attack): `attack_ms` 15, `amount_db` 4, `release_ms` 60 |
+| `saturation` | Tape warmth, 0 to 1, level-matched |
+| `gain_db`, `pan` | Added to the song's level; replaces the song's pan |
+| `width` | Stereo width: 0 mono, 1 as is, over 1 wider |
+| `volume` | Volume automation (list, below) |
+| `mute` | `true` silences the track and its sends |
+| `duck` | Replaces the song's duck: `{"source": "kick909", "depth_db": 3, "attack_ms": 5, "release_ms": 120}`; `depth_db` 0 turns it off |
+| `sends` | Replaces send levels: `{"plate": 0.4}` |
+| `send_volume` | Automation per send: `{"plate": [ ... volume items ... ]}` |
+
+Thresholds in dBFS are on the track before its level and pan. `above_db` measures from the part's
+own typical level (the median of the blocks where it plays), so you rarely need dBFS numbers. The
+render prints each tamer's and compressor's threshold and how much it cut.
+
+Volume items (they add up, in dB):
+
+| Item | Effect |
+|---|---|
+| `{"ride": ["17:1", "25:1"], "db": -4, "ramp": "1 beat"}` | -4 dB from bar 17 to bar 25; the ramps sit just outside, so the part is fully down from the first note |
+| `{"fade_in": "H2", "len": "2 bars", "from_db": -100}` | Drops to `from_db` within 10 ms at the position, then rises to 0 dB |
+| `{"fade_out": "80:1", "len": "1 bar", "until": "81:1"}` | Falls to -100 dB (`to_db`), stays down until `until` (default: the loop end), then comes back |
+| `{"points": [["33:1", 0], ["37:1", -6, "db"]]}` | Free breakpoints; ends hold, and loop points wrap around the seam |
+
+Curves: `"curve": "smooth"` (default, S-shaped), `"lin"` (straight in amplitude), `"db"` (straight in
+dB). Positions: `"17:2.5"` is loop bar 17, beat 2.5 (both count from 1, like the spike report);
+`"intro 1:1"`; a section name from the song's `SECTIONS` (`"H2"` is its first beat, `"H2 end"`
+just after its last); `"62.3s"` is seconds in `<song>_full`. Lengths: `"2 bars"`, `"1 beat"`,
+`"250 ms"`, `"1.5 s"`, or a number of beats. Loop automation plays on every loop pass and wraps
+across the seam, so the loop file stays seamless. Intro positions only act in the intro.
+
+Song-wide keys:
+
+| Key | What it does |
+|---|---|
+| `preset` | `"soft"`: gentle master glue (-22 dB, 1.5:1, 30 ms / 300 ms), presence tamer on melody, keys, vocal and fx tracks, slower attacks on melody, keys and drums, a 14 kHz low-pass on the master. Everything else in the file overrides it |
+| `roles` | Settings for every track of a role: `{"drums": {"soften": {"amount_db": 3}}}`; track settings override them |
+| `buses` | Add or change send buses: reverbs (`kind` plate, hall, room, chamber; `decay`, `predelay_ms`, `return_db`) or a tempo delay `{"kind": "delay", "beats": 0.75, "feedback": 0.3}` |
+| `bus` | On the summed mix, before the mix-bus chain: `eq`, `comp`, `volume` (section fades for the whole song) |
+| `master` | `target_lufs`, `ceiling_dbtp`, any key of `engine.MASTER_DEFAULTS` (`glue_threshold_db`, `glue_ratio`, `high_shelf_db`, ...), and `eq` (after the glue, before the limiter) |
+
+A `"why"` key on any item or setting is a note for people; the engine ignores it. Unknown keys and
+track names are errors, so typos don't pass silently.
+
+### Worked example
+
+A calm track where the strings are too loud in the bridge, the pad should fade in, the flute is
+harsh and the marimba needs some room:
+
+```json
+{
+  "tracks": {
+    "violins": {
+      "volume": [{"ride": ["41:1", "49:1"], "db": -4, "why": "bridge: strings 4 dB down for 8 bars"}]
+    },
+    "pad": {
+      "volume": [{"fade_in": "H2", "len": "2 bars"}]
+    },
+    "flute": {
+      "eq": [{"type": "bell", "hz": 3200, "db": -2, "q": 1.4}],
+      "tame": {"above_db": 3, "ratio": 3, "max_cut_db": 6}
+    },
+    "marimba": {
+      "gain_db": -2,
+      "soften": {"attack_ms": 15, "amount_db": 3},
+      "sends": {"plate": 0.35}
+    }
+  }
+}
+```
+
+Then remix and read the checks:
+
+```
+"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <song> --mix-only
+```
+
+### Remix from the cached stems (`--mix-only`)
+
+`render.py <song> --mix-only` builds the song, loads every instrument stem from the stem cache and
+runs everything after it: track effects, the mix file, sends, reverbs, mix bus, master, loudness,
+the WAV and OGG files and the checks. It loads no plugin and never takes the render lock, so it
+never waits for another render. It skips the MIDI files (the notes did not change). If a stem is
+not cached (the notes or the instrument changed), it stops and names the tracks: run a normal
+render first. A normal render applies the mix file too, and its plugin pass still takes the lock
+only for stems that are not cached.
+
+Other options: `--no-mix` renders the song as written, ignoring its mix file; `--out <folder>`
+writes somewhere other than `reports/music/<song>/` (one song only).
+
+Measured on `theme_b_lobby` (3:45 loop; 3 passes plus the tail make 11 minutes of audio per track;
+20 tracks), 2026-11-05, on a PC shared with other renders:
+
+| Run | Render | Checks | Peak RAM |
+|---|---|---|---|
+| `--mix-only`, no mix file | 40 to 45 s | 7 to 11 s | about 14 GB |
+| `--mix-only`, with its mix file (2 tamers, 8 rides) | 62 s | 11 s | 14.1 GB |
+| `--mix-only` with `MUSIC_STEMS=1` (writes stems, checks name culprits) | 65 s | 41 s | 13.8 GB |
+
+The time goes into processing 11 minutes of 48 kHz audio per track (the renderer plays the loop 3
+times and keeps pass 2), not into plugins. A full render with every stem cached took 77 to 88 s
+before this change. Each render phase's time is printed after the checks and stored in
+`<song>_render.json` (`phase_s`).
+
+### Auto-tamer
+
+`tools/music/tamer.py` reads a song's spike report and proposes mix-file changes that fix each
+spike. It never touches the song file.
+
+```
+"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song>              # show
+"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song> --write      # write the mix file
+"D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/tamer.py <song> --rounds 3   # write, remix, check, repeat
+```
+
+It needs a spike report with culprit tracks (render with `MUSIC_STEMS=1`). For each flagged
+window, for the track carrying it (at least 40 % of the window):
+
+- presence band and momentary loudness: a ride over the bar(s) of the spike, deep enough to bring
+  the window 1 dB under the WARN line (worked out from the track's share), at most 6 dB per round;
+- presence band: the track's presence tamer (`above_db` 3, ratio 3, at most 6 dB), once. Rides in
+  the round that adds it are half depth, because the tamer does part of the work;
+- sudden entrances: a fade-in from -9 dB over 2 beats where the track comes in.
+
+Overlapping rides merge. A later round deepens the rides it wrote before (at most -12 dB) instead
+of stacking new ones. `--rounds` remixes with `--mix-only` and `MUSIC_STEMS=1` after each round and
+stops when nothing is left to fix.
+
+Its proposal for `theme_b_lobby` (the menu track), from the original render:
+
+```
+theme_b_lobby: 3 FAIL, 14 WARN spike events in theme_b_lobby_spikes.json
+flute
+  add presence tamer: 2-6 kHz, 3 dB over the part's typical level, ratio 3, at most 6 dB
+  ride -2 dB from 11:1 to 13:1 (1-beat ramps)   (presence WARN +8.5 at loop bar 12 beat 4.0 (section H1) (flute 90%))
+  ride -2.5 dB from 16:1 to 17:1 (1-beat ramps)   (presence FAIL +9.6 at loop bar 16 beat 1.9 (section H1) (flute 97%))
+  ride -2.5 dB from 59:1 to 61:1 (1-beat ramps)   (presence FAIL +9.3 at loop bar 60 beat 4.0 (section H2) (flute 92%))
+  ride -2.5 dB from 64:1 to 65:1 (1-beat ramps)   (presence FAIL +10.0 at loop bar 64 beat 1.9 (section H2) (flute 98%))
+  ride -2 dB from 82:1 to 83:1 (1-beat ramps)   (presence WARN +8.8 at loop bar 82 beat 1.9 (section T) (flute 96%))
+recorder
+  add presence tamer: 2-6 kHz, 3 dB over the part's typical level, ratio 3, at most 6 dB
+  ride -1.5 dB from 18:1 to 19:1 (1-beat ramps)   (presence WARN +7.7 at loop bar 18 beat 2.2 (section B) (recorder 91%))
+  ride -2 dB from 22:1 to 24:1 (1-beat ramps)   (presence WARN +8.9 at loop bar 22 beat 2.2 (section B) (recorder 94%))
+  ride -1.5 dB from 78:1 to 79:1 (1-beat ramps)   (presence WARN +7.5 at loop bar 78 beat 2.2 (section C) (recorder 90%))
+```
+
+One round fixed every spike (the second round found nothing to fix). Spike checks before and after:
+
+| Check | Before | After |
+|---|---|---|
+| a. momentary loudness | WARN, +4.3 LU (recorder, bar 23) | PASS, +3.9 LU (bar 39) |
+| b. short-term loudness range | PASS, 3.9 LU | PASS, 3.2 LU |
+| c. presence band 2-6 kHz | FAIL, +10.0 dB (flute, bar 64); 3 FAIL, 8 WARN | PASS, +5.7 dB (bar 22) |
+| d. sudden entrances | PASS, +4.8 LU | PASS, +4.7 LU |
+| loudness, true peak | -16.00 LUFS, -4.06 dBTP | -16.00 LUFS, -3.92 dBTP |
+| loop seam, intro -> loop join | PASS | PASS |
+
+The mix is `tools/music/mixes/theme_b_lobby.json`. The approved menu track in `assets/` is
+unchanged; the remixed files are in `reports/music/theme_b_lobby/` and the original render is kept
+in `reports/music/theme_b_lobby_original/`.
+
 ## Instruments
 
 `tools/music/instruments.json` lists every instrument: engine, source, licence, playable range,
@@ -278,6 +458,7 @@ No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
 |---|---|
 | `tools/music/` | Code, SFZ mappings, catalogue, lock files (committed) |
 | `tools/music/songs/` | One Python file per song |
+| `tools/music/mixes/` | One mix file per song that has one (JSON) |
 | `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches (not in git) |
 | `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
 
