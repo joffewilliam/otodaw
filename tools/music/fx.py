@@ -6,6 +6,9 @@ sit in Track.fx next to Pedalboard plugins. All randomness is seeded.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, lfilter, sosfilt, resample_poly
@@ -177,4 +180,65 @@ def make_ir(kind="plate", decay=2.0, predelay_ms=20.0, sr=48000, seed=7, width=1
     ir = np.concatenate([np.zeros((2, pd)), ir], axis=1)
     ir /= np.sqrt(np.sum(ir ** 2) / 2)
     sf.write(str(path), ir.T.astype(np.float32), sr, subtype="FLOAT")
+    return path
+
+
+# ---------------------------------------------------------------- recorded impulse responses
+# Named IRs from the sample libraries in <tools>/libs (paths relative to LIBS). Credits and licence
+# rules: tools/music/CREDITS.md. Voxengo files may not be redistributed: keep them out of the game.
+IR_FILES = {
+    "palimpsest_room": "sonic_palimpsest_ir/Sonic Palimpsest -Impulse Response Library/06_Commissioners_House/KM184-Stereo-48K-BURST/06c-CHouse-1stFlDrawingRoom-KM184-stereo-48K-BURST.wav",
+    "palimpsest_ropery": "sonic_palimpsest_ir/Sonic Palimpsest -Impulse Response Library/01 Ropery/01-Ropery-ST450-Stereo-BURST.wav",
+    "palimpsest_slip": "sonic_palimpsest_ir/Sonic Palimpsest -Impulse Response Library/03 Number 3 Covered Slip/03a-#3Mezz-KM184-MidSpace-BURST.wav",
+    "voxengo_musikverein": "voxengo_ir/Musikvereinsaal.wav",
+    "voxengo_church": "voxengo_ir/St Nicolaes Church.wav",
+    "akir_spring": "akir/AKIR_Springer_01.wav",
+    "akir_spring_small": "akir/AKIR_SmSpringer_01.wav",
+    "akir_spring_dual": "akir/AKIR_DualSpringer_01.wav",
+}
+
+
+def load_ir(ir, sr=48000, predelay_ms=0.0, low_cut_hz=None, high_cut_hz=None, tail_s=None, fade_ms=50.0):
+    """A recorded IR as a reverb bus impulse: ir is a name in IR_FILES or a path relative to the
+    libs folder. Mono files become stereo; the file is resampled to sr, onset silence before the
+    direct sound is cut, then optional pre-delay, low/high cut (4th order), tail length (seconds,
+    with a fade_ms fade-out) are applied, and it is normalized to unit energy per channel like
+    make_ir. Cached as WAV in CACHE/ir."""
+    import hashlib
+    from math import gcd
+    from paths import LIBS
+    rel = IR_FILES.get(ir, ir)
+    src = LIBS / rel
+    if not src.exists():
+        raise FileNotFoundError(f"impulse response {src} is missing (setup.py --libs {Path(rel).parts[0]})")
+    key = hashlib.sha256(repr((rel, sr, predelay_ms, low_cut_hz, high_cut_hz, tail_s, fade_ms, 1)).encode()).hexdigest()[:16]
+    path = CACHE / "ir" / f"file_{Path(rel).stem[:40]}_{key}.wav"
+    if path.exists():
+        return path
+    x, r = sf.read(str(src), always_2d=True, dtype="float64")
+    x = x.T
+    x = np.vstack([x, x]) if x.shape[0] == 1 else x[:2]
+    if r != sr:
+        g = gcd(int(sr), int(r))
+        x = resample_poly(x, sr // g, r // g, axis=1)
+    env = np.abs(x).max(axis=0)
+    onset = int(np.argmax(env > env.max() * 0.05))   # first sample within 26 dB of the peak
+    x = x[:, max(0, onset - int(0.001 * sr)):]
+    if low_cut_hz:
+        x = sosfilt(butter(4, low_cut_hz, "highpass", fs=sr, output="sos"), x, axis=1)
+    if high_cut_hz:
+        x = sosfilt(butter(4, min(high_cut_hz, sr * 0.45), "lowpass", fs=sr, output="sos"), x, axis=1)
+    if tail_s:
+        n = min(x.shape[1], int(tail_s * sr))
+        x = x[:, :n].copy()
+        nf = min(n, int(fade_ms / 1000 * sr))
+        x[:, n - nf:] *= np.linspace(1, 0, nf)
+    if predelay_ms:
+        x = np.concatenate([np.zeros((2, int(sr * predelay_ms / 1000))), x], axis=1)
+    e = np.sqrt(np.sum(x ** 2, axis=1, keepdims=True))
+    x = x / np.maximum(e, 1e-12)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.wav")
+    sf.write(str(tmp), x.T.astype(np.float32), sr, subtype="FLOAT")
+    os.replace(tmp, path)
     return path
