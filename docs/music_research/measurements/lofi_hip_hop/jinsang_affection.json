@@ -4,195 +4,229 @@
  "track": "affection",
  "youtube_channel": "Jinsang - Topic",
  "url": "https://www.youtube.com/watch?v=NAkZ8gUXcIE",
- "measured": "2026-11-05T21:07:55.759Z",
- "seconds": 115.9,
- "sample_rate": 96000,
- "measure_version": 2,
+ "published_tempo": {
+  "bpm": 84,
+  "sources": "SongBPM 84, Tunebat 84 (search text), Musicstax 84",
+  "measured_matches": "same"
+ },
+ "title": "affection",
+ "channel": "Jinsang - Topic",
+ "measured": "2026-11-05T22:16:15+00:00",
+ "source": "downloaded opus 134.406 kbps, decoded with ffmpeg",
+ "clock_ratio": 1,
+ "seconds": 117.5,
+ "sample_rate": 48000,
+ "measure_version": 4,
  "loudness": {
   "integrated_lufs": -13.3,
-  "short_term_range_lu": 5.7,
-  "short_term_max_lufs": -11.1,
-  "momentary_max_lu_over_integrated": 4.5,
+  "short_term_range_lu": 5.9,
+  "short_term_max_lufs": -11,
+  "momentary_max_lu_over_integrated": 4.7,
   "sample_peak_dbfs": -0.8,
-  "peak_to_loudness_db": 12.5
+  "peak_to_loudness_db": 12.4,
+  "note": "YouTube may turn videos down for loudness normalisation; peak-to-loudness and ranges don't depend on that."
  },
  "bands_percent": {
-  "sub": 15.5,
-  "low": 40.3,
-  "mid": 43.2,
-  "presence": 1,
+  "sub": 15.7,
+  "low": 40.6,
+  "mid": 42.6,
+  "presence": 0.9,
   "air": 0.1
  },
- "centroid_hz": 279,
+ "centroid_hz": 272,
  "key": [
   {
    "key": "Ab major",
-   "r": 0.56
+   "r": 0.55
   },
   {
    "key": "Ab minor",
-   "r": 0.49
+   "r": 0.53
   },
   {
    "key": "C# major",
-   "r": 0.45
+   "r": 0.41
   }
  ],
  "pitch_classes": {
   "C": 0.114,
-  "C#": 0.072,
-  "D": 0.03,
-  "Eb": 0.054,
-  "E": 0.065,
-  "F": 0.056,
-  "F#": 0.115,
-  "G": 0.058,
-  "Ab": 0.182,
-  "A": 0.055,
-  "Bb": 0.131,
-  "B": 0.069
+  "C#": 0.065,
+  "D": 0.031,
+  "Eb": 0.056,
+  "E": 0.066,
+  "F": 0.054,
+  "F#": 0.119,
+  "G": 0.062,
+  "Ab": 0.186,
+  "A": 0.052,
+  "Bb": 0.121,
+  "B": 0.073
+ },
+ "bass_pitch_classes": {
+  "C": 0.104,
+  "C#": 0.066,
+  "D": 0.012,
+  "Eb": 0.062,
+  "E": 0.068,
+  "F": 0.046,
+  "F#": 0.127,
+  "G": 0.049,
+  "Ab": 0.217,
+  "A": 0.048,
+  "Bb": 0.145,
+  "B": 0.055
  },
  "stereo_side_to_mid_db": {
-  "sub": -26,
-  "low": -14.7,
-  "mid": -7,
-  "presence": -13.9,
-  "air": -5.1
+  "sub": -25.1,
+  "low": -14.4,
+  "mid": -7.3,
+  "presence": -14,
+  "air": -3.8
  },
  "stereo_correlation": 0.9,
  "tempo": {
-  "bpm": 117.1,
+  "bpm": 84,
+  "clear": true,
+  "rival_score": 0.38,
   "candidates": [
    {
-    "bpm": 117,
+    "bpm": 84,
     "score": 1
    },
    {
-    "bpm": 88,
-    "score": 0.94
+    "bpm": 168,
+    "score": 0.49
    },
    {
-    "bpm": 156.5,
-    "score": 0.88
+    "bpm": 87,
+    "score": 0.38
    },
    {
-    "bpm": 100.5,
-    "score": 0.84
+    "bpm": 81,
+    "score": 0.34
    }
   ]
  },
  "grid": {
-  "bars": 55,
-  "first_bar_s": 0.9,
-  "mean_bpm_from_beats": 117.38,
-  "feel": "no clear backbeat"
+  "bars": 40,
+  "first_bar_s": 2.09,
+  "mean_bpm_from_beats": 84,
+  "feel": "backbeat on 2 and 4"
  },
  "drums": {
   "kick": {
-   "bars_playing": 46,
-   "as_grid_16": ".........g......",
-   "hit_odds_16": [0.09, 0.22, 0.17, 0.15, 0.2, 0.17, 0.09, 0.24, 0.17, 0.37, 0.17, 0.13, 0.2, 0.09, 0.17, 0.15]
+   "bars_playing": 34,
+   "as_grid_16": "x.........x.....",
+   "hit_odds_16": [0.68, 0, 0.26, 0.06, 0.09, 0.18, 0.06, 0.18, 0.06, 0.03, 0.62, 0.03, 0, 0.03, 0.21, 0.18],
+   "strength_16": [0.64, 0.02, 0.24, 0.08, 0.11, 0.13, 0.06, 0.2, 0.09, 0.08, 0.53, 0.05, 0.02, 0.07, 0.23, 0.22],
+   "hit_odds_32": [0.81, 0, 0, 0, 0.19, 0.31, 0, 0.13, 0, 0.06, 0.69, 0.06, 0, 0, 0.31, 0.06, 0.56, 0, 0.5, 0.11, 0, 0.06, 0.11, 0.22, 0.11, 0, 0.56, 0, 0, 0.06, 0.11, 0.28],
+   "strength_32": [0.77, 0.01, 0.04, 0.02, 0.19, 0.18, 0.01, 0.13, 0.06, 0.13, 0.51, 0.1, 0.01, 0.07, 0.31, 0.15, 0.52, 0.03, 0.42, 0.14, 0.03, 0.09, 0.1, 0.27, 0.11, 0.03, 0.54, 0.01, 0.03, 0.08, 0.16, 0.29]
   },
   "snare": {
-   "bars_playing": 49,
-   "as_grid_16": "............g..g",
-   "hit_odds_16": [0.18, 0.22, 0.2, 0.16, 0.2, 0.22, 0.18, 0.27, 0.27, 0.16, 0.14, 0.16, 0.35, 0.14, 0.12, 0.33]
+   "bars_playing": 32,
+   "as_grid_16": "....x.......x...",
+   "hit_odds_16": [0, 0, 0, 0, 0.91, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0.03, 0],
+   "strength_16": [0.03, 0.01, 0.01, 0.01, 0.86, 0.02, 0.02, 0, 0.01, 0, 0.01, 0.01, 0.95, 0.03, 0.04, 0.02],
+   "hit_odds_32": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0.82, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0.06, 0],
+   "strength_32": [0.04, 0.01, 0.01, 0.01, 0.97, 0.01, 0.03, 0.01, 0, 0, 0.02, 0.01, 0.93, 0.02, 0.01, 0, 0.03, 0.01, 0.01, 0.01, 0.76, 0.02, 0.01, 0, 0.02, 0, 0, 0, 0.97, 0.03, 0.06, 0.04]
   },
   "hat": {
-   "bars_playing": 34,
-   "as_grid_16": "................",
-   "hit_odds_16": [0.12, 0.12, 0.03, 0.12, 0.21, 0.21, 0.12, 0.18, 0.18, 0.12, 0.03, 0.12, 0.26, 0.12, 0.03, 0.24]
-  }
+   "bars_playing": 30,
+   "as_grid_16": "..x.x.x.x.g.x.x.",
+   "hit_odds_16": [0, 0, 0.67, 0, 0.77, 0, 0.9, 0, 0.9, 0, 0.33, 0, 0.83, 0, 0.9, 0.03],
+   "strength_16": [0.04, 0, 0.52, 0, 0.73, 0, 0.73, 0, 0.69, 0, 0.3, 0, 0.67, 0, 0.74, 0.01],
+   "hit_odds_32": [0, 0, 0.64, 0, 0.71, 0, 1, 0, 1, 0, 0.43, 0, 1, 0, 1, 0, 0, 0, 0.69, 0, 0.81, 0, 0.81, 0, 0.81, 0, 0.25, 0, 0.69, 0, 0.81, 0.06],
+   "strength_32": [0.02, 0, 0.5, 0, 0.71, 0, 0.8, 0, 0.75, 0, 0.39, 0, 0.75, 0, 0.77, 0, 0.05, 0, 0.53, 0, 0.75, 0, 0.67, 0, 0.63, 0, 0.22, 0, 0.6, 0, 0.71, 0.03]
+  },
+  "note": "Per bar, each step's onset strength is placed between the bar's median (0) and its peak (1); hit_odds = share of bars above 0.4. as_grid_16: x = 0.6 or more, g = 0.3 to 0.6. Measured on the whole mix, so other parts in a band add hits and quiet hits under loud ones in the same band can be missed."
  },
  "swing": {
   "sixteenths": null,
-  "eighths": null,
-  "off_16ths_used": 224,
-  "off_16ths_spread": 0.29,
-  "off_8ths_used": 146,
-  "off_8ths_spread": 0.58
+  "eighths": 0.21,
+  "off_16ths_used": 41,
+  "off_16ths_spread": 0.27,
+  "off_8ths_used": 156,
+  "off_8ths_spread": 0.06,
+  "note": "From the hat band (7-16 kHz). 0 = straight, 1 = full triplet swing; null = too few off-beat hits, or they are too scattered to tell. Spread is the off-beats' interquartile range in steps."
  },
- "energy_per_bar_db": [-38, -26, -18, -12, -7, -5, -2, -3, -3, -7, -8, -4, -2, -5, -1, -1, -3, -5, -2, -2, 0, -2, -2, -5, -4, -1, -3, -4, -4, -3, -3, -2, -3, -5, -2, -5, -1, -1, -1, -9, -5, -4, -3, -3, -2, -5, -1, -2, -2, -2, -9, -14, -20, -28, -35],
+ "energy_per_bar_db": [-30, -17, -8, -5, -2, -2, -7, -8, -2, -4, 0, -2, -4, -2, 0, -2, -4, -2, -2, -3, -3, -2, -2, -5, -2, -4, 0, -2, -8, -3, -4, -1, -4, -1, -2, -2, -10, -17, -27, -35],
+ "low_share_per_bar": [0.56, 0.51, 0.65, 0.54, 0.69, 0.72, 0.11, 0.04, 0.68, 0.56, 0.81, 0.73, 0.61, 0.73, 0.79, 0.72, 0.56, 0.39, 0.71, 0.04, 0.55, 0.72, 0.74, 0.5, 0.7, 0.56, 0.81, 0.73, 0.09, 0.04, 0.56, 0.62, 0.55, 0.54, 0.69, 0.59, 0.6, 0.75, 0.63, 0.86],
  "sections": {
   "boundaries": [
    {
     "bar": 4,
-    "change_db": 19.3
+    "change_db": 10.3
    },
    {
-    "bar": 12,
+    "bar": 10,
     "change_db": 3.3
    },
    {
-    "bar": 39,
-    "change_db": -3.2
+    "bar": 34,
+    "change_db": -5.2
    },
    {
-    "bar": 48,
-    "change_db": -4.2
-   },
-   {
-    "bar": 52,
-    "change_db": -20.9
+    "bar": 38,
+    "change_db": -23.2
    }
   ],
   "drop_bars": [4]
  },
  "movement_in_loud_bars": {
-  "loud_bars": 29,
+  "loud_bars": 22,
   "bass": {
    "centroid_hz": {
     "p10": 62,
-    "p50": 183,
-    "p90": 214
+    "p50": 185,
+    "p90": 217
    },
-   "timbre_change": 0.03,
-   "flatness": 0.215,
-   "brightness_level_corr": -0.57,
+   "timbre_change": 0.023,
+   "flatness": 0.165,
+   "brightness_level_corr": -0.52,
    "modulation_rates": [
-    {
-     "rate": "1/4",
-     "share": 0.25
-    },
-    {
-     "rate": "1/2T",
-     "share": 0.18
-    },
     {
      "rate": "1/2",
      "share": 0.17
     },
     {
-     "rate": "1/4T",
+     "rate": "1/4",
      "share": 0.17
+    },
+    {
+     "rate": "1/8",
+     "share": 0.17
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.14
     }
    ]
   },
   "growl": {
    "centroid_hz": {
-    "p10": 344,
-    "p50": 425,
-    "p90": 626
+    "p10": 343,
+    "p50": 422,
+    "p90": 594
    },
-   "timbre_change": 0.031,
-   "flatness": 0.04,
-   "brightness_level_corr": -0.18,
+   "timbre_change": 0.016,
+   "flatness": 0.027,
+   "brightness_level_corr": -0.13,
    "modulation_rates": [
     {
-     "rate": "1/2T",
-     "share": 0.22
-    },
-    {
-     "rate": "1/4T",
-     "share": 0.19
-    },
-    {
      "rate": "1/2",
-     "share": 0.18
+     "share": 0.23
     },
     {
      "rate": "1/4",
-     "share": 0.18
+     "share": 0.16
+    },
+    {
+     "rate": "1/4T",
+     "share": 0.15
+    },
+    {
+     "rate": "1/8",
+     "share": 0.15
     }
    ]
   }

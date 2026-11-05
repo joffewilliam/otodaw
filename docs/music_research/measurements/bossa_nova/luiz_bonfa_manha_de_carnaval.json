@@ -4,140 +4,174 @@
  "track": "Manhã de Carnaval",
  "youtube_channel": "Luiz Bonfá - Topic",
  "url": "https://www.youtube.com/watch?v=FNK-OaWhwGU",
- "measured": "2026-11-05T20:59:03.493Z",
- "seconds": 145.9,
- "sample_rate": 96000,
- "measure_version": 2,
+ "published_tempo": {
+  "bpm": 105,
+  "sources": "SongBPM 105, GetSongBPM 105, Musicstax 104-105; the 1959 solo guitar take may be 63",
+  "measured_matches": "same"
+ },
+ "title": "Manhã de Carnaval",
+ "channel": "Luiz Bonfá - Topic",
+ "measured": "2026-11-05T22:16:55+00:00",
+ "source": "downloaded opus 110.295 kbps, decoded with ffmpeg",
+ "clock_ratio": 1,
+ "seconds": 147.9,
+ "sample_rate": 48000,
+ "measure_version": 4,
  "loudness": {
   "integrated_lufs": -22.5,
-  "short_term_range_lu": 7,
+  "short_term_range_lu": 6.8,
   "short_term_max_lufs": -17.9,
-  "momentary_max_lu_over_integrated": 8.5,
+  "momentary_max_lu_over_integrated": 8.4,
   "sample_peak_dbfs": -2.5,
-  "peak_to_loudness_db": 20
+  "peak_to_loudness_db": 20,
+  "note": "YouTube may turn videos down for loudness normalisation; peak-to-loudness and ranges don't depend on that."
  },
  "bands_percent": {
-  "sub": 0.5,
-  "low": 59.2,
+  "sub": 0.3,
+  "low": 59.4,
   "mid": 39.2,
   "presence": 0.9,
   "air": 0.2
  },
- "centroid_hz": 279,
+ "centroid_hz": 272,
  "key": [
   {
    "key": "F major",
-   "r": 0.37
+   "r": 0.42
   },
   {
-   "key": "G minor",
-   "r": 0.32
+   "key": "A minor",
+   "r": 0.36
   },
   {
-   "key": "F minor",
-   "r": 0.3
+   "key": "D minor",
+   "r": 0.31
   }
  ],
  "pitch_classes": {
-  "C": 0.042,
-  "C#": 0.041,
-  "D": 0.04,
-  "Eb": 0.05,
-  "E": 0.047,
+  "C": 0.038,
+  "C#": 0.035,
+  "D": 0.051,
+  "Eb": 0.036,
+  "E": 0.059,
+  "F": 0.141,
+  "F#": 0.075,
+  "G": 0.144,
+  "Ab": 0.12,
+  "A": 0.174,
+  "Bb": 0.09,
+  "B": 0.038
+ },
+ "bass_pitch_classes": {
+  "C": 0.009,
+  "C#": 0.007,
+  "D": 0.011,
+  "Eb": 0.021,
+  "E": 0.057,
   "F": 0.131,
-  "F#": 0.083,
-  "G": 0.128,
-  "Ab": 0.125,
-  "A": 0.147,
+  "F#": 0.096,
+  "G": 0.171,
+  "Ab": 0.145,
+  "A": 0.214,
   "Bb": 0.119,
-  "B": 0.047
+  "B": 0.019
  },
  "stereo_side_to_mid_db": {
-  "sub": -28.4,
-  "low": -37.1,
-  "mid": -36,
-  "presence": -35.4,
-  "air": -36.7
+  "sub": -19.5,
+  "low": -36.3,
+  "mid": -35.7,
+  "presence": -36,
+  "air": -36
  },
  "stereo_correlation": 1,
  "tempo": {
-  "bpm": 116.95,
+  "bpm": 106.22,
+  "clear": true,
+  "rival_score": 0.65,
   "candidates": [
    {
-    "bpm": 117,
+    "bpm": 105,
     "score": 1
    },
    {
-    "bpm": 108,
-    "score": 0.97
+    "bpm": 108.5,
+    "score": 0.65
    },
    {
-    "bpm": 100.5,
-    "score": 0.91
+    "bpm": 101.5,
+    "score": 0.58
    },
    {
-    "bpm": 140.5,
-    "score": 0.84
+    "bpm": 210,
+    "score": 0.57
    }
   ]
  },
  "grid": {
-  "bars": 70,
-  "first_bar_s": 0.74,
-  "mean_bpm_from_beats": 117.78,
+  "bars": 64,
+  "first_bar_s": 1.74,
+  "mean_bpm_from_beats": 106.57,
   "feel": "no clear backbeat"
  },
  "drums": {
   "kick": {
-   "bars_playing": 62,
-   "as_grid_16": "g...............",
-   "hit_odds_16": [0.31, 0.19, 0.13, 0.26, 0.26, 0.18, 0.15, 0.21, 0.08, 0.15, 0.16, 0.16, 0.13, 0.16, 0.21, 0.13]
+   "bars_playing": 60,
+   "as_grid_16": "................",
+   "hit_odds_16": [0.27, 0.2, 0.27, 0.23, 0.18, 0.22, 0.23, 0.23, 0.23, 0.22, 0.25, 0.17, 0.18, 0.15, 0.13, 0.13],
+   "strength_16": [0.24, 0.21, 0.26, 0.17, 0.19, 0.2, 0.24, 0.17, 0.22, 0.24, 0.23, 0.15, 0.14, 0.14, 0.14, 0.16],
+   "hit_odds_32": [0.28, 0.14, 0.28, 0.31, 0.24, 0.28, 0.24, 0.34, 0.24, 0.21, 0.17, 0.21, 0.14, 0.1, 0.14, 0.14, 0.26, 0.26, 0.26, 0.16, 0.13, 0.16, 0.23, 0.13, 0.23, 0.23, 0.32, 0.13, 0.23, 0.19, 0.13, 0.13],
+   "strength_32": [0.23, 0.16, 0.26, 0.24, 0.23, 0.23, 0.24, 0.24, 0.22, 0.23, 0.18, 0.17, 0.11, 0.1, 0.15, 0.14, 0.25, 0.25, 0.25, 0.1, 0.15, 0.18, 0.25, 0.11, 0.22, 0.24, 0.28, 0.12, 0.16, 0.17, 0.14, 0.18]
   },
   "snare": {
-   "bars_playing": 67,
-   "as_grid_16": ".g..g...g...g...",
-   "hit_odds_16": [0.19, 0.3, 0.15, 0.27, 0.37, 0.16, 0.18, 0.16, 0.33, 0.16, 0.1, 0.21, 0.31, 0.18, 0.18, 0.27]
+   "bars_playing": 53,
+   "as_grid_16": "........g......g",
+   "hit_odds_16": [0.26, 0.11, 0.13, 0.15, 0.28, 0.15, 0.13, 0.25, 0.38, 0.11, 0.15, 0.19, 0.23, 0.17, 0.15, 0.3],
+   "strength_16": [0.25, 0.15, 0.14, 0.12, 0.29, 0.12, 0.14, 0.23, 0.33, 0.11, 0.14, 0.16, 0.22, 0.16, 0.14, 0.24],
+   "hit_odds_32": [0.23, 0.15, 0.12, 0.19, 0.31, 0.23, 0.04, 0.19, 0.38, 0.12, 0.12, 0.19, 0.15, 0.27, 0.15, 0.23, 0.3, 0.07, 0.15, 0.11, 0.26, 0.07, 0.22, 0.3, 0.37, 0.11, 0.19, 0.19, 0.3, 0.07, 0.15, 0.37],
+   "strength_32": [0.23, 0.19, 0.13, 0.14, 0.27, 0.18, 0.07, 0.23, 0.25, 0.12, 0.13, 0.18, 0.2, 0.24, 0.13, 0.2, 0.27, 0.11, 0.15, 0.09, 0.31, 0.07, 0.21, 0.23, 0.4, 0.1, 0.16, 0.15, 0.23, 0.08, 0.14, 0.29]
   },
   "hat": {
-   "bars_playing": 57,
-   "as_grid_16": "................",
-   "hit_odds_16": [0.16, 0.25, 0.09, 0.16, 0.28, 0.09, 0.11, 0.07, 0.25, 0.14, 0.12, 0.11, 0.25, 0.14, 0.11, 0.18]
-  }
+   "bars_playing": 22,
+   "as_grid_16": "g.......g.......",
+   "hit_odds_16": [0.32, 0.09, 0.05, 0.05, 0.23, 0.09, 0.09, 0.14, 0.32, 0.14, 0, 0.09, 0.27, 0, 0.05, 0.14],
+   "strength_16": [0.3, 0.08, 0.05, 0.07, 0.24, 0.09, 0.11, 0.15, 0.28, 0.1, 0.03, 0.1, 0.24, 0.05, 0.1, 0.12],
+   "hit_odds_32": [0.4, 0.1, 0, 0.1, 0.3, 0.2, 0, 0.2, 0.3, 0.1, 0, 0, 0.2, 0, 0, 0.1, 0.25, 0.08, 0.08, 0, 0.17, 0, 0.17, 0.08, 0.33, 0.17, 0, 0.17, 0.33, 0, 0.08, 0.17],
+   "strength_32": [0.34, 0.11, 0.03, 0.12, 0.34, 0.18, 0.04, 0.19, 0.34, 0.13, 0, 0.03, 0.21, 0.06, 0.07, 0.09, 0.26, 0.06, 0.07, 0.03, 0.17, 0.01, 0.18, 0.13, 0.23, 0.07, 0.05, 0.15, 0.27, 0.05, 0.14, 0.15]
+  },
+  "note": "Per bar, each step's onset strength is placed between the bar's median (0) and its peak (1); hit_odds = share of bars above 0.4. as_grid_16: x = 0.6 or more, g = 0.3 to 0.6. Measured on the whole mix, so other parts in a band add hits and quiet hits under loud ones in the same band can be missed."
  },
  "swing": {
   "sixteenths": null,
   "eighths": null,
-  "off_16ths_used": 282,
-  "off_16ths_spread": 0.34,
-  "off_8ths_used": 171,
-  "off_8ths_spread": 0.53
+  "off_16ths_used": 231,
+  "off_16ths_spread": 0.35,
+  "off_8ths_used": 162,
+  "off_8ths_spread": 0.5,
+  "note": "From the hat band (7-16 kHz). 0 = straight, 1 = full triplet swing; null = too few off-beat hits, or they are too scattered to tell. Spread is the off-beats' interquartile range in steps."
  },
- "energy_per_bar_db": [-9, -8, -5, -8, -8, -6, -6, -4, -9, -9, -6, -2, -8, -7, -5, -6, -5, -11, -5, -9, -3, -5, -3, -5, -8, -6, -10, -11, -5, -6, -9, -8, -6, -6, -7, -8, -7, -5, -8, -6, -5, -4, -8, -1, -2, -2, -3, -6, -7, -10, -9, -6, -9, -7, -6, -8, -4, -6, -8, -6, -8, -5, -5, -2, -2, 0, -1, -10, -22, -48],
+ "energy_per_bar_db": [-9, -5, -7, -9, -7, -4, -4, -10, -7, -4, -3, -10, -4, -7, -4, -10, -5, -9, -3, -4, -3, -7, -7, -8, -10, -6, -6, -9, -7, -6, -5, -10, -6, -5, -7, -6, -5, -5, -8, -1, -2, -2, -3, -7, -9, -9, -7, -7, -7, -6, -6, -5, -5, -10, -6, -6, -5, -2, -3, -1, 0, -8, -21, -50],
+ "low_share_per_bar": [0.36, 0.21, 0.62, 0.23, 0.46, 0.58, 0.57, 0.63, 0.56, 0.56, 0.65, 0.75, 0.14, 0.23, 0.61, 0.23, 0.26, 0.19, 0.16, 0.19, 0.26, 0.39, 0.23, 0.49, 0.7, 0.36, 0.46, 0.55, 0.53, 0.18, 0.11, 0.35, 0.31, 0.13, 0.28, 0.42, 0.21, 0.37, 0.29, 0.6, 0.54, 0.22, 0.22, 0.5, 0.42, 0.49, 0.34, 0.31, 0.61, 0.49, 0.15, 0.21, 0.35, 0.2, 0.25, 0.42, 0.22, 0.43, 0.42, 0.49, 0.45, 0.58, 0.85, 0.91],
  "sections": {
   "boundaries": [
    {
-    "bar": 20,
-    "change_db": 3.5
+    "bar": 21,
+    "change_db": -3.2
    },
    {
-    "bar": 24,
-    "change_db": -4.7
+    "bar": 39,
+    "change_db": 4
    },
    {
     "bar": 43,
-    "change_db": 3.8
-   },
-   {
-    "bar": 47,
     "change_db": -6
    },
    {
-    "bar": 61,
-    "change_db": 3.5
+    "bar": 56,
+    "change_db": 4
    },
    {
-    "bar": 65,
-    "change_db": -4.7
+    "bar": 60,
+    "change_db": -17
    }
   ],
   "drop_bars": []
@@ -146,57 +180,57 @@
   "loud_bars": 11,
   "bass": {
    "centroid_hz": {
-    "p10": 108,
+    "p10": 107,
     "p50": 155,
-    "p90": 209
+    "p90": 210
    },
-   "timbre_change": 0.022,
-   "flatness": 0.177,
-   "brightness_level_corr": -0.04,
+   "timbre_change": 0.015,
+   "flatness": 0.106,
+   "brightness_level_corr": -0.03,
    "modulation_rates": [
     {
      "rate": "1/2",
-     "share": 0.32
-    },
-    {
-     "rate": "1/2T",
-     "share": 0.18
+     "share": 0.37
     },
     {
      "rate": "1/4",
-     "share": 0.18
+     "share": 0.2
     },
     {
      "rate": "1/4T",
      "share": 0.13
+    },
+    {
+     "rate": "1/2T",
+     "share": 0.09
     }
    ]
   },
   "growl": {
    "centroid_hz": {
-    "p10": 375,
-    "p50": 492,
-    "p90": 763
+    "p10": 371,
+    "p50": 478,
+    "p90": 760
    },
-   "timbre_change": 0.028,
-   "flatness": 0.045,
+   "timbre_change": 0.017,
+   "flatness": 0.029,
    "brightness_level_corr": -0.24,
    "modulation_rates": [
     {
      "rate": "1/4",
-     "share": 0.19
-    },
-    {
-     "rate": "1/2",
-     "share": 0.16
+     "share": 0.2
     },
     {
      "rate": "1/2T",
-     "share": 0.16
+     "share": 0.18
+    },
+    {
+     "rate": "1/2",
+     "share": 0.15
     },
     {
      "rate": "1/4T",
-     "share": 0.16
+     "share": 0.11
     }
    ]
   }

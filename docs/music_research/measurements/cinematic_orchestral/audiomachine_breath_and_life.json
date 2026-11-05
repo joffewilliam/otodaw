@@ -4,34 +4,44 @@
  "track": "Breath and Life",
  "youtube_channel": "Audiomachine",
  "url": "https://www.youtube.com/watch?v=6db9hrzGhH4",
- "measured": "2026-11-05T21:07:50.793Z",
- "seconds": 106.3,
- "sample_rate": 96000,
- "measure_version": 2,
+ "published_tempo": {
+  "bpm": 120,
+  "sources": "SongBPM 120, Tunebat 120 and 60 (half), Musicstax 60",
+  "measured_matches": "same"
+ },
+ "title": "Audiomachine - Breath and Life",
+ "channel": "Audiomachine",
+ "measured": "2026-11-05T22:17:17+00:00",
+ "source": "downloaded opus 132.93 kbps, decoded with ffmpeg",
+ "clock_ratio": 1,
+ "seconds": 107.7,
+ "sample_rate": 48000,
+ "measure_version": 4,
  "loudness": {
   "integrated_lufs": -9.1,
   "short_term_range_lu": 12.3,
   "short_term_max_lufs": -7,
-  "momentary_max_lu_over_integrated": 2.7,
+  "momentary_max_lu_over_integrated": 2.6,
   "sample_peak_dbfs": 0.9,
-  "peak_to_loudness_db": 10
+  "peak_to_loudness_db": 10,
+  "note": "YouTube may turn videos down for loudness normalisation; peak-to-loudness and ranges don't depend on that."
  },
  "bands_percent": {
-  "sub": 19.4,
-  "low": 18.6,
-  "mid": 60.3,
-  "presence": 1.7,
+  "sub": 19.6,
+  "low": 18.1,
+  "mid": 60.7,
+  "presence": 1.6,
   "air": 0.1
  },
- "centroid_hz": 435,
+ "centroid_hz": 429,
  "key": [
   {
    "key": "F major",
-   "r": 0.84
+   "r": 0.89
   },
   {
    "key": "D minor",
-   "r": 0.61
+   "r": 0.67
   },
   {
    "key": "F minor",
@@ -39,89 +49,117 @@
   }
  ],
  "pitch_classes": {
-  "C": 0.105,
-  "C#": 0.093,
-  "D": 0.083,
+  "C": 0.118,
+  "C#": 0.083,
+  "D": 0.094,
+  "Eb": 0.026,
+  "E": 0.095,
+  "F": 0.239,
+  "F#": 0.036,
+  "G": 0.054,
+  "Ab": 0.03,
+  "A": 0.094,
+  "Bb": 0.106,
+  "B": 0.025
+ },
+ "bass_pitch_classes": {
+  "C": 0.073,
+  "C#": 0.194,
+  "D": 0.015,
   "Eb": 0.039,
-  "E": 0.1,
-  "F": 0.214,
-  "F#": 0.053,
-  "G": 0.052,
-  "Ab": 0.037,
-  "A": 0.087,
-  "Bb": 0.103,
-  "B": 0.036
+  "E": 0.144,
+  "F": 0.107,
+  "F#": 0.064,
+  "G": 0.035,
+  "Ab": 0.066,
+  "A": 0.081,
+  "Bb": 0.161,
+  "B": 0.02
  },
  "stereo_side_to_mid_db": {
-  "sub": -2.3,
-  "low": -5,
+  "sub": -2.5,
+  "low": -5.1,
   "mid": -2.1,
   "presence": -3.2,
-  "air": -5.5
+  "air": -6.2
  },
  "stereo_correlation": 0.29,
  "tempo": {
-  "bpm": 121.69,
+  "bpm": 120.02,
+  "clear": true,
+  "rival_score": 0.57,
   "candidates": [
    {
-    "bpm": 122,
+    "bpm": 120,
     "score": 1
    },
    {
-    "bpm": 117,
-    "score": 0.67
+    "bpm": 60,
+    "score": 0.63
    },
    {
-    "bpm": 61,
-    "score": 0.6
-   },
-   {
-    "bpm": 81,
+    "bpm": 80,
     "score": 0.57
+   },
+   {
+    "bpm": 116,
+    "score": 0.38
    }
   ]
  },
  "grid": {
   "bars": 52,
-  "first_bar_s": 1.86,
-  "mean_bpm_from_beats": 121.66,
+  "first_bar_s": 1.85,
+  "mean_bpm_from_beats": 120.01,
   "feel": "backbeat on 2 and 4"
  },
  "drums": {
   "kick": {
-   "bars_playing": 45,
-   "as_grid_16": "....g...g.......",
-   "hit_odds_16": [0.29, 0.22, 0.09, 0.22, 0.4, 0.11, 0.09, 0.18, 0.33, 0.16, 0.16, 0.16, 0.18, 0.16, 0.02, 0.13]
+   "bars_playing": 43,
+   "as_grid_16": "g...x...g...g...",
+   "hit_odds_16": [0.3, 0.12, 0.07, 0.07, 0.67, 0.07, 0.02, 0.19, 0.3, 0.21, 0.16, 0.02, 0.35, 0.19, 0.05, 0.14],
+   "strength_16": [0.26, 0.12, 0.06, 0.08, 0.58, 0.12, 0.05, 0.18, 0.28, 0.19, 0.16, 0.07, 0.31, 0.18, 0.06, 0.13],
+   "hit_odds_32": [0.26, 0.16, 0.11, 0.11, 0.63, 0, 0, 0.16, 0.42, 0.21, 0.11, 0, 0.37, 0.05, 0, 0.11, 0.33, 0.08, 0.04, 0.04, 0.71, 0.13, 0.04, 0.21, 0.21, 0.21, 0.21, 0.04, 0.33, 0.29, 0.08, 0.17],
+   "strength_32": [0.24, 0.2, 0.08, 0.13, 0.54, 0.06, 0.05, 0.16, 0.34, 0.14, 0.13, 0.07, 0.33, 0.07, 0.01, 0.06, 0.27, 0.07, 0.04, 0.05, 0.62, 0.17, 0.05, 0.2, 0.22, 0.23, 0.18, 0.06, 0.3, 0.26, 0.09, 0.2]
   },
   "snare": {
-   "bars_playing": 42,
+   "bars_playing": 35,
    "as_grid_16": "....x...g...x...",
-   "hit_odds_16": [0.17, 0.07, 0.07, 0.17, 0.67, 0.07, 0.1, 0.1, 0.38, 0.12, 0.17, 0.05, 0.69, 0.07, 0.07, 0.07]
+   "hit_odds_16": [0.03, 0.03, 0.09, 0.03, 0.97, 0, 0, 0, 0.31, 0, 0.23, 0, 0.91, 0, 0, 0],
+   "strength_16": [0.16, 0.02, 0.17, 0.02, 0.9, 0.01, 0.07, 0, 0.32, 0, 0.21, 0.01, 0.72, 0, 0.02, 0],
+   "hit_odds_32": [0.06, 0.06, 0.12, 0.06, 0.94, 0, 0, 0, 0.29, 0, 0.24, 0, 0.94, 0, 0, 0, 0, 0, 0.06, 0, 1, 0, 0, 0, 0.33, 0, 0.22, 0, 0.89, 0, 0, 0],
+   "strength_32": [0.19, 0.03, 0.2, 0.03, 0.83, 0.01, 0.09, 0, 0.31, 0, 0.23, 0, 0.77, 0.01, 0.03, 0, 0.14, 0, 0.15, 0.01, 0.96, 0.01, 0.06, 0, 0.33, 0, 0.2, 0.01, 0.68, 0, 0.01, 0]
   },
   "hat": {
-   "bars_playing": 35,
-   "as_grid_16": "g.......x...g...",
-   "hit_odds_16": [0.49, 0.14, 0.17, 0.14, 0.29, 0.06, 0.11, 0.14, 0.66, 0.17, 0.06, 0.11, 0.43, 0.17, 0.06, 0.09]
-  }
+   "bars_playing": 17,
+   "as_grid_16": "x.g.....x...x...",
+   "hit_odds_16": [0.94, 0, 0.35, 0, 0.24, 0, 0, 0, 0.94, 0, 0, 0, 0.88, 0, 0, 0],
+   "strength_16": [0.58, 0, 0.34, 0, 0.32, 0.01, 0.01, 0, 0.82, 0, 0.18, 0, 0.71, 0, 0.04, 0],
+   "hit_odds_32": [0.89, 0, 0.11, 0, 0.44, 0, 0, 0, 0.89, 0, 0, 0, 0.89, 0, 0, 0, 1, 0, 0.63, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0.88, 0, 0, 0],
+   "strength_32": [0.48, 0, 0.25, 0.01, 0.54, 0.02, 0.01, 0, 0.67, 0, 0.18, 0, 0.88, 0, 0.07, 0, 0.7, 0, 0.43, 0, 0.07, 0, 0.02, 0, 1, 0, 0.17, 0, 0.52, 0, 0.02, 0]
+  },
+  "note": "Per bar, each step's onset strength is placed between the bar's median (0) and its peak (1); hit_odds = share of bars above 0.4. as_grid_16: x = 0.6 or more, g = 0.3 to 0.6. Measured on the whole mix, so other parts in a band add hits and quiet hits under loud ones in the same band can be missed."
  },
  "swing": {
   "sixteenths": null,
   "eighths": null,
-  "off_16ths_used": 172,
-  "off_16ths_spread": 0.32,
-  "off_8ths_used": 145,
-  "off_8ths_spread": 0.51
+  "off_16ths_used": 135,
+  "off_16ths_spread": 0.15,
+  "off_8ths_used": 165,
+  "off_8ths_spread": 0.24,
+  "note": "From the hat band (7-16 kHz). 0 = straight, 1 = full triplet swing; null = too few off-beat hits, or they are too scattered to tell. Spread is the off-beats' interquartile range in steps."
  },
- "energy_per_bar_db": [-16, -11, -13, -5, -9, -9, -11, -2, -2, -2, -3, -3, -2, -2, -2, -1, -1, -1, -2, -2, -1, -1, -1, -3, -2, -1, -1, -1, 0, 0, -1, -1, -1, -1, -1, 0, 0, -1, 0, -1, -6, -5, -11, -10, -12, -5, -11, -10, -13, -5, -13, -23],
+ "energy_per_bar_db": [-13, -11, -13, -5, -9, -9, -11, -2, -2, -2, -3, -3, -2, -2, -2, -1, -1, -1, -2, -2, -1, -1, -1, -3, -2, -1, -1, -1, 0, 0, 0, -1, -1, -1, -1, 0, 0, -1, 0, -1, -6, -5, -11, -10, -12, -5, -11, -10, -13, -5, -13, -23],
+ "low_share_per_bar": [0.23, 0.68, 0.22, 0.79, 0.4, 0.45, 0.34, 0.4, 0.16, 0.24, 0.11, 0.12, 0.18, 0.23, 0.09, 0.31, 0.21, 0.25, 0.32, 0.28, 0.22, 0.2, 0.22, 0.49, 0.37, 0.18, 0.16, 0.17, 0.22, 0.17, 0.15, 0.15, 0.25, 0.16, 0.16, 0.15, 0.23, 0.18, 0.14, 0.16, 0.1, 0.88, 0.49, 0.57, 0.2, 0.79, 0.52, 0.51, 0.2, 0.9, 0.78, 0.2],
  "sections": {
   "boundaries": [
    {
-    "bar": 4,
+    "bar": 5,
     "change_db": 3.5
    },
    {
-    "bar": 8,
-    "change_db": 5.3
+    "bar": 9,
+    "change_db": 3.5
    },
    {
     "bar": 39,
@@ -142,21 +180,21 @@
   "loud_bars": 33,
   "bass": {
    "centroid_hz": {
-    "p10": 91,
-    "p50": 128,
-    "p90": 190
+    "p10": 90,
+    "p50": 126,
+    "p90": 189
    },
-   "timbre_change": 0.023,
-   "flatness": 0.325,
-   "brightness_level_corr": -0.48,
+   "timbre_change": 0.016,
+   "flatness": 0.274,
+   "brightness_level_corr": -0.47,
    "modulation_rates": [
     {
-     "rate": "1/4",
+     "rate": "1/2",
      "share": 0.21
     },
     {
-     "rate": "1/2",
-     "share": 0.2
+     "rate": "1/4",
+     "share": 0.21
     },
     {
      "rate": "1/8",
@@ -170,13 +208,13 @@
   },
   "growl": {
    "centroid_hz": {
-    "p10": 505,
-    "p50": 632,
-    "p90": 807
+    "p10": 501,
+    "p50": 627,
+    "p90": 806
    },
-   "timbre_change": 0.033,
-   "flatness": 0.093,
-   "brightness_level_corr": -0.29,
+   "timbre_change": 0.025,
+   "flatness": 0.082,
+   "brightness_level_corr": -0.3,
    "modulation_rates": [
     {
      "rate": "1/2",
