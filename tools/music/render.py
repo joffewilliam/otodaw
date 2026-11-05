@@ -102,7 +102,8 @@ def song_modules():
     return songs, skipped
 
 
-def render_one(name, mix_only=False, no_mix=False, out=None, compare=None):
+def render_one(name, mix_only=False, no_mix=False, out=None, compare=None, song=None):
+    """song: an already built compose.Song (framework/make.py); else songs/<name>.py is loaded."""
     import time
     import check
     import engine
@@ -110,7 +111,7 @@ def render_one(name, mix_only=False, no_mix=False, out=None, compare=None):
     import mix as mixm
     t0 = time.time()
     engine.CACHE_ONLY = mix_only
-    song = load_song(name)
+    song = song if song is not None else load_song(name)
     out = Path(out) if out else REPORTS / song.name
     if compare is not None:
         compare = Path(compare).resolve()
