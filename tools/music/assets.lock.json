@@ -1,0 +1,23 @@
+{
+ "_doc": "Pinned downloads for tools/music/setup.py. Zips/exes are checked against sha256; git repos are checked out at the pinned commit.",
+ "assets": [
+  {"name": "surge-xt", "version": "1.3.4", "kind": "zip",
+   "url": "https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-win64-1.3.4-portable-install.zip",
+   "sha256": "a5f2376702ad218c0382640ed0c7b9ebb222ba2410a210879899c0f726859d8e",
+   "dest": "surge-xt", "licence": "GPL-3.0 (synth); factory patches ship with it", "post": "move_surge_3rdparty"},
+  {"name": "innoextract", "version": "1.9", "kind": "zip",
+   "url": "https://github.com/dscharrer/innoextract/releases/download/1.9/innoextract-1.9-windows.zip",
+   "sha256": "6989342c9b026a00a72a38f23b62a8e6a22cc5de69805cf47d68ac2fec993065",
+   "dest": "innoextract", "licence": "zlib (tool only, used to unpack the sfizz installer without installing)"},
+  {"name": "sfizz", "version": "1.2.3", "kind": "inno",
+   "url": "https://github.com/sfztools/sfizz-ui/releases/download/1.2.3/sfizz-1.2.3-win64.exe",
+   "sha256": "56f57dfe443018e947b82b8e2bf4c9d824a9c961ff2b8eb6c5e929030b71b937",
+   "dest": "sfizz_x", "licence": "BSD-2-Clause (sfizz); plugin UI GPL-3.0 parts not used headlessly"},
+  {"name": "VSCO-2-CE", "version": "git 440300901dfe9275fd84e0b7763af1f8443ae62e", "kind": "git",
+   "url": "https://github.com/sgossner/VSCO-2-CE.git", "commit": "440300901dfe9275fd84e0b7763af1f8443ae62e",
+   "dest": "VSCO-2-CE", "licence": "CC0 1.0 (LICENSE in repo)"},
+  {"name": "VCSL", "version": "git c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e", "kind": "git",
+   "url": "https://github.com/sgossner/VCSL.git", "commit": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+   "dest": "VCSL", "licence": "CC0 1.0 (LICENSE in repo)"}
+ ]
+}

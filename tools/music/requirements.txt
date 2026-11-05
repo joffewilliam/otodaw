@@ -1,0 +1,11 @@
+# Pinned Python packages for the music pipeline (installed by setup.py into D:\New folder\tools\music\venv)
+cffi==2.1.1
+mido==1.3.3
+numpy==2.4.6
+packaging==26.3
+pedalboard==0.9.26
+pycparser==3.12
+pyloudnorm==0.2.0
+scipy==1.17.1
+soundfile==0.14.0
+typing_extensions==4.16.0

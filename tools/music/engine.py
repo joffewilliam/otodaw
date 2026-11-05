@@ -1,0 +1,275 @@
+"""Render a compose.Song to mastered, loudness-matched, seamlessly looping audio.
+
+Chain: per-track instrument render (Surge XT / sfizz / sampler) -> track fx + filter automation ->
+level/pan -> sidechain ducks -> sends to reverb buses (synthetic-IR convolution) -> mix bus
+(HPF, EQ, glue compression) -> master (EQ, true-peak limiter) -> loudness to -16 LUFS integrated,
+true peak <= -1 dBTP -> WAV 48 kHz 24-bit + OGG Vorbis (q 0.6).
+
+Looping: notes in the loop region are played `song.passes` times; the kept loop is pass 2, so
+reverb and delay tails from the end of pass 1 are already inside the loop start.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pedalboard as pb
+import soundfile as sf
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
+from scipy.signal import resample_poly
+
+import analysis
+import fx as fxm
+import plugins
+from compose import Note, Song, Track
+from paths import CACHE, HERE, SR
+
+CATALOGUE = HERE / "instruments.json"
+MASTER_DEFAULTS = {
+    "target_lufs": -16.0, "ceiling_dbtp": -1.0, "hpf_hz": 28.0,
+    "low_shelf_db": 0.0, "low_shelf_hz": 120.0, "high_shelf_db": 0.0, "high_shelf_hz": 9000.0,
+    "glue_threshold_db": -18.0, "glue_ratio": 2.0, "glue_attack_ms": 15.0, "glue_release_ms": 200.0,
+    "ogg_quality": 0.6, "tail_s": 4.0,
+}
+
+
+def load_catalogue():
+    return json.loads(CATALOGUE.read_text(encoding="utf-8"))["instruments"]
+
+
+# ---------------------------------------------------------------- note expansion
+def timeline_notes(song: Song, notes):
+    """Intro notes once, loop notes song.passes times."""
+    ib, lb = song.intro_beats, song.loop_beats
+    out = []
+    for x in notes:
+        if x.start < ib - 1e-9:
+            out.append(x)
+        else:
+            for k in range(song.passes):
+                out.append(Note(x.start + k * lb, x.dur, x.pitch, x.vel, x.opts))
+    return out
+
+
+def total_seconds(song: Song):
+    return song.sec(song.intro_beats + song.passes * song.loop_beats) + MASTER_DEFAULTS["tail_s"]
+
+
+def midi_events(song: Song, notes, cc=(), transpose=0):
+    """Notes -> [(midi bytes, seconds)]. transpose: the catalogue's octave fix for patches that
+    sound an octave off their written note."""
+    ev = []
+    for x in notes:
+        x = Note(x.start, x.dur, x.pitch + transpose, x.vel)
+        t0 = song.sec(x.start)
+        t1 = song.sec(x.start + max(x.dur, 0.01))
+        ev.append((t0, 1, bytes([0x90, x.pitch & 127, max(1, min(127, int(x.vel)))])))
+        ev.append((t1, 0, bytes([0x80, x.pitch & 127, 0])))
+    for beat, ctl, val in cc:
+        ev.append((song.sec(beat), 0, bytes([0xB0, ctl & 127, int(val) & 127])))
+    ev.sort(key=lambda e: (e[0], e[1]))
+    return [(b, t) for t, _, b in ev]
+
+
+# ---------------------------------------------------------------- per track
+def plugin_render(spec: dict, events, dur_s: float):
+    """Render MIDI events [(bytes, seconds)] through one plugin. Cached by content hash, because
+    loading a VST3 in Pedalboard on Windows waits 10-20 s (message-thread waits, not CPU)."""
+    key = hashlib.sha256(json.dumps([spec["engine"], spec["source"], spec.get("params"), spec.get("fine_tune_cents"), dur_s, SR,
+                                     [(b.hex(), round(t, 6)) for b, t in events]]).encode()).hexdigest()[:24]
+    path = CACHE / "stems" / f"{key}.npy"
+    if path.exists() and not os.environ.get("MUSIC_NO_CACHE"):
+        return np.load(path)
+    plug = plugins.load_instrument(spec)
+    plug([], duration=0.5, sample_rate=SR, num_channels=2, buffer_size=plugins.BUFFER, reset=False)  # loads patch
+    y = np.asarray(plug(events, duration=dur_s, sample_rate=SR, num_channels=2,
+                        buffer_size=plugins.BUFFER, reset=False), dtype=np.float32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(path, y)
+    return y
+
+
+def render_plugins_parallel(jobs, workers=8):
+    """jobs: {name: (spec, events, dur)} -> {name: audio}. One process per plugin load."""
+    out = {}
+    if not jobs:
+        return out
+    with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as ex:
+        futs = {name: ex.submit(plugin_render, *args) for name, args in jobs.items()}
+        for name, f in futs.items():
+            out[name] = f.result()
+    return out
+
+
+def timeline_cc(song, cc):
+    out = []
+    for beat, ctl, val in cc:
+        if beat < song.intro_beats:
+            out.append((beat, ctl, val))
+        else:
+            out += [(beat + k * song.loop_beats, ctl, val) for k in range(song.passes)]
+    return out
+
+
+def apply_fx(x, chain, song):
+    for f in chain:
+        if isinstance(f, pb.Plugin):
+            x = f(x, SR, reset=True)
+        else:
+            x = f(x, SR, song)
+    return np.asarray(x, dtype=np.float32)
+
+
+def pan_gain(x, pan, level_db):
+    g = 10 ** (level_db / 20)
+    th = (pan + 1) * np.pi / 4           # equal-power balance
+    return np.stack([x[0] * np.cos(th) * np.sqrt(2) * g, x[1] * np.sin(th) * np.sqrt(2) * g])
+
+
+# ---------------------------------------------------------------- limiter / mastering
+def tp_limit(x, ceiling_db=-1.2, lookahead_ms=1.5, release_ms=60.0):
+    """Look-ahead limiter on 4x-oversampled peaks, so true peak stays at the ceiling."""
+    c = 10 ** (ceiling_db / 20)
+    n = x.shape[1]
+    up = np.abs(resample_poly(x, 4, 1, axis=1)).max(axis=0)
+    peak = np.maximum(up[: n * 4].reshape(n, 4).max(axis=1), np.abs(x).max(axis=0))
+    req = np.minimum(1.0, c / np.maximum(peak, 1e-12))
+    blk = 16
+    m = np.concatenate([req, np.ones((-n) % blk)]).reshape(-1, blk).min(axis=1)
+    a = 1 - np.exp(-blk / (SR * release_ms / 1000))
+    g = np.empty_like(m)
+    v = 1.0
+    for i, r in enumerate(m):
+        v = r if r < v else v + (1 - v) * a
+        g[i] = v
+    g = np.repeat(g, blk)[:n]
+    L = max(1, int(SR * lookahead_ms / 1000))
+    g = uniform_filter1d(minimum_filter1d(g, 2 * L + 1), 2 * L + 1)
+    return (x * g).astype(np.float32), float(20 * np.log10(g.min()))
+
+
+def master(mix, song, seg):
+    """Mix bus + master + loudness. seg = (a, b) samples of the loop used for measuring."""
+    cfg = {**MASTER_DEFAULTS, **song.master}
+    bus = pb.Pedalboard([
+        pb.HighpassFilter(cfg["hpf_hz"]),
+        pb.LowShelfFilter(cfg["low_shelf_hz"], cfg["low_shelf_db"], 0.7),
+        pb.HighShelfFilter(cfg["high_shelf_hz"], cfg["high_shelf_db"], 0.7),
+        pb.Compressor(cfg["glue_threshold_db"], cfg["glue_ratio"], cfg["glue_attack_ms"], cfg["glue_release_ms"]),
+    ])
+    y = np.asarray(bus(mix, SR), dtype=np.float32)
+    a, b = seg
+    target = cfg["target_lufs"]
+    ceiling = cfg["ceiling_dbtp"] - 0.25
+    gain_db = target - analysis.lufs(y[:, a:b], SR)
+    log = []
+    for it in range(8):
+        lim, gr = tp_limit(y * 10 ** (gain_db / 20), ceiling)
+        L = analysis.lufs(lim[:, a:b], SR)
+        tp = analysis.true_peak_db(lim)
+        log.append(dict(iter=it, gain_db=round(gain_db, 2), lufs=round(L, 2), tp=round(tp, 2), max_gr_db=round(gr, 2)))
+        if tp > cfg["ceiling_dbtp"]:
+            ceiling -= tp - cfg["ceiling_dbtp"] + 0.05
+            continue
+        if abs(L - target) <= 0.1:
+            break
+        gain_db += target - L
+    return lim, log
+
+
+# ---------------------------------------------------------------- song render
+def render(song: Song, out_dir: Path, log=print):
+    t0 = time.time()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cat = load_catalogue()
+    dur = total_seconds(song)
+    n = int(round(dur * SR))
+    stems = {}
+    jobs = {}
+    for t in song.tracks:
+        if t.instrument == "sampler":
+            continue
+        if t.instrument not in cat:
+            raise KeyError(f"track {t.name}: instrument '{t.instrument}' is not in instruments.json")
+        jobs[t.name] = (cat[t.instrument], midi_events(song, timeline_notes(song, t.notes), timeline_cc(song, t.cc),
+                                                     cat[t.instrument].get("transpose", 0)), dur)
+    raw = render_plugins_parallel(jobs)
+    for t in song.tracks:
+        if t.instrument == "sampler":
+            x = t.sampler.render(song, timeline_notes(song, t.notes), dur)
+        else:
+            x = raw[t.name] * 10 ** (cat[t.instrument].get("gain_db", 0.0) / 20)
+        x = np.pad(x, ((0, 0), (0, max(0, n - x.shape[1]))))[:, :n]
+        chain = list(t.fx)
+        for kind, cur in t.automation.items():
+            chain.append(fxm.auto_filter(kind, cur, t.automation.get("q", 0.707)) if kind != "q" else None)
+        x = apply_fx(x, [c for c in chain if c is not None], song)
+        x = np.pad(x, ((0, 0), (0, max(0, n - x.shape[1]))))[:, :n]
+        stems[t.name] = pan_gain(x, t.pan, t.level_db)
+        log(f"  track {t.name:12s} {t.instrument:24s} peak {20*np.log10(np.abs(stems[t.name]).max()+1e-12):6.1f} dBFS")
+    for t in song.tracks:
+        if t.duck:
+            src = stems[t.duck["source"]]
+            g = fxm.duck_envelope(src, SR, t.duck.get("depth_db", 6), t.duck.get("attack_ms", 5),
+                                  t.duck.get("release_ms", 120), t.duck.get("threshold", 0.05))
+            stems[t.name] = stems[t.name] * g
+    mix = np.zeros((2, n), dtype=np.float32)
+    for name, x in stems.items():
+        mix += x
+    for bus_name, cfg in song.sends.items():
+        send = np.zeros((2, n), dtype=np.float32)
+        used = False
+        for t in song.tracks:
+            s = t.sends.get(bus_name, 0.0)
+            if s:
+                send += stems[t.name] * s
+                used = True
+        if not used:
+            continue
+        ir = fxm.make_ir(cfg.get("kind", "plate"), cfg.get("decay", 2.0), cfg.get("predelay_ms", 20), SR,
+                         width=cfg.get("width", 1.0))
+        ret = pb.Pedalboard([pb.HighpassFilter(cfg.get("hpf_hz", 180)), pb.LowpassFilter(cfg.get("lpf_hz", 9000)),
+                             pb.Convolution(str(ir), 1.0)])
+        wet = np.asarray(ret(send, SR), dtype=np.float32)[:, :n]
+        mix += wet * 10 ** (cfg.get("return_db", 0.0) / 20)
+    loop_n = int(round(song.sec(song.loop_beats) * SR))
+    intro_n = int(round(song.sec(song.intro_beats) * SR))
+    a = intro_n + loop_n                      # pass 2
+    full, mlog = master(mix, song, (a, a + loop_n))
+    loop = full[:, a:a + loop_n]
+    intro = full[:, :intro_n]
+    paths = {}
+
+    def write(tag, x):
+        cfg = {**MASTER_DEFAULTS, **song.master}
+        w = out_dir / f"{song.name}_{tag}.wav"
+        o = out_dir / f"{song.name}_{tag}.ogg"
+        sf.write(str(w), x.T, SR, subtype="PCM_24")
+        # libsndfile's Vorbis encoder overflows the stack on large writes on Windows: write in blocks
+        with sf.SoundFile(str(o), "w", SR, 2, format="OGG", subtype="VORBIS",
+                          compression_level=1.0 - cfg["ogg_quality"]) as f:
+            xt = np.ascontiguousarray(x.T)
+            for s0 in range(0, xt.shape[0], 4096):
+                f.write(xt[s0:s0 + 4096])
+        paths[tag] = {"wav": str(w), "ogg": str(o)}
+
+    write("loop", loop)
+    if intro_n:
+        write("intro", intro)
+        write("full", np.concatenate([intro, loop], axis=1))   # Godot: loop_offset = intro seconds
+    midi = out_dir / f"{song.name}.mid"
+    song.export_midi(midi)
+    for t in song.tracks:   # one MIDI per track as well
+        s1 = Song(song.name, song.bpm, song.meter, song.intro_bars, song.loop_bars, [t])
+        s1.export_midi(out_dir / f"{song.name}_{t.name}.mid")
+    info = {"song": song.name, "bpm": song.bpm, "sr": SR, "intro_s": intro_n / SR, "loop_s": loop_n / SR,
+            "loop_offset_s": intro_n / SR, "files": paths, "midi": str(midi), "master_log": mlog,
+            "render_s": round(time.time() - t0, 1)}
+    (out_dir / f"{song.name}_render.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return info, {"full": full, "loop": loop, "intro": intro, "stems": stems}

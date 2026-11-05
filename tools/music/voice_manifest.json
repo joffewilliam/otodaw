@@ -1,0 +1,69 @@
+{
+ "_doc": "Wordless vocal chops from ElevenLabs sound generation. Files live in D:/New folder/tools/music/voice/. Regenerate with tools/music/voice_chops.py.",
+ "chops": {
+  "yeah_shout": {
+   "prompt": "A single energetic male hype shout 'yeah!', dry studio vocal, no music, no reverb",
+   "duration_seconds": 1.0,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "hey_shout": {
+   "prompt": "A single short crowd-style 'hey!' shout, one male voice, dry, no music",
+   "duration_seconds": 0.8,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "go_shout": {
+   "prompt": "One excited male shout 'go!', dry vocal one-shot, no music",
+   "duration_seconds": 0.8,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "come_on": {
+   "prompt": "One male hype ad-lib 'come on!', dry vocal one-shot, no music",
+   "duration_seconds": 1.0,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "ooh_female": {
+   "prompt": "A soulful female 'ooh' vocal ad-lib, sustained, dry, no music",
+   "duration_seconds": 1.5,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "ah_stab": {
+   "prompt": "A short punchy female vocal stab 'ah!', dry, one-shot, no music",
+   "duration_seconds": 0.6,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "choir_hit_ah": {
+   "prompt": "An orchestral choir hit singing 'ah', short and punchy, one-shot, no instruments",
+   "duration_seconds": 1.2,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  },
+  "choir_pad_ooh": {
+   "prompt": "A soft choir sustaining 'ooh' on one chord, no instruments, dry",
+   "duration_seconds": 3.0,
+   "prompt_influence": 0.5,
+   "model_id": "eleven_text_to_sound_v2",
+   "date": null,
+   "status": "not generated yet; non-commercial placeholder (free plan; regenerate on a paid plan before shipping)"
+  }
+ }
+}

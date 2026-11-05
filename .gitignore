@@ -362,3 +362,7 @@ reports/ragdoll_getup/
 
 # sound captures (tools/capture_sound.sh)
 reports/sound/
+
+# Music pipeline renders and logs (tools/music)
+reports/music/
+tools/music/**/__pycache__/

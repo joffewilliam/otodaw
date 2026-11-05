@@ -1,0 +1,232 @@
+# Music pipeline
+
+Game music is written as Python code and rendered headlessly to loudness-matched, looping OGG
+files. No music program window opens. Code lives in `tools/music/`; the large downloads live
+outside the repo in `D:\New folder\tools\music\`.
+
+## Rebuild from scratch
+
+1. Install Python 3.11 and Git.
+2. From the repo root, run:
+
+   ```
+   python tools/music/setup.py
+   ```
+
+   The script creates the venv from `tools/music/requirements.txt` (pinned versions), downloads
+   every plugin from the URL in `tools/music/assets.lock.json`, checks its SHA-256, clones the
+   sample libraries at their pinned commits, and writes the SFZ mappings. It needs no admin
+   rights and opens no window. The sample libraries are about 15 GB with their git history.
+3. Check an existing install without changing it:
+
+   ```
+   python tools/music/setup.py --verify
+   ```
+
+4. Measure the instruments (level and tuning) and render the catalogue clip:
+
+   ```
+   "D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/catalogue.py
+   ```
+
+## Make a new track
+
+1. Copy `tools/music/songs/demo.py` to `tools/music/songs/<name>.py` and set `Song("<name>", ...)`.
+2. Write the music in `build()` (see the example below).
+3. Render and check it:
+
+   ```
+   "D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/render.py <name>
+   ```
+
+4. Read `reports/music/<name>/<name>_check.txt`. Fix every `FAIL`; read every `WARN`.
+5. Render every song: `render.py --all`.
+6. When a track is approved, copy `<name>_loop.ogg` (and `<name>_intro.ogg`, or `<name>_full.ogg`)
+   into `assets/music/`. This step is manual on purpose.
+
+## Write a song
+
+Time is in beats from the song start. A song is an optional intro (`intro_bars`) and a loop
+(`loop_bars`). Write the intro notes once in `[0, intro_beats)` and the loop notes once from
+`intro_beats`; the renderer repeats the loop.
+
+```python
+from compose import Song, Note, Scale, progression, bass_line, drum_pattern, fill, swing, humanize, melody, shift
+from fx import Curve, lofi, tape, pump
+import pedalboard as pb
+
+def build():
+    s = Song("menu", bpm=110, intro_bars=1, loop_bars=8, seed=7)
+    L0 = s.intro_beats
+    chords, s.chords = progression(["Dm9", "G13", "Cmaj9", "A7#9"] * 2, beats_each=4, start=L0,
+                                   style="drop2", low=55, high=79)
+    s.track("keys", "fm_piano", notes=humanize(chords, seed=1, bpm=s.bpm), role="chords",
+            level_db=-8, sends={"plate": 0.2})
+    bass = bass_line([("Dm9", 4), ("G13", 4), ("Cmaj9", 4), ("A7#9", 4)] * 2, style="walking", octave=2,
+                     start=L0, seed=3)
+    s.track("bass", "upright_bass", notes=bass, role="bass", level_db=-4)
+    drums = drum_pattern({"kick": "x.....x...x.....", "snare": "....X..g....X..g",
+                          "hat": "xgxgxgxgxgxgxgxo"}, bars=8, start=L0)
+    s.track("drums", "drumkit", notes=humanize(swing(drums, 0.3, 0.25), seed=2, bpm=s.bpm), role="drums",
+            sends={"room": 0.15}, fx=[lofi(12, 26040, mix=0.3)])
+    lead = melody("A5:1 C6:0.5 D6:0.5 r:1 F5:1 | ...", start=L0)   # note:beats tokens, r = rest
+    s.track("lead", "vibraphone", notes=lead, role="melody", sends={"plate": 0.25})
+    return s
+```
+
+Main helpers (all in `tools/music/compose.py`):
+
+| Helper | What it does |
+|---|---|
+| `Scale(root, mode)` | Modes and pentatonics; `degree(d, octave)`, `contains`, `snap` |
+| `progression(symbols, style=...)` | Chord symbols to voiced chords with smooth voice leading. Styles: `close`, `drop2`, `spread`, `shell`. Returns notes and the chord map for the lint |
+| `voice(symbol, prev, style)` | One voicing, closest to the previous one |
+| `bass_line(chords, style)` | `roots`, `root5`, `octaves`, `pumping`, `walking` (chromatic approach) |
+| `drum_pattern(grid)` | Text grids: `x` hit, `X` accent, `g` ghost, `o` open hat (hat row). GM keys in `GM` |
+| `fill(kind)` | `toms` or `snare` fill ending in a crash |
+| `swing(notes, amount, grid)` | 0 straight .. 1 full triplet shuffle on 8ths (0.5) or 16ths (0.25) |
+| `humanize(notes, seed, timing_ms, vel)` | Seeded timing and velocity variation |
+| `melody(text)` | `"E5:1 G5:0.5 3:1 r:2"`: note name or scale degree, then beats |
+| `Song.export_midi(path)` | MIDI of every track (the renderer writes one per track too) |
+
+Effects (`tools/music/fx.py`), usable in any `Track.fx` list next to Pedalboard plugins
+(`pb.Compressor`, `pb.Delay`, `pb.Chorus`, `pb.HighpassFilter`, ...):
+
+| Effect | What it does |
+|---|---|
+| `Track.automation={"lowpass": Curve([(beat, hz), ...], "exp"), "q": 4}` | Filter sweeps (lowpass, highpass, bandpass) with resonance |
+| `lofi(bits=12, rate=26040, mix)` | Sampler grit: sample-and-hold rate reduction, bit reduction |
+| `tape(drive, warmth, hiss_db)` | Tape-style saturation, no vinyl noise |
+| `pump(beats_every, depth_db)` | Note-free sidechain pumping |
+| `Track.duck={"source": "drums", "depth_db": 4}` | Sidechain ducking from another track's audio |
+| `gain_curve(Curve)` | Volume automation in dB |
+
+Sampler, breaks and scratches (`tools/music/sampler.py`):
+
+- `Sampler(path_or_audio).slice_transients()` / `.slice_grid(n)` / `.slice_beats(bpm, 0.25)`.
+  Put it on a track with `instrument="sampler", sampler=...`. Note pitch 36 plays slice 0, 37
+  slice 1, and so on. Per-note options in `Note.opts`: `rate` (varispeed), `semitones` (pitch
+  shift, same length), `stretch`, `reverse`, `gate` (seconds), `stutter` (retriggers), `gain_db`.
+- `render_break(bars, bpm, seed, swing_amt)`: plays a live-feel funk break on the VCSL kit,
+  renders it and returns a `Sampler` cut into 16ths, ready to resequence. Use this instead of
+  sampled breaks (no Amen, no Funky Drummer, no records).
+- `ScratchSampler(audio)`: notes with `opts={"move": "baby" | "chirp" | "transformer"}` play
+  turntable scratches; `scratch(sample, speed_points, fader_points)` draws your own.
+
+## How rendering works
+
+`render.py <song>` loads `songs/<song>.py`, then `engine.render`:
+
+1. Renders each track once through its instrument (Surge XT or sfizz in Pedalboard, or the numpy
+   sampler). Plugin tracks run in parallel processes and are cached by content hash in
+   `D:\New folder\tools\music\cache\stems`, because loading a VST3 in Pedalboard on Windows takes
+   10 to 40 seconds (it waits, it doesn't compute). A re-render with unchanged notes is fast.
+2. Applies track effects, filter automation, level and pan, then sidechain ducks.
+3. Sums sends into the reverb buses: `plate` and `room` by default (`Song.sends`; kinds `plate`,
+   `hall`, `room`, `chamber`). Reverbs are convolution with seeded synthetic impulse responses.
+4. Mix bus: high-pass, shelves, glue compression. Master: true-peak limiter, then gain is
+   iterated until the loop measures -16 LUFS integrated with true peak at or below -1 dBTP.
+5. Loops: the loop is played 3 times (`Song.passes`) and pass 2 is kept, so the reverb tails
+   from the loop end are already inside the loop start.
+6. Writes to `reports/music/<song>/`: `_loop`, `_intro`, `_full` as 48 kHz 24-bit WAV and OGG
+   Vorbis (quality 0.6), MIDI for the song and for each track, `_render.json`, `_check.txt`.
+
+Godot options:
+
+- Two files: play `<song>_intro.ogg` once, then `<song>_loop.ogg` with `loop = true`
+  (for example with `AudioStreamPlaylist` or `AudioStreamInteractive`).
+- One file: `<song>_full.ogg` with `AudioStreamOggVorbis.loop = true` and
+  `loop_offset = <intro seconds>` (printed in the check report header). Playback loops back to
+  the loop start, not the file start.
+
+## Read the checks
+
+`reports/music/<song>/<song>_check.txt` starts with the toolchain versions. Each line is
+`PASS`, `WARN` or `FAIL`:
+
+| Check | Pass rule |
+|---|---|
+| loudness (loop) | -16 LUFS integrated, within 0.5 |
+| true peak | at or below -1.0 dBTP (4x oversampled) |
+| clipping | no samples at full scale |
+| loop seam (wav / ogg) | the sample step across the wrap is no bigger than 99.9 % of the steps inside the loop, and the spectral change across the wrap is no bigger than 99 % of the changes inside |
+| intro -> loop join | same test where the intro meets the loop |
+| silence / dropouts | no 50 ms window under -60 dBFS, no digital silence over 10 ms (WARN) |
+| stereo / mono | L-R correlation over 0.2 and mono fold-down loses under 3 dB (WARN) |
+| band balance | each band within 6 dB of a rough pop/game reference (WARN, a guide only) |
+| melody vs chords | `role="melody"` notes on beats 1 and 3 that sit a minor 2nd above a chord tone (WARN) |
+| parallel 5ths / 8ves | in `role="chords"` tracks (WARN) |
+| instrument ranges | notes outside the catalogue range (FAIL) |
+| mud | more than 3 non-drum voices under 250 Hz at once (WARN) |
+| catalogue tuning | every pitched instrument within 10 cents (from `catalogue.py`) |
+
+Set `Song.chords` (the chord map `progression` returns) and track roles, or the score checks
+have nothing to read.
+
+## Instruments
+
+`tools/music/instruments.json` lists every instrument: engine, source, licence, playable range,
+use, test note, measured gain and tuning. `catalogue.py` rebuilds it, renders one note per
+instrument to `reports/music/catalogue_clip.wav`, and writes `catalogue_report.txt`.
+
+- Surge XT patches are factory `.fxp` files, named `Folder/Patch` under
+  `SurgeXTData/patches_factory`. To use another patch, add a catalogue entry and rerun
+  `catalogue.py`. A patch stored as a file in the repo works too: give an absolute `.fxp` path.
+- SFZ instruments are generated into `tools/music/sfz/` by `make_sfz.py` (VSCO 2 CE) and
+  `make_sfz_vcsl.py` (VCSL drum kit and extras). They use `$VSCO` / `$VCSL` for the library
+  root; `plugins.resolve_sfz` fills in the real path into the cache.
+- VSCO 2 CE names its files with C3 = MIDI 60 (measured), so the mappings shift them up an
+  octave. The VCSL shifts are in `make_sfz_vcsl.OCTAVE_SHIFT`, also measured.
+
+How plugin state is set from code (no GUI, no user profile): Pedalboard's `raw_state` for a
+VST3 is JUCE's wrapper (`VC2!`, length, XML with the component state in JUCE's own base64).
+Surge XT's component state is an `.fxp` patch minus its 60-byte header. sfizz's component state
+is a version number, the `.sfz` path as a length-prefixed string, then its settings.
+`tools/music/plugins.py` builds both. Surge loads a new patch on its next audio block, so the
+engine renders 0.5 s of silence first.
+
+## Vocal chops
+
+No CC0 vocal or choir recordings were found in VSCO 2 CE or VCSL. Options now:
+
+- Surge XT choir and formant patches (`surge_choir_ooh`, `surge_choir_oah`, `surge_formant_lead`).
+- `tools/music/voice_chops.py` generates wordless chops (shouts, ad-libs, stabs, choir hits)
+  with the ElevenLabs sound generation API. The key comes only from the `ELEVENLABS_API_KEY`
+  environment variable. Files go to `D:\New folder\tools\music\voice\`; prompts and settings go
+  to `tools/music/voice_manifest.json`. Every chop is a non-commercial placeholder (free plan)
+  and must be regenerated on a paid plan before shipping.
+
+## Where everything lives
+
+| Path | Contents |
+|---|---|
+| `tools/music/` | Code, SFZ mappings, catalogue, lock files (committed) |
+| `tools/music/songs/` | One Python file per song |
+| `D:\New folder\tools\music\` | venv, plugins, sample libraries, downloads, caches (not in git) |
+| `reports/music/` | Renders, check reports, catalogue clip (ignored by git) |
+
+## Licences
+
+| Asset | Licence | Use |
+|---|---|---|
+| Surge XT 1.3.4 | GPL-3.0 | Synth used as a tool; rendered audio is ours |
+| sfizz 1.2.3 | BSD-2-Clause | Sample player used as a tool |
+| Pedalboard 0.9.26 | GPL-3.0 | Python host used as a tool; nothing ships in the game |
+| VSCO 2 CE | CC0 1.0 | Samples (Versilian asks: don't resell the raw samples, credit welcome) |
+| VCSL | CC0 1.0 | Samples |
+| innoextract 1.9 | zlib | Unpacks the sfizz installer |
+| ElevenLabs chops | Free plan, not for commercial use | Placeholders only |
+
+All are logged in `assets/third_party/CREDITS.md`.
+
+## Known limits
+
+- Plugin loads are slow (10 to 40 s each); the stem cache and parallel loads hide most of it.
+- Surge XT patches with random oscillator phase or free-running LFOs can differ slightly between
+  renders. See the determinism note in the check report history.
+- The reverbs are synthetic impulse responses, not modelled rooms.
+- Pitch shift and time stretch in the sampler use Rubber Band through Pedalboard; extreme
+  settings smear transients.
+- The band-balance reference is rough; treat it as a hint.
+- VCSL has no rock kick drum: kit key 36 is a concert bass drum with a short envelope. Layer
+  `surge_kick_909` for a tighter kick.

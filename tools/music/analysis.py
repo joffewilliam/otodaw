@@ -1,0 +1,70 @@
+"""Shared audio measurements: pitch (YIN), loudness, true peak."""
+import numpy as np
+import pyloudnorm
+from scipy.signal import resample_poly
+
+
+def mono(x):
+    x = np.asarray(x, dtype=np.float64)
+    if x.ndim == 2:
+        return x.mean(axis=0) if x.shape[0] <= 8 else x.mean(axis=1)
+    return x
+
+
+def yin_pitch(x, sr, fmin=25.0, fmax=4200.0, start=0.08, length=0.35, threshold=0.12):
+    """Fundamental frequency in Hz of a held note (YIN with parabolic interpolation), or None."""
+    x = mono(x)
+    on = np.flatnonzero(np.abs(x) > 0.1 * np.max(np.abs(x)) + 1e-12)
+    a = (on[0] if len(on) else 0) + int(start * sr)
+    seg = x[a:a + int(length * sr)]
+    if len(seg) < 2048 or np.max(np.abs(seg)) < 1e-5:
+        return None
+    seg = seg - seg.mean()
+    tau_max = min(int(sr / fmin), len(seg) // 2)
+    tau_min = max(2, int(sr / fmax))
+    w = len(seg) - tau_max
+    # YIN difference d(tau) = sum_{j<w} (x_j - x_{j+tau})^2, windowed correlation via FFT
+    n = 1 << int(np.ceil(np.log2(len(seg) * 2)))
+    acf = np.fft.irfft(np.conj(np.fft.rfft(seg[:w], n)) * np.fft.rfft(seg, n), n)[:tau_max + 1]
+    cs = np.concatenate([[0.0], np.cumsum(seg ** 2)])
+    e0 = cs[w] - cs[0]
+    taus = np.arange(tau_max + 1)
+    et = cs[taus + w] - cs[taus]
+    d = e0 + et - 2 * acf
+    d[0] = 0
+    cmnd = np.ones_like(d)
+    cmnd[1:] = d[1:] * np.arange(1, len(d)) / np.maximum(np.cumsum(d[1:]), 1e-12)
+    tau = None
+    for t in range(tau_min, tau_max - 1):
+        if cmnd[t] < threshold:
+            while t + 1 < tau_max and cmnd[t + 1] < cmnd[t]:
+                t += 1
+            tau = t
+            break
+    if tau is None:
+        tau = tau_min + int(np.argmin(cmnd[tau_min:tau_max]))
+        if cmnd[tau] > 0.4:
+            return None
+    if 1 <= tau < len(cmnd) - 1:
+        y0, y1, y2 = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
+        den = y0 - 2 * y1 + y2
+        tau = tau + (0.5 * (y0 - y2) / den if abs(den) > 1e-12 else 0)
+    return sr / tau
+
+
+def cents(f, midi_note):
+    ref = 440.0 * 2 ** ((midi_note - 69) / 12)
+    return 1200 * np.log2(f / ref)
+
+
+def lufs(x, sr):
+    """Integrated loudness (ITU-R BS.1770-4). x: (channels, samples)."""
+    return pyloudnorm.Meter(sr).integrated_loudness(np.asarray(x, dtype=np.float64).T)
+
+
+def true_peak_db(x, oversample=4):
+    """True peak in dBTP by 4x oversampling (BS.1770 style)."""
+    x = np.atleast_2d(np.asarray(x, dtype=np.float64))
+    up = resample_poly(x, oversample, 1, axis=1)
+    p = max(np.max(np.abs(up)), np.max(np.abs(x)))
+    return 20 * np.log10(max(p, 1e-12))
