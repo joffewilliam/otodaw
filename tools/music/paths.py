@@ -18,6 +18,7 @@ SURGE_PATCHES = SURGE_DIR / "SurgeXTData" / "patches_factory"
 SFIZZ_VST3 = TOOLS / "sfizz_x" / "commoncf" / "VST3" / "sfizz.vst3" / "Contents" / "x86_64-win" / "sfizz.vst3"
 VSCO = TOOLS / "VSCO-2-CE"
 VCSL = TOOLS / "VCSL"
+LIBS = TOOLS / "libs"                 # sample libraries from assets.lock.json "libraries" (setup.py)
 
 SFZ_TEMPLATES = HERE / "sfz"          # repo SFZ files; use $VSCO / $VCSL tokens for sample roots
 CACHE = TOOLS / "cache"               # resolved SFZ files, impulse responses
