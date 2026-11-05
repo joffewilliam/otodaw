@@ -143,6 +143,12 @@ render (`theme_a_menu`, `MUSIC_NO_CACHE=1`, `MUSIC_WORKERS=3`, 2026-11-04): 13.4
 14.9 GB private memory, summed over the main process and its workers (5 processes at the peak).
 Plan for about 15 GB per render at 3 workers.
 
+Render lock: only one render on the PC runs its plugin pass at a time, across every worktree
+(`engine.plugin_lock`, a lock on `D:\New folder\tools\music\render.lock`). A second render prints
+"waiting for another render to finish its plugin pass" and starts when the first is done. Cache
+hits skip the lock, so re-renders with unchanged notes don't wait. Several agents can compose at
+once; their fresh renders queue.
+
 Loop start: a note that humanize moved up to 50 ms (`engine.LOOP_WRAP_MS`) before the loop start
 belongs to the loop. The renderer plays it once where it is (the first pass keeps its downbeat
 hit) and also one loop later, at the end of every pass, just before the seam. The loop file keeps

@@ -27,7 +27,7 @@ import analysis
 import fx as fxm
 import plugins
 from compose import Note, Song, Track
-from paths import CACHE, HERE, SR
+from paths import CACHE, HERE, SR, TOOLS
 
 CATALOGUE = HERE / "instruments.json"
 STEM_VERSION = 2   # bump when plugin loading changes, so cached stems are rendered again
@@ -151,11 +151,42 @@ def render_plugins_parallel(jobs, workers=None):
         else:
             todo[name] = args
     if todo:
-        with ProcessPoolExecutor(max_workers=min(workers, len(todo))) as ex:
-            futs = {name: ex.submit(_render_to_cache, *args) for name, args in todo.items()}
-            for name, f in futs.items():
-                out[name] = np.load(f.result())
+        with plugin_lock():
+            with ProcessPoolExecutor(max_workers=min(workers, len(todo))) as ex:
+                futs = {name: ex.submit(_render_to_cache, *args) for name, args in todo.items()}
+                for name, f in futs.items():
+                    out[name] = np.load(f.result())
     return out
+
+
+class plugin_lock:
+    """One plugin render at a time on this PC, across every process and worktree. A render's
+    plugin workers peak around 13 GB at MUSIC_WORKERS=3, so two at once can run the PC out of
+    RAM. Cache hits don't take the lock. The OS frees it if the holder dies."""
+
+    PATH = TOOLS / "render.lock"
+
+    def __enter__(self):
+        import msvcrt
+        self.PATH.parent.mkdir(parents=True, exist_ok=True)
+        self._f = open(self.PATH, "a+b")
+        waited = False
+        while True:
+            try:
+                self._f.seek(0)
+                msvcrt.locking(self._f.fileno(), msvcrt.LK_NBLCK, 1)
+                return self
+            except OSError:
+                if not waited:
+                    print("waiting for another render to finish its plugin pass", flush=True)
+                    waited = True
+                time.sleep(2.0)
+
+    def __exit__(self, *exc):
+        import msvcrt
+        self._f.seek(0)
+        msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
+        self._f.close()
 
 
 def timeline_cc(song, cc):
