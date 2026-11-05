@@ -1,0 +1,390 @@
+# Machine recipes for riddim, read by framework/sound.py. Turned from the text recipes in
+# docs/music_research/genres/riddim.toml ([bass].recipes, [melody].sounds, [layers]).
+#
+# Per recipe:
+#   words      plan words that push toward this recipe (each hit multiplies the weight by 4)
+#   weight     base odds
+#   range      playable MIDI range; test_note is the calibration note
+#   set        fixed Surge XT parameters (XML names, see "Surge XT parameters" in docs/framework.md)
+#   draw       ranges: [lo, hi] numbers are drawn uniformly (whole numbers if both bounds are whole),
+#              a list of names is a choice
+#   lfo        LFOs: slot (0-5 voice LFO 1-6), shape, rate as note values at the song bpm, and `to`,
+#              the parameters it moves with a depth range in recipe units (cutoff depth in semitones)
+#   mod        other modulation: source (filter_env, amp_env, velocity, ...), target, depth range
+# Units: cutoff Hz, envelope times ms (or a note value such as "4/1" = 4 bars), levels dB,
+# waveshaper drive dB, percent knobs 0-1.
+#
+# Growls move their harmonics (FM amount, comb/allpass time, formant pair, wavefold drive), never only
+# a low-pass cutoff, so brightness does not just follow level (README "Model habits to steer away from").
+
+# ================================================================== growl (mid bass)
+[growl.fm_gun_metal]
+source = "bass.recipes fm_gun_metal"
+words = ["metallic", "metal", "fm", "gun", "bark", "hard", "ringing", "harsh", "robotic"]
+weight = 0.3
+range = [28, 60]
+test_note = 41
+use = "riddim growl: FM bark through a moving comb filter"
+[growl.fm_gun_metal.set]
+a_polymode = "Mono"
+a_osc1_type = "FM2"
+a_fb_config = "Serial 1"
+a_filter1_type = "FX Comb +"
+a_filter2_type = "LP 24 dB"
+a_ws_type = "Hard"
+a_env1_attack = 1
+a_env1_sustain = 0.85
+a_env1_release = 40
+a_env2_attack = 0.5
+a_env2_sustain = 0.0
+a_osc1_retrigger = 1
+[growl.fm_gun_metal.draw]
+a_osc1_param1 = [4, 9]          # M1 ratio (whole number)
+a_osc1_param0 = [0.25, 0.45]    # M1 amount
+a_osc1_param3 = [1, 3]          # M2 ratio
+a_osc1_param2 = [0.05, 0.25]    # M2 amount
+a_osc1_param6 = [0.0, 0.35]     # feedback
+a_filter1_cutoff = [600.0, 1500.0]   # comb pitch
+a_filter1_resonance = [0.5, 0.8]     # comb feedback
+a_filter2_cutoff = [3500.0, 6000.0]
+a_ws_drive = [6.0, 15.0]
+a_env1_decay = [150.0, 400.0]
+a_env2_decay = [20.0, 120.0]
+[[growl.fm_gun_metal.lfo]]
+slot = 0
+shape = ["Square", "Sawtooth", "Triangle"]
+rate = ["1/8", "1/4", "1/8T"]
+to = { a_osc1_param0 = [0.2, 0.45] }
+[[growl.fm_gun_metal.lfo]]
+slot = 1
+shape = ["Sample & Hold", "Triangle"]
+rate = ["1/16", "1/8"]
+to = { a_filter1_cutoff = [2.0, 7.0] }
+[[growl.fm_gun_metal.mod]]
+source = "filter_env"
+target = "a_osc1_param2"
+depth = [0.3, 0.6]
+
+[growl.square_formant_flow]
+source = "bass.recipes square_formant_flow"
+words = ["talking", "vowel", "formant", "square", "flow", "yoi", "wobble", "classic", "speaking"]
+weight = 0.3
+range = [28, 60]
+test_note = 41
+use = "riddim growl: square through a moving formant pair (vowel)"
+[growl.square_formant_flow.set]
+a_polymode = "Mono"
+a_osc1_type = "Classic"
+a_osc2_type = "Classic"
+a_mute_o2 = 0
+a_osc2_octave = 1
+a_fb_config = "Dual 1"
+a_filter1_type = "BP 12 dB"
+a_filter2_type = "BP 12 dB"
+a_ws_type = "Asymmetric"
+a_env1_attack = 1
+a_env1_sustain = 0.9
+a_env1_release = 40
+a_osc1_retrigger = 1
+a_osc2_retrigger = 1
+[growl.square_formant_flow.draw]
+a_osc1_param0 = [0.6, 1.0]      # shape toward square
+a_osc2_param0 = [0.0, 0.6]
+a_level_o2 = [-9.0, -3.0]
+a_osc2_pitch = [0.03, 0.12]     # detune, semitones
+a_filter1_cutoff = [600.0, 1000.0]   # first formant
+a_filter2_cutoff = [1400.0, 2600.0]  # second formant
+a_filter1_resonance = [0.45, 0.75]
+a_filter2_resonance = [0.45, 0.75]
+a_ws_drive = [4.0, 14.0]
+a_env1_decay = [150.0, 400.0]
+[[growl.square_formant_flow.lfo]]
+slot = 0
+shape = ["Triangle", "Square", "Sine"]
+rate = ["1/8", "1/4", "1/8T"]
+to = { a_filter1_cutoff = [7.0, 12.0], a_filter2_cutoff = [-9.0, -5.0], a_osc1_param0 = [-0.6, -0.3] }
+[[growl.square_formant_flow.lfo]]
+slot = 1
+shape = ["Square", "Sample & Hold"]
+rate = ["1/16", "1/16T"]
+to = { a_ws_drive = [2.0, 6.0] }
+
+[growl.fold_talker]
+source = "bass.recipes square_formant_flow (distortion-led variant: drive moved by an LFO)"
+words = ["fold", "folded", "dirty", "distorted", "grit", "crunchy", "growl", "nasty", "swampy"]
+weight = 0.25
+range = [28, 60]
+test_note = 41
+use = "riddim growl: saw and sub-octave square through a wavefolder whose drive moves"
+[growl.fold_talker.set]
+a_polymode = "Mono"
+a_osc1_type = "Classic"
+a_osc2_type = "Classic"
+a_mute_o2 = 0
+a_osc2_param0 = 1.0
+a_osc2_octave = -1
+a_fb_config = "Serial 1"
+a_filter1_type = "HP 12 dB"
+a_filter2_type = "LP 24 dB"
+a_env1_attack = 1
+a_env1_sustain = 0.9
+a_env1_release = 40
+a_osc1_retrigger = 1
+a_osc2_retrigger = 1
+[growl.fold_talker.draw]
+a_ws_type = ["Single Fold", "Double Fold", "West Coast Fold", "Soft Single Fold"]
+a_level_o2 = [-10.0, -4.0]
+a_filter1_cutoff = [150.0, 300.0]
+a_filter2_cutoff = [3000.0, 6000.0]
+a_filter2_resonance = [0.1, 0.35]
+a_ws_drive = [0.0, 6.0]
+a_env1_decay = [150.0, 400.0]
+[[growl.fold_talker.lfo]]
+slot = 0
+shape = ["Triangle", "Sawtooth", "Square"]
+rate = ["1/8", "1/8T", "1/16"]
+to = { a_ws_drive = [10.0, 18.0], a_osc1_param0 = [0.3, 0.8] }
+[[growl.fold_talker.lfo]]
+slot = 1
+shape = ["Sine", "Triangle"]
+rate = ["1/2", "1/1"]
+to = { a_filter2_cutoff = [-6.0, -2.0] }
+
+[growl.flange_allpass_barker]
+source = "bass.recipes flange_allpass_barker"
+words = ["noisy", "barking", "flanger", "phaser", "allpass", "screech", "tearing", "jet"]
+weight = 0.2
+range = [28, 60]
+test_note = 41
+use = "riddim growl: unison saw and noise through a swept allpass chain and band-pass"
+[growl.flange_allpass_barker.set]
+a_polymode = "Mono"
+a_osc1_type = "Classic"
+a_osc1_param6 = 2
+a_mute_noise = 0
+a_fb_config = "Serial 1"
+a_filter1_type = "FX Allpass"
+a_filter2_type = "BP 12 dB"
+a_ws_type = "Hard"
+a_env1_attack = 1
+a_env1_sustain = 0.8
+a_env1_release = 60
+a_osc1_retrigger = 1
+[growl.flange_allpass_barker.draw]
+a_osc1_param5 = [0.08, 0.18]    # unison detune (1.0 = 100 cents)
+a_level_noise = [-18.0, -10.0]
+a_filter1_cutoff = [300.0, 1000.0]
+a_filter1_resonance = [0.4, 0.8]
+a_filter2_cutoff = [500.0, 1100.0]
+a_filter2_resonance = [0.3, 0.55]
+a_ws_drive = [6.0, 15.0]
+a_env1_decay = [150.0, 500.0]
+[[growl.flange_allpass_barker.lfo]]
+slot = 0
+shape = ["Sawtooth", "Triangle"]
+rate = ["1/4", "1/8", "1/8T", "1/16"]
+to = { a_filter1_cutoff = [12.0, 24.0] }
+[[growl.flange_allpass_barker.lfo]]
+slot = 1
+shape = ["Triangle", "Sine"]
+rate = ["1/2", "1/1"]
+to = { a_filter2_cutoff = [3.0, 7.0] }
+
+# ================================================================== sub
+[sub.clean_sine_sub]
+source = "bass.recipes (sub layer: sine on the root, mono)"
+words = ["clean", "sine", "pure", "deep", "sub", "smooth"]
+weight = 0.6
+range = [24, 48]
+test_note = 36
+use = "riddim sub: clean sine, mono, light soft clip"
+[sub.clean_sine_sub.set]
+a_polymode = "Mono"
+a_osc1_type = "Sine"
+a_fb_config = "Serial 1"
+a_filter1_type = "LP 24 dB"
+a_ws_type = "Soft"
+a_env1_sustain = 1.0
+a_osc1_retrigger = 1
+[sub.clean_sine_sub.draw]
+a_filter1_cutoff = [150.0, 300.0]
+a_ws_drive = [0.0, 4.0]
+a_env1_attack = [2.0, 8.0]
+a_env1_decay = [300.0, 800.0]
+a_env1_release = [60.0, 150.0]
+a_portamento = [0.5, 30.0]
+
+[sub.trench_gated_sub]
+source = "bass.recipes sub_trench"
+words = ["trench", "gated", "gate", "dub", "drop", "heavy", "pumping", "warm"]
+weight = 0.4
+range = [24, 48]
+test_note = 36
+use = "riddim sub: sine plus a low-passed square an octave up, pitch drop on each note, level gated by an LFO"
+[sub.trench_gated_sub.set]
+a_polymode = "Mono"
+a_osc1_type = "Sine"
+a_osc2_type = "Classic"
+a_osc2_param0 = 1.0
+a_osc2_octave = 1
+a_mute_o2 = 0
+a_fb_config = "Serial 1"
+a_filter1_type = "LP 24 dB"
+a_ws_type = "Soft"
+a_env1_sustain = 1.0
+a_env2_attack = 0.5
+a_env2_sustain = 0.0
+a_osc1_retrigger = 1
+a_osc2_retrigger = 1
+[sub.trench_gated_sub.draw]
+a_level_o2 = [-18.0, -10.0]
+a_filter1_cutoff = [120.0, 300.0]
+a_ws_drive = [3.0, 9.0]
+a_env1_attack = [2.0, 8.0]
+a_env1_decay = [300.0, 800.0]
+a_env1_release = [60.0, 200.0]
+a_env2_decay = [40.0, 120.0]
+[[sub.trench_gated_sub.lfo]]
+slot = 0
+shape = ["Square", "Triangle"]
+rate = ["1/4", "1/8T"]
+unipolar = 1
+to = { a_volume = [-0.45, -0.25] }
+[[sub.trench_gated_sub.mod]]
+source = "filter_env"
+target = "a_pitch"
+depth = [3.0, 12.0]
+
+# ================================================================== lead (not a high bright pluck)
+[lead.choir_formant_lead]
+source = "melody.sounds choir_pad (as a mid-register lead)"
+words = ["choir", "vowel", "eerie", "haunting", "voice", "ghost", "dark", "ah", "oh"]
+weight = 0.55
+range = [48, 72]
+test_note = 60
+use = "riddim lead: detuned saws through a slowly moving formant pair, mid register"
+[lead.choir_formant_lead.set]
+a_osc1_type = "Classic"
+a_fb_config = "Dual 1"
+a_filter1_type = "BP 12 dB"
+a_filter2_type = "BP 12 dB"
+a_env1_sustain = 0.9
+a_ws_type = "Soft"
+[lead.choir_formant_lead.draw]
+a_osc1_param6 = [2, 3]
+a_osc1_param5 = [0.08, 0.2]
+a_filter1_cutoff = [500.0, 800.0]
+a_filter2_cutoff = [1000.0, 1600.0]
+a_filter1_resonance = [0.3, 0.6]
+a_filter2_resonance = [0.3, 0.6]
+a_ws_drive = [0.0, 4.0]
+a_env1_attack = [60.0, 250.0]
+a_env1_decay = [400.0, 1000.0]
+a_env1_release = [300.0, 800.0]
+[[lead.choir_formant_lead.lfo]]
+slot = 0
+shape = ["Triangle", "Sine"]
+rate = ["1/1", "2/1"]
+to = { a_filter1_cutoff = [2.0, 5.0], a_filter2_cutoff = [-4.0, -2.0] }
+
+[lead.dark_fm_bell]
+source = "melody.sounds dark_bell_pluck"
+words = ["bell", "metallic", "fm", "ring", "dark", "cold", "glass"]
+weight = 0.45
+range = [48, 72]
+test_note = 60
+use = "riddim lead: dark FM bell, inharmonic offset, low-passed, mid register"
+[lead.dark_fm_bell.set]
+a_osc1_type = "FM2"
+a_fb_config = "Serial 1"
+a_filter1_type = "LP 24 dB"
+a_env1_attack = 0.5
+a_env1_sustain = 0.0
+a_env2_attack = 0.5
+a_env2_sustain = 0.0
+[lead.dark_fm_bell.draw]
+a_osc1_param1 = [3, 7]
+a_osc1_param0 = [0.15, 0.35]
+a_osc1_param3 = [1, 2]
+a_osc1_param2 = [0.05, 0.2]
+a_osc1_param4 = [0.5, 2.5]       # M1/2 offset (inharmonic)
+a_filter1_cutoff = [2000.0, 4000.0]
+a_env1_decay = [400.0, 1500.0]
+a_env1_release = [300.0, 800.0]
+a_env2_decay = [150.0, 600.0]
+[[lead.dark_fm_bell.mod]]
+source = "filter_env"
+target = "a_osc1_param0"
+depth = [0.2, 0.4]
+
+# ================================================================== pad
+[pad.detuned_saw_pad]
+source = "layers ambient_intro_pad"
+words = ["pad", "dark", "warm", "ambient", "intro", "wide", "soft"]
+weight = 1.0
+range = [36, 84]
+test_note = 57
+use = "riddim pad: detuned saws, low-passed, slow attack, slow filter drift"
+[pad.detuned_saw_pad.set]
+a_osc1_type = "Classic"
+a_fb_config = "Serial 1"
+a_filter1_type = "LP 24 dB"
+a_env1_sustain = 1.0
+[pad.detuned_saw_pad.draw]
+a_osc1_param6 = [2, 3]
+a_osc1_param5 = [0.08, 0.2]
+a_filter1_cutoff = [800.0, 2500.0]
+a_filter1_resonance = [0.1, 0.3]
+a_env1_attack = [400.0, 2000.0]
+a_env1_decay = [1000.0, 2000.0]
+a_env1_release = [1500.0, 3000.0]
+[[pad.detuned_saw_pad.lfo]]
+slot = 0
+shape = ["Triangle", "Sine"]
+rate = ["2/1", "4/1"]
+to = { a_filter1_cutoff = [3.0, 8.0] }
+
+# ================================================================== fx
+[fx.noise_riser]
+source = "layers riser_noise_sweep"
+words = ["riser", "build", "sweep", "noise", "tension", "rise"]
+weight = 1.0
+range = [36, 84]
+test_note = 60
+pitched = false
+use = "riddim riser: white noise through a resonant high-pass opening over 4 to 8 bars (hold the note that long)"
+[fx.noise_riser.set]
+a_mute_o1 = 1
+a_mute_noise = 0
+a_fb_config = "Serial 1"
+a_filter1_type = "HP 24 dB"
+a_env1_attack = 5
+a_env1_sustain = 1.0
+a_env2_sustain = 1.0
+[fx.noise_riser.draw]
+a_filter1_cutoff = [180.0, 260.0]
+a_filter1_resonance = [0.15, 0.4]
+a_filter1_envmod = [55.0, 62.0]      # semitones the env opens the high-pass by (200 Hz -> about 8 kHz)
+a_env2_attack = ["4/1", "8/1"]       # rise time in bars
+a_env1_release = [800.0, 2000.0]
+
+# ================================================================== drums (catalogue sample instruments)
+# Each piece: choices of {instrument, note}. Tight, short kick and a hard snare per [drums].kit.
+# No clap sample is in the catalogue yet; the snare stands in (the plan's clap part uses drums_snare).
+[drums.kick]
+choices = [{ instrument = "surge_kick_909", note = 36 }, { instrument = "gogodze2_kit", note = 36 }]
+[drums.snare]
+choices = [{ instrument = "surge_snare_tight", note = 38 }, { instrument = "big_rusty_kit", note = 38 }]
+[drums.hat_closed]
+choices = [{ instrument = "drumkit", note = 42 }, { instrument = "gogodze2_kit", note = 42 }]
+[drums.hat_open]
+choices = [{ instrument = "drumkit", note = 46 }, { instrument = "big_rusty_kit", note = 46 }]
+[drums.perc]
+choices = [{ instrument = "big_rusty_kit", note = 37 }, { instrument = "gogodze2_kit", note = 37 }, { instrument = "swirly_cowbell", note = 66 }]
+
+# ================================================================== other sample parts
+[catalogue]
+piano = ["upright_piano", "grand_piano"]
+strings = ["cellos", "violas"]
+choir = ["surge_choir_ooh"]
+bells = ["glockenspiel", "vibraphone"]
