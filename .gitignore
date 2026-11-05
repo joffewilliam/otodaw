@@ -366,3 +366,4 @@ reports/sound/
 # Music pipeline renders and logs (tools/music)
 reports/music/
 tools/music/**/__pycache__/
+reports/lockfix/
