@@ -30,6 +30,7 @@ from compose import Note, Song, Track
 from paths import CACHE, HERE, SR
 
 CATALOGUE = HERE / "instruments.json"
+STEM_VERSION = 2   # bump when plugin loading changes, so cached stems are rendered again
 MASTER_DEFAULTS = {
     "target_lufs": -16.0, "ceiling_dbtp": -1.0, "hpf_hz": 28.0,
     "low_shelf_db": 0.0, "low_shelf_hz": 120.0, "high_shelf_db": 0.0, "high_shelf_hz": 9000.0,
@@ -77,32 +78,53 @@ def midi_events(song: Song, notes, cc=(), transpose=0):
 
 
 # ---------------------------------------------------------------- per track
-def plugin_render(spec: dict, events, dur_s: float):
-    """Render MIDI events [(bytes, seconds)] through one plugin. Cached by content hash, because
-    loading a VST3 in Pedalboard on Windows waits 10-20 s (message-thread waits, not CPU)."""
-    key = hashlib.sha256(json.dumps([spec["engine"], spec["source"], spec.get("params"), spec.get("fine_tune_cents"), dur_s, SR,
+def stem_path(spec: dict, events, dur_s: float) -> Path:
+    key = hashlib.sha256(json.dumps([STEM_VERSION, spec["engine"], spec["source"], spec.get("params"),
+                                     spec.get("fine_tune_cents"), dur_s, SR,
                                      [(b.hex(), round(t, 6)) for b, t in events]]).encode()).hexdigest()[:24]
-    path = CACHE / "stems" / f"{key}.npy"
-    if path.exists() and not os.environ.get("MUSIC_NO_CACHE"):
-        return np.load(path)
+    return CACHE / "stems" / f"{key}.npy"
+
+
+def _render_to_cache(spec: dict, events, dur_s: float) -> str:
     plug = plugins.load_instrument(spec)
     plug([], duration=0.5, sample_rate=SR, num_channels=2, buffer_size=plugins.BUFFER, reset=False)  # loads patch
     y = np.asarray(plug(events, duration=dur_s, sample_rate=SR, num_channels=2,
                         buffer_size=plugins.BUFFER, reset=False), dtype=np.float32)
+    path = stem_path(spec, events, dur_s)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.save(path, y)
-    return y
+    tmp = path.with_suffix(f".{os.getpid()}.tmp.npy")
+    np.save(tmp, y)
+    os.replace(tmp, path)
+    return str(path)
+
+
+def _cached(spec, events, dur_s):
+    p = stem_path(spec, events, dur_s)
+    return p if p.exists() and not os.environ.get("MUSIC_NO_CACHE") else None
+
+
+def plugin_render(spec: dict, events, dur_s: float):
+    """Render MIDI events [(bytes, seconds)] through one plugin, in this process. Cached by content
+    hash, because loading a VST3 in Pedalboard on Windows waits 10-40 s (waits, not CPU)."""
+    p = _cached(spec, events, dur_s) or _render_to_cache(spec, events, dur_s)
+    return np.load(p)
 
 
 def render_plugins_parallel(jobs, workers=8):
-    """jobs: {name: (spec, events, dur)} -> {name: audio}. One process per plugin load."""
-    out = {}
-    if not jobs:
-        return out
-    with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as ex:
-        futs = {name: ex.submit(plugin_render, *args) for name, args in jobs.items()}
-        for name, f in futs.items():
-            out[name] = f.result()
+    """jobs: {name: (spec, events, dur)} -> {name: audio}. Cache hits load here; misses render in
+    worker processes (one plugin load each) and hand back a file path, not the audio."""
+    out, todo = {}, {}
+    for name, args in jobs.items():
+        p = _cached(*args)
+        if p is not None:
+            out[name] = np.load(p)
+        else:
+            todo[name] = args
+    if todo:
+        with ProcessPoolExecutor(max_workers=min(workers, len(todo))) as ex:
+            futs = {name: ex.submit(_render_to_cache, *args) for name, args in todo.items()}
+            for name, f in futs.items():
+                out[name] = np.load(f.result())
     return out
 
 

@@ -67,7 +67,15 @@ def load_surge(patch: str | None = None, params: dict | None = None):
         if fxp[:4] != b"CcnK" or fxp[8:12] != b"FPCh":
             raise ValueError(f"not a Surge chunk patch: {patch}")
         plug.raw_state = make_state(fxp[60:])
-    for k, v in (params or {}).items():
+    params = dict(params or {})
+    # Repeatable renders: reset every oscillator's phase on each note (Surge otherwise starts at a
+    # random phase). Patches with noise oscillators still differ run to run; the stem cache keeps
+    # repeat renders identical. Pass params={"retrigger": False} to keep the patch's own setting.
+    if params.pop("retrigger", True):
+        for k in plug.parameters:
+            if k.endswith("_retrigger"):
+                setattr(plug, k, True)
+    for k, v in params.items():
         setattr(plug, k, v)
     return plug
 

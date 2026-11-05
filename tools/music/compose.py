@@ -223,7 +223,11 @@ def voice(sym: str, prev: list | None = None, style: str = "close", low: int = 4
     """Chord symbol -> list of MIDI notes. style: close | drop2 | spread | shell.
     With prev, picks the inversion with the smallest total movement (smooth voice leading)."""
     root, iv, _ = parse_chord(sym)
-    cands = _candidates(root, iv, style, low, high) or _candidates(root, iv, "close", low - 12, high + 12)
+    cands = _candidates(root, iv, style, low, high)
+    widen = 0
+    while not cands and widen < 12:      # no voicing fits: widen the range a little at a time
+        widen += 2
+        cands = _candidates(root, iv, style, low - widen, high + widen) or _candidates(root, iv, "close", low - widen, high + widen)
     if not prev:
         mid = (low + high) / 2
         return min(cands, key=lambda v: abs(sum(v) / len(v) - mid))

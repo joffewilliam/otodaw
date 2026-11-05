@@ -51,7 +51,7 @@ def build():
 
     # ---- pad: sustained voicings, quiet, wide
     pad, _ = progression(prog * 4, beats_each=4, start=L0, style="close", low=60, high=79, vel=60)
-    s.track("pad", "surge_pad_strings", notes=pad, role="chords", level_db=-15.0, sends={"plate": 0.35},
+    s.track("pad", "violins", notes=pad, role="chords", level_db=-15.0, sends={"plate": 0.35},
             fx=[pb.HighpassFilter(220)], duck={"source": "drums", "depth_db": 3, "release_ms": 140})
 
     # ---- slap bass: syncopated octaves
@@ -67,7 +67,7 @@ def build():
     s.track("bass", "surge_fm_slap", notes=humanize(swing(bass, 0.35, 0.25), SEED + 2, 4, 6, s.bpm), role="bass",
             level_db=-3.0, fx=[tape(drive=0.35, warmth=0.4)])
 
-    # ---- lead: whistle, phrase A twice, rest, phrase A again
+    # ---- lead: sine whistle, phrase A twice, rest, phrase A again
     sc = Scale("B", "dorian")
     a = melody("F#5:1 A5:0.5 B5:0.5 r:0.5 A5:0.5 F#5:1 "
                "E5:1.5 F#5:0.5 G#5:1 B5:1 "
@@ -78,7 +78,7 @@ def build():
                 "F#5:1.5 A5:0.5 D6:1 B5:1 "
                 "C#6:1 A#5:1 F#5:2", scale=sc, vel=96)
     lead = shift(a, L0) + shift(a2, L0 + 16) + shift(a, L0 + 48)
-    s.track("lead", "surge_whistle", notes=humanize(lead, SEED + 3, 5, 5, s.bpm), role="melody", level_db=-6.0,
+    s.track("lead", "surge_sine_lead", notes=humanize(lead, SEED + 3, 5, 5, s.bpm), role="melody", level_db=-6.0,
             pan=0.1, sends={"plate": 0.22}, fx=[pb.Delay(delay_seconds=0.375, feedback=0.25, mix=0.15)])
 
     # ---- brass stabs on bars 9-12 (where the lead rests): trumpet + trombone

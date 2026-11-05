@@ -29,6 +29,10 @@ outside the repo in `D:\New folder\tools\music\`.
    "D:\New folder\tools\music\venv\Scripts\python.exe" tools/music/catalogue.py
    ```
 
+   Add `--recalibrate` after adding or changing an instrument: it measures each one from
+   scratch and stores its octave fix (`transpose`) and fine tuning in `instruments.json`.
+   The run takes about 5 minutes, because every plugin load waits 10 to 40 seconds.
+
 ## Make a new track
 
 1. Copy `tools/music/songs/demo.py` to `tools/music/songs/<name>.py` and set `Song("<name>", ...)`.
@@ -222,8 +226,19 @@ All are logged in `assets/third_party/CREDITS.md`.
 ## Known limits
 
 - Plugin loads are slow (10 to 40 s each); the stem cache and parallel loads hide most of it.
-- Surge XT patches with random oscillator phase or free-running LFOs can differ slightly between
-  renders. See the determinism note in the check report history.
+- Determinism: sfizz instruments, the sampler, effects, reverbs and mastering are bit-identical
+  run to run. Surge XT seeds its random generator from the clock. The plugin loader turns on
+  oscillator retrigger for every Surge patch, which makes patches without noise or random
+  modulation repeat exactly (measured: `surge_fm_slap`, `surge_sine_lead`). Patches with noise
+  oscillators or random modulation (measured: `surge_whistle`, `surge_pad_strings`,
+  `surge_pad_warm`, `surge_ep`, `surge_choir_ooh`) differ on every fresh render. The stem cache
+  keeps repeat renders on one PC identical; set `MUSIC_NO_CACHE=1` to force fresh plugin renders.
+  The demo uses only repeatable instruments: two fresh renders gave bit-identical WAVs.
+- OGG files differ byte for byte between renders (the Ogg stream serial number is random), but
+  they decode to identical audio.
+- Tuning is measured at one test note per instrument. For SFZ instruments with a detune, the
+  correction (`fine_tune_cents`, applied through sfizz's A4 reference) comes from that same
+  note, so other notes of a sample set with uneven tuning can still be off.
 - The reverbs are synthetic impulse responses, not modelled rooms.
 - Pitch shift and time stretch in the sampler use Rubber Band through Pedalboard; extreme
   settings smear transients.

@@ -28,7 +28,7 @@
    ],
    "test_note": 36,
    "pitched": false,
-   "gain_db": -7.2,
+   "gain_db": -7.6,
    "transpose": 0,
    "fine_tune_cents": 0.0,
    "tune_cents": null
@@ -79,7 +79,7 @@
    "gain_db": -8.5,
    "transpose": 12,
    "fine_tune_cents": 0.0,
-   "tune_cents": -9.6
+   "tune_cents": -7.6
   },
   "surge_fingered_bass": {
    "engine": "surge",
@@ -716,7 +716,7 @@
    ],
    "test_note": 72,
    "pitched": true,
-   "gain_db": -4.8,
+   "gain_db": -5.5,
    "transpose": 0,
    "fine_tune_cents": 0.0,
    "tune_cents": 9.6
@@ -732,10 +732,10 @@
    ],
    "test_note": 67,
    "pitched": true,
-   "gain_db": -10.9,
+   "gain_db": -13.3,
    "transpose": 0,
    "fine_tune_cents": 0.0,
-   "tune_cents": -2.5
+   "tune_cents": -1.7
   },
   "surge_square_lead": {
    "engine": "surge",
@@ -764,10 +764,10 @@
    ],
    "test_note": 64,
    "pitched": true,
-   "gain_db": -5.8,
+   "gain_db": -5.6,
    "transpose": 0,
    "fine_tune_cents": 0.0,
-   "tune_cents": -8.6
+   "tune_cents": -9.2
   },
   "surge_pad_warm": {
    "engine": "surge",
@@ -780,10 +780,10 @@
    ],
    "test_note": 60,
    "pitched": true,
-   "gain_db": -0.3,
+   "gain_db": -0.0,
    "transpose": 12,
    "fine_tune_cents": 0.0,
-   "tune_cents": 3.0
+   "tune_cents": 2.9
   },
   "surge_pad_strings": {
    "engine": "surge",
@@ -796,10 +796,10 @@
    ],
    "test_note": 60,
    "pitched": true,
-   "gain_db": 3.0,
+   "gain_db": 3.9,
    "transpose": 0,
    "fine_tune_cents": 0.0,
-   "tune_cents": 0.0
+   "tune_cents": 0.4
   },
   "surge_choir_ooh": {
    "engine": "surge",
@@ -812,10 +812,10 @@
    ],
    "test_note": 60,
    "pitched": true,
-   "gain_db": 3.3,
+   "gain_db": 3.7,
    "transpose": 0,
    "fine_tune_cents": 0.0,
-   "tune_cents": -0.1
+   "tune_cents": 0.4
   },
   "surge_sine_lead": {
    "engine": "surge",
@@ -847,7 +847,7 @@
    "gain_db": 3.5,
    "transpose": 0,
    "fine_tune_cents": 0.0,
-   "tune_cents": -2.4
+   "tune_cents": -2.5
   }
  }
 }
