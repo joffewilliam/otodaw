@@ -73,6 +73,9 @@ class Song:
     master: dict = field(default_factory=dict)    # overrides for engine.MASTER_DEFAULTS
     passes: int = 3                               # loop passes rendered (keeps pass 2)
     key: str = ""                                 # e.g. "E major", "C# minor"; check.py warns when the analyzer hears another
+    # Instruments built for this song (same fields as instruments.json entries), keyed by the name
+    # a Track uses. They join the catalogue for this render only; a name here wins over the catalogue.
+    instruments: dict = field(default_factory=dict)
 
     @property
     def beats_per_bar(self):

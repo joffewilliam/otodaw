@@ -1,0 +1,105 @@
+# Framework design
+
+Status: approved 2026-11-05 (picks on `D:\New folder\pages\music_framework`). Building riddim first.
+
+The model writes a short song plan. The framework holds the music knowledge (the genre files in
+`docs/music_research/`) and turns the plan into a `compose.Song`, which the existing engine renders.
+No audio model is used anywhere: every sound is played by Surge XT, sfizz with the downloaded sample
+libraries, or our sampler, and mixed by the existing engine.
+
+Proof of concept: it stays local, and licences are not checked yet. Anything hosted later gets a
+full licence review and rebuild first.
+
+## Decisions
+
+| Question | Pick |
+|---|---|
+| What the model writes | The plan, plus any part it chooses to write as notes. The framework writes the rest. |
+| How sounds are built | Surge XT settings set from code, from the genre's recipes. Sample libraries through sfizz for drums and acoustic parts. |
+| A song too close to an earlier one | Flagged for the user. Nothing is re-rolled automatically. |
+| First subgenre | Riddim. |
+| Where it lives | This repo. |
+
+## Steps
+
+Paths below are relative to `tools/music/`.
+
+1. **Plan.** The model writes `songs/<name>.plan.toml` (format below).
+2. **Roll.** `framework/roll.py` reads the genre file and fills everything the plan leaves as
+   `"roll"` or leaves out, from the genre's ranges and weighted lists. One seed per song; every
+   roll is logged in the render folder so a song can be explained and repeated.
+3. **Part writers.** `framework/parts/<part>.py` turn the plan and rolls into notes using
+   `compose.py` helpers. Parts the plan writes by hand (`[parts.<name>] notes = ...`) are used as
+   written. Writers honour the genre's `required` rules and break the `common` rules the plan names.
+4. **Sound design.** `framework/sound.py` builds each part's instrument from a genre recipe:
+   Surge XT parameters drawn inside the recipe's ranges, or a sample-library instrument from the
+   catalogue. The result goes into `Song.instruments` under the track's instrument name.
+5. **Render.** The existing engine and mix layer, with master loudness from the genre's
+   `[mix]` and `[measured]` sections instead of the fixed -16 LUFS game target.
+6. **Checks.** The existing checks, plus:
+   - **Genre check** (`framework/genre_check.py`): the render's tempo, loudness, band balance, stereo
+     width per band and, for basses, brightness-to-level correlation and timbre change, against
+     the genre's `[measured]` ranges. Out of range is a WARN with the number and the range.
+   - **Sameness check** (`framework/sameness.py`): a fingerprint per song (tempo, key, chord
+     sequence, hook interval and rhythm shape, drum grid, each sound's parameter set, lead register)
+     stored in `songs/fingerprints.json`. A song too close to an earlier one is flagged in the
+     report with what matched. Nothing is re-rolled.
+
+## Plan format
+
+TOML. Anything left out is rolled. Unknown keys are an error, so typos don't pass silently.
+
+```toml
+genre = "riddim"
+blend = { with = "melodic_dubstep", amount = 0.2 }   # optional
+mood = "night, tense, playful"
+seconds = 30
+tempo = "roll"            # or a number
+key = "roll"              # or "F minor"
+break_rules = []          # rule ids from the genre file's [rules]
+avoid = ["high bright pluck hook"]
+
+sections = [               # bars and energy 0-1; parts that play
+  { bars = 4, energy = 0.4, parts = ["pad", "lead"] },
+  { bars = 8, energy = 1.0, parts = ["drums", "sub", "growl", "lead"] },
+  { bars = 2, energy = 0.3, parts = ["pad"] },
+]
+
+[hook]                    # optional; the framework writes one if missing
+part = "lead"
+register = "mid"          # low | mid | high
+notes = "1 . b3 . | 4 . . b3 | 1 . . . | . . . ."   # scale degrees per step, '.' = hold or rest
+chords = "i i VI VII"
+
+[sounds]                  # plain words; the sound designer picks and tunes a recipe to match
+growl = "metallic, talking, moves on half notes"
+sub = "clean sine sub"
+
+[parts.growl]             # optional: the model writes a part itself
+notes = "..."             # same note text as the hook, or a compose.py-style list
+```
+
+Note text: one bar per `|`, steps on the genre's grid (16 per bar by default), scale degrees with
+`b`/`#` and octave marks (`1'` up, `1,` down), `.` continues the previous note, `-` is a rest.
+
+## Module boundaries
+
+| Module | Reads | Gives |
+|---|---|---|
+| `framework/plan.py` | plan file | validated plan dict |
+| `framework/genre.py` | `docs/music_research/genres/*.toml` | genre data with parent and blend merged |
+| `framework/roll.py` | plan, genre, seed | rolls dict + roll log |
+| `framework/parts/*.py` | plan, genre, rolls | `Track` notes per part |
+| `framework/sound.py` | genre recipe, plan sound words, seed | instrument spec (instruments.json fields) |
+| `framework/genre_check.py` | render folder, genre | report lines |
+| `framework/sameness.py` | song fingerprint, `songs/fingerprints.json` | report lines |
+| `framework/make.py` | plan file, seed | `compose.Song`, then render + all checks |
+
+A broken part writer or sound fails its own track with a clear error; the others still render.
+
+## Test
+
+One riddim plan written by Opus 5.5 (medium effort), three seeds, three 30 s songs, on a local
+listen page beside the measured reference numbers. The user keeps or rejects each. Riddim passes
+when the user keeps at least two and the genre check passes. Cost and time per song are recorded
+against the first dubstep test (Opus: $2.34, 17.5 min, 60 s).

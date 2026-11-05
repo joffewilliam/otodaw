@@ -549,7 +549,7 @@ def run(render_info, song=None, versions=None, analysis=None):
     after the other checks, so the analyzer can run while they do."""
     rep = Report()
     import catalogue
-    cat = catalogue.load_catalogue()
+    cat = {**catalogue.load_catalogue(), **(getattr(song, "instruments", None) or {})}
     stats = check_audio(rep, render_info)
     stats["spikes"] = check_spikes(rep, render_info, song)
     if song is not None:

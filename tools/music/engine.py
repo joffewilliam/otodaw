@@ -333,7 +333,7 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
     t0 = time.time()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    cat = load_catalogue()
+    cat = {**load_catalogue(), **getattr(song, "instruments", {})}
     dur = total_seconds(song)
     n = int(round(dur * SR))
     jobs = {}
@@ -341,7 +341,7 @@ def render(song: Song, out_dir: Path, log=print, mix=None, write_midi=True):
         if t.instrument == "sampler":
             continue
         if t.instrument not in cat:
-            raise KeyError(f"track {t.name}: instrument '{t.instrument}' is not in instruments.json or instruments.d")
+            raise KeyError(f"track {t.name}: instrument '{t.instrument}' is not in instruments.json, instruments.d or song.instruments")
         jobs[t.name] = (cat[t.instrument], midi_events(song, timeline_notes(song, t.notes), timeline_cc(song, t.cc),
                                                      cat[t.instrument].get("transpose", 0),
                                                      cat[t.instrument].get("vel_range")), dur)
