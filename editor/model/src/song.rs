@@ -1,0 +1,1326 @@
+//! The song file: load, check and save `songs/<name>.song.toml` (port of tools/music/daw/song.py).
+//!
+//! Every key is listed below. Unknown keys are errors. Saving writes the keys in a fixed order and
+//! leaves out keys at their default, byte for byte as song.py writes them, so a small edit makes a
+//! small diff and the Python and Rust tools can take turns on one file.
+
+use crate::py::{self, PyVal};
+use crate::{edit, fx, theory};
+use indexmap::IndexMap;
+use regex::Regex;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+pub const KINDS: [&str; 3] = ["track", "group", "return"];
+pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
+pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
+pub const AUDIO_CLIP_KEYS: [&str; 11] =
+    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse"];
+pub const NOTE_CLIP_KEYS: [&str; 11] =
+    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db"];
+const TRACK_KEYS: [&str; 9] = ["name", "kind", "group", "volume_db", "pan", "mute", "sends", "sidechain", "fx"];
+
+pub type SongError = String;
+type R<T> = Result<T, SongError>;
+
+pub fn name_ok(s: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_\-]+$").unwrap()).is_match(s)
+}
+
+// ---------------------------------------------------------------- numbers that remember int or float
+/// A number from the song file. Python keeps `3` and `3.0` apart when it writes them back, so this
+/// does too; arithmetic uses `v`.
+#[derive(Clone, Copy, Debug)]
+pub struct Num {
+    pub v: f64,
+    pub int: bool,
+}
+
+impl PartialEq for Num {
+    fn eq(&self, o: &Num) -> bool {
+        self.v == o.v
+    }
+}
+
+impl Num {
+    pub fn f(v: f64) -> Num {
+        Num { v, int: false }
+    }
+    pub fn i(v: i64) -> Num {
+        Num { v: v as f64, int: true }
+    }
+    /// `str(v)` / `repr(v)`.
+    pub fn repr(&self) -> String {
+        if self.int {
+            format!("{}", self.v as i64)
+        } else {
+            py::repr_f(self.v)
+        }
+    }
+    /// `json.dumps(v)`.
+    pub fn json(&self) -> String {
+        self.pyval().json(false)
+    }
+    pub fn pyval(&self) -> PyVal {
+        if self.int {
+            PyVal::Int(self.v as i64)
+        } else {
+            PyVal::Float(self.v)
+        }
+    }
+    /// changes._g: `{v:g}` for a float, str for an int.
+    pub fn g_or_str(&self) -> String {
+        if self.int {
+            self.repr()
+        } else {
+            py::g(self.v)
+        }
+    }
+}
+
+/// song._val: one TOML value as song.py writes it.
+pub fn val(v: &PyVal) -> String {
+    match v {
+        PyVal::Bool(b) => if *b { "true".into() } else { "false".into() },
+        PyVal::Int(i) => i.to_string(),
+        PyVal::Float(x) => {
+            if x.is_finite() && *x == x.trunc() && x.abs() < 1e15 {
+                py::f(*x, 1)
+            } else {
+                py::repr_f(py::round(*x, 6))
+            }
+        }
+        PyVal::Str(s) => py::json_str(s, false),
+        PyVal::List(l) => format!("[{}]", l.iter().map(val).collect::<Vec<_>>().join(", ")),
+        PyVal::Dict(d) => {
+            if d.is_empty() {
+                "{}".into()
+            } else {
+                format!("{{ {} }}", d.iter().map(|(k, x)| format!("{} = {}", key(k), val(x))).collect::<Vec<_>>().join(", "))
+            }
+        }
+        PyVal::None => "None".into(),
+    }
+}
+
+fn key(k: &str) -> String {
+    if name_ok(k) {
+        k.to_string()
+    } else {
+        py::json_str(k, false)
+    }
+}
+
+fn list_lines(k: &str, items: &[String]) -> String {
+    if items.is_empty() {
+        return format!("{k} = []");
+    }
+    let mut s = format!("{k} = [\n");
+    for x in items {
+        s.push_str(&format!("  {},\n", py::json_str(x, false)));
+    }
+    s.push(']');
+    s
+}
+
+// ---------------------------------------------------------------- parts
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub name: String,
+    pub bars: [i64; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SongInfo {
+    pub name: String,
+    pub genre: String,
+    pub bpm: Num,
+    pub key: String,
+    pub bars: i64,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleDef {
+    pub name: String,
+    pub from: String,
+    pub edits: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub name: String,
+    pub kind: String,
+    pub group: String,
+    pub volume_db: Num,
+    pub pan: Num,
+    pub mute: bool,
+    pub sends: IndexMap<String, Num>,
+    /// `{ from = <track>, depth_db, attack_ms, release_ms }`; empty = no sidechain.
+    pub sidechain: IndexMap<String, PyVal>,
+    pub fx: Vec<String>,
+}
+
+impl Track {
+    pub fn new(name: &str) -> Track {
+        Track {
+            name: name.into(),
+            kind: "track".into(),
+            group: String::new(),
+            volume_db: Num::f(0.0),
+            pan: Num::f(0.0),
+            mute: false,
+            sends: IndexMap::new(),
+            sidechain: IndexMap::new(),
+            fx: Vec::new(),
+        }
+    }
+    /// The sidechain value with its default (depth_db, attack_ms, release_ms).
+    pub fn sc_num(&self, k: &str) -> f64 {
+        match self.sidechain.get(k).and_then(|v| v.as_num()) {
+            Some(x) => x,
+            None => SIDECHAIN_DEFAULTS.iter().find(|(n, _)| *n == k).map(|(_, d)| *d).unwrap_or(0.0),
+        }
+    }
+    pub fn sc_from(&self) -> Option<String> {
+        self.sidechain.get("from").map(|v| v.str())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub track: String,
+    pub bars: [i64; 2],
+    pub sample: String,
+    pub beat: Num,
+    pub beats: Option<Num>,
+    pub gain_db: Num,
+    pub start: Num,
+    pub r#loop: bool,
+    pub fade_in_ms: Num,
+    pub fade_out_ms: Num,
+    pub reverse: bool,
+    pub notes: Option<String>,
+    pub octave: i64,
+    pub glide_ms: Num,
+    pub velocity: i64,
+    pub release_ms: Num,
+}
+
+impl Clip {
+    pub fn new(track: &str, bars: [i64; 2], sample: &str) -> Clip {
+        Clip {
+            track: track.into(),
+            bars,
+            sample: sample.into(),
+            beat: Num::f(1.0),
+            beats: None,
+            gain_db: Num::f(0.0),
+            start: Num::f(0.0),
+            r#loop: false,
+            fade_in_ms: Num::f(2.0),
+            fade_out_ms: Num::f(2.0),
+            reverse: false,
+            notes: None,
+            octave: 1,
+            glide_ms: Num::f(0.0),
+            velocity: 127,
+            release_ms: Num::f(30.0),
+        }
+    }
+    pub fn is_note(&self) -> bool {
+        self.notes.is_some()
+    }
+    /// A field as Python holds it (for the changes log and the clip keys).
+    pub fn field(&self, k: &str) -> PyVal {
+        match k {
+            "track" => PyVal::Str(self.track.clone()),
+            "bars" => PyVal::List(vec![PyVal::Int(self.bars[0]), PyVal::Int(self.bars[1])]),
+            "sample" => PyVal::Str(self.sample.clone()),
+            "beat" => self.beat.pyval(),
+            "beats" => self.beats.map(|b| b.pyval()).unwrap_or(PyVal::None),
+            "gain_db" => self.gain_db.pyval(),
+            "start" => self.start.pyval(),
+            "loop" => PyVal::Bool(self.r#loop),
+            "fade_in_ms" => self.fade_in_ms.pyval(),
+            "fade_out_ms" => self.fade_out_ms.pyval(),
+            "reverse" => PyVal::Bool(self.reverse),
+            "notes" => self.notes.clone().map(PyVal::Str).unwrap_or(PyVal::None),
+            "octave" => PyVal::Int(self.octave),
+            "glide_ms" => self.glide_ms.pyval(),
+            "velocity" => PyVal::Int(self.velocity),
+            "release_ms" => self.release_ms.pyval(),
+            _ => PyVal::None,
+        }
+    }
+    fn default_of(k: &str) -> PyVal {
+        Clip::new("", [1, 1], "").field(k)
+    }
+}
+
+/// All clip fields in dataclass order.
+pub const CLIP_FIELDS: [&str; 16] = [
+    "track", "bars", "sample", "beat", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes",
+    "octave", "glide_ms", "velocity", "release_ms",
+];
+
+/// An effect named by number (1-based) or by name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FxRef {
+    N(i64),
+    Name(String),
+}
+
+impl FxRef {
+    pub fn pyval(&self) -> PyVal {
+        match self {
+            FxRef::N(n) => PyVal::Int(*n),
+            FxRef::Name(s) => PyVal::Str(s.clone()),
+        }
+    }
+    pub fn str(&self) -> String {
+        match self {
+            FxRef::N(n) => n.to_string(),
+            FxRef::Name(s) => s.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Automation {
+    pub track: String,
+    pub param: String,
+    pub points: Vec<[Num; 2]>,
+    pub fx: Option<FxRef>,
+}
+
+// ---------------------------------------------------------------- checks
+fn fail<T>(where_: &str, msg: &str) -> R<T> {
+    Err(format!("{where_}: {msg}"))
+}
+
+fn keys(d: &PyVal, allowed: &[&str], where_: &str) -> R<()> {
+    let PyVal::Dict(m) = d else { return fail(where_, "must be a table") };
+    let mut bad: Vec<&String> = m.keys().filter(|k| !allowed.contains(&k.as_str())).collect();
+    bad.sort();
+    if !bad.is_empty() {
+        return fail(
+            where_,
+            &format!(
+                "unknown key{} {}; allowed: {}",
+                if bad.len() > 1 { "s" } else { "" },
+                bad.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+                allowed.join(", ")
+            ),
+        );
+    }
+    Ok(())
+}
+
+/// A range bound as Python wrote it (`40`, `0.1`, `4.999999`).
+#[derive(Clone, Copy)]
+pub struct B(pub f64, pub bool);
+
+impl B {
+    fn s(&self) -> String {
+        if self.1 {
+            format!("{}", self.0 as i64)
+        } else {
+            py::repr_f(self.0)
+        }
+    }
+}
+
+fn bi(v: i64) -> Option<B> {
+    Some(B(v as f64, true))
+}
+fn bf(v: f64) -> Option<B> {
+    Some(B(v, false))
+}
+
+/// song._num on a value already known to be a number.
+fn num_chk(v: Num, where_: &str, lo: Option<B>, hi: Option<B>) -> R<()> {
+    let out = !v.v.is_finite() || lo.map(|l| v.v < l.0).unwrap_or(false) || hi.map(|h| v.v > h.0).unwrap_or(false);
+    if out {
+        return fail(
+            where_,
+            &format!(
+                "{} is outside {} .. {}",
+                v.repr(),
+                lo.map(|b| b.s()).unwrap_or("None".into()),
+                hi.map(|b| b.s()).unwrap_or("None".into())
+            ),
+        );
+    }
+    Ok(())
+}
+
+/// song._num on any value from the file.
+fn num_of(v: &PyVal, where_: &str, integer: bool) -> R<Num> {
+    match v {
+        PyVal::Int(i) => Ok(Num::i(*i)),
+        PyVal::Float(x) if !integer => Ok(Num::f(*x)),
+        _ => fail(where_, &format!("must be {}, got {}", if integer { "a whole number" } else { "a number" }, v.repr())),
+    }
+}
+
+fn str_chk(v: &str, where_: &str, name: bool) -> R<()> {
+    if v.is_empty() {
+        return fail(where_, "must be a non-empty string, got ''");
+    }
+    if name && !name_ok(v) {
+        return fail(where_, &format!("'{v}': use letters, digits, '_' and '-' only"));
+    }
+    Ok(())
+}
+
+fn str_of(v: &PyVal, where_: &str) -> R<String> {
+    match v {
+        PyVal::Str(s) => Ok(s.clone()),
+        _ => fail(where_, &format!("must be a non-empty string, got {}", v.repr())),
+    }
+}
+
+fn bool_of(v: &PyVal, where_: &str) -> R<bool> {
+    match v {
+        PyVal::Bool(b) => Ok(*b),
+        _ => fail(where_, &format!("must be true or false, got {}", v.repr())),
+    }
+}
+
+fn bars_of(v: &PyVal, where_: &str) -> R<[i64; 2]> {
+    if let PyVal::List(l) = v {
+        if l.len() == 2 {
+            if let (PyVal::Int(a), PyVal::Int(b)) = (&l[0], &l[1]) {
+                return Ok([*a, *b]);
+            }
+        }
+    }
+    fail(where_, &format!("bars must be [first, last] whole bar numbers, got {}", v.repr()))
+}
+
+fn bars_chk(v: [i64; 2], where_: &str, nbars: Option<i64>) -> R<()> {
+    if v[0] < 1 || v[1] < v[0] {
+        return fail(where_, &format!("bars [{}, {}]: first >= 1 and last >= first", v[0], v[1]));
+    }
+    if let Some(n) = nbars {
+        if v[1] > n {
+            return fail(where_, &format!("bars [{}, {}] run past the song's {} bars", v[0], v[1], n));
+        }
+    }
+    Ok(())
+}
+
+/// song.key_root_mode.
+pub fn key_root_mode(text: &str) -> R<(String, String)> {
+    theory::parse_key(text).map_err(|e| format!("song.key: {e}"))
+}
+
+fn check_sample(sd: &SampleDef, where_: &str) -> R<()> {
+    str_chk(&sd.from, &format!("{where_} from"), false)?;
+    for (j, e) in sd.edits.iter().enumerate() {
+        if let Err(err) = edit::parse_edit(e) {
+            return fail(&format!("{where_} edits[{}]", j + 1), &err);
+        }
+    }
+    Ok(())
+}
+
+/// song._fx_index: the 0-based place of an effect named by number or name.
+pub fn fx_index(chain: &[String], which: &FxRef, where_: &str) -> R<usize> {
+    match which {
+        FxRef::N(n) => {
+            if !(1..=chain.len() as i64).contains(n) {
+                return fail(where_, &format!("fx {}: the chain has {} effects", n, chain.len()));
+            }
+            Ok((*n - 1) as usize)
+        }
+        FxRef::Name(w) => {
+            let hits: Vec<usize> = chain.iter().enumerate().filter(|(_, s)| py::split(s).first() == Some(&w.as_str())).map(|(k, _)| k).collect();
+            if hits.len() != 1 {
+                return fail(
+                    where_,
+                    &format!("fx '{}': {}", w, if hits.is_empty() { "not in the chain" } else { "appears more than once; use its number" }),
+                );
+            }
+            Ok(hits[0])
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the song
+#[derive(Clone, Debug)]
+pub struct Song {
+    pub info: SongInfo,
+    pub samples: IndexMap<String, SampleDef>,
+    pub tracks: Vec<Track>,
+    pub clips: Vec<Clip>,
+    pub automation: Vec<Automation>,
+    pub path: Option<PathBuf>,
+}
+
+impl Song {
+    pub fn new(info: SongInfo, path: Option<PathBuf>) -> Song {
+        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], path }
+    }
+
+    // ------------------------------------------------ timing
+    pub fn beat_s(&self) -> f64 {
+        60.0 / self.info.bpm.v
+    }
+    pub fn bar_s(&self) -> f64 {
+        4.0 * self.beat_s()
+    }
+    pub fn bar_time(&self, bar: f64) -> f64 {
+        (bar - 1.0) * self.bar_s()
+    }
+    pub fn clip_span(&self, c: &Clip) -> (f64, f64) {
+        let t0 = self.bar_time(c.bars[0] as f64) + (c.beat.v - 1.0) * self.beat_s();
+        let t1 = match c.beats {
+            Some(b) => t0 + b.v * self.beat_s(),
+            None => self.bar_time((c.bars[1] + 1) as f64),
+        };
+        (t0, t1)
+    }
+    pub fn section(&self, name: &str) -> R<&Section> {
+        self.info.sections.iter().find(|s| s.name == name).ok_or_else(|| {
+            let names: Vec<&str> = self.info.sections.iter().map(|s| s.name.as_str()).collect();
+            format!("no section '{}'; sections: {}", name, if names.is_empty() { "none".into() } else { names.join(", ") })
+        })
+    }
+
+    // ------------------------------------------------ lookups
+    pub fn track(&self, name: &str) -> R<&Track> {
+        self.tracks.iter().find(|t| t.name == name).ok_or_else(|| self.no_track(name))
+    }
+    pub fn track_mut(&mut self, name: &str) -> R<&mut Track> {
+        let e = self.no_track(name);
+        self.tracks.iter_mut().find(|t| t.name == name).ok_or(e)
+    }
+    fn no_track(&self, name: &str) -> String {
+        let names: Vec<&str> = self.tracks.iter().map(|t| t.name.as_str()).collect();
+        format!("no track '{}'; tracks: {}", name, if names.is_empty() { "none".into() } else { names.join(", ") })
+    }
+    pub fn has_track(&self, name: &str) -> bool {
+        self.tracks.iter().any(|t| t.name == name)
+    }
+    pub fn sample(&self, name: &str) -> R<&SampleDef> {
+        let base = name.split('.').next().unwrap();
+        self.samples.get(base).ok_or_else(|| {
+            let mut names: Vec<&String> = self.samples.keys().collect();
+            names.sort();
+            format!(
+                "no sample '{}'; samples: {}",
+                base,
+                if names.is_empty() { "none".into() } else { names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") }
+            )
+        })
+    }
+    pub fn clips_on(&self, track: &str) -> Vec<(usize, &Clip)> {
+        self.clips.iter().enumerate().filter(|(_, c)| c.track == track).collect()
+    }
+    pub fn children(&self, group: &str) -> Vec<&Track> {
+        self.tracks.iter().filter(|t| t.group == group).collect()
+    }
+
+    /// Run an edit and check the song; on a failed check the song is as it was.
+    fn checked(&mut self, f: impl FnOnce(&mut Song) -> R<()>) -> R<()> {
+        let backup = self.clone();
+        let r = f(self).and_then(|_| self.validate());
+        if r.is_err() {
+            *self = backup;
+        }
+        r
+    }
+
+    // ------------------------------------------------ edits: song and sections
+    /// Song.set_song: change name, genre, bpm, key or bars, then check.
+    pub fn set_song(&mut self, name: Option<String>, genre: Option<String>, bpm: Option<Num>, key: Option<String>, bars: Option<i64>) -> R<()> {
+        self.checked(|s| {
+            if let Some(v) = name {
+                s.info.name = v;
+            }
+            if let Some(v) = genre {
+                s.info.genre = v;
+            }
+            if let Some(v) = bpm {
+                s.info.bpm = v;
+            }
+            if let Some(v) = key {
+                s.info.key = v;
+            }
+            if let Some(v) = bars {
+                s.info.bars = v;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_section(&mut self, name: &str, bars: [i64; 2]) -> R<()> {
+        str_chk(name, "section name", true)?;
+        bars_chk(bars, &format!("section {name}"), Some(self.info.bars))?;
+        if let Some(s) = self.info.sections.iter_mut().find(|s| s.name == name) {
+            s.bars = bars;
+        } else {
+            self.info.sections.push(Section { name: name.into(), bars });
+        }
+        self.info.sections.sort_by_key(|s| s.bars[0]);
+        Ok(())
+    }
+
+    pub fn remove_section(&mut self, name: &str) -> R<()> {
+        self.section(name)?;
+        self.info.sections.retain(|s| s.name != name);
+        Ok(())
+    }
+
+    // ------------------------------------------------ edits: samples
+    pub fn set_sample(&mut self, name: &str, from: &str, edits: Vec<String>) -> R<()> {
+        str_chk(name, "sample name", true)?;
+        let sd = SampleDef { name: name.into(), from: from.into(), edits };
+        check_sample(&sd, &format!("samples.{name}"))?;
+        self.samples.insert(name.into(), sd);
+        Ok(())
+    }
+
+    pub fn remove_sample(&mut self, name: &str) -> R<()> {
+        self.sample(name)?;
+        let used: Vec<usize> =
+            self.clips.iter().enumerate().filter(|(_, c)| c.sample.split('.').next().unwrap() == name).map(|(i, _)| i).collect();
+        if !used.is_empty() {
+            return fail(
+                &format!("samples.{name}"),
+                &format!("still used by clips [{}]; remove them first", used.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")),
+            );
+        }
+        self.samples.shift_remove(name);
+        Ok(())
+    }
+
+    // ------------------------------------------------ edits: tracks
+    pub fn add_track(&mut self, t: Track) -> R<()> {
+        if self.has_track(&t.name) {
+            return fail(&format!("track {}", t.name), "already exists");
+        }
+        self.checked(|s| {
+            s.tracks.push(t);
+            Ok(())
+        })
+    }
+
+    /// Song.set_track: change a track with `f`, then check.
+    pub fn set_track(&mut self, name: &str, f: impl FnOnce(&mut Track)) -> R<()> {
+        self.track(name)?;
+        self.checked(|s| {
+            f(s.track_mut(name)?);
+            Ok(())
+        })
+    }
+
+    pub fn rename_track(&mut self, name: &str, new: &str) -> R<()> {
+        self.track(name)?;
+        if self.has_track(new) {
+            return fail(&format!("track {new}"), "already exists");
+        }
+        self.track_mut(name)?.name = new.into();
+        for o in self.tracks.iter_mut() {
+            if o.group == name {
+                o.group = new.into();
+            }
+            if o.sends.contains_key(name) {
+                o.sends = o.sends.iter().map(|(k, v)| (if k == name { new.to_string() } else { k.clone() }, *v)).collect();
+            }
+            if o.sidechain.get("from").and_then(|v| v.as_str()) == Some(name) {
+                o.sidechain.insert("from".into(), PyVal::Str(new.into()));
+            }
+        }
+        for c in self.clips.iter_mut() {
+            if c.track == name {
+                c.track = new.into();
+            }
+        }
+        for a in self.automation.iter_mut() {
+            if a.track == name {
+                a.track = new.into();
+            }
+        }
+        self.validate()
+    }
+
+    pub fn remove_track(&mut self, name: &str, with_clips: bool) -> R<()> {
+        self.track(name)?;
+        let n = self.clips_on(name).len();
+        if n > 0 && !with_clips {
+            return fail(&format!("track {name}"), &format!("has {n} clips; remove them or pass with_clips"));
+        }
+        let users: Vec<&str> = self
+            .tracks
+            .iter()
+            .filter(|t| t.group == name || t.sends.contains_key(name) || t.sidechain.get("from").and_then(|v| v.as_str()) == Some(name))
+            .map(|t| t.name.as_str())
+            .collect();
+        if !users.is_empty() {
+            return fail(&format!("track {name}"), &format!("used by {} (group, send or sidechain)", users.join(", ")));
+        }
+        self.tracks.retain(|t| t.name != name);
+        self.clips.retain(|c| c.track != name);
+        self.automation.retain(|a| a.track != name);
+        Ok(())
+    }
+
+    pub fn set_fx(&mut self, track: &str, chain: Vec<String>) -> R<()> {
+        self.set_track(track, |t| t.fx = chain)
+    }
+
+    /// Insert an effect (at = 1-based place, default the end). Automation that points at a later
+    /// effect by number moves with it.
+    pub fn add_fx(&mut self, track: &str, spec: &str, at: Option<i64>) -> R<()> {
+        let mut ch = self.track(track)?.fx.clone();
+        let pos = match at {
+            None => ch.len(),
+            Some(a) => (a - 1).clamp(0, ch.len() as i64) as usize,
+        };
+        ch.insert(pos, spec.into());
+        let old = self.automation.clone();
+        for a in self.automation.iter_mut() {
+            if a.track == track {
+                if let Some(FxRef::N(n)) = &mut a.fx {
+                    if *n - 1 >= pos as i64 {
+                        *n += 1;
+                    }
+                }
+            }
+        }
+        let r = self.set_fx(track, ch);
+        if r.is_err() {
+            self.automation = old;
+        }
+        r
+    }
+
+    /// Remove an effect and its automation. Automation that points at a later effect by number
+    /// moves with it.
+    pub fn remove_fx(&mut self, track: &str, which: &FxRef) -> R<()> {
+        let mut ch = self.track(track)?.fx.clone();
+        let i = fx_index(&ch, which, &format!("track {track}"))?;
+        let old = self.automation.clone();
+        let mut keep = Vec::new();
+        for mut a in std::mem::take(&mut self.automation) {
+            if a.track == track {
+                if let Some(f) = &a.fx {
+                    let j = match fx_index(&ch, f, "") {
+                        Ok(j) => j,
+                        Err(e) => {
+                            self.automation = old;
+                            return Err(e);
+                        }
+                    };
+                    if j == i {
+                        continue;
+                    }
+                    if let Some(FxRef::N(n)) = &mut a.fx {
+                        if j > i {
+                            *n -= 1;
+                        }
+                    }
+                }
+            }
+            keep.push(a);
+        }
+        self.automation = keep;
+        ch.remove(i);
+        let r = self.set_fx(track, ch);
+        if r.is_err() {
+            self.automation = old;
+        }
+        r
+    }
+
+    // ------------------------------------------------ edits: clips
+    pub fn add_clip(&mut self, c: Clip) -> R<usize> {
+        self.checked(|s| {
+            s.clips.push(c);
+            Ok(())
+        })?;
+        Ok(self.clips.len() - 1)
+    }
+
+    pub fn set_clip(&mut self, index: usize, f: impl FnOnce(&mut Clip)) -> R<()> {
+        self.checked(|s| {
+            f(&mut s.clips[index]);
+            Ok(())
+        })
+    }
+
+    pub fn remove_clip(&mut self, index: usize) -> R<()> {
+        if index >= self.clips.len() {
+            return fail("clips", &format!("no clip {index}"));
+        }
+        self.clips.remove(index);
+        Ok(())
+    }
+
+    // ------------------------------------------------ edits: automation
+    pub fn set_automation(&mut self, track: &str, param: &str, points: Vec<[Num; 2]>, fx: Option<FxRef>) -> R<()> {
+        let a = Automation { track: track.into(), param: param.into(), points, fx: fx.clone() };
+        self.checked(|s| {
+            s.automation.retain(|o| !(o.track == track && o.param == param && o.fx == fx));
+            s.automation.push(a);
+            Ok(())
+        })
+    }
+
+    pub fn remove_automation(&mut self, track: &str, param: &str, fx: Option<FxRef>) -> R<()> {
+        let n = self.automation.len();
+        self.automation.retain(|o| !(o.track == track && o.param == param && o.fx == fx));
+        if self.automation.len() == n {
+            return fail(&format!("automation {track} {param}"), "no such lane");
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------ load, check, save
+    pub fn load(path: &Path) -> R<Song> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {}", file_name(path), e))?;
+        Song::loads(&text, Some(path))
+    }
+
+    /// Read song text. A TOML error reads `<file>: not valid TOML: ...`.
+    pub fn loads(text: &str, path: Option<&Path>) -> R<Song> {
+        let v: toml::Value = match text.parse::<toml::Table>() {
+            Ok(t) => toml::Value::Table(t),
+            Err(e) => {
+                let name = path.map(file_name).unwrap_or_default();
+                return Err(format!("{}: not valid TOML: {}", name, toml_err(&e, text)));
+            }
+        };
+        Song::from_value(&PyVal::from_toml(&v), path)
+    }
+
+    pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
+        keys(d, &["song", "samples", "tracks", "clips", "automation"], "file")?;
+        let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
+        keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
+        for k in ["name", "genre", "bpm", "key", "bars"] {
+            if sd.get(k).is_none() {
+                return fail("song", &format!("missing {k}"));
+            }
+        }
+        let list = |v: Option<&PyVal>| -> Vec<PyVal> {
+            match v {
+                Some(PyVal::List(l)) => l.clone(),
+                _ => vec![],
+            }
+        };
+        let mut secs = Vec::new();
+        for (i, s) in list(sd.get("sections")).iter().enumerate() {
+            let w = format!("song.sections[{i}]");
+            keys(s, &["name", "bars"], &w)?;
+            let (Some(n), Some(b)) = (s.get("name"), s.get("bars")) else { return fail(&w, "needs name and bars") };
+            let name = str_of(n, "section name")?;
+            secs.push(Section { bars: bars_of(b, &format!("section {name}"))?, name });
+        }
+        let info = SongInfo {
+            name: str_of(sd.get("name").unwrap(), "song.name")?,
+            genre: str_of(sd.get("genre").unwrap(), "song.genre")?,
+            bpm: num_of(sd.get("bpm").unwrap(), "song.bpm", false)?,
+            key: match sd.get("key").unwrap() {
+                PyVal::Str(s) => s.clone(),
+                other => return Err(format!("song.key: key '{}': write a root and a mode, like 'F minor' or 'F# phrygian'", other.str())),
+            },
+            bars: num_of(sd.get("bars").unwrap(), "song.bars", true)?.v as i64,
+            sections: secs,
+        };
+        let mut samples = IndexMap::new();
+        if let Some(PyVal::Dict(m)) = d.get("samples") {
+            for (name, s) in m {
+                let w = format!("samples.{name}");
+                keys(s, &["from", "edits"], &w)?;
+                let Some(fr) = s.get("from") else { return fail(&w, "missing from") };
+                let from = str_of(fr, &format!("{w} from"))?;
+                let edits = match s.get("edits") {
+                    None => vec![],
+                    Some(PyVal::List(l)) => {
+                        let mut out = vec![];
+                        for (j, e) in l.iter().enumerate() {
+                            match e {
+                                PyVal::Str(x) => out.push(x.clone()),
+                                _ => return fail(&format!("{w} edits[{}]", j + 1), "empty edit"),
+                            }
+                        }
+                        out
+                    }
+                    Some(_) => return fail(&w, "edits must be a list of strings"),
+                };
+                samples.insert(name.clone(), SampleDef { name: name.clone(), from, edits });
+            }
+        }
+        let mut tracks = Vec::new();
+        for (i, t) in list(d.get("tracks")).iter().enumerate() {
+            keys(t, &TRACK_KEYS, &format!("tracks[{i}]"))?;
+            let Some(n) = t.get("name") else { return fail(&format!("tracks[{i}]"), "missing name") };
+            let name = n.str();
+            let w = format!("track {name}");
+            let mut tr = Track::new(&str_of(n, &w)?);
+            if let Some(v) = t.get("kind") {
+                tr.kind = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o => return fail(&w, &format!("kind '{}': use one of {}", o.str(), KINDS.join(", "))),
+                };
+            }
+            if let Some(v) = t.get("group") {
+                tr.group = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o if !o.truthy() => String::new(),
+                    o => return fail(&w, &format!("group '{}' is not a group track", o.str())),
+                };
+            }
+            if let Some(v) = t.get("volume_db") {
+                tr.volume_db = num_of(v, &format!("{w} volume_db"), false)?;
+            }
+            if let Some(v) = t.get("pan") {
+                tr.pan = num_of(v, &format!("{w} pan"), false)?;
+            }
+            if let Some(v) = t.get("mute") {
+                tr.mute = bool_of(v, &format!("{w} mute"))?;
+            }
+            if let Some(v) = t.get("fx") {
+                let PyVal::List(l) = v else { return fail(&w, "fx must be a list of effect strings") };
+                for (j, e) in l.iter().enumerate() {
+                    match e {
+                        PyVal::Str(x) => tr.fx.push(x.clone()),
+                        _ => return fail(&format!("{w} fx[{}]", j + 1), "empty effect"),
+                    }
+                }
+            }
+            if let Some(v) = t.get("sends") {
+                let PyVal::Dict(m) = v else { return fail(&w, "sends must be a table { <return> = <dB> }") };
+                for (r, db) in m {
+                    tr.sends.insert(r.clone(), num_of(db, &format!("{w} sends.{r}"), false)?);
+                }
+            }
+            if let Some(v) = t.get("sidechain") {
+                match v {
+                    PyVal::Dict(m) => tr.sidechain = m.clone(),
+                    o if !o.truthy() => {}
+                    _ => return fail(&format!("{w} sidechain"), "must be a table"),
+                }
+            }
+            tracks.push(tr);
+        }
+        let mut clips = Vec::new();
+        for (i, c) in list(d.get("clips")).iter().enumerate() {
+            let note = c.get("notes").is_some();
+            let allowed: &[&str] = if note { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
+            keys(c, allowed, &format!("clips[{i}] ({} clip)", if note { "note" } else { "audio" }))?;
+            for k in ["track", "bars", "sample"] {
+                if c.get(k).is_none() {
+                    return fail(&format!("clips[{i}]"), &format!("missing {k}"));
+                }
+            }
+            let w = format!("clips[{i}]");
+            let track = match c.get("track").unwrap() {
+                PyVal::Str(s) => s.clone(),
+                o => return fail(&w, &format!("no track '{}'", o.str())),
+            };
+            let sample = match c.get("sample").unwrap() {
+                PyVal::Str(s) => s.clone(),
+                o => return fail(&w, &format!("sample {}: not a sample name", o.repr())),
+            };
+            let mut cl = Clip::new(&track, bars_of(c.get("bars").unwrap(), &w)?, &sample);
+            let n = |k: &str, int: bool| -> R<Option<Num>> {
+                match c.get(k) {
+                    None => Ok(None),
+                    Some(v) => num_of(v, &format!("{w} {k}"), int).map(Some),
+                }
+            };
+            if let Some(v) = n("beat", false)? {
+                cl.beat = v;
+            }
+            if let Some(v) = n("beats", false)? {
+                cl.beats = Some(v);
+            }
+            if let Some(v) = n("gain_db", false)? {
+                cl.gain_db = v;
+            }
+            if let Some(v) = n("start", false)? {
+                cl.start = v;
+            }
+            if let Some(v) = n("fade_in_ms", false)? {
+                cl.fade_in_ms = v;
+            }
+            if let Some(v) = n("fade_out_ms", false)? {
+                cl.fade_out_ms = v;
+            }
+            if let Some(v) = n("glide_ms", false)? {
+                cl.glide_ms = v;
+            }
+            if let Some(v) = n("release_ms", false)? {
+                cl.release_ms = v;
+            }
+            if let Some(v) = n("octave", true)? {
+                cl.octave = v.v as i64;
+            }
+            if let Some(v) = n("velocity", true)? {
+                cl.velocity = v.v as i64;
+            }
+            if let Some(v) = c.get("loop") {
+                cl.r#loop = bool_of(v, &format!("{w} loop"))?;
+            }
+            if let Some(v) = c.get("reverse") {
+                cl.reverse = bool_of(v, &format!("{w} reverse"))?;
+            }
+            if let Some(v) = c.get("notes") {
+                cl.notes = Some(match v {
+                    PyVal::Str(s) => s.clone(),
+                    _ => return fail(&w, "notes: note text is empty"),
+                });
+            }
+            clips.push(cl);
+        }
+        let mut autos = Vec::new();
+        for (i, a) in list(d.get("automation")).iter().enumerate() {
+            keys(a, &["track", "param", "fx", "points"], &format!("automation[{i}]"))?;
+            for k in ["track", "param", "points"] {
+                if a.get(k).is_none() {
+                    return fail(&format!("automation[{i}]"), &format!("missing {k}"));
+                }
+            }
+            let track = a.get("track").unwrap().str();
+            let param = a.get("param").unwrap().str();
+            let w = format!("automation[{i}] ({track} {param})");
+            let PyVal::List(pl) = a.get("points").unwrap() else { return fail(&w, "points must be a list of [bar, value]") };
+            if pl.is_empty() {
+                return fail(&w, "points must be a list of [bar, value]");
+            }
+            let mut points = Vec::new();
+            for p in pl {
+                let PyVal::List(xy) = p else { return fail(&w, &format!("point {}: use [bar, value]", p.repr())) };
+                if xy.len() != 2 {
+                    return fail(&w, &format!("point {}: use [bar, value]", p.repr()));
+                }
+                points.push([num_of(&xy[0], &format!("{w} bar"), false)?, num_of(&xy[1], &format!("{w} value"), false)?]);
+            }
+            let fx = match a.get("fx") {
+                None => None,
+                Some(PyVal::Int(n)) => Some(FxRef::N(*n)),
+                Some(PyVal::Str(s)) => Some(FxRef::Name(s.clone())),
+                Some(o) => return fail(&w, &format!("fx '{}': not in the chain", o.str())),
+            };
+            autos.push(Automation { track, param, points, fx });
+        }
+        let s = Song { info, samples, tracks, clips, automation: autos, path: path.map(|p| p.to_path_buf()) };
+        s.validate()?;
+        Ok(s)
+    }
+
+    /// Check every value and every cross-reference. The error names the place and the fix.
+    pub fn validate(&self) -> R<()> {
+        let i = &self.info;
+        str_chk(&i.name, "song.name", true)?;
+        str_chk(&i.genre, "song.genre", true)?;
+        num_chk(i.bpm, "song.bpm", bi(40), bi(300))?;
+        num_chk(Num::i(i.bars), "song.bars", bi(1), bi(2000))?;
+        key_root_mode(&i.key)?;
+        let mut seen = std::collections::HashSet::new();
+        for s in &i.sections {
+            str_chk(&s.name, "section name", true)?;
+            if !seen.insert(s.name.clone()) {
+                return fail(&format!("section {}", s.name), "appears twice");
+            }
+            bars_chk(s.bars, &format!("section {}", s.name), Some(i.bars))?;
+        }
+        for (name, sd) in &self.samples {
+            str_chk(name, &format!("samples.{name}"), true)?;
+            check_sample(sd, &format!("samples.{name}"))?;
+        }
+        let mut names = std::collections::HashSet::new();
+        for t in &self.tracks {
+            let w = format!("track {}", t.name);
+            str_chk(&t.name, &w, true)?;
+            if !names.insert(t.name.clone()) {
+                return fail(&w, "appears twice");
+            }
+            if !KINDS.contains(&t.kind.as_str()) {
+                return fail(&w, &format!("kind '{}': use one of {}", t.kind, KINDS.join(", ")));
+            }
+            num_chk(t.volume_db, &format!("{w} volume_db"), bi(-120), bi(12))?;
+            num_chk(t.pan, &format!("{w} pan"), bi(-1), bi(1))?;
+            for (j, spec) in t.fx.iter().enumerate() {
+                if let Err(e) = fx::parse(spec) {
+                    return fail(&format!("{w} fx[{}]", j + 1), &e);
+                }
+            }
+        }
+        let kind_of = |n: &str| self.tracks.iter().find(|t| t.name == n).map(|t| t.kind.as_str());
+        for t in &self.tracks {
+            let w = format!("track {}", t.name);
+            if !t.group.is_empty() {
+                if kind_of(&t.group) != Some("group") {
+                    return fail(&w, &format!("group '{}' is not a group track", t.group));
+                }
+                if t.kind == "return" {
+                    return fail(&w, "a return track feeds the master, not a group");
+                }
+            }
+            for (r, db) in &t.sends {
+                if kind_of(r) != Some("return") {
+                    return fail(&w, &format!("send to '{r}': not a return track"));
+                }
+                if t.kind == "return" {
+                    return fail(&w, "a return track can't send");
+                }
+                num_chk(*db, &format!("{w} sends.{r}"), bi(-120), bi(6))?;
+            }
+            if !t.sidechain.is_empty() {
+                keys(&PyVal::Dict(t.sidechain.clone()), &["from", "depth_db", "attack_ms", "release_ms"], &format!("{w} sidechain"))?;
+                let src = t.sidechain.get("from");
+                let src_name = src.and_then(|v| v.as_str());
+                if src_name.map(|n| kind_of(n).is_none()).unwrap_or(true) {
+                    let shown = src.map(|v| v.str()).unwrap_or("None".into());
+                    return fail(&w, &format!("sidechain from '{shown}': no such track"));
+                }
+                if src_name == Some(t.name.as_str()) {
+                    return fail(&w, "can't sidechain from itself");
+                }
+                for (k, lo, hi) in [("depth_db", bi(0), bi(48)), ("attack_ms", bf(0.1), bi(100)), ("release_ms", bi(5), bi(2000))] {
+                    let v = match t.sidechain.get(k) {
+                        None => Num::f(SIDECHAIN_DEFAULTS.iter().find(|(n, _)| *n == k).unwrap().1),
+                        Some(x) => num_of(x, &format!("{w} sidechain {k}"), false)?,
+                    };
+                    num_chk(v, &format!("{w} sidechain {k}"), lo, hi)?;
+                }
+            }
+        }
+        for t in &self.tracks {
+            let (mut g, mut hops) = (t.group.clone(), 0);
+            while !g.is_empty() {
+                hops += 1;
+                if hops > self.tracks.len() {
+                    return fail(&format!("track {}", t.name), "groups feed each other in a loop");
+                }
+                g = self.track(&g)?.group.clone();
+            }
+        }
+        for (k, c) in self.clips.iter().enumerate() {
+            let w = format!("clips[{k}]");
+            let Some(kind) = kind_of(&c.track) else { return fail(&w, &format!("no track '{}'", c.track)) };
+            if kind != "track" {
+                return fail(&w, &format!("'{}' is a {} track; clips go on plain tracks", c.track, kind));
+            }
+            bars_chk(c.bars, &w, Some(i.bars))?;
+            self.sample(&c.sample)?;
+            if let Some((_, sl)) = c.sample.split_once('.') {
+                if !py::is_digits(sl) {
+                    return fail(&w, &format!("sample '{}': a slice is <sample>.<number>", c.sample));
+                }
+            }
+            num_chk(c.beat, &format!("{w} beat"), bi(1), bf(4.999999))?;
+            if let Some(b) = c.beats {
+                num_chk(b, &format!("{w} beats"), bf(1.0 / 64.0), bi(4 * (c.bars[1] - c.bars[0] + 1)))?;
+            }
+            num_chk(c.gain_db, &format!("{w} gain_db"), bi(-60), bi(12))?;
+            if let Some(notes) = &c.notes {
+                if let Err(e) = theory::parse_note_text(notes) {
+                    return fail(&w, &format!("notes: {e}"));
+                }
+                num_chk(Num::i(c.octave), &format!("{w} octave"), bi(-1), bi(8))?;
+                num_chk(c.glide_ms, &format!("{w} glide_ms"), bi(0), bi(2000))?;
+                num_chk(Num::i(c.velocity), &format!("{w} velocity"), bi(1), bi(127))?;
+                num_chk(c.release_ms, &format!("{w} release_ms"), bi(1), bi(5000))?;
+            } else {
+                num_chk(c.start, &format!("{w} start"), bi(0), bi(36000))?;
+                num_chk(c.fade_in_ms, &format!("{w} fade_in_ms"), bi(0), bi(60000))?;
+                num_chk(c.fade_out_ms, &format!("{w} fade_out_ms"), bi(0), bi(60000))?;
+            }
+        }
+        for (k, a) in self.automation.iter().enumerate() {
+            let w = format!("automation[{k}] ({} {})", a.track, a.param);
+            if kind_of(&a.track).is_none() {
+                return fail(&w, &format!("no track '{}'", a.track));
+            }
+            if a.points.is_empty() {
+                return fail(&w, "points must be a list of [bar, value]");
+            }
+            let mut last = -1.0;
+            for p in &a.points {
+                num_chk(p[0], &format!("{w} bar"), bi(1), bi(i.bars + 1))?;
+                num_chk(p[1], &format!("{w} value"), None, None)?;
+                if p[0].v < last {
+                    return fail(&w, "points must be in bar order");
+                }
+                last = p[0].v;
+            }
+            match &a.fx {
+                None => {
+                    if !TRACK_PARAMS.contains(&a.param.as_str()) {
+                        return fail(&w, &format!("track param '{}': use {}, or set fx", a.param, TRACK_PARAMS.join(", ")));
+                    }
+                    let (lo, hi) = if a.param == "volume_db" { (-120, 12) } else { (-1, 1) };
+                    for p in &a.points {
+                        num_chk(p[1], &format!("{w} value"), bi(lo), bi(hi))?;
+                    }
+                }
+                Some(f) => {
+                    let chain = &self.track(&a.track)?.fx;
+                    let j = fx_index(chain, f, &w)?;
+                    let eff = fx::parse(&chain[j])?;
+                    let vals: Vec<f64> = a.points.iter().map(|p| p[1].v).collect();
+                    let reprs: Vec<String> = a.points.iter().map(|p| p[1].repr()).collect();
+                    if let Err(e) = eff.check_auto(&a.param, &vals, &reprs) {
+                        return fail(&w, &e);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------ writing
+    /// The song as song.py writes it.
+    pub fn dumps(&self) -> String {
+        let i = &self.info;
+        let mut out: Vec<String> = vec!["[song]".into()];
+        out.push(format!("name = {}", py::json_str(&i.name, false)));
+        out.push(format!("genre = {}", py::json_str(&i.genre, false)));
+        out.push(format!("bpm = {}", val(&i.bpm.pyval())));
+        out.push(format!("key = {}", py::json_str(&i.key, false)));
+        out.push(format!("bars = {}", i.bars));
+        if !i.sections.is_empty() {
+            out.push("sections = [".into());
+            for s in &i.sections {
+                out.push(format!("  {{ name = {}, bars = [{}, {}] }},", py::json_str(&s.name, false), s.bars[0], s.bars[1]));
+            }
+            out.push("]".into());
+        }
+        for (n, s) in &self.samples {
+            out.push(String::new());
+            out.push(format!("[samples.{n}]"));
+            out.push(format!("from = {}", py::json_str(&s.from, false)));
+            out.push(list_lines("edits", &s.edits));
+        }
+        for t in &self.tracks {
+            out.push(String::new());
+            out.push("[[tracks]]".into());
+            out.push(format!("name = {}", py::json_str(&t.name, false)));
+            if t.kind != "track" {
+                out.push(format!("kind = {}", py::json_str(&t.kind, false)));
+            }
+            if !t.group.is_empty() {
+                out.push(format!("group = {}", py::json_str(&t.group, false)));
+            }
+            if t.volume_db.v != 0.0 {
+                out.push(format!("volume_db = {}", val(&t.volume_db.pyval())));
+            }
+            if t.pan.v != 0.0 {
+                out.push(format!("pan = {}", val(&t.pan.pyval())));
+            }
+            if t.mute {
+                out.push("mute = true".into());
+            }
+            if !t.sends.is_empty() {
+                let d: IndexMap<String, PyVal> = t.sends.iter().map(|(k, v)| (k.clone(), v.pyval())).collect();
+                out.push(format!("sends = {}", val(&PyVal::Dict(d))));
+            }
+            if !t.sidechain.is_empty() {
+                out.push(format!("sidechain = {}", val(&PyVal::Dict(t.sidechain.clone()))));
+            }
+            if !t.fx.is_empty() {
+                out.push(list_lines("fx", &t.fx));
+            }
+        }
+        for c in &self.clips {
+            out.push(String::new());
+            out.push("[[clips]]".into());
+            let ks: &[&str] = if c.is_note() { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
+            for k in ks {
+                let v = c.field(k);
+                if !["track", "bars", "sample"].contains(k) && v == Clip::default_of(k) && !matches!(v, PyVal::None) {
+                    continue;
+                }
+                if matches!(v, PyVal::None) {
+                    continue;
+                }
+                out.push(format!("{k} = {}", val(&v)));
+            }
+        }
+        for a in &self.automation {
+            out.push(String::new());
+            out.push("[[automation]]".into());
+            out.push(format!("track = {}", py::json_str(&a.track, false)));
+            out.push(format!("param = {}", py::json_str(&a.param, false)));
+            if let Some(f) = &a.fx {
+                out.push(format!("fx = {}", val(&f.pyval())));
+            }
+            let pts = PyVal::List(a.points.iter().map(|p| PyVal::List(vec![p[0].pyval(), p[1].pyval()])).collect());
+            out.push(format!("points = {}", val(&pts)));
+        }
+        out.join("\n") + "\n"
+    }
+
+    /// Check, write through a temp file (`<name>.tmp` beside it, as song.py does) and keep the path.
+    pub fn save(&mut self, path: &Path) -> R<()> {
+        self.validate()?;
+        let text = self.dumps();
+        Song::loads(&text, None)?;
+        let tmp = with_suffix_tmp(path);
+        std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        self.path = Some(path.to_path_buf());
+        Ok(())
+    }
+}
+
+/// Path.with_suffix(".tmp"): `t.song.toml` -> `t.song.tmp`.
+pub fn with_suffix_tmp(path: &Path) -> PathBuf {
+    path.with_extension("tmp")
+}
+
+pub fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// A TOML error in one line, with tomllib's "(at line L, column C)". The Rust TOML reader words
+/// the message itself differently from tomllib.
+pub fn toml_err(e: &toml::de::Error, text: &str) -> String {
+    let msg = e.message().trim().replace('\n', " ");
+    match e.span() {
+        Some(sp) => {
+            let before = &text[..sp.start.min(text.len())];
+            let line = before.matches('\n').count() + 1;
+            let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
+            format!("{msg} (at line {line}, column {col})")
+        }
+        None => msg,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SONG: &str = "[song]\nname = \"t\"\ngenre = \"riddim\"\nbpm = 140.0\nkey = \"D# minor\"\nbars = 8\nsections = [\n  { name = \"drop\", bars = [1, 8] },\n]\n\n[samples.k]\nfrom = \"a/b.wav\"\nedits = [\n  \"tune D#1\",\n  \"fade out 20ms\",\n]\n\n[[tracks]]\nname = \"drums\"\nkind = \"group\"\nvolume_db = -3.0\n\n[[tracks]]\nname = \"kick\"\ngroup = \"drums\"\nsidechain = { from = \"drums\", depth_db = 6.0 }\nfx = [\n  \"clip 4dB\",\n]\n\n[[clips]]\ntrack = \"kick\"\nbars = [1, 1]\nsample = \"k\"\nbeat = 2.5\nbeats = 0.5\n\n[[automation]]\ntrack = \"kick\"\nparam = \"volume_db\"\npoints = [[1.0, 0.0], [8.9, -10.0]]\n";
+
+    #[test]
+    fn round_trip_is_byte_identical() {
+        let s = Song::loads(SONG, None).unwrap();
+        assert_eq!(s.dumps(), SONG);
+    }
+
+    #[test]
+    fn unknown_keys_are_errors() {
+        let bad = SONG.replace("bars = 8\n", "bars = 8\ntempo = 3\n");
+        assert_eq!(Song::loads(&bad, None).unwrap_err(), "song: unknown key tempo; allowed: name, genre, bpm, key, bars, sections");
+        let bad = SONG.replace("bpm = 140.0", "bpm = 500");
+        assert_eq!(Song::loads(&bad, None).unwrap_err(), "song.bpm: 500 is outside 40 .. 300");
+        let bad = SONG.replace("beat = 2.5", "beat = 5.0");
+        assert_eq!(Song::loads(&bad, None).unwrap_err(), "clips[0] beat: 5.0 is outside 1 .. 4.999999");
+    }
+
+    #[test]
+    fn ints_stay_ints() {
+        let t = SONG.replace("volume_db = -3.0", "volume_db = -3");
+        assert_eq!(Song::loads(&t, None).unwrap().dumps(), t);
+    }
+}

@@ -1,0 +1,504 @@
+//! The fixed effect list as data: names, parameters, ranges, parsing and writing of effect
+//! strings (port of the non-audio half of tools/music/daw/fx.py). The audio half is the engine's.
+
+use crate::py;
+use regex::Regex;
+use std::sync::OnceLock;
+
+/// One effect parameter. `lo`, `hi` and `default` are written as Python wrote them (`20` or
+/// `0.7071`), so error messages print the same.
+#[derive(Debug)]
+pub struct P {
+    pub name: &'static str,
+    pub default: &'static str,
+    pub lo: Option<&'static str>,
+    pub hi: Option<&'static str>,
+    pub unit: &'static str,
+    pub auto: bool,
+    pub choices: &'static [&'static str],
+}
+
+impl P {
+    pub fn lo_f(&self) -> Option<f64> {
+        self.lo.map(num_of)
+    }
+    pub fn hi_f(&self) -> Option<f64> {
+        self.hi.map(num_of)
+    }
+    pub fn default_val(&self) -> Val {
+        if self.unit == "choice" {
+            Val::S(self.default.to_string())
+        } else {
+            Val::F(num_of(self.default))
+        }
+    }
+}
+
+fn num_of(s: &str) -> f64 {
+    if let Some((a, b)) = s.split_once('/') {
+        return a.parse::<f64>().unwrap() / b.parse::<f64>().unwrap();
+    }
+    s.parse().unwrap()
+}
+
+/// `str(x)` of a range bound as Python declared it (`1 / 16` is a float).
+fn bound_str(s: &str) -> String {
+    if s.contains('/') || s.contains('.') {
+        py::repr_f(num_of(s))
+    } else {
+        s.to_string()
+    }
+}
+
+const fn p(name: &'static str, default: &'static str, lo: &'static str, hi: &'static str, unit: &'static str, auto: bool) -> P {
+    P { name, default, lo: Some(lo), hi: Some(hi), unit, auto, choices: &[] }
+}
+
+const fn choice(name: &'static str, default: &'static str, choices: &'static [&'static str]) -> P {
+    P { name, default, lo: None, hi: None, unit: "choice", auto: false, choices }
+}
+
+#[derive(Debug)]
+pub struct Kind {
+    pub name: &'static str,
+    pub params: &'static [P],
+    pub positional: &'static [&'static str],
+}
+
+pub static EFFECTS: &[Kind] = &[
+    Kind {
+        name: "eq",
+        params: &[
+            choice("mode", "bell", &["lowcut", "highcut", "bell", "lowshelf", "highshelf"]),
+            p("freq", "1000.0", "20", "20000", "Hz", true),
+            p("gain", "0.0", "-24", "3", "dB", true),
+            p("q", "0.7071", "0.1", "10", "", false),
+            p("slope", "24.0", "12", "48", "", false),
+        ],
+        positional: &["mode", "freq", "gain"],
+    },
+    Kind {
+        name: "comp",
+        params: &[
+            p("threshold", "-18.0", "-60", "0", "dB", false),
+            p("ratio", "4.0", "1", "20", "x", false),
+            p("attack", "5.0", "0.1", "200", "ms", false),
+            p("release", "100.0", "5", "2000", "ms", false),
+            p("knee", "6.0", "0", "24", "dB", false),
+            p("makeup", "0.0", "-24", "3", "dB", false),
+            p("mix", "1.0", "0", "1", "frac", false),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "clip",
+        params: &[
+            p("drive", "0.0", "0", "24", "dB", false),
+            p("trim", "0.0", "-24", "0", "dB", false),
+            p("soft", "0.0", "0", "1", "frac", false),
+            p("ceiling", "-0.1", "-24", "0", "dB", false),
+        ],
+        positional: &["drive"],
+    },
+    Kind { name: "sat", params: &[p("drive", "6.0", "0", "24", "dB", false), p("mix", "1.0", "0", "1", "frac", false)], positional: &["drive"] },
+    Kind { name: "drive", params: &[p("drive", "6.0", "0", "24", "dB", false), p("trim", "0.0", "-24", "0", "dB", false)], positional: &["drive"] },
+    Kind {
+        name: "ott",
+        params: &[
+            p("depth", "0.35", "0", "1", "frac", false),
+            p("time", "1.0", "0.1", "4", "x", false),
+            p("low", "120.0", "40", "500", "Hz", false),
+            p("high", "2500.0", "1000", "10000", "Hz", false),
+            p("up", "3.0", "1", "10", "x", false),
+            p("down", "4.0", "1", "20", "x", false),
+            p("up_threshold", "-40.0", "-70", "-10", "dB", false),
+            p("down_threshold", "-24.0", "-40", "0", "dB", false),
+        ],
+        positional: &["depth"],
+    },
+    Kind {
+        name: "filter",
+        params: &[
+            choice("mode", "lp", &["lp", "hp", "bp", "lp12", "hp12", "bp12"]),
+            p("cutoff", "1000.0", "20", "20000", "Hz", true),
+            p("res", "0.1", "0", "0.4", "", true),
+        ],
+        positional: &["mode", "cutoff"],
+    },
+    Kind {
+        name: "chorus",
+        params: &[
+            p("rate", "0.8", "0.05", "5", "Hz", false),
+            p("depth", "0.25", "0", "1", "frac", false),
+            p("delay", "7.0", "1", "30", "ms", false),
+            p("feedback", "0.0", "0", "0.5", "frac", false),
+            p("mix", "0.3", "0", "0.5", "frac", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "width",
+        params: &[p("amount", "1.0", "0", "1.5", "x", true), p("above", "200.0", "50", "2000", "Hz", false), p("mono_low", "1.0", "0", "1", "", false)],
+        positional: &["amount"],
+    },
+    Kind {
+        name: "delay",
+        params: &[
+            p("time", "0.5", "1/16", "8", "beats", false),
+            p("feedback", "0.3", "0", "0.6", "frac", false),
+            p("wet", "0.25", "0", "1", "frac", true),
+            p("lowcut", "200.0", "20", "2000", "Hz", false),
+            p("highcut", "8000.0", "1000", "20000", "Hz", false),
+        ],
+        positional: &["time"],
+    },
+    Kind {
+        name: "reverb",
+        params: &[
+            p("size", "0.5", "0.05", "0.85", "frac", false),
+            p("wet", "0.2", "0", "1", "frac", true),
+            p("damping", "0.5", "0.2", "1", "frac", false),
+            p("predelay", "10.0", "0", "200", "ms", false),
+            p("lowcut", "200.0", "80", "2000", "Hz", false),
+            p("highcut", "9000.0", "1000", "20000", "Hz", false),
+            p("width", "1.0", "0", "1", "frac", false),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "gate",
+        params: &[
+            p("threshold", "-40.0", "-80", "0", "dB", false),
+            p("attack", "0.5", "0.1", "50", "ms", false),
+            p("hold", "10.0", "0", "500", "ms", false),
+            p("release", "50.0", "1", "1000", "ms", false),
+            p("floor", "-80.0", "-80", "0", "dB", false),
+            p("hysteresis", "3.0", "0", "12", "dB", false),
+        ],
+        positional: &["threshold"],
+    },
+    Kind {
+        name: "crush",
+        params: &[p("bits", "8.0", "2", "16", "", false), p("rate", "48000.0", "1000", "48000", "Hz", false), p("mix", "1.0", "0", "1", "frac", false)],
+        positional: &["bits"],
+    },
+    Kind { name: "transient", params: &[p("attack", "0.0", "-12", "4", "dB", false), p("sustain", "0.0", "-12", "3", "dB", false)], positional: &["attack", "sustain"] },
+    Kind { name: "gain", params: &[p("db", "0.0", "-60", "12", "dB", true)], positional: &["db"] },
+];
+
+pub fn kind(name: &str) -> Option<&'static Kind> {
+    EFFECTS.iter().find(|k| k.name == name)
+}
+
+pub fn is_effect(name: &str) -> bool {
+    kind(name).is_some()
+}
+
+impl Kind {
+    pub fn param(&self, name: &str) -> Result<&'static P, String> {
+        // SAFETY of 'static: EFFECTS is static
+        let k: &'static Kind = kind(self.name).unwrap();
+        k.params.iter().find(|p| p.name == name).ok_or_else(|| {
+            format!("{} has no parameter '{}'; it has {}", self.name, name, k.params.iter().map(|p| p.name).collect::<Vec<_>>().join(", "))
+        })
+    }
+}
+
+/// A parameter value: a number or a choice.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Val {
+    F(f64),
+    S(String),
+}
+
+/// fx.parse_value.
+pub fn parse_value(text: &str, p: &P) -> Result<Val, String> {
+    static NUM: OnceLock<Regex> = OnceLock::new();
+    static NOTE: OnceLock<Regex> = OnceLock::new();
+    if p.unit == "choice" {
+        if !p.choices.contains(&text) {
+            return Err(format!("{} '{}': use one of {}", p.name, text, p.choices.join(", ")));
+        }
+        return Ok(Val::S(text.to_string()));
+    }
+    if p.unit == "beats" {
+        let r = NOTE.get_or_init(|| Regex::new(r"^1/(\d+)([tTdD]?)$").unwrap());
+        if let Some(m) = r.captures(text) {
+            let d: f64 = m[1].parse::<f64>().unwrap();
+            let mut b = 4.0 / d;
+            b *= match m[2].to_lowercase().as_str() {
+                "t" => 2.0 / 3.0,
+                "d" => 1.5,
+                _ => 1.0,
+            };
+            return Ok(Val::F(b));
+        }
+    }
+    let r = NUM.get_or_init(|| Regex::new(r"(?i)^([+-]?(?:\d+\.?\d*|\.\d+))\s*(khz|hz|db|ms|s|%|x)?$").unwrap());
+    let Some(m) = r.captures(py::strip(text)) else {
+        return Err(format!("{}: can't read '{}'", p.name, text));
+    };
+    let mut v: f64 = py::parse_float(&m[1]).unwrap();
+    let u = m.get(2).map(|x| x.as_str().to_lowercase()).unwrap_or_default();
+    if u == "khz" {
+        v *= 1000.0;
+    } else if u == "%" {
+        v /= 100.0;
+    } else if u == "s" && p.unit == "ms" {
+        v *= 1000.0;
+    }
+    let want: &[&str] = match p.unit {
+        "Hz" => &["hz", "khz", ""],
+        "dB" => &["db", ""],
+        "ms" => &["ms", "s", ""],
+        "frac" => &["%", ""],
+        "x" => &["x", "", "%"],
+        _ => &[""],
+    };
+    if !want.contains(&u.as_str()) {
+        return Err(format!("{} '{}': unit should be {}", p.name, text, if p.unit.is_empty() { "none" } else { p.unit }));
+    }
+    Ok(Val::F(v))
+}
+
+/// fx._g: whole numbers without a point, else 4 significant digits.
+fn g4(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        py::fmt_g_prec(v, 4, false)
+    }
+}
+
+/// fx.fmt_value.
+pub fn fmt_value(v: &Val, p: &P) -> String {
+    let x = match v {
+        Val::S(s) => return s.clone(),
+        Val::F(x) => *x,
+    };
+    if p.unit == "choice" {
+        return py::repr_f(x);
+    }
+    match p.unit {
+        "frac" => format!("{}%", g4(x * 100.0)),
+        "Hz" => {
+            if x >= 1000.0 && x % 100.0 == 0.0 {
+                format!("{}kHz", g4(x / 1000.0))
+            } else {
+                format!("{}Hz", g4(x))
+            }
+        }
+        "dB" | "ms" => format!("{}{}", g4(x), p.unit),
+        _ => g4(x),
+    }
+}
+
+/// One effect with its values (fx.Effect).
+#[derive(Clone, Debug)]
+pub struct Effect {
+    pub kind: &'static Kind,
+    pub v: Vec<Val>,
+}
+
+impl Effect {
+    pub fn new(kind: &'static Kind) -> Effect {
+        Effect { kind, v: kind.params.iter().map(|p| p.default_val()).collect() }
+    }
+    pub fn name(&self) -> &'static str {
+        self.kind.name
+    }
+    pub fn param(&self, name: &str) -> Result<&'static P, String> {
+        self.kind.param(name)
+    }
+    fn idx(&self, name: &str) -> usize {
+        self.kind.params.iter().position(|p| p.name == name).unwrap()
+    }
+    pub fn get(&self, name: &str) -> &Val {
+        &self.v[self.idx(name)]
+    }
+    /// Effect._set.
+    pub fn set(&mut self, k: &str, val: Val) -> Result<(), String> {
+        let p = self.param(k)?;
+        let val = if p.unit == "choice" {
+            match &val {
+                Val::S(s) if p.choices.contains(&s.as_str()) => val,
+                _ => {
+                    let shown = match &val {
+                        Val::S(s) => s.clone(),
+                        Val::F(f) => py::repr_f(*f),
+                    };
+                    return Err(format!("{} {} '{}': use one of {}", self.name(), k, shown, p.choices.join(", ")));
+                }
+            }
+        } else {
+            let x = match &val {
+                Val::F(x) if x.is_finite() => *x,
+                Val::F(x) => return Err(format!("{} {}: {} is not a number", self.name(), k, py::repr_f(*x))),
+                Val::S(s) => return Err(format!("{} {}: {} is not a number", self.name(), k, py::repr_s(s))),
+            };
+            let lo = p.lo_f();
+            let hi = p.hi_f();
+            if lo.map(|l| x < l - 1e-9).unwrap_or(false) || hi.map(|h| x > h + 1e-9).unwrap_or(false) {
+                return Err(format!(
+                    "{} {} {} is outside {} .. {}",
+                    self.name(),
+                    k,
+                    fmt_value(&Val::F(x), p),
+                    fmt_value(&Val::F(lo.unwrap()), p),
+                    fmt_value(&Val::F(hi.unwrap()), p)
+                ));
+            }
+            Val::F(x)
+        };
+        let i = self.idx(k);
+        self.v[i] = val;
+        Ok(())
+    }
+    /// Effect.check_auto.
+    pub fn check_auto(&self, param: &str, values: &[f64], reprs: &[String]) -> Result<(), String> {
+        let p = self.param(param)?;
+        if !p.auto {
+            let can: Vec<&str> = self.kind.params.iter().filter(|q| q.auto).map(|q| q.name).collect();
+            return Err(format!(
+                "{} {} can't be automated; these can: {}",
+                self.name(),
+                param,
+                if can.is_empty() { "none".to_string() } else { can.join(", ") }
+            ));
+        }
+        for (val, r) in values.iter().zip(reprs) {
+            let lo = p.lo_f();
+            let hi = p.hi_f();
+            if lo.map(|l| *val < l).unwrap_or(false) || hi.map(|h| *val > h).unwrap_or(false) {
+                return Err(format!(
+                    "{} {} automation value {} is outside {} .. {}",
+                    self.name(),
+                    param,
+                    r,
+                    p.lo.map(bound_str).unwrap_or("None".into()),
+                    p.hi.map(bound_str).unwrap_or("None".into())
+                ));
+            }
+        }
+        Ok(())
+    }
+    /// Effect.spec (with the eq and delay variants).
+    pub fn spec(&self) -> String {
+        let mut parts: Vec<String> = vec![self.name().to_string()];
+        for name in self.kind.positional {
+            let p = self.param(name).unwrap();
+            parts.push(fmt_value(self.get(name), p));
+        }
+        for p in self.kind.params {
+            if self.kind.positional.contains(&p.name) || *self.get(p.name) == p.default_val() {
+                continue;
+            }
+            parts.push(format!("{}={}", p.name, fmt_value(self.get(p.name), p)));
+        }
+        let s = parts.join(" ");
+        match self.name() {
+            "eq" => {
+                let mode = self.get("mode");
+                if matches!(mode, Val::S(m) if m == "lowcut" || m == "highcut") && *self.get("gain") == Val::F(0.0) {
+                    let pat = format!(" {}", fmt_value(self.get("gain"), self.param("gain").unwrap()));
+                    s.replacen(&pat, "", 1)
+                } else {
+                    s
+                }
+            }
+            "delay" => {
+                let mut sp: Vec<String> = s.splitn(3, ' ').map(|x| x.to_string()).collect();
+                let Val::F(t) = *self.get("time") else { return s };
+                for d in [1, 2, 4, 8, 16, 32, 64] {
+                    for (suf, mul) in [("", 1.0), ("T", 2.0 / 3.0), ("D", 1.5)] {
+                        if (4.0 / d as f64 * mul - t).abs() < 1e-9 {
+                            sp[1] = format!("1/{d}{suf}");
+                            return sp.join(" ");
+                        }
+                    }
+                }
+                sp.join(" ")
+            }
+            _ => s,
+        }
+    }
+}
+
+/// fx.parse: an effect string -> Effect, or FxError's text.
+pub fn parse(spec: &str) -> Result<Effect, String> {
+    if py::strip(spec).is_empty() {
+        return Err("empty effect".into());
+    }
+    let toks = py::split(spec);
+    let name = toks[0];
+    let Some(k) = kind(name) else {
+        return Err(format!("unknown effect '{}'; effects: {}", name, EFFECTS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")));
+    };
+    let mut vals: Vec<(&'static str, Val)> = Vec::new();
+    let mut pos: Vec<&str> = k.positional.to_vec();
+    for t in &toks[1..] {
+        let (p, val) = if let Some((kk, v)) = t.split_once('=') {
+            (k.param(kk)?, v)
+        } else {
+            if pos.is_empty() {
+                return Err(format!(
+                    "{}: extra value '{}'; name it like param=value ({})",
+                    name,
+                    t,
+                    k.params.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            (k.param(pos.remove(0))?, *t)
+        };
+        if vals.iter().any(|(n, _)| *n == p.name) {
+            return Err(format!("{}: {} given twice", name, p.name));
+        }
+        vals.push((p.name, parse_value(val, p)?));
+    }
+    let mut e = Effect::new(k);
+    for (n, v) in vals {
+        e.set(n, v)?;
+    }
+    Ok(e)
+}
+
+/// fx.describe: one line per effect with its parameters and ranges.
+pub fn describe() -> Vec<String> {
+    EFFECTS
+        .iter()
+        .map(|k| {
+            let ps: Vec<String> = k
+                .params
+                .iter()
+                .map(|p| {
+                    let rng = if p.unit == "choice" {
+                        p.choices.join("|")
+                    } else {
+                        format!("{}..{}", fmt_value(&Val::F(p.lo_f().unwrap()), p), fmt_value(&Val::F(p.hi_f().unwrap()), p))
+                    };
+                    format!("{} {} ({}){}", p.name, rng, fmt_value(&p.default_val(), p), if p.auto { " auto" } else { "" })
+                })
+                .collect();
+            format!("{}: {}", k.name, ps.join(", "))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_and_spec() {
+        assert_eq!(parse("eq lowcut 120Hz").unwrap().spec(), "eq lowcut 120Hz");
+        assert_eq!(parse("eq bell 400Hz -3dB q=2").unwrap().spec(), "eq bell 400Hz -3dB q=2");
+        assert_eq!(parse("ott 35%").unwrap().spec(), "ott 35%");
+        assert_eq!(parse("delay 1/8 feedback=30% wet=20%").unwrap().spec(), "delay 1/8 wet=20%");
+        assert_eq!(parse("clip 6dB trim=-3dB").unwrap().spec(), "clip 6dB trim=-3dB");
+        assert_eq!(parse("filter lp 2kHz").unwrap().spec(), "filter lp 2kHz");
+        assert_eq!(parse("eq bell 30kHz").unwrap_err(), "eq freq 30kHz is outside 20Hz .. 20kHz");
+        assert_eq!(parse("wobble").unwrap_err().split(';').next().unwrap(), "unknown effect 'wobble'");
+        assert_eq!(parse("clip 3dB 4dB").unwrap_err(), "clip: extra value '4dB'; name it like param=value (drive, trim, soft, ceiling)");
+        assert_eq!(describe()[0], "eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
+    }
+}
