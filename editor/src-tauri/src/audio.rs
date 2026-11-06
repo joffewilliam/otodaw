@@ -2,16 +2,20 @@
 //! 48 kHz; a device Windows runs at another rate gets converted audio.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use editor_core::browser::preview::PreviewMixer;
 use editor_core::engine::{MixerPort, SR};
 use editor_core::resample::Resampler;
 
 /// Start the device on its own thread (the stream lives there). Returns the device name and rate,
 /// or why there is no sound.
-pub fn start(port: MixerPort) -> Result<(String, u32), String> {
+///
+/// `preview` (the browser's sample preview) is added to the output after the song's mixer, so a
+/// preview is not limited or changed by the song's master.
+pub fn start(port: MixerPort, preview: PreviewMixer) -> Result<(String, u32), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("audio-device".into())
-        .spawn(move || match open(port) {
+        .spawn(move || match open(port, preview) {
             Ok((stream, name, rate)) => {
                 let _ = tx.send(Ok((name, rate)));
                 // keep the stream alive for the life of the app
@@ -28,7 +32,7 @@ pub fn start(port: MixerPort) -> Result<(String, u32), String> {
     rx.recv().map_err(|e| e.to_string())?
 }
 
-fn open(mut port: MixerPort) -> Result<(cpal::Stream, String, u32), String> {
+fn open(mut port: MixerPort, mut preview: PreviewMixer) -> Result<(cpal::Stream, String, u32), String> {
     let host = cpal::default_host();
     let dev = host.default_output_device().ok_or("No sound output")?;
     let name = dev.name().unwrap_or_else(|_| "sound output".into());
@@ -49,13 +53,22 @@ fn open(mut port: MixerPort) -> Result<(cpal::Stream, String, u32), String> {
     let stream = dev
         .build_output_stream(
             &cfg,
-            move |data: &mut [f32], _| {
+            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                // the delay between this callback and the sound, for the preview timing
+                let ts = info.timestamp();
+                if let Some(d) = ts.playback.duration_since(&ts.callback) {
+                    preview.set_latency(d);
+                }
                 if let Some(rs) = rs.as_mut() {
-                    rs.process(data, ch, |buf| port.process(buf));
+                    rs.process(data, ch, |buf| {
+                        port.process(buf);
+                        preview.mix(buf);
+                    });
                     return;
                 }
                 if ch == 2 {
                     port.process(data);
+                    preview.mix(data);
                     return;
                 }
                 let frames = data.len() / ch;
@@ -63,6 +76,7 @@ fn open(mut port: MixerPort) -> Result<(cpal::Stream, String, u32), String> {
                 while done < frames {
                     let n = (frames - done).min(4096);
                     port.process(&mut tmp[..2 * n]);
+                    preview.mix(&mut tmp[..2 * n]);
                     for i in 0..n {
                         let f = &mut data[(done + i) * ch..(done + i + 1) * ch];
                         f.fill(0.0);

@@ -27,6 +27,8 @@ pub struct Row {
     pub tune: Option<i32>,
     /// What a catalogue instrument is for.
     pub note: String,
+    /// The sound file; empty for a catalogue instrument.
+    pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -63,6 +65,7 @@ pub fn search(lib: &Library, text: &str, scope: Option<&str>, song_key: Option<&
                 length: rec.length_s,
                 tune: h.tune,
                 note: if rec.is_instrument() { rec.use_.clone().unwrap_or_default() } else { String::new() },
+                path: rec.path.clone().unwrap_or_default(),
             }
         })
         .collect();

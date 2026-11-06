@@ -7,6 +7,7 @@ mod acp_chat;
 mod acp_mcp;
 mod acp_term;
 mod audio;
+mod browser;
 mod layout;
 mod projects;
 
@@ -184,10 +185,13 @@ fn main() {
         Err(e) => (None, e),
     };
     let mut engine = None;
+    // the browser's sample preview plays through the same device as the song
+    let (previewer, preview_mixer) = browser::preview_pair();
+    let mut preview_mixer = Some(preview_mixer);
     if let Some(s) = &settings {
         match Engine::start(s.clone(), None) {
             Ok((e, port)) => {
-                match audio::start(port) {
+                match audio::start(port, preview_mixer.take().unwrap()) {
                     Ok((name, rate)) => eprintln!("sound: {name} at {rate} Hz"),
                     Err(err) => problem = err,
                 }
@@ -212,7 +216,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .manage(chat)
+        .manage(browser::Browser::new(previewer))
         .invoke_handler(tauri::generate_handler![
+            browser::browser_load, browser::browser_search, browser::browser_preview, browser::browser_stop,
+            browser::browser_preview_state, browser::browser_plugins,
             song, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
@@ -227,6 +234,7 @@ fn main() {
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
+            browser::set_app(app.handle().clone());
             // the page draws the title bar and its menus (docs/app_shell.md part 1)
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")
