@@ -601,6 +601,9 @@ def test_clip_move_copy():
     assert "copied 1 pad clip to k2: the copies play bars 9-10" in out[0], out
     e.run("clip copy pad 5-6 to 13")
     assert [c.bars for c in _clips(e.path, "pad")] == [[5, 6], [13, 14]]
+    assert len(out := e.run("clip copy pad 5-6 to 13")) == 2 and "1 of them land on an identical clip" in out[1], out
+    assert len(_clips(e.path, "pad")) == 3                     # doubled, as asked, with the warning
+    e.run("undo")
     e.fails("clip move pad 13 to 16", "run past")
     e.fails("clip move kick 1-16 to 1", "already at")
     e.fails("clip move kick 1 to 2", "no clips on kick start in bars 1-1")

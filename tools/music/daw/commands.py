@@ -1516,6 +1516,9 @@ def _clip_move(s: Session, a, keep: bool):
         else:
             _set_place(c, _clip_start(c) + off, _clip_len(c), keep_to_bar_end=False)
         moved.append(c)
+    picked = set(sel)
+    stay = [c for i, c in enumerate(song.clips) if keep or i not in picked]
+    same = sum(1 for c in moved if c in stay)
     if keep:
         song.clips += moved
     else:
@@ -1526,7 +1529,11 @@ def _clip_move(s: Session, a, keep: bool):
     b0, b1 = min(c.bars[0] for c in moved), max(c.bars[1] for c in moved)
     span = f"bar {b0}" if b0 == b1 else f"bars {b0}-{b1}"
     head = f"{'copied' if keep else 'moved'} {n} {track} clip{'s' if n != 1 else ''}" + (f" to {dest}" if dest != track else "")
-    return [f"{head}: {'the copies play' if keep else 'now'} {span}"]
+    out = [f"{head}: {'the copies play' if keep else 'now'} {span}"]
+    if same:
+        out.append(f"{same} of them land on an identical clip already there, so those play doubled; "
+                   f"undo if that is not what you want")
+    return out
 
 
 def _clip_set(s: Session, a):

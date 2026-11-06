@@ -7,18 +7,27 @@ render and measure each section and fix it before you move on. You write short c
 ## Run commands
 
 ```
-python tools/music/daw/daw.py <song> <command ...>     one command
-python tools/music/daw/daw.py <song> -                 many commands from stdin, one per line
-python tools/music/daw/daw.py help [<command>]         usage and examples
+python tools/music/daw/daw.py [--who <name>] <song> <command ...>   one command
+python tools/music/daw/daw.py [--who <name>] <song> -              many commands from stdin, one per line
+python tools/music/daw/daw.py help [<command>]                     usage and examples
 ```
 
-Use the venv Python (`D:/New folder/tools/music/venv/Scripts/python.exe`) with `-I`.
+Use the venv Python (`<tools>/venv/Scripts/python.exe`; on this PC
+`D:/New folder/tools/music/venv/Scripts/python.exe`) with `-I`.
 
-- `<song>` is a file path or a name. `night_01` means `tools/music/songs/night_01.song.toml`.
+- `<song>` is a file path or a name. `night_01` means `night_01.song.toml` in the song folders
+  from the settings (default `tools/music/songs`). `python tools/music/settings.py` shows the
+  settings.
+- `--who` is your name in `commands.log` and in `changes` (`claude`, `codex`). Without it the name
+  comes from `DAW_WHO`, else `claude` or `codex` when run from their shells, else `agent`. The
+  editor's commands run as `user`.
 - Put a whole section in one stdin batch. Lines that start with `#` are comments.
 - A batch stops at the first line that fails. It says which line and why. The lines before it are
   saved; the song is as it was before the failing line. Fix that line and send the rest again.
-- Every change saves the old file in `songs/.history/<song>/` (the last 50). `undo` steps back.
+- Every change saves the old file in `songs/.history/<song>/` (the last 500). `undo` steps back;
+  `redo` steps forward again until the next new change.
+- The editor can change the song while you work. Each command takes the song lock and reads the
+  song again first, so nothing is lost. A command waits while the other side's command runs.
 - Quote values with spaces: `key="D# minor"`, `notes "1 . . - | 1 . 5, ."`, file paths.
 - Bars are 1-based and inclusive. `9-16` is bar 9 to the end of bar 16. `9` is bar 9. `9:2.5` is
   bar 9, beat 2.5. A section name works anywhere a bar range does.
@@ -54,11 +63,22 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip <track> <bars> <sample> [loop] [beats=] [start=] [gain=]` | `clip choir 1-16 choir_dark` | Places an audio clip. `loop` repeats the sample to fill the clip. |
 | `clip <track> <bars> <sample> notes "<text>" [glide=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key; `.` holds, `-` rests, `5,` is the 5th an octave down. |
 | `clip remove <track> [<bars>] [<sample>]` | `clip remove bass_a 25-32` | Removes the clips that start in those bars. `clip <track> [<bars>]` lists them. |
+| `clip move <track> <bars> to <bar[:beat]> [track=]` | `clip move growlhold 36 to 37` | Moves the clips that start in those bars. The bar (or `bar:beat`) you name lands on the target; the clips keep their places around it. `track=` moves them to another track. |
+| `clip copy <track> <bars> to <bar[:beat]> [track=]` | `clip copy hat 33-40 to 9` | Copies clips the same way. |
+| `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `loop`, `noloop`, `reverse`, `noreverse`. |
+| `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to `reports/daw/<song>/`; prints loudness, master figures and per-bar levels. |
 | `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
-| `undo [<n>]` | `undo 3` | Steps back n changes. |
+| `undo [<n>]` | `undo 3` | Steps back n changes, yours or the user's. |
+| `redo [<n>]` | `redo` | Steps forward again after `undo`, until the next new change. |
+| `changes` | `changes` | What the user (or another agent) changed since your last `changes`. |
+| `notes [all]` | `notes` | Reads the user's new notes and marks them read. `notes all` lists every note. |
+| `note answer <id> "<text>"` | `note answer 3 "took the hats down 3 dB"` | Answers a note. |
+| `offer`, `option`, `offer end` | see below | Offers 2 to 6 versions of a sound for the user to pick. `offer remove <name>` takes one back. |
+| `picks` | `picks` | Reads the user's picks. |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. |
 | `help [<command>]` | `help pattern` | Usage, options and examples. |
 
 ### Sample edits
@@ -97,6 +117,53 @@ pattern clap 25-40 clap "- - - - x - - -"                        half-time clap 
 pattern hats 25-40 hat "x x x x x x x x" gain=-3                 eighths
 pattern growl_a 32 growl "0 1 2 3 4 5 6 7"                       a fill in bar 32 only
 ```
+
+## Working with the user in the editor
+
+The user edits the same song in the editor while you work (docs/editor.md, part 4).
+
+**Each turn:**
+
+1. Start with `changes`, `notes` and `picks`. After a batch, a line such as
+   `2 new notes, 1 pick, 3 hand edits: run notes, picks, changes` says something is waiting.
+2. Do the work. Answer each note with `note answer <id> "<text>"`.
+3. End with `done "<summary>"`. It commits the song file and its notes and options files, with the
+   summary as the commit message. Nothing is pushed.
+
+**Rules:**
+
+- Treat the user's hand edits as direction. If they took one hat down 3 dB, carry that to the
+  similar places.
+- Change a user edit only when you need to, and say why in `done`.
+- Never put back a user edit without saying so. If you change something the user changed since your
+  last `done`, the command says `you changed <what> at <time> (<detail>)`; mention it in `done`.
+
+**Notes.** The user writes notes in the editor (`<song>.notes.toml` beside the song). `notes` shows
+the new ones and marks them read:
+
+```
+1 new note:
+  [3] (bars 33-40; hat) hats too loud in the drop
+```
+
+**Offers.** When a sound is a matter of taste, offer 2 to 6 versions in one batch. The user hears
+each one in the editor and picks one, or None. Each `option` line holds one command; repeat the
+number for an option with several commands (the label can be left off on the repeats). `current`
+means the song as it is now.
+
+```
+offer bass "Bass for drop 1" drop1
+option 1 "Square formant" fx bass_a add ott depth=50%
+option 1 track set bass_a vol=-3
+option 2 "Growl" clip set bass_a 33 sample=growl.2
+option 3 "As it is" current
+offer end
+```
+
+`offer end` tries each option on a copy of the song; if one fails, the offer is not saved and the
+error names the option and the command. Offers live in `<song>.options.toml`. `picks` shows the
+user's picks; the picked option is already applied to the song. `offer remove <name>` takes an open
+offer back.
 
 ## Worked example: an 8-bar riddim drop
 
