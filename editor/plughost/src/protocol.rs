@@ -94,7 +94,8 @@ pub struct ParamInfo {
 
 /// Which buses are active for processing, and how many flat channels that gives. The client
 /// and the host both use this, so shared memory channel `n` means the same thing on both sides:
-/// the main input bus, then the first aux input when `sidechain` is on; the main output bus only.
+/// the main input bus, then the first aux input when `sidechain` is on; the main output bus only
+/// (or the first output bus when none is flagged main).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveBuses {
     /// (bus index, channels) in shared-memory order.
@@ -104,19 +105,19 @@ pub struct ActiveBuses {
 
 impl ActiveBuses {
     pub fn new(info: &PluginInfo, sidechain: bool) -> ActiveBuses {
-        fn main_of(b: &[BusInfo]) -> Option<usize> {
-            b.iter().position(|b| b.main).or(if b.is_empty() { None } else { Some(0) })
-        }
         let mut inputs = Vec::new();
-        if let Some(m) = main_of(&info.inputs) {
+        // an instrument whose only input is a sidechain gets no input unless asked
+        if let Some(m) = info.inputs.iter().position(|b| b.main) {
             inputs.push((m, info.inputs[m].channels));
-            if sidechain {
-                if let Some(a) = (0..info.inputs.len()).find(|&i| i != m) {
-                    inputs.push((a, info.inputs[a].channels));
-                }
+        }
+        if sidechain {
+            if let Some(a) = info.inputs.iter().position(|b| !b.main) {
+                inputs.push((a, info.inputs[a].channels));
             }
         }
-        let outputs = main_of(&info.outputs).map(|m| vec![(m, info.outputs[m].channels)]).unwrap_or_default();
+        // outputs: the main bus, or the first one when none is flagged main
+        let out = info.outputs.iter().position(|b| b.main).or(if info.outputs.is_empty() { None } else { Some(0) });
+        let outputs = out.map(|m| vec![(m, info.outputs[m].channels)]).unwrap_or_default();
         ActiveBuses { inputs, outputs }
     }
     pub fn in_channels(&self) -> u32 {
@@ -295,5 +296,30 @@ mod tests {
         let n = HostFrame { id: 0, reply: None, notice: Some(Notice::ParamsChanged { inst: 1 }) };
         let back: HostFrame = serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
         assert_eq!(back.notice, Some(Notice::ParamsChanged { inst: 1 }));
+    }
+
+    fn info(inputs: Vec<BusInfo>, outputs: Vec<BusInfo>) -> PluginInfo {
+        PluginInfo { name: String::new(), vendor: String::new(), version: String::new(), kind: Kind::Other, class_id: String::new(), inputs, outputs, has_editor: false }
+    }
+
+    fn bus(channels: u32, main: bool) -> BusInfo {
+        BusInfo { name: String::new(), channels, main }
+    }
+
+    #[test]
+    fn active_buses_pick_main_and_sidechain() {
+        // an effect with a sidechain
+        let fx = info(vec![bus(2, true), bus(1, false)], vec![bus(2, true)]);
+        assert_eq!(ActiveBuses::new(&fx, false), ActiveBuses { inputs: vec![(0, 2)], outputs: vec![(0, 2)] });
+        let sc = ActiveBuses::new(&fx, true);
+        assert_eq!(sc.inputs, vec![(0, 2), (1, 1)]);
+        assert_eq!((sc.in_channels(), sc.out_channels()), (3, 2));
+        // an instrument with only a sidechain input and three output buses (Surge XT)
+        let synth = info(vec![bus(2, false)], vec![bus(2, true), bus(2, true), bus(2, true)]);
+        assert_eq!(ActiveBuses::new(&synth, false), ActiveBuses { inputs: vec![], outputs: vec![(0, 2)] });
+        assert_eq!(ActiveBuses::new(&synth, true).inputs, vec![(0, 2)]);
+        // no output flagged main
+        let odd = info(vec![], vec![bus(1, false), bus(2, false)]);
+        assert_eq!(ActiveBuses::new(&odd, false).outputs, vec![(0, 1)]);
     }
 }

@@ -65,6 +65,9 @@ pub trait Processor: Send {
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], transport: &Transport) -> bool;
     /// On the audio thread, after the last block.
     fn stop(&mut self) {}
+    /// On the audio thread, between blocks: hand queued parameter changes to the plugin without
+    /// processing audio (VST3 allows a zero-sample process call for this).
+    fn flush(&mut self) {}
 }
 
 /// State one instance shares between the main thread, the audio thread and plugin callbacks.
@@ -79,6 +82,9 @@ pub struct Shared {
     pub to_controller: Mutex<Vec<(u32, f64)>>,
     /// Test hook: the next process call never returns.
     pub hang: AtomicBool,
+    /// Set by the main thread to have the audio thread call `Processor::flush`.
+    flush: AtomicBool,
+    flushed: std::sync::atomic::AtomicU64,
     pub latency: AtomicU32,
     pub tail: AtomicU32,
 }
@@ -91,6 +97,8 @@ impl Shared {
             to_processor: Mutex::new(Vec::with_capacity(1024)),
             to_controller: Mutex::new(Vec::with_capacity(1024)),
             hang: AtomicBool::new(false),
+            flush: AtomicBool::new(false),
+            flushed: std::sync::atomic::AtomicU64::new(0),
             latency: AtomicU32::new(0),
             tail: AtomicU32::new(0),
         })
@@ -153,6 +161,8 @@ pub fn notify(n: Notice) {
 
 struct AudioThread {
     quit: std::os::windows::io::OwnedHandle,
+    /// The request event, to wake the thread for a flush.
+    req: std::os::windows::io::OwnedHandle,
     join: Option<std::thread::JoinHandle<Box<dyn Processor>>>,
 }
 
@@ -161,6 +171,7 @@ fn start_audio(mut proc: Box<dyn Processor>, shm: Arc<Shm>, req: String, done: S
     let done = win::open_event(&done).map_err(|e| format!("open done event: {e}"))?;
     let quit = win::anon_event().map_err(|e| e.to_string())?;
     let quit2 = win::duplicate(win::raw(&quit)).map_err(|e| e.to_string())?;
+    let req_main = win::duplicate(win::raw(&req)).map_err(|e| e.to_string())?;
     let join = std::thread::Builder::new()
         .name(format!("audio-{}", shared.inst))
         .spawn(move || {
@@ -174,6 +185,10 @@ fn start_audio(mut proc: Box<dyn Processor>, shm: Arc<Shm>, req: String, done: S
                 match win::wait_any(&handles, None) {
                     Some(0) => {}
                     _ => break,
+                }
+                if shared.flush.swap(false, Ordering::AcqRel) {
+                    proc.flush();
+                    shared.flushed.fetch_add(1, Ordering::Release);
                 }
                 let seq = h.req_seq.load(Ordering::Acquire);
                 if seq == last {
@@ -203,10 +218,22 @@ fn start_audio(mut proc: Box<dyn Processor>, shm: Arc<Shm>, req: String, done: S
             proc
         })
         .map_err(|e| e.to_string())?;
-    Ok(AudioThread { quit, join: Some(join) })
+    Ok(AudioThread { quit, req: req_main, join: Some(join) })
 }
 
 impl AudioThread {
+    /// Has the audio thread pass queued parameter changes to the plugin, so a state saved next
+    /// includes them. Waits up to 500 ms (the thread may be busy with a block).
+    fn flush(&self, shared: &Shared) {
+        let before = shared.flushed.load(Ordering::Acquire);
+        shared.flush.store(true, Ordering::Release);
+        win::set_event(win::raw(&self.req));
+        let end = Instant::now() + Duration::from_millis(500);
+        while shared.flushed.load(Ordering::Acquire) == before && Instant::now() < end {
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+
     /// Stops the thread. Err when it is stuck in the plugin (the thread is left behind).
     fn stop(mut self) -> HResult<()> {
         win::set_event(win::raw(&self.quit));
@@ -336,7 +363,13 @@ impl Host {
                 ok(Reply::Text { text })
             }
             Request::GetState { inst } => {
-                let s = self.inst(inst)?.backend.get_state()?;
+                let i = self.inst(inst)?;
+                if let Some(a) = &i.audio {
+                    if !i.shared.to_processor.lock().unwrap().is_empty() {
+                        a.flush(&i.shared);
+                    }
+                }
+                let s = i.backend.get_state()?;
                 Ok((Reply::State, s))
             }
             Request::SetState { inst } => {

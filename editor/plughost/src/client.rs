@@ -221,6 +221,10 @@ impl HostProcess {
     }
 
     fn call_on(conn: &mut Conn, req: &Request, bin: &[u8], timeout: Duration, what: &'static str) -> Result<(Reply, Vec<u8>)> {
+        // Opening or closing an editor creates or destroys a child of the app's window from the
+        // host's thread. Windows sends the parent a message for that and waits for it, so the
+        // calling thread keeps handling its window messages while it waits for these replies.
+        let pump = matches!(req, Request::OpenEditor { .. } | Request::CloseEditor { .. } | Request::Unload { .. } | Request::Shutdown);
         if !conn.alive.load(Ordering::Acquire) {
             return Err(Error::HostDied { exit_code: wait_exit_code(&conn.process) });
         }
@@ -233,7 +237,8 @@ impl HostProcess {
         let deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            match conn.replies.recv_timeout(left) {
+            let step = if pump { left.min(Duration::from_millis(1)) } else { left };
+            match conn.replies.recv_timeout(step) {
                 Ok((rid, rep, bin)) if rid == id => {
                     return match rep {
                         Reply::Error { message } => Err(Error::Plugin(message)),
@@ -241,6 +246,10 @@ impl HostProcess {
                     }
                 }
                 Ok(_) => continue, // a late reply to a call that timed out
+                Err(RecvTimeoutError::Timeout) if pump && Instant::now() < deadline => {
+                    win::pump_messages();
+                    continue;
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     let _ = conn.child.kill();
                     conn.alive.store(false, Ordering::Release);

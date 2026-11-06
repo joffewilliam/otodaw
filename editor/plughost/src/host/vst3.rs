@@ -657,6 +657,8 @@ pub struct Vst3Plugin {
     active: bool,
     view: Option<(ComPtr<IPlugView>, ComWrapper<PlugFrame>)>,
     units: HashMap<i32, String>,
+    /// A state was loaded and the controller hasn't been re-synced since (see `idle`).
+    resync_pending: bool,
 }
 
 fn kind_of(sub: &str, has_audio_in: bool, has_event_in: bool) -> Kind {
@@ -806,6 +808,7 @@ impl Vst3Plugin {
                 active: false,
                 view: None,
                 units,
+                resync_pending: false,
             })
         }
     }
@@ -921,6 +924,7 @@ impl Backend for Vst3Plugin {
                 }
             }
         }
+        self.resync_pending = true;
         Ok(())
     }
 
@@ -1036,6 +1040,22 @@ impl Backend for Vst3Plugin {
                 notify(Notice::LatencyChanged { inst: self.shared.inst, latency: l });
             }
             if flags & (kParamValuesChanged as i32 | kParamTitlesChanged as i32) != 0 {
+                // Some plugins (JUCE-based, like Surge XT) apply a loaded state in the audio
+                // thread, after the controller already read the old values in
+                // setComponentState. When they then report new values, hand the controller the
+                // component state again, once per load.
+                if self.resync_pending && flags & kParamValuesChanged as i32 != 0 {
+                    self.resync_pending = false;
+                    if let Some(c) = &self.controller {
+                        unsafe {
+                            let s = MemStream::with(&[]);
+                            if self.component.getState(s.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
+                                let s2 = MemStream::with(&s.bytes());
+                                c.setComponentState(s2.as_com_ref::<IBStream>().unwrap().as_ptr());
+                            }
+                        }
+                    }
+                }
                 notify(Notice::ParamsChanged { inst: self.shared.inst });
             }
             if flags & (kReloadComponent as i32 | kIoChanged as i32) != 0 {
@@ -1200,6 +1220,37 @@ impl Processor for Vst3Proc {
 
     fn stop(&mut self) {
         unsafe { self.processor.setProcessing(0) };
+    }
+
+    fn flush(&mut self) {
+        self.in_changes.clear();
+        self.out_changes.clear();
+        self.events.list().clear();
+        {
+            let mut q = self.shared.to_processor.lock().unwrap();
+            for &(id, v) in q.iter() {
+                self.in_changes.add(id, 0, v);
+            }
+            q.clear();
+        }
+        if self.in_changes.used.get() == 0 {
+            return;
+        }
+        let mut data = ProcessData {
+            processMode: self.mode,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            numSamples: 0,
+            numInputs: 0,
+            numOutputs: 0,
+            inputs: ptr::null_mut(),
+            outputs: ptr::null_mut(),
+            inputParameterChanges: self.in_changes.as_com_ref::<IParameterChanges>().unwrap().as_ptr(),
+            outputParameterChanges: self.out_changes.as_com_ref::<IParameterChanges>().unwrap().as_ptr(),
+            inputEvents: self.events.as_com_ref::<IEventList>().unwrap().as_ptr(),
+            outputEvents: ptr::null_mut(),
+            processContext: &mut self.context,
+        };
+        unsafe { self.processor.process(&mut data) };
     }
 
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], t: &Transport) -> bool {
