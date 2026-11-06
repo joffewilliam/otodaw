@@ -5,6 +5,7 @@
 //! it) and handles every control request, through a message-only window so requests are still
 //! handled while a plugin runs a modal loop (menus, dialogs).
 
+pub mod clap;
 pub mod internal;
 pub mod scan;
 pub mod vst3;
@@ -113,8 +114,13 @@ impl Shared {
 
     /// Audio thread: same, never blocks (drops and counts when the lock is busy).
     pub fn report_rt(&self, shm: &Shm, id: u32, offset: u32, value: f64) {
+        self.report_rt_kind(shm, id, shm::pc::VALUE, offset, value);
+    }
+
+    /// Audio thread: a value, gesture begin or gesture end (`shm::pc`), never blocks.
+    pub fn report_rt_kind(&self, shm: &Shm, id: u32, kind: u32, offset: u32, value: f64) {
         if let Ok(_g) = self.block.try_lock() {
-            shm.ring_push(ShmParamChange { id, kind: shm::pc::VALUE, offset, _pad: 0, value });
+            shm.ring_push(ShmParamChange { id, kind, offset, _pad: 0, value });
         } else {
             shm.header().ring_dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -307,7 +313,7 @@ impl Host {
                 let backend: Box<dyn Backend> = match format {
                     Format::Internal => internal::load(&path, shared.clone())?,
                     Format::Vst3 => Box::new(vst3::Vst3Plugin::load(&path, class_id.as_deref(), shared.clone())?),
-                    Format::Clap => return Err("CLAP hosting is not in this build yet".into()),
+                    Format::Clap => Box::new(clap::ClapPlugin::load(&path, class_id.as_deref(), shared.clone())?),
                 };
                 let info = backend.info();
                 self.instances.insert(inst, Instance { backend, shared, audio: None, format });
@@ -351,7 +357,14 @@ impl Host {
                 ok(Reply::Params { params })
             }
             Request::GetParam { inst, id } => {
-                let (value, text) = self.inst(inst)?.backend.get_param(id)?;
+                let i = self.inst(inst)?;
+                // CLAP plugins only see a value set while processing at the next block
+                if let Some(a) = &i.audio {
+                    if i.format == Format::Clap && !i.shared.to_processor.lock().unwrap().is_empty() {
+                        a.flush(&i.shared);
+                    }
+                }
+                let (value, text) = i.backend.get_param(id)?;
                 ok(Reply::Value { value, text })
             }
             Request::SetParam { inst, id, value } => {

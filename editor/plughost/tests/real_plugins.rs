@@ -1,8 +1,9 @@
-//! Real plugins on this PC: Surge XT (VST3) and sfizz (VST3). Ignored by default because they
-//! need the plugins installed; run with
+//! Real plugins on this PC: Surge XT (VST3 and CLAP) and sfizz (VST3). Ignored by default
+//! because they need the plugins installed; run with
 //! `cargo test -p music-plughost --test real_plugins -- --ignored --test-threads 1`.
-//! Paths come from `SURGE_VST3`, `SFIZZ_VST3` or the defaults below. WAVs and the editor
-//! screenshot go to `reports/plughost/` (git-ignored). Covers src/host/vst3.rs.
+//! Paths come from `SURGE_VST3`, `SURGE_CLAP`, `SFIZZ_VST3` or the defaults below. WAVs and the
+//! editor screenshots go to `reports/plughost/` (git-ignored). Covers src/host/vst3.rs and
+//! src/host/clap.rs.
 
 mod common;
 
@@ -15,6 +16,21 @@ const SR: f64 = 48000.0;
 
 fn surge_vst3() -> String {
     std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into())
+}
+
+fn surge_clap() -> String {
+    std::env::var("SURGE_CLAP").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.clap".into())
+}
+
+fn surge(format: Format) -> PluginRef {
+    match format {
+        Format::Vst3 => PluginRef::vst3(surge_vst3()),
+        _ => PluginRef::clap(surge_clap()),
+    }
+}
+
+fn tag(format: Format) -> &'static str {
+    format.as_str()
 }
 
 fn sfizz_vst3() -> String {
@@ -44,33 +60,30 @@ fn db(a: f64, b: f64) -> f64 {
     20.0 * (a / b).log10()
 }
 
-#[test]
-#[ignore = "needs Surge XT"]
-fn surge_vst3_note_renders_with_the_right_pitch() {
-    let mut p = launch(PluginRef::vst3(surge_vst3()), true);
+fn surge_note_renders_with_the_right_pitch(format: Format) {
+    let mut p = launch(surge(format), true);
     assert_eq!(p.info().name, "Surge XT");
     assert_eq!(p.info().kind, Kind::Instrument);
     assert_eq!(p.channels(), Some((0, 2)));
     let out = render_note(&mut p, SR, 256, 2.0, 69, 0.8, 1.5, &[]);
-    write_wav(&reports().join("surge_vst3_a4.wav"), &out, SR as u32);
+    write_wav(&reports().join(format!("surge_{}_a4.wav", tag(format))), &out, SR as u32);
     let r = rms(&out[0][..(1.5 * SR) as usize]);
     let f = pitch(&out[0][(0.2 * SR) as usize..], SR).expect("a pitch");
-    println!("surge vst3: rms {r:.4} peak {:.3} pitch {f:.2} Hz ({:+.2} cents)", peak(&out[0]), cents(f, 440.0));
+    println!("surge {}: rms {r:.4} peak {:.3} pitch {f:.2} Hz ({:+.2} cents)", tag(format), peak(&out[0]), cents(f, 440.0));
     assert!(r > 0.01, "not silent");
     assert!(cents(f, 440.0).abs() < 10.0);
     assert!(rms(&out[1][..(1.5 * SR) as usize]) > 0.01, "right channel");
 }
 
-#[test]
-#[ignore = "needs Surge XT"]
-fn surge_vst3_parameter_changes_the_sound() {
-    let mut p = launch(PluginRef::vst3(surge_vst3()), true);
+fn surge_parameter_changes_the_sound(format: Format) {
+    let mut p = launch(surge(format), true);
     let octave = param_id(&mut p, "A Osc 1 Octave");
     let (v0, t0) = p.get_param(octave).unwrap();
     // seven steps -3..+3: +1 octave
     p.set_param(octave, 4.0 / 6.0).unwrap();
     let (v1, t1) = p.get_param(octave).unwrap();
     println!("A Osc 1 Octave: {v0} {t0:?} -> {v1} {t1:?}");
+    assert_eq!(t1, "1");
     let out = render_note(&mut p, SR, 256, 1.0, 69, 0.8, 1.0, &[]);
     let f = pitch(&out[0][(0.2 * SR) as usize..], SR).unwrap();
     println!("pitch after +1 octave: {f:.2} Hz");
@@ -84,10 +97,8 @@ fn surge_vst3_parameter_changes_the_sound() {
     assert!(after < before * 0.01);
 }
 
-#[test]
-#[ignore = "needs Surge XT"]
-fn surge_vst3_state_restores_the_sound() {
-    let mut a = launch(PluginRef::vst3(surge_vst3()), true);
+fn surge_state_restores_the_sound(format: Format) {
+    let mut a = launch(surge(format), true);
     let octave = param_id(&mut a, "A Osc 1 Octave");
     let cutoff = param_id(&mut a, "A Filter 1 Cutoff");
     a.set_param(octave, 2.0 / 6.0).unwrap(); // -1 octave
@@ -95,7 +106,7 @@ fn surge_vst3_state_restores_the_sound() {
     let state = a.save_state().unwrap();
     let ra = render_note(&mut a, SR, 256, 1.0, 69, 0.8, 1.0, &[]);
 
-    let mut b = launch(PluginRef::vst3(surge_vst3()), true);
+    let mut b = launch(surge(format), true);
     let rb0 = render_note(&mut b, SR, 256, 1.0, 69, 0.8, 1.0, &[]);
     b.load_state(&state).unwrap();
     // Surge applies a loaded patch in its next process calls: run a few blocks before the note
@@ -105,8 +116,8 @@ fn surge_vst3_state_restores_the_sound() {
     let (fa, fb0, fb) = (pitch(&ra[0][w.clone()], SR).unwrap(), pitch(&rb0[0][w.clone()], SR).unwrap(), pitch(&rb[0][w.clone()], SR).unwrap());
     let (la, lb0, lb) = (rms(&ra[0][w.clone()]), rms(&rb0[0][w.clone()]), rms(&rb[0][w.clone()]));
     println!("state {} bytes; saved {fa:.2} Hz {la:.4}, fresh {fb0:.2} Hz {lb0:.4}, restored {fb:.2} Hz {lb:.4}", state.len());
-    // Surge applies the patch in the audio thread, then reports new values; the host re-syncs
-    // the controller (vst3.rs idle)
+    // Surge applies the patch in the audio thread, then reports new values; for VST3 the host
+    // re-syncs the controller (vst3.rs idle)
     let t = Instant::now();
     while b.get_param(octave).unwrap().1 != "-1" && t.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
@@ -120,9 +131,47 @@ fn surge_vst3_state_restores_the_sound() {
     assert!(cents(fb0, 440.0).abs() < 10.0, "a fresh instance sounds different");
     assert!(cents(fb, fa).abs() < 2.0);
     assert!(db(lb, la).abs() < 0.5, "level {:.2} dB off", db(lb, la));
-    write_wav(&reports().join("surge_vst3_state_saved.wav"), &ra, SR as u32);
-    write_wav(&reports().join("surge_vst3_state_restored.wav"), &rb, SR as u32);
+    write_wav(&reports().join(format!("surge_{}_state_saved.wav", tag(format))), &ra, SR as u32);
+    write_wav(&reports().join(format!("surge_{}_state_restored.wav", tag(format))), &rb, SR as u32);
 }
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_vst3_note_renders_with_the_right_pitch() {
+    surge_note_renders_with_the_right_pitch(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_clap_note_renders_with_the_right_pitch() {
+    surge_note_renders_with_the_right_pitch(Format::Clap);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_vst3_parameter_changes_the_sound() {
+    surge_parameter_changes_the_sound(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_clap_parameter_changes_the_sound() {
+    surge_parameter_changes_the_sound(Format::Clap);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_vst3_state_restores_the_sound() {
+    surge_state_restores_the_sound(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_clap_state_restores_the_sound() {
+    surge_state_restores_the_sound(Format::Clap);
+}
+
+
 
 /// sfizz with a test SFZ (built-in saw, transposed up an octave) spliced into its state.
 fn sfizz_with(sfz_text: &str, name: &str) -> (Plugin, Vec<u8>) {
@@ -247,6 +296,25 @@ mod window {
         unsafe { GetForegroundWindow() }
     }
 
+    pub fn pid_of(hwnd: HWND) -> u32 {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        pid
+    }
+
+    /// Class, title and process of a window, for failure messages.
+    pub fn describe(hwnd: HWND) -> String {
+        unsafe {
+            let mut class = [0u16; 128];
+            let mut title = [0u16; 128];
+            let n = GetClassNameW(hwnd, class.as_mut_ptr(), 128) as usize;
+            let t = GetWindowTextW(hwnd, title.as_mut_ptr(), 128) as usize;
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            format!("{hwnd:?} class {:?} title {:?} pid {pid}", String::from_utf16_lossy(&class[..n]), String::from_utf16_lossy(&title[..t]))
+        }
+    }
+
     pub fn rect(hwnd: HWND) -> RECT {
         let mut r: RECT = unsafe { std::mem::zeroed() };
         unsafe { GetWindowRect(hwnd, &mut r) };
@@ -296,10 +364,8 @@ mod window {
     }
 }
 
-#[test]
-#[ignore = "needs Surge XT and the left monitor"]
-fn surge_vst3_editor_opens_in_an_app_window_without_focus() {
-    let mut p = launch(PluginRef::vst3(surge_vst3()), false);
+fn surge_editor_opens_in_an_app_window_without_focus(format: Format) {
+    let mut p = launch(surge(format), false);
     let fg = window::foreground();
     let parent = window::create(-3840 + 80, 80, 400, 300);
     let t = Instant::now();
@@ -318,7 +384,7 @@ fn surge_vst3_editor_opens_in_an_app_window_without_focus() {
         c.swap(0, 2);
         c[3] = 255;
     }
-    let path = reports().join("surge_vst3_editor.png");
+    let path = reports().join(format!("surge_{}_editor.png", tag(format)));
     {
         let f = std::fs::File::create(&path).unwrap();
         let mut e = png::Encoder::new(std::io::BufWriter::new(f), cw, ch);
@@ -333,7 +399,16 @@ fn surge_vst3_editor_opens_in_an_app_window_without_focus() {
     }
     println!("screenshot {cw} x {ch}, {} distinct colors, {}", colors.len(), path.display());
     assert!(colors.len() > 20);
-    assert_eq!(window::foreground(), fg, "focus stayed where it was");
+    // the user may switch windows meanwhile: what matters is that neither process took focus
+    let now = window::foreground();
+    let owner = window::pid_of(now);
+    assert!(
+        owner != std::process::id() && owner != p.host().pid(),
+        "focus moved from {} to {} (our parent {parent:?}, host pid {})",
+        window::describe(fg),
+        window::describe(now),
+        p.host().pid()
+    );
     p.close_editor().unwrap();
     window::pump_for(200);
     assert_eq!(window::child_count(parent), 0, "the editor window is gone");
@@ -342,6 +417,18 @@ fn surge_vst3_editor_opens_in_an_app_window_without_focus() {
     let mut l = vec![0f32; 256];
     let mut r = vec![0f32; 256];
     assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[], &Transport::default(), Deadline::Within(Duration::from_millis(100))), Status::Ok);
+}
+
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn surge_vst3_editor_opens_in_an_app_window_without_focus() {
+    surge_editor_opens_in_an_app_window_without_focus(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn surge_clap_editor_opens_in_an_app_window_without_focus() {
+    surge_editor_opens_in_an_app_window_without_focus(Format::Clap);
 }
 
 // ------------------------------------------------------------------ latency and CPU
@@ -457,6 +544,7 @@ fn latency_and_cpu_at_96k_256() {
     let mut rows = Vec::new();
     rows.push(bench("internal sine", PluginRef::internal("sine"), 4000, mhz));
     rows.push(bench("Surge XT VST3", PluginRef::vst3(surge_vst3()), 4000, mhz));
+    rows.push(bench("Surge XT CLAP", PluginRef::clap(surge_clap()), 4000, mhz));
     rows.push(bench("sfizz VST3", PluginRef::vst3(sfizz_vst3()), 4000, mhz));
     let mut report = format!("96 kHz, 256-sample blocks (2667 us budget), 4000 blocks each paced at the block rate, client thread at MMCSS Pro Audio; CPU from cycle counters at {mhz:.0} cycles/us\n");
     for b in &rows {
