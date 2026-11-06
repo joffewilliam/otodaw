@@ -5,19 +5,21 @@
 //! The mixer itself runs wherever the sound goes: the device callback in the app, or a paced
 //! thread writing a buffer in the offline check. `Engine::start` returns it as a `MixerPort`.
 
+use crate::changelog::{split, ChangeLog, Marks};
+use crate::live::{chain, diff, lock_owner, parse_change_row, parse_log_line, pid_alive, read_history, ChangeRow, Debounce, ReadLock, SongDoc, Tail};
 use crate::master;
 use crate::mixer::{live_gain, BarGrid, FileSet, Garbage, Gains, Mixer, Msg, Output, Shared};
 use crate::settings::Settings;
 use crate::song::Song;
 use crate::wav::WavFile;
-use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender};
+use crossbeam_channel::{bounded, select, unbounded, Receiver, Sender};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const SR: u32 = 48000;
 const CEILING_DBTP: f32 = -1.0;
@@ -68,7 +70,16 @@ pub struct Engine {
     pub song: Arc<Mutex<Option<Song>>>,
     /// The last few sets handed to the mixer, oldest first.
     pub loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
+    /// The change log and the marks on the timeline.
+    pub live: Arc<Mutex<Live>>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// The change log with the song it was last matched to, for the UI.
+pub struct Live {
+    pub log: ChangeLog,
+    pub doc: SongDoc,
+    pub song_version: u64,
 }
 
 impl Engine {
@@ -83,6 +94,8 @@ impl Engine {
         let view = Arc::new(Mutex::new(View::default()));
         let song = Arc::new(Mutex::new(None));
         let loaded = Arc::new(Mutex::new(Vec::new()));
+        let live = Arc::new(Mutex::new(Live { log: ChangeLog::new(), doc: SongDoc::default(), song_version: 0 }));
+        let (wtx, wrx) = unbounded::<PathBuf>();
         let log = settings.reports.join("editor").join("worker.log");
         let worker = crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?;
         let mut ctl = Control {
@@ -96,8 +109,24 @@ impl Engine {
             garbage: grx,
             t0: Instant::now(),
             path: None,
-            stamp: None,
+            stamps: [None, None, None],
             version: 0,
+            text: None,
+            doc: None,
+            live: live.clone(),
+            watcher: None,
+            wake_tx: wtx,
+            wake: wrx,
+            debounce: Debounce::default(),
+            log_debounce: Debounce::default(),
+            held: vec![],
+            writer: None,
+            busy_since: None,
+            retry_at: None,
+            last_look: Instant::now(),
+            log_tail: Tail::default(),
+            changes_tail: Tail::default(),
+            switched_to: 0,
             asked: 0,
             sets: VecDeque::new(),
             next_set: 1,
@@ -109,7 +138,7 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
     }
 
     pub fn open(&self, path: &Path) {
@@ -145,9 +174,32 @@ struct Control {
     garbage: Receiver<Garbage>,
     t0: Instant,
     path: Option<PathBuf>,
-    stamp: Option<(SystemTime, u64)>,
+    /// Size and time of the song file, commands.log and changes.jsonl as last read.
+    stamps: [Option<(SystemTime, u64)>; 3],
     /// Version of the song file as last read, and the newest version a render was asked for.
     version: u64,
+    /// The song file as last read.
+    text: Option<String>,
+    doc: Option<SongDoc>,
+    live: Arc<Mutex<Live>>,
+    watcher: Option<notify::RecommendedWatcher>,
+    wake_tx: Sender<PathBuf>,
+    /// Files that changed, from the watcher.
+    wake: Receiver<PathBuf>,
+    debounce: Debounce,
+    /// The log lines follow on their own, without waiting for a batch to end.
+    log_debounce: Debounce,
+    /// Changes-log rows shown before the song update that holds them.
+    held: Vec<ChangeRow>,
+    /// The process that held the song lock last (a daw.py run).
+    writer: Option<u32>,
+    busy_since: Option<Instant>,
+    retry_at: Option<Instant>,
+    last_look: Instant,
+    log_tail: Tail,
+    changes_tail: Tail,
+    /// Song version of the audio the player plays.
+    switched_to: u64,
     asked: u64,
     /// The last few sets handed to the mixer (it may still play or switch to them).
     sets: VecDeque<Arc<FileSet>>,
@@ -155,6 +207,35 @@ struct Control {
     master_db: Option<f32>,
     open_waiting: bool,
     loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
+}
+
+/// The files of one song the editor watches.
+struct SongFiles {
+    song: PathBuf,
+    lock: PathBuf,
+    folder: PathBuf,
+    history: PathBuf,
+    reports: PathBuf,
+    log: PathBuf,
+    changes: PathBuf,
+}
+
+impl SongFiles {
+    fn of(song: &Path, settings: &Settings) -> Option<SongFiles> {
+        let file = song.file_name()?.to_string_lossy().to_string();
+        let name = file.strip_suffix(".song.toml").unwrap_or(&file).to_string();
+        let folder = song.parent()?.to_path_buf();
+        let reports = settings.reports.join(&name);
+        Some(SongFiles {
+            song: song.to_path_buf(),
+            lock: PathBuf::from(format!("{}.lock", song.display())),
+            history: folder.join(".history").join(&name),
+            folder,
+            log: reports.join("commands.log"),
+            changes: reports.join("changes.jsonl"),
+            reports,
+        })
+    }
 }
 
 fn stamp_of(p: &Path) -> Option<(SystemTime, u64)> {
@@ -184,14 +265,118 @@ impl Control {
                     Cmd::Quit => return,
                 }
             }
-            match self.worker.events.recv_timeout(std::time::Duration::from_millis(100)) {
-                Ok(ev) => self.on_event(ev),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => self.restart_worker(),
+            let wait = self.next_wait();
+            let events = self.worker.events.clone();
+            let wake = self.wake.clone();
+            select! {
+                recv(events) -> ev => match ev {
+                    Ok(ev) => self.on_event(ev),
+                    Err(_) => self.restart_worker(),
+                },
+                recv(wake) -> p => if let Ok(p) = p { self.on_file(p) },
+                default(wait) => {}
             }
-            self.check_song();
+            while let Ok(p) = self.wake.try_recv() {
+                self.on_file(p);
+            }
+            self.look();
+            self.check_switch();
             while self.garbage.try_recv().is_ok() {}
             self.prefetch();
+        }
+    }
+
+    /// How long the loop may sleep: until the update is due, and short enough to see the
+    /// player switch (the stripes go then) and to prefetch.
+    fn next_wait(&self) -> Duration {
+        let mut wait = Duration::from_millis(25);
+        let now = Instant::now();
+        for t in [self.debounce.due_at(self.writer_running()), self.log_debounce.due_at(false), self.retry_at].into_iter().flatten() {
+            wait = wait.min(t.saturating_duration_since(now));
+        }
+        wait
+    }
+
+    fn writer_running(&self) -> bool {
+        self.writer.map(pid_alive).unwrap_or(false)
+    }
+
+    fn files(&self) -> Option<SongFiles> {
+        SongFiles::of(self.path.as_ref()?, &self.settings)
+    }
+
+    /// A file changed (from the watcher).
+    fn on_file(&mut self, p: PathBuf) {
+        let Some(f) = self.files() else { return };
+        if p == f.lock {
+            if let Some(pid) = lock_owner(&f.song) {
+                if pid != std::process::id() && self.writer != Some(pid) {
+                    self.writer = Some(pid);
+                    self.note(format!("commands from process {pid}"));
+                }
+            }
+            return;
+        }
+        let in_history = p.parent() == Some(f.history.as_path());
+        if p == f.song || p == f.log || p == f.changes || in_history {
+            self.debounce.poke(Instant::now());
+        }
+        if p == f.log || p == f.changes {
+            self.log_debounce.poke(Instant::now());
+        }
+    }
+
+    /// New log lines while the song update waits for a batch to end: show them now, with the
+    /// tracks from the changes log; the song update adds what each one changed exactly.
+    fn log_update(&mut self) {
+        let Some(f) = self.files() else { return };
+        let rows: Vec<ChangeRow> = self.changes_tail.read(&f.changes).iter().filter_map(|l| parse_change_row(l)).collect();
+        let lines: Vec<_> = self.log_tail.read(&f.log).iter().filter_map(|l| parse_log_line(l)).collect();
+        if rows.is_empty() && lines.is_empty() {
+            return;
+        }
+        self.held.extend(rows.iter().filter(|r| matches!(r, ChangeRow::Change { .. })).cloned());
+        let n = lines.len();
+        let mut live = self.live.lock().unwrap();
+        live.log.add_changes(rows.into_iter().map(|r| (r, None)).collect());
+        live.log.add_lines(lines);
+        drop(live);
+        if n > 0 {
+            self.note(format!("log +{n} lines"));
+        }
+    }
+
+    /// Update when the debounce says so. Once a second, compare the files' size and time in
+    /// case the watcher missed something (a folder it could not watch).
+    fn look(&mut self) {
+        let now = Instant::now();
+        if self.path.is_some() && now.duration_since(self.last_look) >= Duration::from_secs(1) {
+            self.last_look = now;
+            if let Some(f) = self.files() {
+                let st = [stamp_of(&f.song), stamp_of(&f.log), stamp_of(&f.changes)];
+                if st != self.stamps && !self.debounce.waiting() && self.retry_at.is_none() {
+                    self.debounce.poke(now);
+                }
+            }
+        }
+        let retry = self.retry_at.map(|t| now >= t).unwrap_or(false);
+        if retry || self.debounce.take(now, self.writer_running()) {
+            self.update();
+            self.log_debounce = Debounce::default(); // the update read the logs too
+        } else if self.log_debounce.take(now, false) {
+            self.log_update();
+        }
+    }
+
+    /// The player switched to newer audio: the clips whose change it has stop waiting.
+    fn check_switch(&mut self) {
+        let v = self.shared.set_version.load(Ordering::Relaxed);
+        if v > self.switched_to {
+            self.switched_to = v;
+            let n = self.live.lock().unwrap().log.switched(v);
+            if n > 0 {
+                self.note(format!("switched to v{v}: {n} clips have new audio"));
+            }
         }
     }
 
@@ -221,9 +406,13 @@ impl Control {
     }
 
     fn open(&mut self, p: PathBuf) {
-        let song = match Song::load(&p) {
-            Ok(s) => s,
-            Err(e) => return self.error(e),
+        let text = match std::fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(e) => return self.error(format!("{}: {e}", p.display())),
+        };
+        let (song, doc) = match (Song::parse(&text), SongDoc::parse(&text)) {
+            (Ok(s), Ok(d)) => (s, d),
+            (Err(e), _) | (_, Err(e)) => return self.error(format!("{}: {e}", p.display())),
         };
         let _ = self.player.send(Msg::Stop);
         std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
@@ -232,8 +421,8 @@ impl Control {
         let _ = self.player.send(Msg::Loop(0, song.grid(SR).end()));
         self.sets.clear();
         self.master_db = None;
-        self.stamp = stamp_of(&p);
         self.version += 1;
+        self.switched_to = self.shared.set_version.load(Ordering::Relaxed);
         {
             let mut v = self.view.lock().unwrap();
             v.song_name = song.song.name.clone();
@@ -245,40 +434,190 @@ impl Control {
         }
         *self.song.lock().unwrap() = Some(song);
         self.path = Some(p.clone());
+        self.text = Some(text);
+        self.debounce = Debounce::default();
+        self.log_debounce = Debounce::default();
+        self.held.clear();
+        self.retry_at = None;
+        self.busy_since = None;
+        self.watch();
+        self.start_log(doc.clone());
+        self.doc = Some(doc);
         self.note(format!("open {}", p.display()));
         self.send_open(&p);
         self.ask_render();
     }
 
+    /// Watch the song folder (the song, its lock and its history folder, which may not be there
+    /// yet) and the song's reports folder (commands.log, changes.jsonl).
+    fn watch(&mut self) {
+        use notify::{RecursiveMode, Watcher};
+        self.watcher = None;
+        let Some(f) = self.files() else { return };
+        let _ = std::fs::create_dir_all(&f.reports);
+        let tx = self.wake_tx.clone();
+        let w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res {
+                for p in ev.paths {
+                    let _ = tx.send(p);
+                }
+            }
+        });
+        let mut w = match w {
+            Ok(w) => w,
+            Err(e) => return self.note(format!("no file watching ({e}); looking once a second")),
+        };
+        for (dir, mode) in [(&f.folder, RecursiveMode::Recursive), (&f.reports, RecursiveMode::NonRecursive)] {
+            if let Err(e) = w.watch(dir, mode) {
+                self.note(format!("not watching {} ({e}); looking once a second", dir.display()));
+            }
+        }
+        self.watcher = Some(w);
+    }
+
+    /// A new change log for the song: the last lines of the command log, matched to the
+    /// changes log, so clicking an older line shows the tracks it changed.
+    fn start_log(&mut self, doc: SongDoc) {
+        let Some(f) = self.files() else { return };
+        let (lt, lines) = Tail::from_end(&f.log, 300);
+        let (ct, rows) = Tail::from_end(&f.changes, 2000);
+        self.log_tail = lt;
+        self.changes_tail = ct;
+        self.stamps = [stamp_of(&f.song), stamp_of(&f.log), stamp_of(&f.changes)];
+        let lines: Vec<_> = lines.iter().filter_map(|l| parse_log_line(l)).collect();
+        // only the changes whose lines are shown
+        let mut rows: Vec<ChangeRow> =
+            rows.iter().filter_map(|r| parse_change_row(r)).filter(|r| matches!(r, ChangeRow::Change { .. })).collect();
+        let shown = lines.iter().filter(|l| l.result == "ok").count();
+        if rows.len() > shown {
+            rows.drain(..rows.len() - shown);
+        }
+        let mut live = self.live.lock().unwrap();
+        live.log.reset();
+        live.log.add_changes(rows.into_iter().map(|r| (r, None)).collect());
+        live.log.add_lines(lines);
+        live.doc = doc;
+        live.song_version = self.version;
+    }
+
     fn ask_render(&mut self) {
         self.asked = self.version;
         self.view.lock().unwrap().rendering = true;
-        if let Err(e) = self.worker.send(json!({"op": "render", "version": self.version})) {
+        // the text as read, so the render is exactly this version of the song
+        let mut req = json!({"op": "render", "version": self.version});
+        if let Some(t) = &self.text {
+            req["text"] = json!(t);
+        }
+        if let Err(e) = self.worker.send(req) {
             self.error(e);
         }
         self.note(format!("render asked v{}", self.version));
     }
 
-    fn check_song(&mut self) {
-        let Some(p) = self.path.clone() else { return };
-        let st = stamp_of(&p);
-        if st.is_none() || st == self.stamp {
-            return;
+    /// Read the song, its history and the logs under the song lock (so between two commands),
+    /// then show what changed and ask for new audio.
+    fn update(&mut self) {
+        let Some(f) = self.files() else { return };
+        let now = Instant::now();
+        let lock = ReadLock::try_take(&f.song);
+        if lock.is_none() {
+            // a command is running; after 2 s read anyway (a long command holds the lock)
+            let since = *self.busy_since.get_or_insert(now);
+            if now.duration_since(since) < Duration::from_secs(2) {
+                self.retry_at = Some(now + Duration::from_millis(20));
+                return;
+            }
         }
-        let song = match Song::load(&p) {
-            Ok(s) => s,
-            Err(_) => return, // being written; read it on the next look
-        };
-        self.stamp = st;
-        self.version += 1;
-        self.note(format!("song changed v{}", self.version));
-        let _ = self.player.send(Msg::Grid(song.grid(SR)));
-        for s in &self.sets {
-            let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song) });
+        self.busy_since = None;
+        self.retry_at = None;
+        let text = std::fs::read_to_string(&f.song).ok();
+        let rows: Vec<ChangeRow> = self.changes_tail.read(&f.changes).iter().filter_map(|l| parse_change_row(l)).collect();
+        let lines: Vec<_> = self.log_tail.read(&f.log).iter().filter_map(|l| parse_log_line(l)).collect();
+        let changed = text.is_some() && text != self.text;
+        // the changes since the song was last read: those shown already, then the new ones
+        let held = std::mem::take(&mut self.held);
+        let k = held.len() + rows.iter().filter(|r| matches!(r, ChangeRow::Change { .. })).count();
+        let history = if changed && k > 0 { read_history(&f.history, k) } else { vec![] };
+        self.stamps = [stamp_of(&f.song), stamp_of(&f.log), stamp_of(&f.changes)];
+        drop(lock);
+        let read_ms = now.elapsed().as_secs_f64() * 1000.0;
+
+        let mut per_marks: Vec<Option<Marks>> = vec![None; rows.len()];
+        let mut held_marks: Vec<(u64, Marks)> = vec![];
+        if changed {
+            let text = text.unwrap();
+            let (song, doc) = match (Song::parse(&text), SongDoc::parse(&text)) {
+                (Ok(s), Ok(d)) => (s, d),
+                (Err(e), _) | (_, Err(e)) => {
+                    // changed outside the commands and does not read: keep the last good song
+                    return self.error(format!("{}: {e}", f.song.display()));
+                }
+            };
+            let whole = diff(self.doc.as_ref(), &doc);
+            let whole_marks = Marks::from_touch(&whole, &doc);
+            let changes: Vec<(String, Vec<String>)> = held
+                .iter()
+                .chain(rows.iter())
+                .filter_map(|r| match r {
+                    ChangeRow::Change { who, touched, .. } => Some((who.clone(), touched.clone())),
+                    _ => None,
+                })
+                .collect();
+            let texts = self.text.as_deref().and_then(|before| chain(before, &history, &text, k));
+            let parts = split(texts.as_deref(), &changes, &whole_marks, &doc);
+            let per: Vec<(String, Marks)> = changes.iter().map(|(w, _)| w.clone()).zip(parts.iter().cloned()).collect();
+            let mut it = parts.into_iter();
+            for r in &held {
+                if let (ChangeRow::Change { n, .. }, Some(m)) = (r, it.next()) {
+                    held_marks.push((*n, m));
+                }
+            }
+            for (i, r) in rows.iter().enumerate() {
+                if matches!(r, ChangeRow::Change { .. }) {
+                    per_marks[i] = it.next();
+                }
+            }
+            self.version += 1;
+            let _ = self.player.send(Msg::Grid(song.grid(SR)));
+            for s in &self.sets {
+                let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song) });
+            }
+            self.view.lock().unwrap().song_version = self.version;
+            *self.song.lock().unwrap() = Some(song);
+            {
+                let mut live = self.live.lock().unwrap();
+                live.log.song_changed(self.version, self.doc.as_ref(), &doc, &whole, &per, Instant::now());
+                live.doc = doc.clone();
+                live.song_version = self.version;
+            }
+            self.note(format!(
+                "song changed v{}: {k} commands, {} log lines, {} clips wait, {} clips outlined, split {} ({read_ms:.1} ms reading)",
+                self.version,
+                lines.len(),
+                whole.audio.len(),
+                whole.clips.len(),
+                if texts.is_some() { "by command" } else { "by track" }
+            ));
+            self.doc = Some(doc);
+            self.text = Some(text);
+            self.ask_render();
         }
-        self.view.lock().unwrap().song_version = self.version;
-        *self.song.lock().unwrap() = Some(song);
-        self.ask_render();
+        if !held_marks.is_empty() {
+            let mut live = self.live.lock().unwrap();
+            for (row, m) in held_marks {
+                live.log.set_marks(row, m);
+            }
+        }
+        if !rows.is_empty() || !lines.is_empty() {
+            let n = lines.len();
+            let mut live = self.live.lock().unwrap();
+            live.log.add_changes(rows.into_iter().zip(per_marks).collect());
+            live.log.add_lines(lines);
+            drop(live);
+            if n > 0 {
+                self.note(format!("log +{n} lines"));
+            }
+        }
     }
 
     fn on_event(&mut self, ev: Value) {

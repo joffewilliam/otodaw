@@ -73,6 +73,7 @@ impl Marks {
 
 /// A change from the changes log not yet matched to its line in the command log.
 struct Pending {
+    row: u64,
     who: String,
     command: String,
     marks: Marks,
@@ -85,6 +86,8 @@ pub struct ChangeLog {
     pending: VecDeque<Pending>,
     /// Entries that changed nothing yet (their change may come later when reading without the lock).
     unmatched: VecDeque<u64>,
+    /// changes-log row number -> entry number
+    rows: HashMap<u64, u64>,
     next_n: u64,
     outline_tracks: BTreeMap<String, String>,
     outline_sections: BTreeMap<String, String>,
@@ -111,7 +114,7 @@ impl ChangeLog {
                         self.turn_over = true;
                     }
                 }
-                ChangeRow::Change { who, command, touched, .. } => {
+                ChangeRow::Change { n: row, who, command, touched } => {
                     let marks = marks.unwrap_or_else(|| Marks::from_touched(&touched));
                     // its log line may already be here
                     let hit = self.unmatched.iter().position(|n| {
@@ -123,8 +126,9 @@ impl ChangeLog {
                             e.changed = true;
                         }
                         self.marks.insert(n, marks);
+                        self.rows.insert(row, n);
                     } else {
-                        self.pending.push_back(Pending { who, command, marks });
+                        self.pending.push_back(Pending { row, who, command, marks });
                         while self.pending.len() > KEEP {
                             self.pending.pop_front();
                         }
@@ -148,6 +152,7 @@ impl ChangeLog {
                 if let Some(i) = self.pending.iter().position(|p| p.who == l.who && p.command == l.command) {
                     let p = self.pending.remove(i).unwrap();
                     self.marks.insert(n, p.marks);
+                    self.rows.insert(p.row, n);
                     changed = true;
                 } else {
                     self.unmatched.push_back(n);
@@ -215,15 +220,29 @@ impl ChangeLog {
         n
     }
 
+    /// The exact change of changes-log row `row`, once the song update that holds it is read
+    /// (its log line may be shown already, with the tracks from the changes log).
+    pub fn set_marks(&mut self, row: u64, marks: Marks) {
+        if let Some(n) = self.rows.get(&row) {
+            if self.entries.iter().any(|e| e.n == *n) {
+                self.marks.insert(*n, marks);
+                self.version += 1;
+            }
+        } else if let Some(p) = self.pending.iter_mut().find(|p| p.row == row) {
+            p.marks = marks;
+        }
+    }
+
     pub fn waiting_count(&self) -> usize {
         self.waiting.len()
     }
 
-    /// Forget everything (another song opened).
+    /// Forget everything (another song opened). Entry numbers go on, so the UI sees the change.
     pub fn reset(&mut self) {
-        let v = self.version;
+        let (v, n) = (self.version, self.next_n);
         *self = ChangeLog::new();
         self.version = v + 1;
+        self.next_n = n;
     }
 
     /// What the timeline draws for the song `doc`: outlines by who, and the waiting clips.
@@ -309,6 +328,18 @@ mod tests {
         log.add_changes(vec![(change(2, "user", "clip remove zap 3", &["track:zap"]), None)]);
         assert!(log.entries.back().unwrap().changed);
         assert_eq!(log.entry_json(4, &new)["tracks"], json!(["zap"]));
+        // the exact change comes with the song update, after the line was shown
+        let mut exact = Marks::from_touched(&["track:zap".to_string()]);
+        exact.removed.push(ClipSpan { track: "zap".into(), a: 3.0, b: 4.0 });
+        log.set_marks(2, exact);
+        assert_eq!(log.entry_json(4, &new)["removed"][0]["a"], json!(3.0));
+        // and for a change whose line is not here yet
+        log.add_changes(vec![(change(3, "claude", "track set zap vol=-2", &["track:zap"]), None)]);
+        let mut m = Marks::default();
+        m.sections.insert("a".into());
+        log.set_marks(3, m);
+        log.add_lines(vec![line("claude", "ok", "track set zap vol=-2")]);
+        assert_eq!(log.entry_json(5, &new)["sections"], json!(["a"]));
     }
 
     #[test]
