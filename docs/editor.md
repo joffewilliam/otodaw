@@ -492,14 +492,19 @@ under them. Code: `editor/src/pianoroll/` (`model.ts` the logic, `view.ts` the p
 `editor/tests/pianoroll.test.ts`; the note model's are in `editor/model` (`src/roll.rs`,
 `tests/commands.rs`).
 
-**Opening a clip.** `openPianoRoll(ref)` (exported from `src/pianoroll/view.ts`, and
-`window.openPianoRoll`) shows a clip. `ref` is the clip's index in the song's clips, or
-`{ track, bar, beat }` (where it starts; `beat` 1 by default). The playlist calls it on
-double-click. The clip list in the panel's toolbar opens any note clip too. The panel follows the
-clip through edits; it closes when the clip is gone.
+**Opening a clip.** `openPianoRoll(track, clip)` (exported from `src/pianoroll/view.ts`, and
+`window.openPianoRoll`) shows a clip and opens the panel when it is closed. `clip` is the clip's
+index in the song's clips, as in `roll ... clip=`. When the piano roll doesn't have that song
+version yet (the playlist just made the clip), it opens the clip when the version arrives.
+`openPianoRoll(ref)` also works, with `ref` the clip's index or `{ track, bar, beat }` (where it
+starts; `beat` 1 by default). The playlist calls it on double-click. The clip list in the panel's
+toolbar opens any note clip too. The panel follows the clip through edits; it closes when the clip
+is gone. The panel mounts through `mountPanel("piano", ...)` and runs its loop (it reads `state`
+every frame) only while `onPanelShown` says it is on screen.
 
-**Every edit is one `roll` command.** A gesture sends one line through `edit` on mouse-up, so it
-is one undo step (Ctrl+Z). While dragging, the notes on screen are a preview; they stay until the
+**Every edit is one `roll` command.** A gesture sends one line through `edit` (the in-process song
+commands, part 8) on mouse-up, so it is one undo step (Ctrl+Z) and one `user` entry in the change
+log. While dragging, the notes on screen are a preview; they stay until the
 song shows the change, or go back with an error message if the command fails. Notes are numbered
 as `roll` lists them, so the line names notes by number.
 
@@ -552,10 +557,14 @@ under the pointer to its height (only the selected notes, when some are selected
 model's audition seam (the Python bridge until the Rust engine has one), and sends it with its
 root note. The page pitches it the way a note clip plays it (resampled from the root), so after
 the first build a key plays at once. The sample builds again when its definition or source file
-changes.
+changes. Every sample plays with its peak at -27 dBFS at full velocity (`AUDITION_PEAK_DB`), so
+keys sound about as loud for any sample, and a key with the fade of the key before it stays under
+-20 dBFS.
 
-**Not done:** pan and fine-pitch lanes (notes have no pan or pitch bend yet), the scale-aware
-arpeggio, and pattern hits (the piano roll is for note clips).
+**Not done:** pan and fine-pitch lanes. Note text has no pan or fine-pitch marks yet; they need
+new marks in `roll.rs`, both renderers (Python `play_notes`, and the note player reading the
+engine's note expressions) and two lanes. Also not done: the scale-aware arpeggio, and pattern
+hits (the piano roll is for note clips).
 
 ### The mixer view
 

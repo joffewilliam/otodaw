@@ -3,8 +3,10 @@
 // line sent on mouse-up through `edit` (one undo step); while dragging, the notes on screen are a
 // preview. The logic is in model.ts.
 //
-// openPianoRoll(ref) shows a clip: the playlist calls it on double-click.
+// openPianoRoll(track, clip) shows a clip and opens the panel: the playlist calls it on
+// double-click.
 import { invoke } from "@tauri-apps/api/core";
+import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
 import { altUsedByMouse, showError } from "../shell";
 import { forgetSamples, playNote, prepare } from "./audition";
 import {
@@ -31,9 +33,9 @@ type Tool = (typeof TOOLS)[number];
 const TOOL_KEYS: Record<string, Tool> = { p: "Draw", e: "Select", d: "Delete", c: "Slice", t: "Mute", s: "Slide" };
 
 // ------------------------------------------------------------------ DOM
-const body = document.querySelector('[data-panel="piano"] .pbody') as HTMLElement;
+const body = document.createElement("div");
+body.className = "pr";
 body.innerHTML = `
-<div class="pr">
   <div class="prbar">
     <select class="prclip" title="Clip"></select>
     <span class="prtools">${TOOLS.map((t) => `<button data-tool="${t}" title="${t} (${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()})">${t}</button>`).join("")}</span>
@@ -47,8 +49,8 @@ body.innerHTML = `
     <button class="prghost" title="Notes of other clips">Ghosts</button>
     <button class="prfollow" title="Follow playhead">Follow</button>
   </div>
-  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><div class="prempty">Double-click a note clip</div></div>
-</div>`;
+  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><div class="prempty">Double-click a note clip</div></div>`;
+mountPanel("piano", body);
 const $ = <T extends HTMLElement>(sel: string) => body.querySelector(sel) as T;
 const cv = $<HTMLCanvasElement>(".prcv");
 const g = cv.getContext("2d")!;
@@ -178,8 +180,25 @@ function fillClipList() {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Show a note clip in the piano roll. The playlist calls this on double-click. */
-export function openPianoRoll(r: ClipRef) {
+/** A clip the playlist asked for before the piano roll had the song version with it. */
+let pendingOpen: { track: string; clip: number } | null = null;
+
+/** Show a note clip in the piano roll and open the panel. The playlist calls this on
+ * double-click: `openPianoRoll(track, clip)`, clip being the clip's index in the song's clips
+ * (as in `roll ... clip=`). Also takes a ClipRef alone. */
+export function openPianoRoll(r: ClipRef | string, index?: number) {
+  if (typeof r === "string") {
+    const c = index != null ? song?.clips[index] : undefined;
+    if (!c || c.track !== r) {
+      // the song here is older than the playlist's: open it when the next version arrives
+      pendingOpen = index != null ? { track: r, clip: index } : null;
+      songVersion = -1;
+      if (!panelShown("piano")) togglePanel("piano");
+      return;
+    }
+    r = index!;
+  }
+  pendingOpen = null;
   if (typeof r === "number") {
     const c = song?.clips[r];
     if (!c) return;
@@ -189,9 +208,15 @@ export function openPianoRoll(r: ClipRef) {
   }
   preview = null;
   sel.clear();
+  if (!panelShown("piano")) togglePanel("piano");
   readClip();
-  if (clip) fitClip();
+  if (clip) {
+    // the panel may have only just opened: fit once it has its size
+    if (W() - KEYS_W > 0) fitClip();
+    else fitOnShow = true;
+  }
 }
+let fitOnShow = false;
 (window as unknown as { openPianoRoll: typeof openPianoRoll }).openPianoRoll = openPianoRoll;
 
 /** The view to the clip: its first bars across the width, its notes in the middle. */
@@ -232,8 +257,11 @@ async function send(gs: Gesture, next: Note[] | null) {
   pendingVersion = songVersion;
   dirty = true;
   try {
-    const r = await invoke<{ ok: boolean; output: string }>("edit", { lines: [line] });
-    if (!r.ok) throw new Error(r.output.split("\n").find((l) => l.includes("error")) ?? r.output);
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines: [line] });
+    if (!r.ok) {
+      const lines = r.output.flatMap((o) => o.split("\n"));
+      throw new Error(lines.find((l) => l.includes("error")) ?? lines.join(" "));
+    }
   } catch (err) {
     showError(String((err as Error).message ?? err).replace(/^\s*error:\s*/, ""));
     preview = null;
@@ -926,6 +954,11 @@ async function poll() {
         pendingVersion = -1;
       }
       readClip();
+      if (pendingOpen) {
+        const p = pendingOpen;
+        if (song?.clips[p.clip]?.track === p.track) openPianoRoll(p.track, p.clip);
+        else pendingOpen = null;
+      }
       if (pendingSelect && clip) {
         sel = new Set();
         for (const p of pendingSelect) {
@@ -951,14 +984,20 @@ async function poll() {
 }
 
 let lastW = 0, lastH = 0;
+// the loop runs while the panel is shown
+let shownNow = false;
 function frame() {
-  const visible = body.offsetWidth > 0 && body.offsetHeight > 0;
-  if (visible) {
+  if (!shownNow) return;
+  if (body.offsetWidth > 0 && body.offsetHeight > 0) {
     poll();
     if (W() !== lastW || H() !== lastH) {
       lastW = W();
       lastH = H();
       dirty = true;
+      if (fitOnShow && clip && W() - KEYS_W > 0) {
+        fitOnShow = false;
+        fitClip();
+      }
     }
     if (dirty) {
       const t0 = performance.now();
@@ -970,7 +1009,11 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+onPanelShown("piano", (on) => {
+  const was = shownNow;
+  shownNow = on;
+  if (on && !was) requestAnimationFrame(frame);
+});
 
 /** For checks from the page console: the open clip, its notes on screen and the selection. */
 (window as unknown as { pianoRoll: unknown }).pianoRoll = {

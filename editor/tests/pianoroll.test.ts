@@ -199,3 +199,13 @@ test("gestures: one roll line each", () => {
   assert.equal(gestureLine(c, { kind: "quantize", ids: [0, 1], grid: 16, strength: 0.5, ends: true }), "roll pad 25 quantize 1,2 grid=0.333333b strength=50% len");
   assert.equal(gestureLine({ track: "lead", where: "9:3", index: 41 }, { kind: "bars", bars: 4 }), "roll lead 9:3 clip=41 bars 4");
 });
+
+test("audition level: a sample's peak plays at AUDITION_PEAK_DB", async () => {
+  const { AUDITION_PEAK_DB, peakGain } = await import("../src/pianoroll/audition.ts");
+  const loud = [new Float32Array([0.1, -0.9, 0.5]), new Float32Array([0.2, 0.3, -0.4])];
+  const g = peakGain(loud, AUDITION_PEAK_DB);
+  assert.ok(Math.abs(20 * Math.log10(Math.fround(0.9) * g) - AUDITION_PEAK_DB) < 1e-9);
+  // two notes at once stay under -20 dBFS
+  assert.ok(20 * Math.log10(2 * 0.9 * g) < -20);
+  assert.equal(peakGain([new Float32Array(4)], -27), 1);
+});
