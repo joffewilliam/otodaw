@@ -7,6 +7,7 @@ pub mod alloc;
 pub mod blep;
 pub mod env;
 pub mod fft;
+pub mod drums;
 pub mod filter;
 pub mod lfo;
 pub mod params;
@@ -19,5 +20,6 @@ pub mod wavetable;
 
 pub use sample::{Interp, SampleBuf};
 pub use sampler::{Sampler, Slice, Zone};
+pub use drums::Drums;
 pub use synth::Synth;
 pub use slices::DetectOptions;

@@ -440,6 +440,8 @@ impl Default for Synth {
 impl Synth {
     pub fn new() -> Synth {
         let sr = 48000.0;
+        // build the shared tables here, never on the audio thread
+        crate::blep::tables();
         Synth {
             params: build_params(),
             voices: vec![Voice::default(); MAX_VOICES + alloc::SPARE],

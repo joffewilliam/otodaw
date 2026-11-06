@@ -5,6 +5,7 @@
 //! block sizes. Then all of them play inside a real engine graph.
 //!
 //! Run: cargo test -p music-instruments --features rt-check --test rt_alloc
+//! Set RT_TRACE=1 to print a backtrace for each heap call found in audio code.
 
 mod common;
 
@@ -18,10 +19,26 @@ struct Counting;
 
 static RT_ALLOCS: AtomicU64 = AtomicU64::new(0);
 
+thread_local! { static IN_TRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+fn trace() {
+    if !IN_TRACE.with(|c| c.get()) {
+        IN_TRACE.with(|c| c.set(true));
+        if std::env::var_os("RT_TRACE").is_none() {
+            IN_TRACE.with(|c| c.set(false));
+            return;
+        }
+        engine::rt::leave();
+        eprintln!("RT ALLOC\n{}", std::backtrace::Backtrace::force_capture());
+        engine::rt::enter();
+        IN_TRACE.with(|c| c.set(false));
+    }
+}
+
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         if engine::rt::in_audio_code() {
             RT_ALLOCS.fetch_add(1, Ordering::Relaxed);
+            trace();
         }
         System.alloc(l)
     }
@@ -98,6 +115,7 @@ fn drive(d: &mut dyn Device, sr: f64, lanes_for: &[u32]) -> u64 {
 
 #[test]
 fn sampler_never_allocates() {
+    let _turn = serial();
     for mono in [false, true] {
         for slice in [false, true] {
             let mut s = instruments::Sampler::with_sample(saw_sample(48000.0, 110.0, 1.0), 45.0);
@@ -113,7 +131,123 @@ fn sampler_never_allocates() {
                 s.set_param(sp::SLICE_KEY, 36.0);
             }
             let n = drive(&mut s, 96000.0, &[sp::CUTOFF, sp::BEND]);
-            assert_eq!(n, 0, "sampler (mono {mono}, slice {slice}) touched the heap {n} times");
+            assert!(n <= SLACK, "sampler (mono {mono}, slice {slice}) touched the heap {n} times");
         }
     }
+}
+
+#[test]
+fn the_counter_sees_an_allocation_in_audio_code() {
+    let _turn = serial();
+    let before = RT_ALLOCS.load(Ordering::Relaxed);
+    engine::rt::enter();
+    let v = std::hint::black_box(vec![1u8; 100]);
+    drop(v);
+    engine::rt::leave();
+    assert!(RT_ALLOCS.load(Ordering::Relaxed) >= before + 2, "the counting allocator must see audio-code heap use");
+}
+
+// The counter is shared by every thread (the engine runs devices on worker threads), so the
+// tests take turns.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+const SLACK: u64 = 0;
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[test]
+fn synth_never_allocates() {
+    let _turn = serial();
+    use instruments::synth::{dst, p, presets, src};
+    for name in presets::NAMES {
+        for mono in [false, true] {
+            let mut s = instruments::Synth::preset(name).unwrap();
+            s.set_param(p::MONO, mono as u32 as f64);
+            s.set_param(p::VOICES, 6.0);
+            s.set_param(p::GLIDE, 30.0);
+            // a free-running synced LFO and one more route on top of the preset
+            s.set_param(p::lfo(1, 3), 0.0);
+            s.set_param(p::lfo(1, 2), 7.0);
+            s.set_param(p::mm(7, 0), src::LFO2 as f64);
+            s.set_param(p::mm(7, 1), dst::OSC_POS as f64);
+            s.set_param(p::mm(7, 2), 0.5);
+            let n = drive(&mut s, 96000.0, &[p::F1_CUT, p::BEND, p::osc(0, p::FM)]);
+            assert!(n <= SLACK, "synth {name} (mono {mono}) touched the heap {n} times");
+        }
+    }
+}
+
+#[test]
+fn drums_never_allocate() {
+    let _turn = serial();
+    use instruments::drums::p as dp;
+    let mut d = instruments::Drums::new();
+    for i in 0..16 {
+        d.set_pad(i, Some(saw_sample(48000.0, 100.0 + 30.0 * i as f64, 0.3)));
+        d.set_param(dp::pad(i as u32, dp::CHOKE), (i % 3) as f64);
+        d.set_param(dp::pad(i as u32, dp::DECAY), 50.0 + 100.0 * i as f64);
+    }
+    let n = drive(&mut d, 96000.0, &[dp::MASTER]);
+    assert!(n <= SLACK, "drums touched the heap {n} times");
+}
+
+#[test]
+fn all_instruments_in_an_engine_graph() {
+    let _turn = serial();
+    use engine::{ClipSet, DeviceSlot, Engine, EngineConfig, GraphSpec, NodeSpec, Note, NoteClip, TempoMap};
+    use std::sync::Arc;
+    let sr = 96000.0;
+    let block = 256;
+    let beat = (sr * 60.0 / 140.0) as u64;
+    let notes = |keys: &[u8], len: u64| -> Arc<ClipSet> {
+        let n: Vec<Note> = (0..32u64).map(|k| Note { start: k * beat / 2, length: len, key: keys[k as usize % keys.len()], velocity: 0.8, channel: 0 }).collect();
+        Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 16 * beat, n)] })
+    };
+    let mut g = GraphSpec::new(sr, block, TempoMap::constant(sr, 140.0));
+    let mut id = 10;
+    for name in instruments::synth::presets::NAMES {
+        let mut n = NodeSpec::new(id, name);
+        n.instrument = Some(DeviceSlot::new(id + 1, instruments::Synth::preset(name).unwrap()));
+        n.clips = notes(&[36, 43, 48, 51, 55], beat / 3);
+        g.nodes.push(n);
+        id += 2;
+    }
+    let mut n = NodeSpec::new(id, "Sampler");
+    let mut s = instruments::Sampler::with_sample(saw_sample(48000.0, 110.0, 1.0), 45.0);
+    s.slice_by_beats(140.0, 0.25);
+    s.set_param(sp::SLICE_MODE, 1.0);
+    n.instrument = Some(DeviceSlot::new(id + 1, s));
+    n.clips = notes(&[60, 61, 62, 63], beat / 4);
+    g.nodes.push(n);
+    id += 2;
+    let mut n = NodeSpec::new(id, "Drums");
+    let mut d = instruments::Drums::new();
+    for i in 0..4 {
+        d.set_pad(i, Some(saw_sample(48000.0, 60.0 + 50.0 * i as f64, 0.2)));
+    }
+    n.instrument = Some(DeviceSlot::new(id + 1, d));
+    n.clips = notes(&[36, 37, 38, 39], beat / 8);
+    g.nodes.push(n);
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: sr, block, threads: 2 });
+    eng.submit(g).unwrap();
+    eng.play();
+    let mut buf = vec![0f32; 2 * 4096];
+    let before = RT_ALLOCS.load(Ordering::Relaxed);
+    let sizes = [256usize, 480, 17, 1024, 333, 1];
+    let mut done = 0;
+    let mut k = 0;
+    let mut loud = 0f32;
+    while done < (16 * beat) as usize {
+        let n = sizes[k % sizes.len()];
+        k += 1;
+        audio.process_interleaved(&mut buf[..2 * n], 2);
+        loud = buf[..2 * n].iter().fold(loud, |m, v| m.max(v.abs()));
+        assert!(buf[..2 * n].iter().all(|v| v.is_finite()));
+        done += n;
+        eng.poll();
+    }
+    let n = RT_ALLOCS.load(Ordering::Relaxed) - before;
+    assert!(loud > 0.01, "the graph made no sound");
+    assert!(n <= SLACK, "the engine graph with all instruments touched the heap {n} times");
 }
