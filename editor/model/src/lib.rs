@@ -17,6 +17,7 @@ pub mod git;
 pub mod layout;
 pub mod lock;
 pub mod paths;
+pub mod pattern;
 pub mod pybridge;
 pub mod py;
 pub mod seams;

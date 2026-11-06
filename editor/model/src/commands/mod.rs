@@ -7,6 +7,7 @@
 //! lines and stops at the first failing one.
 
 mod cmds;
+mod patterns;
 
 pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
 

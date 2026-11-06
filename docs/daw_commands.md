@@ -72,6 +72,12 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `loop`, `noloop`, `reverse`, `noreverse`. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
+| `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). See "Named patterns" below. |
+| `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
+| `pattern set <name> [bars=] [step=] [swing=]` | `pattern set beat swing=62` | Changes the length, the step grid or the swing. The placed clips follow. |
+| `pattern row <name> <track> ["<steps>"] [sample=] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `remove` takes the row out. |
+| `pattern place <name> <bar> [times=1]`, `pattern unplace <name> <bar>` | `pattern place beat 1 times=8` | Puts the pattern on the playlist as clips, or takes one placement back. |
+| `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
 | `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
@@ -120,6 +126,61 @@ pattern kick 25-40 kick "x - - - - - - - | x - - - - - x -"     kick on 1, extra
 pattern clap 25-40 clap "- - - - x - - -"                        half-time clap on beat 3
 pattern hats 25-40 hat "x x x x x x x x" gain=-3                 eighths
 pattern growl_a 32 growl "0 1 2 3 4 5 6 7"                       a fill in bar 32 only
+```
+
+### Named patterns
+
+The channel rack in the editor edits named patterns. They exist only in the Rust model
+(`daw-rs`, the editor); `daw.py` keeps them in the song file but doesn't know the commands.
+
+A pattern is a loop of hits on a step grid: `bars` (1 to 64) long, `step` one of `1/4`, `1/8`,
+`1/16`, `1/32` or the triplets `1/4T`, `1/8T`, `1/16T`, `1/32T`. It has rows. A row is a plain
+track, the song sample its hits play, and a step line with one token per step (`|` between bars
+is allowed and ignored):
+
+| Step | Means |
+|---|---|
+| `x` | a hit at full velocity (127, 0 dB) |
+| `x@80` | a hit at velocity 80 (1 to 127). The velocity is the clip's gain: `20*log10(v/127)` dB. |
+| `-` | no hit |
+
+A hit plays until the next hit of its row, or the end of the pattern. `swing` is a percent from 50
+(straight) to 80: every second step plays later, so that step sits `swing` percent of the way
+through its pair (66.7 is triplet swing). A track has one row per pattern.
+
+`pattern place <name> <bar> [times=]` puts the pattern on the playlist at that bar (and again
+every `bars` bars). It adds one plain audio clip per hit; it does not remove what is already
+there. The pattern keeps the bars it sits at. Every later `pattern row`, `pattern set` or
+`pattern row ... remove` takes the clips of each placement out and makes them again, so all
+placements follow the pattern.
+
+- A placed clip the user moved or changed by hand no longer matches what the pattern makes, so
+  it stays where it is as a plain clip.
+- A placement whose clips are all gone (deleted or moved) is dropped when the pattern changes.
+- `pattern set step=` or `bars=` keeps the hits. It fails when a hit would fall off the new grid.
+- `track remove` and `sample remove` refuse while a pattern row uses the track or sample;
+  `track rename` renames the rows' track.
+
+```
+pattern new beat bars=1 swing=58
+pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
+pattern row beat hat sample=hat "- - x@70 - - - x@70 - - - x@70 - - - x@70 -"
+pattern place beat 1 times=8
+pattern set beat swing=62            # the 8 placements follow
+```
+
+In the song file:
+
+```toml
+[[patterns]]
+name = "beat"
+bars = 1
+step = "1/16"
+swing = 58.0                 # left out at 50
+placed = [1, 2, 3, 4]        # left out when empty
+rows = [
+  { track = "kick", sample = "kick", steps = "x - - - x - - - x - - - x - - -" },
+]
 ```
 
 ## Working with the user in the editor
