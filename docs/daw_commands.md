@@ -71,6 +71,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip copy <track> <bars> to <bar[:beat]> [track=]` | `clip copy hat 33-40 to 9` | Copies clips the same way. |
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `loop`, `noloop`, `reverse`, `noreverse`. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
+| `clip=<index,...>` on `clip move`, `copy`, `remove`, `split` | `clip move hat 9:2.5-9 to 10:2.5 clip=41,44` | Takes only those clips (indexes from `clip <track>`). Each must be one the command takes without it. The editor names every clip this way. |
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
