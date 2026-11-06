@@ -28,6 +28,10 @@ pub struct PyBridge {
     script: PathBuf,
     python: PathBuf,
     proc: Option<Proc>,
+    /// Extra environment for the process (the app passes MUSIC_SETTINGS).
+    env: Vec<(String, PathBuf)>,
+    /// Where the process's stderr goes (None: this process's stderr).
+    log: Option<PathBuf>,
 }
 
 impl Drop for PyBridge {
@@ -78,17 +82,68 @@ fn f(v: &Value, k: &str) -> f64 {
 impl PyBridge {
     /// `music` is the tools/music folder that holds daw/rs_bridge.py.
     pub fn new(music: &Path) -> PyBridge {
-        PyBridge { script: music.join("daw").join("rs_bridge.py"), python: find_python(music), proc: None }
+        PyBridge { script: music.join("daw").join("rs_bridge.py"), python: find_python(music), proc: None, env: vec![], log: None }
+    }
+
+    /// Use this Python instead of the one `new` found.
+    pub fn with_python(mut self, python: &Path) -> PyBridge {
+        self.python = python.to_path_buf();
+        self
+    }
+
+    /// Set an environment variable for the process.
+    pub fn with_env(mut self, key: &str, value: &Path) -> PyBridge {
+        self.env.push((key.to_string(), value.to_path_buf()));
+        self
+    }
+
+    /// Write the process's stderr to `log` (made new each start) instead of this process's.
+    pub fn with_log(mut self, log: &Path) -> PyBridge {
+        self.log = Some(log.to_path_buf());
+        self
+    }
+
+    /// The Python it runs.
+    pub fn python(&self) -> &Path {
+        &self.python
+    }
+
+    /// The process is running (it starts on the first call that needs it).
+    pub fn running(&mut self) -> bool {
+        match self.proc.as_mut() {
+            Some(p) => matches!(p.child.try_wait(), Ok(None)),
+            None => false,
+        }
+    }
+
+    /// Start the process now instead of on the first call, so that call doesn't wait for it.
+    pub fn warm(&mut self) -> SR<()> {
+        self.start().map(|_| ())
     }
 
     fn start(&mut self) -> SR<&mut Proc> {
         if self.proc.is_none() {
-            let mut child = Command::new(&self.python)
-                .arg(&self.script)
-                .env("PYTHONIOENCODING", "utf-8")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
+            let err = match &self.log {
+                Some(f) => {
+                    if let Some(d) = f.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    std::fs::File::create(f).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
+                }
+                None => Stdio::inherit(),
+            };
+            let mut cmd = Command::new(&self.python);
+            cmd.arg(&self.script).env("PYTHONIOENCODING", "utf-8").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(err);
+            for (k, v) in &self.env {
+                cmd.env(k, v);
+            }
+            #[cfg(windows)]
+            if self.log.is_some() {
+                // the app: no console window; daw-rs keeps its console for the bridge's stderr
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            }
+            let mut child = cmd
                 .spawn()
                 .map_err(|e| SeamError::Internal(format!("OSError: could not start {} {}: {e} (at pybridge.rs)", self.python.display(), self.script.display())))?;
             let stdin = child.stdin.take().unwrap();
@@ -249,6 +304,10 @@ impl Library for Py {
 
 /// Backends for `daw-rs`: all three seams on one Python bridge.
 pub fn backends(music: &Path) -> Backends {
-    let p = Py(Rc::new(RefCell::new(PyBridge::new(music))));
+    backends_on(Py(Rc::new(RefCell::new(PyBridge::new(music)))))
+}
+
+/// All three seams on one bridge the caller keeps a handle to (to start it early or check it).
+pub fn backends_on(p: Py) -> Backends {
     Backends { samples: Box::new(p.clone()), render: Box::new(p.clone()), library: Box::new(p) }
 }
