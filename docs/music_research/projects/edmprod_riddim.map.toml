@@ -1,0 +1,1151 @@
+# Section map of edmprod_riddim. Generated from the project file by the section-map scripts; text fields written by hand.
+# Bars are 1-based and inclusive. Levels are dB relative to the loudest section.
+# Layer = one track that is sounding in the bar: its per-bar RMS in the raw render is above -60 dBFS
+# (raw = clips, clip gain, track volume, mute and pan only; no device chains, sends or master).
+
+[project]
+name = "edmprod_riddim"
+source = "EDMProd How To Make Riddim (Ableton Live 12.0.2), reference_projects/edmprod_riddim"
+genre = "riddim"
+bpm = 140
+bars = 86
+key = "D# minor"
+key_how = "MIDI: the sub holds D# (13 of 13 notes); the pad chords use D#, A#, F#, F (D# minor with a 9th); the lead uses D#, F, F#, G#, plus a passing D; the fill hits use C#, D# and E. Audio: the bounced pad reads A#/D# minor, the choir D# minor and the lead D# minor in a pitch-class test. The bass sample is named 'Chorus Saw Bass 150 B' and reads as E; it is played transposed, so the name and its own pitch do not give the song key."
+level_method = "Per-bar RMS of the sum of all tracks in the raw render of docs/music_research/tools/play_als.py (clip gain, track volume, mute automation and pan only; chain, sends and master left out). Section level = power mean of its bars, minus the loudest section. level_full_chain_db is the same measure from the full render with the mapped device chains, for comparison. Numbers inside the changes and fills_transitions text that are not called relative are raw-sum bar or beat levels in dB (absolute; the loudest section averages -1.7 dB)."
+raw_render_lufs_before_master = -2.0
+limits = "The ZAP 2 and Amen samples are not in the download, so Zap is counted from clip positions and the muted Amen track is ignored. Bass is a bounced Serum patch; Chorus Saw Bass 150 B.wav was taken from the EDMProd EDM Starter Kit pack. Third-party chains (Serum FX, Roar, Ozone, Valhalla) are stand-ins or skipped in the full render, so only the raw levels are used for the main number."
+
+[roles_used]
+# role names follow docs/daw.md and the section-map brief
+list = ["kick", "snare_clap", "hats", "ride", "perc", "sub", "bass", "lead", "pad", "choir", "ambience_bed", "fx_bed", "vocal_chop", "fill"]
+
+[[sections]]
+index = 1
+name = "Anacrusis/Sweep In"
+kind = "intro"
+bars = [1, 2]
+layer_count = { min = 0, median = 0.5, max = 1 }
+level_db = -47.4
+level_full_chain_db = -39.7
+joins = ["FX"]
+leaves = []
+changes = "Only the FX bed, fading in from silence over 2 bars (raw bar level -62 then -46 dB). No drums, no pitched layers."
+bass_edits = { note = "no bass in this section" }
+fills_transitions = "Last bar (bar 2): only the FX bed, rising from -50 to -42 dB. No fill and no riser. On the bar 3 downbeat hats loop, pad, choir and rhythm choir enter together and the mix steps from -42 to -26 dB."
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "1/2"
+at_bars = "2"
+level_vs_mix_db = 2.9
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+
+[[sections]]
+index = 2
+name = "Intro Ambience"
+kind = "intro"
+bars = [3, 10]
+layer_count = { min = 5, median = 5.5, max = 7 }
+level_db = -26.1
+level_full_chain_db = -17.8
+joins = ["Choir", "Hats GRP", "Pad", "Rhythm Choir"]
+leaves = []
+changes = "On the bar 3 downbeat the hats loop, pad, choir, rhythm choir and FX bed start together and carry all 8 bars. A very quiet ambience loop sits under them. Lead plays a 3-note pick-up from bar 9 beat 3. No kick, clap or bass."
+bass_edits = { note = "no bass in this section" }
+fills_transitions = "Last bar (bar 10): a 3-note lead pick-up (from bar 9 beat 3) is the lead-in. No drum fill. Bar 11 downbeat: kick hit, clap build roll starts, lead and pad restart; the beat level jumps from -24 to -9 dB."
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "3-10"
+level_vs_mix_db = -18.4
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "9-10"
+level_vs_mix_db = 2.8
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "pad"
+track = "Pad"
+type = "frozen MIDI part"
+bars_playing = "8/8"
+at_bars = "3-10"
+level_vs_mix_db = -10.8
+note = "4-note D# minor chords (D#, F#, A#, F), 16-beat clips"
+[[sections.layers]]
+role = "choir"
+track = "Choir"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "3-10"
+level_vs_mix_db = -4.8
+note = "one bounced choir clip over bars 3-90; silent where the producer cut it"
+[[sections.layers]]
+role = "choir"
+track = "Rhythm Choir"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "3-10"
+level_vs_mix_db = -20.7
+note = "rhythmic choir layer, bars 3-10 only, very quiet"
+[[sections.layers]]
+role = "ambience_bed"
+track = "Intro Amb"
+type = "audio"
+bars_playing = "3/8"
+at_bars = "4-5,9"
+level_vs_mix_db = -29.7
+note = "ambience loop, very quiet (about 30 dB under the mix)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "3-10"
+level_vs_mix_db = -11.2
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+
+[[sections]]
+index = 3
+name = "Build Synths"
+kind = "build"
+bars = [11, 18]
+layer_count = { min = 2, median = 6.0, max = 6 }
+level_db = -17.8
+level_full_chain_db = -10.4
+joins = ["Clap Build", "Lead"]
+leaves = ["Hats GRP", "Rhythm Choir"]
+changes = "Lead (full 15-note part) and the first clap build roll (32 beats) start on the bar 11 downbeat. Hats loop and rhythm choir leave. Kick appears twice (bars 11 and 15, half level). Pad, choir and FX bed continue."
+bass_edits = { note = "no bass in this section" }
+fills_transitions = "Last bar (bar 18): pad, lead and the intro ambience bed are muted for one bar (mute automation). Four vocal slices (0.5-1 beat each, pitched -6, -5, -4 semitones) from beat 1.7 to the end of the bar. Level about -30 dB. Bar 19 downbeat: kick, bass slice, second clap build roll, hats; beat level goes from -29 to -7 dB."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "11,15"
+level_vs_mix_db = -2.2
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "11-17"
+level_vs_mix_db = -4.2
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "pad"
+track = "Pad"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "11-17"
+level_vs_mix_db = -18.4
+note = "4-note D# minor chords (D#, F#, A#, F), 16-beat clips"
+[[sections.layers]]
+role = "choir"
+track = "Choir"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "11-17"
+level_vs_mix_db = -14.9
+note = "one bounced choir clip over bars 3-90; silent where the producer cut it"
+[[sections.layers]]
+role = "ambience_bed"
+track = "Intro Amb"
+type = "audio"
+bars_playing = "3/8"
+at_bars = "12-13,17"
+level_vs_mix_db = -37.9
+note = "ambience loop, very quiet (about 30 dB under the mix)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "11-18"
+level_vs_mix_db = -7.0
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "vocal_chop"
+track = "VOX"
+type = "audio"
+bars_playing = "1/8"
+at_bars = "18"
+level_vs_mix_db = -8.4
+note = "short vocal slices pitched -4 to -7 semitones; stutter of 0.07-beat grains in false drop 2"
+[[sections.layers]]
+role = "fill"
+track = "Clap Build"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "11-17"
+level_vs_mix_db = -7.2
+note = "32-beat clap roll that builds over 8 bars"
+
+[[sections]]
+index = 4
+name = "Build Drums"
+kind = "build"
+bars = [19, 26]
+layer_count = { min = 6, median = 8.0, max = 9 }
+level_db = -9.8
+level_full_chain_db = -5.7
+joins = ["Bass Pre-Drop", "Hats GRP", "Kick"]
+leaves = ["Pad"]
+changes = "Kick returns with a growing pattern, second clap build roll starts at bar 19, hats loop comes back (louder from bar 23). The first bass appears: Bass Pre-Drop (bars 23-26, 14 slices at -12 semitones), Bass FX (bars 25-26) and Bass 1B LP (bars 19 and 23). Pad plays one 4-beat chord at bar 19. Fill growl 1 at bar 20, 2nd fill at bar 21. Lead and choir continue."
+bass_edits = { clips = 23, clips_per_bar = 2.9, slice_beats = {"0.5" = 2, "1.0" = 21}, distinct_slices = 4, distinct_slices_with_transpose = 4, clips_per_track = {"Bass 1B LP" = 2, "Bass Pre-Drop" = 14, "Bass FX" = 7}, track_changes = 13, beats_covered_pct = 47, transpose_semitones = {"-12" = 20, "-11" = 1, "+0" = 2} }
+fills_transitions = "Last bar (bar 26): four kick hits on 8th notes (beats 1 to 2.5) and a 2-slice Bass FX fill (beats 1 and 2), then a gap in beats 3-4 (beat level -42 and -25 dB) with three 0.5-beat vocal slices at beats 3.5, 4 and 4.5. Bar 27 downbeat: kick and bass slice hit together (-6 to -5 dB)."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "19-26"
+level_vs_mix_db = -7.8
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "19-26"
+level_vs_mix_db = -22.1
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "bass"
+track = "Bass 1B LP"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "19,23"
+level_vs_mix_db = 0.1
+note = "chopped Chorus Saw Bass, 1-beat slices; second half of each drop and sparse in builds"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "25-26"
+level_vs_mix_db = -2.4
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "bass"
+track = "Bass Pre-Drop"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "23-26"
+level_vs_mix_db = -2.9
+note = "chopped Chorus Saw Bass at -12 semitones; build only; one 14-beat clip at bar 51"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "19-25"
+level_vs_mix_db = -16.9
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "pad"
+track = "Pad"
+type = "frozen MIDI part"
+bars_playing = "3/8"
+at_bars = "19-21"
+level_vs_mix_db = -27.0
+note = "4-note D# minor chords (D#, F#, A#, F), 16-beat clips"
+[[sections.layers]]
+role = "choir"
+track = "Choir"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "19-26"
+level_vs_mix_db = -19.8
+note = "one bounced choir clip over bars 3-90; silent where the producer cut it"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "19-26"
+level_vs_mix_db = -11.6
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "vocal_chop"
+track = "VOX"
+type = "audio"
+bars_playing = "1/8"
+at_bars = "26"
+level_vs_mix_db = -20.7
+note = "short vocal slices pitched -4 to -7 semitones; stutter of 0.07-beat grains in false drop 2"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "1/8"
+at_bars = "21"
+level_vs_mix_db = -7.5
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Clap Build"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "19-26"
+level_vs_mix_db = -11.0
+note = "32-beat clap roll that builds over 8 bars"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 1"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "20-21"
+level_vs_mix_db = -12.9
+note = "one 1-beat growl note (E) on beat 4 of a bar before a change"
+
+[[sections]]
+index = 5
+name = "False Drop 4 Bars"
+kind = "false_drop"
+bars = [27, 30]
+layer_count = { min = 1, median = 1.5, max = 4 }
+level_db = -5.3
+level_full_chain_db = -2.0
+joins = ["Bass"]
+leaves = ["Bass Pre-Drop", "Choir", "Clap Build", "FX", "Hats GRP", "Lead"]
+changes = "Everything drops out except bass: FX bed, choir, lead, hats and the build bass tracks leave. Kick plays on bars 27 and 30 only, one bass track (Bass) plays one slice at -12 semitones on each beat, clap and a snare fill arrive in bar 30. Level steps up to -5 dB (from -10 in the build)."
+bass_edits = { clips = 9, clips_per_bar = 2.2, slice_beats = {"1.0" = 8, "6.0" = 1}, distinct_slices = 2, distinct_slices_with_transpose = 2, clips_per_track = {"Bass" = 9}, track_changes = 0, beats_covered_pct = 88, transpose_semitones = {"-12" = 8, "+0" = 1} }
+fills_transitions = "Last bar (bar 30): the 6-beat bass slice that started at bar 29 beat 1 ends on beat 3, so beats 1-2 are nearly empty. Beat 3: kick, clap and a 2.25-beat snare fill hit together and the fill runs into the drop downbeat. Beat levels -16, -24, -8, -19, then -3 on the drop. Drop 1A downbeat: kick, bass slice and a 7-beat sub note together."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "27,30"
+level_vs_mix_db = -11.9
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "1/4"
+at_bars = "30"
+level_vs_mix_db = -12.0
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "4/4"
+at_bars = "27-30"
+level_vs_mix_db = -0.3
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "fill"
+track = "Snare Fill"
+type = "audio"
+bars_playing = "1/4"
+at_bars = "30"
+level_vs_mix_db = -15.5
+note = "2.25-beat snare fill into a drop"
+
+[[sections]]
+index = 6
+name = "Drop 1A"
+kind = "drop"
+bars = [31, 38]
+layer_count = { min = 6, median = 7.5, max = 10 }
+level_db = -2.6
+level_full_chain_db = 0.0
+joins = ["2nd Fill", "Clap", "FX", "Hats GRP", "Snare Tail", "Sub"]
+leaves = []
+changes = "Drop. Sub (held D#), clap on beat 3 every bar, snare tail every 2nd bar, hats loop, 2nd fill, FX bed and the full kick pattern start on the bar 31 downbeat. Choir stays out for the whole drop. Bass has 5 distinct slices with 8 transposes (-12, -11, 0, +1, +12)."
+bass_edits = { clips = 33, clips_per_bar = 4.1, slice_beats = {"0.5" = 4, "1.0" = 29}, distinct_slices = 5, distinct_slices_with_transpose = 8, clips_per_track = {"Bass" = 26, "Bass FX" = 7}, track_changes = 13, beats_covered_pct = 78, transpose_semitones = {"-12" = 18, "-11" = 6, "+0" = 6, "+1" = 1, "+12" = 2} }
+fills_transitions = "Last bar (bar 38): Bass FX 2-slice fill (beats 1-2), 2nd fill (C#, 2 beats, beat 3), snare tail and zap on beat 3.5, fill growl 2 held from bar 36 beat 4 (5.6 beats), sub's last note (6 beats from bar 37) ends on beat 3. No gap and no level drop (-4 to -8 dB). Bar 39: kick, clap and bass continue; Bass 2 Weird enters on beat 4."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "31-38"
+level_vs_mix_db = -8.4
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "31-38"
+level_vs_mix_db = -14.2
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare Tail"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "32,34,36,38"
+level_vs_mix_db = -29.3
+note = "1.5-beat snare tail on beat 3, every 2nd bar, drops only"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "31-38"
+level_vs_mix_db = -30.6
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "perc"
+track = "Zap"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "34,38"
+note = "ZAP 2 one-shot at beat 3.5 on every 4th bar of a drop; its sample is not in the download so it is counted from the clip positions, not heard"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "8/8"
+at_bars = "31-38"
+level_vs_mix_db = -10.1
+note = "held D# note, 6-8 beats, on the root only"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "31-38"
+level_vs_mix_db = -2.1
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "37-38"
+level_vs_mix_db = -9.7
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "35-38"
+level_vs_mix_db = -31.2
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "4/8"
+at_bars = "33-35,38"
+level_vs_mix_db = -13.3
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 1"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "32-33"
+level_vs_mix_db = -18.4
+note = "one 1-beat growl note (E) on beat 4 of a bar before a change"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 2"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "36-37"
+level_vs_mix_db = -20.3
+note = "one 1-beat growl note (E) on beat 4 of the last bar of a drop half"
+[[sections.layers]]
+role = "fill"
+track = "Snare Fill"
+type = "audio"
+bars_playing = "1/8"
+at_bars = "31"
+level_vs_mix_db = -50.3
+note = "2.25-beat snare fill into a drop"
+
+[[sections]]
+index = 7
+name = "Drop 1B"
+kind = "drop"
+bars = [39, 46]
+layer_count = { min = 5, median = 10.0, max = 10 }
+level_db = 0.0
+level_full_chain_db = -1.1
+joins = ["Bass 1B LP", "Bass 2 Weird", "Ride"]
+leaves = []
+changes = "Ride joins at bar 41 and bass splits over three tracks: Bass, Bass 2 Weird and Bass 1B LP trade the riff (38 track changes in 8 bars, against 13 in drop 1A). Everything else is unchanged from 1A. Sub, drums and hats keep the same pattern."
+bass_edits = { clips = 44, clips_per_bar = 5.5, slice_beats = {"0.5" = 4, "1.0" = 40}, distinct_slices = 6, distinct_slices_with_transpose = 9, clips_per_track = {"Bass" = 11, "Bass 2 Weird" = 15, "Bass 1B LP" = 11, "Bass FX" = 7}, track_changes = 38, beats_covered_pct = 78, transpose_semitones = {"-12" = 27, "-11" = 8, "+0" = 6, "+1" = 1, "+12" = 2} }
+fills_transitions = "Last bar (bar 46): the same phrase-end fills as bar 38 (Bass FX, 2nd fill, zap, snare tail, fill growl 2). Bar 47 downbeat: clap build roll starts while clap, snare tail, ride, sub and bass leave; level goes from -7 to -18 dB."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "39-46"
+level_vs_mix_db = -10.7
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "40-46"
+level_vs_mix_db = -16.7
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare Tail"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "40,42,44,46"
+level_vs_mix_db = -31.8
+note = "1.5-beat snare tail on beat 3, every 2nd bar, drops only"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "39-46"
+level_vs_mix_db = -29.4
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "ride"
+track = "Ride"
+type = "audio"
+bars_playing = "5/8"
+at_bars = "41-45"
+level_vs_mix_db = -30.1
+note = "4-beat ride clip on every downbeat"
+[[sections.layers]]
+role = "perc"
+track = "Zap"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "42,46"
+note = "ZAP 2 one-shot at beat 3.5 on every 4th bar of a drop; its sample is not in the download so it is counted from the clip positions, not heard"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "6/8"
+at_bars = "41-46"
+level_vs_mix_db = -12.9
+note = "held D# note, 6-8 beats, on the root only"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "39,43,45-46"
+level_vs_mix_db = -7.1
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "bass"
+track = "Bass 1B LP"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "41-44"
+level_vs_mix_db = -4.6
+note = "chopped Chorus Saw Bass, 1-beat slices; second half of each drop and sparse in builds"
+[[sections.layers]]
+role = "bass"
+track = "Bass 2 Weird"
+type = "audio"
+bars_playing = "6/8"
+at_bars = "39-44"
+level_vs_mix_db = -5.6
+note = "chopped Chorus Saw Bass, 1-beat slices; drop 1B only"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "45-46"
+level_vs_mix_db = -12.2
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "45-46"
+level_vs_mix_db = -27.1
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "43-46"
+level_vs_mix_db = -33.8
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "4/8"
+at_bars = "39,41-43"
+level_vs_mix_db = -18.0
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 2"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "44-45"
+level_vs_mix_db = -22.0
+note = "one 1-beat growl note (E) on beat 4 of the last bar of a drop half"
+
+[[sections]]
+index = 8
+name = "Build Drums"
+kind = "build"
+bars = [47, 54]
+layer_count = { min = 4, median = 8.0, max = 9 }
+level_db = -10.1
+level_full_chain_db = -4.2
+joins = ["Bass Pre-Drop", "Choir", "Clap Build", "Lead"]
+leaves = ["2nd Fill", "Bass", "Bass 1B LP", "Bass 2 Weird", "Clap", "Ride", "Snare Tail", "Sub"]
+changes = "Drop strips back on the bar 47 downbeat: clap, snare tail, ride, sub and three bass tracks leave. Third clap build roll starts at bar 47. Choir and lead return, one 4-beat pad chord at bar 47. Bass is only Bass FX (bars 53-54), Bass 1B LP at bars 47 and 51, and one 14-beat Bass Pre-Drop clip at bar 51. Lead is muted for bar 50."
+bass_edits = { clips = 10, clips_per_bar = 1.2, slice_beats = {"0.5" = 2, "1.0" = 7, "14.0" = 1}, distinct_slices = 5, distinct_slices_with_transpose = 5, clips_per_track = {"Bass 1B LP" = 2, "Bass Pre-Drop" = 1, "Bass FX" = 7}, track_changes = 2, beats_covered_pct = 47, transpose_semitones = {"-12" = 6, "-11" = 1, "+0" = 3} }
+fills_transitions = "Last bar (bar 54): same as bar 26. Four kick hits on 8th notes, Bass FX fill on beats 1-2, then a gap on beats 3-4 (-38 and -25 dB) with three 0.5-beat vocal slices. The clap build roll ends at the downbeat. Bar 55 downbeat: kick and two bass tracks hit together."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "47-54"
+level_vs_mix_db = -6.2
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "47-54"
+level_vs_mix_db = -21.9
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "bass"
+track = "Bass 1B LP"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "47,51"
+level_vs_mix_db = 0.4
+note = "chopped Chorus Saw Bass, 1-beat slices; second half of each drop and sparse in builds"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "53-54"
+level_vs_mix_db = -2.2
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "bass"
+track = "Bass Pre-Drop"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "51-54"
+level_vs_mix_db = -2.4
+note = "chopped Chorus Saw Bass at -12 semitones; build only; one 14-beat clip at bar 51"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "47-49,51-54"
+level_vs_mix_db = -13.8
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "pad"
+track = "Pad"
+type = "frozen MIDI part"
+bars_playing = "3/8"
+at_bars = "47-49"
+level_vs_mix_db = -28.4
+note = "4-note D# minor chords (D#, F#, A#, F), 16-beat clips"
+[[sections.layers]]
+role = "choir"
+track = "Choir"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "47-49,51-54"
+level_vs_mix_db = -19.9
+note = "one bounced choir clip over bars 3-90; silent where the producer cut it"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "47-54"
+level_vs_mix_db = -11.3
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "vocal_chop"
+track = "VOX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "50,54"
+level_vs_mix_db = -17.8
+note = "short vocal slices pitched -4 to -7 semitones; stutter of 0.07-beat grains in false drop 2"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "1/8"
+at_bars = "49"
+level_vs_mix_db = -6.6
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Clap Build"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "47-49,51-54"
+level_vs_mix_db = -10.8
+note = "32-beat clap roll that builds over 8 bars"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 1"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "48-49"
+level_vs_mix_db = -10.8
+note = "one 1-beat growl note (E) on beat 4 of a bar before a change"
+
+[[sections]]
+index = 9
+name = "False Drop 4 Bars"
+kind = "false_drop"
+bars = [55, 58]
+layer_count = { min = 2, median = 3.0, max = 4 }
+level_db = -5.2
+level_full_chain_db = -2.1
+joins = ["Bass", "Bass Drop 2 1", "VOX"]
+leaves = ["Bass Pre-Drop", "Choir", "Clap Build", "Hats GRP", "Lead"]
+changes = "Same shape as the first false drop (kick, bass, clap, snare fill) but two bass tracks alternate on every beat (Bass and Bass Drop 2 1, 15 track changes in 4 bars) and a vocal stutter fills bars 57-58. Level -5 dB, same as false drop 1."
+bass_edits = { clips = 16, clips_per_bar = 4.0, slice_beats = {"1.0" = 16}, distinct_slices = 1, distinct_slices_with_transpose = 2, clips_per_track = {"Bass" = 8, "Bass Drop 2 1" = 8}, track_changes = 15, beats_covered_pct = 50, transpose_semitones = {"-12" = 8, "+0" = 8} }
+fills_transitions = "Last bar (bar 58): vocal stutter (49 grains of 0.07 beat, bars 57-58), snare fill 2 from beat 3 at gain 0.39, kick and clap on beat 3 only. Beat levels -24, -24, -8, -25, then -2 on the drop downbeat, where the ride joins and the sub starts (7-beat note)."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "55,58"
+level_vs_mix_db = -12.0
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "1/4"
+at_bars = "58"
+level_vs_mix_db = -12.1
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "55-56"
+level_vs_mix_db = 1.5
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "bass"
+track = "Bass Drop 2 1"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "55-56"
+level_vs_mix_db = -3.2
+note = "chopped Chorus Saw Bass, 1-beat slices; used in false drop 2 and drop 2"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "56-57"
+level_vs_mix_db = -12.6
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "vocal_chop"
+track = "VOX"
+type = "audio"
+bars_playing = "2/4"
+at_bars = "57-58"
+level_vs_mix_db = -19.8
+note = "short vocal slices pitched -4 to -7 semitones; stutter of 0.07-beat grains in false drop 2"
+[[sections.layers]]
+role = "fill"
+track = "Snare Fill"
+type = "audio"
+bars_playing = "1/4"
+at_bars = "58"
+level_vs_mix_db = -20.6
+note = "2.25-beat snare fill into a drop"
+
+[[sections]]
+index = 10
+name = "Drop 2A"
+kind = "drop"
+bars = [59, 66]
+layer_count = { min = 7, median = 9.0, max = 11 }
+level_db = -1.2
+level_full_chain_db = -0.0
+joins = ["2nd Fill", "Clap", "Hats GRP", "Ride", "Snare Tail", "Sub"]
+leaves = ["VOX"]
+changes = "Drop 2 starts with everything on the downbeat of bar 59: hats loop, clap, snare tail, sub, 2nd fill and the ride (in drop 1 the ride only came in at 1B). Bass is Bass plus Bass Drop 2 1 at 0, +1, +12, +13 and +24 semitones, an octave or more above drop 1. Vocal slices leave. Choir stays out."
+bass_edits = { clips = 52, clips_per_bar = 6.5, slice_beats = {"0.5" = 4, "1.0" = 48}, distinct_slices = 5, distinct_slices_with_transpose = 11, clips_per_track = {"Bass" = 26, "Bass Drop 2 1" = 19, "Bass FX" = 7}, track_changes = 51, beats_covered_pct = 78, transpose_semitones = {"-12" = 4, "-11" = 1, "+0" = 30, "+1" = 10, "+12" = 4, "+13" = 1, "+24" = 2} }
+fills_transitions = "Last bar (bar 66): the same phrase-end fills as bar 38 (Bass FX, 2nd fill, zap, snare tail, fill growl 2). No gap, level stays -2 to -7 dB. Bar 67: kick, clap and bass continue (Bass Drop 2 1 plays beats 1-3); beat 4 of bar 67 is one beat of silence in the whole mix (-74 dB), a deliberate stop at the start of 2B."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -9.7
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -15.5
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare Tail"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "60,62,64,66"
+level_vs_mix_db = -30.6
+note = "1.5-beat snare tail on beat 3, every 2nd bar, drops only"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -32.0
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "ride"
+track = "Ride"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -28.9
+note = "4-beat ride clip on every downbeat"
+[[sections.layers]]
+role = "perc"
+track = "Zap"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "62,66"
+note = "ZAP 2 one-shot at beat 3.5 on every 4th bar of a drop; its sample is not in the download so it is counted from the clip positions, not heard"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -11.4
+note = "held D# note, 6-8 beats, on the root only"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "59-66"
+level_vs_mix_db = -5.0
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "bass"
+track = "Bass Drop 2 1"
+type = "audio"
+bars_playing = "6/8"
+at_bars = "59-64"
+level_vs_mix_db = -8.1
+note = "chopped Chorus Saw Bass, 1-beat slices; used in false drop 2 and drop 2"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "65-66"
+level_vs_mix_db = -11.0
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "63-66"
+level_vs_mix_db = -32.6
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "4/8"
+at_bars = "61-63,66"
+level_vs_mix_db = -13.9
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 1"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "60-61"
+level_vs_mix_db = -20.0
+note = "one 1-beat growl note (E) on beat 4 of a bar before a change"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 2"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "64-65"
+level_vs_mix_db = -22.6
+note = "one 1-beat growl note (E) on beat 4 of the last bar of a drop half"
+
+[[sections]]
+index = 11
+name = "Drop 2B"
+kind = "drop"
+bars = [67, 74]
+layer_count = { min = 5, median = 8.5, max = 10 }
+level_db = -2.1
+level_full_chain_db = -1.1
+joins = ["Bass 1B LP"]
+leaves = ["Bass Drop 2 1"]
+changes = "Bass 1B LP joins from bar 69 and Bass Drop 2 1 thins out to 7 clips (bars 67-71). Everything else repeats 2A. Bass FX fill at bars 73-74. Bar 67 beat 4 is one beat of silence in the whole mix."
+bass_edits = { clips = 39, clips_per_bar = 4.9, slice_beats = {"0.5" = 4, "1.0" = 35}, distinct_slices = 5, distinct_slices_with_transpose = 9, clips_per_track = {"Bass" = 14, "Bass Drop 2 1" = 7, "Bass 1B LP" = 11, "Bass FX" = 7}, track_changes = 29, beats_covered_pct = 75, transpose_semitones = {"-12" = 12, "-11" = 4, "+0" = 16, "+12" = 4, "+13" = 1, "+24" = 2} }
+fills_transitions = "Last bar (bar 74): the same phrase-end fills. Then all drums, bass and sub stop on the bar 75 downbeat (one quiet kick hit); level falls from -9 to -21 dB. Pad, lead and the ambience bed return."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "67-74"
+level_vs_mix_db = -8.6
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "snare_clap"
+track = "Clap"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "68-74"
+level_vs_mix_db = -14.6
+note = "2-beat clap/snare clip on beat 3 of each bar (half-time)"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare Tail"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "68,70,72,74"
+level_vs_mix_db = -29.8
+note = "1.5-beat snare tail on beat 3, every 2nd bar, drops only"
+[[sections.layers]]
+role = "hats"
+track = "Hats GRP"
+type = "audio"
+bars_playing = "8/8"
+at_bars = "67-74"
+level_vs_mix_db = -27.3
+note = "one bounced 72-bar hat loop (bars 3-74); silent where the producer cut it"
+[[sections.layers]]
+role = "ride"
+track = "Ride"
+type = "audio"
+bars_playing = "6/8"
+at_bars = "69-74"
+level_vs_mix_db = -28.1
+note = "4-beat ride clip on every downbeat"
+[[sections.layers]]
+role = "perc"
+track = "Zap"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "70,74"
+note = "ZAP 2 one-shot at beat 3.5 on every 4th bar of a drop; its sample is not in the download so it is counted from the clip positions, not heard"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "4/8"
+at_bars = "69-72"
+level_vs_mix_db = -11.0
+note = "held D# note, 6-8 beats, on the root only"
+[[sections.layers]]
+role = "bass"
+track = "Bass"
+type = "audio"
+bars_playing = "5/8"
+at_bars = "67-68,71,73-74"
+level_vs_mix_db = -4.0
+note = "chopped Chorus Saw Bass, 1-beat slices"
+[[sections.layers]]
+role = "bass"
+track = "Bass 1B LP"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "69-72"
+level_vs_mix_db = -2.6
+note = "chopped Chorus Saw Bass, 1-beat slices; second half of each drop and sparse in builds"
+[[sections.layers]]
+role = "bass"
+track = "Bass Drop 2 1"
+type = "audio"
+bars_playing = "3/8"
+at_bars = "67-68,71"
+level_vs_mix_db = -8.7
+note = "chopped Chorus Saw Bass, 1-beat slices; used in false drop 2 and drop 2"
+[[sections.layers]]
+role = "bass"
+track = "Bass FX"
+type = "audio"
+bars_playing = "2/8"
+at_bars = "73-74"
+level_vs_mix_db = -10.1
+note = "0.5 and 1-beat slices on the last 2 bars of every 8-bar phrase (a bass fill)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "4/8"
+at_bars = "71-74"
+level_vs_mix_db = -31.7
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "5/8"
+at_bars = "67,69-71,74"
+level_vs_mix_db = -14.2
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+[[sections.layers]]
+role = "fill"
+track = "Fill Growl 2"
+type = "frozen MIDI part"
+bars_playing = "2/8"
+at_bars = "72-73"
+level_vs_mix_db = -19.8
+note = "one 1-beat growl note (E) on beat 4 of the last bar of a drop half"
+
+[[sections]]
+index = 12
+name = "Outro Ambience"
+kind = "outro"
+bars = [75, 82]
+layer_count = { min = 2, median = 4.0, max = 6 }
+level_db = -19.6
+level_full_chain_db = -11.9
+joins = ["Choir", "Lead", "Pad"]
+leaves = ["2nd Fill", "Bass", "Bass 1B LP", "Clap", "Hats GRP", "Kick", "Ride", "Snare Tail", "Sub"]
+changes = "Kick, clap, snare tail, ride, bass and sub all stop on the bar 75 downbeat (one quiet kick hit remains). Pad, lead, choir and the intro ambience bed come back, with the hats loop gone. Relative level falls from -2 to -20 dB. Pad and ambience bed are muted for bar 82."
+bass_edits = { note = "no bass in this section" }
+fills_transitions = "Last bar (bar 82): a 1.7 s, 4-beat impact sample (VOX track) lies under the bar; pad and ambience bed are muted. Bar 83 downbeat: FX bed hit (bar level -18 dB against -43 the bar before); the mix jumps from -29 to -12 dB and decays."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "1/8"
+at_bars = "75"
+level_vs_mix_db = -0.5
+note = "one-shot Kick 2, 0.34 beat; beats 1 and 3 of the bar (0 and 2 beats in), extra hits in build rolls"
+[[sections.layers]]
+role = "lead"
+track = "Lead"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "75-81"
+level_vs_mix_db = -3.3
+note = "D# minor line, 13-15 notes per clip; muted by automation for one bar at 18 and 50 and from 82"
+[[sections.layers]]
+role = "pad"
+track = "Pad"
+type = "frozen MIDI part"
+bars_playing = "7/8"
+at_bars = "75-81"
+level_vs_mix_db = -17.6
+note = "4-note D# minor chords (D#, F#, A#, F), 16-beat clips"
+[[sections.layers]]
+role = "choir"
+track = "Choir"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "75-81"
+level_vs_mix_db = -13.1
+note = "one bounced choir clip over bars 3-90; silent where the producer cut it"
+[[sections.layers]]
+role = "ambience_bed"
+track = "Intro Amb"
+type = "audio"
+bars_playing = "3/8"
+at_bars = "76-77,81"
+level_vs_mix_db = -36.1
+note = "ambience loop, very quiet (about 30 dB under the mix)"
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "7/8"
+at_bars = "75-80,82"
+level_vs_mix_db = -4.6
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+[[sections.layers]]
+role = "vocal_chop"
+track = "VOX"
+type = "audio"
+bars_playing = "1/8"
+at_bars = "82"
+level_vs_mix_db = -7.3
+note = "short vocal slices pitched -4 to -7 semitones; stutter of 0.07-beat grains in false drop 2"
+[[sections.layers]]
+role = "fill"
+track = "2nd Fill"
+type = "frozen MIDI part"
+bars_playing = "1/8"
+at_bars = "75"
+level_vs_mix_db = -17.5
+note = "one 1-2 beat hit (C# or D#) at the start or end of a phrase"
+
+[[sections]]
+index = 13
+name = "Final Impact"
+kind = "impact"
+bars = [83, 86]
+layer_count = { min = 1, median = 1.0, max = 1 }
+level_db = -21.9
+level_full_chain_db = -15.4
+joins = []
+leaves = ["Choir", "Lead", "Pad"]
+changes = "Impact on the bar 83 downbeat (an FX bed hit), then only the FX bed and the tails of pad and lead. The mix fades over the 4 bars (raw bar levels -18, -37, -44, -51 dB). Lead is muted from bar 82 to the end."
+bass_edits = { note = "no bass in this section" }
+fills_transitions = "End of song: the FX bed tail fades to -50 dB by bar 86. There is no final hit after bar 83 and no silence gap."
+[[sections.layers]]
+role = "fx_bed"
+track = "FX"
+type = "audio"
+bars_playing = "4/4"
+at_bars = "83-86"
+level_vs_mix_db = -0.0
+note = "one bounced FX clip over bars 1-90 (noise, sweeps, hits); gaps where cut"
+
+[whole_song]
+layers_through_song = "FX bed (FX, one bounced clip over bars 1-90), choir (one clip over bars 3-90) and the hats loop (one clip over bars 3-74) are single long clips, but the audio inside has silent gaps the producer cut. Measured in the raw render: FX bed sounds in 62 of 86 bars (loud hits at bars 11, 19, 23, 47, 51, 56-57, 75 and 83, so it works as the impact layer); choir in 37 of 86 bars (bars 3-26, 46-54 and 75-81; never in a drop); hats loop in 56 of 86 bars (not in the synth build, the false drops or the outro). Only the FX bed runs through most of the song, and it is the only one that sounds in the drops. Do not copy the claim that the choir runs the whole song: the clip does, the sound does not."
+second_drop_vs_first = "Same sub, drums, clap, snare tail and fills. Differences: (1) the ride starts at the first bar of drop 2 (bar 59), in drop 1 it starts at the second half (bar 41); (2) bass: drop 1 uses Bass plus Bass 2 Weird and Bass 1B LP in 1B, at mostly -12 and -11 semitones (a low octave); drop 2 uses Bass plus Bass Drop 2 1 from the first bar, at 0, +1, +12, +13 and +24 semitones (higher), 6.5 slices per bar in 2A against 4.1 in 1A; track changes in 2A 51 against 13 in 1A; (3) 2A has 9 layers from the downbeat (median 9) while 1A has a median of 7.5; (4) drop 2 has no Bass 2 Weird; (5) false drop 2 has a vocal stutter, false drop 1 does not; (6) the build before drop 2 is 12 bars (8 build + 4 false drop) against 30 bars before drop 1."
+intro_and_builds_vs_drops = "Before drop 1: 30 bars (2 sweep-in, 8 intro, 8 synth build, 8 drum build, 4 false drop) = 1.9 times the 16 bars of drop 1. Before drop 2: 12 bars (8 drum build, 4 false drop) = 0.75 times the 16 bars of drop 2. Drops are 32 of 86 bars (37 percent); intro, builds and false drops 42 bars (49 percent); outro and impact 12 bars (14 percent). Each drop is two 8-bar halves (A and B)."
+bass_pattern = "The bass is one resampled sound cut into 1-beat slices (a few 0.5-beat and one 6-beat or 14-beat clip), about 4 clips per bar in drop 1A and up to 6.5 in drop 2A, covering 75-78 percent of the beats (the rest are rests). 5 to 6 distinct slices per section, transposed by 0, +-1, +-12, +24 semitones. The riff changes per beat; the track it sits on changes every few beats from drop 1B on."
+phrase_end_fills = "Every 8-bar phrase in a drop or build ends with the same fills in its last 1-2 bars: Bass FX (7 clips of 0.5 or 1 beat), 2nd fill (one 1-2 beat hit), fill growl 2 (one held note), a zap on beat 3.5 and a snare tail on beat 3. Section changes after a build use a different fill: four 8th-note kick hits, then a gap in beats 3-4 with vocal slices, then the false drop or drop on the downbeat."
+sections_pattern = "sweep in 2 / intro 8 / synth build 8 / drum build 8 / false drop 4 / drop A 8 / drop B 8 / drum build 8 / false drop 4 / drop A 8 / drop B 8 / outro 8 / impact 4. Level steps (raw, vs the loudest): -47, -26, -18, -10, -5, -3, 0, -10, -5, -1, -2, -20, -22."
+through_layers_measured = ["FX: sounding in 62 of 86 bars (2-26,35-38,43-54,56-57,63-66,71-80,82-86)", "Choir: sounding in 37 of 86 bars (3-17,19-26,47-49,51-54,75-81)", "Hats GRP: sounding in 56 of 86 bars (3-10,19-26,31-54,59-74)"]
