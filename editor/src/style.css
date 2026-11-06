@@ -15,3 +15,19 @@ select { padding: 0 6px; font-weight: 600; }
 #status { color: #c4c9d0; }
 #status.bad { color: #e5745f; }
 #tl { flex: 1; width: 100%; min-height: 0; display: block; }
+#bottom { height: 260px; flex: none; display: flex; border-top: 1px solid #30343c; }
+.panel { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #1f2126; }
+.ptitle { height: 28px; flex: none; line-height: 28px; padding: 0 10px; font-weight: 600; color: #c9ced6;
+  background: #25282f; border-bottom: 1px solid #30343c; }
+#log { flex: 1; overflow-y: auto; }
+#log .e { padding: 4px 10px; border-bottom: 1px solid #2a2d34; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; cursor: pointer; }
+#log .e:hover { background: #262930; }
+#log .e.sel { background: #2c3340; }
+#log .t { color: #7f8690; margin-right: 8px; font-variant-numeric: tabular-nums; }
+#log .who { font-weight: 600; margin-right: 8px; }
+#log .r { color: #7f8690; margin-right: 8px; }
+#log code { font: 11px Consolas, monospace; color: #c9ced6; }
+#log .e.dim code { color: #7f8690; }
+#log .e.bad .r, #log .err { color: #e5745f; }
+#log .err { margin-left: 10px; }

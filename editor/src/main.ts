@@ -8,10 +8,15 @@ type Clip = { track: string; bars: [number, number]; sample: string; beat: numbe
 type Song = { song: { name: string; bpm: number; key: string; bars: number; sections: Section[] }; tracks: Track[]; clips: Clip[] };
 type State = {
   sr: number; pos?: number; playing?: boolean; loop?: [number, number]; pending?: number | null;
-  song_version?: number; ready_version?: number; rendering?: boolean; error?: string; problem?: string;
+  song_version?: number; ready_version?: number; live_version?: number; rendering?: boolean; error?: string; problem?: string;
 };
 type Row = { name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[] };
-type Span = { a: number; b: number; label: string };
+type Span = { a: number; b: number; label: string; i: number };
+type Entry = { n: number; time: string; who: string; result: string; command: string; changed: boolean };
+type Marks = { tracks: Record<string, string>; sections: Record<string, string>; clips: [number, string][]; striped: number[] };
+type Live = { version: number; song_version: number; first: number; entries: Entry[]; marks: Marks };
+type Gone = { track: string; a: number; b: number };
+type Picked = { tracks: string[]; sections: string[]; clips: number[]; removed: Gone[] };
 
 const HEAD = 190, RULER = 20, SECT = 22, ROW = 24;
 const TOP = RULER + SECT;
@@ -33,6 +38,14 @@ let barFrames = 1;
 // view: first visible bar position (1 = song start), pixels per bar, vertical scroll in px
 let x0 = 1, ppb = 24, yScroll = 0;
 let fitted = false;
+// the change log: entries shown, outlines and stripes, and the entry clicked
+const logEl = el("log");
+let liveVersion = -1, lastN = 0;
+let outTracks = new Map<string, string>(), outSections = new Map<string, string>(), outClips = new Map<number, string>();
+let striped = new Set<number>();
+let pickedN = 0, pickedVersion = -1;
+let picked: Picked | null = null;
+let stripe: CanvasPattern | null = null;
 
 // ------------------------------------------------------------------ song -> rows and clips
 function build(s: Song) {
@@ -57,13 +70,13 @@ function build(s: Song) {
   };
   s.tracks.filter((t) => !t.group || !idx.has(t.group)).sort(byFirst).forEach((t, i) => add(t, 0, PALETTE[i % PALETTE.length]));
   spans = new Map();
-  for (const c of s.clips) {
+  s.clips.forEach((c, i) => {
     const a = c.bars[0] + (c.beat - 1) / 4;
     const b = c.beats != null ? a + c.beats / 4 : c.bars[1] + 1;
     const list = spans.get(c.track) || [];
-    list.push({ a, b, label: c.sample });
+    list.push({ a, b, label: c.sample, i });
     spans.set(c.track, list);
-  }
+  });
   barFrames = (240 / s.song.bpm) * st.sr;
 }
 
@@ -125,16 +138,27 @@ function draw() {
   }
   ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
   ctx.textBaseline = "middle";
+  const pickClips = new Set(picked?.clips || []);
+  const pickTracks = new Set(picked?.tracks || []);
+  if (!stripe) stripe = makeStripe();
   for (let i = r0; i < r1; i++) {
     const r = rows[i];
     const y = TOP + i * ROW - yScroll;
-    ctx.globalAlpha = r.mute ? 0.4 : 1;
+    if (r.tracks.some((t) => pickTracks.has(t))) {
+      ctx.fillStyle = "rgba(120, 160, 230, 0.10)";
+      ctx.fillRect(HEAD, y, w - HEAD, ROW);
+    }
     for (const tn of r.tracks) {
       for (const c of spans.get(tn) || []) {
         if (c.b < x0 || c.a > last) continue;
         const cx = xOf(c.a), cw = Math.max(1.5, (c.b - c.a) * ppb - (ppb > 20 ? 1 : 0));
+        ctx.globalAlpha = r.mute ? 0.4 : 1;
         ctx.fillStyle = r.color;
         ctx.fillRect(cx, y + 3, cw, ROW - 6);
+        if (striped.has(c.i) && stripe) {
+          ctx.fillStyle = stripe;
+          ctx.fillRect(cx, y + 3, cw, ROW - 6);
+        }
         if (cw > 46 && r.tracks.length === 1) {
           ctx.save();
           ctx.beginPath();
@@ -144,9 +168,29 @@ function draw() {
           ctx.fillText(c.label, cx + 4, y + ROW / 2);
           ctx.restore();
         }
+        ctx.globalAlpha = 1;
+        const who = outClips.get(c.i);
+        if (who != null) {
+          ctx.strokeStyle = whoColor(who);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx - 0.5, y + 2.5, cw + 1, ROW - 5);
+        }
+        if (pickClips.has(c.i)) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx - 1, y + 2, cw + 2, ROW - 4);
+        }
       }
     }
-    ctx.globalAlpha = 1;
+    // clips the picked command removed: where they were
+    for (const g of picked?.removed || []) {
+      if (!r.tracks.includes(g.track) || g.b < x0 || g.a > last) continue;
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(xOf(g.a) + 0.5, y + 3.5, Math.max(1.5, (g.b - g.a) * ppb - 1), ROW - 7);
+      ctx.setLineDash([]);
+    }
   }
   ctx.restore();
 
@@ -182,6 +226,17 @@ function draw() {
     }
     ctx.fillStyle = "#2a2d34";
     ctx.fillRect(0, y + ROW - 1, HEAD, 1);
+    const who = r.tracks.map((t) => outTracks.get(t)).find((x) => x != null);
+    if (who != null) {
+      ctx.strokeStyle = whoColor(who);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(4.5, y + 1.5, HEAD - 7, ROW - 3);
+    }
+    if (r.tracks.some((t) => pickTracks.has(t))) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, y + 1, HEAD - 6, ROW - 2);
+    }
   }
   ctx.restore();
   ctx.fillStyle = "#30343c";
@@ -217,6 +272,13 @@ function draw() {
     const x = xOf(a) + 1, sw = (b - a) * ppb - 2;
     ctx.fillStyle = on ? "#3d6fd8" : "#343944";
     roundRect(x, RULER + 3, sw, SECT - 6, 3);
+    const who = outSections.get(s.name);
+    const pick = picked?.sections.includes(s.name);
+    if (who != null || pick) {
+      ctx.strokeStyle = pick ? "#ffffff" : whoColor(who!);
+      ctx.lineWidth = pick ? 2 : 1;
+      ctx.strokeRect(x + 0.5, RULER + 3.5, sw - 1, SECT - 7);
+    }
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, RULER, sw - 3, SECT);
@@ -236,6 +298,117 @@ function draw() {
     }
   }
 }
+
+/// Diagonal stripes over a clip that waits for new audio.
+function makeStripe(): CanvasPattern | null {
+  const c = document.createElement("canvas");
+  c.width = c.height = 8;
+  const g = c.getContext("2d")!;
+  g.strokeStyle = "rgba(255,255,255,0.32)";
+  g.lineWidth = 2.5;
+  for (const o of [-8, 0, 8]) {
+    g.beginPath();
+    g.moveTo(o, 8);
+    g.lineTo(o + 8, 0);
+    g.stroke();
+  }
+  return ctx.createPattern(c, "repeat");
+}
+
+const WHO_COLORS = ["#e58a3a", "#4fb6c4", "#c46fd1", "#9bc25a"];
+function whoColor(who: string): string {
+  if (who === "user") return "#aeb4bd";
+  if (!who) return "#8b929c";
+  let h = 0;
+  for (const ch of who) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return who === "claude" ? WHO_COLORS[0] : WHO_COLORS[h % WHO_COLORS.length];
+}
+const whoName = (who: string) => (who === "user" ? "You" : who);
+
+// ------------------------------------------------------------------ change log
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function entryHtml(e: Entry): string {
+  const ok = e.result === "ok";
+  const err = ok ? "" : e.result.replace(/^error:?\s*/, "");
+  const cls = ["e", ok && !e.changed ? "dim" : "", ok ? "" : "bad", e.n === pickedN ? "sel" : ""].join(" ");
+  return `<div class="${cls}" data-n="${e.n}" title="${esc(e.time)}"><span class="t">${esc(e.time.slice(11, 16))}</span>`
+    + `<span class="who" style="color:${whoColor(e.who)}">${esc(whoName(e.who))}</span>`
+    + `<span class="r">${ok ? "ok" : "error"}</span><code>${esc(e.command)}</code>`
+    + (err ? `<span class="err">${esc(err)}</span>` : "") + `</div>`;
+}
+
+async function refreshLive() {
+  const l = await invoke<Live | null>("live", { since: lastN });
+  if (!l) return;
+  if (l.song_version !== songVersion) {
+    // the song moved on since it was read: read it first, then the marks for it
+    await refreshSong();
+    if (l.song_version !== songVersion) return;
+  }
+  liveVersion = l.version;
+  const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+  if (lastN && l.first > lastN) {
+    // another song, or older entries dropped: start the list again
+    logEl.innerHTML = "";
+    lastN = 0;
+    return refreshLive();
+  }
+  if (l.entries.length) {
+    logEl.insertAdjacentHTML("beforeend", l.entries.map(entryHtml).join(""));
+    lastN = l.entries[l.entries.length - 1].n;
+    while (logEl.children.length > 1000) logEl.firstElementChild!.remove();
+    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+  }
+  outTracks = new Map(Object.entries(l.marks.tracks));
+  outSections = new Map(Object.entries(l.marks.sections));
+  outClips = new Map(l.marks.clips);
+  striped = new Set(l.marks.striped);
+}
+
+async function refreshPicked(scroll: boolean) {
+  if (!pickedN) {
+    picked = null;
+    return;
+  }
+  const r = await invoke<{ song_version: number; marks: Picked | null }>("entry", { n: pickedN });
+  pickedVersion = r.song_version;
+  picked = r.marks;
+  if (scroll && picked && song) showPicked(picked);
+}
+
+/// Scroll the timeline to what the picked command changed, when it is out of view.
+function showPicked(p: Picked) {
+  const names = new Set([...p.tracks, ...p.removed.map((g) => g.track)]);
+  const rowI = rows.findIndex((r) => r.tracks.some((t) => names.has(t)));
+  if (rowI >= 0) {
+    const y = rowI * ROW, vis = cv.clientHeight - TOP;
+    if (y < yScroll || y + ROW > yScroll + vis) yScroll = Math.max(0, y - vis / 3);
+  }
+  const bars: number[] = [];
+  for (const r of rows) for (const t of r.tracks) for (const c of spans.get(t) || []) if (p.clips.includes(c.i)) bars.push(c.a);
+  bars.push(...p.removed.map((g) => g.a));
+  if (song) for (const s of song.song.sections) if (p.sections.includes(s.name)) bars.push(s.bars[0]);
+  if (bars.length) {
+    const a = Math.min(...bars), vis = lanesW() / ppb;
+    if (a < x0 || a > x0 + vis * 0.95) x0 = a - vis * 0.1;
+  }
+}
+
+logEl.addEventListener("click", (ev) => {
+  const row = (ev.target as HTMLElement).closest(".e") as HTMLElement | null;
+  if (!row) return;
+  const n = Number(row.dataset.n);
+  logEl.querySelector(".e.sel")?.classList.remove("sel");
+  if (pickedN === n) {
+    pickedN = 0;
+    picked = null;
+    return;
+  }
+  pickedN = n;
+  row.classList.add("sel");
+  refreshPicked(true);
+});
 
 function roundRect(x: number, y: number, w: number, h: number, r: number) {
   if (w <= 0) return;
@@ -372,6 +545,8 @@ async function tick() {
     try {
       st = await invoke<State>("state");
       if (st.song_version != null && st.song_version !== songVersion) await refreshSong();
+      if (st.live_version != null && st.live_version !== liveVersion) await refreshLive();
+      if (pickedN && pickedVersion !== songVersion) await refreshPicked(false);
       // keep the playhead in view while playing
       if (st.playing && st.pos != null && song) {
         const b = barOfFrame(st.pos), vis = lanesW() / ppb;
