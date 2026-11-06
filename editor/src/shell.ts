@@ -169,9 +169,14 @@ async function importAudio() {
   }
 }
 
-async function undoRedo(cmd: "song_undo" | "song_redo") {
+/// Undo and Redo run as the `undo` and `redo` commands, through the same session as every hand edit.
+async function undoRedo(cmd: "undo" | "redo") {
   try {
-    await invoke(cmd);
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines: [cmd] });
+    if (!r.ok) {
+      const err = r.output.find((l) => l.trim().startsWith("error:")) ?? r.output[r.output.length - 1] ?? "";
+      showError(err.trim().replace(/^error:\s*/, ""));
+    }
   } catch (err) {
     showError(String(err));
   }
@@ -250,8 +255,8 @@ const MENUS: Menu[] = [
   {
     title: "&Edit",
     items: () => [
-      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("song_undo"), can: hasOpen },
-      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("song_redo"), can: hasOpen },
+      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("undo"), can: hasOpen },
+      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("redo"), can: hasOpen },
       "-",
       { label: "Cu&t", key: "Ctrl+X", can: NEVER },
       { label: "&Copy", key: "Ctrl+C", can: NEVER },

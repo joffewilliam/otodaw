@@ -54,13 +54,19 @@ function btn(cls: string, text: string, title: string): HTMLButtonElement {
   return b;
 }
 
+/** The first `error:` line without its prefix, or the last line (what the status line shows). */
+function errorLine(out: string[]): string {
+  const e = out.find((l) => l.startsWith("error:"));
+  return e ? e.slice(6).trim() : out[out.length - 1] ?? "The change failed";
+}
+
 /** Send command lines as one batch (one undo step). Returns whether they worked. */
 async function edit(lines: string[]): Promise<boolean> {
   let ok = false;
   try {
-    const r = await invoke<{ ok: boolean; output: string }>("edit", { lines });
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
     ok = r.ok;
-    if (!ok) showError(String(r.output).split("\n")[0]);
+    if (!ok) showError(errorLine(r.output));
   } catch (err) {
     showError(String(err));
   }

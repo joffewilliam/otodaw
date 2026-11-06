@@ -78,6 +78,7 @@ pub struct Engine {
     pub peaks: Arc<PeakStore>,
     /// What the mixer view changes for listening only (not in the song file).
     pub listen: Arc<Mutex<Listen>>,
+    no_sound: Option<String>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -105,7 +106,13 @@ impl Engine {
         let peaks = Arc::new(PeakStore::new(crate::peaks::default_cache_dir()));
         let listen = Arc::new(Mutex::new(Listen::default()));
         let log = settings.reports.join("editor").join("worker.log");
-        let worker = crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?;
+        // no Python: no render worker; the song, the change log and the song commands still work
+        let no_sound = (!settings.python().exists()).then(|| crate::session::no_python_text(&settings.python()));
+        let worker = match no_sound {
+            None => Some(crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?),
+            Some(_) => None,
+        };
+        let no_sound_c = no_sound.clone();
         let mut ctl = Control {
             settings,
             out_dir,
@@ -148,7 +155,12 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, no_sound: no_sound_c, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+    }
+
+    /// Why the song can't play (no Python for the render worker), or None.
+    pub fn no_sound(&self) -> Option<&str> {
+        self.no_sound.as_deref()
     }
 
     pub fn open(&self, path: &Path) {
@@ -231,7 +243,8 @@ impl Drop for Engine {
 struct Control {
     settings: Settings,
     out_dir: Option<PathBuf>,
-    worker: crate::worker::Worker,
+    /// The render worker; None when there is no Python (no sound).
+    worker: Option<crate::worker::Worker>,
     player: Sender<Msg>,
     shared: Arc<Shared>,
     view: Arc<Mutex<View>>,
@@ -334,7 +347,7 @@ impl Control {
                 }
             }
             let wait = self.next_wait();
-            let events = self.worker.events.clone();
+            let events = self.worker.as_ref().map(|w| w.events.clone()).unwrap_or_else(crossbeam_channel::never);
             let wake = self.wake.clone();
             select! {
                 recv(events) -> ev => match ev {
@@ -454,7 +467,7 @@ impl Control {
         let log = self.settings.reports.join("editor").join("worker.log");
         match crate::worker::Worker::start(&self.settings.python(), &self.settings.worker_script(), &self.settings.code, self.out_dir.as_deref(), &log) {
             Ok(w) => {
-                self.worker = w;
+                self.worker = Some(w);
                 if let Some(p) = self.path.clone() {
                     self.send_open(&p);
                     self.ask_render();
@@ -468,7 +481,8 @@ impl Control {
     }
 
     fn send_open(&mut self, p: &Path) {
-        if let Err(e) = self.worker.send(json!({"op": "open", "song": p.to_string_lossy()})) {
+        let Some(w) = self.worker.as_mut() else { return };
+        if let Err(e) = w.send(json!({"op": "open", "song": p.to_string_lossy()})) {
             self.error(e);
         }
     }
@@ -610,13 +624,16 @@ impl Control {
 
     fn ask_render(&mut self) {
         self.asked = self.version;
+        if self.worker.is_none() {
+            return; // no sound: the song shows, nothing renders
+        }
         self.view.lock().unwrap().rendering = true;
         // the text as read, so the render is exactly this version of the song
         let mut req = json!({"op": "render", "version": self.version});
         if let Some(t) = &self.text {
             req["text"] = json!(t);
         }
-        if let Err(e) = self.worker.send(req) {
+        if let Err(e) = self.worker.as_mut().map(|w| w.send(req)).unwrap_or(Ok(0)) {
             self.error(e);
         }
         self.note(format!("render asked v{}", self.version));

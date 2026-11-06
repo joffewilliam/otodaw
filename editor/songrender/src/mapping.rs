@@ -1,0 +1,438 @@
+﻿//! The song as an engine graph (docs/songrender.md, "The mapping").
+//!
+//! Every track, group and return is a node. A plain track plays its audio clips and, through the
+//! note-clip instrument (`notes::NotePlayer`), its note clips. Its effects come from `editor/dsp`
+//! by their `fx.py` spec. A sidechain is the song's duck (`duck::Duck`) after the effects, keyed
+//! on the key track's effects output. Then the fader (volume, pan, mute, both automatable), and
+//! the output: its group, or the master. Sends are post-fader into the returns. A group sums its
+//! children, then runs its own effects, duck and fader. Returns go to the master. The master node
+//! adds them up; the master stage (`master.rs`) runs after the engine, as in `render.py`.
+//!
+//! Ids: `Ids` gives each track the same `NodeId` for the life of the song and each device slot
+//! the same `DeviceId` while its settings stay the same, so a live engine keeps unchanged devices
+//! (`DeviceSlot::keep`) with their state.
+
+use crate::duck::Duck;
+use crate::notes::{NotePlayer, Program};
+use crate::samples::SampleSource;
+use engine::automation::{Curve, Point, Shape};
+use engine::clip::{AudioClip, ClipSet, Note, NoteClip};
+use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
+use engine::time::TempoMap;
+use indexmap::IndexMap;
+use music_model::song::{fx_index, key_root_mode, Clip, Song};
+use music_model::theory;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+pub const SR: f64 = 48000.0;
+
+/// Stable node and device ids for one song, kept between mappings.
+#[derive(Default, Debug, Clone)]
+pub struct Ids {
+    nodes: IndexMap<String, u64>,
+    /// Per node: (slot key, device id) of the last mapping, in chain order.
+    slots: HashMap<u64, Vec<(String, u64)>>,
+    next_node: u64,
+    next_dev: u64,
+}
+
+impl Ids {
+    pub fn new() -> Ids {
+        Ids { next_node: 1, next_dev: 1, ..Ids::default() }
+    }
+
+    /// The node id of a track (new tracks get the next free id).
+    pub fn node(&mut self, name: &str) -> NodeId {
+        if let Some(id) = self.nodes.get(name) {
+            return NodeId(*id);
+        }
+        let id = self.next_node.max(1);
+        self.next_node = id + 1;
+        self.nodes.insert(name.to_string(), id);
+        NodeId(id)
+    }
+
+    /// A renamed track keeps its node and devices.
+    pub fn rename(&mut self, old: &str, new: &str) {
+        if let Some(id) = self.nodes.shift_remove(old) {
+            self.nodes.insert(new.to_string(), id);
+        }
+    }
+
+    /// Device ids for a node's slots, by key (the effect spec and what else sets the device):
+    /// an unchanged key keeps its id (first unused match, in order); a new or changed one gets a
+    /// new id. -> (id, kept) per slot.
+    fn devices(&mut self, node: NodeId, keys: &[String]) -> Vec<(DeviceId, bool)> {
+        let old = self.slots.remove(&node.0).unwrap_or_default();
+        let mut used = vec![false; old.len()];
+        let mut out = vec![];
+        let mut now = vec![];
+        for k in keys {
+            let hit = old.iter().enumerate().position(|(j, (ok, _))| !used[j] && ok == k);
+            let (id, kept) = match hit {
+                Some(j) => {
+                    used[j] = true;
+                    (old[j].1, true)
+                }
+                None => {
+                    let id = self.next_dev.max(1);
+                    self.next_dev = id + 1;
+                    (id, false)
+                }
+            };
+            now.push((k.clone(), id));
+            out.push((DeviceId(id), kept));
+        }
+        self.slots.insert(node.0, now);
+        out
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MapOptions {
+    pub sample_rate: f64,
+    pub max_block: usize,
+    /// Timeline frame the render window starts on: the duck counts its blocks from here, as
+    /// `render.py` does from its window start.
+    pub origin: i64,
+    /// Soloed tracks (empty: no solo). See `solo_mutes`.
+    pub solo: Vec<String>,
+}
+
+impl Default for MapOptions {
+    fn default() -> MapOptions {
+        MapOptions { sample_rate: SR, max_block: 512, origin: 0, solo: vec![] }
+    }
+}
+
+pub struct Mapped {
+    pub spec: GraphSpec,
+    /// Track name -> node id, in song order.
+    pub nodes: IndexMap<String, NodeId>,
+}
+
+fn db2a32(db: f64) -> f32 {
+    10f64.powf(db / 20.0) as f32
+}
+
+/// A clip's frames on the timeline: [round(start * sr), round(end * sr)).
+pub fn clip_frames(song: &Song, c: &Clip, sr: f64) -> (i64, i64) {
+    let (cs, ce) = song.clip_span(c);
+    ((cs * sr).round() as i64, (ce * sr).round() as i64)
+}
+
+/// render._audio_clip as an engine clip.
+fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, sr: f64) -> Result<Option<AudioClip>, String> {
+    let (c0, c1) = clip_frames(song, c, sr);
+    if c1 <= c0 {
+        return Ok(None);
+    }
+    let smp = samples.get(song, &c.sample)?;
+    let m = smp.data.frames() as u64;
+    let st = (c.start.v * sr).round().max(0.0) as u64;
+    let mut a = AudioClip::new(c0, smp.data.clone());
+    a.length = (c1 - c0) as u64;
+    a.offset = st;
+    if c.r#loop {
+        if st >= m {
+            return Err(format!("clip on {}: start {} s is past the sample end ({:.2} s)", c.track, c.start.repr(), m as f64 / sr));
+        }
+        a.looped = Some((st, m));
+    }
+    a.gain = db2a32(c.gain_db.v);
+    a.fade_in = (c.fade_in_ms.v / 1000.0 * sr).max(0.0) as u64;
+    a.fade_out = (c.fade_out_ms.v / 1000.0 * sr).max(0.0) as u64;
+    a.reverse = c.reverse;
+    Ok(Some(a))
+}
+
+/// The notes of a note clip as render._note_clip works them out: the note text repeated over the
+/// clip, each note cut at the clip end. -> (start, length) frames from the clip start and keys.
+pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<(u64, u64, u8)>, String> {
+    let (root_name, mode) = key_root_mode(&song.info.key)?;
+    let steps = theory::scale(&mode).ok_or_else(|| format!("song.key: unknown mode '{mode}'"))?;
+    let root_pc = theory::NOTE_NAMES
+        .iter()
+        .position(|n| *n == root_name)
+        .map(|p| p as i64)
+        .or_else(|| {
+            let flats = [("Db", 1), ("Eb", 3), ("Gb", 6), ("Ab", 8), ("Bb", 10), ("Cb", 11), ("Fb", 4), ("E#", 5), ("B#", 0)];
+            flats.iter().find(|(n, _)| *n == root_name).map(|(_, p)| *p)
+        })
+        .ok_or_else(|| format!("song.key: unknown root '{root_name}'"))?;
+    let text = c.notes.as_deref().unwrap_or("");
+    let (evs, nbars) = theory::parse_note_text(text)?;
+    let beat_s = song.beat_s();
+    let clip_beats = len as f64 / sr / beat_s;
+    let pat = nbars as f64 * 4.0;
+    let mut out = vec![];
+    let mut rep = 0usize;
+    const MAJOR: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
+    while (rep as f64) * pat < clip_beats - 1e-9 {
+        for e in &evs {
+            let b0 = rep as f64 * pat + e.start;
+            if b0 >= clip_beats - 1e-9 {
+                break;
+            }
+            let d = e.dur.min(clip_beats - b0);
+            let octave = c.octave + e.octave;
+            let pitch = if !e.explicit {
+                let i = e.degree - 1;
+                let n = steps.len() as i64;
+                let (o, k) = (i.div_euclid(n), i.rem_euclid(n));
+                12 * (octave + 1 + o) + root_pc + steps[k as usize]
+            } else {
+                let i = e.degree - 1;
+                let (o, k) = (i.div_euclid(7), i.rem_euclid(7));
+                12 * (octave + 1 + o) + root_pc + MAJOR[k as usize] + e.alter
+            };
+            if !(0..=127).contains(&pitch) {
+                return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
+            }
+            let s = b0 * beat_s;
+            let a = (s * sr).round() as u64;
+            if a >= len {
+                // render.py differs here on purpose: its clip length is rounded to frames, so a
+                // pattern that fills the clip can repeat for a sliver (under one frame) at the
+                // end, and play_notes then glides or restarts the sample in the release tail.
+                break;
+            }
+            let off = ((s + d * beat_s) * sr).round() as u64;
+            out.push((a, off.saturating_sub(a).max(1), pitch as u8));
+        }
+        rep += 1;
+    }
+    Ok(out)
+}
+
+/// Note clips of one track: their programs and engine clips. Clips that would sound at the same
+/// time with the same settings get their own channels, so they play apart as in render.py.
+fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: f64) -> Result<(Vec<Program>, Vec<usize>, Vec<NoteClip>, String), String> {
+    let mut progs: Vec<Program> = vec![];
+    let mut prog_keys: Vec<String> = vec![];
+    // channel -> (program, frame its last clip stops sounding)
+    let mut chans: Vec<(usize, i64)> = vec![];
+    let mut out = vec![];
+    let mut key = String::new();
+    for c in clips {
+        let (c0, c1) = clip_frames(song, c, sr);
+        if c1 <= c0 {
+            continue;
+        }
+        let root = samples
+            .root(song, &c.sample)?
+            .ok_or_else(|| format!("note clip on {}: sample '{}' has no measurable pitch", c.track, c.sample))?;
+        let smp = samples.get(song, &c.sample)?;
+        let pk = format!("{}|{}|{}|{}|{}", c.sample, root, c.glide_ms.v, c.release_ms.v, c.gain_db.v);
+        let pi = match prog_keys.iter().position(|k| *k == pk) {
+            Some(p) => p,
+            None => {
+                progs.push(Program { data: smp.data.clone(), root, glide_ms: c.glide_ms.v, release_ms: c.release_ms.v, gain: db2a32(c.gain_db.v) });
+                prog_keys.push(pk.clone());
+                progs.len() - 1
+            }
+        };
+        let len = (c1 - c0) as u64;
+        let notes = clip_notes(song, c, len, sr)?;
+        let sound_end = c1 + (c.release_ms.v / 1000.0 * sr) as i64 + (crate::notes::CHOKE_S * sr) as i64 + 1;
+        let ch = match chans.iter().position(|(p, end)| *p == pi && *end <= c0) {
+            Some(k) => k,
+            None => {
+                chans.push((pi, i64::MIN));
+                chans.len() - 1
+            }
+        };
+        if ch > 255 {
+            return Err(format!("track {}: more than 256 note clips sound at once", c.track));
+        }
+        chans[ch].1 = sound_end;
+        key.push_str(&format!("{pk}@{c0}+{len}:{};", c.notes.as_deref().unwrap_or("")));
+        let vel = (c.velocity as f64 / 127.0) as f32;
+        out.push(NoteClip::new(c0, len, notes.into_iter().map(|(s, l, k)| Note { start: s, length: l, key: k, velocity: vel.clamp(0.0, 1.0), channel: ch as u8 }).collect()));
+    }
+    let chan_prog = chans.iter().map(|(p, _)| *p).collect();
+    Ok((progs, chan_prog, out, key))
+}
+
+/// Solo as mutes: the tracks that solo leaves silent. A soloed track sounds with what is in it
+/// (a soloed group's children) and the groups it plays through; a return sounds while a sounding
+/// track sends to it, so a soloed track keeps its reverb. Everything else is muted. A muted key
+/// track still keys its sidechains, as without solo.
+pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::HashSet<String>, String> {
+    let mut out = std::collections::HashSet::new();
+    if solo.is_empty() {
+        return Ok(out);
+    }
+    for s in solo {
+        if !song.has_track(s) {
+            return Err(format!("solo: no track '{s}'"));
+        }
+    }
+    let soloed = |n: &str| solo.iter().any(|s| s == n);
+    let parent = |n: &str| song.tracks.iter().find(|t| t.name == n).map(|t| t.group.clone()).unwrap_or_default();
+    let mut sounding: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for t in &song.tracks {
+        // in a soloed track or group (walk up the groups)
+        let mut g = t.name.clone();
+        let mut hops = 0;
+        while !g.is_empty() && hops <= song.tracks.len() {
+            if soloed(&g) {
+                sounding.insert(t.name.clone());
+                break;
+            }
+            g = parent(&g);
+            hops += 1;
+        }
+    }
+    for s in solo {
+        // the groups a soloed track plays through
+        let mut g = parent(s);
+        let mut hops = 0;
+        while !g.is_empty() && hops <= song.tracks.len() {
+            sounding.insert(g.clone());
+            g = parent(&g);
+            hops += 1;
+        }
+    }
+    loop {
+        let fed: Vec<String> = song
+            .tracks
+            .iter()
+            .filter(|t| t.kind == "return" && !sounding.contains(&t.name))
+            .filter(|r| song.tracks.iter().any(|t| sounding.contains(&t.name) && t.sends.contains_key(&r.name)))
+            .map(|r| r.name.clone())
+            .collect();
+        if fed.is_empty() {
+            break;
+        }
+        sounding.extend(fed);
+    }
+    for t in &song.tracks {
+        if !sounding.contains(&t.name) {
+            out.insert(t.name.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// An automation lane's points (bar, value) as an engine curve on timeline frames.
+pub fn curve(song: &Song, points: &[[music_model::song::Num; 2]], sr: f64) -> Result<Curve, String> {
+    let pts = points.iter().map(|p| Point { frame: (song.bar_time(p[0].v) * sr).round() as i64, value: p[1].v as f32, shape: Shape::Linear }).collect();
+    Curve::new(pts)
+}
+
+/// Map a song onto a graph. `keep(id)`: the engine that will play the graph has device `id`
+/// playing (`Engine::has_device`); an unchanged device with such an id is kept, not rebuilt.
+pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts: &MapOptions, keep: &dyn Fn(DeviceId) -> bool) -> Result<Mapped, String> {
+    song.need_tempo()?;
+    let sr = opts.sample_rate;
+    let tempo = TempoMap::constant(sr, song.tempo());
+    let mut spec = GraphSpec::new(sr, opts.max_block, tempo);
+    spec.master = MasterStage { gain_db: 0.0, ceiling_dbtp: None };
+    let soloed_out = solo_mutes(song, &opts.solo)?;
+    let mut names = IndexMap::new();
+    for t in &song.tracks {
+        names.insert(t.name.clone(), ids.node(&t.name));
+    }
+    for t in &song.tracks {
+        let id = names[&t.name];
+        let mut n = NodeSpec::new(id.0, &t.name);
+        n.volume_db = t.volume_db.v as f32;
+        n.pan = t.pan.v as f32;
+        n.mute = t.mute || soloed_out.contains(&t.name);
+        n.output = if t.kind == "return" || t.group.is_empty() {
+            Output::Master
+        } else {
+            Output::Node(*names.get(&t.group).ok_or_else(|| format!("track {}: no group '{}'", t.name, t.group))?)
+        };
+        for (to, lv) in &t.sends {
+            let to_id = *names.get(to).ok_or_else(|| format!("track {}: no return '{to}'", t.name))?;
+            n.sends.push(SendSpec { to: to_id, level_db: lv.v as f32, pre_fader: false });
+        }
+        // slot keys: everything that sets the device
+        let mut keys: Vec<String> = vec![];
+        let mut instrument: Option<(NotePlayer, String)> = None;
+        if t.kind == "track" {
+            let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name).collect();
+            let mut set = ClipSet::default();
+            let mut notes = vec![];
+            for c in &mine {
+                if c.is_note() {
+                    notes.push(*c);
+                } else if let Some(a) = audio_clip(song, c, samples, sr)? {
+                    set.audio.push(a);
+                }
+            }
+            if !notes.is_empty() {
+                let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, sr)?;
+                set.notes = ncl;
+                instrument = Some((NotePlayer::new(progs, &chan_prog), format!("notes:{key}")));
+            }
+            n.clips = Arc::new(set);
+        }
+        if let Some((_, k)) = &instrument {
+            keys.push(k.clone());
+        }
+        for f in &t.fx {
+            keys.push(format!("fx:{f}"));
+        }
+        let duck = if !t.sidechain.is_empty() {
+            let from = t.sc_from().unwrap_or_default();
+            let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
+            let v = |k: &str| t.sc_num(k);
+            keys.push(format!("duck:{from}:{}:{}:{}:{}", v("depth_db"), v("attack_ms"), v("release_ms"), opts.origin));
+            Some((Duck::new(v("depth_db"), v("attack_ms"), v("release_ms"), opts.origin), key_id))
+        } else {
+            None
+        };
+        let dev_ids = ids.devices(id, &keys);
+        let mut slot_i = 0;
+        let slot = |dev: Box<dyn engine::device::Device>, slot_i: &mut usize| -> DeviceSlot {
+            let (did, kept) = dev_ids[*slot_i];
+            *slot_i += 1;
+            if kept && keep(did) {
+                DeviceSlot::keep(did.0)
+            } else {
+                DeviceSlot::boxed(did.0, dev)
+            }
+        };
+        if let Some((np, _)) = instrument {
+            n.instrument = Some(slot(Box::new(np), &mut slot_i));
+        }
+        let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
+        for f in &t.fx {
+            let dev = dsp::spec::parse(f).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
+            let params = dev.params();
+            let s = slot(dev, &mut slot_i);
+            fx_dev.push((s.id, params));
+            n.inserts.push(s);
+        }
+        if let Some((d, key_id)) = duck {
+            n.inserts.push(slot(Box::new(d), &mut slot_i).sidechain(key_id, Tap::PreFader));
+        }
+        // automation
+        for a in song.automation.iter().filter(|a| a.track == t.name) {
+            let c = curve(song, &a.points, sr)?;
+            match &a.fx {
+                None => {
+                    let target = match a.param.as_str() {
+                        "volume_db" => Target::Volume,
+                        "pan" => Target::Pan,
+                        p => return Err(format!("automation {}.{p}: a track automates volume_db or pan, or an effect parameter", t.name)),
+                    };
+                    n.automation.push(Lane { target, curve: c });
+                }
+                Some(w) => {
+                    let j = fx_index(&t.fx, w, &format!("automation {}.{}", t.name, a.param))?;
+                    let (did, params) = &fx_dev[j];
+                    let p = params.iter().find(|p| p.name == a.param).ok_or_else(|| format!("track {} fx {}: no parameter '{}' to automate", t.name, j + 1, a.param))?;
+                    n.automation.push(Lane { target: Target::Param { device: *did, param: p.id }, curve: c });
+                }
+            }
+        }
+        spec.nodes.push(n);
+    }
+    spec.nodes.push(NodeSpec::master());
+    Ok(Mapped { spec, nodes: names })
+}

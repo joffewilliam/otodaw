@@ -14,6 +14,7 @@ pub mod mixer;
 pub mod peaks;
 pub mod project;
 pub mod resample;
+pub mod session;
 pub mod settings;
 pub mod song;
 pub mod wav;
