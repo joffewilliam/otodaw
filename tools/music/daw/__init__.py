@@ -1,7 +1,8 @@
-"""Music creator app (docs/daw.md): song file, sample edits, effects and the renderer.
+"""Music creator app (docs/daw.md): sample library, song file, sample edits, effects and the renderer.
 
-Modules: song (load, check, save the song file), edit (sample edits and the note-clip
-instrument), fx (the fixed effect list), render (song or bar range to audio).
+Modules: library (index and find samples), song (load, check, save the song file), edit (sample
+edits and the note-clip instrument), fx (the fixed effect list), render (song or bar range to audio).
+Each module is usable on its own.
 """
 import sys
 from pathlib import Path
