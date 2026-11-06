@@ -1,6 +1,7 @@
 //! CPU use of the instruments at 96 kHz in 256-frame blocks: one voice and 32 voices held,
-//! as a share of one core's real-time budget (2.67 ms per block). Each row is the fastest of
-//! `RUNS` runs.
+//! as a share of one core's real-time budget (2.67 ms per block). Each run is timed in
+//! stretches of `CHUNK` blocks (43 ms of audio), and a row is the fastest stretch over `RUNS`
+//! runs, so other load on the machine (which comes and goes) skews the numbers less.
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example cpu
 
@@ -14,8 +15,9 @@ use std::time::Instant;
 const SR: f64 = 96000.0;
 const BLOCK: usize = 256;
 const SECS: f64 = 1.5;
-/// Runs per row; the fastest counts, so other load on the machine skews the numbers less.
 const RUNS: usize = 5;
+/// Blocks per timed stretch.
+const CHUNK: usize = 16;
 
 /// Seconds of CPU per second of audio with `voices` notes held.
 fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
@@ -24,19 +26,24 @@ fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
     let z = vec![0f32; BLOCK];
     let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let ons: Vec<Event> = (0..voices).map(|i| Event::NoteOn { offset: 0, key: base_key + (i % 40) as u8, velocity: 0.8, channel: 0, id: i as u32 + 1 }).collect();
-    let blocks = (SR * SECS) as usize / BLOCK;
-    // warm up past attacks, then time
+    let chunks = (SR * SECS) as usize / BLOCK / CHUNK;
+    // the fastest stretch of `n` blocks, as seconds per second of audio
     let mut run = |evs: &[Event], n: usize| {
-        let start = Instant::now();
+        let mut best = f64::INFINITY;
         for b in 0..n {
-            let e = if b == 0 { evs } else { &[] };
-            d.process(ProcessCtx { frames: BLOCK, input: [&z, &z], output: [&mut l, &mut r], sidechain: None, events: e, automation: &[], transport: &t });
-            std::hint::black_box(&l);
+            let start = Instant::now();
+            for c in 0..CHUNK {
+                let e = if b == 0 && c == 0 { evs } else { &[] };
+                d.process(ProcessCtx { frames: BLOCK, input: [&z, &z], output: [&mut l, &mut r], sidechain: None, events: e, automation: &[], transport: &t });
+                std::hint::black_box(&l);
+            }
+            best = best.min(start.elapsed().as_secs_f64() / (CHUNK * BLOCK) as f64 * SR);
         }
-        start.elapsed().as_secs_f64()
+        best
     };
-    run(&ons, 200);
-    (0..RUNS).map(|_| run(&[], blocks) / SECS).fold(f64::INFINITY, f64::min)
+    // warm up past attacks, then time
+    run(&ons, 200 / CHUNK);
+    (0..RUNS).map(|_| run(&[], chunks)).fold(f64::INFINITY, f64::min)
 }
 
 fn row(name: &str, mk: &dyn Fn() -> Box<dyn Device>, key: u8) {

@@ -272,6 +272,24 @@ struct OscV {
     fm: f32,
     fm_step: f32,
     pm_prev: f64,
+    /// Unison count, detune, pan and spread the cached detune ratios and pan gains are for
+    /// (count 0: nothing cached yet).
+    cache_n: usize,
+    cache_detune: f64,
+    cache_pan: (f32, f32),
+    detune_ratio: [f64; MAX_UNISON],
+}
+
+/// floor(x) for |x| < 2^63 without a library call (baseline x86-64 has no rounding
+/// instruction). Equal to `x.floor()` there, up to the sign of a zero result.
+#[inline(always)]
+fn floor(x: f64) -> f64 {
+    let t = x as i64 as f64;
+    if t > x {
+        t - 1.0
+    } else {
+        t
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -732,11 +750,29 @@ impl Synth {
             let detune = (ps.cur(p::osc(ou, p::DETUNE)) + m[dst::DETUNE] * 100.0).clamp(0.0, 100.0) as f64;
             let spread = ps.cur(p::osc(ou, p::SPREAD));
             let pan = ps.cur(p::osc(ou, p::PAN));
-            let norm = 1.0 / (n as f32).sqrt();
+            // detune ratios and pan gains change only with their knobs
+            let same_n = os.cache_n == n;
+            if !(same_n && os.cache_detune == detune) {
+                for u in 0..n {
+                    let off = if n > 1 { 2.0 * u as f64 / (n - 1) as f64 - 1.0 } else { 0.0 };
+                    os.detune_ratio[u] = (off * detune / 1200.0).exp2();
+                }
+                os.cache_detune = detune;
+            }
+            if !(same_n && os.cache_pan == (pan, spread)) {
+                let norm = 1.0 / (n as f32).sqrt();
+                for u in 0..n {
+                    let off = if n > 1 { 2.0 * u as f64 / (n - 1) as f64 - 1.0 } else { 0.0 };
+                    let (gl, gr) = pan_gains((pan + off as f32 * spread).clamp(-1.0, 1.0));
+                    os.u[u].gl = gl * norm;
+                    os.u[u].gr = gr * norm;
+                }
+                os.cache_pan = (pan, spread);
+            }
+            os.cache_n = n;
             let mut top = base;
             for u in 0..n {
-                let off = if n > 1 { 2.0 * u as f64 / (n - 1) as f64 - 1.0 } else { 0.0 };
-                let inc = base * (off * detune / 1200.0).exp2();
+                let inc = base * os.detune_ratio[u];
                 top = top.max(inc.abs());
                 let un = &mut os.u[u];
                 if jump || u >= os.n {
@@ -745,9 +781,6 @@ impl Synth {
                 } else {
                     un.inc_step = (inc - un.inc) / CONTROL as f64;
                 }
-                let (gl, gr) = pan_gains((pan + off as f32 * spread).clamp(-1.0, 1.0));
-                un.gl = gl * norm;
-                un.gr = gr * norm;
             }
             os.n = n;
             os.mip = tables[os.table].level_for(top, limit);
@@ -822,11 +855,12 @@ impl Synth {
                 let lev = os.level;
                 let (mut al, mut ar, mut mono) = (0f32, 0f32, 0f32);
                 if os.wavetable {
-                    let t = &tables[os.table];
+                    // one table position for every unison voice
+                    let fr = tables[os.table].frames_at(os.mip, os.pos);
                     for un in os.u[..os.n].iter_mut() {
                         let e1 = un.e + un.inc + dpm;
-                        let q = e1 - e1.floor();
-                        let val = t.read(os.mip, os.pos, q);
+                        let q = e1 - floor(e1);
+                        let val = fr.read(q);
                         un.e = q;
                         un.inc += un.inc_step;
                         al += val * un.gl;
@@ -838,7 +872,7 @@ impl Synth {
                     for un in os.u[..os.n].iter_mut() {
                         let d = un.inc + dpm;
                         let e1 = un.e + d;
-                        let q = e1 - e1.floor();
+                        let q = e1 - floor(e1);
                         classic_fix(&mut v.ring, shape, pw, un.e, d, un.gl * lev, un.gr * lev);
                         let val = classic(shape, pw, q);
                         un.e = q;
@@ -859,7 +893,7 @@ impl Synth {
             if v.sub_level > 0.0 || v.sub_step != 0.0 {
                 let d = v.sub.inc;
                 let e1 = v.sub.e + d;
-                let q = e1 - e1.floor();
+                let q = e1 - floor(e1);
                 let g = v.sub_level * std::f32::consts::FRAC_1_SQRT_2;
                 let val = if v.sub_square {
                     classic_fix(&mut v.ring, 3, 0.5, v.sub.e, d, g, g);
@@ -870,7 +904,9 @@ impl Synth {
                 v.ring.add(val * g, val * g);
                 v.sub.e = q;
             } else {
-                v.sub.e = (v.sub.e + v.sub.inc).fract();
+                // fract without a library call
+                let e1 = v.sub.e + v.sub.inc;
+                v.sub.e = e1 - e1 as i64 as f64;
             }
             v.sub.inc += v.sub.inc_step;
             v.sub_level += v.sub_step;

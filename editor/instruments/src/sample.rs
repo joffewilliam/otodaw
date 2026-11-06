@@ -122,8 +122,10 @@ impl Table {
         let i0b = bessel_i0(BETA);
         let half = (ZC as f64 / (2.0 * fc)).ceil() as usize;
         let taps = (2 * half).next_multiple_of(8);
-        // at least as fine as the kernel table's KRES points per zero crossing
-        let phases = (KRES as f64 * 2.0 * fc).ceil() as usize;
+        // KRES / 2 read points per zero crossing: the summed weight error stays under the
+        // kernel's own -90 dB stop band (test `table_weights_match_the_kernel`), and a table
+        // stays small (35 kB at most), so voices at many pitches miss the cache less
+        let phases = (KRES as f64 * fc).ceil() as usize;
         let mut w = vec![0f32; (phases + 1) * taps];
         for p in 0..=phases {
             for j in 0..2 * half {
@@ -155,8 +157,11 @@ fn table_for(r: f64) -> &'static Table {
     if r <= 1.0 {
         return &t[0];
     }
-    // the table whose top ratio is at or above r
-    let q = ((r - 1.0) * UP_TABLES as f64).ceil() as usize;
+    // the table whose top ratio is at or above r: ceil((r - 1) * UP_TABLES), without a library
+    // call
+    let y = (r - 1.0) * UP_TABLES as f64;
+    let q = y as usize;
+    let q = if (q as f64) < y { q + 1 } else { q };
     &t[q.clamp(1, UP_TABLES)]
 }
 
@@ -303,7 +308,8 @@ impl SampleBuf {
     #[inline]
     fn read_sinc(&self, pos: f64, ratio: f64) -> (f32, f32) {
         // at the recorded pitch on a whole frame: the frame itself
-        if ratio == 1.0 && pos.fract() == 0.0 {
+        // (whole-frame and floor tests without library calls: positions stay far under 2^63)
+        if ratio == 1.0 && pos == pos as i64 as f64 {
             let lv = &self.levels[0];
             let x = pos + GUARD as f64;
             if x < 0.0 || x >= lv[0].len() as f64 {
@@ -322,10 +328,14 @@ impl SampleBuf {
         // past the last copy the ratio can stay above 2; the lowest cutoff keeps the kernel
         // inside the guard
         let tb = table_for(r);
-        let x = pos / scale + GUARD as f64;
+        // times 1 / 2^level: exact, and no division
+        let x = pos * (1.0 / scale) + GUARD as f64;
         let lv = &self.levels[level];
         let len = lv[0].len() as isize;
-        let c = x.floor() as isize;
+        let c = {
+            let t = x as i64;
+            (if (t as f64) > x { t - 1 } else { t }) as isize
+        };
         let start = c + 1 - tb.half as isize;
         if start >= 0 && start + tb.taps as isize <= len {
             let u = (x - c as f64) * tb.phases as f64;
@@ -383,6 +393,33 @@ mod tests {
             // cutoff 0.45 passes this 0.059 cycles/sample sine unchanged
             assert!((v - x[i]).abs() < 2e-3, "at {i}: {v} vs {}", x[i]);
         }
+    }
+
+    #[test]
+    fn table_weights_match_the_kernel() {
+        // the summed weight error bounds the error of a full-scale read
+        let i0b = bessel_i0(BETA);
+        let mut worst = 0f64;
+        for tb in tables() {
+            for s in 0..997 {
+                let frac = (s as f64 + 0.5) / 997.0;
+                let u = frac * tb.phases as f64;
+                let p = (u as usize).min(tb.phases - 1);
+                let f = u - p as f64;
+                let mut err = 0f64;
+                for j in 0..tb.taps {
+                    let a = tb.w[p * tb.taps + j] as f64;
+                    let b = tb.w[(p + 1) * tb.taps + j] as f64;
+                    let d = frac + tb.half as f64 - 1.0 - j as f64;
+                    let exact = 2.0 * tb.fc * kernel_exact(d * 2.0 * tb.fc, i0b);
+                    err += (a + (b - a) * f - exact).abs();
+                }
+                worst = worst.max(err);
+            }
+        }
+        let db = 20.0 * worst.log10();
+        println!("sinc table: worst summed weight error {db:.1} dB");
+        assert!(db < -90.0, "{db:.1} dB");
     }
 
     #[test]
