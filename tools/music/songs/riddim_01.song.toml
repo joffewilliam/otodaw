@@ -1,0 +1,7082 @@
+[song]
+name = "riddim_01"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 86
+sections = [
+  { name = "intro_sweep", bars = [1, 2] },
+  { name = "intro", bars = [3, 10] },
+  { name = "build_synths", bars = [11, 18] },
+  { name = "build_drums", bars = [19, 26] },
+  { name = "false_drop1", bars = [27, 30] },
+  { name = "drop1a", bars = [31, 38] },
+  { name = "drop1b", bars = [39, 46] },
+  { name = "build_mid", bars = [47, 54] },
+  { name = "false_drop2", bars = [55, 58] },
+  { name = "drop2a", bars = [59, 66] },
+  { name = "drop2b", bars = [67, 74] },
+  { name = "outro", bars = [75, 82] },
+  { name = "end", bars = [83, 86] },
+]
+
+[samples.growl_fm]
+from = "resample"
+edits = [
+  "resample synth growl recipe=fm_gun_metal beats=16 seed=2",
+]
+
+[samples.growl_sq]
+from = "resample"
+edits = [
+  "resample synth growl recipe=square_formant_flow beats=16 seed=4",
+]
+
+[samples.sub]
+from = "resample"
+edits = [
+  "resample synth sub recipe=clean_sine_sub note=D#1 beats=8",
+]
+
+[samples.pad]
+from = "resample"
+edits = [
+  "resample synth pad recipe=detuned_saw_pad note=D#3 beats=16",
+]
+
+[samples.choir]
+from = "resample"
+edits = [
+  "resample synth lead recipe=choir_formant_lead note=D#3 beats=8",
+]
+
+[samples.riser]
+from = "resample"
+edits = [
+  "resample synth fx recipe=noise_riser beats=32",
+]
+
+[samples.bass]
+from = "resample"
+edits = [
+  "resample group bdesign 1-4",
+  "normalize -3",
+  "chop beats 1",
+]
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = [
+  "fade out 30ms",
+]
+
+[samples.snare]
+from = "edmprod_analog/teenage_engineering_pocket_operators/snappy_snare"
+edits = []
+
+[samples.clap]
+from = "edmprod_edm_starter/samples/drums/clap_1"
+edits = [
+  "layer snare -5",
+  "normalize -1",
+]
+
+[samples.snaretail]
+from = "edmprod_edm_starter/samples/drums/fx_reverb_snap"
+edits = [
+  "trim 0 3b",
+  "fade out 600ms",
+  "normalize -4",
+]
+
+[samples.hat]
+from = "edmprod_analog/casiotone_mt_70/hats"
+edits = []
+
+[samples.hat2]
+from = "edmprod_analog/teenage_engineering_pocket_operators/glitch_pitch_hat"
+edits = [
+  "trim 0 0.5b",
+  "fade out 20ms",
+]
+
+[samples.ride]
+from = "mck_drum_machines/mcksamplepacks_main/tr8/hats/026_909_ride_cymbal"
+edits = [
+  "trim 0 2b",
+  "fade out 300ms",
+]
+
+[samples.zap]
+from = "sampleradar_transition_tools/musicradar_transition_samples/ms20_short_zap_thump"
+edits = []
+
+[samples.brk]
+from = "sampleradar_vinyl_style/musicradar_vinyl_style_samples/drumloops/break_140"
+edits = [
+  "stretch 140",
+]
+
+[samples.vox]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/4_150_b/one_shots/dry_vox"
+edits = [
+  "tune D#4",
+  "chop beats 0.5",
+  "normalize -2",
+]
+
+[samples.choirlib]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/2_80_fsharpm/intro_choir"
+edits = [
+  "pitch -3",
+]
+
+[samples.drone]
+from = "edmprod_analog/prophet_loops/140_bm_prophetrev2_wonkydrone"
+edits = [
+  "pitch 4",
+]
+
+[samples.amb]
+from = "edmprod_foley/atmosphere_texture/forest_ambience"
+edits = []
+
+[samples.revcrash]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/2_80_fsharpm/chorus_impact_crash"
+edits = [
+  "reverse",
+  "fade in 200ms",
+  "normalize -3",
+]
+
+[samples.impact]
+from = "sampleradar_transition_tools/musicradar_transition_samples/pitched_impact_c1"
+edits = [
+  "pitch 3",
+]
+
+[samples.downlift]
+from = "edmprod_edm_starter/samples/fx/siren_downlifter"
+edits = []
+
+[samples.s808]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "drive 4dB",
+  "normalize -2",
+  "fade out 40ms",
+]
+
+[samples.fillg]
+from = "resample"
+edits = [
+  "resample synth growl recipe=square_formant_flow beats=16 seed=4",
+  "pitch -12",
+  "trim 0 6b",
+  "fade out 150ms",
+]
+
+[samples.blo]
+from = "resample"
+edits = [
+  "resample group bdesign 1-4",
+  "normalize -3",
+  "chop beats 1",
+  "pitch -12",
+  "normalize -3",
+]
+
+[samples.bhi]
+from = "resample"
+edits = [
+  "resample group bdesign 1-4",
+  "normalize -3",
+  "chop beats 1",
+  "pitch 12",
+]
+
+[samples.bm3]
+from = "resample"
+edits = [
+  "resample group bdesign 1-4",
+  "normalize -3",
+  "chop beats 1",
+  "pitch 3",
+]
+
+[samples.bhi3]
+from = "resample"
+edits = [
+  "resample group bdesign 1-4",
+  "normalize -3",
+  "chop beats 1",
+  "pitch 15",
+]
+
+[[tracks]]
+name = "bdesign"
+kind = "group"
+mute = true
+fx = [
+  "drive 9dB trim=-6dB",
+  "ott depth=45%",
+  "eq bell freq=3kHz gain=-4dB q=1.2",
+  "clip 4dB trim=-3dB",
+]
+
+[[tracks]]
+name = "bsrc_fm"
+group = "bdesign"
+fx = [
+  "filter lp cutoff=2kHz res=0.3",
+]
+
+[[tracks]]
+name = "bsrc_sq"
+group = "bdesign"
+volume_db = -5.0
+fx = [
+  "filter bp cutoff=1200Hz res=0.25",
+]
+
+[[tracks]]
+name = "drums"
+kind = "group"
+group = "mixbus"
+volume_db = -1.0
+fx = [
+  "comp threshold=-12dB ratio=3 attack=10ms release=80ms",
+  "clip 12dB trim=-6dB",
+]
+
+[[tracks]]
+name = "kick"
+group = "drums"
+volume_db = -5.0
+fx = [
+  "clip 6dB",
+]
+
+[[tracks]]
+name = "clap"
+group = "drums"
+volume_db = -1.0
+sends = { verb = -12.0 }
+fx = [
+  "clip 3dB",
+]
+
+[[tracks]]
+name = "snaretail"
+group = "drums"
+volume_db = -8.0
+
+[[tracks]]
+name = "hat"
+group = "drums"
+volume_db = -3.0
+pan = -0.6
+fx = [
+  "eq lowcut 3kHz",
+]
+
+[[tracks]]
+name = "hat2"
+group = "drums"
+volume_db = -7.0
+pan = 0.6
+fx = [
+  "eq lowcut 4kHz",
+]
+
+[[tracks]]
+name = "ride"
+group = "drums"
+volume_db = -10.0
+pan = 0.5
+fx = [
+  "eq lowcut 2kHz",
+]
+
+[[tracks]]
+name = "brkperc"
+group = "drums"
+volume_db = -12.0
+fx = [
+  "eq lowcut 400Hz",
+]
+
+[[tracks]]
+name = "bass"
+kind = "group"
+group = "mixbus"
+fx = [
+  "eq bell 1.4kHz 3dB q=0.7",
+  "comp threshold=-14dB ratio=3 attack=5ms release=60ms",
+  "clip 15dB trim=-5dB",
+]
+
+[[tracks]]
+name = "sub"
+group = "bass"
+volume_db = 2.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq highcut 110Hz",
+  "sat 4dB mix=40%",
+]
+
+[[tracks]]
+name = "bass_a"
+group = "bass"
+volume_db = -1.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 180Hz",
+  "ott depth=40%",
+  "chorus rate=0.6Hz depth=40% delay=12ms mix=30%",
+  "clip 3dB",
+  "width 1.25 above=400Hz",
+]
+
+[[tracks]]
+name = "bass_b"
+group = "bass"
+volume_db = 1.0
+pan = -0.9
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 220Hz",
+  "crush 9 rate=16kHz mix=45%",
+  "chorus rate=1.3Hz depth=50% delay=9ms mix=35%",
+  "width 1.5",
+  "gate threshold=-30dB hold=40ms",
+]
+
+[[tracks]]
+name = "bass_lp"
+group = "bass"
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "filter lp cutoff=700Hz res=0.3",
+  "drive 8dB trim=-5dB",
+  "eq lowcut 170Hz",
+]
+
+[[tracks]]
+name = "bass_run"
+group = "bass"
+volume_db = -5.0
+sends = { verb = -14.0 }
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 150Hz",
+  "chorus rate=2Hz depth=60% mix=40%",
+  "delay 0.25 feedback=25% wet=20%",
+]
+
+[[tracks]]
+name = "bass_hi"
+group = "bass"
+volume_db = -10.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 300Hz",
+  "ott depth=55%",
+  "width 1.3",
+]
+
+[[tracks]]
+name = "growlhold"
+group = "bass"
+volume_db = -9.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 120Hz",
+  "filter lp cutoff=1500Hz res=0.2",
+]
+
+[[tracks]]
+name = "music"
+kind = "group"
+volume_db = -1.0
+
+[[tracks]]
+name = "pad"
+group = "music"
+volume_db = -12.0
+sends = { verb = -8.0 }
+fx = [
+  "eq lowcut 150Hz",
+]
+
+[[tracks]]
+name = "pad3"
+group = "music"
+volume_db = -15.0
+sends = { verb = -8.0 }
+fx = [
+  "eq lowcut 200Hz",
+]
+
+[[tracks]]
+name = "choir"
+group = "music"
+volume_db = -10.0
+sends = { verb = -6.0 }
+fx = [
+  "eq lowcut 200Hz",
+]
+
+[[tracks]]
+name = "choirsyn"
+group = "music"
+volume_db = -16.0
+sends = { verb = -6.0 }
+fx = [
+  "eq lowcut 250Hz",
+]
+
+[[tracks]]
+name = "drone"
+group = "music"
+volume_db = -18.0
+fx = [
+  "eq lowcut 180Hz",
+]
+
+[[tracks]]
+name = "fxbed"
+group = "beds"
+volume_db = -16.0
+fx = [
+  "eq lowcut 300Hz",
+]
+
+[[tracks]]
+name = "riser"
+group = "beds"
+volume_db = -18.0
+fx = [
+  "eq lowcut 400Hz",
+]
+
+[[tracks]]
+name = "impact"
+volume_db = -10.0
+sends = { verb = -10.0 }
+
+[[tracks]]
+name = "zap"
+volume_db = -16.0
+sends = { echo = -14.0 }
+
+[[tracks]]
+name = "vox"
+volume_db = -12.0
+sends = { echo = -10.0, verb = -12.0 }
+
+[[tracks]]
+name = "amb"
+group = "beds"
+volume_db = -24.0
+fx = [
+  "eq lowcut 300Hz",
+]
+
+[[tracks]]
+name = "verb"
+kind = "return"
+fx = [
+  "reverb size=75% wet=100% predelay=20ms lowcut=250Hz",
+]
+
+[[tracks]]
+name = "echo"
+kind = "return"
+fx = [
+  "delay 0.75 feedback=35% wet=100% lowcut=300Hz",
+]
+
+[[tracks]]
+name = "clapbuild"
+group = "drums"
+volume_db = -12.0
+sends = { verb = -14.0 }
+
+[[tracks]]
+name = "bass_br"
+group = "bass"
+volume_db = 1.0
+pan = 0.9
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = [
+  "eq lowcut 240Hz",
+  "crush 10 rate=12kHz mix=40%",
+  "chorus rate=0.7Hz depth=60% delay=17ms mix=45%",
+  "filter bp cutoff=1800Hz res=0.15",
+  "gate threshold=-30dB hold=40ms",
+]
+
+[[tracks]]
+name = "beds"
+kind = "group"
+
+[[tracks]]
+name = "mixbus"
+kind = "group"
+fx = [
+  "clip 4dB trim=-2.5dB",
+]
+
+[[clips]]
+track = "bsrc_fm"
+bars = [1, 4]
+sample = "growl_fm"
+
+[[clips]]
+track = "bsrc_sq"
+bars = [1, 4]
+sample = "growl_sq"
+
+[[clips]]
+track = "riser"
+bars = [1, 2]
+sample = "riser"
+start = 10.3
+fade_in_ms = 3000.0
+
+[[clips]]
+track = "fxbed"
+bars = [1, 2]
+sample = "revcrash"
+beat = 3.0
+beats = 6.0
+start = 1.7
+
+[[clips]]
+track = "amb"
+bars = [1, 10]
+sample = "amb"
+fade_in_ms = 1700.0
+
+[[clips]]
+track = "pad"
+bars = [3, 10]
+sample = "pad"
+notes = "1 . . . | . . . . | 6, . . . | . . . . | 4, . . . | . . . . | 7, . . . | . . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "pad3"
+bars = [3, 10]
+sample = "pad"
+notes = "3 . . . | . . . . | 1 . . . | . . . . | 6, . . . | . . . . | 2 . . . | . . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "choir"
+bars = [3, 10]
+sample = "choirlib"
+
+[[clips]]
+track = "fxbed"
+bars = [3, 10]
+sample = "downlift"
+gain_db = -6.0
+
+[[clips]]
+track = "pad"
+bars = [11, 17]
+sample = "pad"
+notes = "1 . . . | . . . . | 6, . . . | . . . . | 4, . . . | . . . . | 5, . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "pad3"
+bars = [11, 17]
+sample = "pad"
+notes = "3 . . . | . . . . | 1 . . . | . . . . | 6, . . . | . . . . | 7, . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "choirsyn"
+bars = [11, 17]
+sample = "choir"
+notes = "1' . . . | . . . . | 7 . . . | . . . . | 6 . . . | . . . . | 5 . . ."
+glide_ms = 80.0
+
+[[clips]]
+track = "choir"
+bars = [11, 18]
+sample = "choirlib"
+start = 6.0
+
+[[clips]]
+track = "drone"
+bars = [11, 17]
+sample = "drone"
+loop = true
+
+[[clips]]
+track = "kick"
+bars = [11, 11]
+sample = "kick"
+beats = 1.0
+gain_db = -6.0
+
+[[clips]]
+track = "kick"
+bars = [15, 15]
+sample = "kick"
+beats = 1.0
+gain_db = -6.0
+
+[[clips]]
+track = "clapbuild"
+bars = [11, 11]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [12, 12]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [13, 13]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [14, 14]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [15, 15]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [15, 15]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [16, 16]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [16, 16]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [17, 17]
+sample = "clap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 3.0
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 3.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 3.75
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 4.0
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [18, 18]
+sample = "clap"
+beat = 4.75
+beats = 0.25
+
+[[clips]]
+track = "riser"
+bars = [11, 18]
+sample = "riser"
+
+[[clips]]
+track = "fxbed"
+bars = [18, 18]
+sample = "revcrash"
+beat = 3.0
+beats = 2.0
+start = 3.6
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.2"
+beat = 2.75
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.4"
+beat = 3.25
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.9"
+beat = 3.75
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.2"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.4"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [18, 18]
+sample = "vox.9"
+beat = 4.75
+beats = 0.25
+
+[[clips]]
+track = "brkperc"
+bars = [19, 25]
+sample = "brk"
+loop = true
+
+[[clips]]
+track = "hat"
+bars = [23, 23]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [23, 23]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [23, 23]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [23, 23]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [24, 24]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [24, 24]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [24, 24]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [24, 24]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [25, 25]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [25, 25]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [25, 25]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [25, 25]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [19, 19]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [20, 20]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [21, 21]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [22, 22]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [23, 23]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [23, 23]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [24, 24]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [24, 24]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [25, 25]
+sample = "clap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [26, 26]
+sample = "clap"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "choir"
+bars = [19, 25]
+sample = "choirlib"
+start = 1.0
+
+[[clips]]
+track = "pad"
+bars = [19, 19]
+sample = "pad"
+notes = "1 . . ."
+
+[[clips]]
+track = "pad3"
+bars = [19, 19]
+sample = "pad"
+notes = "3 . . ."
+
+[[clips]]
+track = "choirsyn"
+bars = [19, 25]
+sample = "choir"
+notes = "5 . . . | . . . . | 6 . . . | . . . . | 5 . . . | . . . . | 7 . . ."
+glide_ms = 80.0
+
+[[clips]]
+track = "riser"
+bars = [19, 26]
+sample = "riser"
+
+[[clips]]
+track = "fxbed"
+bars = [25, 26]
+sample = "revcrash"
+beat = 3.0
+beats = 6.0
+start = 1.7
+
+[[clips]]
+track = "vox"
+bars = [26, 26]
+sample = "vox.2"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [26, 26]
+sample = "vox.4"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [26, 26]
+sample = "vox.9"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [27, 27]
+sample = "kick"
+beats = 1.0
+
+[[clips]]
+track = "kick"
+bars = [30, 30]
+sample = "kick"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [27, 27]
+sample = "blo.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [27, 27]
+sample = "blo.0"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [27, 27]
+sample = "blo.3"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [27, 27]
+sample = "blo.0"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [28, 28]
+sample = "blo.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [28, 28]
+sample = "blo.0"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [28, 28]
+sample = "blo.3"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [28, 28]
+sample = "blo.0"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_lp"
+bars = [29, 29]
+sample = "blo.0"
+beats = 2.0
+
+[[clips]]
+track = "sub"
+bars = [27, 28]
+sample = "s808"
+notes = "1 . . . | . . - -"
+
+[[clips]]
+track = "clap"
+bars = [30, 30]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 3.0
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 3.25
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 3.5
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 3.75
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 4.0
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 4.25
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 4.5
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [30, 30]
+sample = "clap"
+beat = 4.75
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "fxbed"
+bars = [30, 30]
+sample = "revcrash"
+beat = 3.0
+beats = 2.0
+start = 3.6
+
+[[clips]]
+track = "kick"
+bars = [31, 31]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [32, 32]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [32, 32]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [33, 33]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [34, 34]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [34, 34]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [35, 35]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [36, 36]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [36, 36]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [37, 37]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [38, 38]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [38, 38]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [31, 31]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [32, 32]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [33, 33]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [34, 34]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [35, 35]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [36, 36]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [37, 37]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [38, 38]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [32, 32]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [34, 34]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [36, 36]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [38, 38]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [31, 31]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [31, 31]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [31, 31]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [31, 31]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [32, 32]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [32, 32]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [32, 32]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [32, 32]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [33, 33]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [33, 33]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [33, 33]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [33, 33]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [34, 34]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [34, 34]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [34, 34]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [34, 34]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [35, 35]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [35, 35]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [35, 35]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [35, 35]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [36, 36]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [36, 36]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [36, 36]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [36, 36]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [37, 37]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [37, 37]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [37, 37]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [37, 37]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [38, 38]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [38, 38]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [38, 38]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [38, 38]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat2"
+bars = [31, 31]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [32, 32]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [32, 32]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [33, 33]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [34, 34]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [34, 34]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [35, 35]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [36, 36]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [36, 36]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [37, 37]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [38, 38]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [38, 38]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "sub"
+bars = [31, 38]
+sample = "sub"
+notes = "1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . - -"
+
+[[clips]]
+track = "bass_a"
+bars = [31, 31]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [31, 31]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [31, 31]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [31, 31]
+sample = "bass.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [33, 33]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [33, 33]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [33, 33]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [33, 33]
+sample = "bass.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [35, 35]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [35, 35]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [35, 35]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [35, 35]
+sample = "bass.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [37, 37]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [37, 37]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [37, 37]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [37, 37]
+sample = "bass.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [32, 32]
+sample = "bass.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [32, 32]
+sample = "bass.9"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [32, 32]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [32, 32]
+sample = "bass.7"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [36, 36]
+sample = "bass.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [36, 36]
+sample = "bass.9"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [36, 36]
+sample = "bass.9"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [36, 36]
+sample = "bass.11"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.6"
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.6"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.6"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.6"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.7"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.7"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.7"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [38, 38]
+sample = "bass.7"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "growlhold"
+bars = [36, 37]
+sample = "fillg"
+beat = 4.0
+beats = 2.5
+
+[[clips]]
+track = "growlhold"
+bars = [38, 38]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+
+[[clips]]
+track = "zap"
+bars = [34, 34]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "zap"
+bars = [38, 38]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "riser"
+bars = [35, 38]
+sample = "riser"
+gain_db = -12.0
+
+[[clips]]
+track = "bass_lp"
+bars = [34, 34]
+sample = "blo.0"
+beats = 1.5
+
+[[clips]]
+track = "bass_lp"
+bars = [34, 34]
+sample = "blo.3"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [34, 34]
+sample = "bm3.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "riser"
+bars = [19, 26]
+sample = "riser"
+gain_db = -6.0
+
+[[clips]]
+track = "bass_br"
+bars = [32, 32]
+sample = "bass.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [32, 32]
+sample = "bass.9"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [32, 32]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [32, 32]
+sample = "bass.7"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [36, 36]
+sample = "bass.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [36, 36]
+sample = "bass.9"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [36, 36]
+sample = "bass.9"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [36, 36]
+sample = "bass.11"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "kick"
+bars = [39, 39]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [40, 40]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [40, 40]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [41, 41]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [42, 42]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [42, 42]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [43, 43]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [44, 44]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [44, 44]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [45, 45]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [46, 46]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [46, 46]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [39, 39]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [40, 40]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [41, 41]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [42, 42]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [43, 43]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [44, 44]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [45, 45]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [46, 46]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [40, 40]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [42, 42]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [44, 44]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [46, 46]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [39, 39]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [39, 39]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [39, 39]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [39, 39]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [40, 40]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [40, 40]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [40, 40]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [40, 40]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [41, 41]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [41, 41]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [41, 41]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [41, 41]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [42, 42]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [42, 42]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [42, 42]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [42, 42]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [43, 43]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [43, 43]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [43, 43]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [43, 43]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [44, 44]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [44, 44]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [44, 44]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [44, 44]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [45, 45]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [45, 45]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [45, 45]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [45, 45]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [46, 46]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [46, 46]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [46, 46]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [46, 46]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat2"
+bars = [39, 39]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [39, 39]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [40, 40]
+sample = "hat2"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [40, 40]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [40, 40]
+sample = "hat2"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [40, 40]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [41, 41]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [41, 41]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [42, 42]
+sample = "hat2"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [42, 42]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [42, 42]
+sample = "hat2"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [42, 42]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [43, 43]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [43, 43]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [44, 44]
+sample = "hat2"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [44, 44]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [44, 44]
+sample = "hat2"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [44, 44]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [45, 45]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [45, 45]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [46, 46]
+sample = "hat2"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [46, 46]
+sample = "hat2"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [46, 46]
+sample = "hat2"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "hat2"
+bars = [46, 46]
+sample = "hat2"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "ride"
+bars = [41, 41]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [41, 41]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [41, 41]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [41, 41]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [42, 42]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [42, 42]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [42, 42]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [42, 42]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [43, 43]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [43, 43]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [43, 43]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [43, 43]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [44, 44]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [44, 44]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [44, 44]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [44, 44]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [45, 45]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [45, 45]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [45, 45]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [45, 45]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [46, 46]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [46, 46]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [46, 46]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [46, 46]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "sub"
+bars = [39, 46]
+sample = "sub"
+notes = "1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . - -"
+
+[[clips]]
+track = "bass_a"
+bars = [39, 39]
+sample = "bass.1"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [39, 39]
+sample = "bass.4"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [40, 40]
+sample = "bass.1"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [40, 40]
+sample = "bass.1"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [41, 41]
+sample = "bass.1"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [41, 41]
+sample = "bass.4"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [42, 42]
+sample = "bass.1"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [42, 42]
+sample = "bass.1"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [43, 43]
+sample = "bass.1"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [43, 43]
+sample = "bass.4"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [45, 45]
+sample = "bass.1"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [45, 45]
+sample = "bass.4"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [46, 46]
+sample = "bass.1"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [46, 46]
+sample = "bass.1"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [39, 39]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [40, 40]
+sample = "bass.10"
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [40, 40]
+sample = "bass.12"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [41, 41]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [43, 43]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [44, 44]
+sample = "bass.10"
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [44, 44]
+sample = "bass.12"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [45, 45]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [39, 39]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [40, 40]
+sample = "bass.10"
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [40, 40]
+sample = "bass.12"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [41, 41]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [43, 43]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [44, 44]
+sample = "bass.10"
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [44, 44]
+sample = "bass.12"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [45, 45]
+sample = "bass.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [39, 39]
+sample = "blo.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [40, 40]
+sample = "blo.1"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [41, 41]
+sample = "blo.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [43, 43]
+sample = "blo.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [44, 44]
+sample = "blo.1"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [45, 45]
+sample = "blo.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [42, 42]
+sample = "blo.1"
+beats = 1.0
+
+[[clips]]
+track = "bass_lp"
+bars = [42, 42]
+sample = "blo.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [42, 42]
+sample = "bm3.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [44, 44]
+sample = "bass.1"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [44, 44]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [44, 44]
+sample = "bass.4"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [44, 44]
+sample = "bass.4"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [44, 44]
+sample = "bass.13"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.6"
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.6"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.6"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.6"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.7"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.7"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.7"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.7"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.6"
+beat = 3.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [46, 46]
+sample = "bass.7"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "growlhold"
+bars = [44, 45]
+sample = "fillg"
+beat = 4.0
+beats = 2.5
+
+[[clips]]
+track = "growlhold"
+bars = [46, 46]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+
+[[clips]]
+track = "zap"
+bars = [42, 42]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "zap"
+bars = [46, 46]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "riser"
+bars = [43, 46]
+sample = "riser"
+gain_db = -12.0
+
+[[clips]]
+track = "hat"
+bars = [47, 47]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [47, 47]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [47, 47]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [47, 47]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [48, 48]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [48, 48]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [48, 48]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [48, 48]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [49, 49]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [49, 49]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [49, 49]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [49, 49]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [50, 50]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [50, 50]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [50, 50]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [50, 50]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [51, 51]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [51, 51]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [51, 51]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [51, 51]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [52, 52]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [52, 52]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [52, 52]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [52, 52]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [53, 53]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [53, 53]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [53, 53]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [53, 53]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [54, 54]
+sample = "hat"
+beat = 1.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [54, 54]
+sample = "hat"
+beat = 2.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [54, 54]
+sample = "hat"
+beat = 3.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "hat"
+bars = [54, 54]
+sample = "hat"
+beat = 4.5
+beats = 0.5
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [47, 47]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [48, 48]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [49, 49]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [50, 50]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [51, 51]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [51, 51]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [52, 52]
+sample = "clap"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [52, 52]
+sample = "clap"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [53, 53]
+sample = "clap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "clapbuild"
+bars = [54, 54]
+sample = "clap"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "choir"
+bars = [47, 54]
+sample = "choirlib"
+start = 3.0
+
+[[clips]]
+track = "pad"
+bars = [47, 47]
+sample = "pad"
+notes = "6, . . ."
+
+[[clips]]
+track = "pad3"
+bars = [47, 47]
+sample = "pad"
+notes = "1 . . ."
+
+[[clips]]
+track = "choirsyn"
+bars = [47, 53]
+sample = "choir"
+notes = "3 . . . | . . . . | 4 . . . | . . . . | 5 . . . | . . . . | 7 . . ."
+glide_ms = 80.0
+
+[[clips]]
+track = "drone"
+bars = [47, 53]
+sample = "drone"
+loop = true
+
+[[clips]]
+track = "riser"
+bars = [47, 54]
+sample = "riser"
+gain_db = -6.0
+
+[[clips]]
+track = "fxbed"
+bars = [53, 54]
+sample = "revcrash"
+beat = 3.0
+beats = 6.0
+start = 1.7
+
+[[clips]]
+track = "vox"
+bars = [50, 50]
+sample = "vox.2"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [50, 50]
+sample = "vox.4"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [54, 54]
+sample = "vox.2"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [54, 54]
+sample = "vox.4"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "vox"
+bars = [54, 54]
+sample = "vox.9"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "brkperc"
+bars = [51, 53]
+sample = "brk"
+loop = true
+
+[[clips]]
+track = "kick"
+bars = [55, 55]
+sample = "kick"
+beats = 1.0
+
+[[clips]]
+track = "kick"
+bars = [58, 58]
+sample = "kick"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [55, 55]
+sample = "blo.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [55, 55]
+sample = "blo.0"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [56, 56]
+sample = "blo.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [56, 56]
+sample = "blo.0"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [55, 55]
+sample = "bass.0"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [55, 55]
+sample = "bass.0"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [56, 56]
+sample = "bass.0"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [56, 56]
+sample = "bass.0"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "sub"
+bars = [55, 56]
+sample = "s808"
+notes = "1 . . . | . . - -"
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.2"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 3.0
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 3.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 3.75
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 4.0
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 4.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 4.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [57, 57]
+sample = "vox.4"
+beat = 4.75
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "vox"
+bars = [58, 58]
+sample = "vox.9"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "clap"
+bars = [58, 58]
+sample = "clap"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 3.0
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 3.25
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 3.5
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 3.75
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 4.0
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 4.25
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 4.5
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "clapbuild"
+bars = [58, 58]
+sample = "clap"
+beat = 4.75
+beats = 0.25
+gain_db = -4.0
+
+[[clips]]
+track = "fxbed"
+bars = [56, 57]
+sample = "downlift"
+gain_db = -8.0
+
+[[clips]]
+track = "fxbed"
+bars = [58, 58]
+sample = "revcrash"
+beat = 3.0
+beats = 2.0
+start = 3.6
+
+[[clips]]
+track = "kick"
+bars = [59, 59]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [60, 60]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [60, 60]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [61, 61]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [62, 62]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [62, 62]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [63, 63]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [64, 64]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [64, 64]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [65, 65]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [66, 66]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [66, 66]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [59, 59]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [60, 60]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [61, 61]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [62, 62]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [63, 63]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [64, 64]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [65, 65]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [66, 66]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [60, 60]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [62, 62]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [64, 64]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [66, 66]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [59, 59]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [59, 59]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [59, 59]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [59, 59]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [60, 60]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [60, 60]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [60, 60]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [60, 60]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [61, 61]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [61, 61]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [61, 61]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [61, 61]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [62, 62]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [62, 62]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [62, 62]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [62, 62]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [63, 63]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [63, 63]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [63, 63]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [63, 63]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [64, 64]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [64, 64]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [64, 64]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [64, 64]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [65, 65]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [65, 65]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [65, 65]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [65, 65]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [66, 66]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [66, 66]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [66, 66]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [66, 66]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "ride"
+bars = [59, 59]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [59, 59]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [59, 59]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [59, 59]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [60, 60]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [60, 60]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [60, 60]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [60, 60]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [61, 61]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [61, 61]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [61, 61]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [61, 61]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [62, 62]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [62, 62]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [62, 62]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [62, 62]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [63, 63]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [63, 63]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [63, 63]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [63, 63]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [64, 64]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [64, 64]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [64, 64]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [64, 64]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [65, 65]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [65, 65]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [65, 65]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [65, 65]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [66, 66]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [66, 66]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [66, 66]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [66, 66]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "sub"
+bars = [59, 66]
+sample = "sub"
+notes = "1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . - -"
+
+[[clips]]
+track = "bass_a"
+bars = [59, 59]
+sample = "bhi.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [59, 59]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [59, 59]
+sample = "bhi.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [60, 60]
+sample = "bass.0"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [60, 60]
+sample = "bass.0"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [61, 61]
+sample = "bhi.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [61, 61]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [61, 61]
+sample = "bhi.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [63, 63]
+sample = "bhi.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [63, 63]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [63, 63]
+sample = "bhi.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [64, 64]
+sample = "bass.0"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [64, 64]
+sample = "bass.0"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [65, 65]
+sample = "bhi.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [65, 65]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [65, 65]
+sample = "bhi.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [59, 59]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [60, 60]
+sample = "bhi.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [60, 60]
+sample = "bhi3.7"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [61, 61]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [62, 62]
+sample = "bhi.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [62, 62]
+sample = "bhi3.7"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [63, 63]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [65, 65]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [59, 59]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [60, 60]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [60, 60]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [61, 61]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [62, 62]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [62, 62]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [63, 63]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [64, 64]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [64, 64]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_b"
+bars = [65, 65]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [59, 59]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [60, 60]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [60, 60]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [61, 61]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [62, 62]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [62, 62]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [63, 63]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [64, 64]
+sample = "bass.9"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [64, 64]
+sample = "bass.9"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [65, 65]
+sample = "bass.5"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [62, 62]
+sample = "bhi.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [62, 62]
+sample = "bhi.0"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [62, 62]
+sample = "bass.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [62, 62]
+sample = "bass.3"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [62, 62]
+sample = "bhi3.5"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [64, 64]
+sample = "bhi.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [64, 64]
+sample = "bhi.8"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [64, 64]
+sample = "bhi3.7"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [64, 64]
+sample = "bhi3.7"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.6"
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.6"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.6"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.6"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.7"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.7"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.7"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.7"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.6"
+beat = 3.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [66, 66]
+sample = "bhi.7"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "growlhold"
+bars = [64, 65]
+sample = "fillg"
+beat = 4.0
+beats = 2.5
+
+[[clips]]
+track = "growlhold"
+bars = [66, 66]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+
+[[clips]]
+track = "zap"
+bars = [62, 62]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "zap"
+bars = [66, 66]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "riser"
+bars = [63, 66]
+sample = "riser"
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [67, 67]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [68, 68]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [68, 68]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [69, 69]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [70, 70]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [70, 70]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [71, 71]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [72, 72]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [72, 72]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [73, 73]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [74, 74]
+sample = "kick"
+beats = 0.5
+
+[[clips]]
+track = "kick"
+bars = [74, 74]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [67, 67]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [68, 68]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [69, 69]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [70, 70]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [71, 71]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [72, 72]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [73, 73]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "clap"
+bars = [74, 74]
+sample = "clap"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [68, 68]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [70, 70]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [72, 72]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "snaretail"
+bars = [74, 74]
+sample = "snaretail"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "hat"
+bars = [68, 68]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [68, 68]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [68, 68]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [68, 68]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [69, 69]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [69, 69]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [69, 69]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [69, 69]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [70, 70]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [70, 70]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [70, 70]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [70, 70]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [71, 71]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [71, 71]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [71, 71]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [71, 71]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [72, 72]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [72, 72]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [72, 72]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [72, 72]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [73, 73]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [73, 73]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [73, 73]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [73, 73]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [74, 74]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [74, 74]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [74, 74]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [74, 74]
+sample = "hat"
+beat = 4.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [67, 67]
+sample = "hat"
+beat = 1.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [67, 67]
+sample = "hat"
+beat = 2.666667
+beats = 0.333333
+
+[[clips]]
+track = "hat"
+bars = [67, 67]
+sample = "hat"
+beat = 3.666667
+beats = 0.333333
+
+[[clips]]
+track = "ride"
+bars = [68, 68]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [68, 68]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [68, 68]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [68, 68]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [69, 69]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [69, 69]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [69, 69]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [69, 69]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [70, 70]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [70, 70]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [70, 70]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [70, 70]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [71, 71]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [71, 71]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [71, 71]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [71, 71]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [72, 72]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [72, 72]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [72, 72]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [72, 72]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [73, 73]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [73, 73]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [73, 73]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [73, 73]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [74, 74]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [74, 74]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [74, 74]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [74, 74]
+sample = "ride"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [67, 67]
+sample = "ride"
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [67, 67]
+sample = "ride"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "ride"
+bars = [67, 67]
+sample = "ride"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "sub"
+bars = [67, 74]
+sample = "sub"
+notes = "1 . . - | 1 . . . | 1 . . . | . . . . | 1 . . . | . . . . | 1 . . . | . . - -"
+
+[[clips]]
+track = "bass_a"
+bars = [68, 68]
+sample = "bhi.0"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [68, 68]
+sample = "bhi.0"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [69, 69]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [69, 69]
+sample = "bhi.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [69, 69]
+sample = "bass.6"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [70, 70]
+sample = "bhi.0"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [70, 70]
+sample = "bhi.0"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [71, 71]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [71, 71]
+sample = "bhi.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [71, 71]
+sample = "bass.6"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [72, 72]
+sample = "bhi.0"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [72, 72]
+sample = "bhi.0"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [73, 73]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [73, 73]
+sample = "bhi.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [73, 73]
+sample = "bass.6"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [67, 67]
+sample = "bass.0"
+beats = 1.0
+
+[[clips]]
+track = "bass_a"
+bars = [67, 67]
+sample = "bhi.3"
+beat = 2.0
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [67, 67]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [69, 69]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [70, 70]
+sample = "bass.8"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [71, 71]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [72, 72]
+sample = "bass.8"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "bass_hi"
+bars = [73, 73]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [68, 68]
+sample = "bass.8"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_hi"
+bars = [68, 68]
+sample = "bhi3.2"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [70, 70]
+sample = "blo.4"
+beats = 1.0
+
+[[clips]]
+track = "bass_lp"
+bars = [70, 70]
+sample = "blo.4"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_lp"
+bars = [72, 72]
+sample = "blo.4"
+beats = 1.0
+
+[[clips]]
+track = "bass_lp"
+bars = [72, 72]
+sample = "blo.4"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [67, 67]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [69, 69]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [73, 73]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [67, 67]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [69, 69]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [73, 73]
+sample = "bass.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [71, 71]
+sample = "bhi.1"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [71, 71]
+sample = "bhi.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [72, 72]
+sample = "bhi.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_br"
+bars = [71, 71]
+sample = "bhi.1"
+beat = 2.5
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [71, 71]
+sample = "bhi.10"
+beat = 3.0
+beats = 0.5
+
+[[clips]]
+track = "bass_br"
+bars = [72, 72]
+sample = "bhi.2"
+beats = 1.0
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beat = 1.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beat = 1.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 2.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 2.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 2.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beat = 3.0
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.6"
+beat = 3.25
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 3.5
+beats = 0.25
+
+[[clips]]
+track = "bass_run"
+bars = [74, 74]
+sample = "bhi.7"
+beat = 3.75
+beats = 0.25
+
+[[clips]]
+track = "growlhold"
+bars = [72, 73]
+sample = "fillg"
+beat = 4.0
+beats = 2.5
+
+[[clips]]
+track = "growlhold"
+bars = [74, 74]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+
+[[clips]]
+track = "zap"
+bars = [70, 70]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "zap"
+bars = [74, 74]
+sample = "zap"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "riser"
+bars = [71, 74]
+sample = "riser"
+gain_db = -12.0
+
+[[clips]]
+track = "pad"
+bars = [75, 81]
+sample = "pad"
+notes = "1 . . . | . . . . | 6, . . . | . . . . | 4, . . . | . . . . | 5, . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "pad3"
+bars = [75, 81]
+sample = "pad"
+notes = "3 . . . | . . . . | 1 . . . | . . . . | 6, . . . | . . . . | 7, . . ."
+glide_ms = 40.0
+
+[[clips]]
+track = "choir"
+bars = [75, 82]
+sample = "choirlib"
+start = 2.0
+
+[[clips]]
+track = "amb"
+bars = [75, 86]
+sample = "amb"
+start = 8.0
+fade_out_ms = 4000.0
+
+[[clips]]
+track = "fxbed"
+bars = [75, 80]
+sample = "downlift"
+gain_db = -8.0
+
+[[clips]]
+track = "fxbed"
+bars = [82, 82]
+sample = "revcrash"
+beats = 4.0
+start = 2.1
+
+[[clips]]
+track = "choir"
+bars = [83, 84]
+sample = "choirlib"
+start = 14.0
+fade_out_ms = 3000.0
+
+[[clips]]
+track = "impact"
+bars = [27, 28]
+sample = "impact"
+beats = 8.0
+gain_db = -12.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "impact"
+bars = [47, 49]
+sample = "impact"
+beats = 12.0
+gain_db = -10.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "impact"
+bars = [55, 56]
+sample = "impact"
+beats = 8.0
+gain_db = -12.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "impact"
+bars = [59, 60]
+sample = "impact"
+beats = 8.0
+gain_db = -12.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "bass_run"
+bars = [6, 6]
+sample = "bass.3"
+beat = 4.0
+beats = 1.0
+gain_db = -20.0
+
+[[clips]]
+track = "bass_run"
+bars = [10, 10]
+sample = "bass.7"
+beat = 3.0
+beats = 1.0
+gain_db = -20.0
+
+[[clips]]
+track = "bass_run"
+bars = [78, 78]
+sample = "bass.3"
+beat = 4.0
+beats = 1.0
+gain_db = -20.0
+
+[[clips]]
+track = "vox"
+bars = [10, 10]
+sample = "vox.2"
+beat = 3.5
+beats = 0.25
+gain_db = -12.0
+
+[[clips]]
+track = "vox"
+bars = [10, 10]
+sample = "vox.4"
+beat = 4.0
+beats = 0.25
+gain_db = -12.0
+
+[[clips]]
+track = "vox"
+bars = [10, 10]
+sample = "vox.9"
+beat = 4.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "vox"
+bars = [81, 81]
+sample = "vox.2"
+beat = 3.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "vox"
+bars = [81, 81]
+sample = "vox.4"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "vox"
+bars = [81, 81]
+sample = "vox.9"
+beat = 4.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "impact"
+bars = [3, 5]
+sample = "impact"
+beats = 12.0
+gain_db = -20.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "impact"
+bars = [75, 77]
+sample = "impact"
+beats = 12.0
+gain_db = -20.0
+fade_out_ms = 1000.0
+
+[[clips]]
+track = "kick"
+bars = [75, 75]
+sample = "kick"
+beats = 1.0
+gain_db = -18.0
+
+[[clips]]
+track = "kick"
+bars = [19, 19]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [19, 19]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [20, 20]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [20, 20]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [21, 21]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [21, 21]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [22, 22]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [22, 22]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [23, 23]
+sample = "kick"
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [23, 23]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [23, 23]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [23, 23]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [24, 24]
+sample = "kick"
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [24, 24]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [24, 24]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [24, 24]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+gain_db = -15.0
+
+[[clips]]
+track = "kick"
+bars = [25, 25]
+sample = "kick"
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [25, 25]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [25, 25]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [25, 25]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [25, 25]
+sample = "kick"
+beat = 4.5
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [26, 26]
+sample = "kick"
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [26, 26]
+sample = "kick"
+beat = 1.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [26, 26]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [26, 26]
+sample = "kick"
+beat = 2.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [47, 47]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [47, 47]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [48, 48]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [48, 48]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [49, 49]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [49, 49]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [50, 50]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [50, 50]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [51, 51]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [51, 51]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [52, 52]
+sample = "kick"
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [52, 52]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -16.0
+
+[[clips]]
+track = "kick"
+bars = [53, 53]
+sample = "kick"
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [53, 53]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [53, 53]
+sample = "kick"
+beat = 3.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [53, 53]
+sample = "kick"
+beat = 4.0
+beats = 0.5
+gain_db = -14.0
+
+[[clips]]
+track = "kick"
+bars = [54, 54]
+sample = "kick"
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [54, 54]
+sample = "kick"
+beat = 1.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [54, 54]
+sample = "kick"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "kick"
+bars = [54, 54]
+sample = "kick"
+beat = 2.5
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "blo.0"
+beat = 3.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [25, 25]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [25, 25]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [51, 51]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [51, 51]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [52, 52]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [52, 52]
+sample = "blo.0"
+beat = 3.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [52, 52]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [53, 53]
+sample = "blo.0"
+beat = 2.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_a"
+bars = [53, 53]
+sample = "blo.0"
+beat = 4.0
+beats = 0.5
+gain_db = -12.0
+
+[[clips]]
+track = "bass_lp"
+bars = [19, 19]
+sample = "blo.0"
+beats = 2.0
+gain_db = -12.0
+
+[[clips]]
+track = "bass_lp"
+bars = [23, 23]
+sample = "blo.0"
+beats = 2.0
+gain_db = -12.0
+
+[[clips]]
+track = "bass_lp"
+bars = [47, 47]
+sample = "blo.0"
+beats = 2.0
+gain_db = -12.0
+
+[[clips]]
+track = "bass_lp"
+bars = [51, 51]
+sample = "blo.0"
+beats = 2.0
+gain_db = -12.0
+
+[[clips]]
+track = "bass_run"
+bars = [26, 26]
+sample = "bass.6"
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [26, 26]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [26, 26]
+sample = "bass.7"
+beat = 2.0
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [26, 26]
+sample = "bass.7"
+beat = 2.5
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [54, 54]
+sample = "bass.6"
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [54, 54]
+sample = "bass.6"
+beat = 1.5
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [54, 54]
+sample = "bass.7"
+beat = 2.0
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "bass_run"
+bars = [54, 54]
+sample = "bass.7"
+beat = 2.5
+beats = 0.5
+gain_db = -8.0
+
+[[clips]]
+track = "growlhold"
+bars = [20, 20]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+gain_db = -8.0
+
+[[clips]]
+track = "growlhold"
+bars = [48, 48]
+sample = "fillg"
+beat = 3.0
+beats = 2.0
+gain_db = -8.0
+
+[[clips]]
+track = "hat2"
+bars = [3, 3]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [4, 4]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [4, 4]
+sample = "hat2"
+beat = 4.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [5, 5]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [6, 6]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [6, 6]
+sample = "hat2"
+beat = 4.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [7, 7]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [8, 8]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [8, 8]
+sample = "hat2"
+beat = 4.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [9, 9]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [10, 10]
+sample = "hat2"
+beat = 3.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "hat2"
+bars = [10, 10]
+sample = "hat2"
+beat = 4.0
+beats = 0.333333
+gain_db = -20.0
+
+[[clips]]
+track = "impact"
+bars = [83, 86]
+sample = "impact"
+fade_out_ms = 2000.0
+
+[[automation]]
+track = "bsrc_sq"
+param = "cutoff"
+fx = 1
+points = [[1.0, 350.0], [1.75, 2500.0], [2.0, 500.0], [2.5, 3500.0], [3.0, 700.0], [3.5, 1500.0], [4.0, 300.0], [4.75, 4000.0], [5.0, 900.0]]
+
+[[automation]]
+track = "bsrc_fm"
+param = "cutoff"
+fx = 1
+points = [[1.0, 5000.0], [2.0, 900.0], [2.5, 6000.0], [3.0, 1200.0], [4.0, 8000.0], [4.5, 600.0], [5.0, 3000.0]]
+
+[[automation]]
+track = "clapbuild"
+param = "volume_db"
+points = [[11.0, -24.0], [17.0, -18.0], [18.9, -13.0], [19.0, -28.0], [25.0, -21.0], [26.5, -16.0], [27.0, -12.0], [30.5, -10.0], [47.0, -28.0], [53.0, -21.0], [54.5, -16.0], [55.0, -12.0], [58.5, -10.0]]
+
+[[automation]]
+track = "brkperc"
+param = "volume_db"
+points = [[19.0, -36.0], [25.9, -22.0], [51.0, -36.0], [53.9, -24.0]]
+
+[[automation]]
+track = "impact"
+param = "volume_db"
+points = [[1.0, -10.0], [82.9, -10.0], [83.0, -2.0]]
+
+[[automation]]
+track = "music"
+param = "volume_db"
+points = [[1.0, -24.0], [10.9, -24.0], [11.0, -11.0], [18.9, -11.0], [19.0, -13.0], [30.9, -13.0], [31.0, -6.0], [46.9, -6.0], [47.0, -13.0], [58.9, -13.0], [59.0, -6.0], [74.9, -6.0], [75.0, -12.0], [82.9, -12.0], [83.0, -10.0], [86.0, -14.0]]
+
+[[automation]]
+track = "verb"
+param = "volume_db"
+points = [[1.0, -16.0], [10.9, -16.0], [11.0, -5.0], [74.9, -5.0], [75.0, -4.0], [82.9, -4.0], [83.0, 0.0], [86.0, 0.0]]
+
+[[automation]]
+track = "beds"
+param = "volume_db"
+points = [[1.0, -18.0], [10.9, -18.0], [11.0, -6.0], [18.9, -6.0], [19.0, -8.0], [26.9, -8.0], [27.0, -4.0], [74.9, -4.0], [75.0, -8.0], [82.9, -8.0], [83.0, -2.0], [86.0, -6.0]]
