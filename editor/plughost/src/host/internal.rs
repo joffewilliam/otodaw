@@ -3,8 +3,9 @@
 //! - `internal:sine`: a polyphonic sine instrument. Parameter 0 is gain (amplitude = value), 1 is
 //!   pitch (normalized 0.5 = no shift, range -12..+12 semitones), 2 is a read-only meter the
 //!   plugin sets itself every block (tests plugin-side parameter changes).
-//! - `internal:delay`: a stereo effect that delays its input by 64 samples and reports 64
-//!   samples of latency.
+//! - `internal:delay`: a stereo effect that delays its input and reports the delay as its
+//!   latency (64 samples by default). Parameter 0 sets the delay, 0..1024 samples; set from the
+//!   control side, it reports the new latency the way a real plugin does (tests latency changes).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use plughost::protocol::*;
 use plughost::shm::{ev, Shm, ShmEvent, Transport};
 
-use super::{Backend, HResult, Processor, Setup, Shared};
+use super::{notify, Backend, HResult, Processor, Setup, Shared};
 
 pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
     match path.strip_prefix("internal:") {
@@ -23,11 +24,15 @@ pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
 }
 
 pub const DELAY: usize = 64;
+/// Longest delay the test delay can be set to.
+pub const MAX_DELAY: usize = 1024;
 
 struct Values {
     gain: AtomicU64,
     pitch: AtomicU64,
     meter: AtomicU64,
+    /// The test delay's delay in samples, as a normalized value of 0..MAX_DELAY.
+    delay: AtomicU64,
 }
 
 impl Values {
@@ -47,11 +52,18 @@ struct Internal {
 
 impl Internal {
     fn new(delay: bool, shared: Arc<Shared>) -> Internal {
-        let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0) });
+        let d = DELAY as f64 / MAX_DELAY as f64;
+        let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0), delay: AtomicU64::new(d.to_bits()) });
         Internal { delay, values, shared }
     }
 
     fn slot(&self, id: u32) -> HResult<&AtomicU64> {
+        if self.delay {
+            return match id {
+                0 => Ok(&self.values.delay),
+                _ => Err(format!("no parameter {id}")),
+            };
+        }
         match id {
             0 => Ok(&self.values.gain),
             1 => Ok(&self.values.pitch),
@@ -61,7 +73,14 @@ impl Internal {
     }
 }
 
-fn text(id: u32, v: f64) -> String {
+fn delay_frames(v: f64) -> usize {
+    (v.clamp(0.0, 1.0) * MAX_DELAY as f64).round() as usize
+}
+
+fn text(delay: bool, id: u32, v: f64) -> String {
+    if delay {
+        return format!("{} smp", delay_frames(v));
+    }
     match id {
         1 => format!("{:+.1} st", v * 24.0 - 12.0),
         _ => format!("{:.0}%", v * 100.0),
@@ -84,6 +103,24 @@ impl Backend for Internal {
     }
 
     fn params(&mut self) -> Vec<ParamInfo> {
+        if self.delay {
+            let d = DELAY as f64 / MAX_DELAY as f64;
+            return vec![ParamInfo {
+                id: 0,
+                name: "Delay".into(),
+                short_name: "Delay".into(),
+                unit: "smp".into(),
+                group: String::new(),
+                min: 0.0,
+                max: MAX_DELAY as f64,
+                default: d,
+                steps: MAX_DELAY as u32,
+                automatable: false,
+                read_only: false,
+                hidden: false,
+                bypass: false,
+            }];
+        }
         let p = |id: u32, name: &str, default: f64, read_only: bool| ParamInfo {
             id,
             name: name.into(),
@@ -104,10 +141,22 @@ impl Backend for Internal {
 
     fn get_param(&mut self, id: u32) -> HResult<(f64, String)> {
         let v = Values::get(self.slot(id)?);
-        Ok((v, text(id, v)))
+        Ok((v, text(self.delay, id, v)))
     }
 
     fn set_param(&mut self, id: u32, value: f64) -> HResult<()> {
+        if self.delay {
+            self.slot(id)?;
+            let v = delay_frames(value) as f64 / MAX_DELAY as f64;
+            let old = delay_frames(Values::get(&self.values.delay));
+            Values::set(&self.values.delay, v);
+            let new = delay_frames(v);
+            if new != old {
+                self.shared.set_latency(new as u32, new as u32);
+                notify(Notice::LatencyChanged { inst: self.shared.inst, latency: new as u32 });
+            }
+            return Ok(());
+        }
         if id == 2 {
             return Err("parameter 2 is read-only".into());
         }
@@ -117,7 +166,7 @@ impl Backend for Internal {
 
     fn param_text(&mut self, id: u32, value: f64) -> HResult<String> {
         self.slot(id)?;
-        Ok(text(id, value))
+        Ok(text(self.delay, id, value))
     }
 
     fn get_state(&mut self) -> HResult<Vec<u8>> {
@@ -143,7 +192,7 @@ impl Backend for Internal {
             shared: self.shared.clone(),
             sr: setup.sample_rate,
             voices: [Voice::default(); 16],
-            line: vec![[0.0; 2]; DELAY],
+            line: vec![[0.0; 2]; MAX_DELAY + 1],
             pos: 0,
         }))
     }
@@ -152,7 +201,8 @@ impl Backend for Internal {
 
     fn latency(&mut self) -> (u32, u32) {
         if self.delay {
-            (DELAY as u32, DELAY as u32)
+            let d = delay_frames(Values::get(&self.values.delay)) as u32;
+            (d, d)
         } else {
             (0, 0)
         }
@@ -196,10 +246,12 @@ impl Processor for InternalProc {
         if self.delay {
             let in_l = unsafe { std::slice::from_raw_parts(shm.input_ptr(0), frames) };
             let in_r = unsafe { std::slice::from_raw_parts(shm.input_ptr(1), frames) };
+            let d = delay_frames(Values::get(&self.values.delay));
+            let n = self.line.len();
             for i in 0..frames {
-                let [dl, dr] = self.line[self.pos];
                 self.line[self.pos] = [in_l[i], in_r[i]];
-                self.pos = (self.pos + 1) % DELAY;
+                let [dl, dr] = self.line[(self.pos + n - d) % n];
+                self.pos = (self.pos + 1) % n;
                 out_l[i] = dl;
                 out_r[i] = dr;
             }

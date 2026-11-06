@@ -367,6 +367,20 @@ impl Host {
                 let (value, text) = i.backend.get_param(id)?;
                 ok(Reply::Value { value, text })
             }
+            Request::Values { inst } => {
+                let i = self.inst(inst)?;
+                if let Some(a) = &i.audio {
+                    if i.format == Format::Clap && !i.shared.to_processor.lock().unwrap().is_empty() {
+                        a.flush(&i.shared);
+                    }
+                }
+                let ids: Vec<u32> = i.backend.params().iter().map(|p| p.id).collect();
+                let mut values = Vec::with_capacity(ids.len());
+                for id in ids {
+                    values.push((id, i.backend.get_param(id)?.0));
+                }
+                ok(Reply::Values { values })
+            }
             Request::SetParam { inst, id, value } => {
                 self.inst(inst)?.backend.set_param(id, value)?;
                 ok(Reply::Ok)

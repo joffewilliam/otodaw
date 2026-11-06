@@ -104,9 +104,21 @@ pub struct HostProcess {
     conn: Mutex<Conn>,
     job: OwnedHandle,
     notices_tx: Sender<Notice>,
-    notices: Mutex<Receiver<Notice>>,
+    notices: Mutex<Notices>,
     log: Arc<Mutex<LogTail>>,
     next_inst: AtomicU64,
+}
+
+/// Notices from the host, with the ones read for other instances set aside (`poll_notice_for`).
+struct Notices {
+    rx: Receiver<Notice>,
+    stash: std::collections::VecDeque<Notice>,
+}
+
+fn notice_inst(n: &Notice) -> u32 {
+    match *n {
+        Notice::LatencyChanged { inst, .. } | Notice::ParamsChanged { inst } | Notice::EditorResized { inst, .. } | Notice::RestartRequested { inst } => inst,
+    }
 }
 
 /// The last lines the host and its plugins printed (for crash reports).
@@ -135,7 +147,7 @@ impl HostProcess {
             conn: Mutex::new(conn),
             job,
             notices_tx: tx,
-            notices: Mutex::new(rx),
+            notices: Mutex::new(Notices { rx, stash: std::collections::VecDeque::new() }),
             log,
             next_inst: AtomicU64::new(1),
         }))
@@ -302,7 +314,19 @@ impl HostProcess {
     /// Notices from the host (latency changed, parameter list changed, editor resized, restart
     /// requested). Poll from the control thread.
     pub fn poll_notice(&self) -> Option<Notice> {
-        self.notices.lock().unwrap().try_recv().ok()
+        let mut n = self.notices.lock().unwrap();
+        n.stash.pop_front().or_else(|| n.rx.try_recv().ok())
+    }
+
+    /// The next notice for one plugin instance. Notices for other instances in this process stay
+    /// queued for their own callers (plugins that share a host each poll their own).
+    pub fn poll_notice_for(&self, inst: u32) -> Option<Notice> {
+        let mut n = self.notices.lock().unwrap();
+        while let Ok(x) = n.rx.try_recv() {
+            n.stash.push_back(x);
+        }
+        let k = n.stash.iter().position(|x| notice_inst(x) == inst)?;
+        n.stash.remove(k)
     }
 
     /// The last lines the host and its plugins wrote to stdout and stderr.
@@ -340,6 +364,92 @@ impl Drop for HostProcess {
             }
         }
         let _ = c.child.wait();
+    }
+}
+
+/// Control calls for a plugin whose `Plugin` is busy elsewhere (on an audio thread, say). It
+/// talks to the same instance through the host's pipe, so it is safe to use while that thread
+/// processes. It stays valid across `Plugin::restart` (same host object, same instance).
+#[derive(Clone)]
+pub struct Remote {
+    host: Arc<HostProcess>,
+    inst: u32,
+}
+
+impl Remote {
+    pub fn host(&self) -> &Arc<HostProcess> {
+        &self.host
+    }
+    pub fn instance_id(&self) -> u32 {
+        self.inst
+    }
+    fn call(&self, req: Request, bin: &[u8], what: &'static str) -> Result<(Reply, Vec<u8>)> {
+        self.host.call(&req, bin, what)
+    }
+    pub fn params(&self) -> Result<Vec<ParamInfo>> {
+        match self.call(Request::Params { inst: self.inst }, &[], "params")? {
+            (Reply::Params { params }, _) => Ok(params),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    /// (id, normalized value) of every parameter, in one round trip.
+    pub fn values(&self) -> Result<Vec<(u32, f64)>> {
+        match self.call(Request::Values { inst: self.inst }, &[], "values")? {
+            (Reply::Values { values }, _) => Ok(values),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    pub fn get_param(&self, id: u32) -> Result<(f64, String)> {
+        match self.call(Request::GetParam { inst: self.inst, id }, &[], "get param")? {
+            (Reply::Value { value, text }, _) => Ok((value, text)),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    pub fn set_param(&self, id: u32, value: f64) -> Result<()> {
+        self.call(Request::SetParam { inst: self.inst, id, value: value.clamp(0.0, 1.0) }, &[], "set param").map(|_| ())
+    }
+    pub fn param_text(&self, id: u32, value: f64) -> Result<String> {
+        match self.call(Request::ParamText { inst: self.inst, id, value }, &[], "param text")? {
+            (Reply::Text { text }, _) => Ok(text),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    pub fn save_state(&self) -> Result<Vec<u8>> {
+        match self.call(Request::GetState { inst: self.inst }, &[], "get state")? {
+            (Reply::State, bin) => Ok(bin),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    pub fn load_state(&self, state: &[u8]) -> Result<()> {
+        self.call(Request::SetState { inst: self.inst }, state, "set state").map(|_| ())
+    }
+    pub fn query_latency(&self) -> Result<(u32, u32)> {
+        match self.call(Request::Latency { inst: self.inst }, &[], "latency")? {
+            (Reply::Latency { latency, tail }, _) => Ok((latency, tail)),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    /// See `Plugin::open_editor`. An editor opened here is not reopened by `Plugin::restart`.
+    pub fn open_editor(&self, parent: u64) -> Result<(u32, u32)> {
+        match self.call(Request::OpenEditor { inst: self.inst, parent }, &[], "open editor")? {
+            (Reply::Editor { width, height }, _) => Ok((width, height)),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    pub fn close_editor(&self) -> Result<()> {
+        self.call(Request::CloseEditor { inst: self.inst }, &[], "close editor").map(|_| ())
+    }
+    /// The next notice from the host for this instance.
+    pub fn poll_notice(&self) -> Option<Notice> {
+        self.host.poll_notice_for(self.inst)
+    }
+    /// Test only: the next process call in the host never returns.
+    pub fn test_hang(&self) -> Result<()> {
+        self.call(Request::TestHang { inst: self.inst }, &[], "test hang").map(|_| ())
+    }
+    /// Test only: crashes the host process.
+    pub fn test_crash(&self) {
+        self.host.test_crash(self.inst);
     }
 }
 
@@ -546,6 +656,19 @@ impl Plugin {
     }
     pub fn instance_id(&self) -> u32 {
         self.inst
+    }
+
+    /// A handle for control calls to this instance from another thread.
+    pub fn remote(&self) -> Remote {
+        Remote { host: self.host.clone(), inst: self.inst }
+    }
+
+    /// (id, normalized value) of every parameter, in one round trip.
+    pub fn values(&mut self) -> Result<Vec<(u32, f64)>> {
+        match self.call(Request::Values { inst: self.inst }, &[], "values")? {
+            (Reply::Values { values }, _) => Ok(values),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
     }
 
     /// Flat channel counts `process` expects (see `ActiveBuses`), once prepared.

@@ -114,6 +114,35 @@ fn effect_input_and_latency() {
 }
 
 #[test]
+fn latency_change_is_reported_and_heard() {
+    let mut p = Plugin::launch(opts(), PluginRef::internal("delay")).unwrap();
+    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: false, sidechain: false }).unwrap();
+    assert_eq!(p.latency(), 64);
+    p.set_param(0, 100.0 / 1024.0).unwrap();
+    let inst = p.instance_id();
+    let t = Instant::now();
+    let mut seen = None;
+    while seen.is_none() && t.elapsed() < Duration::from_secs(2) {
+        seen = p.host().poll_notice_for(inst);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(seen, Some(Notice::LatencyChanged { inst, latency: 100 }));
+    assert_eq!(p.host().poll_notice_for(inst + 1), None);
+    let mut inl = vec![0f32; 256];
+    inl[10] = 1.0;
+    let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
+    let st = p.process(&[&inl, &inl], &mut [&mut l, &mut r], &[], &Transport::default(), Deadline::Within(Duration::from_millis(200)));
+    assert_eq!(st, Status::Ok);
+    assert_eq!(p.latency(), 100);
+    assert_eq!(l[110], 1.0);
+    assert_eq!(l.iter().filter(|&&v| v != 0.0).count(), 1);
+    assert_eq!(p.values().unwrap(), vec![(0, 100.0 / 1024.0)]);
+    // the remote handle reaches the same instance
+    let rem = p.remote();
+    assert_eq!(rem.get_param(0).unwrap().1, "100 smp");
+}
+
+#[test]
 fn crash_is_reported_and_restart_restores() {
     let mut p = sine();
     p.set_param(0, 0.25).unwrap();
