@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
+import { editor, KEYS, note, showError } from "./shell";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
@@ -28,7 +29,11 @@ const cv = document.getElementById("tl") as HTMLCanvasElement;
 const ctx = cv.getContext("2d")!;
 const el = (id: string) => document.getElementById(id)!;
 const playBtn = el("play"), posEl = el("pos"), statusEl = el("status");
-const songSel = el("songs") as HTMLSelectElement;
+const bpmIn = el("bpm") as HTMLInputElement, keySel = el("key") as HTMLSelectElement;
+/// A song with no BPM yet plays and draws at this tempo (song.rs DEFAULT_BPM).
+const DEFAULT_BPM = 120;
+/// Bar lines are whole frames (mixer.rs BarGrid rounds), so bar positions match to about this.
+const BAR_EPS = 1e-4;
 
 let song: Song | null = null;
 let songVersion = -1;
@@ -82,7 +87,7 @@ function build(s: Song) {
     list.push({ a, b, label: c.sample, i });
     spans.set(c.track, list);
   });
-  barFrames = (240 / s.song.bpm) * st.sr;
+  barFrames = (240 / (s.song.bpm || DEFAULT_BPM)) * st.sr;
 }
 
 // ------------------------------------------------------------------ positions
@@ -122,7 +127,7 @@ function draw() {
   clampView();
   const last = barAt(w);
   const loop = st.loop ? [barOfFrame(st.loop[0]), barOfFrame(st.loop[1])] : [1, songEnd()];
-  const wholeLoop = !st.loop || (st.loop[0] === 0 && Math.abs(loop[1] - songEnd()) < 1e-6);
+  const wholeLoop = !st.loop || (st.loop[0] === 0 && Math.abs(loop[1] - songEnd()) < BAR_EPS);
 
   // lanes
   ctx.save();
@@ -278,7 +283,7 @@ function draw() {
   for (const s of song.song.sections) {
     const a = s.bars[0], b = s.bars[1] + 1;
     if (b < x0 || a > last) continue;
-    const on = !wholeLoop && Math.abs(loop[0] - a) < 1e-6 && Math.abs(loop[1] - b) < 1e-6;
+    const on = !wholeLoop && Math.abs(loop[0] - a) < BAR_EPS && Math.abs(loop[1] - b) < BAR_EPS;
     const x = xOf(a) + 1, sw = (b - a) * ppb - 2;
     ctx.fillStyle = on ? "#3d6fd8" : "#343944";
     roundRect(x, RULER + 3, sw, SECT - 6, 3);
@@ -451,34 +456,112 @@ function showState() {
     const beats = st.pos / (barFrames / 4);
     posEl.textContent = `${Math.floor(beats / 4) + 1} : ${Math.floor(beats % 4) + 1}`;
   }
-  const bad = st.problem || st.error || "";
+  let bad = st.problem || st.error || "";
   let text = bad;
   if (!bad) text = !st.ready_version ? (song ? "Rendering" : "") : st.rendering ? "Rendering" : "";
+  // a menu command's result (Save version, Render and check, an error) shows for a while
+  const n = note();
+  if (n) {
+    text = n.text;
+    bad = n.bad ? n.text : "";
+  }
   statusEl.textContent = text;
   statusEl.classList.toggle("bad", !!bad);
-}
-
-async function loadSongs() {
-  const names = await invoke<string[]>("songs");
-  songSel.innerHTML = names.map((n) => `<option>${n.replace(/</g, "&lt;")}</option>`).join("");
 }
 
 async function refreshSong() {
   const r = await invoke<{ version: number; song: Song | null }>("song");
   songVersion = r.version;
   song = r.song;
-  if (!song) return;
+  if (!song) {
+    clearSong();
+    return;
+  }
+  if (song.song.name !== shownName) {
+    // another song: its change log starts again (the old song's can arrive after Open)
+    shownName = song.song.name;
+    resetLog();
+  }
   build(song);
   chatSong(song.song.name);
-  el("bpm").textContent = `${song.song.bpm} BPM`;
-  el("key").textContent = song.song.key;
-  if (songSel.value !== song.song.name && [...songSel.options].some((o) => o.value === song!.song.name)) songSel.value = song.song.name;
-  if (!fitted) {
-    ppb = lanesW() / (song.song.bars + 1);
-    x0 = 1;
-    fitted = true;
+  showFields();
+  fitView();
+}
+
+/// The top bar's BPM and key show the song's; empty while the song has none.
+function showFields() {
+  if (!song) return;
+  if (document.activeElement !== bpmIn) bpmIn.value = song.song.bpm ? String(song.song.bpm) : "";
+  const k = song.song.key;
+  const opts = ["", ...KEYS];
+  if (k && !opts.includes(k)) opts.push(k);
+  if (keySel.options.length !== opts.length || [...keySel.options].some((o, i) => o.value !== opts[i])) {
+    keySel.innerHTML = opts.map((o) => `<option value="${esc(o)}">${o ? esc(o) : "Key"}</option>`).join("");
+  }
+  if (document.activeElement !== keySel) keySel.value = k;
+  keySel.classList.toggle("empty", !k);
+}
+
+/// Fit the whole song to the timeline's width, once per song (and on View > Whole song).
+function fitView(force = false) {
+  if (!song || (fitted && !force) || lanesW() <= 0) return;
+  ppb = lanesW() / (song.song.bars + 1);
+  x0 = 1;
+  fitted = true;
+}
+
+/// No song open (Close project), or another song coming: forget the old one's view and log.
+function clearSong() {
+  song = null;
+  rows = [];
+  spans = new Map();
+  closed = new Set();
+  fitted = false;
+  yScroll = 0;
+  lastLanesW = 0;
+  shownName = null;
+  resetLog();
+  bpmIn.value = "";
+  keySel.value = "";
+}
+
+let shownName: string | null = null;
+function resetLog() {
+  logEl.innerHTML = "";
+  lastN = 0;
+  liveVersion = -1;
+  outTracks = new Map();
+  outSections = new Map();
+  outClips = new Map();
+  striped = new Set();
+  pickedN = 0;
+  picked = null;
+}
+
+async function setField(args: { bpm?: string; key?: string }) {
+  try {
+    await invoke("song_set", args);
+  } catch (err) {
+    showError(String(err));
+    showFields();
   }
 }
+
+bpmIn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") bpmIn.blur();
+  if (e.key === "Escape") {
+    bpmIn.value = song?.song.bpm ? String(song.song.bpm) : "";
+    bpmIn.blur();
+  }
+});
+bpmIn.addEventListener("change", () => {
+  const v = bpmIn.value.trim();
+  if (song && v !== (song.song.bpm ? String(song.song.bpm) : "")) setField({ bpm: v });
+});
+keySel.addEventListener("change", () => {
+  setField({ key: keySel.value });
+  keySel.blur();
+});
 
 // ------------------------------------------------------------------ input
 type Drag = { kind: "ruler"; x: number; moved: boolean } | null;
@@ -544,20 +627,66 @@ cv.addEventListener("wheel", (e) => {
   }
 }, { passive: false });
 
-window.addEventListener("keydown", (e) => {
-  const t = e.target as HTMLElement;
-  if (e.code === "Space" && !(t instanceof HTMLSelectElement) && !(t instanceof HTMLTextAreaElement) && !t.closest?.("#term")) {
-    e.preventDefault();
-    invoke("toggle");
-  }
-});
 playBtn.addEventListener("click", () => invoke("toggle"));
 playBtn.addEventListener("keydown", (e) => e.code === "Space" && e.preventDefault());
 el("whole").addEventListener("click", () => song && invoke("set_loop", { a: 0, b: frameOf(song.song.bars + 1) }));
-songSel.addEventListener("change", () => {
-  fitted = false;
-  invoke("open_song", { name: songSel.value });
-  songSel.blur();
+
+// ------------------------------------------------------------------ the menus' view and play items
+let follow = true;
+/// The part loop Play > Loop turns back on.
+let partLoop: [number, number] | null = null;
+const isWholeLoop = () => !st.loop || !song || (st.loop[0] === 0 && Math.abs(barOfFrame(st.loop[1]) - songEnd()) < BAR_EPS);
+const playBar = () => (st.pos != null ? barOfFrame(st.pos) : 1);
+
+Object.assign(editor, {
+  closed() {
+    clearSong();
+    songVersion = -1; // read the next song even when the player already has it
+  },
+  songName: () => song?.song.name ?? null,
+  isEmpty: () => !!song && !song.tracks.length && !song.clips.length,
+  songInfo: () => (song ? { bpm: song.song.bpm || 0, key: song.song.key || "", bars: song.song.bars } : null),
+  zoom(f: number) {
+    if (!song) return;
+    // around the playhead when it is in view, else around the middle
+    const vis = lanesW() / ppb, b = playBar();
+    const at = b >= x0 && b <= x0 + vis ? b : x0 + vis / 2;
+    const px = (at - x0) * ppb;
+    ppb *= f;
+    clampView();
+    x0 = at - px / ppb;
+  },
+  whole: () => fitView(true),
+  goStart: () => song && invoke("seek", { frame: 0 }),
+  section(dir: number) {
+    if (!song) return;
+    const b = playBar();
+    const starts = [1, ...song.song.sections.map((s) => s.bars[0])].sort((x, y) => x - y);
+    const uniq = [...new Set(starts)];
+    // a little slack so Previous from just past a section start goes to the one before
+    const to = dir < 0 ? [...uniq].reverse().find((s) => s < b - 0.05) ?? 1 : uniq.find((s) => s > b + 1e-6);
+    if (to != null) invoke("seek", { frame: frameOf(to) });
+  },
+  loop() {
+    if (!song) return;
+    if (!isWholeLoop() && st.loop) {
+      partLoop = [st.loop[0], st.loop[1]];
+      invoke("set_loop", { a: 0, b: frameOf(songEnd()) });
+      return;
+    }
+    let r = partLoop;
+    if (!r) {
+      const b = playBar();
+      const s = song.song.sections.find((s) => b >= s.bars[0] && b < s.bars[1] + 1);
+      const a = s ? s.bars[0] : Math.floor(b);
+      const end = s ? s.bars[1] + 1 : Math.min(songEnd(), a + 4);
+      r = [frameOf(a), frameOf(end)];
+    }
+    invoke("set_loop", { a: r[0], b: r[1] });
+  },
+  looping: () => !!song && !isWholeLoop(),
+  following: () => follow,
+  setFollow: (on: boolean) => (follow = on),
 });
 
 // ------------------------------------------------------------------ loop
@@ -571,7 +700,7 @@ async function tick() {
       if (st.live_version != null && st.live_version !== liveVersion) await refreshLive();
       if (pickedN && pickedVersion !== songVersion) await refreshPicked(false);
       // keep the playhead in view while playing
-      if (st.playing && st.pos != null && song) {
+      if (follow && st.playing && st.pos != null && song) {
         const b = barOfFrame(st.pos), vis = lanesW() / ppb;
         if (b > x0 + vis * 0.95 || b < x0) x0 = b - vis * 0.05;
       }
@@ -586,4 +715,4 @@ async function tick() {
 }
 
 // the timeline fits the whole song to its width: wait for the saved layout first
-Promise.all([loadSongs(), layoutReady]).then(() => requestAnimationFrame(tick));
+layoutReady.then(() => requestAnimationFrame(tick));

@@ -85,13 +85,27 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `%APPDATA%\music-editor\chats`: next to settings.toml. Projects replace this in step 6.
+/// `%APPDATA%\music-editor\chats`: next to settings.toml. The threads of songs that aren't in a
+/// project folder go here.
 pub fn chats_root() -> PathBuf {
     editor_core::settings::settings_file().with_file_name("chats")
 }
 
-/// One folder per song under `root`.
+/// Song name -> project folder, for the projects opened in this run (src/projects.rs).
+static PROJECT_CHATS: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
+
+/// The threads of song `name` go in `<folder>\chats` (docs/app_shell.md part 2).
+pub fn chats_in_project(name: &str, folder: &std::path::Path) {
+    let mut m = PROJECT_CHATS.lock().unwrap();
+    m.retain(|(n, _)| n != name);
+    m.push((name.to_string(), folder.to_path_buf()));
+}
+
+/// A project's threads are in its folder; other songs have one folder each under `root`.
 pub fn chats_folder(root: &std::path::Path, song: &str) -> PathBuf {
+    if let Some((_, f)) = PROJECT_CHATS.lock().unwrap().iter().find(|(n, _)| n == song) {
+        return f.join("chats");
+    }
     let safe: String = song.chars().map(|c| if c.is_alphanumeric() || "-_. ".contains(c) { c } else { '_' }).collect();
     root.join(safe.trim())
 }

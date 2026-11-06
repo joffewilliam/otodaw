@@ -8,6 +8,7 @@ mod acp_mcp;
 mod acp_term;
 mod audio;
 mod layout;
+mod projects;
 
 use editor_core::engine::{Engine, SR};
 use editor_core::mcp;
@@ -19,26 +20,16 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
-struct App {
-    settings: Option<Settings>,
-    engine: Option<Engine>,
+pub struct App {
+    pub settings: Option<Settings>,
+    pub engine: Option<Engine>,
     /// Why there is no engine or no sound, for the top bar.
-    problem: Mutex<String>,
+    pub problem: Mutex<String>,
+    /// The open song file. None: the start screen shows.
+    pub open: Mutex<Option<PathBuf>>,
 }
 
-fn state_file() -> PathBuf {
-    editor_core::settings::settings_file().with_file_name("editor_state.json")
-}
-
-fn last_song() -> Option<String> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(state_file()).ok()?).ok()?;
-    v["song"].as_str().map(String::from)
-}
-
-fn save_last_song(name: &str) {
-    let _ = std::fs::write(state_file(), json!({ "song": name }).to_string());
-}
-
+/// A song by name (the projects folder first, then the song folders) or by path.
 fn song_path(app: &App, name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(name);
     if p.exists() {
@@ -47,23 +38,14 @@ fn song_path(app: &App, name: &str) -> Option<PathBuf> {
     app.settings.as_ref()?.songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p)
 }
 
-#[tauri::command]
-fn songs(app: State<App>) -> Vec<String> {
+fn songs(app: &App) -> Vec<String> {
     app.settings.as_ref().map(|s| s.songs().into_iter().map(|(n, _)| n).collect()).unwrap_or_default()
 }
 
-#[tauri::command]
-fn open_song(app: State<App>, name: String) -> Result<(), String> {
-    open_song_in(&app, &name).map(|_| ())
-}
-
-/// The window's open_song and the MCP server's open_song tool.
-fn open_song_in(app: &App, name: &str) -> Result<PathBuf, String> {
-    let e = app.engine.as_ref().ok_or("No render worker")?;
-    let p = song_path(app, name).ok_or_else(|| format!("No song {name}"))?;
-    e.open(&p);
-    save_last_song(name);
-    Ok(p)
+/// The MCP server's open_song tool.
+fn open_song_in(handle: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
+    let p = song_path(&handle.state::<App>(), name).ok_or_else(|| format!("No song {name}"))?;
+    projects::open_path(handle, &p)
 }
 
 /// What the MCP server sees of the editor.
@@ -71,10 +53,10 @@ struct McpHost(tauri::AppHandle);
 
 impl mcp::Host for McpHost {
     fn songs(&self) -> Vec<String> {
-        songs(self.0.state::<App>())
+        songs(&self.0.state::<App>())
     }
     fn open_song(&self, name: &str) -> Result<PathBuf, String> {
-        open_song_in(&self.0.state::<App>(), name)
+        open_song_in(&self.0, name)
     }
     fn status(&self) -> mcp::Status {
         let app = self.0.state::<App>();
@@ -193,14 +175,23 @@ fn main() {
             Err(e) => problem = e,
         }
     }
-    let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty()).or_else(last_song);
+    // MUSIC_EDITOR_SONG opens a song (a song file, a project folder or a song name) at start;
+    // otherwise the start screen shows.
+    let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty());
     let chat = acp_chat::Chat::new(settings.clone());
-    let app_state = App { settings, engine, problem: Mutex::new(problem) };
+    let app_state = App { settings, engine, problem: Mutex::new(problem), open: Mutex::new(None) };
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .manage(chat)
         .invoke_handler(tauri::generate_handler![
-            songs, open_song, song, state, live, entry, toggle, seek, set_loop,
+            song, state, live, entry, toggle, seek, set_loop,
+            projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
+            projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
+            projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
+            projects::project_import_files, projects::project_render, projects::song_set, projects::song_undo,
+            projects::song_redo, projects::project_close, projects::open_guide, projects::open_logs,
+            projects::snap_layouts,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
@@ -208,8 +199,10 @@ fn main() {
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
+            // the page draws the title bar and its menus (docs/app_shell.md part 1)
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")
+                .decorations(false)
                 .inner_size(1600.0, 900.0)
                 .min_inner_size(900.0, 480.0);
             let place = window_place();
@@ -255,9 +248,8 @@ fn main() {
                     }
                 }
             }
-            let name = first.clone().or_else(|| songs(st.clone()).into_iter().next());
-            if let Some(n) = name {
-                if let Err(e) = open_song(st.clone(), n) {
+            if let Some(n) = first.clone() {
+                if let Err(e) = open_song_in(app.handle(), &n) {
                     *st.problem.lock().unwrap() = e;
                 }
             }
