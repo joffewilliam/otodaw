@@ -3,6 +3,7 @@
 // or pan drag is heard at once through `preview` and sent when the mouse is released. The logic
 // that needs no page is in model.ts.
 import { invoke } from "@tauri-apps/api/core";
+import { keepSolo, onSolo, soloed, toggleSolo } from "../solo";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
 import {
@@ -21,12 +22,13 @@ const scroller = div("mx-scroll");
 const masterSlot = div("mx-master");
 root.append(scroller, masterSlot);
 mountPanel("mixer", root);
+// the playlist's track names solo too: keep the S buttons in step
+onSolo(() => root.querySelectorAll<HTMLElement>("[data-solo]").forEach((b) => b.classList.toggle("on", soloed(b.dataset.solo!))));
 
 let song: SongFile | null = null;
 let songVersion = -1;
 let list: Strip[] = [];
 let effects: string[] = [];
-const solo = new Set<string>();
 const meters = new Map<string, Meter>();
 const canvases = new Map<string, HTMLCanvasElement>();
 let lufs: number | null = null;
@@ -56,7 +58,7 @@ function btn(cls: string, text: string, title: string): HTMLButtonElement {
 
 /** The first `error:` line without its prefix, or the last line (what the status line shows). */
 function errorLine(out: string[]): string {
-  const e = out.find((l) => l.startsWith("error:"));
+  const e = out.map((l) => l.trim()).find((l) => l.startsWith("error:"));
   return e ? e.slice(6).trim() : out[out.length - 1] ?? "The change failed";
 }
 
@@ -197,7 +199,7 @@ function render() {
     const el = s.kind === "master" ? masterStrip(s) : strip(s);
     (s.kind === "master" ? masterSlot : scroller).append(el);
   }
-  for (const n of [...solo]) if (!list.some((s) => s.name === n && s.output)) solo.delete(n);
+  keepSolo((n) => list.some((s) => s.name === n && !!s.output));
 }
 
 function strip(s: Strip): HTMLElement {
@@ -449,14 +451,10 @@ function buttons(s: Strip): HTMLElement {
   const box = div("mx-btns");
   const m = btn(`mx-m${s.mute ? " on" : ""}`, "M", "Mute");
   m.addEventListener("click", () => void edit([cmd.mute(s.name, !s.mute)]));
-  const so = btn(`mx-s${solo.has(s.name) ? " on" : ""}`, "S", s.output ? "Solo" : "Solo works on groups, returns and tracks outside a group");
+  const so = btn(`mx-s${soloed(s.name) ? " on" : ""}`, "S", s.output ? "Solo" : "Solo works on groups, returns and tracks outside a group");
   so.disabled = !s.output;
-  so.addEventListener("click", () => {
-    if (solo.has(s.name)) solo.delete(s.name);
-    else solo.add(s.name);
-    so.classList.toggle("on", solo.has(s.name));
-    invoke("solo", { names: [...solo] }).catch((err) => showError(String(err)));
-  });
+  so.dataset.solo = s.name;
+  so.addEventListener("click", () => toggleSolo(s.name));
   box.append(m, so);
   return box;
 }

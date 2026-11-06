@@ -12,44 +12,14 @@ function word(s: string): string {
 /** A song with no tempo yet plays at this tempo (song.py DEFAULT_BPM). */
 const DEFAULT_BPM = 120;
 
-/** The timeline's drawing numbers a drop needs. Rows are what the timeline lists, top to bottom. */
-export type Geometry = {
-  /** Width of the track names on the left, and the height of the ruler and section strip, in px. */
-  head: number;
-  top: number;
-  /** Height of a row, in px. */
-  row: number;
-  /** The first visible bar position (1 = song start), pixels per bar, vertical scroll in px. */
-  x0: number;
-  ppb: number;
-  yScroll: number;
-  bars: number;
-  rows: { name: string; kind: string; group: boolean }[];
-};
 
-/** Where a drop lands: a plain track, a bar and a beat (1 to 4) in it. */
-export type Spot = { track: string; row: number; bar: number; beat: number };
+/** Where a drop lands: a plain track (or, with `below`, a new track under the last one), a bar and
+ * a beat in it (1 to 4, fractions when the timeline's snap is finer than a beat). */
+export type Spot = { track: string; row: number; bar: number; beat: number; below: boolean };
 
-/** How far apart the snap points are, in bars: whole bars, or beats once a beat is wide enough
- * to aim at. */
-export function snapStep(ppb: number): number {
-  return ppb >= 56 ? 0.25 : 1;
-}
-
-/** The spot under the pointer (`x`, `y` in px from the canvas's top left), or null when it is not
- * over a plain track's lane inside the song. The clip starts at the snap point nearest the pointer. */
-export function dropSpot(g: Geometry, x: number, y: number): Spot | null {
-  if (x < g.head || y < g.top) return null;
-  const row = Math.floor((y - g.top + g.yScroll) / g.row);
-  const r = g.rows[row];
-  if (!r || r.group || r.kind !== "track") return null;
-  const step = snapStep(g.ppb);
-  const at = g.x0 + (x - g.head) / g.ppb;
-  const pos = 1 + Math.round((at - 1) / step) * step;
-  if (pos < 1 || pos >= g.bars + 1 - 1e-9) return null;
-  const bar = Math.floor(pos + 1e-9);
-  return { track: r.name, row, bar, beat: Math.round((pos - bar) * 4) + 1 };
-}
+/** A spot with the client position and height of the clip's start line, for the marker. The
+ * timeline's `timelineSpotAt(clientX, clientY)` returns one, or null where nothing can drop. */
+export type Placed = Spot & { x: number; y: number; h: number };
 
 /** The song's samples by name, as the page reads them. */
 export type SongSamples = Record<string, { from: string }>;
@@ -67,8 +37,13 @@ export function sampleName(id: string, taken: Iterable<string>): string {
 
 /** The lines for a sample dropped at `spot`: add it to the song (unless the song has it) and place
  * a clip of it. A loop is as many whole bars as it lasts at its own tempo, looped; a one-shot lasts
- * as many beats as it plays. A clip never runs past the end of the song. */
-export function sampleDrop(p: SamplePayload, spot: Spot, song: { bars: number; bpm: number; samples: SongSamples }): string[] {
+ * as many beats as it plays. A clip never runs past the end of the song. Under the last track, a
+ * track named after the sample is added first. */
+export function sampleDrop(
+  p: SamplePayload,
+  spot: Spot,
+  song: { bars: number; bpm: number; samples: SongSamples; tracks: string[] },
+): string[] {
   const lines: string[] = [];
   let name = Object.keys(song.samples).find((n) => song.samples[n].from === p.id);
   if (!name) {
@@ -84,10 +59,15 @@ export function sampleDrop(p: SamplePayload, spot: Spot, song: { bars: number; b
     } else {
       beats = Math.max(1, Math.ceil((p.length * tempo) / 60 - 1e-9));
     }
-    beats = Math.min(beats, (song.bars + 1 - spot.bar) * 4 - (spot.beat - 1));
+    beats = Math.round(Math.min(beats, (song.bars + 1 - spot.bar) * 4 - (spot.beat - 1)) * 10000) / 10000;
+  }
+  let track = spot.track;
+  if (spot.below) {
+    track = sampleName(name, song.tracks);
+    lines.push(`track add ${track}`);
   }
   const where = spot.beat === 1 ? String(spot.bar) : `${spot.bar}:${spot.beat}`;
-  const clip = ["clip", word(spot.track), where, name];
+  const clip = ["clip", word(track), where, name];
   if (p.kind === "loop") clip.push("loop");
   if (beats != null) clip.push(`beats=${beats}`);
   lines.push(clip.join(" "));

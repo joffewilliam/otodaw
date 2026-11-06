@@ -47,6 +47,9 @@ pub struct Track {
     pub pan: f64,
     #[serde(default)]
     pub mute: bool,
+    /// `#rrggbb` the timeline draws the track in; empty = its own palette color.
+    #[serde(default)]
+    pub color: String,
     /// Send level in dB per return, `{ verb = -14.0 }`. The mixer view shows them.
     #[serde(default)]
     pub sends: toml::Table,
@@ -91,14 +94,19 @@ pub struct Clip {
     pub fade_out_ms: f64,
     #[serde(default)]
     pub reverse: bool,
-    /// Note clips: the base octave of the scale degrees, the clip velocity and glide (song.py),
-    /// for the piano roll.
+    /// Note clips: the base octave of the scale degrees, the clip velocity, glide and release
+    /// (song.py), for the piano roll; the timeline copies and pastes clips with them.
     #[serde(default = "octave_one")]
     pub octave: i64,
     #[serde(default = "vel_full")]
     pub velocity: i64,
     #[serde(default)]
     pub glide_ms: f64,
+    #[serde(default = "release")]
+    pub release_ms: f64,
+    /// A muted clip stays in the song and doesn't play; the timeline draws it faded.
+    #[serde(default)]
+    pub mute: bool,
 }
 
 fn octave_one() -> i64 {
@@ -107,6 +115,10 @@ fn octave_one() -> i64 {
 
 fn vel_full() -> i64 {
     127
+}
+
+fn release() -> f64 {
+    30.0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

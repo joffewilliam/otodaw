@@ -4,11 +4,9 @@
 // one undo step. The channel rack takes its own drops (rack.ts). The rules are in drops_model.ts.
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
-import { errorLine, gapAt, pluginDrop, sampleDrop, type SongSamples, type Spot } from "./drops_model";
+import { errorLine, gapAt, pluginDrop, sampleDrop, type Placed, type SongSamples } from "./drops_model";
 import { DRAG_EVENTS, type DragDetail, type PluginPayload, type SamplePayload } from "./model";
 
-/** A drop spot with the client position of the clip's start line, for the marker. */
-export type Placed = Spot & { x: number; y: number; h: number };
 
 /** What the timeline gives the browser: the hit test. It returns the spot under a client point,
  * or null when that is not a plain track's lane. */
@@ -17,7 +15,7 @@ export type TimelineHooks = {
 };
 const hooks = () => window as unknown as TimelineHooks;
 
-type SongNow = { song: { bars: number; bpm: number }; samples?: SongSamples };
+type SongNow = { song: { bars: number; bpm: number }; samples?: SongSamples; tracks: { name: string }[] };
 
 async function edit(lines: string[]): Promise<void> {
   try {
@@ -67,7 +65,7 @@ async function dropTimeline(e: Event) {
   const spot = hooks().timelineSpotAt?.(x, y);
   const song = await songNow();
   if (!spot || !song) return;
-  await edit(sampleDrop(p, spot, { bars: song.song.bars, bpm: song.song.bpm, samples: song.samples ?? {} }));
+  await edit(sampleDrop(p, spot, { bars: song.song.bars, bpm: song.song.bpm, samples: song.samples ?? {}, tracks: song.tracks.map((t) => t.name) }));
 }
 
 // ------------------------------------------------------------------ the mixer's insert chains

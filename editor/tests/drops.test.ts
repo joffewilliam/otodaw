@@ -1,60 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dropSpot, errorLine, gapAt, pluginDrop, sampleDrop, sampleName, snapStep, type Geometry } from "../src/browser/drops_model.ts";
+import { errorLine, gapAt, pluginDrop, sampleDrop, sampleName } from "../src/browser/drops_model.ts";
 import type { PluginPayload, SamplePayload } from "../src/browser/model.ts";
-
-const g: Geometry = {
-  head: 190, top: 42, row: 24, x0: 1, ppb: 24, yScroll: 0, bars: 86,
-  rows: [
-    { name: "drums", kind: "group", group: true },
-    { name: "kick", kind: "track", group: false },
-    { name: "bass line", kind: "track", group: false },
-    { name: "verb", kind: "return", group: false },
-  ],
-};
 
 const sample = (more: Partial<SamplePayload> = {}): SamplePayload => ({
   type: "sample", id: "sparky/kicks/kick_56", name: "kick 56", path: "C:/lib/kick_56.wav", sampleType: "kick",
   kind: "one_shot", bpm: null, key: null, length: 0.4, ...more,
 });
-const spot = { track: "kick", row: 1, bar: 9, beat: 1 };
-const song = { bars: 86, bpm: 140, samples: {} };
-
-test("the snap step is a bar until a beat is wide enough to aim at", () => {
-  assert.equal(snapStep(24), 1);
-  assert.equal(snapStep(55), 1);
-  assert.equal(snapStep(56), 0.25);
-});
-
-test("a drop lands on the plain track under the pointer at the nearest bar", () => {
-  // row 1 is y 66..90; bar 1 is at x 190, 24 px per bar: x 190 + 8 * 24 = bar 9
-  assert.deepEqual(dropSpot(g, 190 + 8 * 24 + 5, 70), { track: "kick", row: 1, bar: 9, beat: 1 });
-  assert.deepEqual(dropSpot(g, 190 + 8 * 24 + 15, 80), { track: "kick", row: 1, bar: 10, beat: 1 });
-  assert.deepEqual(dropSpot(g, 190 + 8 * 24, 100)?.track, "bass line");
-});
-
-test("zoomed in, a drop snaps to the beat", () => {
-  const z = { ...g, ppb: 100, x0: 9 };
-  // bar 9 at x 190; a beat is 25 px: 60 px in is the nearest to beat 3 (50) -> 9:3
-  assert.deepEqual(dropSpot(z, 190 + 60, 70), { track: "kick", row: 1, bar: 9, beat: 3 });
-  assert.deepEqual(dropSpot(z, 190 + 75, 70), { track: "kick", row: 1, bar: 9, beat: 4 });
-  assert.deepEqual(dropSpot(z, 190 + 95, 70), { track: "kick", row: 1, bar: 10, beat: 1 });
-});
-
-test("the scroll moves the rows and the first bar moves the bars", () => {
-  assert.equal(dropSpot({ ...g, yScroll: 24 }, 300, 50)?.track, "kick");
-  assert.deepEqual(dropSpot({ ...g, x0: 33 }, 190 + 5, 70), { track: "kick", row: 1, bar: 33, beat: 1 });
-});
-
-test("a group, a return, the headers, the ruler, below the rows and past the song take no drop", () => {
-  assert.equal(dropSpot(g, 300, 50), null);
-  assert.equal(dropSpot(g, 300, 120), null);
-  assert.equal(dropSpot(g, 300, 400), null);
-  assert.equal(dropSpot(g, 100, 70), null);
-  assert.equal(dropSpot(g, 300, 20), null);
-  assert.equal(dropSpot({ ...g, bars: 8 }, 190 + 8 * 24 + 5, 70), null);
-  assert.deepEqual(dropSpot({ ...g, bars: 8 }, 190 + 7 * 24 + 5, 70)?.bar, 8);
-});
+const spot = { track: "kick", row: 1, bar: 9, beat: 1, below: false };
+const song = { bars: 86, bpm: 140, samples: {}, tracks: ["kick"] };
 
 test("a library sample is added to the song under a safe name, then placed", () => {
   assert.deepEqual(sampleDrop(sample(), spot, song), ["sample kick_56 sparky/kicks/kick_56", "clip kick 9 kick_56 beats=1"]);
@@ -94,6 +48,17 @@ test("a drop on a beat names the beat, and a clip stops at the end of the song",
   const loop = sample({ kind: "loop", bpm: 140, length: 13.7 });
   assert.equal(sampleDrop(loop, { ...spot, bar: 85 }, song)[1], "clip kick 85 kick_56 loop beats=8");
   assert.equal(sampleDrop(loop, { ...spot, bar: 86, beat: 3 }, song)[1], "clip kick 86:3 kick_56 loop beats=2");
+});
+
+test("a drop under the last track adds a track named after the sample, then places the clip on it", () => {
+  const below = { track: "", row: 4, bar: 3, beat: 2, below: true };
+  assert.deepEqual(sampleDrop(sample(), below, song), [
+    "sample kick_56 sparky/kicks/kick_56",
+    "track add kick_56",
+    "clip kick_56 3:2 kick_56 beats=1",
+  ]);
+  // the new track's name is unique among the song's tracks
+  assert.equal(sampleDrop(sample(), below, { ...song, tracks: ["kick_56"] })[1], "track add kick_56_2");
 });
 
 test("a track name with a space is quoted", () => {

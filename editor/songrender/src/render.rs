@@ -92,7 +92,7 @@ pub fn window(song: &Song, first: i64, last: i64) -> (i64, i64, i64) {
 /// earliest such clip instead (effects then see more history than render.py's 4-bar preroll).
 pub fn history_start(song: &Song, a0: i64) -> i64 {
     let mut s = a0;
-    for c in song.clips.iter().filter(|c| c.is_note()) {
+    for c in song.clips.iter().filter(|c| c.is_note() && !c.mute) {
         let (c0, c1) = clip_frames(song, c, SR);
         let tail = (c.release_ms.v / 1000.0 * SR) as i64 + (crate::notes::CHOKE_S * SR) as i64 + 1;
         if c0 < s && c1 + tail > a0 {

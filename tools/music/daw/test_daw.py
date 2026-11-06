@@ -197,6 +197,21 @@ def test_render():
     assert err < 1e-3, f"bars 5-6 alone differ from the full render by {err}"
 
 
+def test_mute_and_color():
+    s = make_song()
+    s.track("pad").color = "#3a8fe0"
+    k = next(i for i, c in enumerate(s.clips) if c.track == "kick")
+    s.clips[k].mute = True
+    text = s.dumps()
+    assert 'name = "pad"\ncolor = "#3a8fe0"' in text, text
+    assert text.count("mute = true") == 1 + sum(t.mute for t in s.tracks)
+    assert Song.loads(text, s.path).dumps() == text, "mute and color must read back the same"
+    raises(lambda: Song.loads(text.replace('"#3a8fe0"', '"blue"')), "use #rrggbb")
+    raises(lambda: Song.loads(text.replace("mute = true", "mute = 1", 1)), "mute")
+    kick = R.Renderer(Song.loads(text, s.path), disk_cache=False).render(master=False, stems=True).stems["kick"]
+    assert np.abs(kick).max() == 0.0, "a muted clip must not play"
+
+
 def test_note_marks():
     """Velocity (v), mute (m), slide (~) and voices (;) in note text reach the audio."""
     s = make_song()
@@ -231,7 +246,7 @@ def test_note_marks():
     assert np.array_equal(play("1 . 5 ."), play("1 . 5v127 ."))
 
 
-TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks]
+TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color]
 
 if __name__ == "__main__":
     bad = 0
