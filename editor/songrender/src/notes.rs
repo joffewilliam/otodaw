@@ -8,6 +8,11 @@
 //! the old one (3 ms). A note off fades the voice over the release time. Every voice fades in over
 //! 0.5 ms.
 //!
+//! Slides: a CC 65 (portamento) point of 1 on a channel makes its next note slide from the note
+//! before it, as a slide note (`~` in note text) does in `play_notes`: over the glide time, or
+//! `SLIDE_MS` when glide is off. The mapping lengthens the note before a slide note to reach it,
+//! so the sound holds across a gap.
+//!
 //! Channels: the mapping gives each note clip a channel (`Program`: its sample, root, glide,
 //! release and gain), so clips on one track play apart from each other, as `render.py` renders
 //! each clip on its own.
@@ -24,6 +29,10 @@ use std::sync::Arc;
 
 pub const CHOKE_S: f64 = 0.003;
 pub const ATTACK_S: f64 = 0.0005;
+/// The slide time of a slide note in a clip without glide (edit.SLIDE_MS).
+pub const SLIDE_MS: f64 = 60.0;
+/// The controller that makes a channel's next note slide (MIDI portamento on/off).
+pub const SLIDE_CC: u8 = 65;
 const VOICES: usize = 64;
 
 /// What one channel plays.
@@ -48,8 +57,10 @@ struct Voice {
     /// Pitch of the note playing (the glide target).
     pitch: f64,
     glide_from: f64,
-    /// Frames since the glide started; >= glide length: no glide.
+    /// Frames since the glide started; >= glide_m: no glide.
     glide_k: u32,
+    /// Length of the glide in frames.
+    glide_m: u32,
     note_id: u32,
     vel: f32,
     age: u32,
@@ -69,6 +80,8 @@ pub struct NotePlayer {
     progs: Vec<Program>,
     /// Per program, in frames: glide (0 = off), release, at the prepared rate.
     glide: Vec<u32>,
+    /// Per program: the glide of a slide note, in frames (glide, else SLIDE_MS).
+    slide: Vec<u32>,
     release: Vec<u32>,
     choke: u32,
     attack: u32,
@@ -78,6 +91,8 @@ pub struct NotePlayer {
     cur: [u16; 256],
     /// Channel -> program.
     chan_prog: [u16; 256],
+    /// Per channel: its next note slides (SLIDE_CC).
+    slide_next: [bool; 256],
     tail: u64,
 }
 
@@ -91,6 +106,7 @@ impl NotePlayer {
         let mut np = NotePlayer {
             progs,
             glide: vec![],
+            slide: vec![],
             release: vec![],
             choke: 0,
             attack: 0,
@@ -98,6 +114,7 @@ impl NotePlayer {
             voices: [Voice::default(); VOICES],
             cur: [0; 256],
             chan_prog: cp,
+            slide_next: [false; 256],
             tail: 0,
         };
         np.prepare(48000.0, 512);
@@ -119,7 +136,8 @@ impl NotePlayer {
 
     fn note_on(&mut self, chan: u8, key: u8, vel: f32, id: u32) {
         let pi = self.chan_prog[chan as usize] as usize;
-        let gl = self.glide[pi];
+        let slide = std::mem::take(&mut self.slide_next[chan as usize]);
+        let gl = if slide { self.slide[pi] } else { self.glide[pi] };
         let cur = self.cur[chan as usize];
         if cur > 0 {
             let v = &mut self.voices[cur as usize - 1];
@@ -128,6 +146,7 @@ impl NotePlayer {
                 v.glide_from = v.pitch;
                 v.pitch = key as f64;
                 v.glide_k = 0;
+                v.glide_m = gl;
                 v.note_id = id;
                 v.off_pending = false;
                 return;
@@ -194,8 +213,10 @@ impl NotePlayer {
                 for v in self.voices.iter_mut().filter(|v| v.live) {
                     v.off_pending = true;
                 }
+                self.slide_next = [false; 256];
             }
-            // song note clips carry no bend, CC or expression events
+            Event::Cc { channel, cc: SLIDE_CC, value, .. } => self.slide_next[channel as usize] = value >= 0.5,
+            // song note clips carry no bend, other CCs or expression events
             _ => {}
         }
     }
@@ -223,6 +244,11 @@ impl Device for NotePlayer {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.sr = sample_rate;
         self.glide = self.progs.iter().map(|p| if p.glide_ms > 0.0 { ((p.glide_ms / 1000.0 * sample_rate) as u32).max(1) } else { 0 }).collect();
+        self.slide = self
+            .progs
+            .iter()
+            .map(|p| (((if p.glide_ms > 0.0 { p.glide_ms } else { SLIDE_MS }) / 1000.0 * sample_rate) as u32).max(1))
+            .collect();
         self.release = self.progs.iter().map(|p| (p.release_ms / 1000.0 * sample_rate) as u32).collect();
         self.choke = (CHOKE_S * sample_rate) as u32;
         self.attack = (ATTACK_S * sample_rate) as u32;
@@ -251,7 +277,7 @@ impl Device for NotePlayer {
                 }
                 let v = self.voices[k];
                 let p = &self.progs[v.prog];
-                let gl = self.glide[v.prog];
+                let gl = v.glide_m;
                 let pitch = if v.glide_k < gl {
                     v.glide_from + (v.pitch - v.glide_from) * (v.glide_k as f64 + 1.0) / gl as f64
                 } else {
@@ -315,6 +341,7 @@ impl Device for NotePlayer {
             v.live = false;
         }
         self.cur = [0; 256];
+        self.slide_next = [false; 256];
     }
     fn param(&self, _id: u32) -> f64 {
         0.0

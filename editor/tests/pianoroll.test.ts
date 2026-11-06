@@ -1,0 +1,211 @@
+// Tests for src/pianoroll/model.ts: reading note text, keys and scales, grid math, hit testing,
+// snapping, quantize, chord stamps and the `roll` command lines a gesture sends.
+// Run: npm test (node --experimental-strip-types --test).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  CHORDS, SCALES, TPB, TPBAR, atText, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, midiAt,
+  midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick, snapToScale,
+  sortNotes, tickAt, xOf, yOf, type Note, type View,
+} from "../src/pianoroll/model.ts";
+
+const CMIN = parseKey("C minor")!;
+const note = (start: number, len: number, midi: number, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, mute: false, slide: false, ...more });
+const pitch = (tok: string, octave = 1) => midiOf(CMIN, parseToken(tok).pitch, octave);
+
+test("keys: root and scale from the song key", () => {
+  assert.deepEqual(parseKey("D# minor"), { root: 3, steps: SCALES.minor });
+  assert.deepEqual(parseKey("Bb major"), { root: 10, steps: SCALES.major });
+  assert.deepEqual(parseKey("E harmonic minor"), { root: 4, steps: SCALES.harmonic_minor });
+  assert.equal(parseKey(""), null);
+  assert.equal(parseKey("H minor"), null);
+  assert.equal(parseKey("C weird"), null);
+});
+
+test("pitches: scale degrees, octave marks, alterations from the major scale", () => {
+  assert.equal(pitch("1"), 24); // C1 in a clip of octave 1
+  assert.equal(pitch("3"), 27); // the minor third
+  assert.equal(pitch("8"), 36); // a degree past the scale is the next octave
+  assert.equal(pitch("5,"), 19);
+  assert.equal(pitch("1''"), 48);
+  assert.equal(pitch("b2"), 25); // b2: the major 2nd lowered
+  assert.equal(pitch("n3"), 28); // n3: the major 3rd, out of C minor
+  assert.equal(pitch("#4"), 30);
+  assert.equal(pitch("1", 3), 48);
+  assert.equal(noteName(24), "C1");
+  assert.equal(noteName(61), "C#4");
+  assert.equal(noteName(0), "C-1");
+});
+
+test("tokens: velocity, mute and slide marks", () => {
+  assert.deepEqual(parseToken("~5,v90m"), { pitch: { degree: 5, alter: 0, octave: -1, explicit: false }, vel: 90, mute: true, slide: true });
+  assert.equal(parseToken("3").vel, 127);
+  assert.throws(() => parseToken("3v0"), /velocity runs 1 to 127/);
+  assert.throws(() => parseToken("3v128"), /velocity runs 1 to 127/);
+  assert.throws(() => parseToken("0"), /scale degrees start at 1/);
+  assert.throws(() => parseToken("x"), /bad note token 'x'/);
+});
+
+test("note text: holds, rests, bars with their own step counts, voices", () => {
+  const r = parseNotes("1 . . 3 | 3 5,", CMIN, 1);
+  assert.equal(r.bars, 2);
+  assert.deepEqual(r.notes, [note(0, 144, 24), note(144, 48, 27), note(192, 96, 27), note(288, 96, 19)]);
+  const rest = parseNotes("- 1 - .", CMIN, 1);
+  assert.deepEqual(rest.notes, [note(48, 48, 24)]); // a hold after a rest holds nothing
+  const v = parseNotes("1 . ; 5v80 3", CMIN, 1);
+  assert.deepEqual(v.notes, [note(0, 192, 24), note(0, 96, 31, { vel: 80 }), note(96, 96, 27)]);
+  const fine = parseNotes(Array(48).fill(".").map((t, i) => (i === 1 ? "1" : t)).join(" "), CMIN, 1);
+  assert.deepEqual(fine.notes, [note(4, 188, 24)]); // 48 steps a bar: 1/12 beat
+  assert.throws(() => parseNotes("1 2 3 4 5", CMIN, 1), /bar 1 has 5 steps/);
+  assert.throws(() => parseNotes("1 ; 1 | 1", CMIN, 1), /voice 2 has 2 bars; voice 1 has 1/);
+  assert.throws(() => parseNotes(" ", CMIN, 1), /empty/);
+});
+
+test("notes are numbered by start, then low to high, the way roll lists them", () => {
+  const r = parseNotes("1 . ; 5v80 3", CMIN, 1);
+  assert.deepEqual(sortNotes(r.notes).map((n) => [n.start, n.midi]), [[0, 24], [0, 31], [96, 27]]);
+  // equal notes keep their order
+  const a = note(0, 1, 30, { vel: 1 }), b = note(0, 1, 30, { vel: 2 });
+  assert.deepEqual(sortNotes([a, b]), [a, b]);
+});
+
+test("repeats: the note text tiled over the clip, the last note cut at its end", () => {
+  const r = { bars: 1, notes: [note(0, 96, 24), note(96, 96, 27)] };
+  const out = repeats(r, TPBAR * 1.75);
+  assert.deepEqual(out.map((x) => [x.rep, x.note.start, x.note.len]), [[0, 0, 96], [0, 96, 96], [1, 192, 96], [1, 288, 48]]);
+  assert.deepEqual(repeats({ bars: 0, notes: [] }, 100), []);
+});
+
+test("scale: highlight rows, snap to the key, step through it", () => {
+  assert.ok(inScale(CMIN, 63) && !inScale(CMIN, 64) && inScale(CMIN, -9));
+  assert.equal(snapToScale(CMIN, 64), 63); // E -> Eb, looking down first
+  assert.equal(snapToScale(CMIN, 61), 60);
+  assert.equal(snapToScale(CMIN, 66), 65);
+  assert.equal(scaleStep(CMIN, 60, 1), 62);
+  assert.equal(scaleStep(CMIN, 62, 1), 63);
+  assert.equal(scaleStep(CMIN, 60, -1), 58);
+  assert.equal(scaleStep(CMIN, 60, 7), 72);
+});
+
+test("grid: snapping, grid lines that stay apart", () => {
+  assert.equal(snapTick(17, 12), 12);
+  assert.equal(snapTick(18, 12), 24);
+  assert.equal(snapTick(23, 12, "floor"), 12);
+  assert.equal(snapTick(-5, 12, "floor"), -12);
+  assert.equal(snapTick(7, 1), 7);
+  assert.equal(snapTick(7, 0), 7);
+  assert.equal(gridStep(1, 12), 12); // 12 px apart
+  assert.equal(gridStep(0.2, 12), 48); // 1/4 beat would be 2.4 px: beats
+  assert.equal(gridStep(0.01, 12), 768);
+  assert.equal(gridStep(2, 192), 192); // never finer than the snap
+});
+
+const V: View = { left: 56, x0: 96, ppt: 2, top: 72, rowH: 10, gridTop: 18 };
+
+test("view: ticks and rows to pixels and back", () => {
+  assert.equal(xOf(V, 96), 56);
+  assert.equal(xOf(V, 192), 248);
+  assert.equal(tickAt(V, 248), 192);
+  assert.equal(yOf(V, 72), 18);
+  assert.equal(yOf(V, 60), 138);
+  assert.equal(midiAt(V, 18), 72);
+  assert.equal(midiAt(V, 27.9), 72);
+  assert.equal(midiAt(V, 28), 71);
+  for (const m of [72, 65, 40]) assert.equal(midiAt(V, yOf(V, m) + 5), m);
+});
+
+test("hit testing: body, end, top note wins, misses", () => {
+  const ns = [note(96, 48, 70), note(120, 48, 70), note(192, 2, 60)];
+  const y70 = yOf(V, 70) + 5;
+  assert.deepEqual(hitNote(ns, V, xOf(V, 100), y70), { i: 0, zone: "body" });
+  assert.deepEqual(hitNote(ns, V, xOf(V, 130), y70), { i: 1, zone: "body" }); // the later note is drawn on top
+  assert.deepEqual(hitNote(ns, V, xOf(V, 168) - 2, y70), { i: 1, zone: "end" });
+  assert.equal(hitNote(ns, V, xOf(V, 168) + 1, y70), null);
+  assert.equal(hitNote(ns, V, xOf(V, 100), yOf(V, 69) + 5), null);
+  // a 4 px note: the right third is its end, and 3 px stay clickable
+  const y60 = yOf(V, 60) + 5;
+  assert.deepEqual(hitNote(ns, V, xOf(V, 192), y60), { i: 2, zone: "body" });
+  assert.deepEqual(hitNote(ns, V, xOf(V, 194) - 1, y60), { i: 2, zone: "end" });
+});
+
+test("box select: notes the box touches", () => {
+  const ns = [note(96, 48, 70), note(192, 48, 60), note(400, 48, 70)];
+  const x1 = xOf(V, 100), x2 = xOf(V, 200);
+  assert.deepEqual(notesInBox(ns, V, x2, yOf(V, 59), x1, yOf(V, 71)), [0, 1]);
+  assert.deepEqual(notesInBox(ns, V, x1, yOf(V, 50), x2, yOf(V, 55)), []);
+});
+
+test("quantize: starts by strength, lengths kept, ends with len, inside the clip", () => {
+  const ns = [note(13, 30, 60), note(18, 10, 62), note(100, 5, 64)];
+  assert.deepEqual(quantize(ns, [0, 1, 2], 12, 1, false).map((n) => [n.start, n.len]), [[12, 30], [24, 10], [96, 5]]);
+  assert.deepEqual(quantize(ns, [1], 12, 0.5, false).map((n) => [n.start, n.len]), [[13, 30], [21, 10], [100, 5]]);
+  // ends: 13..43 -> 12..48; a note shorter than the grid gets one grid step at full strength
+  assert.deepEqual(quantize(ns, [0, 2], 12, 1, true).map((n) => [n.start, n.len]), [[12, 36], [18, 10], [96, 12]]);
+  // a length stops at the clip end
+  assert.deepEqual(quantize([note(185, 6, 60)], [0], 12, 1, false, 192)[0], note(180, 6, 60));
+  assert.deepEqual(quantize([note(175, 20, 60)], [0], 12, 1, false, 192)[0], note(180, 12, 60));
+  // halves round away from zero, as roll.rs does: 15 -> 12 is -1.5 at 50%, so -2
+  assert.equal(quantize([note(15, 5, 60)], [0], 12, 0.5, false)[0].start, 13);
+  assert.equal(quantize([note(21, 5, 60)], [0], 12, 0.5, false)[0].start, 23);
+});
+
+test("chord stamps: fixed shapes and stacked thirds of the key", () => {
+  const by = (label: string) => CHORDS.find((c) => c.label === label)!;
+  assert.deepEqual(chordNotes(by("No chord"), 60, CMIN), [60]);
+  assert.deepEqual(chordNotes(by("Major"), 60, CMIN), [60, 64, 67]);
+  assert.deepEqual(chordNotes(by("Minor"), 60, CMIN), [60, 63, 67]);
+  assert.deepEqual(chordNotes(by("7"), 60, null), [60, 64, 67, 70]);
+  assert.deepEqual(chordNotes(by("Major 7"), 60, null), [60, 64, 67, 71]);
+  assert.deepEqual(chordNotes(by("Minor 7"), 60, null), [60, 63, 67, 70]);
+  assert.deepEqual(chordNotes(by("Sus2"), 60, null), [60, 62, 67]);
+  assert.deepEqual(chordNotes(by("Sus4"), 60, null), [60, 65, 67]);
+  assert.deepEqual(chordNotes(by("In key"), 60, CMIN), [60, 63, 67]); // C minor
+  assert.deepEqual(chordNotes(by("In key"), 62, CMIN), [62, 65, 68]); // D diminished
+  assert.deepEqual(chordNotes(by("In key"), 63, CMIN), [63, 67, 70]); // Eb major
+  assert.deepEqual(chordNotes(by("In key"), 64, CMIN), [63, 67, 70]); // E snaps to Eb first
+});
+
+test("places, lengths and note numbers in command text", () => {
+  assert.equal(beats(12), "0.25");
+  assert.equal(beats(48), "1");
+  assert.equal(beats(1), "0.020833");
+  assert.equal(atText(0), "1:1");
+  assert.equal(atText(TPBAR + TPB / 2), "2:1.5");
+  assert.equal(atText(TPBAR - 1), "1:4.979167");
+  assert.equal(idsText([0]), "1");
+  assert.equal(idsText([4, 0, 1, 2]), "1-3,5");
+  assert.equal(idsText([0, 1, 1]), "1,2");
+  assert.equal(idsText([0, 2, 3, 4, 6, 7]), "1,3-5,7,8");
+});
+
+test("gestures: one roll line each", () => {
+  const c = { track: "pad", where: "25" };
+  assert.equal(gestureLine(c, { kind: "add", at: 0, midis: [24], len: 12, vel: 127 }), "roll pad 25 add 1:1 C1 len=0.25");
+  assert.equal(gestureLine(c, { kind: "add", at: 252, midis: [60, 63, 67], len: 48, vel: 90, slide: true }),
+    "roll pad 25 add 2:2.25 C4,D#4,G4 len=1 vel=90 slide");
+  assert.equal(gestureLine(c, { kind: "move", ids: [1, 2], by: 24, pitch: 12 }), "roll pad 25 move 2,3 by=0.5 pitch=12");
+  assert.equal(gestureLine(c, { kind: "move", ids: [1], by: 0, pitch: -1 }), "roll pad 25 move 2 pitch=-1");
+  assert.equal(gestureLine(c, { kind: "move", ids: [1], by: 0, pitch: 0 }), null);
+  assert.equal(gestureLine(c, { kind: "copy", ids: [0], by: 0, pitch: 0 }), "roll pad 25 copy 1 by=0");
+  assert.equal(gestureLine(c, { kind: "vel", ids: [2, 0], vels: [90, 100] }), "roll pad 25 set 1,3 vel=100,90");
+  assert.equal(gestureLine(c, { kind: "vel", ids: [0, 1, 2], vels: [80, 80, 80] }), "roll pad 25 set 1-3 vel=80");
+  assert.equal(gestureLine(c, { kind: "len", ids: [3], lens: [36] }), "roll pad 25 set 4 len=0.75");
+  assert.equal(gestureLine(c, { kind: "notes", ids: [0, 1], midis: [26, 27] }), "roll pad 25 set 1,2 note=D1,D#1");
+  assert.equal(gestureLine(c, { kind: "remove", ids: [3, 1] }), "roll pad 25 remove 2,4");
+  assert.equal(gestureLine(c, { kind: "remove", ids: [] }), null);
+  assert.equal(gestureLine(c, { kind: "slice", ids: [0], at: 96 }), "roll pad 25 slice 1 1:3");
+  assert.equal(gestureLine(c, { kind: "flag", ids: [0, 1], flag: "mute" }), "roll pad 25 set 1,2 mute");
+  assert.equal(gestureLine(c, { kind: "quantize", ids: "all", grid: 12, strength: 1, ends: false }), "roll pad 25 quantize all grid=0.25b");
+  assert.equal(gestureLine(c, { kind: "quantize", ids: [0, 1], grid: 16, strength: 0.5, ends: true }), "roll pad 25 quantize 1,2 grid=0.333333b strength=50% len");
+  assert.equal(gestureLine({ track: "lead", where: "9:3", index: 41 }, { kind: "bars", bars: 4 }), "roll lead 9:3 clip=41 bars 4");
+});
+
+test("audition level: a sample's peak plays at AUDITION_PEAK_DB", async () => {
+  const { AUDITION_PEAK_DB, peakGain } = await import("../src/pianoroll/audition.ts");
+  const loud = [new Float32Array([0.1, -0.9, 0.5]), new Float32Array([0.2, 0.3, -0.4])];
+  const g = peakGain(loud, AUDITION_PEAK_DB);
+  assert.ok(Math.abs(20 * Math.log10(Math.fround(0.9) * g) - AUDITION_PEAK_DB) < 1e-9);
+  // two notes at once stay under -20 dBFS
+  assert.ok(20 * Math.log10(2 * 0.9 * g) < -20);
+  assert.equal(peakGain([new Float32Array(4)], -27), 1);
+});

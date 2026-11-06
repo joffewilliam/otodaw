@@ -8,6 +8,7 @@
 
 mod cmds;
 mod patterns;
+mod roll;
 
 pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
 

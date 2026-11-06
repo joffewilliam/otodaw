@@ -1643,6 +1643,8 @@ def _clip_set(s: Session, a):
 def _note_steps(text: str) -> list[str]:
     """Note text -> one token per 1/12 beat (48 per bar): each written step plus '.' holds."""
     from framework.plan import TOKENS_PER_BAR
+    if ";" in text:
+        raise CommandError("this note clip has several voices (;): split it in the editor or with daw-rs")
     bars = text.split("|")
     if bars and not bars[-1].strip():
         bars = bars[:-1]
@@ -1650,7 +1652,7 @@ def _note_steps(text: str) -> list[str]:
     for b in bars:
         tk = b.split()
         if len(tk) not in TOKENS_PER_BAR:
-            raise CommandError(f"note text bar '{b.strip()}' has {len(tk)} steps")
+            raise CommandError(f"note text bar '{b.strip()}' has {len(tk)} steps: split it in the editor or with daw-rs")
         k = 48 // len(tk)
         for t in tk:
             out += [t] + ["."] * (k - 1)
