@@ -1,7 +1,7 @@
 //! The MCP tools and the server's instructions.
 
 use super::inbox::wrote_while_you_worked;
-use super::{status_text, Host, Inbox, AGENT_HEADER};
+use super::{status_text, Agent, Host, Inbox};
 use crate::settings::Settings;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListToolsResult,
@@ -69,6 +69,17 @@ fn read_only() -> ToolAnnotations {
     a
 }
 
+/// The song tools change only the open song, and every change can be undone (version history,
+/// docs/editor.md part 7). Not destructive and not open-world: Codex's default approval mode
+/// (`auto`) then runs them without asking, the same as `read_only` tools.
+fn song_edit() -> ToolAnnotations {
+    let mut a = ToolAnnotations::new();
+    a.read_only_hint = Some(false);
+    a.destructive_hint = Some(false);
+    a.open_world_hint = Some(false);
+    a
+}
+
 fn tool_list() -> Vec<Tool> {
     vec![
         Tool::new(
@@ -79,7 +90,8 @@ fn tool_list() -> Vec<Tool> {
                 "properties": {"name": {"type": "string", "description": "Song name, like riddim_01"}},
                 "additionalProperties": false
             })),
-        ),
+        )
+        .with_annotations(song_edit()),
         Tool::new(
             "run",
             "Runs commands on the song open in the editor, one per line (# starts a comment): the same \
@@ -90,9 +102,11 @@ fn tool_list() -> Vec<Tool> {
                 "required": ["commands"],
                 "additionalProperties": false
             })),
-        ),
-        Tool::new("changes", "What the user or another agent changed since your last changes.", no_args()),
-        Tool::new("picks", "The user's picks from the sound options since your last picks, and the offers still open.", no_args()),
+        )
+        .with_annotations(song_edit()),
+        Tool::new("changes", "What the user or another agent changed since your last changes.", no_args()).with_annotations(song_edit()),
+        Tool::new("picks", "The user's picks from the sound options since your last picks, and the offers still open.", no_args())
+            .with_annotations(song_edit()),
         Tool::new(
             "status",
             "The open song, the play position in bars, the loop and whether the render worker is busy.",
@@ -122,28 +136,14 @@ fn fail(s: impl Into<String>) -> Result<CallToolResponse, ErrorData> {
     Ok(CallToolResult::error(vec![ContentBlock::text(s.into())]).into())
 }
 
-/// The agent's name for `--who agent:<name>`: the X-Agent-Name header, else from the client.
+/// The agent's name for `--who agent:<name>`: the name the request's token was issued for.
+/// Nothing the client sends changes it.
 fn agent_name(ctx: &RequestContext<RoleServer>) -> String {
-    let header = ctx
-        .extensions
+    ctx.extensions
         .get::<http::request::Parts>()
-        .and_then(|p| p.headers.get(AGENT_HEADER))
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let raw = header.or_else(|| ctx.client_info().map(|i| i.name)).unwrap_or_default().to_lowercase();
-    let name = if raw.contains("claude") {
-        "claude".to_string()
-    } else if raw.contains("codex") {
-        "codex".to_string()
-    } else {
-        raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
-    };
-    let name = name.trim_matches('-').to_string();
-    if name.is_empty() {
-        "agent".into()
-    } else {
-        name
-    }
+        .and_then(|p| p.extensions.get::<Agent>())
+        .map(|a| a.0.clone())
+        .unwrap_or_else(|| "agent".into())
 }
 
 impl Inner {

@@ -936,29 +936,52 @@ mod tests {
         }
     }
 
-    /// Needs a signed-in agent and spends a tiny prompt. Run with:
+    /// Needs a signed-in agent and spends a tiny prompt. Each agent gets the editor's MCP server
+    /// the way the chat gives it (a session token over stdin, nothing in the environment), calls
+    /// its `status` tool without being asked for approval, and ends the turn. Run with:
     /// `cargo test -p music-editor -- --ignored real_turn --nocapture`
     #[test]
     #[ignore]
     fn real_turn() {
+        crate::acp_mcp::tests::server();
         for k in [Kind::Claude, Kind::Codex] {
-            let l = find(k, &agents()).unwrap();
+            let l = crate::acp_chat::launch_for(k, &agents()).unwrap();
             let (sink, got) = collect();
             let c = Conn::start(l, &std::env::temp_dir(), sink).unwrap();
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let grant = crate::acp_mcp::grant(k).unwrap();
+            let mcp = crate::acp_mcp::session_servers(c.info.mcp_http, Some(&grant));
+            assert_eq!(mcp.len(), 1, "{k:?} takes HTTP MCP servers");
+            let meta = crate::acp_mcp::session_meta(k).unwrap_or(Value::Null);
+            let prompt = "Call the status tool of the music-editor MCP server once. Then reply with only the first line it returned.";
             let stop = rt.block_on(async {
-                let s = c.new_session(&std::env::temp_dir(), vec![], Value::Null).await.expect("session");
-                c.prompt(&s, vec!["Reply with the one word: ok".into()]).await.unwrap()
+                let s = c.new_session(&std::env::temp_dir(), mcp, meta).await.expect("session");
+                let mut turn = c.prompt(&s, vec![prompt.into()]);
+                let t0 = std::time::Instant::now();
+                loop {
+                    tokio::select! {
+                        r = &mut turn => break r.unwrap(),
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+                    }
+                    let asked = got.lock().unwrap().iter().find_map(|e| match e {
+                        Event::Permission { title, .. } => Some(title.clone()),
+                        _ => None,
+                    });
+                    if let Some(title) = asked {
+                        c.send(Cmd::Cancel { session: s.clone() });
+                        panic!("{k:?} asked for approval: {title}");
+                    }
+                    assert!(t0.elapsed().as_secs() < 240, "{k:?}: no answer in 240 s");
+                }
             });
+            let events = got.lock().unwrap().clone();
+            let text: String = events.iter().filter_map(|e| if let Event::Text { text, .. } = e { Some(text.clone()) } else { None }).collect();
+            let tools: Vec<String> = events.iter().filter_map(|e| if let Event::Tool { line, status, .. } = e { Some(format!("{line} [{status}]")) } else { None }).collect();
+            eprintln!("{}: tools {tools:?}\n{}: {text}", k.name(), k.name());
             assert_eq!(stop.as_deref(), Ok("end_turn"), "{k:?}");
-            let text: String = got
-                .lock()
-                .unwrap()
-                .iter()
-                .filter_map(|e| if let Event::Text { text, .. } = e { Some(text.clone()) } else { None })
-                .collect();
-            eprintln!("{}: {text}", k.name());
-            assert!(text.to_lowercase().contains("ok"), "{k:?}: {text}");
+            assert!(tools.iter().any(|t| t.starts_with("Status")), "{k:?} did not call status: {tools:?}");
+            assert!(!tools.iter().any(|t| t.ends_with("[failed]")), "{k:?}: a tool call failed: {tools:?}");
+            assert!(text.contains("none open"), "{k:?} did not get the tool's answer: {text}");
         }
     }
 }

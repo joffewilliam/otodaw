@@ -405,7 +405,27 @@ def test_wav_file(e: Env):
     assert f.stat().st_size == 58 + y.size * 4
 
 
-TESTS = [test_outputs_sum_to_render, test_one_track_change, test_fixed_fader_same_numbers, test_memory_limit,
+def test_render_names_each_samples_audio(e: Env):
+    """The render reply says where each sample's edited audio is cached, for the editor's waveforms."""
+    w = e.worker()
+    res = w.render_outputs(e.song())
+    smp = res["samples"]
+    assert sorted(smp) == ["hit", "tone"], smp
+    hit = smp["hit"]
+    assert hit["edits"] == 1 and hit["source"].endswith("hit.wav"), hit
+    f = Path(hit["file"])
+    assert f.exists() and f.parent == ed._cache_dir() and f.name.startswith("hit_") and f.suffix == ".npz", hit
+    d = np.load(f)
+    assert d["x"].shape == (2, 24000) and d["x"].dtype == np.float32, "trim 0 1b at 120 bpm is 0.5 s"
+    assert np.array_equal(d["x"], ed.Editor(e.song()).get("hit").x), "the file holds the sample the renderer plays"
+    # a sample whose file is gone has none until it is built again
+    for g in ed._cache_dir().glob("tone_*.npz"):
+        g.unlink()
+    again = w.sample_files(R.Renderer(e.song(), disk_cache=False), e.song())
+    assert again["tone"]["file"] is None and again["tone"]["source"].endswith("tone.wav"), again["tone"]
+
+
+TESTS = [test_render_names_each_samples_audio, test_outputs_sum_to_render, test_one_track_change, test_fixed_fader_same_numbers, test_memory_limit,
          test_job_order, test_pipe_protocol, test_solo_and_option, test_prune, test_plugin_pool, test_wav_file]
 
 if __name__ == "__main__":

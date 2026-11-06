@@ -1,9 +1,10 @@
 //! The editor's MCP server without the window, for connecting an agent by hand: the real
 //! engine and render worker, no sound card.
 //!
-//!     cargo run -p music-editor-core --example mcp_serve -- [<settings.toml>] [<port>] [<song>]
+//!     cargo run -p music-editor-core --example mcp_serve -- [<settings.toml>] [<port>] [<song>] [<name>]
 //!
-//! Prints the URL and the token, opens <song> when given, and serves until it is stopped.
+//! Prints the URL and one token, opens <song> when given, and serves until it is stopped.
+//! `commands.log` shows the agent as `agent:<name>` (default `agent`).
 
 use editor_core::engine::Engine;
 use editor_core::mcp::{self, Host, McpConfig, McpServer};
@@ -52,8 +53,9 @@ fn main() -> Result<(), String> {
     if let Some(song) = args.get(2) {
         host.open_song(song)?;
     }
+    let grant = srv.tokens().issue(args.get(3).map(String::as_str).unwrap_or("agent"))?;
     println!("url {}", srv.url());
-    println!("token {}", srv.token());
+    println!("token {}", grant.token());
     loop {
         std::thread::park();
     }

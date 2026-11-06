@@ -8,6 +8,7 @@
 use crate::changelog::{split, ChangeLog, Marks};
 use crate::live::{chain, diff, lock_owner, parse_change_row, parse_log_line, pid_alive, read_history, ChangeRow, Debounce, ReadLock, SongDoc, Tail};
 use crate::master;
+use crate::peaks::{PeakStore, SampleFile};
 use crate::mixer::{live_gain, BarGrid, FileSet, Garbage, Gains, Mixer, Msg, Output, Shared};
 use crate::settings::Settings;
 use crate::song::Song;
@@ -73,6 +74,8 @@ pub struct Engine {
     pub loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
     /// The change log and the marks on the timeline.
     pub live: Arc<Mutex<Live>>,
+    /// Waveform peaks of the song's samples (peaks.rs).
+    pub peaks: Arc<PeakStore>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -97,6 +100,7 @@ impl Engine {
         let loaded = Arc::new(Mutex::new(Vec::new()));
         let live = Arc::new(Mutex::new(Live { log: ChangeLog::new(), doc: SongDoc::default(), song_version: 0 }));
         let (wtx, wrx) = unbounded::<PathBuf>();
+        let peaks = Arc::new(PeakStore::new(crate::peaks::default_cache_dir()));
         let log = settings.reports.join("editor").join("worker.log");
         let worker = crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?;
         let mut ctl = Control {
@@ -115,6 +119,7 @@ impl Engine {
             text: None,
             doc: None,
             live: live.clone(),
+            peaks: peaks.clone(),
             watcher: None,
             wake_tx: wtx,
             wake: wrx,
@@ -139,7 +144,7 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
     }
 
     pub fn open(&self, path: &Path) {
@@ -195,6 +200,7 @@ struct Control {
     text: Option<String>,
     doc: Option<SongDoc>,
     live: Arc<Mutex<Live>>,
+    peaks: Arc<PeakStore>,
     watcher: Option<notify::RecommendedWatcher>,
     wake_tx: Sender<PathBuf>,
     /// Files that changed, from the watcher.
@@ -434,6 +440,7 @@ impl Control {
         let _ = self.player.send(Msg::Grid(song.grid(SR)));
         let _ = self.player.send(Msg::Loop(0, song.grid(SR).end()));
         self.sets.clear();
+        self.peaks.clear(); // the last song's samples are not this song's
         self.master_db = None;
         self.version += 1;
         self.switched_to = self.shared.set_version.load(Ordering::Relaxed);
@@ -471,6 +478,7 @@ impl Control {
         self.text = None;
         self.doc = None;
         self.sets.clear();
+        self.peaks.clear();
         self.master_db = None;
         self.version += 1;
         self.asked = self.version; // renders for the old song are dropped
@@ -706,6 +714,7 @@ impl Control {
             return; // a newer render is on its way
         }
         let secs = ev["seconds"].as_f64().unwrap_or(0.0);
+        self.peaks.set_samples(&SampleFile::from_reply(&ev["samples"]));
         let song = self.song.lock().unwrap().clone();
         let Some(song) = song else { return };
         let mut outputs = vec![];

@@ -140,7 +140,18 @@ listen<any>("chat", (e) => {
   const p = e.payload;
   if (p.kind === "state") drawState(p.state);
   else if (p.kind === "item" && cs?.thread && p.thread === cs.thread.id) drawItem(p.i, p.item);
+  else if (p.kind === "thread" && cs?.thread && p.thread.id === cs.thread.id) {
+    cs.thread = p.thread;
+    drawThread();
+  } else if (p.kind === "unread" && cs?.thread && p.thread === cs.thread.id) backInBox(p.texts);
 });
+
+/// After Stop: the messages the agent never read go back in the box, before what is typed there.
+function backInBox(texts: string[]) {
+  const typed = box.value.trim() ? [box.value] : [];
+  box.value = [...texts, ...typed].join("\n\n");
+  box.setSelectionRange(box.value.length, box.value.length);
+}
 listen<any>("term", (e) => {
   if (e.payload.data != null) term?.write(e.payload.data);
   if (e.payload.exit != null) term?.write(`\r\n`);

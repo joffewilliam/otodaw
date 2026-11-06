@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 pub struct App {
     pub settings: Option<Settings>,
@@ -124,6 +124,22 @@ fn entry(app: State<App>, n: u64) -> Value {
     json!({ "song_version": l.song_version, "marks": l.log.entry_json(n, &l.doc) })
 }
 
+/// The samples the timeline can draw waveforms for, and what it needs to draw each (peaks.rs).
+#[tauri::command]
+fn peak_info(app: State<App>) -> Value {
+    match &app.engine {
+        Some(e) => e.peaks.info(),
+        None => json!({ "version": 0, "samples": {} }),
+    }
+}
+
+/// One zoom level of a sample's peaks: little-endian f32 pairs (min, max), stereo combined.
+#[tauri::command]
+fn peak_data(app: State<App>, id: String, level: usize) -> Result<tauri::ipc::Response, String> {
+    let e = app.engine.as_ref().ok_or("No render worker")?;
+    e.peaks.data(&id, level).map(tauri::ipc::Response::new).ok_or_else(|| format!("No peaks {id} level {level}"))
+}
+
 #[tauri::command]
 fn toggle(app: State<App>) {
     if let Some(e) = &app.engine {
@@ -185,7 +201,7 @@ fn main() {
         .manage(app_state)
         .manage(chat)
         .invoke_handler(tauri::generate_handler![
-            song, state, live, entry, toggle, seek, set_loop,
+            song, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
@@ -230,6 +246,12 @@ fn main() {
                 let _ = win.set_size(tauri::PhysicalSize::new(w, h));
             }
             let st = app.state::<App>();
+            if let Some(e) = &st.engine {
+                let h = app.handle().clone();
+                e.peaks.set_notify(Box::new(move || {
+                    let _ = h.emit("peaks-ready", ());
+                }));
+            }
             // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
             // inbox from the managed McpServer.
             if let Some(s) = st.settings.clone() {

@@ -1,17 +1,19 @@
 //! The editor's MCP server (docs/editor.md, part 8): the music tools for the agent, over
-//! Streamable HTTP on 127.0.0.1, behind a bearer token made for each app run.
+//! Streamable HTTP on 127.0.0.1, behind a bearer token made for each agent session.
 //!
 //! The chat (ACP) side registers the server in each agent session:
 //!
 //! ```ignore
 //! let mcp = McpServer::start(McpConfig::new(settings, settings_file(), host))?;
-//! mcp.url();       // "http://127.0.0.1:7391/mcp"
-//! mcp.headers();   // [("Authorization", "Bearer <token>")]: the session's mcpServers headers
-//! mcp.inbox();     // push the user's chat messages while a turn runs
+//! mcp.url();                         // "http://127.0.0.1:7391/mcp"
+//! let g = mcp.tokens().issue("claude")?;  // one token per session, revoked when `g` drops
+//! g.headers();                       // [("Authorization", "Bearer <token>")]: mcpServers headers
+//! mcp.inbox();                       // push the user's chat messages while a turn runs
 //! ```
 //!
 //! Tools: `open_song`, `run`, `changes`, `picks`, `status` and `guide`. `run`, `changes` and
 //! `picks` run `tools/music/daw/daw.py` with `--who agent:<name>`, the same as the shell does.
+//! The name is the one the token was issued for.
 
 mod inbox;
 mod tools;
@@ -29,12 +31,114 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
-/// Header the chat side may set to name the agent in `commands.log` (`agent:<name>`). Without
-/// it, the name comes from the MCP client: `claude` for Claude Code, `codex` for Codex.
-pub const AGENT_HEADER: &str = "X-Agent-Name";
+/// The agent a request's token was issued for. The token check puts it in the request's
+/// extensions; the tools read it for `--who agent:<name>`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Agent(pub String);
+
+/// The tokens the server accepts, each bound to an agent name. Cloning gives another handle to
+/// the same set. Tokens live only in memory.
+#[derive(Clone, Default)]
+pub struct Tokens {
+    set: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl Tokens {
+    /// A new token for one agent session, bound to `name` (`claude`, `codex`, ...). The token
+    /// works until the returned `Grant` is dropped.
+    pub fn issue(&self, name: &str) -> Result<Grant, String> {
+        let token = new_token()?;
+        let name = clean_name(name);
+        self.lock().push((token.clone(), name.clone()));
+        Ok(Grant { tokens: self.clone(), token, name })
+    }
+
+    /// Stop accepting every token.
+    pub fn revoke_all(&self) {
+        self.lock().clear();
+    }
+
+    /// Number of tokens that work now.
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn revoke(&self, token: &str) {
+        self.lock().retain(|(t, _)| t != token);
+    }
+
+    /// The agent `got` was issued for. Compares against every token, each in constant time.
+    fn lookup(&self, got: &str) -> Option<String> {
+        let set = self.lock();
+        let mut found = None;
+        for (t, name) in set.iter() {
+            if same(got.as_bytes(), t.as_bytes()) {
+                found = Some(name.clone());
+            }
+        }
+        found
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String)>> {
+        self.set.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One session's token. Dropping it revokes the token.
+pub struct Grant {
+    tokens: Tokens,
+    token: String,
+    name: String,
+}
+
+impl Grant {
+    /// 64 hex characters.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The agent name `commands.log` shows for this token (`agent:<name>`).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The HTTP headers the session needs: `Authorization: Bearer <token>`.
+    pub fn headers(&self) -> Vec<(String, String)> {
+        vec![("Authorization".into(), format!("Bearer {}", self.token))]
+    }
+}
+
+impl Drop for Grant {
+    fn drop(&mut self) {
+        self.tokens.revoke(&self.token);
+    }
+}
+
+impl std::fmt::Debug for Grant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Grant").field("name", &self.name).finish_non_exhaustive()
+    }
+}
+
+/// `claude` and `codex` as they are; other names lower case, with only letters, digits, `-` and
+/// `_`. Empty gives `agent`.
+fn clean_name(raw: &str) -> String {
+    let raw = raw.to_lowercase();
+    let name: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let name = name.trim_matches('-').to_string();
+    if name.is_empty() {
+        "agent".into()
+    } else {
+        name
+    }
+}
 
 /// What the server needs from the editor window. The app implements it on its own state;
 /// tests use a stand-in.
@@ -110,10 +214,10 @@ impl McpConfig {
     }
 }
 
-/// The running server. Dropping it stops the server.
+/// The running server. Dropping it stops the server and revokes every token.
 pub struct McpServer {
     port: u16,
-    token: String,
+    tokens: Tokens,
     inbox: Inbox,
     cancel: CancellationToken,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -133,7 +237,7 @@ impl McpServer {
         };
         listener.set_nonblocking(true).map_err(|e| format!("MCP server: {e}"))?;
         let port = listener.local_addr().map_err(|e| format!("MCP server: {e}"))?.port();
-        let token = new_token()?;
+        let tokens = Tokens::default();
         let inbox = Inbox::new();
         let cancel = CancellationToken::new();
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -144,7 +248,7 @@ impl McpServer {
             .map_err(|e| format!("MCP server: {e}"))?;
         let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.settings_file, inbox.clone());
         let ct = cancel.clone();
-        let auth: Arc<str> = format!("Bearer {token}").into();
+        let gate = Arc::new(Gate { tokens: tokens.clone(), hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
         let thread = std::thread::Builder::new()
             .name("mcp-server".into())
             .spawn(move || {
@@ -160,7 +264,7 @@ impl McpServer {
                         StreamableHttpService::new(move || Ok(tools.clone()), Default::default(), config);
                     let app = axum::Router::new()
                         .nest_service("/mcp", service)
-                        .layer(axum::middleware::from_fn_with_state(auth, check_token));
+                        .layer(axum::middleware::from_fn_with_state(gate, check_request));
                     let stop = ct.clone();
                     if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(async move { stop.cancelled().await }).await {
                         eprintln!("MCP server: {e}");
@@ -169,26 +273,22 @@ impl McpServer {
                 rt.shutdown_timeout(std::time::Duration::from_secs(2));
             })
             .map_err(|e| format!("MCP server: {e}"))?;
-        Ok(McpServer { port, token, inbox, cancel, thread: Some(thread) })
+        Ok(McpServer { port, tokens, inbox, cancel, thread: Some(thread) })
     }
 
+    /// The port the server listens on: the set one, or a free one when that was taken.
     pub fn port(&self) -> u16 {
         self.port
     }
 
-    /// `http://127.0.0.1:<port>/mcp`
+    /// `http://127.0.0.1:<port>/mcp`, with the real port.
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/mcp", self.port)
     }
 
-    /// The bearer token for this app run (64 hex characters). It lives only in memory.
-    pub fn token(&self) -> &str {
-        &self.token
-    }
-
-    /// The HTTP headers an agent session needs: `Authorization: Bearer <token>`.
-    pub fn headers(&self) -> Vec<(String, String)> {
-        vec![("Authorization".into(), format!("Bearer {}", self.token))]
+    /// The tokens the server accepts. `issue` one for each agent session.
+    pub fn tokens(&self) -> Tokens {
+        self.tokens.clone()
     }
 
     /// The queue of the user's chat messages that `run` hands to the agent.
@@ -199,6 +299,7 @@ impl McpServer {
 
 impl Drop for McpServer {
     fn drop(&mut self) {
+        self.tokens.revoke_all();
         self.cancel.cancel();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -206,13 +307,38 @@ impl Drop for McpServer {
     }
 }
 
-async fn check_token(State(auth): State<Arc<str>>, req: Request, next: Next) -> Response {
+/// What every request must pass before it reaches the MCP service.
+struct Gate {
+    tokens: Tokens,
+    /// `127.0.0.1:<port>` and `localhost:<port>`.
+    hosts: [String; 2],
+}
+
+/// Refuse requests that don't come from a local agent with a live token:
+/// - a `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding): 403
+/// - any `Origin` header (a web page): 403
+/// - a missing or unknown bearer token: 401
+///
+/// A good token puts its agent name in the request's extensions.
+async fn check_request(State(gate): State<Arc<Gate>>, mut req: Request, next: Next) -> Response {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !gate.hosts.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+        return (StatusCode::FORBIDDEN, "Wrong host").into_response();
+    }
+    if req.headers().contains_key(header::ORIGIN) {
+        return (StatusCode::FORBIDDEN, "Requests from web pages are refused").into_response();
+    }
     let got = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if same(got.as_bytes(), auth.as_bytes()) {
-        next.run(req).await
-    } else {
-        let msg = if got.is_empty() { "Missing token" } else { "Wrong token" };
-        (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer realm=\"music-editor\"")], msg).into_response()
+    let name = got.strip_prefix("Bearer ").and_then(|t| gate.tokens.lookup(t));
+    match name {
+        Some(name) => {
+            req.extensions_mut().insert(Agent(name));
+            next.run(req).await
+        }
+        None => {
+            let msg = if got.is_empty() { "Missing token" } else { "Wrong token" };
+            (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer realm=\"music-editor\"")], msg).into_response()
+        }
     }
 }
 
