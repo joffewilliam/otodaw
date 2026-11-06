@@ -9,7 +9,7 @@ same. Ranges can be wider only where the table below says so.
 
 ## Effects
 
-`dsp::catalog()` lists all 17. `dsp::make(name, &[(param, value)])` builds one by name.
+`dsp::catalog()` lists all 18. `dsp::make(name, &[(param, value)])` builds one by name.
 `dsp::spec::parse("comp threshold=-20dB ratio=4x")` builds one from an fx.py spec string.
 
 | Name | What it does | Parameters (default) | Latency |
@@ -18,9 +18,10 @@ same. Ranges can be wider only where the table below says so.
 | `comp` | Compressor. Peak or RMS detector, soft knee, sidechain input, look-ahead. | `threshold` (-18 dB), `ratio` (4), `attack` (5 ms), `release` (100 ms), `knee` (6 dB), `makeup` (0 dB), `mix` (1), `detect` (peak), `lookahead` (1 ms), `sc_hp` (20 Hz) | `lookahead` |
 | `ott` | Three-band up and down compressor. | `depth` (0.35), `time` (1), `low` (120 Hz), `high` (2500 Hz), `up` (3), `down` (4), `up_threshold` (-40 dB), `down_threshold` (-24 dB), `mix` (1) | 0 |
 | `limiter` | True-peak limiter (the engine's limiter). | `gain` (0 dB), `ceiling` (-1 dB) | about 3.5 ms |
-| `clip` | Clipper, 4x oversampled. | `drive`, `trim`, `soft`, `ceiling` (-0.1 dB) | 32 frames at 48 kHz |
+| `clip` | Clipper, 4x oversampled. With `true_peak` on, a true-peak limiter after the clip holds the ceiling between samples too. | `drive`, `trim`, `soft`, `ceiling` (-0.1 dB), `true_peak` (off) | 200 frames at 48 kHz (32 for the clip, 168 for the limiter; the same with `true_peak` off) |
 | `sat` | Saturation, 2x oversampled, optional level match. | `drive` (6 dB), `mix` (1), `curve` (tanh, tape, tube), `level_match` (on), `trim` | 25 frames at 48 kHz |
-| `filter` | State variable filter (zero-delay feedback), 12 or 24 dB/oct. | `mode` (lp), `cutoff` (1 kHz), `res` (0.1) | 0 |
+| `filter` | Two types. `ladder` (default): four-pole Moog-style ladder (zero-delay feedback, saturating) that follows the Pedalboard `LadderFilter` that fx.py uses. `svf`: state variable filter (zero-delay feedback), Butterworth 12 or 24 dB/oct. | `mode` (lp), `cutoff` (1 kHz), `res` (0.1), `type` (ladder) | 0 |
+| `transient` | Attack and sustain shaping, as in fx.py. | `attack` (0 dB), `sustain` (0 dB) | 0 |
 | `gate` | Gate with hold, hysteresis, look-ahead and sidechain input. | `threshold` (-40 dB), `attack` (0.5 ms), `hold` (10 ms), `release` (50 ms), `floor` (-80 dB), `hysteresis` (3 dB), `lookahead` (1 ms), `sc_hp` | `lookahead` |
 | `chorus` | Modulated delay. | `rate`, `depth`, `delay`, `feedback`, `mix` | 0 |
 | `flanger` | Short modulated delay with feedback. | `rate`, `depth`, `delay`, `feedback` (-0.9 to 0.9), `mix` | 0 |
@@ -47,12 +48,16 @@ checked against the real delay of the sound in `tests/all.rs`.
   - `comp`: `detect`, `lookahead`, `sc_hp`. The sidechain key is the graph's sidechain input.
   - `sat`: `curve`, `level_match`, `trim`.
   - `ott`: `mix`.
-  - `filter`: `notch12`, `notch24` modes.
+  - `filter`: `notch12`, `notch24` modes (`svf` type only), `type`.
+  - `clip`: `true_peak`.
   - `gate`: `lookahead`, `sc_hp`.
   - `delay`: `pingpong`.
   - `gain`: `pan`, `mono`, `invert_l`, `invert_r`, `swap`.
 - Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`.
-- In fx.py but not here: `transient`.
+- Everything in fx.py is here. `filter` maps to the `ladder` type, so a song that used fx.py's
+  `filter` sounds the same; `type=svf` gives the old Butterworth filter. `ladder` takes `lp`,
+  `hp`, `bp`, `lp12`, `hp12` and `bp12`. The two notch modes have no ladder form, so they always
+  run the SVF filter.
 - Ranges that stay narrow on purpose: EQ boost is at most +3 dB, filter `res` is at most 0.4,
   delay `feedback` is at most 0.6. These are the fx.py limits.
 - Defaults that differ: `comp` has a 1 ms `lookahead` and `gate` has 1 ms. fx.py reads each
@@ -76,18 +81,53 @@ checked against the real delay of the sound in `tests/all.rs`.
   tagged with the effect's name. Sound state (filter memory, delay lines) is not saved.
 - Filters and the EQ use f64 state, so a 20 Hz cut at 96 kHz stays clean.
 
+### Ladder filter
+
+Four one-pole stages in a feedback loop with a tanh at the input and in the loop, solved without a
+delay in the loop (zero-delay feedback, three Newton steps a sample). The code is our own. The
+Pedalboard filter was treated as a black box: `tools/fit_ladder.py` measures it and fits a table
+of (corner frequency, feedback and output scale) for each cutoff, `res` and mode group (low-pass,
+high-pass, band-pass) so that the ladder has the same cutoff and resonance behaviour. The table is
+`src/ladder_table.rs` (28 cutoffs by 5 `res` values by 3 groups), and the filter interpolates it
+in log cutoff and in `res`. Before it fits, the script checks its closed-form model of the
+Pedalboard filter against the live Pedalboard filter (largest difference 0.32 dB) and stops if it
+is over 0.5 dB. Run `python -I editor/dsp/tools/fit_ladder.py` to make the table again.
+
+The cutoff, `res` and `type` are smoothed or stepped like all parameters. Switching `type` does
+not change the latency (0).
+
+### Transient
+
+The peak of both channels over the last 16 samples feeds a fast and a slow level follower. Where
+the fast one is 6 dB or more above the slow one (the start of a note), the gain moves by `attack`;
+where the slow one is above (the decay), by `sustain`; in between the two blend. The gain in dB
+moves with a 1 ms attack and a 5 ms release, so it never steps. `attack` is -12 to +4 dB and
+`sustain` -12 to +3 dB, as in fx.py. At 0 and 0 the output is the input. No latency.
+
+### Clip `true_peak`
+
+The 4x oversampled clip holds the ceiling at the high rate, but the filter that brings the signal
+back to the normal rate rings on a clipped edge. With `true_peak` on, the signal goes through the
+engine's true-peak limiter (the same one as the `limiter` effect: 8x detector, 1.5 ms look-ahead,
+60 ms release) after the clip. The limiter works 0.25 dB under the ceiling. Clipping the
+oversampled signal again does not work: each pass leaves a smaller overshoot of the same kind and
+dense clipping needs many passes. When `true_peak` is off, a plain delay of the same length stands
+in for the limiter, so the latency is 200 frames at 48 kHz either way. Switching it on fills the
+limiter's look-ahead from the signal that just went out, so there is no click.
+
 ## Tests
 
-`cargo test -p music-dsp` runs 77 tests. All pass.
+`cargo test --release -p music-dsp` runs 89 tests. All pass.
 
 | File | Tests | What they check |
 | --- | --- | --- |
 | `tests/eq.rs` | 10 | Response within 0.5 dB of the analog design (bell, shelves, cuts at each slope, notch), summing of bands, no click on gain and frequency moves, state. |
-| `tests/dynamics.rs` | 17 | Compressor static curve against the formula (4 knees and ratios, 7 levels; 0.6 dB), attack and release at the time constant (10%), RMS detector, sidechain, look-ahead, gate timing, limiter true peak at -6, -1 and -0.3 dB on noise, a sine and an inter-sample test signal, clipper ceiling and aliasing, saturation level match and DC. |
-| `tests/time_fx.rs` | 14 | Filter modes against Butterworth, resonance, sweeps; delay grid, feedback, loop filters, ping-pong, tail; reverb energy, decay, damping, pre-delay, width, stability. |
+| `tests/dynamics.rs` | 20 | Compressor static curve against the formula (4 knees and ratios, 7 levels; 0.6 dB), attack and release at the time constant (10%), RMS detector, sidechain, look-ahead, gate timing, limiter true peak at -6, -1 and -0.3 dB on noise, a sine and an inter-sample test signal, clipper ceiling and aliasing, saturation level match and DC. Clip `true_peak`: 72 cases (3 ceilings, 3 drives, hard and soft, 4 signals) stay under the ceiling in true peak, the level and latency match the plain mode, no click when it is switched on or off. |
+| `tests/time_fx.rs` | 18 | Ladder filter against the Pedalboard measurements (1 dB), high-pass passband, saturation, default type, state, old states; `svf` modes against Butterworth, resonance, sweeps (both types); delay grid, feedback, loop filters, ping-pong, tail; reverb energy, decay, damping, pre-delay, width, stability. |
+| `tests/transient.rs` | 5 | Unity at rest, attack moves the start of a note and not the decay, sustain moves the decay and not the start, gain stays inside the range, state. |
 | `tests/misc_fx.rs` | 14 | Modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
-| `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. |
+| `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
 | `tests/fx_measure.rs` | 3 | The measurements of `tools/music/daw/test_fx.py` at its settings and with its limits, on the same kinds of signals. Run it with `--release`. |
 | unit tests in `src` | 3 | Oversampler. |
 
@@ -119,7 +159,8 @@ as expected for filters and modulation with different phase).
 | `comp` soft (2x, 12 dB knee) | ±0.03 | ±0.05 | -0.02 / -0.09 | 0.16 | -44 / -46 | Close to the same waveform. |
 | `clip`, `sat`, `drive` (4 settings) | 0.00 | 0.00 | 0.00 to -0.01 | 0.02 | -66 to -101 | Same curves; the oversampling filters differ. |
 | `ott` 50% and 100% | +0.07 to +0.62 | +0.01 to +0.34 | +2.1 to +5.8 | 0.9 to 5.1 | +3 to +4 | Causal crossovers and a per-sample follower against the Python zero-phase split in 32-sample blocks. Levels per band agree; the waveform does not. |
-| `filter` (6 settings) | +1.1 to +5.8 | +0.9 to +5.6 | -0.5 to +5.4 | 1.6 to 7.7 | -17 to +1 | The Python filter is JUCE's ladder: its cutoff is the corner of four poles (about -8 dB at the cutoff) and resonance lowers the passband. Ours is a Butterworth filter, -3 dB at the cutoff, flat passband. Design choice. |
+| `filter` (14 settings, ladder type) | -0.48 to +0.34 | -0.45 to +0.35 | -0.81 to +0.38 | 0.08 to 2.61 | -14 to -41 | Same ladder behaviour. The target was 1 dB per band; 7 of the 28 runs are over it, see the filter table below. |
+| `transient` (4 settings) | -0.02 to +0.01 | -0.02 to +0.01 | 0.00 to +0.50 | 0.03 to 0.32 | -34 to -49 | Same shaping. The difference is in the first milliseconds of a hit. |
 | `chorus` (2 settings) | -2.0 to +2.9 | -2.2 to +0.8 | -0.4 to +4.0 | 1.4 to 3.9 | -8 to +2 | Different LFO shape and start phase. On a single note the level depends on where the LFO is. |
 | `width` 1.3 and 0 | 0.00 | 0.00 to 0.06 | up to +2.0 | 0.03 to 1.0 | -1 to +1.4 | Ours puts the whole signal through the crossover allpass pair; Python uses zero-phase filters. Same levels, shifted phase. |
 | `delay` (2 settings) | -0.64 to -0.09 | -0.70 to +1.29 | -0.7 to +0.1 | 0.3 to 1.3 | -10 to -19 | Python filters the wet once outside the loop (6 dB/oct); ours filters each repeat (12 dB/oct), so later repeats are darker. |
@@ -129,6 +170,31 @@ as expected for filters and modulation with different phase).
 | `crush` 12 bits, 12 kHz | 0.00 | -0.01 | +0.04 | 0.17 | -19 / -37 | Same hold; small differences at the first held sample. |
 | `gain` | 0.00 | 0.00 | 0.00 | 0.00 | -185 | Identical. |
 | chain: `eq lowcut 30Hz`, `comp`, `sat 3dB`, `width 1.2`, `clip 2dB` | -0.02 / -0.07 | 0.00 / -0.02 | -0.2 / -1.7 | 0.4 | +2 / -1 | Sum of the above. |
+
+`filter`, ladder type against Pedalboard, per setting (drums / bass; ours minus Python, dB):
+
+| Setting | Level | Peak | Band max |
+| --- | --- | --- | --- |
+| lp 1 kHz | +0.12 / +0.08 | +0.15 / +0.14 | 0.12 / 0.13 |
+| lp 1 kHz res=0.3 | +0.14 / +0.09 | +0.19 / +0.18 | 0.15 / 0.16 |
+| lp 300 Hz res=0.4 | +0.17 / +0.10 | -0.01 / +0.09 | 0.26 / 0.42 |
+| lp 4 kHz res=0.2 | +0.15 / +0.11 | 0.00 / +0.21 | 0.16 / 0.17 |
+| lp 8 kHz | +0.19 / +0.18 | -0.01 / +0.23 | 0.86 / 0.22 |
+| hp 200 Hz | +0.07 / +0.07 | +0.08 / +0.04 | 0.08 / 1.26 |
+| hp 800 Hz res=0.3 | +0.34 / +0.02 | +0.38 / -0.09 | 0.39 / 1.06 |
+| hp12 150 Hz | -0.05 / -0.06 | -0.03 / -0.03 | 0.08 / 1.46 |
+| bp 800 Hz | +0.11 / +0.08 | +0.09 / -0.15 | 0.21 / 1.13 |
+| bp 2 kHz res=0.2 | +0.20 / +0.19 | +0.32 / +0.10 | 0.50 / 2.59 |
+| bp12 500 Hz | -0.02 / 0.00 | -0.02 / 0.00 | 0.11 / 0.10 |
+| lp12 2 kHz res=0.2 | +0.12 / +0.09 | -0.05 / +0.19 | 0.35 / 0.15 |
+| lp12 800 Hz res=0.4 | +0.14 / +0.10 | +0.05 / +0.08 | 0.16 / 0.17 |
+| hp12 3 kHz res=0.1 | -0.48 / -0.27 | -0.37 / -0.81 | 1.02 / 2.61 |
+
+7 of the 28 runs have a band over 1 dB: the high-pass and band-pass settings on the bass note and
+`hp12` 3 kHz on the drums (1.02). In the two cases I looked at (`hp12` 150 Hz and `bp` 2 kHz on
+the bass note) the bands over 1 dB are at -97 dBFS and lower, the rest are within 0.3 dB. Level
+is within 0.5 dB everywhere and peak within 0.4 dB, apart from `hp12` 3 kHz on the bass note
+(-0.81 dB). I did not tune the table further against those bands.
 
 The full table with every setting is written by the script. The `ott` peak difference is likely
 from the delay the causal crossover adds to each band; I did not isolate that with a separate
@@ -144,30 +210,36 @@ jobs during the measurement, so the numbers move by up to 2x between runs.
 
 | Effect | Default | Heavy |
 | --- | --- | --- |
-| `eq` | 0.28% | 0.78% |
-| `comp` | 0.37% | 0.49% |
-| `ott` | 1.53% | 1.81% |
-| `limiter` | 0.70% | 4.18% |
-| `clip` | 2.61% | 2.88% |
-| `sat` | 1.47% | 2.45% |
-| `filter` | 0.19% | 0.21% |
-| `gate` | 0.18% | 0.29% |
-| `chorus` | 0.50% | 0.58% |
-| `flanger` | 0.82% | 0.88% |
-| `phaser` | 1.08% | 1.66% |
-| `delay` | 0.72% | 0.58% |
-| `reverb` | 3.16% | 3.25% |
-| `width` | 0.38% | 0.40% |
-| `crush` | 0.24% | 0.27% |
-| `pitch` | 5.75% | 6.08% |
-| `gain` | 0.15% | 0.16% |
+| `eq` | 0.26% | 0.80% |
+| `comp` | 0.47% | 0.56% |
+| `ott` | 1.72% | 1.74% |
+| `limiter` | 0.58% | 4.60% |
+| `clip` | 2.12% | 9.33% |
+| `sat` | 1.78% | 3.01% |
+| `filter` | 2.15% | 2.25% |
+| `filter, type svf` | 0.37% | 0.28% |
+| `transient` | 0.68% | 0.64% |
+| `gate` | 0.41% | 0.38% |
+| `chorus` | 1.04% | 1.06% |
+| `flanger` | 0.86% | 0.99% |
+| `phaser` | 1.39% | 1.50% |
+| `delay` | 0.62% | 0.60% |
+| `reverb` | 3.64% | 3.08% |
+| `width` | 0.43% | 0.39% |
+| `crush` | 0.25% | 0.26% |
+| `pitch` | 7.71% | 9.11% |
+| `gain` | 0.20% | 0.20% |
 
-The slowest is the pitch shifter with 6.1% of one core.
+Heavy `clip` has `true_peak` on (the limiter is most of its cost). The `filter` rows use the ladder type unless marked. This run was on a loaded machine, so the other rows are higher than before; the slowest is the pitch shifter with 9.1% of one core.
 
 ## Known limits
 
-- `clip` can pass up to about 1.1 dB over its ceiling in true peak between samples. Put the
-  limiter after it when the ceiling must hold.
+- `clip` with `true_peak` off can pass its ceiling in true peak between samples: about 1.1 dB on
+  a clipped sine, up to 5.4 dB on dense full-band clipping (the worst of the 72 test cases). Turn
+  `true_peak` on when the ceiling must hold. Then the true peak stays under the ceiling (worst
+  case -0.245 dB, because the limiter works 0.25 dB under it), but the limiter turns the level
+  down: -0.32 dB on a three-tone test signal, -3.5 dB on white noise at 6 dB drive. It adds 168
+  frames of latency in both modes.
 - `limiter`: the engine's limiter has a fixed 0 dBTP ceiling, no release setting and no reset. The
   effect scales the input and output to make `gain` and `ceiling`, and resets by pushing silence
   through. A ceiling setter, release and reset in the engine would remove this.
@@ -177,5 +249,10 @@ The slowest is the pitch shifter with 6.1% of one core.
 - `ott` tail test allows -20 dB residual (relaxed from a tighter limit) because the causal
   crossover has group delay that the zero-phase split in fx.py does not.
 - `width` adds a common allpass phase shift to the whole signal.
-- `filter` is a different design from the Python filter (see the table).
-- `transient` from fx.py is not implemented.
+- `filter` `ladder` is a fitted model of the Pedalboard filter, not a copy of its code. Between
+  the table points (28 cutoffs from 20 Hz to 0.45 of the sample rate, about 4.4 semitones apart;
+  `res` steps of 0.1 from 0 to 0.4) it is interpolated. The fit is made at 48 kHz and indexed by the
+  cutoff as a fraction of the sample rate; I did not compare other sample rates with Pedalboard. The ladder costs about 6 times the CPU of the `svf`
+  type (see the CPU table).
+- `transient` is matched to the fx.py effect by measurement (level within 0.02 dB, peak within
+  0.5 dB), not by sample.
