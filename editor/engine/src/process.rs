@@ -53,6 +53,9 @@ pub struct Shared {
     pub events_dropped: AtomicU64,
     pub devices_missing: AtomicU64,
     pub garbage_leaked: AtomicU64,
+    /// Timeline frame a waiting graph switches in at, or -1 (none waiting, or it waits for the
+    /// transport to play).
+    pub pending_at: AtomicI64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -561,6 +564,7 @@ impl Processor {
         let lat = self.graph.as_ref().map(|g| g.latency as i64).unwrap_or(0);
         self.shared.position.store(self.t - if self.playing { lat } else { 0 }, Ordering::Relaxed);
         self.shared.playing.store(self.playing, Ordering::Relaxed);
+        self.shared.pending_at.store(if self.pending.is_some() { self.pending_at.unwrap_or(-1) } else { -1 }, Ordering::Relaxed);
         let ns = start.elapsed().as_nanos() as u64;
         self.shared.last_ns.store(ns, Ordering::Relaxed);
         self.shared.max_ns.fetch_max(ns, Ordering::Relaxed);
@@ -728,7 +732,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         return;
     }
-    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, sends, lanes, vol_lane, pan_lane, volume_db, pan, gain_l, gain_r, mute, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, .. } = node;
+    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, sends, lanes, vol_lane, pan_lane, volume_db, pan, gain_l, gain_r, mute, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, .. } = node;
     let ts = b.t - *in_lat as i64;
     // inputs
     a[0][..n].fill(0.0);
@@ -864,6 +868,16 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             let m = mute.next() * ghost_w(k);
             post[0][k] = pre[0][k] * gain_l.next() * m;
             post[1][k] = pre[1][k] * gain_r.next() * m;
+        }
+    }
+    // meter: the post-fader peak (f32 bits of a value >= 0, so a max on the bits is a max on the floats)
+    if let Some(m) = meter.as_ref() {
+        let mut pk = 0f32;
+        for k in 0..n {
+            pk = pk.max(post[0][k].abs()).max(post[1][k].abs());
+        }
+        if pk > 0.0 {
+            m.fetch_max(pk.to_bits(), Ordering::Relaxed);
         }
     }
     // sends

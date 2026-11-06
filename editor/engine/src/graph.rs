@@ -123,6 +123,8 @@ pub struct NodeSpec {
     /// Set by the engine for a node that was removed: it fades out over the switch crossfade,
     /// then goes quiet.
     pub(crate) ghost: bool,
+    /// Set by the engine: where the node's post-fader peak goes (`Engine::take_peaks`).
+    pub(crate) meter: Option<Arc<std::sync::atomic::AtomicU32>>,
 }
 
 impl NodeSpec {
@@ -140,6 +142,7 @@ impl NodeSpec {
             sends: vec![],
             automation: vec![],
             ghost: false,
+            meter: None,
         }
     }
     pub fn master() -> NodeSpec {
@@ -164,6 +167,7 @@ impl NodeSpec {
             sends: self.sends.clone(),
             automation: self.automation.clone(),
             ghost: false,
+            meter: None,
         }
     }
 
@@ -411,6 +415,8 @@ pub(crate) struct Node {
     pub jump: bool,
     pub ghost: bool,
     pub quiet: bool,
+    /// Post-fader peak of each block, as f32 bits (`fetch_max`; values are never negative).
+    pub meter: Option<Arc<std::sync::atomic::AtomicU32>>,
 }
 
 pub(crate) struct NodeCell(pub UnsafeCell<Node>);
@@ -850,6 +856,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             jump: false,
             ghost: n.ghost,
             quiet: false,
+            meter: n.meter.clone(),
         });
     }
     let nodes: Vec<NodeCell> = cells.into_iter().map(|c| NodeCell(UnsafeCell::new(c.unwrap()))).collect();

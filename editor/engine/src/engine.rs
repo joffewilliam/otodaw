@@ -14,7 +14,7 @@ use crate::clip::ClipSet;
 use crate::graph::{build, BuildCtx, DeviceId, DeviceSlot, DeviceSource, Graph, GraphError, GraphSpec, NodeId, NodeSpec, Output, Registry};
 use crate::process::{Bin, Garbage, Processor, Shared};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 pub(crate) enum Msg {
@@ -64,6 +64,8 @@ pub struct Engine {
     generation: u64,
     /// Last values set from the UI, per device parameter.
     params: HashMap<(DeviceId, u32), f64>,
+    /// Post-fader peak of every node of the last spec (f32 bits), shared with the graphs.
+    meters: HashMap<NodeId, Arc<AtomicU32>>,
 }
 
 /// The audio side, owned by the device callback (or a test).
@@ -95,6 +97,7 @@ impl Engine {
                 queued: None,
                 generation: 0,
                 params: HashMap::new(),
+                meters: HashMap::new(),
             },
             AudioSide { rx, proc, fifo: [vec![0.0; b], vec![0.0; b]], fifo_pos: b, block: b },
         )
@@ -165,6 +168,11 @@ impl Engine {
         }
         // removed nodes fade out: add them back as ghosts that keep their devices
         let ids: HashSet<NodeId> = spec.nodes.iter().map(|n| n.id).collect();
+        // every node meters its post-fader peak; a node keeps its meter from graph to graph
+        self.meters.retain(|id, _| ids.contains(id));
+        for n in spec.nodes.iter_mut() {
+            n.meter = Some(self.meters.entry(n.id).or_insert_with(|| Arc::new(AtomicU32::new(0))).clone());
+        }
         let mut used: HashSet<DeviceId> = spec.nodes.iter().flat_map(|n| n.slots().map(|s| s.id).collect::<Vec<_>>()).collect();
         for old in &self.sent_nodes {
             if ids.contains(&old.id) || old.id == NodeId::MASTER {
@@ -310,6 +318,18 @@ impl Engine {
     pub fn set_master_gain(&mut self, db: f32) {
         self.push(Msg::MasterGain(db));
     }
+    /// The post-fader peak (linear, the largest of both sides) of each node of the last spec
+    /// since the last call, and start them again from zero.
+    pub fn take_peaks(&self) -> Vec<(NodeId, f32)> {
+        self.meters.iter().map(|(id, m)| (*id, f32::from_bits(m.swap(0, Ordering::Relaxed)))).collect()
+    }
+
+    /// The generation of the last graph submitted (`Shared::live_generation` reaches it when that
+    /// graph plays). Each successful `submit` gives a new one.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn position(&self) -> i64 {
         self.shared.position.load(Ordering::Relaxed)
     }
