@@ -177,10 +177,22 @@ pub fn find_files(folders: &[(PathBuf, Format)]) -> Vec<(PathBuf, Format)> {
             return;
         }
         let Ok(rd) = std::fs::read_dir(dir) else { return };
-        let mut items: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        // the listing already says what is a folder: no extra file-system call per entry
+        // (links and junctions are followed with one more call)
+        let mut items: Vec<(PathBuf, bool)> = rd
+            .flatten()
+            .map(|e| {
+                let p = e.path();
+                let dir = match e.file_type() {
+                    Ok(t) if t.is_symlink() => p.is_dir(),
+                    Ok(t) => t.is_dir(),
+                    Err(_) => false,
+                };
+                (p, dir)
+            })
+            .collect();
         items.sort();
-        for p in items {
-            let is_dir = p.is_dir();
+        for (p, is_dir) in items {
             match f {
                 Format::Vst3 if has_ext(&p, "vst3") => out.push((p, f)),
                 Format::Clap if has_ext(&p, "clap") && !is_dir => out.push((p, f)),
