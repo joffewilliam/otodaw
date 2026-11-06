@@ -464,15 +464,18 @@ if (!hasEdit) {
   // header M mutes the track, S solos an output
   {
     for (let j = 0; j < 40 && (await view()).yScroll > 0; j++) await wheel(W / 2, r.h / 2, -240);
+    await sleep(300);
     const rs = await rows();
     const k = rs.findIndex((x) => x.depth === 0 && inView(x));
+    const ys0 = (await view()).yScroll;
     const t0 = s.tracks.find((t) => t.name === rs[k].name);
     const by = rs[k].y + Math.min(rs[k].h / 2, 15);
     v = await version();
     await click(V.head - 39, by);
     s = (await nextVersion(v)) ? await song() : null;
     const t1 = s?.tracks.find((t) => t.name === rs[k].name);
-    check("header M mutes the track", s && t1.mute === !t0.mute);
+    const ys1 = (await view()).yScroll, rs1 = await rows();
+    check("header M mutes the track", s && t1.mute === !t0.mute, `row ${rs[k].name} at y ${rs[k].y}; yScroll ${ys0} then ${ys1}; now at that y: ${rs1.find((x) => x.y <= by && x.y + x.h > by)?.name}`);
     await landed("track mute", /^track set .* (un)?mute/);
     v = await version();
     await click(V.head - 39, by);
@@ -514,7 +517,9 @@ if (!hasEdit) {
 
   // double-click a note clip calls openPianoRoll(track, clip)
   {
-    await js(`window.__opened = null; window.openPianoRoll = (t, i) => { window.__opened = [t, i]; }; window.__md = []; document.getElementById("tl").addEventListener("mousedown", (e) => window.__md.push(e.detail), true)`);
+    await js(`window.__md = []; document.getElementById("tl").addEventListener("mousedown", (e) => window.__md.push(e.detail), true)`);
+    // the piano roll's clip list, and whether its panel is on screen
+    const roll = () => js(`(() => { const s = document.querySelector(".prclip"); const r = s?.getBoundingClientRect(); return s ? { clip: s.value, shown: !!r && r.width > 0 && r.height > 0 } : null; })()`);
     const ss = await song();
     let nb = (await clips()).find((b) => ss.clips[b.i].notes != null && b.w >= 20 && b.x > V.head && b.x + b.w < W - 10 && b.y > V.top && b.y + b.h < r.h - 10);
     if (!nb) {
@@ -528,11 +533,16 @@ if (!hasEdit) {
       await up(x, y);
       await down(x, y, { clicks: 2 });
       await up(x, y, { clicks: 2 });
-      await sleep(100);
-      const op = await js("window.__opened");
-      check("double-click a note clip opens the piano roll", op && op[0] === ss.clips[nb.i].track && op[1] === nb.i, op ? `openPianoRoll(${op[0]}, ${op[1]})` : `not called; clicks ${JSON.stringify(await js("window.__md"))} on clip ${nb.i}`);
-    } else check("double-click a note clip opens the piano roll", false, "no note clip");
-    await js("delete window.openPianoRoll");
+      let op = null;
+      for (let j = 0; j < 30; j++) {
+        await sleep(100);
+        op = await roll();
+        if (op?.shown && op.clip === String(nb.i)) break;
+      }
+      check("double-click a note clip opens it in the piano roll", op?.shown && op.clip === String(nb.i),
+        op ? `panel ${op.shown ? "shown" : "hidden"}, clip ${op.clip} (wanted ${nb.i}); clicks ${JSON.stringify(await js("window.__md"))}` : "no piano roll");
+      await shot("13_piano_roll");
+    } else check("double-click a note clip opens it in the piano roll", false, "no note clip");
   }
 
   // sections: drag a section's right edge a bar in, then the section a bar right into that room
