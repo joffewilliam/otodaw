@@ -1,6 +1,7 @@
 // The editor window: top bar and the timeline (view only, docs/editor.md step 3). The player
 // runs in Rust; this file draws the song file and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
+import { chatSong } from "./chat";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
@@ -448,6 +449,7 @@ async function refreshSong() {
   song = r.song;
   if (!song) return;
   build(song);
+  chatSong(song.song.name);
   el("bpm").textContent = `${song.song.bpm} BPM`;
   el("key").textContent = song.song.key;
   if (songSel.value !== song.song.name && [...songSel.options].some((o) => o.value === song!.song.name)) songSel.value = song.song.name;
@@ -523,7 +525,8 @@ cv.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !(e.target instanceof HTMLSelectElement)) {
+  const t = e.target as HTMLElement;
+  if (e.code === "Space" && !(t instanceof HTMLSelectElement) && !(t instanceof HTMLTextAreaElement) && !t.closest?.("#term")) {
     e.preventDefault();
     invoke("toggle");
   }

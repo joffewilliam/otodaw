@@ -3,6 +3,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acp;
+mod acp_chat;
+mod acp_mcp;
+mod acp_term;
 mod audio;
 
 use editor_core::engine::{Engine, SR};
@@ -165,11 +168,19 @@ fn main() {
         }
     }
     let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty()).or_else(last_song);
+    let chat = acp_chat::Chat::new(settings.clone());
     let app_state = App { settings, engine, problem: Mutex::new(problem) };
     tauri::Builder::default()
         .manage(app_state)
-        .invoke_handler(tauri::generate_handler![songs, open_song, song, state, live, entry, toggle, seek, set_loop])
+        .manage(chat)
+        .invoke_handler(tauri::generate_handler![
+            songs, open_song, song, state, live, entry, toggle, seek, set_loop,
+            acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
+            acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
+            acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close
+        ])
         .setup(move |app| {
+            acp_chat::Chat::set_app(app.handle().clone());
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")
                 .inner_size(1600.0, 900.0)

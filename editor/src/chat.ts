@@ -1,0 +1,164 @@
+// The agent chat in the bottom row (docs/app_shell.md part 5). Rust (src-tauri/src/acp_chat.rs)
+// owns the thread and the agent; this file draws them and sends what you type.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+import "./chat.css";
+
+type Opt = { id: string; name: string; kind: string };
+type Item =
+  | { role: "user"; text: string }
+  | { role: "agent"; text: string }
+  | { role: "tool"; id: string; line: string; status: string }
+  | { role: "permission"; id: number; title: string; options: Opt[]; answer: string | null }
+  | { role: "error"; text: string }
+  | { role: "stopped" };
+type Thread = { id: string; song: string; agent: string; items: Item[] };
+type ChatState = {
+  agent: string; name: string; working: boolean; term: boolean;
+  status: { state: string; line: string }; thread: Thread | null;
+};
+
+const el = (id: string) => document.getElementById(id)!;
+const threadEl = el("thread"), box = el("chatbox") as HTMLTextAreaElement;
+const agentSel = el("chatagent") as HTMLSelectElement;
+const statusEl = el("chatstatus"), signinBtn = el("chatsignin"), restartBtn = el("chatrestart");
+const stopBtn = el("chatstop"), termWrap = el("term"), topState = el("agentstate");
+
+let cs: ChatState | null = null;
+let song = "";
+let term: Terminal | null = null;
+let fit: FitAddon | null = null;
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/// Agent text: escaped, with `code`, **bold** and code blocks kept readable.
+function rich(s: string): string {
+  return esc(s)
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => `<pre>${c}</pre>`)
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+}
+
+function itemHtml(it: Item, i: number): string {
+  switch (it.role) {
+    case "user": return `<div class="m user" data-i="${i}">${esc(it.text)}</div>`;
+    case "agent": return `<div class="m agent" data-i="${i}">${rich(it.text)}</div>`;
+    case "tool": {
+      const cls = it.status === "failed" ? "bad" : it.status === "completed" ? "" : "run";
+      return `<div class="m tool ${cls}" data-i="${i}">${esc(it.line)}</div>`;
+    }
+    case "permission": {
+      const chosen = it.answer != null ? it.options.find((o) => o.id === it.answer) : null;
+      const body = it.answer != null
+        ? `<span class="ans">${esc(chosen ? chosen.name : "Cancelled")}</span>`
+        : it.options.map((o) => `<button data-p="${it.id}" data-o="${esc(o.id)}" class="${o.kind.startsWith("allow") ? "ok" : ""}">${esc(o.name)}</button>`).join("");
+      return `<div class="m perm" data-i="${i}"><div>${esc(it.title)}</div><div class="opts">${body}</div></div>`;
+    }
+    case "error": return `<div class="m err" data-i="${i}">${esc(it.text)}</div>`;
+    case "stopped": return `<div class="m tool" data-i="${i}">Stopped</div>`;
+  }
+}
+
+const atBottom = () => threadEl.scrollTop + threadEl.clientHeight >= threadEl.scrollHeight - 8;
+
+function drawThread() {
+  const items = cs?.thread?.items || [];
+  threadEl.innerHTML = items.map(itemHtml).join("");
+  threadEl.scrollTop = threadEl.scrollHeight;
+}
+
+function drawItem(i: number, it: Item) {
+  if (!cs?.thread) return;
+  const end = atBottom();
+  cs.thread.items[i] = it;
+  const old = threadEl.querySelector(`[data-i="${i}"]`);
+  if (old) old.outerHTML = itemHtml(it, i);
+  else threadEl.insertAdjacentHTML("beforeend", itemHtml(it, i));
+  if (end) threadEl.scrollTop = threadEl.scrollHeight;
+}
+
+function drawState(s: ChatState) {
+  const threadChanged = cs?.thread?.id !== s.thread?.id || !cs;
+  cs = s;
+  agentSel.value = s.agent;
+  const st = s.status.state;
+  statusEl.textContent = st === "connected" ? "Connected" : st === "connecting" ? "Starting" : s.status.line;
+  statusEl.className = st === "connected" ? "" : st === "connecting" ? "dim" : "bad";
+  signinBtn.hidden = st !== "signin" || s.term;
+  restartBtn.hidden = st !== "stopped";
+  stopBtn.hidden = !s.working;
+  topState.textContent = s.working ? `${s.name}: working` : "";
+  if (threadChanged) drawThread();
+  showTerm(s.term);
+}
+
+function showTerm(on: boolean) {
+  termWrap.hidden = !on;
+  threadEl.hidden = on;
+  if (!on) return;
+  if (!term) {
+    term = new Terminal({ fontFamily: "Consolas, monospace", fontSize: 12, theme: { background: "#17191d", foreground: "#d6d9de" }, cursorBlink: true });
+    fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(el("termbox"));
+    // keys and pasted codes go to the agent's own login program, nowhere else
+    term.onData((d) => invoke("term_write", { data: d }));
+    term.onResize(({ cols, rows }) => invoke("term_resize", { cols, rows }));
+  }
+  requestAnimationFrame(() => { fit?.fit(); term?.focus(); });
+}
+
+listen<any>("chat", (e) => {
+  const p = e.payload;
+  if (p.kind === "state") drawState(p.state);
+  else if (p.kind === "item" && cs?.thread && p.thread === cs.thread.id) drawItem(p.i, p.item);
+});
+listen<any>("term", (e) => {
+  if (e.payload.data != null) term?.write(e.payload.data);
+  if (e.payload.exit != null) term?.write(`\r\n`);
+});
+
+box.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    const text = box.value;
+    if (!text.trim()) return;
+    box.value = "";
+    invoke("chat_send", { text }).catch((err) => drawItem(cs?.thread?.items.length ?? 0, { role: "error", text: String(err) }));
+  }
+});
+threadEl.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button[data-p]") as HTMLElement | null;
+  if (b) invoke("chat_permission", { id: Number(b.dataset.p), option: b.dataset.o });
+});
+agentSel.addEventListener("change", () => {
+  invoke("chat_use", { agent: agentSel.value }).catch(() => cs && (agentSel.value = cs.agent));
+  agentSel.blur();
+});
+stopBtn.addEventListener("click", () => invoke("chat_stop"));
+el("chatnew").addEventListener("click", () => invoke("chat_new"));
+restartBtn.addEventListener("click", () => invoke("chat_restart"));
+signinBtn.addEventListener("click", () => {
+  showTerm(true);
+  term!.reset();
+  requestAnimationFrame(() => {
+    fit?.fit();
+    invoke("chat_signin", { cols: term!.cols, rows: term!.rows }).catch((err) => term!.write(String(err)));
+  });
+});
+el("termclose").addEventListener("click", () => invoke("term_close"));
+window.addEventListener("resize", () => !termWrap.hidden && fit?.fit());
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key === ".") invoke("chat_stop");
+});
+
+/// The open song changed (main.ts): show that song's chat.
+export async function chatSong(name: string) {
+  if (name === song) return;
+  song = name;
+  cs = null;
+  drawState(await invoke<ChatState>("chat_state", { song: name }));
+}
