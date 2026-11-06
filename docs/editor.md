@@ -1,6 +1,8 @@
 # Music editor: front-end spec
 
-Status: approved 2026-11-05. Building in the order of part 14.
+Status: approved 2026-11-05. Building in the order of part 14. The app shell (`docs/app_shell.md`,
+approved 2026-11-06) changes parts 5 and 8 and the layout: the agent chat replaces the notes
+section, and agents connect through ACP. Where the two specs differ, `docs/app_shell.md` wins.
 
 The editor is a Windows desktop app that sits on the music creator app (`docs/daw.md`). It shows
 the song while the agent builds it with `daw.py` commands, plays the song on a loop, and lets you
@@ -24,8 +26,8 @@ right (layout B on the mockup page, picked 2026-11-05).
 | Do your hand edits lock clips? | No. They guide the agent: it sees what you changed and takes it as direction (part 4). |
 | When does a changed track start playing while the song loops? | At the next bar (part 3). |
 | How does the agent show sound choices? | In the sound options panel: it offers 2 to 6 versions, you play each in place and pick one (part 6). |
-| How do you talk to the agent? | Notes, in a section above the options panel. A note fades away after the agent reads it. A history tab keeps old notes (part 5). |
-| Where do the notes and options go? | A full-height column on the right, notes on top (layout B on the mockup page). |
+| How do you talk to the agent? | In the agent chat in the bottom row (changed 2026-11-06; was notes, part 5). Drag notes or clips into the chat as context. |
+| Where do the options go? | A full-height column on the right (layout B on the mockup page). The chat took the notes' place. Every panel can be dragged to another spot. |
 | Version history | Git commits of the song file, pushed to GitHub. The editor's undo works on top of that (part 7). |
 | Where do song commits go? | The code repository, beside the code (`tools/music/songs`). Each commit holds only one song's files (part 7). |
 | Effects | Pedalboard for now. It gets replaced before the product makes money (part 10). |
@@ -253,6 +255,11 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 
 ## 8. Agent hookup
 
+Changed 2026-11-06: the app starts the agent itself through ACP and shows it as the chat
+(`docs/app_shell.md`). The MCP server below stays: the app registers it in each ACP session, so
+the agent gets the music tools without setup. The `claude mcp add` and Codex steps are only for
+running an agent outside the app.
+
 The agent can work two ways. Both show the same in the editor.
 
 - **Shell:** the agent runs `daw.py` as today. The editor watches the song file and
@@ -406,12 +413,17 @@ engine, which the editor doesn't need: the Python worker renders.
    plugins, the memory limit. Measure each against the table in part 3.
 3. App shell, timeline (view only) and the player with the next-bar switch and the live master.
 4. Live view of agent changes: file watching, outlines, striped clips, the change log.
-5. MCP server and its tools. Test with Claude Code and Codex.
-6. Notes section with the fade and **History**, and the note bars above the tracks.
-7. Sound options panel: offers, option renders, **Play**, **Pick**, **None**.
-8. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.
-9. Version history: commits, pushes, **Versions**, **Restore**.
-10. **Render** with checks, settings (sample folders, plugin folders, paths), the Pedalboard
+5. Agent chat through ACP: start Claude (`claude-agent-acp`) and Codex (`codex-acp`), sign-in
+   through each agent's own login, the chat thread in the bottom row, and the MCP server with its
+   tools registered in each session. Test with Claude Code and Codex.
+6. App shell: the menus, the start screen with recent projects, **New project**, the onboarding
+   wizard (agent, sounds, sound device, projects folder and Git), panels that drag and resize, and
+   the saved layout.
+7. Chat context: drag notes or clips into the chat.
+8. Sound options panel: offers, option renders, **Play**, **Pick**, **None**.
+9. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.
+10. Version history: commits, pushes, **Versions**, **Restore**.
+11. **Render** with checks, settings (sample folders, plugin folders, paths), the Pedalboard
     replacement (part 10), and the installer.
 
 ## 15. Open questions
