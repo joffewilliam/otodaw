@@ -23,6 +23,23 @@ pub fn solo(app: State<App>, names: Vec<String>) {
     }
 }
 
+/// Hear a fader or pan drag before it is in the song (the mixer view commits it on mouse-up).
+/// Both are optional: a missing one keeps the song's value.
+#[tauri::command]
+pub fn preview(app: State<App>, name: String, volume_db: Option<f64>, pan: Option<f64>) {
+    if let Some(e) = &app.engine {
+        e.set_preview(&name, volume_db, pan);
+    }
+}
+
+/// Drop every drag preview; the song's values play again.
+#[tauri::command]
+pub fn preview_clear(app: State<App>) {
+    if let Some(e) = &app.engine {
+        e.clear_preview();
+    }
+}
+
 /// The effects the song model knows, in its order.
 #[tauri::command]
 pub fn effect_names() -> Vec<&'static str> {

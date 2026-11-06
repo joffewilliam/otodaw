@@ -76,8 +76,8 @@ pub struct Engine {
     pub live: Arc<Mutex<Live>>,
     /// Waveform peaks of the song's samples (peaks.rs).
     pub peaks: Arc<PeakStore>,
-    /// The outputs soloed in the mixer view (listening only, not in the song file).
-    pub solo: Arc<Mutex<Vec<String>>>,
+    /// What the mixer view changes for listening only (not in the song file).
+    pub listen: Arc<Mutex<Listen>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -103,7 +103,7 @@ impl Engine {
         let live = Arc::new(Mutex::new(Live { log: ChangeLog::new(), doc: SongDoc::default(), song_version: 0 }));
         let (wtx, wrx) = unbounded::<PathBuf>();
         let peaks = Arc::new(PeakStore::new(crate::peaks::default_cache_dir()));
-        let solo = Arc::new(Mutex::new(Vec::new()));
+        let listen = Arc::new(Mutex::new(Listen::default()));
         let log = settings.reports.join("editor").join("worker.log");
         let worker = crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?;
         let mut ctl = Control {
@@ -123,7 +123,7 @@ impl Engine {
             doc: None,
             live: live.clone(),
             peaks: peaks.clone(),
-            solo: solo.clone(),
+            listen: listen.clone(),
             watcher: None,
             wake_tx: wtx,
             wake: wrx,
@@ -148,7 +148,7 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, solo, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
     }
 
     pub fn open(&self, path: &Path) {
@@ -178,10 +178,27 @@ impl Engine {
     /// Solo these outputs (empty: no solo). The sets the player has get their new gains at once.
     /// Names that are not outputs of the set (a track inside a group) solo nothing.
     pub fn set_solo(&self, names: Vec<String>) {
-        *self.solo.lock().unwrap() = names.clone();
+        self.listen.lock().unwrap().solo = names;
+        self.regain();
+    }
+
+    /// Hear a fader or pan move before it is in the song: these values replace the song's for the
+    /// outputs named, until `clear_preview`. `(name, volume_db, pan)`.
+    pub fn set_preview(&self, name: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        self.listen.lock().unwrap().over.insert(name.to_string(), (volume_db, pan));
+        self.regain();
+    }
+
+    pub fn clear_preview(&self) {
+        self.listen.lock().unwrap().over.clear();
+        self.regain();
+    }
+
+    fn regain(&self) {
         let Some(song) = self.song.lock().unwrap().clone() else { return };
+        let listen = self.listen.lock().unwrap().clone();
         for s in self.loaded.lock().unwrap().iter() {
-            self.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &names) });
+            self.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &listen) });
         }
     }
 
@@ -256,7 +273,7 @@ struct Control {
     master_db: Option<f32>,
     open_waiting: bool,
     loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
-    solo: Arc<Mutex<Vec<String>>>,
+    listen: Arc<Mutex<Listen>>,
 }
 
 /// The files of one song the editor watches.
@@ -671,7 +688,7 @@ impl Control {
             self.version += 1;
             let _ = self.player.send(Msg::Grid(song.grid(SR)));
             for s in &self.sets {
-                let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &self.solo.lock().unwrap()) });
+                let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &self.listen.lock().unwrap()) });
             }
             self.view.lock().unwrap().song_version = self.version;
             *self.song.lock().unwrap() = Some(song);
@@ -771,8 +788,8 @@ impl Control {
         if set.sr != SR {
             return self.error(format!("the worker's files are {} Hz; the player runs at {SR} Hz", set.sr));
         }
-        let gains = gains_for(&set, &song, &self.solo.lock().unwrap());
-        let plain = gains_for(&set, &song, &[]);
+        let gains = gains_for(&set, &song, &self.listen.lock().unwrap());
+        let plain = gains_for(&set, &song, &Listen::default());
         let target = ev["target_lufs"].as_f64().unwrap_or(-9.0);
         let ceiling = ev["ceiling_dbtp"].as_f64().unwrap_or(CEILING_DBTP as f64) as f32;
         if self.master_db.is_none() {
@@ -819,17 +836,29 @@ impl Control {
     }
 }
 
-/// The live gains for a set's outputs from the song as it is now. `solo` names the outputs to
-/// hear alone; when none of them is an output of the set, everything plays as the song says.
-pub fn gains_for(set: &FileSet, song: &Song, solo: &[String]) -> Gains {
+/// What the mixer view changes for listening only: the outputs to hear alone, and fader or pan
+/// values that replace the song's while a fader is being dragged.
+#[derive(Clone, Debug, Default)]
+pub struct Listen {
+    pub solo: Vec<String>,
+    /// Output name -> (volume_db, pan); None keeps the song's value.
+    pub over: std::collections::HashMap<String, (Option<f64>, Option<f64>)>,
+}
+
+/// The live gains for a set's outputs from the song as it is now. `listen.solo` names the outputs
+/// to hear alone; when none of them is an output of the set, everything plays as the song says.
+pub fn gains_for(set: &FileSet, song: &Song, listen: &Listen) -> Gains {
+    let solo = &listen.solo;
     let soloing = set.outputs.iter().any(|o| solo.contains(&o.name));
     set.outputs
         .iter()
         .map(|o| match song.track(&o.name) {
             Some(_) if soloing && !solo.contains(&o.name) => [0.0, 0.0],
-            // a soloed output plays even when it is muted in the song, as in any mixer
-            Some(t) if soloing => live_gain(o, t.volume_db as f32, t.pan as f32, false),
-            Some(t) => live_gain(o, t.volume_db as f32, t.pan as f32, t.mute),
+            Some(t) => {
+                let (v, p) = listen.over.get(&o.name).copied().unwrap_or((None, None));
+                // a soloed output plays even when it is muted in the song, as in any mixer
+                live_gain(o, v.unwrap_or(t.volume_db) as f32, p.unwrap_or(t.pan) as f32, t.mute && !soloing)
+            }
             None => [0.0, 0.0], // the track is gone from the song; the next render drops it
         })
         .collect()
@@ -873,14 +902,23 @@ mute = true
         )
         .unwrap();
         let (set, d) = set_of(&["a", "b", "c"]);
-        let none: Vec<String> = vec![];
+        let solo = |names: &[&str]| Listen { solo: names.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+        let none = Listen::default();
         assert_eq!(gains_for(&set, &song, &none), vec![[1.0, 1.0], [db2a(-6.0), db2a(-6.0)], [0.0, 0.0]]);
-        let b = gains_for(&set, &song, &["b".to_string()]);
+        let b = gains_for(&set, &song, &solo(&["b"]));
         assert_eq!(b, vec![[0.0, 0.0], [db2a(-6.0), db2a(-6.0)], [0.0, 0.0]]);
-        let ac = gains_for(&set, &song, &["a".to_string(), "c".to_string()]);
+        let ac = gains_for(&set, &song, &solo(&["a", "c"]));
         assert_eq!(ac, vec![[1.0, 1.0], [0.0, 0.0], [1.0, 1.0]], "a muted output plays when soloed");
         // a name that isn't an output of the set (a track inside a group) solos nothing
-        assert_eq!(gains_for(&set, &song, &["inside_a_group".to_string()]), gains_for(&set, &song, &none));
+        assert_eq!(gains_for(&set, &song, &solo(&["inside_a_group"])), gains_for(&set, &song, &none));
+        // a fader being dragged replaces the song's volume, and the pan, for that output only
+        let mut drag = Listen::default();
+        drag.over.insert("a".into(), (Some(-12.0), None));
+        drag.over.insert("b".into(), (None, Some(1.0)));
+        let g = gains_for(&set, &song, &drag);
+        assert_eq!(g[0], [db2a(-12.0), db2a(-12.0)]);
+        assert_eq!(g[2], [0.0, 0.0], "mute still holds");
+        assert!(g[1][0] == 0.0 || g[1][0] < db2a(-6.0), "b panned right: {:?}", g[1]);
         let _ = std::fs::remove_dir_all(d);
     }
 }

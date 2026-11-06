@@ -18,6 +18,7 @@ select { padding: 0 6px; font-weight: 600; }
 #workspace { position: relative; flex: 1; min-height: 0; background: #16181c; visibility: hidden; }
 #workspace.ready { visibility: visible; }
 .panel { position: absolute; display: flex; flex-direction: column; overflow: hidden; background: #1f2126; }
+.panel[hidden] { display: none; }
 .ptitle { height: 28px; flex: none; line-height: 28px; padding: 0 10px; font-weight: 600; color: #c9ced6;
   background: #25282f; border-bottom: 1px solid #30343c; cursor: grab; white-space: nowrap; overflow: hidden; }
 .pbody { flex: 1; min-height: 0; }
