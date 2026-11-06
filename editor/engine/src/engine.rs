@@ -111,6 +111,33 @@ impl Engine {
         }
     }
 
+    /// A playing device reported a new latency (a plugin can change it while it runs). The
+    /// engine reads a device's latency only when it builds a graph, so record it here, then
+    /// submit the spec again (keeping the device) to redo delay compensation. False when the id
+    /// is not in the playing or waiting graph.
+    pub fn set_device_latency(&mut self, id: DeviceId, latency: u32) -> bool {
+        let mut found = false;
+        if let Some(m) = self.sent_devices.get_mut(&id) {
+            m.latency = latency;
+            found = true;
+        }
+        if let Some((_, reg, _, _)) = self.queued.as_mut() {
+            if let Some(m) = reg.get_mut(&id) {
+                m.latency = latency;
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// Latency of a device as the next build will use it (None: not in the graph).
+    pub fn device_latency(&self, id: DeviceId) -> Option<u32> {
+        match &self.queued {
+            Some((_, reg, _, _)) => reg.get(&id).map(|m| m.latency),
+            None => self.sent_devices.get(&id).map(|m| m.latency),
+        }
+    }
+
     /// Build `spec` and send it to play from the next bar line. Errors leave the playing graph
     /// unchanged.
     pub fn submit(&mut self, mut spec: GraphSpec) -> Result<(), GraphError> {

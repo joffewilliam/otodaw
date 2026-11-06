@@ -41,6 +41,8 @@ pub struct Shared {
     pub playing: AtomicBool,
     /// Generation of the graph that plays.
     pub live_generation: AtomicU64,
+    /// Latency of the graph that plays, from the timeline to the output, in frames.
+    pub live_latency: AtomicU64,
     pub swaps: AtomicU64,
     pub blocks: AtomicU64,
     /// Time of the last block and the slowest block since the engine started, in ns.
@@ -454,6 +456,7 @@ impl Processor {
             }
         }
         let gen = new.generation;
+        self.shared.live_latency.store(new.latency as u64, Ordering::Relaxed);
         self.master_gain.len = xf_len.max(1);
         let mg = db2a(self.master_gain_db + new.master_stage.gain_db);
         if first {
