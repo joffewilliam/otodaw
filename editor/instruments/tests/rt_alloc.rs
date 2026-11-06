@@ -1,8 +1,9 @@
 //! Proof that the instruments never touch the heap in audio code: a counting global allocator
 //! counts every allocation and free made inside `engine::rt::enter`/`leave` (feature
 //! `rt-check`). Each instrument plays notes, chords past its voice limit (stealing), glides,
-//! mono and poly, slice mode, loops, automation lanes, set values and all-notes-off, at odd
-//! block sizes. Then all of them play inside a real engine graph.
+//! mono and poly, slice mode, loops, automation lanes, set values and all-notes-off, pitch bend,
+//! controllers, the sustain pedal, pressure, note expressions and MPE, at odd block sizes. Then
+//! all of them play inside a real engine graph, with control points in the note clips.
 //!
 //! Run: cargo test -p music-instruments --features rt-check --test rt_alloc
 //! Set RT_TRACE=1 to print a backtrace for each heap call found in audio code.
@@ -97,10 +98,28 @@ fn drive(d: &mut dyn Device, sr: f64, lanes_for: &[u32]) -> u64 {
         if k % 7 == 0 {
             events.push(Event::Param { offset: (n / 2) as u32, id: lanes_for.first().copied().unwrap_or(0), value: 0.2 });
         }
+        // expression: bend, controllers, the pedal, pressure and note expressions every block
+        let o = |x: usize| (x % n) as u32;
+        let ch = (k % 16) as u8;
+        events.push(Event::PitchBend { offset: o(k * 7), channel: ch, value: ((k % 21) as f32 / 10.0) - 1.0 });
+        events.push(Event::Cc { offset: o(k * 3), channel: ch, cc: engine::cc::MOD_WHEEL, value: (k % 11) as f32 / 10.0 });
+        events.push(Event::Cc { offset: o(k * 5), channel: 0, cc: engine::cc::SUSTAIN, value: if k % 10 < 5 { 1.0 } else { 0.0 } });
+        events.push(Event::Cc { offset: o(k), channel: ch, cc: engine::cc::BRIGHTNESS, value: (k % 5) as f32 / 4.0 });
+        events.push(Event::ChannelPressure { offset: o(k * 11), channel: ch, value: (k % 9) as f32 / 8.0 });
+        for back in 1..=4u32 {
+            let nid = id.saturating_sub(back);
+            events.push(Event::PolyPressure { offset: o(k + back as usize), key: 40, channel: 0, id: nid, value: 0.5 });
+            for kind in engine::Expression::ALL {
+                events.push(Event::NoteExpression { offset: o(k * 13 + back as usize), key: 40, channel: 0, id: nid, kind, value: 0.3 });
+            }
+        }
+        if k % 41 == 40 {
+            events.push(Event::Cc { offset: 0, channel: 0, cc: engine::cc::ALL_NOTES_OFF, value: 0.0 });
+        }
         if k % 29 == 28 {
             events.push(Event::AllNotesOff { offset: 0 });
         }
-        events.sort_by_key(|e| e.offset());
+        events.sort_by_key(|e| (e.offset(), e.rank()));
         let lanes: Vec<ParamLane> = lanes_for.iter().zip(&lane_vals).map(|(&id, v)| ParamLane { id, values: &v[..n] }).collect();
         engine::rt::enter();
         d.process(ProcessCtx { frames: n, input: [&z[..n], &z[..n]], output: [&mut l[..n], &mut r[..n]], sidechain: None, events: &events, automation: &lanes, transport: &t });
@@ -130,7 +149,10 @@ fn sampler_never_allocates() {
                 s.set_param(sp::SLICE_MODE, 1.0);
                 s.set_param(sp::SLICE_KEY, 36.0);
             }
-            let n = drive(&mut s, 96000.0, &[sp::CUTOFF, sp::BEND]);
+            s.set_param(sp::MPE, mono as u32 as f64);
+            s.set_param(sp::WHEEL_CUTOFF, 24.0);
+            s.set_param(sp::PRESSURE_LEVEL, 0.5);
+            let n = drive(&mut s, 96000.0, &[sp::CUTOFF, sp::BEND_RANGE]);
             assert!(n <= SLACK, "sampler (mono {mono}, slice {slice}) touched the heap {n} times");
         }
     }
@@ -172,7 +194,11 @@ fn synth_never_allocates() {
             s.set_param(p::mm(7, 0), src::LFO2 as f64);
             s.set_param(p::mm(7, 1), dst::OSC_POS as f64);
             s.set_param(p::mm(7, 2), 0.5);
-            let n = drive(&mut s, 96000.0, &[p::F1_CUT, p::BEND, p::osc(0, p::FM)]);
+            s.set_param(p::MPE, mono as u32 as f64);
+            s.set_param(p::mm(6, 0), src::AFTERTOUCH as f64);
+            s.set_param(p::mm(6, 1), dst::F1_CUT as f64);
+            s.set_param(p::mm(6, 2), 0.3);
+            let n = drive(&mut s, 96000.0, &[p::F1_CUT, p::BEND_RANGE, p::osc(0, p::FM)]);
             assert!(n <= SLACK, "synth {name} (mono {mono}) touched the heap {n} times");
         }
     }
@@ -202,7 +228,21 @@ fn all_instruments_in_an_engine_graph() {
     let beat = (sr * 60.0 / 140.0) as u64;
     let notes = |keys: &[u8], len: u64| -> Arc<ClipSet> {
         let n: Vec<Note> = (0..32u64).map(|k| Note { start: k * beat / 2, length: len, key: keys[k as usize % keys.len()], velocity: 0.8, channel: 0 }).collect();
-        Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 16 * beat, n)] })
+        // control points of every kind through the clip
+        let ctl: Vec<engine::Control> = (0..512u64)
+            .map(|i| {
+                let v = (i % 8) as f32 / 8.0;
+                let kind = match i % 5 {
+                    0 => engine::ControlKind::PitchBend { channel: 0, value: v * 2.0 - 1.0 },
+                    1 => engine::ControlKind::Cc { channel: 0, cc: [1u8, 64, 74][(i / 5 % 3) as usize], value: v },
+                    2 => engine::ControlKind::ChannelPressure { channel: 0, value: v },
+                    3 => engine::ControlKind::PolyPressure { note: (i / 16) as u32 % 32, value: v },
+                    _ => engine::ControlKind::NoteExpression { note: (i / 16) as u32 % 32, kind: engine::Expression::Tuning, value: v },
+                };
+                engine::Control { at: i * beat / 32, kind }
+            })
+            .collect();
+        Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 16 * beat, n).with_controls(ctl)] })
     };
     let mut g = GraphSpec::new(sr, block, TempoMap::constant(sr, 140.0));
     let mut id = 10;

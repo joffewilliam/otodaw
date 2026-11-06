@@ -50,12 +50,9 @@ fn pitch_is_within_a_cent() {
 }
 
 #[test]
-fn bend_tune_and_octave_move_the_pitch() {
-    for (param, value, extra, semis) in [(p::BEND, 1.0, None, 2.0), (p::BEND, -0.5, Some((p::BEND_RANGE, 12.0)), -6.0), (p::TUNE, 3.0, None, 3.0), (p::osc(0, p::OCT), -1.0, None, -12.0)] {
+fn tune_and_octave_move_the_pitch() {
+    for (param, value, semis) in [(p::TUNE, 3.0, 3.0), (p::osc(0, p::OCT), -1.0, -12.0)] {
         let mut s = plain(0.0);
-        if let Some((id, v)) = extra {
-            s.set_param(id, v);
-        }
         s.set_param(param, value);
         let out = render(&mut s, SR, 256, 4000 + (1 << 14), &Script::new().on(0, 69, 1.0, 1));
         let want = hz(69.0 + semis);
@@ -385,9 +382,12 @@ fn state_round_trip() {
 fn params_have_names_and_ranges() {
     let s = Synth::new();
     let ps = s.params();
+    // 134 ids; the retired stand-ins for pitch bend and the mod wheel are not listed
     assert_eq!(ps.len(), 132);
-    for (i, info) in ps.iter().enumerate() {
-        assert_eq!(info.id as usize, i);
+    assert!(ps.windows(2).all(|w| w[0].id < w[1].id));
+    assert!(!ps.iter().any(|i| i.id == p::BEND || i.id == p::MOD_WHEEL || i.name == "Pitch bend" || i.name == "Mod wheel"));
+    assert_eq!(ps.last().unwrap().id, p::MPE_BEND_RANGE);
+    for info in &ps {
         assert!(!info.name.is_empty() && info.min < info.max && info.default >= info.min && info.default <= info.max, "{info:?}");
     }
     assert_eq!(s.param_id("Filter 1 cutoff"), Some(p::F1_CUT));

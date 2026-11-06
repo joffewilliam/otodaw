@@ -11,6 +11,7 @@
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::env::{Adsr, AdsrTimes};
+use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
 use crate::filter::{g_of, Mode, StereoFilter};
 use crate::params::{put_f32, put_u32, put_u64, Params, Reader, CONTROL};
 use crate::sample::{Interp, SampleBuf};
@@ -108,12 +109,23 @@ pub mod p {
     pub const LEGATO: u32 = 30;
     pub const VOICES: u32 = 31;
     pub const BEND_RANGE: u32 = 32;
+    /// Retired: pitch bend is `Event::PitchBend` now. Kept so older states load; a saved value
+    /// becomes every channel's starting bend.
     pub const BEND: u32 = 33;
     pub const INTERP: u32 = 34;
     pub const SLICE_MODE: u32 = 35;
     pub const SLICE_KEY: u32 = 36;
     pub const SLICE_GATE: u32 = 37;
     pub const SLICE_FADE: u32 = 38;
+    /// MPE lower zone: channel 0 is the master, channels 1 to 15 carry one note each.
+    pub const MPE: u32 = 39;
+    pub const MPE_BEND_RANGE: u32 = 40;
+    /// Semitones of cutoff at full mod wheel, pressure and brightness.
+    pub const WHEEL_CUTOFF: u32 = 41;
+    pub const PRESSURE_CUTOFF: u32 = 42;
+    /// 0: pressure leaves the level alone; 1: the level follows pressure.
+    pub const PRESSURE_LEVEL: u32 = 43;
+    pub const BRIGHT_CUTOFF: u32 = 44;
 }
 
 fn build_params() -> Params {
@@ -157,6 +169,13 @@ fn build_params() -> Params {
     ps.add_steps("First slice key", "", 0.0, 127.0, 60.0, 128);
     ps.add_switch("Slices stop at note end", true);
     ps.add("Slice fade", "ms", 0.0, 50.0, 2.0);
+    ps.add_switch("MPE", false);
+    ps.add("MPE bend range", "st", 0.0, 96.0, 48.0);
+    ps.add("Mod wheel to cutoff", "st", -96.0, 96.0, 0.0);
+    ps.add("Aftertouch to cutoff", "st", -96.0, 96.0, 0.0);
+    ps.add("Aftertouch to level", "", 0.0, 1.0, 0.0);
+    ps.add("Brightness to cutoff", "st", -96.0, 96.0, 0.0);
+    ps.retire(p::BEND);
     ps
 }
 
@@ -200,6 +219,12 @@ struct Voice {
     amp: Adsr,
     fenv: Adsr,
     filter: StereoFilter,
+    ex: VoiceExpr,
+    /// Expression gain (note volume, pressure) and its ramp, and the pan gains.
+    xg: f32,
+    xg_step: f32,
+    pl: f32,
+    pr: f32,
 }
 
 impl VoiceSlot for Voice {
@@ -236,6 +261,8 @@ pub struct Sampler {
     gain_step: f32,
     amp_t: AdsrTimes,
     fenv_t: AdsrTimes,
+    ch: Channels,
+    ex_k: f32,
 }
 
 impl Sampler {
@@ -256,6 +283,8 @@ impl Sampler {
             gain_step: 0.0,
             amp_t: AdsrTimes::from_ms(0.5, 0.0, 1.0, 30.0, 48000.0),
             fenv_t: AdsrTimes::from_ms(0.5, 300.0, 0.0, 100.0, 48000.0),
+            ch: Channels::default(),
+            ex_k: expr::coef(CONTROL, 48000.0),
         }
     }
 
@@ -350,6 +379,46 @@ impl Sampler {
         self.params.cur(p::GLIDE) as f64 / 1000.0 * self.sr
     }
 
+    fn ranges(&self) -> Ranges {
+        Ranges { bend: self.params.cur(p::BEND_RANGE), mpe: self.params.on(p::MPE), mpe_bend: self.params.cur(p::MPE_BEND_RANGE) }
+    }
+
+    /// Controllers back to rest; an older state's stand-in bend value is the start.
+    fn reset_channels(&mut self) {
+        self.ch.reset(self.params.get(p::BEND) as f32, 0.0);
+    }
+
+    fn event(&mut self, e: &Event) {
+        match *e {
+            Event::NoteOn { key, velocity, channel, id, .. } => self.note_on(key, velocity, channel, id),
+            Event::NoteOff { id, channel, .. } => {
+                let mpe = self.params.on(p::MPE);
+                if !(self.ch.pedal_holds(channel, mpe) && self.ch.hold(id, channel)) {
+                    self.note_off(id);
+                }
+            }
+            Event::AllNotesOff { .. } => self.all_off(),
+            Event::Param { id, value, .. } => self.params.set_smooth(id, value),
+            Event::PitchBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => match self.ch.apply(e) {
+                ChannelAction::PedalUp(c) => {
+                    let mpe = self.params.on(p::MPE);
+                    while let Some(id) = self.ch.take_released(c, mpe) {
+                        self.note_off(id);
+                    }
+                }
+                ChannelAction::AllOff => self.all_off(),
+                ChannelAction::None => {}
+            },
+            Event::PolyPressure { .. } | Event::NoteExpression { .. } => {
+                if let Some((id, _, _)) = expr::note_of(e) {
+                    for v in self.voices.iter_mut().filter(|v| v.on && v.id == id) {
+                        v.ex.notes.apply(e);
+                    }
+                }
+            }
+        }
+    }
+
     fn note_on(&mut self, key: u8, vel: f32, channel: u8, id: u32) {
         let ps = &self.params;
         let mono = ps.on(p::MONO);
@@ -364,6 +433,7 @@ impl Sampler {
                     v.key = key;
                     v.id = id;
                     v.channel = channel;
+                    v.ex.notes = Default::default();
                     v.key_target = key as f64;
                     v.glide_step = if gf >= 1.0 { (v.key_target - v.key_now) / gf * CONTROL as f64 } else { 0.0 };
                     if gf < 1.0 {
@@ -394,10 +464,12 @@ impl Sampler {
             self.voices[s].amp.fast_release(steal_frames);
         }
         self.age += 1;
+        self.ch.forget(id);
+        let ex = VoiceExpr::start(&self.ch, channel, self.ranges());
         let z = &self.zones[zi];
         let n = z.sample.frames() as f64;
         let ps = &self.params;
-        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: true, dir: 1.0, ..Voice::default() };
+        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, zone: zi, slice, gated: true, dir: 1.0, ex, ..Voice::default() };
         let edge = (ps.cur(p::SLICE_FADE) as f64 / 1000.0 * z.sample.rate).max(0.0);
         let loop_mode = ps.int(p::LOOP) as u8;
         let mut gain_db = z.gain_db;
@@ -492,6 +564,7 @@ impl Sampler {
 
     fn all_off(&mut self) {
         self.stack.clear();
+        self.ch.clear_held();
         let (at, ft) = (self.amp_t, self.fenv_t);
         for v in self.voices.iter_mut().filter(|v| v.on) {
             v.amp.gate_off(&at);
@@ -503,18 +576,22 @@ impl Sampler {
     fn voice_control(&mut self, i: usize, jump: bool) {
         let ps = &self.params;
         let sr = self.sr;
+        let ranges = Ranges { bend: ps.cur(p::BEND_RANGE), mpe: ps.on(p::MPE), mpe_bend: ps.cur(p::MPE_BEND_RANGE) };
         let v = &mut self.voices[i];
         if !v.on {
             return;
         }
+        if !jump {
+            v.ex.control(&self.ch, v.channel, ranges, self.ex_k);
+        }
+        let ex = v.ex;
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
         // glide toward the target key
         if v.key_now != v.key_target {
             let next = v.key_now + v.glide_step;
             v.key_now = if v.glide_step == 0.0 || (v.glide_step > 0.0 && next >= v.key_target) || (v.glide_step < 0.0 && next <= v.key_target) { v.key_target } else { next };
         }
-        let bend = ps.cur(p::BEND) as f64 * ps.cur(p::BEND_RANGE) as f64;
-        let tune = ps.cur(p::TUNE) as f64 + ps.cur(p::FINE) as f64 / 100.0 + z.tune_cents as f64 / 100.0 + bend;
+        let tune = ps.cur(p::TUNE) as f64 + ps.cur(p::FINE) as f64 / 100.0 + z.tune_cents as f64 / 100.0 + ex.semis as f64;
         let semis = match v.slice {
             Some(si) => (v.key_now - (ps.int(p::SLICE_KEY) as f64 + si as f64)) + v.slice_pitch as f64 + tune,
             None => v.key_now - z.root as f64 + tune,
@@ -526,9 +603,22 @@ impl Sampler {
         } else {
             v.ratio_step = (ratio - v.ratio) / CONTROL as f64;
         }
+        // level and pan from expression
+        let pl = ps.cur(p::PRESSURE_LEVEL);
+        let xg = ex.gain * (1.0 - pl + pl * ex.pressure);
+        if jump {
+            v.xg = xg;
+            v.xg_step = 0.0;
+        } else {
+            v.xg_step = (xg - v.xg) / CONTROL as f32;
+        }
+        (v.pl, v.pr) = pan_gains((ps.cur(p::PAN) + ex.pan).clamp(-1.0, 1.0));
         let mode = Mode::from_index(ps.int(p::FILTER));
         if mode != Mode::Off {
-            let st = ps.cur(p::FENV_AMT) * v.fenv.level + ps.cur(p::KEY_TRACK) * (v.key_now as f32 - 60.0) + ps.cur(p::VEL_FILTER) * (v.vel - 1.0);
+            let st = ps.cur(p::FENV_AMT) * v.fenv.level + ps.cur(p::KEY_TRACK) * (v.key_now as f32 - 60.0) + ps.cur(p::VEL_FILTER) * (v.vel - 1.0)
+                + ps.cur(p::WHEEL_CUTOFF) * ex.wheel
+                + ps.cur(p::PRESSURE_CUTOFF) * ex.pressure
+                + ps.cur(p::BRIGHT_CUTOFF) * ex.bright;
             let fc = ps.cur(p::CUTOFF) * (st / 12.0).exp2();
             let g = g_of(fc, sr as f32);
             if jump {
@@ -571,7 +661,6 @@ impl Sampler {
         let mode = Mode::from_index(self.params.int(p::FILTER));
         let res = self.params.cur(p::RES);
         let drive = db2a(self.params.cur(p::DRIVE));
-        let (pl, pr) = pan_gains(self.params.cur(p::PAN));
         let (at, ft) = (self.amp_t, self.fenv_t);
         let v = &mut self.voices[i];
         let z = &self.zones[v.zone.min(self.zones.len() - 1)];
@@ -605,9 +694,10 @@ impl Sampler {
                 y = v.filter.tick(mode, y, v.g, res, drive);
                 v.g += v.g_step;
             }
-            let gn = env * v.gain * edge;
-            ol[k] += y[0] * gn * pl;
-            or[k] += y[1] * gn * pr;
+            let gn = env * v.gain * edge * v.xg;
+            v.xg += v.xg_step;
+            ol[k] += y[0] * gn * v.pl;
+            or[k] += y[1] * gn * v.pr;
             v.ratio += v.ratio_step;
             if !Self::advance(v) || v.amp.is_off() {
                 v.on = false;
@@ -635,6 +725,7 @@ impl Device for Sampler {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.sr = sample_rate;
         self.params.prepare(sample_rate);
+        self.ex_k = expr::coef(CONTROL, sample_rate);
         self.times();
     }
     fn tail(&self) -> Tail {
@@ -666,12 +757,7 @@ impl Device for Sampler {
                 self.gain_step = (g - self.gain_cur) / CONTROL as f32;
             }
             while let Some(e) = cur.due(events, i) {
-                match *e {
-                    Event::NoteOn { key, velocity, channel, id, .. } => self.note_on(key, velocity, channel, id),
-                    Event::NoteOff { id, .. } => self.note_off(id),
-                    Event::AllNotesOff { .. } => self.all_off(),
-                    Event::Param { id, value, .. } => self.params.set_smooth(id, value),
-                }
+                self.event(e);
             }
             let to_ctrl = CONTROL - (self.frame % CONTROL as u64) as usize;
             let end = (i + to_ctrl).min(frames).min(cur.next_offset(events, frames).max(i + 1));
@@ -698,6 +784,7 @@ impl Device for Sampler {
         self.stack.clear();
         self.last_key = None;
         self.params.settle();
+        self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));
         self.gain_step = 0.0;
         self.frame = 0;
@@ -706,6 +793,9 @@ impl Device for Sampler {
         self.params.get(id)
     }
     fn set_param(&mut self, id: u32, value: f64) {
+        if self.params.is_hidden(id) {
+            return;
+        }
         self.params.set(id, value);
         if id == p::GAIN {
             self.gain_cur = db2a(self.params.cur(p::GAIN));
@@ -770,6 +860,7 @@ impl Device for Sampler {
         }
         self.slices = sl;
         self.times();
+        self.reset_channels();
         self.gain_cur = db2a(self.params.cur(p::GAIN));
         Ok(())
     }

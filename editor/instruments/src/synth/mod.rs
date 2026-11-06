@@ -15,6 +15,7 @@ pub mod presets;
 use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::blep::{Ring, DELAY};
 use crate::env::{Adsr, AdsrTimes};
+use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
 use crate::filter::{g_of, Mode, StereoFilter};
 use crate::lfo::{self, LfoState};
 use crate::params::{Params, CONTROL};
@@ -91,15 +92,22 @@ pub mod p {
     pub const GLIDE: u32 = 125;
     pub const GLIDE_LEGATO: u32 = 126;
     pub const BEND_RANGE: u32 = 127;
+    /// Retired: pitch bend is `Event::PitchBend` now. Kept so older states load; a saved value
+    /// becomes every channel's starting bend.
     pub const BEND: u32 = 128;
+    /// Retired: the mod wheel is `Event::Cc` 1 now. Kept like `BEND`.
     pub const MOD_WHEEL: u32 = 129;
     pub const VEL_FILTER: u32 = 130;
     pub const TUNE: u32 = 131;
+    /// MPE lower zone: channel 0 is the master, channels 1 to 15 carry one note each.
+    pub const MPE: u32 = 132;
+    /// Pitch bend range of the MPE note channels.
+    pub const MPE_BEND_RANGE: u32 = 133;
 }
 
 /// Mod matrix sources.
 pub mod src {
-    pub const NAMES: &str = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend";
+    pub const NAMES: &str = "none, envelope 2, envelope 3, LFO 1, LFO 2, velocity, key, mod wheel, random, amp envelope, pitch bend, aftertouch, brightness";
     pub const NONE: u32 = 0;
     pub const ENV2: u32 = 1;
     pub const ENV3: u32 = 2;
@@ -111,7 +119,11 @@ pub mod src {
     pub const RANDOM: u32 = 8;
     pub const AMP_ENV: u32 = 9;
     pub const BEND: u32 = 10;
-    pub const COUNT: u32 = 11;
+    /// The note's pressure (poly aftertouch), else its channel's pressure.
+    pub const AFTERTOUCH: u32 = 11;
+    /// The note's brightness expression, else its channel's CC 74.
+    pub const BRIGHTNESS: u32 = 12;
+    pub const COUNT: u32 = 13;
 }
 
 /// Mod matrix targets. Amount 1 moves pitch 24 semitones, cutoff 60 semitones, drive 36 dB,
@@ -219,7 +231,11 @@ fn build_params() -> Params {
     ps.add("Mod wheel", "", 0.0, 1.0, 0.0);
     ps.add("Velocity to cutoff", "st", 0.0, 48.0, 0.0);
     ps.add("Tune", "st", -24.0, 24.0, 0.0);
-    debug_assert_eq!(ps.len(), 132);
+    ps.add_switch("MPE", false);
+    ps.add("MPE bend range", "st", 0.0, 96.0, 48.0);
+    ps.retire(p::BEND);
+    ps.retire(p::MOD_WHEEL);
+    debug_assert_eq!(ps.len(), 134);
     ps
 }
 
@@ -308,6 +324,7 @@ struct Voice {
     lfo: [LfoState; 2],
     lfo_rate_mod: [f32; 2],
     dc: [f32; 4],
+    ex: VoiceExpr,
 }
 
 impl VoiceSlot for Voice {
@@ -429,6 +446,8 @@ pub struct Synth {
     beat: f64,
     bpm: f64,
     playing: bool,
+    ch: Channels,
+    ex_k: f32,
 }
 
 impl Default for Synth {
@@ -458,6 +477,8 @@ impl Synth {
             beat: 0.0,
             bpm: 120.0,
             playing: false,
+            ch: Channels::default(),
+            ex_k: expr::coef(CONTROL, sr),
         }
     }
 
@@ -490,6 +511,46 @@ impl Synth {
         self.params.cur(p::GLIDE) as f64 / 1000.0 * self.sr
     }
 
+    fn ranges(&self) -> Ranges {
+        Ranges { bend: self.params.cur(p::BEND_RANGE), mpe: self.params.on(p::MPE), mpe_bend: self.params.cur(p::MPE_BEND_RANGE) }
+    }
+
+    /// Controllers back to rest; an older state's stand-in bend and wheel values are the start.
+    fn reset_channels(&mut self) {
+        self.ch.reset(self.params.get(p::BEND) as f32, self.params.get(p::MOD_WHEEL) as f32);
+    }
+
+    fn event(&mut self, e: &Event) {
+        match *e {
+            Event::NoteOn { key, velocity, channel, id, .. } => self.note_on(key, velocity, channel, id),
+            Event::NoteOff { id, channel, .. } => {
+                let mpe = self.params.on(p::MPE);
+                if !(self.ch.pedal_holds(channel, mpe) && self.ch.hold(id, channel)) {
+                    self.note_off(id);
+                }
+            }
+            Event::AllNotesOff { .. } => self.all_off(),
+            Event::Param { id, value, .. } => self.params.set_smooth(id, value),
+            Event::PitchBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => match self.ch.apply(e) {
+                ChannelAction::PedalUp(c) => {
+                    let mpe = self.params.on(p::MPE);
+                    while let Some(id) = self.ch.take_released(c, mpe) {
+                        self.note_off(id);
+                    }
+                }
+                ChannelAction::AllOff => self.all_off(),
+                ChannelAction::None => {}
+            },
+            Event::PolyPressure { .. } | Event::NoteExpression { .. } => {
+                if let Some((id, _, _)) = expr::note_of(e) {
+                    for v in self.voices.iter_mut().filter(|v| v.on && v.id == id) {
+                        v.ex.notes.apply(e);
+                    }
+                }
+            }
+        }
+    }
+
     fn lfo_hz(&self, l: u32) -> f64 {
         let sync = self.params.int(p::lfo(l, 2)).clamp(0, lfo::SYNC.len() as i32 - 1) as usize;
         if sync == 0 {
@@ -509,6 +570,7 @@ impl Synth {
                 v.key = key;
                 v.id = id;
                 v.channel = channel;
+                v.ex.notes = Default::default();
                 v.key_target = key as f64;
                 v.glide_step = if gf >= 1.0 { (v.key_target - v.key_now) / gf * CONTROL as f64 } else { 0.0 };
                 if gf < 1.0 {
@@ -528,8 +590,10 @@ impl Synth {
         self.age += 1;
         self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let mut rng = Rng::new(self.seed ^ ((key as u32) << 8) ^ id);
+        self.ch.forget(id);
+        let ex = VoiceExpr::start(&self.ch, channel, self.ranges());
         let ps = &self.params;
-        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, pre: DELAY as u32, ..Voice::default() };
+        let mut v = Voice { on: true, key, channel, id, vel, age: self.age, pre: DELAY as u32, ex, ..Voice::default() };
         v.rnd = rng.bipolar();
         for o in 0..3u32 {
             let ph = ps.cur(p::osc(o, p::PHASE)) as f64;
@@ -584,6 +648,7 @@ impl Synth {
 
     fn all_off(&mut self) {
         self.stack.clear();
+        self.ch.clear_held();
         for v in self.voices.iter_mut().filter(|v| v.on && v.off_in == 0) {
             v.off_in = DELAY as u32;
         }
@@ -597,9 +662,14 @@ impl Synth {
         let hz = [self.lfo_hz(0), self.lfo_hz(1)];
         let tables = self.tables;
         let limit = self.alias_limit;
+        let ranges = Ranges { bend: ps.cur(p::BEND_RANGE), mpe: ps.on(p::MPE), mpe_bend: ps.cur(p::MPE_BEND_RANGE) };
+        let ex_k = self.ex_k;
         let v = &mut self.voices[i];
         if !v.on {
             return;
+        }
+        if !jump {
+            v.ex.control(&self.ch, v.channel, ranges, ex_k);
         }
         if v.key_now != v.key_target {
             let next = v.key_now + v.glide_step;
@@ -615,8 +685,8 @@ impl Synth {
                 lv[l as usize] = free[l as usize].value(shape);
             }
         }
-        let bend = ps.cur(p::BEND);
-        let srcs = [0.0, v.env[1].level, v.env[2].level, lv[0], lv[1], v.vel, (v.key_now as f32 - 60.0) / 60.0, ps.cur(p::MOD_WHEEL), v.rnd, v.env[0].level, bend];
+        let ex = v.ex;
+        let srcs = [0.0, v.env[1].level, v.env[2].level, lv[0], lv[1], v.vel, (v.key_now as f32 - 60.0) / 60.0, ex.wheel, v.rnd, v.env[0].level, ex.bend, ex.pressure, ex.bright];
         let mut m = [0f32; dst::COUNT];
         for s in 0..8u32 {
             let a = ps.cur(p::mm(s, 2));
@@ -635,7 +705,7 @@ impl Synth {
             v.lfo[l].advance(r * CONTROL as f64 / sr);
             v.lfo_rate_mod[l] = m[dst::LFO1_RATE + l];
         }
-        let tune = ps.cur(p::TUNE) as f64 + bend as f64 * ps.cur(p::BEND_RANGE) as f64 + m[dst::PITCH] as f64 * 24.0;
+        let tune = ps.cur(p::TUNE) as f64 + ex.semis as f64 + m[dst::PITCH] as f64 * 24.0;
         let k = CONTROL as f32;
         let ramp = |cur: &mut f32, step: &mut f32, target: f32| {
             if jump {
@@ -715,8 +785,8 @@ impl Synth {
         // amp
         let va = ps.cur(p::VEL_AMP);
         let vg = 1.0 - va + va * v.vel * v.vel;
-        ramp(&mut v.amp, &mut v.amp_s, db2a(ps.cur(p::GAIN)) * vg * (1.0 + m[dst::AMP]).max(0.0));
-        let (pl, pr) = pan_gains((ps.cur(p::AMP_PAN) + m[dst::PAN]).clamp(-1.0, 1.0));
+        ramp(&mut v.amp, &mut v.amp_s, db2a(ps.cur(p::GAIN)) * vg * (1.0 + m[dst::AMP]).max(0.0) * ex.gain);
+        let (pl, pr) = pan_gains((ps.cur(p::AMP_PAN) + m[dst::PAN] + ex.pan).clamp(-1.0, 1.0));
         v.pl = pl;
         v.pr = pr;
         v.f1.flush();
@@ -898,6 +968,7 @@ impl Device for Synth {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.sr = sample_rate;
         self.params.prepare(sample_rate);
+        self.ex_k = expr::coef(CONTROL, sample_rate);
         // harmonics may pass Nyquist only as far as their fold-back stays above 20 kHz, and at
         // most 4 kHz past it
         let lim = if sample_rate > 40000.0 { (sample_rate - 20000.0).min(0.5 * sample_rate + 4000.0) } else { 0.5 * sample_rate };
@@ -943,12 +1014,7 @@ impl Device for Synth {
                 }
             }
             while let Some(e) = cur.due(events, i) {
-                match *e {
-                    Event::NoteOn { key, velocity, channel, id, .. } => self.note_on(key, velocity, channel, id),
-                    Event::NoteOff { id, .. } => self.note_off(id),
-                    Event::AllNotesOff { .. } => self.all_off(),
-                    Event::Param { id, value, .. } => self.params.set_smooth(id, value),
-                }
+                self.event(e);
             }
             let to_ctrl = CONTROL - (self.frame % CONTROL as u64) as usize;
             let end = (i + to_ctrl).min(frames).min(cur.next_offset(events, frames).max(i + 1));
@@ -968,6 +1034,7 @@ impl Device for Synth {
         self.stack.clear();
         self.last_key = None;
         self.params.settle();
+        self.reset_channels();
         self.frame = 0;
         self.free_lfo = [LfoState::new(11, 0.0), LfoState::new(12, 0.0)];
     }
@@ -975,6 +1042,9 @@ impl Device for Synth {
         self.params.get(id)
     }
     fn set_param(&mut self, id: u32, value: f64) {
+        if self.params.is_hidden(id) {
+            return;
+        }
         self.params.set(id, value);
         self.times();
     }
@@ -989,6 +1059,7 @@ impl Device for Synth {
             return Err("state has extra bytes".into());
         }
         self.times();
+        self.reset_channels();
         Ok(())
     }
 }

@@ -6,6 +6,7 @@
 pub mod alloc;
 pub mod blep;
 pub mod env;
+pub mod expr;
 pub mod fft;
 pub mod drums;
 pub mod filter;

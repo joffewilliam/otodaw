@@ -26,6 +26,9 @@ pub struct Def {
     pub steps: Option<u32>,
     /// Glide to new values (continuous knobs); stepped and switch values jump.
     pub smooth: bool,
+    /// Retired: kept so its id stays taken and older states load, but not listed, and set
+    /// values and automation are ignored. Its saved value stays readable with `get`.
+    pub hidden: bool,
 }
 
 pub struct Params {
@@ -46,11 +49,11 @@ impl Params {
 
     /// Add a continuous parameter; returns its id.
     pub fn add(&mut self, name: &str, unit: &'static str, min: f64, max: f64, default: f64) -> u32 {
-        self.push(Def { name: name.to_string(), unit, min, max, default, steps: None, smooth: true })
+        self.push(Def { name: name.to_string(), unit, min, max, default, steps: None, smooth: true, hidden: false })
     }
     /// Add a parameter with `n` whole steps from min to max (a switch has 2).
     pub fn add_steps(&mut self, name: &str, unit: &'static str, min: f64, max: f64, default: f64, n: u32) -> u32 {
-        self.push(Def { name: name.to_string(), unit, min, max, default, steps: Some(n), smooth: false })
+        self.push(Def { name: name.to_string(), unit, min, max, default, steps: Some(n), smooth: false, hidden: false })
     }
     pub fn add_switch(&mut self, name: &str, default: bool) -> u32 {
         self.add_steps(name, "", 0.0, 1.0, default as u32 as f64, 2)
@@ -65,6 +68,14 @@ impl Params {
         id
     }
 
+    /// Retire parameter `id` (see `Def::hidden`).
+    pub fn retire(&mut self, id: u32) {
+        self.defs[id as usize].hidden = true;
+    }
+    pub fn is_hidden(&self, id: u32) -> bool {
+        self.defs.get(id as usize).map(|d| d.hidden).unwrap_or(true)
+    }
+
     pub fn len(&self) -> usize {
         self.defs.len()
     }
@@ -76,6 +87,7 @@ impl Params {
         self.defs
             .iter()
             .enumerate()
+            .filter(|(_, d)| !d.hidden)
             .map(|(i, d)| {
                 let p = ParamInfo::new(i as u32, &d.name, d.unit, d.min, d.max, d.default);
                 match d.steps {
@@ -87,7 +99,7 @@ impl Params {
     }
 
     pub fn id_of(&self, name: &str) -> Option<u32> {
-        self.defs.iter().position(|d| d.name == name).map(|i| i as u32)
+        self.defs.iter().position(|d| d.name == name && !d.hidden).map(|i| i as u32)
     }
 
     pub fn clamp(&self, id: u32, v: f64) -> f64 {
@@ -126,7 +138,7 @@ impl Params {
     /// Set from an event: smooth for continuous parameters. Audio thread safe.
     pub fn set_smooth(&mut self, id: u32, v: f64) {
         let i = id as usize;
-        if i >= self.defs.len() {
+        if i >= self.defs.len() || self.defs[i].hidden {
             return;
         }
         let v = self.clamp(id, v);
@@ -150,7 +162,7 @@ impl Params {
         }
         for lane in automation {
             let k = lane.id as usize;
-            if k < self.cur.len() {
+            if k < self.cur.len() && !self.defs[k].hidden {
                 if let Some(&v) = lane.values.get(i) {
                     let v = self.clamp(lane.id, v as f64);
                     self.value[k] = v;
