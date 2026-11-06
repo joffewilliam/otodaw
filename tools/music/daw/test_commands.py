@@ -49,15 +49,17 @@ def tone(midi, secs, decay=0.0, amp=0.5, harmonics=1):
 
 
 class Env:
-    """A temp folder with generated samples and a Session on <dir>/t.song.toml."""
+    """A temp folder with generated samples and a Session on <dir>/t.song.toml (who = claude unless
+    given)."""
 
-    def __init__(self, name):
+    def __init__(self, name, who="claude"):
         self.dir = ROOT / name
         self.dir.mkdir(parents=True)
         ed.CACHE_DIR = self.dir / "edits"
         ed.CACHE_DIR.mkdir()
         C.REPORTS = self.dir / "reports"
         C.Session.DISK_CACHE = False
+        C.Session.LOCK_TIMEOUT = 600.0
         self.files = {}
         for n, x in (("hit", tone(45, 0.12, decay=35, amp=0.9)), ("bass", tone(36, 4.0, amp=0.5, harmonics=4)),
                      ("pad", tone(60, 3.0, amp=0.1)), ("off", tone(37, 1.0, amp=0.95))):   # off = C#2, not in C minor
@@ -65,10 +67,14 @@ class Env:
             sf.write(str(p), x.T, SR, subtype="FLOAT")
             self.files[n] = p.as_posix()
         self.path = self.dir / "t.song.toml"
-        self.s = C.Session(self.path)
+        self.s = C.Session(self.path, who=who)
 
     def run(self, line):
         return self.s.run(C.tokenize(line))
+
+    def other(self, who="user"):
+        """Another session on the same song (the editor, or a second agent)."""
+        return C.Session(self.path, who=who)
 
     def fails(self, line, match):
         before = self.path.read_text(encoding="utf-8") if self.path.exists() else None
@@ -307,9 +313,9 @@ def test_undo_and_history():
     assert len(e.s.history()) == n0
     e.run("undo 2")
     assert not Song.load(e.path).has_track("pad") and not Song.load(e.path).has_track("bass_a")
-    e.fails("undo 999", "outside 1 .. 50")
+    e.fails("undo 999", "outside 1 .. 500")
     e.fails(f"undo {len(e.s.history()) + 1}", "can be undone")
-    for i in range(55):
+    for i in range(C.HISTORY_KEEP + 5):
         e.run(f"song bars={10 + i}")
     assert len(e.s.history()) == C.HISTORY_KEEP
     assert e.s.history_dir.parent.name == ".history" and e.s.history_dir.parent.parent == e.dir
@@ -444,10 +450,459 @@ def test_synth():
     print(f"  synth build {time.time() - t0:.1f} s")
 
 
+# ---------------------------------------------------------------- editor step 1 (docs/editor.md)
+def u(s, line):
+    """Run a line on another session."""
+    return s.run(C.tokenize(line))
+
+
+def test_join_tokens_round_trip():
+    for line in ['new key="D# minor" bpm=140', "clip sub 9-16 sub notes \"1 . 5' . | 1 . 5, .\"",
+                 'note add "it\'s \\"loud\\" here"', "fx bass add eq lowcut 120Hz", 'sample x "a b#c.wav"']:
+        toks = C.tokenize(line)
+        assert C.tokenize(C.join_tokens(toks)) == toks, (line, C.join_tokens(toks))
+
+
+def test_log_who_column():
+    e = Env("who").basic()
+    user = e.other("user")
+    u(user, "track set kick vol=-3")
+    e.fails("track set kick vol=99", "outside")
+    log = (e.dir / "reports" / "t" / "commands.log").read_text(encoding="utf-8").splitlines()
+    rows = [ln.split("\t") for ln in log]
+    assert all(len(r) == 4 for r in rows), rows[:2]
+    assert rows[0][1] == "claude" and rows[0][2] == "ok" and rows[0][3].startswith("new key=")
+    assert rows[-2][1:] == ["user", "ok", "track set kick vol=-3"], rows[-2]
+    assert rows[-1][1] == "claude" and rows[-1][2].startswith("error: ") and "outside" in rows[-1][2], rows[-1]
+    try:
+        C.Session(e.path, who="bad name")
+    except C.SongError as ex:
+        assert "who" in str(ex)
+    else:
+        raise AssertionError("a who with a space must fail")
+    import os
+    old = {k: os.environ.pop(k) for k in list(os.environ) if k in ("DAW_WHO", "CLAUDECODE") or k.startswith("CODEX_")}
+    try:
+        assert C.default_who() == "agent"
+        os.environ["CLAUDECODE"] = "1"
+        assert C.default_who() == "claude"
+        os.environ["DAW_WHO"] = "codex"
+        assert C.default_who() == "codex"
+    finally:
+        os.environ.pop("DAW_WHO", None)
+        os.environ.pop("CLAUDECODE", None)
+        os.environ.update(old)
+
+
+def test_reload_and_lock():
+    import threading
+    e = Env("lock").basic()
+    user = e.other("user")
+    u(user, "track set kick vol=-5")                         # the editor changes the file
+    e.run("track set pad vol=-2")                            # the agent reloads first: the editor's edit stays
+    sg = Song.load(e.path)
+    assert sg.track("kick").volume_db == -5 and sg.track("pad").volume_db == -2
+    lock = e.path.with_name(e.path.name + ".lock")
+    assert not lock.exists(), "the lock goes after each command"
+    # two sessions in two threads, each adding tracks: every change lands (no lost update)
+    a, b = e.other("user"), e.other("codex")
+
+    def add(s, p):
+        for i in range(15):
+            u(s, f"track add {p}{i}")
+    ts = [threading.Thread(target=add, args=(a, "a")), threading.Thread(target=add, args=(b, "b"))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    names = {t.name for t in Song.load(e.path).tracks}
+    assert all(f"a{i}" in names and f"b{i}" in names for i in range(15)), sorted(names)
+    # a lock held by a live process makes a command wait, then fail with who holds it
+    import json
+    import os
+    lock.write_text(json.dumps({"pid": os.getpid(), "who": "codex", "command": "synth g1 growl", "since": "now"}))
+    C.Session.LOCK_TIMEOUT = 0.3
+    s2 = e.other("claude")
+    for line in ("track add z", "show"):                     # reading commands wait too: they reload under the lock
+        err = None
+        try:
+            u(s2, line)
+        except C.CommandError as ex:
+            err = str(ex)
+        assert err and "busy" in err and "codex" in err and "synth g1 growl" in err, (line, err)
+    assert not Song.load(e.path).has_track("z")
+    # a stale lock (its process ended) is taken over
+    import subprocess
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    lock.write_text(json.dumps({"pid": p.pid, "who": "codex", "command": "x", "since": "then"}))
+    s2.lock.timeout = 5.0
+    u(s2, "track add z")
+    assert Song.load(e.path).has_track("z") and not lock.exists()
+    # a lock released while waiting: the command runs after it
+    from daw.songlock import SongLock
+    held = SongLock(e.path, "user").acquire()
+    threading.Timer(0.4, held.release).start()
+    t0 = time.time()
+    u(s2, "track add z2")
+    assert time.time() - t0 >= 0.35 and Song.load(e.path).has_track("z2")
+
+
+def test_redo():
+    e = Env("redo").basic()
+    e.run("track add extra")
+    e.run("track set extra vol=-6")
+    out = e.run("undo 2")
+    assert not Song.load(e.path).has_track("extra") and "2 can be redone" in out[0], out
+    e.run("redo")
+    assert Song.load(e.path).track("extra").volume_db == 0.0
+    e.run("redo")
+    assert Song.load(e.path).track("extra").volume_db == -6.0
+    e.fails("redo", "nothing to redo")
+    e.run("undo")
+    e.run("track add other")                                  # a new change ends redo
+    e.fails("redo", "nothing to redo")
+    assert Song.load(e.path).track("extra").volume_db == 0.0
+    e2 = Env("redo_new")
+    e2.run('new key="C minor"')
+    e2.run("undo")
+    assert not e2.path.exists()
+    e2.run("redo")
+    assert e2.path.exists() and Song.load(e2.path).info.key == "C minor"
+    e2.run("undo")                                            # undo and redo show in changes for the other side
+    rows = C.ChangesLog(e2.dir / "reports" / "t").entries()
+    assert [r["command"] for r in rows if "mark" not in r][-3:] == ["undo", "redo", "undo"], rows
+
+
+def _clips(path, track):
+    return [c for _, c in Song.load(path).clips_on(track)]
+
+
+def _beat_pos_of(c):
+    return (c.bars[0] - 1) * 4.0 + (c.beat - 1.0)
+
+
+def test_clip_move_copy():
+    e = Env("move").basic(bars=16)
+    e.run("track add k2")
+    e.run("clip kick 2 hit")                                  # bar 2 to its end
+    e.run("clip kick 3:2.5 hit beats=0.5")
+    e.run("clip pad 5-6 pad")
+    out = e.run("clip move kick 2-3 to 6")
+    k = _clips(e.path, "kick")
+    assert [(c.bars, c.beat, c.beats) for c in k] == [([6, 6], 1.0, None), ([7, 7], 2.5, 0.5)], k
+    assert "moved 2 kick clips: now bars 6-7" in out[0], out
+    e.run("clip move kick 6 to 6:3")                          # half a bar: the clip keeps its length
+    c = _clips(e.path, "kick")[0]
+    assert (c.bars, c.beat, c.beats) == ([6, 7], 3.0, 4.0), c
+    e.run("clip move kick 7:2.5 to 8:1")                      # from a beat: only the clip from beat 2.5 on
+    k = _clips(e.path, "kick")
+    assert [(c.bars[0], c.beat) for c in k] == [(6, 3.0), (8, 1.0)], k
+    out = e.run("clip copy pad 5 to 9 track=k2")
+    assert len(_clips(e.path, "pad")) == 1 and _clips(e.path, "k2")[0].bars == [9, 10], out
+    assert "copied 1 pad clip to k2: the copies play bars 9-10" in out[0], out
+    e.run("clip copy pad 5-6 to 13")
+    assert [c.bars for c in _clips(e.path, "pad")] == [[5, 6], [13, 14]]
+    assert len(out := e.run("clip copy pad 5-6 to 13")) == 2 and "1 of them land on an identical clip" in out[1], out
+    assert len(_clips(e.path, "pad")) == 3                     # doubled, as asked, with the warning
+    e.run("undo")
+    e.fails("clip move pad 13 to 16", "run past")
+    e.fails("clip move kick 1-16 to 1", "already at")
+    e.fails("clip move kick 1 to 2", "no clips on kick start in bars 1-1")
+    e.fails("clip move kick 6 to 9 track=nobody", "no track")
+    e.fails("clip move kick 6 to 0", "bars start at 1")
+    e.fails("clip move kick 6 to 7:5", "beats run 1 to 4.99")
+    e.fails("clip move kick 6 9", "clip move <track> <bars> to")
+
+
+def test_clip_set():
+    e = Env("set").basic()
+    e.run('pattern bass_a 1 bass "0 1 2 3"')
+    e.run('clip pad 2-3 bass notes "1 . . - | 3 . 5, ."')
+    out = e.run("clip set bass_a 1:2 gain=-3 sample=bass.5")
+    c = _clips(e.path, "bass_a")[1]
+    assert (c.gain_db, c.sample, c.beat) == (-3.0, "bass.5", 2.0) and "gain -3 dB" in out[0], (c, out)
+    e.run("clip set bass_a 1:4 beats=2.5 fade_out=10ms")
+    c = _clips(e.path, "bass_a")[3]
+    assert (c.beats, c.bars, c.fade_out_ms) == (2.5, [1, 2], 10.0), c
+    e.run('clip set pad 2 notes="1 . 3 ." glide=40ms')        # the only clip in bar 2: no beat needed
+    c = _clips(e.path, "pad")[0]
+    assert c.notes == "1 . 3 ." and c.glide_ms == 40, c
+    e.fails("clip set bass_a 1 gain=-1", "4 bass_a clips start there")
+    e.fails("clip set bass_a 1:1.5 gain=-1", "start at beats 1, 2, 3, 4")
+    e.fails("clip set pad 2 start=0.5", "for audio clips")
+    e.fails("clip set bass_a 1:1 glide=10ms", "for note clips")
+    e.fails("clip set bass_a 1:1 sample=bass.99", "slice 99")
+    e.fails("clip set bass_a 1:1", "nothing to set")
+    e.run("clip bass_a 1 hit beats=1 gain=-6")                # two clips at 1:1 now
+    e.fails("clip set bass_a 1:1 gain=0", "clip=<index>")
+    idx = [i for i, c in Song.load(e.path).clips_on("bass_a") if c.sample == "hit"][0]
+    e.run(f"clip set bass_a 1:1 clip={idx} gain=-1")
+    assert Song.load(e.path).clips[idx].gain_db == -1.0
+
+
+def _stem(e, track, bars):
+    r = e.s.renderer().render(bars, stems=True, master=False, levels=False)
+    return r.stems[track]
+
+
+def test_clip_split_plays_the_same():
+    e = Env("split").basic()
+    e.run("clip kick 1-2 bass")                               # 4 s sample, no loop: bars 1-2 at 120 BPM
+    e.run("clip pad 1-4 pad loop start=0.25")                 # 3 s sample looped from 0.25 s
+    e.run("clip bass_a 3-4 hit beats=6 loop")
+    before = {t: _stem(e, t, (1, 4)) for t in ("kick", "pad", "bass_a")}
+    out = e.run("clip split kick 1:3.5")
+    k = _clips(e.path, "kick")
+    assert [(c.bars, c.beat, c.beats) for c in k] == [([1, 1], 1.0, 2.5), ([1, 2], 3.5, 5.5)], k
+    assert abs(k[1].start - 2.5 * 0.5) < 1e-9 and k[0].fade_out_ms == 0 and k[1].fade_in_ms == 0, k
+    out = e.run("clip split pad 2:2")                         # inside a loop pass: three clips
+    p = _clips(e.path, "pad")
+    assert len(p) == 3 and not p[1].loop and p[2].loop and "3 clips now" in out[0], (p, out)
+    e.run("clip split bass_a 4")                              # on a bar line, a loop of a short hit
+    for t in ("kick", "pad", "bass_a"):
+        after = _stem(e, t, (1, 4))
+        err = float(np.abs(after - before[t]).max())
+        assert err < 1e-4, f"{t} plays differently after the split: max diff {err}"
+    e.fails("clip split kick 1:1", "no kick clip plays across")
+    e.fails("clip split kick 9", "no kick clip plays across")
+    # note clips: the second part starts with the held note and keeps the pattern
+    # note clips: the rest of the held note, then the pattern from the next step, so every note keeps
+    # its place and length (degree 1 held 3 beats, rest, 3 at beat 5, 5, at beat 7, repeating)
+    e.run('clip pad 5-8 bass notes "1 . . - | 3 . 5, ."')
+    e.run("clip split pad 5:2")
+    n = [c for c in _clips(e.path, "pad") if c.is_note]
+    assert [(c.bars, c.beat, c.beats, c.notes) for c in n] == [
+        ([5, 5], 1.0, 1.0, "1 . . - | 3 . 5, ."), ([5, 5], 2.0, 2.0, "1"), ([5, 8], 4.0, 13.0, "- 3 . 5, | . 1 . .")], n
+    from framework import plan
+
+    def events(clips):
+        out = []
+        for c in clips:
+            evs, nb = plan.parse_note_text(c.notes)
+            t0, L = _beat_pos_of(c), c.beats
+            rep = 0
+            while rep * nb * 4 < L - 1e-9:
+                for x in evs:
+                    b = rep * nb * 4 + x.start
+                    if b < L - 1e-9:
+                        out.append((round(t0 + b, 6), round(min(x.dur, L - b), 6), x.degree, x.octave))
+                rep += 1
+        return out
+    whole = events([C.Clip("pad", [5, 8], "bass", beats=16.0, notes="1 . . - | 3 . 5, .")])
+    parts = events(n)
+    # the first part's note stops at the split and the second part plays it on: join them for the compare
+    joined = [(16.0, 3.0, 1, 0) if (x[0], x[2]) == (16.0, 1) else x for x in parts if (x[0], x[2]) != (17.0, 1)]
+    assert joined == whole, (parts, whole)
+    e.fails("clip split pad 6:1.1", "1/12-beat grid")
+
+
+def test_changes_and_hand_edits():
+    e = Env("changes").basic()
+    e.run('pattern kick 1-2 hit "x - - -"')
+    e.run("done \"first pass\"")                             # not in a git repo: says so
+    user = e.other("user")
+    u(user, "track set kick vol=-6dB")
+    u(user, "clip move kick 2 to 3")
+    u(user, "clip remove kick 1")
+    lines, ok = C.run_batch(e.s, "show")
+    assert ok and lines[-1] == "3 hand edits: run changes", lines[-1]
+    out = e.run("changes")
+    assert len(out) == 3, out
+    assert "user" in out[0] and "track set kick vol=-6dB" in out[0] and "kick volume 0 dB -> -6 dB" in out[0], out
+    assert "kick clip now bar 3" in out[1] and "removed 1 kick clip in bar 1" in out[2], out
+    assert e.run("changes") == ["no changes by others since your last changes"]
+    lines, _ = C.run_batch(e.s, "show")
+    assert lines[-1].startswith("ok:"), lines[-1]
+    out = e.run("track set kick vol=-4")                      # the agent touches what the user changed
+    assert any(ln.startswith("you changed kick volume at ") and "(0 dB -> -6 dB)" in ln for ln in out), out
+    out = e.run("track set pad vol=-4")
+    assert not any("you changed" in ln for ln in out), out
+    e.run('done "kick back up a little: the drop needs the punch"')
+    out = e.run("track set kick vol=-5")
+    assert not any("you changed" in ln for ln in out), "after done, older hand edits are no longer news"
+    other = e.other("codex")
+    u(other, "fx pad add eq lowcut 200Hz")
+    lines, _ = C.run_batch(e.s, "show")
+    assert lines[-1] == "1 change by others: run changes", lines[-1]
+    out = e.run("changes")
+    assert "codex" in out[0] and "pad effects: added eq lowcut 200Hz" in out[0], out
+    lines, _ = C.run_batch(user, "show")
+    assert lines[-1].startswith("ok:"), "the editor gets no waiting line"
+
+
+def test_notes():
+    e = Env("notes").basic()
+    e.run("section drop 5-8")
+    user = e.other("user")
+    out = u(user, 'note add "hats too loud here" bars=drop tracks=kick,pad')
+    u(user, 'note add "more bass"')
+    assert out == ["note [1] (bars 5-8; kick, pad): hats too loud here"], out
+    u(user, 'note edit 2 "more bass, less pad"')
+    lines, _ = C.run_batch(e.s, "show")
+    assert lines[-1] == "2 new notes: run notes", lines[-1]
+    out = e.run("notes")
+    assert out[0] == "2 new notes:" and "[1] (bars 5-8; kick, pad) hats too loud here" in out[1] and "less pad" in out[2], out
+    assert e.run("notes") == ["no new notes"]
+    e.fails('note edit 1 "x"', "was read")
+    e.fails("note remove 2", "was read")
+    e.run('note answer 1 "took the kick down 3 dB in the drop"')
+    u(user, 'note add "remove me"')
+    u(user, "note remove 3")
+    text = e.dir.joinpath("t.notes.toml").read_text(encoding="utf-8")
+    import tomllib
+    d = tomllib.loads(text)
+    n1 = d["notes"][0]
+    assert n1["bars"] == [5, 8] and n1["tracks"] == ["kick", "pad"] and n1["read"] and n1["answer"].startswith("took"), n1
+    assert len(d["notes"]) == 2 and d["notes"][1]["text"] == "more bass, less pad" and "bars" not in d["notes"][1]
+    out = e.run("notes all")
+    assert out[0].startswith("[2]") and any("answer: took the kick" in ln for ln in out), out
+    e.fails("note answer 9 \"x\"", "no note 9")
+    e.fails('note add "x" bars=99-100', "the song has bars")
+    e.fails('note add "x" tracks=nobody', "no track")
+
+
+def test_offer_and_pick():
+    e = Env("offer").basic()
+    e.run("section drop 1-4")
+    e.run("track add bsrc")
+    e.run('pattern bsrc 1 bass "0 1 2 3"')
+    e.run('pattern bass_a 1-4 bass "0 1 - 2"')
+    batch = "\n".join([
+        'offer bass "Bass" drop',
+        'option 1 "Low" sample bass2 bass pitch -12',
+        'option 1 "Low" pattern bass_a 1-4 bass2 "0 1 - 2"',
+        'option 2 "Resampled" sample bres resample track bsrc 1-1 chop beats 1',
+        'option 2 pattern bass_a 1-4 bres "0 1 - 2"',
+        'option 3 "Both layered" current',
+        "offer end",
+    ])
+    before = e.path.read_text(encoding="utf-8")
+    lines, ok = C.run_batch(e.s, batch)
+    assert ok, lines
+    assert e.path.read_text(encoding="utf-8") == before, "an offer does not change the song"
+    import tomllib
+    d = tomllib.loads((e.dir / "t.options.toml").read_text(encoding="utf-8"))
+    o = d["offers"][0]
+    assert (o["name"], o["title"], o["where"], o["bars"], o["state"], o["by"]) == ("bass", "Bass", "drop", [1, 4], "open", "claude"), o
+    assert [x["n"] for x in o["options"]] == [1, 2, 3] and o["options"][2]["commands"] == [], o["options"]
+    assert o["options"][0]["commands"] == ["sample bass2 bass pitch -12", 'pattern bass_a 1-4 bass2 "0 1 - 2"'], o["options"][0]
+    # a failing option: not saved, the output names the option and the batch line
+    bad = 'offer hats "Hats" 1-2\noption 1 "A" track set kick vol=-3\noption 2 "B" track set nobody vol=-3\noffer end'
+    lines, ok = C.run_batch(e.s, bad)
+    text = "\n".join(lines)
+    assert not ok and 'option 2 "B", line 3' in text and "no track 'nobody'" in text and "not saved" in text, text
+    assert len(tomllib.loads((e.dir / "t.options.toml").read_text(encoding="utf-8"))["offers"]) == 1
+    lines, ok = C.run_batch(e.s, 'offer hats "Hats" 1-2\noption 1 "A" current\noffer end')
+    assert not ok and "2 to 6 options" in "\n".join(lines), lines
+    lines, ok = C.run_batch(e.s, 'offer hats "Hats" 1-2\noption 1 "A" current\noption 2 "B" render')
+    assert not ok and "can't be part of an option" in "\n".join(lines), lines
+    lines, ok = C.run_batch(e.s, 'offer hats "Hats" 1-2\noption 1 "A" current')
+    assert ok and "offer hats was not saved" in lines[-1], lines
+    e.fails('option 1 "A" current', "start the offer first")
+    # the editor picks option 2: one change, undo takes it back
+    user = e.other("user")
+    out = u(user, "pick bass 2")
+    sg = Song.load(e.path)
+    assert "bres" in sg.samples and all(c.sample.startswith("bres") for _, c in sg.clips_on("bass_a")), out
+    assert 'picked 2 "Resampled", ran 2 commands' in out[0] and "nothing committed" in out[1], out
+    e.fails("pick bass 1", "no open offer 'bass'")
+    lines, _ = C.run_batch(e.s, "show")
+    assert lines[-1] == "1 pick, 1 hand edit: run picks, changes", lines[-1]
+    out = e.run("picks")
+    assert out == ['bass (drop): picked 2 "Resampled"'], out
+    assert e.run("picks") == ["no new picks"]
+    out = e.run("changes")
+    assert "pick bass 2" in out[0] and "sample bres added" in out[0], out
+    u(user, "undo")
+    assert "bres" not in Song.load(e.path).samples
+    # none, and offer remove
+    lines, ok = C.run_batch(e.s, 'offer hats "Hats" 1-2\noption 1 "A" track set kick vol=-3\noption 2 "B" current\noffer end')
+    assert ok, lines
+    u(user, "pick hats none")
+    assert e.run("picks") == ["hats (bars 1-2): none"]
+    lines, ok = C.run_batch(e.s, 'offer pads "Pads" 3-4\noption 1 "A" track set pad vol=-3\noption 2 "B" current\noffer end')
+    assert e.run("offer") == ['pads "Pads" (bars 3-4): 2 options, open since ' + tomllib.loads(
+        (e.dir / "t.options.toml").read_text(encoding="utf-8"))["offers"][-1]["offered"]]
+    e.run("offer remove pads")
+    assert e.run("offer") == ["no open offers"]
+
+
+def test_done_commits_only_the_song_files():
+    import subprocess
+    e = Env("git").basic()
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=e.dir, capture_output=True, text=True, check=True).stdout
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "test")
+    (e.dir / "other.txt").write_text("not a song file")
+    git("add", "other.txt")                                   # staged, must stay out of the song commit
+    e.run('note add "x"')
+    out = e.run('done "first version of t"')
+    assert out[0].startswith("turn done: committed ") and "t.song.toml" in out[0] and "t.notes.toml" in out[0], out
+    assert git("log", "-1", "--format=%s").strip() == "first version of t"
+    files = git("show", "--name-only", "--format=", "HEAD").split()
+    assert sorted(files) == ["t.notes.toml", "t.song.toml"], files
+    assert "other.txt" in git("diff", "--cached", "--name-only"), "the other staged file stays staged"
+    assert e.run('done "again"') == ["turn done: nothing to commit: the song files match the last commit"]
+    e.run("track set kick vol=-2")
+    e.run('done "kick down"')
+    assert git("log", "-1", "--format=%s").strip() == "kick down"
+    e.fails("done", "needs a summary")
+
+
+def test_settings_and_song_folders():
+    import settings as S
+    d = ROOT / "settings"
+    (d / "songsA").mkdir(parents=True)
+    (d / "songsB").mkdir()
+    f = d / "settings.toml"
+    f.write_text('tools = "tools"\nsample_folders = ["E:/s"]\nsong_folders = ["songsA", "songsB"]\n', encoding="utf-8")
+    st = S.load(f)
+    assert st.tools == (d / "tools").resolve() and st.song_folders == [(d / "songsA").resolve(), (d / "songsB").resolve()]
+    assert st.sample_folders == [Path("E:/s")] and st.plugin_folders == [] and st.file == f
+    assert st.reports == S.CODE / "reports" / "daw"
+    f.write_text('tools = "x"\nsongs = "y"\n', encoding="utf-8")
+    try:
+        S.load(f)
+    except S.SettingsError as ex:
+        assert "unknown setting songs" in str(ex)
+    else:
+        raise AssertionError("an unknown setting must fail")
+    none = S.load(d / "missing.toml")
+    assert none.file is None and none.song_folders == [S.HERE / "songs"]
+    saved = (C.SONG_FOLDERS, C.SONGS)
+    try:
+        C.SONG_FOLDERS = [d / "songsA", d / "songsB"]
+        C.SONGS = d / "songsA"
+        (d / "songsB" / "x.song.toml").write_text("")
+        assert C.song_path("x") == d / "songsB" / "x.song.toml"
+        assert C.song_path("y") == d / "songsA" / "y.song.toml"
+    finally:
+        C.SONG_FOLDERS, C.SONGS = saved
+    # the library indexes the sample folders from the settings, one pack per folder
+    from daw import library as L
+    lib = d / "My Kicks"
+    lib.mkdir()
+    sf.write(str(lib / "kick 1.wav"), tone(40, 0.2, decay=20).T, SR)
+    saved = (L.SAMPLE_FOLDERS, L.LIBS)
+    (d / "libs").mkdir()
+    try:
+        L.SAMPLE_FOLDERS, L.LIBS = [lib, d / "nowhere"], d / "libs"
+        found, skipped = L.discover()
+        mine = [(p, f.name) for p, r, f in found if r == lib]
+        assert mine == [("my_kicks", "kick 1.wav")], mine
+        assert any("nowhere" in k for k in skipped), skipped
+    finally:
+        L.SAMPLE_FOLDERS, L.LIBS = saved
+
+
 TESTS = [test_tokenize, test_new_song_section, test_sample_edits, test_tracks_groups_returns, test_fx_and_automate,
          test_clips, test_pattern, test_batch_stops_at_failing_line, test_undo_and_history, test_show,
          test_render_writes_files, test_measure_flags_on_generated_song, test_measure_test_song,
-         test_resample_track_and_group, test_synth]
+         test_resample_track_and_group, test_synth,
+         test_join_tokens_round_trip, test_log_who_column, test_reload_and_lock, test_redo, test_clip_move_copy,
+         test_clip_set, test_clip_split_plays_the_same, test_changes_and_hand_edits, test_notes, test_offer_and_pick,
+         test_done_commits_only_the_song_files, test_settings_and_song_folders]
 
 if __name__ == "__main__":
     pick = sys.argv[1:]

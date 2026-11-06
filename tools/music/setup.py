@@ -5,7 +5,7 @@
     python tools/music/setup.py --libs big_rusty_drums,akir   # only these sample libraries
     python tools/music/setup.py --seed "D:/New folder/tools/music/incoming"   # reuse files already on disk
 
-Installs into D:/New folder/tools/music (or PAPERWING_MUSIC_TOOLS):
+Installs into the tools folder from the settings file (settings.py; python tools/music/settings.py shows it):
   venv/            pinned packages from requirements.txt
   dl/              downloaded archives, each checked against sha256 in assets.lock.json
   surge-xt/        Surge XT portable (VST3 + factory data); 3rd-party patches moved to surge_unused/
@@ -27,7 +27,8 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TOOLS = Path(os.environ.get("PAPERWING_MUSIC_TOOLS", r"D:\New folder\tools\music"))
+sys.path.insert(0, str(HERE))
+from paths import TOOLS  # noqa: E402
 VENV_PY = TOOLS / "venv" / "Scripts" / "python.exe"
 
 

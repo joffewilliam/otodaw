@@ -15,7 +15,7 @@ not muted is the song's mix before the master stage. A muted top-level output is
 were not muted and reported with mute = true, so the player can unmute it without a render.
 
 Requests (each may carry an "id"; every reply to it echoes the id):
-    {"op": "open", "song": "<path or name>"}    open a song (a name finds tools/music/songs/<name>.song.toml)
+    {"op": "open", "song": "<path or name>"}    open a song (a name finds <name>.song.toml in the song folders)
     {"op": "render", "version": 7}              the song file as it is now; "text": song TOML instead
     {"op": "option", "offer": "bass", "option": 2, "playing": true, "text": "<song TOML>"}
     {"op": "solo", "track": "hat"}              one track's own output (for solo inside a group)
@@ -61,7 +61,6 @@ if __package__ in (None, ""):                       # run as a script: daw/ is a
 
 import numpy as np
 
-from . import MUSIC
 from .render import Renderer
 from .song import Song, SongError
 
@@ -196,10 +195,12 @@ def read_wav_f32(path: Path) -> np.ndarray:
 
 # ---------------------------------------------------------------- the worker
 def song_path_of(name_or_path: str) -> Path:
+    """A song path, or a name looked up in the song folders from the settings (commands.song_path)."""
     p = Path(name_or_path)
     if p.suffix == ".toml" or p.exists():
         return p
-    return MUSIC / "songs" / f"{name_or_path}.song.toml"
+    from .commands import song_path
+    return song_path(name_or_path)
 
 
 class Worker:

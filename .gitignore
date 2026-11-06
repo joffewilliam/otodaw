@@ -36,8 +36,10 @@ tools/music/songs/fingerprints.json
 # Downloaded reference projects (third-party, local study only)
 reference_projects/
 
-# Song undo history (daw.py keeps the last 50 versions beside each song)
+# Song undo history (daw.py keeps the last 500 versions beside each song), song locks and temp writes
 tools/music/songs/.history/
+tools/music/songs/*.lock
+tools/music/songs/*.tmp
 
 # Pick page results (pickserve writes them beside each page)
 docs/pages/**/*.picks.json

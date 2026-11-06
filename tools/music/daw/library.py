@@ -6,9 +6,11 @@
     python tools/music/daw/library.py show <id>
     python tools/music/daw/library.py summary
 
-Indexes the EDMProd packs (TOOLS/libs/edmprod/<pack>) and every plain-audio library in TOOLS/libs
-(one-shots and loops, no SFZ file in the folder). SFZ instruments are listed from the instrument
-catalogue (catalogue.py, instruments.json, instruments.d) as kind "instrument", not as raw files.
+Indexes the EDMProd packs (TOOLS/libs/edmprod/<pack>), every plain-audio library in TOOLS/libs
+(one-shots and loops, no SFZ file in the folder) and every sample folder added in the settings
+(settings.py, sample_folders: each folder is one pack named after the folder). SFZ instruments
+are listed from the instrument catalogue (catalogue.py, instruments.json, instruments.d) as kind
+"instrument", not as raw files.
 
 The index is TOOLS/cache/library_index.json, outside the repo. Each file is measured once
 (sample_analysis.py, in a process pool) and re-measured only when its size or modified time
@@ -38,7 +40,7 @@ for _p in (str(HERE), str(MUSIC)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from paths import LIBS, CACHE, TOOLS                           # noqa: E402
+from paths import LIBS, CACHE, TOOLS, SAMPLE_FOLDERS           # noqa: E402
 
 INDEX_PATH = CACHE / "library_index.json"
 INDEX_VERSION = 1
@@ -316,6 +318,19 @@ def discover():
             skipped[lib.name] = "SFZ instrument (played through the catalogue)"
             continue
         out += [(lib.name, lib, f) for f in files]
+    # sample folders from the settings: every audio file, one pack per folder named after it
+    taken = {p for p, _, _ in out} | set(skipped)
+    for folder in SAMPLE_FOLDERS:
+        folder = Path(folder)
+        if not folder.is_dir():
+            skipped[folder.as_posix()] = "sample folder from the settings is not there"
+            continue
+        name, k = slug(folder.name) or "samples", 2
+        while name in taken:
+            name, k = f"{slug(folder.name) or 'samples'}_{k}", k + 1
+        taken.add(name)
+        files, _ = _walk_audio(folder)
+        out += [(name, folder, f) for f in files]
     return out, skipped
 
 
