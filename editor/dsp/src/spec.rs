@@ -10,7 +10,7 @@
 //! value (1/8, 1/16T, 1/4D) in beats. A value outside the range is an error, not clamped, as in
 //! the Python parser. The parameter names, units and ranges of the devices are those of
 //! `fx.py`, so every spec the Python side accepts for an effect built here gives the same
-//! settings. The names the Python side has and this crate does not build yet: `transient`.
+//! settings. Every name the Python side has is built here.
 
 use crate::catalog;
 use engine::device::{Device, ParamInfo};
@@ -45,7 +45,7 @@ const ENTRIES: &[Entry] = &[
         device: "filter",
         positional: &["mode", "cutoff"],
         preset: &[],
-        choices: &[("mode", &["lp", "hp", "bp", "lp12", "hp12", "bp12", "notch12", "notch24"])],
+        choices: &[("mode", &["lp", "hp", "bp", "lp12", "hp12", "bp12", "notch12", "notch24"]), ("type", &["ladder", "svf"])],
     },
     Entry { name: "chorus", device: "chorus", positional: &[], preset: &[], choices: &[] },
     Entry { name: "flanger", device: "flanger", positional: &[], preset: &[], choices: &[] },
@@ -56,6 +56,7 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "gate", device: "gate", positional: &["threshold"], preset: &[], choices: &[] },
     Entry { name: "crush", device: "crush", positional: &["bits"], preset: &[], choices: &[] },
     Entry { name: "gain", device: "gain", positional: &["db"], preset: &[], choices: &[] },
+    Entry { name: "transient", device: "transient", positional: &["attack", "sustain"], preset: &[], choices: &[] },
     Entry { name: "limiter", device: "limiter", positional: &[], preset: &[], choices: &[] },
     Entry { name: "pitch", device: "pitch", positional: &["semitones"], preset: &[], choices: &[] },
 ];
