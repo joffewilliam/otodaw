@@ -1,0 +1,248 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, insert, keys,
+  lufsText, meterPos, moveTarget, panText, posToDb, routes, strips, word, type SongFile, type SongTrack,
+} from "../src/mixer/model.ts";
+
+const t = (name: string, more: Partial<SongTrack> = {}): SongTrack => ({
+  name, kind: "track", group: "", volume_db: 0, pan: 0, mute: false, ...more,
+});
+
+const song: SongFile = {
+  tracks: [
+    t("kick", { group: "drums", fx: ["eq lowcut 120Hz", "ott 35% bypass"], sends: { verb: -12 } }),
+    t("clap", { group: "drums", sends: { verb: -20, delay: -30 } }),
+    t("drums", { kind: "group", volume_db: -3 }),
+    t("verb", { kind: "return", fx: ["reverb size=60%"] }),
+    t("bass", { sidechain: { from: "kick", depth_db: 8, release_ms: 200 }, pan: -0.25 }),
+    t("delay", { kind: "return" }),
+    t("lead", { mute: true }),
+  ],
+};
+
+test("strips run in song order with a group's tracks under it, then returns, then the master", () => {
+  const s = strips(song);
+  assert.deepEqual(s.map((x) => x.name), ["drums", "kick", "clap", "bass", "lead", "verb", "delay", "Master"]);
+  assert.deepEqual(s.map((x) => x.depth), [0, 1, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(s.map((x) => x.kind), ["group", "track", "track", "track", "track", "return", "return", "master"]);
+});
+
+test("strips take the colors of the timeline rows", () => {
+  // top-level rows in the timeline: drums (first track is kick), verb, bass, delay, lead
+  const s = strips(song);
+  const c = (n: string) => s.find((x) => x.name === n)!.color;
+  assert.equal(c("drums"), PALETTE[0]);
+  assert.equal(c("kick"), PALETTE[0]);
+  assert.equal(c("clap"), PALETTE[0]);
+  assert.equal(c("verb"), PALETTE[1]);
+  assert.equal(c("bass"), PALETTE[2]);
+  assert.equal(c("delay"), PALETTE[3]);
+  assert.equal(c("lead"), PALETTE[4]);
+});
+
+test("only the strips the player mixes as outputs are marked as outputs", () => {
+  const s = strips(song);
+  const out = s.filter((x) => x.output).map((x) => x.name);
+  assert.deepEqual(out, ["drums", "bass", "lead", "verb", "delay", "Master"]);
+});
+
+test("a strip carries its inserts, sends and sidechain", () => {
+  const s = strips(song);
+  const kick = s.find((x) => x.name === "kick")!;
+  assert.deepEqual(kick.inserts.map((i) => [i.name, i.bypass]), [["eq", false], ["ott", true]]);
+  assert.deepEqual(kick.sends, [{ to: "verb", db: -12 }]);
+  assert.deepEqual(s.find((x) => x.name === "bass")!.sidechain, { from: "kick", depth_db: 8, attack_ms: undefined, release_ms: 200 });
+  assert.equal(s.find((x) => x.name === "kick")!.sidechain, null);
+  assert.equal(strips({ tracks: [t("a", { sidechain: {} })] })[0].sidechain, null);
+});
+
+test("no song, no strips", () => {
+  assert.deepEqual(strips(null), []);
+  assert.equal(strips({ tracks: [] }).length, 1); // the master
+});
+
+test("a track whose group is missing counts as outside any group", () => {
+  const s = strips({ tracks: [t("a", { group: "gone" })] });
+  assert.equal(s[0].group, "");
+  assert.equal(s[0].output, true);
+});
+
+test("a loop of groups does not hang", () => {
+  const s = strips({ tracks: [t("a", { kind: "group", group: "b" }), t("b", { kind: "group", group: "a" })] });
+  assert.equal(s[s.length - 1].name, "Master");
+});
+
+test("routing offers groups that are not the track or below it", () => {
+  const nested: SongFile = {
+    tracks: [t("a"), t("g1", { kind: "group" }), t("g2", { kind: "group", group: "g1" }), t("g3", { kind: "group" }), t("r", { kind: "return" })],
+  };
+  const s = strips(nested);
+  assert.deepEqual(routes(s, "a"), ["g1", "g2", "g3"]);
+  assert.deepEqual(routes(s, "g1"), ["g3"]);
+  assert.deepEqual(routes(s, "g2"), ["g1", "g3"]);
+  assert.deepEqual(routes(s, "r"), []);
+});
+
+test("sidechain keys are other tracks and groups, never returns", () => {
+  const s = strips(song);
+  assert.deepEqual(keys(s, "bass"), ["drums", "kick", "clap", "lead"]);
+});
+
+test("a send can go to any return the track does not send to yet", () => {
+  const s = strips(song);
+  assert.deepEqual(freeReturns(s, "kick"), ["delay"]);
+  assert.deepEqual(freeReturns(s, "clap"), []);
+  assert.deepEqual(freeReturns(s, "verb"), []);
+});
+
+test("inserts read the name and the bypass word", () => {
+  assert.deepEqual(insert("ott 35% bypass"), { name: "ott", text: "ott 35% bypass", bypass: true });
+  assert.deepEqual(insert("bypass"), { name: "bypass", text: "bypass", bypass: false });
+  assert.equal(insert("eq lowcut 120Hz").bypass, false);
+});
+
+// ------------------------------------------------------------------ faders
+
+test("0 dB sits at the unity mark and +6 dB at the top", () => {
+  assert.equal(dbToPos(0), UNITY);
+  assert.equal(dbToPos(FADER_MAX_DB), 1);
+  assert.equal(dbToPos(20), 1);
+  assert.equal(dbToPos(-60), 0);
+  assert.equal(dbToPos(-90), 0);
+  assert.equal(posToDb(UNITY), 0);
+  assert.equal(posToDb(1), FADER_MAX_DB);
+  assert.equal(posToDb(0), -Infinity);
+});
+
+test("the fader maps dB to a position and back", () => {
+  for (const db of [-59, -48, -24, -12, -6, -3, -1, 0, 1, 3, 5.5]) {
+    assert.ok(Math.abs(posToDb(dbToPos(db)) - db) < 1e-9, `${db}`);
+  }
+  for (let p = 0.01; p < 1; p += 0.037) assert.ok(Math.abs(dbToPos(posToDb(p)) - p) < 1e-9, `${p}`);
+});
+
+test("the fader rises with its position", () => {
+  let last = -Infinity;
+  for (let p = 0; p <= 1.0001; p += 0.01) {
+    const db = posToDb(p);
+    assert.ok(db >= last);
+    last = db;
+  }
+});
+
+test("a fine drag moves a tenth as far and stays on the fader", () => {
+  assert.equal(dragPos(0.5, 0.2, false), 0.7);
+  assert.ok(Math.abs(dragPos(0.5, 0.2, true) - 0.52) < 1e-12);
+  assert.equal(dragPos(0.9, 0.5, false), 1);
+  assert.equal(dragPos(0.1, -0.5, false), 0);
+});
+
+test("the song gets the fader value to a tenth of a dB, -120 at the bottom", () => {
+  assert.equal(commitDb(-3.04), -3);
+  assert.equal(commitDb(-3.06), -3.1);
+  assert.equal(commitDb(9), 6);
+  assert.equal(commitDb(-Infinity), -120);
+  assert.equal(commitDb(-200), -120);
+});
+
+test("readouts", () => {
+  assert.equal(dbText(0), "0.0");
+  assert.equal(dbText(-3.04), "-3.0");
+  assert.equal(dbText(2.5), "+2.5");
+  assert.equal(dbText(-120), "-inf");
+  assert.equal(dbText(-Infinity), "-inf");
+  assert.equal(panText(0), "C");
+  assert.equal(panText(-0.25), "L25");
+  assert.equal(panText(1), "R100");
+  assert.equal(lufsText(null), "-inf");
+  assert.equal(lufsText(-14.04), "-14.0");
+});
+
+test("pan holds at the center unless the drag is fine", () => {
+  assert.equal(commitPan(0.02), 0);
+  assert.equal(commitPan(0.02, true), 0.02);
+  assert.equal(commitPan(0.337), 0.34);
+  assert.equal(commitPan(-3), -1);
+});
+
+// ------------------------------------------------------------------ meters
+
+test("a meter jumps to a peak, falls back at a steady rate and holds the highest peak", () => {
+  const m = new Meter();
+  m.update(0.5, 0.05);
+  assert.ok(Math.abs(m.db - -6.02) < 0.01);
+  m.update(0, 0.25); // 24 dB/s for a quarter second: 6 dB
+  assert.ok(Math.abs(m.db - (-6.02 - 6)) < 0.01);
+  assert.ok(Math.abs(m.hold - -6.02) < 0.01, "the line stays");
+  m.update(0, 2);
+  assert.ok(m.hold < -6.02, "the line falls after its hold");
+  assert.ok(m.hold >= m.db);
+});
+
+test("a meter reads silence as nothing", () => {
+  const m = new Meter();
+  m.update(0, 0.1);
+  assert.equal(m.db, -Infinity);
+  assert.equal(meterPos(m.db), 0);
+  m.update(1, 0.1);
+  assert.ok(Math.abs(meterPos(m.db) - 60 / 66) < 1e-9);
+});
+
+test("going over 0 dB marks a clip until reset", () => {
+  const m = new Meter();
+  m.update(1, 0.1);
+  assert.equal(m.clip, false);
+  m.update(1.2, 0.1);
+  assert.equal(m.clip, true);
+  m.update(0.1, 5);
+  assert.equal(m.clip, true);
+  m.reset();
+  assert.equal(m.clip, false);
+});
+
+// ------------------------------------------------------------------ commands
+
+test("each gesture is one command line", () => {
+  assert.equal(cmd.volume("bass", -3.04), "track set bass vol=-3");
+  assert.equal(cmd.volume("bass", -Infinity), "track set bass vol=-120");
+  assert.equal(cmd.pan("bass", -0.25), "track set bass pan=-0.25");
+  assert.equal(cmd.mute("bass", true), "track set bass mute");
+  assert.equal(cmd.mute("bass", false), "track set bass unmute");
+  assert.equal(cmd.route("kick", "drums"), "track set kick group=drums");
+  assert.equal(cmd.route("kick", ""), "track set kick group=none");
+  assert.equal(cmd.send("clap", "verb", -14), "send clap verb -14");
+  assert.equal(cmd.send("clap", "verb", null), "send clap verb off");
+  assert.equal(cmd.send("clap", "verb", 40), "send clap verb 6");
+  assert.equal(cmd.fxAdd("bass", "ott"), "fx bass add ott");
+  assert.equal(cmd.fxRemove("bass", 2), "fx bass remove 2");
+  assert.equal(cmd.fxBypass("bass", 1, true), "fx bass bypass 1");
+  assert.equal(cmd.fxBypass("bass", 1, false), "fx bass enable 1");
+  assert.equal(cmd.fxMove("bass", 3, 1), "fx bass move 3 to 1");
+});
+
+test("a sidechain keeps the depth, attack and release the track has", () => {
+  assert.equal(cmd.sidechain("bass", "kick"), "sidechain bass from kick");
+  assert.equal(cmd.sidechain("bass", "kick", { from: "clap", depth_db: 8, release_ms: 200 }), "sidechain bass from kick depth=8dB release=200ms");
+  assert.equal(cmd.sidechain("bass", "kick", { from: "clap", depth_db: 8, attack_ms: 2, release_ms: 150.5 }), "sidechain bass from kick depth=8dB attack=2ms release=150.5ms");
+  assert.equal(cmd.sidechain("bass", null), "sidechain bass off");
+});
+
+test("names with spaces or quotes are quoted", () => {
+  assert.equal(word("bass"), "bass");
+  assert.equal(word("lead 2"), '"lead 2"');
+  assert.equal(word('a"b'), '"a\\"b"');
+  assert.equal(cmd.volume("lead 2", -1), 'track set "lead 2" vol=-1');
+});
+
+test("dropping an effect in a gap gives its new place, or nothing when it stays", () => {
+  // a chain of 4: gaps 0..4; the effect at index 1 (second)
+  assert.equal(moveTarget(1, 0, 4), 1);
+  assert.equal(moveTarget(1, 1, 4), null);
+  assert.equal(moveTarget(1, 2, 4), null);
+  assert.equal(moveTarget(1, 3, 4), 3);
+  assert.equal(moveTarget(1, 4, 4), 4);
+  assert.equal(moveTarget(3, 0, 4), 1);
+  assert.equal(moveTarget(3, 4, 4), null);
+  assert.equal(moveTarget(0, 99, 4), 4);
+});
