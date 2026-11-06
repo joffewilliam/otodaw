@@ -1,6 +1,6 @@
 //! Compare how the Rust editor reads MP3 and AIFF sources with how the Python editor reads them
 //! (`edit.load_audio`: soundfile, then resample_poly to 48 kHz). The Python side is written by
-//! `tools/py_samples.py --decode <list> <out folder>`.
+//! `tools/py_samples.py --decode <out folder>`.
 //!
 //!     cargo run --release -p music-songrender --example decode_parity -- <out folder>
 //!

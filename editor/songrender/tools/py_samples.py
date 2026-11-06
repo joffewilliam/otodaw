@@ -15,6 +15,20 @@ uses the real caches.
 
 runs the parity scripts that make samples (tools/music/daw/parity/scripts 02, 05, 06) with the
 Python daw into <scratch>/<script>/ and prints the song files they leave.
+
+    python editor/songrender/tools/py_samples.py <song.toml> <out folder> --onsets
+
+adds edit.onsets of each sample already in <out> to samples.json.
+
+    python editor/songrender/tools/py_samples.py <song.toml> <out folder> --repeat a,b --cache <folder>
+
+builds the named samples again from empty caches and prints the null against the first build in
+<out>: how far Surge's own randomness moves a Python render.
+
+    python editor/songrender/tools/py_samples.py --decode <out folder>
+
+writes every MP3 and AIFF file of the library index as edit.load_audio reads it, for
+examples/decode_parity.rs.
 """
 from __future__ import annotations
 
@@ -48,8 +62,16 @@ def redirect(cache: Path):
 
 
 def build_all(song, names):
+    from types import SimpleNamespace
+    from daw import edit
     from daw.render import Renderer
-    r = Renderer(song, disk_cache=False)
+    from daw.song import SongError
+    try:
+        r = Renderer(song, disk_cache=False)
+    except SongError:
+        # a song with no tempo yet has no renderer; its samples build without one
+        # unless an edit needs the tempo or a track render (that sample reports its error)
+        r = SimpleNamespace(editor=edit.Editor(song))
     out, t0 = {}, time.time()
     for n in names:
         t1 = time.time()
