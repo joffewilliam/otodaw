@@ -253,7 +253,7 @@ def compare(name: str, py: list[str], rs: list[str], py_root: Path, rs_root: Pat
     b = additions.fix_output(norm("\n".join(rs), rs_root).splitlines())   # Rust-only additions: additions.py
     if a != b:
         d = list(difflib.unified_diff(a, b, "daw.py", "daw-rs", lineterm="", n=1))
-        bad.append(f"{name}: output differs ({sum(1 for x in d if x[:1] in '+-') - 2} lines)\n  " + "\n  ".join(d[:40]))
+        bad.append(f"{name}: output differs ({sum(1 for x in d if x[:1] in '+-') - 2} lines)\n  " + "\n  ".join(d[:80]))
     fa, fb = snapshot(py_root), snapshot(rs_root)
     for k in fb:
         if k.endswith("commands.log"):

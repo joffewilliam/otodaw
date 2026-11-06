@@ -6,7 +6,8 @@ as parity.py makes it. Then:
 
 1. the output of every batch and every file under songs/ and reports/ (after the same normalising
    as the Python/Rust compare) is compared with parity/rust_only/expected/<script>.expected;
-   `parity.py --bless` writes those files (look at the diff in git before committing it);
+   `parity.py --bless` writes those files (look at the diff in git before committing it). Undo and
+   redo steps (.history, .redo) are kept as one hash each;
 2. every song the script left is opened with Python's song reader (daw/song.py): it must read, pass
    its checks and write back byte for byte, and the Python renderer (daw/render.py) renders a short
    range of it (#pyrender <bars> in the script, default 1-2; `#pyrender 1-2 silent` when that range
@@ -18,6 +19,7 @@ Nothing is played aloud: the renders stay in memory.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import os
 import shutil
@@ -74,6 +76,10 @@ def expected_text(P, out: list[str], root: Path) -> str:
     rows = ["=== output"]
     rows += P.norm("\n".join(out), root).splitlines()
     for k, v in P.snapshot(root).items():
+        if "/.history/" in k or "/.redo/" in k:         # undo and redo steps: one hash each keeps the file small
+            rows.append(f"=== file {k}")
+            rows.append("sha256 " + hashlib.sha256(v.encode("utf-8")).hexdigest())
+            continue
         rows.append(f"=== file {k}")
         rows += v.splitlines()
     return "\n".join(rows) + "\n"
