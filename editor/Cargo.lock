@@ -2498,6 +2498,7 @@ dependencies = [
  "crossbeam-channel",
  "futures",
  "music-editor-core",
+ "music-model",
  "portable-pty",
  "serde",
  "serde_json",

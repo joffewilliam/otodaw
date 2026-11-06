@@ -82,6 +82,22 @@ pub struct Clip {
     pub fade_out_ms: f64,
     #[serde(default)]
     pub reverse: bool,
+    /// Note clips: the base octave of the scale degrees, the clip velocity and glide (song.py),
+    /// for the piano roll.
+    #[serde(default = "octave_one")]
+    pub octave: i64,
+    #[serde(default = "vel_full")]
+    pub velocity: i64,
+    #[serde(default)]
+    pub glide_ms: f64,
+}
+
+fn octave_one() -> i64 {
+    1
+}
+
+fn vel_full() -> i64 {
+    127
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

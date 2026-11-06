@@ -7,6 +7,7 @@ mod acp_chat;
 mod acp_mcp;
 mod acp_term;
 mod audio;
+mod audition;
 mod layout;
 mod projects;
 
@@ -223,7 +224,7 @@ fn main() {
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
-            layout::layout_load, layout::layout_save
+            layout::layout_load, layout::layout_save, audition::audition_sample
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());

@@ -544,6 +544,11 @@ const BROWSER_KEYS = new Set(["F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P
 
 let altDown = false, altUsed = false;
 
+/** A panel used Alt with the mouse (Alt+drag, Alt+wheel): letting go of Alt then doesn't light the menus. */
+export function altUsedByMouse() {
+  if (altDown) altUsed = true;
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.key === "Alt") {
     if (!e.repeat) {
