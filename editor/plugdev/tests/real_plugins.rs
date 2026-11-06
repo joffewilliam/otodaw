@@ -343,3 +343,54 @@ fn killing_the_host_mid_playback_keeps_the_graph_running_and_restart_brings_it_b
     assert!(cents(f, 440.0).abs() < 10.0);
     assert!(rms(&c[1][2000..10000]) > 0.01);
 }
+
+/// Surge XT alone, one A4 with control points: bend +1, bend -0.5, then bend 0 with a note
+/// expression tuning of +7 semitones. Surge's init patch bends 2 semitones each way.
+fn surge_follows_expression(format: Format) -> [f64; 4] {
+    use engine::{Control, ControlKind, Expression};
+    let (surge, hs) = surge(format, DeviceOptions::offline());
+    let mut s = spec();
+    let mut n = NodeSpec::new(1, "surge");
+    n.instrument = Some(DeviceSlot::boxed(SURGE, Box::new(surge)));
+    let c = |at, kind| Control { at, kind };
+    let clip = NoteClip::new(0, 120000, vec![note(0, 96000, 69, 0.8)]).with_controls(vec![
+        c(24000, ControlKind::PitchBend { channel: 0, value: 1.0 }),
+        c(48000, ControlKind::PitchBend { channel: 0, value: -0.5 }),
+        c(72000, ControlKind::PitchBend { channel: 0, value: 0.0 }),
+        c(72000, ControlKind::NoteExpression { note: 0, kind: Expression::Tuning, value: 7.0 }),
+    ]);
+    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![clip] });
+    s.nodes.push(n);
+    let r = render(s, 120000);
+    save(&format!("surge_{}_expression.wav", format.as_str()), &r);
+    let mut f = [0.0; 4];
+    for (i, f) in f.iter_mut().enumerate() {
+        let at = i * 24000;
+        *f = pitch(&r.audio[0][at + 4000..at + 24000], SR).expect("a pitch");
+    }
+    println!("{}: {:.2} Hz, bend +1 {:.2} Hz, bend -0.5 {:.2} Hz, tuning +7 {:.2} Hz", format.as_str(), f[0], f[1], f[2], f[3]);
+    let st = hs.stats();
+    assert_eq!((st.missed, st.dead, st.dropped_events), (0, 0, 0), "{st:?}");
+    let st2 = |s: f64| 440.0 * 2f64.powf(s / 12.0);
+    assert!(cents(f[0], 440.0).abs() < 10.0, "{} Hz", f[0]);
+    assert!(cents(f[1], st2(2.0)).abs() < 10.0, "{} Hz at bend +1, want {:.2}", f[1], st2(2.0));
+    assert!(cents(f[2], st2(-1.0)).abs() < 10.0, "{} Hz at bend -0.5, want {:.2}", f[2], st2(-1.0));
+    f
+}
+
+#[test]
+#[ignore]
+fn surge_vst3_follows_pitch_bend() {
+    // JUCE's VST3 wrapper maps pitch bend to a hidden parameter through IMidiMapping and lists
+    // no note expressions, so the tuning expression is dropped
+    let f = surge_follows_expression(Format::Vst3);
+    assert!(cents(f[3], 440.0).abs() < 10.0, "{} Hz: tuning should be dropped", f[3]);
+}
+
+#[test]
+#[ignore]
+fn surge_clap_follows_pitch_bend_and_note_tuning() {
+    let f = surge_follows_expression(Format::Clap);
+    let want = 440.0 * 2f64.powf(7.0 / 12.0);
+    assert!(cents(f[3], want).abs() < 10.0, "{} Hz at tuning +7, want {want:.2}", f[3]);
+}
