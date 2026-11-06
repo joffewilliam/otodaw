@@ -249,6 +249,21 @@ impl Settings {
         Settings::load_from(&settings_file(), &code_folder())
     }
 
+    /// The file read again, so a change made in the settings window shows at once. `tools`,
+    /// `mcp_port` and the code folder stay what this run started with: the engine, the server and
+    /// the workers already use them. An unreadable file leaves `self`.
+    pub fn refreshed(&self) -> Settings {
+        match Settings::load() {
+            Ok(mut s) => {
+                s.tools = self.tools.clone();
+                s.mcp_port = self.mcp_port;
+                s.code = self.code.clone();
+                s
+            }
+            Err(_) => self.clone(),
+        }
+    }
+
     pub fn load_from(file: &Path, code: &Path) -> Result<Settings, String> {
         let text = if file.exists() { Some(std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?) } else { None };
         Settings::from_text(text.as_deref(), file, code)

@@ -41,7 +41,7 @@ pub fn song_file_of(p: &Path) -> Result<PathBuf, String> {
 }
 
 fn settings(app: &App) -> Result<Settings, String> {
-    app.settings.clone().ok_or_else(|| app.problem.lock().unwrap().clone())
+    app.settings_now().ok_or_else(|| app.problem.lock().unwrap().clone())
 }
 
 fn open_song_path(app: &App) -> Result<PathBuf, String> {
@@ -51,7 +51,8 @@ fn open_song_path(app: &App) -> Result<PathBuf, String> {
 /// What the title bar, the menus and the start screen show.
 pub fn state_json(app: &App) -> Value {
     let open = app.open.lock().unwrap().clone();
-    let s = app.settings.as_ref();
+    let now = app.settings_now();
+    let s = now.as_ref();
     let open_v = match (&open, s) {
         (Some(p), Some(s)) => {
             let lay = Layout::of(p, s);
@@ -127,7 +128,7 @@ pub fn project_state(app: State<App>) -> Value {
 /// left out.
 #[tauri::command]
 pub async fn project_list(app: State<'_, App>) -> Result<Value, String> {
-    let projects = app.settings.as_ref().map(|s| s.projects.clone());
+    let projects = app.settings_now().map(|s| s.projects);
     blocking(move || {
         let recent = project::recent_load(&project::recent_file());
         let out: Vec<project::Summary> = recent.iter().filter(|p| p.is_file()).map(|p| project::summary(p)).collect();
@@ -157,7 +158,7 @@ pub fn project_open(handle: AppHandle, path: String) -> Result<(), String> {
 /// Open project...: a Windows file picker for song files.
 #[tauri::command]
 pub async fn project_pick(handle: AppHandle) -> Result<bool, String> {
-    let start = handle.state::<App>().settings.as_ref().map(|s| s.projects.clone());
+    let start = handle.state::<App>().settings_now().map(|s| s.projects);
     let h = handle.clone();
     let picked = blocking(move || {
         let mut d = h.dialog().file().set_title("Open project").add_filter("Song", &["song.toml"]);
@@ -282,8 +283,13 @@ pub fn project_show(app: State<App>) -> Result<(), String> {
 
 /// Open a file or folder the way Explorer does.
 fn explorer(p: &Path) -> Result<(), String> {
+    open_target(&p.to_string_lossy())
+}
+
+/// Open a file, a folder or a web address the way Explorer does (the default app or browser).
+pub fn open_target(target: &str) -> Result<(), String> {
     let mut cmd = std::process::Command::new("explorer.exe");
-    cmd.arg(p);
+    cmd.arg(target);
     cmd.spawn().map(|_| ()).map_err(|e| format!("explorer: {e}"))
 }
 

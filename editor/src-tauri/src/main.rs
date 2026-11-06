@@ -6,6 +6,8 @@ mod acp;
 mod acp_chat;
 mod acp_mcp;
 mod acp_term;
+mod agents;
+mod appsettings;
 mod audio;
 mod audition;
 mod browser;
@@ -40,17 +42,27 @@ pub struct App {
     pub sessions: Option<Arc<Sessions>>,
 }
 
+impl App {
+    /// The settings as the file has them now, so what the settings window changes (the projects
+    /// folder, the plugin and sample folders) applies at once. What the running parts were
+    /// started with, the tools folder, the MCP port and the code folder, stays as it was until
+    /// the app starts again.
+    pub fn settings_now(&self) -> Option<Settings> {
+        self.settings.as_ref().map(Settings::refreshed)
+    }
+}
+
 /// A song by name (the projects folder first, then the song folders) or by path.
 fn song_path(app: &App, name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(name);
     if p.exists() {
         return Some(p);
     }
-    app.settings.as_ref()?.songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p)
+    app.settings_now()?.songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p)
 }
 
 fn songs(app: &App) -> Vec<String> {
-    app.settings.as_ref().map(|s| s.songs().into_iter().map(|(n, _)| n).collect()).unwrap_or_default()
+    app.settings_now().map(|s| s.songs().into_iter().map(|(n, _)| n).collect()).unwrap_or_default()
 }
 
 /// The MCP server's open_song tool.
@@ -249,6 +261,12 @@ fn main() {
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
             layout::layout_load, layout::layout_save,
+            appsettings::settings_get, appsettings::settings_set, appsettings::audio_state, appsettings::audio_test,
+            appsettings::midi_ports, appsettings::samples_rescan, appsettings::repo_status, appsettings::github_connected,
+            appsettings::repo_setup, appsettings::repo_prompt, appsettings::onboarding_done, appsettings::onboarding_set,
+            appsettings::open_page,
+            agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
+            acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names,
             audition::audition_sample
         ])

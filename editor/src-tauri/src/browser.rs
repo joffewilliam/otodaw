@@ -52,6 +52,17 @@ impl Browser {
         Browser { lib: Mutex::new(None), tree: Mutex::new(None), preview, plugins: Mutex::new(json!({ "plugins": [], "failed": 0, "scanning": false })) }
     }
 
+    /// Drop the loaded sample index: the next `browser_load` reads the new file (after a rescan).
+    pub fn forget_library(&self) {
+        *self.lib.lock().unwrap() = None;
+        *self.tree.lock().unwrap() = None;
+    }
+
+    /// Play a sound file once through the output at the preview level (Settings > Audio).
+    pub fn play_file(&self, path: PathBuf) {
+        self.preview.play(Request { id: "test-sound".into(), path, fit: Fit::none(), looping: false, gain_db: gain_db() });
+    }
+
     fn library(&self) -> Result<Arc<Library>, String> {
         self.lib.lock().unwrap().clone().ok_or_else(|| "The sample library isn't loaded.".to_string())
     }
@@ -134,7 +145,16 @@ fn plugins_json(reg: &PluginRegistry, scanning: bool) -> Value {
             })
         })
         .collect();
-    json!({ "plugins": list, "failed": reg.failed.len(), "scanning": scanning })
+    // the files the scanner couldn't use, for Settings > Plugins
+    let failed: Vec<Value> = reg
+        .failed
+        .iter()
+        .map(|f| {
+            let name = std::path::Path::new(&f.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.path.clone());
+            json!({ "name": name, "path": f.path, "format": f.format.as_str(), "error": f.error })
+        })
+        .collect();
+    json!({ "plugins": list, "failed": reg.failed.len(), "failed_list": failed, "scanning": scanning })
 }
 
 /// The plugins the scanner found last time (no scan), then a scan in the background for changes.
@@ -142,7 +162,7 @@ fn plugins_json(reg: &PluginRegistry, scanning: bool) -> Value {
 #[tauri::command]
 pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool) -> Result<Value, String> {
     let cache = scan_cache();
-    let folders = app.settings.as_ref().map(|s| plugdev::registry::settings_folders(&[], &s.tools)).unwrap_or_default();
+    let folders = app.settings_now().map(|s| plugdev::registry::settings_folders(&s.plugin_folders, &s.tools)).unwrap_or_default();
     let known = PluginRegistry::from_scan(&ScanCache::load(&cache).entries);
     let first = plugins_json(&known, rescan);
     *b.plugins.lock().unwrap() = first.clone();
