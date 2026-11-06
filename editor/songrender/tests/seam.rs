@@ -116,6 +116,16 @@ fn wav_bytes_follow_libsndfile() {
     assert_eq!((r.spec().bits_per_sample, r.spec().sample_rate, r.spec().channels), (24, 48000, 2));
     let got: Vec<i32> = r.samples::<i32>().map(|s| s.unwrap()).step_by(2).collect();
     assert_eq!(got, want);
+    // soundfile's header: plain WAVE_FORMAT_PCM, a 16-byte fmt chunk, data at byte 44
+    let b = std::fs::read(&f).unwrap();
+    assert_eq!(b.len(), 44 + x.len() * 6);
+    assert_eq!(&b[0..4], b"RIFF");
+    assert_eq!(u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize, b.len() - 8);
+    assert_eq!(&b[8..16], b"WAVEfmt ");
+    assert_eq!(u32::from_le_bytes(b[16..20].try_into().unwrap()), 16);
+    assert_eq!(u16::from_le_bytes(b[20..22].try_into().unwrap()), 1);
+    assert_eq!(u16::from_le_bytes(b[32..34].try_into().unwrap()), 6);
+    assert_eq!(&b[36..40], b"data");
     let _ = std::fs::remove_dir_all(&d);
 }
 
