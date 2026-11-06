@@ -82,6 +82,28 @@ pub struct Clip {
     pub fade_out_ms: f64,
     #[serde(default)]
     pub reverse: bool,
+    /// Note clips: octave, glide, velocity and release (song.py defaults). The timeline copies
+    /// and pastes clips with them.
+    #[serde(default = "octave")]
+    pub octave: i64,
+    #[serde(default)]
+    pub glide_ms: f64,
+    #[serde(default = "velocity")]
+    pub velocity: i64,
+    #[serde(default = "release")]
+    pub release_ms: f64,
+}
+
+fn octave() -> i64 {
+    1
+}
+
+fn velocity() -> i64 {
+    127
+}
+
+fn release() -> f64 {
+    30.0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
