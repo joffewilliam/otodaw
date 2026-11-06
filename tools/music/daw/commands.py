@@ -480,6 +480,8 @@ class Session:
     def _log(self, toks, result):
         if self.dry:
             return
+        if self.layout.project and not self.layout.folder.is_dir():
+            return                                      # the project moved or was renamed: don't make its folder again
         try:
             d = self.layout.logs
             d.mkdir(parents=True, exist_ok=True)

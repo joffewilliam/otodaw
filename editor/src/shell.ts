@@ -33,6 +33,8 @@ export const editor = {
   looping: () => false,
   following: () => true,
   setFollow: (_on: boolean) => {},
+  /// Resolves when the BPM and key changes sent from the top bar have finished.
+  settled: (): Promise<void> => Promise.resolve(),
 };
 
 /// The keys the BPM and key fields offer (any key the song file has is added).
@@ -425,7 +427,15 @@ function activate(o: Open1, i: number, kb: boolean) {
     return;
   }
   closeMenus();
-  e.run?.();
+  runAfterFields(e);
+}
+
+/// Run a menu item after the top bar's BPM and key changes: a BPM typed but not yet sent goes
+/// first (its change event fires on blur), so Save version or Rename right after it includes it.
+function runAfterFields(item: Item) {
+  const a = document.activeElement;
+  if ((a instanceof HTMLInputElement || a instanceof HTMLSelectElement) && a.closest("#top")) a.blur();
+  editor.settled().then(() => item.run?.());
 }
 
 /// The next item that takes the keyboard (separators and text lines are skipped).
@@ -572,7 +582,7 @@ window.addEventListener("keydown", (e) => {
   if (item && !(inText && TEXT_KEYS.has(combo))) {
     if (combo === "Ctrl+.") return; // chat.ts stops the turn
     e.preventDefault();
-    if (enabled(item)) item.run?.();
+    if (enabled(item)) runAfterFields(item);
     return;
   }
   if (BROWSER_KEYS.has(combo)) e.preventDefault();

@@ -27,6 +27,11 @@ pub struct App {
     pub problem: Mutex<String>,
     /// The open song file. None: the start screen shows.
     pub open: Mutex<Option<PathBuf>>,
+    /// The window's song changes (BPM, key, undo, import) share this; Save version, Save as and
+    /// Rename take it alone, so they run after the changes asked for before them.
+    pub ops: tauri::async_runtime::RwLock<()>,
+    /// Render and check runs going on. Rename waits for none.
+    pub renders: std::sync::atomic::AtomicUsize,
 }
 
 /// A song by name (the projects folder first, then the song folders) or by path.
@@ -195,7 +200,14 @@ fn main() {
     // otherwise the start screen shows.
     let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty());
     let chat = acp_chat::Chat::new(settings.clone());
-    let app_state = App { settings, engine, problem: Mutex::new(problem), open: Mutex::new(None) };
+    let app_state = App {
+        settings,
+        engine,
+        problem: Mutex::new(problem),
+        open: Mutex::new(None),
+        ops: Default::default(),
+        renders: Default::default(),
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)

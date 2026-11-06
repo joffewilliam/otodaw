@@ -552,13 +552,19 @@ function resetLog() {
   picked = null;
 }
 
-async function setField(args: { bpm?: string; key?: string }) {
-  try {
-    await invoke("song_set", args);
-  } catch (err) {
-    showError(String(err));
-    showFields();
-  }
+// the BPM and key changes still running, for editor.settled()
+const fieldsBusy = new Set<Promise<void>>();
+
+function setField(args: { bpm?: string; key?: string }) {
+  const p = invoke("song_set", args).then(
+    () => {},
+    (err) => {
+      showError(String(err));
+      showFields();
+    },
+  );
+  fieldsBusy.add(p);
+  p.finally(() => fieldsBusy.delete(p));
 }
 
 bpmIn.addEventListener("keydown", (e) => {
@@ -701,6 +707,7 @@ Object.assign(editor, {
   looping: () => !!song && !isWholeLoop(),
   following: () => follow,
   setFollow: (on: boolean) => (follow = on),
+  settled: () => Promise.all([...fieldsBusy]).then(() => {}),
 });
 
 // ------------------------------------------------------------------ loop

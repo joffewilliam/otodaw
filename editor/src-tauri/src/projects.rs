@@ -8,6 +8,7 @@ use editor_core::project::{self, Layout};
 use editor_core::{daw, settings::Settings};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -191,6 +192,7 @@ pub async fn project_new(handle: AppHandle, name: String) -> Result<(), String> 
 /// Save version: Some(hash), or None when nothing changed since the last version.
 #[tauri::command]
 pub async fn project_save_version(app: State<'_, App>) -> Result<Option<String>, String> {
+    let _alone = app.ops.write().await;
     let s = settings(&app)?;
     let song = open_song_path(&app)?;
     blocking(move || project::save_version(&s, &song, "Saved")).await
@@ -214,6 +216,7 @@ pub async fn pick_folder(handle: AppHandle, start: String) -> Result<Option<Stri
 #[tauri::command]
 pub async fn project_save_as(handle: AppHandle, name: String, folder: String) -> Result<(), String> {
     let app = handle.state::<App>();
+    let _alone = app.ops.write().await;
     let s = settings(&app)?;
     let song = open_song_path(&app)?;
     let name = name.trim().to_string();
@@ -233,12 +236,17 @@ pub async fn project_save_as(handle: AppHandle, name: String, folder: String) ->
 #[tauri::command]
 pub async fn project_rename(handle: AppHandle, name: String) -> Result<(), String> {
     let app = handle.state::<App>();
+    let _alone = app.ops.write().await;
     let s = settings(&app)?;
     let song = open_song_path(&app)?;
     let name = name.trim().to_string();
     project::check_name(&name)?;
     if !Layout::of(&song, &s).project {
         return Err("Only a project folder can be renamed. Save as makes one.".into());
+    }
+    // a render reads the song and writes into the folder until it ends
+    if app.renders.load(Ordering::SeqCst) > 0 {
+        return Err("Wait for Render and check to finish.".into());
     }
     if let Some(e) = &app.engine {
         e.close();
@@ -289,12 +297,18 @@ pub async fn project_import(handle: AppHandle) -> Result<Vec<String>, String> {
         .await?;
     let Some(files) = files else { return Ok(vec![]) };
     let files: Vec<PathBuf> = files.into_iter().filter_map(|f| f.into_path().ok()).collect();
+    let _change = app.ops.read().await;
+    // the project may have been renamed while the picker was open
+    if open_song_path(&app)? != song {
+        return Err("The project changed. Import again.".into());
+    }
     import_files(s, song, files).await
 }
 
 /// Audio files dropped on the window.
 #[tauri::command]
 pub async fn project_import_files(app: State<'_, App>, files: Vec<String>) -> Result<Vec<String>, String> {
+    let _change = app.ops.read().await;
     let s = settings(&app)?;
     let song = open_song_path(&app)?;
     import_files(s, song, files.into_iter().map(PathBuf::from).collect()).await
@@ -317,9 +331,34 @@ async fn run_user(app: &App, commands: String) -> Result<String, String> {
     }
 }
 
-/// Render and check: `render all`, then `measure all`. Returns the measure report.
+/// A song change from the window: runs alongside other changes, never alongside Save version,
+/// Save as or Rename.
+async fn change(app: &App, commands: String) -> Result<String, String> {
+    let _change = app.ops.read().await;
+    run_user(app, commands).await
+}
+
+/// Counts a Render and check run while it lives.
+struct Rendering<'a>(&'a AtomicUsize);
+
+impl<'a> Rendering<'a> {
+    fn start(n: &'a AtomicUsize) -> Self {
+        n.fetch_add(1, Ordering::SeqCst);
+        Rendering(n)
+    }
+}
+
+impl Drop for Rendering<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Render and check: `render all`, then `measure all`. Returns the measure report. It doesn't take
+/// the song changes' lock, so BPM, key and Save version still work while it runs.
 #[tauri::command]
 pub async fn project_render(app: State<'_, App>) -> Result<String, String> {
+    let _r = Rendering::start(&app.renders);
     run_user(&app, "render all\nmeasure all".into()).await
 }
 
@@ -350,17 +389,17 @@ pub async fn song_set(app: State<'_, App>, bpm: Option<String>, key: Option<Stri
     if parts.len() == 1 {
         return Ok(());
     }
-    run_user(&app, parts.join(" ")).await.map(|_| ())
+    change(&app, parts.join(" ")).await.map(|_| ())
 }
 
 #[tauri::command]
 pub async fn song_undo(app: State<'_, App>) -> Result<String, String> {
-    run_user(&app, "undo".into()).await
+    change(&app, "undo".into()).await
 }
 
 #[tauri::command]
 pub async fn song_redo(app: State<'_, App>) -> Result<String, String> {
-    run_user(&app, "redo".into()).await
+    change(&app, "redo".into()).await
 }
 
 #[tauri::command]

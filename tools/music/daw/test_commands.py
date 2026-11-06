@@ -999,6 +999,13 @@ def test_project_layout():
         moved = d / "moved" / "lofi_rain"
         moved.parent.mkdir()
         shutil.move(str(proj), str(moved))
+        # a command for the old place fails and doesn't make the folder again
+        try:
+            C.Session(proj / "lofi_rain.song.toml", who="user").run(C.tokenize("song bpm=100"))
+            raise AssertionError("a command for a moved project must fail")
+        except C.CommandError:
+            pass
+        assert not proj.exists(), "the old project folder came back"
         s2 = C.Session(moved / "lofi_rain.song.toml", who="user")
         s2.run(C.tokenize("redo"))
         assert "rendered" in s2.run(C.tokenize("render 1-2 nomp3"))[0]
