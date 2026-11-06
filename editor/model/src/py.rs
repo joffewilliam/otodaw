@@ -215,6 +215,65 @@ pub fn floordiv(a: i64, b: i64) -> i64 {
     a.div_euclid(b) - if b < 0 && a.rem_euclid(b) != 0 { 1 } else { 0 }
 }
 
+/// Python's `a // b` for floats (floatobject.c `_float_div_mod`), which can differ from
+/// `(a / b).floor()` by one when the division rounds up to a whole number.
+pub fn float_floordiv(vx: f64, wx: f64) -> f64 {
+    let mut m = vx % wx;
+    let mut div = (vx - m) / wx;
+    if m != 0.0 {
+        if (wx < 0.0) != (m < 0.0) {
+            m += wx;
+            div -= 1.0;
+        }
+    }
+    let _ = m;
+    if div != 0.0 {
+        let mut fd = div.floor();
+        if div - fd > 0.5 {
+            fd += 1.0;
+        }
+        fd
+    } else {
+        0.0f64.copysign(vx / wx)
+    }
+}
+
+/// `f"{s:<{w}}"`: pad on the right to w characters.
+pub fn ljust(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n >= w {
+        s.to_string()
+    } else {
+        format!("{s}{}", " ".repeat(w - n))
+    }
+}
+
+/// `f"{s:>{w}}"`: pad on the left to w characters.
+pub fn rjust(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n >= w {
+        s.to_string()
+    } else {
+        format!("{}{s}", " ".repeat(w - n))
+    }
+}
+
+/// `s[a:b]` by characters (a and b clamp to the length).
+pub fn slice(s: &str, a: usize, b: usize) -> String {
+    s.chars().skip(a).take(b.saturating_sub(a)).collect()
+}
+
+/// Python's `str.lower()`.
+pub fn lower(s: &str) -> String {
+    s.to_lowercase()
+}
+
+/// `Path.read_text(encoding="utf-8")`: universal newlines (`\r\n` and `\r` read as `\n`).
+pub fn read_text(p: &std::path::Path) -> std::io::Result<String> {
+    let t = std::fs::read_to_string(p)?;
+    Ok(if t.contains('\r') { t.replace("\r\n", "\n").replace('\r', "\n") } else { t })
+}
+
 // ---------------------------------------------------------------- strings
 /// Python's `repr(str)`.
 pub fn repr_s(s: &str) -> String {

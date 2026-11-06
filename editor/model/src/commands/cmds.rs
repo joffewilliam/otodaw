@@ -1,0 +1,2627 @@
+//! Every command of commands.py: same syntax, output text and errors.
+
+use super::*;
+use crate::fx;
+use crate::py::PyVal;
+use crate::sidefiles::OptionDef;
+use crate::song::{name_ok, Clip, FxRef, Num, Section, SongInfo, Track, SIDECHAIN_DEFAULTS};
+use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
+use indexmap::IndexMap;
+
+type Fn = fn(&mut Session, &[String]) -> CR<Vec<String>>;
+
+/// One command: its name, usage lines, examples and help text.
+pub struct Cmd {
+    pub name: &'static str,
+    pub usage: &'static [&'static str],
+    pub examples: &'static [&'static str],
+    pub about: &'static str,
+    /// Changes the song (runs on a copy; saved with an undo snapshot when it changed).
+    pub mutates: bool,
+    /// Writes files beside the song (undo, notes, offers): takes the lock too.
+    pub writes: bool,
+    pub f: Fn,
+}
+
+pub static ALIASES: &[(&str, &str)] = &[
+    ("tracks", "track"),
+    ("clips", "clip"),
+    ("samples", "sample"),
+    ("sections", "section"),
+    ("auto", "automate"),
+    ("automation", "automate"),
+    ("?", "help"),
+    ("ls", "show"),
+    ("grid", "show"),
+    ("play", "audition"),
+    ("sc", "sidechain"),
+    ("pat", "pattern"),
+];
+
+pub fn lookup(word: &str) -> Option<&'static Cmd> {
+    let w = py::lower(word);
+    let name = ALIASES.iter().find(|(a, _)| *a == w).map(|(_, n)| *n).unwrap_or(w.as_str());
+    COMMANDS.iter().find(|c| c.name == name)
+}
+
+fn st(x: &str) -> String {
+    x.to_string()
+}
+
+fn pl(n: usize) -> &'static str {
+    if n != 1 {
+        "s"
+    } else {
+        ""
+    }
+}
+
+fn fl_has(a: &Args, f: &str) -> bool {
+    a.fl.contains(f)
+}
+
+fn base_of(name: &str) -> &str {
+    name.split('.').next().unwrap()
+}
+
+fn last_part(from: &str) -> &str {
+    from.rsplit('/').next().unwrap()
+}
+
+// ---------------------------------------------------------------- song and sections
+fn c_new(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let x = split_args(a, &["force"], Some(&["key", "bpm", "bars", "genre"]))?;
+    if let Some(p) = x.pos.first() {
+        return bad(format!("unexpected '{p}'"));
+    }
+    if s.path.exists() && !fl_has(&x, "force") {
+        return bad(format!("{} already exists; add force to start over (undo brings it back)", crate::song::file_name(&s.path)));
+    }
+    let genre = x.kv.get("genre").cloned().unwrap_or_else(|| "riddim".into());
+    let gfile = s.env.genres().join(format!("{genre}.toml"));
+    if !gfile.exists() {
+        let names: Vec<String> = std::fs::read_dir(s.env.genres())
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().map(|e| e == "toml").unwrap_or(false))
+                    .map(|p| p.file_stem().unwrap().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        return bad(format!("no genre file {genre}; genres: {}", names.join(", ")));
+    }
+    let Some(key) = x.kv.get("key").cloned() else {
+        return bad("new needs the song key, like key=\"F minor\" (quotes keep the space)");
+    };
+    let bpm = if let Some(b) = x.kv.get("bpm") {
+        num(b, "bpm", &["bpm"], Some(40.0), Some(300.0))?
+    } else {
+        let text = py::read_text(&gfile).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let g: toml::Table = text.parse().map_err(|e: toml::de::Error| CmdError::Bad(e.to_string()))?;
+        match g.get("tempo").and_then(|t| t.get("bpm")).and_then(|b| b.get("common")) {
+            Some(toml::Value::Integer(i)) => *i as f64,
+            Some(toml::Value::Float(f)) => *f,
+            Some(_) => return Err(CmdError::Internal("TypeError: float() argument must be a string or a real number (at commands.py:652)".into())),
+            None => 120.0,
+        }
+    };
+    let bars_txt = x.kv.get("bars").cloned().unwrap_or_else(|| "8".into());
+    let bars = num(&bars_txt, "bars", &[], Some(1.0), Some(2000.0))? as i64;
+    let info = SongInfo { name: s.name.clone(), genre: genre.clone(), bpm: Num::f(bpm), key: key.clone(), bars, sections: vec![] };
+    let song = Song::new(info, Some(s.path.clone()));
+    song.validate()?;
+    let line = format!("new song {}: {genre}, {} BPM, {key}, {bars} bars ({} s) -> {}", s.name, py::g(bpm), py::f(bars as f64 * song.bar_s(), 1), s.path.display());
+    s.song = Some(song);
+    Ok(vec![line])
+}
+
+fn c_song(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &[], Some(&["bpm", "key", "bars", "genre", "name"]))?;
+    if let Some(p) = x.pos.first() {
+        return bad(format!("unexpected '{p}'; use key=value"));
+    }
+    let bpm = match x.kv.get("bpm") {
+        Some(b) => Some(Num::f(num(b, "bpm", &["bpm"], None, None)?)),
+        None => None,
+    };
+    let bars = match x.kv.get("bars") {
+        Some(b) => Some(num(b, "bars", &[], None, None)? as i64),
+        None => None,
+    };
+    let (key, genre, name) = (x.kv.get("key").cloned(), x.kv.get("genre").cloned(), x.kv.get("name").cloned());
+    if bpm.is_some() || bars.is_some() || key.is_some() || genre.is_some() || name.is_some() {
+        song.set_song(name, genre, bpm, key, bars)?;
+    }
+    let i = &song.info;
+    Ok(vec![format!(
+        "song {}: {}, {} BPM, {}, {} bars ({} s), {} tracks, {} samples, {} clips",
+        i.name,
+        i.genre,
+        py::g(i.bpm.v),
+        i.key,
+        i.bars,
+        py::f(i.bars as f64 * song.bar_s(), 1),
+        song.tracks.len(),
+        song.samples.len(),
+        song.clips.len()
+    )])
+}
+
+fn sections_line(song: &Song) -> Vec<String> {
+    if song.info.sections.is_empty() {
+        return vec![st("no sections yet")];
+    }
+    vec![format!(
+        "sections: {}",
+        song.info.sections.iter().map(|x| format!("{} {}-{}", x.name, x.bars[0], x.bars[1])).collect::<Vec<_>>().join(", ")
+    )]
+}
+
+fn c_section(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.first().map(|x| x == "remove").unwrap_or(false) {
+        for n in &a[1..] {
+            song.remove_section(n)?;
+        }
+        let mut out = vec![format!("removed section {}", a[1..].join(", "))];
+        out.extend(sections_line(song));
+        return Ok(out);
+    }
+    if a.len() % 2 == 1 {
+        return bad("give pairs of <name> <bars>, like: section intro 1-8 drop 9-24");
+    }
+    let r2 = rx!(r"\A(\d+)-(\d+)\z");
+    let r1 = rx!(r"\A(\d+)\z");
+    for pair in a.chunks(2) {
+        let (n, b) = (&pair[0], &pair[1]);
+        let bars = if let Some(m) = r2.captures(b) {
+            [m[1].parse::<i64>().unwrap_or(i64::MAX), m[2].parse::<i64>().unwrap_or(i64::MAX)]
+        } else if let Some(m) = r1.captures(b) {
+            let v = m[1].parse::<i64>().unwrap_or(i64::MAX);
+            [v, v]
+        } else {
+            return bad(format!("section {n}: bars '{b}' should be like 9-16"));
+        };
+        song.set_section(n, bars)?;
+    }
+    Ok(sections_line(song))
+}
+
+// ---------------------------------------------------------------- library
+fn empty_val(v: &PyVal) -> bool {
+    matches!(v, PyVal::None) || matches!(v, PyVal::List(l) if l.is_empty()) || matches!(v, PyVal::Str(x) if x.is_empty())
+}
+
+fn c_find(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.is_empty() {
+        return bad("say what to look for, like: find 808");
+    }
+    let be = s.backends.clone();
+    let mut be = be.borrow_mut();
+    let lib = &mut be.library;
+    let mut kw = lib.parse_query(a)?;
+    let mut note = String::new();
+    let song_key = s.song.as_ref().map(|x| x.info.key.clone());
+    if !kw.get("key").map(|v| v.truthy()).unwrap_or(false) {
+        if let Some(k) = &song_key {
+            kw.insert("key".into(), PyVal::Str(k.clone()));
+            note = format!(" (in {k}; key=any for every key)");
+        }
+    }
+    if matches!(kw.get("key"), Some(PyVal::Str(k)) if ["any", "none", "all"].contains(&k.as_str())) {
+        kw.insert("key".into(), PyVal::None);
+    }
+    if !kw.contains_key("limit") {
+        kw.insert("limit".into(), PyVal::Int(10));
+    }
+    kw.retain(|_, v| !empty_val(v));
+    let mut rows = lib.find(&kw)?;
+    if rows.is_empty() && !note.is_empty() {
+        kw.shift_remove("key");
+        rows = lib.find(&kw)?;
+        note = format!(" (none in {}; these are in other keys: tune or pitch them)", song_key.unwrap());
+    }
+    if rows.is_empty() {
+        return Ok(vec![format!("no match{note}; try fewer words")]);
+    }
+    let show_tune = kw.get("key").map(|v| v.truthy()).unwrap_or(false);
+    let table = lib.table(&rows, show_tune)?;
+    let mut out = vec![format!("{} best matches{note}:", rows.len())];
+    out.extend(table.split('\n').map(|x| x.to_string()));
+    Ok(out)
+}
+
+/// A library id, or a unique tail of one ('sparky_808_eb'). -> record or None.
+fn resolve_library_id(s: &Session, text: &str) -> CR<Option<PyVal>> {
+    let be = s.backends.clone();
+    let mut be = be.borrow_mut();
+    let lib = &mut be.library;
+    if let Some(r) = lib.get(text)? {
+        if r.truthy() {
+            return Ok(Some(r));
+        }
+    }
+    let ids = lib.ids()?;
+    let low = py::lower(text);
+    let mut hits: Vec<&String> = ids.iter().filter(|i| py::lower(i).ends_with(&format!("/{low}"))).collect();
+    if hits.is_empty() {
+        hits = ids.iter().filter(|i| py::lower(i).contains(&low)).collect();
+    }
+    if hits.len() == 1 {
+        return Ok(lib.get(hits[0])?);
+    }
+    if hits.len() > 1 {
+        return bad(format!(
+            "'{text}' matches {} library samples ({}{}); give more of the id",
+            hits.len(),
+            hits.iter().take(4).map(|h| h.as_str()).collect::<Vec<_>>().join(", "),
+            if hits.len() > 4 { ", ..." } else { "" }
+        ));
+    }
+    Ok(None)
+}
+
+/// `rec[k]` (KeyError when missing).
+fn rget<'a>(rec: &'a PyVal, k: &str) -> CR<&'a PyVal> {
+    rec.get(k).ok_or_else(|| CmdError::Bad(k.to_string()))
+}
+
+/// `f"{v:.{n}f}"` of a record value.
+fn rf(v: &PyVal, n: usize, line: u32) -> CR<String> {
+    match v {
+        PyVal::Int(i) => Ok(py::f(*i as f64, n)),
+        PyVal::Float(x) => Ok(py::f(*x, n)),
+        PyVal::Bool(b) => Ok(py::f(*b as i64 as f64, n)),
+        PyVal::None => Err(CmdError::Internal(format!("TypeError: unsupported format string passed to NoneType.__format__ (at commands.py:{line})"))),
+        PyVal::Str(_) => bad("Unknown format code 'f' for object of type 'str'"),
+        PyVal::List(_) => Err(CmdError::Internal(format!("TypeError: unsupported format string passed to list.__format__ (at commands.py:{line})"))),
+        PyVal::Dict(_) => Err(CmdError::Internal(format!("TypeError: unsupported format string passed to dict.__format__ (at commands.py:{line})"))),
+    }
+}
+
+fn or_dash(v: Option<&PyVal>) -> String {
+    match v {
+        Some(x) if x.truthy() => x.str(),
+        _ => "-".into(),
+    }
+}
+
+fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.is_empty() {
+        return bad("name a song sample or a library id");
+    }
+    let name = &a[0];
+    if s.song.as_ref().map(|x| x.samples.contains_key(base_of(name))).unwrap_or(false) {
+        let info = sample_info(s, name)?;
+        let out_dir = s.env.reports().join(&s.name).join("audition");
+        std::fs::create_dir_all(&out_dir).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let f = out_dir.join(format!("{}.wav", name.replace('.', "_")));
+        let be = s.backends.clone();
+        be.borrow_mut().samples.write_wav(s.song.as_ref().unwrap(), name, &f)?;
+        return Ok(vec![info, format!("wrote {}", f.display())]);
+    }
+    let Some(rec) = resolve_library_id(s, name)? else {
+        let have = match &s.song {
+            Some(x) => {
+                let mut v: Vec<&String> = x.samples.keys().collect();
+                v.sort();
+                v.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")
+            }
+            None => "none".into(),
+        };
+        return bad(format!("'{name}' is not a song sample ({have}) or a library id (find lists ids)"));
+    };
+    let mut tune = String::new();
+    if let Some(song) = &s.song {
+        if rec.get("root_midi").map(|v| !matches!(v, PyVal::None)).unwrap_or(false) && rget(&rec, "kind")?.str() == "one_shot" {
+            let rm = rec.get("root_midi").unwrap().as_num().ok_or_else(|| CmdError::Bad("could not convert string to float".into()))?;
+            let kn = key_note(Some(rm), &song.info.key)?;
+            tune = if kn.is_empty() { format!("; in {}", song.info.key) } else { format!("; {kn}") };
+        }
+    }
+    let loud = rec.get("loudness").cloned().unwrap_or(PyVal::Float(f64::NAN));
+    let line1 = format!(
+        "{}: {} ({}), {} {}, {} s, peak {} dBFS, loudness {} LUFS",
+        rget(&rec, "id")?.str(),
+        rget(&rec, "name")?.str(),
+        rget(&rec, "pack")?.str(),
+        rget(&rec, "kind")?.str(),
+        rget(&rec, "type")?.str(),
+        rf(rget(&rec, "length_s")?, 2, 778)?,
+        rf(rget(&rec, "peak_db")?, 1, 778)?,
+        rf(&loud, 1, 778)?
+    );
+    let centroid = match rec.get("centroid_hz") {
+        Some(v) if v.truthy() => v.clone(),
+        _ => PyVal::Int(0),
+    };
+    let tags = match rget(&rec, "tags")? {
+        PyVal::List(l) => l.iter().map(|t| t.str()).collect::<Vec<_>>().join(" "),
+        PyVal::Str(t) => t.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" "),
+        o => o.str(),
+    };
+    let line2 = format!(
+        "key {}, root {}, bpm {}, brightness {} Hz, {}, tags {}{}",
+        or_dash(rec.get("key")),
+        or_dash(rec.get("root_note")),
+        or_dash(rec.get("bpm")),
+        rf(&centroid, 0, 780)?,
+        rec.get("stereo").map(|v| v.str()).unwrap_or_default(),
+        tags,
+        tune
+    );
+    let mut out = vec![line1, line2];
+    if let Some(u) = rec.get("use") {
+        if u.truthy() {
+            out.push(format!("use: {}", u.str()));
+        }
+    }
+    Ok(out)
+}
+
+/// Build a song sample (or slice) and describe it in one line.
+pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
+    let song = s.need()?;
+    let be = s.backends.clone();
+    let mut be = be.borrow_mut();
+    let smp = be.samples.build(song, name)?;
+    let took = smp.build_s;
+    let base = base_of(name);
+    let sr = smp.sr as f64;
+    let secs = smp.frames as f64 / sr;
+    let pk = smp.peak_db;
+    let mut parts = vec![format!("{} s ({} beats)", py::f(secs, 2), py::f(secs / song.beat_s(), 2))];
+    if !name.contains('.') && !smp.slices.is_empty() {
+        let lens: Vec<f64> = smp.slices.iter().map(|(a, b)| (*b as f64 - *a as f64) / sr / song.beat_s()).collect();
+        let mx = lens.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let mn = lens.iter().cloned().fold(f64::INFINITY, f64::min);
+        let same = mx - mn < 0.02;
+        parts.push(format!(
+            "{} slices (0-{}){}",
+            smp.slices.len(),
+            smp.slices.len() - 1,
+            if same { format!(" of {} beats", py::fmt_g_prec(lens[0], 2, false)) } else { String::new() }
+        ));
+    }
+    let drum = looks_drum(&[name, last_part(&song.sample(base)?.from)]);
+    if secs > 4.0 {
+        let k = be.samples.chroma_key(song, name)?;
+        match k.pc {
+            Some(pc) if k.corr >= 0.6 => {
+                let fits = if drum {
+                    String::new()
+                } else {
+                    format!(" ({} {})", if key_fits(pc, &k.mode, &song.info.key)? { "in" } else { "not" }, song.info.key)
+                };
+                parts.push(format!("key reads {} {}{}", NOTE_NAMES[pc.rem_euclid(12) as usize], k.mode, fits));
+            }
+            _ => parts.push(st("no clear key")),
+        }
+    } else {
+        let root = if secs >= 0.09 { be.samples.root_midi(song, name)? } else { None };
+        match root {
+            Some(r) => {
+                let kn = key_note(Some(r), &song.info.key)?;
+                parts.push(format!("root {}{}", note_name(Some(r), true), if !kn.is_empty() && !drum { format!(" ({kn})") } else { String::new() }));
+            }
+            None => parts.push(st("no clear pitch")),
+        }
+    }
+    parts.push(format!("peak {} dBFS", py::pf(pk, 1)));
+    if pk > 0.05 {
+        parts.push(st("over 0 dBFS: add normalize or lower the clip gain"));
+    }
+    if took > 2.0 {
+        parts.push(format!("built in {} s", py::f(took, 1)));
+    }
+    Ok(format!("{name}: {}", parts.join(", ")))
+}
+
+/// ['tune', 'D#1', 'trim', '0', '1.8s,', 'fade', 'out', '40ms'] -> ['tune D#1', 'trim 0 1.8s', 'fade out 40ms'].
+/// A new edit starts at an edit name or after a comma.
+pub fn split_edits(tokens: &[String]) -> Vec<String> {
+    let mut edits: Vec<String> = vec![];
+    let mut cur: Vec<String> = vec![];
+    for t in tokens {
+        if t == "," {
+            if !cur.is_empty() {
+                edits.push(cur.join(" "));
+                cur.clear();
+            }
+            continue;
+        }
+        let end = t.ends_with(',') && !t.contains('=');
+        let t = if end { t.trim_end_matches(',').to_string() } else { t.clone() };
+        if crate::edit::is_op(&t) && !cur.is_empty() {
+            edits.push(cur.join(" "));
+            cur.clear();
+        }
+        cur.push(t);
+        if end {
+            edits.push(cur.join(" "));
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        edits.push(cur.join(" "));
+    }
+    edits
+}
+
+fn resolve_from(s: &Session, text: &str) -> CR<String> {
+    if text == "resample" {
+        return Ok(text.into());
+    }
+    let p = paths::pyp(text);
+    let cands: Vec<PathBuf> = if p.is_absolute() {
+        vec![p.clone()]
+    } else {
+        vec![std::env::current_dir().unwrap_or_default().join(&p), s.env.repo.join(&p), s.env.music().join(&p)]
+    };
+    for c in cands {
+        if c.is_file() {
+            return Ok(paths::posix(&paths::resolve(&c)));
+        }
+    }
+    if let Some(rec) = resolve_library_id(s, text)? {
+        return Ok(rget(&rec, "id")?.str());
+    }
+    bad(format!("'{text}' is not a file or a library id (find lists ids; quote paths with spaces)"))
+}
+
+fn sample_line(n: &str, from: &str, edits: &[String]) -> String {
+    format!("{n}: {}{}", last_part(from), if edits.is_empty() { String::new() } else { format!(" | {}", edits.join(", ")) })
+}
+
+fn c_sample(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    if a.is_empty() {
+        if song.samples.is_empty() {
+            return Ok(vec![st("no samples yet (find, then sample <name> <id>)")]);
+        }
+        return Ok(song.samples.iter().map(|(n, sd)| sample_line(n, &sd.from, &sd.edits)).collect());
+    }
+    if a[0] == "remove" {
+        let song = s.need_mut()?;
+        for n in &a[1..] {
+            song.remove_sample(n)?;
+        }
+        return Ok(vec![format!("removed sample {}", a[1..].join(", "))]);
+    }
+    let name = a[0].clone();
+    if a.len() == 1 {
+        song.sample(&name)?;
+        return Ok(vec![sample_info(s, &name)?]);
+    }
+    if a[1] == "+" || a[1] == "add" {
+        let sd = song.sample(&name)?.clone();
+        let mut e = sd.edits.clone();
+        e.extend(split_edits(&a[2..]));
+        s.need_mut()?.set_sample(&name, &sd.from, e)?;
+    } else if a[1] == "edits" {
+        let sd = song.sample(&name)?.clone();
+        s.need_mut()?.set_sample(&name, &sd.from, split_edits(&a[2..]))?;
+    } else {
+        let src = a[1].clone();
+        if song.samples.contains_key(&src) && src != name {
+            let other = song.samples[&src].clone();
+            let mut e = other.edits.clone();
+            e.extend(split_edits(&a[2..]));
+            s.need_mut()?.set_sample(&name, &other.from, e)?;
+        } else if src == "resample" && a.get(2).map(|x| x.as_str()) != Some("resample") {
+            let mut t = vec![st("resample")];
+            t.extend(a[2..].iter().cloned());
+            s.need_mut()?.set_sample(&name, "resample", split_edits(&t))?;
+        } else {
+            let from = resolve_from(s, &src)?;
+            s.need_mut()?.set_sample(&name, &from, split_edits(&a[2..]))?;
+        }
+    }
+    let sd = s.need()?.sample(&name)?.clone();
+    let head = format!("sample {name} = {}{}", last_part(&sd.from), if sd.edits.is_empty() { String::new() } else { format!(" | {}", sd.edits.join(", ")) });
+    Ok(vec![head, sample_info(s, &name)?])
+}
+
+fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    if a.is_empty() {
+        let f = s.env.music().join("framework").join("recipes").join(format!("{}.toml", song.info.genre));
+        if !f.exists() {
+            return Ok(vec![format!("no Surge recipes for {}", song.info.genre)]);
+        }
+        let text = py::read_text(&f).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let rec: toml::Table = text.parse().map_err(|e: toml::de::Error| CmdError::Bad(e.to_string()))?;
+        let mut out = vec![];
+        for (part, v) in &rec {
+            if let toml::Value::Table(t) = v {
+                let mut ks: Vec<&String> = t.keys().collect();
+                ks.sort();
+                out.push(format!("{part}: {}", ks.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")));
+            }
+        }
+        return Ok(out);
+    }
+    if a.len() < 2 {
+        return bad("give a name and a part, like: synth growl1 growl");
+    }
+    let (name, part) = (a[0].clone(), a[1].clone());
+    let rest = &a[2..];
+    let k = rest.iter().position(|t| crate::edit::is_op(t)).unwrap_or(rest.len());
+    let x = split_args(&rest[..k], &[], Some(&["recipe", "note", "beats", "seed"]))?;
+    let mut spec = vec![st("resample"), st("synth"), part];
+    for (key, v) in &x.kv {
+        spec.push(format!("{key}={v}"));
+    }
+    if !x.pos.is_empty() {
+        spec.push(format!("words={}", x.pos.join(",")));
+    }
+    let mut edits = vec![spec.join(" ")];
+    edits.extend(split_edits(&rest[k..]));
+    s.need_mut()?.set_sample(&name, "resample", edits)?;
+    let t0 = std::time::Instant::now();
+    let line = sample_info(s, &name)?;
+    Ok(vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line])
+}
+
+// ---------------------------------------------------------------- tracks
+enum TV {
+    F(f64),
+    S(String),
+    B(bool),
+}
+
+fn track_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap<&'static str, TV>> {
+    let mut kw: IndexMap<&'static str, TV> = IndexMap::new();
+    for (k, v) in kv {
+        match k.as_str() {
+            "vol" | "volume" | "volume_db" | "db" => {
+                kw.insert("volume_db", TV::F(num(v, "volume", &["db"], Some(-120.0), Some(12.0))?));
+            }
+            "pan" => {
+                kw.insert("pan", TV::F(num(v, "pan", &[], Some(-1.0), Some(1.0))?));
+            }
+            "group" => {
+                kw.insert("group", TV::S(if ["", "none", "master"].contains(&v.as_str()) { String::new() } else { v.clone() }));
+            }
+            _ => return bad(format!("unknown track option '{k}='; use vol=, pan=, group=, mute or unmute")),
+        }
+    }
+    if fl.contains("mute") {
+        kw.insert("mute", TV::B(true));
+    }
+    if fl.contains("unmute") {
+        kw.insert("mute", TV::B(false));
+    }
+    Ok(kw)
+}
+
+fn apply_track(t: &mut Track, kw: &IndexMap<&'static str, TV>) {
+    for (k, v) in kw {
+        match (*k, v) {
+            ("volume_db", TV::F(x)) => t.volume_db = Num::f(*x),
+            ("pan", TV::F(x)) => t.pan = Num::f(*x),
+            ("group", TV::S(x)) => t.group = x.clone(),
+            ("mute", TV::B(x)) => t.mute = *x,
+            _ => {}
+        }
+    }
+}
+
+fn track_line(song: &Song, t: &Track) -> String {
+    let mut bits: Vec<String> = vec![if t.kind != "track" { t.kind.clone() } else { String::new() }];
+    bits.push(format!("vol {} dB", py::pg(t.volume_db.v)));
+    if t.pan.v != 0.0 {
+        bits.push(format!("pan {}", py::pg(t.pan.v)));
+    }
+    if t.mute {
+        bits.push(st("muted"));
+    }
+    bits.push(format!("-> {}", if t.group.is_empty() { "master" } else { &t.group }));
+    if !t.sends.is_empty() {
+        bits.push(format!("sends {}", t.sends.iter().map(|(r, d)| format!("{r} {} dB", py::pg(d.v))).collect::<Vec<_>>().join(", ")));
+    }
+    if !t.sidechain.is_empty() {
+        let depth = t.sidechain.get("depth_db").and_then(|v| v.as_num()).unwrap_or(6.0);
+        bits.push(format!("ducked by {} {} dB", t.sc_from().unwrap_or_default(), py::g(depth)));
+    }
+    if !t.fx.is_empty() {
+        bits.push(format!("fx: {}", t.fx.join(" | ")));
+    }
+    let n = song.clips_on(&t.name).len();
+    if t.kind == "track" {
+        bits.push(format!("{n} clip{}", pl(n)));
+    }
+    format!("{}: {}", t.name, bits.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(", "))
+}
+
+fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.is_empty() {
+        let v: Vec<String> = song.tracks.iter().map(|t| track_line(song, t)).collect();
+        return Ok(if v.is_empty() { vec![st("no tracks yet")] } else { v });
+    }
+    let mut a: Vec<String> = a.to_vec();
+    let mut sub = a[0].clone();
+    if !["add", "set", "remove", "rename"].contains(&sub.as_str()) {
+        if song.has_track(&sub) {
+            if a.len() == 1 {
+                return Ok(vec![track_line(song, song.track(&sub)?)]);
+            }
+            sub = st("set");
+            a.insert(0, st("set"));
+        } else {
+            return bad(format!("no track '{sub}'; add it with: track add {sub}"));
+        }
+    }
+    if a.len() < 2 {
+        return bad(format!("track {sub} needs a track name"));
+    }
+    let name = a[1].clone();
+    match sub.as_str() {
+        "add" => {
+            let x = split_args(&a[2..], &["mute", "unmute"], None)?;
+            if let Some(p) = x.pos.first() {
+                return bad(format!("unexpected '{p}'"));
+            }
+            let kw = track_kw(&x.kv, &x.fl)?;
+            let mut t = Track::new(&name);
+            apply_track(&mut t, &kw);
+            song.add_track(t)?;
+            Ok(vec![format!("added {}", track_line(song, song.track(&name)?))])
+        }
+        "set" => {
+            let x = split_args(&a[2..], &["mute", "unmute"], None)?;
+            if let Some(p) = x.pos.first() {
+                return bad(format!("unexpected '{p}'"));
+            }
+            let kw = track_kw(&x.kv, &x.fl)?;
+            if kw.is_empty() {
+                return bad("nothing to set; use vol=, pan=, group=, mute or unmute");
+            }
+            song.set_track(&name, |t| apply_track(t, &kw))?;
+            Ok(vec![track_line(song, song.track(&name)?)])
+        }
+        "remove" => {
+            let n = song.clips_on(&name).len();
+            song.remove_track(&name, a[2..].iter().any(|x| x == "clips"))?;
+            Ok(vec![format!("removed track {name}{}", if n > 0 { format!(" and its {n} clips") } else { String::new() })])
+        }
+        _ => {
+            if a.len() < 3 {
+                return bad("track rename <old> <new>");
+            }
+            song.rename_track(&name, &a[2])?;
+            Ok(vec![format!("renamed track {name} to {}", a[2])])
+        }
+    }
+}
+
+fn c_group(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.is_empty() {
+        return bad("name the group, like: group drums kick clap");
+    }
+    let name = a[0].clone();
+    if a.len() > 1 && a[1] == "remove" {
+        for t in &a[2..] {
+            if song.track(t)?.group != name {
+                return bad(format!("{t} is not in group {name}"));
+            }
+            song.set_track(t, |x| x.group = String::new())?;
+        }
+        return Ok(vec![format!("{} now feed the master", a[2..].join(", "))]);
+    }
+    let x = split_args(&a[1..], &["mute", "unmute"], None)?;
+    let mut made = false;
+    if !song.has_track(&name) {
+        let kw = track_kw(&x.kv, &x.fl)?;
+        let mut t = Track::new(&name);
+        t.kind = st("group");
+        apply_track(&mut t, &kw);
+        song.add_track(t)?;
+        made = true;
+    } else {
+        let kind = song.track(&name)?.kind.clone();
+        if kind != "group" {
+            return bad(format!("'{name}' is a {kind} track, not a group"));
+        }
+        if !x.kv.is_empty() || !x.fl.is_empty() {
+            let kw = track_kw(&x.kv, &x.fl)?;
+            song.set_track(&name, |t| apply_track(t, &kw))?;
+        }
+    }
+    for t in &x.pos {
+        let n = name.clone();
+        song.set_track(t, move |x| x.group = n)?;
+    }
+    let kids: Vec<&str> = song.children(&name).iter().map(|t| t.name.as_str()).collect();
+    let g = song.track(&name)?;
+    Ok(vec![format!(
+        "{}group {name}: {} -> {}, vol {} dB",
+        if made { "made " } else { "" },
+        if kids.is_empty() { "no tracks yet".to_string() } else { kids.join(", ") },
+        if g.group.is_empty() { "master" } else { &g.group },
+        py::pg(g.volume_db.v)
+    )])
+}
+
+fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.is_empty() {
+        return bad("name the return, like: return verb reverb size=60% wet=100%");
+    }
+    let name = a[0].clone();
+    let vol: Vec<&String> = a[1..].iter().filter(|x| py::lower(x).starts_with("vol=")).collect();
+    let spec = a[1..].iter().filter(|x| !vol.contains(x)).cloned().collect::<Vec<_>>().join(" ");
+    let mut kvm: IndexMap<String, String> = IndexMap::new();
+    for v in &vol {
+        let (k, val) = v.split_once('=').unwrap();
+        kvm.insert(k.to_string(), val.to_string());
+    }
+    let kw = track_kw(&kvm, &BTreeSet::new())?;
+    let mut fxl: Vec<String> = vec![];
+    if !spec.is_empty() {
+        fx::parse(&spec)?;
+        fxl = vec![spec];
+    }
+    if song.has_track(&name) {
+        let t = song.track(&name)?;
+        if t.kind != "return" {
+            return bad(format!("'{name}' is a {} track, not a return", t.kind));
+        }
+        let mut chain = t.fx.clone();
+        let add = !fxl.is_empty();
+        chain.extend(fxl);
+        song.set_track(&name, |t| {
+            apply_track(t, &kw);
+            if add {
+                t.fx = chain;
+            }
+        })?;
+    } else {
+        let mut t = Track::new(&name);
+        t.kind = st("return");
+        t.fx = fxl;
+        apply_track(&mut t, &kw);
+        song.add_track(t)?;
+    }
+    Ok(vec![track_line(song, song.track(&name)?)])
+}
+
+fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.len() != 3 {
+        return bad("send <track> <return> <dB or off>");
+    }
+    let mut sends = song.track(&a[0])?.sends.clone();
+    if a[2] == "off" {
+        if !sends.contains_key(&a[1]) {
+            return bad(format!("{} has no send to {}", a[0], a[1]));
+        }
+        sends.shift_remove(&a[1]);
+    } else {
+        sends.insert(a[1].clone(), Num::f(num(&a[2], "send level", &["db"], Some(-120.0), Some(6.0))?));
+    }
+    song.set_track(&a[0], |t| t.sends = sends)?;
+    Ok(vec![track_line(song, song.track(&a[0])?)])
+}
+
+fn c_sidechain(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let mut x = split_args(a, &["off"], Some(&["depth", "release", "attack", "from"]))?;
+    if x.fl.contains("off") {
+        for t in &x.pos {
+            song.set_track(t, |t| t.sidechain = IndexMap::new())?;
+        }
+        return Ok(vec![format!("sidechain off on {}", x.pos.join(", "))]);
+    }
+    if let Some(i) = x.pos.iter().position(|p| p == "from") {
+        if i + 1 >= x.pos.len() {
+            return bad("from needs the key track");
+        }
+        x.kv.insert(st("from"), x.pos[i + 1].clone());
+        x.pos.drain(i..i + 2);
+    }
+    let Some(from) = x.kv.get("from").cloned() else { return bad("say which track ducks them: ... from kick") };
+    if x.pos.is_empty() {
+        return bad("name the tracks to duck");
+    }
+    let mut sc: IndexMap<String, PyVal> = IndexMap::new();
+    sc.insert(st("from"), PyVal::Str(from.clone()));
+    if let Some(v) = x.kv.get("depth") {
+        sc.insert(st("depth_db"), PyVal::Float(num_db(v, "depth")?));
+    }
+    if let Some(v) = x.kv.get("release") {
+        sc.insert(st("release_ms"), PyVal::Float(num(v, "release", &["ms", "s"], None, None)?));
+    }
+    if let Some(v) = x.kv.get("attack") {
+        sc.insert(st("attack_ms"), PyVal::Float(num(v, "attack", &["ms", "s"], None, None)?));
+    }
+    for t in &x.pos {
+        let c = sc.clone();
+        song.set_track(t, move |t| t.sidechain = c)?;
+    }
+    let full = |k: &str| -> f64 {
+        sc.get(k).and_then(|v| v.as_num()).unwrap_or_else(|| SIDECHAIN_DEFAULTS.iter().find(|(n, _)| *n == k).unwrap().1)
+    };
+    Ok(vec![format!(
+        "{} duck {} dB when {from} hits (attack {} ms, release {} ms)",
+        x.pos.join(", "),
+        py::g(full("depth_db")),
+        py::g(full("attack_ms")),
+        py::g(full("release_ms"))
+    )])
+}
+
+// ---------------------------------------------------------------- effects
+fn fx_lines(song: &Song, track: &str) -> CR<Vec<String>> {
+    let t = song.track(track)?;
+    if t.fx.is_empty() {
+        return Ok(vec![format!("{track}: no effects")]);
+    }
+    Ok(vec![format!("{track} fx: {}", t.fx.iter().enumerate().map(|(i, sp)| format!("{}. {sp}", i + 1)).collect::<Vec<_>>().join(" | "))])
+}
+
+fn first_word(sp: &str) -> CR<&str> {
+    py::split(sp).first().copied().ok_or_else(|| CmdError::Internal("IndexError: list index out of range (at commands.py:1157)".into()))
+}
+
+fn cmd_fx_index(chain: &[String], which: &str) -> CR<usize> {
+    if rx!(r"\A\d+\z").is_match(which) {
+        let i: i64 = which.parse().unwrap_or(i64::MAX);
+        if !(1 <= i && i <= chain.len() as i64) {
+            return bad(format!("effect {i}: the chain has {} (fx <track> lists them)", chain.len()));
+        }
+        return Ok((i - 1) as usize);
+    }
+    let mut hits = vec![];
+    for (i, sp) in chain.iter().enumerate() {
+        if first_word(sp)? == which {
+            hits.push(i);
+        }
+    }
+    if hits.len() != 1 {
+        return bad(format!(
+            "effect '{which}' is {}",
+            if hits.is_empty() { "not in the chain" } else { "in the chain more than once; use its number" }
+        ));
+    }
+    Ok(hits[0])
+}
+
+fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.first().map(|x| x == "list" || x == "help").unwrap_or(false) {
+        if a.len() > 1 {
+            let p = format!("{}:", a[1]);
+            let v: Vec<String> = fx::describe().into_iter().filter(|l| l.starts_with(&p)).collect();
+            return Ok(if v.is_empty() { vec![format!("no effect {}", a[1])] } else { v });
+        }
+        return Ok(fx::describe());
+    }
+    let song = s.need_mut()?;
+    if a.is_empty() {
+        return bad("name a track, like: fx bass_a add eq lowcut 120Hz");
+    }
+    let track = a[0].clone();
+    let chain = song.track(&track)?.fx.clone();
+    if a.len() == 1 {
+        return fx_lines(song, &track);
+    }
+    let (mut sub, mut rest) = (a[1].clone(), a[2..].to_vec());
+    if fx::is_effect(&sub) {
+        sub = st("add");
+        rest = a[1..].to_vec();
+    }
+    match sub.as_str() {
+        "add" => {
+            let mut at = None;
+            let mut keep = vec![];
+            for x in &rest {
+                if py::lower(x).starts_with("at=") {
+                    at = Some(num(&x.chars().skip(3).collect::<String>(), "at", &[], None, None)? as i64);
+                } else {
+                    keep.push(x.clone());
+                }
+            }
+            let spec = keep.join(" ");
+            fx::parse(&spec)?;
+            song.add_fx(&track, &spec, at)?;
+        }
+        "set" => {
+            if rest.len() < 2 {
+                return bad("fx <track> set <n|effect> <values>");
+            }
+            let i = cmd_fx_index(&chain, &rest[0])?;
+            let vals = &rest[1..];
+            let spec = if fx::is_effect(&vals[0]) {
+                let sp = vals.join(" ");
+                fx::parse(&sp)?;
+                sp
+            } else {
+                let mut eff = fx::parse(&chain[i])?;
+                let mut pos: Vec<&str> = eff.kind.positional.to_vec();
+                for v in vals {
+                    let (k, val) = if let Some((k, val)) = v.split_once('=') {
+                        (k.to_string(), val.to_string())
+                    } else {
+                        if pos.is_empty() {
+                            return bad(format!("'{v}': name it like param=value ({})", eff.kind.params.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")));
+                        }
+                        (pos.remove(0).to_string(), v.clone())
+                    };
+                    let p = eff.param(&k)?;
+                    let pv = fx::parse_value(&val, p)?;
+                    eff.set(&k, pv)?;
+                }
+                eff.spec()
+            };
+            let mut ch = chain.clone();
+            ch[i] = spec;
+            song.set_fx(&track, ch)?;
+        }
+        "remove" => {
+            if rest.is_empty() {
+                return bad("fx <track> remove <n|effect>");
+            }
+            let i = cmd_fx_index(&chain, &rest[0])?;
+            song.remove_fx(&track, &FxRef::N(i as i64 + 1))?;
+        }
+        "clear" => {
+            song.automation.retain(|x| !(x.track == track && x.fx.is_some()));
+            song.set_fx(&track, vec![])?;
+        }
+        _ => return bad(format!("fx {track} {sub}: use add, set, remove or clear")),
+    }
+    fx_lines(song, &track)
+}
+
+fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &["off"], Some(&["fx"]))?;
+    if x.pos.len() < 2 {
+        return bad("automate <track> <param> <bar:value> ...");
+    }
+    let track = x.pos[0].clone();
+    let mut param = py::lower(&x.pos[1]);
+    let pts = &x.pos[2..];
+    let chain = song.track(&track)?.fx.clone();
+    let mut fxsel: Option<i64> = None;
+    let mut p: Option<&'static fx::P> = None;
+    if ["volume", "vol", "volume_db"].contains(&param.as_str()) {
+        param = st("volume_db");
+    } else if param != "pan" {
+        let cand: Vec<usize> = if let Some(f) = x.kv.get("fx") {
+            vec![cmd_fx_index(&chain, f)?]
+        } else {
+            let mut c = vec![];
+            for (j, sp) in chain.iter().enumerate() {
+                if fx::parse(sp)?.kind.params.iter().any(|q| q.name == param) {
+                    c.push(j);
+                }
+            }
+            if c.is_empty() {
+                return bad(format!("no effect on {track} has '{param}'; track params: volume, pan (fx {track} lists the chain)"));
+            }
+            if c.len() > 1 {
+                return bad(format!(
+                    "effects {} on {track} both have '{param}'; add fx=<n>",
+                    c.iter().map(|j| (j + 1).to_string()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            c
+        };
+        fxsel = Some(cand[0] as i64 + 1);
+        p = Some(fx::parse(&chain[cand[0]])?.param(&param)?);
+    }
+    if x.fl.contains("off") {
+        song.remove_automation(&track, &param, fxsel.map(FxRef::N))?;
+        return Ok(vec![format!("removed {track} {param} automation")]);
+    }
+    if pts.is_empty() {
+        return bad("give points like 9:-10 (bar 9, value -10)");
+    }
+    let r = rx!(r"\A(\d+(?:\.\d+)?)[:@](.+)\z");
+    let mut points: Vec<[f64; 2]> = vec![];
+    for t in pts {
+        let Some(m) = r.captures(t) else { return bad(format!("point '{t}': write bar:value, like 9:-10 or 8.5:2kHz")) };
+        let bar = py::parse_float(&m[1]).unwrap_or(0.0);
+        let v = &m[2];
+        let val = match p {
+            None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None)?,
+            Some(pp) => match fx::parse_value(v, pp)? {
+                fx::Val::F(f) => f,
+                fx::Val::S(st) => return bad(format!("could not convert string to float: {}", py::repr_s(&st))),
+            },
+        };
+        points.push([bar, val]);
+    }
+    song.set_automation(&track, &param, points.iter().map(|[b, v]| [Num::f(*b), Num::f(*v)]).collect(), fxsel.map(FxRef::N))?;
+    let where_ = match fxsel {
+        Some(n) => format!(" (effect {n}: {})", first_word(&chain[(n - 1) as usize])?),
+        None => String::new(),
+    };
+    let shown = points
+        .iter()
+        .map(|[b, v]| format!("{}:{}", py::g(*b), match p { Some(pp) => fx::fmt_value(&fx::Val::F(*v), pp), None => py::g(*v) }))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(vec![format!("automated {track} {param}{where_}: {shown}")])
+}
+
+// ---------------------------------------------------------------- clips
+const CLIP_KEYS: [&str; 13] = ["beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity", "release"];
+
+#[derive(Clone)]
+enum KV {
+    F(f64),
+    I(i64),
+    B(bool),
+    S(String),
+    Bars([i64; 2]),
+}
+
+fn clip_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap<String, KV>> {
+    let mut kw: IndexMap<String, KV> = IndexMap::new();
+    for (k, v) in kv {
+        match k.as_str() {
+            "beats" | "len" => {
+                kw.insert(st("beats"), KV::F(num(v, "beats", &["b"], None, None)?));
+            }
+            "beat" => {
+                kw.insert(st("beat"), KV::F(num(v, "beat", &[], None, None)?));
+            }
+            "start" => {
+                kw.insert(st("start"), KV::F(seconds(v, "start")?));
+            }
+            "gain" => {
+                kw.insert(st("gain_db"), KV::F(num_db(v, "gain")?));
+            }
+            "fade_in" | "fade_out" => {
+                kw.insert(format!("{k}_ms"), KV::F(num(v, k, &["ms", "s"], None, None)?));
+            }
+            "notes" => {
+                kw.insert(st("notes"), KV::S(v.clone()));
+            }
+            "octave" => {
+                kw.insert(st("octave"), KV::I(num(v, "octave", &[], None, None)? as i64));
+            }
+            "glide" => {
+                kw.insert(st("glide_ms"), KV::F(num(v, "glide", &["ms", "s"], None, None)?));
+            }
+            "vel" | "velocity" => {
+                kw.insert(st("velocity"), KV::I(num(v, "velocity", &[], None, None)? as i64));
+            }
+            "release" => {
+                kw.insert(st("release_ms"), KV::F(num(v, "release", &["ms", "s"], None, None)?));
+            }
+            _ => {}
+        }
+    }
+    if fl.contains("loop") {
+        kw.insert(st("loop"), KV::B(true));
+    }
+    if fl.contains("reverse") {
+        kw.insert(st("reverse"), KV::B(true));
+    }
+    Ok(kw)
+}
+
+fn apply_clip(c: &mut Clip, kw: &IndexMap<String, KV>) {
+    for (k, v) in kw {
+        match (k.as_str(), v) {
+            ("beat", KV::F(x)) => c.beat = Num::f(*x),
+            ("beats", KV::F(x)) => c.beats = Some(Num::f(*x)),
+            ("start", KV::F(x)) => c.start = Num::f(*x),
+            ("gain_db", KV::F(x)) => c.gain_db = Num::f(*x),
+            ("fade_in_ms", KV::F(x)) => c.fade_in_ms = Num::f(*x),
+            ("fade_out_ms", KV::F(x)) => c.fade_out_ms = Num::f(*x),
+            ("notes", KV::S(x)) => c.notes = Some(x.clone()),
+            ("octave", KV::I(x)) => c.octave = *x,
+            ("glide_ms", KV::F(x)) => c.glide_ms = Num::f(*x),
+            ("velocity", KV::I(x)) => c.velocity = *x,
+            ("release_ms", KV::F(x)) => c.release_ms = Num::f(*x),
+            ("loop", KV::B(x)) => c.r#loop = *x,
+            ("reverse", KV::B(x)) => c.reverse = *x,
+            ("sample", KV::S(x)) => c.sample = x.clone(),
+            ("bars", KV::Bars(b)) => c.bars = *b,
+            _ => {}
+        }
+    }
+}
+
+/// A clip at bar `first` beat `beat` lasting `beats` -> bars [first, end bar].
+fn place(first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
+    match beats {
+        None => [first, last],
+        Some(b) => {
+            let end = first + ((beat - 1.0 + b - 1e-9) / 4.0).floor() as i64;
+            [first, end.max(if last > first { last } else { first })]
+        }
+    }
+}
+
+fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    s.need()?;
+    if a.is_empty() {
+        return bad("clip <track> <bars> <sample> ...");
+    }
+    match a[0].as_str() {
+        "move" | "copy" => return clip_move(s, &a[1..], a[0] == "copy"),
+        "set" => return clip_set(s, &a[1..]),
+        "split" => return clip_split(s, &a[1..]),
+        _ => {}
+    }
+    let song = s.need_mut()?;
+    if a[0] == "remove" {
+        if a.len() < 2 {
+            return bad("clip remove <track> [<bars>] [<sample>]");
+        }
+        let track = &a[1];
+        song.track(track)?;
+        let (first, last) = if a.len() > 2 {
+            let (f, l, _) = parse_where(&a[2], song)?;
+            (f, l)
+        } else {
+            (1, song.info.bars)
+        };
+        let smp = a.get(3);
+        let mut keep = vec![];
+        let mut gone = 0;
+        for c in song.clips.drain(..) {
+            if &c.track == track && first <= c.bars[0] && c.bars[0] <= last && smp.map(|m| &c.sample == m || base_of(&c.sample) == m).unwrap_or(true) {
+                gone += 1;
+            } else {
+                keep.push(c);
+            }
+        }
+        song.clips = keep;
+        if gone == 0 {
+            return bad(format!("no clips on {track} start in bars {first}-{last}{}", smp.map(|m| format!(" with {m}")).unwrap_or_default()));
+        }
+        song.validate()?;
+        return Ok(vec![format!("removed {gone} clip{} from {track} in bars {first}-{last}", pl(gone))]);
+    }
+    let track = a[0].clone();
+    let kind = song.track(&track)?.kind.clone();
+    if a.len() <= 2 {
+        let (first, last) = if a.len() == 2 {
+            let (f, l, _) = parse_where(&a[1], song)?;
+            (f, l)
+        } else {
+            (1, song.info.bars)
+        };
+        let rows: Vec<(usize, &Clip)> = song.clips_on(&track).into_iter().filter(|(_, c)| first <= c.bars[0] && c.bars[0] <= last).collect();
+        if rows.is_empty() {
+            return Ok(vec![format!("no clips on {track} in bars {first}-{last}")]);
+        }
+        let mut out = vec![format!("{track}: {} clips in bars {first}-{last}", rows.len())];
+        out.extend(rows.iter().map(|(i, c)| format!("  [{i}] {}", clip_text(c))));
+        return Ok(out);
+    }
+    if kind != "track" {
+        return bad(format!("'{track}' is a {kind} track; clips go on plain tracks (track add <name> group={track})"));
+    }
+    let mut x = split_args(&a[1..], &["loop", "reverse", "notes"], None)?;
+    if x.fl.contains("notes") {
+        if x.pos.len() < 3 {
+            return bad("notes needs the note text in quotes: notes \"1 . . - | 1 . 5, .\"");
+        }
+        let t = x.pos.remove(2);
+        x.kv.insert(st("notes"), t);
+    }
+    if x.pos.len() != 2 {
+        return bad(format!(
+            "clip <track> <bars> <sample> ...; options are key=value{}",
+            if x.pos.len() > 2 { format!(" (unexpected '{}')", x.pos[2]) } else { String::new() }
+        ));
+    }
+    let mut badk: Vec<&String> = x.kv.keys().filter(|k| !CLIP_KEYS.contains(&k.as_str())).collect();
+    if !badk.is_empty() {
+        badk.sort();
+        let mut ks = CLIP_KEYS.to_vec();
+        ks.sort();
+        return bad(format!("unknown clip option '{}='; options: {}, loop, reverse", badk[0], ks.join(", ")));
+    }
+    let (first, last, mut beat) = parse_where(&x.pos[0], song)?;
+    let sample = x.pos[1].clone();
+    let mut kw = clip_kw(&x.kv, &x.fl)?;
+    if let Some(KV::F(b)) = kw.shift_remove("beat") {
+        beat = b;
+    }
+    kw.insert(st("beat"), KV::F(beat));
+    let beats = match kw.get("beats") {
+        Some(KV::F(b)) => Some(*b),
+        _ => None,
+    };
+    let bars = place(first, last, beat, beats);
+    if kw.contains_key("notes") {
+        for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms"] {
+            if kw.contains_key(k) {
+                return bad(format!("{} is for audio clips, not note clips", k.split('_').next().unwrap()));
+            }
+        }
+    }
+    let mut c = Clip::new(&track, bars, &sample);
+    apply_clip(&mut c, &kw);
+    let idx = song.add_clip(c)?;
+    let line = format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]));
+    let info = sample_info(s, &sample)?;
+    let extra = info.split_once(": ").map(|x| x.1.to_string()).unwrap_or_default();
+    Ok(vec![line, format!("  {sample}: {extra}")])
+}
+
+fn clip_text(c: &Clip) -> String {
+    let where_ = format!("bar {}{}", c.bars[0], if c.beat.v != 1.0 { format!(" beat {}", py::g(c.beat.v)) } else { String::new() });
+    let ln = match c.beats {
+        Some(b) => format!("{} beats", py::g(b.v)),
+        None => format!("to the end of bar {}", c.bars[1]),
+    };
+    let mut bits = vec![format!("{where_}, {ln}, {}", c.sample)];
+    if let Some(n) = &c.notes {
+        bits.push(format!("notes \"{n}\""));
+        if c.glide_ms.v != 0.0 {
+            bits.push(format!("glide {} ms", py::g(c.glide_ms.v)));
+        }
+        if c.octave != 1 {
+            bits.push(format!("octave {}", c.octave));
+        }
+    } else {
+        if c.r#loop {
+            bits.push(st("loop"));
+        }
+        if c.start.v != 0.0 {
+            bits.push(format!("start {} s", py::g(c.start.v)));
+        }
+        if c.reverse {
+            bits.push(st("reversed"));
+        }
+    }
+    if c.gain_db.v != 0.0 {
+        bits.push(format!("gain {} dB", py::pg(c.gain_db.v)));
+    }
+    bits.join(", ")
+}
+
+// ------------------------------------------------ clip move, copy, set, split
+/// Bar and beat -> beats from the song start (bar 1 beat 1 = 0).
+fn beat_pos(bar: i64, beat: f64) -> f64 {
+    (bar - 1) as f64 * 4.0 + (beat - 1.0)
+}
+
+fn clip_start(c: &Clip) -> f64 {
+    beat_pos(c.bars[0], c.beat.v)
+}
+
+/// Clip length in beats (beats=, or to the end of its last bar).
+fn clip_len(c: &Clip) -> f64 {
+    match c.beats {
+        Some(b) => b.v,
+        None => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
+    }
+}
+
+/// Beats from the song start -> (bar, beat), rounded to a millionth of a beat.
+fn at(p: f64) -> (i64, f64) {
+    let p = py::round(p, 6);
+    let bar = (p / 4.0 + 1e-9).floor() as i64 + 1;
+    (bar, py::round(p - (bar - 1) as f64 * 4.0 + 1.0, 6))
+}
+
+fn point(text: &str, what: &str) -> CR<(i64, f64)> {
+    let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
+    let Some(m) = r.captures(py::strip(text)) else {
+        return bad(format!("{what} '{text}': write a bar (37) or bar:beat (37:2.5)"));
+    };
+    let bar: i64 = m[1].parse().unwrap_or(i64::MAX);
+    let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
+    if bar < 1 || !(1.0..5.0).contains(&beat) {
+        return bad(format!("{what} '{text}': bars start at 1 and beats run 1 to 4.99"));
+    }
+    Ok((bar, beat))
+}
+
+/// Put clip c at beat position p with the given length in beats.
+fn set_place(c: &mut Clip, p: f64, length: f64, keep_to_bar_end: bool) -> CR<()> {
+    if p < -1e-9 {
+        return bad(format!("a {} clip would start before bar 1", c.track));
+    }
+    let (bar, beat) = at(p);
+    if keep_to_bar_end && (beat - 1.0).abs() < 1e-9 && c.beats.is_none() && (length / 4.0 - (length / 4.0).round_ties_even()).abs() < 1e-9 {
+        let nb = py::round0(length / 4.0);
+        c.bars = [bar, bar + nb - 1];
+        c.beat = Num::f(1.0);
+        return Ok(());
+    }
+    c.beat = Num::f(beat);
+    c.beats = Some(Num::f(py::round(length, 6)));
+    c.bars = place(bar, bar, beat, c.beats.map(|b| b.v));
+    Ok(())
+}
+
+fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &[], Some(&["track"]))?;
+    let pos = &x.pos;
+    if pos.len() != 4 || pos[2] != "to" {
+        return bad(format!("clip {} <track> <bars> to <bar[:beat]> [track=]", if keep { "copy" } else { "move" }));
+    }
+    let (track, where_, target) = (pos[0].clone(), pos[1].clone(), pos[3].clone());
+    song.track(&track)?;
+    let (first, last, beat) = parse_where(&where_, song)?;
+    let from_beat = rx!(r"\A\d+:\d+(?:\.\d+)?(?:-\d+)?\z").is_match(py::strip(&where_));
+    let (tbar, tbeat) = point(&target, "target")?;
+    let dest = x.kv.get("track").cloned().unwrap_or_else(|| track.clone());
+    let t = song.track(&dest)?;
+    if t.kind != "track" {
+        return bad(format!("'{dest}' is a {} track; clips go on plain tracks", t.kind));
+    }
+    let origin = beat_pos(first, beat);
+    let off = beat_pos(tbar, tbeat) - origin;
+    let sel: Vec<usize> = song
+        .clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.track == track && first <= c.bars[0] && c.bars[0] <= last && (!from_beat || clip_start(c) >= origin - 1e-6))
+        .map(|(i, _)| i)
+        .collect();
+    if sel.is_empty() {
+        return bad(format!(
+            "no clips on {track} start in bars {first}-{last}{}",
+            if from_beat { format!(" from beat {}", py::g(beat)) } else { String::new() }
+        ));
+    }
+    if off.abs() < 1e-9 && dest == track {
+        return bad(format!("the clips are already at {target}{}", if keep { "; a copy there would double them" } else { "" }));
+    }
+    let whole_bars = (off / 4.0 - (off / 4.0).round_ties_even()).abs() < 1e-9;
+    let mut moved: Vec<Clip> = vec![];
+    for &i in &sel {
+        let mut c = song.clips[i].clone();
+        c.track = dest.clone();
+        if whole_bars && c.beats.is_none() {
+            let k = py::round0(off / 4.0);
+            c.bars = [c.bars[0] + k, c.bars[1] + k];
+            if c.bars[0] < 1 {
+                return bad(format!("a {track} clip would start before bar 1"));
+            }
+        } else {
+            let (st, ln) = (clip_start(&c), clip_len(&c));
+            set_place(&mut c, st + off, ln, false)?;
+        }
+        moved.push(c);
+    }
+    let same = {
+        let stay: Vec<&Clip> = song.clips.iter().enumerate().filter(|(i, _)| keep || !sel.contains(i)).map(|(_, c)| c).collect();
+        moved.iter().filter(|c| stay.contains(c)).count()
+    };
+    if keep {
+        song.clips.extend(moved.iter().cloned());
+    } else {
+        for (i, c) in sel.iter().zip(moved.iter()) {
+            song.clips[*i] = c.clone();
+        }
+    }
+    song.validate()?;
+    let n = moved.len();
+    let b0 = moved.iter().map(|c| c.bars[0]).min().unwrap();
+    let b1 = moved.iter().map(|c| c.bars[1]).max().unwrap();
+    let span = if b0 == b1 { format!("bar {b0}") } else { format!("bars {b0}-{b1}") };
+    let head = format!(
+        "{} {n} {track} clip{}{}",
+        if keep { "copied" } else { "moved" },
+        pl(n),
+        if dest != track { format!(" to {dest}") } else { String::new() }
+    );
+    let mut out = vec![format!("{head}: {} {span}", if keep { "the copies play" } else { "now" })];
+    if same > 0 {
+        out.push(format!("{same} of them land on an identical clip already there, so those play doubled; undo if that is not what you want"));
+    }
+    Ok(out)
+}
+
+fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "octave", "glide", "vel", "velocity", "release", "clip"];
+    let mut x = split_args(a, &["loop", "noloop", "reverse", "noreverse"], Some(&keys))?;
+    if x.pos.len() != 2 {
+        return bad("clip set <track> <bar[:beat]> <option>=<value> ...");
+    }
+    let track = x.pos[0].clone();
+    song.track(&track)?;
+    let (bar, beat) = point(&x.pos[1], "where")?;
+    let has_beat = x.pos[1].contains(':');
+    let mut on: Vec<usize> = song
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(_, c)| c.bars[0] == bar && (!has_beat || (c.beat.v - beat).abs() < 1e-6))
+        .map(|(i, _)| i)
+        .collect();
+    if let Some(cv) = x.kv.shift_remove("clip") {
+        let k = num(&cv, "clip", &[], None, None)? as i64;
+        let hit: Vec<usize> = on.iter().copied().filter(|i| *i as i64 == k).collect();
+        if hit.is_empty() {
+            return bad(format!("clip [{k}] is not a {track} clip that starts at {} (clip {track} {bar} lists them)", x.pos[1]));
+        }
+        on = hit;
+    }
+    if on.is_empty() {
+        let here: Vec<&Clip> = song.clips_on(&track).into_iter().filter(|(_, c)| c.bars[0] == bar).map(|(_, c)| c).collect();
+        let extra = if here.is_empty() {
+            String::new()
+        } else {
+            format!("; clips there start at beats {}", here.iter().map(|c| py::g(c.beat.v)).collect::<Vec<_>>().join(", "))
+        };
+        return bad(format!(
+            "no {track} clip starts at bar {bar}{}{extra}",
+            if has_beat { format!(" beat {}", py::g(beat)) } else { String::new() }
+        ));
+    }
+    if on.len() > 1 {
+        let rows = on.iter().map(|i| format!("[{i}] beat {} {}", py::g(song.clips[*i].beat.v), song.clips[*i].sample)).collect::<Vec<_>>().join(", ");
+        return bad(format!("{} {track} clips start there ({rows}); give bar:beat or clip=<index>", on.len()));
+    }
+    let idx = on[0];
+    let c = song.clips[idx].clone();
+    if x.kv.is_empty() && x.fl.is_empty() {
+        return bad("nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse");
+    }
+    let sample = x.kv.shift_remove("sample");
+    let fl2: BTreeSet<String> = x.fl.iter().filter(|f| *f == "loop" || *f == "reverse").cloned().collect();
+    let mut kw = clip_kw(&x.kv, &fl2)?;
+    if x.fl.contains("noloop") {
+        kw.insert(st("loop"), KV::B(false));
+    }
+    if x.fl.contains("noreverse") {
+        kw.insert(st("reverse"), KV::B(false));
+    }
+    if let Some(sm) = &sample {
+        song.sample(sm)?;
+        kw.insert(st("sample"), KV::S(sm.clone()));
+    }
+    let audio_only = ["start", "loop", "reverse", "fade_in_ms", "fade_out_ms"];
+    let note_only = ["notes", "octave", "glide_ms", "velocity", "release_ms"];
+    for k in kw.keys() {
+        if c.is_note() && audio_only.contains(&k.as_str()) {
+            return bad(format!("{} is for audio clips; this is a note clip", k.split('_').next().unwrap()));
+        }
+        if !c.is_note() && note_only.contains(&k.as_str()) {
+            return bad(format!("{} is for note clips; this is an audio clip", k.split('_').next().unwrap()));
+        }
+    }
+    if let Some(KV::F(b)) = kw.get("beats").cloned() {
+        kw.insert(st("bars"), KV::Bars(place(c.bars[0], c.bars[0], c.beat.v, Some(b))));
+    }
+    song.set_clip(idx, |c| apply_clip(c, &kw))?;
+    let lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
+    if let Some(sm) = sample {
+        if sm.contains('.') {
+            sample_info(s, &sm)?;
+        }
+    }
+    Ok(lines)
+}
+
+/// Note text -> one token per 1/12 beat (48 per bar): each written step plus '.' holds.
+fn note_steps(text: &str) -> CR<Vec<String>> {
+    let mut bars: Vec<&str> = text.split('|').collect();
+    if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
+        bars.pop();
+    }
+    let mut out = vec![];
+    for b in bars {
+        let tk = py::split(b);
+        if !TOKENS_PER_BAR.contains(&tk.len()) {
+            return bad(format!("note text bar '{}' has {} steps", py::strip(b), tk.len()));
+        }
+        let k = 48 / tk.len();
+        for t in tk {
+            out.push(t.to_string());
+            out.extend(std::iter::repeat(st(".")).take(k - 1));
+        }
+    }
+    Ok(out)
+}
+
+/// 48 steps per bar -> note text with the fewest steps per bar that keep every note in place.
+fn note_text(steps: &[String]) -> String {
+    let mut bars = vec![];
+    for chunk in steps.chunks(48) {
+        for k in TOKENS_PER_BAR {
+            let g = 48 / k;
+            if (0..48).filter(|j| j % g != 0).all(|j| chunk.get(j).map(|x| x == ".").unwrap_or(true)) {
+                bars.push(chunk.iter().step_by(g).cloned().collect::<Vec<_>>().join(" "));
+                break;
+            }
+        }
+    }
+    bars.join(" | ")
+}
+
+fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.len() != 2 {
+        return bad("clip split <track> <bar:beat>");
+    }
+    let track = a[0].clone();
+    s.need()?.track(&track)?;
+    let (bar, beat) = point(&a[1], "split point")?;
+    let p = beat_pos(bar, beat);
+    let hits: Vec<usize> = s
+        .need()?
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(_, c)| clip_start(c) < p - 1e-6 && clip_start(c) + clip_len(c) > p + 1e-6)
+        .map(|(i, _)| i)
+        .collect();
+    if hits.is_empty() {
+        return bad(format!("no {track} clip plays across bar {bar} beat {}", py::g(beat)));
+    }
+    let mut new_clips: HashMap<usize, Vec<Clip>> = HashMap::new();
+    for &i in &hits {
+        let song = s.need()?;
+        let beat_s = song.beat_s();
+        let c = song.clips[i].clone();
+        let d = p - clip_start(&c);
+        let rest = clip_len(&c) - d;
+        let mut one = c.clone();
+        set_place(&mut one, clip_start(&c), d, c.beats.is_none())?;
+        let mut two = c.clone();
+        let mut pieces = vec![one];
+        if let Some(notes) = &c.notes {
+            let mut steps = note_steps(notes)?;
+            if steps.is_empty() {
+                return Err(CmdError::Internal("IndexError: list index out of range (at commands.py:1648)".into()));
+            }
+            if steps[0] == "." {
+                steps[0] = st("-");
+            }
+            let j = d * 12.0;
+            if (j - j.round_ties_even()).abs() > 1e-6 {
+                return bad(format!("a note clip splits on its 1/12-beat grid; bar {bar} beat {} is between steps", py::g(beat)));
+            }
+            let n = steps.len() as i64;
+            let j = (py::round0(j)).rem_euclid(n) as usize;
+            let held = if steps[j] == "." { (0..j).rev().map(|k| &steps[k]).find(|x| *x != ".").cloned().unwrap_or_else(|| st("-")) } else { st("-") };
+            if held != "-" {
+                let h = (j + 1..steps.len()).find(|k| steps[*k] != ".").unwrap_or(steps.len()) - j;
+                let hold = (h as f64 / 12.0).min(rest);
+                let mut parts = vec![held.clone()];
+                parts.extend(std::iter::repeat(st(".")).take(((h as f64 / 48.0).ceil() as usize).saturating_sub(1)));
+                two.notes = Some(parts.join(" | "));
+                set_place(&mut two, p, hold, false)?;
+                pieces.push(two);
+                if rest - hold > 1e-6 {
+                    let mut three = c.clone();
+                    let k = (j + h) % steps.len();
+                    let rot: Vec<String> = steps[k..].iter().chain(steps[..k].iter()).cloned().collect();
+                    three.notes = Some(note_text(&rot));
+                    set_place(&mut three, p + hold, rest - hold, c.beats.is_none())?;
+                    pieces.push(three);
+                }
+            } else {
+                let rot: Vec<String> = steps[j..].iter().chain(steps[..j].iter()).cloned().collect();
+                two.notes = Some(note_text(&rot));
+                set_place(&mut two, p, rest, c.beats.is_none())?;
+                pieces.push(two);
+            }
+        } else {
+            pieces[0].fade_out_ms = Num::f(0.0);
+            two.fade_in_ms = Num::f(0.0);
+            if !c.r#loop {
+                two.start = Num::f(py::round(c.start.v + d * beat_s, 9));
+                set_place(&mut two, p, rest, c.beats.is_none())?;
+                pieces.push(two);
+            } else {
+                // a loop restarts at start=: play the rest of the current pass, then loop again from start=
+                let built = {
+                    let be = s.backends.clone();
+                    let mut be = be.borrow_mut();
+                    be.samples.build(s.need()?, &c.sample)?
+                };
+                let song = s.need()?;
+                let sr = built.sr as f64;
+                let m = built.frames as i64;
+                let st = py::round0(c.start.v * sr);
+                let span = m - st;
+                if span <= 0 {
+                    return bad(format!("the clip's start {} s is past the end of {}", c.start.repr(), c.sample));
+                }
+                let c0 = py::round0(song.clip_span(&c).0 * sr);
+                let k = py::round0((song.bar_time(1.0) + p * beat_s) * sr) - c0;
+                let phase = k.rem_euclid(span);
+                if phase == 0 {
+                    set_place(&mut two, p, rest, c.beats.is_none())?;
+                    pieces.push(two);
+                } else {
+                    let left = (span - phase) as f64 / sr / beat_s;
+                    two.r#loop = false;
+                    two.start = Num::f((st + phase) as f64 / sr);
+                    if left >= rest - 1e-6 {
+                        two.fade_out_ms = c.fade_out_ms;
+                        set_place(&mut two, p, rest, false)?;
+                        pieces.push(two);
+                    } else {
+                        two.fade_out_ms = Num::f(0.0);
+                        set_place(&mut two, p, left, false)?;
+                        let mut three = c.clone();
+                        three.fade_in_ms = Num::f(0.0);
+                        set_place(&mut three, p + left, rest - left, false)?;
+                        pieces.push(two);
+                        pieces.push(three);
+                    }
+                }
+            }
+        }
+        new_clips.insert(i, pieces);
+    }
+    let song = s.need_mut()?;
+    let mut out = vec![];
+    for (i, c) in song.clips.iter().enumerate() {
+        match new_clips.get(&i) {
+            Some(v) => out.extend(v.iter().cloned()),
+            None => out.push(c.clone()),
+        }
+    }
+    song.clips = out;
+    song.validate()?;
+    let n = hits.len();
+    let many = new_clips.values().any(|v| v.len() > 2);
+    Ok(vec![format!(
+        "split {n} {track} clip{} at bar {bar} beat {}{}",
+        pl(n),
+        py::g(beat),
+        if many { format!(" ({} clips now)", new_clips.values().map(|v| v.len()).sum::<usize>()) } else { String::new() }
+    )])
+}
+
+fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &["loop", "add", "reverse"], Some(&["gain", "step", "start", "fade_in", "fade_out"]))?;
+    if x.pos.len() < 4 {
+        return bad("pattern <track> <bars> <sample> \"<steps>\"");
+    }
+    let (track, where_, sample) = (x.pos[0].clone(), x.pos[1].clone(), x.pos[2].clone());
+    let t = song.track(&track)?;
+    if t.kind != "track" {
+        return bad(format!("'{track}' is a {} track; clips go on plain tracks", t.kind));
+    }
+    let (first, last, _) = parse_where(&where_, song)?;
+    let text = x.pos[3..].join(" ");
+    let mut bars_txt: Vec<&str> = text.split('|').collect();
+    if bars_txt.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
+        bars_txt.pop();
+    }
+    let mut steps: Vec<(String, f64)> = vec![];
+    if let Some(st) = x.kv.get("step") {
+        let Some(m) = rx!(r"\A1/(\d+)([tT]?)\z").captures(st) else { return bad("step= is a note value like 1/8, 1/16 or 1/8T") };
+        let dn: f64 = m[1].parse::<f64>().unwrap_or(f64::INFINITY);
+        if dn == 0.0 {
+            return Err(CmdError::Internal("ZeroDivisionError: float division by zero (at commands.py:1751)".into()));
+        }
+        let stl = 4.0 / dn * if m[2].is_empty() { 1.0 } else { 2.0 / 3.0 };
+        for b in &bars_txt {
+            steps.extend(py::split(b).into_iter().map(|tk| (tk.to_string(), stl)));
+        }
+    } else {
+        for (i, b) in bars_txt.iter().enumerate() {
+            let tk = py::split(b);
+            if tk.is_empty() {
+                return bad(format!("bar {} of the pattern is empty (use - for a rest)", i + 1));
+            }
+            if !TOKENS_PER_BAR.contains(&tk.len()) {
+                return bad(format!(
+                    "bar {} of the pattern has {} steps; a bar needs {} (or set step=1/16 and any length)",
+                    i + 1,
+                    tk.len(),
+                    TOKENS_PER_BAR.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            let l = 4.0 / tk.len() as f64;
+            steps.extend(tk.into_iter().map(|x| (x.to_string(), l)));
+        }
+    }
+    if steps.is_empty() {
+        return bad("the pattern has no steps");
+    }
+    let total = 4.0 * (last - first + 1) as f64;
+    let plen: f64 = steps.iter().map(|(_, l)| l).sum();
+    let base = sample.clone();
+    song.sample(&base)?;
+    let gain = match x.kv.get("gain") {
+        Some(g) => num_db(g, "gain")?,
+        None => 0.0,
+    };
+    let mut hits: Vec<(String, f64, f64)> = vec![];
+    let (mut pos_b, mut k, mut cur): (f64, usize, Option<usize>) = (0.0, 0, None);
+    let digits = rx!(r"\A\d+\z");
+    while pos_b < total - 1e-9 {
+        let (tok, l) = &steps[k % steps.len()];
+        let l = l.min(total - pos_b);
+        if tok == "." {
+            if let Some(ci) = cur {
+                hits[ci].2 += l;
+            }
+        } else if tok == "-" {
+            cur = None;
+        } else {
+            let name = if tok == "x" {
+                base.clone()
+            } else if digits.is_match(tok) {
+                format!("{base}.{tok}")
+            } else {
+                tok.clone()
+            };
+            song.sample(&name)?;
+            hits.push((name, pos_b, l));
+            cur = Some(hits.len() - 1);
+        }
+        pos_b += l;
+        k += 1;
+    }
+    let mut removed = 0;
+    if !x.fl.contains("add") {
+        let mut keep = vec![];
+        for c in song.clips.drain(..) {
+            if c.track == track && first <= c.bars[0] && c.bars[0] <= last {
+                removed += 1;
+            } else {
+                keep.push(c);
+            }
+        }
+        song.clips = keep;
+    }
+    let mut extra: IndexMap<String, KV> = IndexMap::new();
+    if x.fl.contains("loop") {
+        extra.insert(st("loop"), KV::B(true));
+    }
+    if x.fl.contains("reverse") {
+        extra.insert(st("reverse"), KV::B(true));
+    }
+    if let Some(v) = x.kv.get("start") {
+        extra.insert(st("start"), KV::F(seconds(v, "start")?));
+    }
+    for k2 in ["fade_in", "fade_out"] {
+        if let Some(v) = x.kv.get(k2) {
+            extra.insert(format!("{k2}_ms"), KV::F(num(v, k2, &["ms", "s"], None, None)?));
+        }
+    }
+    for (name, o, l) in &hits {
+        let bar = first + py::float_floordiv(*o, 4.0) as i64;
+        let beat = 1.0 + (o - 4.0 * (bar - first) as f64);
+        let end = first + ((o + l - 1e-9) / 4.0).floor() as i64;
+        let mut c = Clip::new(&track, [bar, end], name);
+        c.beat = Num::f(py::round(beat, 6));
+        c.beats = Some(Num::f(py::round(*l, 6)));
+        c.gain_db = Num::f(gain);
+        apply_clip(&mut c, &extra);
+        song.clips.push(c);
+    }
+    song.validate()?;
+    let mut used: Vec<String> = hits.iter().map(|h| h.0.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    let key = |n: &String| -> (String, i64) {
+        let mut it = n.split('.');
+        let b = it.next().unwrap().to_string();
+        (b, it.next().map(|x| x.parse::<i64>().unwrap_or(0)).unwrap_or(-1))
+    };
+    used.sort_by_key(key);
+    let nb = (last - first + 1) as f64;
+    let beats_on: f64 = hits.iter().map(|h| h.2).sum();
+    let nhits = hits.len();
+    for n in &used {
+        if n.contains('.') {
+            sample_info(s, n)?;
+        }
+    }
+    Ok(vec![format!(
+        "pattern on {track}: bars {first}-{last}, {}-bar pattern, {nhits} clips ({} per bar, {}% of beats sounding), uses {}{}",
+        py::g(plen / 4.0),
+        py::f(nhits as f64 / nb, 1),
+        py::f(100.0 * beats_on / total, 0),
+        used.join(" "),
+        if removed > 0 { format!("; replaced {removed} old clips") } else { String::new() }
+    )])
+}
+
+// ---------------------------------------------------------------- render, measure, show
+fn out_file(s: &Session, first: i64, last: i64) -> CR<PathBuf> {
+    let song = s.need()?;
+    let mut label = if (first, last) == (1, song.info.bars) { s_("all") } else { format!("b{first}-{last}") };
+    for sec in &song.info.sections {
+        if sec.bars == [first, last] {
+            label = sec.name.clone();
+        }
+    }
+    Ok(s.env.reports().join(&s.name).join(format!("{}_{label}.wav", s.name)))
+}
+
+fn s_(x: &str) -> String {
+    x.to_string()
+}
+
+fn level_rows(bars: &[(i64, f64)], label: &str, per: usize) -> Vec<String> {
+    bars.chunks(per)
+        .map(|ch| format!("{label} {}-{}: {}", ch[0].0, ch[ch.len() - 1].0, ch.iter().map(|b| py::f(b.1, 1)).collect::<Vec<_>>().join(" ")))
+        .collect()
+}
+
+fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    let x = split_args(a, &["nomp3", "stems"], None)?;
+    let (first, last) = parse_range(&x.pos, song)?;
+    let f = out_file(s, first, last)?;
+    let mp3 = !x.fl.contains("nomp3");
+    let stems = x.fl.contains("stems");
+    let r = {
+        let be = s.backends.clone();
+        let mut be = be.borrow_mut();
+        be.render.render(song, first, last, &f, mp3, stems)?
+    };
+    let mut lines = vec![
+        format!(
+            "rendered bars {first}-{last} ({} s) in {} s -> {}{}",
+            py::f(r.audio_s, 1),
+            py::f(r.took_s, 1),
+            f.display(),
+            if mp3 { " and .mp3" } else { "" }
+        ),
+        format!(
+            "before master: {} LUFS, peak {} dBFS | master: gain {} dB, limiter {} dB, bus clipper {} dB over on {}% of samples",
+            py::f(r.premaster_lufs, 1),
+            py::pf(r.premaster_peak, 1),
+            py::pf(r.master_gain_db, 1),
+            py::f(r.limiter_gr_db, 1),
+            py::f(r.clip_over_db, 1),
+            py::f(r.clipped_samples_pct, 1)
+        ),
+        format!("final: {} LUFS (target {}), true peak {} dBTP", py::f(r.lufs, 1), py::g(r.target_lufs), py::f(r.true_peak, 1)),
+    ];
+    let bars: Vec<(i64, f64)> = r.bars.iter().copied().filter(|b| b.0 <= last).collect();
+    lines.extend(level_rows(&bars, "rms dB bars", if last - first < 24 { 8 } else { 16 }));
+    if r.clipped_samples_pct > 2.0 || r.premaster_peak > 0.0 {
+        lines.push(st("the mix arrives hot; measure says which tracks and what to change"));
+    }
+    if stems {
+        let d = f.parent().unwrap().join(format!("{}_stems", f.file_stem().unwrap().to_string_lossy()));
+        lines.push(format!("stems -> {}", d.display()));
+    }
+    Ok(lines)
+}
+
+fn c_measure(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    let (first, last) = parse_range(a, song)?;
+    let be = s.backends.clone();
+    let mut be = be.borrow_mut();
+    Ok(be.render.measure(song, first, last)?)
+}
+
+fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    if a.first().map(|x| x == "tracks").unwrap_or(false) {
+        let v: Vec<String> = song.tracks.iter().map(|t| track_line(song, t)).collect();
+        return Ok(if v.is_empty() { vec![st("no tracks yet")] } else { v });
+    }
+    if a.first().map(|x| x == "samples").unwrap_or(false) {
+        return c_sample(s, &[]);
+    }
+    let by_section = a.first().map(|x| x == "sections").unwrap_or(false);
+    let x = split_args(if by_section { &a[1..] } else { a }, &["sound"], None)?;
+    let (first, last) = if by_section { (1, song.info.bars) } else { parse_range(&x.pos, song)? };
+    let plain: Vec<&Track> = song.tracks.iter().filter(|t| t.kind == "track").collect();
+    let width = (last - first + 1) as usize;
+    let mut active: IndexMap<String, Vec<i64>> = plain.iter().map(|t| (t.name.clone(), vec![0; width])).collect();
+    for c in &song.clips {
+        let Some(row) = active.get_mut(&c.track) else { continue };
+        let (_, t1) = song.clip_span(c);
+        let b0 = c.bars[0];
+        let b1 = (t1 / song.bar_s() - 1e-9).floor() as i64 + 1;
+        for b in b0.max(first)..=b1.min(last) {
+            let i = (b - first) as usize;
+            if b == b0 {
+                row[i] = (if row[i] >= 2 { row[i] } else { 1 }) + 1;
+            } else if row[i] == 0 {
+                row[i] = 1;
+            }
+        }
+    }
+    let sound: Option<IndexMap<String, Vec<bool>>> = if x.fl.contains("sound") || by_section {
+        let be = s.backends.clone();
+        let mut be = be.borrow_mut();
+        Some(be.render.sounding(song, first, last, -60.0)?)
+    } else {
+        None
+    };
+    let on = |name: &str, i: usize| -> bool { sound.as_ref().and_then(|m| m.get(name)).and_then(|v| v.get(i)).copied().unwrap_or(false) };
+    let mut order: Vec<(&Track, usize)> = vec![];
+    fn walk<'a>(song: &'a Song, parent: &str, depth: usize, order: &mut Vec<(&'a Track, usize)>) {
+        for t in &song.tracks {
+            if t.group == parent && t.kind != "return" {
+                order.push((t, depth));
+                if t.kind == "group" {
+                    walk(song, &t.name, depth + 1, order);
+                }
+            }
+        }
+    }
+    walk(song, "", 0, &mut order);
+    order.extend(song.tracks.iter().filter(|t| t.kind == "return").map(|t| (t, 0)));
+    let w = order.iter().map(|(t, d)| 2 * d + t.name.chars().count()).chain(std::iter::once(8)).max().unwrap() + 2;
+    if by_section {
+        let all = [Section { name: st("all"), bars: [1, song.info.bars] }];
+        let secs: &[Section] = if song.info.sections.is_empty() { &all } else { &song.info.sections };
+        let head: String = secs.iter().map(|x| py::rjust(&py::slice(&x.name, 0, 9), 10)).collect();
+        let mut lines = vec![
+            format!("{}{head}", py::ljust("section", w)),
+            format!("{}{}", py::ljust("bars", w), secs.iter().map(|x| py::rjust(&format!("{}-{}", x.bars[0], x.bars[1]), 10)).collect::<String>()),
+        ];
+        for (t, d) in &order {
+            let label = format!(
+                "{}{}{}",
+                "  ".repeat(*d),
+                t.name,
+                if t.kind == "group" { " (group)" } else if t.kind == "return" { " (return)" } else { "" }
+            );
+            if t.kind != "track" {
+                lines.push(label);
+                continue;
+            }
+            let mut cells = String::new();
+            for x in secs {
+                let n = (x.bars[0]..=x.bars[1]).filter(|b| on(&t.name, (b - first) as usize)).count();
+                cells += &py::rjust(&if n > 0 { format!("{n}/{}", x.bars[1] - x.bars[0] + 1) } else { st(".") }, 10);
+            }
+            lines.push(format!("{}{cells}", py::ljust(&format!("{label}{}", if t.mute { " M" } else { "" }), w)));
+        }
+        let mut lay = String::new();
+        for x in secs {
+            let mut counts: Vec<usize> = (x.bars[0]..=x.bars[1]).map(|b| plain.iter().filter(|t| on(&t.name, (b - first) as usize)).count()).collect();
+            counts.sort();
+            lay += &py::rjust(&format!("{}-{}", counts[0], counts[counts.len() - 1]), 10);
+        }
+        lines.push(format!("{}{lay}", py::ljust("layers", w)));
+        return Ok(lines);
+    }
+    let mut ruler = String::new();
+    for b in first..=last {
+        if (b - first) % 4 != 0 {
+            ruler += &(b % 10).to_string();
+        } else {
+            ruler.push('|');
+        }
+    }
+    let mut lines = vec![format!("{}{ruler}   ('|' = bars {first}, {}, ...)", py::ljust(&format!("bar {first}"), w), first + 4)];
+    let mut sec_row: Vec<char> = vec![' '; width];
+    for sec in &song.info.sections {
+        let (lo, hi) = (sec.bars[0].max(first), sec.bars[1].min(last));
+        if lo > hi {
+            continue;
+        }
+        let n = (hi - lo + 1) as usize;
+        let label: Vec<char> = format!("{}{}", sec.name, " ".repeat(n)).chars().take(n).collect();
+        let o = (lo - first) as usize;
+        for (i, ch) in label.iter().enumerate() {
+            sec_row[o + i] = *ch;
+        }
+        sec_row[o] = '[';
+        if n > 1 {
+            for (i, ch) in sec.name.chars().take(n - 1).enumerate() {
+                sec_row[o + 1 + i] = ch;
+            }
+        }
+    }
+    if !song.info.sections.is_empty() {
+        lines.push(format!("{}{}", py::ljust("sections", w), sec_row.iter().collect::<String>()));
+    }
+    let mut layers = vec![0usize; width];
+    for (t, d) in &order {
+        let label = format!("{}{}", "  ".repeat(*d), t.name);
+        if t.kind != "track" {
+            lines.push(format!("{label}{}", if t.kind == "group" { " (group)" } else { " (return)" }));
+            continue;
+        }
+        let row = &active[&t.name];
+        let mut cells = String::new();
+        for (i, v) in row.iter().enumerate() {
+            if sound.is_some() {
+                let o = on(&t.name, i);
+                cells.push(if o { '#' } else { '.' });
+                layers[i] += if o && !t.mute { 1 } else { 0 };
+            } else {
+                cells += &match *v {
+                    0 => st("."),
+                    1 => st("="),
+                    v if v - 1 < 10 => (v - 1).to_string(),
+                    _ => st("+"),
+                };
+                layers[i] += if *v != 0 && !t.mute { 1 } else { 0 };
+            }
+        }
+        lines.push(format!("{}{cells}", py::ljust(&format!("{label}{}", if t.mute { " M" } else { "" }), w)));
+    }
+    lines.push(format!("{}{}", py::ljust("layers", w), layers.iter().map(|n| if *n < 10 { n.to_string() } else { st("+") }).collect::<String>()));
+    lines.push(format!(
+        "({}; M = muted)",
+        if sound.is_some() { "from render" } else { "from clips; add sound to check what is audible" }
+    ));
+    Ok(lines)
+}
+
+// ---------------------------------------------------------------- undo and redo
+fn state_line(s: &Session) -> String {
+    match &s.song {
+        None => s_("the song file did not exist then; removed it"),
+        Some(x) => format!("{} tracks, {} samples, {} clips, {} bars", x.tracks.len(), x.samples.len(), x.clips.len(), x.info.bars),
+    }
+}
+
+fn io<T>(r: std::io::Result<T>) -> CR<T> {
+    r.map_err(|e| CmdError::Bad(e.to_string()))
+}
+
+fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let n = match a.first() {
+        Some(x) => num(x, "undo count", &[], Some(1.0), Some(HISTORY_KEEP as f64))? as usize,
+        None => 1,
+    };
+    let hist = s.history();
+    if hist.is_empty() {
+        return bad("nothing to undo");
+    }
+    if n > hist.len() {
+        return bad(format!("only {} change{} can be undone", hist.len(), pl(hist.len())));
+    }
+    let take = &hist[hist.len() - n..];
+    for f in take.iter().rev() {
+        if let Some(t) = io(version_text(f))? {
+            Song::loads(&t, Some(&s.path))?;
+        }
+    }
+    for f in take.iter().rev() {
+        let cur = s.text().map(|t| t.to_string());
+        s.numbered(&s.redo_dir(), cur.as_deref(), HISTORY_KEEP)?;
+        s.restore(io(version_text(f))?)?;
+        io(std::fs::remove_file(f))?;
+    }
+    Ok(vec![format!(
+        "undid {n} change{}: {} ({} more can be undone, {} can be redone)",
+        pl(n),
+        state_line(s),
+        hist.len() - n,
+        s.redo_list().len()
+    )])
+}
+
+fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let n = match a.first() {
+        Some(x) => num(x, "redo count", &[], Some(1.0), Some(HISTORY_KEEP as f64))? as usize,
+        None => 1,
+    };
+    let red = s.redo_list();
+    if red.is_empty() {
+        return bad("nothing to redo (redo works after undo, until the next new change)");
+    }
+    if n > red.len() {
+        return bad(format!("only {} change{} can be redone", red.len(), pl(red.len())));
+    }
+    for f in red[red.len() - n..].iter().rev() {
+        let cur = s.text().map(|t| t.to_string());
+        s.snapshot(cur.as_deref())?;
+        s.restore(io(version_text(f))?)?;
+        io(std::fs::remove_file(f))?;
+    }
+    Ok(vec![format!("redid {n} change{}: {} ({} more can be redone)", pl(n), state_line(s), s.redo_list().len())])
+}
+
+// ---------------------------------------------------------------- the agent's turn
+fn c_changes(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if let Some(x) = a.first() {
+        return bad(format!("unexpected '{x}'"));
+    }
+    let log = s.changes_log();
+    let rows = log.since_mark(&s.who, "changes", None);
+    log.mark(&s.who, "changes");
+    if rows.is_empty() {
+        return Ok(vec![s_("no changes by others since your last changes")]);
+    }
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let w = rows.iter().map(|r| r.command.chars().count()).max().unwrap().min(40);
+    let ww = rows.iter().map(|r| r.who.chars().count()).max().unwrap();
+    let mut out = vec![];
+    for r in &rows {
+        let t = if py::slice(&r.time, 0, 10) == today { py::slice(&r.time, 11, 16) } else { py::slice(&r.time, 5, 16) };
+        let texts = r.changed.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("; ");
+        out.push(format!("{t} {}  {}  {texts}", py::ljust(&r.who, ww), py::ljust(&r.command, w)));
+    }
+    Ok(out)
+}
+
+fn note_where(n: &crate::sidefiles::Note) -> String {
+    let mut bits = vec![];
+    if let Some(b) = &n.bars {
+        if !b.is_empty() {
+            let b1 = b.get(1).cloned().unwrap_or(PyVal::None);
+            bits.push(if b[0] == b1 { format!("bar {}", b[0].str()) } else { format!("bars {}-{}", b[0].str(), b1.str()) });
+        }
+    }
+    if let Some(t) = &n.tracks {
+        if !t.is_empty() {
+            bits.push(t.iter().map(|x| x.str()).collect::<Vec<_>>().join(", "));
+        }
+    }
+    if bits.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", bits.join("; "))
+    }
+}
+
+fn c_notes(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let mut nf = NotesFile::open(&s.notes_path())?;
+    if a.first().map(|x| x == "all").unwrap_or(false) {
+        if nf.notes.is_empty() {
+            return Ok(vec![s_("no notes yet")]);
+        }
+        let mut notes = nf.notes.clone();
+        notes.sort_by(|x, y| y.id.cmp(&x.id));
+        let mut out = vec![];
+        for n in &notes {
+            out.push(format!(
+                "[{}]{} {}  (written {}, {}",
+                n.id,
+                note_where(n),
+                n.text,
+                n.written,
+                if n.read.is_empty() { s_("not read)") } else { format!("read {})", n.read) }
+            ));
+            if !n.answer.is_empty() {
+                out.push(format!("    answer: {}", n.answer));
+            }
+        }
+        return Ok(out);
+    }
+    if let Some(x) = a.first() {
+        return bad(format!("unexpected '{x}'; notes or notes all"));
+    }
+    let new = nf.unread();
+    if new.is_empty() {
+        return Ok(vec![s_("no new notes")]);
+    }
+    let t = crate::sidefiles::now();
+    for &i in &new {
+        nf.notes[i].read = t.clone();
+    }
+    nf.save()?;
+    let mut out = vec![format!("{} new note{}:", new.len(), pl(new.len()))];
+    out.extend(new.iter().map(|&i| format!("  [{}]{} {}", nf.notes[i].id, note_where(&nf.notes[i]), nf.notes[i].text)));
+    Ok(out)
+}
+
+fn c_note(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.is_empty() || !["answer", "add", "edit", "remove"].contains(&a[0].as_str()) {
+        return bad("note answer <id> \"<text>\" (or add, edit, remove)");
+    }
+    let mut nf = NotesFile::open(&s.notes_path())?;
+    let sub = a[0].as_str();
+    if sub == "add" {
+        let x = split_args(&a[1..], &[], Some(&["bars", "tracks"]))?;
+        if x.pos.len() != 1 {
+            return bad("note add \"<text>\": put the note in quotes");
+        }
+        let mut bars = None;
+        let mut tracks = None;
+        if let Some(b) = x.kv.get("bars") {
+            let (f, l) = parse_range(&[b.clone()], s.need()?)?;
+            bars = Some(vec![PyVal::Int(f), PyVal::Int(l)]);
+        }
+        if let Some(t) = x.kv.get("tracks") {
+            let list: Vec<String> = rx!(r"[,\s]+").split(t).filter(|x| !x.is_empty()).map(|x| x.to_string()).collect();
+            for tr in &list {
+                s.need()?.track(tr)?;
+            }
+            tracks = Some(list.into_iter().map(PyVal::Str).collect());
+        }
+        let i = nf.add(&x.pos[0], bars, tracks)?;
+        nf.save()?;
+        let n = &nf.notes[i];
+        return Ok(vec![format!("note [{}]{}: {}", n.id, note_where(n), n.text)]);
+    }
+    if a.len() < 2 {
+        return bad(format!("note {sub} <id>"));
+    }
+    let nid = num(&a[1], "note id", &[], Some(1.0), None)? as i64;
+    nf.get(nid)?;
+    let i = nf.notes.iter().position(|n| n.id == nid).unwrap();
+    if sub == "answer" {
+        let text = py::strip(&a[2..].join(" ")).to_string();
+        if text.is_empty() {
+            return bad("note answer <id> \"<text>\"");
+        }
+        nf.notes[i].answer = text.clone();
+        if nf.notes[i].read.is_empty() {
+            nf.notes[i].read = crate::sidefiles::now();
+        }
+        nf.save()?;
+        return Ok(vec![format!("answered note [{}]: {text}", nf.notes[i].id)]);
+    }
+    if !nf.notes[i].read.is_empty() {
+        return bad(format!("note {nid} was read at {}; write a new note to add to it", nf.notes[i].read));
+    }
+    if sub == "edit" {
+        let text = py::strip(&a[2..].join(" ")).to_string();
+        if text.is_empty() {
+            return bad("note edit <id> \"<text>\"");
+        }
+        nf.notes[i].text = text;
+        nf.save()?;
+        let n = &nf.notes[i];
+        return Ok(vec![format!("note [{}]{}: {}", n.id, note_where(n), n.text)]);
+    }
+    nf.notes.remove(i);
+    nf.save()?;
+    Ok(vec![format!("removed note [{nid}]")])
+}
+
+const OFFER_BANNED: [&str; 4] = ["new", "pick", "undo", "redo"];
+
+fn c_offer(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.is_empty() {
+        let of = OptionsFile::open(&s.options_path())?;
+        let rows: Vec<String> = of
+            .offers
+            .iter()
+            .filter(|o| o.state == "open")
+            .map(|o| format!("{} \"{}\" ({}): {} options, open since {}", o.name, o.title, o.place(), o.options.len(), o.offered))
+            .collect();
+        return Ok(if rows.is_empty() { vec![s_("no open offers")] } else { rows });
+    }
+    if a[0] == "end" {
+        return offer_end(s);
+    }
+    if a[0] == "remove" {
+        if a.len() != 2 {
+            return bad("offer remove <name>");
+        }
+        let mut of = OptionsFile::open(&s.options_path())?;
+        let o = of.remove(&a[1])?;
+        of.save()?;
+        return Ok(vec![format!("removed offer {} ({})", o.name, o.place())]);
+    }
+    let song = s.need()?;
+    if let Some(o) = &s.offer {
+        return bad(format!("offer {} is still being written; close it with offer end first", o.name));
+    }
+    if a.len() != 3 {
+        return bad("offer <name> \"<title>\" <bars or section>");
+    }
+    let (name, title, where_) = (&a[0], &a[1], &a[2]);
+    if !name_ok(name) {
+        return bad(format!("offer name '{name}': use letters, digits, '_' and '-' only"));
+    }
+    let (first, last) = parse_range(&[where_.clone()], song)?;
+    let is_section = song.info.sections.iter().any(|x| &x.name == where_);
+    let o = Offer {
+        name: name.clone(),
+        title: title.clone(),
+        where_: if is_section { where_.clone() } else { String::new() },
+        bars: vec![PyVal::Int(first), PyVal::Int(last)],
+        by: s.who.clone(),
+        offered: String::new(),
+        options: vec![],
+        state: s_("open"),
+        picked: 0,
+        pick_time: String::new(),
+        read: String::new(),
+    };
+    let line = format!("offer {name} \"{title}\" at {}: add options (option <n> \"<label>\" <command>), then offer end", o.place());
+    s.offer = Some(o);
+    s.offer_current.clear();
+    s.offer_lines.clear();
+    Ok(vec![line])
+}
+
+fn c_option(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if s.offer.is_none() {
+        return bad("start the offer first: offer <name> \"<title>\" <bars or section>");
+    }
+    if a.len() < 2 {
+        return bad("option <n> \"<label>\" <command>");
+    }
+    let n = num(&a[0], "option number", &[], Some(1.0), Some(6.0))? as i64;
+    let mut rest: Vec<String> = a[1..].to_vec();
+    let batch_line = s.batch_line;
+    let o = s.offer.as_mut().unwrap();
+    let have_i = match o.options.iter().position(|x| x.n == n) {
+        None => {
+            if rest.len() < 2 {
+                return bad(format!("option {n} needs a label and a command: option {n} \"<label>\" <command>"));
+            }
+            o.options.push(OptionDef { n, label: rest[0].clone(), commands: vec![] });
+            rest.remove(0);
+            o.options.len() - 1
+        }
+        Some(i) => {
+            if rest[0] == o.options[i].label {
+                rest.remove(0);
+            }
+            i
+        }
+    };
+    if rest.is_empty() {
+        return bad(format!("option {n}: no command after the label"));
+    }
+    let label = o.options[have_i].label.clone();
+    if rest == ["current"] {
+        if !o.options[have_i].commands.is_empty() {
+            return bad(format!("option {n} has commands; current means the song as it is, with no commands"));
+        }
+        s.offer_current.insert(n);
+        return Ok(vec![format!("option {n} \"{label}\": the song as it is")]);
+    }
+    if s.offer_current.contains(&n) {
+        return bad(format!("option {n} is current (the song as it is); it takes no commands"));
+    }
+    let Some(cmd) = lookup(&rest[0]) else {
+        return bad(format!("option {n}: unknown command '{}' (help lists the commands)", rest[0]));
+    };
+    if !cmd.mutates || OFFER_BANNED.contains(&cmd.name) {
+        return bad(format!("option {n}: {} can't be part of an option; options hold commands that change the song", cmd.name));
+    }
+    let o = s.offer.as_mut().unwrap();
+    o.options[have_i].commands.push(join_tokens(&rest));
+    let k = o.options[have_i].commands.len();
+    s.offer_lines.insert((n, k), batch_line);
+    Ok(vec![format!("option {n} \"{label}\": {k} command{}", pl(k))])
+}
+
+fn offer_end(s: &mut Session) -> CR<Vec<String>> {
+    let Some(mut o) = s.offer.take() else {
+        return bad("no offer is being written; start one with offer <name> \"<title>\" <bars or section>");
+    };
+    let mut nums: Vec<i64> = o.options.iter().map(|x| x.n).collect();
+    nums.sort();
+    if !(2..=6).contains(&nums.len()) {
+        return bad(format!("an offer has 2 to 6 options; offer {} has {}; offer {} was not saved", o.name, nums.len(), o.name));
+    }
+    if nums != (1..=nums.len() as i64).collect::<Vec<_>>() {
+        return bad(format!(
+            "number the options 1 to {} (offer {} has {}); not saved",
+            nums.len(),
+            o.name,
+            nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    o.options.sort_by_key(|x| x.n);
+    s.need()?;
+    for opt in &o.options {
+        let mut sc = s.scratch();
+        for (k, line) in opt.commands.iter().enumerate() {
+            let r = match tokenize(line) {
+                Ok(t) => sc.run_inner(&t),
+                Err(CmdError::Bad(e)) | Err(CmdError::Internal(e)) => Err(e),
+            };
+            if let Err(e) = r {
+                let ln = s.offer_lines.get(&(opt.n, k + 1)).copied().flatten();
+                let where_ = ln.map(|l| format!(", line {l}")).unwrap_or_default();
+                return bad(format!(
+                    "option {} \"{}\"{where_} ({line}): {}; offer {} was not saved",
+                    opt.n,
+                    opt.label,
+                    py::splitlines(&e).first().copied().unwrap_or(""),
+                    o.name
+                ));
+            }
+        }
+    }
+    o.offered = crate::sidefiles::now();
+    let mut of = OptionsFile::open(&s.options_path())?;
+    let labels = o.options.iter().map(|x| format!("{} {}", x.n, x.label)).collect::<Vec<_>>().join(", ");
+    let line = format!(
+        "offered {} \"{}\" at {}: {} options ({labels}); each option checked on a copy of the song; the editor plays them for a pick",
+        o.name,
+        o.title,
+        o.place(),
+        o.options.len()
+    );
+    of.put(o)?;
+    of.save()?;
+    Ok(vec![line])
+}
+
+fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if a.len() != 2 {
+        return bad("pick <offer> <n|none>");
+    }
+    let mut of = OptionsFile::open(&s.options_path())?;
+    let Some(oi) = of.open_offer(&a[0]) else {
+        let have: Vec<&str> = of.offers.iter().filter(|x| x.state == "open").map(|x| x.name.as_str()).collect();
+        return bad(format!("no open offer '{}'; open offers: {}", a[0], if have.is_empty() { s_("none") } else { have.join(", ") }));
+    };
+    let (msg, line);
+    if a[1] == "none" {
+        let o = &mut of.offers[oi];
+        o.state = s_("none");
+        o.picked = 0;
+        o.pick_time = crate::sidefiles::now();
+        msg = format!("pick {} none", o.name);
+        line = format!("{} ({}): none of the options", o.name, o.place());
+    } else {
+        let n = num(&a[1], "option", &[], Some(1.0), Some(6.0))? as i64;
+        let opt = of.offers[oi].option(n)?.clone();
+        s.need()?;
+        for l in &opt.commands {
+            let toks = tokenize(l)?;
+            let Some(cmd) = toks.first().and_then(|t| lookup(t)) else {
+                return Err(CmdError::Internal("AttributeError: 'NoneType' object has no attribute 'fn' (at commands.py:2316)".into()));
+            };
+            match (cmd.f)(s, &toks[1..]) {
+                Ok(_) => {}
+                Err(CmdError::Bad(e)) => {
+                    return bad(format!("option {n} no longer works on the song ({l}): {}", py::splitlines(&e).first().copied().unwrap_or("")));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let o = &mut of.offers[oi];
+        o.state = s_("picked");
+        o.picked = n;
+        o.pick_time = crate::sidefiles::now();
+        msg = format!("pick {} {n} \"{}\"", o.name, opt.label);
+        line = format!(
+            "{} ({}): picked {n} \"{}\"{}",
+            o.name,
+            o.place(),
+            opt.label,
+            if opt.commands.is_empty() {
+                s_(", the song as it is")
+            } else {
+                format!(", ran {} command{}", opt.commands.len(), pl(opt.commands.len()))
+            }
+        );
+    }
+    s.post.push(Post::Pick { of, msg });
+    Ok(vec![line])
+}
+
+fn c_picks(s: &mut Session, _a: &[String]) -> CR<Vec<String>> {
+    let mut of = OptionsFile::open(&s.options_path())?;
+    let new = of.unread_picks();
+    let mut out = vec![];
+    let t = crate::sidefiles::now();
+    for &i in &new {
+        let o = &of.offers[i];
+        if o.state == "picked" {
+            out.push(format!("{} ({}): picked {} \"{}\"", o.name, o.place(), o.picked, o.option(o.picked)?.label));
+        } else {
+            out.push(format!("{} ({}): none", o.name, o.place()));
+        }
+        of.offers[i].read = t.clone();
+    }
+    if !new.is_empty() {
+        of.save()?;
+    } else {
+        out.push(s_("no new picks"));
+    }
+    let still: Vec<String> = of.offers.iter().filter(|o| o.state == "open").map(|o| format!("{} ({})", o.name, o.place())).collect();
+    if !still.is_empty() {
+        out.push(format!("still open: {}", still.join(", ")));
+    }
+    Ok(out)
+}
+
+fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let summary = py::strip(&a.join(" ")).to_string();
+    if summary.is_empty() {
+        return bad("done needs a summary in quotes: done \"<what changed and why>\"");
+    }
+    s.changes_log().mark(&s.who, "done");
+    let (_, what) = crate::git::commit(&s.song_files(), &summary);
+    Ok(vec![format!("turn done: {what}")])
+}
+
+fn c_help(_s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    help_lines(a).map_err(CmdError::Bad)
+}
+
+pub(crate) fn help_lines(a: &[String]) -> Result<Vec<String>, String> {
+    if let Some(w) = a.first() {
+        let Some(c) = lookup(w) else { return Err(format!("no command '{w}'")) };
+        let mut out = vec![format!("{}: {}", c.name, c.about)];
+        out.extend(c.usage.iter().map(|u| format!("  {u}")));
+        out.push(s_("examples:"));
+        out.extend(c.examples.iter().map(|e| format!("  {e}")));
+        return Ok(out);
+    }
+    let mut lines = vec![s_("daw.py <song> <command>   or   daw.py <song> -   (commands from stdin, one per line, # comments)")];
+    lines.extend(COMMANDS.iter().map(|c| format!("  {}", c.usage[0])));
+    lines.push(s_("help <command> shows options and examples; docs/daw_commands.md is the full guide"));
+    Ok(lines)
+}
+
+// ---------------------------------------------------------------- the table
+macro_rules! cmd {
+    ($name:expr, [$($u:expr),+ $(,)?], [$($e:expr),+ $(,)?], $about:expr, $m:expr, $w:expr, $f:expr) => {
+        Cmd { name: $name, usage: &[$($u),+], examples: &[$($e),+], about: $about, mutates: $m, writes: $w, f: $f }
+    };
+}
+
+pub static COMMANDS: &[Cmd] = &[
+    cmd!("new", ["new key=\"F minor\" [bpm=140] [bars=8] [genre=riddim] [force]"], ["new key=\"D# minor\" bpm=140 bars=24"],
+        "Start a song file. bpm defaults to the genre's common tempo. force replaces an existing file (undo brings it back).", true, false, c_new),
+    cmd!("song", ["song [bpm=] [key=\"F minor\"] [bars=] [genre=]"], ["song bars=86"],
+        "Show or change the song's tempo, key, length and genre.", true, false, c_song),
+    cmd!("section", ["section <name> <bars> [<name> <bars> ...]", "section remove <name>", "section"],
+        ["section intro 1-8 drop 9-24", "section remove intro"],
+        "Name parts of the arrangement. Section names that start with intro, build, drop, break, outro or impact are compared with the reference project of that kind by measure.", true, false, c_section),
+    cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
+        ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
+        "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key.", false, false, c_find),
+    cmd!("audition", ["audition <song sample[.slice] | library id>"], ["audition bass.3", "audition sparky_808_eb"],
+        "Measure a song sample after its edits (length, slices, root note, peak, loudness) and write it to reports/daw/<song>/audition/ to listen; or show a library sample's tags.", false, false, c_audition),
+    cmd!("sample", ["sample <name> <library id | file> [edit ...]", "sample <name> + <edit ...>", "sample <name> edits <edit ...>", "sample remove <name>", "sample [<name>]"],
+        ["sample 808 sparky_808_eb tune D#1 trim 0 2b fade out 30ms", "sample bass chorus_saw_bass_150_b stretch 150 140 chop beats 0.5", "sample 808 + drive 6dB", "sample bass_lo bass pitch -12"],
+        "Add or change a song sample: a library id (or a unique end of one), a file, or another song sample name (copies its source and edits). Edits run in order at render time: tune <note>, pitch <semis>, stretch <from bpm> [<to>], trim <a> <b>, fade in|out <t>, reverse, chop beats <n> | chop onsets, layer <sample> [dB], drive <dB>, normalize [dB], resample synth|track|group ... Times: 0.5s, 200ms, 2b (beats), end. + adds edits to the end; edits replaces them.", true, false, c_sample),
+    cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
+        ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
+        "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track remove fx2 clips"],
+        "Add, change, remove or list tracks. vol is the fader in dB; group= sends it to a group track. remove ... clips also removes its clips.", true, false, c_track),
+    cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
+        ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
+        "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
+    cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
+        "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
+    cmd!("send", ["send <track> <return> <dB | off>"], ["send clap verb -14", "send clap verb off"],
+        "Send a track (post-fader) to a return track.", true, false, c_send),
+    cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
+        ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
+        "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),
+    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> remove <n|effect>", "fx <track> clear", "fx <track>", "fx list"],
+        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat"],
+        "Effects on a track, in chain order. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect.", true, false, c_fx),
+    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]", "automate <track> <param> off"],
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate bass_a cutoff off"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). Values take units (dB, Hz, kHz, %).", true, false, c_automate),
+    cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse]",
+                  "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
+                  "clip remove <track> [<bars>] [<sample>]", "clip <track> [<bars>]",
+                  "clip move <track> <bars> to <bar[:beat]> [track=]", "clip copy <track> <bars> to <bar[:beat]> [track=]",
+                  "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [clip=<index>]",
+                  "clip split <track> <bar:beat>"],
+        ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
+         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip split pad 13:3"],
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument: note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same.", true, false, c_clip),
+    cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]"],
+        ["pattern kick 9-16 kick \"x . . . x . . .\"", "pattern clap 9-16 clap \"- - - - x - - -\"", "pattern bass_a 9-16 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop", "pattern hats 9-16 hat \"x x x x x x x x x x x x x x x x\" gain=-3"],
+        "Place a repeated pattern over bars from one line. Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
+    cmd!("render", ["render [<bars> | <section> | all] [nomp3]"], ["render 9-16", "render drop", "render all"],
+        "Render bars to reports/daw/<song>/ as WAV and MP3 and print the loudness, the master figures and per-bar levels.", false, false, c_render),
+    cmd!("measure", ["measure [<bars> | <section> | all]"], ["measure drop", "measure 9-16", "measure all"],
+        "Render and check bars against the genre's measured numbers and the reference project's section map: layers per bar, level per section, bass slices per bar in drops, sounds out of key, clipping, and gain staging (how hot the mix arrives at the master and which tracks are loudest).", false, false, c_measure),
+    cmd!("show", ["show [<bars>|<section>|all] [sound]", "show sections", "show tracks", "show samples"], ["show", "show 9-16 sound", "show sections"],
+        "The arrangement as a grid: one row per track (indented under its group), one column per bar. A digit is the number of clips starting in the bar, = a clip still playing, . nothing. The layers row counts sounding tracks per bar. sound renders and marks bars where the track is really audible (# above -60 dBFS). show sections gives one column per section (bars with sound / bars).", false, false, c_show),
+    cmd!("undo", ["undo [<n>]"], ["undo", "undo 3"],
+        "Step back n changes (default 1), yours or the agent's. The last 500 versions are kept in songs/.history/<song>/; redo steps forward again until the next new change.", false, true, c_undo),
+    cmd!("redo", ["redo [<n>]"], ["redo", "redo 2"],
+        "Step forward again n undone changes (default 1). A new change after an undo ends redo.", false, true, c_redo),
+    cmd!("changes", ["changes"], ["changes"],
+        "What others (you in the editor, or another agent) changed since your last changes: time, who, the command and what it changed. Run it at the start of each turn. Treat hand edits as direction: keep them and carry the same intent to similar places.", false, true, c_changes),
+    cmd!("notes", ["notes [all]"], ["notes", "notes all"],
+        "Read the new notes from the editor; reading marks them read (the editor fades them into its History). notes all lists every note with when it was read and its answer.", false, true, c_notes),
+    cmd!("note", ["note answer <id> \"<text>\"", "note add \"<text>\" [bars=<bars|section>] [tracks=a,b]", "note edit <id> \"<text>\"", "note remove <id>"],
+        ["note answer 3 \"took the hats down 3 dB in both drops\"", "note add \"more growl here\" bars=33-40 tracks=bass_a"],
+        "answer: the agent's answer to a note (the editor shows it under the note in History). add, edit and remove are the editor's: a note can be edited or removed until the agent reads it.", false, true, c_note),
+    cmd!("offer", ["offer <name> \"<title>\" <bars|section>", "offer end", "offer remove <name>", "offer"], ["offer bass \"Bass\" drop1a", "offer end", "offer remove bass"],
+        "Offer 2 to 6 versions of a sound for the editor's sound options panel. Start the block with offer, add options with option, close it with offer end: each option is checked on a copy of the song (the song itself does not change until a pick) and the offer is saved to <song>.options.toml. The bars are where the options play. offer alone lists the open offers.", false, true, c_offer),
+    cmd!("option", ["option <n> \"<label>\" <command ...>", "option <n> \"<label>\" current"],
+        ["option 1 \"FM growl\" sample bass resample track bsrc_fm 1-4 normalize -3 chop beats 1", "option 3 \"Both layered\" current"],
+        "One command of an option in the offer being written. Repeat the line (the label may be left out) for more commands in the same option. current means the song as it is.", false, false, c_option),
+    cmd!("pick", ["pick <offer> <n>", "pick <offer> none"], ["pick bass 2", "pick hats none"],
+        "The editor's pick in the sound options panel: runs that option's commands on the song as one change (undo takes it back), or none when no option fits. Then commits the song's files.", true, false, c_pick),
+    cmd!("picks", ["picks"], ["picks"],
+        "Read the editor's picks from the sound options panel since your last picks: which option was picked, or none. Then lists the offers still open.", false, true, c_picks),
+    cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
+        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited.", false, true, c_done),
+    cmd!("help", ["help [<command>]"], ["help", "help pattern"], "List the commands, or show one in full.", false, false, c_help),
+];

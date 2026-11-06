@@ -1,0 +1,128 @@
+# find, sample, synth, audition, clip (add, list, remove, move, copy, set, split), pattern
+#song clips
+new key="D# minor" bpm=140 bars=16
+section intro 1-4 drop 5-12 outro 13-16
+find
+find 808
+find bass loop bpm=140-150
+find clap length<1 n=5
+find 808 key=any
+find kick n=3
+find nosuchwordatall
+find 808 foo=1
+sample
+sample 808 sparky_808_eb tune D#1 fade out 20ms
+sample growl 3_150_asharp/chorus_saw_bass stretch 150 140 pitch -7 chop beats 1
+sample kick kick_56
+sample clap drums/clap_1
+sample clap clap_1
+sample hat casiotone_mt_70/hats
+sample amb 3_150_asharp/chorus_verse_ambiance stretch 150 140 pitch -7
+sample 808 + normalize -1
+sample growl_up growl pitch -1
+sample kick edits fade out 30ms
+sample kick + drive 3dB, normalize -2
+sample nosuch + drive 3dB
+sample bad nosuchsampleid_xyz
+sample bad2 kick nosuchedit 3
+sample growl.2
+sample growl.99
+sample growl
+sample remove growl_up
+sample remove nosuch
+sample bass resample synth growl
+sample
+synth
+audition growl.3
+audition 808
+audition kick_56
+audition sparky_808_eb
+audition nosuch_xyz
+audition
+group drums vol=-3
+track add kick group=drums
+track add clap group=drums vol=-3
+track add hat group=drums vol=-10
+group bass
+track add sub group=bass vol=-4
+track add growl_a group=bass vol=-6
+track add growl_b group=bass vol=-8
+track add texture
+clip kick 5-12 kick
+clip kick 5:3 kick beats=1
+clip kick 5:2.5 kick beats=0.5 gain=-3
+clip texture 1-16 amb loop
+clip texture 1-4 amb start=0.5 fade_in=200ms fade_out=1s reverse
+clip sub 5-12 808 notes "1 . . - | 1 . 5, ." glide=80ms
+clip sub 13-16 808 notes "1 . 3 5 | 1' . - -" octave=2 vel=100 release=40ms
+clip sub 13 808 notes "1 . . -" loop
+clip sub 13 808 notes
+clip kick 5 kick foo=1
+clip kick 5 kick extra
+clip kick 99 kick
+clip kick 5 nosuchsample
+clip drums 5 kick
+clip nosuch 5 kick
+clip
+clip kick
+clip kick 5-8
+clip sub drop
+clips texture
+clip remove kick 5:3
+clip remove kick 11-12
+clip remove kick 1-2
+clip remove kick 5-12 kick
+clip remove
+clip kick 5-12 kick
+clip move kick 5-6 to 7
+clip move kick 7 to 9:2
+clip copy kick 9-10 to 13 track=clap
+clip copy kick 9 to 9
+clip move kick 9 to 9
+clip move kick 9 to 0
+clip move kick 9 to x
+clip move kick 9 7
+clip move kick 9 to 10 track=drums
+clip copy texture 1-16 to 1 track=hat
+clip set kick 9 gain=-2
+clip set kick 9:2 beats=2 fade_out=50ms
+clip set kick 13 sample=clap
+clip set kick 13 sample=growl.4
+clip set sub 5 glide=40ms vel=90 octave=0
+clip set sub 5 loop
+clip set kick 13 notes="1 2 3 4"
+clip set kick 13
+clip set kick 40 gain=1
+clip set texture 1 noloop noreverse
+clip set texture 1 clip=0 gain=-1
+clip set texture 1 clip=999 gain=-1
+clip set
+clip split texture 3:3
+clip split sub 6:2
+clip split sub 5:1.5
+clip split kick 1:1
+clip split
+clip split texture x
+pattern kick 5-12 kick "x - - - - - - - | x - - - - - x -"
+pattern clap 5-12 clap "- - - - x - - -"
+pattern hat 5-12 hat "x x x x x x x x" gain=-3
+pattern growl_a 5-12 growl "0 - 1 2 | 0 - 3 ."
+pattern growl_b 5-12 growl "- 5 - - | - - - 6" loop
+pattern growl_a 12 growl "0 1 2 3 4 5 6 7"
+pattern growl_a 8 growl "0 . . 3" add
+pattern hat 13-16 hat "x x x x x" step=1/16
+pattern hat 13-16 hat "x x x" step=1/8T fade_out=10ms
+pattern hat 13-14 hat "x x x x x"
+pattern hat 13-14 hat "x | | x"
+pattern hat 13-14 nosuch "x x x x"
+pattern hat 13-14 hat "x x nosuch x"
+pattern hat 13-14 hat "x x x x" step=1/7x
+pattern hat 13-14 hat "0 1 2 3"
+pattern hat 13-14 hat
+pattern drums 13-14 hat "x x x x"
+pat hat 15 kick "x . . x" start=0.01 reverse
+show
+show drop
+show 1-16
+show tracks
+show samples

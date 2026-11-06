@@ -9,12 +9,14 @@
 //! See docs/model.md.
 
 pub mod changes;
+pub mod commands;
 pub mod difflib;
 pub mod edit;
 pub mod fx;
 pub mod git;
 pub mod lock;
 pub mod paths;
+pub mod pybridge;
 pub mod py;
 pub mod seams;
 pub mod settings;
