@@ -11,6 +11,12 @@
 //! cutoff is 0.45 of the rate at the recorded pitch and below, and 0.42 of the output rate when
 //! pitching up. Building a `SampleBuf` allocates; do it off the audio
 //! thread.
+//!
+//! Reading uses polyphase tables: the kernel's tap weights at many read points between two
+//! frames, with linear interpolation between neighbouring points, laid out so a read is a
+//! straight dot product the compiler vectorizes. One table holds the 0.45 cutoff. For ratios
+//! between 1 and 2, `UP_TABLES` tables split the range evenly and each holds the cutoff of its
+//! highest ratio, so a read never uses a higher cutoff than the exact one (at most 1/64 lower).
 
 use std::sync::OnceLock;
 
@@ -27,6 +33,8 @@ const BETA: f64 = 9.0;
 pub const LEVELS: usize = 8;
 /// Zeros before and after each copy, enough for the widest kernel.
 pub const GUARD: usize = (ZC as f64 / CUT_UP) as usize + 4;
+/// Tables for ratios between 1 and 2.
+const UP_TABLES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Interp {
@@ -85,6 +93,104 @@ fn weight(k: &[f32], d: f64, fc: f64) -> f32 {
     (2.0 * fc) as f32 * (a + (k[i + 1] - a) * f)
 }
 
+/// K at `u` zero crossings, computed directly.
+fn kernel_exact(u: f64, i0b: f64) -> f64 {
+    let u = u.abs();
+    if u >= ZC as f64 {
+        return 0.0;
+    }
+    let s = if u == 0.0 { 1.0 } else { (std::f64::consts::PI * u).sin() / (std::f64::consts::PI * u) };
+    let t = u / ZC as f64;
+    s * bessel_i0(BETA * (1.0 - t * t).max(0.0).sqrt()) / i0b
+}
+
+/// The kernel at one cutoff, as tap weights for `phases + 1` read points between frames.
+struct Table {
+    fc: f64,
+    /// Taps reach `half` frames each side of the read point.
+    half: usize,
+    /// Taps per row: `2 * half` rounded up to a multiple of 8 (the extra taps weigh zero).
+    taps: usize,
+    phases: usize,
+    /// Row p is the read point p / phases of a frame past frame c; tap j reads frame
+    /// c + 1 - half + j.
+    w: Vec<f32>,
+}
+
+impl Table {
+    fn new(fc: f64) -> Table {
+        let i0b = bessel_i0(BETA);
+        let half = (ZC as f64 / (2.0 * fc)).ceil() as usize;
+        let taps = (2 * half).next_multiple_of(8);
+        // at least as fine as the kernel table's KRES points per zero crossing
+        let phases = (KRES as f64 * 2.0 * fc).ceil() as usize;
+        let mut w = vec![0f32; (phases + 1) * taps];
+        for p in 0..=phases {
+            for j in 0..2 * half {
+                let d = p as f64 / phases as f64 + half as f64 - 1.0 - j as f64;
+                w[p * taps + j] = (2.0 * fc * kernel_exact(d * 2.0 * fc, i0b)) as f32;
+            }
+        }
+        Table { fc, half, taps, phases, w }
+    }
+}
+
+/// tables()[0] is the 0.45 cutoff; tables()[q] serves ratios in (1 + (q-1)/64, 1 + q/64].
+fn tables() -> &'static [Table] {
+    static T: OnceLock<Vec<Table>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = vec![Table::new(CUT)];
+        t.extend((1..=UP_TABLES).map(|q| Table::new(CUT_UP / (1.0 + q as f64 / UP_TABLES as f64))));
+        // the padded taps past the read point stay inside the guard
+        debug_assert!(t.iter().all(|t| t.taps - t.half <= GUARD));
+        t
+    })
+}
+
+/// The table for ratio `r` (under 2, except past the last copy, where it stays at the lowest
+/// cutoff).
+#[inline]
+fn table_for(r: f64) -> &'static Table {
+    let t = tables();
+    if r <= 1.0 {
+        return &t[0];
+    }
+    // the table whose top ratio is at or above r
+    let q = ((r - 1.0) * UP_TABLES as f64).ceil() as usize;
+    &t[q.clamp(1, UP_TABLES)]
+}
+
+#[inline]
+fn lanes(a: [f32; 8]) -> f32 {
+    ((a[0] + a[4]) + (a[1] + a[5])) + ((a[2] + a[6]) + (a[3] + a[7]))
+}
+
+/// Sum of s[j] * (r0[j] + (r1[j] - r0[j]) * f), in 8 lanes.
+#[inline]
+fn dot_lerp(s: &[f32], r0: &[f32], r1: &[f32], f: f32) -> f32 {
+    let mut acc = [0f32; 8];
+    for ((s, a), b) in s.chunks_exact(8).zip(r0.chunks_exact(8)).zip(r1.chunks_exact(8)) {
+        for i in 0..8 {
+            acc[i] += s[i] * (a[i] + (b[i] - a[i]) * f);
+        }
+    }
+    lanes(acc)
+}
+
+/// `dot_lerp` for two channels at once.
+#[inline]
+fn dot_lerp2(sl: &[f32], sr: &[f32], r0: &[f32], r1: &[f32], f: f32) -> (f32, f32) {
+    let (mut al, mut ar) = ([0f32; 8], [0f32; 8]);
+    for (((l, r), a), b) in sl.chunks_exact(8).zip(sr.chunks_exact(8)).zip(r0.chunks_exact(8)).zip(r1.chunks_exact(8)) {
+        for i in 0..8 {
+            let w = a[i] + (b[i] - a[i]) * f;
+            al[i] += l[i] * w;
+            ar[i] += r[i] * w;
+        }
+    }
+    (lanes(al), lanes(ar))
+}
+
 /// Low pass `x` at `fc` and keep every second frame (offline).
 fn halve(x: &[f32]) -> Vec<f32> {
     let k = kernel();
@@ -127,6 +233,8 @@ impl SampleBuf {
             v[GUARD..GUARD + x.len()].copy_from_slice(x);
             v
         };
+        // build the reading tables here, off the audio thread
+        tables();
         let mut levels = vec![chans.iter().map(|c| pad(c)).collect::<Vec<_>>()];
         let mut cur = chans;
         for _ in 1..LEVELS {
@@ -211,13 +319,31 @@ impl SampleBuf {
             level += 1;
         }
         let scale = (1u64 << level) as f64;
-        // past the last copy the ratio can stay above 2; keep the kernel inside the guard
-        let fc = if r > 1.0 { (CUT_UP / r).max(CUT_UP * 0.5) } else { CUT };
+        // past the last copy the ratio can stay above 2; the lowest cutoff keeps the kernel
+        // inside the guard
+        let tb = table_for(r);
         let x = pos / scale + GUARD as f64;
         let lv = &self.levels[level];
         let len = lv[0].len() as isize;
-        let w = (ZC as f64 / (2.0 * fc)).ceil() as isize;
         let c = x.floor() as isize;
+        let start = c + 1 - tb.half as isize;
+        if start >= 0 && start + tb.taps as isize <= len {
+            let u = (x - c as f64) * tb.phases as f64;
+            let p = (u as usize).min(tb.phases - 1);
+            let f = (u - p as f64) as f32;
+            let r0 = &tb.w[p * tb.taps..(p + 1) * tb.taps];
+            let r1 = &tb.w[(p + 1) * tb.taps..(p + 2) * tb.taps];
+            let s = start as usize..start as usize + tb.taps;
+            return if lv.len() == 1 {
+                let v = dot_lerp(&lv[0][s], r0, r1, f);
+                (v, v)
+            } else {
+                dot_lerp2(&lv[0][s.clone()], &lv[1][s], r0, r1, f)
+            };
+        }
+        // near or past the ends: tap by tap
+        let fc = tb.fc;
+        let w = tb.half as isize;
         let lo = (c - w + 1).max(0);
         let hi = (c + w).min(len - 1);
         if lo > hi {

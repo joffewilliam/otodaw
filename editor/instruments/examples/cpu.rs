@@ -65,11 +65,17 @@ fn main() {
         let u = voices(&Synth::preset(name).unwrap());
         row(&format!("synth {name} ({u} osc voices)"), &mk, 40);
     }
-    let src: Arc<SampleBuf> = {
-        let n = (48000.0 * 30.0) as usize;
-        Arc::new(SampleBuf::mono((0..n).map(|i| ((i as f64 * 110.0 / 48000.0).fract() * 2.0 - 1.0) as f32 * 0.3).collect(), 48000.0))
-    };
-    for (name, interp, key) in [("sampler sinc, pitched up", 1.0, 64u8), ("sampler sinc, pitched down", 1.0, 20), ("sampler linear", 0.0, 64)] {
+    let n = (48000.0 * 30.0) as usize;
+    let saw = |hz: f64| -> Vec<f32> { (0..n).map(|i| ((i as f64 * hz / 48000.0).fract() * 2.0 - 1.0) as f32 * 0.3).collect() };
+    let mono: Arc<SampleBuf> = Arc::new(SampleBuf::mono(saw(110.0), 48000.0));
+    let stereo: Arc<SampleBuf> = Arc::new(SampleBuf::new(vec![saw(110.0), saw(111.0)], 48000.0));
+    let rows = [
+        ("sampler sinc, pitched up", &mono, 1.0, 64u8),
+        ("sampler sinc, pitched down", &mono, 1.0, 20),
+        ("sampler sinc, stereo, pitched up", &stereo, 1.0, 64),
+        ("sampler linear", &mono, 0.0, 64),
+    ];
+    for (name, src, interp, key) in rows {
         let s = src.clone();
         let mk = move || {
             let mut x = Sampler::with_sample(s.clone(), 45.0);
@@ -77,6 +83,8 @@ fn main() {
             x.set_param(sp::VOICES, 32.0);
             x.set_param(sp::FILTER, 5.0);
             x.set_param(sp::CUTOFF, 3000.0);
+            // looped, so the notes pitched up the most keep sounding through every run
+            x.set_param(sp::LOOP, 1.0);
             Box::new(x) as Box<dyn Device>
         };
         row(name, &mk, key);
