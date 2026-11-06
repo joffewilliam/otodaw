@@ -81,10 +81,35 @@ fn state(app: State<App>) -> Value {
         "song_name": v.song_name,
         "song_version": v.song_version,
         "ready_version": v.ready_version,
+        "live_version": e.live.lock().unwrap().log.version,
         "rendering": v.rendering,
         "error": v.error,
         "problem": problem,
     })
+}
+
+/// The change log since entry `since`, and the outlines and stripes for the song version the
+/// marks are for.
+#[tauri::command]
+fn live(app: State<App>, since: u64) -> Value {
+    let Some(e) = &app.engine else { return json!(null) };
+    let l = e.live.lock().unwrap();
+    let first = l.log.entries.front().map(|x| x.n).unwrap_or(0);
+    json!({
+        "version": l.log.version,
+        "song_version": l.song_version,
+        "first": first,
+        "entries": l.log.entries_since(since),
+        "marks": l.log.marks_json(&l.doc),
+    })
+}
+
+/// What change log entry n changed, on the song as it is now.
+#[tauri::command]
+fn entry(app: State<App>, n: u64) -> Value {
+    let Some(e) = &app.engine else { return json!(null) };
+    let l = e.live.lock().unwrap();
+    json!({ "song_version": l.song_version, "marks": l.log.entry_json(n, &l.doc) })
 }
 
 #[tauri::command]
@@ -142,7 +167,7 @@ fn main() {
     let app_state = App { settings, engine, problem: Mutex::new(problem) };
     tauri::Builder::default()
         .manage(app_state)
-        .invoke_handler(tauri::generate_handler![songs, open_song, song, state, toggle, seek, set_loop])
+        .invoke_handler(tauri::generate_handler![songs, open_song, song, state, live, entry, toggle, seek, set_loop])
         .setup(move |app| {
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")
