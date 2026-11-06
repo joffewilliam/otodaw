@@ -1,0 +1,81 @@
+//! CPU use of the instruments at 96 kHz in 256-frame blocks: one voice and 32 voices held,
+//! as a share of one core's real-time budget (2.67 ms per block).
+//!
+//! Run from `editor/`: cargo run -p music-instruments --release --example cpu
+
+use engine::{Device, Event, ProcessCtx, Transport};
+use instruments::sampler::p as sp;
+use instruments::synth::{p, presets};
+use instruments::{SampleBuf, Sampler, Synth};
+use std::sync::Arc;
+use std::time::Instant;
+
+const SR: f64 = 96000.0;
+const BLOCK: usize = 256;
+const SECS: f64 = 4.0;
+
+/// Seconds of CPU per second of audio with `voices` notes held.
+fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
+    d.prepare(SR, BLOCK);
+    let t = Transport { playing: true, frame: 0, sample_rate: SR, bpm: 140.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let z = vec![0f32; BLOCK];
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+    let ons: Vec<Event> = (0..voices).map(|i| Event::NoteOn { offset: 0, key: base_key + (i % 40) as u8, velocity: 0.8, channel: 0, id: i as u32 + 1 }).collect();
+    let blocks = (SR * SECS) as usize / BLOCK;
+    // warm up past attacks, then time
+    let mut run = |evs: &[Event], n: usize| {
+        let start = Instant::now();
+        for b in 0..n {
+            let e = if b == 0 { evs } else { &[] };
+            d.process(ProcessCtx { frames: BLOCK, input: [&z, &z], output: [&mut l, &mut r], sidechain: None, events: e, automation: &[], transport: &t });
+            std::hint::black_box(&l);
+        }
+        start.elapsed().as_secs_f64()
+    };
+    run(&ons, 200);
+    run(&[], blocks) / SECS
+}
+
+fn row(name: &str, mk: &dyn Fn() -> Box<dyn Device>, key: u8) {
+    let one = measure(mk().as_mut(), 1, key);
+    let many = measure(mk().as_mut(), 32, key);
+    println!("{name:<34} 1 voice {:>6.2}%   32 voices {:>6.1}%   per voice at 32 {:>6.2}%", one * 100.0, many * 100.0, many * 100.0 / 32.0);
+}
+
+fn main() {
+    println!("CPU at 96 kHz, 256-frame blocks, share of one core:");
+    let plain = || {
+        let mut s = Synth::new();
+        s.set_param(p::VOICES, 32.0);
+        Box::new(s) as Box<dyn Device>
+    };
+    row("synth one saw, no unison", &plain, 40);
+    for name in presets::NAMES {
+        let n = name.to_string();
+        let mk = move || {
+            let mut s = Synth::preset(&n).unwrap();
+            s.set_param(p::MONO, 0.0);
+            s.set_param(p::VOICES, 32.0);
+            Box::new(s) as Box<dyn Device>
+        };
+        let voices = |s: &Synth| -> usize { (0..3).filter(|&o| s.param(p::osc(o, p::ON)) > 0.5).map(|o| s.param(p::osc(o, p::UNISON)) as usize).sum() };
+        let u = voices(&Synth::preset(name).unwrap());
+        row(&format!("synth {name} ({u} osc voices)"), &mk, 40);
+    }
+    let src: Arc<SampleBuf> = {
+        let n = (48000.0 * 30.0) as usize;
+        Arc::new(SampleBuf::mono((0..n).map(|i| ((i as f64 * 110.0 / 48000.0).fract() * 2.0 - 1.0) as f32 * 0.3).collect(), 48000.0))
+    };
+    for (name, interp, key) in [("sampler sinc, pitched up", 1.0, 64u8), ("sampler sinc, pitched down", 1.0, 20), ("sampler linear", 0.0, 64)] {
+        let s = src.clone();
+        let mk = move || {
+            let mut x = Sampler::with_sample(s.clone(), 45.0);
+            x.set_param(sp::INTERP, interp);
+            x.set_param(sp::VOICES, 32.0);
+            x.set_param(sp::FILTER, 5.0);
+            x.set_param(sp::CUTOFF, 3000.0);
+            Box::new(x) as Box<dyn Device>
+        };
+        row(name, &mk, key);
+    }
+}
