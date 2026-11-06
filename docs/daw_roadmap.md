@@ -52,7 +52,7 @@ tests pass, it works in the real app, and its doc is updated.
 
 1. **Foundation.**
    - Rust song model and command layer, with a parity test: the same command scripts through
-     Python and Rust give the same song files and output.
+     Python and Rust give the same song files and output. Done: `editor/model`, `docs/model.md`.
    - Rust audio engine: graph, clips, mixer, sends, automation, delay compensation, offline render.
    - Plugin host: VST3 and CLAP out of process, scan, windows, state, parameters.
    - Waveforms in the playlist, from a peak cache in Rust.
