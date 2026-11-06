@@ -1,5 +1,5 @@
 //! Bitcrush: sample-rate reduction (sample and hold at `rate` Hz) and bit-depth reduction
-//! (`bits`, rounded to the nearest of 2^(bits-1) levels each side of zero), then a cross-fade
+//! (`bits`: steps of 2^-bits, as the Pedalboard Bitcrush the Python `crush` uses; at 16 the signal is left alone), then a cross-fade
 //! with the dry signal (`mix`). Same parameters as the Python `crush`. There is no filtering and
 //! no oversampling: the aliasing is the sound.
 
@@ -58,7 +58,7 @@ impl Core for CrushCore {
             }
             let bits = bank.get(BITS);
             if bits < 16.0 {
-                let lv = (bits - 1.0).exp2();
+                let lv = bits.exp2();
                 y[0] = (y[0] * lv).round() / lv;
                 y[1] = (y[1] * lv).round() / lv;
             }

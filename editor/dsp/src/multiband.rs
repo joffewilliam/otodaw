@@ -172,9 +172,11 @@ impl Core for MultibandCore {
                 self.pw[b] = flush(self.pw[b] + (p - self.pw[b]) * self.cp);
                 let l_db = 10.0 * (self.pw[b] + 1e-12).log10();
                 let mut t = 0.0;
+                // as the Python ott: where the two ranges overlap, the upward rule wins
                 if l_db > dt {
                     t = (l_db - dt) * rd;
-                } else if l_db < ut && l_db > -80.0 {
+                }
+                if l_db < ut && l_db > -80.0 {
                     t = ((ut - l_db) * ru).min(24.0);
                 }
                 t *= depth;

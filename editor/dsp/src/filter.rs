@@ -77,7 +77,7 @@ impl FilterCore {
         } else {
             // 24 dB: Butterworth pair; the resonance goes to the sharper stage
             self.stages[0] = Self::stage(g, 0.5412);
-            self.stages[1] = Self::stage(g, 1.3066 * 2.1f64.powf(m));
+            self.stages[1] = Self::stage(g, 1.3066 * 1.95f64.powf(m));
         }
     }
 }

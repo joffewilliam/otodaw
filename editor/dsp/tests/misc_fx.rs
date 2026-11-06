@@ -210,16 +210,16 @@ fn utility_switch_does_not_click() {
 fn bitcrush_quantises_and_holds() {
     let n = 4800;
     let x = sine(220.0, 0.9, SR, n);
-    // 4 bits: at most 2^3 levels per side
+    // 4 bits: steps of 1/16 (Pedalboard's Bitcrush: spacing 2^-bits)
     let mut c = BitcrushFx::new().with(&[("bits", 4.0), ("rate", 48000.0)]);
     let y = run_fresh(&mut c, &x);
-    let mut levels: Vec<i32> = y[0].iter().map(|v| (v * 8.0).round() as i32).collect();
+    let mut levels: Vec<i32> = y[0].iter().map(|v| (v * 16.0).round() as i32).collect();
     for (v, l) in y[0].iter().zip(&levels) {
-        assert!((v * 8.0 - *l as f32).abs() < 1e-4, "not on the 4-bit grid: {v}");
+        assert!((v * 16.0 - *l as f32).abs() < 1e-4, "not on the 4-bit grid: {v}");
     }
     levels.sort();
     levels.dedup();
-    assert!(levels.len() <= 17 && levels.len() >= 12, "{} levels", levels.len());
+    assert!(levels.len() <= 29 && levels.len() >= 20, "{} levels", levels.len());
     // 12 kHz rate on a 48 kHz stream: each value held for 4 frames
     let mut c = BitcrushFx::new().with(&[("bits", 16.0), ("rate", 12000.0)]);
     let y = run_fresh(&mut c, &x);
