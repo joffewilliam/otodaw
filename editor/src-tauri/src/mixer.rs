@@ -1,0 +1,30 @@
+// What the mixer view (src/mixer/) asks of the player (docs/editor.md, the mixer view): output
+// levels, solo, and the list of effects an insert slot can take.
+use crate::App;
+use serde_json::{json, Value};
+use tauri::State;
+
+/// Peaks since the last call: one per output the player mixes (a group, a return, a track outside
+/// a group), the master's peak after the limiter, and its momentary loudness in LUFS (null while
+/// silent). A track inside a group has no entry.
+#[tauri::command]
+pub fn levels(app: State<App>) -> Value {
+    match &app.engine {
+        Some(e) => e.levels(),
+        None => json!({ "set": 0, "outputs": {}, "master": 0.0, "lufs": null }),
+    }
+}
+
+/// Solo these outputs, or none with an empty list. For listening only; the song file doesn't hold it.
+#[tauri::command]
+pub fn solo(app: State<App>, names: Vec<String>) {
+    if let Some(e) = &app.engine {
+        e.set_solo(names);
+    }
+}
+
+/// The effects the song model knows, in its order.
+#[tauri::command]
+pub fn effect_names() -> Vec<&'static str> {
+    music_model::fx::EFFECTS.iter().map(|k| k.name).collect()
+}

@@ -157,8 +157,8 @@ fn switch_after_a_daw_command() {
     println!("song change seen to files at the player: {:.2} s", loaded_t - asked_t);
 
     // 2. everything played equals the worker's files, mixed and limited offline
-    let gains_old = gains_for(&old, &song_after);
-    let gains_new = gains_for(&new, &song_after);
+    let gains_old = gains_for(&old, &song_after, &[]);
+    let gains_new = gains_for(&new, &song_after, &[]);
     let m = db2a(old.master_db);
     assert_eq!(old.master_db, new.master_db, "the master gain stays from the first render");
     let out = rec.lock().unwrap().out.clone();

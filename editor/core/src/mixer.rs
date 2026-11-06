@@ -8,6 +8,7 @@
 //! back to the control thread through the garbage channel.
 
 use crate::limiter::{db2a, Limiter};
+use crate::loudness::Momentary;
 use crate::wav::WavFile;
 use crossbeam_channel::Sender;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -128,9 +129,63 @@ impl Retired {
     }
 }
 
+/// Most outputs of one set the meters cover (a song with more has no meter on the rest).
+pub const METER_OUTPUTS: usize = 64;
+
+/// Levels the audio thread writes and the UI reads (docs/editor.md, the mixer view). Peaks are
+/// f32 bits of values that are never negative, so `fetch_max` on the bits is a max on the floats.
+/// The audio thread only does atomic stores and max; nothing allocates.
+pub struct Meters {
+    /// The id of the set the output peaks belong to.
+    pub set: AtomicU64,
+    /// Peak of each output of that set since the last `take`, after its fader, pan and mute.
+    pub outs: [AtomicU32; METER_OUTPUTS],
+    /// Peak of the mixer's output (after the limiter) since the last `take`.
+    pub master: AtomicU32,
+    /// Momentary loudness of the output in LUFS (f32 bits; -inf for silence).
+    pub lufs: AtomicU32,
+}
+
+impl Default for Meters {
+    fn default() -> Meters {
+        Meters {
+            set: AtomicU64::new(0),
+            outs: std::array::from_fn(|_| AtomicU32::new(0)),
+            master: AtomicU32::new(0),
+            lufs: AtomicU32::new(f32::NEG_INFINITY.to_bits()),
+        }
+    }
+}
+
+/// What `Meters::take` read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Levels {
+    pub set: u64,
+    /// One peak (linear, 1.0 = full scale) per output of the set, in the set's order.
+    pub outs: Vec<f32>,
+    pub master: f32,
+    /// Momentary LUFS; None while silent.
+    pub lufs: Option<f32>,
+}
+
+impl Meters {
+    /// Read the peaks and start them again from zero.
+    pub fn take(&self) -> Levels {
+        let take = |a: &AtomicU32| f32::from_bits(a.swap(0, Ordering::Relaxed));
+        let lufs = f32::from_bits(self.lufs.load(Ordering::Relaxed));
+        Levels {
+            set: self.set.load(Ordering::Relaxed),
+            outs: self.outs.iter().map(take).collect(),
+            master: take(&self.master),
+            lufs: lufs.is_finite().then_some(lufs),
+        }
+    }
+}
+
 /// What the UI reads while the mixer runs.
 #[derive(Default)]
 pub struct Shared {
+    pub meters: Meters,
     pub pos: AtomicU64,
     pub playing: AtomicBool,
     pub set_id: AtomicU64,
@@ -232,6 +287,7 @@ pub struct Mixer {
     limiter: Limiter,
     scratch: Vec<f32>,
     voice_buf: Vec<f32>,
+    momentary: Momentary,
     played: u64,
     switches: u64,
     pub shared: Arc<Shared>,
@@ -260,6 +316,7 @@ impl Mixer {
             limiter: Limiter::new(sr, ceiling_dbtp),
             scratch: vec![0.0; 2 * BLOCK],
             voice_buf: vec![0.0; 2 * BLOCK],
+            momentary: Momentary::new(sr),
             played: 0,
             switches: 0,
             shared,
@@ -524,26 +581,46 @@ impl Mixer {
     }
 
     /// Add one voice's frames v.pos.. into acc (interleaved, n frames), weighted by its fade.
-    fn add_voice(slots: &[Option<Slot>; SLOTS], v: &Voice, n: usize, acc: &mut [f32], tmp: &mut [f32]) {
+    /// `meters`: the current voice reports each output's peak there (the fading voices don't).
+    fn add_voice(slots: &[Option<Slot>; SLOTS], v: &Voice, n: usize, acc: &mut [f32], tmp: &mut [f32], meters: Option<&Meters>) {
         let Some(s) = &slots[v.slot] else { return };
         let tmp = &mut tmp[..2 * n];
         tmp.iter_mut().for_each(|x| *x = 0.0);
-        for (o, g) in s.set.outputs.iter().zip(s.gains.iter()) {
+        if let Some(m) = meters {
+            // another set's outputs may be in other places: its peaks start again
+            if m.set.load(Ordering::Relaxed) != s.set.id {
+                m.outs.iter().for_each(|a| a.store(0, Ordering::Relaxed));
+                m.set.store(s.set.id, Ordering::Relaxed);
+            }
+        }
+        for (k, (o, g)) in s.set.outputs.iter().zip(s.gains.iter()).enumerate() {
             let fixed = g[0].done() && g[1].done();
             if fixed && g[0].to == 0.0 && g[1].to == 0.0 {
                 continue;
             }
             let b = o.file.bytes(v.pos, n);
+            let mut peak = 0f32;
             if fixed {
                 let (gl, gr) = (g[0].to, g[1].to);
                 for (i, fr) in b.chunks_exact(8).enumerate() {
-                    tmp[2 * i] += f32::from_le_bytes([fr[0], fr[1], fr[2], fr[3]]) * gl;
-                    tmp[2 * i + 1] += f32::from_le_bytes([fr[4], fr[5], fr[6], fr[7]]) * gr;
+                    let l = f32::from_le_bytes([fr[0], fr[1], fr[2], fr[3]]) * gl;
+                    let r = f32::from_le_bytes([fr[4], fr[5], fr[6], fr[7]]) * gr;
+                    tmp[2 * i] += l;
+                    tmp[2 * i + 1] += r;
+                    peak = peak.max(l.abs()).max(r.abs());
                 }
             } else {
                 for (i, fr) in b.chunks_exact(8).enumerate() {
-                    tmp[2 * i] += f32::from_le_bytes([fr[0], fr[1], fr[2], fr[3]]) * g[0].at(i as u32);
-                    tmp[2 * i + 1] += f32::from_le_bytes([fr[4], fr[5], fr[6], fr[7]]) * g[1].at(i as u32);
+                    let l = f32::from_le_bytes([fr[0], fr[1], fr[2], fr[3]]) * g[0].at(i as u32);
+                    let r = f32::from_le_bytes([fr[4], fr[5], fr[6], fr[7]]) * g[1].at(i as u32);
+                    tmp[2 * i] += l;
+                    tmp[2 * i + 1] += r;
+                    peak = peak.max(l.abs()).max(r.abs());
+                }
+            }
+            if let (Some(m), true) = (meters, k < METER_OUTPUTS) {
+                if peak.is_finite() {
+                    m.outs[k].fetch_max(peak.to_bits(), Ordering::Relaxed);
                 }
             }
         }
@@ -587,9 +664,9 @@ impl Mixer {
                 let mut tmp = std::mem::take(&mut self.voice_buf);
                 let acc = &mut acc_buf[..2 * seg];
                 acc.iter_mut().for_each(|x| *x = 0.0);
-                Self::add_voice(&self.slots, &c, seg, acc, &mut tmp);
+                Self::add_voice(&self.slots, &c, seg, acc, &mut tmp, Some(&self.shared.meters));
                 for v in self.fading.iter().flatten() {
-                    Self::add_voice(&self.slots, v, seg, acc, &mut tmp);
+                    Self::add_voice(&self.slots, v, seg, acc, &mut tmp, None);
                 }
                 if !(self.transport.done() && self.transport.to == 1.0) {
                     for i in 0..seg {
@@ -671,6 +748,14 @@ impl Mixer {
             done += seg;
         }
         self.shared.limiter_gain.store(lim_min.to_bits(), Ordering::Relaxed);
+        // the master meters read what leaves the mixer
+        let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+        if peak.is_finite() {
+            self.shared.meters.master.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        }
+        if let Some(l) = self.momentary.push(out) {
+            self.shared.meters.lufs.store((l as f32).to_bits(), Ordering::Relaxed);
+        }
         self.publish();
     }
 }
@@ -1141,6 +1226,82 @@ mod tests {
         assert_eq!(r.m.pos(), g.line(2) + 1000);
         r.flush();
         assert_eq!(r.at(i0 + 1000 + 500), (0.2, 0.2));
+    }
+
+    #[test]
+    fn meters_read_each_output_after_its_fader() {
+        let d = tmp("meters");
+        let n = 24000;
+        // output 0 peaks at 0.5, output 1 at 0.25, output 2 at 0.8 but is muted
+        let s = set(&d, 5, &[src(signal(n, |i| (if i == 777 { 0.5 } else { 0.1 }, 0.0))), src(signal(n, |i| (0.0, if i == 1500 { -0.25 } else { 0.05 }))), src(signal(n, |_| (0.8, 0.8)))], 0.0);
+        let gains: Gains = vec![[1.0, 1.0], [2.0, 2.0], [0.0, 0.0]];
+        let mut r = Rig::new(grid(4));
+        r.m.handle(Msg::Load { set: s.clone(), gains });
+        r.m.handle(Msg::Play);
+        r.run(n);
+        let lv = r.m.shared.meters.take();
+        assert_eq!(lv.set, 5);
+        assert!((lv.outs[0] - 0.5).abs() < 1e-6, "{:?}", lv.outs);
+        assert!((lv.outs[1] - 0.5).abs() < 1e-6, "the fader doubles the 0.25 peak: {:?}", lv.outs);
+        assert_eq!(lv.outs[2], 0.0, "a muted output reads nothing");
+        assert_eq!(lv.outs[3], 0.0, "no output there");
+        assert!(lv.master > 0.499 && lv.master < 1.0, "master {}", lv.master);
+        // reading starts the peaks again: the next read holds only what played since
+        r.m.handle(Msg::Stop);
+        r.run(r.m.xfade() as usize + 5000);
+        let lv = r.m.shared.meters.take();
+        assert!(lv.outs[0] < 0.2 && lv.outs[1] < 0.2, "{:?}", lv.outs);
+    }
+
+    #[test]
+    fn meters_follow_a_gain_change_and_the_set_that_plays() {
+        let d = tmp("meters2");
+        let n = 48000;
+        let a = set(&d, 1, &[src(signal(n, |_| (0.4, 0.4))), src(signal(n, |_| (0.1, 0.1)))], 0.0);
+        let b = set(&d, 2, &[src(signal(n, |_| (0.2, 0.2)))], 0.0);
+        let mut r = Rig::new(grid(4));
+        r.m.handle(Msg::Load { set: a.clone(), gains: unity(&a) });
+        r.m.handle(Msg::Play);
+        r.run(4000);
+        r.m.shared.meters.take();
+        r.m.handle(Msg::Gains { set: 1, gains: vec![[0.5, 0.5], [1.0, 1.0]] });
+        r.run(4000);
+        let lv = r.m.shared.meters.take();
+        assert_eq!(lv.set, 1);
+        assert!((lv.outs[0] - 0.4).abs() < 1e-6, "the 5 ms ramp is over by the end: {:?}", lv.outs);
+        r.run(4000);
+        let lv = r.m.shared.meters.take();
+        assert!((lv.outs[0] - 0.2).abs() < 1e-6 && (lv.outs[1] - 0.1).abs() < 1e-6, "{:?}", lv.outs);
+        // a new set takes over: the meters say which set they read and start from zero
+        r.m.handle(Msg::Load { set: b.clone(), gains: unity(&b) });
+        r.m.handle(Msg::Seek(0));
+        r.run(6000);
+        let lv = r.m.shared.meters.take();
+        assert_eq!(lv.set, 2);
+        assert!((lv.outs[0] - 0.2).abs() < 1e-6 && lv.outs[1] == 0.0, "{:?}", lv.outs);
+    }
+
+    #[test]
+    fn the_master_meter_reads_the_loudness_of_the_output() {
+        let d = tmp("lufs");
+        let n = 48000 * 2;
+        let s = set(&d, 1, &[src(signal(n, |i| {
+            let v = 0.25 * (2.0 * std::f32::consts::PI * 997.0 * i as f32 / SR as f32).sin();
+            (v, v)
+        }))], 0.0);
+        let mut r = Rig::new(BarGrid::new(120.0, 2, SR));
+        assert_eq!(r.m.shared.meters.take().lufs, None, "silent before anything plays");
+        r.m.handle(Msg::Load { set: s.clone(), gains: unity(&s) });
+        r.m.handle(Msg::Play);
+        r.run(48000);
+        let lv = r.m.shared.meters.take();
+        // 0.25 is 12 dB under full scale in both channels: -12 LUFS
+        let l = lv.lufs.expect("a reading after a second of sound");
+        assert!((l + 12.04).abs() < 0.3, "{l}");
+        assert!((lv.master - 0.25).abs() < 0.01, "{}", lv.master);
+        r.m.handle(Msg::Stop);
+        r.run(48000);
+        assert_eq!(r.m.shared.meters.take().lufs, None, "silent again after the tone stops");
     }
 
     #[test]

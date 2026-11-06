@@ -76,6 +76,8 @@ pub struct Engine {
     pub live: Arc<Mutex<Live>>,
     /// Waveform peaks of the song's samples (peaks.rs).
     pub peaks: Arc<PeakStore>,
+    /// The outputs soloed in the mixer view (listening only, not in the song file).
+    pub solo: Arc<Mutex<Vec<String>>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -101,6 +103,7 @@ impl Engine {
         let live = Arc::new(Mutex::new(Live { log: ChangeLog::new(), doc: SongDoc::default(), song_version: 0 }));
         let (wtx, wrx) = unbounded::<PathBuf>();
         let peaks = Arc::new(PeakStore::new(crate::peaks::default_cache_dir()));
+        let solo = Arc::new(Mutex::new(Vec::new()));
         let log = settings.reports.join("editor").join("worker.log");
         let worker = crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?;
         let mut ctl = Control {
@@ -120,6 +123,7 @@ impl Engine {
             doc: None,
             live: live.clone(),
             peaks: peaks.clone(),
+            solo: solo.clone(),
             watcher: None,
             wake_tx: wtx,
             wake: wrx,
@@ -144,7 +148,7 @@ impl Engine {
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, solo, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
     }
 
     pub fn open(&self, path: &Path) {
@@ -169,6 +173,32 @@ impl Engine {
 
     pub fn view(&self) -> View {
         self.view.lock().unwrap().clone()
+    }
+
+    /// Solo these outputs (empty: no solo). The sets the player has get their new gains at once.
+    /// Names that are not outputs of the set (a track inside a group) solo nothing.
+    pub fn set_solo(&self, names: Vec<String>) {
+        *self.solo.lock().unwrap() = names.clone();
+        let Some(song) = self.song.lock().unwrap().clone() else { return };
+        for s in self.loaded.lock().unwrap().iter() {
+            self.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &names) });
+        }
+    }
+
+    /// Output levels since the last call: the peak of each output of the playing set after its
+    /// fader, the master's peak after the limiter, and the master's momentary loudness (null when
+    /// silent). `outputs` holds only the outputs the player mixes: groups, returns and tracks
+    /// outside a group.
+    pub fn levels(&self) -> Value {
+        let m = self.shared.meters.take();
+        let outs = self.loaded.lock().unwrap().iter().find(|s| s.id == m.set).map(|s| {
+            s.outputs
+                .iter()
+                .zip(m.outs.iter())
+                .map(|(o, p)| (o.name.clone(), json!(p)))
+                .collect::<serde_json::Map<String, Value>>()
+        });
+        json!({ "set": m.set, "outputs": outs.unwrap_or_default(), "master": m.master, "lufs": m.lufs })
     }
 }
 
@@ -226,6 +256,7 @@ struct Control {
     master_db: Option<f32>,
     open_waiting: bool,
     loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
+    solo: Arc<Mutex<Vec<String>>>,
 }
 
 /// The files of one song the editor watches.
@@ -640,7 +671,7 @@ impl Control {
             self.version += 1;
             let _ = self.player.send(Msg::Grid(song.grid(SR)));
             for s in &self.sets {
-                let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song) });
+                let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &self.solo.lock().unwrap()) });
             }
             self.view.lock().unwrap().song_version = self.version;
             *self.song.lock().unwrap() = Some(song);
@@ -740,12 +771,13 @@ impl Control {
         if set.sr != SR {
             return self.error(format!("the worker's files are {} Hz; the player runs at {SR} Hz", set.sr));
         }
-        let gains = gains_for(&set, &song);
+        let gains = gains_for(&set, &song, &self.solo.lock().unwrap());
+        let plain = gains_for(&set, &song, &[]);
         let target = ev["target_lufs"].as_f64().unwrap_or(-9.0);
         let ceiling = ev["ceiling_dbtp"].as_f64().unwrap_or(CEILING_DBTP as f64) as f32;
         if self.master_db.is_none() {
             let t = Instant::now();
-            let m = master::estimate(&master::premaster(&set, &gains), SR, target, ceiling);
+            let m = master::estimate(&master::premaster(&set, &plain), SR, target, ceiling);
             self.note(format!(
                 "master gain {:+.2} dB ({:.2} LUFS before, {:.2} after, {} steps, {:.2} s)",
                 m.gain_db, m.lufs_before, m.lufs_after, m.steps, t.elapsed().as_secs_f64()
@@ -787,13 +819,68 @@ impl Control {
     }
 }
 
-/// The live gains for a set's outputs from the song as it is now.
-pub fn gains_for(set: &FileSet, song: &Song) -> Gains {
+/// The live gains for a set's outputs from the song as it is now. `solo` names the outputs to
+/// hear alone; when none of them is an output of the set, everything plays as the song says.
+pub fn gains_for(set: &FileSet, song: &Song, solo: &[String]) -> Gains {
+    let soloing = set.outputs.iter().any(|o| solo.contains(&o.name));
     set.outputs
         .iter()
         .map(|o| match song.track(&o.name) {
+            Some(_) if soloing && !solo.contains(&o.name) => [0.0, 0.0],
+            // a soloed output plays even when it is muted in the song, as in any mixer
+            Some(t) if soloing => live_gain(o, t.volume_db as f32, t.pan as f32, false),
             Some(t) => live_gain(o, t.volume_db as f32, t.pan as f32, t.mute),
             None => [0.0, 0.0], // the track is gone from the song; the next render drops it
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limiter::db2a;
+    use crate::wav::write_f32_stereo;
+
+    fn set_of(names: &[&str]) -> (FileSet, PathBuf) {
+        let d = std::env::temp_dir().join(format!("me_engine_gains_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let outputs = names
+            .iter()
+            .map(|n| {
+                let p = d.join(format!("{n}.wav"));
+                write_f32_stereo(&p, &[0.1; 64], SR).unwrap();
+                Output { name: n.to_string(), kind: "track".into(), file: WavFile::open(&p).unwrap(), volume_db: 0.0, pan: 0.0, mute: false, automated: false }
+            })
+            .collect();
+        (FileSet { id: 1, version: 1, outputs, sr: SR, frames: 32, master_db: 0.0 }, d)
+    }
+
+    #[test]
+    fn solo_plays_the_soloed_outputs_alone_even_when_muted_and_ignores_names_it_does_not_mix() {
+        let song = Song::parse(
+            "[song]
+name = \"s\"
+bars = 4
+[[tracks]]
+name = \"a\"
+[[tracks]]
+name = \"b\"
+volume_db = -6.0
+[[tracks]]
+name = \"c\"
+mute = true
+",
+        )
+        .unwrap();
+        let (set, d) = set_of(&["a", "b", "c"]);
+        let none: Vec<String> = vec![];
+        assert_eq!(gains_for(&set, &song, &none), vec![[1.0, 1.0], [db2a(-6.0), db2a(-6.0)], [0.0, 0.0]]);
+        let b = gains_for(&set, &song, &["b".to_string()]);
+        assert_eq!(b, vec![[0.0, 0.0], [db2a(-6.0), db2a(-6.0)], [0.0, 0.0]]);
+        let ac = gains_for(&set, &song, &["a".to_string(), "c".to_string()]);
+        assert_eq!(ac, vec![[1.0, 1.0], [0.0, 0.0], [1.0, 1.0]], "a muted output plays when soloed");
+        // a name that isn't an output of the set (a track inside a group) solos nothing
+        assert_eq!(gains_for(&set, &song, &["inside_a_group".to_string()]), gains_for(&set, &song, &none));
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
