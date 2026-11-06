@@ -30,6 +30,7 @@ git2 = { version = "0.20", default-features = false }
 regex = "1"
 hound = "3.5"
 music-engine = { path = "../engine" }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aiff", "pcm", "flac", "ogg", "vorbis"] }
 
 [dev-dependencies]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }

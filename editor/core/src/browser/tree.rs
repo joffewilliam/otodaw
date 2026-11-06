@@ -111,6 +111,8 @@ pub fn samples_tree(lib: &Library) -> Vec<Node> {
             }
         }
     }
+    // the groups and "All" list every record, the catalogue instruments too
+    let all = total + instruments;
     let pack_nodes: Vec<Node> = packs
         .iter()
         .map(|(name, d)| {
@@ -121,7 +123,7 @@ pub fn samples_tree(lib: &Library) -> Vec<Node> {
     let leaf = |id: String, label: &str, count: usize, query: String| Node { id, label: label.to_string(), count, query, scope: None, children: vec![] };
     let mut by_count: Vec<(&String, &usize)> = types.iter().collect();
     by_count.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-    let mut type_nodes = vec![leaf("kind:all".into(), "All samples", total, String::new()), leaf("kind:loop".into(), "Loops", loops, "loop".into()), leaf("kind:one_shot".into(), "One-shots", shots, "one_shot".into())];
+    let mut type_nodes = vec![leaf("kind:all".into(), "All", all, String::new()), leaf("kind:loop".into(), "Loops", loops, "loop".into()), leaf("kind:one_shot".into(), "One-shots", shots, "one_shot".into())];
     type_nodes.extend(by_count.iter().map(|(t, n)| leaf(format!("type:{t}"), &t.replace('_', " "), **n, format!("type={t}"))));
     if instruments > 0 {
         type_nodes.push(leaf("kind:instrument".into(), "Catalogue instruments", instruments, "instrument".into()));
@@ -131,8 +133,8 @@ pub fn samples_tree(lib: &Library) -> Vec<Node> {
     tag_list.truncate(TAG_LIMIT);
     let tag_nodes: Vec<Node> = tag_list.iter().map(|(t, n)| leaf(format!("tag:{t}"), t, **n, (*t).clone())).collect();
     vec![
-        Node { id: "packs".into(), label: "Packs".into(), count: pack_nodes.iter().map(|n| n.count).sum(), children: pack_nodes, ..Default::default() },
-        Node { id: "types".into(), label: "Samples by type".into(), count: total, children: type_nodes, ..Default::default() },
+        Node { id: "packs".into(), label: "Packs".into(), count: all, children: pack_nodes, ..Default::default() },
+        Node { id: "types".into(), label: "Samples by type".into(), count: all, children: type_nodes, ..Default::default() },
         Node { id: "tags".into(), label: "Tags".into(), count: 0, children: tag_nodes, ..Default::default() },
     ]
 }
@@ -192,7 +194,8 @@ mod tests {
         assert!(big.children[0].children.is_empty());
         // a pack with no folders
         assert!(packs.children[1].children.is_empty());
-        assert_eq!(packs.count, 6);
+        // the group lists every record, the catalogue instrument too
+        assert_eq!(packs.count, 7);
     }
 
     #[test]
@@ -200,7 +203,7 @@ mod tests {
         let t = samples_tree(&lib());
         let ty = &t[1];
         let rows: Vec<(String, usize, String)> = ty.children.iter().map(|n| (n.label.clone(), n.count, n.query.clone())).collect();
-        assert_eq!(rows[0], ("All samples".into(), 6, "".into()));
+        assert_eq!(rows[0], ("All".into(), 7, "".into()));
         assert_eq!(rows[1], ("Loops".into(), 1, "loop".into()));
         assert_eq!(rows[2], ("One-shots".into(), 5, "one_shot".into()));
         assert_eq!(rows[3], ("808".into(), 2, "type=808".into()));

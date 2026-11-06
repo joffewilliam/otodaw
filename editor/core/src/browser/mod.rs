@@ -46,7 +46,7 @@ pub struct SearchResult {
 /// when "In key" is on (None: any key). `limit` rows are returned, `total` counts all.
 pub fn search(lib: &Library, text: &str, scope: Option<&str>, song_key: Option<&str>, limit: usize) -> Result<SearchResult, String> {
     let args: Vec<String> = text.split_whitespace().map(String::from).collect();
-    let scope = Scope { id_prefix: scope.filter(|s| !s.is_empty()).map(String::from) };
+    let scope = Scope { id_prefix: scope.filter(|s| !s.is_empty()).map(String::from), restricted: true };
     let r = find_command_in(lib, &args, song_key, 0, &scope)?;
     let rows = r
         .hits

@@ -570,6 +570,9 @@ pub struct Hit {
 pub struct Scope {
     /// Only ids that start with this (a pack, or a folder of a pack: `pack/folder/`).
     pub id_prefix: Option<String>,
+    /// Include libraries marked `ai_ok = false`. `find` leaves them out so the agent doesn't pick
+    /// them; the panel shows what the producer has, so its counts match its lists.
+    pub restricted: bool,
 }
 
 impl Library {
@@ -618,7 +621,7 @@ impl Library {
                     continue;
                 }
             }
-            if !rec.ai_ok && !(pack.is_some() && pack_l.contains(pack.as_deref().unwrap_or(""))) {
+            if !rec.ai_ok && !scope.restricted && !(pack.is_some() && pack_l.contains(pack.as_deref().unwrap_or(""))) {
                 continue;
             }
             if let Some(pre) = &scope.id_prefix {
@@ -835,6 +838,13 @@ mod tests {
         let hits = lib.find(&Query { pack: Some("q".into()), ..Default::default() }).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].score, 1.0);
+        // the panel's scope shows them, so its counts match its lists
+        let q = Query { ty: Some("kick".into()), ..Default::default() };
+        let all = lib.find_in(&q, &Scope { restricted: true, ..Default::default() }).unwrap();
+        assert_eq!(all.len(), 3);
+        let only_q = lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: true }).unwrap();
+        assert_eq!(only_q.len(), 1);
+        assert!(lib.find_in(&q, &Scope { id_prefix: Some("q/".into()), restricted: false }).unwrap().is_empty());
     }
 
     #[test]

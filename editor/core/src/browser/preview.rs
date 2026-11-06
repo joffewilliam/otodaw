@@ -202,11 +202,79 @@ pub fn decode_wav(path: &Path, max_s: f64) -> Result<Decoded, String> {
     Ok(Decoded { sr: spec.sample_rate, left, right })
 }
 
-/// Decode by file type. Only WAV so far.
+/// Decode an MP3, AIFF, FLAC or Ogg Vorbis file (symphonia) and stop after `max_s` seconds. The
+/// first two channels are used.
+fn decode_other(path: &Path, ext: &str, max_s: f64) -> Result<Decoded, String> {
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::errors::Error;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let fail = |e: &dyn std::fmt::Display| format!("{name}: {e}");
+    let file = std::fs::File::open(path).map_err(|e| fail(&e))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension(ext);
+    let mut format = symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default()).map_err(|e| fail(&e))?;
+    let track = format.default_track(TrackType::Audio).ok_or_else(|| fail(&"it has no sound"))?;
+    let track_id = track.id;
+    let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| fail(&"it has no sound"))?;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(|e| fail(&e))?;
+
+    let (mut left, mut right): (Vec<f32>, Vec<f32>) = (vec![], vec![]);
+    let mut sr = 0u32;
+    let mut max_frames = usize::MAX;
+    let mut buf: Vec<f32> = vec![];
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) | Err(Error::ResetRequired) => break,
+            // a file that breaks half way plays what was read
+            Err(e) if left.is_empty() => return Err(fail(&e)),
+            Err(_) => break,
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        match decoder.decode(&packet) {
+            Ok(b) => {
+                let ch = b.spec().channels().count().max(1);
+                if sr == 0 {
+                    sr = b.spec().rate();
+                    max_frames = (max_s * sr as f64) as usize;
+                }
+                buf.resize(b.samples_interleaved(), 0.0);
+                b.copy_to_slice_interleaved(&mut buf);
+                for f in buf.chunks_exact(ch) {
+                    left.push(f[0]);
+                    right.push(if ch > 1 { f[1] } else { f[0] });
+                }
+                if left.len() >= max_frames {
+                    break;
+                }
+            }
+            Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
+            Err(e) if left.is_empty() => return Err(fail(&e)),
+            Err(_) => break,
+        }
+    }
+    if left.is_empty() || sr == 0 {
+        return Err(fail(&"it has no sound"));
+    }
+    left.truncate(max_frames);
+    right.truncate(max_frames);
+    Ok(Decoded { sr, left, right })
+}
+
+/// Decode by file type: WAV, MP3, AIFF, FLAC and Ogg.
 pub fn decode_file(path: &Path, max_s: f64) -> Result<Decoded, String> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "wav" | "wave" => decode_wav(path, max_s),
+        "mp3" | "aif" | "aiff" | "aifc" | "flac" | "ogg" => decode_other(path, &ext, max_s),
         e => Err(format!("{} files can't be previewed yet", e.to_uppercase())),
     }
 }
@@ -739,8 +807,82 @@ mod tests {
         // only the first max_s seconds
         let x = decode_wav(&d.join("s16.wav"), 0.05).unwrap();
         assert_eq!(x.left.len(), 2205);
-        assert!(decode_file(&d.join("nothing.mp3"), 1.0).unwrap_err().contains("MP3"));
+        assert!(decode_file(&d.join("nothing.mp3"), 1.0).unwrap_err().starts_with("nothing.mp3:"));
         assert!(decode_wav(&d.join("nothing.wav"), 1.0).is_err());
+        assert_eq!(decode_file(&d.join("x.xyz"), 1.0).unwrap_err(), "XYZ files can't be previewed yet");
+    }
+
+    /// A 16-bit big-endian stereo AIFF at 48 kHz.
+    fn write_aiff(path: &Path, frames: usize, f: impl Fn(usize) -> f32) {
+        let mut data = vec![];
+        for n in 0..frames {
+            let v = (f(n) * 32767.0) as i16;
+            data.extend_from_slice(&v.to_be_bytes());
+            data.extend_from_slice(&(-v).to_be_bytes());
+        }
+        let mut comm = vec![];
+        comm.extend_from_slice(&2i16.to_be_bytes());
+        comm.extend_from_slice(&(frames as u32).to_be_bytes());
+        comm.extend_from_slice(&16i16.to_be_bytes());
+        // 48000 as an 80-bit extended float
+        comm.extend_from_slice(&[0x40, 0x0E, 0xBB, 0x80, 0, 0, 0, 0, 0, 0]);
+        let mut ssnd = vec![0u8; 8];
+        ssnd.extend_from_slice(&data);
+        let mut body = b"AIFF".to_vec();
+        body.extend_from_slice(b"COMM");
+        body.extend_from_slice(&(comm.len() as u32).to_be_bytes());
+        body.extend_from_slice(&comm);
+        body.extend_from_slice(b"SSND");
+        body.extend_from_slice(&(ssnd.len() as u32).to_be_bytes());
+        body.extend_from_slice(&ssnd);
+        let mut file = b"FORM".to_vec();
+        file.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        file.extend_from_slice(&body);
+        std::fs::write(path, file).unwrap();
+    }
+
+    #[test]
+    fn an_aiff_file_decodes_with_both_sides() {
+        let d = tmp("aiff");
+        let p = d.join("a.aif");
+        write_aiff(&p, 4800, sine(1000.0, 48000.0));
+        let x = decode_file(&p, 10.0).unwrap();
+        assert_eq!((x.sr, x.left.len(), x.right.len()), (48000, 4800, 4800));
+        let peak = x.left.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((peak - 0.5).abs() < 0.001, "peak {peak}");
+        assert!((x.right[20] + x.left[20]).abs() < 1e-3);
+        // only the first max_s seconds
+        assert_eq!(decode_file(&p, 0.01).unwrap().left.len(), 480);
+        // a file that isn't audio says so
+        let bad = d.join("bad.aif");
+        std::fs::write(&bad, b"not audio at all, just some text").unwrap();
+        assert!(decode_file(&bad, 1.0).unwrap_err().starts_with("bad.aif:"));
+    }
+
+    /// The library's own MP3 files (skipped when the tools folder or its index is missing).
+    #[test]
+    fn the_librarys_mp3_files_decode() {
+        use crate::browser::library::Library;
+        let Ok(st) = crate::settings::Settings::load() else {
+            eprintln!("SKIPPED: no settings file");
+            return;
+        };
+        let index = Library::index_path(&st.tools);
+        let Ok(lib) = Library::load(&index) else {
+            eprintln!("SKIPPED: no sample index at {}", index.display());
+            return;
+        };
+        let mp3: Vec<&str> = lib.records.iter().filter_map(|r| r.path.as_deref()).filter(|p| p.to_lowercase().ends_with(".mp3") && Path::new(p).exists()).collect();
+        if mp3.is_empty() {
+            eprintln!("SKIPPED: no mp3 files in the library");
+            return;
+        }
+        for p in &mp3 {
+            let x = decode_file(Path::new(p), 60.0).unwrap_or_else(|e| panic!("{p}: {e}"));
+            let peak = x.left.iter().fold(0f32, |m, v| m.max(v.abs()));
+            assert!(x.left.len() > 100 && x.sr >= 8000 && peak > 0.001 && peak <= 1.5, "{p}: {} frames at {} Hz, peak {peak}", x.left.len(), x.sr);
+        }
+        eprintln!("{} mp3 files decode", mp3.len());
     }
 
     #[test]
