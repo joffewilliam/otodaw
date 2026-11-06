@@ -7,6 +7,7 @@ pub mod limiter;
 pub mod loudness;
 pub mod master;
 pub mod mixer;
+pub mod resample;
 pub mod settings;
 pub mod song;
 pub mod wav;

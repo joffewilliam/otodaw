@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 pub const TAPS: usize = 48; // taps of each interpolation phase: x[c-23] .. x[c+24]
 const OVERSAMPLE: usize = 8; // the detector looks at 8 points a sample: 4x can under-read by 0.7 dB
 
-fn bessel_i0(x: f64) -> f64 {
+pub(crate) fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
     while term > 1e-12 * sum {
         term *= (x / (2.0 * k)) * (x / (2.0 * k));
