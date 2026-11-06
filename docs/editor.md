@@ -1,6 +1,6 @@
 # Music editor: front-end spec
 
-Status: proposal, not approved. Nothing here is built.
+Status: approved 2026-11-05. Building in the order of part 14.
 
 The editor is a Windows desktop app that sits on the music creator app (`docs/daw.md`). It shows
 the song while the agent builds it with `daw.py` commands, plays the song on a loop, and lets you
