@@ -31,8 +31,11 @@ const KRES: usize = 512;
 const BETA: f64 = 9.0;
 /// Copies at lower rates (the highest pitch-up read without aliasing is 2^LEVELS).
 pub const LEVELS: usize = 8;
-/// Zeros before and after each copy, enough for the widest kernel.
-pub const GUARD: usize = (ZC as f64 / CUT_UP) as usize + 4;
+/// Zeros before and after each copy. A table row reaches `half` frames before the read point
+/// and `taps - half` after it. The lowest cutoff (CUT_UP / 2) has the widest kernel, `half` =
+/// ceil(ZC / CUT_UP) = 39 frames, and its row is padded up to a multiple of 8 taps, which adds
+/// at most 7 more after the read point. So every read inside the sample takes the table path.
+pub const GUARD: usize = (ZC as f64 / CUT_UP) as usize + 1 + 7;
 /// Tables for ratios between 1 and 2.
 const UP_TABLES: usize = 64;
 
@@ -143,8 +146,8 @@ fn tables() -> &'static [Table] {
     T.get_or_init(|| {
         let mut t = vec![Table::new(CUT)];
         t.extend((1..=UP_TABLES).map(|q| Table::new(CUT_UP / (1.0 + q as f64 / UP_TABLES as f64))));
-        // the padded taps past the read point stay inside the guard
-        debug_assert!(t.iter().all(|t| t.taps - t.half <= GUARD));
+        // the taps before and the padded taps past the read point stay inside the guard
+        debug_assert!(t.iter().all(|t| t.half <= GUARD && t.taps - t.half <= GUARD));
         t
     })
 }
@@ -392,6 +395,36 @@ mod tests {
             let (v, _) = b.read(i as f64, 1.0, Interp::Sinc);
             // cutoff 0.45 passes this 0.059 cycles/sample sine unchanged
             assert!((v - x[i]).abs() < 2e-3, "at {i}: {v} vs {}", x[i]);
+        }
+    }
+
+    #[test]
+    fn every_table_row_fits_inside_the_guard() {
+        // checked in release builds too, where the debug_assert in `tables` is off
+        for (q, tb) in tables().iter().enumerate() {
+            assert!(tb.half <= GUARD && tb.taps - tb.half <= GUARD, "table {q}: half {} taps {} guard {GUARD}", tb.half, tb.taps);
+        }
+    }
+
+    #[test]
+    fn table_reads_match_tap_by_tap_reads_up_to_the_last_frame() {
+        // the table path and the tap-by-tap path read the same kernel; near the end of the
+        // sample, every ratio (every table) must still give the kernel's value
+        let x: Vec<f32> = (0..300).map(|i| ((i as f32) * 0.11).sin() * 0.8).collect();
+        let b = SampleBuf::mono(x.clone(), 48000.0);
+        let k = kernel();
+        for q in 0..=UP_TABLES {
+            let r = if q == 0 { 0.7 } else { 1.0 + (q as f64 - 0.5) / UP_TABLES as f64 };
+            let fc = table_for(r).fc;
+            for s in 0..40 {
+                let pos = 299.0 - s as f64 * 0.37;
+                let (v, _) = b.read(pos, r, Interp::Sinc);
+                let mut want = 0f64;
+                for (t, &xt) in x.iter().enumerate() {
+                    want += xt as f64 * weight(k, pos - t as f64, fc) as f64;
+                }
+                assert!((v as f64 - want).abs() < 1e-4, "ratio {r} at {pos}: {v} vs {want}");
+            }
         }
     }
 

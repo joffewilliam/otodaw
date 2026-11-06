@@ -153,12 +153,24 @@ columns with each other.
 | Sampler, sinc, stereo, pitched up | 4.25% | 1.19% | 131.7% | 34.1% |
 | Sampler, linear | 0.70% | 0.58% | 18.5% | 18.7% |
 
+The sampler rows again after the guard fix (8913bd5), with the machine at about 50% load:
+
+| Instrument | 1 voice | 32 voices |
+| --- | --- | --- |
+| Sampler, sinc, pitched up | 0.76% | 20.9% |
+| Sampler, sinc, pitched down | 0.71% | 18.4% |
+| Sampler, sinc, stereo, pitched up | 0.76% | 22.9% |
+| Sampler, linear | 0.54% | 14.4% |
+
 What changed:
 
 - **Sampler.** The sinc kernel is read from precomputed tables instead of being computed per
   tap, and the dot product runs 8 taps at a time. The table error is -93 dB against the exact
   kernel (`table_weights_match_the_kernel`). Aliasing and pitch are unchanged: pitch-up
   aliasing -88.1 to -92.4 dB, pitch-down -89.0 to -89.1 dB, worst pitch error 0.055 cents.
+  Each copy has 47 zero frames on both sides (`GUARD`), enough for the widest table row (at most 39
+  taps before the read point and 43 after it, with the padding to 8 taps), so every read
+  inside the sample uses the table.
 - **Synth.** Cheaper wavetable and oscillator reads, and unison detune and pan are worked out
   only when their controls change. Worst pitch error stays 0.017 cents.
 - **Targets.** The sinc sampler at 32 voices is under 30% mono and 34% stereo. Pad (66.9%)

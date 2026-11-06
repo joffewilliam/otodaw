@@ -24,6 +24,17 @@ const BLOCK: usize = 256;
 const SINE: u64 = 10;
 const DELAY: u64 = 20;
 
+/// Real-time deadline for tests that check behavior, not timing. The test loop isn't paced,
+/// so one late block from a busy machine (the default deadline is 2.7 ms) would make every
+/// following block miss too, until the host caught up. The host's audio thread runs at Pro
+/// Audio priority, so 250 ms holds with every core busy.
+const PATIENT: Duration = Duration::from_millis(250);
+
+/// Real-time options with the `PATIENT` deadline.
+fn patient() -> DeviceOptions {
+    DeviceOptions { deadline: Some(PATIENT), ..DeviceOptions::default() }
+}
+
 fn sine(opts: DeviceOptions) -> (PluginDevice, PluginHandle) {
     PluginDevice::launch(host_opts(), PluginRef::internal("sine"), opts).unwrap()
 }
@@ -135,7 +146,7 @@ fn an_automated_ramp_reaches_the_plugin_smoothly() {
 
 #[test]
 fn set_values_and_the_plugins_own_edits_reach_the_cache() {
-    let (dev, mut h) = sine(DeviceOptions::default());
+    let (dev, mut h) = sine(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
     s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 96000, 69, 0.8)], 96000));
@@ -166,7 +177,7 @@ fn set_values_and_the_plugins_own_edits_reach_the_cache() {
 
 #[test]
 fn stop_releases_held_notes() {
-    let (dev, _h) = sine(DeviceOptions::default());
+    let (dev, h) = sine(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
     s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 480000, 69, 0.8)], 480000));
@@ -179,6 +190,8 @@ fn stop_releases_held_notes() {
             e.stop();
         }
     });
+    // no missed block, so the silence below is the plugin's own, not a missed block's
+    assert_eq!(h.stats().missed, 0, "{:?}", h.stats());
     assert!(peak(&out[0][6000..12000]) > 0.3);
     assert_eq!(peak(&out[0][stop_at + 1024..]), 0.0, "the note-off went to the plugin");
 }
@@ -222,7 +235,7 @@ fn delay_compensation_lines_up_a_dry_track() {
 
 #[test]
 fn a_latency_change_while_playing_asks_for_a_new_graph() {
-    let (dev, mut h) = delay(DeviceOptions::default());
+    let (dev, mut h) = delay(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let at = (3.0 * SR) as i64; // after the bar-2 switch at 2 s
     eng.submit(pdc_spec(DeviceSlot::boxed(DELAY, Box::new(dev)), at)).unwrap();
@@ -252,7 +265,10 @@ fn a_latency_change_while_playing_asks_for_a_new_graph() {
 
 #[test]
 fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
-    let opts = DeviceOptions { deadline: Some(Duration::from_millis(3)), stall_after: Some(4), ..DeviceOptions::default() };
+    // a deadline well over a busy machine's scheduling delay (see PATIENT), and well under the
+    // 500 ms the hung blocks may take in all
+    let deadline = Duration::from_millis(100);
+    let opts = DeviceOptions { deadline: Some(deadline), stall_after: Some(4), ..DeviceOptions::default() };
     let (dev, mut h) = sine(opts);
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
@@ -262,6 +278,7 @@ fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
     eng.submit(s).unwrap();
     eng.play();
     let a = play(&mut eng, &mut audio, 9600, &[256], |_, _| {});
+    assert_eq!(h.stats().missed, 0, "before the hang: {:?}", h.stats());
     assert!(peak(&a[0]) > 0.3);
     h.remote().test_hang().unwrap();
     let t = Instant::now();
@@ -271,19 +288,23 @@ fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
     println!("hung: 9600 frames in {took:?}, missed {} of {} blocks", st.missed, st.missed + st.blocks);
     assert!(st.missed >= 36, "{st:?}");
     assert_eq!(peak(&b[0][512..]), 0.0, "silence while it hangs");
+    // one block waits out the deadline; the rest see the host still busy and return at once
     assert!(took < Duration::from_millis(500), "the engine is not held up: {took:?}");
+    assert!(took < deadline * 3, "only one block waited for the deadline: {took:?}");
     let n = h.poll();
     assert!(n.contains(&Notice::Stalled { missed: 4 }), "{n:?}");
     h.restart(None).unwrap();
     assert!(h.is_alive());
+    let missed = h.stats().missed;
     let c = play(&mut eng, &mut audio, 14400, &[256], |_, _| {});
+    assert_eq!(h.stats().missed, missed, "after the restart: {:?}", h.stats());
     assert!(peak(&c[0][4800..]) > 0.3, "plays again after the restart");
     assert_eq!(h.stats().restarts, 1);
 }
 
 #[test]
 fn a_crash_goes_silent_the_engine_plays_on_and_restart_restores_the_state() {
-    let (mut dev, mut h) = sine(DeviceOptions::default());
+    let (mut dev, mut h) = sine(patient());
     dev.set_param(0, 0.25);
     let saved = h.save_state().unwrap();
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
@@ -439,7 +460,7 @@ fn control_points_reach_the_plugin_at_their_frames() {
 
 #[test]
 fn live_expression_events_reach_the_plugin() {
-    let (dev, _h) = sine(DeviceOptions::default());
+    let (dev, _h) = sine(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
     s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 480000, 69, 0.8)], 480000));

@@ -277,7 +277,8 @@ The adapter's tests are in `editor/plugdev`:
 | `tests/rt_alloc.rs` | No heap use on audio threads, crash, restart and expression events included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
 | `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host; Surge XT pitch bend and note tuning (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
 
-The real-time tests in `plugdev/tests/internal.rs` (`stop_releases_held_notes`,
-`a_hung_plugin_misses_deadlines_in_silence_and_restarts`) failed now and then on 2026-11-06
-while other work kept the CPU at 100%, and passed on rerun. They depend on the host process
-getting CPU time within the deadline.
+The real-time tests in `plugdev/tests/internal.rs` run unpaced, so one late block would make
+the following blocks miss too. Tests that check behavior rather than timing use a 250 ms
+deadline (`PATIENT`); the hang test uses 100 ms and checks that only one block waits for it.
+The tests assert that no block was missed where they judge levels or silence. Ten runs of the
+suite passed with every core loaded at normal priority.
