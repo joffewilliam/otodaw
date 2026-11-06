@@ -4,15 +4,18 @@
 // changes; the song changes once, on mouse-up.
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
+import { soloed, toggleSolo } from "../solo";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
 
 export const HEAD = 190, RULER = 20, SECT = 22;
 const TOP = RULER + SECT;
+/// A muted clip's fill.
+const CLIP_OFF = "#575c64";
 const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 /// Row heights: a track starts at this, a drag sets it per track (kept per song on this PC).
-export const ROW_H = 48, GROUP_H = 30, MIN_H = 20, MAX_H = 240;
+export const ROW_H = 72, GROUP_H = 30, MIN_H = 20, MAX_H = 240;
 /// Bar lines are whole frames (mixer.rs BarGrid rounds), so bar positions match to about this.
 const BAR_EPS = 1e-4;
 
@@ -29,7 +32,7 @@ export const marks = {
 };
 
 type Span = { a: number; b: number; i: number };
-type Tool = "select" | "draw" | "slice" | "delete";
+type Tool = "select" | "draw" | "slice" | "delete" | "mute";
 type Box = { i: number; x: number; w: number; y: number; h: number; row: number };
 
 const cv = document.getElementById("tl") as HTMLCanvasElement;
@@ -47,8 +50,8 @@ let barFrames = 1;
 let x0 = 1, ppb = 24, yScroll = 0;
 let fitted = false, lastLanesW = 0;
 let follow = true;
-// per song on this PC: row heights and track colours
-let heights = new Map<string, number>(), colors = new Map<string, string>();
+// per song on this PC: row heights
+let heights = new Map<string, number>();
 let sel = new Set<number>();
 let tool: Tool = "select";
 let snap: Snap = (localStorage.getItem("playlist.snap") as Snap) || "beat";
@@ -73,11 +76,9 @@ function loadView() {
     }
   };
   heights = read("heights");
-  colors = read("colors");
 }
 function saveView() {
   localStorage.setItem(viewKey("heights"), JSON.stringify(Object.fromEntries(heights)));
-  localStorage.setItem(viewKey("colors"), JSON.stringify(Object.fromEntries(colors)));
 }
 
 function build() {
@@ -99,7 +100,7 @@ function build() {
   const add = (t: M.Track, depth: number, color: string) => {
     const group = t.kind === "group";
     const open = !closed.has(t.name);
-    const c = colors.get(t.name) || color;
+    const c = t.color || color;
     rows.push({ name: t.name, depth, group, kind: t.kind, color: c, mute: t.mute, tracks: group && !open ? below(t.name) : [t.name] });
     if (group && open) for (const k of (kids.get(t.name) || []).sort(byFirst)) add(k, depth + 1, c);
   };
@@ -150,6 +151,7 @@ type Drag =
   | { kind: "gain"; ids: number[]; y: number; db: number }
   | { kind: "paint"; track: string; row: number; clip: Clip; at: number; places: number[] }
   | { kind: "erase"; ids: Set<number> }
+  | { kind: "mute"; ids: Set<number> }
   | { kind: "height"; name: string; y: number; h: number }
   | { kind: "reorder"; name: string; row: number; y: number; target: number; moved: boolean }
   | { kind: "section"; name: string; mode: "move" | "left" | "right"; x: number; a: number; b: number; da: number; db: number; moved: boolean }
@@ -184,6 +186,8 @@ function placeOf(i: number, d: Drag | null): { p: number; len: number; row: numb
     clip = { ...c, gain_db: M.clampGain(c.gain_db + d.db) };
   } else if (d.kind === "erase" && d.ids.has(i)) {
     return null;
+  } else if (d.kind === "mute" && d.ids.has(i)) {
+    clip = { ...c, mute: !c.mute };
   }
   return { p, len, row, clip };
 }
@@ -281,15 +285,16 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const cy = y + 2, ch = rh - 4;
   const on = sel.has(i);
   const muted = r.mute || (song!.tracks.find((t) => t.name === c.track)?.mute ?? false);
-  ctx.globalAlpha = ghost ? 0.55 : muted ? 0.4 : 1;
-  ctx.fillStyle = r.color;
+  const fill = c.mute ? CLIP_OFF : r.color;
+  ctx.globalAlpha = ghost ? 0.55 : muted || c.mute ? 0.45 : 1;
+  ctx.fillStyle = fill;
   ctx.fillRect(cx, cy, cw, ch);
   if (on) {
     ctx.fillStyle = "rgba(255,255,255,0.16)";
     ctx.fillRect(cx, cy, cw, ch);
   }
   const secBar = 240 / M.tempo(song!);
-  const waved = cw >= 3 && ch >= 6 && drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: r.color, clipSec: pl.len * (secBar / 4) });
+  const waved = cw >= 3 && ch >= 6 && drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec: pl.len * (secBar / 4) });
   if (c.notes != null && cw >= 4 && ch >= 10) drawNotes(c, cx, cw, cy, ch, pl.len);
   if (marks.striped.has(i) && stripe) {
     ctx.fillStyle = stripe;
@@ -510,8 +515,11 @@ function tag(text: string, x: number, y: number) {
   ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
 }
 
-/// The mute button's box in a track header row.
-const muteBox = (y: number, h: number) => ({ x: HEAD - 26, y: y + Math.min(h / 2, 15) - 8, w: 18, h: 16 });
+/// The mute and solo buttons' boxes in a track header row. Solo is on outputs only: tracks
+/// outside a group, groups and returns (the rows at the top level).
+const muteBox = (y: number, h: number) => ({ x: HEAD - 48, y: y + Math.min(h / 2, 15) - 8, w: 18, h: 16 });
+const soloBox = (y: number, h: number) => ({ x: HEAD - 26, y: y + Math.min(h / 2, 15) - 8, w: 18, h: 16 });
+const canSolo = (r: Row) => r.depth === 0;
 
 function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d: Drag | null) {
   ctx.fillStyle = "#23262d";
@@ -538,7 +546,7 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
     ctx.font = `${r.group ? 600 : 400} 12px 'Segoe UI', system-ui, sans-serif`;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, y, HEAD - 30, rh);
+    ctx.rect(0, y, HEAD - 52, rh);
     ctx.clip();
     ctx.fillText(r.name, x + 12, ty);
     ctx.restore();
@@ -548,6 +556,13 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
     ctx.fillStyle = r.mute ? "#17191d" : "#8b929c";
     ctx.font = "600 9px 'Segoe UI', system-ui, sans-serif";
     ctx.fillText("M", m.x + 5, m.y + m.h / 2);
+    if (canSolo(r)) {
+      const so = soloBox(y, rh), on = soloed(r.name);
+      ctx.fillStyle = on ? "#d4b13f" : "#2f333b";
+      ctx.fillRect(so.x, so.y, so.w, so.h);
+      ctx.fillStyle = on ? "#17191d" : "#8b929c";
+      ctx.fillText("S", so.x + 6, so.y + so.h / 2);
+    }
     ctx.fillStyle = "#2a2d34";
     ctx.fillRect(0, y + rh - 1, HEAD, 1);
     const who = r.tracks.map((t) => marks.tracks.get(t)).find((x) => x != null);
@@ -705,7 +720,7 @@ type Hit =
   | { at: "clip"; i: number; part: Part; row: number }
   | { at: "lane"; row: number; p: number }
   | { at: "below"; p: number }
-  | { at: "head"; row: number; zone: "mute" | "fold" | "name" | "edge" }
+  | { at: "head"; row: number; zone: "mute" | "solo" | "fold" | "name" | "edge" }
   | { at: "ruler" }
   | { at: "section"; name: string | null; zone: "left" | "right" | "body" | null; bar: number }
   | { at: "corner" };
@@ -736,6 +751,8 @@ function hitAt(x: number, y: number): Hit {
     if (y >= ry + rh - 3) return { at: "head", row, zone: "edge" };
     const m = muteBox(ry, rh);
     if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) return { at: "head", row, zone: "mute" };
+    const so = soloBox(ry, rh);
+    if (canSolo(rows[row]) && x >= so.x && x <= so.x + so.w && y >= so.y && y <= so.y + so.h) return { at: "head", row, zone: "solo" };
     const fx = 10 + rows[row].depth * 12;
     if (rows[row].group && x >= fx - 4 && x <= fx + 10) return { at: "head", row, zone: "fold" };
     return { at: "head", row, zone: "name" };
@@ -752,6 +769,14 @@ function hitAt(x: number, y: number): Hit {
 }
 
 // ------------------------------------------------------------------ input
+/// The piano roll sets `openPianoRoll` (or puts it on window): double-clicking a note clip calls it
+/// with the clip's track and its index in the song's clips.
+export const hooks: { openPianoRoll: ((track: string, clip: number) => void) | null } = { openPianoRoll: null };
+function openPianoRoll(track: string, clip: number) {
+  const f = hooks.openPianoRoll ?? (window as unknown as { openPianoRoll?: unknown }).openPianoRoll;
+  if (typeof f === "function") f(track, clip);
+}
+
 const pos = (e: MouseEvent) => {
   const r = cv.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -795,6 +820,10 @@ cv.addEventListener("mousedown", (e) => {
     drag = { kind: "erase", ids: new Set(h.at === "clip" ? [h.i] : []) };
     return;
   }
+  if (tool === "mute") {
+    drag = { kind: "mute", ids: new Set(h.at === "clip" ? [h.i] : []) };
+    return;
+  }
   if (tool === "slice") {
     if (h.at === "clip") {
       const p = M.snapTo(beatAt(x), snap, e.altKey);
@@ -811,6 +840,10 @@ cv.addEventListener("mousedown", (e) => {
   if (h.at !== "clip") return;
   const c = song.clips[h.i];
   brush = { ...c };
+  if (e.detail === 2 && M.isNote(c) && h.part === "body") {
+    openPianoRoll(c.track, h.i);
+    return;
+  }
   if (h.part === "fadein" || h.part === "fadeout") {
     const which = h.part === "fadein" ? "in" : "out";
     drag = { kind: "fade", i: h.i, which, x, ms: which === "in" ? c.fade_in_ms : c.fade_out_ms };
@@ -836,11 +869,15 @@ cv.addEventListener("mousedown", (e) => {
   }
 });
 
-function headDown(row: number, zone: "mute" | "fold" | "name" | "edge", e: MouseEvent, y: number) {
+function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge", e: MouseEvent, y: number) {
   const r = rows[row];
   if (!r) return;
   if (zone === "edge") {
     drag = { kind: "height", name: r.name, y, h: boxes[row].h };
+    return;
+  }
+  if (zone === "solo") {
+    toggleSolo(r.name);
     return;
   }
   if (zone === "mute") {
@@ -966,7 +1003,8 @@ window.addEventListener("mousemove", (e) => {
       if (!d.places.length) d.places = [d.at];
       break;
     }
-    case "erase": {
+    case "erase":
+    case "mute": {
       const h = hitAt(x, y);
       if (h.at === "clip") d.ids.add(h.i);
       break;
@@ -1025,6 +1063,7 @@ function hoverAt(x: number, y: number, over: boolean) {
   if (h.at === "clip") {
     if (tool === "slice") cur = "col-resize";
     else if (tool === "delete") cur = "not-allowed";
+    else if (tool === "mute") cur = "pointer";
     else if (h.part === "left" || h.part === "right") cur = "ew-resize";
     else if (h.part === "fadein" || h.part === "fadeout") cur = "pointer";
     else if (h.part === "gain") cur = "ns-resize";
@@ -1107,6 +1146,12 @@ window.addEventListener("mouseup", (e) => {
         send(M.removeLines(s, [...d.ids]), d);
       }
       return;
+    case "mute": {
+      const ids = [...d.ids].filter((i) => s.clips[i]);
+      const lines = [...M.muteLines(s, ids.filter((i) => !s.clips[i].mute), true), ...M.muteLines(s, ids.filter((i) => s.clips[i].mute), false)];
+      if (lines.length) send(lines, d, { same: [...sel] });
+      return;
+    }
     case "height":
       saveView();
       return;
@@ -1165,7 +1210,7 @@ window.addEventListener("keydown", (e) => {
   if (!active || !song || e.ctrlKey || e.altKey || e.metaKey) return;
   const t = e.target as HTMLElement;
   if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || !document.getElementById("dialog")!.hidden) return;
-  const tools: Record<string, Tool> = { e: "select", p: "draw", c: "slice", d: "delete" };
+  const tools: Record<string, Tool> = { e: "select", p: "draw", c: "slice", d: "delete", t: "mute" };
   const k = e.key.toLowerCase();
   if (tools[k]) {
     setTool(tools[k]);
@@ -1186,6 +1231,7 @@ bar.innerHTML = [
   ["draw", "Draw (P)", '<path d="M2 12l1-3 6.5-6.5 2 2L5 11zM10.5 1.5l2 2"/>'],
   ["slice", "Slice (C)", '<path d="M7 1v12M4 4l3-3 3 3"/>'],
   ["delete", "Delete (D)", '<path d="M3 4h8M5.5 4V2.5h3V4M4 4l.6 8h4.8L10 4"/>'],
+  ["mute", "Mute (T)", '<path d="M2 5h2.5L8 2v10L4.5 9H2zM10 5l3 4M13 5l-3 4"/>'],
 ].map(([id, title, svg]) => `<button data-tool="${id}" title="${title}"><svg viewBox="0 0 14 14">${svg}</svg></button>`).join("")
   + `<select id="plsnap" title="Snap">${M.SNAPS.map((s) => `<option value="${s.id}">${s.label}</option>`).join("")}</select><span id="plsig">4/4</span>`;
 panel.append(bar);
@@ -1248,7 +1294,8 @@ function menu(items: MItem[], x: number, y: number) {
   menuEl = m;
 }
 window.addEventListener("mousedown", (e) => {
-  if (menuEl && !(e.target as HTMLElement).closest(".plmenu")) closeMenu();
+  // the canvas closes menus itself: its mousedown may have just opened this one
+  if (menuEl && e.target !== cv && !(e.target as HTMLElement).closest(".plmenu")) closeMenu();
 });
 window.addEventListener("blur", closeMenu);
 
@@ -1289,7 +1336,6 @@ function renameTrack(name: string, row: number) {
     send([`track rename ${M.quote(name)} ${M.quote(v)}`]).then((ok) => {
       if (ok) {
         if (heights.has(name)) heights.set(v, heights.get(name)!);
-        if (colors.has(name)) colors.set(v, colors.get(name)!);
       }
       saveView();
     });
@@ -1333,7 +1379,8 @@ function headMenu(row: number, x: number, y: number) {
       { label: "Rename", run: () => renameTrack(r.name, row) },
       { label: r.mute ? "Unmute" : "Mute", run: () => send([`track set ${M.quote(r.name)} ${r.mute ? "unmute" : "mute"}`]) },
       "-",
-      { swatches: PALETTE, pick: (c) => { colors.set(r.name, c); saveView(); build(); } },
+      { swatches: PALETTE, pick: (c) => send([M.colorLine(r.name, c)]) },
+      { label: "Default color", off: !t.color, run: () => send([M.colorLine(r.name, "")]) },
       "-",
       { label: "Move up", off: !sibs.length || row === 0, run: () => moveTrack(r.name, -1) },
       { label: "Move down", off: !sibs.length, run: () => moveTrack(r.name, 1) },
@@ -1572,7 +1619,7 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
 /// What the timeline shows, for driving the app in tests (tests/playlist_app.mjs).
 (window as unknown as { __playlist: unknown }).__playlist = {
   clips: () => shown.map((b) => ({ ...b, track: song?.clips[b.i]?.track })),
-  rows: () => rows.map((r, k) => ({ name: r.name, group: r.group, plain: plainRow(k), y: rowY(k), h: boxes[k].h })),
+  rows: () => rows.map((r, k) => ({ name: r.name, group: r.group, plain: plainRow(k), depth: r.depth, color: r.color, solo: soloed(r.name), y: rowY(k), h: boxes[k].h })),
   selected: () => [...sel].sort((a, b) => a - b),
   song: () => song,
   version: () => songVersion,

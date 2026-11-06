@@ -4,11 +4,11 @@
 // the timeline sends them as one batch (`edit`), so one gesture is one undo step.
 
 export type Section = { name: string; bars: [number, number] };
-export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string };
 export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
-  octave?: number; glide_ms?: number; velocity?: number; release_ms?: number;
+  octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
 };
 export type Automation = { track: string; param: string; fx?: unknown; points: [number, number][] };
 export type Song = {
@@ -307,6 +307,16 @@ export function fadeLine(song: Song, i: number, which: "in" | "out", ms: number)
 
 /// Clip gain is kept in -60 .. +24 dB, in tenths.
 export const clampGain = (db: number) => Math.round(Math.max(-60, Math.min(24, db)) * 10) / 10;
+/// Mute or unmute clips: one line per clip whose mute changes.
+export function muteLines(song: Song, ids: number[], on: boolean): string[] {
+  return ids.filter((i) => song.clips[i] && !!song.clips[i].mute !== on).map((i) => setLine(song, i, on ? "mute" : "unmute"));
+}
+
+/// A track color line: `#rrggbb`, or "" for the default color.
+export function colorLine(track: string, color: string): string {
+  return `track set ${quote(track)} color=${color || "none"}`;
+}
+
 export function gainLine(song: Song, i: number, db: number): string | null {
   const v = clampGain(db);
   if (Math.abs(v - song.clips[i].gain_db) < 0.05) return null;
@@ -332,6 +342,7 @@ export function addLine(c: Clip, track: string, p: number): string {
   }
   parts.push(`beats=${num(clipLen(c))}`);
   if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);
+  if (c.mute) parts.push("mute");
   return parts.join(" ");
 }
 

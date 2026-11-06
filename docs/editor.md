@@ -507,6 +507,7 @@ error line and the clips go back.
 | Draw | P | Same as Select | Click places a copy of the last clicked clip; drag paints copies |
 | Slice | C | Splits the clip at the snapped point | Nothing |
 | Delete | D | Deletes what the drag crosses | Drag deletes what it crosses |
+| Mute | T | Mutes or unmutes what the drag crosses | Nothing |
 
 Esc cancels a drag, or clears the selection.
 
@@ -520,21 +521,26 @@ Esc cancels a drag, or clears the selection.
 - The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
+- Double-click a note clip to open it in the piano roll: it calls `hooks.openPianoRoll(track,
+  clip)` from `timeline.ts`, or `window.openPianoRoll`, with the clip's index in the song's clips.
+  Nothing happens while neither is set.
 - Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
   or None. Note clips split on quarter beats at the finest.
 
 **View:** Ctrl+wheel zooms around the mouse, wheel scrolls tracks, Shift+wheel scrolls in time,
 Alt+wheel changes every track's height. View > Zoom to selection (Ctrl+Shift+0). While playing,
 the view follows the playhead. The bottom edge of a track name sets that track's height
-(20 to 240 px, 48 by default); waveforms and note previews grow with it. Heights and track colors
-are saved per song in the window, not in the song file.
+(20 to 240 px, 72 by default); waveforms and note previews grow with it. Heights are saved per
+song in the window, not in the song file.
 
 **Edit menu:** Cut, Copy, Paste (at the playhead, snapped), Duplicate (right after the
 selection), Delete, Split at playhead and Select all work on the selected clips.
 
-**Track names:** M mutes. Double-click renames. The arrow folds a group. Drag a name up or down
-to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Move up, Move down
-and Delete track.
+**Track names:** M mutes. S solos, on the rows of outputs (tracks outside a group, groups and
+returns); it is the mixer's solo, so both show the same. Double-click renames. The arrow folds a group. Drag a name up or down
+to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Default color, Move
+up, Move down and Delete track. The color is saved in the song (`track set <t> color=#rrggbb`); a
+group's tracks take its color unless they have their own.
 
 **Ruler and sections:** a click in the ruler moves the playhead, and a drag loops those bars
 (**Whole song** in the top bar plays everything again). In the section strip, drag a section to move it, drag an edge to resize it,
@@ -543,7 +549,8 @@ section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`
 in the top bar and the time signature (4/4) in the corner.
 
 **Drawing:** note clips show their notes; automation shows as a line over its track; fades show
-as slopes in the clip's corners; a clip with gain shows it after its name.
+as slopes in the clip's corners; a clip with gain shows it after its name; a muted clip is grey and faded
+(`clip set ... mute`, which both renderers leave out).
 
 **For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
 `timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
@@ -554,10 +561,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 
 **Not done:**
 
-- Clip mute and a mute tool: the song file has no field for it, and `song.py` would reject one
-  while the Python worker still reads song files.
-- Solo: needs the engine to silence the other outputs; the mixer work owns it.
-- Markers apart from sections, and track colors in the song file, for the same `song.py` reason.
+- Markers apart from sections: the song file has no field for them.
 
 **Tests:**
 

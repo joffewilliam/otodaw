@@ -170,6 +170,16 @@ test("add, paste and duplicate lines", () => {
   assert.deepEqual(M.duplicateLines(s, [0, 1, 2], "beat"), ["clip copy kick 1-2 to 2:2 clip=0,2", "clip copy bass 1:3 to 2:4 clip=1"]);
 });
 
+test("clip mute and track color lines", () => {
+  const s = songOf([clip("kick", 1, 1, 1), clip("kick", 1, 1, 1, { mute: true }), clip("bass", 2, 3, 1)]);
+  assert.deepEqual(M.muteLines(s, [0, 1, 2], true), ["clip set kick 1 mute clip=0", "clip set bass 2:3 mute clip=2"]);
+  assert.deepEqual(M.muteLines(s, [0, 1, 2], false), ["clip set kick 1 unmute clip=1"]);
+  assert.deepEqual(M.muteLines(s, [9], true), []);
+  assert.equal(M.addLine(s.clips[1], "pad", 4), "clip pad 2 hit beats=1 mute");
+  assert.equal(M.colorLine("kick", "#e0864a"), "track set kick color=#e0864a");
+  assert.equal(M.colorLine("my kick", ""), 'track set "my kick" color=none');
+});
+
 test("tracks and sections", () => {
   const s = songOf([]);
   assert.equal(M.freeName(s), "track");
