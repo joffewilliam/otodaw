@@ -67,8 +67,66 @@ pub enum Tail {
     Infinite,
 }
 
-/// An event at a frame offset inside the block. Events come sorted by offset; at one offset, note
-/// offs come before note ons.
+/// Per-note expressions (the CLAP note expression set; MPE devices send the same through
+/// per-channel pitch bend, CC 74 and pressure). Each one applies to one sounding note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Expression {
+    /// Semitones added to the note's pitch, -120..120. 0 leaves it alone.
+    Tuning,
+    /// Gain on the note, 0..4 (linear). 1 leaves it alone.
+    Volume,
+    /// Pan of the note, -1 (left)..1 (right). 0 leaves it alone.
+    Pan,
+    /// Timbre or brightness, 0..1 (MPE "slide", CC 74).
+    Brightness,
+    /// Vibrato depth, 0..1.
+    Vibrato,
+    /// Expression, 0..1 (like CC 11, for one note).
+    Expression,
+}
+
+impl Expression {
+    pub const ALL: [Expression; 6] = [Expression::Tuning, Expression::Volume, Expression::Pan, Expression::Brightness, Expression::Vibrato, Expression::Expression];
+    /// Valid range of the value.
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Expression::Tuning => (-120.0, 120.0),
+            Expression::Volume => (0.0, 4.0),
+            Expression::Pan => (-1.0, 1.0),
+            _ => (0.0, 1.0),
+        }
+    }
+    /// The value that leaves the note as it is.
+    pub fn neutral(self) -> f32 {
+        match self {
+            Expression::Volume => 1.0,
+            _ => 0.0,
+        }
+    }
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// MIDI controller numbers with a set meaning for the built-in instruments.
+pub mod cc {
+    pub const MOD_WHEEL: u8 = 1;
+    pub const VOLUME: u8 = 7;
+    pub const EXPRESSION: u8 = 11;
+    pub const SUSTAIN: u8 = 64;
+    /// Timbre (MPE "slide").
+    pub const BRIGHTNESS: u8 = 74;
+    pub const ALL_SOUND_OFF: u8 = 120;
+    pub const ALL_NOTES_OFF: u8 = 123;
+}
+
+/// An event at a frame offset inside the block. Events come sorted by offset; at one offset the
+/// order is: all notes off, note offs, set values, channel controls (pitch bend, CC, channel
+/// pressure), note ons, then per-note events (poly pressure, note expressions). So a bend sent
+/// with a note-on is in place before the note starts, and a note's expression reaches it after
+/// it starts.
+///
+/// Channels are 0..15. Note ids name a note from its on to its off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// `id` names the note until its off (unique among sounding notes on this device).
@@ -78,21 +136,72 @@ pub enum Event {
     AllNotesOff { offset: u32 },
     /// A set value from the UI or the agent (not automation). The device smooths it.
     Param { offset: u32, id: u32, value: f64 },
+    /// Pitch bend of a whole channel, -1..1. The device's bend range turns it into semitones.
+    PitchBend { offset: u32, channel: u8, value: f32 },
+    /// A MIDI controller (0..127) on a channel, 0..1. See `cc` for the ones with a set meaning.
+    Cc { offset: u32, channel: u8, cc: u8, value: f32 },
+    /// Channel pressure (aftertouch), 0..1.
+    ChannelPressure { offset: u32, channel: u8, value: f32 },
+    /// Pressure on one sounding note (polyphonic aftertouch), 0..1.
+    PolyPressure { offset: u32, key: u8, channel: u8, id: u32, value: f32 },
+    /// An expression of one sounding note; `value` is in `kind.range()`.
+    NoteExpression { offset: u32, key: u8, channel: u8, id: u32, kind: Expression, value: f32 },
 }
 
 impl Event {
     pub fn offset(&self) -> u32 {
         match *self {
-            Event::NoteOn { offset, .. } | Event::NoteOff { offset, .. } | Event::AllNotesOff { offset } | Event::Param { offset, .. } => offset,
+            Event::NoteOn { offset, .. }
+            | Event::NoteOff { offset, .. }
+            | Event::AllNotesOff { offset }
+            | Event::Param { offset, .. }
+            | Event::PitchBend { offset, .. }
+            | Event::Cc { offset, .. }
+            | Event::ChannelPressure { offset, .. }
+            | Event::PolyPressure { offset, .. }
+            | Event::NoteExpression { offset, .. } => offset,
         }
     }
-    /// Sort rank at one offset: offs first.
-    pub(crate) fn rank(&self) -> u8 {
+    /// The same event at another offset.
+    pub fn at(mut self, at: u32) -> Event {
+        match &mut self {
+            Event::NoteOn { offset, .. }
+            | Event::NoteOff { offset, .. }
+            | Event::AllNotesOff { offset }
+            | Event::Param { offset, .. }
+            | Event::PitchBend { offset, .. }
+            | Event::Cc { offset, .. }
+            | Event::ChannelPressure { offset, .. }
+            | Event::PolyPressure { offset, .. }
+            | Event::NoteExpression { offset, .. } => *offset = at,
+        }
+        self
+    }
+    /// Sort rank at one offset (see the order above).
+    pub fn rank(&self) -> u8 {
         match self {
             Event::AllNotesOff { .. } => 0,
             Event::NoteOff { .. } => 1,
             Event::Param { .. } => 2,
-            Event::NoteOn { .. } => 3,
+            Event::PitchBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => 3,
+            Event::NoteOn { .. } => 4,
+            Event::PolyPressure { .. } | Event::NoteExpression { .. } => 5,
+        }
+    }
+    /// Values clamped to their ranges and channels to 0..15; NaN becomes the neutral value.
+    pub fn sanitized(self) -> Event {
+        let unit = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
+        match self {
+            Event::PitchBend { offset, channel, value } => Event::PitchBend { offset, channel: channel & 15, value: if value.is_nan() { 0.0 } else { value.clamp(-1.0, 1.0) } },
+            Event::Cc { offset, channel, cc, value } => Event::Cc { offset, channel: channel & 15, cc: cc & 127, value: unit(value) },
+            Event::ChannelPressure { offset, channel, value } => Event::ChannelPressure { offset, channel: channel & 15, value: unit(value) },
+            Event::PolyPressure { offset, key, channel, id, value } => Event::PolyPressure { offset, key: key & 127, channel: channel & 15, id, value: unit(value) },
+            Event::NoteExpression { offset, key, channel, id, kind, value } => {
+                let (lo, hi) = kind.range();
+                let value = if value.is_nan() { kind.neutral() } else { value.clamp(lo, hi) };
+                Event::NoteExpression { offset, key: key & 127, channel: channel & 15, id, kind, value }
+            }
+            e => e,
         }
     }
 }

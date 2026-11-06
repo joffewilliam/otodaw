@@ -5,8 +5,29 @@ The song model and the command layer are the `editor/model` crate (`music-model`
 `changes.py`, `notes.py`, `songlock.py`, `songgit.py`, `layout.py`, `settings.py`). It reads and writes the
 song file and runs every `daw.py` command with the same syntax, output and errors.
 
-Status: wave 1, 2026-11-06, branch `feat/rust-model`. The app and the MCP server still use the
-Python worker; switching them to this crate is wave 2.
+Status: wave 1, 2026-11-06, branch `feat/rust-model`. Wave 2, 2026-11-06, branch
+`feat/app-model`: the app and its MCP tools run commands through this crate in process
+(`editor/core/src/session.rs`, `docs/editor.md` part 8). The render worker (`worker.py`) still
+makes the audio the window plays, and the sound commands still reach Python through `PyBridge`.
+
+Added in wave 2:
+
+- `commands::Batch` runs a batch one line at a time: `step` runs the next command, `stop` ends
+  the batch before its next line, and `finish` adds the closing lines. `run_batch` is `step` until
+  it returns false, then `finish`, so its output is unchanged. The app uses it to show a long
+  batch's progress and to run hand edits between its lines.
+- `Session::new_run` resets the per-run state, for a session kept open across many runs.
+- Speed-ups for a session kept open. A simple edit on `riddim_01` (7082 lines) went from about
+  110 ms to about 45 ms:
+  - The song file isn't read again when its time and size are the ones this session wrote.
+  - The new song is dumped once per edit, and the text that was validated is the text written;
+    it isn't read back.
+  - `changes::diff` skips tracks whose clips are equal.
+  - The changes log finds its last entry number from the end of the file instead of parsing it
+    all, and a hand edit's log entry doesn't read the agent's past entries.
+  - `toml` 0.9 (with `preserve_order`) parses a song about twice as fast as 0.8.
+- `PyBridge` takes the Python path, extra environment variables and a log file for the bridge's
+  errors, and `warm()` starts the process before the first sound command.
 
 ## The crate
 
@@ -68,7 +89,8 @@ file (`MUSIC_SETTINGS`, else `%APPDATA%\music-editor\settings.toml`).
 ## The seams
 
 The model never touches audio. Commands that need audio or the library call one of three traits
-in `src/seams.rs`. The engine and the library implement them in wave 2.
+in `src/seams.rs`. In the app, `PyBridge` implements them through the Python bridge; the Rust
+engine and library replace it later.
 
 | Trait | Methods | Used by |
 |---|---|---|

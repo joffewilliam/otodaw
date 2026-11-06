@@ -300,6 +300,33 @@ The agent can work two ways. Both show the same in the editor.
 - **MCP:** the editor runs an MCP server on `http://127.0.0.1:7391/mcp`. The tools run the same
   commands, without a shell.
 
+### Song sessions
+
+Changed 2026-11-06 (roadmap wave 2): the app and its MCP tools run the commands in the app's own
+process, through the Rust song model (`editor/model`, `docs/model.md`), instead of starting
+`daw.py` for each call. `editor/core/src/session.rs` holds them:
+
+- One model `Session` per song and who (`user` or `agent:<name>`), kept open on one thread, so
+  a command doesn't reload the song or its history. Opening a song in the window, or `open_song`,
+  opens its sessions and drops those of other songs.
+- The sound commands (render, measure, new sounds, the library) go through one Python process,
+  `tools/music/daw/rs_bridge.py`, started when the app starts and kept alive. Its errors go to
+  `reports/editor/commands_audio.log`.
+- With no Python, song edits still work. A sound command fails with `sound commands can't run:
+  there is no Python at <path> (setup.py installs it)`, and the window's problem line says `No
+  sound: … Song edits still work.`
+- Hand edits come first: they run between two lines of an agent batch, the way they ran between
+  two `daw.py` commands. Agent batches run one after the other, in the order they came.
+- The song lock, `commands.log`, `changes.jsonl` and `.history` are the same files `daw.py` uses,
+  so `daw.py` in a shell still works beside the app.
+
+The window calls `invoke('edit', { lines: string[] })`. It runs the lines as one batch on the
+open song as `user` and returns `{ ok, output }`: the same lines `daw.py <song> -` prints, ending
+with `ok: N commands` or the failing line and `stopped: …`. The file watcher shows the change and
+the next bar plays it, as for an agent's edit. **Undo** and **Redo** in the Edit menu (Ctrl+Z,
+Ctrl+Y) are `edit` with `undo` or `redo`. A simple edit on `riddim_01` (7082 lines) takes about
+45 ms.
+
 ### The server
 
 - Streamable HTTP, built on the official Rust SDK (`rmcp`), in `editor/core/src/mcp/`. The app
@@ -318,19 +345,19 @@ The agent can work two ways. Both show the same in the editor.
   behind, or the app closes. Tokens live only in memory.
 - The token reaches the agent only in the session's `mcpServers` entry, which the app sends over
   the adapter's stdin. It never goes in an environment variable or on a command line.
-- Each token is bound to an agent name when it is made. `run`, `changes` and `picks` run
-  `daw.py --who agent:<name>` with that name, so `commands.log` shows `agent:claude` or
-  `agent:codex`. Nothing the client sends changes the name.
+- Each token is bound to an agent name when it is made. `run`, `changes` and `picks` run as
+  `agent:<name>` with that name, so `commands.log` shows `agent:claude` or `agent:codex`.
+  Nothing the client sends changes the name.
 
 ### Tools
 
 | Tool | What it does |
 |---|---|
 | `open_song` | Opens a song in the editor by name. Without a name, lists the songs. |
-| `run` | Runs commands on the open song, one per line: the same text as `daw.py <song> -`. Returns the output. A failing line comes back as a tool error. |
+| `run` | Runs commands on the open song, one per line: the same text as `daw.py <song> -`. Returns the output and the time it took. A failing line comes back as a tool error. A batch still running after 4 minutes goes on in the background (below). |
 | `changes` | What the user or another agent changed since the agent's last `changes` (part 4). |
 | `picks` | The user's picks since the last `picks`, and the offers still open (part 6). |
-| `status` | The open song, the play position in bars, the loop, and whether the render worker is busy. |
+| `status` | The open song, the play position in bars, the loop, whether the render worker is busy, and a batch running in the background with its output. |
 | `guide` | The full command guide, `docs/daw_commands.md`. |
 
 There is no `notes` or `wait` tool: the chat replaces notes. When you write in the chat while the
@@ -352,7 +379,20 @@ mode (`auto`) runs the tools without asking, inside the app and in `codex exec`.
 Codex gives each MCP tool call 300 seconds by default. The app can't raise this for its server:
 Codex takes `tool_timeout_sec` only from its config, and a session's `mcpServers` entry replaces
 the whole `mcp_servers` config table. A `run` batch that builds several new Surge sounds (about 2
-minutes each) can pass 300 seconds; split such batches.
+minutes each) can pass 300 seconds, so long batches go on in the background:
+
+- `run` waits up to 240 seconds. If the batch is still running then, `run` returns the output so
+  far and the line `The batch is still running (line i of n: <line>, <time> so far, by
+  agent:<name>) and goes on in the background. …`.
+- `status` then shows `batch: still running, …` and the output lines since the last look. Once
+  the batch ends, `status` shows `batch: ended after <time>` and the rest of the output, once.
+- While the batch runs, a new `run`, `changes` or `picks` is refused at once with `The last batch
+  is still running (…). Batches run one at a time: call status to follow it, then send this
+  again.` Refusing keeps batches in order and tells the agent where things are. Waiting instead
+  would use up the new call's own 300 seconds behind a batch that may take longer.
+- Hand edits still run while the batch runs.
+- If the agent cancels the call before 240 seconds, the batch stops before its next line. The
+  lines run so far stay.
 
 ### For the chat side
 
@@ -421,8 +461,8 @@ Every hand edit is a command (part 4). Some commands exist today; the editor nee
 - Timeline: drag clips to move them (snaps to the beat; hold Alt for no snap), drag the end to
   resize, split at the playhead, duplicate, delete, copy and paste across tracks. Drag a box to
   select many pattern hits.
-- Tracks: mute, solo, fader and pan per track and group. Solo is for listening only and isn't
-  saved.
+- Tracks: mute, solo, fader and pan per track and group, in the mixer view (below). Solo is for
+  listening only and isn't saved.
 - Piano roll: see "The piano roll" below.
 - Effects: the track's chain from `fx.py`, with each value limited to its range (`fx set`).
 - Automation: draw points on a lane over the track (`automate`).
@@ -516,6 +556,64 @@ changes.
 
 **Not done:** pan and fine-pitch lanes (notes have no pan or pitch bend yet), the scale-aware
 arpeggio, and pattern hits (the piano roll is for note clips).
+
+### The mixer view
+
+**View > Mixer** (F9) shows a strip for each track, group and return in song order (a group's
+tracks under it), the returns after the tracks, and the master at the right. A strip has the color
+of its timeline row.
+
+A strip has, top to bottom:
+
+| Part | Does |
+|---|---|
+| Name | The track's name |
+| Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
+| Sends | One row per send: the return and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **+** adds a send to a return the track doesn't send to yet. |
+| Output | Master or a group (`track set <t> group=`). A track can't go to itself or to a group below it, and a return always feeds the master. |
+| Sidechain | The track that ducks this one, or none. Changing the key keeps the depth, attack and release the track has. |
+| Pan | Drag; double-click for center; a small hold at center. |
+| Fader | In dB, -inf at the bottom, 0 dB at three quarters of the way up, +6 dB at the top. Double-click for 0 dB. Hold Ctrl while dragging to move a tenth as far. |
+| Meter | The peak of the strip's sound, with a hold line. A red mark shows it went over 0 dB; click the meter to clear it. |
+| M, S | Mute (`track set <t> mute`) and solo. |
+
+The master strip has a peak meter and the loudness of the output (momentary LUFS, a 400 ms window,
+BS.1770 weighting). It has no fader: the song has no master volume.
+
+**What each gesture sends.** Every change is a command line sent through `edit` as one batch
+(`who` = user), so it is one undo step and shows in **Changes**:
+
+| Gesture | Command |
+|---|---|
+| Fader | `track set <t> vol=<dB>` |
+| Pan | `track set <t> pan=<-1 to 1>` |
+| Mute | `track set <t> mute` or `unmute` |
+| Output | `track set <t> group=<group>` or `group=none` |
+| Send level, new send, remove send | `send <t> <return> <dB>` or `off` |
+| Sidechain | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
+| Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
+| Bypass, enable | `fx <t> bypass <n>`, `fx <t> enable <n>` |
+| Reorder | `fx <t> move <n> to <n>` |
+
+A fader or pan drag is heard while you drag it: the page tells the player the value (`preview`),
+which applies it to the output at once without touching the song. On mouse-up the page sends the
+one command and stops the preview. A drag that ends where it started sends nothing.
+
+**Meters are real.** The player's mixer holds one atomic per output and one for the master. The
+audio thread raises it with the loudest sample of each block and the page reads and clears it
+(`levels`, about 20 times a second while the mixer shows). The master's peak is taken after the
+limiter, so it is what reaches the speakers. A strip with no output of its own has no meter.
+
+**Limits.** The player mixes the top-level outputs only: a group, a return, and a track outside a
+group (part 2). So a track inside a group has no meter and no solo; its sound is in the group's
+meter. Mute, volume and pan of such a track change the song and re-render the group. Solo is for
+listening only and isn't in the song file; it holds until you clear it or the track goes.
+
+Code: `editor/src/mixer/model.ts` (strip order, fader taper, meter behavior and the command lines;
+tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.css` (the panel),
+`editor/src-tauri/src/mixer.rs` (`levels`, `solo`, `preview`, `preview_clear`, `effect_names`),
+and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
+(solo and preview in `gains_for`).
 
 ## 12. General from the start
 

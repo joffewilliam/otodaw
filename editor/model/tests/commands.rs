@@ -430,6 +430,74 @@ fn fx_and_automate() {
 }
 
 #[test]
+fn fx_bypass_and_move() {
+    let mut e = T::new("fxmove").basic(8);
+    e.run("fx bass_a add eq lowcut 120Hz");
+    e.run("fx bass_a add filter lp 3kHz res=0.3");
+    e.run("fx bass_a add ott 35%");
+    e.run("fx bass_a add sat 6dB");
+    // bypass by number and by name; the other words of the effect stay
+    let out = e.run("fx bass_a bypass 2");
+    assert!(out[0].contains("2. filter lp 3kHz res=0.3 bypass"), "{out:?}");
+    e.run("fx bass_a bypass ott");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["eq lowcut 120Hz", "filter lp 3kHz res=0.3 bypass", "ott 35% bypass", "sat 6dB"]));
+    // a value change keeps the bypass; enable takes it off
+    e.run("fx bass_a set ott 50%");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[2], "ott 50% bypass");
+    e.run("fx bass_a enable 3");
+    e.run("fx bass_a enable filter");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["eq lowcut 120Hz", "filter lp 3kHz res=0.3", "ott 50%", "sat 6dB"]));
+    e.run("fx bass_a bypass 1");
+    e.run("fx bass_a bypass 1");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[0], "eq lowcut 120Hz bypass");
+    // bypass can be typed in an add too, and a bypassed effect is still a valid effect
+    e.run("fx bass_a add width 1.4 bypass");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[4], "width 1.4 bypass");
+    e.run("fx bass_a remove 5");
+    e.fails("fx bass_a bypass 9", "the chain has 4");
+    e.fails("fx bass_a bypass", "fx <track> bypass");
+    e.fails("fx bass_a bypass reverb", "not in the chain");
+    // undo steps back one change: the remove
+    e.run("undo");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[4], "width 1.4 bypass");
+    e.run("fx bass_a remove 5");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[0], "eq lowcut 120Hz bypass");
+    // move: down, up, by name; the other effects keep their order
+    e.run("fx bass_a move 1 to 3");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["filter lp 3kHz res=0.3", "ott 50%", "eq lowcut 120Hz bypass", "sat 6dB"]));
+    e.run("fx bass_a move sat to 1");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["sat 6dB", "filter lp 3kHz res=0.3", "ott 50%", "eq lowcut 120Hz bypass"]));
+    e.run("fx bass_a move 2 to 2");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[1], "filter lp 3kHz res=0.3");
+    e.fails("fx bass_a move 1 to 7", "the chain has 4");
+    e.fails("fx bass_a move 1 to ott", "fx <track> move");
+    e.fails("fx bass_a move 1 2", "fx <track> move");
+}
+
+#[test]
+fn fx_move_keeps_automation_on_its_effect() {
+    let mut e = T::new("fxmoveauto").basic(8);
+    e.run("fx bass_a add eq lowcut 120Hz");
+    e.run("fx bass_a add filter lp 3kHz");
+    e.run("fx bass_a add sat 6dB");
+    e.run("automate bass_a cutoff 1:250Hz 4.5:1.2kHz 5:3kHz");
+    let n = |e: &T| match &e.song().automation[0].fx {
+        Some(music_model::song::FxRef::N(n)) => *n,
+        o => panic!("{o:?}"),
+    };
+    assert_eq!(n(&e), 2);
+    e.run("fx bass_a move sat to 1");
+    assert_eq!(n(&e), 3, "the filter is third now");
+    e.run("fx bass_a move 3 to 1");
+    assert_eq!(n(&e), 1, "the filter moved itself");
+    e.run("fx bass_a move 1 to 3");
+    e.run("fx bass_a move 2 to 1");
+    assert_eq!(n(&e), 3);
+    let song = e.song();
+    assert_eq!(song.track("bass_a").unwrap().fx[n(&e) as usize - 1], "filter lp 3kHz", "{:?}", song.track("bass_a").unwrap().fx);
+}
+
+#[test]
 fn clips() {
     let mut e = T::new("clips").basic(8);
     e.run("clip kick 1-8 hit loop gain=-3");

@@ -45,7 +45,10 @@ fn main() -> Result<(), String> {
         }
     });
     let host = Arc::new(EngineHost { settings: settings.clone(), engine });
-    let mut cfg = McpConfig::new(settings, file, host.clone());
+    let log = settings.reports.join("editor").join("commands_audio_mcp_serve.log");
+    let (audio, no_sound) = editor_core::session::Audio::python(&settings, &file, &log);
+    let sessions = Arc::new(editor_core::session::Sessions::start(editor_core::session::model_settings(&settings, &file), audio, no_sound)?);
+    let mut cfg = McpConfig::new(settings, host.clone(), sessions);
     if let Some(p) = args.get(1) {
         cfg.port = p.parse().map_err(|_| format!("not a port: {p}"))?;
     }

@@ -332,6 +332,11 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
     for n in names {
         let a: Vec<&Clip> = old.clips.iter().filter(|c| c.track == n).collect();
         let b: Vec<&Clip> = new.clips.iter().filter(|c| c.track == n).collect();
+        // the same clips in the same order: clip_changes finds nothing. Debug holds every field,
+        // with 3 and 3.0 apart as the field text clip_changes compares does.
+        if a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x == y && format!("{x:?}") == format!("{y:?}")) {
+            continue;
+        }
         out.extend(clip_changes(n, &a, &b));
     }
     type AKey = (String, String, String);
@@ -425,10 +430,18 @@ impl ChangesLog {
         out
     }
 
+    /// The `n` of the last row `entries` would read (the last line that is JSON), without
+    /// reading every row.
+    fn last_n(&self) -> Option<i64> {
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        let lines = py::splitlines(&text);
+        let v = lines.iter().rev().find_map(|ln| serde_json::from_str::<serde_json::Value>(ln).ok())?;
+        Some(v.get("n").and_then(|x| x.as_i64()).unwrap_or(0))
+    }
+
     fn append(&self, fields: Vec<(&str, PyVal)>) {
-        let rows = self.entries();
         let mut d: IndexMap<String, PyVal> = IndexMap::new();
-        d.insert("n".into(), PyVal::Int(rows.last().map(|r| r.n + 1).unwrap_or(1)));
+        d.insert("n".into(), PyVal::Int(self.last_n().map(|n| n + 1).unwrap_or(1)));
         d.insert("time".into(), PyVal::Str(now()));
         for (k, v) in fields {
             d.insert(k.into(), v);

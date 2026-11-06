@@ -136,6 +136,16 @@ impl Shared {
     }
 }
 
+/// A 0..1 value as a 7-bit MIDI data byte.
+pub fn seven_bit(v: f64) -> u8 {
+    (v * 127.0).round().clamp(0.0, 127.0) as u8
+}
+
+/// A -1..1 bend as the 14-bit MIDI value (8192 = centre).
+pub fn bend_14(v: f64) -> u16 {
+    (8192.0 + (v * 8192.0).round()).clamp(0.0, 16383.0) as u16
+}
+
 pub fn block_of(s: &Shared) -> Option<Arc<Shm>> {
     s.block.lock().unwrap().clone()
 }

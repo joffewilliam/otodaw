@@ -251,6 +251,7 @@ class Effect:
     POSITIONAL: list[str] = []
     ADDS_LEVEL = False           # drive, clip, gain: allowed to raise the level
     TIME_FX = False              # delay, reverb, chorus: allowed a tail
+    bypass = False               # a trailing "bypass" word: the effect stays in the chain, the audio passes it by
 
     def __init__(self, **values):
         self.v = {p.name: p.default for p in self.PARAMS}
@@ -301,7 +302,7 @@ class Effect:
             if p.name in pos or self.v[p.name] == p.default:
                 continue
             parts.append(f"{p.name}={fmt_value(self.v[p.name], p)}")
-        return " ".join(parts)
+        return " ".join(parts) + (" bypass" if self.bypass else "")
 
     def process(self, x, ctx: Ctx):
         raise NotImplementedError
@@ -713,6 +714,9 @@ def parse(spec: str) -> Effect:
     if not isinstance(spec, str) or not spec.strip():
         raise FxError("empty effect")
     toks = spec.split()
+    bypass = len(toks) > 1 and toks[-1] == "bypass"
+    if bypass:
+        toks.pop()
     name = toks[0]
     cls = EFFECTS.get(name)
     if cls is None:
@@ -731,13 +735,17 @@ def parse(spec: str) -> Effect:
         if p.name in vals:
             raise FxError(f"{name}: {p.name} given twice")
         vals[p.name] = parse_value(val, p)
-    return cls(**vals)
+    e = cls(**vals)
+    e.bypass = bypass
+    return e
 
 
 def run_chain(specs, x, ctx_for):
     """Run a list of effect strings in order. ctx_for(i, effect) -> Ctx for the i-th (0-based)."""
     for i, s in enumerate(specs):
         e = parse(s)
+        if e.bypass:
+            continue
         y = e.process(x, ctx_for(i, e))
         if not np.isfinite(y).all():
             y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)

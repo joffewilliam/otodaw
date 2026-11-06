@@ -298,11 +298,14 @@ pub fn fmt_value(v: &Val, p: &P) -> String {
 pub struct Effect {
     pub kind: &'static Kind,
     pub v: Vec<Val>,
+    /// The effect stays in the chain but the audio passes it by. Written as a trailing `bypass`
+    /// word, so `eq lowcut 120Hz bypass`.
+    pub bypass: bool,
 }
 
 impl Effect {
     pub fn new(kind: &'static Kind) -> Effect {
-        Effect { kind, v: kind.params.iter().map(|p| p.default_val()).collect() }
+        Effect { kind, v: kind.params.iter().map(|p| p.default_val()).collect(), bypass: false }
     }
     pub fn name(&self) -> &'static str {
         self.kind.name
@@ -382,8 +385,18 @@ impl Effect {
         }
         Ok(())
     }
-    /// Effect.spec (with the eq and delay variants).
+    /// Effect.spec: the string the song file holds, with `bypass` last when the effect is bypassed.
     pub fn spec(&self) -> String {
+        let s = self.plain_spec();
+        if self.bypass {
+            format!("{s} bypass")
+        } else {
+            s
+        }
+    }
+
+    /// Effect.spec of fx.py (with the eq and delay variants), without the bypass word.
+    fn plain_spec(&self) -> String {
         let mut parts: Vec<String> = vec![self.name().to_string()];
         for name in self.kind.positional {
             let p = self.param(name).unwrap();
@@ -429,7 +442,11 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
     if py::strip(spec).is_empty() {
         return Err("empty effect".into());
     }
-    let toks = py::split(spec);
+    let mut toks = py::split(spec);
+    let bypass = toks.len() > 1 && toks[toks.len() - 1] == "bypass";
+    if bypass {
+        toks.pop();
+    }
     let name = toks[0];
     let Some(k) = kind(name) else {
         return Err(format!("unknown effect '{}'; effects: {}", name, EFFECTS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")));
@@ -459,6 +476,7 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
     for (n, v) in vals {
         e.set(n, v)?;
     }
+    e.bypass = bypass;
     Ok(e)
 }
 
@@ -496,6 +514,11 @@ mod tests {
         assert_eq!(parse("delay 1/8 feedback=30% wet=20%").unwrap().spec(), "delay 1/8 wet=20%");
         assert_eq!(parse("clip 6dB trim=-3dB").unwrap().spec(), "clip 6dB trim=-3dB");
         assert_eq!(parse("filter lp 2kHz").unwrap().spec(), "filter lp 2kHz");
+        let b = parse("eq lowcut 120Hz bypass").unwrap();
+        assert!(b.bypass && b.spec() == "eq lowcut 120Hz bypass");
+        assert!(!parse("eq lowcut 120Hz").unwrap().bypass);
+        assert_eq!(parse("delay 1/8 wet=20% bypass").unwrap().spec(), "delay 1/8 wet=20% bypass");
+        assert!(parse("bypass").unwrap_err().starts_with("unknown effect 'bypass'"));
         assert_eq!(parse("eq bell 30kHz").unwrap_err(), "eq freq 30kHz is outside 20Hz .. 20kHz");
         assert_eq!(parse("wobble").unwrap_err().split(';').next().unwrap(), "unknown effect 'wobble'");
         assert_eq!(parse("clip 3dB 4dB").unwrap_err(), "clip: extra value '4dB'; name it like param=value (drive, trim, soft, ceiling)");
