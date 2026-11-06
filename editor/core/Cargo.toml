@@ -1,0 +1,16 @@
+[package]
+name = "music-editor-core"
+version = "0.1.0"
+edition = "2021"
+description = "The music editor's player, song reader and render worker client (no UI)"
+publish = false
+
+[lib]
+name = "editor_core"
+
+[dependencies]
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+crossbeam-channel = "0.5"

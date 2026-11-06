@@ -1,0 +1,186 @@
+// The music editor app (docs/editor.md): the window, the sound device and the commands the web
+// UI calls. The player, song reader and worker client are in editor/core.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
+
+use editor_core::engine::{Engine, SR};
+use editor_core::mixer::Msg;
+use editor_core::settings::Settings;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+struct App {
+    settings: Option<Settings>,
+    engine: Option<Engine>,
+    /// Why there is no engine or no sound, for the top bar.
+    problem: Mutex<String>,
+}
+
+fn state_file() -> PathBuf {
+    editor_core::settings::settings_file().with_file_name("editor_state.json")
+}
+
+fn last_song() -> Option<String> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(state_file()).ok()?).ok()?;
+    v["song"].as_str().map(String::from)
+}
+
+fn save_last_song(name: &str) {
+    let _ = std::fs::write(state_file(), json!({ "song": name }).to_string());
+}
+
+fn song_path(app: &App, name: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(name);
+    if p.exists() {
+        return Some(p);
+    }
+    app.settings.as_ref()?.songs().into_iter().find(|(n, _)| n == name).map(|(_, p)| p)
+}
+
+#[tauri::command]
+fn songs(app: State<App>) -> Vec<String> {
+    app.settings.as_ref().map(|s| s.songs().into_iter().map(|(n, _)| n).collect()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn open_song(app: State<App>, name: String) -> Result<(), String> {
+    let e = app.engine.as_ref().ok_or("No render worker")?;
+    let p = song_path(&app, &name).ok_or_else(|| format!("No song {name}"))?;
+    e.open(&p);
+    save_last_song(&name);
+    Ok(())
+}
+
+#[tauri::command]
+fn song(app: State<App>) -> Value {
+    match &app.engine {
+        Some(e) => json!({ "version": e.view().song_version, "song": e.song.lock().unwrap().clone() }),
+        None => json!({ "version": 0, "song": null }),
+    }
+}
+
+#[tauri::command]
+fn state(app: State<App>) -> Value {
+    let problem = app.problem.lock().unwrap().clone();
+    let Some(e) = &app.engine else {
+        return json!({ "sr": SR, "problem": problem });
+    };
+    let s = &e.shared;
+    let v = e.view.lock().unwrap();
+    let pending = s.pending_at.load(Ordering::Relaxed);
+    json!({
+        "sr": SR,
+        "pos": s.pos.load(Ordering::Relaxed),
+        "playing": s.playing.load(Ordering::Relaxed),
+        "loop": [s.loop_a.load(Ordering::Relaxed), s.loop_b.load(Ordering::Relaxed)],
+        "pending": if pending == u64::MAX { Value::Null } else { json!(pending) },
+        "song_name": v.song_name,
+        "song_version": v.song_version,
+        "ready_version": v.ready_version,
+        "rendering": v.rendering,
+        "error": v.error,
+        "problem": problem,
+    })
+}
+
+#[tauri::command]
+fn toggle(app: State<App>) {
+    if let Some(e) = &app.engine {
+        e.send(Msg::Toggle);
+    }
+}
+
+#[tauri::command]
+fn seek(app: State<App>, frame: u64) {
+    if let Some(e) = &app.engine {
+        e.send(Msg::Seek(frame));
+    }
+}
+
+#[tauri::command]
+fn set_loop(app: State<App>, a: u64, b: u64) {
+    if let Some(e) = &app.engine {
+        e.send(Msg::Loop(a, b));
+    }
+}
+
+/// MUSIC_EDITOR_WINDOW="x,y,w,h" in physical pixels: open there, without taking focus (testing
+/// on another monitor).
+fn window_place() -> Option<(i32, i32, u32, u32)> {
+    let v = std::env::var("MUSIC_EDITOR_WINDOW").ok()?;
+    let n: Vec<i64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    match n.as_slice() {
+        [x, y] => Some((*x as i32, *y as i32, 1600, 900)),
+        [x, y, w, h] => Some((*x as i32, *y as i32, *w as u32, *h as u32)),
+        _ => None,
+    }
+}
+
+fn main() {
+    let (settings, mut problem) = match Settings::load() {
+        Ok(s) => (Some(s), String::new()),
+        Err(e) => (None, e),
+    };
+    let mut engine = None;
+    if let Some(s) = &settings {
+        match Engine::start(s.clone(), None) {
+            Ok((e, port)) => {
+                match audio::start(port) {
+                    Ok((name, rate)) => eprintln!("sound: {name} at {rate} Hz"),
+                    Err(err) => problem = err,
+                }
+                engine = Some(e);
+            }
+            Err(e) => problem = e,
+        }
+    }
+    let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty()).or_else(last_song);
+    let app_state = App { settings, engine, problem: Mutex::new(problem) };
+    tauri::Builder::default()
+        .manage(app_state)
+        .invoke_handler(tauri::generate_handler![songs, open_song, song, state, toggle, seek, set_loop])
+        .setup(move |app| {
+            let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("Music editor")
+                .inner_size(1600.0, 900.0)
+                .min_inner_size(900.0, 480.0);
+            let place = window_place();
+            if let Some((x, y, w, h)) = place {
+                // builder sizes are logical: use the scale of the monitor under (x, y)
+                let scale = app
+                    .available_monitors()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|m| {
+                        let (p, s) = (m.position(), m.size());
+                        x >= p.x && x < p.x + s.width as i32 && y >= p.y && y < p.y + s.height as i32
+                    })
+                    .map(|m| m.scale_factor())
+                    .unwrap_or(1.0);
+                b = b
+                    .position(x as f64 / scale, y as f64 / scale)
+                    .inner_size(w as f64 / scale, h as f64 / scale)
+                    .focused(false);
+            }
+            let win = b.build()?;
+            if let Some((x, y, w, h)) = place {
+                // once more in physical pixels, now the window is on that monitor
+                let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+            }
+            let st = app.state::<App>();
+            let name = first.clone().or_else(|| songs(st.clone()).into_iter().next());
+            if let Some(n) = name {
+                if let Err(e) = open_song(st.clone(), n) {
+                    *st.problem.lock().unwrap() = e;
+                }
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("the music editor failed to start");
+}

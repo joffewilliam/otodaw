@@ -1,0 +1,130 @@
+//! Reads the TOML song file (tools/music/daw/song.py) for the timeline and the player. The
+//! editor never writes it; song.py checks every value, so this reader takes what it needs and
+//! leaves the rest (samples, effects, sends).
+
+use crate::mixer::BarGrid;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Section {
+    pub name: String,
+    pub bars: [u32; 2],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Info {
+    pub name: String,
+    #[serde(default)]
+    pub genre: String,
+    pub bpm: f64,
+    #[serde(default)]
+    pub key: String,
+    pub bars: u32,
+    #[serde(default)]
+    pub sections: Vec<Section>,
+}
+
+fn kind_track() -> String {
+    "track".into()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Track {
+    pub name: String,
+    #[serde(default = "kind_track")]
+    pub kind: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub volume_db: f64,
+    #[serde(default)]
+    pub pan: f64,
+    #[serde(default)]
+    pub mute: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Clip {
+    pub track: String,
+    pub bars: [u32; 2],
+    pub sample: String,
+    #[serde(default = "one")]
+    pub beat: f64,
+    #[serde(default)]
+    pub beats: Option<f64>,
+    #[serde(default)]
+    pub gain_db: f64,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Automation {
+    pub track: String,
+    pub param: String,
+    #[serde(default)]
+    pub fx: Option<toml::Value>,
+    #[serde(default)]
+    pub points: Vec<[f64; 2]>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Song {
+    pub song: Info,
+    #[serde(default)]
+    pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub automation: Vec<Automation>,
+}
+
+impl Song {
+    pub fn parse(text: &str) -> Result<Song, String> {
+        let s: Song = toml::from_str(text).map_err(|e| e.to_string())?;
+        if !(s.song.bpm > 0.0) || s.song.bars == 0 {
+            return Err("the song needs bpm and bars".into());
+        }
+        Ok(s)
+    }
+
+    pub fn load(path: &Path) -> Result<Song, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Song::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn grid(&self, sr: u32) -> BarGrid {
+        BarGrid::new(self.song.bpm, self.song.bars, sr)
+    }
+
+    pub fn track(&self, name: &str) -> Option<&Track> {
+        self.tracks.iter().find(|t| t.name == name)
+    }
+
+    /// Whether a track's volume or pan is automated (song.py: automation without fx).
+    pub fn automated(&self, name: &str) -> bool {
+        self.automation.iter().any(|a| a.track == name && a.fx.is_none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_test_song() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/music/songs/riddim_01.song.toml");
+        let s = Song::load(&p).unwrap();
+        assert_eq!((s.song.bars, s.song.bpm), (86, 140.0));
+        assert_eq!(s.song.sections.len(), 13);
+        assert_eq!(s.tracks.len(), 37);
+        assert_eq!(s.clips.len(), 932);
+        assert_eq!(s.track("bdesign").unwrap().kind, "group");
+        assert!(s.automated("music") && !s.automated("zap"));
+    }
+}

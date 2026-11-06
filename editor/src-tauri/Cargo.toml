@@ -1,0 +1,17 @@
+[package]
+name = "music-editor"
+version = "0.1.0"
+edition = "2021"
+description = "Music editor: shows and plays a song while the agent builds it"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.15"
+crossbeam-channel = "0.5"
+music-editor-core = { path = "../core" }

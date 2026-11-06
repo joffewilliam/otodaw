@@ -1,0 +1,14 @@
+//! The music editor's core (docs/editor.md, parts 2, 9 and 13): the player's mixer and live
+//! master, the song file reader, and the render worker client. No UI and no sound card here, so
+//! all of it runs in tests; the Tauri app (`editor/src-tauri`) adds the window and the device.
+
+pub mod engine;
+pub mod limiter;
+pub mod loudness;
+pub mod master;
+pub mod mixer;
+pub mod resample;
+pub mod settings;
+pub mod song;
+pub mod wav;
+pub mod worker;

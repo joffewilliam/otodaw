@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Music editor</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="top">
+    <button id="play" title="Play (Space)">&#9654;</button>
+    <span id="pos" class="field">1 : 1</span>
+    <span id="bpm" class="field"></span>
+    <span id="key" class="field"></span>
+    <select id="songs"></select>
+    <button id="whole">Whole song</button>
+    <span class="grow"></span>
+    <span id="status"></span>
+  </div>
+  <canvas id="tl"></canvas>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+//! The settings file the Python side reads (tools/music/settings.py): where the tools, songs and
+//! reports live. The editor reads the same file and the same defaults.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub tools: PathBuf,
+    pub song_folders: Vec<PathBuf>,
+    pub reports: PathBuf,
+    /// The code folder: the repository with tools/music/daw/worker.py.
+    pub code: PathBuf,
+}
+
+pub fn settings_file() -> PathBuf {
+    if let Ok(p) = std::env::var("MUSIC_SETTINGS") {
+        if !p.is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    let base = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
+    });
+    base.join("music-editor").join("settings.toml")
+}
+
+/// The code folder: MUSIC_CODE, else the first folder up from the program or the current folder
+/// that holds tools/music/daw/worker.py, else the repository this was built from.
+pub fn code_folder() -> PathBuf {
+    if let Ok(p) = std::env::var("MUSIC_CODE") {
+        if !p.is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    let has = |d: &Path| d.join("tools/music/daw/worker.py").exists();
+    let mut starts = vec![];
+    if let Ok(e) = std::env::current_exe() {
+        starts.push(e);
+    }
+    if let Ok(c) = std::env::current_dir() {
+        starts.push(c);
+    }
+    for s in starts {
+        let mut d = Some(s.as_path());
+        while let Some(x) = d {
+            if has(x) {
+                return x.to_path_buf();
+            }
+            d = x.parent();
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap_or_default()
+}
+
+fn path_of(v: &toml::Value, base: &Path) -> Option<PathBuf> {
+    let s = v.as_str()?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(s);
+    Some(if p.is_absolute() { p } else { base.join(p) })
+}
+
+impl Settings {
+    pub fn load() -> Result<Settings, String> {
+        Settings::load_from(&settings_file(), &code_folder())
+    }
+
+    pub fn load_from(file: &Path, code: &Path) -> Result<Settings, String> {
+        let base = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let d: toml::Table = if file.exists() {
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            text.parse().map_err(|e| format!("{}: not valid TOML: {e}", file.display()))?
+        } else {
+            toml::Table::new()
+        };
+        let tools = match d.get("tools").and_then(|v| path_of(v, &base)) {
+            Some(p) => p,
+            None => match std::env::var("PAPERWING_MUSIC_TOOLS") {
+                Ok(p) if !p.is_empty() => PathBuf::from(p),
+                _ => PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("music-editor").join("tools"),
+            },
+        };
+        let mut song_folders: Vec<PathBuf> = match d.get("song_folders") {
+            Some(toml::Value::Array(a)) => a.iter().filter_map(|v| path_of(v, &base)).collect(),
+            Some(v) => path_of(v, &base).into_iter().collect(),
+            None => vec![],
+        };
+        if song_folders.is_empty() {
+            song_folders.push(code.join("tools").join("music").join("songs"));
+        }
+        let reports = d.get("reports").and_then(|v| path_of(v, &base)).unwrap_or_else(|| code.join("reports").join("daw"));
+        Ok(Settings { tools, song_folders, reports, code: code.to_path_buf() })
+    }
+
+    /// The Python of the tools folder's venv (setup.py makes it).
+    pub fn python(&self) -> PathBuf {
+        let win = self.tools.join("venv").join("Scripts").join("python.exe");
+        if win.exists() || cfg!(windows) {
+            win
+        } else {
+            self.tools.join("venv").join("bin").join("python")
+        }
+    }
+
+    pub fn worker_script(&self) -> PathBuf {
+        self.code.join("tools").join("music").join("daw").join("worker.py")
+    }
+
+    /// Song names in the song folders, first folder first, each name once.
+    pub fn songs(&self) -> Vec<(String, PathBuf)> {
+        let mut out: Vec<(String, PathBuf)> = vec![];
+        for d in &self.song_folders {
+            let Ok(rd) = std::fs::read_dir(d) else { continue };
+            let mut here: Vec<(String, PathBuf)> = rd
+                .flatten()
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n.strip_suffix(".song.toml").map(|s| (s.to_string(), e.path()))
+                })
+                .collect();
+            here.sort();
+            for (n, p) in here {
+                if !out.iter().any(|(m, _)| *m == n) {
+                    out.push((n, p));
+                }
+            }
+        }
+        out
+    }
+}
