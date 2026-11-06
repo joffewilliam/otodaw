@@ -263,7 +263,9 @@ The chat panel is a thread with the agent. Its title is the agent's name.
   `14 commands`; the commands themselves are in **Changes**. Lines don't link to **Changes** yet.
 - While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
 - A message sent during a turn reaches the agent at its next batch, as notes do in the spec. A
-  message the agent hasn't read when the turn ends is sent as the next turn, also after **Stop**.
+  message the agent hasn't read when the turn ends is sent as the next turn.
+- After **Stop**, messages the agent hasn't read go back in the chat box instead, a blank line
+  apart and before anything already typed there. They leave the thread, and nothing is sent.
 - The agent's questions and approval requests show in the thread with their buttons.
 - Limit and account errors show in the vendor's own words.
 - **New chat** starts a new thread. A small menu in the chat header picks Claude or Codex; changing

@@ -93,6 +93,20 @@ pub fn launch_for(kind: Kind, agents: &std::path::Path) -> Result<acp::Launch, a
     acp::find(kind, agents)
 }
 
+/// Take the unread messages out of the thread: the last user item with each text, from `from`
+/// on. Returns whether anything was taken.
+pub fn unsend(items: &mut Vec<Item>, from: usize, texts: &[String]) -> bool {
+    let mut took = false;
+    for text in texts {
+        let at = items.iter().rposition(|x| matches!(x, Item::User { text: t } if t == text));
+        if let Some(n) = at.filter(|n| *n >= from) {
+            items.remove(n);
+            took = true;
+        }
+    }
+    took
+}
+
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 fn emit(kind: &str, v: Value) {
@@ -341,13 +355,19 @@ impl Chat {
         self.edit(|t| apply(&mut t.items, &e).into_iter().collect(), store);
     }
 
-    /// Run one turn with `texts` as the prompt, in the background.
+    /// Run one turn with `texts` as the prompt, in the background. Messages the agent didn't read
+    /// go out as the next turn when the turn ends; after **Stop** they go back in the chat box.
     fn turn(&self, texts: Vec<String>) {
-        self.0.lock().unwrap().working = true;
+        let from = {
+            let mut i = self.0.lock().unwrap();
+            i.working = true;
+            i.thread.as_ref().map(|t| t.items.len()).unwrap_or(0)
+        };
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
             let r = me.turn_blocking(texts);
+            let stopped = matches!(&r, Ok(reason) if reason == "cancelled");
             let more = {
                 let mut i = me.0.lock().unwrap();
                 i.working = false;
@@ -356,15 +376,33 @@ impl Chat {
                 m
             };
             match r {
-                Ok(reason) if reason == "cancelled" => me.edit(|t| { t.items.push(Item::Stopped); vec![t.items.len() - 1] }, true),
+                Ok(_) if stopped => me.stopped(more.clone(), from),
                 Ok(_) => me.edit(|_| vec![], true),
                 Err(e) => me.edit(|t| { t.items.push(Item::Error { text: e }); vec![t.items.len() - 1] }, true),
             }
             me.push_state();
-            if !more.is_empty() {
+            if !stopped && !more.is_empty() {
                 me.turn(vec![more.join("\n\n")]);
             }
         });
+    }
+
+    /// The turn was stopped. Messages typed during it that the agent never read leave the thread
+    /// and go back in the chat box (the UI puts them before what is typed there); nothing is sent.
+    fn stopped(&self, unread: Vec<String>, from: usize) {
+        let i = &mut *self.0.lock().unwrap();
+        let Some(t) = i.thread.as_mut() else { return };
+        let took = unsend(&mut t.items, from, &unread);
+        t.items.push(Item::Stopped);
+        save(t);
+        if took {
+            emit("chat", json!({ "kind": "thread", "thread": t }));
+        } else {
+            emit("chat", json!({ "kind": "item", "thread": t.id, "i": t.items.len() - 1, "item": Item::Stopped }));
+        }
+        if !unread.is_empty() {
+            emit("chat", json!({ "kind": "unread", "thread": t.id, "texts": unread }));
+        }
     }
 
     fn turn_blocking(&self, texts: Vec<String>) -> Result<String, String> {
@@ -680,6 +718,19 @@ mod tests {
                 Item::Agent { text: "Done".into() },
             ]
         );
+    }
+
+    #[test]
+    fn stop_takes_unread_messages_out_of_the_thread() {
+        let u = |t: &str| Item::User { text: t.into() };
+        let a = |t: &str| Item::Agent { text: t.into() };
+        // "same" was sent in an earlier turn too; only the copy from this turn (from 2) goes
+        let mut items = vec![u("same"), a("ok"), u("build the drop"), a("Working"), u("same"), u("hats quieter"), a("more")];
+        assert!(unsend(&mut items, 2, &["same".into(), "hats quieter".into()]));
+        assert_eq!(items, vec![u("same"), a("ok"), u("build the drop"), a("Working"), a("more")]);
+        // a text not in this turn takes nothing
+        assert!(!unsend(&mut items, 2, &["same".into()]));
+        assert!(!unsend(&mut items, 0, &[]));
     }
 
     /// The adapter's process gets nothing of the MCP server: no token, no URL, no port, no

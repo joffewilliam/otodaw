@@ -302,7 +302,7 @@ The agent can work two ways. Both show the same in the editor.
 There is no `notes` or `wait` tool: the chat replaces notes. When you write in the chat while the
 agent works, the chat puts your message in the inbox. The next `run` adds it after its output as
 `The user wrote while you worked: …` and empties the inbox. Messages still waiting when the turn
-ends go into the next prompt.
+ends go into the next prompt. After **Stop**, they go back in the chat box instead.
 
 The server's `instructions` tell the agent to read `guide` first, to use `run` instead of a shell,
 and give the one-line rules from the guide: start each turn with `changes` and `picks`, treat hand
