@@ -34,11 +34,16 @@ Your picks and decisions, 2026-11-06:
 | Chat and the notes column | A: the chat replaces the notes column (part 5). |
 | Context in the chat | Select notes, clips, tracks or bars with the select tool and drag them into the chat; the agent gets them as context with your message. Describing in words works too. |
 
-Open, for you:
+Agents and subscriptions (decided 2026-11-06):
 
-1. **Claude with a subscription** (part 5). A business decision from the research note:
-   `docs/research/agent_subscriptions.md`, "Terms decisions you need to make". Claude shows in the
-   agent list either way.
+- The app talks to every agent through ACP (Agent Client Protocol): Claude through
+  `claude-agent-acp`, Codex through `codex-acp`, and any other ACP agent the user has. One chat
+  thread for all of them.
+- Claude subscriptions are on. The app runs the user's own unmodified Claude Code, the user signs
+  in through Anthropic's own flow, and the app never reads or stores credentials. OpenCode added
+  the same on October 30, 2026 and other apps followed. Before launch: accept Anthropic's
+  Commercial Terms, ask Anthropic sales in writing about the Agent SDK route, and keep a switch we
+  can turn off remotely. Details: `docs/research/agent_subscriptions.md`.
 
 Decided here, for you to check: the details marked **Check** in parts 1, 5, 6 and 7.
 
