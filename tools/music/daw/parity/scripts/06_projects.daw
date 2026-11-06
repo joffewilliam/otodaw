@@ -1,0 +1,95 @@
+# project folders (x/x.song.toml) and songs with no genre, BPM or key yet
+#tone projects/lofi/samples/rain.wav 0.5 48
+#tone projects/lofi/samples/pad.wav 6 57
+#tone outside/hit.wav 0.3 60
+#git projects/lofi
+#song {root}/projects/lofi/lofi.song.toml
+song
+new bars=64 genre=nosuchgenre
+new bpm=10
+new bars=64 x
+new bars=64
+new bars=8
+song
+song bpm=140 key="F minor"
+song bpm= key=
+song bpm=
+song genre=nosuchgenre
+song genre=" riddim "
+song genre=
+song bpm=500
+song name=" "
+song key="H minor"
+synth
+find 808
+find 808 key="F minor" n=3
+audition kick_56
+sample rain samples/rain.wav
+sample rain2 {root}/projects/lofi/samples/rain.wav
+sample out {root}/outside/hit.wav
+sample pad samples/pad.wav
+sample nosuch samples/nosuch.wav
+sample rain
+sample pad
+track add keys
+track add pads
+clip keys 1-2 rain
+song bpm=90
+clip keys 1-2 rain
+clip pads 1-4 pad loop
+clip keys 3-4 rain notes "1 . . ."
+song key=
+song bpm=
+song key="A minor"
+sample pad
+audition rain
+audition kick_56
+song key=
+render 1-2 nomp3
+show 1-4 sound
+show sections
+measure 1-2
+undo
+redo
+note add "pads too loud" bars=1-4 tracks=pads
+offer lvl "Pad level" 1-4
+option 1 "Quieter" track set pads vol=-6
+option 2 "As it is" current
+offer end
+done "first pass"
+song genre=riddim
+render 1-2 nomp3
+# the project moves: a command for the old place fails and leaves no folder behind
+#move projects/lofi moved/lofi
+song bpm=100
+undo
+#song {root}/moved/lofi/lofi.song.toml
+song
+render 1-2 nomp3
+# a hand edit: clips and no BPM
+#sub moved/lofi/lofi.song.toml "bpm = 90.0" ""
+song
+render 1-2 nomp3
+show 1-2 sound
+sample rain
+clip split pads 2:1
+offer lvl2 "Pad level" 1-4
+option 1 "Quieter" track set pads vol=-6
+option 2 "As it is" current
+offer end
+song bpm=90
+undo
+# a name finds a project in the projects folder
+#write projects/beats/beats.song.toml "[song]\nname = \"beats\"\nbars = 4\n"
+#song beats
+song
+song bpm=120 genre=riddim
+track add kick
+# a flat song with no genre, BPM or key
+#song bare
+new
+song
+track add a
+#argv beats song
+#argv beats show
+#argv {root}/moved/lofi/lofi.song.toml song

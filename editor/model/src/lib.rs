@@ -1,0 +1,26 @@
+//! The song model and command layer of the music editor, ported from tools/music/daw.
+//!
+//! - `song`: the song file types, their checks and the TOML read and write (same format as
+//!   song.py writes).
+//! - `commands`: the command language (`daw.py` syntax, output and errors), undo and redo,
+//!   offers and picks, the song lock and commands.log.
+//! - `seams`: the traits the audio engine and the sample library implement.
+//!
+//! See docs/model.md.
+
+pub mod changes;
+pub mod commands;
+pub mod difflib;
+pub mod edit;
+pub mod fx;
+pub mod git;
+pub mod layout;
+pub mod lock;
+pub mod paths;
+pub mod pybridge;
+pub mod py;
+pub mod seams;
+pub mod settings;
+pub mod sidefiles;
+pub mod song;
+pub mod theory;

@@ -1,0 +1,913 @@
+//! The command layer (port of tools/music/daw/commands.py): the same command syntax, output text
+//! and errors as `daw.py`. See docs/daw_commands.md for the commands and docs/model.md for the
+//! port.
+//!
+//! `Session::run(tokens)` runs one command under the song lock, saves the song when it changed
+//! (with an undo snapshot), and appends to commands.log and changes.jsonl. `run_batch` runs many
+//! lines and stops at the first failing one.
+
+mod cmds;
+
+pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
+
+use crate::changes::{self, ChangesLog};
+use crate::layout::{self, Layout};
+use crate::lock::SongLock;
+use crate::paths;
+use crate::py;
+use crate::seams::{Backends, SeamError};
+use crate::settings::Settings;
+use crate::sidefiles::{NotesFile, Offer, OptionsFile};
+use crate::song::{with_suffix_tmp, Song};
+use regex::Regex;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+pub const HISTORY_KEEP: usize = 500;
+/// Who the editor's commands run as.
+pub const USER: &str = "user";
+pub const DRUM_WORDS: [&str; 18] = [
+    "kick", "clap", "snare", "hat", "perc", "drum", "cymbal", "crash", "ride", "shaker", "tom", "fx", "noise", "riser", "impact",
+    "sweep", "zap", "fill",
+];
+
+// ---------------------------------------------------------------- errors
+/// A failed command, before the session adds the usage line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CmdError {
+    /// A bad command or a value the song refuses (commands.py CommandError, SongError,
+    /// ValueError, KeyError): the message, then the usage.
+    Bad(String),
+    /// A fault, not a bad command: `<Type>: <message> (at <file>:<line>)`.
+    Internal(String),
+}
+
+impl From<String> for CmdError {
+    fn from(s: String) -> CmdError {
+        CmdError::Bad(s)
+    }
+}
+
+impl From<SeamError> for CmdError {
+    fn from(e: SeamError) -> CmdError {
+        match e {
+            SeamError::User(m) => CmdError::Bad(m),
+            SeamError::Internal(m) => CmdError::Internal(m),
+        }
+    }
+}
+
+pub type CR<T> = Result<T, CmdError>;
+
+pub(crate) fn bad<T>(m: impl Into<String>) -> CR<T> {
+    Err(CmdError::Bad(m.into()))
+}
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).unwrap())
+}
+
+macro_rules! rx {
+    ($pat:expr) => {{
+        static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        crate::commands::re_get(&R, $pat)
+    }};
+}
+pub(crate) use rx;
+
+pub(crate) fn re_get(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    re(cell, pat)
+}
+
+// ---------------------------------------------------------------- where things live
+/// The folders the commands use: song folders, projects, reports, the player cache, the genre
+/// files and the code folder.
+#[derive(Clone, Debug)]
+pub struct Env {
+    pub settings: Settings,
+    /// The repository folder (holds tools/music and docs).
+    pub repo: PathBuf,
+    /// The player's output files of projects (settings::cache_folder).
+    pub cache: PathBuf,
+}
+
+impl Env {
+    pub fn new(settings: Settings) -> Env {
+        let repo = settings.code.clone();
+        Env { settings, repo, cache: crate::settings::cache_folder() }
+    }
+    /// Read the settings file (MUSIC_SETTINGS or %APPDATA%\music-editor\settings.toml).
+    pub fn load() -> Result<Env, String> {
+        Ok(Env::new(crate::settings::load(None)?))
+    }
+    pub fn music(&self) -> PathBuf {
+        self.repo.join("tools").join("music")
+    }
+    pub fn reports(&self) -> &Path {
+        &self.settings.reports
+    }
+    pub fn projects(&self) -> &Path {
+        &self.settings.projects
+    }
+    /// Where a song's history, logs and renders go (a project folder, or a flat song).
+    pub fn layout(&self, song: &Path) -> Layout {
+        layout::of(song, self.reports(), &self.cache)
+    }
+    pub fn genres(&self) -> PathBuf {
+        self.repo.join("docs").join("music_research").join("genres")
+    }
+    pub fn songs(&self) -> &Path {
+        &self.settings.song_folders[0]
+    }
+
+    /// A song name is looked up as a project in the projects folder, then in each song folder,
+    /// first match wins; a new song goes in the first song folder. A path is used as it is.
+    pub fn song_path(&self, arg: &str) -> PathBuf {
+        let p = paths::pyp(arg);
+        let suffix_toml = p.extension().map(|e| e == "toml").unwrap_or(false);
+        if suffix_toml || arg.contains('/') || arg.contains('\\') || p.exists() {
+            return if p.is_absolute() { p } else { paths::resolve(&std::env::current_dir().unwrap_or_default().join(&p)) };
+        }
+        let proj = self.projects().join(arg).join(format!("{arg}.song.toml"));
+        if !self.projects().as_os_str().is_empty() && proj.exists() {
+            return proj;
+        }
+        for d in &self.settings.song_folders {
+            let f = d.join(format!("{arg}.song.toml"));
+            if f.exists() {
+                return f;
+            }
+        }
+        self.songs().join(format!("{arg}.song.toml"))
+    }
+}
+
+// ---------------------------------------------------------------- small parsers
+/// Split a command line on spaces. "..." or '...' keep spaces (quotes can sit inside a token:
+/// key="D# minor"). An unquoted token that starts with # starts a comment.
+pub fn tokenize(line: &str) -> CR<Vec<String>> {
+    let mut toks = vec![];
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut quoted = false;
+    for ch in line.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                cur.push(ch);
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            quoted = true;
+        } else if py::is_space(ch) {
+            if !cur.is_empty() || quoted {
+                toks.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+            quoted = false;
+        } else if ch == '#' && cur.is_empty() && !quoted {
+            break;
+        } else {
+            cur.push(ch);
+        }
+    }
+    if quote.is_some() {
+        return bad("a quote is not closed");
+    }
+    if !cur.is_empty() || quoted {
+        toks.push(cur);
+    }
+    Ok(toks)
+}
+
+/// '-3', '-3dB', '120ms' -> float. units: allowed unit words (lower case); '' always allowed.
+pub fn num(text: &str, what: &str, units: &[&str], lo: Option<f64>, hi: Option<f64>) -> CR<f64> {
+    let r = rx!(r"\A([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-zA-Z%]*)\z");
+    let t = py::strip(text);
+    let caps = r.captures(t);
+    let ok = match &caps {
+        Some(c) => {
+            let u = c.get(2).unwrap().as_str();
+            u.is_empty() || units.contains(&u.to_ascii_lowercase().as_str())
+        }
+        None => false,
+    };
+    let parsed = caps.as_ref().and_then(|c| py::parse_float(c.get(1).unwrap().as_str()));
+    if !ok || parsed.is_none() {
+        let u = if units.is_empty() { String::new() } else { format!(" (units: {})", units.join(", ")) };
+        return bad(format!("{what}: '{text}' is not a number{u}"));
+    }
+    let c = caps.unwrap();
+    let mut v = parsed.unwrap();
+    if c.get(2).unwrap().as_str().to_ascii_lowercase() == "s" && units.contains(&"ms") {
+        v *= 1000.0;
+    }
+    if lo.map(|l| v < l).unwrap_or(false) || hi.map(|h| v > h).unwrap_or(false) {
+        return match (lo, hi) {
+            (Some(l), Some(h)) => bad(format!("{what}: {} is outside {} .. {}", py::g(v), py::g(l), py::g(h))),
+            // commands.py formats a missing bound with :g, which raises TypeError (a bug kept as it is)
+            _ => Err(CmdError::Internal("TypeError: unsupported format string passed to NoneType.__format__ (at commands.py:108)".into())),
+        };
+    }
+    Ok(v)
+}
+
+/// num() with the default units (dB).
+pub fn num_db(text: &str, what: &str) -> CR<f64> {
+    num(text, what, &["db"], None, None)
+}
+
+/// '0.5', '0.5s', '200ms' -> seconds.
+pub fn seconds(text: &str, what: &str) -> CR<f64> {
+    let r = rx!(r"\A([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-zA-Z%]*)\z");
+    let t = py::strip(text);
+    if let Some(c) = r.captures(t) {
+        let u = c.get(2).unwrap().as_str().to_ascii_lowercase();
+        if ["", "s", "ms"].contains(&u.as_str()) {
+            if let Some(v) = py::parse_float(c.get(1).unwrap().as_str()) {
+                return Ok(v / if u == "ms" { 1000.0 } else { 1.0 });
+            }
+        }
+    }
+    bad(format!("{what}: '{text}' is not a time in seconds (0.5, 0.5s or 200ms)"))
+}
+
+/// key=value tokens, flag words and the rest, as commands.split_args.
+pub struct Args {
+    pub kv: indexmap::IndexMap<String, String>,
+    pub fl: BTreeSet<String>,
+    pub pos: Vec<String>,
+}
+
+/// -> (kv, flags, positional). key=value tokens go to kv; listed flag words go to flags.
+/// keys: allowed kv keys (None = any).
+pub fn split_args(args: &[String], flags: &[&str], keys: Option<&[&str]>) -> CR<Args> {
+    let r = rx!(r"(?s)\A([A-Za-z_][A-Za-z0-9_]*)=(.*)\z");
+    let mut out = Args { kv: indexmap::IndexMap::new(), fl: BTreeSet::new(), pos: vec![] };
+    for a in args {
+        if let Some(c) = r.captures(a) {
+            let k = c.get(1).unwrap().as_str().to_ascii_lowercase();
+            if let Some(ks) = keys {
+                if !ks.contains(&k.as_str()) {
+                    let mut s: Vec<&str> = ks.to_vec();
+                    s.sort();
+                    return bad(format!("unknown option '{k}='; options: {}", if s.is_empty() { "none".into() } else { s.join(", ") }));
+                }
+            }
+            out.kv.insert(k, c.get(2).unwrap().as_str().to_string());
+        } else if flags.contains(&py::lower(a).as_str()) {
+            out.fl.insert(py::lower(a));
+        } else {
+            out.pos.push(a.clone());
+        }
+    }
+    Ok(out)
+}
+
+pub fn looks_drum(names: &[&str]) -> bool {
+    let t = names.iter().filter(|n| !n.is_empty()).map(|n| py::lower(n)).collect::<Vec<_>>().join(" ");
+    DRUM_WORDS.iter().any(|w| t.contains(w))
+}
+
+/// '9-16' | '9' | '9:2.5' (bar 9, beat 2.5) | section name | 'all' -> (first, last, beat).
+pub fn parse_where(text: &str, song: &Song) -> CR<(i64, i64, f64)> {
+    let t = py::strip(text);
+    if t == "all" {
+        return Ok((1, song.info.bars, 1.0));
+    }
+    let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?(?:-(\d+))?\z");
+    if let Some(m) = r.captures(t) {
+        let int = |s: &str| -> CR<i64> { s.parse::<i64>().map_err(|_| CmdError::Bad(format!("'{text}' is too large a bar number"))) };
+        let a = int(m.get(1).unwrap().as_str())?;
+        let b = match m.get(3) {
+            Some(x) => int(x.as_str())?,
+            None => a,
+        };
+        let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
+        return Ok((a, b, beat));
+    }
+    for s in &song.info.sections {
+        if s.name == t {
+            return Ok((s.bars[0], s.bars[1], 1.0));
+        }
+    }
+    let secs: Vec<&str> = song.info.sections.iter().map(|s| s.name.as_str()).collect();
+    bad(format!(
+        "'{text}' is not bars (9-16, 9, 9:2.5, all) or a section (sections: {})",
+        if secs.is_empty() { "none yet".into() } else { secs.join(", ") }
+    ))
+}
+
+pub fn parse_range(args: &[String], song: &Song) -> CR<(i64, i64)> {
+    let t = args.first().map(|s| s.as_str()).unwrap_or("all");
+    let (a, b, _) = parse_where(t, song)?;
+    if !(1 <= a && a <= b && b <= song.info.bars) {
+        return bad(format!("bars {a}-{b}: the song has bars 1-{} (song bars=<n> makes it longer)", song.info.bars));
+    }
+    Ok((a, b))
+}
+
+pub fn song_name_of(path: &Path) -> String {
+    let n = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for suf in [".song.toml", ".toml"] {
+        if n.ends_with(suf) {
+            return n[..n.len() - suf.len()].to_string();
+        }
+    }
+    path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// shlex.quote for a token that holds both quote kinds.
+fn shlex_quote(t: &str) -> String {
+    if t.is_empty() {
+        return "''".into();
+    }
+    let safe = t.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if safe {
+        return t.to_string();
+    }
+    format!("'{}'", t.replace('\'', "'\"'\"'"))
+}
+
+/// Tokens back to one command line that tokenize() reads the same way (quotes where needed).
+pub fn join_tokens(toks: &[String]) -> String {
+    let ws = rx!(r#"[\s"']"#);
+    let kvr = rx!(r"(?s)\A([A-Za-z_][A-Za-z0-9_]*)=(.*)\z");
+    let mut out = vec![];
+    for t in toks {
+        if !t.is_empty() && !ws.is_match(t) && !t.starts_with('#') {
+            out.push(t.clone());
+            continue;
+        }
+        let m = kvr.captures(t);
+        if !t.contains('"') {
+            out.push(match &m {
+                Some(c) => format!("{}=\"{}\"", &c[1], &c[2]),
+                None => format!("\"{t}\""),
+            });
+        } else if !t.contains('\'') {
+            out.push(match &m {
+                Some(c) => format!("{}='{}'", &c[1], &c[2]),
+                None => format!("'{t}'"),
+            });
+        } else {
+            out.push(shlex_quote(t));
+        }
+    }
+    out.join(" ")
+}
+
+pub fn default_who() -> String {
+    let w = std::env::var("DAW_WHO").unwrap_or_default();
+    let w = py::strip(&w);
+    if !w.is_empty() {
+        return w.to_string();
+    }
+    if std::env::var("CLAUDECODE").map(|v| !v.is_empty()).unwrap_or(false) {
+        return "claude".into();
+    }
+    if std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("CODEX_")) {
+        return "codex".into();
+    }
+    "agent".into()
+}
+
+pub fn who_ok(who: &str) -> bool {
+    rx!(r"\A[A-Za-z0-9_\-]+(?::[A-Za-z0-9_\-]+)?\z").is_match(who)
+}
+
+fn hide(p: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(w.as_ptr(), 0x02);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = p;
+}
+
+/// Files in a folder whose names hold a dot (`glob("*.*")`), sorted.
+fn dotted(d: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(d) else { return vec![] };
+    let mut v: Vec<PathBuf> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            !n.starts_with('.') && n.contains('.')
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+fn version_text(f: &Path) -> std::io::Result<Option<String>> {
+    if f.extension().map(|e| e == "none").unwrap_or(false) {
+        Ok(None)
+    } else {
+        py::read_text(f).map(Some)
+    }
+}
+
+// ---------------------------------------------------------------- the session
+/// Run after a successful save (pick commits the song's files).
+pub(crate) enum Post {
+    Pick { of: OptionsFile, msg: String },
+}
+
+/// One song file and the commands run on it.
+///
+/// who: `user` for the editor, else the agent's name. dry: a scratch copy that never writes
+/// (offer checks); it shares the backends with the session it came from.
+pub struct Session {
+    pub path: PathBuf,
+    pub name: String,
+    pub who: String,
+    pub dry: bool,
+    pub song: Option<Song>,
+    text: Option<String>,
+    pub lock: SongLock,
+    /// An offer block being written (offer ... offer end).
+    pub offer: Option<Offer>,
+    pub(crate) offer_current: BTreeSet<i64>,
+    pub(crate) offer_lines: HashMap<(i64, usize), Option<usize>>,
+    /// The batch line being run (offer errors name it).
+    pub batch_line: Option<usize>,
+    pub(crate) post: Vec<Post>,
+    pub env: Rc<Env>,
+    pub backends: Rc<RefCell<Backends>>,
+    /// A renderer was made in this session (commands.Session._mem is set).
+    pub(crate) rendered: std::cell::Cell<bool>,
+}
+
+/// Seconds to wait for the song lock.
+pub const LOCK_TIMEOUT: f64 = 600.0;
+
+impl Session {
+    pub fn new(path: &Path, who: Option<&str>, env: Rc<Env>, backends: Rc<RefCell<Backends>>) -> Result<Session, String> {
+        let who = who.map(|w| w.to_string()).filter(|w| !w.is_empty()).unwrap_or_else(default_who);
+        if !who_ok(&who) {
+            return Err(format!("who '{who}': use letters, digits, '_' and '-', and one ':' after a kind (agent:claude)"));
+        }
+        let text = if path.exists() { Some(py::read_text(path).map_err(|e| format!("{}: {e}", path.display()))?) } else { None };
+        let song = match &text {
+            Some(t) => Some(Song::loads(t, Some(path))?),
+            None => None,
+        };
+        Ok(Session {
+            path: path.to_path_buf(),
+            name: song_name_of(path),
+            lock: SongLock::new(path, &who, LOCK_TIMEOUT),
+            who,
+            dry: false,
+            song,
+            text,
+            offer: None,
+            offer_current: BTreeSet::new(),
+            offer_lines: HashMap::new(),
+            batch_line: None,
+            post: vec![],
+            env,
+            backends,
+            rendered: std::cell::Cell::new(false),
+        })
+    }
+
+    // ------------------------------------------------ files beside the song
+    pub fn notes_path(&self) -> PathBuf {
+        self.path.with_file_name(format!("{}.notes.toml", self.name))
+    }
+    pub fn options_path(&self) -> PathBuf {
+        self.path.with_file_name(format!("{}.options.toml", self.name))
+    }
+    /// Where this song's history, logs and renders go (a project folder, or a flat song).
+    pub fn layout(&self) -> Layout {
+        self.env.layout(&self.path)
+    }
+    pub fn changes_log(&self) -> ChangesLog {
+        ChangesLog::new(&self.layout().logs)
+    }
+    /// The song's own files: what a song commit holds.
+    pub fn song_files(&self) -> Vec<PathBuf> {
+        vec![self.path.clone(), self.notes_path(), self.options_path()]
+    }
+
+    /// A dry copy of this session's song (nothing it runs is saved or logged).
+    pub fn scratch(&self) -> Session {
+        let mut song = self.song.clone();
+        if let Some(s) = song.as_mut() {
+            s.path = Some(self.path.clone());
+        }
+        Session {
+            path: self.path.clone(),
+            name: self.name.clone(),
+            who: self.who.clone(),
+            dry: true,
+            text: song.as_ref().map(|s| s.dumps()),
+            song,
+            lock: SongLock::new(&self.path, &self.who, LOCK_TIMEOUT),
+            offer: None,
+            offer_current: BTreeSet::new(),
+            offer_lines: HashMap::new(),
+            batch_line: None,
+            post: vec![],
+            env: self.env.clone(),
+            backends: self.backends.clone(),
+            rendered: std::cell::Cell::new(self.rendered.get()),
+        }
+    }
+
+    /// Read the song again if its file changed since this session last read or wrote it.
+    pub fn refresh(&mut self) -> CR<()> {
+        if self.dry {
+            return Ok(());
+        }
+        let text = if self.path.exists() { Some(py::read_text(&self.path).map_err(|e| CmdError::Bad(e.to_string()))?) } else { None };
+        if text != self.text {
+            self.song = match &text {
+                Some(t) => Some(Song::loads(t, Some(&self.path)).map_err(|e| {
+                    CmdError::Bad(format!("{} was changed outside the commands and does not read: {e}", crate::song::file_name(&self.path)))
+                })?),
+                None => None,
+            };
+            self.text = text;
+        }
+        Ok(())
+    }
+
+    pub fn need(&self) -> CR<&Song> {
+        match &self.song {
+            Some(s) => Ok(s),
+            None => bad(self.no_song()),
+        }
+    }
+    /// commands.Session.renderer: making a renderer needs the song, and its own tempo when it has
+    /// clips. Call it where commands.py makes one, before the audio seams.
+    pub(crate) fn renderer(&self) -> CR<()> {
+        self.need()?.need_tempo()?;
+        self.rendered.set(true);
+        Ok(())
+    }
+    pub fn need_mut(&mut self) -> CR<&mut Song> {
+        let e = self.no_song();
+        self.song.as_mut().ok_or(CmdError::Bad(e))
+    }
+    fn no_song(&self) -> String {
+        format!("no song file {} yet; start it with: new key=\"F minor\" bpm=140 bars=8", crate::song::file_name(&self.path))
+    }
+    /// The song text as last read or written.
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    // ------------------------------------------------ undo history
+    pub fn history_dir(&self) -> PathBuf {
+        self.layout().history
+    }
+    pub(crate) fn numbered(&self, d: &Path, text: Option<&str>, keep: usize) -> CR<()> {
+        std::fs::create_dir_all(d).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let have = dotted(d);
+        let n = match have.last() {
+            Some(f) => f.file_stem().unwrap().to_string_lossy().parse::<i64>().unwrap_or(0) + 1,
+            None => 1,
+        };
+        let f = d.join(if text.is_some() { format!("{n:06}.toml") } else { format!("{n:06}.none") });
+        std::fs::write(&f, text.unwrap_or("")).map_err(|e| CmdError::Bad(e.to_string()))?;
+        let all = dotted(d);
+        if all.len() > keep {
+            for old in &all[..all.len() - keep] {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+        Ok(())
+    }
+    /// Keep the song as it was before a change (None: there was no file), for undo.
+    pub fn snapshot(&self, text: Option<&str>) -> CR<()> {
+        let lay = self.layout();
+        // the .history folder: the history itself in a project, its parent for a flat song
+        let hidden = if lay.project { lay.history.clone() } else { lay.history.parent().unwrap().to_path_buf() };
+        let new_dir = !hidden.exists();
+        self.numbered(&lay.history, text, HISTORY_KEEP)?;
+        if new_dir {
+            hide(&hidden);
+        }
+        Ok(())
+    }
+    pub fn history(&self) -> Vec<PathBuf> {
+        dotted(&self.history_dir())
+    }
+    pub fn redo_dir(&self) -> PathBuf {
+        self.history_dir().join("redo")
+    }
+    pub fn redo_list(&self) -> Vec<PathBuf> {
+        dotted(&self.redo_dir())
+    }
+    fn clear_redo(&self) {
+        for f in self.redo_list() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    /// Make the song file `text` (None: no file) and read it.
+    pub(crate) fn restore(&mut self, text: Option<String>) -> CR<()> {
+        match &text {
+            None => {
+                if self.path.exists() {
+                    std::fs::remove_file(&self.path).map_err(|e| CmdError::Bad(e.to_string()))?;
+                }
+                self.song = None;
+            }
+            Some(t) => {
+                let song = Song::loads(t, Some(&self.path))?;
+                let tmp = with_suffix_tmp(&self.path);
+                std::fs::write(&tmp, t).map_err(|e| CmdError::Bad(e.to_string()))?;
+                std::fs::rename(&tmp, &self.path).map_err(|e| CmdError::Bad(e.to_string()))?;
+                self.song = Some(song);
+            }
+        }
+        self.text = text;
+        Ok(())
+    }
+
+    // ------------------------------------------------ run
+    /// Run one command under the song lock and append it to reports/daw/<song>/commands.log as
+    /// `time <tab> who <tab> result <tab> command`. Err is the full error text.
+    pub fn run(&mut self, toks: &[String]) -> Result<Vec<String>, String> {
+        if toks.is_empty() {
+            return Ok(vec![]);
+        }
+        let cmd = lookup(&toks[0]);
+        let mut locked = false;
+        let res: Result<Vec<String>, String> = (|| {
+            if !self.dry {
+                self.lock.what = join_tokens(toks);
+                self.lock.acquire()?;
+                locked = true;
+            }
+            let r = (|| {
+                self.refresh().map_err(|e| match e {
+                    CmdError::Bad(m) | CmdError::Internal(m) => m,
+                })?;
+                if locked && !cmd.map(|c| c.mutates || c.writes).unwrap_or(false) {
+                    let _ = self.lock.release();
+                    locked = false;
+                }
+                let old_text = self.text.clone();
+                let old_song = self.song.clone();
+                let mut out = self.run_inner(toks)?;
+                if !self.dry && self.text != old_text {
+                    out.extend(self.record(toks, old_song.as_ref()));
+                }
+                Ok(out)
+            })();
+            if locked {
+                let _ = self.lock.release();
+            }
+            r
+        })();
+        match res {
+            Err(e) => {
+                self.log(toks, &format!("error: {}", py::splitlines(&e).first().copied().unwrap_or("")));
+                Err(e)
+            }
+            Ok(out) => {
+                self.log(toks, "ok");
+                Ok(out)
+            }
+        }
+    }
+
+    fn log(&self, toks: &[String], result: &str) {
+        if self.dry {
+            return;
+        }
+        let lay = self.layout();
+        if lay.project && !lay.folder.is_dir() {
+            return; // the project moved or was renamed: don't make its folder again
+        }
+        let d = lay.logs;
+        if std::fs::create_dir_all(&d).is_err() {
+            return;
+        }
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("commands.log")) {
+            // text mode in commands.py: the platform's line ending (CRLF on Windows)
+            let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+            let _ = f.write_all(format!("{}\t{}\t{}\t{}{nl}", changes::now(), self.who, result, join_tokens(toks)).as_bytes());
+        }
+    }
+
+    /// Log what the command changed, and tell an agent when it touched what someone else changed
+    /// since the agent's last turn (`done`).
+    fn record(&self, toks: &[String], old_song: Option<&Song>) -> Vec<String> {
+        let items = changes::diff(old_song, self.song.as_ref());
+        if items.is_empty() {
+            return vec![];
+        }
+        let log = self.changes_log();
+        let rows = log.entries();
+        log.add(&self.who, &join_tokens(toks), &items);
+        if self.who == USER {
+            return vec![];
+        }
+        let touched: BTreeSet<&String> = items.iter().flat_map(|c| c.touched.iter()).collect();
+        let mut lines: Vec<String> = vec![];
+        for r in log.since_mark(&self.who, "done", Some(rows)) {
+            for c in &r.changed {
+                if c.touched.iter().any(|t| touched.contains(t)) {
+                    let who = if r.who == USER { "you".to_string() } else { r.who.clone() };
+                    let ln = format!("{who} changed {} at {} ({})", c.subject, py::slice(&r.time, 11, 16), c.detail);
+                    if !lines.contains(&ln) {
+                        lines.push(ln);
+                    }
+                }
+            }
+        }
+        lines
+    }
+
+    /// Run a command without the lock or the log (commands._run).
+    pub fn run_inner(&mut self, toks: &[String]) -> Result<Vec<String>, String> {
+        let Some(cmd) = lookup(&toks[0]) else {
+            let name = py::lower(&toks[0]);
+            let mut all: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
+            all.extend(ALIASES.iter().map(|(a, _)| *a));
+            let close = crate::difflib::get_close_matches(&name, &all, 3, 0.6);
+            let hint = if close.is_empty() { String::new() } else { format!("; did you mean {}?", close.join(" or ")) };
+            return Err(format!("unknown command '{}'{} (help lists the commands)", toks[0], hint));
+        };
+        let usage = |m: &str, full: bool| -> String {
+            format!("{m}\n  usage: {}{}", cmd.usage[0], if !full || cmd.usage.len() == 1 { String::new() } else { format!("  (help {})", cmd.name) })
+        };
+        let before_text = self.text.clone();
+        let old = self.song.clone();
+        self.post.clear();
+        if cmd.mutates {
+            if let Some(s) = self.song.as_mut() {
+                s.path = Some(self.path.clone());
+            }
+        }
+        let mut out = match (cmd.f)(self, &toks[1..]) {
+            Ok(o) => o,
+            Err(CmdError::Bad(m)) => {
+                self.song = old;
+                self.post.clear();
+                return Err(usage(&m, true));
+            }
+            Err(CmdError::Internal(m)) => {
+                self.song = old;
+                self.post.clear();
+                return Err(format!("internal error {m}; the song is unchanged"));
+            }
+        };
+        if cmd.mutates && self.song.is_some() {
+            let changed = old.is_none() || before_text.is_none() || self.song.as_ref().unwrap().dumps() != old.as_ref().unwrap().dumps();
+            if changed && self.dry {
+                let s = self.song.as_ref().unwrap();
+                if let Err(e) = s.validate().and_then(|_| Song::loads(&s.dumps(), None).map(|_| ())) {
+                    self.song = old;
+                    return Err(usage(&e, false));
+                }
+            } else if changed {
+                let path = self.path.clone();
+                if let Err(e) = self.song.as_mut().unwrap().save(&path) {
+                    self.song = old;
+                    return Err(usage(&e, false));
+                }
+                self.text = Some(py::read_text(&self.path).map_err(|e| e.to_string())?);
+                self.snapshot(before_text.as_deref()).map_err(|e| match e {
+                    CmdError::Bad(m) | CmdError::Internal(m) => m,
+                })?;
+                self.clear_redo();
+            }
+        }
+        for p in std::mem::take(&mut self.post) {
+            match p {
+                Post::Pick { of, msg } => {
+                    of.save()?;
+                    let (_, what) = crate::git::commit(&self.song_files(), &msg);
+                    out.push(what);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+// ---------------------------------------------------------------- batches
+/// Run many command lines. Stops at the first failing line. -> (output lines, ok).
+/// For an agent, the last line says when notes, picks or changes by others wait.
+pub fn run_batch(s: &mut Session, text: &str) -> (Vec<String>, bool) {
+    let (mut out, ok) = batch(s, text);
+    if let Some(o) = s.offer.take() {
+        out.push(format!("offer {} was not saved: an offer block ends with offer end", o.name));
+    }
+    if let Some(w) = waiting_line(s) {
+        out.push(w);
+    }
+    (out, ok)
+}
+
+fn plural(n: usize) -> &'static str {
+    if n != 1 {
+        "s"
+    } else {
+        ""
+    }
+}
+
+fn stop_line(done: usize, i: usize) -> String {
+    format!(
+        "stopped: {done} command{} before line {i} are saved; line {i} and after were not run (the song is as it was before line {i})",
+        plural(done)
+    )
+}
+
+fn batch(s: &mut Session, text: &str) -> (Vec<String>, bool) {
+    let mut out = vec![];
+    let mut done = 0;
+    for (k, line) in py::splitlines(text).iter().enumerate() {
+        let i = k + 1;
+        let toks = match tokenize(line) {
+            Ok(t) => t,
+            Err(CmdError::Bad(e)) | Err(CmdError::Internal(e)) => {
+                out.push(format!("line {i} failed: {}", py::strip(line)));
+                out.push(format!("  error: {e}"));
+                out.push(stop_line(done, i));
+                return (out, false);
+            }
+        };
+        if toks.is_empty() {
+            continue;
+        }
+        s.batch_line = Some(i);
+        let r = s.run(&toks);
+        s.batch_line = None;
+        match r {
+            Ok(res) => {
+                done += 1;
+                out.extend(res.into_iter().map(|r| format!("{i}: {r}")));
+            }
+            Err(e) => {
+                let msg: Vec<&str> = e.split('\n').collect();
+                out.push(format!("line {i} failed: {}", py::strip(line)));
+                out.push(format!("  error: {}", msg[0]));
+                out.extend(msg[1..].iter().map(|m| m.to_string()));
+                out.push(stop_line(done, i));
+                return (out, false);
+            }
+        }
+    }
+    out.push(format!("ok: {done} command{}", plural(done)));
+    (out, true)
+}
+
+/// '2 new notes, 1 pick: run notes, picks' when something new waits for an agent; None for the
+/// editor or when nothing waits.
+pub fn waiting_line(s: &Session) -> Option<String> {
+    if s.who == USER || s.dry {
+        return None;
+    }
+    let mut parts: Vec<String> = vec![];
+    let mut cmds: Vec<&str> = vec![];
+    let counts = (|| -> Result<(usize, usize), String> {
+        let n = if s.notes_path().exists() { NotesFile::open(&s.notes_path())?.unread().len() } else { 0 };
+        let p = if s.options_path().exists() { OptionsFile::open(&s.options_path())?.unread_picks().len() } else { 0 };
+        Ok((n, p))
+    })();
+    let (n, p) = match counts {
+        Ok(x) => x,
+        Err(e) => return Some(format!("the notes or options file does not read: {e}")),
+    };
+    let rows = s.changes_log().since_mark(&s.who, "changes", None);
+    if n > 0 {
+        parts.push(format!("{n} new note{}", plural(n)));
+        cmds.push("notes");
+    }
+    if p > 0 {
+        parts.push(format!("{p} pick{}", plural(p)));
+        cmds.push("picks");
+    }
+    if !rows.is_empty() {
+        let k = rows.len();
+        let users = rows.iter().all(|r| r.who == USER);
+        parts.push(if users { format!("{k} hand edit{}", plural(k)) } else { format!("{k} change{} by others", plural(k)) });
+        cmds.push("changes");
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!("{}: run {}", parts.join(", "), cmds.join(", ")))
+    }
+}
+
+/// The help text (commands.c_help): every command, or one in full.
+pub fn help(args: &[String]) -> Result<Vec<String>, String> {
+    cmds::help_lines(args)
+}

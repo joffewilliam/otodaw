@@ -1,0 +1,1196 @@
+//! The command tests of tools/music/daw/test_commands.py and the song tests of test_daw.py,
+//! ported to the Rust model.
+//!
+//! Each test makes its own song in a new temp folder and runs commands on it. Audio goes
+//! through `Fake`, a small SampleBuilder and Renderer that know four generated sources (hit,
+//! bass, pad, off) by length and root note and follow the edits that change those (trim,
+//! stretch, pitch, chop, resample). So these tests check the command layer: syntax, output
+//! text, errors, song changes, undo, the lock, the log, notes, offers and git. What a real
+//! engine hears (measure flags, rendered levels, a split playing the same, a resample following
+//! its track, Surge builds) stays with the Python tests and the parity harness until the Rust
+//! engine implements the seams.
+
+use music_model::changes::ChangesLog;
+use music_model::layout;
+use music_model::commands::{self, join_tokens, run_batch, split_edits, tokenize, Env, Session, HISTORY_KEEP};
+use music_model::seams::*;
+use music_model::settings::{self, Settings};
+use music_model::song::{Clip, Song};
+use indexmap::IndexMap;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// ---------------------------------------------------------------- the fake audio side
+/// Generated test sources: (seconds, root MIDI note).
+fn source(stem: &str) -> Option<(f64, Option<f64>)> {
+    match stem {
+        "hit" => Some((0.12, Some(45.0))),
+        "bass" => Some((4.0, Some(36.0))),
+        "pad" => Some((3.0, Some(60.0))),
+        "off" => Some((1.0, Some(37.0))),
+        _ => None,
+    }
+}
+
+fn time_s(t: &str, beat_s: f64, len: f64) -> f64 {
+    if t == "end" {
+        len
+    } else if let Some(b) = t.strip_suffix('b') {
+        b.parse::<f64>().unwrap() * beat_s
+    } else if let Some(m) = t.strip_suffix("ms") {
+        m.parse::<f64>().unwrap() / 1000.0
+    } else {
+        t.trim_end_matches('s').parse::<f64>().unwrap()
+    }
+}
+
+struct Built {
+    secs: f64,
+    root: Option<f64>,
+    slices: Vec<(f64, f64)>,
+}
+
+fn fake_build(song: &Song, name: &str) -> SR<Built> {
+    let base = name.split('.').next().unwrap();
+    let sd = song.sample(base).map_err(SeamError::User)?;
+    let (mut secs, mut root) = if sd.from == "resample" {
+        let w: Vec<&str> = sd.edits[0].split_whitespace().collect();
+        if w[1] == "synth" {
+            (4.0 * song.beat_s(), None)
+        } else {
+            let t = song.track(w[2]).map_err(SeamError::User)?;
+            let want = if w[1] == "track" { "track" } else { "group" };
+            if t.kind != want {
+                return Err(SeamError::User(format!("'{}' is a {} track", w[2], t.kind)));
+            }
+            let (a, b) = w[3].split_once('-').map(|(a, b)| (a.parse::<i64>().unwrap(), b.parse::<i64>().unwrap())).unwrap();
+            ((b - a + 1) as f64 * song.bar_s(), None)
+        }
+    } else {
+        let stem = Path::new(&sd.from).file_stem().unwrap().to_string_lossy().to_string();
+        source(&stem).ok_or_else(|| SeamError::User(format!("no such file {}", sd.from)))?
+    };
+    let mut slices = vec![];
+    for e in &sd.edits {
+        let w: Vec<&str> = e.split_whitespace().collect();
+        match w[0] {
+            "pitch" => root = root.map(|r| r + w[1].parse::<f64>().unwrap()),
+            "trim" => secs = time_s(w[2], song.beat_s(), secs) - time_s(w[1], song.beat_s(), secs),
+            "stretch" => secs *= w[1].parse::<f64>().unwrap() / w.get(2).map(|x| x.parse::<f64>().unwrap()).unwrap_or(song.tempo()),
+            "chop" => {
+                let step = w[2].parse::<f64>().unwrap() * song.beat_s();
+                slices = (0..(secs / step).round() as usize).map(|i| (i as f64 * step, ((i + 1) as f64 * step).min(secs))).collect();
+            }
+            _ => {}
+        }
+    }
+    if let Some(i) = name.split('.').nth(1) {
+        let i: usize = i.parse().unwrap();
+        if slices.is_empty() {
+            return Err(SeamError::User("sample has no slices (add a chop edit)".into()));
+        }
+        if i >= slices.len() {
+            return Err(SeamError::User(format!("slice {i}: the sample has {} slices (0..{})", slices.len(), slices.len() - 1)));
+        }
+        let (a, b) = slices[i];
+        return Ok(Built { secs: b - a, root, slices: vec![] });
+    }
+    Ok(Built { secs, root, slices })
+}
+
+struct Fake;
+
+const SR: f64 = 48000.0;
+
+impl SampleBuilder for Fake {
+    fn build(&mut self, song: &Song, name: &str) -> SR<BuiltSample> {
+        let b = fake_build(song, name)?;
+        Ok(BuiltSample {
+            sr: SR as u32,
+            frames: (b.secs * SR).round() as usize,
+            peak_db: -6.0,
+            slices: b.slices.iter().map(|(a, c)| ((a * SR).round() as usize, (c * SR).round() as usize)).collect(),
+            build_s: 0.0,
+        })
+    }
+    fn root_midi(&mut self, song: &Song, name: &str) -> SR<Option<f64>> {
+        Ok(fake_build(song, name)?.root)
+    }
+    fn chroma_key(&mut self, _: &Song, _: &str) -> SR<KeyRead> {
+        Ok(KeyRead { pc: None, mode: "minor".into(), corr: 0.0 })
+    }
+    fn write_wav(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
+        fake_build(song, name)?;
+        std::fs::write(path, b"RIFF").map_err(|e| SeamError::User(e.to_string()))
+    }
+}
+
+impl Renderer for Fake {
+    fn render(&mut self, _: &Song, first: i64, last: i64, out: &Path, mp3: bool, _: bool) -> SR<RenderReport> {
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::write(out, b"RIFF").unwrap();
+        if mp3 {
+            std::fs::write(out.with_extension("mp3"), b"ID3").unwrap();
+        }
+        Ok(RenderReport { bars: (first..=last).map(|b| (b, -12.0)).collect(), target_lufs: -7.0, ..Default::default() })
+    }
+    /// A plain track sounds in a bar when one of its clips plays there.
+    fn sounding(&mut self, song: &Song, first: i64, last: i64, _: f64) -> SR<IndexMap<String, Vec<bool>>> {
+        let mut out = IndexMap::new();
+        for t in song.tracks.iter().filter(|t| t.kind == "track") {
+            let row = (first..=last)
+                .map(|b| {
+                    song.clips_on(&t.name).iter().any(|(_, c)| {
+                        let (t0, t1) = song.clip_span(c);
+                        t0 < song.bar_time(b as f64 + 1.0) - 1e-9 && t1 > song.bar_time(b as f64) + 1e-9
+                    })
+                })
+                .collect();
+            out.insert(t.name.clone(), row);
+        }
+        Ok(out)
+    }
+    fn measure(&mut self, _: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+        Ok(vec![format!("measure bars {first}-{last}")])
+    }
+}
+
+fn backends() -> Rc<RefCell<Backends>> {
+    Rc::new(RefCell::new(Backends { samples: Box::new(Fake), render: Box::new(Fake), library: Box::new(NoAudio) }))
+}
+
+// ---------------------------------------------------------------- a test folder and its session
+static N: AtomicUsize = AtomicUsize::new(0);
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("daw_rs_test_{}_{}_{name}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn code() -> PathBuf {
+    std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap()
+}
+
+fn env_for(dir: &Path) -> Rc<Env> {
+    let st = Settings {
+        tools: dir.join("tools"),
+        projects: dir.join("projects"),
+        sample_folders: vec![],
+        plugin_folders: vec![],
+        song_folders: vec![dir.to_path_buf()],
+        reports: dir.join("reports"),
+        mcp_port: settings::MCP_PORT,
+        file: None,
+        code: code(),
+    };
+    let mut env = Env::new(st);
+    env.cache = dir.join("cache");
+    Rc::new(env)
+}
+
+struct T {
+    dir: PathBuf,
+    path: PathBuf,
+    env: Rc<Env>,
+    s: Session,
+    files: IndexMap<&'static str, String>,
+}
+
+impl T {
+    fn new(name: &str) -> T {
+        T::who(name, "claude")
+    }
+    fn who(name: &str, who: &str) -> T {
+        let dir = temp_dir(name);
+        let mut files = IndexMap::new();
+        for n in ["hit", "bass", "pad", "off"] {
+            let p = dir.join(format!("{n}.wav"));
+            std::fs::write(&p, b"RIFF").unwrap();
+            files.insert(n, p.to_string_lossy().replace('\\', "/"));
+        }
+        let env = env_for(&dir);
+        let path = dir.join("t.song.toml");
+        let s = Session::new(&path, Some(who), env.clone(), backends()).unwrap();
+        T { dir, path, env, s, files }
+    }
+    fn run(&mut self, line: &str) -> Vec<String> {
+        let toks = tokenize(line).unwrap();
+        self.s.run(&toks).unwrap_or_else(|e| panic!("'{line}' failed: {e}"))
+    }
+    fn text(&self) -> Option<String> {
+        std::fs::read_to_string(&self.path).ok()
+    }
+    /// The line fails with an error that holds `m`, and leaves the song file as it was.
+    fn fails(&mut self, line: &str, m: &str) -> String {
+        let before = self.text();
+        let toks = tokenize(line).unwrap();
+        match self.s.run(&toks) {
+            Ok(out) => panic!("'{line}' did not fail (expected '{m}'): {out:?}"),
+            Err(e) => {
+                assert!(e.contains(m), "'{line}': error '{e}' lacks '{m}'");
+                assert_eq!(self.text(), before, "'{line}' failed but changed the song file");
+                e
+            }
+        }
+    }
+    fn other(&self, who: &str) -> Session {
+        Session::new(&self.path, Some(who), self.env.clone(), backends()).unwrap()
+    }
+    fn song(&self) -> Song {
+        Song::load(&self.path).unwrap()
+    }
+    fn basic(mut self, bars: i64) -> T {
+        self.run(&format!("new key=\"C minor\" bpm=120 bars={bars} genre=riddim"));
+        let (h, b, p) = (self.files["hit"].clone(), self.files["bass"].clone(), self.files["pad"].clone());
+        self.run(&format!("sample hit \"{h}\""));
+        self.run(&format!("sample bass \"{b}\" chop beats 0.5"));
+        self.run(&format!("sample pad \"{p}\""));
+        self.run("track add kick");
+        self.run("track add bass_a");
+        self.run("track add pad");
+        self
+    }
+    fn clips(&self, track: &str) -> Vec<Clip> {
+        self.song().clips_on(track).into_iter().map(|(_, c)| c.clone()).collect()
+    }
+}
+
+impl Drop for T {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn u(s: &mut Session, line: &str) -> Vec<String> {
+    s.run(&tokenize(line).unwrap()).unwrap_or_else(|e| panic!("'{line}' failed: {e}"))
+}
+
+fn v(xs: &[&str]) -> Vec<String> {
+    xs.iter().map(|x| x.to_string()).collect()
+}
+
+fn place(c: &Clip) -> ([i64; 2], f64, Option<f64>) {
+    (c.bars, c.beat.v, c.beats.map(|b| b.v))
+}
+
+// ---------------------------------------------------------------- parsing
+#[test]
+fn tokenize_and_split_edits() {
+    assert_eq!(tokenize("new key=\"D# minor\" bpm=140").unwrap(), v(&["new", "key=D# minor", "bpm=140"]));
+    assert_eq!(
+        tokenize("clip sub 9-16 sub notes '1 . . - | 1 . 5, .'  # the sub").unwrap(),
+        v(&["clip", "sub", "9-16", "sub", "notes", "1 . . - | 1 . 5, ."])
+    );
+    assert!(tokenize("   # only a comment").unwrap().is_empty());
+    assert_eq!(tokenize("sample x \"a b.wav\" tune D#1").unwrap(), v(&["sample", "x", "a b.wav", "tune", "D#1"]));
+    match tokenize("new key=\"F minor") {
+        Err(commands::CmdError::Bad(e)) => assert!(e.contains("quote"), "{e}"),
+        o => panic!("an open quote must fail: {o:?}"),
+    }
+    assert_eq!(split_edits(&v(&["tune", "D#1", "trim", "0", "1.8s,", "fade", "out", "40ms"])), v(&["tune D#1", "trim 0 1.8s", "fade out 40ms"]));
+}
+
+#[test]
+fn join_tokens_round_trip() {
+    for line in [
+        "new key=\"D# minor\" bpm=140",
+        "clip sub 9-16 sub notes \"1 . 5' . | 1 . 5, .\"",
+        "note add \"it's \\\"loud\\\" here\"",
+        "fx bass add eq lowcut 120Hz",
+        "sample x \"a b#c.wav\"",
+    ] {
+        let toks = tokenize(line).unwrap();
+        assert_eq!(tokenize(&join_tokens(&toks)).unwrap(), toks, "{line} -> {}", join_tokens(&toks));
+    }
+}
+
+// ---------------------------------------------------------------- commands
+#[test]
+fn new_song_section() {
+    let mut e = T::new("new");
+    e.fails("track add kick", "new key=");
+    let out = e.run("new key=\"C minor\" bpm=120 bars=8");
+    assert!(e.path.exists() && out[0].contains("120 BPM"), "{out:?}");
+    e.fails("new key=\"F minor\"", "already exists");
+    e.fails("new bpm=120", "");
+    e.run("song bars=16 bpm=125");
+    let sg = e.song();
+    assert!(sg.info.bars == 16 && sg.info.bpm.unwrap().v == 125.0);
+    e.run("section intro 1-8 drop 9-16");
+    assert_eq!(e.song().info.sections.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["intro", "drop"]);
+    e.fails("section outro 9-20", "run past");
+    e.run("section remove intro");
+    assert_eq!(e.song().info.sections.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["drop"]);
+    e.fails("frobnicate", "unknown command");
+    assert!(e.fails("secton a 1-2", "unknown command").contains("did you mean"));
+}
+
+#[test]
+fn sample_edits() {
+    let mut e = T::new("sample").basic(8);
+    let b = e.files["bass"].clone();
+    let out = e.run(&format!("sample b2 \"{b}\" trim 0 2b, fade out 20ms pitch -12"));
+    assert_eq!(e.song().samples["b2"].edits, v(&["trim 0 2b", "fade out 20ms", "pitch -12"]));
+    assert!(out[1].contains("1.00 s") && out[1].contains("C1"), "{out:?}");
+    e.run("sample b2 + normalize -3");
+    assert_eq!(e.song().samples["b2"].edits.last().unwrap(), "normalize -3");
+    e.run("sample b3 bass pitch 12");
+    let sg = e.song();
+    assert_eq!(sg.samples["b3"].edits, v(&["chop beats 0.5", "pitch 12"]));
+    assert_eq!(sg.samples["b3"].from, sg.samples["bass"].from);
+    let out = e.run("sample bass");
+    assert!(out[0].contains("16 slices") && out[0].contains("C2"), "{out:?}");
+    e.fails("sample b2 + stretch fast", "not a number");
+    e.fails("sample x nothing_like_this_exists_anywhere", "not a file or a library id");
+    e.run("sample remove b3");
+    assert!(!e.song().samples.contains_key("b3"));
+    let out = e.run("audition bass.3");
+    assert!(e.dir.join("reports/t/audition/bass_3.wav").exists() && out[0].contains("0.25 s"), "{out:?}");
+}
+
+#[test]
+fn tracks_groups_returns() {
+    let mut e = T::new("tracks").basic(8);
+    e.run("group drums kick vol=-3");
+    e.run("group low bass_a");
+    e.run("return verb reverb size=60% wet=100% vol=-3");
+    e.run("send pad verb -12");
+    e.run("sidechain bass_a pad from kick depth=8dB release=150ms");
+    let sg = e.song();
+    assert!(sg.track("kick").unwrap().group == "drums" && sg.track("drums").unwrap().kind == "group" && sg.track("drums").unwrap().volume_db.v == -3.0);
+    assert!(sg.track("verb").unwrap().kind == "return" && sg.track("verb").unwrap().fx == v(&["reverb size=60% wet=100%"]));
+    assert_eq!(sg.track("pad").unwrap().sends.iter().map(|(k, x)| (k.as_str(), x.v)).collect::<Vec<_>>(), [("verb", -12.0)]);
+    let sc = &sg.track("bass_a").unwrap().sidechain;
+    assert_eq!(sc.keys().collect::<Vec<_>>(), ["from", "depth_db", "release_ms"]);
+    assert!(sc["from"].str() == "kick" && sc["depth_db"].as_num() == Some(8.0) && sc["release_ms"].as_num() == Some(150.0));
+    e.run("track set pad vol=-6 pan=0.3 mute");
+    let t = e.song().track("pad").unwrap().clone();
+    assert!((t.volume_db.v, t.pan.v, t.mute) == (-6.0, 0.3, true));
+    e.run("track pad unmute");
+    assert!(!e.song().track("pad").unwrap().mute);
+    e.fails("track add kick", "already exists");
+    e.fails("track set pad vol=20", "outside");
+    e.fails("send pad nowhere -3", "not a return");
+    e.fails("sidechain pad from nobody", "no such track");
+    e.run("sidechain pad off");
+    e.run("send pad verb off");
+    e.run("track rename pad keys");
+    assert!(e.song().has_track("keys"));
+    e.fails("track remove kick", "");
+    e.run("track remove keys");
+    assert!(!e.song().has_track("keys"));
+}
+
+#[test]
+fn fx_and_automate() {
+    let mut e = T::new("fx").basic(8);
+    e.run("fx bass_a add eq lowcut 120Hz");
+    e.run("fx bass_a add filter lp 3kHz res=0.3");
+    e.run("fx bass_a ott 35%");
+    e.run("fx bass_a add sat 6dB at=1");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["sat 6dB", "eq lowcut 120Hz", "filter lp 3kHz res=0.3", "ott 35%"]));
+    e.run("fx bass_a set ott 50%");
+    e.run("fx bass_a set filter res=0.2");
+    let ch = e.song().track("bass_a").unwrap().fx.clone();
+    assert!(ch[3] == "ott 50%" && ch[2] == "filter lp 3kHz res=0.2", "{ch:?}");
+    e.run("fx bass_a set 1 clip 3dB");
+    assert_eq!(e.song().track("bass_a").unwrap().fx[0], "clip 3dB");
+    e.fails("fx bass_a add eq bell 1kHz 9dB", "outside");
+    e.fails("fx bass_a add wobble", "unknown effect");
+    e.fails("fx bass_a set ott depth=300%", "outside");
+    e.run("automate bass_a cutoff 1:250Hz 4.5:1.2kHz 5:3kHz");
+    let fx_n = |e: &T, i: usize| match &e.song().automation[i].fx {
+        Some(music_model::song::FxRef::N(n)) => Some(*n),
+        None => None,
+        o => panic!("{o:?}"),
+    };
+    let a = e.song().automation[0].clone();
+    assert_eq!(fx_n(&e, 0), Some(3));
+    assert_eq!(a.points.iter().map(|[b, x]| (b.v, x.v)).collect::<Vec<_>>(), [(1.0, 250.0), (4.5, 1200.0), (5.0, 3000.0)]);
+    e.run("fx bass_a add gain 0dB at=1");
+    assert_eq!(fx_n(&e, 0), Some(4));
+    e.run("fx bass_a remove 1");
+    assert_eq!(fx_n(&e, 0), Some(3));
+    e.run("automate pad volume 1:0 4.9:0 5:-10dB");
+    assert_eq!(e.song().automation[1].param, "volume_db");
+    e.fails("automate bass_a ratio 1:2", "no effect on bass_a has 'ratio'");
+    e.fails("automate bass_a cutoff 1:30kHz", "outside");
+    e.run("fx bass_a add filter hp 40Hz");
+    e.fails("automate bass_a cutoff 1:300Hz", "add fx=");
+    e.run("automate bass_a cutoff 1:300Hz fx=5");
+    e.run("automate bass_a cutoff off fx=5");
+    e.run("fx bass_a remove 5");
+    e.run("fx bass_a remove filter");
+    assert!(e.song().automation.iter().all(|x| x.fx.is_none()), "removing an effect drops its automation");
+    assert!(e.run("fx list").join("\n").contains("eq:"));
+}
+
+#[test]
+fn clips() {
+    let mut e = T::new("clips").basic(8);
+    e.run("clip kick 1-8 hit loop gain=-3");
+    let c = e.song().clips[0].clone();
+    assert!(c.r#loop && c.gain_db.v == -3.0 && c.bars == [1, 8]);
+    e.run("clip bass_a 2:1.5 bass.1 beats=0.5");
+    let c = e.song().clips[1].clone();
+    assert_eq!((place(&c), c.sample.as_str()), (([2, 2], 1.5, Some(0.5)), "bass.1"));
+    e.run("clip bass_a 3:4 bass.2 beats=2");
+    assert_eq!(e.song().clips[2].bars, [3, 4]);
+    e.run("clip pad 1-4 bass notes \"1 . . - | 3 . 5, .\" glide=60ms");
+    let c = e.song().clips[3].clone();
+    assert!(c.is_note() && c.glide_ms.v == 60.0 && c.notes.as_deref() == Some("1 . . - | 3 . 5, ."));
+    e.run("clip pad 5-8 pad start=0.5");
+    assert_eq!(e.song().clips[4].start.v, 0.5);
+    e.fails("clip bass_a 1 bass.99", "slice 99");
+    e.fails("clip bass_a 1-9 bass", "run past");
+    e.fails("clip bass_a 1 nosuch", "no sample");
+    e.fails("clip pad 1-2 bass notes \"1 2 3\" loop", "for audio clips");
+    e.fails("clip bass_a 1 bass speed=2", "unknown clip option");
+    let out = e.run("clip bass_a");
+    assert!(out[0].contains("2 clips"), "{out:?}");
+    e.run("clip remove bass_a 3-4");
+    assert_eq!(e.song().clips_on("bass_a").len(), 1);
+    e.fails("clip remove bass_a 6-8", "no clips");
+}
+
+#[test]
+fn pattern() {
+    let mut e = T::new("pattern").basic(8);
+    let out = e.run("pattern bass_a 1-4 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop");
+    let cl = e.clips("bass_a");
+    assert_eq!(cl.len(), 16);
+    let first: Vec<_> = cl[..4].iter().map(|c| (place(c), c.sample.as_str(), c.r#loop)).collect();
+    assert_eq!(
+        first,
+        [
+            (([1, 1], 1.0, Some(0.5)), "bass.0", true),
+            (([1, 1], 1.5, Some(0.5)), "bass.1", true),
+            (([1, 1], 2.5, Some(1.0)), "bass.2", true),
+            (([1, 1], 4.0, Some(0.5)), "bass.8", true)
+        ]
+    );
+    assert_eq!((cl[6].bars, cl[6].beat.v, cl[6].sample.as_str()), ([2, 2], 3.0, "bass.12"));
+    assert!(out[0].contains("4.0 per bar"), "{out:?}");
+    e.run("pattern kick 1-8 hit \"x x x x\"");
+    assert_eq!(e.clips("kick").len(), 32);
+    e.run("pattern kick 1-8 hit \"x . . . . . . . | - - - - x . . .\"");
+    let k = e.clips("kick");
+    assert!(k.len() == 8 && k[0].beats.unwrap().v == 4.0 && place(&k[1]) == ([2, 2], 3.0, Some(2.0)), "{:?}", &k[..2]);
+    e.run("pattern kick 1-8 hit \"x - - -\" add");
+    assert_eq!(e.clips("kick").len(), 16);
+    e.run("pattern pad 1-2 pad \"x . . . . -\" step=1/8");
+    let p: Vec<_> = e.clips("pad").iter().map(|c| (c.bars[0], c.beat.v, c.beats.unwrap().v)).collect();
+    assert_eq!(p, [(1, 1.0, 2.5), (1, 4.0, 2.5), (2, 3.0, 2.0)]);
+    e.run("pattern bass_a 1-2 bass \"x . . . . . . . . . . .\" step=1/8");
+    let h: Vec<Clip> = e.clips("bass_a").into_iter().filter(|c| c.bars[0] <= 2).collect();
+    assert_eq!((h[0].bars, h[0].beats.unwrap().v, h[1].bars, h[1].beat.v, h[1].beats.unwrap().v), ([1, 2], 6.0, [2, 2], 3.0, 2.0));
+    e.fails("pattern kick 1-8 hit \"x x x x x\"", "5 steps");
+    e.fails("pattern bass_a 1-2 bass \"0 99 - -\"", "slice 99");
+    e.fails("pattern kick 1-8 nosuch \"x x x x\"", "no sample");
+}
+
+#[test]
+fn batch_stops_at_failing_line() {
+    let mut e = T::new("batch");
+    let h = e.files["hit"].clone();
+    let text = [
+        "new key=\"C minor\" bpm=120 bars=8".to_string(),
+        format!("sample hit \"{h}\"   # the kick"),
+        String::new(),
+        "# a comment line".into(),
+        "track add kick".into(),
+        "clip kick 1-8 hit loop".into(),
+        "fx kick add clip 99dB".into(),
+        "track add never".into(),
+    ]
+    .join("\n");
+    let (lines, ok) = run_batch(&mut e.s, &text);
+    assert!(!ok);
+    let joined = lines.join("\n");
+    assert!(joined.contains("line 7 failed: fx kick add clip 99dB") && joined.contains("outside"), "{joined}");
+    assert!(joined.contains("4 commands before line 7 are saved"), "{joined}");
+    let sg = e.song();
+    assert!(sg.has_track("kick") && sg.clips.len() == 1 && !sg.has_track("never") && sg.track("kick").unwrap().fx.is_empty());
+    let (lines, ok) = run_batch(&mut e.s, "track add never\nshow");
+    assert!(ok && e.song().has_track("never") && lines.last().unwrap() == "ok: 2 commands", "{lines:?}");
+}
+
+#[test]
+fn undo_and_history() {
+    let mut e = T::new("undo").basic(8);
+    let n0 = e.s.history().len();
+    e.run("track add extra");
+    e.run("track set extra vol=-6");
+    e.run("undo");
+    assert_eq!(e.song().track("extra").unwrap().volume_db.v, 0.0);
+    e.run("undo");
+    assert!(!e.song().has_track("extra"));
+    assert_eq!(e.s.history().len(), n0);
+    e.run("undo 2");
+    assert!(!e.song().has_track("pad") && !e.song().has_track("bass_a"));
+    e.fails("undo 999", "outside 1 .. 500");
+    let n = e.s.history().len() + 1;
+    e.fails(&format!("undo {n}"), "can be undone");
+    for i in 0..HISTORY_KEEP + 5 {
+        e.run(&format!("song bars={}", 10 + i));
+    }
+    assert_eq!(e.s.history().len(), HISTORY_KEEP);
+    let hd = e.s.history_dir();
+    assert!(hd.parent().unwrap().file_name().unwrap() == ".history" && hd.parent().unwrap().parent().unwrap() == e.dir);
+    e.run("show");
+    assert_eq!(e.s.history().len(), HISTORY_KEEP);
+    let mut e2 = T::new("undo_new");
+    e2.run("new key=\"C minor\"");
+    e2.run("undo");
+    assert!(!e2.path.exists(), "undo of new removes the file");
+}
+
+#[test]
+fn show() {
+    let mut e = T::new("show").basic(8);
+    e.run("group low bass_a");
+    e.run("section a 1-4 b 5-8");
+    e.run("clip kick 1-8 hit loop");
+    e.run("pattern bass_a 5-8 bass \"0 1 2 3\"");
+    e.run("track set pad mute");
+    e.run("clip pad 1-2 pad");
+    let out = e.run("show");
+    let row = |out: &[String], k: &str| out.iter().find(|l| l.split_whitespace().next() == Some(k)).unwrap().clone();
+    assert!(row(&out, "kick").ends_with("1======="), "{}", row(&out, "kick"));
+    assert!(row(&out, "bass_a").ends_with("....4444"), "{}", row(&out, "bass_a"));
+    assert!(row(&out, "pad").contains("pad M") && row(&out, "layers").ends_with("11112222"), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("low (group)")));
+    let out = e.run("show 5-8 sound");
+    assert!(row(&out, "bass_a").ends_with("####") && row(&out, "layers").ends_with("2222"), "{out:?}");
+    let out = e.run("show sections");
+    assert!(out.join("\n").contains("4/4") && out.last().unwrap().split_whitespace().next() == Some("layers"), "{out:?}");
+}
+
+/// A name-only project: new with no key, bpm or genre; song sets them later (app_shell part 4).
+#[test]
+fn new_without_key_or_genre() {
+    let mut e = T::new("bare");
+    let out = e.run("new bars=64");
+    assert!(out[0].contains("no genre yet, no BPM yet, no key yet, 64 bars"), "{out:?}");
+    let text = e.text().unwrap();
+    assert!(!text.contains("bpm") && !text.contains("key") && !text.contains("genre"), "{text}");
+    let sg = e.song();
+    assert!(sg.info.bpm.is_none() && sg.info.key.is_empty() && sg.info.genre.is_empty() && sg.tempo() == 120.0);
+    assert!(e.run("song")[0].contains("no BPM yet"));
+    e.run("song bpm=140 key=\"F minor\"");
+    let sg = e.song();
+    assert!(sg.info.bpm.unwrap().v == 140.0 && sg.info.key == "F minor");
+    e.run("song bpm= key="); // cleared again: no clips yet
+    let sg = e.song();
+    assert!(sg.info.bpm.is_none() && sg.info.key.is_empty());
+    e.fails("song genre=nosuchgenre", "no genre file");
+    e.fails("song bpm=500", "outside");
+    assert_eq!(e.run("synth"), v(&["no genre yet: synth recipes come from the genre (song genre=riddim)"]));
+    // samples and tracks can come first; clips ask for the bpm, note clips for the key
+    let h = e.files["hit"].clone();
+    e.run(&format!("sample hit \"{h}\""));
+    e.run("track add kick");
+    e.fails("clip kick 1-2 hit", "no BPM yet");
+    e.run("song bpm=120");
+    e.run("clip kick 1-2 hit");
+    e.fails("song bpm=", "keeps a BPM");
+    e.fails("clip kick 3-4 hit notes \"1 . . .\"", "need the song key");
+    assert!(e.run("render 1-2 nomp3")[0].contains("rendered bars 1-2"));
+    // the change log says what was not set
+    let rows = ChangesLog::new(&e.dir.join("reports").join("t")).entries();
+    let details: Vec<String> = rows.iter().flat_map(|r| r.changed.iter().map(|c| c.text.clone())).collect();
+    assert!(details.iter().any(|d| d == "new song: no BPM yet, no key yet, 64 bars"), "{details:?}");
+    assert!(details.iter().any(|d| d == "song bpm not set -> 140 BPM"), "{details:?}");
+    // a hand-made file with clips and no bpm: rendering asks for the bpm
+    let hand = e.text().unwrap().replace("bpm = 120.0\n", "");
+    assert!(!hand.contains("bpm"), "{hand}");
+    std::fs::write(&e.path, hand).unwrap();
+    e.fails("render 1-2", "the song has no BPM yet; set it first: song bpm=140");
+    assert!(e.song().need_tempo().is_err());
+}
+
+/// A song in a folder of its own name is a project: history, logs and renders stay inside it,
+/// samples/... is relative to it, player output goes to the cache (app_shell part 2).
+#[test]
+fn project_layout() {
+    let d = temp_dir("projects_home");
+    let proj = d.join("lofi_rain");
+    std::fs::create_dir_all(proj.join("samples")).unwrap();
+    std::fs::write(proj.join("samples").join("pad.wav"), b"RIFF").unwrap();
+    let mut env = (*env_for(&d)).clone();
+    env.settings.projects = d.clone();
+    let env = Rc::new(env);
+    let song_file = |p: &Path| p.join("lofi_rain.song.toml");
+    let mut s = Session::new(&song_file(&proj), Some("user"), env.clone(), backends()).unwrap();
+    let lay = s.layout();
+    assert!(lay.project && lay.history == proj.join(".history") && lay.logs == proj && lay.renders == proj.join("renders"));
+    assert_eq!(lay.outputs, d.join("cache").join(layout::cache_name("lofi_rain", &proj)));
+    u(&mut s, "new bars=64");
+    assert!(proj.join("commands.log").exists() && proj.join(".history").is_dir());
+    assert!(!d.join("reports").exists(), "a project writes nothing to the reports folder");
+    u(&mut s, "song bpm=90");
+    u(&mut s, "sample rain samples/pad.wav");
+    assert_eq!(Song::load(&song_file(&proj)).unwrap().samples["rain"].from, "samples/pad.wav");
+    u(&mut s, "track add keys");
+    u(&mut s, "clip keys 1-2 rain");
+    let out = u(&mut s, "render 1-2 nomp3");
+    assert!(proj.join("renders").join("lofi_rain_b1-2.wav").exists(), "{out:?}");
+    u(&mut s, "undo");
+    assert!(Song::load(&song_file(&proj)).unwrap().clips.is_empty());
+    // a command for the old place fails and doesn't make the folder again
+    let moved = d.join("moved").join("lofi_rain");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&proj, &moved).unwrap();
+    let mut old = Session::new(&song_file(&proj), Some("user"), env.clone(), backends()).unwrap();
+    assert!(old.run(&tokenize("song bpm=100").unwrap()).is_err());
+    assert!(!proj.exists(), "the old project folder came back");
+    // the project still plays after the folder moves
+    let mut s2 = Session::new(&song_file(&moved), Some("user"), env.clone(), backends()).unwrap();
+    u(&mut s2, "redo");
+    assert!(u(&mut s2, "render 1-2 nomp3")[0].contains("rendered"));
+    // a name finds the project in the projects folder
+    std::fs::create_dir_all(d.join("other")).unwrap();
+    std::fs::write(d.join("other").join("other.song.toml"), "[song]\nname = \"other\"\nbars = 4\n").unwrap();
+    assert_eq!(env.song_path("other"), d.join("other").join("other.song.toml"));
+    // a flat song keeps the old places
+    let flat = Session::new(&d.join("flat").join("f.song.toml"), Some("user"), env.clone(), backends()).unwrap();
+    assert!(!flat.layout().project && flat.layout().logs == d.join("reports").join("f"));
+    assert_eq!(flat.layout().history, d.join("flat").join(".history").join("f"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn render_and_measure_go_through_the_renderer() {
+    let mut e = T::new("render").basic(8);
+    e.run("clip kick 1-8 hit loop");
+    e.run("section drop 1-8");
+    let out = e.run("render 1-2");
+    let wav = e.dir.join("reports/t/t_b1-2.wav");
+    assert!(wav.exists() && wav.with_extension("mp3").exists(), "{out:?}");
+    assert!(out[1].contains("before master") && out[3].starts_with("rms dB bars 1-2"), "{out:?}");
+    e.run("render drop nomp3");
+    assert!(e.dir.join("reports/t/t_drop.wav").exists() && !e.dir.join("reports/t/t_drop.mp3").exists());
+    assert_eq!(e.run("measure drop"), v(&["measure bars 1-8"]));
+    e.fails("render 9", "");
+}
+
+#[test]
+fn resample_samples_are_song_data() {
+    let mut e = T::new("resample").basic(8);
+    e.run("group low bass_a");
+    e.run("pattern bass_a 1-2 bass \"0 1 2 3\"");
+    let out = e.run("sample trk resample track bass_a 1-2 chop beats 1");
+    let sg = e.song();
+    assert!(sg.samples["trk"].from == "resample" && sg.samples["trk"].edits == v(&["resample track bass_a 1-2", "chop beats 1"]));
+    assert!(out[1].contains("4.00 s") && out[1].contains("8 slices"), "{out:?}");
+    e.run("sample grp resample group low 1-2");
+    e.fails("sample bad resample group bass_a 1-2", "is a track track");
+}
+
+#[test]
+fn log_who_column() {
+    let mut e = T::new("who").basic(8);
+    let mut user = e.other("user");
+    u(&mut user, "track set kick vol=-3");
+    e.fails("track set kick vol=99", "outside");
+    let log = std::fs::read_to_string(e.dir.join("reports/t/commands.log")).unwrap();
+    let rows: Vec<Vec<&str>> = log.lines().map(|l| l.split('\t').collect()).collect();
+    assert!(rows.iter().all(|r| r.len() == 4));
+    assert!(rows[0][1] == "claude" && rows[0][2] == "ok" && rows[0][3].starts_with("new key="));
+    assert_eq!(rows[rows.len() - 2][1..], ["user", "ok", "track set kick vol=-3"]);
+    let last = &rows[rows.len() - 1];
+    assert!(last[1] == "claude" && last[2].starts_with("error: ") && last[2].contains("outside"), "{last:?}");
+    assert!(Session::new(&e.path, Some("bad name"), e.env.clone(), backends()).err().unwrap().contains("who"));
+    u(&mut e.other("agent:codex"), "track set kick vol=-4");
+    let log = std::fs::read_to_string(e.dir.join("reports/t/commands.log")).unwrap();
+    let last: Vec<&str> = log.lines().last().unwrap().split('\t').collect();
+    assert_eq!(last[1..], ["agent:codex", "ok", "track set kick vol=-4"]);
+    for bad in ["agent:", ":codex", "agent:co:dex"] {
+        assert!(Session::new(&e.path, Some(bad), e.env.clone(), backends()).is_err(), "who '{bad}' must fail");
+    }
+}
+
+#[test]
+fn reload_and_lock() {
+    let mut e = T::new("lock").basic(8);
+    let mut user = e.other("user");
+    u(&mut user, "track set kick vol=-5");
+    e.run("track set pad vol=-2");
+    let sg = e.song();
+    assert!(sg.track("kick").unwrap().volume_db.v == -5.0 && sg.track("pad").unwrap().volume_db.v == -2.0);
+    let lock = PathBuf::from(format!("{}.lock", e.path.display()));
+    assert!(!lock.exists(), "the lock goes after each command");
+    // two sessions in two threads, each adding tracks: every change lands
+    let ts: Vec<_> = [("user", "a"), ("codex", "b")]
+        .into_iter()
+        .map(|(who, p)| {
+            let (dir, path) = (e.dir.clone(), e.path.clone());
+            std::thread::spawn(move || {
+                let mut s = Session::new(&path, Some(who), env_for(&dir), backends()).unwrap();
+                for i in 0..15 {
+                    u(&mut s, &format!("track add {p}{i}"));
+                }
+            })
+        })
+        .collect();
+    for t in ts {
+        t.join().unwrap();
+    }
+    let names: Vec<String> = e.song().tracks.iter().map(|t| t.name.clone()).collect();
+    assert!((0..15).all(|i| names.contains(&format!("a{i}")) && names.contains(&format!("b{i}"))), "{names:?}");
+    // a lock held by a live process makes a command wait, then fail with who holds it
+    std::fs::write(&lock, format!("{{\"pid\": {}, \"who\": \"codex\", \"command\": \"synth g1 growl\", \"since\": \"now\"}}", std::process::id())).unwrap();
+    let mut s2 = e.other("claude");
+    s2.lock.timeout = 0.3;
+    for line in ["track add z", "show"] {
+        let err = s2.run(&tokenize(line).unwrap()).err().unwrap_or_default();
+        assert!(err.contains("busy") && err.contains("codex") && err.contains("synth g1 growl"), "{line}: {err}");
+    }
+    assert!(!e.song().has_track("z"));
+    // a stale lock (its process ended) is taken over
+    let mut p = if cfg!(windows) { std::process::Command::new("cmd").args(["/c", "exit"]).spawn() } else { std::process::Command::new("true").spawn() }.unwrap();
+    let pid = p.id();
+    p.wait().unwrap();
+    std::fs::write(&lock, format!("{{\"pid\": {pid}, \"who\": \"codex\", \"command\": \"x\", \"since\": \"then\"}}")).unwrap();
+    s2.lock.timeout = 5.0;
+    u(&mut s2, "track add z");
+    assert!(e.song().has_track("z") && !lock.exists());
+    // a lock released while waiting: the command runs after it
+    let mut held = music_model::lock::SongLock::new(&e.path, "user", 600.0);
+    held.acquire().unwrap();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        held.release().unwrap();
+    });
+    let t0 = std::time::Instant::now();
+    u(&mut s2, "track add z2");
+    t.join().unwrap();
+    assert!(t0.elapsed().as_secs_f64() >= 0.35 && e.song().has_track("z2"));
+}
+
+#[test]
+fn redo() {
+    let mut e = T::new("redo").basic(8);
+    e.run("track add extra");
+    e.run("track set extra vol=-6");
+    let out = e.run("undo 2");
+    assert!(!e.song().has_track("extra") && out[0].contains("2 can be redone"), "{out:?}");
+    e.run("redo");
+    assert_eq!(e.song().track("extra").unwrap().volume_db.v, 0.0);
+    e.run("redo");
+    assert_eq!(e.song().track("extra").unwrap().volume_db.v, -6.0);
+    e.fails("redo", "nothing to redo");
+    e.run("undo");
+    e.run("track add other");
+    e.fails("redo", "nothing to redo");
+    assert_eq!(e.song().track("extra").unwrap().volume_db.v, 0.0);
+    let mut e2 = T::new("redo_new");
+    e2.run("new key=\"C minor\"");
+    e2.run("undo");
+    assert!(!e2.path.exists());
+    e2.run("redo");
+    assert!(e2.path.exists() && e2.song().info.key == "C minor");
+    e2.run("undo");
+    let rows = ChangesLog::new(&e2.dir.join("reports").join("t")).entries();
+    let cmds: Vec<&str> = rows.iter().filter(|r| r.mark.is_none()).map(|r| r.command.as_str()).collect();
+    assert_eq!(cmds[cmds.len() - 3..], ["undo", "redo", "undo"]);
+}
+
+#[test]
+fn clip_move_copy() {
+    let mut e = T::new("move").basic(16);
+    e.run("track add k2");
+    e.run("clip kick 2 hit");
+    e.run("clip kick 3:2.5 hit beats=0.5");
+    e.run("clip pad 5-6 pad");
+    let out = e.run("clip move kick 2-3 to 6");
+    assert_eq!(e.clips("kick").iter().map(place).collect::<Vec<_>>(), [([6, 6], 1.0, None), ([7, 7], 2.5, Some(0.5))]);
+    assert!(out[0].contains("moved 2 kick clips: now bars 6-7"), "{out:?}");
+    e.run("clip move kick 6 to 6:3");
+    assert_eq!(place(&e.clips("kick")[0]), ([6, 7], 3.0, Some(4.0)));
+    e.run("clip move kick 7:2.5 to 8:1");
+    assert_eq!(e.clips("kick").iter().map(|c| (c.bars[0], c.beat.v)).collect::<Vec<_>>(), [(6, 3.0), (8, 1.0)]);
+    let out = e.run("clip copy pad 5 to 9 track=k2");
+    assert!(e.clips("pad").len() == 1 && e.clips("k2")[0].bars == [9, 10], "{out:?}");
+    assert!(out[0].contains("copied 1 pad clip to k2: the copies play bars 9-10"), "{out:?}");
+    e.run("clip copy pad 5-6 to 13");
+    assert_eq!(e.clips("pad").iter().map(|c| c.bars).collect::<Vec<_>>(), [[5, 6], [13, 14]]);
+    let out = e.run("clip copy pad 5-6 to 13");
+    assert!(out.len() == 2 && out[1].contains("1 of them land on an identical clip"), "{out:?}");
+    assert_eq!(e.clips("pad").len(), 3);
+    e.run("undo");
+    e.fails("clip move pad 13 to 16", "run past");
+    e.fails("clip move kick 1-16 to 1", "already at");
+    e.fails("clip move kick 1 to 2", "no clips on kick start in bars 1-1");
+    e.fails("clip move kick 6 to 9 track=nobody", "no track");
+    e.fails("clip move kick 6 to 0", "bars start at 1");
+    e.fails("clip move kick 6 to 7:5", "beats run 1 to 4.99");
+    e.fails("clip move kick 6 9", "clip move <track> <bars> to");
+}
+
+#[test]
+fn clip_set() {
+    let mut e = T::new("set").basic(8);
+    e.run("pattern bass_a 1 bass \"0 1 2 3\"");
+    e.run("clip pad 2-3 bass notes \"1 . . - | 3 . 5, .\"");
+    let out = e.run("clip set bass_a 1:2 gain=-3 sample=bass.5");
+    let c = e.clips("bass_a")[1].clone();
+    assert!((c.gain_db.v, c.sample.as_str(), c.beat.v) == (-3.0, "bass.5", 2.0) && out[0].contains("gain -3 dB"), "{out:?}");
+    e.run("clip set bass_a 1:4 beats=2.5 fade_out=10ms");
+    let c = e.clips("bass_a")[3].clone();
+    assert!((c.beats.unwrap().v, c.bars, c.fade_out_ms.v) == (2.5, [1, 2], 10.0));
+    e.run("clip set pad 2 notes=\"1 . 3 .\" glide=40ms");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.notes.as_deref() == Some("1 . 3 .") && c.glide_ms.v == 40.0);
+    e.fails("clip set bass_a 1 gain=-1", "4 bass_a clips start there");
+    e.fails("clip set bass_a 1:1.5 gain=-1", "start at beats 1, 2, 3, 4");
+    e.fails("clip set pad 2 start=0.5", "for audio clips");
+    e.fails("clip set bass_a 1:1 glide=10ms", "for note clips");
+    e.fails("clip set bass_a 1:1 sample=bass.99", "slice 99");
+    e.fails("clip set bass_a 1:1", "nothing to set");
+    e.run("clip bass_a 1 hit beats=1 gain=-6");
+    e.fails("clip set bass_a 1:1 gain=0", "clip=<index>");
+    let idx = e.song().clips_on("bass_a").into_iter().find(|(_, c)| c.sample == "hit").unwrap().0;
+    e.run(&format!("clip set bass_a 1:1 clip={idx} gain=-1"));
+    assert_eq!(e.song().clips[idx].gain_db.v, -1.0);
+}
+
+#[test]
+fn clip_split() {
+    let mut e = T::new("split").basic(8);
+    e.run("clip kick 1-2 bass");
+    e.run("clip pad 1-4 pad loop start=0.25");
+    e.run("clip bass_a 3-4 hit beats=6 loop");
+    e.run("clip split kick 1:3.5");
+    let k = e.clips("kick");
+    assert_eq!(k.iter().map(place).collect::<Vec<_>>(), [([1, 1], 1.0, Some(2.5)), ([1, 2], 3.5, Some(5.5))]);
+    assert!((k[1].start.v - 2.5 * 0.5).abs() < 1e-9 && k[0].fade_out_ms.v == 0.0 && k[1].fade_in_ms.v == 0.0);
+    let out = e.run("clip split pad 2:2");
+    let p = e.clips("pad");
+    assert!(p.len() == 3 && !p[1].r#loop && p[2].r#loop && out[0].contains("3 clips now"), "{out:?}");
+    // the 3 s sample looped from 0.25 s repeats every 2.75 s; the split at 2.5 s is 2.5 s into the
+    // first pass: the middle part plays the last 0.25 s (0.5 beats) from 2.75 s, then the loop restarts
+    assert!((p[1].start.v - 2.75).abs() < 1e-9 && place(&p[1]) == ([2, 2], 2.0, Some(0.5)), "{:?}", p[1]);
+    assert!(p[2].start.v == 0.25 && place(&p[2]) == ([2, 4], 2.5, Some(10.5)), "{:?}", p[2]);
+    e.run("clip split bass_a 4");
+    e.fails("clip split kick 1:1", "no kick clip plays across");
+    e.fails("clip split kick 9", "no kick clip plays across");
+    // note clips: the rest of the held note, then the pattern from the next step
+    e.run("clip pad 5-8 bass notes \"1 . . - | 3 . 5, .\"");
+    e.run("clip split pad 5:2");
+    let n: Vec<_> = e.clips("pad").into_iter().filter(|c| c.is_note()).map(|c| (place(&c), c.notes.clone().unwrap())).collect();
+    assert_eq!(
+        n,
+        [
+            (([5, 5], 1.0, Some(1.0)), "1 . . - | 3 . 5, .".to_string()),
+            (([5, 5], 2.0, Some(2.0)), "1".to_string()),
+            (([5, 8], 4.0, Some(13.0)), "- 3 . 5, | . 1 . .".to_string())
+        ]
+    );
+    e.fails("clip split pad 6:1.1", "1/12-beat grid");
+}
+
+#[test]
+fn changes_and_hand_edits() {
+    let mut e = T::new("changes").basic(8);
+    e.run("pattern kick 1-2 hit \"x - - -\"");
+    e.run("done \"first pass\"");
+    let mut user = e.other("user");
+    u(&mut user, "track set kick vol=-6dB");
+    u(&mut user, "clip move kick 2 to 3");
+    u(&mut user, "clip remove kick 1");
+    let (lines, ok) = run_batch(&mut e.s, "show");
+    assert!(ok && lines.last().unwrap() == "3 hand edits: run changes", "{lines:?}");
+    let out = e.run("changes");
+    assert_eq!(out.len(), 3, "{out:?}");
+    assert!(out[0].contains("user") && out[0].contains("track set kick vol=-6dB") && out[0].contains("kick volume 0 dB -> -6 dB"), "{out:?}");
+    assert!(out[1].contains("kick clip now bar 3") && out[2].contains("removed 1 kick clip in bar 1"), "{out:?}");
+    assert_eq!(e.run("changes"), v(&["no changes by others since your last changes"]));
+    let (lines, _) = run_batch(&mut e.s, "show");
+    assert!(lines.last().unwrap().starts_with("ok:"));
+    let out = e.run("track set kick vol=-4");
+    assert!(out.iter().any(|l| l.starts_with("you changed kick volume at ") && l.contains("(0 dB -> -6 dB)")), "{out:?}");
+    let out = e.run("track set pad vol=-4");
+    assert!(!out.iter().any(|l| l.contains("you changed")), "{out:?}");
+    e.run("done \"kick back up a little: the drop needs the punch\"");
+    let out = e.run("track set kick vol=-5");
+    assert!(!out.iter().any(|l| l.contains("you changed")), "after done, older hand edits are no longer news");
+    u(&mut e.other("codex"), "fx pad add eq lowcut 200Hz");
+    let (lines, _) = run_batch(&mut e.s, "show");
+    assert_eq!(lines.last().unwrap(), "1 change by others: run changes");
+    let out = e.run("changes");
+    assert!(out[0].contains("codex") && out[0].contains("pad effects: added eq lowcut 200Hz"), "{out:?}");
+    let (lines, _) = run_batch(&mut user, "show");
+    assert!(lines.last().unwrap().starts_with("ok:"), "the editor gets no waiting line");
+}
+
+#[test]
+fn notes() {
+    let mut e = T::new("notes").basic(8);
+    e.run("section drop 5-8");
+    let mut user = e.other("user");
+    let out = u(&mut user, "note add \"hats too loud here\" bars=drop tracks=kick,pad");
+    u(&mut user, "note add \"more bass\"");
+    assert_eq!(out, v(&["note [1] (bars 5-8; kick, pad): hats too loud here"]));
+    u(&mut user, "note edit 2 \"more bass, less pad\"");
+    let (lines, _) = run_batch(&mut e.s, "show");
+    assert_eq!(lines.last().unwrap(), "2 new notes: run notes");
+    let out = e.run("notes");
+    assert!(out[0] == "2 new notes:" && out[1].contains("[1] (bars 5-8; kick, pad) hats too loud here") && out[2].contains("less pad"), "{out:?}");
+    assert_eq!(e.run("notes"), v(&["no new notes"]));
+    e.fails("note edit 1 \"x\"", "was read");
+    e.fails("note remove 2", "was read");
+    e.run("note answer 1 \"took the kick down 3 dB in the drop\"");
+    u(&mut user, "note add \"remove me\"");
+    u(&mut user, "note remove 3");
+    let d: toml::Table = std::fs::read_to_string(e.dir.join("t.notes.toml")).unwrap().parse().unwrap();
+    let notes = d["notes"].as_array().unwrap();
+    let n1 = notes[0].as_table().unwrap();
+    assert_eq!(n1["bars"].as_array().unwrap().iter().map(|x| x.as_integer().unwrap()).collect::<Vec<_>>(), [5, 8]);
+    assert_eq!(n1["tracks"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect::<Vec<_>>(), ["kick", "pad"]);
+    assert!(!n1["read"].as_str().unwrap().is_empty() && n1["answer"].as_str().unwrap().starts_with("took"));
+    assert!(notes.len() == 2 && notes[1]["text"].as_str() == Some("more bass, less pad") && notes[1].get("bars").is_none());
+    let out = e.run("notes all");
+    assert!(out[0].starts_with("[2]") && out.iter().any(|l| l.contains("answer: took the kick")), "{out:?}");
+    e.fails("note answer 9 \"x\"", "no note 9");
+    e.fails("note add \"x\" bars=99-100", "the song has bars");
+    e.fails("note add \"x\" tracks=nobody", "no track");
+}
+
+#[test]
+fn offer_and_pick() {
+    let mut e = T::new("offer").basic(8);
+    e.run("section drop 1-4");
+    e.run("track add bsrc");
+    e.run("pattern bsrc 1 bass \"0 1 2 3\"");
+    e.run("pattern bass_a 1-4 bass \"0 1 - 2\"");
+    let batch = [
+        "offer bass \"Bass\" drop",
+        "option 1 \"Low\" sample bass2 bass pitch -12",
+        "option 1 \"Low\" pattern bass_a 1-4 bass2 \"0 1 - 2\"",
+        "option 2 \"Resampled\" sample bres resample track bsrc 1-1 chop beats 1",
+        "option 2 pattern bass_a 1-4 bres \"0 1 - 2\"",
+        "option 3 \"Both layered\" current",
+        "offer end",
+    ]
+    .join("\n");
+    let before = e.text();
+    let (lines, ok) = run_batch(&mut e.s, &batch);
+    assert!(ok, "{lines:?}");
+    assert_eq!(e.text(), before, "an offer does not change the song");
+    let odir = e.dir.clone();
+    let opts = || -> toml::Table { std::fs::read_to_string(odir.join("t.options.toml")).unwrap().parse().unwrap() };
+    let d = opts();
+    let o = d["offers"][0].as_table().unwrap();
+    assert_eq!(
+        (o["name"].as_str(), o["title"].as_str(), o["where"].as_str(), o["state"].as_str(), o["by"].as_str()),
+        (Some("bass"), Some("Bass"), Some("drop"), Some("open"), Some("claude"))
+    );
+    assert_eq!(o["bars"].as_array().unwrap().iter().map(|x| x.as_integer().unwrap()).collect::<Vec<_>>(), [1, 4]);
+    let os = o["options"].as_array().unwrap();
+    assert_eq!(os.iter().map(|x| x["n"].as_integer().unwrap()).collect::<Vec<_>>(), [1, 2, 3]);
+    assert!(os[2]["commands"].as_array().unwrap().is_empty());
+    assert_eq!(
+        os[0]["commands"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect::<Vec<_>>(),
+        ["sample bass2 bass pitch -12", "pattern bass_a 1-4 bass2 \"0 1 - 2\""]
+    );
+    let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" track set kick vol=-3\noption 2 \"B\" track set nobody vol=-3\noffer end");
+    let text = lines.join("\n");
+    assert!(!ok && text.contains("option 2 \"B\", line 3") && text.contains("no track 'nobody'") && text.contains("not saved"), "{text}");
+    assert_eq!(opts()["offers"].as_array().unwrap().len(), 1);
+    let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" current\noffer end");
+    assert!(!ok && lines.join("\n").contains("2 to 6 options"), "{lines:?}");
+    let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" current\noption 2 \"B\" render");
+    assert!(!ok && lines.join("\n").contains("can't be part of an option"), "{lines:?}");
+    let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" current");
+    assert!(ok && lines.last().unwrap().contains("offer hats was not saved"), "{lines:?}");
+    e.fails("option 1 \"A\" current", "start the offer first");
+    let mut user = e.other("user");
+    let out = u(&mut user, "pick bass 2");
+    let sg = e.song();
+    assert!(sg.samples.contains_key("bres") && sg.clips_on("bass_a").iter().all(|(_, c)| c.sample.starts_with("bres")), "{out:?}");
+    assert!(out[0].contains("picked 2 \"Resampled\", ran 2 commands") && out[1].contains("nothing committed"), "{out:?}");
+    e.fails("pick bass 1", "no open offer 'bass'");
+    let (lines, _) = run_batch(&mut e.s, "show");
+    assert_eq!(lines.last().unwrap(), "1 pick, 1 hand edit: run picks, changes");
+    assert_eq!(e.run("picks"), v(&["bass (drop): picked 2 \"Resampled\""]));
+    assert_eq!(e.run("picks"), v(&["no new picks"]));
+    let out = e.run("changes");
+    assert!(out[0].contains("pick bass 2") && out[0].contains("sample bres added"), "{out:?}");
+    u(&mut user, "undo");
+    assert!(!e.song().samples.contains_key("bres"));
+    let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" track set kick vol=-3\noption 2 \"B\" current\noffer end");
+    assert!(ok, "{lines:?}");
+    u(&mut user, "pick hats none");
+    assert_eq!(e.run("picks"), v(&["hats (bars 1-2): none"]));
+    run_batch(&mut e.s, "offer pads \"Pads\" 3-4\noption 1 \"A\" track set pad vol=-3\noption 2 \"B\" current\noffer end");
+    let offered = opts()["offers"].as_array().unwrap().last().unwrap()["offered"].as_str().unwrap().to_string();
+    assert_eq!(e.run("offer"), vec![format!("pads \"Pads\" (bars 3-4): 2 options, open since {offered}")]);
+    e.run("offer remove pads");
+    assert_eq!(e.run("offer"), v(&["no open offers"]));
+}
+
+#[test]
+fn done_commits_only_the_song_files() {
+    let mut e = T::new("git").basic(8);
+    let gdir = e.dir.clone();
+    let git = |args: &[&str]| -> String {
+        let o = std::process::Command::new("git").args(args).current_dir(&gdir).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "test"]);
+    std::fs::write(e.dir.join("other.txt"), "not a song file").unwrap();
+    git(&["add", "other.txt"]);
+    e.run("note add \"x\"");
+    let out = e.run("done \"first version of t\"");
+    assert!(out[0].starts_with("turn done: committed ") && out[0].contains("t.song.toml") && out[0].contains("t.notes.toml"), "{out:?}");
+    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "first version of t");
+    let mut files: Vec<String> = git(&["show", "--name-only", "--format=", "HEAD"]).split_whitespace().map(|x| x.to_string()).collect();
+    files.sort();
+    assert_eq!(files, ["t.notes.toml", "t.song.toml"]);
+    assert!(git(&["diff", "--cached", "--name-only"]).contains("other.txt"), "the other staged file stays staged");
+    assert_eq!(e.run("done \"again\""), v(&["turn done: nothing to commit: the song files match the last commit"]));
+    e.run("track set kick vol=-2");
+    e.run("done \"kick down\"");
+    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "kick down");
+    e.fails("done", "needs a summary");
+}
+
+#[test]
+fn settings_and_song_folders() {
+    let d = temp_dir("settings");
+    std::fs::create_dir_all(d.join("songsA")).unwrap();
+    std::fs::create_dir_all(d.join("songsB")).unwrap();
+    let f = d.join("settings.toml");
+    std::fs::write(&f, "tools = \"tools\"\nsample_folders = [\"E:/s\"]\nsong_folders = [\"songsA\", \"songsB\"]\n").unwrap();
+    let st = settings::load(Some(&f)).unwrap();
+    let canon = |p: PathBuf| music_model::paths::resolve(&p);
+    assert_eq!(st.tools, canon(d.join("tools")));
+    assert_eq!(st.song_folders, vec![canon(d.join("songsA")), canon(d.join("songsB"))]);
+    assert!(st.sample_folders == vec![PathBuf::from("E:/s")] && st.plugin_folders.is_empty() && st.file.as_deref() == Some(f.as_path()));
+    assert_eq!(st.reports, st.code.join("reports").join("daw"));
+    assert!(st.mcp_port == 7391 && st.dumps().contains("# mcp_port = 7391"));
+    std::fs::write(&f, "mcp_port = 7400\n").unwrap();
+    let st = settings::load(Some(&f)).unwrap();
+    assert!(st.mcp_port == 7400 && st.dumps().contains("\nmcp_port = 7400"));
+    for bad in ["0", "70000", "\"7391\"", "true"] {
+        std::fs::write(&f, format!("mcp_port = {bad}\n")).unwrap();
+        assert!(settings::load(Some(&f)).err().unwrap().contains("mcp_port"), "mcp_port = {bad} must fail");
+    }
+    std::fs::write(&f, "tools = \"x\"\nsongs = \"y\"\n").unwrap();
+    assert!(settings::load(Some(&f)).err().unwrap().contains("unknown setting songs"));
+    let none = settings::load(Some(&d.join("missing.toml"))).unwrap();
+    assert!(none.file.is_none() && none.song_folders == vec![none.code.join("tools").join("music").join("songs")]);
+    let mut st = settings::load(Some(&d.join("missing.toml"))).unwrap();
+    st.song_folders = vec![d.join("songsA"), d.join("songsB")];
+    let env = Env::new(st);
+    std::fs::write(d.join("songsB").join("x.song.toml"), "").unwrap();
+    assert_eq!(env.song_path("x"), d.join("songsB").join("x.song.toml"));
+    assert_eq!(env.song_path("y"), d.join("songsA").join("y.song.toml"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- test_daw.py: the song file
+const BASE: &str = r#"
+[song]
+name = "t"
+genre = "riddim"
+bpm = 120.0
+key = "C minor"
+bars = 8
+sections = [ { name = "a", bars = [1, 4] }, { name = "b", bars = [5, 8] } ]
+
+[samples.hit]
+from = "hit.wav"
+edits = ["trim 0 1b"]
+
+[samples.tone]
+from = "tone.wav"
+edits = []
+
+[[tracks]]
+name = "kick"
+group = "drums"
+
+[[tracks]]
+name = "drums"
+kind = "group"
+sends = { verb = -6.0 }
+
+[[tracks]]
+name = "pad"
+sidechain = { from = "kick", depth_db = 12.0 }
+
+[[tracks]]
+name = "verb"
+kind = "return"
+fx = ["reverb wet=100%"]
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "hit"
+loop = true
+
+[[clips]]
+track = "pad"
+bars = [1, 8]
+sample = "tone"
+loop = true
+"#;
+
+fn make_song() -> Song {
+    Song::loads(BASE, None).unwrap()
+}
+
+fn raises<T: std::fmt::Debug>(r: Result<T, String>, m: &str) {
+    match r {
+        Ok(x) => panic!("no error (expected '{m}'): {x:?}"),
+        Err(e) => assert!(e.contains(m), "error '{e}' lacks '{m}'"),
+    }
+}
+
+#[test]
+fn song_keys() {
+    let mut s = make_song();
+    raises(Song::loads(&s.dumps().replace("bpm = 120.0", "bpm = 120.0\ntempo = 3"), None), "unknown key tempo");
+    raises(Song::loads(&s.dumps().replacen("loop = true", "loop = true\nwarp = 1", 1), None), "unknown key warp");
+    let mut t = music_model::song::Track::new("x");
+    t.group = "pad".into();
+    raises(s.add_track(t), "not a group track");
+    raises(s.add_clip(Clip::new("pad", [7, 9], "tone")), "run past");
+    let mut t = music_model::song::Track::new("y");
+    t.fx = vec!["eq bell 1kHz 9dB".into()];
+    raises(s.add_track(t), "outside");
+    raises(s.set_sample("bad", "x.wav", vec!["stretch fast".into()]), "not a number");
+    raises(
+        s.set_automation("pad", "cutoff", vec![[music_model::song::Num::i(1), music_model::song::Num::i(1)]], Some(music_model::song::FxRef::N(1))),
+        "fx 1",
+    );
+    raises(s.remove_track("kick", false), "clips");
+    let n = s.tracks.len();
+    let mut t = music_model::song::Track::new("z");
+    t.sends.insert("pad".into(), music_model::song::Num::f(-3.0));
+    assert!(s.add_track(t).is_err());
+    assert_eq!(s.tracks.len(), n, "a failed add must leave the song unchanged");
+}
+
+#[test]
+fn round_trip_stable() {
+    let mut s = make_song();
+    let a = s.dumps();
+    let b = Song::loads(&a, None).unwrap().dumps();
+    assert_eq!(a, b, "dumps -> loads -> dumps changed the text");
+    s.set_track("pad", |t| t.volume_db = music_model::song::Num::f(-3.0)).unwrap();
+    let old: Vec<&str> = a.lines().collect();
+    let new = s.dumps();
+    let diff: Vec<&str> = new.lines().filter(|l| !old.contains(l)).collect();
+    assert_eq!(diff, ["volume_db = -3.0"], "one change gave a diff of {diff:?}");
+}

@@ -1,0 +1,34 @@
+# undo and redo, including undoing the first new and redo after a new change
+#song hist
+undo
+redo
+new key="F minor" bpm=128 bars=8 genre=riddim
+track add a
+track add b vol=-3
+track set a pan=0.5
+undo
+undo 2
+redo
+redo 5
+redo
+undo 0
+undo 600
+undo x
+undo 9
+undo 3
+redo 3
+track add c
+redo
+undo
+undo
+undo
+undo
+undo
+redo 2
+track remove a
+new key="C major" bars=4 force
+undo
+section a 1-4
+song bars=12
+undo 2
+redo

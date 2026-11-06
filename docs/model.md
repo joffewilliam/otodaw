@@ -1,0 +1,166 @@
+# Song model and commands
+
+The song model and the command layer are the `editor/model` crate (`music-model`, library name
+`music_model`). It is a port of `tools/music/daw/` (`song.py`, `commands.py`, `edit.py` names,
+`changes.py`, `notes.py`, `songlock.py`, `songgit.py`, `layout.py`, `settings.py`). It reads and writes the
+song file and runs every `daw.py` command with the same syntax, output and errors.
+
+Status: wave 1, 2026-11-06, branch `feat/rust-model`. The app and the MCP server still use the
+Python worker; switching them to this crate is wave 2.
+
+## The crate
+
+| Module | Holds |
+|---|---|
+| `song` | The song file types, their checks (unknown keys are errors) and the TOML reader and writer. The writer keeps `song.py`'s key order and number format, so a save gives the same bytes as Python. |
+| `fx`, `edit`, `theory` | The effect list and value ranges, the edit names, keys and note names. |
+| `commands` | `Session` (one song and the commands run on it), the tokenizer, the parsers, batches, and the 30 commands in `commands/cmds.rs`. |
+| `changes`, `sidefiles` | `changes.jsonl` (what each command changed), the notes file and the options file. |
+| `layout` | Where a song's undo steps, logs, renders and player output go: in a project folder or beside a flat song. |
+| `lock`, `git`, `settings`, `paths` | The song lock, the song commit for `done` and `pick`, the settings file and path rules. |
+| `py` | Python's text rules where output depends on them: number formats, rounding, `repr`, `str.split`. |
+| `seams` | The traits the audio side implements (below). |
+| `pybridge` | The seams backed by the Python tools, for `daw-rs` until the engine implements them. |
+
+The `Session` keeps these rules from `commands.py`:
+
+- A song name is looked up as a project (`<projects>/<name>/<name>.song.toml`) first, then in
+  each song folder.
+- Each command takes the song lock and reads the song again if the file changed.
+- A changing command runs on a copy. When the song changed, it is saved and the old text is kept
+  for undo (the last 500). A new change clears the redo steps.
+- Each command is appended to `commands.log` as `time <tab> who <tab> result <tab> command`.
+  Changes go to `changes.jsonl`.
+- Errors carry the command's usage. A Python bug that `commands.py` reports as an internal
+  error is reported with the same text.
+
+Where the files go (`layout`, the same rules as `layout.py` and `editor/core/src/project.rs`):
+
+| | Project (`x/x.song.toml`) | Flat song (`songs/x.song.toml`) |
+|---|---|---|
+| Undo and redo | `x/.history/` | `.history/x/` beside the song |
+| `commands.log`, `changes.jsonl` | `x/` beside the song | `<reports>/x/` |
+| Renders and auditions | `x/renders/` | `<reports>/x/` |
+| Player output | `%LOCALAPPDATA%/music-editor/cache/x-<hash>/` | `<reports>/x/outputs/` |
+| `samples/...` paths | Kept relative to `x/`, so the project plays after it moves | Full path |
+
+A command for a project that moved fails at the lock and makes no folder at the old place.
+
+A song can start with only a name and a length. Genre, BPM and key stay out of the file until
+they are set. Until the BPM is set, timing uses 120 BPM, and a song with clips can't render
+(`the song has no BPM yet`). Note clips need the key. With no genre, `render` masters to -14
+LUFS and `measure` skips the genre checks.
+
+## The `daw-rs` command line
+
+`daw-rs` runs like `daw.py`, so the same scripts run on both:
+
+```
+daw-rs [--who <name>] <song> <command ...>     one command
+daw-rs [--who <name>] <song> -                 commands from stdin, one per line
+daw-rs help [<command>]
+```
+
+Build it with `cargo build --release -p music-model` in `editor/`. It reads the same settings
+file (`MUSIC_SETTINGS`, else `%APPDATA%\music-editor\settings.toml`).
+
+## The seams
+
+The model never touches audio. Commands that need audio or the library call one of three traits
+in `src/seams.rs`. The engine and the library implement them in wave 2.
+
+| Trait | Methods | Used by |
+|---|---|---|
+| `SampleBuilder` | `build` (run a sample's edit chain: frames, rate, peak, slices), `root_midi`, `chroma_key`, `write_wav` | `sample`, `synth`, `clip` add, `clip set sample=`, `pattern` slices, `audition`, `clip split` of a looped clip |
+| `Renderer` | `render` (WAV, MP3, stems and the master figures), `sounding` (per track, per bar: audible or not), `measure` (the report lines) | `render`, `measure`, `show ... sound`, `show sections` |
+| `Library` | `parse_query`, `find`, `table`, `get`, `ids` | `find`, `audition <library id>`, `sample <name> <library id>` |
+
+A seam error is `User` (shown with the command's usage, like a bad edit or a slice past the end)
+or `Internal` (shown as an internal error; the song is unchanged). `NoAudio` implements all three
+and fails every audio call, for tools that only edit the song.
+
+Until the engine implements them, `daw-rs` backs all three with one Python process,
+`tools/music/daw/rs_bridge.py`, which runs the same Python code `commands.py` calls and shares one
+memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the music venv, else
+`python`.
+
+## Tests
+
+`cargo test -p music-model` runs 40 tests:
+
+- `tests/commands.rs` (28): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+  sources by length and root note and follow the edits that change them. What only a real engine
+  can check (measure flags, rendered levels, a split playing the same, a resample following its
+  track, Surge builds) stays with the Python tests and the parity check.
+- `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
+  byte for byte as `song.py` writes it.
+- Unit tests (11): Python number formats, path rules, keys and notes, effect specs, edit names,
+  song checks and round trips, close-match hints, project layouts and cache folder names.
+
+## Parity check
+
+`tools/music/daw/parity/parity.py` runs the same command scripts through `daw.py` and `daw-rs`
+on two scratch folders that start the same (a `songs/` git repository, `projects/`, `reports/`
+and a settings file), then compares them.
+
+```
+python tools/music/daw/parity/parity.py              every script in parity/scripts
+python tools/music/daw/parity/parity.py --only 02    one script
+python tools/music/daw/parity/parity.py --log <commands.log> --log-name riddim_01
+```
+
+Lines run as stdin batches. When a line fails, the batch stops and the runner starts a new batch
+at the next line, so every line runs on both sides. A script sets the song with `#song` (a name,
+or a path with `{root}` for the scratch folder) and who runs with `#who`. It can set up files on
+both sides at its place among the lines: `#tone` (a test WAV), `#write`, `#sub` (a hand edit),
+`#move` and `#git` (a git repository for a project). `#argv` lines are one-command runs.
+
+**Compared**, after taking out the scratch folder path, clock times, timings and git hashes:
+
+- the output of every batch and every one-command run, line for line, with exit codes;
+- every file in the scratch folder: songs, notes, options, undo and redo steps, `commands.log`,
+  `changes.jsonl`, WAV, MP3, auditions and stems, in `songs/`, `projects/`, `reports/` and any
+  folder a script moves a project to; text after the normalizing above, other files byte for
+  byte; line endings too;
+- the subjects and files of the commits in every git repository in the scratch folder.
+
+**Not compared:** the audio itself on its own terms. Both sides build and render audio with the
+same Python code (`daw-rs` through the bridge), so matching audio says the commands asked for
+the same audio, not that a Rust engine sounds right. The engine has its own tests
+(`docs/engine.md`).
+
+### Results
+
+Run on 2026-11-06, after the project folders and songs without genre, BPM or key came to
+`commands.py`. Every script matched.
+
+| Script | Lines | Files compared | Result |
+|---|---|---|---|
+| `01_mix`: song, sections, tracks, groups, returns, sends, sidechain, fx, automate, show, help, one-command runs | 153 and 9 one-command runs | 64 | Match |
+| `02_clips`: find, sample, synth, audition, every clip form, pattern | 126 | 54 | Match |
+| `03_undo`: undo and redo, including undo of `new` | 32 | 9 | Match |
+| `04_turns`: changes, notes, note, offer, option, pick, picks, done, with commits | 106 | 18 | Match |
+| `05_render`: render, stems, measure, show sound, show sections, resample | 30 | 31 | Match |
+| `06_projects`: project folders, `samples/...` paths, a moved project, lookup by name, songs with no genre, BPM or key, a hand edit that removes the BPM | 76, 7 set-up actions and 3 one-command runs | 40 | Match |
+| `riddim_01` replay: the command column of `reports/daw/riddim_01/commands.log` on a new song | 537 (553 less 16 render and measure lines) | 502 | Match |
+
+The scripts run all 30 commands and several aliases, with lines that fail on purpose to compare
+the errors: 182 in `01_mix` to `05_render` when first counted, and 20 in `06_projects`. The `riddim_01` replay made by `daw-rs` is byte for byte the
+`tools/music/songs/riddim_01.song.toml` in the repository, with the same four failing lines as
+the original log.
+
+Two differences were found and fixed on the way: `commands.log` now has Windows line endings, as
+Python writes it, and the timing in `measure`'s first line is now left out of the compare.
+
+### Known differences
+
+These are left as they are on purpose. None of them changes a song file.
+
+- `daw.py help <unknown>` crashes with a Python traceback. `daw-rs` prints
+  `error: no command '<unknown>'`. Both exit with 1.
+- A song file broken by hand reads with a different TOML error text (the `toml` crate and
+  `tomllib` word errors differently).
+- A number written with digits from another script (for example Arabic-Indic digits) reads in
+  Python and is an error in Rust, which reads ASCII digits only.
+- In a library record, NaN travels through the bridge as a marker and comes back as NaN.

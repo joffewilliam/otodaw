@@ -1,0 +1,165 @@
+# song, sections, tracks, groups, returns, sends, sidechain, fx, automate, show, help: no audio
+#song mix
+show
+song
+new bpm=140 genre=nosuchgenre
+new key="D# minor" bpm=140 bars=24 genre=nosuchgenre
+new key="D# minor" bpm=500
+new key="D# minor" bpm=140 bars=24 genre=riddim
+new key="F minor"
+new key="F minor" bars=16 genre=riddim force
+song
+song bpm=150 bars=32
+song key="D# minor" name=mix
+song genre=riddim bpm=140.5
+song bpm=abc
+song 12
+song bars=0
+section intro 1-8 drop 9-24 outro 25-32
+section
+section break 25
+section a
+section x 9-x
+section remove break
+section remove nosuch
+section drop 33-40
+sections
+track
+track add kick
+track add clap vol=-3 pan=-0.25
+track add hat vol=-10 pan=0.3 mute
+track add kick
+track add bad! vol=-3
+track add sub vol=-200
+track add sub pan=2
+track add sub foo=1
+track add sub extra
+track add sub vol=-4dB
+track kick
+track hat unmute
+track set clap vol=-6
+track set clap
+track set nosuch vol=-1
+track nosuch
+track rename hat hats
+track rename hats
+track rename nosuch x
+group drums kick clap hats vol=-3
+group drums
+group bass sub
+group mixbus drums bass
+group drums remove clap
+group drums clap
+group kick
+group drums remove sub
+group
+return verb reverb size=60% wet=100%
+return echo delay 1/4 feedback=35% wet=100% vol=-6
+return echo vol=-3
+return verb eq lowcut 300Hz
+return kick reverb
+return bad nosucheffect 3
+return
+send clap verb -14
+send clap echo -20
+send hats verb -18
+send clap verb off
+send clap verb off
+send clap verb 10
+send clap verb
+send nosuch verb -3
+track
+sidechain sub from kick depth=6dB release=120ms
+sidechain bass clap from kick depth=4 attack=2ms
+sidechain sub off
+sidechain sub
+sidechain from kick
+sidechain sub from
+sidechain sub from kick depth=x
+sidechain hats from=kick
+fx list
+fx list eq
+fx list nosuch
+fx help comp
+fx kick
+fx kick add eq lowcut 40Hz
+fx kick add clip 4dB
+fx kick comp ratio=4
+fx kick add sat 3dB at=1
+fx kick
+fx kick set 2 lowcut=50Hz
+fx kick set eq highcut 12kHz
+fx kick set comp attack=5ms release=80ms
+fx kick set 9 drive=1
+fx kick set nosuch 1
+fx kick set 1 nosuchparam=3
+fx kick set 1 4dB 1 2 3 4 5
+fx kick set clip 6dB trim=-2dB
+fx kick remove sat
+fx kick remove 9
+fx kick remove
+fx kick set 1
+fx kick add
+fx kick add nosuch
+fx kick add eq lowcut 40Hz
+fx kick remove eq
+fx kick nosuchsub
+fx bass add ott depth=50%
+fx bass add filter lp 2kHz
+fx bass add delay 1/8 feedback=30% wet=20%
+fx bass add reverb size=40% wet=15%
+fx bass add chorus
+fx bass add width 1.4
+fx bass add crush 10 mix=40%
+fx bass add gate -40dB
+fx bass add transient attack=3dB
+fx bass add gain -2dB
+fx bass add drive 6dB
+fx bass
+fx nosuch add eq lowcut 40Hz
+fx
+automate bass cutoff 7:250Hz 8.9:1.2kHz 9:3kHz
+automate bass volume 1:0 8.9:0 9:-10
+automate bass pan 1:-0.5 9:0.5
+automate bass depth 1:20% 9:80%
+automate bass cutoff off
+automate bass vol off
+automate bass size 1:10% 2:50%
+automate bass wet 1:0% 2:20%
+automate bass wet 1:0% 2:20% fx=3
+automate bass nosuchparam 1:0
+automate bass cutoff 1-0
+automate bass cutoff
+automate bass
+automate kick ratio 1:2 9:8
+fx kick clear
+fx kick
+automate kick ratio 1:2
+show
+show 1-8
+show intro
+show tracks
+show samples
+show 30-40
+show x
+grid 1-4
+ls
+help
+help pattern
+help clip
+help undo
+help pat
+help ?
+nosuchcommand
+patern
+tracks
+#argv help
+#argv help clip
+#argv
+#argv mix
+#argv --who
+#argv mix track
+#argv --who user mix track add viaargv
+#argv --who=claude mix track nosuch
+#argv mix nosuchcommand
+#argv mix "track add" bad
