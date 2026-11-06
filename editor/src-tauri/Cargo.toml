@@ -15,3 +15,12 @@ serde_json = "1"
 cpal = "0.15"
 crossbeam-channel = "0.5"
 music-editor-core = { path = "../core" }
+# the agent chat (src/acp*.rs): ACP client, agent processes, the sign-in terminal
+agent-client-protocol = "5.0.0"
+tokio = { version = "1", features = ["process", "io-util", "rt", "rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+futures = "0.3"
+portable-pty = "0.9"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security"] }

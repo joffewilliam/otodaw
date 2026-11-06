@@ -1,6 +1,7 @@
 // The editor window: top bar and the timeline (view only, docs/editor.md step 3). The player
 // runs in Rust; this file draws the song file and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
+import { chatSong } from "./chat";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
@@ -316,14 +317,20 @@ function makeStripe(): CanvasPattern | null {
 }
 
 const WHO_COLORS = ["#e58a3a", "#4fb6c4", "#c46fd1", "#9bc25a"];
+/// The log's who column: `user`, `agent:<name>` from the MCP server, or a plain agent name.
+const agentOf = (who: string) => who.replace(/^agent:/, "");
 function whoColor(who: string): string {
   if (who === "user") return "#aeb4bd";
-  if (!who) return "#8b929c";
+  const a = agentOf(who);
+  if (!a) return "#8b929c";
+  if (a === "claude") return WHO_COLORS[0];
+  if (a === "codex") return WHO_COLORS[1];
   let h = 0;
-  for (const ch of who) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return who === "claude" ? WHO_COLORS[0] : WHO_COLORS[h % WHO_COLORS.length];
+  for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return WHO_COLORS[h % WHO_COLORS.length];
 }
-const whoName = (who: string) => (who === "user" ? "You" : who);
+const AGENT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const whoName = (who: string) => (who === "user" ? "You" : AGENT_NAMES[agentOf(who)] ?? agentOf(who));
 
 // ------------------------------------------------------------------ change log
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -448,6 +455,7 @@ async function refreshSong() {
   song = r.song;
   if (!song) return;
   build(song);
+  chatSong(song.song.name);
   el("bpm").textContent = `${song.song.bpm} BPM`;
   el("key").textContent = song.song.key;
   if (songSel.value !== song.song.name && [...songSel.options].some((o) => o.value === song!.song.name)) songSel.value = song.song.name;
@@ -523,7 +531,8 @@ cv.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !(e.target instanceof HTMLSelectElement)) {
+  const t = e.target as HTMLElement;
+  if (e.code === "Space" && !(t instanceof HTMLSelectElement) && !(t instanceof HTMLTextAreaElement) && !t.closest?.("#term")) {
     e.preventDefault();
     invoke("toggle");
   }

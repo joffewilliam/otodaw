@@ -2,9 +2,14 @@
 // UI calls. The player, song reader and worker client are in editor/core.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod acp;
+mod acp_chat;
+mod acp_mcp;
+mod acp_term;
 mod audio;
 
 use editor_core::engine::{Engine, SR};
+use editor_core::mcp;
 use editor_core::mixer::Msg;
 use editor_core::settings::Settings;
 use serde_json::{json, Value};
@@ -48,11 +53,35 @@ fn songs(app: State<App>) -> Vec<String> {
 
 #[tauri::command]
 fn open_song(app: State<App>, name: String) -> Result<(), String> {
+    open_song_in(&app, &name).map(|_| ())
+}
+
+/// The window's open_song and the MCP server's open_song tool.
+fn open_song_in(app: &App, name: &str) -> Result<PathBuf, String> {
     let e = app.engine.as_ref().ok_or("No render worker")?;
-    let p = song_path(&app, &name).ok_or_else(|| format!("No song {name}"))?;
+    let p = song_path(app, name).ok_or_else(|| format!("No song {name}"))?;
     e.open(&p);
-    save_last_song(&name);
-    Ok(())
+    save_last_song(name);
+    Ok(p)
+}
+
+/// What the MCP server sees of the editor.
+struct McpHost(tauri::AppHandle);
+
+impl mcp::Host for McpHost {
+    fn songs(&self) -> Vec<String> {
+        songs(self.0.state::<App>())
+    }
+    fn open_song(&self, name: &str) -> Result<PathBuf, String> {
+        open_song_in(&self.0.state::<App>(), name)
+    }
+    fn status(&self) -> mcp::Status {
+        let app = self.0.state::<App>();
+        match &app.engine {
+            Some(e) => mcp::status_of(e),
+            None => mcp::Status { error: app.problem.lock().unwrap().clone(), ..Default::default() },
+        }
+    }
 }
 
 #[tauri::command]
@@ -164,11 +193,19 @@ fn main() {
         }
     }
     let first = std::env::var("MUSIC_EDITOR_SONG").ok().filter(|s| !s.is_empty()).or_else(last_song);
+    let chat = acp_chat::Chat::new(settings.clone());
     let app_state = App { settings, engine, problem: Mutex::new(problem) };
     tauri::Builder::default()
         .manage(app_state)
-        .invoke_handler(tauri::generate_handler![songs, open_song, song, state, live, entry, toggle, seek, set_loop])
+        .manage(chat)
+        .invoke_handler(tauri::generate_handler![
+            songs, open_song, song, state, live, entry, toggle, seek, set_loop,
+            acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
+            acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
+            acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close
+        ])
         .setup(move |app| {
+            acp_chat::Chat::set_app(app.handle().clone());
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")
                 .inner_size(1600.0, 900.0)
@@ -198,6 +235,24 @@ fn main() {
                 let _ = win.set_size(tauri::PhysicalSize::new(w, h));
             }
             let st = app.state::<App>();
+            // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
+            // inbox from the managed McpServer.
+            if let Some(s) = st.settings.clone() {
+                let host = std::sync::Arc::new(McpHost(app.handle().clone()));
+                match mcp::McpServer::start(mcp::McpConfig::new(s, editor_core::settings::settings_file(), host)) {
+                    Ok(srv) => {
+                        eprintln!("MCP server: {}", srv.url());
+                        acp_mcp::wire(&srv);
+                        app.manage(srv);
+                    }
+                    Err(e) => {
+                        let mut p = st.problem.lock().unwrap();
+                        if p.is_empty() {
+                            *p = e;
+                        }
+                    }
+                }
+            }
             let name = first.clone().or_else(|| songs(st.clone()).into_iter().next());
             if let Some(n) = name {
                 if let Err(e) = open_song(st.clone(), n) {

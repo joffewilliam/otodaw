@@ -480,6 +480,16 @@ def test_log_who_column():
         assert "who" in str(ex)
     else:
         raise AssertionError("a who with a space must fail")
+    u(e.other("agent:codex"), "track set kick vol=-4")           # the editor's MCP server runs agents as agent:<name>
+    last = (e.dir / "reports" / "t" / "commands.log").read_text(encoding="utf-8").splitlines()[-1].split("\t")
+    assert last[1:] == ["agent:codex", "ok", "track set kick vol=-4"], last
+    for bad in ("agent:", ":codex", "agent:co:dex"):
+        try:
+            C.Session(e.path, who=bad)
+        except C.SongError:
+            pass
+        else:
+            raise AssertionError(f"who '{bad}' must fail")
     import os
     old = {k: os.environ.pop(k) for k in list(os.environ) if k in ("DAW_WHO", "CLAUDECODE") or k.startswith("CODEX_")}
     try:
@@ -861,6 +871,17 @@ def test_settings_and_song_folders():
     assert st.tools == (d / "tools").resolve() and st.song_folders == [(d / "songsA").resolve(), (d / "songsB").resolve()]
     assert st.sample_folders == [Path("E:/s")] and st.plugin_folders == [] and st.file == f
     assert st.reports == S.CODE / "reports" / "daw"
+    assert st.mcp_port == 7391 and "# mcp_port = 7391" in st.dumps()
+    f.write_text('mcp_port = 7400\n', encoding="utf-8")
+    assert S.load(f).mcp_port == 7400 and "\nmcp_port = 7400" in S.load(f).dumps()
+    for bad in ("0", "70000", '"7391"', "true"):
+        f.write_text(f"mcp_port = {bad}\n", encoding="utf-8")
+        try:
+            S.load(f)
+        except S.SettingsError as ex:
+            assert "mcp_port" in str(ex)
+        else:
+            raise AssertionError(f"mcp_port = {bad} must fail")
     f.write_text('tools = "x"\nsongs = "y"\n', encoding="utf-8")
     try:
         S.load(f)

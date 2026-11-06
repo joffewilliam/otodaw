@@ -50,6 +50,7 @@ REPORTS = _paths.SETTINGS.reports
 GENRES = REPO / "docs" / "music_research" / "genres"
 HISTORY_KEEP = 500
 USER = "user"                  # who the editor's commands run as
+WHO_RE = re.compile(r"[A-Za-z0-9_\-]+(?::[A-Za-z0-9_\-]+)?")   # claude, or agent:claude (the editor's MCP server)
 DRUM_WORDS = ("kick", "clap", "snare", "hat", "perc", "drum", "cymbal", "crash", "ride", "shaker", "tom",
               "fx", "noise", "riser", "impact", "sweep", "zap", "fill")
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -308,8 +309,9 @@ class Session:
         self.path = Path(path)
         self.name = song_name_of(self.path)
         self.who = who or default_who()
-        if not NAME_RE.fullmatch(self.who):
-            raise SongError(f"who '{self.who}': use letters, digits, '_' and '-' only")
+        if not WHO_RE.fullmatch(self.who):
+            raise SongError(f"who '{self.who}': use letters, digits, '_' and '-', and one ':' "
+                            "after a kind (agent:claude)")
         self.dry = dry
         if _song is not None or dry:
             self.song, self._text = _song, (_song.dumps() if _song is not None else None)

@@ -14,11 +14,26 @@
     <select id="songs"></select>
     <button id="whole">Whole song</button>
     <span class="grow"></span>
+    <span id="agentstate"></span>
     <span id="status"></span>
   </div>
   <canvas id="tl"></canvas>
   <div id="bottom">
     <div class="panel"><div class="ptitle">Changes</div><div id="log"></div></div>
+    <div class="panel" id="chat">
+      <div class="ptitle chathead">
+        <select id="chatagent"><option value="claude">Claude</option><option value="codex">Codex</option></select>
+        <span id="chatstatus"></span>
+        <button id="chatsignin" hidden>Sign in</button>
+        <button id="chatrestart" hidden>Restart</button>
+        <span class="grow"></span>
+        <button id="chatstop" hidden>Stop</button>
+        <button id="chatnew">New chat</button>
+      </div>
+      <div id="thread"></div>
+      <div id="term" hidden><div id="termbox"></div><div class="termbar"><button id="termclose">Close</button></div></div>
+      <textarea id="chatbox" rows="2"></textarea>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

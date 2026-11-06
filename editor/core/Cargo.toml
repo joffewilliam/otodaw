@@ -15,6 +15,17 @@ serde_json = "1"
 toml = "0.8"
 crossbeam-channel = "0.5"
 notify = { version = "8", default-features = false }
+# the MCP server (src/mcp)
+rmcp = { version = "3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+http = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "process", "io-util", "time", "macros", "sync"] }
+tokio-util = "0.7"
+getrandom = "0.3"
+
+[dev-dependencies]
+rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
+reqwest = { version = "0.13", default-features = false }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation"] }

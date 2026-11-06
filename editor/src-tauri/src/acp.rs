@@ -1,0 +1,964 @@
+//! The agent connection: finds an ACP adapter, starts it as a hidden process, and speaks ACP
+//! (Agent Client Protocol) to it through the official `agent-client-protocol` crate.
+//!
+//! One `Conn` is one running adapter. The chat (`acp_chat.rs`) sends it commands (new session,
+//! prompt, cancel, permission answers) and gets back `Event`s it draws as the thread.
+
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::{
+    CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+    SessionNotification, SetSessionModeRequest, TextContent,
+};
+use agent_client_protocol::{ByteStreams, Client};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, oneshot};
+
+// ------------------------------------------------------------------ which agent, and where
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Claude,
+    Codex,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Claude => "Claude",
+            Kind::Codex => "Codex",
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Claude => "claude",
+            Kind::Codex => "codex",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Kind> {
+        match s {
+            "claude" => Some(Kind::Claude),
+            "codex" => Some(Kind::Codex),
+            _ => None,
+        }
+    }
+    /// The npm package of the adapter, and the folder under `<tools>\agents` it is installed in.
+    pub fn package(self) -> &'static str {
+        match self {
+            Kind::Claude => "@agentclientprotocol/claude-agent-acp",
+            Kind::Codex => "@agentclientprotocol/codex-acp",
+        }
+    }
+    fn env_override(self) -> &'static str {
+        match self {
+            Kind::Claude => "MUSIC_EDITOR_CLAUDE_ACP",
+            Kind::Codex => "MUSIC_EDITOR_CODEX_ACP",
+        }
+    }
+}
+
+/// How to start one adapter: the program, its arguments and the extra environment, plus the
+/// vendor's own CLI (the user's installed `claude` or `codex`) the adapter drives.
+#[derive(Clone, Debug)]
+pub struct Launch {
+    pub kind: Kind,
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub cli: PathBuf,
+}
+
+/// What is missing when an agent can't start. The text is the short line the chat shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Missing {
+    Cli,
+    Node,
+    Adapter,
+}
+
+impl Missing {
+    pub fn line(&self, k: Kind) -> String {
+        match self {
+            Missing::Cli => format!("{} is not installed.", k.name()),
+            Missing::Node => "Node.js is not installed.".into(),
+            Missing::Adapter => format!("The {} adapter is not installed.", k.name()),
+        }
+    }
+}
+
+/// Find `name` (plus Windows extensions) in PATH.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let exts: Vec<String> = if cfg!(windows) {
+        vec![".exe".into(), ".cmd".into(), ".bat".into(), String::new()]
+    } else {
+        vec![String::new()]
+    };
+    for dir in std::env::split_paths(&path) {
+        for e in &exts {
+            let p = dir.join(format!("{name}{e}"));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// The user's own installed vendor CLI. An npm `.cmd` shim is followed to the real program, since
+/// the adapters start the CLI directly. Never the copy bundled with an adapter.
+pub fn find_cli(kind: Kind) -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    match kind {
+        Kind::Claude => {
+            if let Some(p) = on_path("claude") {
+                if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
+                    let real = p.with_file_name("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+                    if real.is_file() {
+                        return Some(real);
+                    }
+                } else {
+                    return Some(p);
+                }
+            }
+            // the native installer puts it here, sometimes without adding PATH for this process
+            home.map(|h| h.join(".local/bin/claude.exe")).filter(|p| p.is_file())
+        }
+        Kind::Codex => on_path("codex")
+            .or_else(|| local.map(|l| l.join("Programs/OpenAI/Codex/bin/codex.exe")).filter(|p| p.is_file())),
+    }
+}
+
+/// The adapter's entry script installed with npm under `<agents>\<kind>\node_modules`.
+fn adapter_script(kind: Kind, agents: &Path) -> PathBuf {
+    agents.join(kind.id()).join("node_modules").join(kind.package()).join("dist/index.js")
+}
+
+/// Where an adapter is and how to start it. Order: the `MUSIC_EDITOR_<KIND>_ACP` override (a
+/// script or a program), then the app's agents folder (`<tools>\agents\<kind>`), then the
+/// adapter's own command on PATH (a global npm install).
+pub fn find(kind: Kind, agents: &Path) -> Result<Launch, Missing> {
+    let cli = find_cli(kind).ok_or(Missing::Cli)?;
+    let node = on_path("node");
+    let script = std::env::var(kind.env_override())
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(adapter_script(kind, agents)).filter(|p| p.is_file()));
+    let (program, args) = match script {
+        Some(s) if s.extension().is_some_and(|e| e == "js") => (node.ok_or(Missing::Node)?, vec![s.display().to_string()]),
+        Some(s) => (s, vec![]),
+        None => {
+            let bin = match kind {
+                Kind::Claude => "claude-agent-acp",
+                Kind::Codex => "codex-acp",
+            };
+            match on_path(bin) {
+                Some(p) => (p, vec![]),
+                None => return Err(Missing::Adapter),
+            }
+        }
+    };
+    let env = match kind {
+        // claude-agent-acp: CLAUDE_CODE_EXECUTABLE picks the CLI it runs (dist/claude-cli.js)
+        Kind::Claude => vec![("CLAUDE_CODE_EXECUTABLE".into(), cli.display().to_string())],
+        // codex-acp: CODEX_PATH picks the CLI it runs as `codex app-server`
+        Kind::Codex => vec![("CODEX_PATH".into(), cli.display().to_string())],
+    };
+    Ok(Launch { kind, program, args, env, cli })
+}
+
+// ------------------------------------------------------------------ hidden processes
+
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A Windows job that kills every process in it when dropped: the adapter, and the vendor CLI the
+/// adapter starts. Elsewhere it does nothing.
+pub struct Job(#[cfg(windows)] isize);
+
+impl Job {
+    #[cfg(windows)]
+    pub fn new() -> Job {
+        use windows_sys::Win32::System::JobObjects::*;
+        unsafe {
+            let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if !h.is_null() {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                SetInformationJobObject(
+                    h,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+            }
+            Job(h as isize)
+        }
+    }
+    #[cfg(not(windows))]
+    pub fn new() -> Job {
+        Job()
+    }
+    /// Put the process `pid` in the job.
+    #[cfg(windows)]
+    pub fn add(&self, pid: u32) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+        if self.0 == 0 {
+            return;
+        }
+        unsafe {
+            let p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if !p.is_null() {
+                AssignProcessToJobObject(self.0 as _, p);
+                CloseHandle(p);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    pub fn add(&self, _pid: u32) {}
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if self.0 != 0 {
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0 as _) };
+        }
+    }
+}
+
+/// A short command with no window (the status checks), with a time limit.
+pub fn run_quiet(program: &Path, args: &[&str], env: &[(String, String)], secs: u64) -> Result<(i32, String), String> {
+    use std::io::Read;
+    let mut c = std::process::Command::new(program);
+    c.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = c.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
+    let mut out = child.stdout.take().unwrap();
+    let mut err = child.stderr.take().unwrap();
+    let t_out = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err.read_to_string(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    let code = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            break st.code().unwrap_or(-1);
+        }
+        if start.elapsed().as_secs() >= secs {
+            let _ = child.kill();
+            return Err(format!("{} did not answer in {secs} s", program.display()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    };
+    let mut text = t_out.join().unwrap_or_default();
+    let e = t_err.join().unwrap_or_default();
+    if !e.trim().is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&e);
+    }
+    Ok((code, text))
+}
+
+/// Signed in or not, by the vendor's own status command: `claude auth status` (JSON, exit 0 when
+/// signed in) or `codex login status` (exit 0 when signed in). Reads nothing else.
+pub fn signed_in(l: &Launch) -> Result<bool, String> {
+    let args: &[&str] = match l.kind {
+        Kind::Claude => &["auth", "status"],
+        Kind::Codex => &["login", "status"],
+    };
+    let (code, text) = run_quiet(&l.cli, args, &[], 20)?;
+    Ok(match l.kind {
+        Kind::Claude => {
+            code == 0 && serde_json::from_str::<Value>(&text).ok().and_then(|v| v["loggedIn"].as_bool()).unwrap_or(code == 0)
+        }
+        Kind::Codex => code == 0,
+    })
+}
+
+/// The command the sign-in terminal runs. ACP terminal auth methods run the adapter's own
+/// command with the method's arguments and environment (Claude: `--cli auth login --claudeai`,
+/// which is `claude auth login --claudeai`). Codex's adapter has no terminal method, so its own
+/// CLI's `codex login` runs instead.
+pub fn login_command(l: &Launch, methods: &[Value]) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+    let terminal: Vec<&Value> = methods.iter().filter(|m| m["type"] == "terminal").collect();
+    // prefer the subscription method; the Console (API key) one comes second
+    let pick = terminal.iter().find(|m| m["id"] == "claude-ai-login").or(terminal.first());
+    if let Some(m) = pick {
+        let mut args = l.args.clone();
+        args.extend(m["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)));
+        let mut env = l.env.clone();
+        if let Some(o) = m["env"].as_object() {
+            env.extend(o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))));
+        }
+        return (l.program.clone(), args, env);
+    }
+    (l.cli.clone(), vec!["login".into()], vec![])
+}
+
+// ------------------------------------------------------------------ events
+
+/// What the chat gets from a connection.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    /// Agent text, a piece at a time.
+    Text { session: String, text: String },
+    /// A tool call started or changed. `line` is what the thread shows for it.
+    Tool { session: String, id: String, line: String, status: String },
+    /// The agent asks to go ahead. Answer with `Cmd::Permission`.
+    Permission { session: String, id: u64, title: String, options: Vec<PermOption> },
+    /// The agent process ended; `text` is the end of what it wrote to stderr.
+    Exited { text: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PermOption {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Sessions run in the agent's `default` permission mode (asks before edits and commands).
+/// Claude's adapter starts new sessions in `auto` and loaded ones in the transcript's mode, and
+/// takes no mode at creation, so a session whose mode list offers `default` but is in another mode
+/// gets a `session/set_mode`. Codex has no `default` mode; its sessions keep Codex's own default.
+pub fn to_default_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
+    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "default");
+    if !offered || modes["currentModeId"] == "default" {
+        return None;
+    }
+    serde_json::from_value(json!({ "sessionId": session, "modeId": "default" })).ok()
+}
+
+/// The thread line for a tool call: `14 commands` for the editor's `run` tool, else its title.
+pub fn tool_line(update: &Value) -> Option<String> {
+    let names = [&update["name"], &update["_meta"]["claudeCode"]["toolName"], &update["title"]];
+    let is_run = names.iter().filter_map(|v| v.as_str()).any(|n| {
+        let n = n.to_ascii_lowercase();
+        (n.contains("music-editor") || n.contains("music_editor")) && (n.ends_with("run") || n.contains("run "))
+    });
+    if is_run {
+        let raw = &update["rawInput"];
+        let text = ["commands", "batch", "text", "input"]
+            .iter()
+            .find_map(|k| raw[k].as_str())
+            .or_else(|| raw.as_object().and_then(|o| o.values().find_map(|v| v.as_str())))
+            .or_else(|| raw.as_str());
+        if let Some(t) = text {
+            let n = t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count();
+            return Some(if n == 1 { "1 command".into() } else { format!("{n} commands") });
+        }
+        // the input still streams; an update with no input at all keeps the line it has
+        return if raw.is_null() { None } else { Some("Commands".into()) };
+    }
+    let title = update["title"].as_str().filter(|t| !t.is_empty())?;
+    let title = title.lines().next().unwrap_or(title);
+    // Claude names MCP tools mcp__<server>__<tool>, Codex mcp.<server>.<tool>
+    let mcp = title
+        .strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .or_else(|| title.strip_prefix("mcp.").and_then(|r| r.rsplit_once('.')));
+    if let Some((server, tool)) = mcp {
+        let mut t = tool.replace('_', " ");
+        if let Some(c) = t.get(..1) {
+            t.replace_range(..1, &c.to_uppercase());
+        }
+        return Some(if server == "music-editor" { t } else { format!("{t} ({server})") });
+    }
+    Some(title.to_string())
+}
+
+/// One `session/update` notification, as wire JSON, into chat events.
+pub fn parse_update(n: &Value) -> Vec<Event> {
+    let session = n["sessionId"].as_str().unwrap_or_default().to_string();
+    let u = &n["update"];
+    match u["sessionUpdate"].as_str().unwrap_or_default() {
+        "agent_message_chunk" => {
+            let c = &u["content"];
+            match c["type"].as_str() {
+                Some("text") => vec![Event::Text { session, text: c["text"].as_str().unwrap_or_default().to_string() }],
+                _ => vec![],
+            }
+        }
+        kind @ ("tool_call" | "tool_call_update") => {
+            let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
+            let status = u["status"].as_str().unwrap_or(if kind == "tool_call" { "pending" } else { "" }).to_string();
+            match tool_line(u) {
+                Some(line) => vec![Event::Tool { session, id, line, status }],
+                // an update with only a new status
+                None if !status.is_empty() => vec![Event::Tool { session, id, line: String::new(), status }],
+                None => vec![],
+            }
+        }
+        _ => vec![],
+    }
+}
+
+/// A `session/request_permission` request, as wire JSON, into its title and options.
+pub fn parse_permission(r: &Value) -> (String, String, Vec<PermOption>) {
+    let session = r["sessionId"].as_str().unwrap_or_default().to_string();
+    let title = r["toolCall"]["title"].as_str().unwrap_or("Allow?").to_string();
+    let options = r["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|o| PermOption {
+            id: o["optionId"].as_str().unwrap_or_default().into(),
+            name: o["name"].as_str().unwrap_or_default().into(),
+            kind: o["kind"].as_str().unwrap_or_default().into(),
+        })
+        .collect();
+    (session, title, options)
+}
+
+// ------------------------------------------------------------------ the connection
+
+/// What the adapter said about itself in `initialize`.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Info {
+    pub name: String,
+    pub version: String,
+    pub auth_methods: Vec<Value>,
+    pub mcp_http: bool,
+    pub load_session: bool,
+}
+
+pub enum Cmd {
+    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<String, String>> },
+    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<(), String>> },
+    /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
+    Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
+    Cancel { session: String },
+    Permission { id: u64, option: Option<String> },
+}
+
+type Answer = Box<dyn FnOnce(RequestPermissionOutcome) + Send>;
+
+pub struct Conn {
+    tx: mpsc::UnboundedSender<Cmd>,
+    pub info: Info,
+    pub launch: Launch,
+    stderr: Arc<Mutex<VecDeque<String>>>,
+    _job: Job,
+}
+
+/// A session request with the agent-specific `_meta`, when there is one.
+fn with_meta(mut req: Value, meta: Value) -> Value {
+    if !meta.is_null() {
+        req["_meta"] = meta;
+    }
+    req
+}
+
+/// The vendor's own words for a failed request: the error message, plus its data when that adds
+/// text (the adapters put the CLI's message there).
+fn error_text(e: &agent_client_protocol::Error) -> String {
+    let v = serde_json::to_value(e).unwrap_or(Value::Null);
+    let msg = v["message"].as_str().map(String::from).unwrap_or_else(|| e.to_string());
+    let data = match &v["data"] {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        d => d.get("message").and_then(|m| m.as_str()).map(String::from).unwrap_or_else(|| d.to_string()),
+    };
+    if data.is_empty() || msg.contains(&data) {
+        msg
+    } else {
+        format!("{msg}: {data}")
+    }
+}
+
+impl Conn {
+    /// Start the adapter hidden, with `cwd` as its folder, and run `initialize`.
+    pub fn start(launch: Launch, cwd: &Path, sink: Sink) -> Result<Conn, String> {
+        let job = Job::new();
+        let stderr = Arc::new(Mutex::new(VecDeque::new()));
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<Info, String>>();
+        let mut cmd = tokio::process::Command::new(&launch.program);
+        cmd.args(&launch.args)
+            .current_dir(cwd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        for (k, v) in &launch.env {
+            cmd.env(k, v);
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let err_tail = stderr.clone();
+        let program = launch.program.display().to_string();
+        // the connection runs on its own thread and runtime, so a slow agent never holds the UI
+        let job_pid = Arc::new(Mutex::new(None::<u32>));
+        let job_pid2 = job_pid.clone();
+        std::thread::Builder::new()
+            .name(format!("acp-{}", launch.kind.id()))
+            .spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    Ok(r) => r,
+                    Err(e) => return drop(ready_tx.send(Err(e.to_string()))),
+                };
+                rt.block_on(async move {
+                    let mut child = match cmd.spawn() {
+                        Ok(c) => c,
+                        Err(e) => return drop(ready_tx.send(Err(format!("{program}: {e}")))),
+                    };
+                    *job_pid2.lock().unwrap() = child.id();
+                    let stdin = child.stdin.take().unwrap();
+                    let stdout = child.stdout.take().unwrap();
+                    let errs = child.stderr.take().unwrap();
+                    let tail = err_tail.clone();
+                    tokio::spawn(async move {
+                        use tokio::io::AsyncBufReadExt;
+                        let mut lines = tokio::io::BufReader::new(errs).lines();
+                        while let Ok(Some(l)) = lines.next_line().await {
+                            let mut t = tail.lock().unwrap();
+                            t.push_back(l);
+                            while t.len() > 40 {
+                                t.pop_front();
+                            }
+                        }
+                    });
+                    let r = run(stdin, stdout, rx, sink.clone(), ready_tx).await;
+                    let _ = child.kill().await;
+                    let mut text = err_tail.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
+                    if let Err(e) = r {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&e);
+                    }
+                    sink(Event::Exited { text });
+                });
+            })
+            .map_err(|e| e.to_string())?;
+        // the job must hold the adapter before it starts the vendor CLI
+        let t0 = std::time::Instant::now();
+        while job_pid.lock().unwrap().is_none() && t0.elapsed().as_secs() < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        if let Some(pid) = *job_pid.lock().unwrap() {
+            job.add(pid);
+        }
+        let info = match ready_rx.recv_timeout(std::time::Duration::from_secs(60)) {
+            Ok(r) => r?,
+            Err(_) => {
+                let tail = stderr.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
+                return Err(if tail.is_empty() { format!("{} did not start.", launch.kind.name()) } else { tail });
+            }
+        };
+        Ok(Conn { tx, info, launch, stderr, _job: job })
+    }
+
+    pub fn send(&self, c: Cmd) -> bool {
+        self.tx.send(c).is_ok()
+    }
+
+    pub fn stderr_tail(&self) -> String {
+        self.stderr.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n")
+    }
+
+    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<String, String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, reply });
+        rx.await.map_err(|_| self.gone())?
+    }
+
+    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, reply });
+        rx.await.map_err(|_| self.gone())?
+    }
+
+    /// Start a turn; the receiver gets the stop reason when it ends.
+    pub fn prompt(&self, session: &str, blocks: Vec<String>) -> oneshot::Receiver<Result<String, String>> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Cmd::Prompt { session: session.into(), blocks, reply });
+        rx
+    }
+
+    fn gone(&self) -> String {
+        let t = self.stderr_tail();
+        if t.is_empty() {
+            format!("{} stopped.", self.launch.kind.name())
+        } else {
+            t
+        }
+    }
+}
+
+async fn run(
+    stdin: tokio::process::ChildStdin,
+    stdout: tokio::process::ChildStdout,
+    mut rx: mpsc::UnboundedReceiver<Cmd>,
+    sink: Sink,
+    ready: std::sync::mpsc::Sender<Result<Info, String>>,
+) -> Result<(), String> {
+    use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+    let transport = ByteStreams::new(stdin.compat_write(), stdout.compat());
+    // sessions whose updates are history being replayed by session/load: not drawn again
+    let muted: Arc<Mutex<HashSet<String>>> = Arc::default();
+    let answers: Arc<Mutex<HashMap<u64, Answer>>> = Arc::default();
+    let next = Arc::new(Mutex::new(0u64));
+    let (s1, m1) = (sink.clone(), muted.clone());
+    let (s2, a2, n2) = (sink.clone(), answers.clone(), next.clone());
+    let answers_main = answers.clone();
+    let muted_main = muted.clone();
+    let ready2 = ready.clone();
+    let r = Client
+        .v1()
+        .name("music-editor")
+        .on_receive_notification(
+            async move |n: SessionNotification, _cx| {
+                let v = serde_json::to_value(&n).unwrap_or(Value::Null);
+                if !m1.lock().unwrap().contains(v["sessionId"].as_str().unwrap_or_default()) {
+                    for e in parse_update(&v) {
+                        s1(e);
+                    }
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |req: RequestPermissionRequest, responder, _cx| {
+                let v = serde_json::to_value(&req).unwrap_or(Value::Null);
+                let (session, title, options) = parse_permission(&v);
+                let id = {
+                    let mut n = n2.lock().unwrap();
+                    *n += 1;
+                    *n
+                };
+                a2.lock().unwrap().insert(
+                    id,
+                    Box::new(move |outcome| {
+                        let _ = responder.respond(RequestPermissionResponse::new(outcome));
+                    }),
+                );
+                s2(Event::Permission { session, id, title, options });
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(transport, async move |cx| {
+            let init: InitializeRequest = serde_json::from_value(json!({
+                "protocolVersion": 1,
+                "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "auth": { "terminal": true } },
+                "clientInfo": { "name": "music-editor", "title": "Music editor", "version": env!("CARGO_PKG_VERSION") }
+            }))
+            .map_err(agent_client_protocol::Error::into_internal_error)?;
+            let _ = ProtocolVersion::V1;
+            let resp = match cx.send_request(init).block_task().await {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = ready2.send(Err(error_text(&e)));
+                    return Ok(());
+                }
+            };
+            let v = serde_json::to_value(&resp).unwrap_or(Value::Null);
+            let caps = &v["agentCapabilities"];
+            let info = Info {
+                name: v["agentInfo"]["title"].as_str().or(v["agentInfo"]["name"].as_str()).unwrap_or_default().into(),
+                version: v["agentInfo"]["version"].as_str().unwrap_or_default().into(),
+                auth_methods: v["authMethods"].as_array().cloned().unwrap_or_default(),
+                mcp_http: caps["mcpCapabilities"]["http"].as_bool().unwrap_or(false),
+                load_session: caps["loadSession"].as_bool().unwrap_or(false),
+            };
+            let _ = ready2.send(Ok(info));
+            while let Some(c) = rx.recv().await {
+                match c {
+                    Cmd::NewSession { cwd, mcp, meta, reply } => {
+                        let req: Result<NewSessionRequest, _> =
+                            serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
+                        let cx2 = cx.clone();
+                        cx.spawn(async move {
+                            let r = match req {
+                                Ok(req) => match cx2.send_request(req).block_task().await {
+                                    Ok(r) => {
+                                        let id = r.session_id.to_string();
+                                        let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
+                                        match to_default_mode(&id, &modes) {
+                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| id).map_err(|e| error_text(&e)),
+                                            None => Ok(id),
+                                        }
+                                    }
+                                    Err(e) => Err(error_text(&e)),
+                                },
+                                Err(e) => Err(e.to_string()),
+                            };
+                            let _ = reply.send(r);
+                            Ok(())
+                        })?;
+                    }
+                    Cmd::LoadSession { id, cwd, mcp, meta, reply } => {
+                        let req: Result<LoadSessionRequest, _> =
+                            serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
+                        muted_main.lock().unwrap().insert(id.clone());
+                        let (cx2, muted) = (cx.clone(), muted_main.clone());
+                        cx.spawn(async move {
+                            let r = match req {
+                                Ok(req) => match cx2.send_request(req).block_task().await {
+                                    Ok(r) => {
+                                        let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
+                                        match to_default_mode(&id, &modes) {
+                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
+                                            None => Ok(()),
+                                        }
+                                    }
+                                    Err(e) => Err(error_text(&e)),
+                                },
+                                Err(e) => Err(e.to_string()),
+                            };
+                            muted.lock().unwrap().remove(&id);
+                            let _ = reply.send(r);
+                            Ok(())
+                        })?;
+                    }
+                    Cmd::Prompt { session, blocks, reply } => {
+                        let req = PromptRequest::new(
+                            session,
+                            blocks.into_iter().map(|t| ContentBlock::Text(TextContent::new(t))).collect(),
+                        );
+                        let cx2 = cx.clone();
+                        cx.spawn(async move {
+                            let r = cx2.send_request(req).block_task().await;
+                            let r = r
+                                .map(|p| serde_json::to_value(p.stop_reason).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
+                                .map_err(|e| error_text(&e));
+                            let _ = reply.send(r);
+                            Ok(())
+                        })?;
+                    }
+                    Cmd::Cancel { session } => {
+                        // ACP: a cancelled turn's open permission requests are answered "cancelled"
+                        let open: Vec<Answer> = answers_main.lock().unwrap().drain().map(|(_, a)| a).collect();
+                        for a in open {
+                            a(RequestPermissionOutcome::Cancelled);
+                        }
+                        cx.send_notification(CancelNotification::new(session))?;
+                    }
+                    Cmd::Permission { id, option } => {
+                        if let Some(a) = answers_main.lock().unwrap().remove(&id) {
+                            a(match option {
+                                Some(o) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(o)),
+                                None => RequestPermissionOutcome::Cancelled,
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+        .await;
+    let _ = ready.send(Err("The agent closed the connection.".into()));
+    r.map_err(|e| error_text(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_chunks() {
+        let n = json!({"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Hi"}}});
+        assert_eq!(parse_update(&n), vec![Event::Text { session: "s1".into(), text: "Hi".into() }]);
+        let thought = json!({"sessionId": "s1", "update": {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "x"}}});
+        assert!(parse_update(&thought).is_empty());
+        let img = json!({"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "image", "data": ""}}});
+        assert!(parse_update(&img).is_empty());
+    }
+
+    #[test]
+    fn run_tool_counts_commands() {
+        let claude = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "name": "mcp__music-editor__run",
+            "title": "run", "status": "pending",
+            "rawInput": {"commands": "track add kick\n\n# comment\nclip add kick 1-4\nmix kick volume=-3\n"}});
+        assert_eq!(tool_line(&claude).as_deref(), Some("3 commands"));
+        let one = json!({"title": "music-editor/run", "rawInput": {"commands": "song bpm=140"}});
+        assert_eq!(tool_line(&one).as_deref(), Some("1 command"));
+        let streaming = json!({"name": "mcp__music-editor__run", "title": "run", "rawInput": {}});
+        assert_eq!(tool_line(&streaming).as_deref(), Some("Commands"));
+        // a later status update with no input keeps the counted line
+        let status = json!({"_meta": {"claudeCode": {"toolName": "mcp__music-editor__run"}}, "title": "mcp__music-editor__run", "status": "completed"});
+        assert_eq!(tool_line(&status), None);
+        let refined = json!({"_meta": {"claudeCode": {"toolName": "mcp__music-editor__run"}}, "rawInput": {"commands": "show tracks"}});
+        assert_eq!(tool_line(&refined).as_deref(), Some("1 command"));
+        let read = json!({"title": "Read docs/daw_commands.md\nmore", "rawInput": {"file_path": "x"}});
+        assert_eq!(tool_line(&read).as_deref(), Some("Read docs/daw_commands.md"));
+        assert_eq!(tool_line(&json!({"title": "mcp__music-editor__changes"})).as_deref(), Some("Changes"));
+        assert_eq!(tool_line(&json!({"title": "mcp__blender__get_scene"})).as_deref(), Some("Get scene (blender)"));
+        assert_eq!(tool_line(&json!({"title": "mcp.music-editor.picks"})).as_deref(), Some("Picks"));
+    }
+
+    #[test]
+    fn sessions_move_to_default_mode() {
+        let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "acceptEdits"}]});
+        let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "modeId": "default"}));
+        let already = json!({"currentModeId": "default", "availableModes": [{"id": "default"}]});
+        assert!(to_default_mode("s1", &already).is_none());
+        let codex = json!({"currentModeId": "agent", "availableModes": [{"id": "read-only"}, {"id": "workspace-write"}, {"id": "agent"}]});
+        assert!(to_default_mode("s1", &codex).is_none());
+        assert!(to_default_mode("s1", &Value::Null).is_none());
+    }
+
+    #[test]
+    fn tool_updates() {
+        let start = json!({"sessionId": "s", "update": {"sessionUpdate": "tool_call", "toolCallId": "t", "title": "List files"}});
+        assert_eq!(
+            parse_update(&start),
+            vec![Event::Tool { session: "s".into(), id: "t".into(), line: "List files".into(), status: "pending".into() }]
+        );
+        let done = json!({"sessionId": "s", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "t", "status": "completed"}});
+        assert_eq!(
+            parse_update(&done),
+            vec![Event::Tool { session: "s".into(), id: "t".into(), line: String::new(), status: "completed".into() }]
+        );
+    }
+
+    #[test]
+    fn permission_request() {
+        let r = json!({"sessionId": "s", "toolCall": {"toolCallId": "t", "title": "Write song.toml"},
+            "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}]});
+        let (s, title, opts) = parse_permission(&r);
+        assert_eq!((s.as_str(), title.as_str(), opts.len()), ("s", "Write song.toml", 2));
+        assert_eq!(opts[1], PermOption { id: "no".into(), name: "Reject".into(), kind: "reject_once".into() });
+    }
+
+    #[test]
+    fn login_from_terminal_method() {
+        let l = Launch {
+            kind: Kind::Claude,
+            program: "node".into(),
+            args: vec!["adapter.js".into()],
+            env: vec![("CLAUDE_CODE_EXECUTABLE".into(), "claude.exe".into())],
+            cli: "claude.exe".into(),
+        };
+        let methods = vec![
+            json!({"id": "console-login", "type": "terminal", "args": ["--cli", "auth", "login", "--console"]}),
+            json!({"id": "claude-ai-login", "type": "terminal", "args": ["--cli", "auth", "login", "--claudeai"], "env": {"X": "1"}}),
+        ];
+        let (p, a, e) = login_command(&l, &methods);
+        assert_eq!(p, PathBuf::from("node"));
+        assert_eq!(a, ["adapter.js", "--cli", "auth", "login", "--claudeai"]);
+        assert!(e.contains(&("X".into(), "1".into())));
+        // no terminal method (Codex): the vendor CLI's own login
+        let c = Launch { kind: Kind::Codex, cli: "codex.exe".into(), ..l };
+        let (p, a, _) = login_command(&c, &[json!({"id": "chat-gpt", "name": "ChatGPT"})]);
+        assert_eq!((p, a), (PathBuf::from("codex.exe"), vec!["login".to_string()]));
+    }
+
+    // ---------------------------------------------------------------- real adapters
+    // These start the adapters installed in <tools>\agents (docs/app_shell.md part 5). They need
+    // the adapter and the vendor CLI installed, and send no prompt.
+
+    fn agents() -> PathBuf {
+        editor_core::settings::Settings::load().expect("settings").tools.join("agents")
+    }
+
+    fn collect() -> (Sink, Arc<Mutex<Vec<Event>>>) {
+        let got: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let g = got.clone();
+        (Arc::new(move |e| g.lock().unwrap().push(e)), got)
+    }
+
+    fn start(kind: Kind) -> Conn {
+        let l = find(kind, &agents()).unwrap_or_else(|m| panic!("{}", m.line(kind)));
+        let (sink, _) = collect();
+        Conn::start(l, &std::env::temp_dir(), sink).expect("adapter starts")
+    }
+
+    #[test]
+    fn finds_the_users_own_cli() {
+        for k in [Kind::Claude, Kind::Codex] {
+            let l = find(k, &agents()).unwrap_or_else(|m| panic!("{}", m.line(k)));
+            let name = l.cli.file_name().unwrap().to_string_lossy().to_lowercase();
+            assert!(name.ends_with(".exe"), "{}", l.cli.display());
+            // never a copy inside the adapter's own node_modules
+            assert!(!l.cli.starts_with(agents()), "{}", l.cli.display());
+        }
+    }
+
+    #[test]
+    fn claude_adapter_initializes() {
+        let c = start(Kind::Claude);
+        assert_eq!(c.info.name, "Claude Agent");
+        assert!(c.info.mcp_http, "Claude adapter takes HTTP MCP servers");
+        let ids: Vec<&str> = c.info.auth_methods.iter().filter(|m| m["type"] == "terminal").filter_map(|m| m["id"].as_str()).collect();
+        assert!(ids.contains(&"claude-ai-login"), "terminal login offered: {:?}", c.info.auth_methods);
+        let (p, a, e) = login_command(&c.launch, &c.info.auth_methods);
+        assert_eq!(p, c.launch.program);
+        assert!(a.ends_with(&["--cli".into(), "auth".into(), "login".into(), "--claudeai".into()]), "{a:?}");
+        assert!(e.iter().any(|(k, _)| k == "CLAUDE_CODE_EXECUTABLE"));
+    }
+
+    #[test]
+    fn codex_adapter_initializes() {
+        let c = start(Kind::Codex);
+        assert!(c.info.name.to_lowercase().contains("codex"), "{:?}", c.info);
+        let ids: Vec<&str> = c.info.auth_methods.iter().filter_map(|m| m["id"].as_str()).collect();
+        assert!(ids.contains(&"chat-gpt"), "{:?}", c.info.auth_methods);
+    }
+
+    #[test]
+    fn status_commands_answer() {
+        // reads the sign-in state only; changes nothing
+        for k in [Kind::Claude, Kind::Codex] {
+            let l = find(k, &agents()).unwrap();
+            signed_in(&l).unwrap_or_else(|e| panic!("{e}"));
+        }
+    }
+
+    /// Needs a signed-in agent and spends a tiny prompt. Run with:
+    /// `cargo test -p music-editor -- --ignored real_turn --nocapture`
+    #[test]
+    #[ignore]
+    fn real_turn() {
+        for k in [Kind::Claude, Kind::Codex] {
+            let l = find(k, &agents()).unwrap();
+            let (sink, got) = collect();
+            let c = Conn::start(l, &std::env::temp_dir(), sink).unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let stop = rt.block_on(async {
+                let s = c.new_session(&std::env::temp_dir(), vec![], Value::Null).await.expect("session");
+                c.prompt(&s, vec!["Reply with the one word: ok".into()]).await.unwrap()
+            });
+            assert_eq!(stop.as_deref(), Ok("end_turn"), "{k:?}");
+            let text: String = got
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| if let Event::Text { text, .. } = e { Some(text.clone()) } else { None })
+                .collect();
+            eprintln!("{}: {text}", k.name());
+            assert!(text.to_lowercase().contains("ok"), "{k:?}: {text}");
+        }
+    }
+}
