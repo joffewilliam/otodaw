@@ -43,7 +43,7 @@ pub struct Shared {
     pub live_generation: AtomicU64,
     pub swaps: AtomicU64,
     pub blocks: AtomicU64,
-    /// Time of the last process call and the most since `take_max_ns`, in ns.
+    /// Time of the last block and the slowest block since the engine started, in ns.
     pub last_ns: AtomicU64,
     pub max_ns: AtomicU64,
     /// Frames of the last process call.
@@ -328,7 +328,12 @@ impl Processor {
 
     pub fn set_master_gain(&mut self, db: f32) {
         self.master_gain_db = db.clamp(-60.0, 24.0);
-        self.master_gain.set(db2a(self.master_gain_db + self.graph.as_ref().map(|g| g.master_stage.gain_db).unwrap_or(0.0)));
+        let g = db2a(self.master_gain_db + self.graph.as_ref().map(|g| g.master_stage.gain_db).unwrap_or(0.0));
+        if self.playing {
+            self.master_gain.set(g);
+        } else {
+            self.master_gain.jump(g);
+        }
     }
 
     pub fn set_metronome(&mut self, on: bool, db: f32) {
@@ -377,6 +382,8 @@ impl Processor {
         let Some(mut new) = self.pending.take() else { return };
         self.pending_at = None;
         let xf_len = (new.sample_rate * 0.005).round() as u32;
+        // with nothing sounding yet the master level is set at once, not faded from the old one
+        let first = self.graph.is_none() || !self.playing;
         if let Some(mut old) = self.graph.take() {
             if old.tempo != new.tempo {
                 self.t = old.tempo.remap_frame(self.t, &new.tempo);
@@ -448,7 +455,12 @@ impl Processor {
         }
         let gen = new.generation;
         self.master_gain.len = xf_len.max(1);
-        self.master_gain.set(db2a(self.master_gain_db + new.master_stage.gain_db));
+        let mg = db2a(self.master_gain_db + new.master_stage.gain_db);
+        if first {
+            self.master_gain.jump(mg);
+        } else {
+            self.master_gain.set(mg);
+        }
         self.graph = Some(new);
         self.shared.live_generation.store(gen, Ordering::Relaxed);
         self.shared.swaps.fetch_add(1, Ordering::Relaxed);

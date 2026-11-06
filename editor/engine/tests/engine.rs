@@ -368,3 +368,19 @@ fn bar_range_options() {
     let o = RenderOptions::bars(&t, 3, 4, 4, 1.0);
     assert_eq!((o.start, o.end, o.preroll, o.tail), (2 * 96000, 4 * 96000, 2 * 96000, 48000));
 }
+
+#[test]
+fn master_gain_set_before_play_applies_from_the_first_frame() {
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    eng.submit(dc_song(0.5, 48000, false)).unwrap();
+    eng.set_master_gain(-40.0);
+    eng.play();
+    let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});
+    let want = 0.5 * 10f32.powf(-2.0);
+    assert!(out[0].iter().all(|v| (v - want).abs() < 1e-6), "first frame {}", out[0][0]);
+    // while playing, a change fades over 5 ms
+    eng.set_master_gain(0.0);
+    let out = play(&mut eng, &mut audio, 2000, &[256], |_, _| {});
+    let j = out[0].iter().position(|v| (v - want).abs() > 1e-6).unwrap();
+    assert!(out[0][j] < 0.02 && (out[0][j + 240] - 0.5).abs() < 1e-6, "{} then {}", out[0][j], out[0][j + 240]);
+}

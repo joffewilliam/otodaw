@@ -355,6 +355,11 @@ impl Ramp {
         self.left = self.len;
         self.step = (v - self.cur) / self.len as f32;
     }
+    pub fn jump(&mut self, v: f32) {
+        self.cur = v;
+        self.target = v;
+        self.left = 0;
+    }
     #[inline]
     pub fn next(&mut self) -> f32 {
         if self.left > 0 {
