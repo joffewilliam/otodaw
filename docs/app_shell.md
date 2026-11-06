@@ -1,6 +1,8 @@
 # Music editor: app shell
 
-Status: approved 2026-11-06. Nothing here is built yet.
+Status: approved 2026-11-06. Built: the panels (part 6); projects on disk, the title bar and
+menus, the start screen and the new project dialog (parts 1 to 4, branch `feat/projects-menus`).
+Not built yet: the agent setup screen, onboarding and the settings window (parts 5, 7 and 8).
 
 This proposal covers what sits around the editor (`docs/editor.md`): the window and menu bar,
 projects on disk, the start screen, new projects, the agent and its chat, movable panels,
@@ -60,9 +62,23 @@ menus, the project name in the middle, and the minimize, maximize and close butt
 and VS Code do the same.
 
 - In Tauri 2 this is `decorations: false` plus a drag region. Windows 11 shows its snap layouts
-  when you hover the maximize button only if the app handles that itself. A plugin such as
-  `tauri-plugin-decorum` does it; check its licence before use.
-- Alt opens the menus from the keyboard (Alt+F for **File**), as in any Windows app.
+  when you hover the maximize button only if the app handles that itself.
+  `tauri-plugin-decorum` (MIT) does it, but it isn't used: it brings the window to the front.
+  Built: hovering the maximize button for 600 ms sends Win+Z (`snap_layouts` in
+  `editor/src-tauri/src/projects.rs`), only while our window is in the front. Double-click on the
+  title bar maximizes; drag moves the window.
+- Alt opens the menus from the keyboard (Alt+F for **File**), as in any Windows app. Tapping Alt
+  or F10 opens **File**; the arrow keys, Enter, Esc and each item's underlined letter work in an
+  open menu.
+- Every item's shortcut works with the menus closed. In text fields, the text keys (Ctrl+Z, Ctrl+C,
+  Ctrl+A and so on) stay with the field. Browser keys (F5, Ctrl+R reload, Ctrl+P, Ctrl+F,
+  Alt+Left) and the browser's right-click menu are blocked, except the menu in text fields.
+- Items for later build steps show greyed out: **Export audio...** and **Versions...** in **File**;
+  **Cut**, **Copy**, **Paste**, **Duplicate**, **Delete**, **Split at playhead**, **Select all**
+  and **Settings...** in **Edit**; **Loop selection** in **Play**; **Connect agent...** and
+  **Disconnect** in **Agent**; **Demo song**, **Check for updates** and **Licences** in **Help**.
+- Code: `editor/src/shell.ts` (title bar, menus, shortcuts, start screen, dialogs) and
+  `editor/src/shell.css`.
 
 ### What Save means
 
@@ -71,10 +87,10 @@ command layer and keeps an undo step (`docs/editor.md`, part 1). Nothing is ever
 title bar has no unsaved marker.
 
 **Save version** (Ctrl+S) makes a version now: a Git commit of the song's files with the message
-`Saved`. If nothing changed since the last version, it does nothing. Versions still happen on
-their own as the spec says (part 7): at the agent's `done`, at each pick, and after 2 minutes with
-no commands. In a plain folder (part 2) there are no versions: **Save version** and **Versions...**
-don't show. Undo still works.
+`Saved`. If nothing changed since the last version, it says `No changes since the last version`.
+Versions still happen on their own as the spec says (part 7): at the agent's `done`, at each pick,
+and after 2 minutes with no commands. Those automatic versions aren't built yet. In a plain folder
+(part 2) there are no versions: **Save version** and **Versions...** don't show. Undo still works.
 
 ### File
 
@@ -84,13 +100,13 @@ don't show. Undo still works.
 | **Open project...** | Ctrl+O | A Windows file picker for song files (`*.song.toml`). Dropping a project folder or song file on the window also opens it. |
 | **Open recent** | | The last 10 projects. **Clear list** at the bottom. |
 | **Save version** | Ctrl+S | Makes a version now. |
-| **Save as...** | Ctrl+Shift+S | Copies the project to a new folder and name, then opens the copy. The copy's first version is `Copied from riddim_01`. This is also how you duplicate a project. |
-| **Rename...** | | Renames the project folder and its song, notes and options files. Waits for the song lock, so no command runs during the rename. |
+| **Save as...** | Ctrl+Shift+S | Copies the project to a new folder and name, then opens the copy. The copy's first version is `Copied from riddim_01`. This is also how you duplicate a project, and how a flat song file becomes a project folder. The name starts as `riddim_01_copy` and the folder as the project's parent folder. |
+| **Rename...** | | Renames the project folder and its song, notes and options files. Waits for the song lock, so no command runs during the rename. The version is `Renamed from riddim_01`. Only for project folders: greyed out for a flat song file. Save version, Save as and Rename run after any BPM or key change asked for before them; Rename says `Wait for Render and check to finish.` while one runs. |
 | **Show in Explorer** | | Opens the project folder. |
-| **Import audio...** | Ctrl+I | Copies audio files into the project's `samples` folder and adds them to the library, so the song still plays if the original file moves. |
+| **Import audio...** | Ctrl+I | Copies audio files into the project's `samples` folder and adds each as a song sample (`sample <name> samples/<file>`), so the song still plays if the original file moves. A name that's taken gets `_2`. Dropping only audio files on the window does the same. Only for project folders. |
 | **Export audio...** | Ctrl+Shift+R | Format (WAV 24-bit, WAV 32-bit float, or MP3 320 kbps), range (whole song, loop, or a section), and stems (none, one file per top-level output, or one per track). Runs `render` and `measure` and writes to the project's `renders\export` folder. |
-| **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. |
-| **Project settings...** | | Name, BPM, key and length. |
+| **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. The status line shows `Checked. Problems: ...` from the measure. |
+| **Project settings...** | | Name, BPM, key and length. A new name renames the project. |
 | **Versions...** | | The **Versions** list from the top bar. |
 | **Close project** | Ctrl+W | Goes back to the start screen. |
 | **Exit** | Alt+F4 | Closes the app. |
@@ -113,7 +129,7 @@ don't show. Undo still works.
 |---|---|
 | **Reset layout** | Puts every panel back where it starts (part 6) |
 | **Zoom in**, **Zoom out** | Ctrl+=, Ctrl+- |
-| **Whole song** | Ctrl+0 |
+| **Whole song** | Ctrl+0. Fits the whole song in the timeline. |
 | **Follow playhead** | On or off |
 | **Full screen** | F11 |
 
@@ -126,6 +142,9 @@ don't show. Undo still works.
 | **Loop** | Ctrl+L |
 | **Loop selection** | Ctrl+Shift+L |
 | **Previous section**, **Next section** | Ctrl+Left, Ctrl+Right |
+
+The player always loops. **Loop** switches between the whole song and the last part loop (the
+section under the playhead, or 4 bars from it when the song has no sections).
 
 ### Agent
 
@@ -143,6 +162,10 @@ don't show. Undo still works.
 **Open log folder**, **Check for updates**, **Licences**, and **About**. **Licences** lists every
 third-party licence; GPL and LGPL parts need it before sale.
 
+**Keyboard shortcuts** shows a dialog with every shortcut from the menus. **About** shows the app
+name and version. **Open log folder** opens the open song's log folder, or the settings folder
+with no song open.
+
 ## 2. What a project is on disk
 
 A project is one folder in the projects folder. The default projects folder is
@@ -152,7 +175,7 @@ A project is one folder in the projects folder. The default projects folder is
 ```
 Documents\Music editor\
   .git\                       versions of every song (Git repository only)
-  .gitignore                  renders, .history, commands.log in every project
+  .gitignore                  renders, .history, chats, logs and lock files in every project
   riddim_01\
     riddim_01.song.toml
     riddim_01.notes.toml      only if the notes column stays (part 5)
@@ -160,12 +183,24 @@ Documents\Music editor\
     samples\                  audio files you imported (copied in)
     renders\                  exports, stems, measure reports
     .history\                 undo steps
+    chats\                    chat threads (part 5)
     commands.log
+    changes.jsonl
   lofi_rain\
     ...
 ```
 
 - The file names are the spec's names (part 1). Only the folders around them change.
+- A project is a folder `x` that holds `x.song.toml`. Any other song file is a flat song, as in
+  `tools/music/songs`, and opens as before: undo steps in `.history\<song>\` beside it, logs and
+  renders in `<reports>\<song>\` from the settings. The paths live in
+  `editor/core/src/project.rs` (`Layout`) and `tools/music/daw/layout.py`, which agree.
+- The `projects` setting holds the projects folder (default `Documents\Music editor`). The
+  `song_folders` and `reports` settings stay for flat songs.
+- The app's Git commits are made with `git2` and don't run Git hooks. The first version of a
+  project in the projects folder's own repository also commits the `.gitignore`. In any other
+  repository the app leaves `.gitignore` alone.
+- Imported samples aren't in the versions, only the song, notes and options files.
 - If the projects folder is already inside a Git repository, the app uses that repository.
 - A project opened from somewhere else uses the repository it's inside. If it isn't inside one, it
   has no versions.
@@ -174,18 +209,22 @@ Documents\Music editor\
 - Moving a project folder out of the projects folder leaves its history behind. **Save as...** to
   another place starts the copy with no history.
 - The player's output files (about 520 MB for `riddim_01`) are a cache that can be rebuilt. They go
-  in `%LOCALAPPDATA%\music-editor\cache\<project>`, not in the project. So a project folder stays
-  small enough to copy, mail or back up.
+  in `%LOCALAPPDATA%\music-editor\cache\<project>-<8 hex digits>`, not in the project. So a project
+  folder stays small enough to copy, mail or back up. The digits are a hash of the project folder's
+  path, so two projects of the same name in different folders, and the cache's own `peaks` folder,
+  never share a folder. A moved project builds its cache again; **Rename** moves it.
 - Library samples stay where they are, by library id, as today. Only imported files are copied in.
-  The command layer has to resolve `samples\...` paths against the project folder.
+  The command layer resolves `samples\...` paths against the project folder.
 - Windows links a file type to an app by its last extension only. `riddim_01.song.toml` ends in
   `.toml`, so the app can't own double-click without claiming every `.toml` file. Open from the app,
   the recent list, or by dropping the file on the window.
 
 ### Git for buyers
 
-- Buyers mostly don't have Git. The app commits with a built-in Git library: `gix` (gitoxide, MIT or
-  Apache 2.0) or `git2` (libgit2, GPL 2 with a linking exception, which allows a closed app).
+- Buyers mostly don't have Git. The app commits with a built-in Git library: `git2` (the crate is
+  MIT or Apache 2.0; libgit2 is GPL 2 with a linking exception, which allows a closed app).
+  `gix` (gitoxide, MIT or Apache 2.0) was the other choice; `git2` won because it can build a commit
+  that holds only the listed files.
 - Pushing needs a remote and a sign-in. With GitHub connected (part 7), the app pushes after each
   version. Otherwise versions stay on this PC.
 - **Check**: the built-in library can also make the repository itself, with nothing installed. The
@@ -203,6 +242,11 @@ With no project open, the app shows the start screen:
   changed, and folder. A search box filters the list. Click a row to open it.
 - The section strip comes from the song file's `sections`, so the start screen reads nothing but
   song files.
+- Built: the list shows the recent projects first, then the other projects in the projects folder,
+  newest change first. A recent project whose song file is gone isn't shown. **Demo song** and **Change** show greyed out
+  until the demo song and the agent setup screen exist.
+- **Check**: the app opens on the start screen every time. It doesn't reopen the last project;
+  **Open recent** or the list's first row does that in one click.
 
 ## 4. New project and the empty project
 
@@ -225,8 +269,14 @@ The empty project is the normal editor with nothing in it:
 - **Piano roll**, **Changes** and **Sound options** are empty panels with their titles.
 - The chat box has the focus.
 
-The command layer needs one change: `new` takes `key=` today. It has to work with no key and no
-genre (part 11).
+Built:
+
+- The name must be a plain file name; a taken name says `untitled_1 already exists.` The default
+  is the first free `untitled_N`.
+- **Create** runs `new bars=64` with no key, BPM or genre, as `user`.
+- The BPM field and the key list in the top bar run `song bpm=` and `song key=` as `user`. An
+  empty field clears the value; a song with clips keeps its BPM.
+- The player plays an empty song at 120 BPM until a BPM is set.
 
 ## 5. Agent
 
@@ -270,9 +320,9 @@ The chat panel is a thread with the agent. Its title is the agent's name.
 - Limit and account errors show in the vendor's own words.
 - **New chat** starts a new thread. A small menu in the chat header picks Claude or Codex; changing
   it starts a new thread.
-- Threads are saved per song in `%APPDATA%\music-editor\chats\<song>\<thread>.json`, not in the
-  project. Opening a song shows its latest thread and continues the agent's session when the agent
-  can load it.
+- Threads are saved per project in `<project>\chats\<thread>.json` (git-ignored), so they move
+  with the project. A flat song's threads go in `%APPDATA%\music-editor\chats\<song>\`. Opening a
+  song shows its latest thread and continues the agent's session when the agent can load it.
 
 ### How the chat is built
 
@@ -505,8 +555,8 @@ is kept and saved after.
    agent loop, an adapter, key storage and cost limits.
 5. **The token (part 8).** The spec's connect commands carry no token, but the server asks for one.
    The app passes it per session, not on the command line (research note, part 4).
-6. **New project (`new`).** `new` needs `key=` today and takes `genre=`. A name-only project needs
-   `new` to work with neither.
+6. **New project (`new`).** `new` needed `key=`. It now works with no key, BPM or genre, and
+   `song` sets or clears them later (`docs/daw_commands.md`).
 7. **Build order (part 14).** Settings come at step 10, but onboarding needs sample folders, plugin
    folders and the agent setup much earlier. Menus, the start screen, panels and onboarding aren't
    in the build order at all. Proposal: add them to step 3 (app shell), with the settings window.

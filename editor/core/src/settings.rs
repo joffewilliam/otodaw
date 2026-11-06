@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub tools: PathBuf,
+    /// The projects folder: one folder per project (docs/app_shell.md, part 2).
+    pub projects: PathBuf,
     pub song_folders: Vec<PathBuf>,
     pub reports: PathBuf,
     /// The code folder: the repository with tools/music/daw/worker.py.
@@ -56,6 +58,20 @@ pub fn code_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap_or_default()
 }
 
+/// `Documents\Music editor` (the Documents folder may be moved, for example into OneDrive).
+pub fn default_projects() -> PathBuf {
+    let docs = dirs::document_dir().unwrap_or_else(|| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Documents"));
+    docs.join("Music editor")
+}
+
+/// `%LOCALAPPDATA%\music-editor\cache`: the player's output files, one folder per project.
+pub fn cache_folder() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache")
+    });
+    base.join("music-editor").join("cache")
+}
+
 fn path_of(v: &toml::Value, base: &Path) -> Option<PathBuf> {
     let s = v.as_str()?.trim();
     if s.is_empty() {
@@ -85,6 +101,7 @@ impl Settings {
                 _ => PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("music-editor").join("tools"),
             },
         };
+        let projects = d.get("projects").and_then(|v| path_of(v, &base)).unwrap_or_else(default_projects);
         let mut song_folders: Vec<PathBuf> = match d.get("song_folders") {
             Some(toml::Value::Array(a)) => a.iter().filter_map(|v| path_of(v, &base)).collect(),
             Some(v) => path_of(v, &base).into_iter().collect(),
@@ -101,7 +118,7 @@ impl Settings {
                 _ => return Err(format!("{}: mcp_port must be a port number from 1 to 65535", file.display())),
             },
         };
-        Ok(Settings { tools, song_folders, reports, code: code.to_path_buf(), mcp_port })
+        Ok(Settings { tools, projects, song_folders, reports, code: code.to_path_buf(), mcp_port })
     }
 
     /// The Python of the tools folder's venv (setup.py makes it).
@@ -118,9 +135,10 @@ impl Settings {
         self.code.join("tools").join("music").join("daw").join("worker.py")
     }
 
-    /// Song names in the song folders, first folder first, each name once.
+    /// Song names: the projects in the projects folder, then the songs in the song folders, first
+    /// folder first, each name once.
     pub fn songs(&self) -> Vec<(String, PathBuf)> {
-        let mut out: Vec<(String, PathBuf)> = vec![];
+        let mut out: Vec<(String, PathBuf)> = crate::project::projects_in(&self.projects);
         for d in &self.song_folders {
             let Ok(rd) = std::fs::read_dir(d) else { continue };
             let mut here: Vec<(String, PathBuf)> = rd

@@ -41,12 +41,16 @@ from .changes import ChangesLog, diff as song_diff
 from .notes import NotesFile, Offer, Option, OptionsFile, now as time_now
 from .song import NAME_RE, Clip, Section, Song, SongError, SongInfo, key_root_mode
 from .songlock import LockBusy, SongLock
+from . import layout as _layout
 import paths as _paths  # noqa: E402  (tools/music is on sys.path through daw/__init__)
+import settings as _settings  # noqa: E402
 
 REPO = MUSIC.parents[1]
 SONG_FOLDERS = list(_paths.SETTINGS.song_folders)
 SONGS = SONG_FOLDERS[0]
-REPORTS = _paths.SETTINGS.reports
+REPORTS = _paths.SETTINGS.reports       # logs and renders of flat songs (layout.py)
+PROJECTS = _paths.SETTINGS.projects     # the projects folder: <name>/<name>.song.toml
+CACHE = _settings.cache_folder()        # the player's output files of projects
 GENRES = REPO / "docs" / "music_research" / "genres"
 HISTORY_KEEP = 500
 USER = "user"                  # who the editor's commands run as
@@ -219,11 +223,14 @@ def song_name_of(path: Path) -> str:
 
 
 def song_path(arg: str) -> Path:
-    """A song name is looked up in each song folder (settings), first match wins; a new song goes
-    in the first folder. A path is used as it is."""
+    """A song name is looked up as a project in the projects folder, then in each song folder
+    (settings), first match wins; a new song goes in the first song folder. A path is used as it
+    is."""
     p = Path(arg)
     if p.suffix == ".toml" or "/" in arg or "\\" in arg or p.exists():
         return p if p.is_absolute() else (Path.cwd() / p).resolve()
+    if PROJECTS and (Path(PROJECTS) / arg / f"{arg}.song.toml").exists():
+        return Path(PROJECTS) / arg / f"{arg}.song.toml"
     for d in SONG_FOLDERS:
         if (Path(d) / f"{arg}.song.toml").exists():
             return Path(d) / f"{arg}.song.toml"
@@ -337,8 +344,13 @@ class Session:
         return self.path.with_name(f"{self.name}.options.toml")
 
     @property
+    def layout(self) -> _layout.Layout:
+        """Where this song's history, logs and renders go (a project folder, or a flat song)."""
+        return _layout.of(self.path, reports=REPORTS, cache=CACHE)
+
+    @property
     def changes_log(self) -> ChangesLog:
-        return ChangesLog(REPORTS / self.name)
+        return ChangesLog(self.layout.logs)
 
     def song_files(self) -> list[Path]:
         """The song's own files: what a song commit holds."""
@@ -384,7 +396,7 @@ class Session:
 
     @property
     def history_dir(self) -> Path:
-        return self.path.parent / ".history" / self.name
+        return self.layout.history
 
     def _numbered(self, d: Path, text: str | None, keep: int):
         d.mkdir(parents=True, exist_ok=True)
@@ -397,10 +409,11 @@ class Session:
 
     def snapshot(self, text: str | None):
         """Keep the song as it was before a change (None: there was no file), for undo."""
-        new_dir = not self.history_dir.parent.exists()
+        hidden = self.history_dir if self.layout.project else self.history_dir.parent   # the .history folder
+        new_dir = not hidden.exists()
         self._numbered(self.history_dir, text, HISTORY_KEEP)
         if new_dir:
-            _hide(self.history_dir.parent)
+            _hide(hidden)
 
     def history(self) -> list[Path]:
         return sorted(self.history_dir.glob("*.*")) if self.history_dir.exists() else []
@@ -467,8 +480,10 @@ class Session:
     def _log(self, toks, result):
         if self.dry:
             return
+        if self.layout.project and not self.layout.folder.is_dir():
+            return                                      # the project moved or was renamed: don't make its folder again
         try:
-            d = REPORTS / self.name
+            d = self.layout.logs
             d.mkdir(parents=True, exist_ok=True)
             with open(d / "commands.log", "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{self.who}\t{result}\t{join_tokens(toks)}\n")
@@ -628,36 +643,50 @@ def _stop_line(done, i):
 
 
 # ---------------------------------------------------------------- song and sections
-@command("new", 'new key="F minor" [bpm=140] [bars=8] [genre=riddim] [force]',
-         'new key="D# minor" bpm=140 bars=24',
-         "Start a song file. bpm defaults to the genre's common tempo. force replaces an existing file "
-         "(undo brings it back).")
+def _genre_file(genre: str) -> Path:
+    gfile = GENRES / f"{genre}.toml"
+    if not gfile.exists():
+        raise CommandError(f"no genre file {genre}; genres: {', '.join(p.stem for p in GENRES.glob('*.toml'))}")
+    return gfile
+
+
+def _song_line(song: Song) -> str:
+    """'riddim_01: riddim, 140 BPM, F minor, 86 bars (147.4 s)'; what is not set yet says so."""
+    i = song.info
+    parts = [i.genre or "no genre yet", f"{i.bpm:g} BPM" if i.bpm else "no BPM yet", i.key or "no key yet",
+             f"{i.bars} bars" + (f" ({i.bars * song.bar_s:.1f} s)" if i.bpm else "")]
+    return f"{i.name}: {', '.join(parts)}"
+
+
+@command("new", 'new [key="F minor"] [bpm=140] [bars=8] [genre=riddim] [force]',
+         ['new key="D# minor" bpm=140 bars=24', "new bars=64"],
+         "Start a song file. Genre, bpm and key can wait: set them later with song. With a genre and no "
+         "bpm, bpm is the genre's common tempo. force replaces an existing file (undo brings it back).")
 def c_new(s: Session, a):
     kv, fl, pos = split_args(a, flags={"force"}, keys={"key", "bpm", "bars", "genre"})
     if pos:
         raise CommandError(f"unexpected '{pos[0]}'")
     if s.path.exists() and "force" not in fl:
         raise CommandError(f"{s.path.name} already exists; add force to start over (undo brings it back)")
-    genre = kv.get("genre", "riddim")
-    gfile = GENRES / f"{genre}.toml"
-    if not gfile.exists():
-        raise CommandError(f"no genre file {genre}; genres: {', '.join(p.stem for p in GENRES.glob('*.toml'))}")
-    if "key" not in kv:
-        raise CommandError('new needs the song key, like key="F minor" (quotes keep the space)')
+    genre = kv.get("genre", "")
+    bpm = None
     if "bpm" in kv:
         bpm = num(kv["bpm"], "bpm", units=("bpm",), lo=40, hi=300)
-    else:
-        import tomllib
-        g = tomllib.loads(gfile.read_text(encoding="utf-8"))
+    elif genre:
+        g = tomllib.loads(_genre_file(genre).read_text(encoding="utf-8"))
         bpm = float(g.get("tempo", {}).get("bpm", {}).get("common", 120))
+    if genre:
+        _genre_file(genre)
     bars = int(num(kv.get("bars", 8), "bars", units=(), lo=1, hi=2000))
-    s.song = Song(SongInfo(s.name, genre, float(bpm), kv["key"], bars, []), path=s.path)
+    s.song = Song(SongInfo(s.name, genre, float(bpm) if bpm else None, kv.get("key", ""), bars, []), path=s.path)
     s.song.validate()
-    return [f"new song {s.name}: {genre}, {bpm:g} BPM, {kv['key']}, {bars} bars ({bars * s.song.bar_s:.1f} s) -> {s.path}"]
+    return [f"new song {_song_line(s.song)} -> {s.path}"]
 
 
-@command("song", 'song [bpm=] [key="F minor"] [bars=] [genre=]', "song bars=86",
-         "Show or change the song's tempo, key, length and genre.")
+@command("song", 'song [bpm=] [key="F minor"] [bars=] [genre=]', ["song bars=86", 'song bpm=140 key="F minor"'],
+         "Show or change the song's tempo, key, length and genre. In a new project the tempo and key may "
+         "not be set yet: set them when the song needs them. Set by hand, they are the user's choice: "
+         "work to them.")
 def c_song(s: Session, a):
     song = s.need()
     kv, _, pos = split_args(a, keys={"bpm", "key", "bars", "genre", "name"})
@@ -665,16 +694,22 @@ def c_song(s: Session, a):
         raise CommandError(f"unexpected '{pos[0]}'; use key=value")
     ch = {}
     if "bpm" in kv:
-        ch["bpm"] = num(kv["bpm"], "bpm", units=("bpm",))
+        if kv["bpm"].strip() == "":
+            if song.clips:
+                raise CommandError("the song has clips: it keeps a BPM (give a number)")
+            ch["bpm"] = None
+        else:
+            ch["bpm"] = num(kv["bpm"], "bpm", units=("bpm",))
     if "bars" in kv:
         ch["bars"] = int(num(kv["bars"], "bars", units=()))
+    if kv.get("genre", "").strip():
+        _genre_file(kv["genre"].strip())
     for k in ("key", "genre", "name"):
         if k in kv:
-            ch[k] = kv[k]
+            ch[k] = kv[k].strip()
     if ch:
         song.set_song(**ch)
-    i = song.info
-    return [f"song {i.name}: {i.genre}, {i.bpm:g} BPM, {i.key}, {i.bars} bars ({i.bars * song.bar_s:.1f} s), "
+    return [f"song {_song_line(song)}, "
             f"{len(song.tracks)} tracks, {len(song.samples)} samples, {len(song.clips)} clips"]
 
 
@@ -716,7 +751,7 @@ def c_find(s: Session, a):
         raise CommandError("say what to look for, like: find 808")
     kw = L.parse_cli_query(a)
     note = ""
-    if not kw.get("key") and s.song is not None:
+    if not kw.get("key") and s.song is not None and s.song.info.key:
         kw["key"] = s.song.info.key
         note = f" (in {s.song.info.key}; key=any for every key)"
     if kw.get("key") in ("any", "none", "all"):
@@ -761,7 +796,7 @@ def c_audition(s: Session, a):
     name = a[0]
     if s.song is not None and name.split(".")[0] in s.song.samples:
         info, smp = sample_info(s, name)
-        out_dir = REPORTS / s.name / "audition"
+        out_dir = s.layout.renders / "audition"
         out_dir.mkdir(parents=True, exist_ok=True)
         import soundfile as sf
         f = out_dir / f"{name.replace('.', '_')}.wav"
@@ -772,7 +807,7 @@ def c_audition(s: Session, a):
         have = ", ".join(sorted(s.song.samples)) if s.song else "none"
         raise CommandError(f"'{name}' is not a song sample ({have}) or a library id (find lists ids)")
     tune = ""
-    if s.song is not None and rec.get("root_midi") is not None and rec["kind"] == "one_shot":
+    if s.song is not None and s.song.info.key and rec.get("root_midi") is not None and rec["kind"] == "one_shot":
         kn = key_note(float(rec["root_midi"]), s.song.info.key)
         tune = f"; {kn}" if kn else f"; in {s.song.info.key}"
     out = [f"{rec['id']}: {rec['name']} ({rec['pack']}), {rec['kind']} {rec['type']}, {rec['length_s']:.2f} s, "
@@ -811,7 +846,7 @@ def sample_info(s: Session, name: str):
         from .sample_analysis import chroma_key
         pc, mode, corr = chroma_key(x.mean(axis=0), smp.sr)
         if pc is not None and corr >= 0.6:
-            parts.append(f"key reads {NOTE_NAMES[pc]} {mode}" + ("" if drum else
+            parts.append(f"key reads {NOTE_NAMES[pc]} {mode}" + ("" if drum or not song.info.key else
                          f" ({'in' if key_fits(pc, mode, song.info.key) else 'not'} {song.info.key})"))
         else:
             parts.append("no clear key")
@@ -821,7 +856,7 @@ def sample_info(s: Session, name: str):
             from .edit import measure_root
             root = measure_root(x, smp.sr)
         if root is not None:
-            kn = key_note(root, song.info.key)
+            kn = key_note(root, song.info.key) if song.info.key else ""
             parts.append(f"root {note_name(root)}" + (f" ({kn})" if kn and not drum else ""))
         else:
             parts.append("no clear pitch")
@@ -855,13 +890,24 @@ def split_edits(tokens) -> list[str]:
     return edits
 
 
-def resolve_from(text: str) -> str:
+def resolve_from(text: str, song_path: Path | None = None) -> str:
+    """A sample source: a file or a library id. A file inside a project folder is kept relative to
+    it (`samples/scream.wav`), so the project still plays when the folder moves; other files get
+    their full path."""
     if text == "resample":
         return text
     p = Path(text)
-    for c in ([p] if p.is_absolute() else [Path.cwd() / p, REPO / p, MUSIC / p]):
+    folder = Path(song_path).parent if song_path and _layout.is_project(song_path) else None
+    near = [folder / p] if folder else []
+    for c in ([p] if p.is_absolute() else near + [Path.cwd() / p, REPO / p, MUSIC / p]):
         if c.is_file():
-            return c.resolve().as_posix()
+            c = c.resolve()
+            if folder:
+                try:
+                    return c.relative_to(folder.resolve()).as_posix()
+                except ValueError:
+                    pass
+            return c.as_posix()
     rec = resolve_library_id(text)
     if rec:
         return rec["id"]
@@ -906,7 +952,7 @@ def c_sample(s: Session, a):
         elif src == "resample" and a[2:3] != ["resample"]:     # sample x resample track bass 9-16 ...
             song.set_sample(name, "resample", split_edits(["resample"] + a[2:]))
         else:
-            song.set_sample(name, resolve_from(src), split_edits(a[2:]))
+            song.set_sample(name, resolve_from(src, s.path), split_edits(a[2:]))
     sd = song.sample(name)
     head = f"sample {name} = {sd.from_.split('/')[-1]}" + (f" | {', '.join(sd.edits)}" if sd.edits else "")
     return [head, sample_info(s, name)[0]]
@@ -922,6 +968,8 @@ def c_synth(s: Session, a):
     song = s.need()
     if not a:
         import tomllib
+        if not song.info.genre:
+            return ["no genre yet: synth recipes come from the genre (song genre=riddim)"]
         f = MUSIC / "framework" / "recipes" / f"{song.info.genre}.toml"
         if not f.exists():
             return [f"no Surge recipes for {song.info.genre}"]
@@ -1834,7 +1882,7 @@ def out_file(s: Session, first, last, label=None) -> Path:
         for sec in song.info.sections:
             if sec.bars == [first, last]:
                 label = sec.name
-    return REPORTS / s.name / f"{s.name}_{label}.wav"
+    return s.layout.renders / f"{s.name}_{label}.wav"
 
 
 def level_rows(bars, key, label, per=8):

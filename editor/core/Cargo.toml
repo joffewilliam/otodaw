@@ -22,6 +22,10 @@ http = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "process", "io-util", "time", "macros", "sync"] }
 tokio-util = "0.7"
 getrandom = "0.3"
+# projects (src/project.rs): versions through libgit2 (GPL 2 with the linking exception, which allows
+# a closed app; the Licences screen must list it), no network features; the Documents folder
+dirs = "7"
+git2 = { version = "0.20", default-features = false }
 
 [dev-dependencies]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }

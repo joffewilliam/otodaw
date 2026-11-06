@@ -195,6 +195,24 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === ".") invoke("chat_stop");
 });
 
+/// The agent's name, for the start screen.
+export function agentName(): string {
+  return cs?.name || agentSel.selectedOptions[0]?.text || "";
+}
+
+/// The Agent menu's first line: the agent's name and state, for example `Claude: waiting`.
+export function agentLine(): string {
+  if (!cs) return `${agentName()}: not started`;
+  const st = cs.status.state;
+  const what = cs.working ? "working" : st === "connected" ? "waiting" : st === "connecting" ? "starting" : st === "signin" ? "needs sign-in" : "stopped";
+  return `${agentName()}: ${what}`;
+}
+
+/// An empty project opens with the chat box focused (docs/app_shell.md part 4).
+export function focusChat() {
+  box.focus();
+}
+
 /// The open song changed (main.ts): show that song's chat.
 export async function chatSong(name: string) {
   if (name === song) return;

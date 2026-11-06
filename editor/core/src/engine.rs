@@ -60,6 +60,7 @@ pub struct View {
 
 enum Cmd {
     Open(PathBuf),
+    Close,
     Quit,
 }
 
@@ -150,6 +151,18 @@ impl Engine {
         let _ = self.cmd.send(Cmd::Open(path.to_path_buf()));
     }
 
+    /// Stop playing and let go of the song (Close project). Waits until the song is closed, so
+    /// its folder can be renamed afterwards.
+    pub fn close(&self) {
+        let _ = self.cmd.send(Cmd::Close);
+        for _ in 0..200 {
+            if self.view.lock().unwrap().song_path.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn send(&self, m: Msg) {
         let _ = self.player.send(m);
     }
@@ -227,19 +240,19 @@ struct SongFiles {
 }
 
 impl SongFiles {
+    /// A project keeps its history and logs inside its folder; a flat song beside it and in the
+    /// reports folder (project.rs, Layout).
     fn of(song: &Path, settings: &Settings) -> Option<SongFiles> {
-        let file = song.file_name()?.to_string_lossy().to_string();
-        let name = file.strip_suffix(".song.toml").unwrap_or(&file).to_string();
-        let folder = song.parent()?.to_path_buf();
-        let reports = settings.reports.join(&name);
+        song.file_name()?;
+        let lay = crate::project::Layout::of(song, settings);
         Some(SongFiles {
             song: song.to_path_buf(),
             lock: PathBuf::from(format!("{}.lock", song.display())),
-            history: folder.join(".history").join(&name),
-            folder,
-            log: reports.join("commands.log"),
-            changes: reports.join("changes.jsonl"),
-            reports,
+            history: lay.history,
+            folder: lay.folder,
+            log: lay.logs.join("commands.log"),
+            changes: lay.logs.join("changes.jsonl"),
+            reports: lay.logs,
         })
     }
 }
@@ -268,6 +281,7 @@ impl Control {
             while let Ok(c) = cmds.try_recv() {
                 match c {
                     Cmd::Open(p) => self.open(p),
+                    Cmd::Close => self.close(),
                     Cmd::Quit => return,
                 }
             }
@@ -455,6 +469,42 @@ impl Control {
         self.ask_render();
     }
 
+    fn close(&mut self) {
+        let _ = self.player.send(Msg::Stop);
+        std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
+        let _ = self.player.send(Msg::Reset);
+        self.watcher = None;
+        self.path = None;
+        self.text = None;
+        self.doc = None;
+        self.sets.clear();
+        self.peaks.clear();
+        self.master_db = None;
+        self.version += 1;
+        self.asked = self.version; // renders for the old song are dropped
+        self.held.clear();
+        self.retry_at = None;
+        self.busy_since = None;
+        self.open_waiting = false;
+        self.debounce = Debounce::default();
+        self.log_debounce = Debounce::default();
+        *self.song.lock().unwrap() = None;
+        {
+            let mut live = self.live.lock().unwrap();
+            *live = Live { log: ChangeLog::new(), doc: SongDoc::default(), song_version: self.version };
+        }
+        let mut v = self.view.lock().unwrap();
+        v.song_name.clear();
+        v.song_path.clear();
+        v.song_version = self.version;
+        v.ready_version = 0;
+        v.rendering = false;
+        v.error.clear();
+        v.master_db = None;
+        drop(v);
+        self.note("closed the song".into());
+    }
+
     /// Watch the song folder (the song, its lock and its history folder, which may not be there
     /// yet) and the song's reports folder (commands.log, changes.jsonl).
     fn watch(&mut self) {
@@ -475,6 +525,9 @@ impl Control {
             Err(e) => return self.note(format!("no file watching ({e}); looking once a second")),
         };
         for (dir, mode) in [(&f.folder, RecursiveMode::Recursive), (&f.reports, RecursiveMode::NonRecursive)] {
+            if mode == RecursiveMode::NonRecursive && dir.starts_with(&f.folder) {
+                continue; // a project's logs are inside its folder, watched already
+            }
             if let Err(e) = w.watch(dir, mode) {
                 self.note(format!("not watching {} ({e}); looking once a second", dir.display()));
             }

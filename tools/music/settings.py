@@ -10,14 +10,16 @@ editor's settings screen writes the same file (docs/editor.md, part 12).
     tools          = "D:/Music tools"       # plugins, sample libraries, caches (setup.py installs here)
     sample_folders = ["E:/My samples"]      # more sample folders for the library, beside <tools>/libs
     plugin_folders = ["C:/Program Files/Common Files/VST3"]   # VST3 folders; Surge XT and sfizz are found here
+    projects       = "D:/Music editor"      # the projects folder: one folder per project (docs/app_shell.md, part 2)
     song_folders   = ["D:/Songs"]           # song folders; a song name is looked up in each, new songs go in the first
     reports        = "D:/Songs/reports"     # renders, logs and measure reports
     mcp_port       = 7391                   # the editor's MCP server port on 127.0.0.1 (only the editor reads it)
 
 Every key is optional. Missing keys fall back to: tools = PAPERWING_MUSIC_TOOLS or
 %LOCALAPPDATA%/music-editor/tools; sample_folders and plugin_folders empty (plus the plugins
-inside <tools>); song_folders = tools/music/songs beside this file; reports = reports/daw in the
-code folder; mcp_port = 7391. Relative paths are relative to the settings file.
+inside <tools>); projects = Documents/Music editor; song_folders = tools/music/songs beside this
+file; reports = reports/daw in the code folder; mcp_port = 7391. Relative paths are relative to the
+settings file.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent              # <code>/tools/music
 CODE = HERE.parent.parent                           # the code folder (the repository)
-KEYS = ("tools", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port")
+KEYS = ("tools", "projects", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port")
 MCP_PORT = 7391
 
 
@@ -55,9 +57,44 @@ def _default_tools() -> Path:
     return base / "music-editor" / "tools"
 
 
+def documents_folder() -> Path:
+    """The Windows Documents folder (it may be moved, for example into OneDrive), else ~/Documents."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("d1", wintypes.DWORD), ("d2", wintypes.WORD), ("d3", wintypes.WORD), ("d4", ctypes.c_ubyte * 8)]
+            u = uuid.UUID("FDD39AD0-238F-46AF-ADB4-6C85480369C7")           # FOLDERID_Documents
+            g = GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            out = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(out)) == 0:
+                try:
+                    return Path(out.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(out)
+        except (OSError, AttributeError):
+            pass
+    return Path.home() / "Documents"
+
+
+def default_projects() -> Path:
+    return documents_folder() / "Music editor"
+
+
+def cache_folder() -> Path:
+    """%LOCALAPPDATA%/music-editor/cache: the player's output files, one folder per project."""
+    base = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
+    base = Path(base) if base else Path.home() / ".cache"
+    return base / "music-editor" / "cache"
+
+
 @dataclass
 class Settings:
     tools: Path
+    projects: Path = None
     sample_folders: list = field(default_factory=list)
     plugin_folders: list = field(default_factory=list)
     song_folders: list = field(default_factory=list)
@@ -70,6 +107,7 @@ class Settings:
             return '"' + Path(p).as_posix().replace("\\", "\\\\").replace('"', '\\"') + '"'
         lines = ["# Music creator app settings (tools/music/settings.py)",
                  f"tools = {q(self.tools)}",
+                 f"projects = {q(self.projects or default_projects())}",
                  f"sample_folders = [{', '.join(q(p) for p in self.sample_folders)}]",
                  f"plugin_folders = [{', '.join(q(p) for p in self.plugin_folders)}]"]
         # song folders and reports are written only when they differ from the code-relative defaults
@@ -124,6 +162,7 @@ def load(path: Path | None = None) -> Settings:
         raise SettingsError(f"{path}: mcp_port must be a port number from 1 to 65535")
 
     return Settings(tools=one("tools") if "tools" in d else _default_tools(),
+                    projects=one("projects") if "projects" in d else default_projects(),
                     mcp_port=port,
                     sample_folders=many("sample_folders"),
                     plugin_folders=many("plugin_folders"),

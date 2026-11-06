@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import shutil
 import sys
 import tempfile
@@ -34,6 +35,7 @@ import soundfile as sf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from daw import commands as C  # noqa: E402
 from daw import edit as ed  # noqa: E402
+from daw import layout  # noqa: E402
 from daw.song import Song  # noqa: E402
 
 SR = 48000
@@ -88,7 +90,7 @@ class Env:
         raise AssertionError(f"'{line}' did not fail (expected '{match}')")
 
     def basic(self, bars=8):
-        self.run(f'new key="C minor" bpm=120 bars={bars}')
+        self.run(f'new key="C minor" bpm=120 bars={bars} genre=riddim')
         self.run(f'sample hit "{self.files["hit"]}"')
         self.run(f'sample bass "{self.files["bass"]}" chop beats 0.5')
         self.run(f'sample pad "{self.files["pad"]}"')
@@ -435,7 +437,7 @@ def test_resample_track_and_group():
 def test_synth():
     e = Env("synth")
     ed.CACHE_DIR = None                                          # the plugin render cache makes repeats fast
-    e.run('new key="D# minor" bpm=140 bars=4')
+    e.run('new key="D# minor" bpm=140 bars=4 genre=riddim')
     t0 = time.time()
     out = e.run("synth g1 growl seed=3 chop beats 1")
     sg = Song.load(e.path)
@@ -917,7 +919,114 @@ def test_settings_and_song_folders():
         L.SAMPLE_FOLDERS, L.LIBS = saved
 
 
-TESTS = [test_tokenize, test_new_song_section, test_sample_edits, test_tracks_groups_returns, test_fx_and_automate,
+def test_new_without_key_or_genre():
+    """A name-only project: new with no key, bpm or genre; song sets them later (app_shell part 4)."""
+    e = Env("bare")
+    out = e.run("new bars=64")
+    assert "no genre yet, no BPM yet, no key yet, 64 bars" in out[0], out
+    text = e.path.read_text(encoding="utf-8")
+    assert "bpm" not in text and "key" not in text and "genre" not in text, text
+    sg = Song.load(e.path)
+    assert sg.info.bpm is None and sg.info.key == "" and sg.info.genre == "" and sg.tempo == 120.0
+    assert "no BPM yet" in e.run("song")[0]
+    e.run('song bpm=140 key="F minor"')
+    sg = Song.load(e.path)
+    assert (sg.info.bpm, sg.info.key) == (140, "F minor")
+    e.run("song bpm= key=")                                      # cleared again: no clips yet
+    assert (Song.load(e.path).info.bpm, Song.load(e.path).info.key) == (None, "")
+    e.fails("song genre=nosuchgenre", "no genre file")
+    e.fails("song bpm=500", "outside")
+    # samples and tracks can come first; clips ask for the bpm, note clips for the key
+    e.run(f'sample hit "{e.files["hit"]}"')
+    e.run("track add kick")
+    e.fails("clip kick 1-2 hit", "no BPM yet")
+    e.run("song bpm=120")
+    e.run("clip kick 1-2 hit")
+    e.fails("song bpm=", "keeps a BPM")
+    e.fails('clip kick 3-4 hit notes "1 . . ."', "need the song key")
+    assert "rendered bars 1-2" in e.run("render 1-2 nomp3")[0]
+    # a hand-made file with clips and no bpm: rendering asks for the bpm
+    bare = Song.load(e.path)
+    bare.info.bpm = None
+    try:
+        from daw.render import Renderer
+        Renderer(bare, disk_cache=False)
+    except C.SongError as ex:
+        assert "no BPM yet" in str(ex), ex
+    else:
+        raise AssertionError("rendering clips with no bpm must ask for the bpm")
+    # no genre: render masters to the default level, measure skips the genre checks
+    text = "\n".join(e.run("measure 1-2"))
+    assert "genre check: skipped" in text and "key: not checked" in text, text
+
+
+def test_project_layout():
+    """A song in a folder of its own name is a project: history, logs and renders stay inside it,
+    samples/... is relative to it, player output goes to the cache (app_shell part 2)."""
+    d = ROOT / "projects_home"
+    proj = d / "lofi_rain"
+    (proj / "samples").mkdir(parents=True)
+    sf.write(str(proj / "samples" / "rain.wav"), tone(48, 0.5, decay=4).T, SR)
+    ed.CACHE_DIR = d / "edits"
+    ed.CACHE_DIR.mkdir()
+    C.REPORTS = d / "reports"
+    C.Session.DISK_CACHE = False
+    saved_cache, saved_projects = C.CACHE, C.PROJECTS
+    C.CACHE, C.PROJECTS = d / "cache", d
+    try:
+        s = C.Session(proj / "lofi_rain.song.toml", who="user")
+        lay = s.layout
+        assert lay.project and lay.history == proj / ".history" and lay.logs == proj
+        assert lay.renders == proj / "renders" and lay.outputs == d / "cache" / layout.cache_name("lofi_rain", proj)
+        # cache names: one per folder, the same as editor/core/src/project.rs makes
+        assert layout.cache_name("lofi_rain", proj) == layout.cache_name("lofi_rain", str(proj).upper() + "/")
+        assert layout.cache_name("lofi_rain", proj) != layout.cache_name("lofi_rain", d / "x" / "lofi_rain")
+        if os.name == "nt":
+            assert layout.cache_name("riddim_01", "D:/Music editor/riddim_01") == "riddim_01-4361b332"
+        s.run(C.tokenize("new bars=64"))
+        assert (proj / "commands.log").exists() and (proj / ".history").is_dir()
+        assert not (d / "reports").exists(), "a project writes nothing to the reports folder"
+        s.run(C.tokenize("song bpm=90"))
+        s.run(C.tokenize("sample rain samples/rain.wav"))
+        assert Song.load(proj / "lofi_rain.song.toml").samples["rain"].from_ == "samples/rain.wav"
+        s.run(C.tokenize("track add keys"))
+        s.run(C.tokenize("clip keys 1-2 rain"))
+        out = s.run(C.tokenize("render 1-2 nomp3"))
+        assert (proj / "renders" / "lofi_rain_b1-2.wav").exists(), out
+        s.run(C.tokenize("undo"))
+        assert len(Song.load(proj / "lofi_rain.song.toml").clips) == 0
+        # the project still plays after the folder moves
+        moved = d / "moved" / "lofi_rain"
+        moved.parent.mkdir()
+        shutil.move(str(proj), str(moved))
+        # a command for the old place fails and doesn't make the folder again
+        try:
+            C.Session(proj / "lofi_rain.song.toml", who="user").run(C.tokenize("song bpm=100"))
+            raise AssertionError("a command for a moved project must fail")
+        except C.CommandError:
+            pass
+        assert not proj.exists(), "the old project folder came back"
+        s2 = C.Session(moved / "lofi_rain.song.toml", who="user")
+        s2.run(C.tokenize("redo"))
+        assert "rendered" in s2.run(C.tokenize("render 1-2 nomp3"))[0]
+        # a name finds the project in the projects folder
+        (d / "other").mkdir()
+        (d / "other" / "other.song.toml").write_text('[song]\nname = "other"\nbars = 4\n', encoding="utf-8")
+        assert C.song_path("other") == d / "other" / "other.song.toml"
+        # a flat song keeps the old places
+        flat = C.Session(d / "flat" / "f.song.toml", who="user")
+        assert not flat.layout.project and flat.layout.logs == d / "reports" / "f"
+        assert flat.layout.history == d / "flat" / ".history" / "f"
+        # the worker writes a project's player output to the cache folder
+        from daw.worker import Worker
+        w = Worker(mem_limit=64 * 2 ** 20, disk_cache=False, keep_plugins=False)
+        res = w.open(moved / "lofi_rain.song.toml")
+        assert Path(res["outputs_dir"]) == d / "cache" / layout.cache_name("lofi_rain", moved), res
+    finally:
+        C.CACHE, C.PROJECTS = saved_cache, saved_projects
+
+
+TESTS = [test_tokenize, test_new_song_section, test_new_without_key_or_genre, test_project_layout, test_sample_edits, test_tracks_groups_returns, test_fx_and_automate,
          test_clips, test_pattern, test_batch_stops_at_failing_line, test_undo_and_history, test_show,
          test_render_writes_files, test_measure_flags_on_generated_song, test_measure_test_song,
          test_resample_track_and_group, test_synth,

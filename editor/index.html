@@ -6,18 +6,27 @@
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-  <div id="top">
+  <div id="titlebar" data-tauri-drag-region>
+    <img id="appicon" src="/icon.png" alt="" draggable="false">
+    <div id="menus"></div>
+    <div id="tbname" data-tauri-drag-region></div>
+    <div id="winbtns">
+      <button id="winmin" title="Minimize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+      <button id="winmax" title="Maximize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M.5 .5h9v9h-9z"/></svg></button>
+      <button id="winclose" title="Close" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    </div>
+  </div>
+  <div id="top" hidden>
     <button id="play" title="Play (Space)">&#9654;</button>
     <span id="pos" class="field">1 : 1</span>
-    <span id="bpm" class="field"></span>
-    <span id="key" class="field"></span>
-    <select id="songs"></select>
+    <label id="bpmfield" class="field"><input id="bpm" spellcheck="false" autocomplete="off"><span>BPM</span></label>
+    <select id="key" class="field"></select>
     <button id="whole">Whole song</button>
     <span class="grow"></span>
     <span id="agentstate"></span>
     <span id="status"></span>
   </div>
-  <div id="workspace">
+  <div id="workspace" hidden>
     <div class="panel" data-panel="timeline"><canvas id="tl"></canvas><div class="grip" title="Drag to move">&#8942;&#8942;</div></div>
     <div class="panel" data-panel="piano"><div class="ptitle">Piano roll</div><div class="pbody"></div></div>
     <div class="panel" data-panel="changes"><div class="ptitle">Changes</div><div id="log"></div></div>
@@ -37,6 +46,20 @@
     </div>
     <div class="panel" data-panel="options"><div class="ptitle">Sound options</div><div class="pbody"></div></div>
   </div>
+  <div id="start" hidden>
+    <div id="startside">
+      <button id="startnew" class="big">New project</button>
+      <button id="startopen" class="big">Open</button>
+      <button id="startdemo" class="big" disabled>Demo song</button>
+      <span class="grow"></span>
+      <div id="startagent"><span id="startagentname"></span><button id="startagentchange" disabled>Change</button></div>
+    </div>
+    <div id="startmain">
+      <div id="starthead"><h2>Recent</h2><input id="startsearch" placeholder="Search" spellcheck="false" autocomplete="off"></div>
+      <div id="startlist"></div>
+    </div>
+  </div>
+  <div id="dialog" hidden></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

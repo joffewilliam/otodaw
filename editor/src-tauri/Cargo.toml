@@ -22,6 +22,8 @@ tokio = { version = "1", features = ["process", "io-util", "rt", "rt-multi-threa
 tokio-util = { version = "0.7", features = ["compat"] }
 futures = "0.3"
 portable-pty = "0.9"
+# Open project, Save as and Import audio pickers (MIT or Apache 2.0)
+tauri-plugin-dialog = "2"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
