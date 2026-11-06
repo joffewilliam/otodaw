@@ -366,3 +366,106 @@ fn saturation_tube_has_no_dc() {
     let h3 = tone_amp(&y[0][n / 2..], 600.0, SR);
     assert!(h2 > 0.01 && h3 > 0.01, "h2 {h2} h3 {h3}");
 }
+
+fn tp_signals(n: usize) -> Vec<(&'static str, [Vec<f32>; 2])> {
+    vec![
+        ("sine", sine(997.0, 0.9, SR, n)),
+        ("high sine", sine(7919.0, 0.9, SR, n)),
+        ("noise", noise(1.0, 5, n)),
+        ("intersample", {
+            // fs/4 at 45 degrees: the samples reach 0.707 A, the true peak is A
+            let v: Vec<f32> = (0..n).map(|i| (1.4 * (std::f64::consts::FRAC_PI_2 * i as f64 + std::f64::consts::FRAC_PI_4).sin()) as f32).collect();
+            [v.clone(), v]
+        }),
+    ]
+}
+
+#[test]
+fn clipper_true_peak_mode_holds_the_ceiling() {
+    let n = SR as usize;
+    let mut worst_off = f64::MIN;
+    let mut worst_on = f64::MIN;
+    let mut cases = 0;
+    for ceiling in [-0.1f64, -1.0, -6.0] {
+        for drive in [0.0f64, 6.0, 24.0] {
+            for soft in [0.0f64, 1.0] {
+                for (name, x) in tp_signals(n) {
+                    let mut plain = 0.0;
+                    for tp in [0.0, 1.0] {
+                        let mut c = Clipper::new().with(&[("drive", drive), ("ceiling", ceiling), ("soft", soft), ("true_peak", tp)]);
+                        c.prepare(SR, 4096);
+                        let y = run(&mut c, &x, SR);
+                        // away from the two ends, where the cut-off signal would ring in the meter
+                        let over = db(true_peak_between(&y, 2000, n - 2000) as f64) - ceiling;
+                        if tp == 0.0 {
+                            plain = over;
+                            worst_off = worst_off.max(over);
+                        } else {
+                            cases += 1;
+                            worst_on = worst_on.max(over);
+                            assert!(over < 0.05, "{name} drive {drive} soft {soft} ceiling {ceiling}: true peak {over:+.3} dB over (plain: {plain:+.3})");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("clip true peak over the ceiling, worst of {cases} cases: plain {worst_off:+.2} dB, true_peak mode {worst_on:+.3} dB");
+    // the plain mode does pass the ceiling on some of these, or the test proves nothing
+    assert!(worst_off > 0.5, "{worst_off}");
+}
+
+#[test]
+fn clipper_true_peak_mode_keeps_the_level_and_the_latency() {
+    let n = SR as usize;
+    // Music-like: three tones that clip a little at the peaks of their sum. The limiter only
+    // takes the overshoot that the down-sampling filter leaves, so the level hardly moves.
+    let tones = |i: usize| -> f32 {
+        let t = i as f64 / SR;
+        let w = 2.0 * std::f64::consts::PI;
+        (0.45 * (w * 110.0 * t).sin() + 0.3 * (w * 440.0 * t).sin() + 0.2 * (w * 2300.0 * t).sin()) as f32
+    };
+    let v: Vec<f32> = (0..n).map(tones).collect();
+    let x = [v.clone(), v];
+    for (label, sig, bound) in [("tones", &x, 0.5), ("white noise", &noise(0.7, 8, n), 6.0)] {
+        let mut a = Clipper::new().with(&[("drive", 6.0), ("ceiling", -3.0)]);
+        let mut b = Clipper::new().with(&[("drive", 6.0), ("ceiling", -3.0), ("true_peak", 1.0)]);
+        a.prepare(SR, 4096);
+        b.prepare(SR, 4096);
+        assert_eq!(a.latency(), b.latency());
+        let (ya, yb) = (run(&mut a, sig, SR), run(&mut b, sig, SR));
+        let d = db(rms(&yb[0][4800..]) / rms(&ya[0][4800..]));
+        println!("true_peak on against off, 6 dB drive {label}: level {d:+.3} dB, latency {}", a.latency());
+        assert!(d.abs() < bound, "{label}: {d}");
+    }
+    // below the ceiling both are the input, delayed by the latency
+    let q = sine(500.0, 0.2, SR, n);
+    let mut c = Clipper::new().with(&[("true_peak", 1.0)]);
+    c.prepare(SR, 4096);
+    let y = run(&mut c, &q, SR);
+    let lat = c.latency() as usize;
+    let err = (lat + 300..n).map(|i| (y[0][i] - q[0][i - lat]).abs()).fold(0f32, f32::max);
+    assert!(err < 2e-4, "{err}");
+}
+
+#[test]
+fn clipper_true_peak_switch_does_not_click() {
+    let n = SR as usize;
+    // a loud clipped sine; the mode goes on one second in and off again at two
+    let x = sine(300.0, 0.8, SR, 3 * n);
+    let mut c = Clipper::new().with(&[("drive", 12.0), ("ceiling", -3.0)]);
+    c.prepare(SR, 4096);
+    let tp_id = Clipper::id_of("true_peak").unwrap();
+    let o = Run { sets: &[(n, tp_id, 1.0), (2 * n, tp_id, 0.0)], ..Run::default() };
+    let y = run_with(&mut c, &x, SR, &o);
+    let mut base = Clipper::new().with(&[("drive", 12.0), ("ceiling", -3.0)]);
+    base.prepare(SR, 4096);
+    let yb = run(&mut base, &x, SR);
+    // the clipped sine's own largest step, away from the switches
+    let own = max_step(&yb[0][n / 2..n - 2000]);
+    for (name, from, to) in [("on", n - 200, n + 500), ("off", 2 * n - 200, 2 * n + 500)] {
+        let st = max_step(&y[0][from..to]);
+        println!("true_peak switch {name}: largest step {st:.4}, signal's own {own:.4}");
+        assert!(st < own * 1.5, "{name}: {st} against {own}");
+    }
+}

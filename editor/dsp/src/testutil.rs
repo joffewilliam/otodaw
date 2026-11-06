@@ -148,6 +148,26 @@ pub fn true_peak(x: &[Vec<f32>; 2]) -> f32 {
     engine::limiter::true_peak(&lr, 8, 48)
 }
 
+/// True peak (linear) over the frames `from..to` only, reading the signal on both sides of that
+/// range. `true_peak` treats the ends of a buffer as silence, so a signal cut off in mid-cycle
+/// rings in its meter; this one does not.
+pub fn true_peak_between(x: &[Vec<f32>; 2], from: usize, to: usize) -> f32 {
+    let taps = 48usize;
+    let back = taps / 2 - 1;
+    let h = engine::limiter::interp_taps(8, taps);
+    let mut p = 0f64;
+    for ch in x.iter() {
+        for c in from..to {
+            p = p.max(ch[c].abs() as f64);
+            for ph in &h {
+                let acc: f64 = ph.iter().enumerate().map(|(j, v)| v * ch[c + j - back] as f64).sum();
+                p = p.max(acc.abs());
+            }
+        }
+    }
+    p as f32
+}
+
 pub fn all_finite(x: &[Vec<f32>; 2]) -> bool {
     x[0].iter().chain(x[1].iter()).all(|v| v.is_finite())
 }

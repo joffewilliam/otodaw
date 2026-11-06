@@ -5,6 +5,16 @@
 //! Clipper (`clip`): `u = in * drive`; hard clip at the ceiling; `soft` blends in
 //! `ceiling * tanh(u / ceiling)`; then `trim`.
 //!
+//! The down-sampling filter rings on a clipped edge, so the plain clipper can pass its ceiling by up
+//! to about 3 dB in true peak on dense clipping (about 1 dB on a clipped sine). With `true_peak`
+//! on, the clipped signal goes through the engine's true-peak limiter (8x oversampled detector,
+//! look-ahead) set to the ceiling, which takes the overshoot away: the true peak never passes the
+//! ceiling. Clipping an oversampled signal again does not do it: every pass leaves a smaller
+//! overshoot of the same kind, and it takes many passes. The limiter adds its delay to the
+//! latency; the latency is the same with the switch off (a plain delay stands in for it), because
+//! a graph reads it once. Switching on first empties the limiter and fills its look-ahead from the
+//! last frames, so the switch does not click.
+//!
 //! Saturation (`sat`): `curve` 0 is `tanh(u g) / g` (the Python `sat`), 1 a softer, tape-like
 //! curve (arctangent) that also loses a little treble as the drive rises, 2 a tube-like asymmetric
 //! curve that adds even harmonics (the DC it makes is removed). Each has gain 1 for small signals.
@@ -15,6 +25,7 @@ use crate::biquad::OnePoleHp;
 use crate::common::{db2a, flush, one_pole_coef, Bank, Core, Fx, PDef, Ring};
 use crate::oversample::Oversampler;
 use engine::device::{ProcessCtx, Tail};
+use engine::limiter::Limiter;
 
 // ----------------------------------------------------------------------------------- clipper
 
@@ -23,17 +34,30 @@ pub mod clip {
     pub const TRIM: usize = 1;
     pub const SOFT: usize = 2;
     pub const CEILING: usize = 3;
+    pub const TRUE_PEAK: usize = 4;
 }
 
-static CLIP_DEFS: [PDef; 4] = [
+static CLIP_DEFS: [PDef; 5] = [
     PDef::new("drive", "dB", 0.0, 24.0, 0.0),
     PDef::new("trim", "dB", -24.0, 0.0, 0.0),
     PDef::new("soft", "frac", 0.0, 1.0, 0.0),
     PDef::new("ceiling", "dB", -24.0, 0.0, -0.1),
+    // 0 off, 1 on
+    PDef::new("true_peak", "", 0.0, 1.0, 0.0).stepped(2),
 ];
 
 pub struct ClipCore {
     os: Option<Oversampler>,
+    /// The true-peak limiter (fixed 0 dBTP ceiling: the signal goes in divided by the ceiling).
+    lim: Option<Limiter>,
+    /// The clipped signal, kept for the delay that stands in for the limiter and for filling its
+    /// look-ahead when the mode is switched on.
+    hist: [Ring; 2],
+    /// Delay of the limiter, frames.
+    lat_extra: usize,
+    /// Frames of silence that bring the limiter's gain back to 1 (6 release time constants).
+    flush: usize,
+    tp_on: bool,
     max_block: usize,
     // per-frame parameter tracks for the high-rate loop
     g: Vec<f32>,
@@ -60,10 +84,28 @@ impl Core for ClipCore {
         &CLIP_DEFS
     }
     fn create() -> Self {
-        ClipCore { os: None, max_block: 0, g: vec![], c: vec![], s: vec![], t: vec![] }
+        ClipCore {
+            os: None,
+            lim: None,
+            hist: [Ring::new(16), Ring::new(16)],
+            lat_extra: 0,
+            flush: 0,
+            tp_on: false,
+            max_block: 0,
+            g: vec![],
+            c: vec![],
+            s: vec![],
+            t: vec![],
+        }
     }
     fn prepare(&mut self, sr: f64, max_block: usize, _bank: &Bank) {
         self.os = Some(Oversampler::new(4, sr, max_block));
+        let lim = Limiter::new(sr.round() as u32, 0.0);
+        self.lat_extra = lim.latency();
+        self.lim = Some(lim);
+        self.flush = (6.0 * 0.060 * sr) as usize;
+        self.hist = [Ring::new(self.lat_extra + 64), Ring::new(self.lat_extra + 64)];
+        self.tp_on = false;
         self.max_block = max_block;
         self.g = vec![1.0; max_block];
         self.c = vec![1.0; max_block];
@@ -71,7 +113,7 @@ impl Core for ClipCore {
         self.t = vec![1.0; max_block];
     }
     fn latency(&self, _bank: &Bank) -> u32 {
-        self.os.as_ref().map_or(0, |o| o.latency().round() as u32)
+        self.os.as_ref().map_or(0, |o| o.latency().round() as u32) + self.lat_extra as u32
     }
     fn tail(&self, bank: &Bank) -> Tail {
         Tail::Frames(self.latency(bank) as u64)
@@ -80,6 +122,15 @@ impl Core for ClipCore {
         if let Some(o) = &mut self.os {
             o.reset();
         }
+        if let Some(l) = &mut self.lim {
+            // the engine's limiter has no reset: silence through it, as the limiter effect does
+            for _ in 0..(2 * self.lat_extra + self.flush) {
+                l.process(0.0, 0.0);
+            }
+        }
+        self.hist[0].clear();
+        self.hist[1].clear();
+        self.tp_on = false;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
         let Some(os) = self.os.as_mut() else { return };
@@ -97,6 +148,22 @@ impl Core for ClipCore {
                 self.t[k] = db2a(bank.get(clip::TRIM));
             }
             bank.clean();
+            let tp = bank.get(clip::TRUE_PEAK) >= 0.5;
+            if tp && !self.tp_on {
+                if let Some(lim) = self.lim.as_mut() {
+                    // Switched on: empty the limiter (silence), then fill its look-ahead with the
+                    // last frames that went out, so what comes out next is the signal already on
+                    // its way and no break.
+                    for _ in 0..(self.lat_extra + self.flush) {
+                        lim.process(0.0, 0.0);
+                    }
+                    let cc = self.c[0];
+                    for age in (0..self.lat_extra).rev() {
+                        lim.process(self.hist[0].tap(age) / cc, self.hist[1].tap(age) / cc);
+                    }
+                }
+            }
+            self.tp_on = tp;
             let (l, r) = (&mut ol[start..start + n], &mut or[start..start + n]);
             l.copy_from_slice(&il[start..start + n]);
             r.copy_from_slice(&ir[start..start + n]);
@@ -109,9 +176,26 @@ impl Core for ClipCore {
                 }
             });
             // The ceiling holds in the oversampled signal. The down-sampling filter rings a little
-            // on a clipped edge, so the output can pass the ceiling by up to about 1 dB; a hard
-            // clip here would fold that back as aliasing. Put the limiter after it for a strict
-            // ceiling.
+            // on a clipped edge, so the plain clipper can pass the ceiling by up to about 1.1 dB;
+            // a hard clip on the output would fold that back as aliasing. With `true_peak` on, the
+            // true-peak limiter takes the overshoot away; with it off a delay of the same length
+            // keeps the latency.
+            for k in 0..n {
+                self.hist[0].push(l[k]);
+                self.hist[1].push(r[k]);
+                match (tp, self.lim.as_mut()) {
+                    (true, Some(lim)) => {
+                        let c = self.c[k];
+                        let (a, b) = lim.process(l[k] / c, r[k] / c);
+                        l[k] = a * c;
+                        r[k] = b * c;
+                    }
+                    _ => {
+                        l[k] = self.hist[0].tap(self.lat_extra);
+                        r[k] = self.hist[1].tap(self.lat_extra);
+                    }
+                }
+            }
             for k in 0..n {
                 l[k] *= self.t[k];
                 r[k] *= self.t[k];
