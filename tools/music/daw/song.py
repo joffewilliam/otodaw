@@ -1,0 +1,720 @@
+"""The song file: load, check and save `songs/<name>.song.toml` (docs/daw.md, "Song file").
+
+    s = Song.load(path); s.add_track("808", group="bass"); s.save(path)
+
+Every key is listed below. Unknown keys are errors. Saving writes the keys in a fixed order and
+leaves out keys at their default, so a small edit makes a small diff. Bars are 1-based and
+inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
+
+[song]           name, genre, bpm, key ("F minor"), bars (song length), sections
+                 sections = [ { name = "drop", bars = [9, 24] }, ... ]
+[samples.<name>] from   a file path (absolute, or relative to the song file or the repo) or a
+                        library id (resolved through daw.library when it can be imported)
+                 edits  list of edit strings, applied in order at render time (daw/edit.py)
+[[tracks]]       name, kind ("track", "group" or "return"; default "track"),
+                 group     the group track this one feeds (default: the master),
+                 volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
+                 sends     { <return name> = <dB> }, post-fader,
+                 sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
+                 fx        list of effect strings (daw/fx.py), in chain order
+[[clips]]        audio clip: track, bars, sample, beat (1-based start beat in the first bar,
+                 default 1), beats (length in beats; default: to the end of the last bar),
+                 start (seconds into the sample, default 0), loop (default false),
+                 gain_db (default 0), fade_in_ms / fade_out_ms (default 2, a declick),
+                 reverse (default false)
+                 note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
+                 framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
+                 octave (octave of degree 1, default 1), glide_ms (default 0), velocity (1-127,
+                 default 127), release_ms (default 30), gain_db (default 0)
+[[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
+                 chain; without it param is a track param: volume_db or pan),
+                 points = [ [bar, value], ... ] with bar a position (9.0 = start of bar 9,
+                 9.5 = half way through bar 9), linear between points, held outside them
+A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import re
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+
+class SongError(ValueError):
+    pass
+
+
+KINDS = ("track", "group", "return")
+TRACK_PARAMS = ("volume_db", "pan")
+NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
+
+
+# ---------------------------------------------------------------- parts
+@dataclass
+class Section:
+    name: str
+    bars: list
+
+
+@dataclass
+class SongInfo:
+    name: str
+    genre: str
+    bpm: float
+    key: str
+    bars: int
+    sections: list = field(default_factory=list)
+
+
+@dataclass
+class SampleDef:
+    name: str
+    from_: str
+    edits: list = field(default_factory=list)
+
+
+@dataclass
+class Track:
+    name: str
+    kind: str = "track"
+    group: str = ""
+    volume_db: float = 0.0
+    pan: float = 0.0
+    mute: bool = False
+    sends: dict = field(default_factory=dict)
+    sidechain: dict = field(default_factory=dict)
+    fx: list = field(default_factory=list)
+
+
+SIDECHAIN_DEFAULTS = {"depth_db": 6.0, "attack_ms": 1.0, "release_ms": 120.0}
+
+
+@dataclass
+class Clip:
+    track: str
+    bars: list
+    sample: str
+    beat: float = 1.0
+    beats: float | None = None
+    gain_db: float = 0.0
+    # audio clip
+    start: float = 0.0
+    loop: bool = False
+    fade_in_ms: float = 2.0
+    fade_out_ms: float = 2.0
+    reverse: bool = False
+    # note clip
+    notes: str | None = None
+    octave: int = 1
+    glide_ms: float = 0.0
+    velocity: int = 127
+    release_ms: float = 30.0
+
+    @property
+    def is_note(self) -> bool:
+        return self.notes is not None
+
+
+AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
+                   "fade_out_ms", "reverse")
+NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
+                  "release_ms", "gain_db")
+
+
+@dataclass
+class Automation:
+    track: str
+    param: str
+    points: list
+    fx: int | str | None = None
+
+
+# ---------------------------------------------------------------- checks
+def _fail(where, msg):
+    raise SongError(f"{where}: {msg}")
+
+
+def _keys(d, allowed, where):
+    if not isinstance(d, dict):
+        _fail(where, "must be a table")
+    bad = sorted(set(d) - set(allowed))
+    if bad:
+        _fail(where, f"unknown key{'s' if len(bad) > 1 else ''} {', '.join(bad)}; allowed: {', '.join(allowed)}")
+
+
+def _num(v, where, lo=None, hi=None, integer=False):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and not isinstance(v, int)):
+        _fail(where, f"must be {'a whole number' if integer else 'a number'}, got {v!r}")
+    if not math.isfinite(v) or (lo is not None and v < lo) or (hi is not None and v > hi):
+        _fail(where, f"{v} is outside {lo} .. {hi}")
+    return v
+
+
+def _str(v, where, name=False):
+    if not isinstance(v, str) or not v:
+        _fail(where, f"must be a non-empty string, got {v!r}")
+    if name and not NAME_RE.fullmatch(v):
+        _fail(where, f"'{v}': use letters, digits, '_' and '-' only")
+    return v
+
+
+def _bool(v, where):
+    if not isinstance(v, bool):
+        _fail(where, f"must be true or false, got {v!r}")
+    return v
+
+
+def _bars(v, where, nbars=None):
+    if not (isinstance(v, list) and len(v) == 2 and all(isinstance(b, int) and not isinstance(b, bool) for b in v)):
+        _fail(where, f"bars must be [first, last] whole bar numbers, got {v!r}")
+    if v[0] < 1 or v[1] < v[0]:
+        _fail(where, f"bars {v}: first >= 1 and last >= first")
+    if nbars is not None and v[1] > nbars:
+        _fail(where, f"bars {v} run past the song's {nbars} bars")
+    return list(v)
+
+
+# ---------------------------------------------------------------- the song
+class Song:
+    """A song file in memory. Edit it with the add_/set_/remove_ methods (each checks its input),
+    then save(). path is where it was loaded from (relative sample paths resolve against it)."""
+
+    def __init__(self, info: SongInfo, samples=None, tracks=None, clips=None, automation=None, path=None):
+        self.info = info
+        self.samples: dict[str, SampleDef] = samples or {}
+        self.tracks: list[Track] = tracks or []
+        self.clips: list[Clip] = clips or []
+        self.automation: list[Automation] = automation or []
+        self.path = Path(path) if path else None
+
+    # ------------------------------------------------ timing
+    @property
+    def beat_s(self) -> float:
+        return 60.0 / self.info.bpm
+
+    @property
+    def bar_s(self) -> float:
+        return 4 * self.beat_s
+
+    def bar_time(self, bar: float) -> float:
+        """Seconds from the song start to bar position `bar` (1.0 = song start)."""
+        return (bar - 1.0) * self.bar_s
+
+    def clip_span(self, c: Clip) -> tuple[float, float]:
+        """(start, end) of a clip in seconds from the song start."""
+        t0 = self.bar_time(c.bars[0]) + (c.beat - 1.0) * self.beat_s
+        t1 = t0 + c.beats * self.beat_s if c.beats is not None else self.bar_time(c.bars[1] + 1)
+        return t0, t1
+
+    def section(self, name: str) -> Section:
+        for s in self.info.sections:
+            if s.name == name:
+                return s
+        raise SongError(f"no section '{name}'; sections: {', '.join(s.name for s in self.info.sections) or 'none'}")
+
+    # ------------------------------------------------ lookups
+    def track(self, name: str) -> Track:
+        for t in self.tracks:
+            if t.name == name:
+                return t
+        raise SongError(f"no track '{name}'; tracks: {', '.join(t.name for t in self.tracks) or 'none'}")
+
+    def has_track(self, name: str) -> bool:
+        return any(t.name == name for t in self.tracks)
+
+    def sample(self, name: str) -> SampleDef:
+        base = name.split(".")[0]
+        if base not in self.samples:
+            raise SongError(f"no sample '{base}'; samples: {', '.join(sorted(self.samples)) or 'none'}")
+        return self.samples[base]
+
+    def clips_on(self, track: str) -> list[tuple[int, Clip]]:
+        return [(i, c) for i, c in enumerate(self.clips) if c.track == track]
+
+    def automation_for(self, track: str, fx=None) -> list[Automation]:
+        return [a for a in self.automation if a.track == track and (fx is None or a.fx == fx)]
+
+    def children(self, group: str) -> list[Track]:
+        return [t for t in self.tracks if t.group == group]
+
+    # ------------------------------------------------ edits: song and sections
+    def set_song(self, **kw):
+        new = copy.deepcopy(self)
+        for k, v in kw.items():
+            if k not in ("name", "genre", "bpm", "key", "bars"):
+                _fail("song", f"unknown key {k}")
+            setattr(new.info, k, v)
+        new.validate()
+        self.__dict__.update(new.__dict__)
+
+    def set_section(self, name: str, bars):
+        _str(name, "section name", name=True)
+        _bars(list(bars), f"section {name}", self.info.bars)
+        for s in self.info.sections:
+            if s.name == name:
+                s.bars = list(bars)
+                break
+        else:
+            self.info.sections.append(Section(name, list(bars)))
+        self.info.sections.sort(key=lambda s: s.bars[0])
+
+    def remove_section(self, name: str):
+        self.section(name)
+        self.info.sections = [s for s in self.info.sections if s.name != name]
+
+    # ------------------------------------------------ edits: samples
+    def set_sample(self, name: str, from_: str, edits=()):
+        """Add or replace a song sample."""
+        _str(name, "sample name", name=True)
+        sd = SampleDef(name, from_, list(edits))
+        _check_sample(sd, f"samples.{name}")
+        self.samples[name] = sd
+
+    add_sample = set_sample
+
+    def remove_sample(self, name: str):
+        self.sample(name)
+        used = [i for i, c in enumerate(self.clips) if c.sample.split(".")[0] == name]
+        if used:
+            _fail(f"samples.{name}", f"still used by clips {used}; remove them first")
+        del self.samples[name]
+
+    # ------------------------------------------------ edits: tracks
+    def add_track(self, name: str, **kw) -> Track:
+        if self.has_track(name):
+            _fail(f"track {name}", "already exists")
+        t = Track(name, **kw)
+        self.tracks.append(t)
+        self._recheck(lambda: self.tracks.remove(t))
+        return t
+
+    def set_track(self, name: str, **kw) -> Track:
+        t = self.track(name)
+        old = copy.deepcopy(t)
+        for k, v in kw.items():
+            if k not in {f.name for f in fields(Track)} or k == "name":
+                _fail(f"track {name}", f"unknown key {k}")
+            setattr(t, k, v)
+        self._recheck(lambda: t.__dict__.update(old.__dict__))
+        return t
+
+    def rename_track(self, name: str, new: str):
+        t = self.track(name)
+        if self.has_track(new):
+            _fail(f"track {new}", "already exists")
+        t.name = new
+        for o in self.tracks:
+            if o.group == name:
+                o.group = new
+            if name in o.sends:
+                o.sends = {(new if k == name else k): v for k, v in o.sends.items()}
+            if o.sidechain.get("from") == name:
+                o.sidechain["from"] = new
+        for c in self.clips:
+            if c.track == name:
+                c.track = new
+        for a in self.automation:
+            if a.track == name:
+                a.track = new
+        self.validate()
+
+    def remove_track(self, name: str, with_clips=False):
+        """Remove a track. Its clips and automation go too when with_clips is true; otherwise a track
+        with clips is an error."""
+        self.track(name)
+        if self.clips_on(name) and not with_clips:
+            _fail(f"track {name}", f"has {len(self.clips_on(name))} clips; remove them or pass with_clips")
+        users = [t.name for t in self.tracks if t.group == name or name in t.sends or t.sidechain.get("from") == name]
+        if users:
+            _fail(f"track {name}", f"used by {', '.join(users)} (group, send or sidechain)")
+        self.tracks = [t for t in self.tracks if t.name != name]
+        self.clips = [c for c in self.clips if c.track != name]
+        self.automation = [a for a in self.automation if a.track != name]
+
+    def set_fx(self, track: str, chain: list[str]):
+        self.set_track(track, fx=list(chain))
+
+    def add_fx(self, track: str, spec: str, at: int | None = None):
+        ch = list(self.track(track).fx)
+        ch.insert(len(ch) if at is None else at - 1, spec)
+        self.set_fx(track, ch)
+
+    def remove_fx(self, track: str, which: int | str):
+        ch = list(self.track(track).fx)
+        i = _fx_index(ch, which, f"track {track}")
+        del ch[i]
+        self.automation = [a for a in self.automation if not (a.track == track and a.fx is not None
+                                                                  and _fx_index(self.track(track).fx, a.fx, "") == i)]
+        self.set_fx(track, ch)
+
+    # ------------------------------------------------ edits: clips
+    def add_clip(self, track: str, bars, sample: str, **kw) -> int:
+        """Add a clip; returns its index. Pass notes="..." for a note clip."""
+        c = Clip(track, list(bars), sample, **kw)
+        self.clips.append(c)
+        self._recheck(lambda: self.clips.remove(c))
+        return len(self.clips) - 1
+
+    def set_clip(self, index: int, **kw) -> Clip:
+        c = self.clips[index]
+        old = copy.deepcopy(c)
+        for k, v in kw.items():
+            if k not in {f.name for f in fields(Clip)}:
+                _fail(f"clips[{index}]", f"unknown key {k}")
+            setattr(c, k, v)
+        self._recheck(lambda: c.__dict__.update(old.__dict__))
+        return c
+
+    def remove_clip(self, index: int):
+        if not 0 <= index < len(self.clips):
+            _fail("clips", f"no clip {index}")
+        del self.clips[index]
+
+    # ------------------------------------------------ edits: automation
+    def set_automation(self, track: str, param: str, points, fx=None) -> Automation:
+        """Add or replace one automation lane."""
+        a = Automation(track, param, [list(p) for p in points], fx)
+        old = list(self.automation)
+        self.automation = [o for o in self.automation if not (o.track == track and o.param == param and o.fx == fx)]
+        self.automation.append(a)
+        self._recheck(lambda: setattr(self, "automation", old))
+        return a
+
+    def remove_automation(self, track: str, param: str, fx=None):
+        n = len(self.automation)
+        self.automation = [o for o in self.automation if not (o.track == track and o.param == param and o.fx == fx)]
+        if len(self.automation) == n:
+            _fail(f"automation {track} {param}", "no such lane")
+
+    def _recheck(self, undo):
+        try:
+            self.validate()
+        except SongError:
+            undo()
+            raise
+
+    # ------------------------------------------------ load, check, save
+    @classmethod
+    def load(cls, path) -> "Song":
+        path = Path(path)
+        try:
+            d = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as e:
+            raise SongError(f"{path.name}: not valid TOML: {e}") from None
+        return cls.from_dict(d, path)
+
+    @classmethod
+    def loads(cls, text: str, path=None) -> "Song":
+        return cls.from_dict(tomllib.loads(text), path)
+
+    @classmethod
+    def from_dict(cls, d: dict, path=None) -> "Song":
+        _keys(d, ("song", "samples", "tracks", "clips", "automation"), "file")
+        if "song" not in d:
+            _fail("file", "needs a [song] table")
+        sd = d["song"]
+        _keys(sd, ("name", "genre", "bpm", "key", "bars", "sections"), "song")
+        for k in ("name", "genre", "bpm", "key", "bars"):
+            if k not in sd:
+                _fail("song", f"missing {k}")
+        secs = []
+        for i, s in enumerate(sd.get("sections", [])):
+            _keys(s, ("name", "bars"), f"song.sections[{i}]")
+            if "name" not in s or "bars" not in s:
+                _fail(f"song.sections[{i}]", "needs name and bars")
+            secs.append(Section(s["name"], s["bars"]))
+        info = SongInfo(sd["name"], sd["genre"], sd["bpm"], sd["key"], sd["bars"], secs)
+        samples = {}
+        for name, s in (d.get("samples") or {}).items():
+            _keys(s, ("from", "edits"), f"samples.{name}")
+            if "from" not in s:
+                _fail(f"samples.{name}", "missing from")
+            samples[name] = SampleDef(name, s["from"], list(s.get("edits", [])))
+        tracks = []
+        tkeys = [f.name for f in fields(Track)]
+        for i, t in enumerate(d.get("tracks") or []):
+            _keys(t, tkeys, f"tracks[{i}]")
+            if "name" not in t:
+                _fail(f"tracks[{i}]", "missing name")
+            tracks.append(Track(**t))
+        clips = []
+        for i, c in enumerate(d.get("clips") or []):
+            allowed = NOTE_CLIP_KEYS if "notes" in c else AUDIO_CLIP_KEYS
+            _keys(c, allowed, f"clips[{i}] ({'note' if 'notes' in c else 'audio'} clip)")
+            for k in ("track", "bars", "sample"):
+                if k not in c:
+                    _fail(f"clips[{i}]", f"missing {k}")
+            clips.append(Clip(**c))
+        autos = []
+        for i, a in enumerate(d.get("automation") or []):
+            _keys(a, ("track", "param", "fx", "points"), f"automation[{i}]")
+            for k in ("track", "param", "points"):
+                if k not in a:
+                    _fail(f"automation[{i}]", f"missing {k}")
+            autos.append(Automation(a["track"], a["param"], a["points"], a.get("fx")))
+        s = cls(info, samples, tracks, clips, autos, path)
+        s.validate()
+        return s
+
+    def validate(self):
+        """Check every value and every cross-reference. Raises SongError with the place and the fix."""
+        from . import edit, fx
+        i = self.info
+        _str(i.name, "song.name", name=True)
+        _str(i.genre, "song.genre", name=True)
+        _num(i.bpm, "song.bpm", 40, 300)
+        _num(i.bars, "song.bars", 1, 2000, integer=True)
+        key_root_mode(i.key)
+        seen = set()
+        for s in i.sections:
+            _str(s.name, "section name", name=True)
+            if s.name in seen:
+                _fail(f"section {s.name}", "appears twice")
+            seen.add(s.name)
+            _bars(s.bars, f"section {s.name}", i.bars)
+        for name, sd in self.samples.items():
+            _str(name, f"samples.{name}", name=True)
+            _check_sample(sd, f"samples.{name}")
+        names = set()
+        for t in self.tracks:
+            w = f"track {t.name}"
+            _str(t.name, w, name=True)
+            if t.name in names:
+                _fail(w, "appears twice")
+            names.add(t.name)
+            if t.kind not in KINDS:
+                _fail(w, f"kind '{t.kind}': use one of {', '.join(KINDS)}")
+            _num(t.volume_db, f"{w} volume_db", -120, 12)
+            _num(t.pan, f"{w} pan", -1, 1)
+            _bool(t.mute, f"{w} mute")
+            if not isinstance(t.fx, list):
+                _fail(w, "fx must be a list of effect strings")
+            for j, spec in enumerate(t.fx):
+                try:
+                    fx.parse(spec)
+                except fx.FxError as e:
+                    _fail(f"{w} fx[{j + 1}]", str(e))
+        kinds = {t.name: t.kind for t in self.tracks}
+        for t in self.tracks:
+            w = f"track {t.name}"
+            if t.group:
+                if kinds.get(t.group) != "group":
+                    _fail(w, f"group '{t.group}' is not a group track")
+                if t.kind == "return":
+                    _fail(w, "a return track feeds the master, not a group")
+            if not isinstance(t.sends, dict):
+                _fail(w, "sends must be a table { <return> = <dB> }")
+            for r, db in t.sends.items():
+                if kinds.get(r) != "return":
+                    _fail(w, f"send to '{r}': not a return track")
+                if t.kind == "return":
+                    _fail(w, "a return track can't send")
+                _num(db, f"{w} sends.{r}", -120, 6)
+            if t.sidechain:
+                _keys(t.sidechain, ("from", "depth_db", "attack_ms", "release_ms"), f"{w} sidechain")
+                src = t.sidechain.get("from")
+                if src not in kinds:
+                    _fail(w, f"sidechain from '{src}': no such track")
+                if src == t.name:
+                    _fail(w, "can't sidechain from itself")
+                sc = {**SIDECHAIN_DEFAULTS, **t.sidechain}
+                _num(sc["depth_db"], f"{w} sidechain depth_db", 0, 48)
+                _num(sc["attack_ms"], f"{w} sidechain attack_ms", 0.1, 100)
+                _num(sc["release_ms"], f"{w} sidechain release_ms", 5, 2000)
+        # group loops
+        for t in self.tracks:
+            g, hops = t.group, 0
+            while g:
+                hops += 1
+                if hops > len(self.tracks):
+                    _fail(f"track {t.name}", "groups feed each other in a loop")
+                g = self.track(g).group
+        for k, c in enumerate(self.clips):
+            w = f"clips[{k}]"
+            if kinds.get(c.track) is None:
+                _fail(w, f"no track '{c.track}'")
+            if kinds[c.track] != "track":
+                _fail(w, f"'{c.track}' is a {kinds[c.track]} track; clips go on plain tracks")
+            _bars(c.bars, w, i.bars)
+            self.sample(c.sample)
+            if "." in c.sample and not c.sample.split(".", 1)[1].isdigit():
+                _fail(w, f"sample '{c.sample}': a slice is <sample>.<number>")
+            _num(c.beat, f"{w} beat", 1, 4.999999)
+            if c.beats is not None:
+                _num(c.beats, f"{w} beats", 1 / 64, 4 * (c.bars[1] - c.bars[0] + 1))
+            _num(c.gain_db, f"{w} gain_db", -60, 12)
+            if c.is_note:
+                from framework import plan
+                try:
+                    plan.parse_note_text(c.notes)
+                except plan.PlanError as e:
+                    _fail(w, f"notes: {e}")
+                _num(c.octave, f"{w} octave", -1, 8, integer=True)
+                _num(c.glide_ms, f"{w} glide_ms", 0, 2000)
+                _num(c.velocity, f"{w} velocity", 1, 127, integer=True)
+                _num(c.release_ms, f"{w} release_ms", 1, 5000)
+            else:
+                _num(c.start, f"{w} start", 0, 36000)
+                _bool(c.loop, f"{w} loop")
+                _bool(c.reverse, f"{w} reverse")
+                _num(c.fade_in_ms, f"{w} fade_in_ms", 0, 60000)
+                _num(c.fade_out_ms, f"{w} fade_out_ms", 0, 60000)
+        for k, a in enumerate(self.automation):
+            w = f"automation[{k}] ({a.track} {a.param})"
+            if a.track not in kinds:
+                _fail(w, f"no track '{a.track}'")
+            if not isinstance(a.points, list) or not a.points:
+                _fail(w, "points must be a list of [bar, value]")
+            last = -1.0
+            for p in a.points:
+                if not (isinstance(p, list) and len(p) == 2):
+                    _fail(w, f"point {p!r}: use [bar, value]")
+                _num(p[0], f"{w} bar", 1, i.bars + 1)
+                _num(p[1], f"{w} value")
+                if p[0] < last:
+                    _fail(w, "points must be in bar order")
+                last = p[0]
+            if a.fx is None:
+                if a.param not in TRACK_PARAMS:
+                    _fail(w, f"track param '{a.param}': use {', '.join(TRACK_PARAMS)}, or set fx")
+                lo, hi = (-120, 12) if a.param == "volume_db" else (-1, 1)
+                for p in a.points:
+                    _num(p[1], f"{w} value", lo, hi)
+            else:
+                chain = self.track(a.track).fx
+                j = _fx_index(chain, a.fx, w)
+                eff = fx.parse(chain[j])
+                try:
+                    eff.check_auto(a.param, [p[1] for p in a.points])
+                except fx.FxError as e:
+                    _fail(w, str(e))
+        return self
+
+    # ------------------------------------------------ writing
+    def to_dict(self) -> dict:
+        i = self.info
+        d = {"song": {"name": i.name, "genre": i.genre, "bpm": i.bpm, "key": i.key, "bars": i.bars,
+                      "sections": [{"name": s.name, "bars": s.bars} for s in i.sections]}}
+        d["samples"] = {n: {"from": s.from_, "edits": list(s.edits)} for n, s in self.samples.items()}
+        d["tracks"] = [_nondefault(t, Track) for t in self.tracks]
+        d["clips"] = [_nondefault(c, Clip, NOTE_CLIP_KEYS if c.is_note else AUDIO_CLIP_KEYS) for c in self.clips]
+        d["automation"] = [{k: v for k, v in (("track", a.track), ("param", a.param), ("fx", a.fx),
+                                              ("points", a.points)) if v is not None} for a in self.automation]
+        return d
+
+    def dumps(self) -> str:
+        d = self.to_dict()
+        out = ["[song]"]
+        for k in ("name", "genre", "bpm", "key", "bars"):
+            out.append(f"{k} = {_val(d['song'][k])}")
+        if d["song"]["sections"]:
+            out.append("sections = [")
+            out += [f"  {_val(s)}," for s in d["song"]["sections"]]
+            out.append("]")
+        for n, s in d["samples"].items():
+            out += ["", f"[samples.{n}]", f"from = {_val(s['from'])}"]
+            out.append(_list_lines("edits", s["edits"]))
+        for t in d["tracks"]:
+            out += ["", "[[tracks]]"]
+            for k, v in t.items():
+                out.append(_list_lines(k, v) if k == "fx" else f"{k} = {_val(v)}")
+        for c in d["clips"]:
+            out += ["", "[[clips]]"]
+            out += [f"{k} = {_val(v)}" for k, v in c.items()]
+        for a in d["automation"]:
+            out += ["", "[[automation]]"]
+            out += [f"{k} = {_val(v)}" for k, v in a.items()]
+        return "\n".join(out) + "\n"
+
+    def save(self, path=None):
+        path = Path(path or self.path)
+        self.validate()
+        text = self.dumps()
+        Song.loads(text)                     # what we write must read back
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8", newline="\n")
+        tmp.replace(path)
+        self.path = path
+        return path
+
+
+# ---------------------------------------------------------------- helpers
+def key_root_mode(text: str):
+    """'D# minor' -> ('D#', 'minor'), checked with framework/plan.py's key reader."""
+    from framework import plan
+    try:
+        return plan.parse_key(text)
+    except plan.PlanError as e:
+        raise SongError(f"song.key: {e}") from None
+
+
+def _check_sample(sd: SampleDef, where):
+    from . import edit
+    _str(sd.from_, f"{where} from")
+    if not isinstance(sd.edits, list):
+        _fail(where, "edits must be a list of strings")
+    for j, e in enumerate(sd.edits):
+        try:
+            edit.parse_edit(e)
+        except edit.EditError as err:
+            _fail(f"{where} edits[{j + 1}]", str(err))
+
+
+def _fx_index(chain, which, where) -> int:
+    if isinstance(which, int) and not isinstance(which, bool):
+        if not 1 <= which <= len(chain):
+            _fail(where, f"fx {which}: the chain has {len(chain)} effects")
+        return which - 1
+    hits = [k for k, s in enumerate(chain) if s.split()[0] == which]
+    if len(hits) != 1:
+        _fail(where, f"fx '{which}': {'not in the chain' if not hits else 'appears more than once; use its number'}")
+    return hits[0]
+
+
+def _nondefault(obj, cls, order=None) -> dict:
+    out = {}
+    defaults = {f.name: (f.default if f.default_factory is _MISSING else f.default_factory()) for f in fields(cls)}
+    names = order or [f.name for f in fields(cls)]
+    for k in names:
+        v = getattr(obj, k)
+        if k in defaults and defaults[k] is not _MISSING and v == defaults[k] and k not in ("track", "bars", "sample", "name"):
+            continue
+        if v is None:
+            continue
+        out[k] = v
+    return out
+
+
+from dataclasses import MISSING as _MISSING  # noqa: E402
+
+
+def _val(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if v == int(v) and abs(v) < 1e15:
+            return f"{v:.1f}"
+        return repr(round(v, 6))
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, list):
+        return "[" + ", ".join(_val(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{_key(k)} = {_val(x)}" for k, x in v.items()) + " }" if v else "{}"
+    raise TypeError(f"can't write {v!r}")
+
+
+def _key(k: str) -> str:
+    return k if NAME_RE.fullmatch(k) else json.dumps(k)
+
+
+def _list_lines(k, items) -> str:
+    """A list of strings, one per line (so adding an edit or an effect is a one-line diff)."""
+    if not items:
+        return f"{k} = []"
+    return f"{k} = [\n" + "".join(f"  {_val(x)},\n" for x in items) + "]"
