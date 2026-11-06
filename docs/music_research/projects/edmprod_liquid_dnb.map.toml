@@ -1,0 +1,564 @@
+# Section map of edmprod_liquid_dnb. Generated from the project file by the section-map scripts; text fields written by hand.
+# Bars are 1-based and inclusive. Levels are dB relative to the loudest section.
+# Layer = one track that is sounding in the bar: its per-bar RMS in the raw render is above -60 dBFS
+# (raw = clips, clip gain, track volume, mute and pan only; no device chains, sends or master).
+
+[project]
+name = "edmprod_liquid_dnb"
+source = "EDMProd How To Make Liquid DNB (Ableton Live 11.2), reference_projects/edmprod_liquid_dnb"
+genre = "liquid drum and bass"
+bpm = 174
+bars = 96
+key = "F minor"
+key_how = "MIDI: the drone is one F4; the bell plays F, G, Ab, C, Eb chords (F minor with a 9th); the sub roots are Db, Eb and C (VI, VII, v of F minor). Audio: the Soulful Piano Riff reads as A major / F# minor and is played 1 semitone down (A -> Ab major, F# minor -> F minor); the vocal hook is named D major and is played 6 semitones down (Ab major, the relative of F minor); the bell one-shot is named (G) and is played at F, C, Ab, Eb, G."
+level_method = "Per-bar RMS of the sum of all rendered tracks in the raw render of docs/music_research/tools/play_als.py (clip gain, track volume, mute automation and pan only; chain, sends and master left out). Section level = power mean of its bars, minus the loudest section. level_full_chain_db is the same measure from the full render with the mapped device chains, for comparison. Numbers inside the changes and fills_transitions text that are not called relative are raw-sum bar or beat levels in dB (absolute; the loudest section averages -10.5 dB)."
+raw_render_lufs_before_master = -11.5
+limits = "The Bell is an unfrozen MIDI track on a sampler, which play_als.py does not render; it is counted as a layer from its notes and not in any level (its velocity is 40, so the effect is small). The Drone MIDI clip at bar 49 has no frozen audio and is silent in the render; Live may play it. The structure track here is named Structure (not STRUCTURE), so the section list comes from its clips, not from play_als.py."
+
+[roles_used]
+# role names follow docs/daw.md and the section-map brief
+list = ["kick", "snare_clap", "hats", "ride", "perc", "sub", "lead", "pad", "chords", "vocal_chop", "riser", "impact"]
+
+[[sections]]
+index = 1
+name = "Intro"
+kind = "intro"
+bars = [1, 16]
+layer_count = { min = 1, median = 2.0, max = 3 }
+level_db = -12.6
+level_full_chain_db = -13.8
+joins = ["Piano Sample", "Ride Loop"]
+leaves = []
+changes = "Chopped piano riff and a ride loop only. The piano plays 2 of its 5 slices in bars 1-12 (the 6.5-beat and 1.6-beat slices; the other three are switched off, so bars 4, 8 and 12 are empty), then all 5 from bar 13. Ride loop plays bars 1-14. A swell with a long tail at bars 9-10. No drums, no bass."
+bass_edits = { note = "no bass in this section" }
+chop_edits = { clips = 11, clips_per_bar = 0.7, slice_beats = {"1.61" = 4, "2.0" = 2, "3.89" = 1, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 11}, beats_covered_pct = 63, note = "Piano riff = 4 bars cut into 5 slices (6.5, 1.6, 3.9, 2.0 and 2.0 beats) played in order, each slice a different part of one sample, all transposed -1 semitone. Only slices 1 and 2 are on in bars 1-12; slices 3, 4 and 5 are switched off (disabled clips) until bar 13." }
+fills_transitions = "A reverse crash started at bar 11 (24 beats) rises to the bar 17 downbeat. The piano gets its last 3 slices at bar 13 and the ride loop ends at bar 14. Last bar (16) is quiet (raw beat levels -16 to -25 dB). Bar 17 downbeat: full drum kit and drone start (about -14 dB)."
+[[sections.layers]]
+role = "ride"
+track = "Ride Loop"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "1-14"
+level_vs_mix_db = -14.4
+note = "Ride Loop 174, one 56-beat looped clip"
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "13/16"
+at_bars = "1-3,5-7,9-11,13-16"
+level_vs_mix_db = 0.7
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "riser"
+track = "Ambience"
+type = "audio"
+bars_playing = "5/16"
+at_bars = "9-13"
+level_vs_mix_db = -24.7
+note = "Ambience Sweep, a 2-bar swell with a long reverb tail; at bars 9, 25, 41, 57"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "1/16"
+at_bars = "16"
+level_vs_mix_db = -14.9
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[[sections]]
+index = 2
+name = "Build"
+kind = "build"
+bars = [17, 32]
+layer_count = { min = 4, median = 8.0, max = 9 }
+level_db = -3.8
+level_full_chain_db = -6.0
+joins = ["Drone", "Hats", "Hats 2", "Kick", "Shaker", "Snare", "Think Break"]
+leaves = ["Ride Loop"]
+changes = "The whole drum kit enters on the bar 17 downbeat: kick, snare, hat hits, hat loop, break-top loop and shaker loop. A held F drone plays bars 17-24. Ride loop leaves. Swell at bars 25-26 and a riser from bar 25. On bar 29 the snare, hats and the three loops stop; kick, piano, riser, a reverse crash and vocal chops carry bars 29-32."
+bass_edits = { note = "no bass in this section" }
+chop_edits = { clips = 20, clips_per_bar = 1.2, slice_beats = {"1.61" = 4, "2.0" = 8, "3.89" = 4, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 20}, beats_covered_pct = 100, note = "Same 5 slices, all on, repeated every 4 bars without change." }
+fills_transitions = "Bars 29-31 strip to kick and piano with the riser (35 beats from bar 25 beat 2), a reverse crash (24 beats, gain 0.55, lands on bar 33) and three vocal chops (bar 30 beat 1, bar 30 beat 3, bar 31 beat 1; pitched -6, -6, -2 semitones). Last bar (32): 16 kick hits on every 16th note, no snare or hats. No silence: the bar before the drop is already as loud as the drop (about -10 dB). Bar 33 downbeat: crash (24 beats), full kit, sub, drone."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "17-32"
+level_vs_mix_db = -1.5
+note = "Liquid Kick one-shots at beats 1 and 3.5 (0 and 2.5 beats in); 16th-note roll in bar 32"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "17-28"
+level_vs_mix_db = -10.0
+note = "Liquid Snare on beats 2 and 4; ghost hits 0.75 beat after beat 2 and 0.25 after beat 3 on a few bars"
+[[sections.layers]]
+role = "hats"
+track = "Hats"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "17-28"
+level_vs_mix_db = -18.5
+note = "Liquid Hat one-shots at 0.5, 1.5, 2.0 and 3.5 beats into the bar"
+[[sections.layers]]
+role = "hats"
+track = "Hats 2"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "17-28"
+level_vs_mix_db = -13.0
+note = "Liquid Hat Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Shaker"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "17-28"
+level_vs_mix_db = -17.5
+note = "Shaker Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Think Break"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "17-28"
+level_vs_mix_db = -16.9
+note = "Think Tops 174 break-top loop, 16-beat clips"
+[[sections.layers]]
+role = "pad"
+track = "Drone"
+type = "frozen MIDI part"
+bars_playing = "9/16"
+at_bars = "17-25"
+level_vs_mix_db = -29.9
+note = "one held F4, 7 bars (Serum 'PD Thin Drone')"
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "17-32"
+level_vs_mix_db = -6.8
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "vocal_chop"
+track = "Vocal"
+type = "audio"
+bars_playing = "3/16"
+at_bars = "30-32"
+level_vs_mix_db = -9.3
+note = "3 slices of the Cant Help Myself vocal hook, pitched -6, -6 and -2 semitones, in the last 3 bars of each 16-bar block"
+[[sections.layers]]
+role = "riser"
+track = "Ambience"
+type = "audio"
+bars_playing = "5/16"
+at_bars = "25-29"
+level_vs_mix_db = -33.3
+note = "Ambience Sweep, a 2-bar swell with a long reverb tail; at bars 9, 25, 41, 57"
+[[sections.layers]]
+role = "riser"
+track = "Riser"
+type = "audio"
+bars_playing = "6/16"
+at_bars = "27-32"
+level_vs_mix_db = -28.8
+note = "Riser, 35 beats; rises, holds, then fades before its end"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "1/16"
+at_bars = "32"
+level_vs_mix_db = -28.9
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[[sections]]
+index = 3
+name = "Drop 1A"
+kind = "drop"
+bars = [33, 48]
+layer_count = { min = 9, median = 9.0, max = 10 }
+level_db = 0.0
+level_full_chain_db = 0.0
+joins = ["Sub"]
+leaves = []
+changes = "Drop. The sub (it carries the bass line; there is no other bass) joins on bar 33 and the snare, hats and loops return at full pattern. Crash on the downbeat, riser leaves. Piano is unchanged. The drone plays at the start only (bars 33-40). Swell at bars 41-42."
+bass_edits = { notes = 21, notes_per_bar = 1.3, note_beats = {"2.0" = 7, "3.0" = 12, "6.0" = 2}, pitches = {"C#1" = 8, "C#2" = 2, "C2" = 4, "D#1" = 4, "D#2" = 3}, note = "Sub only, MIDI into a synth and frozen to audio: an 8-bar pattern of 11 notes, repeated. C#1 (6 beats) on bar 1; C2 (2 beats) on bar 2 beat 3; C#1 (3 beats) on bar 3 beat 1; D#1 (3 beats) on bar 3 beat 4; D#2 (2 beats) on bar 4 beat 3; C#1 (3) on bar 5 beat 1; C#2 (3) on bar 5 beat 4; C2 (2) on bar 6 beat 3; C#1 (3) on bar 7 beat 1; D#1 (3) on bar 7 beat 4; D#2 (2) on bar 8 beat 3. Roots are Db, Eb and C of F minor. No slices and no track changes." }
+chop_edits = { clips = 20, clips_per_bar = 1.2, slice_beats = {"1.61" = 4, "2.0" = 8, "3.89" = 4, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 20}, beats_covered_pct = 100, note = "Same 5 slices, all on, repeated every 4 bars without change." }
+fills_transitions = "Last bar (48): kick at 0, 2.5 and 3.5 beats in, snare at 1, 1.75, 2.25 and 3 beats in (two ghost 16ths); vocal chops in bars 46-47. Sub's last note ended on beat 3. Everything stops on the bar 49 downbeat: the raw level falls from -9 to -30 dB across bars 48-49 (tails), then stays at -23 to -19 dB with piano and bell only. The return on bar 53 has a crash on the downbeat."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -7.5
+note = "Liquid Kick one-shots at beats 1 and 3.5 (0 and 2.5 beats in); 16th-note roll in bar 32"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -13.8
+note = "Liquid Snare on beats 2 and 4; ghost hits 0.75 beat after beat 2 and 0.25 after beat 3 on a few bars"
+[[sections.layers]]
+role = "hats"
+track = "Hats"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -22.3
+note = "Liquid Hat one-shots at 0.5, 1.5, 2.0 and 3.5 beats into the bar"
+[[sections.layers]]
+role = "hats"
+track = "Hats 2"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -16.8
+note = "Liquid Hat Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Shaker"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -21.3
+note = "Shaker Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Think Break"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -20.7
+note = "Think Tops 174 break-top loop, 16-beat clips"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -1.7
+note = "Serum 'BS PWM Sub'; the only low-end line, there is no separate bass"
+[[sections.layers]]
+role = "pad"
+track = "Drone"
+type = "frozen MIDI part"
+bars_playing = "9/16"
+at_bars = "33-41"
+level_vs_mix_db = -33.9
+note = "one held F4, 7 bars (Serum 'PD Thin Drone')"
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "33-48"
+level_vs_mix_db = -10.6
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "vocal_chop"
+track = "Vocal"
+type = "audio"
+bars_playing = "3/16"
+at_bars = "46-48"
+level_vs_mix_db = -12.9
+note = "3 slices of the Cant Help Myself vocal hook, pitched -6, -6 and -2 semitones, in the last 3 bars of each 16-bar block"
+[[sections.layers]]
+role = "riser"
+track = "Ambience"
+type = "audio"
+bars_playing = "5/16"
+at_bars = "41-45"
+level_vs_mix_db = -37.0
+note = "Ambience Sweep, a 2-bar swell with a long reverb tail; at bars 9, 25, 41, 57"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "1/16"
+at_bars = "33"
+level_vs_mix_db = -28.4
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[[sections]]
+index = 4
+name = "Drop 1B"
+kind = "drop"
+bars = [49, 64]
+layer_count = { min = 1, median = 10.0, max = 10 }
+level_db = -1.2
+level_full_chain_db = -1.4
+joins = ["Bell"]
+leaves = ["Drone"]
+changes = "Bars 49-52 are a break: kick, snare, hats, loops and sub all stop; only the piano and the new bell (sparse 2-beat notes) remain. Drums, loops and sub return on bar 53 with a crash. The bell stays for the rest of the drop. The drone does not play in this section."
+bass_edits = { notes = 16, notes_per_bar = 1.0, note_beats = {"2.0" = 5, "3.0" = 10, "6.0" = 1}, pitches = {"C#1" = 6, "C#2" = 2, "C2" = 3, "D#1" = 3, "D#2" = 2}, note = "Same 8-bar sub pattern, but silent in bars 49-52. It restarts at bar 53 on the second half of the pattern (pattern bars 5-8), then plays the full pattern from bar 57. 16 notes." }
+chop_edits = { clips = 20, clips_per_bar = 1.2, slice_beats = {"1.61" = 4, "2.0" = 8, "3.89" = 4, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 20}, beats_covered_pct = 100, note = "Same 5 slices, all on, unchanged during the break." }
+fills_transitions = "Last bar (64): the same kick and snare pattern as bar 48 (kick 0, 2.5, 3.5; snare 1, 1.75, 2.25, 3 beats in), vocal chops in bars 62-63. No break. Bar 65 downbeat: crash (24 beats), ride loop and drone start; level stays near -10 dB."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "13/16"
+at_bars = "52-64"
+level_vs_mix_db = -6.6
+note = "Liquid Kick one-shots at beats 1 and 3.5 (0 and 2.5 beats in); 16th-note roll in bar 32"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "53-64"
+level_vs_mix_db = -12.6
+note = "Liquid Snare on beats 2 and 4; ghost hits 0.75 beat after beat 2 and 0.25 after beat 3 on a few bars"
+[[sections.layers]]
+role = "hats"
+track = "Hats"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "53-64"
+level_vs_mix_db = -21.2
+note = "Liquid Hat one-shots at 0.5, 1.5, 2.0 and 3.5 beats into the bar"
+[[sections.layers]]
+role = "hats"
+track = "Hats 2"
+type = "audio"
+bars_playing = "13/16"
+at_bars = "52-64"
+level_vs_mix_db = -16.0
+note = "Liquid Hat Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Shaker"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "53-64"
+level_vs_mix_db = -20.2
+note = "Shaker Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Think Break"
+type = "audio"
+bars_playing = "12/16"
+at_bars = "53-64"
+level_vs_mix_db = -19.5
+note = "Think Tops 174 break-top loop, 16-beat clips"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "12/16"
+at_bars = "53-64"
+level_vs_mix_db = -0.7
+note = "Serum 'BS PWM Sub'; the only low-end line, there is no separate bass"
+[[sections.layers]]
+role = "lead"
+track = "Bell"
+type = "MIDI part"
+bars_playing = "15/16"
+at_bars = "49,51-64"
+note = "Bell One Shot (G) played from a sampler, 2-beat notes, velocity 40; not in the render, so counted from the notes and left out of the level"
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "49-64"
+level_vs_mix_db = -9.4
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "vocal_chop"
+track = "Vocal"
+type = "audio"
+bars_playing = "3/16"
+at_bars = "62-64"
+level_vs_mix_db = -11.9
+note = "3 slices of the Cant Help Myself vocal hook, pitched -6, -6 and -2 semitones, in the last 3 bars of each 16-bar block"
+[[sections.layers]]
+role = "riser"
+track = "Ambience"
+type = "audio"
+bars_playing = "5/16"
+at_bars = "57-61"
+level_vs_mix_db = -35.8
+note = "Ambience Sweep, a 2-bar swell with a long reverb tail; at bars 9, 25, 41, 57"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "1/16"
+at_bars = "53"
+level_vs_mix_db = -27.2
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[[sections]]
+index = 5
+name = "Drop 1C"
+kind = "drop"
+bars = [65, 80]
+layer_count = { min = 5, median = 11.0, max = 12 }
+level_db = -0.4
+level_full_chain_db = -0.3
+joins = ["Drone", "Ride Loop"]
+leaves = []
+changes = "Ride loop (bars 65-78) and the drone (bars 65-72) return on the downbeat; bell and sub continue; the drums are the same as in 1A. No break. Drums, loops and the sub stop at the end of bar 78 (the sub's tail rings into bar 79)."
+bass_edits = { notes = 19, notes_per_bar = 1.2, note_beats = {"2.0" = 7, "3.0" = 10, "6.0" = 2}, pitches = {"C#1" = 7, "C#2" = 2, "C2" = 4, "D#1" = 3, "D#2" = 3}, note = "Same 8-bar sub pattern as 1A, from bar 65 to the end of bar 78 (last note C2, 2 beats, bar 78 beat 3). 19 notes." }
+chop_edits = { clips = 20, clips_per_bar = 1.2, slice_beats = {"1.61" = 4, "2.0" = 8, "3.89" = 4, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 20}, beats_covered_pct = 100, note = "Same 5 slices, all on, unchanged." }
+fills_transitions = "Bars 79-80: drums, hats, loops and sub stopped at the end of bar 78. Piano, bell, vocal chops (bars 78-79), a reverse crash (24 beats from bar 75, gain 0.55, lands on 81) and the riser (35 beats from bar 73 beat 2) carry the two bars. Bar 81 downbeat: crash (24 beats) and piano only; the raw bar level falls from -10 to -21 dB."
+[[sections.layers]]
+role = "kick"
+track = "Kick"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -7.1
+note = "Liquid Kick one-shots at beats 1 and 3.5 (0 and 2.5 beats in); 16th-note roll in bar 32"
+[[sections.layers]]
+role = "snare_clap"
+track = "Snare"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -13.3
+note = "Liquid Snare on beats 2 and 4; ghost hits 0.75 beat after beat 2 and 0.25 after beat 3 on a few bars"
+[[sections.layers]]
+role = "hats"
+track = "Hats"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -21.9
+note = "Liquid Hat one-shots at 0.5, 1.5, 2.0 and 3.5 beats into the bar"
+[[sections.layers]]
+role = "hats"
+track = "Hats 2"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -16.3
+note = "Liquid Hat Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "ride"
+track = "Ride Loop"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -26.6
+note = "Ride Loop 174, one 56-beat looped clip"
+[[sections.layers]]
+role = "perc"
+track = "Shaker"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -20.9
+note = "Shaker Loop 174, 16-beat clips"
+[[sections.layers]]
+role = "perc"
+track = "Think Break"
+type = "audio"
+bars_playing = "14/16"
+at_bars = "65-78"
+level_vs_mix_db = -20.2
+note = "Think Tops 174 break-top loop, 16-beat clips"
+[[sections.layers]]
+role = "sub"
+track = "Sub"
+type = "frozen MIDI part"
+bars_playing = "15/16"
+at_bars = "65-79"
+level_vs_mix_db = -1.5
+note = "Serum 'BS PWM Sub'; the only low-end line, there is no separate bass"
+[[sections.layers]]
+role = "lead"
+track = "Bell"
+type = "MIDI part"
+bars_playing = "14/16"
+at_bars = "65,67-73,75-80"
+note = "Bell One Shot (G) played from a sampler, 2-beat notes, velocity 40; not in the render, so counted from the notes and left out of the level"
+[[sections.layers]]
+role = "pad"
+track = "Drone"
+type = "frozen MIDI part"
+bars_playing = "9/16"
+at_bars = "65-73"
+level_vs_mix_db = -33.3
+note = "one held F4, 7 bars (Serum 'PD Thin Drone')"
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "65-80"
+level_vs_mix_db = -10.1
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "vocal_chop"
+track = "Vocal"
+type = "audio"
+bars_playing = "3/16"
+at_bars = "78-80"
+level_vs_mix_db = -13.1
+note = "3 slices of the Cant Help Myself vocal hook, pitched -6, -6 and -2 semitones, in the last 3 bars of each 16-bar block"
+[[sections.layers]]
+role = "riser"
+track = "Riser"
+type = "audio"
+bars_playing = "6/16"
+at_bars = "75-80"
+level_vs_mix_db = -32.1
+note = "Riser, 35 beats; rises, holds, then fades before its end"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "2/16"
+at_bars = "65,80"
+level_vs_mix_db = -29.0
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[[sections]]
+index = 6
+name = "Breakdown/Outro"
+kind = "outro"
+bars = [81, 96]
+layer_count = { min = 1, median = 1.0, max = 2 }
+level_db = -10.6
+level_full_chain_db = -12.3
+joins = []
+leaves = ["Bell", "Drone", "Hats", "Hats 2", "Kick", "Ride Loop", "Shaker", "Snare", "Sub", "Think Break"]
+changes = "Everything stops except the piano riff: no drums, sub, bell, ride or drone. The piano loops for 16 bars at a constant level. Crash on bar 81."
+bass_edits = { note = "no bass in this section" }
+chop_edits = { clips = 20, clips_per_bar = 1.2, slice_beats = {"1.61" = 4, "2.0" = 8, "3.89" = 4, "6.5" = 4}, distinct_slices = 5, transpose_semitones = {"-1" = 20}, beats_covered_pct = 100, note = "Same 5 slices, all on, unchanged." }
+fills_transitions = "No end fill. The piano loop plays on to bar 96 at a constant level: no fade, no riser and no final hit."
+[[sections.layers]]
+role = "chords"
+track = "Piano Sample"
+type = "audio"
+bars_playing = "16/16"
+at_bars = "81-96"
+level_vs_mix_db = -0.0
+note = "Soulful Piano Riff, 4-bar riff cut into 5 slices, played 1 semitone down"
+[[sections.layers]]
+role = "impact"
+track = "Crash"
+type = "audio"
+bars_playing = "1/16"
+at_bars = "81"
+level_vs_mix_db = -17.9
+note = "Liquid Crash, 24 beats; reverse crash (R) clips of 24 beats land on the next downbeat"
+
+[whole_song]
+layers_through_song = "The chopped piano riff is the only layer that plays through the whole song (96 bars; bars 4, 8 and 12 are empty because 3 of its slices are off in bars 1-12). One layer, same 5 slices at the same level from start to end; nothing else is continuous. Every other layer comes and goes in 16-bar blocks: drum kit in bars 17-78 (not 49-52), sub in bars 33-78 (not 49-52), ride loop in bars 1-14 and 65-78, bell in bars 49-80."
+second_drop_vs_first = "The project has three drops of 16 bars. 1B against 1A: opens with a 4-bar break (bars 49-52: drums, loops, sub out; piano and bell only), adds the bell, no drone, drums return at bar 53 with a crash. 1C against 1A: adds the ride loop (bars 65-78) and the drone (bars 65-72), the bell continues; median layer count 11 against 9; ends with a 2-bar drumless bridge. Drum and sub patterns are identical in all three. Relative levels (raw): 1A 0.0, 1B -1.2, 1C -0.4."
+intro_and_builds_vs_drops = "Intro 16 bars + build 16 bars = 32 bars before the first drop, twice the 16 bars of drop 1A. Drops are 48 of 96 bars (50 percent); intro and build 32 bars (33 percent); outro 16 bars (17 percent). The build already has the full drum kit (8 layers) and sits only 3.8 dB under the drops; what changes at the drop is the sub, the crash and the stripped-back bars before it."
+bar_grid = "Every section is 16 bars and every change lands on a 4-bar boundary. Vocal chops sit in the last 3 bars of each 16-bar block (bars 30-32, 46-48, 62-64, 78-80). The swell sits at bar 9 of each 16-bar block (bars 9, 25, 41, 57). The kit is a two-step: kick on beat 1 and the and of beat 3, snare on beats 2 and 4, hat hits on the offbeat 8ths, plus three 16-beat loops."
+phrase_end_fills = "Bar 32: a 16th-note kick roll. Bars 48 and 64: kick at 0, 2.5, 3.5 beats and snare at 1, 1.75, 2.25, 3 beats (ghost 16ths). Bars 11-16, 27-32 and 75-80: a 24-beat reverse crash that lands on the next section. Crash (forward) on bars 33, 53, 65 and 81."
+through_layers_measured = ["Piano Sample: sounding in 93 of 96 bars (1-3,5-7,9-11,13-96)"]
