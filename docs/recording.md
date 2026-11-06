@@ -1,0 +1,279 @@
+# Recording
+
+Recording is the `editor/recording` crate (`music-recording`, library name `recording`). It
+records audio and MIDI against the engine's timeline and adds the devices a recording session
+needs: a metronome, input monitoring and live MIDI thru. It has no user interface and is not yet
+wired into the app.
+
+Status: branch `feat/recording`, 2026-11-06. Everything that does not need hardware has
+automated tests. One ignored test uses the real default input (see [Tests](#tests)).
+
+## What the crate does
+
+- Lists the sound inputs and opens one at the engine's sample rate. If the device runs at
+  another rate, the core resampler converts.
+- Writes takes as 24-bit or 32-bit float WAV files from a writer thread. The input callback
+  pushes into a lock-free ring and does not allocate.
+- Places each take on the timeline with latency compensation: device input latency, output
+  latency, and a manual offset. A loopback measurement finds the round trip.
+- Punch in and out, loop recording with one take per pass, and count-in bars.
+- A metronome, an input monitor and a live MIDI thru, each an engine `Device`.
+- MIDI input (`midir`): note on and off with velocity, pitch bend, controllers, sustain. Notes
+  record into note clips in the song model's format. Quantize on record is off by default.
+- MIDI learn: map a controller (port, channel, number) to any engine parameter, with soft
+  takeover, saved as TOML.
+
+## Modules
+
+| Module | Contents |
+| --- | --- |
+| `stream` | `list_input_devices`, `InputOptions`, `InputStream`: the cpal input on its own thread. |
+| `input` | `InputProcessor`, `ChannelMap`: channel pick, resample, split into capture and monitor rings. The input callback runs this. |
+| `ring` | Lock-free frame ring with gap markers. An overrun drops frames, marks where, and never blocks. |
+| `writer` | `WriterCore` (the logic, no thread), `WriterThread`, `WavFormat`, `read_take`, `trim_wav`. |
+| `clock` | `OutputSync`, `SyncReader`, `now_ns`: ties the input stream to the engine position. |
+| `latency` | `LatencyState`: device, output, round-trip and manual latency. |
+| `session` | `Recorder`, `RecordPlan`, `Take`, `RecorderEvent`: starts, punches, loops and stops takes. |
+| `loopback` | `LoopbackProbe` (a `Device`), `LoopbackRun`: measures the round trip. |
+| `metronome` | `Metronome` (a `Device`). |
+| `monitor` | `InputMonitor` (a `Device`). |
+| `midi` | `MidiMessage`, `MidiEvent`, `MidiInput`, `list_input_ports`: the port and its time-stamped queues. |
+| `timeline` | `MidiClock`, `Resolved`: turns a MIDI time stamp into a timeline frame. |
+| `midi_record` | `MidiRecorder`, `MidiTake`, `MidiOptions`, `Quantize`: records note clips. |
+| `notetext` | `to_note_text`: writes a `MidiTake` as the song model's note text. |
+| `thru` | `Thru`: wraps an instrument so a keyboard plays it. |
+| `learn` | `MidiLearn`, `Binding`: controller to parameter map. |
+| `sim` | `SimDevice`: a simulated sound card with a loopback cable. Used by the tests. |
+
+## How the app wires it in
+
+Create everything on the control thread, then move the audio-thread parts into the callbacks.
+
+### Audio
+
+1. Open the input.
+
+   ```rust
+   let latency = LatencyState::new(engine_rate as f64);
+   let mut opts = InputOptions::new(engine_rate);   // device: None is the default input
+   let mut input = InputStream::open(&opts, latency.clone())?;
+   ```
+
+   `input.info` reports the device, its rate and its channel count. `InputOptions` also takes
+   a `ChannelMap` (`Mono(n)` or `Stereo { left, right }`), a buffer size and the ring length
+   (10 s by default).
+
+2. Pair the input with the output. `sync` returns the end for the output callback and the end
+   for the recorder. Pass the engine's block size (`EngineConfig::block`).
+
+   ```rust
+   let (mut ticks, reader) = input.sync(engine_block);
+   ```
+
+   Call `ticks.tick(&shared, frames)` in the output callback right after `AudioSide::process*`
+   fills the buffer. It pushes 40 bytes into a lock-free queue and does nothing else. Call
+   `ticks.tap(capacity)` before `ticks` moves to the audio thread if a `MidiClock` needs a second
+   reader.
+
+3. Build the recorder and the devices.
+
+   ```rust
+   let mut rec = Recorder::new(engine_rate, input.capture.take().unwrap(), reader, latency.clone());
+   let monitor = InputMonitor::new(input.monitor.take().unwrap(), prime, window);
+   let metro = Metronome::new(tempo.clone());
+   ```
+
+   `monitor` and `metro` are instruments: put each on its own track in the graph and drive it
+   with `Engine::set_param`. `prime` is the monitor's delay in frames; `window` is how far the
+   two clocks may drift before the monitor skips ahead.
+
+4. Record.
+
+   ```rust
+   let plan = RecordPlan::from_bars(&tempo, 5, Some((5, 8)), None, 1, &folder, "vocal")
+       .format(WavFormat::Int24)
+       .mono(true);
+   rec.start(&mut engine, plan, Some(metro_id));
+   // On a timer, about every 20 ms:
+   for event in rec.poll() { /* TakeStarted, PunchedOut, TakeFinished(take), Interrupted, Failed */ }
+   rec.stop(&mut engine);
+   ```
+
+   `start` seeks the transport, arms the take, sets the metronome's count-in end and plays.
+   `poll` returns events; `TakeFinished` carries the `Take` (path, timeline start, frames,
+   latency used, and whether the input lost frames). `rec.takes()` lists all takes and
+   `rec.discard_take(id)` forgets one. `RecordPlan::from_frames` takes frame positions instead
+   of bars.
+
+   - **Punch.** `punch_bars` is the first and last bar, both included. The take covers only
+     that range, and `PunchedOut` fires at the end.
+   - **Loop.** `loop_bars` makes the engine loop and writes one take per pass (`Take::pass`).
+   - **Count-in.** `count_in_bars` starts the transport that many bars early. The metronome
+     clicks during the count-in; with `PARAM_COUNT_IN_ONLY` on it stops at the start. The take
+     holds none of the count-in.
+
+5. Measure the round trip. Connect an output to an input with a cable (or route one in the
+   driver), put a `LoopbackProbe` device in the graph, then:
+
+   ```rust
+   let mut run = LoopbackRun::start(&mut rec, &mut engine, &tempo, probe_id, 0, &folder);
+   // On a timer: Some(result) when done. On success the latency state holds the round trip.
+   if let Some(result) = run.poll(&mut rec) { /* Ok(LatencyMeasurement) or Err(text) */ }
+   ```
+
+   The probe is a 20 ms chirp from 500 Hz to 16 kHz. The measurement finds it in the capture, so it includes
+   the device latency and the pairing offset together. Set the manual offset with
+   `latency.set_manual_frames` or `set_manual_ms`. The recorder reads the latency when a take
+   starts and stores the value on the take (`Take::latency_frames`).
+
+### MIDI
+
+1. List and open a port. `MidiInput::open_by_name` matches part of the name.
+
+   ```rust
+   let ports = list_input_ports()?;
+   let mut midi = MidiInput::open(0, 0, 4096)?;   // port index, port number, queue size
+   let live = midi.take_live();                   // for Thru, on the audio thread
+   ```
+
+   `midi.events` is the control-thread queue. Both queues are lock-free and drop (and count)
+   messages when full: `midi.stats`.
+
+2. Record notes.
+
+   ```rust
+   let clock = MidiClock::new(ticks_tap, engine_rate);        // a tap from OutputSync::tap
+   let mut midi_rec = MidiRecorder::new(clock, latency.clone(), tempo.clone());
+   midi_rec.arm(&plan);                                       // the same RecordPlan as the audio
+   // On a timer:
+   for event in midi_rec.poll(&mut midi.events) { /* TakeFinished(MidiTake), PunchedOut */ }
+   midi_rec.finish(&mut midi.events, end_frame);              // at stop
+   ```
+
+   A `MidiTake` holds an `engine::NoteClip` (frames from the clip start), plus bends,
+   controllers and pedal changes. Set `MidiOptions` with `set_options`: `quantize` (off by
+   default), `offset_frames`, `record_controllers` and `channel`.
+
+3. Export to the song model. `to_note_text(&take, &ctx)` writes one note text per voice, using
+   the song's key, the clip's octave and a grid from `TOKENS_PER_BAR`. It reports how far it
+   moved notes (`max_snap_beats`), how many notes fall outside the scale and how many it dropped.
+
+4. Play a keyboard through an instrument. Wrap the instrument with `Thru::new(instrument,
+   live)` before you add it to the graph. Optionally route pitch bend to an instrument
+   parameter with `.bend(BendTarget { param, min, max })`. `Thru` adds the parameters
+   `PARAM_ON`, `PARAM_CHANNEL` and `PARAM_TRANSPOSE`.
+
+5. MIDI learn.
+
+   ```rust
+   let mut learn = MidiLearn::new();
+   learn.learn(device_id, param_id, min, max);       // the next controller binds to this parameter
+   // For each control-thread message:
+   let handled = learn.handle(&port_name, &message, &mut |dev, p| engine_value(dev, p));
+   for c in handled.changes { engine.set_param(c.device, c.param, c.value); }
+   // When the app changes a bound parameter itself:
+   learn.note_param_set(device_id, param_id, value);
+   learn.save(&path)?;   // MidiLearn::load(&path)?
+   ```
+
+   A binding has `pickup` on by default: after you load a project or move the parameter in the
+   app, the knob has no effect until it passes through the parameter's value (within 2%). The
+   binding then follows the knob. The file has a `version` and one `[[binding]]` table per
+   mapping.
+
+## Latency and timing
+
+The engine's audible position is the position of the frame the speakers play now. The input
+stream counts the frames it has received. Each output callback records the pair (position,
+frames received) and a time stamp. For any timeline frame, the matching input frame is the
+received count minus the distance from that frame to the position.
+
+- **Pairing.** The recorder uses the median over the last 2 s of ticks, so a late callback
+  does not move a take. A take starts after 1 s of ticks.
+- **Latency.** A take's start in the input stream is shifted by the device input latency, the
+  output latency (what the player heard while playing) and the manual offset. Positive latency
+  reads later input.
+- **Writer.** The writer keeps 3 s of past input, so a start in the past still gets its first
+  frames. A take with no end yet stays 0.25 s behind the stream, so a late stop still finds
+  its end. Frames from before the stream began are silence and are counted in
+  `Take::padded_frames`.
+- **Overruns.** If the ring fills, the callback drops frames and marks the gap. The writer
+  stays frame-aligned, and `Take::damaged` is true for the take that contains the gap.
+- **MIDI.** The port's callback stamps each message with `now_ns()`, the clock the output ticks
+  use. `MidiClock` fits a line through the recent ticks (position against time) and places the
+  message on it. A seek or stop starts a new segment, so a jump does not smear. `MidiRecorder`
+  subtracts the output latency and the manual offset, so a note lands where the player heard
+  the beat.
+- **Loops.** When the loop wraps inside an engine block, the tick moves the end of the
+  callback back onto the loop end, so the pass number stays right.
+
+## Real-time safety
+
+The input callback, the output tick, the MIDI port callback, `Metronome`, `InputMonitor` and
+`Thru` do not allocate and do not lock. The `rt-check` test proves it with a counting global
+allocator that counts every allocation, reallocation and free made inside code marked by
+`engine::rt`:
+
+```
+cargo test -p music-recording --features rt-check --test rt_alloc
+```
+
+The test runs a recording session (the engine callback with the metronome and input monitor,
+the input callback, the tick) and a live MIDI session (the MIDI sink and `Thru`), and fails on
+any allocation. A second test proves the counter sees an allocation in marked code.
+
+## Tests
+
+Run from `editor/`:
+
+```
+cargo test -p music-recording                          # everything except the ignored test
+cargo test -p music-recording --features rt-check --test rt_alloc
+cargo test -p music-recording --test hardware -- --ignored --nocapture
+```
+
+| File | What it covers |
+| --- | --- |
+| `src/*.rs` | Unit tests: ring, clock, latency, input processing. |
+| `tests/devices.rs` | Metronome (beat frames, tempo changes, block-size independence, accent, count-in only, state), input monitor (delay, drift, level, fade). |
+| `tests/writer.rs` | WAV exactness for float and 24-bit, mono, history, gaps, late stop, files that open while recording, the writer thread through a ring. |
+| `tests/record.rs` | The real engine and a simulated sound card with a loopback cable: loopback measurement, latency shift, punch, count-in, loop passes (also with a loop that wraps inside an engine block), stop, mixed block sizes. |
+| `tests/midi.rs` | Parsing and time stamps, placing events on the timeline (stop, seek, loop), recording note clips, quantize, pedal, bend and controllers, note text against `songrender`, thru, MIDI learn and its TOML file. |
+| `tests/rt_alloc.rs` | No allocation on the real-time paths (needs `--features rt-check`). |
+| `tests/hardware.rs` | The ignored hardware smoke test. |
+
+The simulated sound card (`sim::SimDevice`) runs the real `Engine`, `OutputSync` and
+`InputProcessor` with chosen block sizes, latencies and callback order, and feeds the output
+back to the input. The tests use it to prove that a take lines up with the music to the
+sample, with unaligned callbacks to a fraction of a buffer.
+
+The hardware test plays nothing: it opens no output device. It lists the inputs and the MIDI
+ports, opens the default input, records 1 s through the real `Recorder` into a temp folder and
+checks the file's length and that the input lost no frames.
+
+## Known limits
+
+- With unaligned input and output callbacks, a take's placement is exact to a fraction of an
+  input buffer. The loopback measurement absorbs the constant part.
+- A loop that wraps inside an engine block places MIDI events and take boundaries to within one
+  callback.
+- MIDI placement does not include the MIDI interface's own input latency. Use
+  `MidiOptions::offset_frames`.
+- `to_note_text` writes one note per voice at a time and snaps to the grid. Chords use several
+  voices, up to `max_voices`.
+- The engine's `Event` has no pitch bend or controller event. Bend reaches an instrument only
+  through `Thru::bend`, and controllers reach a parameter only through MIDI learn.
+- A graph with a high-latency plugin on another track delays the monitor track with the rest
+  (plugin delay compensation). Bypass slow plugins while recording.
+- The loopback measurement needs a physical or virtual cable from an output to the input.
+
+## What is left
+
+- Wire the crate into `src-tauri`: device and port pickers, the record button, the take list,
+  a level meter from `InputStats::take_peak`, and loopback calibration.
+- Turn `Take` and `MidiTake` into audio and note clips on a track, and save the take files with
+  the project.
+- Record parameter moves (automation) from MIDI learn.
+- Input channels beyond a stereo pair, and several inputs recorded at once.
+- Test on a real interface with a loopback cable and on a real MIDI keyboard. Neither was
+  available when the crate was written.
