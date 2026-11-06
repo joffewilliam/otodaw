@@ -2,6 +2,11 @@
 
 Status: proposal, 2026-11-06. Not approved. Nothing here is built.
 
+Picks on 2026-11-06: menu bar A (menus in one dark title bar), start screen A (recent list), agent
+paths C (both: CLI over MCP and an API key in the app). Every option was turned down for: new
+empty project, agent setup screen, where a CLI agent runs, where you talk to a built-in agent,
+onboarding, and what a project is on disk. Those need new options.
+
 This proposal covers what sits around the editor (`docs/editor.md`): the window and menu bar,
 projects on disk, the start screen, new projects, agent setup, onboarding, and the settings
 window. The editor layout itself (layout B, picked 2026-11-05) doesn't change.
