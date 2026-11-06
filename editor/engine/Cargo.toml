@@ -1,0 +1,35 @@
+[package]
+name = "music-engine"
+version = "0.1.0"
+edition = "2021"
+description = "The editor's real-time audio engine: the processing graph, devices, transport and offline render"
+publish = false
+license = "MIT"
+
+[lib]
+name = "engine"
+
+[features]
+# Count heap use on the audio threads (the engine marks them); tests turn it on.
+rt-check = []
+
+[dependencies]
+# real-time safe single-producer single-consumer queues (MIT OR Apache-2.0)
+rtrb = "0.3"
+# WAV reading and writing for offline renders and samples (Apache-2.0)
+hound = "3.5"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation"] }
+
+[build-dependencies]
+# compiles the vendored Signalsmith Stretch (MIT) wrapper
+cc = "1"
+
+[dev-dependencies]
+# the stand-alone example plays through the default sound device (Apache-2.0)
+cpal = "0.15"
+
+[[test]]
+name = "rt_alloc"
+required-features = ["rt-check"]
