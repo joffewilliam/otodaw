@@ -31,11 +31,12 @@ Your picks and decisions, 2026-11-06:
 | Agent required | Onboarding can't skip the agent step (part 7). |
 | Onboarding | A: the wizard, plus a step for Git repository or plain folder (part 7). |
 | What a project is on disk | B: a folder per project, one Git repository for the projects folder, set up once (part 2). |
+| Chat and the notes column | A: the chat replaces the notes column (part 5). |
+| Context in the chat | Select notes, clips, tracks or bars with the select tool and drag them into the chat; the agent gets them as context with your message. Describing in words works too. |
 
 Open, for you:
 
-1. **Chat and the notes column** (part 5). Recommended: A, chat replaces the notes column.
-2. **Claude with a subscription** (part 5). A business decision from the research note:
+1. **Claude with a subscription** (part 5). A business decision from the research note:
    `docs/research/agent_subscriptions.md`, "Terms decisions you need to make". Claude shows in the
    agent list either way.
 
