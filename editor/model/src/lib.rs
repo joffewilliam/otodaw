@@ -5,10 +5,12 @@
 //! - `commands`: the command language (`daw.py` syntax, output and errors), undo and redo,
 //!   offers and picks, the song lock and commands.log.
 //! - `seams`: the traits the audio engine and the sample library implement.
+//! - `cli`: the `daw-rs` command line as a function, for binaries with different audio.
 //!
 //! See docs/model.md.
 
 pub mod changes;
+pub mod cli;
 pub mod commands;
 pub mod difflib;
 pub mod edit;
