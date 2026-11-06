@@ -185,8 +185,9 @@ impl Inner {
             r = child.wait_with_output() => r.map_err(|e| format!("daw.py: {e}"))?,
             _ = ctx.ct.cancelled() => return Err("Stopped.".into()),
         };
-        let mut text = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
-        let err = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+        // Python on Windows writes \r\n
+        let mut text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n").trim_end().to_string();
+        let err = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n").trim_end().to_string();
         let code = out.status.code();
         if !matches!(code, Some(0) | Some(1)) {
             // not a failing command but a crash: show what Python said
@@ -236,8 +237,11 @@ impl Inner {
                 fail(format!("The editor did not open {song} in 10 seconds{}", if e.is_empty() { ".".into() } else { format!(": {e}") }))
             }
             "run" => {
+                // A tool error, not a protocol error: the agent reads it and calls again.
                 let Some(commands) = args.get("commands").and_then(Value::as_str) else {
-                    return Err(ErrorData::invalid_params("run needs commands: command lines, one per line", None));
+                    let got: Vec<&str> = args.keys().map(String::as_str).collect();
+                    let got = if got.is_empty() { "no arguments".to_string() } else { format!("got {}", got.join(", ")) };
+                    return fail(format!("run takes one argument, commands: the command lines, one per line ({got})"));
                 };
                 let song = match self.open_song_path() {
                     Ok(p) => p,
