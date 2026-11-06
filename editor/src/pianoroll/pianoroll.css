@@ -1,7 +1,12 @@
 /* The piano roll panel (src/pianoroll/view.ts). */
 .pr { display: flex; flex-direction: column; height: 100%; }
-.prbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; background: #25282f;
-  border-bottom: 1px solid #30343c; }
+/* one row: a narrow panel scrolls the toolbar sideways and keeps the grid tall */
+.prbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; padding: 4px 6px; background: #25282f;
+  border-bottom: 1px solid #30343c; overflow-x: auto; overflow-y: hidden; flex: none; }
+.prbar::-webkit-scrollbar { height: 5px; }
+.prbar::-webkit-scrollbar-thumb { background: #3a3f48; border-radius: 3px; }
+.prbar::-webkit-scrollbar-track, .prbar::-webkit-scrollbar-button { display: none; background: transparent; }
+.prbar > * { flex: none; }
 .prbar button, .prbar select { height: 24px; padding: 0 8px; font-size: 12px; }
 .prbar button.on { background: #3d6fd8; border-color: #3d6fd8; color: #fff; }
 .prtools { display: inline-flex; gap: 2px; margin-right: 6px; }

@@ -518,7 +518,8 @@ cv.addEventListener("mousedown", (e) => {
   }
   // the velocity lane
   if (y >= velTop()) {
-    if (x < KEYS_W) return;
+    // a note at the clip start has its bar on the lane's left edge: let it be grabbed there
+    if (x < KEYS_W - 6) return;
     drag = { kind: "vel", vels: new Map(), px: x };
     velAt(x, y);
     return;
