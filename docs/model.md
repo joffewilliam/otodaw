@@ -108,17 +108,19 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 40 tests:
+`cargo test -p music-model` runs 53 tests:
 
-- `tests/commands.rs` (28): the command tests of `test_commands.py` and the song tests of
-  `test_daw.py`. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+- `tests/commands.rs` (34): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`, and six for the named patterns of the channel rack (`pattern.rs`; commands in
+  `docs/daw_commands.md`). Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
   track, Surge builds) stays with the Python tests and the parity check.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
-- Unit tests (11): Python number formats, path rules, keys and notes, effect specs, edit names,
-  song checks and round trips, close-match hints, project layouts and cache folder names.
+- Unit tests (18): Python number formats, path rules, keys and notes, effect specs, edit names,
+  song checks and round trips, close-match hints, project layouts and cache folder names, and
+  the step lines, swing, velocity and restamping of named patterns.
 
 ## Parity check
 

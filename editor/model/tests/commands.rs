@@ -561,6 +561,167 @@ fn pattern() {
     e.fails("pattern kick 1-8 nosuch \"x x x x\"", "no sample");
 }
 
+// ---------------------------------------------------------------- named patterns (the channel rack)
+fn rack(name: &str) -> T {
+    let mut e = T::new(name).basic(8);
+    e.run("track add hat");
+    e
+}
+
+const KICK16: &str = "x - - - x - - - x - - - x - - -";
+
+#[test]
+fn pattern_new_row_place() {
+    let mut e = rack("pat_place");
+    let out = e.run("pattern new beat");
+    assert!(out[0].contains("1 bar, step 1/16, swing 50, 0 rows, 0 hits, not placed"), "{out:?}");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16}\""));
+    e.run("pattern row beat hat sample=hit \"- - x@64 - - - x@64 - - - x@64 - - - x@64 -\"");
+    let p = e.song().patterns[0].clone();
+    assert_eq!(p.rows.len(), 2);
+    assert_eq!(p.rows[0].steps, KICK16);
+    assert_eq!(p.rows[1].steps, "- - x@64 - - - x@64 - - - x@64 - - - x@64 -");
+    // placing makes one clip per hit
+    let out = e.run("pattern place beat 3 times=2");
+    assert!(out[0].contains("bar 3 2 times (to bar 4): 16 clips"), "{out:?}");
+    let k = e.clips("kick");
+    assert_eq!(k.len(), 8);
+    assert_eq!((k[0].bars, k[0].beat.v, k[0].beats.unwrap().v, k[0].gain_db.v, k[0].sample.as_str()), ([3, 3], 1.0, 1.0, 0.0, "hit"));
+    assert_eq!((k[4].bars, k[4].beat.v), ([4, 4], 1.0));
+    let h = e.clips("hat");
+    assert_eq!((h[0].bars, h[0].beat.v, h[0].beats.unwrap().v, h[0].gain_db.v), ([3, 3], 1.5, 1.0, -5.95));
+    assert_eq!(e.song().patterns[0].placed, [3, 4]);
+    // the song file reads back the same
+    let text = e.text().unwrap();
+    assert!(text.contains("[[patterns]]\nname = \"beat\"\nbars = 1\nstep = \"1/16\"\nplaced = [3, 4]\nrows = ["), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // list
+    let l = e.run("pattern");
+    assert!(l[0].contains("pattern beat: 1 bar") && l[1].starts_with("  kick (hit): x - - -"), "{l:?}");
+    e.fails("pattern place beat 4", "already placed at bar 4");
+    e.fails("pattern place beat 9", "would run to bar 9");
+}
+
+#[test]
+fn pattern_edits_follow_their_placements() {
+    let mut e = rack("pat_follow");
+    e.run("pattern new beat bars=2");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16} | - - - - - - - - - - - - - - - -\""));
+    e.run("pattern place beat 1 times=2");
+    assert_eq!(e.clips("kick").len(), 8);
+    // a hand edit: a clip the user moved stays
+    e.run("clip move kick 1:4 to 2:4");
+    let mine = e.clips("kick").len();
+    assert_eq!(mine, 8);
+    e.run("pattern row beat hat sample=hit \"x - - - - - - - - - - - - - - - | - - - - - - - - - - - - - - - -\"");
+    assert_eq!(e.clips("kick").len(), 9);
+    // swing moves the odd steps' hits; the placed clips are made again
+    e.run("pattern row beat hat sample=hit \"x x x x x x x x x x x x x x x x | - - - - - - - - - - - - - - - -\"");
+    let before = e.clips("hat").len();
+    assert_eq!(before, 32);
+    let out = e.run("pattern set beat swing=66.7");
+    assert!(out[0].contains("swing 66.7"), "{out:?}");
+    let h = e.clips("hat");
+    assert_eq!(h.len(), 32);
+    // step 1 is 0.25 beat + (66.7-50)/100*2*0.25 = 0.0835 later
+    assert!((h[1].beat.v - 1.3335).abs() < 1e-6, "{}", h[1].beat.v);
+    assert!((h[0].beats.unwrap().v - 0.3335).abs() < 1e-6);
+    // a shorter row: removing a row removes its clips
+    e.run("pattern row beat hat remove");
+    assert!(e.clips("hat").is_empty());
+    // the moved kick stayed where the user put it; the rest were made again
+    assert_eq!(e.clips("kick").len(), 9);
+    // unplace and remove
+    let out = e.run("pattern unplace beat 1");
+    assert!(out[0].contains("clips removed"), "{out:?}");
+    e.fails("pattern unplace beat 1", "not placed at bar 1");
+    let out = e.run("pattern remove beat clips");
+    assert!(out[0].contains("and"), "{out:?}");
+    assert!(e.song().patterns.is_empty());
+}
+
+#[test]
+fn pattern_length_and_step_changes() {
+    let mut e = rack("pat_len");
+    e.run("pattern new beat step=1/8");
+    e.run("pattern row beat kick sample=hit \"x - x@50 - - - - -\"");
+    e.run("pattern place beat 1");
+    e.run("pattern set beat step=1/16 bars=2");
+    let p = e.song().patterns[0].clone();
+    assert_eq!((p.step.as_str(), p.bars), ("1/16", 2));
+    assert_eq!(p.rows[0].steps, "x - - - x@50 - - - - - - - - - - - | - - - - - - - - - - - - - - - -");
+    // two hits: the second is 2 beats long, up to the end of the longer pattern
+    let k = e.clips("kick");
+    assert_eq!((k.len(), k[0].beats.unwrap().v, k[1].beat.v, k[1].beats.unwrap().v, k[1].bars), (2, 1.0, 2.0, 7.0, [1, 2]));
+    assert_eq!(p.placed, [1]);
+    // hits off the grid are refused
+    e.run(&format!("pattern row beat kick \"x x - - x - - - - - - - - - - - | {}\"", "- ".repeat(16).trim()));
+    e.fails("pattern set beat step=1/8", "don't land on the 1/8 grid");
+    e.fails("pattern set beat swing=95", "swing=");
+    e.fails("pattern set beat bars=65", "bars=");
+    // growing the pattern past the song is refused and leaves the file alone
+    e.run("pattern set beat bars=8");
+    e.fails("pattern set beat bars=9", "would end at bar 9");
+}
+
+#[test]
+fn pattern_rename_clone_and_track_links() {
+    let mut e = rack("pat_names");
+    e.run("pattern new a");
+    e.run(&format!("pattern row a kick sample=hit \"{KICK16}\""));
+    e.run("pattern place a 1");
+    e.run("pattern clone a b");
+    let s = e.song();
+    assert_eq!((s.patterns[1].name.as_str(), s.patterns[1].placed.len(), s.patterns[1].rows.len()), ("b", 0, 1));
+    e.fails("pattern clone a b", "already exists");
+    e.fails("pattern new bad!name", "letters, digits");
+    e.fails("pattern rename a b", "already exists");
+    e.run("pattern rename a verse");
+    assert_eq!(e.song().patterns[0].name, "verse");
+    // a track with a row can't go until the row does; a rename follows the row
+    e.fails("track remove kick clips", "has a row in pattern verse, b");
+    e.run("track rename kick bd");
+    assert_eq!(e.song().patterns[1].rows[0].track, "bd");
+    e.fails("sample remove hit", "");
+    e.fails("pattern row verse nosuch sample=hit", "no track");
+    e.fails("pattern row verse hat", "needs sample=");
+    e.fails("pattern row verse bd \"x x\"", "2 steps");
+    e.fails("pattern row verse bd \"x y - - - - - - - - - - - - - -\"", "bad step 'y'");
+    e.fails("pattern place nosuch 1", "no pattern 'nosuch'; patterns: verse, b");
+    // undo takes a whole gesture back
+    e.run("pattern place b 3");
+    assert!(!e.clips("bd").is_empty());
+    e.run("undo");
+    assert_eq!(e.song().patterns[1].placed.len(), 0);
+}
+
+#[test]
+fn pattern_one_shot_form_still_works_next_to_named_patterns() {
+    let mut e = rack("pat_both");
+    e.run("pattern new beat");
+    // a track named like a pattern word keeps the one-shot form
+    e.run("track add set");
+    e.run("pattern set 1-2 hit \"x x x x\"");
+    assert_eq!(e.clips("set").len(), 8);
+    e.run("pattern kick 1-2 hit \"x x x x\"");
+    assert_eq!(e.clips("kick").len(), 8);
+}
+
+#[test]
+fn pattern_changes_are_logged() {
+    let mut e = rack("pat_log");
+    e.run("pattern new beat");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16}\""));
+    e.run("pattern set beat swing=60");
+    e.run("pattern place beat 1");
+    let log = ChangesLog::new(&e.dir.join("reports").join("t")).entries();
+    let text: Vec<String> = log.iter().flat_map(|r| r.changed.iter().map(|c| c.text.clone())).collect();
+    assert!(text.iter().any(|t| t == "pattern beat added"), "{text:?}");
+    assert!(text.iter().any(|t| t == "pattern beat steps changed"), "{text:?}");
+    assert!(text.iter().any(|t| t == "pattern beat swing 50 -> 60"), "{text:?}");
+    assert!(text.iter().any(|t| t.starts_with("pattern beat placed bars nowhere -> 1")), "{text:?}");
+}
+
 #[test]
 fn batch_stops_at_failing_line() {
     let mut e = T::new("batch");

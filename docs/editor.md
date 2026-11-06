@@ -488,6 +488,46 @@ New commands:
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
 
+### Channel rack
+
+A step sequencer in the `rack` panel (`editor/src/rack/`; **View > Channel rack**, F6; hidden until
+first shown). `rack.ts` mounts itself with `mountPanel("rack", ...)`. The logic is in
+`rack_model.ts` (no DOM, tested with Node); `rack.ts` draws it and sends edits.
+
+What the rack maps to in the song file:
+
+| Rack | Song file |
+|---|---|
+| Pattern | A `[[patterns]]` entry: `name`, `bars` (1 to 64), `step` (`1/4` to `1/32`, triplets `1/8T`), `swing` (50 to 80), `placed` (bars), `rows` |
+| Row | A track plus the sample it plays, in every pattern (a pattern's row has a `steps` line). The UI adds and removes a row in all patterns together |
+| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest |
+| Hit | An audio clip, not a note clip: it plays the sample at its own pitch, so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
+| Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
+| Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
+| Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
+| Volume, pan, mute, output | The row's track (`track set`) |
+
+How it works:
+
+- Click a cell to toggle it. Drag to paint (a drag that starts on a set cell erases). Right-click
+  and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
+  it.
+- A gesture is one batch of commands sent with `edit`, on mouse-up: one undo step. The grid
+  draws the change at once and keeps it until the app has read the changed song; a second gesture
+  in between starts from what the grid shows, and batches go in the order the gestures ended. An
+  error from the model (a pattern that would run past the song, hits that miss a finer step) shows
+  in the bar and the grid goes back to the song.
+- The rack has no solo button: the mixer owns solo (listening only, not saved).
+- `addRowFromSample(payload)` takes the browser's `SamplePayload` and adds a track named after the
+  sample and a row in every pattern; the song takes the library id. The panel accepts a sample
+  from the browser's pointer drag: it calls `preventDefault()` on `browser-dragover` for a
+  `sample` payload and adds the row on `browser-drop`.
+- Rows play audio clips only. Note clips and instruments stay in the piano roll.
+
+Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
+`set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
+works.
+
 ### The mixer view
 
 **View > Mixer** (F9) shows a strip for each track, group and return in song order (a group's
