@@ -81,13 +81,15 @@ fn main() {
         ("gain", "gain 3dB", "gain -6dB"),
     ];
     println!("96 kHz, blocks of {BLOCK} frames, stereo; share of one core in real time (best of 3)");
-    println!("{:<9} {:>10} {:>10}", "effect", "default", "heavy");
+    println!("{:<9} {:>10} {:>10} {:>14}", "effect", "default", "heavy", "latency (48k)");
     let mut worst: f64 = 0.0;
     for (name, a, b) in rows {
         let da = bench(a, 20.0);
         let db_ = bench(b, 20.0);
         worst = worst.max(da).max(db_);
-        println!("{name:<9} {:>9.2}% {:>9.2}%", da * 100.0, db_ * 100.0);
+        let mut d = spec::parse(a).unwrap();
+        d.prepare(48000.0, BLOCK);
+        println!("{name:<9} {:>9.2}% {:>9.2}% {:>9} frames", da * 100.0, db_ * 100.0, d.latency());
     }
     println!("slowest: {:.2}% of one core", worst * 100.0);
 }

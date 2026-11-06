@@ -175,13 +175,19 @@ def main():
     if not RENDER.exists():
         sys.exit(f"build the render example first: {RENDER}")
     srcs = {k: (load(p), bpm) for k, (p, bpm) in SOURCES.items()}
+    # both library files are mono (copied to two channels), so width has nothing to widen in them:
+    # a stereo version of the drum loop (right channel 23 samples later) is used for width only
+    d, dbpm = srcs["drums"]
+    wide = d.copy()
+    wide[1] = np.roll(d[1], 23)
+    wide_srcs = {"wide": (wide, dbpm)}
     rows = []
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         for setting in SETTINGS:
             specs = [s.strip() for s in setting.split("|")]
             name = specs[0].split()[0]
-            for sname, (x, bpm) in srcs.items():
+            for sname, (x, bpm) in {**srcs, **(wide_srcs if name == "width" else {})}.items():
                 xp = np.concatenate([x, np.zeros((2, 3 * SR), np.float32)], axis=1)
                 ref = run_python(specs, xp, bpm)
                 ours = run_rust(specs, x, bpm, tmp)
