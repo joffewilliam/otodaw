@@ -120,11 +120,12 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 65 tests:
+`cargo test -p music-model` runs 68 tests:
 
-- `tests/commands.rs` (39): the command tests of `test_commands.py` and the song tests of
-  `test_daw.py`, and six for the named patterns of the channel rack (`pattern.rs`; commands in
-  `docs/daw_commands.md`). Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+- `tests/commands.rs` (42): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
+  `docs/daw_commands.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
+  for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
   track, Surge builds) stays with the Python tests and the parity check. Three are for `roll`:
@@ -215,3 +216,9 @@ These are left as they are on purpose. None of them changes a song file.
 - A number written with digits from another script (for example Arabic-Indic digits) reads in
   Python and is an error in Rust, which reads ASCII digits only.
 - In a library record, NaN travels through the bridge as a marker and comes back as NaN.
+- `clip move|copy|remove|split` take `clip=<index,...>`, and `track move` exists, for the
+  playlist's hand edits (editor.md part 11). `daw.py` has neither, so their usage and help
+  text differ from Python's.
+- `clip set ... mute|unmute`, `clip ... mute` and `track set ... color=` exist in `daw-rs`
+  only. `song.py` reads, checks and writes clip `mute` and track `color` the same way, and both
+  renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that.

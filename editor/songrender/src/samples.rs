@@ -50,6 +50,31 @@ pub fn slice_of(whole: &Built, name: &str, i: &str) -> Result<Built, String> {
 /// Read a WAV file as stereo f32 at 48 kHz (edit.load_audio: mono to both sides, more channels
 /// keep the first two, other rates through resample_poly).
 pub fn load_audio(path: &Path) -> Result<AudioData, String> {
+    use crate::edits::decode;
+    let mut head = [0u8; 4096];
+    let got = {
+        use std::io::Read;
+        let mut f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut n = 0;
+        while n < head.len() {
+            match f.read(&mut head[n..]).map_err(|e| format!("{}: {e}", path.display()))? {
+                0 => break,
+                k => n += k,
+            }
+        }
+        n
+    };
+    let kind = decode::kind(&head[..got]);
+    if matches!(kind, Some(decode::Kind::Mp3) | Some(decode::Kind::Aiff)) {
+        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (ch, rate) = if kind == Some(decode::Kind::Mp3) { decode::mp3(&data) } else { decode::aiff(&data) }.map_err(|e| format!("{}: {e}", path.display()))?;
+        let l = ch[0].clone();
+        let r = if ch.len() == 1 { l.clone() } else { ch[1].clone() };
+        return Ok(to_rate(l, r, rate));
+    }
+    if kind.is_none() {
+        return Err(format!("{}: not a WAV, AIFF or MP3 file", path.display()));
+    }
     let mut r = hound::WavReader::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let spec = r.spec();
     let ch = spec.channels as usize;
@@ -68,16 +93,21 @@ pub fn load_audio(path: &Path) -> Result<AudioData, String> {
     let n = samples.len() / ch;
     let l: Vec<f32> = (0..n).map(|i| samples[i * ch]).collect();
     let r: Vec<f32> = if ch == 1 { l.clone() } else { (0..n).map(|i| samples[i * ch + 1]).collect() };
-    if spec.sample_rate == SR {
-        return Ok(AudioData::stereo(l, r));
+    Ok(to_rate(l, r, spec.sample_rate))
+}
+
+/// Stereo at 48 kHz from stereo at `rate` (resample_poly).
+fn to_rate(l: Vec<f32>, r: Vec<f32>, rate: u32) -> AudioData {
+    if rate == SR {
+        return AudioData::stereo(l, r);
     }
     let up = SR as usize;
-    let down = spec.sample_rate as usize;
+    let down = rate as usize;
     let conv = |x: &[f32]| -> Vec<f32> {
         let xd: Vec<f64> = x.iter().map(|v| *v as f64).collect();
         crate::resample::resample_poly(&xd, up, down).into_iter().map(|v| v as f32).collect()
     };
-    Ok(AudioData::stereo(conv(&l), conv(&r)))
+    AudioData::stereo(conv(&l), conv(&r))
 }
 
 /// Write planar stereo as a WAV: 24-bit PCM (`bits` 24) or 32-bit float (`bits` 32).

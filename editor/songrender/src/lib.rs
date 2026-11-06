@@ -9,8 +9,12 @@
 //! - `compare`: figures for comparing two renders.
 //! - `measure`: the `measure` report and the genre check (ports of measure.py and genre_check.py).
 //! - `seam`: the model's `Renderer` seam on this renderer, MP3 export, samples from the Python bridge.
+//! - `edits`, `analysis`: the sample editor (each sample's edit chain, the shared cache, the
+//!   `SampleBuilder` seam) and the measurements it needs.
 
+pub mod analysis;
 pub mod compare;
+pub mod edits;
 pub mod duck;
 pub mod mapping;
 pub mod measure;
@@ -23,4 +27,5 @@ pub mod seam;
 
 pub use mapping::{map_song, Ids, MapOptions, Mapped};
 pub use render::{render_song, RenderConfig, RenderRequest, Rendered};
+pub use edits::{EditConfig, Editor};
 pub use samples::{Built, DumpSamples, SampleSource};

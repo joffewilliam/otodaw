@@ -64,6 +64,14 @@ function peaksFor(sample: string, framesPerPixel: number): Peaks | null {
   return null;
 }
 
+/// The length in seconds of a song sample (or slice) once its peaks are in, else null.
+export function sampleSec(sample: string): number | null {
+  const a = assets.get(baseName(sample));
+  if (!a || !a.sr) return null;
+  const r = sampleRange(a, sample);
+  return r ? (r.b - r.a) / a.sr : null;
+}
+
 let scratch = new Float32Array(2048);
 const shades = new Map<string, string>();
 

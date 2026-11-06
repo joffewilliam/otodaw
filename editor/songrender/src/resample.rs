@@ -2,7 +2,7 @@
 //! crossings per side of the lower rate), so oversampled peaks, the bus clipper and sample-rate
 //! changes give the numbers the Python tools give. Work is done in f64.
 
-fn bessel_i0(x: f64) -> f64 {
+pub(crate) fn bessel_i0(x: f64) -> f64 {
     // power series; converges fast for the beta used here
     let mut sum = 1.0;
     let mut term = 1.0;
@@ -17,7 +17,7 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-fn sinc(x: f64) -> f64 {
+pub(crate) fn sinc(x: f64) -> f64 {
     if x == 0.0 {
         1.0
     } else {

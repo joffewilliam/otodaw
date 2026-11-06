@@ -388,7 +388,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         let mut keys: Vec<String> = vec![];
         let mut instrument: Option<(NotePlayer, String)> = None;
         if t.kind == "track" {
-            let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name).collect();
+            // a muted clip stays in the song and does not play
+            let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name && !c.mute).collect();
             let mut set = ClipSet::default();
             let mut notes = vec![];
             for c in &mine {
