@@ -2,10 +2,11 @@
 
 `editor/songrender` renders songs of the song model (`editor/model`) with the Rust engine
 (`editor/engine`) and the Rust effects (`editor/dsp`), in place of the Python renderer
-(`tools/music/daw/render.py`). This page covers what is done: the mapping, the render, the
-master stage, the `Renderer` seam (WAV, MP3, stems, `sounding`), `measure`, and the parity with
-Python. `daw-rs-rust` (and `daw-rs --engine rust`) runs the `daw-rs` commands with these. The
-sample edits are not done yet; see [What is left](#what-is-left).
+(`tools/music/daw/render.py`), and builds song samples in place of the Python editor
+(`tools/music/daw/edit.py`). This page covers what is done: the mapping, the render, the master
+stage, the sample edits, the `Renderer` seam (WAV, MP3, stems, `sounding`), `measure`, and the
+parity with Python. `daw-rs-rust` (and `daw-rs --engine rust`) runs the `daw-rs` commands with
+these.
 
 ## The mapping
 
@@ -263,6 +264,163 @@ The effects with a waveform that differs by design (`ott`, `chorus`, `width`, `d
   off shortens that release. The engine plays notes as they come, so that release runs to the
   restart. Only these frames differ (`tests/notes.rs`).
 
+## Sample edits
+
+`edits::Editor` builds song samples in place of `tools/music/daw/edit.py`'s `Editor`: it runs a
+sample's edit chain on its source and caches the result. It implements the model's
+`SampleBuilder` seam (`build`, `root_midi`, `chroma_key`, `write_wav` as 24-bit) and the
+renderer's `SampleSource`, so a render needs no Python.
+
+| Edit | Rust | Same as Python |
+|---|---|---|
+| `trim`, `fade`, `reverse`, `chop beats`, `chop onsets`, `layer`, `normalize` | `edits::ops`, float32 arithmetic as NumPy does it | Bit for bit. |
+| `drive` | 2x oversampled `tanh` with `resample_poly`, RMS matched | To float rounding. |
+| `tune`, `pitch`, `stretch` | Signalsmith Stretch (`engine::stretch`), output `round(n / speed)` frames as Rubber Band's. A pitch shift is a stretch by the pitch ratio with no transposition, then a band-limited resample back to length (`ops::varispeed`). | No: Python uses Rubber Band, which is GPL. Same length and pitch; a different waveform and level (below). |
+| `resample synth` | `edits::recipe` and `edits::surge`: the genre's `framework/recipes` recipe, drawn with a port of Python's `random.Random`, the patch XML and fxp written as `sound.py` writes them, level and octave calibration, then the note through Surge XT in the plug-in host (`plugdev`, offline) | The patch files are byte for byte the same (same file names, which hold the hash). The render differs only where a render is random from run to run (below). |
+| `resample track`, `resample group` | `edits::track`: the effects output of the track or group from the Rust engine, over the render window of `render.py` | As the renderer's parity: tracks and groups with effects that differ by design (`ott` on bdesign) differ the same way. |
+
+`edit.py` has no `glide` edit: glide is a note setting, played by `notes::NotePlayer`.
+
+Signalsmith's own transposition (`setTransposeFactor`) lands up to 0.2 semitones off on plain
+sines (38 Hz asked +0.15, got +0.125; 55 Hz asked +1, got +1.196), too far for `tune`. Its time
+stretch keeps the pitch within 0.001 semitones, which is why a shift stretches and then
+resamples. The resample is a Kaiser-windowed sinc (32 zero crossings a side, beta 10, cut off at
+0.95 of the lower Nyquist). Tests: `ops::tests` (pitch within 0.01 semitones of the request).
+
+Rubber Band, as Pedalboard runs it, changes the level of what it shifts: on 3 s test signals,
+pitch -3 and +3 moved a 440 Hz sine by -2.1 and -3.4 dB, a chord by -1.0 and +1.9 dB, noise by
+-1.2 and -1.5 dB, and riddim_01's choir source by +3.0 to +3.4 dB. Signalsmith keeps the level
+within 0.3 dB. The Rust editor keeps its level and does not copy Rubber Band's.
+
+Sources are read as `edit.load_audio` reads them: WAV (`hound`), AIFF and AIFF-C (`edits::decode`:
+PCM, `sowt`, `fl32`) and MP3 (`nanomp3`, a port of minimp3, MIT or Apache-2.0, with the encoder
+delay and padding removed as libsndfile does it), then mono to both sides and other rates to
+48 kHz through `resample_poly`. All 18 MP3 and AIFF files of the library give Python's frame
+count and null at -128 to -140 dB against Python's read (`examples/decode_parity.rs`).
+
+The analysis the edits need is in `analysis`: the root note (`edit.measure_root` with
+`analysis.yin_pitch`), the chroma key (`sample_analysis.chroma_key`), the onsets of `chop onsets`
+(`edit.onsets`), peak, RMS and short-term loudness.
+
+`chop onsets` keeps `edit.onsets`. The sampler's transient detection
+(`instruments::slices::detect`) is a different detector: 1 ms windows against the 20 ms before
+them, on the sample and its first difference, moved back to a zero crossing. On the same audio
+it finds other points (see the parity tables), so reusing it would change every chopped sample.
+
+### Sample parity
+
+`tools/py_samples.py` builds every sample of a song with the Python editor from empty caches and
+writes them; `examples/sample_parity.rs` builds them in Rust from empty caches and compares.
+
+```
+python -I editor/songrender/tools/py_samples.py tools/music/songs/riddim_01.song.toml <py out> --cache <py cache>
+python -I editor/songrender/tools/py_samples.py tools/music/songs/riddim_01.song.toml <py out> --onsets
+cargo run --release -p music-songrender --example sample_parity -- ../tools/music/songs/riddim_01.song.toml <py out> --cache <rust cache> --py-cache <py cache> --repeat <rust cache 2>
+```
+
+riddim_01, Rust | Python. Null is the difference signal against Python's sample (lower is
+closer). Band is the largest difference over 10 octave bands. Every chain key is the same as
+Python's, and the Rust editor reads every file Python's cache holds and gets the same audio.
+
+| Sample | Edits | Frames | Peak dB | RMS dB | Root | Slices | Null dB | Band dB |
+|---|---|---|---|---|---|---|---|---|
+| kick, snare, clap, snaretail, hat, hat2, ride, zap, amb, revcrash, downlift | none, or `trim`, `fade`, `reverse`, `layer`, `normalize` | same | same | same | same | | -137 to -240 | 0.00 |
+| brk | `stretch 140` (a 140 bpm loop in a 140 bpm song: no change) | same | same | same | same | | -141 | 0.00 |
+| growl_fm, growl_sq, sub | `resample synth` | same | same | same | same | | -240 | 0.00 |
+| pad | `resample synth` | same | -16.40 / -17.47 | -27.63 / -28.73 | 51.00 / 51.00 | | +5 | +1.10 |
+| choir | `resample synth` | same | -11.86 / -11.87 | -28.34 / -28.34 | 51.00 / 51.00 | | +4 | 0.00 |
+| riser | `resample synth` | same | -10.42 / -10.37 | -23.43 / -22.93 | none | | +3 | -0.52 |
+| fillg | `resample synth`, `pitch -12`, `trim`, `fade` | same | -13.62 / -13.68 | -29.76 / -27.86 | 39.06 / 39.03 | | +2 | -8.48 |
+| s808 | `tune D#1`, `drive`, `normalize`, `fade` | same | -2.00 / -2.00 | -15.24 / -15.58 | 26.97 / 27.00 | | -6 | +0.65 |
+| vox | `tune D#4`, `chop beats`, `normalize` | same | -2.00 / -2.00 | -17.08 / -14.82 | 63.01 / 63.01 | 15 / 15 same | +3 | -6.15 |
+| choirlib | `pitch -3` | same | -4.03 / -0.53 | -18.63 / -14.90 | 39.03 / 39.03 | | +2 | -6.82 |
+| drone (MP3 source) | `pitch 4` | same | -9.29 / -7.54 | -17.70 / -16.10 | 63.19 / 63.19 | | -2 | -3.19 |
+| impact | `pitch 3` | same | -7.30 / -8.30 | -27.88 / -29.11 | 39.06 / 38.95 | | +5 | +2.12 |
+| bass | `resample group bdesign`, `normalize -3`, `chop` | same | -3.00 / -3.00 | -13.80 / -9.58 | 38.98 / 38.98 | 16 / 16 same | +2 | -4.47 |
+| blo, bhi, bm3, bhi3 | `resample group bdesign`, `pitch`, `normalize`, `chop` | same | -3.53 to -1.61 / -3.00 to -0.69 | -14.83 to -13.92 / -14.30 to -10.46 | within 0.04 | 16 / 16 same | +1 to +3 | -5.40 to +6.07 |
+
+Why the differences:
+
+- `tune`, `pitch` (s808, vox, choirlib, drone, impact, fillg, blo to bhi3): Signalsmith against
+  Rubber Band. Same length; the Rust pitch is the one asked for (impact: asked 39.06, Rust
+  39.06, Python 38.95; s808 is 3 cents under at 26.97, measured on an 808 whose pitch falls).
+  The waveforms differ, so the null is near 0 dB. The levels differ because Rubber Band moves
+  the level by up to 3.4 dB (above); the Rust level stays at the source's (choirlib source
+  -18.53 dB RMS, Rust -18.63, Python -14.90). After a `normalize` to a peak, the RMS differs by
+  the crest factor each stretcher leaves.
+- `resample group bdesign` (bass, blo to bhi3): bdesign has `ott`, whose Rust port has causal
+  crossovers against Python's zero-phase split (+5.18 dB true peak on this group, above). The
+  `normalize` to a peak that follows then sets a different RMS.
+- `resample synth` (pad, choir, riser, fillg): see [Surge XT randomness](#surge-xt-randomness).
+  Built from Python's stem cache instead of new Surge renders, growl_fm to riser null at
+  -240 dB and no stem is rendered again, so the keys, the calibration and the chain are the
+  same; fillg then differs only by its `pitch -12`.
+
+The analysis on the same audio is the same: on each of Python's 29 samples, the Rust root, chroma
+key and correlation, and `edit.onsets` points equal Python's. The sampler's detection
+(`instruments::slices::detect`) finds 1 to 15 points where `edit.onsets` finds 1 to 42, for
+example growl_fm 14 against 1 and bass 8 against 1.
+
+Parity scripts' songs (`tools/music/daw/parity/scripts` 02, 05, 06; `py_samples.py
+--parity-songs` writes them):
+
+| Song | Sample | Edits | Peak dB | RMS dB | Root | Slices | Null dB |
+|---|---|---|---|---|---|---|---|
+| clips | kick | `fade`, `drive 3dB`, `normalize` | same | same | same | | -135 |
+| clips | clap, hat | none | same | same | | | -141, -140 |
+| clips | 808 | `tune D#1`, `fade`, `normalize` | -1.00 / -1.00 | -17.63 / -18.12 | 26.97 / 26.99 | | -5 |
+| clips | growl | `stretch 150 140`, `pitch -7`, `chop beats 1` | -5.49 / -4.51 | -20.33 / -19.65 | 24.13 / 24.10 | 36 / 36 same | +2 |
+| clips | amb | `stretch 150 140`, `pitch -7` | -16.72 / -18.16 | -43.03 / -41.46 | none | | +2 |
+| clips | bass | `resample synth growl` (recipe drawn by the seed) | -10.99 / -10.81 | -27.61 / -27.41 | none | | -4; -240 from Python's stems |
+| rend | kick, hat | none | same | same | same | | -141, -140 |
+| rend | 808 | `tune D#1`, `fade` | +0.16 / +0.35 | -16.48 / -16.77 | 26.97 / 26.99 | | -5 |
+| rend | drumbus | `resample group drums 1-2`, `normalize -3`, `chop` | -3.00 / -3.00 | -14.74 / -14.75 | 37.56 / 37.56 | 8 / 8 same | -73 |
+| lofi | rain, rain2, out, pad | none (a song with no tempo; `out` from outside the project) | same | same | same | | -240 |
+
+Frame counts and chain keys are the same for every sample. The differences are the ones above:
+Signalsmith against Rubber Band for `tune`, `pitch` and `stretch`, and Surge for the synth.
+`beats` and `bare` have no samples.
+
+### The cache
+
+Built samples go to `<tools>/cache/daw_edits/<name>_<key>.npz`, the file `edit.py` writes (an
+`.npz` of `x` float32 (2, n) and `slices` int64 (k, 2)). The key is `edit.py`'s: the sha256 of
+the source file's resolved path, size and modified time, the edit strings, and what the chain
+depends on (the bpm, the genre and key for `resample synth`, the layered sample's key, the
+renderer's chain key of a resampled track). Both editors read each other's files. A source file
+that changes gets a new key and is built again; a layered or resampled sample that changes
+changes every key that uses it. Built samples also stay in memory by key.
+
+`resample synth` also shares Python's Surge caches: the patches in
+`<tools>/cache/framework_patches` and the renders in `<tools>/cache/stems/<key>.npy`, with
+`engine.stem_path`'s key. `MUSIC_NO_CACHE` skips reading the renders, as in Python.
+
+Not supported: `resample synth` of the catalogue parts (`drums` and the sfizz instruments),
+which gives an error naming the Surge parts.
+
+### Surge XT randomness
+
+Surge XT starts every note's oscillators at phase 0 when "Retrigger" is on, which the render
+turns on as `plugins.load_surge` does. What stays random is noise, sample-and-hold LFOs and
+the random LFO trigger mode. A Surge sample is then compared four ways: Rust against Python,
+Rust against a second Rust render from empty caches, Python against a second Python render from
+empty caches (`py_samples.py --repeat`), and Rust built from Python's stem cache (which checks
+the keys and that the rest of the chain is the same).
+
+riddim_01, null dB:
+
+| Sample | Rust against Python | Rust against Rust | Python against Python | Rust from Python's stems |
+|---|---|---|---|---|
+| growl_fm, growl_sq, sub | -240 | -240 | -240 (growl_fm, sub) | -240 |
+| pad (`detuned_saw_pad`) | +5 | -240 | +1 | -240 |
+| choir (`choir_formant_lead`) | +4 | -240 | +3 | -240 |
+| riser (`noise_riser`) | +3 | +3 | +3 | -240 |
+
+The riser is noise, so every render differs. pad and choir differ between two Python renders
+as much as between Rust and Python, while two Rust renders are the same: the Python host
+(Pedalboard) leaves something random that the Rust host does not. The gap is within Python's
+own spread, and from the same stems the two editors give the same sample.
+
 ## Speed
 
 riddim_01 (86 bars, 31 tracks), samples already built, on the development PC while other
@@ -276,13 +434,28 @@ builds ran (times vary by about 2x from run to run):
 Python re-renders only the changed track and what it feeds, from a memory cache. Rust renders
 the whole song again; a per-node cache is not done yet.
 
+Building all 29 riddim_01 samples (`sample_parity`, `py_samples.py`):
+
+| Build | Rust | Python |
+|---|---|---|
+| Cold (empty caches), all samples | 11.9 to 14.1 s | 1288 s |
+| Cold, the 7 Surge samples | 6.9 s | 1271 s |
+| Cold, the other 22 | 4.9 s | 16.9 s |
+| Warm (a new editor reading the edit cache) | 0.06 to 0.09 s | 0.48 s |
+
+Python's Surge time is mostly waiting: each Surge load through Pedalboard takes 10 to 40 s,
+and its plug-in lock is shared across processes, so it also waited on another build running at
+the time. A Rust Surge sample, plug-in load and calibration included, builds in 0.9 to 1.3 s.
+
 ## Tests
 
-`cargo test -p music-songrender`: 36 tests.
+`cargo test -p music-songrender`: 52 tests.
 
 | File | Tests | What |
 |---|---|---|
-| `tests/mapping.rs` | 9 | Graph shape, audio clip frames, note text to frames, note velocity, mutes, voices and slides, no sliver repeat, stable ids and kept devices, rebuild when the engine lacks a device, solo, bad songs. |
+| `tests/edits.rs` | 4 | Edit chains against their expected audio, keys and the disk cache read back; a changed source file built again; `layer` and loops between samples; error messages. |
+| `src/edits` (`decode`, `npz`, `ops`, `pyrandom`, `recipe`) | 9 | AIFF read, `.npz` round trip, pitch shifts in tune, varispeed pitch and level, `random.Random` against CPython's numbers, recipe note values, Surge parameter values, modulation sources, patch edits. |
+| `tests/mapping.rs` | 10 | Graph shape, audio clip frames, clip mutes, note text to frames, note velocity, note mutes, voices and slides, no sliver repeat, stable ids and kept devices, rebuild when the engine lacks a device, solo, bad songs. |
 | `tests/notes.rs` | 4 | Note player against a port of `play_notes` (restarts, chokes, releases, glides, slide notes) at block sizes 512, 129, 37 and 16. |
 | `tests/duck.rs` | 1 | Duck against a port of `render._duck` at three settings and block sizes, grid off the render start. |
 | `tests/seam.rs` | 8 | The WAV bytes against libsndfile's rounding; the WAV, MP3 and stem files a render writes; no extra files without `mp3` or `stems`; bars outside the song; `sounding` per plain track per bar and its threshold; the `measure` report; a song with no BPM. |
@@ -290,15 +463,15 @@ the whole song again; a per-node cache is not done yet.
 | `src/measure/` | 9 | FFT against a direct DFT and a sine in its bin; rounding and percentiles; the genre check's allowed range; BS.1770 loudness against the engine's (within 0.1 LU: the K-weighting tables differ in the fourth digit); section kinds, drum words, medians, range text. |
 | `src/seam/mp3.rs` | 3 | Frame size at 320 kbps and the Info tag; silence and inputs of 0, 1, 1151 and 1153 frames; unequal channels. |
 
-The tests for the model's command line are in `editor/model` (`cargo test -p music-model`, 42).
+The tests for the model's command line are in `editor/model` (`cargo test -p music-model`, 68).
 The parity checks above and the engine comparison below need the Python tools and run by hand.
 
 ## What is left
 
-- Sample edits in Rust (`SampleBuilder`): every edit in `edit.py`, the analysis it needs (root,
-  chroma key, slices), Surge XT recipes through `plugdev`, track and group resamples, the cache by
-  edit chain hash. Today the renderer reads the samples the Python editor built.
-- `seam::bridge::BridgeSamples` goes through the Python bridge for every sample and for the
-  chroma key until the Rust sample editor exists; each sample is written to a temporary 32-bit
-  float WAV and read back.
+- `resample synth` of the catalogue parts (`drums`, the sfizz instruments).
+- A whole-song render from `edits::Editor` samples. `Editor` is a `SampleSource`, so
+  `render_song` takes it, but `examples/parity.rs` still reads Python's built samples
+  (`DumpSamples`), and no whole-song render from Rust-built samples has been compared yet.
+- `daw-rs-rust` still builds samples through `seam::bridge::BridgeSamples` (the Python bridge);
+  it should use `edits::Editor`.
 - A per-node cache so a one-track change re-renders only what it feeds.
