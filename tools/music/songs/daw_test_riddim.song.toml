@@ -1,0 +1,827 @@
+[song]
+name = "daw_test_riddim"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 24
+sections = [
+  { name = "intro", bars = [1, 8] },
+  { name = "drop", bars = [9, 24] },
+]
+
+[samples.kick_bar]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Kick 2 [2024-04-15 094352].aif"
+edits = [
+  "trim 0 4b",
+]
+
+[samples.clap]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Clap 1 [2024-04-19 095845].aif"
+edits = []
+
+[samples.hats]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Hats [2024-04-19 101606].aif"
+edits = []
+
+[samples.choir]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/Choir [2024-04-19 101219].aif"
+edits = []
+
+[samples.fxbed]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Consolidate/FX 2 [2024-04-19 101130].aif"
+edits = []
+
+[samples.bass]
+from = "D:/New folder/tools/music/libs/edmprod/edm_starter/1. Samples/2. Synths/Chorus Saw Bass 150 B.wav"
+edits = [
+  "stretch 150 140",
+  "chop beats 0.5",
+]
+
+[samples.sub]
+from = "D:/New folder/music/reference_projects/edmprod_riddim/EDMProd - How To Make Riddim Project/Samples/Processed/Freeze/Freeze Sub [2024-04-19 100010].wav"
+edits = [
+  "trim 0 2.9s",
+  "fade out 30ms",
+  "tune D#1",
+]
+
+[[tracks]]
+name = "drums"
+kind = "group"
+volume_db = -3.0
+fx = [
+  "comp threshold=-10dB ratio=2x attack=10ms release=100ms",
+  "clip 2dB trim=-2dB",
+]
+
+[[tracks]]
+name = "kick"
+group = "drums"
+volume_db = -4.0
+fx = [
+  "eq lowcut 30Hz",
+  "clip 8dB",
+]
+
+[[tracks]]
+name = "clap"
+group = "drums"
+volume_db = -5.0
+sends = { verb = -14.0 }
+fx = [
+  "eq lowcut 200Hz",
+  "transient 3dB -2dB",
+  "clip 6dB",
+]
+
+[[tracks]]
+name = "hats"
+group = "drums"
+volume_db = -8.0
+fx = [
+  "eq lowcut 400Hz",
+]
+
+[[tracks]]
+name = "bass"
+kind = "group"
+fx = [
+  "clip 9dB trim=-4dB",
+]
+
+[[tracks]]
+name = "bass_a"
+group = "bass"
+volume_db = -1.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 120.0 }
+fx = [
+  "eq lowcut 120Hz",
+  "filter lp 3kHz res=0.3",
+  "ott 35%",
+  "sat 6dB",
+  "eq bell 3kHz -3dB q=1",
+]
+
+[[tracks]]
+name = "bass_b"
+group = "bass"
+volume_db = -3.0
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 120.0 }
+fx = [
+  "eq lowcut 200Hz",
+  "crush 10 rate=16kHz mix=50%",
+  "ott 50%",
+  "width 1.4 above=300Hz",
+  "delay 1/8 feedback=25% wet=15%",
+]
+
+[[tracks]]
+name = "sub"
+group = "bass"
+volume_db = -3.0
+sidechain = { from = "kick", depth_db = 8.0, release_ms = 140.0 }
+fx = [
+  "eq highcut 120Hz",
+  "sat 3dB",
+]
+
+[[tracks]]
+name = "choir"
+sends = { verb = -10.0 }
+fx = [
+  "eq lowcut 250Hz",
+  "eq highcut 10kHz",
+]
+
+[[tracks]]
+name = "fxbed"
+volume_db = -4.0
+fx = [
+  "eq lowcut 300Hz",
+]
+
+[[tracks]]
+name = "verb"
+kind = "return"
+volume_db = -3.0
+fx = [
+  "reverb size=60% wet=100%",
+]
+
+[[clips]]
+track = "choir"
+bars = [1, 24]
+sample = "choir"
+
+[[clips]]
+track = "fxbed"
+bars = [1, 24]
+sample = "fxbed"
+
+[[clips]]
+track = "kick"
+bars = [9, 24]
+sample = "kick_bar"
+loop = true
+
+[[clips]]
+track = "clap"
+bars = [9, 24]
+sample = "clap"
+loop = true
+
+[[clips]]
+track = "hats"
+bars = [9, 24]
+sample = "hats"
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [7, 8]
+sample = "bass.0"
+beats = 7.0
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [9, 24]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+glide_ms = 80.0
+
+[[clips]]
+track = "bass_a"
+bars = [9, 9]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [9, 9]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [9, 9]
+sample = "bass.2"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [9, 9]
+sample = "bass.8"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [10, 10]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [10, 10]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [10, 10]
+sample = "bass.12"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [10, 10]
+sample = "bass.3"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [9, 9]
+sample = "bass.20"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [10, 10]
+sample = "bass.22"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [10, 10]
+sample = "bass.24"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [11, 11]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [11, 11]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [11, 11]
+sample = "bass.2"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [11, 11]
+sample = "bass.8"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [12, 12]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [12, 12]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [12, 12]
+sample = "bass.12"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [12, 12]
+sample = "bass.3"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [11, 11]
+sample = "bass.20"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [12, 12]
+sample = "bass.22"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [12, 12]
+sample = "bass.24"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [13, 13]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [13, 13]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [13, 13]
+sample = "bass.2"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [13, 13]
+sample = "bass.8"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [14, 14]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [14, 14]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [14, 14]
+sample = "bass.12"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [14, 14]
+sample = "bass.3"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [13, 13]
+sample = "bass.20"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [14, 14]
+sample = "bass.22"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [14, 14]
+sample = "bass.24"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [15, 15]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [15, 15]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [15, 15]
+sample = "bass.2"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [15, 15]
+sample = "bass.8"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [16, 16]
+sample = "bass.0"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [16, 16]
+sample = "bass.1"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [16, 16]
+sample = "bass.12"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [16, 16]
+sample = "bass.3"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [15, 15]
+sample = "bass.20"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [16, 16]
+sample = "bass.22"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [16, 16]
+sample = "bass.24"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [17, 17]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [17, 17]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [17, 17]
+sample = "bass.30"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [17, 17]
+sample = "bass.36"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [18, 18]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [18, 18]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [18, 18]
+sample = "bass.40"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [18, 18]
+sample = "bass.31"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [17, 17]
+sample = "bass.48"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [18, 18]
+sample = "bass.50"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [18, 18]
+sample = "bass.52"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [19, 19]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [19, 19]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [19, 19]
+sample = "bass.30"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [19, 19]
+sample = "bass.36"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [20, 20]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [20, 20]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [20, 20]
+sample = "bass.40"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [20, 20]
+sample = "bass.31"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [19, 19]
+sample = "bass.48"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [20, 20]
+sample = "bass.50"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [20, 20]
+sample = "bass.52"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [21, 21]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [21, 21]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [21, 21]
+sample = "bass.30"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [21, 21]
+sample = "bass.36"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [22, 22]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [22, 22]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [22, 22]
+sample = "bass.40"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [22, 22]
+sample = "bass.31"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [21, 21]
+sample = "bass.48"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [22, 22]
+sample = "bass.50"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [22, 22]
+sample = "bass.52"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "bass.30"
+beat = 2.5
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [23, 23]
+sample = "bass.36"
+beat = 4.0
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "bass.28"
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "bass.29"
+beat = 1.5
+beats = 0.5
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "bass.40"
+beat = 3.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_a"
+bars = [24, 24]
+sample = "bass.31"
+beat = 4.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [23, 23]
+sample = "bass.48"
+beat = 3.5
+beats = 0.5
+
+[[clips]]
+track = "bass_b"
+bars = [24, 24]
+sample = "bass.50"
+beat = 2.0
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass_b"
+bars = [24, 24]
+sample = "bass.52"
+beat = 4.0
+beats = 0.5
+
+[[automation]]
+track = "bass_a"
+param = "cutoff"
+fx = 2
+points = [[7.0, 250.0], [8.9, 1200.0], [9.0, 3000.0], [17.0, 3000.0], [25.0, 6000.0]]
+
+[[automation]]
+track = "choir"
+param = "volume_db"
+points = [[1.0, 0.0], [8.9, 0.0], [9.0, -10.0], [25.0, -10.0]]

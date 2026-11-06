@@ -1,0 +1,693 @@
+"""The fixed effect list. Each effect has set parameter ranges and a level-safe design; test_fx.py
+measures every one (level change, peak change, tail, distortion) and asserts the limits.
+
+An effect is written as a string in a track's fx list:
+
+    <effect> [positional values] [param=value ...]
+    "eq lowcut 30Hz"   "eq bell 400Hz -3dB q=2"   "comp threshold=-20dB ratio=4"
+    "clip 3dB"         "ott 35%"                  "filter lp 800Hz res=0.3"
+    "delay 1/8 feedback=30% wet=20%"              "reverb size=60% wet=25%"
+
+Values take units: Hz, kHz, dB, ms, s, % (a fraction: 35% = 0.35); delay time also takes a note
+value (1/8, 1/16T, 1/4D) in beats. A value outside the range is an error, not clamped.
+
+API:
+    parse(spec) -> Effect          Effect.process(x, ctx) -> y   (x: (2, n) float32)
+    Effect.spec() -> str           Effect.check_auto(param, values)
+    Ctx(sr, bpm, curves)           curves: {param: per-sample array} from automation
+    EFFECTS                        {name: effect class}, each with PARAMS (name, default, lo, hi, auto)
+    describe() -> str              one line per effect with its parameters and ranges
+
+Level rules (asserted by test_fx.py): no effect but drive, clip and gain raises the level by more
+than 3 dB. sat and ott match their output level to their input level; comp makeup is at most
++3 dB; EQ boosts are at most +3 dB; width is at most 150 %; delay feedback is at most 60 %; reverb
+wet energy is calibrated to the input energy, so its tail can't exceed wet^2 of the input.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+import numpy as np
+import pedalboard as pb
+from scipy.signal import butter, lfilter, resample_poly, sosfilt, sosfiltfilt
+
+SR = 48000
+
+
+class FxError(ValueError):
+    pass
+
+
+@dataclass
+class Ctx:
+    """Render context: sample rate, tempo and automation curves {param: (n,) array}."""
+    sr: int = SR
+    bpm: float = 140.0
+    curves: dict = field(default_factory=dict)
+
+
+@dataclass
+class P:
+    name: str
+    default: object
+    lo: float | None = None
+    hi: float | None = None
+    unit: str = ""            # Hz, dB, ms, frac, x, beats, choice
+    auto: bool = False        # can be automated
+    choices: tuple = ()
+
+
+def db2a(d):
+    return 10.0 ** (np.asarray(d, dtype=np.float64) / 20.0)
+
+
+def a2db(a):
+    return 20.0 * np.log10(np.maximum(np.asarray(a, dtype=np.float64), 1e-12))
+
+
+# ---------------------------------------------------------------- value parsing
+_NUM = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))\s*(khz|hz|db|ms|s|%|x)?", re.I)
+_NOTE = re.compile(r"1/(\d+)([tTdD]?)")
+
+
+def parse_value(text: str, p: P):
+    if p.unit == "choice":
+        if text not in p.choices:
+            raise FxError(f"{p.name} '{text}': use one of {', '.join(p.choices)}")
+        return text
+    if p.unit == "beats":
+        m = _NOTE.fullmatch(text)
+        if m:
+            b = 4.0 / int(m.group(1))
+            b *= {"": 1.0, "t": 2 / 3, "d": 1.5}[m.group(2).lower()]
+            return b
+    m = _NUM.fullmatch(text.strip())
+    if not m:
+        raise FxError(f"{p.name}: can't read '{text}'")
+    v = float(m.group(1))
+    u = (m.group(2) or "").lower()
+    if u == "khz":
+        v *= 1000.0
+    elif u == "%":
+        v /= 100.0
+    elif u == "s" and p.unit == "ms":
+        v *= 1000.0
+    want = {"Hz": ("hz", "khz", ""), "dB": ("db", ""), "ms": ("ms", "s", ""), "frac": ("%", ""),
+            "x": ("x", "", "%"), "beats": ("",), "": ("",)}.get(p.unit, ("",))
+    if u not in want:
+        raise FxError(f"{p.name} '{text}': unit should be {p.unit or 'none'}")
+    return v
+
+
+def fmt_value(v, p: P) -> str:
+    if p.unit == "choice":
+        return str(v)
+    if p.unit == "frac":
+        return f"{_g(v * 100)}%"
+    if p.unit == "Hz":
+        return f"{_g(v / 1000)}kHz" if v >= 1000 and v % 100 == 0 else f"{_g(v)}Hz"
+    if p.unit in ("dB", "ms"):
+        return f"{_g(v)}{p.unit}"
+    return _g(v)
+
+
+def _g(v):
+    return f"{v:.4g}" if not float(v).is_integer() else str(int(v))
+
+
+# ---------------------------------------------------------------- DSP helpers (from play_als.py)
+def biquad(kind, f, g_db, q, sr=SR):
+    """RBJ biquad as an sos row."""
+    f = float(np.clip(f, 10.0, sr * 0.49))
+    q = max(float(q), 0.05)
+    A = 10 ** (g_db / 40)
+    w = 2 * np.pi * f / sr
+    cw, sw = np.cos(w), np.sin(w)
+    al = sw / (2 * q)
+    if kind == "lp":
+        b = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2]; a = [1 + al, -2 * cw, 1 - al]
+    elif kind == "hp":
+        b = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2]; a = [1 + al, -2 * cw, 1 - al]
+    elif kind == "bell":
+        b = [1 + al * A, -2 * cw, 1 - al * A]; a = [1 + al / A, -2 * cw, 1 - al / A]
+    elif kind == "lowshelf":
+        sq = 2 * np.sqrt(A) * al
+        b = [A * ((A + 1) - (A - 1) * cw + sq), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sq)]
+        a = [(A + 1) + (A - 1) * cw + sq, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sq]
+    elif kind == "highshelf":
+        sq = 2 * np.sqrt(A) * al
+        b = [A * ((A + 1) + (A - 1) * cw + sq), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sq)]
+        a = [(A + 1) - (A - 1) * cw + sq, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sq]
+    else:
+        raise ValueError(kind)
+    return np.array([b[0] / a[0], b[1] / a[0], b[2] / a[0], 1.0, a[1] / a[0], a[2] / a[0]])
+
+
+BUTTER_Q = {1: [0.7071], 2: [0.5412, 1.3066], 4: [0.5098, 0.6013, 0.9000, 2.5629]}
+
+
+def filt_tv(x, make, params, blk=256):
+    """Filter x with sos from make(*params) where params are per-sample curves; constant params in
+    one pass, changing ones per block with the filter state carried over."""
+    if all(np.ptp(p) < 1e-6 for p in params):
+        return sosfilt(make(*[float(p[0]) for p in params]), x, axis=1).astype(np.float32)
+    n = x.shape[1]
+    out = np.empty_like(x)
+    zi, last, sos = None, None, None
+    for s in range(0, n, blk):
+        e = min(n, s + blk)
+        key = tuple(round(float(p[s]), 3) for p in params)
+        if key != last:
+            sos = make(*key)
+            if zi is None or zi.shape[0] != sos.shape[0]:
+                zi = np.zeros((sos.shape[0], 2, 2))
+            last = key
+        o, zi = sosfilt(sos, x[:, s:e], axis=1, zi=zi)
+        out[:, s:e] = o
+    return out
+
+
+def block_peak(x, blk):
+    m = np.abs(x).max(axis=0)
+    return np.pad(m, (0, (-len(m)) % blk)).reshape(-1, blk).max(axis=1)
+
+
+def expand(g, n, blk):
+    return np.repeat(g, blk)[:n].astype(np.float32)
+
+
+def smooth_ar(target, attack_ms, release_ms, blk, sr, down_is_attack=True):
+    """Attack/release smoothing of a per-block array. down_is_attack: the attack applies when the
+    value falls (gain reduction); else when it rises (level follower)."""
+    aa = math.exp(-blk / (sr * max(attack_ms, 0.01) / 1000))
+    ar = math.exp(-blk / (sr * max(release_ms, 0.1) / 1000))
+    out = np.empty(len(target), np.float64)
+    g = float(target[0]) if len(target) else 0.0
+    for i, t in enumerate(target.tolist()):
+        att = (t < g) if down_is_attack else (t > g)
+        c = aa if att else ar
+        g = c * g + (1 - c) * t
+        out[i] = g
+    return out
+
+
+def env_rms(x, ms, sr):
+    """One-pole smoothed power (mono sum of channels) -> per-sample RMS."""
+    p = (x.astype(np.float64) ** 2).mean(axis=0)
+    a = math.exp(-1.0 / (sr * ms / 1000))
+    return np.sqrt(np.maximum(lfilter([1 - a], [1, -a], p), 0))
+
+
+def level_match(x, y, sr, ms=300.0):
+    """Scale y so its slow RMS follows x's (both causal one-pole envelopes). The gain is held while
+    the input is near silent, so quiet tails don't get pumped up."""
+    ex, ey = env_rms(x, ms, sr), env_rms(y, ms, sr)
+    g = np.where(ey > 1e-7, ex / np.maximum(ey, 1e-12), 1.0)
+    g = np.clip(g, 0.0, 8.0)
+    quiet = ex < 1e-5
+    if quiet.any():
+        idx = np.where(~quiet, np.arange(len(g)), 0)
+        np.maximum.accumulate(idx, out=idx)
+        g = np.where(quiet, g[idx], g)
+    return (y * g[None]).astype(np.float32)
+
+
+def split3(x, f1, f2, sr):
+    lo = sosfiltfilt(butter(4, f1, "lowpass", fs=sr, output="sos"), x, axis=1)
+    rest = x - lo
+    mid = sosfiltfilt(butter(4, f2, "lowpass", fs=sr, output="sos"), rest, axis=1)
+    return [lo.astype(np.float32), mid.astype(np.float32), (rest - mid).astype(np.float32)]
+
+
+def split2(x, f, sr):
+    lo = sosfiltfilt(butter(4, f, "lowpass", fs=sr, output="sos"), x, axis=-1)
+    return lo.astype(np.float32), (x - lo).astype(np.float32)
+
+
+def pbrun(board, x, sr):
+    return np.asarray(pb.Pedalboard(board if isinstance(board, list) else [board])(np.ascontiguousarray(x, np.float32), sr),
+                      dtype=np.float32)
+
+
+# ---------------------------------------------------------------- effect base
+class Effect:
+    NAME = ""
+    PARAMS: list[P] = []
+    POSITIONAL: list[str] = []
+    ADDS_LEVEL = False           # drive, clip, gain: allowed to raise the level
+    TIME_FX = False              # delay, reverb, chorus: allowed a tail
+
+    def __init__(self, **values):
+        self.v = {p.name: p.default for p in self.PARAMS}
+        for k, val in values.items():
+            self._set(k, val)
+
+    @classmethod
+    def param(cls, name) -> P:
+        for p in cls.PARAMS:
+            if p.name == name:
+                return p
+        raise FxError(f"{cls.NAME} has no parameter '{name}'; it has {', '.join(p.name for p in cls.PARAMS)}")
+
+    def _set(self, k, val):
+        p = self.param(k)
+        if p.unit == "choice":
+            if val not in p.choices:
+                raise FxError(f"{self.NAME} {k} '{val}': use one of {', '.join(p.choices)}")
+        else:
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                raise FxError(f"{self.NAME} {k}: {val!r} is not a number")
+            if (p.lo is not None and val < p.lo - 1e-9) or (p.hi is not None and val > p.hi + 1e-9):
+                raise FxError(f"{self.NAME} {k} {fmt_value(val, p)} is outside {fmt_value(p.lo, p)} .. {fmt_value(p.hi, p)}")
+            val = float(val)
+        self.v[k] = val
+
+    def check_auto(self, param, values):
+        p = self.param(param)
+        if not p.auto:
+            raise FxError(f"{self.NAME} {param} can't be automated; these can: "
+                          f"{', '.join(q.name for q in self.PARAMS if q.auto) or 'none'}")
+        for val in values:
+            if (p.lo is not None and val < p.lo) or (p.hi is not None and val > p.hi):
+                raise FxError(f"{self.NAME} {param} automation value {val} is outside {p.lo} .. {p.hi}")
+
+    def curve(self, name, ctx: Ctx, n):
+        c = ctx.curves.get(name)
+        if c is None:
+            return np.full(n, self.v[name], np.float32)
+        return np.asarray(c, np.float32)[:n]
+
+    def spec(self) -> str:
+        parts = [self.NAME]
+        pos = list(self.POSITIONAL)
+        for name in pos:
+            parts.append(fmt_value(self.v[name], self.param(name)))
+        for p in self.PARAMS:
+            if p.name in pos or self.v[p.name] == p.default:
+                continue
+            parts.append(f"{p.name}={fmt_value(self.v[p.name], p)}")
+        return " ".join(parts)
+
+    def process(self, x, ctx: Ctx):
+        raise NotImplementedError
+
+
+# ---------------------------------------------------------------- effects
+class EQ(Effect):
+    NAME = "eq"
+    PARAMS = [P("mode", "bell", unit="choice", choices=("lowcut", "highcut", "bell", "lowshelf", "highshelf")),
+              P("freq", 1000.0, 20, 20000, "Hz", auto=True),
+              P("gain", 0.0, -24, 3, "dB", auto=True),
+              P("q", 0.7071, 0.1, 10, ""),
+              P("slope", 24.0, 12, 48, "")]
+    POSITIONAL = ["mode", "freq", "gain"]
+
+    def spec(self):
+        s = super().spec()
+        if self.v["mode"] in ("lowcut", "highcut"):
+            s = s.replace(f" {fmt_value(self.v['gain'], self.param('gain'))}", "", 1) if self.v["gain"] == 0 else s
+        return s
+
+    def process(self, x, ctx):
+        n = x.shape[1]
+        mode = self.v["mode"]
+        f = self.curve("freq", ctx, n)
+        if mode in ("lowcut", "highcut"):
+            st = {12: 1, 24: 2, 48: 4}.get(int(self.v["slope"]), 2)
+            kind = "hp" if mode == "lowcut" else "lp"
+
+            def make(ff):
+                return np.stack([biquad(kind, ff, 0, q, ctx.sr) for q in BUTTER_Q[st]])
+            return filt_tv(x, make, [f])
+        g = self.curve("gain", ctx, n)
+        q = self.v["q"]
+
+        def make(ff, gg):
+            return biquad(mode, ff, gg, q, ctx.sr)[None]
+        return filt_tv(x, make, [f, g])
+
+
+class Comp(Effect):
+    NAME = "comp"
+    PARAMS = [P("threshold", -18.0, -60, 0, "dB"), P("ratio", 4.0, 1, 20, "x"),
+              P("attack", 5.0, 0.1, 200, "ms"), P("release", 100.0, 5, 2000, "ms"),
+              P("knee", 6.0, 0, 24, "dB"), P("makeup", 0.0, -24, 3, "dB"), P("mix", 1.0, 0, 1, "frac")]
+    POSITIONAL = []
+
+    def process(self, x, ctx):
+        thr, ratio, knee = self.v["threshold"], self.v["ratio"], self.v["knee"]
+        slope = 1.0 / ratio - 1.0
+        blk = 32
+        over = a2db(block_peak(x, blk)) - thr
+        k = max(knee, 1e-6)
+        gdb = np.where(2 * over < -knee, 0.0,
+                       np.where(2 * np.abs(over) <= knee, slope * (over + knee / 2) ** 2 / (2 * k), slope * over))
+        sm = smooth_ar(gdb, self.v["attack"], self.v["release"], blk, ctx.sr)
+        y = x * db2a(expand(sm, x.shape[1], blk))[None].astype(np.float32) * float(db2a(self.v["makeup"]))
+        w = self.v["mix"]
+        return (w * y + (1 - w) * x).astype(np.float32)
+
+
+def oversampled(fn, x, os=4, parts=8, pad=1024):
+    """Run a memoryless shaper fn at os x the rate, in overlapping time slices."""
+    n = x.shape[1]
+    out = np.empty_like(x, dtype=np.float32)
+    step = max(1, -(-n // parts))
+    for s0 in range(0, n, step):
+        s1 = min(n, s0 + step)
+        p0, p1 = max(0, s0 - pad), min(n, s1 + pad)
+        up = fn(resample_poly(x[:, p0:p1], os, 1, axis=1))
+        dn = resample_poly(up, 1, os, axis=1)[:, :p1 - p0]
+        out[:, s0:s1] = dn[:, s0 - p0:s0 - p0 + (s1 - s0)]
+    return out
+
+
+class Clip(Effect):
+    NAME = "clip"
+    PARAMS = [P("drive", 0.0, 0, 24, "dB"), P("trim", 0.0, -24, 0, "dB"), P("soft", 0.0, 0, 1, "frac"),
+              P("ceiling", -0.1, -24, 0, "dB")]
+    POSITIONAL = ["drive"]
+    ADDS_LEVEL = True
+
+    def process(self, x, ctx):
+        g = float(db2a(self.v["drive"]))
+        c = float(db2a(self.v["ceiling"]))
+        s = self.v["soft"]
+
+        def shape(u):
+            u = u * g
+            hard = np.clip(u, -c, c)
+            if s <= 0:
+                return hard
+            return (1 - s) * hard + s * c * np.tanh(u / c)
+        return (oversampled(shape, x) * float(db2a(self.v["trim"]))).astype(np.float32)
+
+
+class Sat(Effect):
+    NAME = "sat"
+    PARAMS = [P("drive", 6.0, 0, 24, "dB"), P("mix", 1.0, 0, 1, "frac")]
+    POSITIONAL = ["drive"]
+
+    def process(self, x, ctx):
+        g = float(db2a(self.v["drive"]))
+        y = oversampled(lambda u: np.tanh(u * g) / g, x, os=2)
+        y = level_match(x, y, ctx.sr)
+        w = self.v["mix"]
+        return (w * y + (1 - w) * x).astype(np.float32)
+
+
+class Drive(Effect):
+    NAME = "drive"
+    PARAMS = [P("drive", 6.0, 0, 24, "dB"), P("trim", 0.0, -24, 0, "dB")]
+    POSITIONAL = ["drive"]
+    ADDS_LEVEL = True
+
+    def process(self, x, ctx):
+        g = float(db2a(self.v["drive"]))
+        return (oversampled(lambda u: np.tanh(u * g), x, os=2) * float(db2a(self.v["trim"]))).astype(np.float32)
+
+
+class OTT(Effect):
+    """Three-band upward and downward compressor, OTT style. depth scales the gain change; the
+    output is level-matched to the input (slow RMS), so it shapes without adding level."""
+    NAME = "ott"
+    PARAMS = [P("depth", 0.35, 0, 1, "frac"), P("time", 1.0, 0.1, 4, "x"),
+              P("low", 120.0, 40, 500, "Hz"), P("high", 2500.0, 1000, 10000, "Hz"),
+              P("up", 3.0, 1, 10, "x"), P("down", 4.0, 1, 20, "x"),
+              P("up_threshold", -40.0, -70, -10, "dB"), P("down_threshold", -24.0, -40, 0, "dB")]
+    POSITIONAL = ["depth"]
+
+    def process(self, x, ctx):
+        d = self.v["depth"]
+        if d <= 0:
+            return x.copy()
+        bands = split3(x, self.v["low"], self.v["high"], ctx.sr)
+        blk = 32
+        y = np.zeros_like(x)
+        times = [(10.0, 160.0), (5.0, 100.0), (2.0, 60.0)]
+        for b, (att, rel) in zip(bands, times):
+            ldb = a2db(np.sqrt(np.pad((b.astype(np.float64) ** 2).mean(axis=0), (0, (-b.shape[1]) % blk))
+                               .reshape(-1, blk).mean(axis=1)))
+            g = np.zeros_like(ldb)
+            dt, ut = self.v["down_threshold"], self.v["up_threshold"]
+            hi = ldb > dt
+            g[hi] = (ldb[hi] - dt) * (1 / self.v["down"] - 1)
+            lo = (ldb < ut) & (ldb > -80)
+            g[lo] = np.minimum((ut - ldb[lo]) * (1 - 1 / self.v["up"]), 24.0)
+            g *= d
+            t = self.v["time"]
+            sm = smooth_ar(g, att * t, rel * t, blk, ctx.sr)
+            y += b * db2a(expand(sm, b.shape[1], blk))[None].astype(np.float32)
+        return level_match(x, y, ctx.sr, ms=400.0)
+
+
+class Filter(Effect):
+    NAME = "filter"
+    PARAMS = [P("mode", "lp", unit="choice", choices=("lp", "hp", "bp", "lp12", "hp12", "bp12")),
+              P("cutoff", 1000.0, 20, 20000, "Hz", auto=True), P("res", 0.1, 0, 0.4, "", auto=True)]
+    POSITIONAL = ["mode", "cutoff"]
+
+    def process(self, x, ctx):
+        # JUCE's ladder filter keeps its state across blocks and smooths the cutoff, so it stays stable
+        # under fast modulation (a per-block biquad measured +19.6 dB spikes in play_als).
+        mode = {"lp": "LPF24", "hp": "HPF24", "bp": "BPF24", "lp12": "LPF12", "hp12": "HPF12", "bp12": "BPF12"}[self.v["mode"]]
+        n = x.shape[1]
+        cut = self.curve("cutoff", ctx, n)
+        res = self.curve("res", ctx, n)
+        flt = pb.LadderFilter(mode=getattr(pb.LadderFilter.Mode, mode), cutoff_hz=float(cut[0]),
+                              resonance=float(res[0]), drive=1.0)
+        out = np.empty_like(x)
+        blk = 128
+        moving = np.ptp(cut) > 1e-3 or np.ptp(res) > 1e-6
+        if not moving:
+            return np.asarray(flt.process(np.ascontiguousarray(x), ctx.sr), np.float32)
+        for s in range(0, n, blk):
+            flt.cutoff_hz = float(min(cut[s], ctx.sr * 0.45))
+            flt.resonance = float(res[s])
+            out[:, s:s + blk] = flt.process(np.ascontiguousarray(x[:, s:s + blk]), ctx.sr, reset=False)
+        return out
+
+
+class Chorus(Effect):
+    NAME = "chorus"
+    PARAMS = [P("rate", 0.8, 0.05, 5, "Hz"), P("depth", 0.25, 0, 1, "frac"), P("delay", 7.0, 1, 30, "ms"),
+              P("feedback", 0.0, 0, 0.5, "frac"), P("mix", 0.3, 0, 0.5, "frac", auto=True)]
+    TIME_FX = True
+
+    def process(self, x, ctx):
+        wet = pbrun(pb.Chorus(rate_hz=self.v["rate"], depth=self.v["depth"], centre_delay_ms=self.v["delay"],
+                              feedback=self.v["feedback"], mix=1.0), x, ctx.sr)
+        w = self.curve("mix", ctx, x.shape[1])[None]
+        return ((1 - w) * x + w * wet).astype(np.float32)
+
+
+class Width(Effect):
+    """M/S width above a cutoff only. Below it the side is removed (mono lows) when mono_low is on."""
+    NAME = "width"
+    PARAMS = [P("amount", 1.0, 0, 1.5, "x", auto=True), P("above", 200.0, 50, 2000, "Hz"),
+              P("mono_low", 1.0, 0, 1, "")]
+    POSITIONAL = ["amount"]
+
+    def process(self, x, ctx):
+        m, s = (x[0] + x[1]) * 0.5, (x[0] - x[1]) * 0.5
+        lo, hi = split2(s, self.v["above"], ctx.sr)
+        a = self.curve("amount", ctx, x.shape[1])
+        s2 = hi * a + lo * (1.0 - self.v["mono_low"])
+        return np.stack([m + s2, m - s2]).astype(np.float32)
+
+
+class Delay(Effect):
+    NAME = "delay"
+    PARAMS = [P("time", 0.5, 1 / 16, 8, "beats"), P("feedback", 0.3, 0, 0.6, "frac"),
+              P("wet", 0.25, 0, 1, "frac", auto=True), P("lowcut", 200.0, 20, 2000, "Hz"),
+              P("highcut", 8000.0, 1000, 20000, "Hz")]
+    POSITIONAL = ["time"]
+    TIME_FX = True
+
+    def spec(self):
+        s = super().spec().split(" ", 2)
+        t = self.v["time"]
+        for d in (1, 2, 4, 8, 16, 32, 64):
+            for suf, mul in (("", 1.0), ("T", 2 / 3), ("D", 1.5)):
+                if abs(4.0 / d * mul - t) < 1e-9:
+                    s[1] = f"1/{d}{suf}"
+                    return " ".join(s)
+        return " ".join(s)
+
+    def process(self, x, ctx):
+        sec = self.v["time"] * 60.0 / ctx.bpm
+        fb = self.v["feedback"]
+        wet = np.stack([pbrun(pb.Delay(sec, fb, 1.0), x[c:c + 1], ctx.sr)[0] for c in range(2)])
+        wet = pbrun([pb.HighpassFilter(self.v["lowcut"]), pb.LowpassFilter(self.v["highcut"])], wet, ctx.sr)
+        w = self.curve("wet", ctx, x.shape[1])[None]
+        return ((1 - w) * x + w * wet).astype(np.float32)
+
+
+_VERB_CAL: dict = {}
+
+
+def _verb_gain(size, damping, width, sr):
+    """Energy gain of Freeverb's wet output for white noise, measured once per setting, so the wet is
+    scaled to carry the input's energy (Freeverb's own wet gain is +1.6 to +5.9 dB)."""
+    k = (round(size, 3), round(damping, 3), round(width, 3), sr)
+    if k not in _VERB_CAL:
+        # white noise and low noise (below 150, 60 and 40 Hz), 20 s so long tails are counted: the smaller scale wins, so bass-heavy input
+        # (kicks, 808s) can't get more reverb energy than it put in
+        rng = np.random.default_rng(7)
+        n = sr // 2
+        scales = []
+        for low in (None, 150.0, 60.0, 40.0):
+            x = np.zeros((2, sr * 20), np.float32)
+            w = rng.standard_normal((2, n)).astype(np.float32) * 0.1
+            if low:
+                w = sosfilt(butter(4, low, "lowpass", fs=sr, output="sos"), w, axis=1).astype(np.float32)
+            x[:, :n] = w
+            y = pbrun(pb.Reverb(room_size=size, damping=damping, wet_level=1.0, dry_level=0.0, width=width), x, sr)
+            scales.append(math.sqrt(float((x.astype(np.float64) ** 2).sum()) / max(float((y.astype(np.float64) ** 2).sum()), 1e-20)))
+        _VERB_CAL[k] = min(scales)
+    return _VERB_CAL[k]
+
+
+class Reverb(Effect):
+    NAME = "reverb"
+    PARAMS = [P("size", 0.5, 0.05, 0.85, "frac"), P("wet", 0.2, 0, 1, "frac", auto=True),
+              P("damping", 0.5, 0.2, 1, "frac"), P("predelay", 10.0, 0, 200, "ms"),
+              P("lowcut", 200.0, 80, 2000, "Hz"), P("highcut", 9000.0, 1000, 20000, "Hz"),
+              P("width", 1.0, 0, 1, "frac")]
+    TIME_FX = True
+
+    def process(self, x, ctx):
+        xin = pbrun([pb.HighpassFilter(self.v["lowcut"]), pb.LowpassFilter(self.v["highcut"])], x, ctx.sr)
+        board = []
+        if self.v["predelay"] > 0:
+            board.append(pb.Delay(self.v["predelay"] / 1000.0, 0.0, 1.0))
+        board.append(pb.Reverb(room_size=self.v["size"], damping=self.v["damping"], wet_level=1.0, dry_level=0.0,
+                               width=self.v["width"]))
+        wet = pbrun(board, xin, ctx.sr) * np.float32(_verb_gain(self.v["size"], self.v["damping"], self.v["width"], ctx.sr))
+        w = self.curve("wet", ctx, x.shape[1])[None]
+        return ((1 - w) * x + w * wet).astype(np.float32)
+
+
+class Gate(Effect):
+    NAME = "gate"
+    PARAMS = [P("threshold", -40.0, -80, 0, "dB"), P("attack", 0.5, 0.1, 50, "ms"), P("hold", 10.0, 0, 500, "ms"),
+              P("release", 50.0, 1, 1000, "ms"), P("floor", -80.0, -80, 0, "dB"), P("hysteresis", 3.0, 0, 12, "dB")]
+    POSITIONAL = ["threshold"]
+
+    def process(self, x, ctx):
+        blk = 32
+        ldb = a2db(block_peak(x, blk))
+        thr, hyst = self.v["threshold"], self.v["hysteresis"]
+        hold_b = int(self.v["hold"] / 1000 * ctx.sr / blk)
+        floor = float(db2a(self.v["floor"]))
+        target = np.empty_like(ldb)
+        open_, h = False, 0
+        for i, lv in enumerate(ldb.tolist()):
+            if lv > thr:
+                open_, h = True, hold_b
+            elif open_ and lv < thr - hyst:
+                if h > 0:
+                    h -= 1
+                else:
+                    open_ = False
+            target[i] = 1.0 if open_ else floor
+        g = smooth_ar(target, self.v["attack"], self.v["release"], blk, ctx.sr, down_is_attack=False)
+        return (x * expand(g, x.shape[1], blk)[None]).astype(np.float32)
+
+
+class Crush(Effect):
+    NAME = "crush"
+    PARAMS = [P("bits", 8.0, 2, 16, ""), P("rate", 48000.0, 1000, 48000, "Hz"), P("mix", 1.0, 0, 1, "frac")]
+    POSITIONAL = ["bits"]
+
+    def process(self, x, ctx):
+        y = x
+        r = self.v["rate"]
+        if r < ctx.sr - 1:
+            step = ctx.sr / r
+            idx = (np.floor(np.arange(x.shape[1]) / step) * step).astype(np.int64)
+            y = x[:, np.minimum(idx, x.shape[1] - 1)]
+        if self.v["bits"] < 16:
+            y = pbrun(pb.Bitcrush(bit_depth=self.v["bits"]), y, ctx.sr)
+        w = self.v["mix"]
+        return (w * y + (1 - w) * x).astype(np.float32)
+
+
+class Transient(Effect):
+    """Transient shaper: a fast and a slow level follower; where the fast one leads (attacks) the
+    gain moves by `attack`, where the slow one leads (sustain) by `sustain`."""
+    NAME = "transient"
+    PARAMS = [P("attack", 0.0, -12, 4, "dB"), P("sustain", 0.0, -12, 3, "dB")]
+    POSITIONAL = ["attack", "sustain"]
+
+    def process(self, x, ctx):
+        blk = 16
+        lv = block_peak(x, blk)
+        fast = smooth_ar(lv, 0.3, 30.0, blk, ctx.sr, down_is_attack=False)
+        slow = smooth_ar(lv, 15.0, 120.0, blk, ctx.sr, down_is_attack=False)
+        diff = a2db(fast) - a2db(slow)
+        g = self.v["attack"] * np.clip(diff / 6.0, 0, 1) + self.v["sustain"] * np.clip(-diff / 6.0, 0, 1)
+        g = np.where(lv > 1e-6, g, 0.0)
+        g = smooth_ar(g, 1.0, 5.0, blk, ctx.sr)
+        return (x * db2a(expand(g, x.shape[1], blk))[None].astype(np.float32)).astype(np.float32)
+
+
+class Gain(Effect):
+    NAME = "gain"
+    PARAMS = [P("db", 0.0, -60, 12, "dB", auto=True)]
+    POSITIONAL = ["db"]
+    ADDS_LEVEL = True
+
+    def process(self, x, ctx):
+        return (x * db2a(self.curve("db", ctx, x.shape[1]))[None].astype(np.float32)).astype(np.float32)
+
+
+EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
+                                Transient, Gain)}
+
+
+# ---------------------------------------------------------------- parse
+def parse(spec: str) -> Effect:
+    if not isinstance(spec, str) or not spec.strip():
+        raise FxError("empty effect")
+    toks = spec.split()
+    name = toks[0]
+    cls = EFFECTS.get(name)
+    if cls is None:
+        raise FxError(f"unknown effect '{name}'; effects: {', '.join(EFFECTS)}")
+    vals, pos = {}, list(cls.POSITIONAL)
+    for t in toks[1:]:
+        if "=" in t:
+            k, val = t.split("=", 1)
+            p = cls.param(k)
+        else:
+            if not pos:
+                raise FxError(f"{name}: extra value '{t}'; name it like param=value "
+                              f"({', '.join(p.name for p in cls.PARAMS)})")
+            p = cls.param(pos.pop(0))
+            val = t
+        if p.name in vals:
+            raise FxError(f"{name}: {p.name} given twice")
+        vals[p.name] = parse_value(val, p)
+    return cls(**vals)
+
+
+def run_chain(specs, x, ctx_for):
+    """Run a list of effect strings in order. ctx_for(i, effect) -> Ctx for the i-th (0-based)."""
+    for i, s in enumerate(specs):
+        e = parse(s)
+        x = np.nan_to_num(e.process(x, ctx_for(i, e)), nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+    return x
+
+
+def describe() -> str:
+    lines = []
+    for n, c in EFFECTS.items():
+        ps = []
+        for p in c.PARAMS:
+            rng = "|".join(p.choices) if p.unit == "choice" else f"{fmt_value(p.lo, p)}..{fmt_value(p.hi, p)}"
+            ps.append(f"{p.name} {rng} ({fmt_value(p.default, p)}){' auto' if p.auto else ''}")
+        lines.append(f"{n}: {', '.join(ps)}")
+    return "\n".join(lines)
