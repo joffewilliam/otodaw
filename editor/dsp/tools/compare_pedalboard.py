@@ -15,7 +15,7 @@ Rust `render` example. Latency of the Rust effect is taken out, both get a 3 s t
 Run (from the repo root, with the project's Python that has pedalboard installed):
 
     cargo build --release -p music-dsp --example render          (in editor/)
-    python editor/dsp/tools/compare_pedalboard.py [out.md]
+    python editor/dsp/tools/compare_pedalboard.py [out.md] [--only=filter]
 """
 from __future__ import annotations
 
@@ -61,9 +61,18 @@ SETTINGS = [
     "ott 100%",
     "filter lp 1kHz",
     "filter lp 1kHz res=0.3",
+    "filter lp 300Hz res=0.4",
+    "filter lp 4kHz res=0.2",
+    "filter lp 8kHz",
     "filter hp 200Hz",
+    "filter hp 800Hz res=0.3",
+    "filter hp12 150Hz",
     "filter bp 800Hz",
+    "filter bp 2kHz res=0.2",
+    "filter bp12 500Hz",
     "filter lp12 2kHz res=0.2",
+    "filter lp12 800Hz res=0.4",
+    "filter hp12 3kHz res=0.1",
     "chorus",
     "chorus rate=2Hz depth=60% delay=12ms mix=40%",
     "width 1.3",
@@ -76,6 +85,10 @@ SETTINGS = [
     "crush 8",
     "crush 12 rate=12kHz",
     "gain 6dB",
+    "transient 4dB",
+    "transient -8dB 3dB",
+    "transient sustain=-10dB",
+    "transient 3dB -6dB",
     "eq lowcut 30Hz | comp | sat 3dB | width 1.2 | clip 2dB",
 ]
 
@@ -87,7 +100,7 @@ REASONS = {
     "sat": "Ours is oversampled 2x with a level match that follows the input and output power over 300 ms, both delayed by the oversampler latency so they start in step; matches Python to within 0.01 dB here.",
     "drive": "Ours is saturation with the level match off, the same tanh curve; the oversampling filters differ.",
     "ott": "Causal Linkwitz-Riley crossovers and per-sample follower against the Python zero-phase split with 32-sample blocks; the bands match in level, not in waveform. The final level match uses the same 400 ms follower. On a single bass note the peak is up to 6 dB higher; the likely cause is that the causal crossover delays each band, so the follower catches the onset later than the zero-phase Python split does (not isolated by a separate test).",
-    "filter": "The Python filter is JUCE's ladder filter: its cutoff is the corner of the four poles (about -8 dB at the cutoff for 24 dB) and resonance lowers the passband. Ours is a Butterworth state variable filter (TPT): -3 dB at the cutoff, passband stays level, resonance only adds a peak. So ours passes more level around the cutoff: +1 to +6 dB here. This is a design choice, not a bug.",
+    "filter": "Ours is a zero-delay-feedback ladder fitted to the Python filter (JUCE's ladder in Pedalboard): same cutoff corner (about -8 dB for 24 dB), same resonance and passband drop, tanh at the input and in the feedback. The differences are the fit (about 0.3 dB at low cutoffs, more above 4 kHz) and the response near Nyquist. Large differences in an octave band of the bass note are at -90 dBFS or lower, which is the noise floor of that sample.",
     "chorus": "Different LFO shape, start phase and interpolation; the chorus is a time-varying delay, so the waveforms never line up. On a single bass note the level depends on where the LFO is during the note (comb filtering), so it differs by a few dB.",
     "width": "Ours splits at the mono-low crossover and sends both mid and side through the crossover, so the image keeps its balance and the whole signal gets a common allpass phase shift; the Python version uses zero-phase filters (sosfiltfilt).",
     "delay": "Same grid; JUCE's Delay uses a fixed delay with feedback, ours cross-fades on time changes and uses cubic interpolation. The Python delay filters the wet signal once after the delay (6 dB/oct low-cut and high-cut); ours filters inside the feedback loop (12 dB/oct, same defaults 200 Hz and 8 kHz), so each repeat is filtered once more and later repeats are darker and thinner.",
@@ -95,6 +108,7 @@ REASONS = {
     "gate": "Ours is sample-by-sample; the Python gate decides per 32-sample block of peaks.",
     "crush": "Bit depth: the same steps (2^-bits). Rate: sample and hold in both; ours holds from the first sample of each period, the Python one indexes by floor(n / step) * step, so they are identical for integer steps.",
     "gain": "No difference expected.",
+    "transient": "Python reads 16-sample block peaks and moves its follower and the gain once per block (the gain steps every 0.33 ms); ours holds the peak of the last 16 samples and moves everything per sample with the same time constants, so the gain is smooth.",
 }
 
 
@@ -171,7 +185,9 @@ def compare(ref: np.ndarray, ours: np.ndarray):
 
 
 def main():
-    out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    only = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--only=")), None)
+    out_path = Path(args[0]) if args else None
     if not RENDER.exists():
         sys.exit(f"build the render example first: {RENDER}")
     srcs = {k: (load(p), bpm) for k, (p, bpm) in SOURCES.items()}
@@ -185,6 +201,8 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         for setting in SETTINGS:
+            if only and setting.split()[0] != only:
+                continue
             specs = [s.strip() for s in setting.split("|")]
             name = specs[0].split()[0]
             for sname, (x, bpm) in {**srcs, **(wide_srcs if name == "width" else {})}.items():

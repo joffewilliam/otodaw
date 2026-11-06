@@ -60,8 +60,13 @@ extern "C" {
 #[global_allocator]
 static A: Counting = Counting;
 
+/// The counters are global, so the two tests must not run at the same time: the first test's own
+/// allocation would show up in the second one's count.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_counter_sees_an_allocation_in_audio_code() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let before = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
     engine::rt::enter();
     let v = std::hint::black_box(vec![1u8; 100]);
@@ -82,6 +87,7 @@ fn the_counter_sees_an_allocation_in_audio_code() {
 
 #[test]
 fn no_effect_touches_the_heap_while_processing() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let sr = 96000.0;
     let max = 512;
     let total = 96000usize;
