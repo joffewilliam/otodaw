@@ -135,6 +135,53 @@ fn surge_state_restores_the_sound(format: Format) {
     write_wav(&reports().join(format!("surge_{}_state_restored.wav", tag(format))), &rb, SR as u32);
 }
 
+/// A held note, then a reset: the sound stops within the release, and a new note plays again.
+fn surge_reset_clears_the_sound(format: Format) {
+    let mut p = launch(surge(format), true);
+    let mut l = vec![0f32; 256];
+    let mut r = vec![0f32; 256];
+    let t = Transport::default();
+    let mut block = |p: &mut Plugin, ev: &[Event]| -> f64 {
+        assert_eq!(p.process(&[], &mut [&mut l, &mut r], ev, &t, Deadline::Offline), Status::Ok);
+        rms(&l)
+    };
+    block(&mut p, &[Event::note_on(0, 69, 0.8)]);
+    let mut held = 0.0;
+    for _ in 0..40 {
+        held = block(&mut p, &[]);
+    }
+    p.reset();
+    // Surge keeps its voices through its own reset; the note-off from reset() releases them
+    let mut after = 0f64;
+    for i in 0..40 {
+        let v = block(&mut p, &[]);
+        if i >= 20 {
+            after = after.max(v);
+        }
+    }
+    block(&mut p, &[Event::note_on(0, 69, 0.8)]);
+    let mut again = 0.0;
+    for _ in 0..40 {
+        again = block(&mut p, &[]);
+    }
+    println!("surge {} reset: held rms {held:.4}, 100-200 ms after reset {after:.6}, new note {again:.4}", tag(format));
+    assert!(held > 0.01);
+    assert!(after < held * 0.01, "the reset silenced the held note");
+    assert!(again > 0.01);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_vst3_reset_clears_the_sound() {
+    surge_reset_clears_the_sound(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT"]
+fn surge_clap_reset_clears_the_sound() {
+    surge_reset_clears_the_sound(Format::Clap);
+}
+
 #[test]
 #[ignore = "needs Surge XT"]
 fn surge_vst3_note_renders_with_the_right_pitch() {

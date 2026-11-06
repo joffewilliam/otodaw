@@ -483,6 +483,8 @@ pub struct Plugin {
     latency: u32,
     tail: u32,
     pending: Vec<ShmEvent>,
+    /// Sounding notes, one bit per key for each MIDI channel (for `reset`).
+    held: [u128; 16],
     stats: Stats,
     dead: bool,
     last_state: Option<Vec<u8>>,
@@ -516,6 +518,7 @@ impl Plugin {
             latency: 0,
             tail: 0,
             pending: Vec::with_capacity(shm::MAX_EVENTS),
+            held: [0; 16],
             stats: Stats::default(),
             dead: false,
             last_state: None,
@@ -603,6 +606,13 @@ impl Plugin {
                 o.fill(0.0);
             }
         };
+        for e in events {
+            match e.kind {
+                EventKind::NoteOn { channel, key, .. } if key < 128 => self.held[channel as usize & 15] |= 1u128 << key,
+                EventKind::NoteOff { channel, key, .. } if key < 128 => self.held[channel as usize & 15] &= !(1u128 << key),
+                _ => {}
+            }
+        }
         let Some(p) = self.prepared.as_ref() else {
             silence(outputs);
             return Status::NotPrepared;
@@ -752,6 +762,24 @@ impl Plugin {
                 }
                 _ => continue, // timer: loop checks the clock
             }
+        }
+    }
+
+    /// Clears the plugin's sound state before the next block and keeps its parameters: the
+    /// plugin's own reset (VST3 `setProcessing` off and on, CLAP `reset`), plus a note-off for
+    /// every note still sounding, since many plugins keep voices through their reset. Events
+    /// held from missed blocks are dropped. Real-time safe.
+    pub fn reset(&mut self) {
+        self.pending.clear();
+        self.pending.push(ShmEvent { kind: shm::ev::RESET, offset: 0, note_id: -1, ..Default::default() });
+        for (ch, bits) in self.held.iter_mut().enumerate() {
+            let mut b = *bits;
+            while b != 0 && self.pending.len() < self.pending.capacity() {
+                let key = b.trailing_zeros();
+                b &= b - 1;
+                self.pending.push(ShmEvent { kind: shm::ev::NOTE_OFF, offset: 0, channel: ch as u16, key: key as i16, note_id: -1, value: 0.0, ..Default::default() });
+            }
+            *bits = 0;
         }
     }
 

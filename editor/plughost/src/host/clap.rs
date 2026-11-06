@@ -815,6 +815,12 @@ impl Processor for ClapProc {
     }
 
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], t: &Transport) -> bool {
+        if shm::has_reset(events) {
+            if let Ok(s) = self.proc.as_started_mut() {
+                s.reset();
+            }
+            self.steady = 0;
+        }
         self.events.clear();
         self.out.changes.clear();
         self.take_queued();

@@ -185,6 +185,12 @@ struct InternalProc {
 
 impl Processor for InternalProc {
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], _t: &Transport) -> bool {
+        if plughost::shm::has_reset(events) {
+            self.voices = [Voice::default(); 16];
+            for x in self.line.iter_mut() {
+                *x = [0.0; 2];
+            }
+        }
         let out_l = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(0), frames) };
         let out_r = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(1), frames) };
         if self.delay {

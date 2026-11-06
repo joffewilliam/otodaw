@@ -1254,6 +1254,13 @@ impl Processor for Vst3Proc {
     }
 
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], t: &Transport) -> bool {
+        if shm::has_reset(events) {
+            // the VST3 way to clear sound state; JUCE-based plugins call their reset() here
+            unsafe {
+                self.processor.setProcessing(0);
+                self.processor.setProcessing(1);
+            }
+        }
         self.in_changes.clear();
         self.out_changes.clear();
         self.events.list().clear();

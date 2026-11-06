@@ -148,7 +148,9 @@ fn hung_plugin_misses_deadlines_without_blocking() {
     let mut l = vec![1f32; 256];
     let mut r = vec![1f32; 256];
     let budget = Duration::from_micros(2000);
-    assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[], &Transport::default(), Deadline::Within(budget)), Status::Ok);
+    // first block with room to spare: the audio thread is just starting and other tests load
+    // the machine; this test is about the hang
+    assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[], &Transport::default(), Deadline::Within(Duration::from_millis(500))), Status::Ok);
     p.test_hang().unwrap();
     let mut worst = Duration::ZERO;
     for i in 0..20 {
@@ -236,4 +238,29 @@ fn not_prepared_outputs_silence() {
     let mut l = vec![1f32; 64];
     assert_eq!(p.process(&[], &mut [&mut l], &[], &Transport::default(), Deadline::Offline), Status::NotPrepared);
     assert!(l.iter().all(|&v| v == 0.0));
+}
+
+#[test]
+fn reset_silences_held_notes_and_keeps_params() {
+    let mut p = sine();
+    p.set_param(0, 0.25).unwrap(); // gain
+    let mut l = vec![0f32; 256];
+    let mut r = vec![0f32; 256];
+    let t = Transport::default();
+    assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[Event::note_on(0, 69, 1.0)], &t, Deadline::Offline), Status::Ok);
+    assert!(peak(&l) > 0.2);
+    p.reset();
+    assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[], &t, Deadline::Offline), Status::Ok);
+    assert_eq!(peak(&l), 0.0, "the held note is gone");
+    // a reset with a note in the same block: the note plays, at the kept gain
+    p.reset();
+    assert_eq!(p.process(&[], &mut [&mut l, &mut r], &[Event::note_on(0, 69, 1.0)], &t, Deadline::Offline), Status::Ok);
+    assert!((peak(&l) - 0.25).abs() < 0.01, "{}", peak(&l));
+}
+
+#[test]
+fn plugin_is_send() {
+    // the engine moves devices between threads
+    fn send<T: Send>() {}
+    send::<Plugin>();
 }

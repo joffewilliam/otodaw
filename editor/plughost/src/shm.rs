@@ -29,6 +29,14 @@ pub mod ev {
     pub const NOTE_OFF: u32 = 2;
     /// Set a parameter (normalized value) at a sample offset.
     pub const PARAM: u32 = 3;
+    /// Before this block, clear the plugin's sound state (voices, delay lines, envelopes) and keep
+    /// its parameters. Always the first event of a block.
+    pub const RESET: u32 = 4;
+}
+
+/// True when the block starts with a reset.
+pub fn has_reset(events: &[ShmEvent]) -> bool {
+    events.iter().any(|e| e.kind == ev::RESET)
 }
 
 /// One event in a block, as stored in shared memory.
