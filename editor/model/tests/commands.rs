@@ -1330,3 +1330,45 @@ fn round_trip_stable() {
     let diff: Vec<&str> = new.lines().filter(|l| !old.contains(l)).collect();
     assert_eq!(diff, ["volume_db = -3.0"], "one change gave a diff of {diff:?}");
 }
+
+#[test]
+fn clip_mute_and_track_color() {
+    let mut e = T::new("mutecolor").basic(8);
+    e.run("clip pad 1-2 pad");
+    e.run("clip pad 3-4 pad mute");
+    let cs = e.clips("pad");
+    assert_eq!((cs[0].mute, cs[1].mute), (false, true));
+    let text = e.text().unwrap();
+    assert_eq!(text.matches("mute = true").count(), 1, "only the muted clip writes mute:\n{text}");
+    let out = e.run("clip set pad 1 mute");
+    assert!(out[0].ends_with("muted"), "{out:?}");
+    e.run("clip set pad 3 unmute");
+    let cs = e.clips("pad");
+    assert_eq!((cs[0].mute, cs[1].mute), (true, false));
+    // a split keeps the mute on both halves; a copy keeps it
+    e.run("clip split pad 2:1");
+    assert!(e.clips("pad").iter().filter(|c| c.bars[0] <= 2).all(|c| c.mute));
+    e.run("clip copy pad 1 to 5");
+    assert!(e.clips("pad").iter().find(|c| c.bars[0] == 5).unwrap().mute);
+    // track color: written after mute, cleared by none, checked
+    let out = e.run("track set kick color=#E0703A");
+    assert!(out[0].contains("color #e0703a"), "{out:?}");
+    assert!(e.text().unwrap().contains("name = \"kick\"\ncolor = \"#e0703a\""));
+    e.fails("track set kick color=red", "use #rrggbb");
+    e.fails("track set kick color=#12345", "use #rrggbb");
+    // the agent sees both in changes
+    let mut user = e.other("user");
+    u(&mut user, "track set kick color=#336699");
+    u(&mut user, "clip set pad 3 mute");
+    let out = e.run("changes");
+    assert!(out.iter().any(|l| l.contains("kick color #e0703a -> #336699")), "{out:?}");
+    assert!(out.iter().any(|l| l.contains("pad clip in bar 3: muted")), "{out:?}");
+    e.run("track set kick color=none");
+    assert!(!e.text().unwrap().contains("color ="));
+    // a song file with them reads back byte for byte
+    let s = e.song();
+    assert_eq!(s.dumps(), e.text().unwrap());
+    // a broken value in the file is an error with its place
+    let bad = e.text().unwrap().replacen("mute = true", "mute = 1", 1);
+    assert!(Song::loads(&bad, None).unwrap_err().contains("mute"));
+}

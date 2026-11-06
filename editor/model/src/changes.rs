@@ -122,10 +122,12 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat",
+                "velocity", "release_ms", "bars", "beat", "mute",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
-                if va != vb {
+                if va != vb && k == "mute" {
+                    bits.push(if b.mute { "muted" } else { "unmuted" }.to_string());
+                } else if va != vb {
                     let name = match k {
                         "gain_db" => "gain",
                         "fade_in_ms" => "fade in",
@@ -278,6 +280,11 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         if o.mute != t.mute {
             let d = if t.mute { "muted" } else { "unmuted" };
             out.push(ch(n.clone(), d, format!("{n} {d}"), tt.clone()));
+        }
+        if o.color != t.color {
+            let c = |x: &str| if x.is_empty() { "default".to_string() } else { x.to_string() };
+            let d = format!("{} -> {}", c(&o.color), c(&t.color));
+            out.push(ch(format!("{n} color"), d.clone(), format!("{n} color {d}"), tt.clone()));
         }
         if o.group != t.group {
             let m = |g: &str| if g.is_empty() { "master".to_string() } else { g.to_string() };

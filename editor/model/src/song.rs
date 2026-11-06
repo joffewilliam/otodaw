@@ -16,11 +16,16 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 11] =
-    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse"];
-pub const NOTE_CLIP_KEYS: [&str; 11] =
-    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db"];
-const TRACK_KEYS: [&str; 9] = ["name", "kind", "group", "volume_db", "pan", "mute", "sends", "sidechain", "fx"];
+pub const AUDIO_CLIP_KEYS: [&str; 12] =
+    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute"];
+pub const NOTE_CLIP_KEYS: [&str; 12] =
+    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
+const TRACK_KEYS: [&str; 10] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "sends", "sidechain", "fx"];
+
+/// A track color: `#rrggbb`, or empty for the editor's default.
+pub fn color_ok(s: &str) -> bool {
+    s.is_empty() || (s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+}
 
 pub type SongError = String;
 type R<T> = Result<T, SongError>;
@@ -161,6 +166,8 @@ pub struct Track {
     pub volume_db: Num,
     pub pan: Num,
     pub mute: bool,
+    /// `#rrggbb` the editor draws the track in; empty = its default color.
+    pub color: String,
     pub sends: IndexMap<String, Num>,
     /// `{ from = <track>, depth_db, attack_ms, release_ms }`; empty = no sidechain.
     pub sidechain: IndexMap<String, PyVal>,
@@ -176,6 +183,7 @@ impl Track {
             volume_db: Num::f(0.0),
             pan: Num::f(0.0),
             mute: false,
+            color: String::new(),
             sends: IndexMap::new(),
             sidechain: IndexMap::new(),
             fx: Vec::new(),
@@ -211,6 +219,8 @@ pub struct Clip {
     pub glide_ms: Num,
     pub velocity: i64,
     pub release_ms: Num,
+    /// A muted clip stays in the song and doesn't play.
+    pub mute: bool,
 }
 
 impl Clip {
@@ -232,6 +242,7 @@ impl Clip {
             glide_ms: Num::f(0.0),
             velocity: 127,
             release_ms: Num::f(30.0),
+            mute: false,
         }
     }
     pub fn is_note(&self) -> bool {
@@ -256,6 +267,7 @@ impl Clip {
             "glide_ms" => self.glide_ms.pyval(),
             "velocity" => PyVal::Int(self.velocity),
             "release_ms" => self.release_ms.pyval(),
+            "mute" => PyVal::Bool(self.mute),
             _ => PyVal::None,
         }
     }
@@ -265,9 +277,9 @@ impl Clip {
 }
 
 /// All clip fields in dataclass order.
-pub const CLIP_FIELDS: [&str; 16] = [
+pub const CLIP_FIELDS: [&str; 17] = [
     "track", "bars", "sample", "beat", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes",
-    "octave", "glide_ms", "velocity", "release_ms",
+    "octave", "glide_ms", "velocity", "release_ms", "mute",
 ];
 
 /// An effect named by number (1-based) or by name.
@@ -947,6 +959,12 @@ impl Song {
             if let Some(v) = t.get("mute") {
                 tr.mute = bool_of(v, &format!("{w} mute"))?;
             }
+            if let Some(v) = t.get("color") {
+                tr.color = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o => return fail(&format!("{w} color"), &format!("use #rrggbb, got {}", o.repr())),
+                };
+            }
             if let Some(v) = t.get("fx") {
                 let PyVal::List(l) = v else { return fail(&w, "fx must be a list of effect strings") };
                 for (j, e) in l.iter().enumerate() {
@@ -1033,6 +1051,9 @@ impl Song {
             if let Some(v) = c.get("reverse") {
                 cl.reverse = bool_of(v, &format!("{w} reverse"))?;
             }
+            if let Some(v) = c.get("mute") {
+                cl.mute = bool_of(v, &format!("{w} mute"))?;
+            }
             if let Some(v) = c.get("notes") {
                 cl.notes = Some(match v {
                     PyVal::Str(s) => s.clone(),
@@ -1117,6 +1138,9 @@ impl Song {
             }
             num_chk(t.volume_db, &format!("{w} volume_db"), bi(-120), bi(12))?;
             num_chk(t.pan, &format!("{w} pan"), bi(-1), bi(1))?;
+            if !color_ok(&t.color) {
+                return fail(&format!("{w} color"), &format!("'{}': use #rrggbb", t.color));
+            }
             for (j, spec) in t.fx.iter().enumerate() {
                 if let Err(e) = fx::parse(spec) {
                     return fail(&format!("{w} fx[{}]", j + 1), &e);
@@ -1295,6 +1319,9 @@ impl Song {
             }
             if t.mute {
                 out.push("mute = true".into());
+            }
+            if !t.color.is_empty() {
+                out.push(format!("color = {}", py::json_str(&t.color, false)));
             }
             if !t.sends.is_empty() {
                 let d: IndexMap<String, PyVal> = t.sends.iter().map(|(k, v)| (k.clone(), v.pyval())).collect();

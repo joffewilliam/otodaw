@@ -158,7 +158,9 @@ class Renderer:
                  "kind": t.kind, "fx": t.fx,
                  "auto": [asdict(a) for a in self.song.automation_for(name) if a.fx is not None]}
         if t.kind == "track":
-            cl = [asdict(c) for _, c in self.song.clips_on(name)]
+            # muted clips don't sound, so they stay out of the key (and keys of songs without
+            # muted clips stay as they were before clips had a mute)
+            cl = [{k: v for k, v in asdict(c).items() if k != "mute"} for _, c in self.song.clips_on(name) if not c.mute]
             parts["clips"] = cl
             parts["samples"] = sorted({self._sample_key(c["sample"]) for c in cl})
         elif t.kind == "group":
@@ -182,6 +184,8 @@ class Renderer:
         y = np.zeros((2, n), np.float32)
         s, sr = self.song, self.sr
         for _, c in s.clips_on(name):
+            if c.mute:
+                continue
             cs, ce = s.clip_span(c)
             c0, c1 = int(round(cs * sr)), int(round(ce * sr))
             if c.is_note:

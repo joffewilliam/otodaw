@@ -47,6 +47,9 @@ pub struct Track {
     pub pan: f64,
     #[serde(default)]
     pub mute: bool,
+    /// `#rrggbb` the timeline draws the track in; empty = its own palette color.
+    #[serde(default)]
+    pub color: String,
     /// Send level in dB per return, `{ verb = -14.0 }`. The mixer view shows them.
     #[serde(default)]
     pub sends: toml::Table,
@@ -101,6 +104,9 @@ pub struct Clip {
     pub velocity: i64,
     #[serde(default = "release")]
     pub release_ms: f64,
+    /// A muted clip stays in the song and doesn't play; the timeline draws it faded.
+    #[serde(default)]
+    pub mute: bool,
 }
 
 fn octave() -> i64 {
