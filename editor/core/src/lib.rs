@@ -10,6 +10,7 @@ pub mod loudness;
 pub mod master;
 pub mod mcp;
 pub mod mixer;
+pub mod peaks;
 pub mod resample;
 pub mod settings;
 pub mod song;

@@ -121,18 +121,24 @@ fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
 
 type Client = RunningService<RoleClient, ClientConfig>;
 
-async fn connect(srv: &McpServer, client_name: &str, headers: &[(&'static str, &str)]) -> Client {
+async fn connect(srv: &McpServer, g: &Grant, client_name: &str, headers: &[(&'static str, &str)]) -> Client {
     let mut h = HashMap::new();
     for (k, v) in headers {
         h.insert(http::HeaderName::from_static(k), http::HeaderValue::from_str(v).unwrap());
     }
     let t = StreamableHttpClientTransport::from_config(
-        StreamableHttpClientTransportConfig::with_uri(srv.url()).auth_header(srv.token()).custom_headers(h),
+        StreamableHttpClientTransportConfig::with_uri(srv.url()).auth_header(g.token()).custom_headers(h),
     );
     ClientConfig::new(ClientCapabilities::default(), rmcp::model::Implementation::new(client_name, "1.0"))
         .serve(t)
         .await
         .expect("connect")
+}
+
+/// A client for the tests that need no particular agent name.
+async fn connect_as(srv: &McpServer, name: &str) -> (Client, Grant) {
+    let g = srv.tokens().issue(name).unwrap();
+    (connect(srv, &g, "claude-code", &[]).await, g)
 }
 
 fn text_of(r: &CallToolResult) -> String {
@@ -151,33 +157,123 @@ async fn call(c: &Client, tool: &str, args: Value) -> (String, bool) {
 
 const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
 
-async fn post_init(url: &str, auth: Option<&str>) -> u16 {
+/// POST an MCP initialize with the given headers. Returns the HTTP status.
+async fn post_init_with(url: &str, headers: &[(&str, &str)]) -> u16 {
     let mut r = reqwest::Client::new()
         .post(url)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .body(INIT);
-    if let Some(a) = auth {
-        r = r.header("Authorization", a);
+    for (k, v) in headers {
+        r = r.header(*k, *v);
     }
     r.send().await.unwrap().status().as_u16()
+}
+
+async fn post_init(url: &str, auth: Option<&str>) -> u16 {
+    match auth {
+        Some(a) => post_init_with(url, &[("Authorization", a)]).await,
+        None => post_init_with(url, &[]).await,
+    }
+}
+
+fn bearer(g: &Grant) -> String {
+    format!("Bearer {}", g.token())
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_or_wrong_token_is_refused() {
     let s = Scratch::new("token");
     let (srv, _) = start(&s);
-    assert_eq!(srv.token().len(), 64);
+    let g = srv.tokens().issue("claude").unwrap();
+    assert_eq!(g.token().len(), 64);
     assert_eq!(post_init(&srv.url(), None).await, 401);
     assert_eq!(post_init(&srv.url(), Some("Bearer nope")).await, 401);
-    let wrong: String = srv.token().chars().rev().collect();
+    let wrong: String = g.token().chars().rev().collect();
     assert_eq!(post_init(&srv.url(), Some(&format!("Bearer {wrong}"))).await, 401);
-    assert_eq!(post_init(&srv.url(), Some(srv.token())).await, 401, "the token without Bearer");
-    assert_eq!(post_init(&srv.url(), Some(&format!("Bearer {}", srv.token()))).await, 200);
-    // a second run of the app gets another token
+    assert_eq!(post_init(&srv.url(), Some(g.token())).await, 401, "the token without Bearer");
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&g))).await, 200);
+    // another server (another app run) doesn't know this token
     let (other, _) = start(&s);
-    assert_ne!(other.token(), srv.token());
-    assert_eq!(post_init(&other.url(), Some(&format!("Bearer {}", srv.token()))).await, 401);
+    assert_eq!(post_init(&other.url(), Some(&bearer(&g))).await, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_session_gets_its_own_token_until_revoked() {
+    let s = Scratch::new("revoke");
+    let (srv, _) = start(&s);
+    let tokens = srv.tokens();
+    assert!(tokens.is_empty(), "no token works before a session asks for one");
+    let a = tokens.issue("claude").unwrap();
+    let b = tokens.issue("claude").unwrap();
+    assert_ne!(a.token(), b.token());
+    assert_eq!(tokens.len(), 2);
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&a))).await, 200);
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&b))).await, 200);
+    // the session ends: its token stops working, the other session's keeps working
+    let a_auth = bearer(&a);
+    drop(a);
+    assert_eq!(post_init(&srv.url(), Some(&a_auth)).await, 401);
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&b))).await, 200);
+    // a client already connected with a revoked token is refused on its next call
+    let c = tokens.issue("codex").unwrap();
+    let client = connect(&srv, &c, "codex-mcp-client", &[]).await;
+    call(&client, "status", json!({})).await;
+    drop(c);
+    let mut p = CallToolRequestParams::new("status");
+    p = p.with_arguments(serde_json::Map::new());
+    assert!(client.call_tool(p).await.is_err(), "a revoked token still worked");
+    // the app closes (or the agent stops): every token goes
+    tokens.revoke_all();
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&b))).await, 401);
+    let _live = tokens.issue("claude").unwrap();
+    assert_eq!(tokens.len(), 1);
+    drop(srv);
+    assert!(tokens.is_empty(), "stopping the server revokes every token");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_host_or_any_origin_is_refused() {
+    let s = Scratch::new("host");
+    let (srv, _) = start(&s);
+    let g = srv.tokens().issue("claude").unwrap();
+    let auth = bearer(&g);
+    let port = srv.port();
+    let url = srv.url();
+    let with_host = |h: String| {
+        let (url, auth) = (url.clone(), auth.clone());
+        async move { post_init_with(&url, &[("Authorization", &auth), ("Host", &h)]).await }
+    };
+    assert_eq!(with_host(format!("127.0.0.1:{port}")).await, 200);
+    assert_eq!(with_host(format!("localhost:{port}")).await, 200);
+    assert_eq!(with_host(format!("LOCALHOST:{port}")).await, 200);
+    // DNS rebinding: a page on evil.example has its name point at 127.0.0.1
+    assert_eq!(with_host(format!("evil.example:{port}")).await, 403);
+    assert_eq!(with_host("127.0.0.1".into()).await, 403, "no port");
+    assert_eq!(with_host(format!("127.0.0.1:{}", port.wrapping_add(1))).await, 403);
+    // any browser Origin, even our own address, even with a good token
+    for origin in [format!("http://127.0.0.1:{port}"), "http://localhost".into(), "https://evil.example".into(), "null".into()] {
+        assert_eq!(post_init_with(&url, &[("Authorization", &auth), ("Origin", &origin)]).await, 403, "{origin}");
+    }
+    // the host check comes before the token check
+    assert_eq!(post_init_with(&url, &[("Host", "evil.example")]).await, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_taken_port_gives_a_free_one() {
+    let s = Scratch::new("port");
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let host = Arc::new(FakeHost { settings: s.settings.clone(), open: Mutex::new(None) });
+    let mut cfg = McpConfig::new(s.settings.clone(), s.file.clone(), host);
+    cfg.port = port;
+    let srv = McpServer::start(cfg).unwrap();
+    assert_ne!(srv.port(), port);
+    assert_eq!(srv.url(), format!("http://127.0.0.1:{}/mcp", srv.port()));
+    // sessions get this URL, and it answers (the Host check uses the real port too)
+    let g = srv.tokens().issue("claude").unwrap();
+    assert_eq!(post_init(&srv.url(), Some(&bearer(&g))).await, 200);
+    drop(taken);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -185,13 +281,22 @@ async fn lists_the_tools_with_instructions() {
     let s = Scratch::new("list");
     let (srv, _) = start(&s);
     assert!(srv.url().starts_with("http://127.0.0.1:") && srv.url().ends_with("/mcp"));
-    let c = connect(&srv, "claude-code", &[]).await;
+    let (c, _g) = connect_as(&srv, "claude").await;
     let info = c.peer_info().unwrap();
     assert_eq!(info.server_info.as_ref().unwrap().name, "music-editor");
     assert!(info.instructions.as_deref().unwrap().contains("Call guide once"));
-    let mut names: Vec<String> = c.list_all_tools().await.unwrap().into_iter().map(|t| t.name.to_string()).collect();
+    let tools = c.list_all_tools().await.unwrap();
+    let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
     assert_eq!(names, ["changes", "guide", "open_song", "picks", "run", "status"]);
+    // Codex's `auto` approval mode asks before a tool unless it is read-only, or neither
+    // destructive nor open-world (codex-rs core/src/mcp_tool_call.rs, requires_mcp_tool_approval)
+    for t in &tools {
+        let a = t.annotations.as_ref().unwrap_or_else(|| panic!("{} has no annotations", t.name));
+        let asks = a.destructive_hint == Some(true)
+            || (!a.read_only_hint.unwrap_or(false) && (a.destructive_hint.unwrap_or(true) || a.open_world_hint.unwrap_or(true)));
+        assert!(!asks, "Codex would ask before {}", t.name);
+    }
     let (g, err) = call(&c, "guide", json!({})).await;
     assert!(!err && g.starts_with("# Music creator app: commands"), "{}", &g[..80.min(g.len())]);
     c.cancel().await.unwrap();
@@ -201,7 +306,7 @@ async fn lists_the_tools_with_instructions() {
 async fn open_song_lists_and_opens() {
     let s = Scratch::new("open");
     let (srv, host) = start(&s);
-    let c = connect(&srv, "claude-code", &[]).await;
+    let (c, _g) = connect_as(&srv, "claude").await;
     let (t, err) = call(&c, "status", json!({})).await;
     assert!(!err && t.contains("song: none open"), "{t}");
     let (t, err) = call(&c, "run", json!({"commands": "show tracks"})).await;
@@ -228,7 +333,7 @@ async fn open_song_lists_and_opens() {
 async fn run_logs_the_agent_as_who() {
     let s = Scratch::new("run");
     let (srv, _) = start(&s);
-    let c = connect(&srv, "claude-code", &[]).await;
+    let (c, _g) = connect_as(&srv, "claude").await;
     call(&c, "open_song", json!({"name": SONG})).await;
     let (t, err) = call(&c, "run", json!({"commands": "# a comment\ntrack add mcp_a vol=-3\nshow tracks"})).await;
     assert!(!err, "{t}");
@@ -244,16 +349,37 @@ async fn run_logs_the_agent_as_who() {
     let (t, err) = call(&c, "run", json!({"commands": "track set mcp_a vol=99"})).await;
     assert!(err && t.contains("line 1 failed"), "{t}");
     assert_eq!(s.log().last().unwrap()[1], "agent:claude");
-    // the chat side can name the agent; Codex's client name gives codex
-    let x = connect(&srv, "some-client", &[("x-agent-name", "Codex")]).await;
-    call(&x, "run", json!({"commands": "track add mcp_b"})).await;
-    let cx = connect(&srv, "codex-mcp-client", &[]).await;
-    call(&cx, "run", json!({"commands": "track add mcp_c"})).await;
-    let other = connect(&srv, "Zed Agent", &[]).await;
-    call(&other, "run", json!({"commands": "track add mcp_d"})).await;
-    let who: Vec<String> = s.log().iter().rev().take(3).map(|r| r[1].clone()).collect();
-    assert_eq!(who, ["agent:zed-agent", "agent:codex", "agent:codex"]);
-    for k in [c, x, cx, other] {
+    c.cancel().await.unwrap();
+}
+
+/// The who column comes from the token, never from what the client says about itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_token_names_the_agent() {
+    let s = Scratch::new("who");
+    let (srv, _) = start(&s);
+    let a = srv.tokens().issue("claude").unwrap();
+    let b = srv.tokens().issue("codex").unwrap();
+    let z = srv.tokens().issue("Zed Agent").unwrap();
+    assert_eq!(z.name(), "zed-agent");
+    // session A's client claims to be Codex in the old header and in its client name
+    let ca = connect(&srv, &a, "codex-mcp-client", &[("x-agent-name", "codex")]).await;
+    call(&ca, "open_song", json!({"name": SONG})).await;
+    call(&ca, "run", json!({"commands": "track add mcp_b"})).await;
+    // session B's client claims to be Claude
+    let cb = connect(&srv, &b, "claude-code", &[("x-agent-name", "claude")]).await;
+    call(&cb, "run", json!({"commands": "track add mcp_c"})).await;
+    let cz = connect(&srv, &z, "claude-code", &[]).await;
+    call(&cz, "run", json!({"commands": "track add mcp_d"})).await;
+    let rows: Vec<(String, String)> = s.log().iter().rev().take(3).map(|r| (r[1].clone(), r[3].clone())).collect();
+    assert_eq!(
+        rows,
+        [
+            ("agent:zed-agent".into(), "track add mcp_d".into()),
+            ("agent:codex".into(), "track add mcp_c".into()),
+            ("agent:claude".into(), "track add mcp_b".into())
+        ]
+    );
+    for k in [ca, cb, cz] {
         k.cancel().await.unwrap();
     }
 }
@@ -262,7 +388,7 @@ async fn run_logs_the_agent_as_who() {
 async fn inbox_text_comes_back_once() {
     let s = Scratch::new("inbox");
     let (srv, _) = start(&s);
-    let c = connect(&srv, "claude-code", &[]).await;
+    let (c, _g) = connect_as(&srv, "claude").await;
     call(&c, "open_song", json!({"name": SONG})).await;
     let inbox = srv.inbox();
     inbox.push("make the hats quieter");
@@ -289,7 +415,7 @@ async fn inbox_text_comes_back_once() {
 async fn changes_and_picks_run_the_commands() {
     let s = Scratch::new("changes");
     let (srv, _) = start(&s);
-    let c = connect(&srv, "claude-code", &[]).await;
+    let (c, _g) = connect_as(&srv, "claude").await;
     call(&c, "open_song", json!({"name": SONG})).await;
     let (t, err) = call(&c, "changes", json!({})).await;
     assert!(!err, "{t}");

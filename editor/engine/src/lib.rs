@@ -1,0 +1,38 @@
+//! The editor's real-time audio engine (docs/engine.md): a processing graph of tracks, groups
+//! and returns with audio and note clips, device chains, sends, sidechains, automation and delay
+//! compensation; a transport; the master stage; and an offline render that runs the same code.
+//!
+//! The song model (`editor/model`) maps a song onto a `GraphSpec`; `Engine` plays it and
+//! `render` renders it.
+
+pub mod automation;
+pub mod clip;
+pub mod demo;
+pub mod device;
+pub mod devices;
+pub mod engine;
+pub mod graph;
+pub mod pool;
+pub mod render;
+pub mod rt;
+pub mod stretch;
+pub mod time;
+
+mod process;
+
+/// The player's true-peak limiter, shared with `editor/core` (same source file).
+#[path = "../../core/src/limiter.rs"]
+pub mod limiter;
+
+/// BS.1770 loudness, shared with `editor/core` (same source file).
+#[path = "../../core/src/loudness.rs"]
+pub mod loudness;
+
+pub use automation::{Curve, Point, Shape};
+pub use clip::{AudioClip, AudioData, ClipSet, Note, NoteClip};
+pub use device::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ParamLane, ProcessCtx, Tail};
+pub use engine::{AudioSide, Engine, EngineConfig};
+pub use graph::{DeviceId, DeviceSlot, DeviceSource, Graph, GraphError, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, SidechainSpec, Tap, Target};
+pub use process::{Garbage, Shared};
+pub use render::{render, render_graph, RenderOptions, RenderResult, Stem};
+pub use time::{SigChange, TempoChange, TempoMap, Transport};

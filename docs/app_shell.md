@@ -263,7 +263,9 @@ The chat panel is a thread with the agent. Its title is the agent's name.
   `14 commands`; the commands themselves are in **Changes**. Lines don't link to **Changes** yet.
 - While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
 - A message sent during a turn reaches the agent at its next batch, as notes do in the spec. A
-  message the agent hasn't read when the turn ends is sent as the next turn, also after **Stop**.
+  message the agent hasn't read when the turn ends is sent as the next turn.
+- After **Stop**, messages the agent hasn't read go back in the chat box instead, a blank line
+  apart and before anything already typed there. They leave the thread, and nothing is sent.
 - The agent's questions and approval requests show in the thread with their buttons.
 - Limit and account errors show in the vendor's own words.
 - **New chat** starts a new thread. A small menu in the chat header picks Claude or Codex; changing
@@ -283,7 +285,7 @@ The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through
 | CLI it runs | The user's `claude`, through `CLAUDE_CODE_EXECUTABLE` | The user's `codex`, through `CODEX_PATH` |
 | Sign-in | The adapter's terminal method (`claude auth login --claudeai`) in the in-app terminal | `codex login` in the in-app terminal |
 | Signed-in check | `claude auth status` | `codex login status` |
-| Editor tools | Passed as an HTTP MCP server in each session, with its tools allowed | Set in Codex's config (`CODEX_CONFIG`), tools approved, 900 s per call |
+| Editor tools | Passed as an HTTP MCP server in each session, with its tools allowed | Passed as an HTTP MCP server in each session; Codex's default approval mode runs them without asking; 300 s per call |
 | Permission mode | `default`, set after each new or loaded session | Codex's own setting |
 
 - **Finding an adapter**: the app looks, in order, at `MUSIC_EDITOR_CLAUDE_ACP` or
@@ -305,8 +307,11 @@ The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through
   and closes the terminal.
 - **The first prompt** of a thread names the open song and its file. Sessions run in the code folder
   from settings (the music repo).
-- **The change log** shows MCP calls as `Claude` or `Codex`; each session sends
-  `X-Agent-Name` with the MCP token.
+- **The MCP token**: each session gets its own token in its `mcpServers` entry, sent over the
+  adapter's stdin. Adapters get no MCP URL or token in their environment or command line. The
+  token is revoked when the session ends (`docs/editor.md` part 8).
+- **The change log** shows MCP calls as `Claude` or `Codex`. The server takes the name from the
+  session's token, not from anything the agent sends.
 
 ### Chat and the notes column (open)
 
