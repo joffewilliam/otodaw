@@ -1,5 +1,11 @@
 //! The settings file the Python side reads (tools/music/settings.py): where the tools, songs and
-//! reports live. The editor reads the same file and the same defaults.
+//! reports live, and the choices the settings window makes. The editor reads the same file and the
+//! same defaults, and writes it from the settings window (`write_patch`).
+//!
+//! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `plugin_folders`,
+//! `song_folders`, `reports`, `mcp_port`, and the tables `[audio]`, `[agent]` (with `[agent.claude]`
+//! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
+//! accept the same keys.
 
 use std::path::{Path, PathBuf};
 
@@ -14,9 +20,83 @@ pub struct Settings {
     pub code: PathBuf,
     /// Port of the editor's MCP server on 127.0.0.1 (`mcp_port`, default 7391).
     pub mcp_port: u16,
+    /// More sample folders for the library (`sample_folders`).
+    pub sample_folders: Vec<PathBuf>,
+    /// VST3 and CLAP folders the plugin scanner looks in, beside the standard ones (`plugin_folders`).
+    pub plugin_folders: Vec<PathBuf>,
+    /// `[audio]`: the output device and buffer.
+    pub audio: Audio,
+    /// `[agent]`: which agent the chat starts with and how each one signs in.
+    pub agent: Agent,
+    /// `[versions]`: Git repository or plain folder, and the idle time before a version.
+    pub versions: Versions,
 }
 
+/// `[audio]`. Both keys are optional: no `output` is the Windows default device, no `buffer` the
+/// device's own buffer size.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Audio {
+    /// The output device by name.
+    pub output: Option<String>,
+    /// Frames per buffer.
+    pub buffer: Option<u32>,
+}
+
+/// How an agent signs in: the vendor's own login (your plan), or an API key from Windows
+/// Credential Manager.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Auth {
+    #[default]
+    Subscription,
+    Key,
+}
+
+impl Auth {
+    pub fn id(self) -> &'static str {
+        match self {
+            Auth::Subscription => "subscription",
+            Auth::Key => "key",
+        }
+    }
+}
+
+/// `[agent]`: `use` is `claude` or `codex`; `[agent.claude]` and `[agent.codex]` hold `auth`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Agent {
+    pub use_: Option<String>,
+    pub claude: Auth,
+    pub codex: Auth,
+}
+
+impl Agent {
+    pub fn auth(&self, kind: &str) -> Auth {
+        if kind == "codex" {
+            self.codex
+        } else {
+            self.claude
+        }
+    }
+}
+
+/// `[versions]`: `git = true` makes the projects folder one Git repository, `false` keeps it a
+/// plain folder; no value means it is not chosen yet. `idle_minutes` is the quiet time before an
+/// automatic version.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Versions {
+    pub git: Option<bool>,
+    pub idle_minutes: u32,
+}
+
+impl Default for Versions {
+    fn default() -> Versions {
+        Versions { git: None, idle_minutes: IDLE_MINUTES }
+    }
+}
+
+pub const IDLE_MINUTES: u32 = 2;
 pub const MCP_PORT: u16 = 7391;
+pub const BUFFER_MIN: i64 = 16;
+pub const BUFFER_MAX: i64 = 16384;
 
 pub fn settings_file() -> PathBuf {
     if let Ok(p) = std::env::var("MUSIC_SETTINGS") {
@@ -81,19 +161,107 @@ fn path_of(v: &toml::Value, base: &Path) -> Option<PathBuf> {
     Some(if p.is_absolute() { p } else { base.join(p) })
 }
 
+/// A list of folder paths (or one path) under `key`.
+fn folders(d: &toml::Table, key: &str, base: &Path, name: &str) -> Result<Vec<PathBuf>, String> {
+    let bad = || format!("{name}: {key} must be a list of folder paths in quotes");
+    match d.get(key) {
+        None => Ok(vec![]),
+        Some(toml::Value::Array(a)) => a.iter().map(|v| path_of(v, base).ok_or_else(bad)).collect(),
+        Some(v) => path_of(v, base).map(|p| vec![p]).ok_or_else(bad),
+    }
+}
+
+fn table<'a>(d: &'a toml::Table, key: &str, name: &str) -> Result<Option<&'a toml::Table>, String> {
+    match d.get(key) {
+        None => Ok(None),
+        Some(toml::Value::Table(t)) => Ok(Some(t)),
+        Some(_) => Err(format!("{name}: {key} must be a table, like [{key}]")),
+    }
+}
+
+fn only_keys(t: &toml::Table, table: &str, keys: &[&str], name: &str) -> Result<(), String> {
+    match t.keys().find(|k| !keys.contains(&k.as_str())) {
+        Some(k) => Err(format!("{name}: unknown setting {table}.{k}; {table} settings: {}", keys.join(", "))),
+        None => Ok(()),
+    }
+}
+
+fn audio_of(d: &toml::Table, name: &str) -> Result<Audio, String> {
+    let Some(t) = table(d, "audio", name)? else { return Ok(Audio::default()) };
+    only_keys(t, "audio", &["output", "buffer"], name)?;
+    let output = match t.get("output") {
+        None => None,
+        Some(toml::Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Some(_) => return Err(format!("{name}: audio.output must be a device name in quotes")),
+    };
+    let buffer = match t.get("buffer") {
+        None => None,
+        Some(v) => match v.as_integer() {
+            Some(n @ BUFFER_MIN..=BUFFER_MAX) => Some(n as u32),
+            _ => return Err(format!("{name}: audio.buffer must be a number of frames from {BUFFER_MIN} to {BUFFER_MAX}")),
+        },
+    };
+    Ok(Audio { output, buffer })
+}
+
+fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<Auth, String> {
+    let Some(t) = t else { return Ok(Auth::default()) };
+    only_keys(t, &format!("agent.{which}"), &["auth"], name)?;
+    match t.get("auth").map(|v| v.as_str()) {
+        None => Ok(Auth::default()),
+        Some(Some("subscription")) => Ok(Auth::Subscription),
+        Some(Some("key")) => Ok(Auth::Key),
+        Some(_) => Err(format!("{name}: agent.{which}.auth must be \"subscription\" or \"key\"")),
+    }
+}
+
+fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
+    let Some(t) = table(d, "agent", name)? else { return Ok(Agent::default()) };
+    only_keys(t, "agent", &["use", "claude", "codex"], name)?;
+    let use_ = match t.get("use").map(|v| v.as_str()) {
+        None => None,
+        Some(Some(s @ ("claude" | "codex"))) => Some(s.to_string()),
+        Some(_) => return Err(format!("{name}: agent.use must be \"claude\" or \"codex\"")),
+    };
+    Ok(Agent { use_, claude: auth_of(table(t, "claude", name)?, "claude", name)?, codex: auth_of(table(t, "codex", name)?, "codex", name)? })
+}
+
+fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
+    let Some(t) = table(d, "versions", name)? else { return Ok(Versions::default()) };
+    only_keys(t, "versions", &["git", "idle_minutes"], name)?;
+    let git = match t.get("git") {
+        None => None,
+        Some(toml::Value::Boolean(b)) => Some(*b),
+        Some(_) => return Err(format!("{name}: versions.git must be true or false")),
+    };
+    let idle_minutes = match t.get("idle_minutes") {
+        None => IDLE_MINUTES,
+        Some(v) => match v.as_integer() {
+            Some(n @ 1..=120) => n as u32,
+            _ => return Err(format!("{name}: versions.idle_minutes must be a number of minutes from 1 to 120")),
+        },
+    };
+    Ok(Versions { git, idle_minutes })
+}
+
 impl Settings {
     pub fn load() -> Result<Settings, String> {
         Settings::load_from(&settings_file(), &code_folder())
     }
 
     pub fn load_from(file: &Path, code: &Path) -> Result<Settings, String> {
+        let text = if file.exists() { Some(std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?) } else { None };
+        Settings::from_text(text.as_deref(), file, code)
+    }
+
+    /// The settings in `text` (the content of `file`; None when there is no file).
+    pub fn from_text(text: Option<&str>, file: &Path, code: &Path) -> Result<Settings, String> {
         let base = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let d: toml::Table = if file.exists() {
-            let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-            text.parse().map_err(|e| format!("{}: not valid TOML: {e}", file.display()))?
-        } else {
-            toml::Table::new()
+        let d: toml::Table = match text {
+            Some(t) => t.parse().map_err(|e| format!("{}: not valid TOML: {e}", file.display()))?,
+            None => toml::Table::new(),
         };
+        let name = file.display().to_string();
         let tools = match d.get("tools").and_then(|v| path_of(v, &base)) {
             Some(p) => p,
             None => match std::env::var("PAPERWING_MUSIC_TOOLS") {
@@ -102,11 +270,7 @@ impl Settings {
             },
         };
         let projects = d.get("projects").and_then(|v| path_of(v, &base)).unwrap_or_else(default_projects);
-        let mut song_folders: Vec<PathBuf> = match d.get("song_folders") {
-            Some(toml::Value::Array(a)) => a.iter().filter_map(|v| path_of(v, &base)).collect(),
-            Some(v) => path_of(v, &base).into_iter().collect(),
-            None => vec![],
-        };
+        let mut song_folders = folders(&d, "song_folders", &base, &name)?;
         if song_folders.is_empty() {
             song_folders.push(code.join("tools").join("music").join("songs"));
         }
@@ -115,10 +279,22 @@ impl Settings {
             None => MCP_PORT,
             Some(v) => match v.as_integer() {
                 Some(n @ 1..=65535) => n as u16,
-                _ => return Err(format!("{}: mcp_port must be a port number from 1 to 65535", file.display())),
+                _ => return Err(format!("{name}: mcp_port must be a port number from 1 to 65535")),
             },
         };
-        Ok(Settings { tools, projects, song_folders, reports, code: code.to_path_buf(), mcp_port })
+        Ok(Settings {
+            tools,
+            projects,
+            song_folders,
+            reports,
+            code: code.to_path_buf(),
+            mcp_port,
+            sample_folders: folders(&d, "sample_folders", &base, &name)?,
+            plugin_folders: folders(&d, "plugin_folders", &base, &name)?,
+            audio: audio_of(&d, &name)?,
+            agent: agent_of(&d, &name)?,
+            versions: versions_of(&d, &name)?,
+        })
     }
 
     /// The Python of the tools folder's venv (setup.py makes it).
@@ -133,6 +309,11 @@ impl Settings {
 
     pub fn worker_script(&self) -> PathBuf {
         self.code.join("tools").join("music").join("daw").join("worker.py")
+    }
+
+    /// The folder the agent adapters are installed in (`<tools>\agents`).
+    pub fn agents_folder(&self) -> PathBuf {
+        self.tools.join("agents")
     }
 
     /// Song names: the projects in the projects folder, then the songs in the song folders, first
@@ -156,5 +337,352 @@ impl Settings {
             }
         }
         out
+    }
+
+    /// Every setting as the settings window shows it. Paths have forward slashes, as the file
+    /// stores them.
+    pub fn to_json(&self, file: &Path) -> serde_json::Value {
+        let list = |v: &[PathBuf]| v.iter().map(|x| posix(x)).collect::<Vec<_>>();
+        serde_json::json!({
+            "file": posix(file),
+            "tools": posix(&self.tools),
+            "projects": posix(&self.projects),
+            "reports": posix(&self.reports),
+            "song_folders": list(&self.song_folders),
+            "sample_folders": list(&self.sample_folders),
+            "plugin_folders": list(&self.plugin_folders),
+            "mcp_port": self.mcp_port,
+            "audio": { "output": self.audio.output, "buffer": self.audio.buffer },
+            "agent": {
+                "use": self.agent.use_.clone().unwrap_or_else(|| "claude".into()),
+                "claude": { "auth": self.agent.claude.id() },
+                "codex": { "auth": self.agent.codex.id() },
+            },
+            "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
+        })
+    }
+}
+
+/// A path with forward slashes, as the settings file writes it.
+pub fn posix(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+// ------------------------------------------------------------------ writing
+
+/// The settings window's changes to the file. `patch` is an object with any of the settings
+/// (`projects`, `plugin_folders`, `audio: { output, buffer }`, ...); `null` removes a setting so its
+/// default applies. The file's comments and other keys stay as they are. Nothing is written when a
+/// value is wrong or the result would not read back.
+pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Result<(), String> {
+    use serde_json::Value as J;
+    let obj = patch.as_object().ok_or("The settings change must be an object.")?;
+    let name = file.display().to_string();
+    let text = if file.exists() { std::fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))? } else { String::new() };
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{name}: not valid TOML: {e}"))?;
+    for (k, v) in obj {
+        match k.as_str() {
+            "tools" | "projects" | "reports" => put(doc.as_table_mut(), k, one_path(k, v)?),
+            "sample_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
+            "mcp_port" => put(
+                doc.as_table_mut(),
+                k,
+                match v {
+                    J::Null => None,
+                    J::Number(n) if n.as_i64().is_some_and(|n| (1..=65535).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
+                    _ => return Err("mcp_port must be a port number from 1 to 65535.".into()),
+                },
+            ),
+            "audio" => {
+                let o = sub(k, v, &["output", "buffer"])?;
+                let t = child(doc.as_table_mut(), "audio");
+                for (kk, vv) in o {
+                    put(
+                        t,
+                        kk,
+                        match (kk.as_str(), vv) {
+                            (_, J::Null) => None,
+                            ("output", J::String(s)) if !s.trim().is_empty() => Some(toml_edit::value(s.trim())),
+                            ("output", _) => return Err("audio.output must be a device name.".into()),
+                            (_, J::Number(n)) if n.as_i64().is_some_and(|n| (BUFFER_MIN..=BUFFER_MAX).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
+                            _ => return Err(format!("audio.buffer must be a number of frames from {BUFFER_MIN} to {BUFFER_MAX}.")),
+                        },
+                    );
+                }
+                tidy(doc.as_table_mut(), "audio");
+            }
+            "agent" => {
+                let o = sub(k, v, &["use", "claude", "codex"])?;
+                for (kk, vv) in o {
+                    match (kk.as_str(), vv) {
+                        ("use", J::Null) => put(child(doc.as_table_mut(), "agent"), "use", None),
+                        ("use", J::String(s)) if s == "claude" || s == "codex" => put(child(doc.as_table_mut(), "agent"), "use", Some(toml_edit::value(s.as_str()))),
+                        ("use", _) => return Err("agent.use must be claude or codex.".into()),
+                        (which, vv) => {
+                            let a = sub(&format!("agent.{which}"), vv, &["auth"])?;
+                            for (_, auth) in a {
+                                let t = child(child(doc.as_table_mut(), "agent"), which);
+                                put(
+                                    t,
+                                    "auth",
+                                    match auth {
+                                        J::Null => None,
+                                        J::String(s) if s == "subscription" || s == "key" => Some(toml_edit::value(s.as_str())),
+                                        _ => return Err(format!("agent.{which}.auth must be subscription or key.")),
+                                    },
+                                );
+                            }
+                            tidy(child(doc.as_table_mut(), "agent"), which);
+                        }
+                    }
+                }
+                tidy(doc.as_table_mut(), "agent");
+            }
+            "versions" => {
+                let o = sub(k, v, &["git", "idle_minutes"])?;
+                let t = child(doc.as_table_mut(), "versions");
+                for (kk, vv) in o {
+                    put(
+                        t,
+                        kk,
+                        match (kk.as_str(), vv) {
+                            (_, J::Null) => None,
+                            ("git", J::Bool(b)) => Some(toml_edit::value(*b)),
+                            ("git", _) => return Err("versions.git must be true or false.".into()),
+                            (_, J::Number(n)) if n.as_i64().is_some_and(|n| (1..=120).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
+                            _ => return Err("versions.idle_minutes must be a number of minutes from 1 to 120.".into()),
+                        },
+                    );
+                }
+                tidy(doc.as_table_mut(), "versions");
+            }
+            _ => return Err(format!("No setting {k}.")),
+        }
+    }
+    let out = doc.to_string();
+    // the file must read back
+    Settings::from_text(Some(&out), file, code)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let tmp = file.with_extension("toml.tmp");
+    std::fs::write(&tmp, out).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, file).map_err(|e| format!("{name}: {e}"))
+}
+
+fn sub<'a>(key: &str, v: &'a serde_json::Value, allowed: &[&str]) -> Result<&'a serde_json::Map<String, serde_json::Value>, String> {
+    let o = v.as_object().ok_or_else(|| format!("{key} must be an object."))?;
+    match o.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(k) => Err(format!("No setting {key}.{k}.")),
+        None => Ok(o),
+    }
+}
+
+fn one_path(key: &str, v: &serde_json::Value) -> Result<Option<toml_edit::Item>, String> {
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) if !s.trim().is_empty() => Ok(Some(toml_edit::value(s.trim().replace('\\', "/")))),
+        _ => Err(format!("{key} must be a folder path.")),
+    }
+}
+
+fn path_list(key: &str, v: &serde_json::Value) -> Result<Option<toml_edit::Item>, String> {
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::Array(a) => {
+            let mut arr = toml_edit::Array::new();
+            for x in a {
+                match x {
+                    serde_json::Value::String(s) if !s.trim().is_empty() => arr.push(s.trim().replace('\\', "/")),
+                    _ => return Err(format!("{key} must be a list of folder paths.")),
+                }
+            }
+            Ok(Some(toml_edit::value(arr)))
+        }
+        _ => Err(format!("{key} must be a list of folder paths.")),
+    }
+}
+
+/// Set `key` to `item`, or remove it.
+fn put(t: &mut toml_edit::Table, key: &str, item: Option<toml_edit::Item>) {
+    match item {
+        Some(i) => {
+            t.insert(key, i);
+        }
+        None => {
+            t.remove(key);
+        }
+    }
+}
+
+/// The table `key` in `t`, made when it is missing.
+fn child<'a>(t: &'a mut toml_edit::Table, key: &str) -> &'a mut toml_edit::Table {
+    if !t.get(key).is_some_and(|i| i.is_table()) {
+        t.insert(key, toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    t[key].as_table_mut().unwrap()
+}
+
+/// Drop table `key` of `t` when nothing is left in it.
+fn tidy(t: &mut toml_edit::Table, key: &str) {
+    if t.get(key).and_then(|i| i.as_table()).is_some_and(|c| c.is_empty()) {
+        t.remove(key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("settings-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn load(file: &Path) -> Settings {
+        Settings::load_from(file, Path::new("C:/code")).unwrap()
+    }
+
+    #[test]
+    fn a_missing_file_reads_as_the_defaults() {
+        let d = dir("none");
+        let s = load(&d.join("settings.toml"));
+        assert_eq!(s.mcp_port, MCP_PORT);
+        assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty());
+        assert_eq!(s.audio, Audio::default());
+        assert_eq!(s.agent, Agent::default());
+        assert_eq!(s.versions, Versions { git: None, idle_minutes: 2 });
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Every key: write it through the settings window's path, read it back with the reader.
+    #[test]
+    fn every_key_round_trips() {
+        let d = dir("round");
+        let f = d.join("settings.toml");
+        let patch = json!({
+            "tools": "D:/Tools/music",
+            "projects": "D:/Songs/projects",
+            "reports": "D:/Songs/reports",
+            "sample_folders": ["E:/Samples", "F:/More samples"],
+            "plugin_folders": ["C:/Program Files/Common Files/VST3", "D:/Plugins"],
+            "song_folders": ["D:/Songs/loose"],
+            "mcp_port": 7500,
+            "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
+            "agent": { "use": "codex", "claude": { "auth": "key" }, "codex": { "auth": "subscription" } },
+            "versions": { "git": false, "idle_minutes": 5 },
+        });
+        write_patch(&f, Path::new("C:/code"), &patch).unwrap();
+        let s = load(&f);
+        assert_eq!(s.tools, PathBuf::from("D:/Tools/music"));
+        assert_eq!(s.projects, PathBuf::from("D:/Songs/projects"));
+        assert_eq!(s.reports, PathBuf::from("D:/Songs/reports"));
+        assert_eq!(s.sample_folders, vec![PathBuf::from("E:/Samples"), PathBuf::from("F:/More samples")]);
+        assert_eq!(s.plugin_folders, vec![PathBuf::from("C:/Program Files/Common Files/VST3"), PathBuf::from("D:/Plugins")]);
+        assert_eq!(s.song_folders, vec![PathBuf::from("D:/Songs/loose")]);
+        assert_eq!(s.mcp_port, 7500);
+        assert_eq!(s.audio, Audio { output: Some("Speakers (USB DAC)".into()), buffer: Some(256) });
+        assert_eq!(s.agent, Agent { use_: Some("codex".into()), claude: Auth::Key, codex: Auth::Subscription });
+        assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5 });
+        // and the window gets the same values back
+        let j = s.to_json(&f);
+        assert_eq!(j["plugin_folders"], json!(["C:/Program Files/Common Files/VST3", "D:/Plugins"]));
+        assert_eq!(j["audio"], json!({ "output": "Speakers (USB DAC)", "buffer": 256 }));
+        assert_eq!(j["agent"]["use"], "codex");
+        assert_eq!(j["agent"]["claude"]["auth"], "key");
+        assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5 }));
+        // null takes a setting out again: the default applies
+        let clear = json!({
+            "sample_folders": null, "plugin_folders": null, "mcp_port": null,
+            "audio": { "output": null, "buffer": null },
+            "agent": { "use": null, "claude": { "auth": null }, "codex": { "auth": null } },
+            "versions": { "git": null, "idle_minutes": null },
+        });
+        write_patch(&f, Path::new("C:/code"), &clear).unwrap();
+        let s = load(&f);
+        assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty());
+        assert_eq!((s.mcp_port, s.audio, s.versions), (MCP_PORT, Audio::default(), Versions::default()));
+        assert_eq!(s.agent, Agent { use_: None, claude: Auth::Subscription, codex: Auth::Subscription });
+        let text = std::fs::read_to_string(&f).unwrap();
+        for gone in ["[audio]", "[versions]", "[agent]", "mcp_port"] {
+            assert!(!text.contains(gone), "{gone} left in\n{text}");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The plugin folders are read: they are what the scanner gets (this was left out before).
+    #[test]
+    fn plugin_folders_are_read_and_relative_paths_follow_the_file() {
+        let d = dir("plug");
+        let f = d.join("settings.toml");
+        std::fs::write(&f, "tools = \"D:/t\"\nplugin_folders = [\"C:/VST3\", \"vst\"]\nsample_folders = \"S:/one\"\n").unwrap();
+        let s = load(&f);
+        assert_eq!(s.plugin_folders, vec![PathBuf::from("C:/VST3"), d.join("vst")]);
+        assert_eq!(s.sample_folders, vec![PathBuf::from("S:/one")]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn writing_keeps_comments_and_other_keys() {
+        let d = dir("keep");
+        let f = d.join("settings.toml");
+        std::fs::write(&f, "# my settings\ntools = \"D:/t\" # tools\nsample_folders = []\n\n[audio]\nbuffer = 128\n").unwrap();
+        write_patch(&f, Path::new("C:/code"), &json!({ "audio": { "output": "Dev" }, "plugin_folders": ["D:/p"] })).unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains("# my settings") && text.contains("# tools") && text.contains("tools = \"D:/t\""), "{text}");
+        let s = load(&f);
+        assert_eq!(s.audio, Audio { output: Some("Dev".into()), buffer: Some(128) });
+        assert_eq!(s.plugin_folders, vec![PathBuf::from("D:/p")]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn wrong_values_are_refused_and_the_file_stays() {
+        let d = dir("bad");
+        let f = d.join("settings.toml");
+        std::fs::write(&f, "tools = \"D:/t\"\n").unwrap();
+        let before = std::fs::read_to_string(&f).unwrap();
+        for patch in [
+            json!({ "mcp_port": 70000 }),
+            json!({ "audio": { "buffer": 4 } }),
+            json!({ "audio": { "output": "" } }),
+            json!({ "agent": { "use": "gemini" } }),
+            json!({ "agent": { "claude": { "auth": "token" } } }),
+            json!({ "versions": { "idle_minutes": 0 } }),
+            json!({ "versions": { "git": "yes" } }),
+            json!({ "plugin_folders": ["ok", ""] }),
+            json!({ "plugin_folders": "D:/p" }),
+            json!({ "nope": 1 }),
+            json!({ "audio": { "nope": 1 } }),
+            json!(["not", "an", "object"]),
+        ] {
+            assert!(write_patch(&f, Path::new("C:/code"), &patch).is_err(), "{patch}");
+        }
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), before);
+        assert!(!f.with_extension("toml.tmp").exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_reader_names_what_is_wrong() {
+        let d = dir("read");
+        let f = d.join("settings.toml");
+        for (text, want) in [
+            ("[audio]\nbuffer = 1\n", "audio.buffer"),
+            ("[audio]\nspeed = 1\n", "unknown setting audio.speed"),
+            ("audio = 3\n", "audio must be a table"),
+            ("[agent]\nuse = \"x\"\n", "agent.use"),
+            ("[agent.claude]\nauth = 1\n", "agent.claude.auth"),
+            ("[versions]\ngit = 1\n", "versions.git"),
+            ("plugin_folders = [1]\n", "plugin_folders must be a list"),
+        ] {
+            std::fs::write(&f, text).unwrap();
+            let e = Settings::load_from(&f, Path::new("C:/code")).unwrap_err();
+            assert!(e.contains(want), "{text:?}: {e}");
+        }
+        let _ = std::fs::remove_dir_all(d);
     }
 }

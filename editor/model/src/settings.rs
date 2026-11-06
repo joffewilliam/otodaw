@@ -7,7 +7,8 @@ use crate::paths::{self, pyp};
 use crate::song::toml_err;
 use std::path::{Path, PathBuf};
 
-pub const KEYS: [&str; 7] = ["tools", "projects", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port"];
+/// The settings window also writes the tables `[audio]`, `[agent]` and `[versions]` (docs/app_shell.md, part 8); only the editor reads them.
+pub const KEYS: [&str; 10] = ["tools", "projects", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port", "audio", "agent", "versions"];
 pub const MCP_PORT: i64 = 7391;
 
 #[derive(Clone, Debug)]
