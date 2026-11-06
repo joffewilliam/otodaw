@@ -1,0 +1,22 @@
+[package]
+name = "music-songrender"
+version = "0.1.0"
+edition = "2021"
+description = "Renders songs of the song model with the Rust engine: the song-to-graph mapping, sample edits, the master stage, measure, and the model's audio seams"
+publish = false
+license = "MIT"
+
+[lib]
+name = "songrender"
+
+[dependencies]
+music-model = { path = "../model" }
+music-engine = { path = "../engine" }
+music-dsp = { path = "../dsp" }
+indexmap = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+# WAV reading and writing (Apache-2.0)
+hound = "3.5"
+# cache keys (MIT OR Apache-2.0)
+sha2 = "0.10"

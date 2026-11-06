@@ -794,6 +794,40 @@ impl Song {
         r
     }
 
+    /// Move the effect at place `from` to place `to` (0-based places in the chain). Automation
+    /// that points at an effect by number follows the effect it points at.
+    pub fn move_fx(&mut self, track: &str, from: usize, to: usize) -> R<()> {
+        let mut ch = self.track(track)?.fx.clone();
+        if from >= ch.len() || to >= ch.len() {
+            return fail(&format!("track {track}"), &format!("the chain has {} effects", ch.len()));
+        }
+        let spec = ch.remove(from);
+        ch.insert(to, spec);
+        let old = self.automation.clone();
+        for a in self.automation.iter_mut() {
+            if a.track == track {
+                if let Some(FxRef::N(n)) = &mut a.fx {
+                    let j = (*n - 1) as usize;
+                    let k = if j == from {
+                        to
+                    } else if from < to && j > from && j <= to {
+                        j - 1
+                    } else if to < from && j >= to && j < from {
+                        j + 1
+                    } else {
+                        j
+                    };
+                    *n = k as i64 + 1;
+                }
+            }
+        }
+        let r = self.set_fx(track, ch);
+        if r.is_err() {
+            self.automation = old;
+        }
+        r
+    }
+
     // ------------------------------------------------ edits: clips
     pub fn add_clip(&mut self, c: Clip) -> R<usize> {
         self.checked(|s| {
@@ -864,12 +898,12 @@ impl Song {
                 return fail("song", &format!("missing {k}"));
             }
         }
-        let list = |v: Option<&PyVal>| -> Vec<PyVal> {
+        fn list(v: Option<&PyVal>) -> &[PyVal] {
             match v {
-                Some(PyVal::List(l)) => l.clone(),
-                _ => vec![],
+                Some(PyVal::List(l)) => l.as_slice(),
+                _ => &[],
             }
-        };
+        }
         let mut secs = Vec::new();
         for (i, s) in list(sd.get("sections")).iter().enumerate() {
             let w = format!("song.sections[{i}]");
@@ -1350,14 +1384,19 @@ impl Song {
 
     /// Check, write through a temp file (`<name>.tmp` beside it, as song.py does) and keep the path.
     pub fn save(&mut self, path: &Path) -> R<()> {
-        self.validate()?;
         let text = self.dumps();
+        self.save_text(path, text).map(|_| ())
+    }
+
+    /// `save` with the song's `dumps()` made already. -> the text written.
+    pub fn save_text(&mut self, path: &Path, text: String) -> R<String> {
+        self.validate()?;
         Song::loads(&text, None)?;
         let tmp = with_suffix_tmp(path);
         std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))?;
         self.path = Some(path.to_path_buf());
-        Ok(())
+        Ok(text)
     }
 }
 

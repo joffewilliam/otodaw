@@ -288,6 +288,45 @@ fn reset_silences_held_notes_and_keeps_params() {
 }
 
 #[test]
+fn pitch_bend_and_note_tuning_reach_the_plugin() {
+    // the test sine bends 2 semitones; the bend lands at its sample
+    let bend = |v: f32| Event { offset: 0, kind: EventKind::PitchBend { channel: 0, value: v } };
+    let mut p = sine();
+    let out = render_note(&mut p, SR, 256, 0.5, 69, 0.8, 0.45, &[(9600, bend(1.0)), (14400, bend(-0.5))]);
+    let f = pitch(&out[0][4800..9600], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz before the bend");
+    let f = pitch(&out[0][9700..14400], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(2.0 / 12.0)).abs() < 2.0, "{f} Hz at bend +1");
+    let f = pitch(&out[0][14500..19200], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-1.0 / 12.0)).abs() < 2.0, "{f} Hz at bend -0.5");
+    // another channel's bend leaves the note alone
+    let mut p = sine();
+    let other = Event { offset: 0, kind: EventKind::PitchBend { channel: 3, value: 1.0 } };
+    let out = render_note(&mut p, SR, 256, 0.3, 69, 0.8, 0.25, &[(0, other)]);
+    let f = pitch(&out[0][4800..], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz");
+    // note expression tuning: +7 semitones on key 69
+    let mut p = sine();
+    let tune = Event { offset: 0, kind: EventKind::NoteExpression { channel: 0, key: 69, note_id: -1, kind: NoteExpression::Tuning, value: 7.0 } };
+    let out = render_note(&mut p, SR, 256, 0.3, 69, 0.8, 0.25, &[(2400, tune)]);
+    let f = pitch(&out[0][4800..], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(7.0 / 12.0)).abs() < 2.0, "{f} Hz");
+}
+
+#[test]
+fn expression_values_are_clamped_on_the_wire() {
+    // out-of-range and NaN values reach the plugin as in-range values, not garbage
+    let mut p = sine();
+    let wild = Event { offset: 0, kind: EventKind::PitchBend { channel: 0, value: 9.0 } };
+    let nan = Event { offset: 0, kind: EventKind::PitchBend { channel: 0, value: f32::NAN } };
+    let out = render_note(&mut p, SR, 256, 0.5, 69, 0.8, 0.45, &[(0, wild), (9600, nan)]);
+    let f = pitch(&out[0][2400..9600], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(2.0 / 12.0)).abs() < 2.0, "{f} Hz: bend clamps to +1");
+    let f = pitch(&out[0][9700..19200], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz: NaN bend is centre");
+}
+
+#[test]
 fn plugin_is_send() {
     // the engine moves devices between threads
     fn send<T: Send>() {}

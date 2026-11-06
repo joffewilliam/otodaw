@@ -2,27 +2,21 @@
 // patterns of the song. The logic is in rack_model.ts; every edit is one batch of commands sent
 // with `edit`, so one gesture is one undo step.
 import { invoke } from "@tauri-apps/api/core";
+import { mountPanel, onPanelShown } from "../layout";
 import "./rack.css";
 import {
   GRIDS, MAX_BARS, PAN, SWING_MAX, SWING_MIN, VOLUME, addRowFromSample as rowFromSample, barAtFrame, cellAt, cloneRow,
   clonePattern, dragKnob, deletePattern, deleteRow, fmtSteps, fromJson, hitsOf, knobAngle, lineKind, modeFor, nameOk, newPattern,
   paintRange, perBar, placePattern, renamePattern, renameTrack, round, routes, rowVel, setBars, setMute, setPan, setRoute,
   setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName,
-  type Knob, type Mode, type Pattern, type RackSong,
+  type Knob, type Mode, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
-
-/** What the rack needs from the app around it. */
-export type RackHost = {
-  /** Solo is listening only (not saved); the mixer owns it. Without it the Solo button is hidden. */
-  solo?: { get(track: string): boolean; set(track: string, on: boolean): void };
-};
 
 const CELL_W = 26, ROW_H = 32;
 const BAR_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16, 32, MAX_BARS];
 
 type State = {
   root: HTMLElement;
-  host: RackHost;
   song: RackSong | null;
   version: number;
   current: string;
@@ -75,14 +69,14 @@ async function edit(lines: string[]): Promise<boolean> {
   if (!s || !lines.length) return true;
   s.pending++;
   try {
-    const r = await invoke<{ ok: boolean; output: string }>("edit", { lines });
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
     if (!r.ok) {
-      say(lastLine(r.output) || "The edit failed.", true);
+      say(errorLine(r.output), true);
       return false;
     }
     return true;
   } catch (err) {
-    say(lastLine(String(err)) || "The edit failed.", true);
+    say(errorLine([String(err)]), true);
     return false;
   } finally {
     s.pending--;
@@ -91,10 +85,11 @@ async function edit(lines: string[]): Promise<boolean> {
   }
 }
 
-/** The first line of an error: the part that says what is wrong (the usage line follows it). */
-function lastLine(text: string): string {
-  const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  return lines.find((l) => !l.startsWith("usage:")) ?? "";
+/** The line of a failed batch that says what is wrong: the first `error:` line, else the last. */
+function errorLine(output: string[]): string {
+  const lines = output.flatMap((o) => String(o).split(/\r?\n/)).map((l) => l.trim()).filter(Boolean);
+  const e = lines.find((l) => l.startsWith("error:"));
+  return (e ? e.slice(6).trim() : lines[lines.length - 1]) || "The edit failed.";
 }
 
 // ---------------------------------------------------------------- reading the song
@@ -299,14 +294,6 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   head.append(name);
   const mute = button("M", "Mute", () => void edit([setMute(track, !t.mute)]), "rk-m" + (t.mute ? " on" : ""));
   head.append(mute);
-  if (s.host.solo) {
-    const on = s.host.solo.get(track);
-    const solo = button("S", "Solo", () => {
-      s.host.solo!.set(track, !on);
-      render();
-    }, "rk-s" + (on ? " on" : ""));
-    head.append(solo);
-  }
   head.append(knob(VOLUME, t.volume_db, (v) => `${round(v, 1)} dB`, "Volume", (v) => void edit([setVolume(track, round(v, 1))])));
   head.append(knob(PAN, t.pan, (v) => (Math.abs(v) < 0.005 ? "C" : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`), "Pan", (v) => void edit([setPan(track, round(v, 2))])));
   const route = h("select", "rk-route", "", { title: "Output" });
@@ -505,14 +492,14 @@ async function importAudio() {
     const names = await invoke<string[]>("project_import");
     for (const n of names) await addRow(n);
   } catch (err) {
-    say(lastLine(String(err)), true);
+    say(errorLine([String(err)]), true);
   }
 }
 
-async function addRow(ref: string) {
+async function addRow(ref: string, name?: string) {
   const s = S;
   if (!s?.song) return;
-  const add = rowFromSample(s.song, ref);
+  const add = rowFromSample(s.song, ref, name);
   if (await edit(add.lines)) s.current = s.song.patterns.find((p) => p.name === s.current)?.name ?? add.pattern;
 }
 
@@ -545,31 +532,44 @@ async function renameRow(from: string, to: string) {
   await edit([renameTrack(from, to)]);
 }
 
-// ---------------------------------------------------------------- mounting
-/** Show the channel rack in `el`. Call it once, when the rack panel exists. */
-export function mountRack(el: HTMLElement, host: RackHost = {}): { refresh(): void; destroy(): void } {
-  if (S) clearInterval(S.timer);
-  const s: State = {
-    root: el, host, song: null, version: -1, current: "", velMode: false, draft: new Map(), busy: false,
-    playBar: 1, placeBar: null, times: 1, msg: null, timer: 0, dragging: false, pending: 0,
-  };
-  S = s;
-  void poll(true);
-  s.timer = window.setInterval(() => {
-    if (el.offsetParent !== null && !s.pending) void poll();
-  }, 250);
-  return {
-    refresh: () => void poll(true),
-    destroy() {
-      clearInterval(s.timer);
-      if (S === s) S = null;
-      el.innerHTML = "";
-    },
-  };
+// ---------------------------------------------------------------- the panel
+/** Add a row for a sample the browser dragged here: a new track and a row in every pattern. The
+ * song takes the library id (`sample <name> <id>`); the row is named after the sample. */
+export async function addRowFromSample(payload: SamplePayload): Promise<void> {
+  await addRow(payload.id, payload.name);
 }
 
-/** Add a row from a sample: a song sample's name, a library id or a file. For the browser to call
- * when a sample is dropped on the rack. Resolves when the song has the row. */
-export async function addRowFromSample(sampleRef: string): Promise<void> {
-  await addRow(sampleRef);
-}
+const root = h("div", "rack");
+mountPanel("rack", root);
+S = {
+  root, song: null, version: -1, current: "", velMode: false, draft: new Map(), busy: false,
+  playBar: 1, placeBar: null, times: 1, msg: null, timer: 0, dragging: false, pending: 0,
+};
+
+// The browser's pointer drag: a sample is accepted anywhere on the panel.
+const dragSample = (e: Event): SamplePayload | null => {
+  const p = (e as CustomEvent<{ payload?: { type?: string } }>).detail?.payload;
+  return p?.type === "sample" ? (p as SamplePayload) : null;
+};
+root.addEventListener("browser-dragover", (e) => {
+  if (!dragSample(e)) return;
+  e.preventDefault();
+  root.classList.add("drop");
+});
+root.addEventListener("browser-dragleave", () => root.classList.remove("drop"));
+root.addEventListener("browser-drop", (e) => {
+  root.classList.remove("drop");
+  const p = dragSample(e);
+  if (p) void addRowFromSample(p);
+});
+
+// The song is read while the panel is on screen.
+onPanelShown("rack", (on) => {
+  clearInterval(S!.timer);
+  if (!on) return;
+  void poll(true);
+  S!.timer = window.setInterval(() => {
+    if (!S!.pending) void poll();
+  }, 250);
+});
+

@@ -1,5 +1,5 @@
 /* Channel rack (src/rack/rack.ts). Colours follow style.css. */
-.rack { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #1f2126; color: #d7dae0; font-size: 12px; }
+.rack { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: #1f2126; color: #d7dae0; font-size: 12px; }
 .rack button, .rack select, .rack input { font: inherit; color: inherit; background: #31353e; border: 1px solid #3a3f48; border-radius: 4px; padding: 2px 8px; height: 24px; box-sizing: border-box; }
 .rack button { cursor: pointer; }
 .rack button:hover, .rack select:hover { background: #3a3f4a; }
@@ -48,6 +48,4 @@
 .rk-ask { width: 180px; background: #1b1d22; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 6px; }
 .rk-err { color: #e8788a; font-size: 11px; padding-top: 2px; }
 
-/* the temporary host: a drawer over the bottom of the window until the panel system hosts it */
-#rack-drawer { position: fixed; left: 0; right: 0; bottom: 0; height: 58vh; z-index: 500; display: none; border-top: 2px solid #3a3f48; background: #1f2126; }
-#rack-drawer.open { display: block; }
+.rack.drop { outline: 2px solid #5b8def; outline-offset: -2px; }

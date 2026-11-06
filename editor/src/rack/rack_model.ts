@@ -211,16 +211,22 @@ export const deletePattern = (name: string): string[] => [`pattern remove ${name
 export const placePattern = (name: string, bar: number, times: number): string[] => [`pattern place ${name} ${bar}${times > 1 ? ` times=${times}` : ""}`];
 export const unplacePattern = (name: string, bar: number): string[] => [`pattern unplace ${name} ${bar}`];
 
+/** What the sample browser drags (`SamplePayload` in editor/src/browser/model.ts). */
+export type SamplePayload = {
+  type: "sample"; id: string; name: string; path: string; sampleType: string;
+  kind: "loop" | "one_shot"; bpm: number | null; key: string | null; length: number | null;
+};
+
 export type AddRow = { lines: string[]; track: string; sample: string; pattern: string };
 
 /** Add a row from a sample: the song sample's name, or a library id or a file (then it is added to
  * the song first). The track is new. Every pattern gets the row (empty); a song with no pattern
  * gets `pattern_1`. */
-export function addRowFromSample(song: RackSong, ref: string): AddRow {
+export function addRowFromSample(song: RackSong, ref: string, name?: string): AddRow {
   const lines: string[] = [];
   let sample = ref;
   if (!song.samples.includes(ref)) {
-    sample = uniqueName(cleanName(ref, "sample"), [...song.samples, ...song.tracks.map((t) => t.name)]);
+    sample = uniqueName(cleanName(name ?? ref, "sample"), [...song.samples, ...song.tracks.map((t) => t.name)]);
     lines.push(`sample ${sample} ${refArg(ref)}`);
   }
   const track = uniqueName(cleanName(sample), song.tracks.map((t) => t.name));

@@ -46,6 +46,7 @@ docs/pages/**/*.picks.json
 
 # Editor app (Rust, Node, Tauri): build output and installed packages
 editor/target/
+editor/target-cpu*/
 editor/node_modules/
 editor/dist/
 editor/src-tauri/gen/

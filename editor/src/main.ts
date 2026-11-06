@@ -3,9 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
-import { installRackDrawer } from "./rack/rack_host";
 import { editor, KEYS, note, showError } from "./shell";
 import { drawClipWave, initWaveforms } from "./waveform";
+import "./mixer/mixer";
+import "./rack/rack";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
@@ -744,4 +745,3 @@ async function tick() {
 // the timeline fits the whole song to its width: wait for the saved layout first
 layoutReady.then(() => requestAnimationFrame(tick));
 initWaveforms().catch((err) => console.error(err));
-installRackDrawer();

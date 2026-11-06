@@ -179,6 +179,9 @@ test("add a row from a song sample, a library id or a file", () => {
   assert.deepEqual([f.track, f.sample, f.pattern], ["Open_Hat", "Open_Hat", "p"]);
   // a library id
   assert.equal(addRowFromSample(s, "drums/clap_1").lines[0], "sample clap_1 drums/clap_1");
+  // a browser drop: the library id, named after the sample's name
+  const d = addRowFromSample(s, "kits/808/Snare 03", "Snare 03");
+  assert.deepEqual(d.lines.slice(0, 2), ['sample Snare_03 "kits/808/Snare 03"', "track add Snare_03"]);
   // a song with no pattern gets the first one
   assert.deepEqual(addRowFromSample(song(), "kick").lines, ["track add kick_2", "pattern new pattern_1", "pattern row pattern_1 kick_2 sample=kick"]);
 });

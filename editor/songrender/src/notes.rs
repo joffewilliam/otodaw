@@ -1,0 +1,329 @@
+//! The note-clip instrument: `edit.play_notes` of the Python renderer as an engine device, so a
+//! song's note clips sound the same as they did in `render.py`.
+//!
+//! One sample plays as a mono instrument per channel. Each note re-pitches the sample from its
+//! measured root by reading it at a rate (linear interpolation, like a simple sampler). With glide
+//! on, a note that starts at or before the end of the note before it slides the pitch over the
+//! glide time without restarting the sample. Otherwise the new note restarts the sample and chokes
+//! the old one (3 ms). A note off fades the voice over the release time. Every voice fades in over
+//! 0.5 ms.
+//!
+//! Channels: the mapping gives each note clip a channel (`Program`: its sample, root, glide,
+//! release and gain), so clips on one track play apart from each other, as `render.py` renders
+//! each clip on its own.
+//!
+//! One difference from `play_notes`, which knows the whole clip ahead: when a note restarts the
+//! sample during the release of the note before it, `play_notes` shortens that release so it ends
+//! with the choke. A real-time instrument can't know the next note at the note off, so here the
+//! release keeps its length and the choke cuts it. This differs only when the gap between the two
+//! notes is shorter than the release minus 3 ms; notes that touch or overlap match exactly.
+
+use engine::clip::AudioData;
+use engine::device::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
+use std::sync::Arc;
+
+pub const CHOKE_S: f64 = 0.003;
+pub const ATTACK_S: f64 = 0.0005;
+const VOICES: usize = 64;
+
+/// What one channel plays.
+#[derive(Clone, Debug)]
+pub struct Program {
+    pub data: Arc<AudioData>,
+    /// Measured root of the sample, MIDI with cents.
+    pub root: f64,
+    /// Glide time in ms (0: off).
+    pub glide_ms: f64,
+    pub release_ms: f64,
+    /// Linear gain of the clip.
+    pub gain: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Voice {
+    live: bool,
+    chan: u8,
+    prog: usize,
+    pos: f64,
+    /// Pitch of the note playing (the glide target).
+    pitch: f64,
+    glide_from: f64,
+    /// Frames since the glide started; >= glide length: no glide.
+    glide_k: u32,
+    note_id: u32,
+    vel: f32,
+    age: u32,
+    /// The voice's note is off: release (k frames into m).
+    released: bool,
+    rel_k: u32,
+    rel_m: u32,
+    /// The note off came this frame; the release starts unless a legato note follows.
+    off_pending: bool,
+    choking: bool,
+    choke_k: u32,
+    choke_m: u32,
+}
+
+/// The note-clip instrument (see the module text).
+pub struct NotePlayer {
+    progs: Vec<Program>,
+    /// Per program, in frames: glide (0 = off), release, at the prepared rate.
+    glide: Vec<u32>,
+    release: Vec<u32>,
+    choke: u32,
+    attack: u32,
+    sr: f64,
+    voices: [Voice; VOICES],
+    /// Per channel: index of its current voice + 1 (0 = none).
+    cur: [u16; 256],
+    /// Channel -> program.
+    chan_prog: [u16; 256],
+    tail: u64,
+}
+
+impl NotePlayer {
+    /// `chan_prog[c]` is the program channel c plays (programs.len() > that index).
+    pub fn new(progs: Vec<Program>, chan_prog: &[usize]) -> NotePlayer {
+        let mut cp = [0u16; 256];
+        for (c, p) in chan_prog.iter().enumerate().take(256) {
+            cp[c] = *p as u16;
+        }
+        let mut np = NotePlayer {
+            progs,
+            glide: vec![],
+            release: vec![],
+            choke: 0,
+            attack: 0,
+            sr: 0.0,
+            voices: [Voice::default(); VOICES],
+            cur: [0; 256],
+            chan_prog: cp,
+            tail: 0,
+        };
+        np.prepare(48000.0, 512);
+        np
+    }
+
+    fn start_release(v: &mut Voice, rel: u32) {
+        if v.released {
+            return;
+        }
+        v.released = true;
+        v.rel_k = 0;
+        // a note off during a choke: the release ends with the choke (play_notes: m = b - off)
+        v.rel_m = if v.choking { v.choke_m.saturating_sub(v.choke_k).min(rel) } else { rel };
+        if v.rel_m == 0 {
+            v.live = false;
+        }
+    }
+
+    fn note_on(&mut self, chan: u8, key: u8, vel: f32, id: u32) {
+        let pi = self.chan_prog[chan as usize] as usize;
+        let gl = self.glide[pi];
+        let cur = self.cur[chan as usize];
+        if cur > 0 {
+            let v = &mut self.voices[cur as usize - 1];
+            if v.live && gl > 0 && (!v.released || v.off_pending) && !v.choking {
+                // legato: slide from the last note's pitch, keep the sample going
+                v.glide_from = v.pitch;
+                v.pitch = key as f64;
+                v.glide_k = 0;
+                v.note_id = id;
+                v.off_pending = false;
+                return;
+            }
+            if v.live {
+                // restart: the old voice ends at min(its release end, now + choke)
+                let choke = self.choke;
+                if v.off_pending {
+                    // its note ends this frame: release and choke start together (m = min(rel, choke))
+                    let rel = self.release[v.prog];
+                    v.off_pending = false;
+                    v.released = true;
+                    v.rel_k = 0;
+                    v.rel_m = rel.min(choke);
+                    if v.rel_m == 0 {
+                        v.live = false;
+                    }
+                    v.choking = v.live;
+                    v.choke_k = 0;
+                    v.choke_m = v.rel_m;
+                } else if !v.choking {
+                    let left = if v.released { v.rel_m.saturating_sub(v.rel_k) } else { u32::MAX };
+                    v.choking = true;
+                    v.choke_k = 0;
+                    v.choke_m = choke.min(left);
+                    if v.choke_m == 0 {
+                        v.live = false;
+                    }
+                }
+            }
+        }
+        // a free voice, else the one nearest its end
+        let slot = match self.voices.iter().position(|v| !v.live) {
+            Some(s) => s,
+            None => (0..VOICES).max_by_key(|&k| self.voices[k].age).unwrap_or(0),
+        };
+        self.voices[slot] = Voice {
+            live: true,
+            chan,
+            prog: pi,
+            pos: 0.0,
+            pitch: key as f64,
+            glide_from: key as f64,
+            glide_k: u32::MAX,
+            note_id: id,
+            vel,
+            ..Voice::default()
+        };
+        self.cur[chan as usize] = slot as u16 + 1;
+    }
+
+    fn event(&mut self, e: &Event) {
+        match *e {
+            Event::NoteOff { channel, id, .. } => {
+                // the channel's voice, or one a restart is choking (its note can end during the choke)
+                for v in self.voices.iter_mut() {
+                    if v.live && v.chan == channel && v.note_id == id && !v.released {
+                        v.off_pending = true;
+                    }
+                }
+            }
+            Event::NoteOn { channel, key, velocity, id, .. } => self.note_on(channel, key, velocity, id),
+            Event::AllNotesOff { .. } => {
+                for v in self.voices.iter_mut().filter(|v| v.live) {
+                    v.off_pending = true;
+                }
+            }
+            // song note clips carry no bend, CC or expression events
+            _ => {}
+        }
+    }
+
+    /// Start the releases whose note off came this frame and no legato note took over.
+    fn settle(&mut self) {
+        for k in 0..VOICES {
+            if self.voices[k].live && self.voices[k].off_pending {
+                let rel = self.release[self.voices[k].prog];
+                let v = &mut self.voices[k];
+                v.off_pending = false;
+                Self::start_release(v, rel);
+            }
+        }
+    }
+}
+
+impl Device for NotePlayer {
+    fn info(&self) -> DeviceInfo {
+        DeviceInfo { name: "note player".into(), kind: DeviceKind::Instrument, sidechain: false }
+    }
+    fn params(&self) -> Vec<ParamInfo> {
+        vec![]
+    }
+    fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
+        self.sr = sample_rate;
+        self.glide = self.progs.iter().map(|p| if p.glide_ms > 0.0 { ((p.glide_ms / 1000.0 * sample_rate) as u32).max(1) } else { 0 }).collect();
+        self.release = self.progs.iter().map(|p| (p.release_ms / 1000.0 * sample_rate) as u32).collect();
+        self.choke = (CHOKE_S * sample_rate) as u32;
+        self.attack = (ATTACK_S * sample_rate) as u32;
+        self.tail = self.release.iter().copied().max().unwrap_or(0) as u64 + self.choke as u64;
+    }
+    fn tail(&self) -> Tail {
+        Tail::Frames(self.tail)
+    }
+    fn process(&mut self, ctx: ProcessCtx<'_>) {
+        let ProcessCtx { frames, output, events, .. } = ctx;
+        let [ol, or] = output;
+        let mut ei = 0;
+        for i in 0..frames {
+            if ei < events.len() && events[ei].offset() as usize <= i {
+                while ei < events.len() && events[ei].offset() as usize <= i {
+                    let e = events[ei];
+                    self.event(&e);
+                    ei += 1;
+                }
+                self.settle();
+            }
+            let (mut l, mut r) = (0f32, 0f32);
+            for k in 0..VOICES {
+                if !self.voices[k].live {
+                    continue;
+                }
+                let v = self.voices[k];
+                let p = &self.progs[v.prog];
+                let gl = self.glide[v.prog];
+                let pitch = if v.glide_k < gl {
+                    v.glide_from + (v.pitch - v.glide_from) * (v.glide_k as f64 + 1.0) / gl as f64
+                } else {
+                    v.pitch
+                };
+                let rate = 2f64.powf((pitch - p.root) / 12.0);
+                let n = p.data.frames();
+                let (sl, sr_) = (p.data.left(), p.data.right());
+                let ok = n > 1 && v.pos < (n - 1) as f64;
+                let (yl, yr) = if ok {
+                    let i0 = v.pos.floor() as usize;
+                    let f = (v.pos - i0 as f64) as f32;
+                    let j = (i0 + 1).min(n - 1);
+                    (sl[i0] * (1.0 - f) + sl[j] * f, sr_[i0] * (1.0 - f) + sr_[j] * f)
+                } else {
+                    (0.0, 0.0)
+                };
+                let mut env = 1f32;
+                if v.released {
+                    env = if v.rel_m <= 1 { 1.0 } else { (1.0 - v.rel_k as f64 / (v.rel_m - 1) as f64) as f32 };
+                }
+                if v.choking {
+                    let c = if v.choke_m <= 1 { 1.0 } else { (1.0 - v.choke_k as f64 / (v.choke_m - 1) as f64) as f32 };
+                    env *= c;
+                }
+                if v.age < self.attack {
+                    env *= (v.age as f64 / self.attack as f64) as f32;
+                }
+                let g = env * v.vel;
+                l += yl * g * p.gain;
+                r += yr * g * p.gain;
+                let w = &mut self.voices[k];
+                w.pos += rate;
+                w.age = w.age.saturating_add(1);
+                if w.glide_k < gl {
+                    w.glide_k += 1;
+                }
+                if w.released {
+                    w.rel_k += 1;
+                    if w.rel_k >= w.rel_m {
+                        w.live = false;
+                    }
+                }
+                if w.choking {
+                    w.choke_k += 1;
+                    if w.choke_k >= w.choke_m {
+                        w.live = false;
+                    }
+                }
+                if !ok {
+                    // past the sample end nothing more sounds
+                    w.live = false;
+                }
+            }
+            ol[i] = l;
+            or[i] = r;
+        }
+    }
+    fn reset(&mut self) {
+        for v in self.voices.iter_mut() {
+            v.live = false;
+        }
+        self.cur = [0; 256];
+    }
+    fn param(&self, _id: u32) -> f64 {
+        0.0
+    }
+    fn set_param(&mut self, _id: u32, _value: f64) {}
+    fn save_state(&self) -> Vec<u8> {
+        vec![]
+    }
+    fn load_state(&mut self, _data: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+}

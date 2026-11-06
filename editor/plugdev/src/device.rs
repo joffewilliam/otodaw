@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use engine::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
-use plughost::{Deadline, EventKind, ParamChange, Plugin, PluginRef, ProcessSetup, Remote, Status};
+use plughost::{Deadline, EventKind, NoteExpression, ParamChange, Plugin, PluginRef, ProcessSetup, Remote, Status};
 
 use crate::convert::ParamMap;
 use crate::handle::PluginHandle;
@@ -290,6 +290,8 @@ pub struct PluginDevice {
     events: Vec<plughost::Event>,
     lanes: Vec<LaneState>,
     held: [u128; 16],
+    /// Channels whose sustain pedal (CC 64) is down, as sent to the plugin.
+    pedal: u16,
     routing: Routing,
     scratch: Vec<Vec<f32>>,
     zero: Vec<f32>,
@@ -356,6 +358,7 @@ impl PluginDevice {
             events: Vec::with_capacity(MAX_EVENTS),
             lanes: vec![LaneState::NEW; n],
             held: [0; 16],
+            pedal: 0,
             routing: Routing::default(),
             scratch: vec![],
             zero: vec![],
@@ -382,8 +385,8 @@ impl PluginDevice {
     #[inline]
     fn push_event(keyed: &mut Vec<(u64, plughost::Event)>, dropped: &AtomicU64, offset: u32, rank: u64, e: plughost::Event) {
         if keyed.len() < keyed.capacity() {
-            // sort key: frame, then note-offs, parameters, note-ons, then arrival
-            let key = ((offset as u64) << 34) | (rank << 32) | keyed.len() as u64;
+            // sort key: frame, then `rank`, then arrival
+            let key = ((offset as u64) << 35) | (rank << 32) | keyed.len() as u64;
             keyed.push((key, e));
         } else {
             dropped.fetch_add(1, Ordering::Relaxed);
@@ -419,6 +422,13 @@ impl PluginDevice {
         let dropped = &sh.stats.dropped_events;
         let keyed = &mut self.keyed;
         keyed.clear();
+        // at one frame: note offs, parameters, channel controls (bend, CC, pressure), note ons,
+        // then per-note values (they name a note that has started)
+        const OFF: u64 = 0;
+        const PARAM: u64 = 1;
+        const CHANNEL: u64 = 2;
+        const ON: u64 = 3;
+        const NOTE: u64 = 4;
         for e in events {
             match *e {
                 Event::NoteOn { offset, key, velocity, channel, id } => {
@@ -426,14 +436,14 @@ impl PluginDevice {
                         self.held[channel as usize & 15] |= 1u128 << key;
                     }
                     let k = EventKind::NoteOn { channel, key, velocity, note_id: id as i32 };
-                    Self::push_event(keyed, dropped, offset, 2, plughost::Event { offset, kind: k });
+                    Self::push_event(keyed, dropped, offset, ON, plughost::Event { offset, kind: k });
                 }
                 Event::NoteOff { offset, key, channel, id } => {
                     if key < 128 {
                         self.held[channel as usize & 15] &= !(1u128 << key);
                     }
                     let k = EventKind::NoteOff { channel, key, velocity: 0.0, note_id: id as i32 };
-                    Self::push_event(keyed, dropped, offset, 0, plughost::Event { offset, kind: k });
+                    Self::push_event(keyed, dropped, offset, OFF, plughost::Event { offset, kind: k });
                 }
                 Event::AllNotesOff { offset } => {
                     for (ch, bits) in self.held.iter_mut().enumerate() {
@@ -442,10 +452,55 @@ impl PluginDevice {
                             let key = b.trailing_zeros() as u8;
                             b &= b - 1;
                             let k = EventKind::NoteOff { channel: ch as u8, key, velocity: 0.0, note_id: -1 };
-                            Self::push_event(keyed, dropped, offset, 0, plughost::Event { offset, kind: k });
+                            Self::push_event(keyed, dropped, offset, OFF, plughost::Event { offset, kind: k });
                         }
                         *bits = 0;
                     }
+                    // a held pedal would keep the released notes sounding
+                    let mut p = self.pedal;
+                    while p != 0 {
+                        let ch = p.trailing_zeros() as u8;
+                        p &= p - 1;
+                        let k = EventKind::Cc { channel: ch, cc: engine::cc::SUSTAIN, value: 0.0 };
+                        Self::push_event(keyed, dropped, offset, OFF, plughost::Event { offset, kind: k });
+                    }
+                    self.pedal = 0;
+                }
+                Event::PitchBend { offset, channel, value } => {
+                    let k = EventKind::PitchBend { channel, value };
+                    Self::push_event(keyed, dropped, offset, CHANNEL, plughost::Event { offset, kind: k });
+                }
+                Event::Cc { offset, channel, cc, value } => {
+                    if cc == engine::cc::SUSTAIN {
+                        let bit = 1u16 << (channel & 15);
+                        if value >= 0.5 {
+                            self.pedal |= bit;
+                        } else {
+                            self.pedal &= !bit;
+                        }
+                    }
+                    let k = EventKind::Cc { channel, cc, value };
+                    Self::push_event(keyed, dropped, offset, CHANNEL, plughost::Event { offset, kind: k });
+                }
+                Event::ChannelPressure { offset, channel, value } => {
+                    let k = EventKind::ChannelPressure { channel, value };
+                    Self::push_event(keyed, dropped, offset, CHANNEL, plughost::Event { offset, kind: k });
+                }
+                Event::PolyPressure { offset, key, channel, id, value } => {
+                    let k = EventKind::PolyPressure { channel, key, note_id: id as i32, value };
+                    Self::push_event(keyed, dropped, offset, NOTE, plughost::Event { offset, kind: k });
+                }
+                Event::NoteExpression { offset, key, channel, id, kind, value } => {
+                    let kind = match kind {
+                        engine::Expression::Tuning => NoteExpression::Tuning,
+                        engine::Expression::Volume => NoteExpression::Volume,
+                        engine::Expression::Pan => NoteExpression::Pan,
+                        engine::Expression::Brightness => NoteExpression::Brightness,
+                        engine::Expression::Vibrato => NoteExpression::Vibrato,
+                        engine::Expression::Expression => NoteExpression::Expression,
+                    };
+                    let k = EventKind::NoteExpression { channel, key, note_id: id as i32, kind, value };
+                    Self::push_event(keyed, dropped, offset, NOTE, plughost::Event { offset, kind: k });
                 }
                 Event::Param { offset, id, value } => {
                     let Some(i) = sh.map.index(id) else { continue };
@@ -455,7 +510,7 @@ impl PluginDevice {
                     let v = sh.map.range(i).to_normalized(value);
                     sh.set_value(i, v);
                     self.lanes[i].sent_elsewhere(v);
-                    Self::push_event(keyed, dropped, offset, 1, plughost::Event::param(offset, id, v));
+                    Self::push_event(keyed, dropped, offset, PARAM, plughost::Event::param(offset, id, v));
                 }
             }
         }
@@ -470,7 +525,7 @@ impl PluginDevice {
             let mut last = f64::NAN;
             thin(lane.values.iter().map(|&v| r.to_normalized(v as f64)), &mut self.lanes[i], r.stepped(), &cfg, |offset, v| {
                 last = v;
-                Self::push_event(keyed, dropped, offset, 1, plughost::Event::param(offset, id, v));
+                Self::push_event(keyed, dropped, offset, PARAM, plughost::Event::param(offset, id, v));
             });
             if !last.is_nan() {
                 sh.set_value(i, last);
@@ -573,6 +628,7 @@ impl Device for PluginDevice {
                 *l = LaneState::NEW;
             }
             self.held = [0; 16];
+            self.pedal = 0;
             self.seen_dead = false;
             self.missed_run = 0;
         }
@@ -733,6 +789,7 @@ impl Device for PluginDevice {
 
     fn reset(&mut self) {
         self.held = [0; 16];
+        self.pedal = 0;
         if let Some(mut p) = self.shared.cell.try_lock() {
             p.reset();
         }

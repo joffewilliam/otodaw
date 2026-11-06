@@ -3,6 +3,8 @@
 //! plugins. It runs notes, set values, automation lanes, the plugin's own edits, a graph switch
 //! that keeps the plugins, a latency change, a seek, stop and play, a hung plugin (missed
 //! deadlines), a crashed plugin, and its restart, on 3 worker threads with odd callback sizes.
+//! The clips carry control points of every kind (pitch bend, CC, sustain, pressure, poly
+//! pressure, note expressions) and live expression events go in too.
 //!
 //! Run: cargo test -p music-plugdev --features rt-check --test rt_alloc
 
@@ -16,7 +18,7 @@ use std::time::Duration;
 use common::*;
 use engine::automation::{Curve, Point, Shape};
 use engine::devices::{Gain, TestSynth, Wave};
-use engine::{ClipSet, DeviceId, DeviceSlot, Engine, EngineConfig, GraphSpec, Lane, NodeSpec, Note, NoteClip, Target, TempoMap};
+use engine::{cc, ClipSet, Control, ControlKind, DeviceId, DeviceSlot, Engine, EngineConfig, Event, Expression, GraphSpec, Lane, NodeSpec, Note, NoteClip, Target, TempoMap};
 use plughost::PluginRef;
 use plugdev::{DeviceOptions, Notice, PluginDevice, PluginHandle};
 
@@ -66,11 +68,32 @@ fn notes() -> Vec<Note> {
     (0..200).map(|k| Note { start: k * 9600, length: 8000, key: 60 + (k % 12) as u8, velocity: 0.7, channel: 0 }).collect()
 }
 
+/// A control point every 480 frames, every kind in turn.
+fn controls() -> Vec<Control> {
+    (0..4000u64)
+        .map(|k| {
+            let v = ((k as f32) * 0.37).sin() * 0.5 + 0.5;
+            let note = (k / 20) as u32 % 200;
+            let kind = match k % 8 {
+                0 => ControlKind::PitchBend { channel: 0, value: v * 2.0 - 1.0 },
+                1 => ControlKind::Cc { channel: 0, cc: cc::MOD_WHEEL, value: v },
+                2 => ControlKind::Cc { channel: 0, cc: cc::SUSTAIN, value: if k % 16 == 2 { 1.0 } else { 0.0 } },
+                3 => ControlKind::ChannelPressure { channel: 0, value: v },
+                4 => ControlKind::PolyPressure { note, value: v },
+                5 => ControlKind::NoteExpression { note, kind: Expression::Tuning, value: v - 0.5 },
+                6 => ControlKind::NoteExpression { note, kind: Expression::Pan, value: v * 2.0 - 1.0 },
+                _ => ControlKind::NoteExpression { note, kind: Expression::Volume, value: v },
+            };
+            Control { at: k * 480, kind }
+        })
+        .collect()
+}
+
 /// Node 1: plugin sine (automated) into the plugin delay; node 2: a second plugin sine (the one
 /// that hangs); node 3: a built-in synth. Plugin devices are new the first time, kept after.
 fn song(first: Option<(PluginDevice, PluginDevice, PluginDevice)>, variant: u32) -> GraphSpec {
     let mut s = GraphSpec::new(SR, BLOCK, TempoMap::constant(SR, 120.0));
-    let clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 200 * 9600, notes())] });
+    let clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 200 * 9600, notes()).with_controls(controls())] });
     let (a, b, c) = match first {
         Some((a, b, c)) => (DeviceSlot::boxed(10, Box::new(a)), DeviceSlot::boxed(11, Box::new(b)), DeviceSlot::boxed(20, Box::new(c))),
         None => (DeviceSlot::keep(10), DeviceSlot::keep(11), DeviceSlot::keep(20)),
@@ -152,6 +175,11 @@ fn plugin_devices_never_touch_the_heap_on_audio_threads() {
     eng.set_param(DeviceId(10), 0, 0.4);
     eng.set_param(DeviceId(11), 1, 3.0);
     hd.remote().set_param(0, 128.0 / 1024.0).unwrap();
+    for i in 0..40 {
+        eng.send_event(DeviceId(10), Event::PitchBend { offset: 0, channel: 0, value: i as f32 / 40.0 });
+        eng.send_event(DeviceId(11), Event::Cc { offset: 0, channel: 1, cc: cc::SUSTAIN, value: (i % 2) as f32 });
+        eng.send_event(DeviceId(10), Event::NoteExpression { offset: 0, key: 60, channel: 0, id: i, kind: Expression::Brightness, value: 0.5 });
+    }
     go!(48000);
     // a hang, a seek, a stop and play
     hh.remote().test_hang().unwrap();
