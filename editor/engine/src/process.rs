@@ -356,6 +356,20 @@ impl Processor {
         }
     }
 
+    /// A live event (MIDI input, the piano roll's audition) for a device in the playing graph,
+    /// at the start of the next block.
+    pub fn send_event(&mut self, dev: crate::graph::DeviceId, e: Event) {
+        let Some(g) = &self.graph else { return };
+        if let Some((n, s)) = g.device_at(dev) {
+            let slot = unsafe { &mut g.node_mut(n).slots[s] };
+            if slot.ui.len() < slot.ui.capacity() {
+                slot.ui.push(e.sanitized().at(0));
+            } else {
+                self.shared.events_dropped.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
     pub fn set_fader(&mut self, node: crate::graph::NodeId, volume_db: f32, pan: f32, mute: bool) {
         let Some(g) = &self.graph else { return };
         if let Some(i) = g.index_of(node) {
@@ -758,6 +772,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             if b.playing {
                 if jumped {
                     clips.chase(ts, sounding, &mut push);
+                    clips.chase_controls(ts, &mut push);
                 }
                 clips.note_events(ts, n, sounding, &mut push);
             }

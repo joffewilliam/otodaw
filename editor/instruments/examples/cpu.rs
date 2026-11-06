@@ -1,5 +1,6 @@
 //! CPU use of the instruments at 96 kHz in 256-frame blocks: one voice and 32 voices held,
-//! as a share of one core's real-time budget (2.67 ms per block).
+//! as a share of one core's real-time budget (2.67 ms per block). Each row is the fastest of
+//! `RUNS` runs.
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example cpu
 
@@ -12,7 +13,9 @@ use std::time::Instant;
 
 const SR: f64 = 96000.0;
 const BLOCK: usize = 256;
-const SECS: f64 = 4.0;
+const SECS: f64 = 1.5;
+/// Runs per row; the fastest counts, so other load on the machine skews the numbers less.
+const RUNS: usize = 5;
 
 /// Seconds of CPU per second of audio with `voices` notes held.
 fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
@@ -33,7 +36,7 @@ fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
         start.elapsed().as_secs_f64()
     };
     run(&ons, 200);
-    run(&[], blocks) / SECS
+    (0..RUNS).map(|_| run(&[], blocks) / SECS).fold(f64::INFINITY, f64::min)
 }
 
 fn row(name: &str, mk: &dyn Fn() -> Box<dyn Device>, key: u8) {
