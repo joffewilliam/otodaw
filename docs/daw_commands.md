@@ -67,13 +67,20 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `fx <track> move <n\|effect> to <n>` | `fx bass_a move ott to 1` | Puts an effect at another place in the chain. Automation follows the effect. |
 | `automate <track> <param> <bar:value...>` | `automate bass_a cutoff 23:250Hz 24.9:2kHz 25:3kHz` | Draws a lane. `volume` and `pan` are the track's; any other name is an effect parameter on the track. `automate <track> <param> off`. |
 | `clip <track> <bars> <sample> [loop] [beats=] [start=] [gain=]` | `clip choir 1-16 choir_dark` | Places an audio clip. `loop` repeats the sample to fill the clip. |
-| `clip <track> <bars> <sample> notes "<text>" [glide=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key; `.` holds, `-` rests, `5,` is the 5th an octave down. |
+| `clip <track> <bars> <sample> notes "<text>" [glide=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key; `.` holds, `-` rests, `5,` is the 5th an octave down; velocity, mutes, slides and chords too (Note text, below). |
 | `clip remove <track> [<bars>] [<sample>]` | `clip remove bass_a 25-32` | Removes the clips that start in those bars. `clip <track> [<bars>]` lists them. |
 | `clip move <track> <bars> to <bar[:beat]> [track=]` | `clip move growlhold 36 to 37` | Moves the clips that start in those bars. The bar (or `bar:beat`) you name lands on the target; the clips keep their places around it. `track=` moves them to another track. |
 | `clip copy <track> <bars> to <bar[:beat]> [track=]` | `clip copy hat 33-40 to 9` | Copies clips the same way. |
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `loop`, `noloop`, `reverse`, `noreverse`. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
+| `roll <track> <bar[:beat]> [<action>]` | `roll sub 25 set 1-4 vel=110,90,100,80` | A note clip's notes one by one (below). Alone it lists them. `daw-rs` only. |
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
+| `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). See "Named patterns" below. |
+| `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
+| `pattern set <name> [bars=] [step=] [swing=]` | `pattern set beat swing=62` | Changes the length, the step grid or the swing. The placed clips follow. |
+| `pattern row <name> <track> ["<steps>"] [sample=] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `remove` takes the row out. |
+| `pattern place <name> <bar> [times=1]`, `pattern unplace <name> <bar>` | `pattern place beat 1 times=8` | Puts the pattern on the playlist as clips, or takes one placement back. |
+| `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
 | `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
 | `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
@@ -99,6 +106,49 @@ Edits run in order at render time; the source file is never changed.
 
 Separate edits with spaces or commas: `tune D#1 trim 0 2b fade out 30ms`.
 
+### Note text
+
+A note clip's `notes` are scale degrees of the song key, one token a step, `|` between bars.
+
+| Token | Means |
+|---|---|
+| `5` | the 5th of the scale in the clip's octave (`octave=`, 1 by default) |
+| `5'`, `5,` | an octave up, an octave down (`5''` two up) |
+| `b3`, `#4` | a degree of the major scale lowered or raised a semitone |
+| `n3` | the major scale's 3rd, as it is (a note outside a minor key) |
+| `.` | hold the note one more step |
+| `-` | rest |
+| `5v90` | velocity 90 (1 to 127; no `v` is 127). The clip's `vel=` scales it |
+| `5m` | muted: kept in the text, not played |
+| `~5` | slide: the note before glides into it without a new attack, even with gaps or no `glide=` (60 ms then) |
+| `;` | starts another voice: the voices play at once and have the same number of bars (chords) |
+
+A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, so a note can start and end
+on a 1/48 beat. Marks combine in this order: `~b3'v90m`. Text written before the marks existed
+reads and plays as it always did.
+
+`roll` changes the notes one by one and writes the text back. `daw.py` renders every mark; to
+`clip split` text with voices or with 32, 64, 96 or 192 steps in a bar, use `daw-rs`.
+
+```
+roll sub 25                                    list:   1 1:1  3 beats  1  C1  vel 90
+roll sub 25 add 1:3 D#1 len=1 vel=100          a note by name (D#1) or degree (3, b2')
+roll lead 9 add 2:1 1,3,5 len=2                a chord: one note each, voices as needed
+roll sub 25 move 2,3 by=0.5 pitch=12           later by half a beat and an octave up
+roll sub 25 copy 1-4 by=4                      copies, one bar later
+roll sub 25 set 1-4 vel=110,90,100,80          one value for all or one per note
+roll sub 25 set 2 len=0.75 note=G1 mute        also at=, unmute, slide, noslide
+roll sub 25 slice 1 1:2.5                      cuts note 1 in two at 1:2.5
+roll sub 25 remove 3                           (or delete)
+roll lead 9 quantize all grid=1/16 strength=50%  starts only; len moves the ends too
+roll lead 9 bars 4                             how many bars the text has before it repeats
+```
+
+Notes are numbered from 1 in time order, low to high, as the list shows them. Places are
+`bar:beat` in the clip (1:1 is its start); lengths and moves are beats. A note past the end of the
+text makes the text longer: it repeats the old notes first, so the rest of the clip sounds the
+same. `clip=<index>` picks the clip when several start at that place.
+
 ### Patterns
 
 `pattern <track> <bars> <sample> "<steps>"` places one clip per hit and repeats the steps to fill
@@ -122,6 +172,61 @@ pattern kick 25-40 kick "x - - - - - - - | x - - - - - x -"     kick on 1, extra
 pattern clap 25-40 clap "- - - - x - - -"                        half-time clap on beat 3
 pattern hats 25-40 hat "x x x x x x x x" gain=-3                 eighths
 pattern growl_a 32 growl "0 1 2 3 4 5 6 7"                       a fill in bar 32 only
+```
+
+### Named patterns
+
+The channel rack in the editor edits named patterns. They exist only in the Rust model
+(`daw-rs`, the editor); `daw.py` keeps them in the song file but doesn't know the commands.
+
+A pattern is a loop of hits on a step grid: `bars` (1 to 64) long, `step` one of `1/4`, `1/8`,
+`1/16`, `1/32` or the triplets `1/4T`, `1/8T`, `1/16T`, `1/32T`. It has rows. A row is a plain
+track, the song sample its hits play, and a step line with one token per step (`|` between bars
+is allowed and ignored):
+
+| Step | Means |
+|---|---|
+| `x` | a hit at full velocity (127, 0 dB) |
+| `x@80` | a hit at velocity 80 (1 to 127). The velocity is the clip's gain: `20*log10(v/127)` dB. |
+| `-` | no hit |
+
+A hit plays until the next hit of its row, or the end of the pattern. `swing` is a percent from 50
+(straight) to 80: every second step plays later, so that step sits `swing` percent of the way
+through its pair (66.7 is triplet swing). A track has one row per pattern.
+
+`pattern place <name> <bar> [times=]` puts the pattern on the playlist at that bar (and again
+every `bars` bars). It adds one plain audio clip per hit; it does not remove what is already
+there. The pattern keeps the bars it sits at. Every later `pattern row`, `pattern set` or
+`pattern row ... remove` takes the clips of each placement out and makes them again, so all
+placements follow the pattern.
+
+- A placed clip the user moved or changed by hand no longer matches what the pattern makes, so
+  it stays where it is as a plain clip.
+- A placement whose clips are all gone (deleted or moved) is dropped when the pattern changes.
+- `pattern set step=` or `bars=` keeps the hits. It fails when a hit would fall off the new grid.
+- `track remove` and `sample remove` refuse while a pattern row uses the track or sample;
+  `track rename` renames the rows' track.
+
+```
+pattern new beat bars=1 swing=58
+pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
+pattern row beat hat sample=hat "- - x@70 - - - x@70 - - - x@70 - - - x@70 -"
+pattern place beat 1 times=8
+pattern set beat swing=62            # the 8 placements follow
+```
+
+In the song file:
+
+```toml
+[[patterns]]
+name = "beat"
+bars = 1
+step = "1/16"
+swing = 58.0                 # left out at 50
+placed = [1, 2, 3, 4]        # left out when empty
+rows = [
+  { track = "kick", sample = "kick", steps = "x - - - x - - - x - - - x - - -" },
+]
 ```
 
 ## Working with the user in the editor

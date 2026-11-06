@@ -561,6 +561,167 @@ fn pattern() {
     e.fails("pattern kick 1-8 nosuch \"x x x x\"", "no sample");
 }
 
+// ---------------------------------------------------------------- named patterns (the channel rack)
+fn rack(name: &str) -> T {
+    let mut e = T::new(name).basic(8);
+    e.run("track add hat");
+    e
+}
+
+const KICK16: &str = "x - - - x - - - x - - - x - - -";
+
+#[test]
+fn pattern_new_row_place() {
+    let mut e = rack("pat_place");
+    let out = e.run("pattern new beat");
+    assert!(out[0].contains("1 bar, step 1/16, swing 50, 0 rows, 0 hits, not placed"), "{out:?}");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16}\""));
+    e.run("pattern row beat hat sample=hit \"- - x@64 - - - x@64 - - - x@64 - - - x@64 -\"");
+    let p = e.song().patterns[0].clone();
+    assert_eq!(p.rows.len(), 2);
+    assert_eq!(p.rows[0].steps, KICK16);
+    assert_eq!(p.rows[1].steps, "- - x@64 - - - x@64 - - - x@64 - - - x@64 -");
+    // placing makes one clip per hit
+    let out = e.run("pattern place beat 3 times=2");
+    assert!(out[0].contains("bar 3 2 times (to bar 4): 16 clips"), "{out:?}");
+    let k = e.clips("kick");
+    assert_eq!(k.len(), 8);
+    assert_eq!((k[0].bars, k[0].beat.v, k[0].beats.unwrap().v, k[0].gain_db.v, k[0].sample.as_str()), ([3, 3], 1.0, 1.0, 0.0, "hit"));
+    assert_eq!((k[4].bars, k[4].beat.v), ([4, 4], 1.0));
+    let h = e.clips("hat");
+    assert_eq!((h[0].bars, h[0].beat.v, h[0].beats.unwrap().v, h[0].gain_db.v), ([3, 3], 1.5, 1.0, -5.95));
+    assert_eq!(e.song().patterns[0].placed, [3, 4]);
+    // the song file reads back the same
+    let text = e.text().unwrap();
+    assert!(text.contains("[[patterns]]\nname = \"beat\"\nbars = 1\nstep = \"1/16\"\nplaced = [3, 4]\nrows = ["), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // list
+    let l = e.run("pattern");
+    assert!(l[0].contains("pattern beat: 1 bar") && l[1].starts_with("  kick (hit): x - - -"), "{l:?}");
+    e.fails("pattern place beat 4", "already placed at bar 4");
+    e.fails("pattern place beat 9", "would run to bar 9");
+}
+
+#[test]
+fn pattern_edits_follow_their_placements() {
+    let mut e = rack("pat_follow");
+    e.run("pattern new beat bars=2");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16} | - - - - - - - - - - - - - - - -\""));
+    e.run("pattern place beat 1 times=2");
+    assert_eq!(e.clips("kick").len(), 8);
+    // a hand edit: a clip the user moved stays
+    e.run("clip move kick 1:4 to 2:4");
+    let mine = e.clips("kick").len();
+    assert_eq!(mine, 8);
+    e.run("pattern row beat hat sample=hit \"x - - - - - - - - - - - - - - - | - - - - - - - - - - - - - - - -\"");
+    assert_eq!(e.clips("kick").len(), 9);
+    // swing moves the odd steps' hits; the placed clips are made again
+    e.run("pattern row beat hat sample=hit \"x x x x x x x x x x x x x x x x | - - - - - - - - - - - - - - - -\"");
+    let before = e.clips("hat").len();
+    assert_eq!(before, 32);
+    let out = e.run("pattern set beat swing=66.7");
+    assert!(out[0].contains("swing 66.7"), "{out:?}");
+    let h = e.clips("hat");
+    assert_eq!(h.len(), 32);
+    // step 1 is 0.25 beat + (66.7-50)/100*2*0.25 = 0.0835 later
+    assert!((h[1].beat.v - 1.3335).abs() < 1e-6, "{}", h[1].beat.v);
+    assert!((h[0].beats.unwrap().v - 0.3335).abs() < 1e-6);
+    // a shorter row: removing a row removes its clips
+    e.run("pattern row beat hat remove");
+    assert!(e.clips("hat").is_empty());
+    // the moved kick stayed where the user put it; the rest were made again
+    assert_eq!(e.clips("kick").len(), 9);
+    // unplace and remove
+    let out = e.run("pattern unplace beat 1");
+    assert!(out[0].contains("clips removed"), "{out:?}");
+    e.fails("pattern unplace beat 1", "not placed at bar 1");
+    let out = e.run("pattern remove beat clips");
+    assert!(out[0].contains("and"), "{out:?}");
+    assert!(e.song().patterns.is_empty());
+}
+
+#[test]
+fn pattern_length_and_step_changes() {
+    let mut e = rack("pat_len");
+    e.run("pattern new beat step=1/8");
+    e.run("pattern row beat kick sample=hit \"x - x@50 - - - - -\"");
+    e.run("pattern place beat 1");
+    e.run("pattern set beat step=1/16 bars=2");
+    let p = e.song().patterns[0].clone();
+    assert_eq!((p.step.as_str(), p.bars), ("1/16", 2));
+    assert_eq!(p.rows[0].steps, "x - - - x@50 - - - - - - - - - - - | - - - - - - - - - - - - - - - -");
+    // two hits: the second is 2 beats long, up to the end of the longer pattern
+    let k = e.clips("kick");
+    assert_eq!((k.len(), k[0].beats.unwrap().v, k[1].beat.v, k[1].beats.unwrap().v, k[1].bars), (2, 1.0, 2.0, 7.0, [1, 2]));
+    assert_eq!(p.placed, [1]);
+    // hits off the grid are refused
+    e.run(&format!("pattern row beat kick \"x x - - x - - - - - - - - - - - | {}\"", "- ".repeat(16).trim()));
+    e.fails("pattern set beat step=1/8", "don't land on the 1/8 grid");
+    e.fails("pattern set beat swing=95", "swing=");
+    e.fails("pattern set beat bars=65", "bars=");
+    // growing the pattern past the song is refused and leaves the file alone
+    e.run("pattern set beat bars=8");
+    e.fails("pattern set beat bars=9", "would end at bar 9");
+}
+
+#[test]
+fn pattern_rename_clone_and_track_links() {
+    let mut e = rack("pat_names");
+    e.run("pattern new a");
+    e.run(&format!("pattern row a kick sample=hit \"{KICK16}\""));
+    e.run("pattern place a 1");
+    e.run("pattern clone a b");
+    let s = e.song();
+    assert_eq!((s.patterns[1].name.as_str(), s.patterns[1].placed.len(), s.patterns[1].rows.len()), ("b", 0, 1));
+    e.fails("pattern clone a b", "already exists");
+    e.fails("pattern new bad!name", "letters, digits");
+    e.fails("pattern rename a b", "already exists");
+    e.run("pattern rename a verse");
+    assert_eq!(e.song().patterns[0].name, "verse");
+    // a track with a row can't go until the row does; a rename follows the row
+    e.fails("track remove kick clips", "has a row in pattern verse, b");
+    e.run("track rename kick bd");
+    assert_eq!(e.song().patterns[1].rows[0].track, "bd");
+    e.fails("sample remove hit", "");
+    e.fails("pattern row verse nosuch sample=hit", "no track");
+    e.fails("pattern row verse hat", "needs sample=");
+    e.fails("pattern row verse bd \"x x\"", "2 steps");
+    e.fails("pattern row verse bd \"x y - - - - - - - - - - - - - -\"", "bad step 'y'");
+    e.fails("pattern place nosuch 1", "no pattern 'nosuch'; patterns: verse, b");
+    // undo takes a whole gesture back
+    e.run("pattern place b 3");
+    assert!(!e.clips("bd").is_empty());
+    e.run("undo");
+    assert_eq!(e.song().patterns[1].placed.len(), 0);
+}
+
+#[test]
+fn pattern_one_shot_form_still_works_next_to_named_patterns() {
+    let mut e = rack("pat_both");
+    e.run("pattern new beat");
+    // a track named like a pattern word keeps the one-shot form
+    e.run("track add set");
+    e.run("pattern set 1-2 hit \"x x x x\"");
+    assert_eq!(e.clips("set").len(), 8);
+    e.run("pattern kick 1-2 hit \"x x x x\"");
+    assert_eq!(e.clips("kick").len(), 8);
+}
+
+#[test]
+fn pattern_changes_are_logged() {
+    let mut e = rack("pat_log");
+    e.run("pattern new beat");
+    e.run(&format!("pattern row beat kick sample=hit \"{KICK16}\""));
+    e.run("pattern set beat swing=60");
+    e.run("pattern place beat 1");
+    let log = ChangesLog::new(&e.dir.join("reports").join("t")).entries();
+    let text: Vec<String> = log.iter().flat_map(|r| r.changed.iter().map(|c| c.text.clone())).collect();
+    assert!(text.iter().any(|t| t == "pattern beat added"), "{text:?}");
+    assert!(text.iter().any(|t| t == "pattern beat steps changed"), "{text:?}");
+    assert!(text.iter().any(|t| t == "pattern beat swing 50 -> 60"), "{text:?}");
+    assert!(text.iter().any(|t| t.starts_with("pattern beat placed bars nowhere -> 1")), "{text:?}");
+}
+
 #[test]
 fn batch_stops_at_failing_line() {
     let mut e = T::new("batch");
@@ -1261,4 +1422,95 @@ fn round_trip_stable() {
     let new = s.dumps();
     let diff: Vec<&str> = new.lines().filter(|l| !old.contains(l)).collect();
     assert_eq!(diff, ["volume_db = -3.0"], "one change gave a diff of {diff:?}");
+}
+
+// ---------------------------------------------------------------- roll: a note clip's notes
+#[test]
+fn roll_lists_and_edits_notes() {
+    let mut e = T::new("roll").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . . - | 3 . 5, .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    let out = e.run("roll pad 1");
+    assert_eq!(out[0], "clip [0] on pad: 3 notes, 2 bars of note text repeated over 8 beats, key C minor, octave 1");
+    assert_eq!(out[1].split_whitespace().collect::<Vec<_>>(), ["1", "1:1", "3", "beats", "1", "C1"]);
+    assert_eq!(out[3].split_whitespace().collect::<Vec<_>>(), ["3", "2:3", "2", "beats", "5,", "G0"]);
+    // add a note in the rest: D#1 is the 3rd of C minor
+    let out = e.run("roll pad 1 add 1:4 D#1 len=1");
+    assert_eq!(out, ["clip [0] on pad: added D#1 at 1:4 (1 beat); 4 notes"]);
+    assert_eq!(notes(&e), "1 . . 3 | 3 5,");
+    e.run("roll pad 1 set 2 vel=90");
+    assert_eq!(notes(&e), "1 . . 3v90 | 3 5,");
+    // C#1 is not in the key: written b2
+    e.run("roll pad 1 move 1 pitch=1");
+    assert_eq!(notes(&e), "b2 . . 3v90 | 3 5,");
+    e.run("roll pad 1 set 4 mute slide");
+    assert_eq!(notes(&e), "b2 . . 3v90 | 3 ~5,m");
+    e.run("roll pad 1 set 1,2 vel=100,80");
+    assert_eq!(notes(&e), "b2v100 . . 3v80 | 3 ~5,m");
+    e.run("roll pad 1 set 4 unmute noslide");
+    e.run("roll pad 1 remove 3-4");
+    assert_eq!(notes(&e), "b2v100 . . 3v80 | -");
+    // a chord takes voices
+    e.run("roll pad 1 add 2:1 C1,D#1,G1 len=2");
+    let r = music_model::roll::parse(&notes(&e)).unwrap();
+    assert_eq!(r.notes.len(), 5);
+    assert_eq!(notes(&e).matches(';').count(), 2, "{}", notes(&e));
+    // slice, quantize, copy
+    e.run("roll pad 1 slice 1 1:2");
+    assert!(notes(&e).starts_with("b2v100 b2v100 . 3v80 |"), "{}", notes(&e));
+    e.run("roll pad 1 remove all");
+    e.run("roll pad 1 add 1:1.25 C1 len=2");
+    e.run("roll pad 1 quantize all grid=1/4");
+    assert_eq!(notes(&e), "1 - | -");
+    e.run("roll pad 1 copy 1 by=4 pitch=12");
+    assert_eq!(notes(&e), "1 - | 1' -");
+    // undo takes one roll edit back
+    e.run("undo");
+    assert_eq!(notes(&e), "1 - | -");
+    // errors leave the song as it was
+    e.fails("roll pad 1 add 3:1 C1", "would end after the clip");
+    e.fails("roll pad 1 add 1:1.1 C1", "1/48-beat grid");
+    e.fails("roll pad 1 add 1:1 H1", "note 'H1'");
+    e.fails("roll pad 1 set 9 vel=90", "no note 9");
+    e.fails("roll pad 1 set 1 vel=0", "velocity runs 1 to 127");
+    e.fails("roll pad 1 move 1 by=-1", "before the clip");
+    e.fails("roll pad 1 dance", "unknown roll action");
+    e.fails("roll pad 1 add 1:1 C1 by=2", "add takes no by=");
+    e.run("pattern kick 1 hit \"x - - -\"");
+    e.fails("roll kick 1", "audio clip");
+    e.fails("roll pad 5", "no pad clip starts at bar 5");
+}
+
+#[test]
+fn roll_grows_the_note_text_and_splits() {
+    let mut e = T::new("roll_grow").basic(8);
+    e.run("clip pad 3-6 bass notes \"1 . . .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    // a note in bar 2 of a 1-bar text: the text repeats to 2 bars first
+    e.run("roll pad 3 add 2:1 D#1 len=1");
+    assert_eq!(notes(&e), "1 | 1 ; - | 3 - . .");
+    e.run("roll pad 3 bars 4");
+    assert_eq!(music_model::roll::parse(&notes(&e)).unwrap().bars, 4);
+    e.run("roll pad 3 bars 1");
+    assert_eq!(notes(&e), "1");
+    e.fails("roll pad 3 bars 5", "can't be longer");
+    // a split of an edited clip writes out the notes the second part plays
+    e.run("roll pad 3 set 1 vel=90");
+    e.run("clip split pad 4:3");
+    let c = e.clips("pad");
+    assert_eq!(c.len(), 2);
+    assert_eq!(c[0].notes.as_deref(), Some("1v90"));
+    assert_eq!(c[1].notes.as_deref(), Some("1v90 1v90 | . 1v90 | . -"), "{:?}", c[1]);
+}
+
+#[test]
+fn new_note_marks_round_trip_in_the_song_file() {
+    let mut e = T::new("roll_file").basic(8);
+    e.run("clip pad 1-2 bass notes \"1v90 . ~5'm - ; n3 . . .\" vel=100");
+    let before = e.text().unwrap();
+    assert!(before.contains("notes = \"1v90 . ~5'm - ; n3 . . .\""), "{before}");
+    let s = e.song();
+    std::fs::write(&e.path, s.dumps()).unwrap();
+    assert_eq!(e.text().unwrap(), before);
+    e.fails("clip pad 3 bass notes \"1 ; 1 | 2\"", "voice 2 has 2 bars; voice 1 has 1");
 }

@@ -1,0 +1,318 @@
+// The piano roll's logic (docs/editor.md part 11): the note text read into notes, keys and
+// scales, the grid and its snap values, hit testing, quantize, chord stamps, and the `roll`
+// command lines a gesture sends. No DOM and no imports, so the tests run in plain Node
+// (tests/pianoroll.test.ts). view.ts puts it on screen.
+//
+// The note text format is editor/model/src/roll.rs: a note's place and length are ticks of
+// 1/48 beat (192 a bar); tokens are scale degrees with marks (v90 velocity, m muted, ~ slide,
+// n natural) and ';' separates voices. This file only reads it; the model writes it.
+
+export const TPB = 48;
+export const TPBAR = 192;
+export const NOTE_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+export type Pitch = { degree: number; alter: number; octave: number; explicit: boolean };
+export type Note = { start: number; len: number; midi: number; vel: number; mute: boolean; slide: boolean };
+export type Roll = { bars: number; notes: Note[] };
+export type Key = { root: number; steps: number[] };
+
+// ------------------------------------------------------------------ keys
+export const SCALES: Record<string, number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11], ionian: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10], lydian: [0, 2, 4, 6, 7, 9, 11], mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  minor: [0, 2, 3, 5, 7, 8, 10], aeolian: [0, 2, 3, 5, 7, 8, 10], locrian: [0, 1, 3, 5, 6, 8, 10],
+  harmonic_minor: [0, 2, 3, 5, 7, 8, 11], melodic_minor: [0, 2, 3, 5, 7, 9, 11],
+  major_pentatonic: [0, 2, 4, 7, 9], minor_pentatonic: [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10],
+};
+
+/** "D# minor" -> the root pitch class and the scale. null for no key or one this doesn't know. */
+export function parseKey(text: string): Key | null {
+  const m = /^\s*([A-G])([#b]?)\s+([a-z_ ]+?)\s*$/.exec(text || "");
+  if (!m) return null;
+  const steps = SCALES[m[3].replace(/ /g, "_")];
+  if (!steps) return null;
+  const root = (MAJOR[["C", "D", "E", "F", "G", "A", "B"].indexOf(m[1])] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + 12) % 12;
+  return { root, steps };
+}
+
+/** The MIDI note of a pitch in a clip of base octave `octave` (plan.degree_pitch). */
+export function midiOf(key: Key, p: Pitch, octave: number): number {
+  const oct = octave + p.octave;
+  if (!p.explicit) {
+    const n = key.steps.length;
+    const o = Math.floor((p.degree - 1) / n), k = (((p.degree - 1) % n) + n) % n;
+    return 12 * (oct + 1 + o) + key.root + key.steps[k];
+  }
+  const o = Math.floor((p.degree - 1) / 7), k = (((p.degree - 1) % 7) + 7) % 7;
+  return 12 * (oct + 1 + o) + key.root + MAJOR[k] + p.alter;
+}
+
+export const inScale = (key: Key, midi: number) => key.steps.includes((((midi - key.root) % 12) + 12) % 12);
+
+/** The nearest note in the scale, looking 0, -1, +1, -2, +2 away (compose Scale.snap). */
+export function snapToScale(key: Key, midi: number): number {
+  for (const d of [0, -1, 1, -2, 2]) if (inScale(key, midi + d)) return midi + d;
+  return midi;
+}
+
+/** The scale note `steps` scale steps from `midi` (which is snapped into the scale first). */
+export function scaleStep(key: Key, midi: number, steps: number): number {
+  let m = snapToScale(key, midi);
+  const dir = Math.sign(steps);
+  for (let i = 0; i < Math.abs(steps); i++) {
+    m += dir;
+    while (!inScale(key, m)) m += dir;
+  }
+  return m;
+}
+
+export const noteName = (m: number) => `${NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+export const isBlack = (m: number) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+
+// ------------------------------------------------------------------ the note text
+const TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)$/;
+
+/** One note token -> its pitch and marks. Throws with roll.rs's message. */
+export function parseToken(tok: string): { pitch: Pitch; vel: number; mute: boolean; slide: boolean } {
+  const m = TOKEN.exec(tok);
+  if (!m) throw new Error(`bad note token '${tok}'`);
+  const degree = Number(m[3]);
+  if (degree < 1) throw new Error(`bad note token '${tok}': scale degrees start at 1`);
+  const acc = m[2];
+  const alter = [...acc].filter((c) => c === "#").length - [...acc].filter((c) => c === "b").length;
+  const octave = [...m[4]].reduce((a, c) => a + (c === "," ? -1 : 1), 0);
+  const vel = m[5] == null ? 127 : Number(m[5]);
+  if (!(vel >= 1 && vel <= 127)) throw new Error(`bad note token '${tok}': velocity runs 1 to 127`);
+  return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, mute: m[6] === "m", slide: m[1] === "~" };
+}
+
+/** Note text -> notes with MIDI pitches, in the order roll.rs reads them (voice by voice). */
+export function parseNotes(text: string, key: Key, octave: number): Roll {
+  if (!text || !text.trim()) throw new Error("note text is empty");
+  const notes: Note[] = [];
+  let bars0 = 0;
+  text.split(";").forEach((voice, vi) => {
+    const bars = voice.split("|");
+    if (bars.length && !bars[bars.length - 1].trim()) bars.pop();
+    let cur: Note | null = null;
+    bars.forEach((bar, bi) => {
+      const toks = bar.split(/\s+/).filter(Boolean);
+      if (!NOTE_STEPS.includes(toks.length)) throw new Error(`bar ${bi + 1} has ${toks.length} steps`);
+      const step = TPBAR / toks.length;
+      toks.forEach((tok, si) => {
+        const t = bi * TPBAR + si * step;
+        if (tok === ".") {
+          if (cur) cur.len += step;
+        } else if (tok === "-") {
+          cur = null;
+        } else {
+          const p = parseToken(tok);
+          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, mute: p.mute, slide: p.slide };
+          notes.push(cur);
+        }
+      });
+    });
+    if (vi === 0) bars0 = bars.length;
+    else if (bars.length !== bars0) throw new Error(`voice ${vi + 1} has ${bars.length} bars; voice 1 has ${bars0}`);
+  });
+  return { bars: bars0, notes };
+}
+
+/** Notes in the order the `roll` command numbers them: by start, then low to high (stable). */
+export function sortNotes(notes: Note[]): Note[] {
+  return notes.map((n, i) => ({ n, i })).sort((a, b) => a.n.start - b.n.start || a.n.midi - b.n.midi || a.i - b.i).map((x) => x.n);
+}
+
+/** The text repeated over `len` ticks from its start (the clip plays it this way). */
+export function repeats(r: Roll, len: number): { note: Note; rep: number }[] {
+  const out: { note: Note; rep: number }[] = [];
+  const period = r.bars * TPBAR;
+  if (period <= 0) return out;
+  for (let rep = 0; rep * period < len; rep++) {
+    for (const n of r.notes) {
+      const s = rep * period + n.start;
+      if (s >= len) continue;
+      out.push({ note: { ...n, start: s, len: Math.min(n.len, len - s) }, rep });
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ grid and view
+/** Snap values in ticks. */
+export const SNAPS: { label: string; ticks: number }[] = [
+  { label: "Bar", ticks: 192 }, { label: "Beat", ticks: 48 }, { label: "1/2 beat", ticks: 24 },
+  { label: "1/3 beat", ticks: 16 }, { label: "1/4 beat", ticks: 12 }, { label: "1/6 beat", ticks: 8 },
+  { label: "1/8 beat", ticks: 6 }, { label: "1/12 beat", ticks: 4 }, { label: "None", ticks: 1 },
+];
+
+export function snapTick(t: number, grid: number, mode: "round" | "floor" = "round"): number {
+  const g = Math.max(1, grid);
+  return (mode === "floor" ? Math.floor(t / g) : Math.round(t / g)) * g;
+}
+
+/** Where the grid is on screen: `x0` is the tick at the left edge of the grid, `ppt` pixels a
+ * tick; `top` is the MIDI note of the top row, `rowH` its height; the grid starts at `left`. */
+export type View = { left: number; x0: number; ppt: number; top: number; rowH: number; gridTop: number };
+
+export const xOf = (v: View, t: number) => v.left + (t - v.x0) * v.ppt;
+export const tickAt = (v: View, x: number) => v.x0 + (x - v.left) / v.ppt;
+export const yOf = (v: View, midi: number) => v.gridTop + (v.top - midi) * v.rowH;
+export const midiAt = (v: View, y: number) => v.top - Math.floor((y - v.gridTop) / v.rowH);
+
+/** Which grid lines to draw: the finest of bar, beat and the snap that stays 6 px apart. */
+export function gridStep(ppt: number, snap: number): number {
+  for (const t of [snap, 12, 24, 48, 96, 192, 384, 768]) if (t >= snap && t * ppt >= 6) return t;
+  return 768;
+}
+
+export type Hit = { i: number; zone: "body" | "end" };
+
+/** The note under (x, y), the last drawn first; `end` within 6 px of its right edge (or the
+ * right third of a short note). */
+export function hitNote(notes: Note[], v: View, x: number, y: number): Hit | null {
+  const m = midiAt(v, y);
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i];
+    if (n.midi !== m) continue;
+    const a = xOf(v, n.start), b = xOf(v, n.start + n.len);
+    if (x >= a && x < Math.max(b, a + 3)) {
+      const edge = Math.min(6, (b - a) / 3);
+      return { i, zone: x >= b - edge ? "end" : "body" };
+    }
+  }
+  return null;
+}
+
+/** Notes that a box from (x1, y1) to (x2, y2) touches. */
+export function notesInBox(notes: Note[], v: View, x1: number, y1: number, x2: number, y2: number): number[] {
+  const [l, r] = [Math.min(x1, x2), Math.max(x1, x2)], [t, b] = [Math.min(y1, y2), Math.max(y1, y2)];
+  const out: number[] = [];
+  notes.forEach((n, i) => {
+    const a = xOf(v, n.start), e = xOf(v, n.start + n.len), y = yOf(v, n.midi);
+    if (e >= l && a <= r && y + v.rowH >= t && y <= b) out.push(i);
+  });
+  return out;
+}
+
+// ------------------------------------------------------------------ edits as the model does them
+/** roll.rs quantize: starts to the grid (by strength), lengths kept unless `ends`. */
+export function quantize(notes: Note[], ids: number[], grid: number, strength: number, ends: boolean, limit = Infinity): Note[] {
+  // Rust's round: halves away from zero (Math.round takes -1.5 to -1)
+  const round = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
+  const snap = (t: number) => t + round((round(t / grid) * grid - t) * strength);
+  return notes.map((n, i) => {
+    if (!ids.includes(i)) return n;
+    const end = n.start + n.len;
+    let start = snap(n.start), len = n.len;
+    if (ends) len = Math.max(snap(end) - start, strength >= 1 ? grid : 1);
+    start = Math.max(0, start);
+    len = Math.max(1, Math.min(len, limit - start));
+    return { ...n, start, len };
+  });
+}
+
+export const CHORDS: { label: string; steps: number[] | null }[] = [
+  { label: "No chord", steps: [] },
+  { label: "Major", steps: [0, 4, 7] }, { label: "Minor", steps: [0, 3, 7] },
+  { label: "7", steps: [0, 4, 7, 10] }, { label: "Major 7", steps: [0, 4, 7, 11] }, { label: "Minor 7", steps: [0, 3, 7, 10] },
+  { label: "Sus2", steps: [0, 2, 7] }, { label: "Sus4", steps: [0, 5, 7] },
+  // stacked thirds of the song's scale from the clicked note
+  { label: "In key", steps: null },
+];
+
+/** The notes of a chord stamp on `midi` (low to high). "In key" stacks scale thirds. */
+export function chordNotes(c: { steps: number[] | null }, midi: number, key: Key | null): number[] {
+  if (c.steps === null) {
+    if (!key) return [midi, midi + 4, midi + 7];
+    const r = snapToScale(key, midi);
+    return [r, scaleStep(key, r, 2), scaleStep(key, r, 4)];
+  }
+  return c.steps.length ? c.steps.map((s) => midi + s) : [midi];
+}
+
+// ------------------------------------------------------------------ command lines
+/** Ticks as beats for a command: 0.25, 1, 0.020833. */
+export function beats(t: number): string {
+  return String(Math.round((t / TPB) * 1e6) / 1e6);
+}
+
+/** Ticks from the clip start as bar:beat in the clip (1:1 is its start). */
+export function atText(t: number): string {
+  const bar = Math.floor(t / TPBAR) + 1;
+  return `${bar}:${beats(t - (bar - 1) * TPBAR + TPB)}`;
+}
+
+/** 0-based note numbers -> `1,3-5` (1-based, as the roll list numbers them). */
+export function idsText(ids: number[]): string {
+  const s = [...new Set(ids)].sort((a, b) => a - b).map((i) => i + 1);
+  const parts: string[] = [];
+  for (let i = 0; i < s.length; ) {
+    let j = i;
+    while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+    parts.push(j > i + 1 ? `${s[i]}-${s[j]}` : j === i + 1 ? `${s[i]},${s[j]}` : `${s[i]}`);
+    i = j + 1;
+  }
+  return parts.join(",");
+}
+
+/** The clip a line names: its track and where it starts (`25` or `25:2.5`), and clip=<index>
+ * when several clips on the track start there. */
+export type ClipAt = { track: string; where: string; index?: number };
+
+export function rollLine(c: ClipAt, rest: string): string {
+  return `roll ${c.track} ${c.where}${c.index != null ? ` clip=${c.index}` : ""} ${rest}`;
+}
+
+export type Gesture =
+  | { kind: "add"; at: number; midis: number[]; len: number; vel: number; slide?: boolean }
+  | { kind: "move" | "copy"; ids: number[]; by: number; pitch: number }
+  | { kind: "notes"; ids: number[]; midis: number[] }
+  | { kind: "len"; ids: number[]; lens: number[] }
+  | { kind: "vel"; ids: number[]; vels: number[] }
+  | { kind: "remove"; ids: number[] }
+  | { kind: "slice"; ids: number[]; at: number }
+  | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
+  | { kind: "quantize"; ids: number[] | "all"; grid: number; strength: number; ends: boolean }
+  | { kind: "bars"; bars: number };
+
+const list = (xs: (string | number)[]) => (xs.every((x) => x === xs[0]) ? String(xs[0]) : xs.join(","));
+
+/** The one command line for a gesture (one undo step), or null when it changes nothing. */
+export function gestureLine(c: ClipAt, g: Gesture): string | null {
+  switch (g.kind) {
+    case "add":
+      return rollLine(c, `add ${atText(g.at)} ${g.midis.map(noteName).join(",")} len=${beats(g.len)}${g.vel !== 127 ? ` vel=${g.vel}` : ""}${g.slide ? " slide" : ""}`);
+    case "move":
+    case "copy": {
+      if (!g.ids.length || (g.kind === "move" && !g.by && !g.pitch)) return null;
+      const opts = [g.by ? `by=${beats(g.by)}` : "", g.pitch ? `pitch=${g.pitch}` : ""].filter(Boolean);
+      if (!opts.length) opts.push("by=0");
+      return rollLine(c, `${g.kind} ${idsText(g.ids)} ${opts.join(" ")}`);
+    }
+    case "notes":
+      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.midis.map(noteName))}`) : null;
+    case "len":
+      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.lens.map(beats), "len")}`) : null;
+    case "vel":
+      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vels.map(String), "vel")}`) : null;
+    case "remove":
+      return g.ids.length ? rollLine(c, `remove ${idsText(g.ids)}`) : null;
+    case "slice":
+      return g.ids.length ? rollLine(c, `slice ${idsText(g.ids)} ${atText(g.at)}`) : null;
+    case "flag":
+      return g.ids.length ? rollLine(c, `set ${idsText(g.ids)} ${g.flag}`) : null;
+    case "quantize":
+      return rollLine(c, `quantize ${g.ids === "all" ? "all" : idsText(g.ids)} grid=${beats(g.grid)}b${g.strength < 1 ? ` strength=${Math.round(g.strength * 100)}%` : ""}${g.ends ? " len" : ""}`);
+    case "bars":
+      return rollLine(c, `bars ${g.bars}`);
+  }
+}
+
+/** `set` with one value per note: the ids in order with their values in the same order. */
+function ordered(ids: number[], vals: string[], key = "note"): string {
+  const pairs = ids.map((id, k) => ({ id, v: vals[k] })).sort((a, b) => a.id - b.id);
+  return `${idsText(pairs.map((p) => p.id))} ${key}=${list(pairs.map((p) => p.v))}`;
+}

@@ -1,0 +1,495 @@
+//! The `roll` command: a note clip's notes one by one, for the piano roll and the agent. Every
+//! form reads the clip's note text into notes (crate::roll), changes them and writes the text
+//! back, so the song file keeps one format.
+
+use super::*;
+use crate::roll::{self, Key, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
+use crate::song::Clip;
+
+const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...";
+
+/// Beats as ticks; the value must fall on the 1/48-beat grid.
+fn ticks(text: &str, what: &str) -> CR<i64> {
+    let t = py::strip(text).trim_end_matches('b');
+    let v = py::parse_float(t).filter(|v| v.is_finite()).ok_or_else(|| CmdError::Bad(format!("{what} '{text}': give beats, like 0.5 or 2")))?;
+    let k = v * TICKS_PER_BEAT as f64;
+    if (k - k.round()).abs() > 0.05 {
+        return bad(format!("{what} '{text}': notes fall on a 1/48-beat grid"));
+    }
+    Ok(k.round() as i64)
+}
+
+/// `bar:beat` in the clip (1:1 is its start) -> ticks from the start of the clip.
+fn clip_at(text: &str, what: &str) -> CR<i64> {
+    let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
+    let Some(m) = r.captures(py::strip(text)) else {
+        return bad(format!("{what} '{text}': write bar:beat in the clip, like 1:1 or 2:3.5"));
+    };
+    let bar: i64 = m[1].parse().unwrap_or(i64::MAX / 1024);
+    let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
+    if bar < 1 || !(1.0..5.0).contains(&beat) {
+        return bad(format!("{what} '{text}': bars start at 1 and beats run 1 to 4.99"));
+    }
+    let k = (bar - 1) as f64 * TICKS_PER_BAR as f64 + (beat - 1.0) * TICKS_PER_BEAT as f64;
+    if (k - k.round()).abs() > 0.05 {
+        return bad(format!("{what} '{text}': notes fall on a 1/48-beat grid"));
+    }
+    Ok(k.round() as i64)
+}
+
+/// Ticks from the clip start -> `bar:beat`.
+fn at_text(t: i64) -> String {
+    let bar = t.div_euclid(TICKS_PER_BAR) + 1;
+    let beat = 1.0 + t.rem_euclid(TICKS_PER_BAR) as f64 / TICKS_PER_BEAT as f64;
+    format!("{bar}:{}", py::g(py::round(beat, 4)))
+}
+
+fn beats_text(t: i64) -> String {
+    let b = py::g(py::round(t as f64 / TICKS_PER_BEAT as f64, 4));
+    format!("{b} beat{}", if t == TICKS_PER_BEAT { "" } else { "s" })
+}
+
+/// `3`, `1,4,6`, `2-5`, `all` -> 0-based note numbers, sorted, each once.
+fn which(text: &str, n: usize) -> CR<Vec<usize>> {
+    if py::strip(text) == "all" {
+        return Ok((0..n).collect());
+    }
+    let mut out = BTreeSet::new();
+    for part in py::strip(text).split(',') {
+        let bad_ref = || CmdError::Bad(format!("notes '{text}': give note numbers from the list, like 3, 1,4,6, 2-5 or all"));
+        let (a, b) = match part.split_once('-') {
+            Some((a, b)) => (a.parse::<usize>().map_err(|_| bad_ref())?, b.parse::<usize>().map_err(|_| bad_ref())?),
+            None => {
+                let a = part.parse::<usize>().map_err(|_| bad_ref())?;
+                (a, a)
+            }
+        };
+        if a < 1 || b < a {
+            return Err(bad_ref());
+        }
+        if b > n {
+            return bad(format!("no note {b}; the clip has {n} note{}", if n == 1 { "" } else { "s" }));
+        }
+        out.extend(a - 1..b);
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// One value per picked note: `vel=90` for all, or `vel=90,80,70` in order.
+fn per_note<T: Clone>(text: &str, n: usize, what: &str, f: impl Fn(&str) -> CR<T>) -> CR<Vec<T>> {
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() == 1 {
+        let v = f(parts[0])?;
+        return Ok(vec![v; n]);
+    }
+    if parts.len() != n {
+        return bad(format!("{what}= has {} values for {n} notes; give one, or one per note", parts.len()));
+    }
+    parts.iter().map(|p| f(p)).collect()
+}
+
+fn vel_of(t: &str) -> CR<u8> {
+    match py::strip(t).parse::<u32>() {
+        Ok(v) if (1..=127).contains(&v) => Ok(v as u8),
+        _ => bad(format!("vel '{t}': velocity runs 1 to 127")),
+    }
+}
+
+/// A note as `D#2` or as a scale degree token (`5'`, `b3`) -> MIDI number.
+fn pitch_of(t: &str, key: &Key, octave: i64) -> CR<i64> {
+    if let Some(m) = roll::parse_name(t) {
+        return Ok(m);
+    }
+    match roll::parse_token(t) {
+        Ok((p, 127, false, false)) => Ok(key.midi(&p, octave)),
+        _ => bad(format!("note '{t}': write a note name like D#2 or a scale degree like 5' or b3")),
+    }
+}
+
+/// Quantize grid: a note value (1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar) or beats (0.5b).
+fn grid_of(t: &str) -> CR<i64> {
+    let s = py::lower(py::strip(t));
+    if s == "bar" {
+        return Ok(TICKS_PER_BAR);
+    }
+    if let Some(b) = s.strip_suffix('b') {
+        let k = ticks(b, "grid")?;
+        return if k > 0 { Ok(k) } else { bad("grid must be longer than 0") };
+    }
+    let r = rx!(r"\A1/(\d+)(t?)\z");
+    if let Some(m) = r.captures(&s) {
+        let d: i64 = m[1].parse().unwrap_or(0);
+        let mut k = if d > 0 && (TICKS_PER_BAR) % d == 0 { TICKS_PER_BAR / d } else { 0 };
+        if !m[2].is_empty() {
+            k = if k % 3 == 0 { k * 2 / 3 } else { 0 };
+        }
+        if k > 0 {
+            return Ok(k);
+        }
+    }
+    bad(format!("grid '{t}': use 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar or beats like 0.5b"))
+}
+
+fn pct(t: &str) -> CR<f64> {
+    let v = num(t, "strength", &["%"], Some(0.0), Some(100.0))?;
+    Ok(v / 100.0)
+}
+
+/// The note clip that starts at bar[:beat] on the track.
+fn find_clip(song: &Song, track: &str, where_: &str, pick: Option<&str>) -> CR<usize> {
+    song.track(track)?;
+    let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
+    let Some(m) = r.captures(py::strip(where_)) else {
+        return bad(format!("where '{where_}': write the clip's bar (25) or bar:beat (25:2.5)"));
+    };
+    let bar: i64 = m[1].parse().unwrap_or(-1);
+    let beat = m.get(2).and_then(|x| py::parse_float(x.as_str()));
+    let mut on: Vec<usize> = song
+        .clips_on(track)
+        .into_iter()
+        .filter(|(_, c)| c.bars[0] == bar && beat.map(|b| (c.beat.v - b).abs() < 1e-6).unwrap_or(true))
+        .map(|(i, _)| i)
+        .collect();
+    if let Some(p) = pick {
+        let k = num(p, "clip", &[], None, None)? as usize;
+        on.retain(|i| *i == k);
+        if on.is_empty() {
+            return bad(format!("clip [{k}] is not a {track} clip that starts at {where_} (clip {track} {bar} lists them)"));
+        }
+    }
+    match on.len() {
+        0 => bad(format!("no {track} clip starts at {}", if beat.is_some() { format!("bar {bar} beat {}", py::g(beat.unwrap())) } else { format!("bar {bar}") })),
+        1 => {
+            let c = &song.clips[on[0]];
+            if !c.is_note() {
+                return bad(format!("clip [{}] on {track} is an audio clip; roll is for note clips", on[0]));
+            }
+            Ok(on[0])
+        }
+        _ => bad(format!("{} {track} clips start there; give bar:beat or clip=<index>", on.len())),
+    }
+}
+
+/// Clip length in ticks.
+fn clip_ticks(c: &Clip) -> i64 {
+    let beats = match c.beats {
+        Some(b) => b.v,
+        None => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
+    };
+    (beats * TICKS_PER_BEAT as f64).round() as i64
+}
+
+/// The text repeated to `bars` bars (cut when shorter).
+fn tile(r: &Roll, bars: i64) -> Roll {
+    roll::unroll(r, 0, bars * TICKS_PER_BAR)
+}
+
+/// The text long enough for notes up to `end` ticks: the next multiple of its bars, so the clip
+/// sounds the same where nothing was changed.
+fn grow_for(r: Roll, end: i64) -> Roll {
+    let have = r.bars * TICKS_PER_BAR;
+    if end <= have {
+        return r;
+    }
+    let need = (end + TICKS_PER_BAR - 1) / TICKS_PER_BAR;
+    let bars = ((need + r.bars - 1) / r.bars) * r.bars;
+    tile(&r, bars)
+}
+
+pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let x = split_args(
+        a,
+        &["mute", "unmute", "slide", "noslide", "len"],
+        Some(&["clip", "len", "vel", "by", "pitch", "at", "note", "grid", "strength"]),
+    )?;
+    if x.pos.len() < 2 {
+        return bad(USAGE);
+    }
+    let song = s.need_mut()?;
+    let (track, where_) = (x.pos[0].clone(), x.pos[1].clone());
+    let idx = find_clip(song, &track, &where_, x.kv.get("clip").map(|s| s.as_str()))?;
+    let c = song.clips[idx].clone();
+    if song.info.key.is_empty() {
+        return bad("note clips need the song key: song key=\"F minor\"");
+    }
+    let key = Key::parse(&song.info.key).map_err(CmdError::Bad)?;
+    let oct = c.octave;
+    let text = c.notes.clone().unwrap_or_default();
+    let r = roll::parse(&text).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
+    let list = roll::sorted(&r.notes, &key, oct);
+    let head = format!("clip [{idx}] on {track}");
+    let action = x.pos.get(2).map(|s| py::lower(s));
+    let limit = clip_ticks(&c);
+    let check_place = |n: &Note| -> CR<()> {
+        if n.start < 0 {
+            return bad("a note would start before the clip");
+        }
+        if n.start + n.len > limit {
+            return bad(format!("a note would end after the clip ({} long)", beats_text(limit)));
+        }
+        if !(0..=127).contains(&key.midi(&n.pitch, oct)) {
+            return bad("a note would go past the MIDI range (C-1 to G9)");
+        }
+        Ok(())
+    };
+    let only = |kv: &[&str], fl: &[&str]| -> CR<()> {
+        for k in x.kv.keys() {
+            if k != "clip" && !kv.contains(&k.as_str()) {
+                return bad(format!("{} takes no {k}=", action.clone().unwrap_or_default()));
+            }
+        }
+        for f in &x.fl {
+            if !fl.contains(&f.as_str()) {
+                return bad(format!("{} takes no {f}", action.clone().unwrap_or_default()));
+            }
+        }
+        Ok(())
+    };
+    let Some(action) = action.clone() else {
+        // the list
+        only(&[], &[])?;
+        let mut lines = vec![format!(
+            "{head}: {} note{}, {} bar{} of note text repeated over {}, key {}, octave {oct}",
+            list.len(),
+            if list.len() == 1 { "" } else { "s" },
+            r.bars,
+            if r.bars == 1 { "" } else { "s" },
+            beats_text(limit),
+            song.info.key
+        )];
+        for (i, n) in list.iter().enumerate() {
+            let mut bits = vec![
+                format!("{:>3}", i + 1),
+                format!("{:<8}", at_text(n.start)),
+                format!("{:<10}", beats_text(n.len)),
+                format!("{:<5}", roll::token(&Note { vel: 127, mute: false, slide: false, ..*n })),
+                format!("{:<4}", roll::midi_name(key.midi(&n.pitch, oct))),
+            ];
+            if n.vel != 127 {
+                bits.push(format!("vel {}", n.vel));
+            }
+            if n.mute {
+                bits.push("muted".into());
+            }
+            if n.slide {
+                bits.push("slide".into());
+            }
+            lines.push(format!("  {}", bits.join(" ").trim_end()));
+        }
+        return Ok(lines);
+    };
+    let pos = &x.pos[3..];
+    let mut notes = list.clone();
+    let mut bars = r.bars;
+    let what: String;
+    match action.as_str() {
+        "add" => {
+            only(&["len", "vel"], &["mute", "slide"])?;
+            if pos.len() != 2 {
+                return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [mute] [slide]");
+            }
+            let start = clip_at(&pos[0], "at")?;
+            let len = match x.kv.get("len") {
+                Some(l) => ticks(l, "len")?,
+                None => TICKS_PER_BEAT / 4,
+            };
+            if len <= 0 {
+                return bad("len must be longer than 0");
+            }
+            let vel = x.kv.get("vel").map(|v| vel_of(v)).transpose()?.unwrap_or(127);
+            let mut added = vec![];
+            for p in pos[1].split(',') {
+                let m = pitch_of(p, &key, oct)?;
+                let n = Note { start, len, pitch: key.spell(m, oct), vel, mute: x.fl.contains("mute"), slide: x.fl.contains("slide") };
+                check_place(&n)?;
+                added.push(n);
+            }
+            notes.extend(added.iter().copied());
+            what = format!(
+                "added {} at {} ({})",
+                added.iter().map(|n| roll::midi_name(key.midi(&n.pitch, oct))).collect::<Vec<_>>().join(", "),
+                at_text(start),
+                beats_text(len)
+            );
+        }
+        "remove" | "delete" => {
+            only(&[], &[])?;
+            if pos.len() != 1 {
+                return bad("roll <track> <bar> remove <notes>");
+            }
+            let w = which(&pos[0], notes.len())?;
+            notes = notes.into_iter().enumerate().filter(|(i, _)| !w.contains(i)).map(|(_, n)| n).collect();
+            what = format!("removed {} note{}", w.len(), if w.len() == 1 { "" } else { "s" });
+        }
+        "move" | "copy" => {
+            only(&["by", "pitch"], &[])?;
+            if pos.len() != 1 || (!x.kv.contains_key("by") && !x.kv.contains_key("pitch")) {
+                return bad(format!("roll <track> <bar> {action} <notes> [by=<beats>] [pitch=<semitones>]"));
+            }
+            let w = which(&pos[0], notes.len())?;
+            let by = x.kv.get("by").map(|b| ticks(b, "by")).transpose()?.unwrap_or(0);
+            let semis = x.kv.get("pitch").map(|p| num(p, "pitch", &["st"], Some(-127.0), Some(127.0))).transpose()?.unwrap_or(0.0);
+            if semis.fract() != 0.0 {
+                return bad("pitch= is whole semitones, like 2 or -12");
+            }
+            let semis = semis as i64;
+            let mut moved = vec![];
+            for &i in &w {
+                let mut n = notes[i];
+                n.start += by;
+                n.pitch = key.spell(key.midi(&n.pitch, oct) + semis, oct);
+                check_place(&n)?;
+                moved.push(n);
+            }
+            if action == "move" {
+                for (k, &i) in w.iter().enumerate() {
+                    notes[i] = moved[k];
+                }
+            } else {
+                notes.extend(moved);
+            }
+            let mut how = vec![];
+            if by != 0 {
+                how.push(format!("{}{}", if by > 0 { "+" } else { "-" }, beats_text(by.abs())));
+            }
+            if semis != 0 {
+                how.push(format!("{}{} semitone{}", if semis > 0 { "+" } else { "" }, semis, if semis.abs() == 1 { "" } else { "s" }));
+            }
+            what = format!("{} {} note{} {}", if action == "move" { "moved" } else { "copied" }, w.len(), if w.len() == 1 { "" } else { "s" }, how.join(" and "));
+        }
+        "set" => {
+            only(&["at", "len", "vel", "note"], &["mute", "unmute", "slide", "noslide"])?;
+            if pos.len() != 1 || (x.kv.keys().all(|k| k == "clip") && x.fl.is_empty()) {
+                return bad("roll <track> <bar> set <notes> [at=] [len=] [vel=] [note=] [mute|unmute] [slide|noslide]");
+            }
+            let w = which(&pos[0], notes.len())?;
+            let k = w.len();
+            let ats = x.kv.get("at").map(|v| per_note(v, k, "at", |t| clip_at(t, "at"))).transpose()?;
+            let lens = x.kv.get("len").map(|v| per_note(v, k, "len", |t| ticks(t, "len"))).transpose()?;
+            let vels = x.kv.get("vel").map(|v| per_note(v, k, "vel", vel_of)).transpose()?;
+            let pitches = x.kv.get("note").map(|v| per_note(v, k, "note", |t| pitch_of(t, &key, oct))).transpose()?;
+            for (j, &i) in w.iter().enumerate() {
+                let n = &mut notes[i];
+                if let Some(v) = &ats {
+                    n.start = v[j];
+                }
+                if let Some(v) = &lens {
+                    if v[j] <= 0 {
+                        return bad("len must be longer than 0");
+                    }
+                    n.len = v[j];
+                }
+                if let Some(v) = &vels {
+                    n.vel = v[j];
+                }
+                if let Some(v) = &pitches {
+                    n.pitch = key.spell(v[j], oct);
+                }
+                if x.fl.contains("mute") {
+                    n.mute = true;
+                }
+                if x.fl.contains("unmute") {
+                    n.mute = false;
+                }
+                if x.fl.contains("slide") {
+                    n.slide = true;
+                }
+                if x.fl.contains("noslide") {
+                    n.slide = false;
+                }
+                check_place(n)?;
+            }
+            let mut keys: Vec<String> = x.kv.keys().filter(|k| *k != "clip").map(|k| k.to_string()).collect();
+            keys.extend(x.fl.iter().cloned());
+            what = format!("set {} on {} note{}", keys.join(", "), k, if k == 1 { "" } else { "s" });
+        }
+        "slice" => {
+            only(&[], &[])?;
+            if pos.len() != 2 {
+                return bad("roll <track> <bar> slice <notes> <bar:beat>");
+            }
+            let w = which(&pos[0], notes.len())?;
+            let t = clip_at(&pos[1], "at")?;
+            let mut cut = 0;
+            for &i in &w {
+                let n = notes[i];
+                if t > n.start && t < n.start + n.len {
+                    notes[i].len = t - n.start;
+                    notes.push(Note { start: t, len: n.start + n.len - t, slide: false, ..n });
+                    cut += 1;
+                }
+            }
+            if cut == 0 {
+                return bad(format!("no picked note plays across {}", pos[1]));
+            }
+            what = format!("sliced {cut} note{} at {}", if cut == 1 { "" } else { "s" }, at_text(t));
+        }
+        "quantize" => {
+            only(&["grid", "strength"], &["len"])?;
+            if pos.len() != 1 {
+                return bad("roll <track> <bar> quantize <notes|all> [grid=1/16] [strength=100%] [len]");
+            }
+            let w = which(&pos[0], notes.len())?;
+            let g = x.kv.get("grid").map(|v| grid_of(v)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
+            let k = x.kv.get("strength").map(|v| pct(v)).transpose()?.unwrap_or(1.0);
+            let snap = |t: i64| -> i64 {
+                let q = ((t as f64 / g as f64).round() as i64) * g;
+                t + ((q - t) as f64 * k).round() as i64
+            };
+            // the start moves to the grid and the length stays, unless len quantizes the end too
+            for &i in &w {
+                let n = &mut notes[i];
+                let end = n.start + n.len;
+                n.start = snap(n.start);
+                if x.fl.contains("len") {
+                    n.len = (snap(end) - n.start).max(if k >= 1.0 { g } else { 1 });
+                }
+                n.start = n.start.max(0);
+                n.len = n.len.min(limit - n.start).max(1);
+            }
+            what = format!(
+                "quantized {} note{} to {} at {}%{}",
+                w.len(),
+                if w.len() == 1 { "" } else { "s" },
+                beats_text(g),
+                py::g(py::round(k * 100.0, 1)),
+                if x.fl.contains("len") { " with lengths" } else { "" }
+            );
+        }
+        "bars" => {
+            only(&[], &[])?;
+            let n = pos.first().and_then(|p| p.parse::<i64>().ok()).filter(|n| *n >= 1);
+            let Some(n) = n.filter(|_| pos.len() == 1) else {
+                return bad("roll <track> <bar> bars <n>: the note text's length in bars, 1 or more");
+            };
+            if n * TICKS_PER_BAR > limit + TICKS_PER_BAR - 1 {
+                return bad(format!("the clip is {} long; the note text can't be longer", beats_text(limit)));
+            }
+            let t = tile(&Roll { bars, notes }, n);
+            notes = roll::sorted(&t.notes, &key, oct);
+            bars = n;
+            what = format!("note text is {n} bar{} long", if n == 1 { "" } else { "s" });
+        }
+        _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize or bars")),
+    }
+    let end = notes.iter().map(|n| n.start + n.len).max().unwrap_or(0);
+    let grown = grow_for(Roll { bars, notes: vec![] }, end).bars;
+    if grown != bars {
+        // keep the clip sounding the same where nothing changed: repeat the old text first
+        let old = tile(&Roll { bars, notes: list.clone() }, grown);
+        let mut extra: Vec<Note> = old.notes.into_iter().filter(|n| n.start >= bars * TICKS_PER_BAR).collect();
+        let changed_start = bars * TICKS_PER_BAR;
+        extra.retain(|n| n.start >= changed_start);
+        // a repeat of an old note where the action already put the same note is left out
+        extra.retain(|e| !notes.iter().any(|n| n.start == e.start && key.midi(&n.pitch, oct) == key.midi(&e.pitch, oct)));
+        notes.extend(extra);
+        bars = grown;
+    }
+    let sorted = roll::sorted(&notes, &key, oct);
+    let new_text = roll::write(bars, &sorted);
+    let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
+    if new_text != text {
+        song.set_clip(idx, |c| c.notes = Some(new_text))?;
+    }
+    Ok(vec![format!("{head}: {what}; {count} note{}", if count == 1 { "" } else { "s" })])
+}

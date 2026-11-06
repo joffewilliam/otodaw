@@ -339,6 +339,31 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         }
         out.extend(clip_changes(n, &a, &b));
     }
+    for p in &new.patterns {
+        let tt: Vec<String> = std::iter::once(format!("pattern:{}", p.name)).chain(p.rows.iter().map(|r| format!("track:{}", r.track))).collect();
+        match old.patterns.iter().find(|o| o.name == p.name) {
+            None => out.push(ch(format!("pattern {}", p.name), "added", format!("pattern {} added", p.name), tt)),
+            Some(o) => {
+                if o.rows != p.rows || o.bars != p.bars || o.step != p.step {
+                    out.push(ch(format!("pattern {}", p.name), "steps changed", format!("pattern {} steps changed", p.name), tt.clone()));
+                }
+                if o.swing != p.swing {
+                    let d = format!("{} -> {}", py::g(o.swing.v), py::g(p.swing.v));
+                    out.push(ch(format!("pattern {} swing", p.name), d.clone(), format!("pattern {} swing {d}", p.name), tt.clone()));
+                }
+                if o.placed != p.placed {
+                    let at = |v: &[i64]| if v.is_empty() { "nowhere".to_string() } else { v.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ") };
+                    let d = format!("bars {} -> {}", at(&o.placed), at(&p.placed));
+                    out.push(ch(format!("pattern {} placement", p.name), d.clone(), format!("pattern {} placed {d}", p.name), tt));
+                }
+            }
+        }
+    }
+    for o in &old.patterns {
+        if !new.patterns.iter().any(|p| p.name == o.name) {
+            out.push(ch(format!("pattern {}", o.name), "removed", format!("pattern {} removed", o.name), vec![format!("pattern:{}", o.name)]));
+        }
+    }
     type AKey = (String, String, String);
     let akey = |a: &crate::song::Automation| -> AKey {
         (a.track.clone(), a.param.clone(), a.fx.as_ref().map(|f| f.pyval()).unwrap_or(PyVal::None).json(false))

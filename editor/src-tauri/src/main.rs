@@ -7,6 +7,7 @@ mod acp_chat;
 mod acp_mcp;
 mod acp_term;
 mod audio;
+mod audition;
 mod browser;
 mod layout;
 mod mixer;
@@ -248,7 +249,8 @@ fn main() {
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
             layout::layout_load, layout::layout_save,
-            mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names
+            mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names,
+            audition::audition_sample
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());

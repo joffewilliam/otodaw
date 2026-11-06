@@ -91,6 +91,22 @@ pub struct Clip {
     pub fade_out_ms: f64,
     #[serde(default)]
     pub reverse: bool,
+    /// Note clips: the base octave of the scale degrees, the clip velocity and glide (song.py),
+    /// for the piano roll.
+    #[serde(default = "octave_one")]
+    pub octave: i64,
+    #[serde(default = "vel_full")]
+    pub velocity: i64,
+    #[serde(default)]
+    pub glide_ms: f64,
+}
+
+fn octave_one() -> i64 {
+    1
+}
+
+fn vel_full() -> i64 {
+    127
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -103,27 +119,57 @@ pub struct Automation {
     pub points: Vec<[f64; 2]>,
 }
 
-/// A song sample: where it comes from (a library id, a file, or `resample`) and its edits. The
-/// browser's drops use the names to reuse a sample already in the song.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct SampleDef {
+/// One row of a named pattern (editor/model/src/pattern.rs): a track, the sample its hits play and
+/// its step line. The channel rack shows these; the player only needs the clips made from them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PatternRow {
+    pub track: String,
+    pub sample: String,
+    pub steps: String,
+}
+
+fn step_16() -> String {
+    "1/16".into()
+}
+
+fn straight() -> f64 {
+    50.0
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Pattern {
+    pub name: String,
+    #[serde(default = "pattern_bars")]
+    pub bars: u32,
+    #[serde(default = "step_16")]
+    pub step: String,
+    #[serde(default = "straight")]
+    pub swing: f64,
     #[serde(default)]
-    pub from: String,
+    pub placed: Vec<u32>,
     #[serde(default)]
-    pub edits: Vec<String>,
+    pub rows: Vec<PatternRow>,
+}
+
+fn pattern_bars() -> u32 {
+    1
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub song: Info,
     #[serde(default)]
-    pub samples: std::collections::BTreeMap<String, SampleDef>,
-    #[serde(default)]
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub automation: Vec<Automation>,
+    #[serde(default)]
+    pub patterns: Vec<Pattern>,
+    /// The song's samples by name. The channel rack lists the names in its Add row menu; the
+    /// player does not read the definitions.
+    #[serde(default)]
+    pub samples: std::collections::BTreeMap<String, toml::Value>,
 }
 
 impl Song {
@@ -177,6 +223,19 @@ mod tests {
         assert_eq!(s.clips.len(), 932);
         assert_eq!(s.track("bdesign").unwrap().kind, "group");
         assert!(s.automated("music") && !s.automated("zap"));
+    }
+
+    #[test]
+    fn reads_patterns() {
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[[patterns]]\nname = \"a\"\nbars = 2\nswing = 58.0\nplaced = [1, 3]\nrows = [\n  { track = \"k\", sample = \"s\", steps = \"x -\" },\n]\n\n[[patterns]]\nname = \"b\"\n";
+        let s = Song::parse(t).unwrap();
+        assert_eq!(s.patterns.len(), 2);
+        let (a, b) = (&s.patterns[0], &s.patterns[1]);
+        assert_eq!((a.bars, a.step.as_str(), a.swing, a.placed.clone(), a.rows[0].steps.as_str()), (2, "1/16", 58.0, vec![1, 3], "x -"));
+        assert_eq!((b.bars, b.swing, b.rows.len()), (1, 50.0, 0));
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[samples.kick]\nsrc = \"a.wav\"\n\n[samples.snare]\nsrc = \"b.wav\"\n";
+        let names: Vec<_> = Song::parse(t).unwrap().samples.keys().cloned().collect();
+        assert_eq!(names, vec!["kick", "snare"]);
     }
 
     #[test]

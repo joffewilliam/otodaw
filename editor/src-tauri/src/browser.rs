@@ -142,7 +142,7 @@ fn plugins_json(reg: &PluginRegistry, scanning: bool) -> Value {
 #[tauri::command]
 pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool) -> Result<Value, String> {
     let cache = scan_cache();
-    let folders = app.settings.as_ref().map(|s| plugdev::registry::settings_folders(&s.plugin_folders, &s.tools)).unwrap_or_default();
+    let folders = app.settings.as_ref().map(|s| plugdev::registry::settings_folders(&[], &s.tools)).unwrap_or_default();
     let known = PluginRegistry::from_scan(&ScanCache::load(&cache).entries);
     let first = plugins_json(&known, rescan);
     *b.plugins.lock().unwrap() = first.clone();

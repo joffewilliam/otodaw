@@ -50,78 +50,6 @@ pub fn parse_key(text: &str) -> Result<(String, String), String> {
     Ok((format!("{}{}", &m[1], &m[2]), mode))
 }
 
-/// One parsed step of note text: start and length in beats, scale degree and shifts.
-#[derive(Clone, Debug, PartialEq)]
-pub struct NoteEvent {
-    pub start: f64,
-    pub dur: f64,
-    pub degree: i64,
-    pub alter: i64,
-    pub octave: i64,
-    pub explicit: bool,
-}
-
-/// plan.parse_token.
-pub fn parse_token(tok: &str) -> Result<(i64, i64, i64), String> {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(&R, r"^([b#]*)(\d+)(['’,]*)$");
-    let bad = || format!("bad note token '{tok}': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'");
-    let Some(m) = r.captures(tok) else { return Err(bad()) };
-    let deg: i64 = m[2].parse().map_err(|_| bad())?;
-    if deg < 1 {
-        return Err(format!("bad note token '{tok}': scale degrees start at 1"));
-    }
-    let alter = m[1].matches('#').count() as i64 - m[1].matches('b').count() as i64;
-    let octave = m[3].chars().map(|c| if c == '\'' || c == '’' { 1 } else { -1 }).sum();
-    Ok((deg, alter, octave))
-}
-
-/// plan.parse_note_text: note text -> (events, bars). The error is PlanError's text.
-pub fn parse_note_text(text: &str) -> Result<(Vec<NoteEvent>, usize), String> {
-    let bpb = 4.0;
-    if py::strip(text).is_empty() {
-        return Err("note text is empty".into());
-    }
-    let mut bars: Vec<&str> = text.split('|').collect();
-    if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
-        bars.pop();
-    }
-    let mut events: Vec<NoteEvent> = Vec::new();
-    let mut cur: Option<usize> = None;
-    for (bi, bar) in bars.iter().enumerate() {
-        let toks = py::split(bar);
-        if toks.is_empty() {
-            return Err(format!("bar {} of the note text is empty (use '-' for a rest bar)", bi + 1));
-        }
-        if !TOKENS_PER_BAR.contains(&toks.len()) {
-            return Err(format!(
-                "bar {} has {} steps; a bar needs one of {} steps so they fall on the grid",
-                bi + 1,
-                toks.len(),
-                TOKENS_PER_BAR.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
-            ));
-        }
-        let step = bpb / toks.len() as f64;
-        for (si, tok) in toks.iter().enumerate() {
-            let t = bi as f64 * bpb + si as f64 * step;
-            if *tok == "." {
-                if let Some(c) = cur {
-                    events[c].dur += step;
-                }
-                continue;
-            }
-            if *tok == "-" {
-                cur = None;
-                continue;
-            }
-            let (deg, alter, octave) = parse_token(tok)?;
-            events.push(NoteEvent { start: t, dur: step, degree: deg, alter, octave, explicit: tok.starts_with(['b', '#']) });
-            cur = Some(events.len() - 1);
-        }
-    }
-    Ok((events, bars.len()))
-}
-
 /// commands.note_name: a MIDI number (with cents) as a name: 'D#1 +12c'.
 pub fn note_name(midi: Option<f64>, cents: bool) -> String {
     let Some(m) = midi else { return "no clear pitch".into() };
@@ -206,13 +134,6 @@ mod tests {
         assert_eq!(parse_key("Eb harmonic minor").unwrap().1, "harmonic_minor");
         assert!(parse_key("H minor").unwrap_err().contains("write a root and a mode"));
         assert!(parse_key("F mixed").unwrap_err().contains("unknown mode 'mixed'; known: aeolian, blues"));
-        let (ev, bars) = parse_note_text("1 . . - | 1 . 5, .").unwrap();
-        assert_eq!(bars, 2);
-        assert_eq!(ev.len(), 3);
-        assert_eq!(ev[0].dur, 3.0);
-        assert_eq!(ev[2].octave, -1);
-        assert!(parse_note_text("1 2 3").is_ok());
-        assert!(parse_note_text("1 2 3 4 5").unwrap_err().contains("bar 1 has 5 steps"));
         assert_eq!(note_name(Some(27.12), true), "D#1 +12c");
         assert_eq!(note_name(Some(60.0), true), "C4");
         assert_eq!(key_note(Some(61.0), "C minor").unwrap(), "not in C minor: pitch -1.00 puts it on C");

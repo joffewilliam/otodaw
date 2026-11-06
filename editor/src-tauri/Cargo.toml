@@ -16,7 +16,8 @@ toml = "0.8"
 cpal = "0.15"
 crossbeam-channel = "0.5"
 music-editor-core = { path = "../core" }
-# the effect list for the mixer view
+# the effect list for the mixer view; the piano roll's keyboard builds samples through the
+# model's audition seam (src/audition.rs)
 music-model = { path = "../model" }
 # the agent chat (src/acp*.rs): ACP client, agent processes, the sign-in terminal
 agent-client-protocol = "5.0.0"
