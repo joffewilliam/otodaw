@@ -23,7 +23,7 @@ fn wn(f: f64, fc: f64) -> f64 {
 fn filter_modes_follow_butterworth_at_zero_resonance() {
     let fc = 1000.0;
     for (mode, order, kind) in [(0.0, 4, "lp"), (3.0, 2, "lp"), (1.0, 4, "hp"), (4.0, 2, "hp")] {
-        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0)]);
+        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0), ("type", 1.0)]);
         for r in [0.1, 0.25, 0.5, 0.8, 1.0, 1.25, 2.0, 4.0] {
             let fq = fc * r;
             let w = wn(fq, fc);
@@ -36,13 +36,13 @@ fn filter_modes_follow_butterworth_at_zero_resonance() {
     }
     // band-pass: 0 dB at the cutoff, falling both sides; notch: deep at the cutoff
     for mode in [2.0, 5.0] {
-        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0)]);
+        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0), ("type", 1.0)]);
         let c = gain_at(&mut f, fc);
         assert!(c.abs() < 0.2, "bp {mode} centre {c}");
         assert!(gain_at(&mut f, 100.0) < -6.0 && gain_at(&mut f, 10000.0) < -6.0);
     }
     for mode in [6.0, 7.0] {
-        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0)]);
+        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", 0.0), ("type", 1.0)]);
         assert!(gain_at(&mut f, fc) < -50.0, "notch {mode}");
         assert!(gain_at(&mut f, 100.0).abs() < 1.5);
     }
@@ -50,9 +50,9 @@ fn filter_modes_follow_butterworth_at_zero_resonance() {
 
 #[test]
 fn filter_resonance_peaks() {
-    let mut f = FilterFx::new().with(&[("mode", 3.0), ("cutoff", 1000.0), ("res", 0.4)]);
+    let mut f = FilterFx::new().with(&[("mode", 3.0), ("cutoff", 1000.0), ("res", 0.4), ("type", 1.0)]);
     let p12 = (800..1300).step_by(25).map(|hz| gain_at(&mut f, hz as f64)).fold(-99.0, f64::max);
-    let mut f = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 1000.0), ("res", 0.4)]);
+    let mut f = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 1000.0), ("res", 0.4), ("type", 1.0)]);
     let p24 = (800..1300).step_by(25).map(|hz| gain_at(&mut f, hz as f64)).fold(-99.0, f64::max);
     println!("resonance 0.4 peaks: 12 dB low-pass {p12:.1} dB, 24 dB low-pass {p24:.1} dB");
     assert!(p12 > 7.0 && p12 < 11.0, "{p12}");
@@ -63,8 +63,8 @@ fn filter_resonance_peaks() {
 fn filter_fast_sweep_is_stable() {
     // the Python test: a res 0.4 low-pass (24 dB) swept 200 Hz - 12.8 kHz at 8 Hz on noise may
     // not peak more than 6 dB over the input; the 12 dB one has a 9 dB resonance of its own
-    for (mode, limit) in [(0.0, 6.0), (3.0, 12.0)] {
-        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", 1000.0), ("res", 0.4)]);
+    for (mode, limit, ty) in [(0.0, 6.0, 1.0), (3.0, 12.0, 1.0), (0.0, 6.0, 0.0), (3.0, 12.0, 0.0), (1.0, 12.0, 0.0), (2.0, 12.0, 0.0)] {
+        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", 1000.0), ("res", 0.4), ("type", ty)]);
         f.prepare(SR, 4096);
         let n = SR as usize * 2;
         let x = noise(0.2, 9, n);
@@ -72,14 +72,103 @@ fn filter_fast_sweep_is_stable() {
         let y = run_with(&mut f, &x, SR, &Run { lanes: &[(1, sweep)], ..Run::default() });
         assert!(all_finite(&y));
         let pk = db(peak(&y[0]) as f64) - db(peak(&x[0]) as f64);
-        println!("mode {mode} res 0.4 swept 200 Hz - 12.8 kHz at 8 Hz on noise: peak change {pk:+.1} dB");
-        assert!(pk < limit, "mode {mode}: {pk}");
+        println!("mode {mode} type {ty} res 0.4 swept 200 Hz - 12.8 kHz at 8 Hz on noise: peak change {pk:+.1} dB");
+        assert!(pk < limit, "mode {mode} type {ty}: {pk}");
+    }
+}
+
+/// The gain (dB) of the Python filter (Pedalboard's ladder) measured with sines at 0.01 amplitude:
+/// `(mode, cutoff, res, [(Hz, dB)])`, 48 kHz. The ladder type must stay within 1 dB of every point.
+const PYTHON_FILTER: &[(f64, f64, f64, &[(f64, f64)])] = &[
+    (0.0, 1000.0, 0.0, &[(100.0, 0.29), (635.0, -1.71), (800.0, -4.21), (1008.0, -8.11), (1270.0, -13.11), (1600.0, -18.81), (2016.0, -25.11), (3200.0, -39.21)]),
+    (0.0, 1000.0, 0.2, &[(100.0, -1.01), (635.0, 1.79), (800.0, 0.59), (1008.0, -4.01), (1270.0, -9.91), (1600.0, -16.21)]),
+    (0.0, 1000.0, 0.4, &[(100.0, -1.71), (635.0, 2.99), (800.0, 4.99), (1008.0, 0.29), (1270.0, -7.21), (1600.0, -14.11), (2016.0, -20.91)]),
+];
+
+#[test]
+fn ladder_follows_the_python_filter() {
+    for &(mode, fc, res, pts) in PYTHON_FILTER {
+        let mut f = FilterFx::new().with(&[("mode", mode), ("cutoff", fc), ("res", res)]);
+        for &(hz, want) in pts {
+            let got = {
+                let n = (SR * 0.6) as usize;
+                f.prepare(SR, 4096);
+                let x = sine(hz, 0.01, SR, n);
+                let y = run(&mut f, &x, SR);
+                db(tone_amp(&y[0][n / 2..], hz, SR) / 0.01)
+            };
+            assert!((got - want).abs() < 1.0, "lp res {res} at {hz} Hz: got {got:.2} want {want:.2}");
+        }
     }
 }
 
 #[test]
+fn ladder_high_pass_has_the_python_passband() {
+    // Pedalboard: the 24 dB high-pass passes +0.3 dB at any resonance and is -10.8 dB at its
+    // cutoff with no resonance
+    for res in [0.0, 0.2, 0.4] {
+        let mut f = FilterFx::new().with(&[("mode", 1.0), ("cutoff", 1000.0), ("res", res)]);
+        let top = gain_at(&mut f, 10000.0);
+        assert!((top - 0.3).abs() < 0.8, "hp res {res}: passband {top:.2}");
+        let low = gain_at(&mut f, 100.0);
+        assert!(low < -30.0, "hp res {res}: 100 Hz only {low:.1} dB down");
+    }
+    let mut f = FilterFx::new().with(&[("mode", 1.0), ("cutoff", 1000.0), ("res", 0.0)]);
+    let at = gain_at(&mut f, 1000.0);
+    assert!((at + 10.8).abs() < 1.0, "hp at the cutoff {at:.2}");
+}
+
+#[test]
+fn ladder_saturates_like_the_python_filter() {
+    // Pedalboard, 24 dB low-pass wide open, 100 Hz sine at 0.9: gain -1.0 dB and the third
+    // harmonic 26 dB below the fundamental; at 0.01 the gain is +0.25 dB and the harmonic is gone
+    let n = SR as usize;
+    let measure = |amp: f64| {
+        let mut f = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 20000.0), ("res", 0.0)]);
+        f.prepare(SR, 4096);
+        let x = sine(100.0, amp as f32, SR, n);
+        let y = run(&mut f, &x, SR);
+        let seg = &y[0][n / 2..];
+        (db(tone_amp(seg, 100.0, SR) / amp), db(tone_amp(seg, 300.0, SR) / tone_amp(seg, 100.0, SR)))
+    };
+    let (g, h3) = measure(0.9);
+    assert!((g + 1.0).abs() < 1.0, "gain at 0.9: {g:.2}");
+    assert!((h3 + 26.3).abs() < 3.0, "third harmonic at 0.9: {h3:.1}");
+    let (g, h3) = measure(0.01);
+    assert!((g - 0.25).abs() < 0.8, "gain at 0.01: {g:.2}");
+    assert!(h3 < -80.0, "third harmonic at 0.01: {h3:.1}");
+}
+
+#[test]
+fn filter_types_and_state() {
+    // the ladder is the default; the Butterworth filter is type 1; both are saved
+    let f = FilterFx::new();
+    assert_eq!(f.param(FilterFx::id_of("type").unwrap()), 0.0);
+    let a = FilterFx::new().with(&[("mode", 4.0), ("cutoff", 777.0), ("res", 0.3), ("type", 1.0)]);
+    let bytes = a.save_state();
+    let mut b = FilterFx::new();
+    b.load_state(&bytes).unwrap();
+    for name in ["mode", "cutoff", "res", "type"] {
+        let id = FilterFx::id_of(name).unwrap();
+        assert_eq!(a.param(id), b.param(id), "{name}");
+    }
+    // the two designs differ at the cutoff: the ladder is about -8 dB there, the Butterworth -3 dB
+    let mut l = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 1000.0), ("res", 0.0)]);
+    let mut s = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 1000.0), ("res", 0.0), ("type", 1.0)]);
+    let (gl, gs) = (gain_at(&mut l, 1000.0), gain_at(&mut s, 1000.0));
+    assert!((gl + 8.1).abs() < 1.0 && (gs + 3.0).abs() < 0.5, "{gl:.2} {gs:.2}");
+    // a state saved before the type parameter existed (three parameters) still loads
+    let mut old = a.save_state();
+    old.truncate(8 + 3 * 12);
+    old[4..8].copy_from_slice(&3u32.to_le_bytes());
+    let mut c = FilterFx::new();
+    c.load_state(&old).unwrap();
+    assert_eq!(c.param(FilterFx::id_of("cutoff").unwrap()), 777.0);
+}
+
+#[test]
 fn filter_cutoff_move_is_smooth() {
-    let mut f = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 8000.0), ("res", 0.0)]);
+    let mut f = FilterFx::new().with(&[("mode", 0.0), ("cutoff", 8000.0), ("res", 0.0), ("type", 1.0)]);
     f.prepare(SR, 4096);
     let n = SR as usize;
     let x = sine(150.0, 0.5, SR, n);

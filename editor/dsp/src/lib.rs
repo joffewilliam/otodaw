@@ -10,6 +10,7 @@ pub mod distortion;
 pub mod dynamics;
 pub mod eq;
 pub mod filter;
+mod ladder_table;
 pub mod limiter;
 pub mod modfx;
 pub mod multiband;

@@ -45,7 +45,7 @@ const ENTRIES: &[Entry] = &[
         device: "filter",
         positional: &["mode", "cutoff"],
         preset: &[],
-        choices: &[("mode", &["lp", "hp", "bp", "lp12", "hp12", "bp12", "notch12", "notch24"])],
+        choices: &[("mode", &["lp", "hp", "bp", "lp12", "hp12", "bp12", "notch12", "notch24"]), ("type", &["ladder", "svf"])],
     },
     Entry { name: "chorus", device: "chorus", positional: &[], preset: &[], choices: &[] },
     Entry { name: "flanger", device: "flanger", positional: &[], preset: &[], choices: &[] },
