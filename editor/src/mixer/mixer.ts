@@ -201,7 +201,9 @@ function strip(s: Strip): HTMLElement {
   const name = div("mx-name", s.name);
   name.title = s.name;
   el.append(bar, name);
-  el.append(inserts(s), sends(s));
+  const slots = div("mx-slots");
+  slots.append(inserts(s), sends(s));
+  el.append(slots);
   if (s.kind !== "return") el.append(routing(s));
   el.append(panner(s), faderRow(s), buttons(s));
   return el;
