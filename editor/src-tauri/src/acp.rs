@@ -8,7 +8,7 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionNotification, TextContent,
+    SessionNotification, SetSessionModeRequest, TextContent,
 };
 use agent_client_protocol::{ByteStreams, Client};
 use serde::Serialize;
@@ -344,6 +344,18 @@ pub struct PermOption {
 }
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Sessions run in the agent's `default` permission mode (asks before edits and commands).
+/// Claude's adapter starts new sessions in `auto` and loaded ones in the transcript's mode, and
+/// takes no mode at creation, so a session whose mode list offers `default` but is in another mode
+/// gets a `session/set_mode`. Codex has no `default` mode; its sessions keep Codex's own default.
+pub fn to_default_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
+    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "default");
+    if !offered || modes["currentModeId"] == "default" {
+        return None;
+    }
+    serde_json::from_value(json!({ "sessionId": session, "modeId": "default" })).ok()
+}
 
 /// The thread line for a tool call: `14 commands` for the editor's `run` tool, else its title.
 pub fn tool_line(update: &Value) -> Option<String> {
@@ -688,12 +700,17 @@ async fn run(
                         let cx2 = cx.clone();
                         cx.spawn(async move {
                             let r = match req {
-                                Ok(req) => cx2
-                                    .send_request(req)
-                                    .block_task()
-                                    .await
-                                    .map(|r| r.session_id.to_string())
-                                    .map_err(|e| error_text(&e)),
+                                Ok(req) => match cx2.send_request(req).block_task().await {
+                                    Ok(r) => {
+                                        let id = r.session_id.to_string();
+                                        let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
+                                        match to_default_mode(&id, &modes) {
+                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| id).map_err(|e| error_text(&e)),
+                                            None => Ok(id),
+                                        }
+                                    }
+                                    Err(e) => Err(error_text(&e)),
+                                },
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = reply.send(r);
@@ -707,7 +724,16 @@ async fn run(
                         let (cx2, muted) = (cx.clone(), muted_main.clone());
                         cx.spawn(async move {
                             let r = match req {
-                                Ok(req) => cx2.send_request(req).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
+                                Ok(req) => match cx2.send_request(req).block_task().await {
+                                    Ok(r) => {
+                                        let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
+                                        match to_default_mode(&id, &modes) {
+                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
+                                            None => Ok(()),
+                                        }
+                                    }
+                                    Err(e) => Err(error_text(&e)),
+                                },
                                 Err(e) => Err(e.to_string()),
                             };
                             muted.lock().unwrap().remove(&id);
@@ -789,6 +815,18 @@ mod tests {
         assert_eq!(tool_line(&json!({"title": "mcp__music-editor__changes"})).as_deref(), Some("Changes"));
         assert_eq!(tool_line(&json!({"title": "mcp__blender__get_scene"})).as_deref(), Some("Get scene (blender)"));
         assert_eq!(tool_line(&json!({"title": "mcp.music-editor.picks"})).as_deref(), Some("Picks"));
+    }
+
+    #[test]
+    fn sessions_move_to_default_mode() {
+        let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "acceptEdits"}]});
+        let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "modeId": "default"}));
+        let already = json!({"currentModeId": "default", "availableModes": [{"id": "default"}]});
+        assert!(to_default_mode("s1", &already).is_none());
+        let codex = json!({"currentModeId": "agent", "availableModes": [{"id": "read-only"}, {"id": "workspace-write"}, {"id": "agent"}]});
+        assert!(to_default_mode("s1", &codex).is_none());
+        assert!(to_default_mode("s1", &Value::Null).is_none());
     }
 
     #[test]
