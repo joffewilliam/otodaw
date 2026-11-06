@@ -2544,6 +2544,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "music-plugdev"
+version = "0.1.0"
+dependencies = [
+ "music-engine",
+ "music-plughost",
+ "rtrb",
+]
+
+[[package]]
 name = "music-plughost"
 version = "0.1.0"
 dependencies = [

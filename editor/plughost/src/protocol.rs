@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 /// Bumped when a message or the shared memory layout changes. The client checks it on start.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Frames larger than this are refused (a broken or hostile peer can't make us allocate more).
 pub const MAX_FRAME: usize = 512 << 20;
@@ -148,6 +148,8 @@ pub enum Request {
     Release { inst: u32 },
     Params { inst: u32 },
     GetParam { inst: u32, id: u32 },
+    /// Every parameter's normalized value in one call.
+    Values { inst: u32 },
     SetParam { inst: u32, id: u32, value: f64 },
     ParamText { inst: u32, id: u32, value: f64 },
     GetState { inst: u32 },
@@ -174,6 +176,8 @@ pub enum Reply {
     Prepared { latency: u32, tail: u32 },
     Params { params: Vec<ParamInfo> },
     Value { value: f64, text: String },
+    /// (id, normalized value) for every parameter, in list order.
+    Values { values: Vec<(u32, f64)> },
     Text { text: String },
     /// State bytes are in the frame's binary part.
     State,

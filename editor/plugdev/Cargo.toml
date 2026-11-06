@@ -1,0 +1,24 @@
+[package]
+name = "music-plugdev"
+version = "0.1.0"
+edition = "2021"
+description = "Hosted VST3 and CLAP plugins as engine devices: the Device adapter, its control handle, and the plugin list from the scanner"
+publish = false
+license = "MIT"
+
+[lib]
+name = "plugdev"
+
+[features]
+# Count heap use on the audio threads (forwards to the engine's marker); tests turn it on.
+rt-check = ["music-engine/rt-check"]
+
+[dependencies]
+music-engine = { path = "../engine" }
+music-plughost = { path = "../plughost" }
+# real-time safe single-producer single-consumer queues (MIT OR Apache-2.0)
+rtrb = "0.3"
+
+[[test]]
+name = "rt_alloc"
+required-features = ["rt-check"]

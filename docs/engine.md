@@ -66,6 +66,10 @@ once.
 - If a newer graph arrives while one is waiting to switch in, the newer one replaces it.
 - The engine sends old graphs and devices back to the control thread to be freed there.
 - `Engine::has_device(id)` tells the model whether a device id can be kept.
+- The engine reads a device's latency when it builds a graph. When a playing device's latency
+  changes, call `Engine::set_device_latency(id, frames)` and submit the spec again, keeping the
+  device. Delay compensation follows at the switch. `Shared::live_latency` is the playing
+  graph's latency.
 - Faders, sends, master gain and device parameters can also change without a new graph.
   Use `set_fader`, `set_send`, `set_master_gain` and `set_param`. Each change is smoothed.
 
@@ -114,6 +118,9 @@ Offline-equals-playback relies on that.
 Built-in devices for tests and the example are in `engine::devices`: `Gain`, `Filter` (TPT state
 variable filter), `Delay`, `LatencyDelay`, `Ducker` (sidechain), `TestSynth` (sine and saw) and
 `Sampler`. The full device library is wave 3 (`editor/dsp`).
+
+Hosted VST3 and CLAP plugins are `plugdev::PluginDevice`s, from the `editor/plugdev` crate. See
+"The engine adapter" in `docs/plughost.md`.
 
 ## Real-time rules
 
@@ -214,12 +221,12 @@ The song model (`editor/model`) turns the song into a `GraphSpec`:
 
 ## What's left
 
-- The plugin adapter that wraps hosted VST3 and CLAP plugins as `Device`s (wave 2).
-- Saving the state of a device that is playing. The control side only keeps values set
-  through `set_param`, through `param_set`. Getting a playing device's full state needs a
-  request-and-reply message to the audio thread.
-- A change in a device's latency needs a new graph. The engine doesn't pick it up while
-  playing.
+- Saving the state of a built-in device that is playing. The control side only keeps values
+  set through `set_param`, through `param_set`. Getting a playing device's full state needs a
+  request-and-reply message to the audio thread. Plugin devices don't need it:
+  `PluginHandle::save_state` asks the plugin host.
+- A change in a device's latency takes a new graph (`set_device_latency`, then `submit`). Until
+  that graph switches in at the next bar line, the device's track is off by the change.
 - A switch happens at block time on the bar line. A node behind latency hears the change up
   to that latency early (a few ms at most).
 - A removed node fades out through its old output and through those of its sends whose

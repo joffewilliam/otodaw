@@ -2,7 +2,8 @@
 
 The plugin host runs third-party VST3 and CLAP plugins in a separate process, so a plugin that
 crashes or hangs can't take the app down. The crate is `editor/plughost`. It builds the
-`music-plughost.exe` host and the `plughost` client library the engine uses.
+`music-plughost.exe` host and the `plughost` client library. `editor/plugdev` wraps the client
+as engine devices (see [The engine adapter](#the-engine-adapter)).
 
 ## Processes
 
@@ -128,28 +129,50 @@ Calls not marked RT-safe go through the pipe. Don't make them on the audio threa
 because the plugin's child window sends messages to its parent. Call these two methods on the
 app's UI thread.
 
-## The engine's `Device` trait
+`Remote` (from `Plugin::remote()`) makes the same control calls while another thread owns the
+`Plugin`. `p.values()` reads every value in one call. `host.poll_notice_for(inst)` gives one
+plugin's notices from a shared host. `Plugin` is `Send`.
 
-The adapter is wave 2 work. This table shows how `editor/engine/src/device.rs` maps onto this
-API:
+## The engine adapter
 
-| `Device` | Plugin host |
+The adapter is the `editor/plugdev` crate (`music-plugdev`). It depends on `engine` and
+`plughost`, so neither of those depends on the other.
+
+```rust
+let (device, mut handle) = PluginDevice::launch(host_opts, PluginRef::vst3(path), DeviceOptions::default())?;
+node.instrument = Some(DeviceSlot::boxed(id, Box::new(device)));  // the engine owns the device
+// control side, on the UI timer:
+for n in handle.poll() { .. }   // Crashed, Stalled, LatencyChanged, PrepareFailed, ParamsChanged, ..
+handle.edits(|e| ..);           // the plugin's own edits: Begin, Value { plain, normalized }, End
+handle.value(id); handle.param_text(id, plain)?; handle.to_plain(id, n); handle.to_normalized(id, p);
+handle.save_state()?; handle.load_state(&bytes)?;   // while playing, through the pipe
+handle.open_editor(hwnd)?; handle.close_editor()?;
+handle.restart(None)?;          // after a crash: last saved state, prepared, editor reopened
+handle.stats(); handle.latency(); handle.last_error(); handle.remote();
+```
+
+| `Device` | What the adapter does |
 | --- | --- |
-| `info`, `params` | `info()`, `params()`. The adapter caches both at load. |
-| `prepare(sr, max_block)` | `prepare(ProcessSetup { .. })`. On an error, the adapter outputs silence and reports it. |
-| `process(ctx)` | `process(..)`. Stereo slices map onto flat channels. `ctx.sidechain` follows the main input when `sidechain: true`. |
-| `Event::NoteOn` / `NoteOff` | `Event::note_on` / `note_off` (or `EventKind` with channel and note ID). |
-| `Event::Param`, automation lanes | `Event::param(offset, id, normalized)`. Lanes become points, for example on change or every 32 frames. |
-| `Event::AllNotesOff` | `reset()`, or note-offs for the notes the adapter knows about. |
-| `reset` | `reset()` |
-| `latency`, `tail` | `latency()`, `tail()` (`u32::MAX` means infinite). Watch `LatencyChanged` notices. |
-| `param(id)` (audio thread) | A value cache in the adapter, filled from `set_param`, events, and `param_changes`. `get_param` goes through the pipe. |
-| `set_param` | `set_param(id, normalized)` |
-| `save_state`, `load_state` | `save_state()`, `load_state()` |
+| `info`, `params` | Cached at load. Plain values are `min..max` from the plugin. A VST3 parameter with n steps becomes `steps: Some(n + 1)`. Read-only parameters are listed but ignore writes. |
+| `prepare` | Prepares the plugin. On an error it outputs silence and sends `PrepareFailed`. Values the plugin dropped while activating are sent again (Surge XT Effects drops them). |
+| `process` | RT-safe, proven by `tests/rt_alloc.rs`. Notes, set values and automation go out at their exact frames, sorted: note-offs, then values, then note-ons. A missed deadline, a busy plugin, or a dead host gives silence and a count in `stats()`. |
+| Automation lanes | Thinned to points: a change of 1/1024 of the range at least 32 frames apart, any jump of 1/64 at once, and the exact end value when the lane goes flat. Stepped parameters send every change. |
+| `Event::AllNotesOff` | Note-offs for the held notes, so effect tails ring on. |
+| `param(id)` | A value cache, filled from `set_param`, events, automation and the plugin's own edits. |
+| `latency`, `tail` | From the plugin. A latency change sends `LatencyChanged`. Call `engine.set_device_latency(id, n)`, then submit the spec again, keeping the device. |
+| `save_state`, `load_state` | Through the pipe. The handle keeps the last saved state for `restart`. |
 
-The engine uses plain values. Plugin values are normalized. The adapter can expose each plugin
-parameter as 0..1 and show text from `param_text`, or convert by using `ParamInfo::min` and `max`.
-`Plugin` is `Send`.
+A crash or a hang never stops the engine. The plugin's slot goes silent, and the handle reports
+`Crashed { exit_code }` or `Stalled { missed }`. `restart` starts a new host, loads the last
+saved state, and prepares the plugin at the engine's sample rate and block size. A restart
+kills every plugin that shares the host.
+
+`PluginRegistry::scan(cache, extra, opts)` turns scanner results into entries with an id
+(`vst3:<class id>` or `clap:<plugin id>`), name, vendor, version, kind, category, format, path,
+and buses. `PluginEntry::plugin_ref()` loads one.
+
+The built-in `internal:delay` test plugin has a `Delay` parameter (0 to 1024 frames). Changing
+it changes the plugin's latency while it plays.
 
 ## Measured
 
@@ -184,6 +207,23 @@ All values are per block. Host overhead is the round trip minus the time spent i
 Client CPU includes the 20 µs spin. Set `Plugin::spin` to zero to save CPU and add wake-up time.
 Rare maximums near 2.2 ms come from Windows scheduling and still fit the budget.
 
+**The adapter** with Surge XT 1.3.4 into Surge XT Effects (EQ), 48 kHz, 256-frame blocks,
+offline render unless noted:
+
+| Check | Result |
+| --- | --- |
+| A4 note, VST3 and CLAP | 440.08 Hz (+0.31 cents), rms 0.080, 0 missed blocks. A 2 s render takes 30–80 ms. |
+| Two renders, fresh instances | Bit-identical, once Surge's oscillator restarts its phase on each note (`A Osc 1 Retrigger`). With the init patch's random start phase, renders differ from frame 10. |
+| Octave +1 automated at frame 19300 | Pitch 440.08 → 879.82 Hz. The render changes at 19200 (VST3, 256-frame blocks), 19296 (VST3 at 32-frame blocks, and CLAP). |
+| Global Volume to 0 at frame 36077 | −46 dB. The render changes at 35840 (VST3, 256-frame blocks), 36064 (VST3 at 32-frame blocks, and CLAP). |
+| State round trip | 50 400 bytes. The restored instance renders the same samples and saves the same bytes. |
+| Delay compensation, EQ + `internal:delay` at 300 frames | Graph latency 300. The wet click lands on the dry click's frame, correlation 1.0000. |
+| Host killed while the engine plays | The plugin's slot is silent from the next block, the built-in synth plays on, `Crashed` arrives at once. `restart` takes 0.16–0.17 s and plays at the same level (±0.00 dB) and pitch. |
+
+Surge XT applies a parameter change at the start of the host block it arrives in (VST3) or at
+the start of its own 32-frame step (CLAP). The adapter sends the change at its exact frame, which
+`tests/internal.rs` checks with the test plugin.
+
 **Scan** of this PC: seven files, all `Ok`. They are BBC Symphony Orchestra and Splice
 INSTRUMENT (VST3), plus Surge XT and Surge XT Effects (VST3 and CLAP) and sfizz (VST3, two
 plugins). A first scan takes 1.8–2.8 s. A rescan with nothing changed takes 0.1 s. The scanner
@@ -198,3 +238,12 @@ tests also check a broken DLL (`Failed`), a crash (`Crashed`, `0xc0000005`), and
 | `tests/internal.rs` | Client, protocol, crash, hang, restart, reset, shared host (built-in test plugins) | `cargo test -p music-plughost --test internal` |
 | `tests/scanner.rs` | Scanner, cache, crash and time limit; `scan_this_pc` is ignored | `cargo test -p music-plughost --test scanner` |
 | `tests/real_plugins.rs` | Surge XT VST3 and CLAP, sfizz VST3, editors, latency bench (all ignored) | `cargo test -p music-plughost --test real_plugins -- --ignored --test-threads 1` |
+
+The adapter's tests are in `editor/plugdev`:
+
+| Test file | Covers | Run |
+| --- | --- | --- |
+| Unit tests in `src/convert.rs`, `src/thin.rs`, `src/registry.rs` | Plain and normalized values, thinning, registry | `cargo test -p music-plugdev --lib` |
+| `tests/internal.rs` | Notes, sample-accurate automation, value cache, plugin edits, delay compensation, latency change while playing, hang, crash, restart, state (built-in test plugins) | `cargo test -p music-plugdev --test internal` |
+| `tests/rt_alloc.rs` | No heap use on audio threads, crash and restart included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
+| `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
