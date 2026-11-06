@@ -1,0 +1,113 @@
+# the agent's turn with the editor: changes, notes, note, offer, option, pick, picks, done
+#song turns
+#who claude
+changes
+notes
+picks
+offer
+new key="D# minor" bpm=140 bars=16
+section intro 1-4 drop 5-12 outro 13-16
+group drums
+track add kick group=drums vol=-4
+track add hat group=drums vol=-10
+group bass
+track add sub group=bass
+fx sub add eq highcut 120Hz
+done "first pass: drums and bass tracks"
+done
+done ""
+#who user
+track set hat vol=-13
+track set kick vol=-5
+note add "hats too loud in the drop" bars=drop tracks=hat
+note add "more low end" bars=5-8
+note add "general note"
+note add "typo note"
+note edit 4 "fixed note"
+note remove 4
+note add "bad bars" bars=x
+note add "bad track" tracks=nosuch
+note add
+note edit 99 "x"
+#who claude
+track set hat vol=-12
+changes
+changes
+changes extra
+notes
+notes
+notes all
+notes extra
+note answer 1 "took the hats down 3 dB in both drops"
+note answer 2 "added a sub layer"
+note answer 99 "nope"
+note answer 1
+note edit 1 "cannot edit a read note"
+note remove 2
+note
+note bogus 1
+note answer x "y"
+offer drums "Drum bus" drop
+option 1 "Louder kick" track set kick vol=-2
+option 1 track set hat vol=-8
+option 2 "Clipped" fx drums add clip 4dB
+option 3 "As it is" current
+offer end
+offer
+offer hats "Hat level" 5-8
+option 1 "Quiet" track set hat vol=-20
+option 2 "Same" current
+option 2 track set hat vol=-1
+offer end
+offer broken "Broken" drop
+option 1 "Bad" track set nosuch vol=-1
+option 2 "Ok" current
+offer end
+offer short "Short" drop
+option 1 "Only" current
+offer end
+offer gap "Gap" drop
+option 1 "One" current
+option 3 "Three" current
+offer end
+offer nested "Nested" drop
+offer inner "Inner" drop
+option 1 "x" current
+option 2 "y" current
+offer end
+offer bad! "Bad name" drop
+offer x "y"
+offer x "y" 99-100
+option 1 "No offer" current
+offer end
+offer opts "Option errors" drop
+option 1
+option 9 "Too high" current
+option 1 "Help" help
+option 1 "Undo" undo
+option 1 "Unknown" nosuchcmd
+option 1 "Label only"
+option 1 "Has" track set hat vol=-2
+option 1 current
+option 2 "Cur" current
+option 2 track set hat vol=-3
+offer end
+offer remove hats
+offer remove hats
+offer remove
+offer
+picks
+done "offers out"
+#who user
+pick drums 1
+pick drums 2
+pick nosuch 1
+pick opts none
+pick opts 9
+pick
+#who claude
+picks
+picks
+changes
+notes
+done "after picks"

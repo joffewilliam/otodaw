@@ -121,6 +121,7 @@ def norm(text: str, root: Path) -> str:
     text = re.sub(r"^\((\d+\.\d) s\)$", "(<T> s)", text, flags=re.M)                       # batch time
     text = re.sub(r", built in \d+\.\d s", "", text)                                       # sample build time
     text = re.sub(r"(rendered bars \d+-\d+ \(\d+\.\d s\)) in \d+\.\d s", r"\1 in <T> s", text)
+    text = re.sub(r"(: measure bars .*, )rendered in \d+\.\d s$", r"\1rendered in <T> s", text, flags=re.M)
     text = re.sub(r"^(\d+: synth \S+: .*) \(\d+\.\d s\)$", r"\1 (<T> s)", text, flags=re.M)
     text = re.sub(r"committed [0-9a-f]{7,40}", "committed <HASH>", text)
     text = re.sub(r"^(\d+: )\d\d:\d\d ", r"\1<HM> ", text, flags=re.M)                     # changes rows

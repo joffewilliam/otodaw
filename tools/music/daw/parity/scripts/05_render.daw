@@ -1,0 +1,32 @@
+# render, measure, show sound, show sections, resample track (needs the renderer)
+#song rend
+new key="D# minor" bpm=140 bars=4
+section a 1-2 b 3-4
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+sample 808 sparky_808_eb tune D#1 fade out 20ms
+group drums
+track add kick group=drums
+track add hat group=drums vol=-8
+track add sub vol=-4
+pattern kick 1-4 kick "x - - - x - - -"
+pattern hat 3-4 hat "x x x x x x x x"
+clip sub 2-4 808 notes "1 . . - | 1 . 5, ."
+fx drums add clip 2dB trim=-2dB
+sidechain sub from kick depth=6dB
+return verb reverb size=60% wet=100%
+send hat verb -12
+automate sub volume 2:0 3.9:0 4:-6
+render 1-2 nomp3
+render a
+render b nomp3 stems
+render 9
+measure 1-2
+measure b
+show sound
+show 1-2 sound
+show sections
+sample drumbus resample group drums 1-2 normalize -3 chop beats 1
+sample kickbus resample track kick 1 normalize -1
+sample badres resample track nosuch 1
+audition drumbus.2

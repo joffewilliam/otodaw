@@ -8,7 +8,7 @@
 
 mod cmds;
 
-pub use cmds::{lookup, Cmd, ALIASES, COMMANDS};
+pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
 
 use crate::changes::{self, ChangesLog};
 use crate::lock::SongLock;
