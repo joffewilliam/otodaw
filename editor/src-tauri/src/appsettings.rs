@@ -243,6 +243,17 @@ pub fn repo_prompt(app: State<App>) -> Result<String, String> {
     Ok(repo::agent_prompt(&load(&app)?.projects))
 }
 
+/// The plugin folders the scanner always looks in (the Windows standard ones). They show in the
+/// list as folders that can't be removed.
+#[tauri::command]
+pub fn plugin_default_folders() -> Vec<String> {
+    let mut v: Vec<String> = plughost::scan::default_folders().into_iter().map(|(p, _)| settings::posix(&p)).collect();
+    v.dedup();
+    v.sort();
+    v.dedup();
+    v
+}
+
 // ------------------------------------------------------------------ the wizard, links
 
 #[tauri::command]
@@ -255,12 +266,14 @@ pub fn onboarding_set(done: bool) -> Result<(), String> {
     onboarding::set_done(&onboarding::file(), done)
 }
 
-/// The two pages the setup screens link to.
+/// The pages the setup screens link to.
 #[tauri::command]
 pub fn open_page(which: String) -> Result<(), String> {
     let url = match which.as_str() {
         "node" => "https://nodejs.org/en/download",
         "surge" => "https://surge-synthesizer.github.io/",
+        "claude" => "https://github.com/anthropics/claude-code",
+        "codex" => "https://github.com/openai/codex",
         _ => return Err("No such page.".into()),
     };
     crate::projects::open_target(url)
