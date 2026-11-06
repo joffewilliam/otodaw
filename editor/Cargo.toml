@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "engine", "instruments", "model", "plughost", "plugdev", "src-tauri"]
+members = ["core", "dsp", "engine", "instruments", "model", "plughost", "plugdev", "src-tauri"]
 resolver = "2"
 
 [profile.dev.package."*"]

@@ -1,0 +1,76 @@
+//! The editor's built-in effects (docs/dsp.md). Each effect is a `Device` for the audio engine,
+//! with the parameter names, units and ranges of the Python effects in `tools/music/daw/fx.py`
+//! where one exists there.
+
+pub mod biquad;
+pub mod bitcrush;
+pub mod common;
+pub mod delay;
+pub mod distortion;
+pub mod dynamics;
+pub mod eq;
+pub mod filter;
+pub mod limiter;
+pub mod modfx;
+pub mod multiband;
+pub mod oversample;
+pub mod pitch;
+pub mod reverb;
+pub mod spec;
+pub mod stereo;
+pub mod testutil;
+
+pub use bitcrush::BitcrushFx;
+pub use common::{Bank, Core, Fx, PDef};
+pub use delay::DelayFx;
+pub use distortion::{Clipper, Saturation};
+pub use dynamics::{Compressor, Gate};
+pub use eq::ParametricEq;
+pub use filter::FilterFx;
+pub use limiter::LimiterFx;
+pub use modfx::{ChorusFx, FlangerFx, PhaserFx};
+pub use multiband::MultibandFx;
+pub use pitch::PitchShiftFx;
+pub use reverb::ReverbFx;
+pub use stereo::{UtilityFx, WidthFx};
+
+use engine::device::Device;
+
+/// A constructor for one effect.
+pub type Ctor = fn() -> Box<dyn Device>;
+
+/// Every effect with its name as the song model calls it: `(name, constructor)`. The names are
+/// the Python effect names where the effect exists there.
+pub fn catalog() -> Vec<(&'static str, Ctor)> {
+    vec![
+        ("eq", || Box::new(ParametricEq::new())),
+        ("comp", || Box::new(Compressor::new())),
+        ("ott", || Box::new(MultibandFx::new())),
+        ("limiter", || Box::new(LimiterFx::new())),
+        ("clip", || Box::new(Clipper::new())),
+        ("sat", || Box::new(Saturation::new())),
+        ("filter", || Box::new(FilterFx::new())),
+        ("gate", || Box::new(Gate::new())),
+        ("chorus", || Box::new(ChorusFx::new())),
+        ("flanger", || Box::new(FlangerFx::new())),
+        ("phaser", || Box::new(PhaserFx::new())),
+        ("delay", || Box::new(DelayFx::new())),
+        ("reverb", || Box::new(ReverbFx::new())),
+        ("width", || Box::new(WidthFx::new())),
+        ("crush", || Box::new(BitcrushFx::new())),
+        ("pitch", || Box::new(PitchShiftFx::new())),
+        ("gain", || Box::new(UtilityFx::new())),
+    ]
+}
+
+/// Build an effect by name and set parameters by name (values are clamped to the range).
+pub fn make(name: &str, settings: &[(&str, f64)]) -> Result<Box<dyn Device>, String> {
+    let (_, ctor) = catalog().into_iter().find(|(n, _)| *n == name).ok_or_else(|| format!("no effect '{name}'"))?;
+    let mut d = ctor();
+    let ps = d.params();
+    for (k, v) in settings {
+        let p = ps.iter().find(|p| p.name == *k).ok_or_else(|| format!("{name} has no parameter '{k}'"))?;
+        d.set_param(p.id, p.clamp(*v));
+    }
+    Ok(d)
+}
