@@ -451,7 +451,12 @@ def dev_stereogain(d, x, song):
     if song.pv(d, "Mono"):
         w = 0.0
     m, s = (y[0] + y[1]) / 2, (y[0] - y[1]) / 2
-    if abs(w - 1) > 1e-4:
+    if v(d, "MidSideBalanceOn") == "true":
+        # Mid/Side mode: 0 = mid only, 1 = both, 2 = side only (the D-Stereo return uses 2, so it
+        # adds width and no second copy of the mid)
+        b = song.pv(d, "MidSideBalance", 1.0)
+        m, s = m * min(1.0, 2.0 - b), s * min(1.0, b)
+    elif abs(w - 1) > 1e-4:
         s = s * w
     if song.pv(d, "BassMono"):
         sos = butter(2, song.pv(d, "BassMonoFrequency", 120), "highpass", fs=SR, output="sos")
@@ -485,12 +490,25 @@ def dev_autofilter(d, x, song):
     else:
         status = "mapped"
     hz = 440.0 * 2 ** ((np.clip(cut, 15, 140) - 69) / 12)
-    hz = np.round(np.log2(hz) * 24) / 24
-    hz = (2 ** hz).astype(np.float32)
-
-    def make(f, kind=kind):
-        return np.concatenate([biquad(kind, f, 0, q if i == st - 1 else 0.707)[None] for i in range(st)])
-    return filt_tv(x, make, [hz]), status, note
+    hz = np.minimum(hz, 20000.0).astype(np.float32)
+    if kind == "notch":
+        def make(f, kind=kind):
+            return np.concatenate([biquad(kind, f, 0, q if i == st - 1 else 0.707)[None] for i in range(st)])
+        return filt_tv(x, make, [hz]), status, note
+    # A biquad whose coefficients jump every block blows up when the envelope sweeps the cutoff fast
+    # (measured +19.6 dB peak spikes on Bass). JUCE's ladder filter keeps its state across blocks and
+    # smooths the cutoff, so it stays stable under modulation.
+    mode = {("lp", 1): "LPF12", ("lp", 2): "LPF24", ("hp", 1): "HPF12", ("hp", 2): "HPF24",
+            ("bp", 1): "BPF12", ("bp", 2): "BPF24"}[(kind, st)]
+    flt = pb.LadderFilter(mode=getattr(pb.LadderFilter.Mode, mode), cutoff_hz=float(hz[0]),
+                          resonance=float(np.clip(res / 1.25 * 0.7, 0, 0.9)), drive=1.0)
+    out = np.empty_like(x)
+    blk = 128
+    for s in range(0, x.shape[1], blk):
+        flt.cutoff_hz = float(hz[s])
+        out[:, s:s + blk] = flt.process(np.ascontiguousarray(x[:, s:s + blk]), SR, reset=False)
+    note += f"; JUCE ladder {mode}, cutoff per 128 samples, resonance {res:.2f} -> {res / 1.25 * 0.7:.2f} (scale guessed)"
+    return out, status, note
 
 
 def mbd_band(b, song, d, sfx, amount, tscale, peak):
@@ -533,17 +551,59 @@ def dev_mbd(d, x, song):
             y += mbd_band(b, song, d, sfx, amount, tscale, peak)
         else:
             y += b
-    return y * db2a(song.pv(d, "OutputGain")), "mapped", \
-        "3-band up/down compressor: ratios read as slope offsets (-1 = infinite down, +x = upward), scaled by Amount"
+    y = y * db2a(song.pv(d, "OutputGain"))
+    # Level-matched: our model put +4 to +8 dB on every OTT (twice per bass chain, +13 dB), which then
+    # drove KClip and the master Glue into 60 dB of clipping. Whether Live's Amount also scales the
+    # band input/output gains is not known, so the stand-in keeps the band shaping and returns the
+    # input's power.
+    px, py = float((x.astype(np.float64) ** 2).sum()), float((y.astype(np.float64) ** 2).sum())
+    if py > 0 and px > 0:
+        y = y * np.float32(np.sqrt(px / py))
+    return y, "stand-in", \
+        "3-band up/down compressor (ratios as slope offsets, scaled by Amount), output level-matched to the input"
 
 
-def dev_compressor2(d, x, song):
+def dev_compressor2(d, x, song, key=None):
+    """Feed-forward peak compressor with soft knee. Threshold is stored as linear amplitude, Ratio as
+    the ratio itself (3.4e38 = infinite), Attack/Release in ms, Gain and Knee in dB. With the
+    sidechain on, the detector listens to the routed track (key); without that track it is bypassed."""
     thr = float(a2db(song.pv(d, "Threshold", 1.0)))
-    ratio = min(max(song.pv(d, "Ratio", 4.0), 1.0), 50.0)
+    ratio = max(song.pv(d, "Ratio", 4.0), 1.0)
+    slope = 1.0 / ratio - 1.0
+    knee = song.pv(d, "Knee", 6.0)
     att, rel = song.pv(d, "Attack", 1.0), song.pv(d, "Release", 50.0)
-    y = pbrun(pb.Compressor(thr, ratio, max(att, 0.01), max(rel, 1.0)), x) * db2a(song.pv(d, "Gain"))
+    sc = d.find("SideChain")
+    sc_on = sc is not None and v(sc, "OnOff/Manual") == "true"
+    if sc_on and key is None:
+        return x, "skipped", "sidechain key track not rendered; bypassed"
+    det = key if sc_on else x
+    blk = 32
+    ldb = a2db(block_level(det, blk, rms=False))
+    over = ldb - thr
+    gdb = np.where(2 * over < -knee, 0.0,
+                   np.where(2 * np.abs(over) <= knee, slope * (over + knee / 2) ** 2 / (2 * max(knee, 1e-6)), slope * over))
+    aa = np.exp(-blk / (SR * max(att, 0.01) / 1000))
+    ar = np.exp(-blk / (SR * max(rel, 1.0) / 1000))
+    sm = np.empty_like(gdb)
+    g = 0.0
+    for i, t in enumerate(gdb):
+        g = aa * g + (1 - aa) * t if t < g else ar * g + (1 - ar) * t
+        sm[i] = g
+    y = x * db2a(expand_blocks(sm, x.shape[1], blk))[None] * db2a(song.pv(d, "Gain"))
     w = song.pv(d, "DryWet", 1.0)
-    return w * y + (1 - w) * x, "mapped", f"threshold {thr:.1f} dB, ratio {ratio:g}, peak/RMS model and knee not modelled"
+    src = "sidechain from the routed track" if sc_on else "own signal"
+    r = "inf" if ratio > 1e6 else f"{ratio:g}"
+    return (w * y + (1 - w) * x).astype(np.float32), "mapped", \
+        f"threshold {thr:.1f} dB, ratio {r}, knee {knee:g} dB, {src}; expansion not modelled"
+
+
+def soft_clip(y, knee=0.5, ceil=0.944):
+    """Live's Glue soft clip caps the output at -0.5 dBFS. Linear up to the knee (-6 dBFS), then a
+    tanh bend into the ceiling, so normal levels pass untouched (tanh on everything added
+    distortion at every level)."""
+    a = np.abs(y)
+    bent = knee + (ceil - knee) * np.tanh((a - knee) / (ceil - knee))
+    return (np.sign(y) * np.where(a > knee, bent, a)).astype(np.float32)
 
 
 def dev_glue(d, x, song):
@@ -553,9 +613,9 @@ def dev_glue(d, x, song):
     rel = [100, 200, 400, 600, 800, 1200, 400][int(song.pv(d, "Release"))]
     y = pbrun(pb.Compressor(thr, ratio, att, rel), x) * db2a(song.pv(d, "Makeup"))
     if song.pv(d, "PeakClipIn"):
-        y = np.tanh(y).astype(np.float32)
+        y = soft_clip(y)
     w = song.pv(d, "DryWet", 1.0)
-    return w * y + (1 - w) * x, "mapped", "glue compressor settings, soft clip as tanh"
+    return w * y + (1 - w) * x, "mapped", "glue compressor settings, soft clip linear to -6 dBFS, ceiling -0.5 dBFS"
 
 
 def dev_saturator(d, x, song):
@@ -676,15 +736,30 @@ def dev_doubler(d, x, song):
 
 
 def dev_reverb(d, x, song):
+    """Freeverb stand-in. Input filter from BandLowOn/BandHighOn (band edges BandFreq / * 2^(BandWidth/2)),
+    Dry/Wet from MixDirect (Live's Reverb has no DryWet parameter), room size picked to match the decay
+    time by a measured Freeverb RT60 table, and the wet scaled to the input's power (Freeverb's own
+    wet gain is +1.6 to +5.9 dB, rising with room size)."""
     decay = song.pv(d, "DecayTime", 1500) / 1000
-    room = float(np.clip(decay / 5.0, 0.15, 0.95))
+    # Freeverb RT60 measured by Schroeder integration (damping 0.5): room 0.05 -> 0.53 s ... 0.95 -> 5.28 s
+    room = float(np.interp(decay, [0.53, 0.73, 1.01, 1.25, 1.63, 2.28, 3.72, 5.28], [0.05, 0.3, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]))
     pre = song.pv(d, "PreDelay", 0) / 1000
     width = song.pv(d, "StereoSeparation", 100) / 100
     hi = song.pv(d, "ShelfHiFreq", 8000) if song.pv(d, "ShelfHighOn") else 20000
+    bf, bw = song.pv(d, "BandFreq", 1000), song.pv(d, "BandWidth", 8)
+    pre_f = []
+    if song.pv(d, "BandLowOn"):
+        pre_f.append(pb.HighpassFilter(max(20.0, bf / 2 ** (bw / 2))))
+    if song.pv(d, "BandHighOn"):
+        pre_f.append(pb.LowpassFilter(min(20000.0, bf * 2 ** (bw / 2))))
+    xin = pbrun(pre_f, x) if pre_f else x
     wet = pbrun([pb.Delay(max(pre, 0.0), 0, 1.0), pb.Reverb(room_size=room, damping=0.5, wet_level=1.0, dry_level=0.0,
-                 width=min(width, 1.0)), pb.LowpassFilter(min(hi, 20000))], x)
-    dw = song.pv(d, "DryWet", 1.0)
-    return (1 - dw) * x + dw * wet, "stand-in", f"Freeverb room {room:.2f} from decay {decay:.2f} s, predelay {pre * 1000:.0f} ms"
+                 width=min(width, 1.0)), pb.LowpassFilter(min(hi, 20000))], xin)
+    px, pw = float((xin.astype(np.float64) ** 2).sum()), float((wet.astype(np.float64) ** 2).sum())
+    if pw > 0:
+        wet = wet * np.float32(np.sqrt(px / pw))
+    dw = song.pv(d, "MixDirect", 1.0)
+    return (1 - dw) * x + dw * wet, "stand-in",         f"Freeverb room {room:.2f} for decay {decay:.2f} s, predelay {pre * 1000:.0f} ms, input filter "         f"{'low cut ' if song.pv(d, 'BandLowOn') else ''}{'high cut' if song.pv(d, 'BandHighOn') else ''}, wet power = input, wet {dw:.2f}"
 
 
 def plugin_params(d):
@@ -737,7 +812,67 @@ def plugin_name(d):
     return "?"
 
 
-def run_chain(tname, devs, x, song, frozen=False, master=False):
+PROBE: list[dict] | None = None    # set to a list to measure every device (--probe)
+PBLK = 4800                         # 100 ms blocks for the tail measure
+
+
+def _lufs(x):
+    try:
+        L = analysis.lufs(x, SR)
+    except Exception:
+        return -120.0
+    return float(L) if np.isfinite(L) else -120.0
+
+
+def _blocks_pow(x):
+    p = (x.astype(np.float64) ** 2).mean(axis=0)
+    p = np.pad(p, (0, (-len(p)) % PBLK)).reshape(-1, PBLK).sum(axis=1)
+    return p
+
+
+def sine_thd(fn, d, song, level_db, f=220.0):
+    """THD+N in dB of a 220 Hz sine at level_db RMS sent through the device (first second of its
+    automation): residual after a least-squares fit of the fundamental, relative to that fit."""
+    s2 = Song(song.live, song.envs, song.bpm, SR)
+    t = np.arange(SR) / SR
+    amp = float(db2a(level_db)) * np.sqrt(2)
+    x = np.stack([amp * np.sin(2 * np.pi * f * t)] * 2).astype(np.float32)
+    y = np.asarray(fn(d, x, s2)[0], np.float64)[0, int(0.4 * SR):int(0.9 * SR)]
+    tt = t[int(0.4 * SR):int(0.9 * SR)]
+    A = np.stack([np.sin(2 * np.pi * f * tt), np.cos(2 * np.pi * f * tt), np.ones_like(tt)], 1)
+    c, *_ = np.linalg.lstsq(A, y, rcond=None)
+    fit = A[:, :2] @ c[:2]
+    res = y - A @ c
+    return float(a2db(np.sqrt((res ** 2).mean()) / max(np.sqrt((fit ** 2).mean()), 1e-12)))
+
+
+def probe(tname, label, d, fn, x, y, song):
+    px, py = _blocks_pow(x), _blocks_pow(y)
+    act = px > px.max() * 1e-6 if px.max() > 0 else px > 1
+    ex = px[act].sum()
+    rms_x = 10 * np.log10(max(px[act].sum() / max(act.sum() * PBLK, 1), 1e-24))
+    rms_y = 10 * np.log10(max(py[act].sum() / max(act.sum() * PBLK, 1), 1e-24))
+    pkx, pky = float(a2db(np.abs(x).max())), float(a2db(np.abs(y).max()))
+    tail = 10 * np.log10(max(py[~act].sum(), 1e-24) / max(ex, 1e-24))
+    try:
+        thd = sine_thd(fn, d, song, rms_x) if fn is not None else float("nan")
+    except Exception:
+        thd = float("nan")
+    PROBE.append(dict(track=tname, dev=label, dlufs=_lufs(y) - _lufs(x), drms=rms_y - rms_x, dpk=pky - pkx,
+                      pk=pky, crest=pky - rms_y, tail=tail, thd=thd))
+
+
+def sidechain_key(d, keys):
+    """Post-FX audio of the track a device's sidechain is routed to ("AudioIn/Track.37/PostFxOut")."""
+    t = d.find("SideChain//RoutedInput/Routable/Target")
+    if t is None or keys is None:
+        return None
+    parts = t.get("Value").split("/")
+    tid = next((p.split(".")[1] for p in parts if p.startswith("Track.")), None)
+    return keys.get(tid)
+
+
+def run_chain(tname, devs, x, song, frozen=False, master=False, keys=None):
     if devs is None:
         return x
     for d in devs:
@@ -766,6 +901,8 @@ def run_chain(tname, devs, x, song, frozen=False, master=False):
         try:
             if d.tag == "PluginDevice":
                 y, st, why = dev_plugin(d, x, song, plugin_name(d))
+            elif d.tag == "Compressor2":
+                y, st, why = dev_compressor2(d, x, song, sidechain_key(d, keys))
             elif d.tag in DEVICES:
                 y, st, why = DEVICES[d.tag](d, x, song)
             else:
@@ -779,6 +916,12 @@ def run_chain(tname, devs, x, song, frozen=False, master=False):
             y = x + on_cur[None] * (y - x)
             why += "; on/off automation followed"
         DEVLOG.append((tname, label, st, why))
+        if PROBE is not None:
+            pn = plugin_name(d) if d.tag == "PluginDevice" else None
+            fn = (lambda dd, xx, ss, pn=pn: dev_plugin(dd, xx, ss, pn)) if pn else DEVICES[d.tag]
+            if d.tag == "Compressor2":
+                fn = (lambda dd, xx, ss: dev_compressor2(dd, xx, ss, None))
+            probe(tname, label, d, fn, x, y, song)
         x = y
     return x
 
@@ -830,6 +973,7 @@ def render(als, samples, raw=False):
     nbars = int(np.ceil(end_beats / 4))
     per_track = {}
     clip_bars = {}
+    keys = {}                     # track Id -> post-FX audio, for sidechains
 
     def out(tr, x):
         mixer = tr.find("DeviceChain/Mixer")
@@ -862,7 +1006,8 @@ def render(als, samples, raw=False):
             continue
         x, active, used = render_clips(song, clips, samples, nm)
         if not raw:
-            x = run_chain(nm, tr.find("DeviceChain/DeviceChain/Devices"), x, song, frozen=frozen)
+            x = run_chain(nm, tr.find("DeviceChain/DeviceChain/Devices"), x, song, frozen=frozen, keys=keys)
+        keys[tr.get("Id")] = x
         y = out(tr, x)
         per_track[nm] = bar_rms(y)
         clip_bars[nm] = active[:nbars] & (mixer_gain(song, tr.find("DeviceChain/Mixer"))[0].reshape(-1)[::bar][:nbars] > 0)
@@ -873,7 +1018,7 @@ def render(als, samples, raw=False):
         nm = name_of(tr)
         x = groups[tr.get("Id")]
         if not raw:
-            x = run_chain(nm, tr.find("DeviceChain/DeviceChain/Devices"), x, song)
+            x = run_chain(nm, tr.find("DeviceChain/DeviceChain/Devices"), x, song, keys=keys)
         out(tr, x)
     if not raw:
         for tr, x in zip(returns, ret_bus):
@@ -968,10 +1113,32 @@ def main(argv):
     ap.add_argument("out")
     ap.add_argument("--samples", nargs="*", default=[], help="extra folders or zip files to look for missing samples")
     ap.add_argument("--lufs", type=float, default=-7.0)
+    ap.add_argument("--probe", action="store_true", help="measure every device of the full render, write devices_probe.txt")
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     samples = Samples(Path(a.als).parent, a.samples)
+    if a.probe:
+        global PROBE
+        PROBE = []
+        full, info = render(a.als, samples, raw=False)
+        rows = ["track            device                              dLUFS  dRMS  dPeak  peak  crest   tail  THD+N  flags"]
+        for r in PROBE:
+            fl = []
+            if r["dlufs"] > 6 or r["drms"] > 6:
+                fl.append("LOUD")
+            if r["tail"] > -30:
+                fl.append("TAIL")
+            if r["thd"] > -20:
+                fl.append("DIST")
+            if r["pk"] > 0:
+                fl.append("OVER0")
+            rows.append(f"{r['track'][:16]:16s} {r['dev'][:34]:34s} {r['dlufs']:6.1f} {r['drms']:5.1f} {r['dpk']:6.1f} {r['pk']:5.1f} "
+                        f"{r['crest']:5.1f} {r['tail']:6.1f} {r['thd']:6.1f}  {' '.join(fl)}")
+        rows.append(f"sum before master: {analysis.lufs(full, SR):.2f} LUFS, peak {float(a2db(np.abs(full).max())):.2f} dBFS")
+        (out / "devices_probe.txt").write_text("\n".join(rows), encoding="utf-8")
+        print("\n".join(rows))
+        return 0
 
     full, info = render(a.als, samples, raw=False)
     plain = analysis.lufs(full, SR)
