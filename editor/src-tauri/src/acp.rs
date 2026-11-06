@@ -424,8 +424,8 @@ pub struct Info {
 }
 
 pub enum Cmd {
-    NewSession { cwd: PathBuf, mcp: Vec<Value>, reply: oneshot::Sender<Result<String, String>> },
-    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, reply: oneshot::Sender<Result<(), String>> },
+    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<String, String>> },
+    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<(), String>> },
     /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
     Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
     Cancel { session: String },
@@ -440,6 +440,14 @@ pub struct Conn {
     pub launch: Launch,
     stderr: Arc<Mutex<VecDeque<String>>>,
     _job: Job,
+}
+
+/// A session request with the agent-specific `_meta`, when there is one.
+fn with_meta(mut req: Value, meta: Value) -> Value {
+    if !meta.is_null() {
+        req["_meta"] = meta;
+    }
+    req
 }
 
 /// The vendor's own words for a failed request: the error message, plus its data when that adds
@@ -550,15 +558,15 @@ impl Conn {
         self.stderr.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n")
     }
 
-    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>) -> Result<String, String> {
+    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<String, String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, reply });
+        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
-    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>) -> Result<(), String> {
+    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<(), String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, reply });
+        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
@@ -659,9 +667,9 @@ async fn run(
             let _ = ready2.send(Ok(info));
             while let Some(c) = rx.recv().await {
                 match c {
-                    Cmd::NewSession { cwd, mcp, reply } => {
+                    Cmd::NewSession { cwd, mcp, meta, reply } => {
                         let req: Result<NewSessionRequest, _> =
-                            serde_json::from_value(json!({ "cwd": cwd, "mcpServers": mcp }));
+                            serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
                         let cx2 = cx.clone();
                         cx.spawn(async move {
                             let r = match req {
@@ -677,9 +685,9 @@ async fn run(
                             Ok(())
                         })?;
                     }
-                    Cmd::LoadSession { id, cwd, mcp, reply } => {
+                    Cmd::LoadSession { id, cwd, mcp, meta, reply } => {
                         let req: Result<LoadSessionRequest, _> =
-                            serde_json::from_value(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }));
+                            serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
                         muted_main.lock().unwrap().insert(id.clone());
                         let (cx2, muted) = (cx.clone(), muted_main.clone());
                         cx.spawn(async move {
@@ -878,7 +886,7 @@ mod tests {
             let c = Conn::start(l, &std::env::temp_dir(), sink).unwrap();
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             let stop = rt.block_on(async {
-                let s = c.new_session(&std::env::temp_dir(), vec![]).await.expect("session");
+                let s = c.new_session(&std::env::temp_dir(), vec![], Value::Null).await.expect("session");
                 c.prompt(&s, vec!["Reply with the one word: ok".into()]).await.unwrap()
             });
             assert_eq!(stop.as_deref(), Ok("end_turn"), "{k:?}");

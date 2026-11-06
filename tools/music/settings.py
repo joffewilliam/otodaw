@@ -12,11 +12,12 @@ editor's settings screen writes the same file (docs/editor.md, part 12).
     plugin_folders = ["C:/Program Files/Common Files/VST3"]   # VST3 folders; Surge XT and sfizz are found here
     song_folders   = ["D:/Songs"]           # song folders; a song name is looked up in each, new songs go in the first
     reports        = "D:/Songs/reports"     # renders, logs and measure reports
+    mcp_port       = 7391                   # the editor's MCP server port on 127.0.0.1 (only the editor reads it)
 
 Every key is optional. Missing keys fall back to: tools = PAPERWING_MUSIC_TOOLS or
 %LOCALAPPDATA%/music-editor/tools; sample_folders and plugin_folders empty (plus the plugins
 inside <tools>); song_folders = tools/music/songs beside this file; reports = reports/daw in the
-code folder. Relative paths are relative to the settings file.
+code folder; mcp_port = 7391. Relative paths are relative to the settings file.
 """
 from __future__ import annotations
 
@@ -28,7 +29,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent              # <code>/tools/music
 CODE = HERE.parent.parent                           # the code folder (the repository)
-KEYS = ("tools", "sample_folders", "plugin_folders", "song_folders", "reports")
+KEYS = ("tools", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port")
+MCP_PORT = 7391
 
 
 class SettingsError(ValueError):
@@ -60,7 +62,8 @@ class Settings:
     plugin_folders: list = field(default_factory=list)
     song_folders: list = field(default_factory=list)
     reports: Path = None
-    file: Path | None = None              # where they were read from (None: defaults only)
+    mcp_port: int = MCP_PORT
+    file: Path | None = None             # where they were read from (None: defaults only)
 
     def dumps(self) -> str:
         def q(p):
@@ -78,6 +81,7 @@ class Settings:
             lines.append(f"reports = {q(self.reports)}")
         else:
             lines.append(f"# reports = {q(CODE / 'reports' / 'daw')}")
+        lines.append(f"mcp_port = {self.mcp_port}" if self.mcp_port != MCP_PORT else f"# mcp_port = {MCP_PORT}")
         return "\n".join(lines) + "\n"
 
 
@@ -115,7 +119,12 @@ def load(path: Path | None = None) -> Settings:
             out.append(p if p.is_absolute() else (base / p).resolve())
         return out
 
+    port = d.get("mcp_port", MCP_PORT)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise SettingsError(f"{path}: mcp_port must be a port number from 1 to 65535")
+
     return Settings(tools=one("tools") if "tools" in d else _default_tools(),
+                    mcp_port=port,
                     sample_folders=many("sample_folders"),
                     plugin_folders=many("plugin_folders"),
                     song_folders=many("song_folders") or [HERE / "songs"],

@@ -257,43 +257,90 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 
 Changed 2026-11-06: the app starts the agent itself through ACP and shows it as the chat
 (`docs/app_shell.md`). The MCP server below stays: the app registers it in each ACP session, so
-the agent gets the music tools without setup. The `claude mcp add` and Codex steps are only for
-running an agent outside the app.
+the agent gets the music tools without setup. Built 2026-11-06 as below.
 
 The agent can work two ways. Both show the same in the editor.
 
 - **Shell:** the agent runs `daw.py` as today. The editor watches the song file and
   `commands.log` and shows each change.
-- **MCP:** the editor runs an MCP server on `http://127.0.0.1:7391/mcp` (Streamable HTTP; port
-  in settings). The tools run the same commands, without a shell.
+- **MCP:** the editor runs an MCP server on `http://127.0.0.1:7391/mcp`. The tools run the same
+  commands, without a shell.
 
-To connect Claude Code:
+### The server
 
-```
-claude mcp add --transport http music-editor http://127.0.0.1:7391/mcp
-```
+- Streamable HTTP, built on the official Rust SDK (`rmcp`), in `editor/core/src/mcp/`. The app
+  starts it when the window opens.
+- Listens only on 127.0.0.1. Requests with a browser `Origin` header are refused.
+- The port is `mcp_port` in `settings.toml` (default 7391). If the port is taken, the server
+  takes a free one. Agents started by the app get the real URL, so they still connect.
+- Every request needs `Authorization: Bearer <token>`. The app makes a new token each run and
+  keeps it only in memory. A missing or wrong token gets `401`.
+- `run`, `changes` and `picks` run `daw.py --who agent:<name>`. The name comes from the
+  `X-Agent-Name` header when the session sets one. Otherwise it is `claude` for Claude Code,
+  `codex` for Codex, or the client's own name. `commands.log` shows `agent:claude`.
 
-To connect Codex, add this to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.music_editor]
-url = "http://127.0.0.1:7391/mcp"
-```
-
-For a client that only starts stdio servers, the editor ships a small bridge program that
-forwards stdio to the same server. The server listens only on 127.0.0.1 and asks for a token
-that the editor shows in its settings.
+### Tools
 
 | Tool | What it does |
 |---|---|
-| `open_song` | Opens a song in the editor, or lists the songs |
-| `run` | Runs a batch of commands, the same text as `daw.py <song> -`, and returns the output |
-| `changes`, `notes`, `picks` | The same as the commands of those names (parts 4, 5 and 6) |
-| `wait` | Waits up to a set time for a new note, pick or hand edit, then returns it |
+| `open_song` | Opens a song in the editor by name. Without a name, lists the songs. |
+| `run` | Runs commands on the open song, one per line: the same text as `daw.py <song> -`. Returns the output. A failing line comes back as a tool error. |
+| `changes` | What the user or another agent changed since the agent's last `changes` (part 4). |
+| `picks` | The user's picks since the last `picks`, and the offers still open (part 6). |
+| `status` | The open song, the play position in bars, the loop, and whether the render worker is busy. |
+| `guide` | The full command guide, `docs/daw_commands.md`. |
 
-An app can't wake an agent between turns. The agent gets your notes and picks in one of two ways:
-you tell it to check, or it calls `wait` in a loop while it works for you. The top bar shows
-which agents are connected and which one is waiting.
+There is no `notes` or `wait` tool: the chat replaces notes. When you write in the chat while the
+agent works, the chat puts your message in the inbox. The next `run` adds it after its output as
+`The user wrote while you worked: …` and empties the inbox. Messages still waiting when the turn
+ends go into the next prompt.
+
+The server's `instructions` tell the agent to read `guide` first, to use `run` instead of a shell,
+and give the one-line rules from the guide: start each turn with `changes` and `picks`, treat hand
+edits as direction, one section per batch, offer when it is a matter of taste, end with `done`.
+Claude Code and Codex both read the instructions and the tools; the guide is a tool because both
+call tools without setup.
+
+Codex asks for approval before each MCP tool call. Inside the app, the chat answers those
+requests. In `codex exec` with `approval_policy = "never"`, set
+`default_tools_approval_mode = "approve"` on the server, or the calls fail.
+
+### For the chat side
+
+The app manages the `McpServer` (`app.state::<editor_core::mcp::McpServer>()`):
+
+| Call | Returns |
+|---|---|
+| `url()` | `http://127.0.0.1:<port>/mcp` |
+| `token()` | This run's token, 64 hex characters |
+| `headers()` | `[("Authorization", "Bearer <token>")]`, for the session's `mcpServers` headers |
+| `inbox()` | The `Inbox`: `push(text)` for each message sent during a turn, `drain()` at turn end |
+
+### Outside the app
+
+The token changes each run and nothing shows it yet, so an agent outside the app can't connect to
+the app's server. For a check by hand, `cargo run -p music-editor-core --example mcp_serve --
+<settings.toml> <port> <song>` runs the server with the real engine and no window, and prints the
+URL and the token. Then:
+
+```
+claude -p --mcp-config <file> ...
+```
+
+with this in the file:
+
+```json
+{"mcpServers": {"music-editor": {"type": "http", "url": "http://127.0.0.1:<port>/mcp",
+  "headers": {"Authorization": "Bearer <token>"}}}}
+```
+
+For Codex, in `~/.codex/config.toml` or as `-c` overrides:
+
+```toml
+[mcp_servers.music_editor]
+url = "http://127.0.0.1:<port>/mcp"
+bearer_token_env_var = "MUSIC_MCP_TOKEN"
+```
 
 ## 9. Render worker
 

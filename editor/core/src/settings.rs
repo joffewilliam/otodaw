@@ -10,7 +10,11 @@ pub struct Settings {
     pub reports: PathBuf,
     /// The code folder: the repository with tools/music/daw/worker.py.
     pub code: PathBuf,
+    /// Port of the editor's MCP server on 127.0.0.1 (`mcp_port`, default 7391).
+    pub mcp_port: u16,
 }
+
+pub const MCP_PORT: u16 = 7391;
 
 pub fn settings_file() -> PathBuf {
     if let Ok(p) = std::env::var("MUSIC_SETTINGS") {
@@ -90,7 +94,14 @@ impl Settings {
             song_folders.push(code.join("tools").join("music").join("songs"));
         }
         let reports = d.get("reports").and_then(|v| path_of(v, &base)).unwrap_or_else(|| code.join("reports").join("daw"));
-        Ok(Settings { tools, song_folders, reports, code: code.to_path_buf() })
+        let mcp_port = match d.get("mcp_port") {
+            None => MCP_PORT,
+            Some(v) => match v.as_integer() {
+                Some(n @ 1..=65535) => n as u16,
+                _ => return Err(format!("{}: mcp_port must be a port number from 1 to 65535", file.display())),
+            },
+        };
+        Ok(Settings { tools, song_folders, reports, code: code.to_path_buf(), mcp_port })
     }
 
     /// The Python of the tools folder's venv (setup.py makes it).

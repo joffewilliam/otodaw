@@ -254,10 +254,13 @@ impl Chat {
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
-            let launch = match acp::find(kind, &agents) {
+            let mut launch = match acp::find(kind, &agents) {
                 Ok(l) => l,
                 Err(m) => return me.set_status("missing", m.line(kind)),
             };
+            if let (Kind::Codex, Some(c)) = (kind, acp_mcp::codex_config()) {
+                launch.env.push(("CODEX_CONFIG".into(), c));
+            }
             let sink_me = Chat(me.0.clone());
             let sink: acp::Sink = Arc::new(move |e| sink_me.on_event(gen, e));
             match Conn::start(launch, &cwd, sink) {
@@ -370,17 +373,19 @@ impl Chat {
             (s.code.clone(), saved, live, song, path)
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        let mcp = acp_mcp::session_servers(conn.info.mcp_http);
+        let kind = conn.launch.kind;
+        let mcp = acp_mcp::session_servers(kind, conn.info.mcp_http);
+        let meta = acp_mcp::session_meta(kind).unwrap_or(Value::Null);
         let (session, first) = rt.block_on(async {
             if let (Some(s), true) = (&saved, live) {
                 return Ok::<_, String>((s.clone(), false));
             }
             if let (Some(s), true) = (&saved, conn.info.load_session) {
-                if conn.load_session(s, &cwd, mcp.clone()).await.is_ok() {
+                if conn.load_session(s, &cwd, mcp.clone(), meta.clone()).await.is_ok() {
                     return Ok((s.clone(), false));
                 }
             }
-            Ok((conn.new_session(&cwd, mcp.clone()).await?, true))
+            Ok((conn.new_session(&cwd, mcp.clone(), meta.clone()).await?, true))
         })?;
         {
             let mut i = self.0.lock().unwrap();

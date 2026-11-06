@@ -317,14 +317,20 @@ function makeStripe(): CanvasPattern | null {
 }
 
 const WHO_COLORS = ["#e58a3a", "#4fb6c4", "#c46fd1", "#9bc25a"];
+/// The log's who column: `user`, `agent:<name>` from the MCP server, or a plain agent name.
+const agentOf = (who: string) => who.replace(/^agent:/, "");
 function whoColor(who: string): string {
   if (who === "user") return "#aeb4bd";
-  if (!who) return "#8b929c";
+  const a = agentOf(who);
+  if (!a) return "#8b929c";
+  if (a === "claude") return WHO_COLORS[0];
+  if (a === "codex") return WHO_COLORS[1];
   let h = 0;
-  for (const ch of who) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return who === "claude" ? WHO_COLORS[0] : WHO_COLORS[h % WHO_COLORS.length];
+  for (const ch of a) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return WHO_COLORS[h % WHO_COLORS.length];
 }
-const whoName = (who: string) => (who === "user" ? "You" : who);
+const AGENT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const whoName = (who: string) => (who === "user" ? "You" : AGENT_NAMES[agentOf(who)] ?? agentOf(who));
 
 // ------------------------------------------------------------------ change log
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
