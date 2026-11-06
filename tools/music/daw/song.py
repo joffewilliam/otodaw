@@ -338,17 +338,43 @@ class Song:
         self.set_track(track, fx=list(chain))
 
     def add_fx(self, track: str, spec: str, at: int | None = None):
+        """Insert an effect (at = 1-based place, default the end). Automation that points at a later
+        effect by number moves with it."""
         ch = list(self.track(track).fx)
-        ch.insert(len(ch) if at is None else at - 1, spec)
-        self.set_fx(track, ch)
+        pos = len(ch) if at is None else max(0, min(len(ch), at - 1))
+        ch.insert(pos, spec)
+        old = copy.deepcopy(self.automation)
+        for a in self.automation:
+            if a.track == track and isinstance(a.fx, int) and not isinstance(a.fx, bool) and a.fx - 1 >= pos:
+                a.fx += 1
+        try:
+            self.set_fx(track, ch)
+        except SongError:
+            self.automation = old
+            raise
 
     def remove_fx(self, track: str, which: int | str):
+        """Remove an effect and its automation. Automation that points at a later effect by number
+        moves with it."""
         ch = list(self.track(track).fx)
         i = _fx_index(ch, which, f"track {track}")
+        old = copy.deepcopy(self.automation)
+        keep = []
+        for a in self.automation:
+            if a.track == track and a.fx is not None:
+                j = _fx_index(ch, a.fx, "")
+                if j == i:
+                    continue
+                if isinstance(a.fx, int) and not isinstance(a.fx, bool) and j > i:
+                    a.fx -= 1
+            keep.append(a)
+        self.automation = keep
         del ch[i]
-        self.automation = [a for a in self.automation if not (a.track == track and a.fx is not None
-                                                                  and _fx_index(self.track(track).fx, a.fx, "") == i)]
-        self.set_fx(track, ch)
+        try:
+            self.set_fx(track, ch)
+        except SongError:
+            self.automation = old
+            raise
 
     # ------------------------------------------------ edits: clips
     def add_clip(self, track: str, bars, sample: str, **kw) -> int:

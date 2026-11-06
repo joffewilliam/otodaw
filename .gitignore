@@ -35,3 +35,6 @@ tools/music/songs/fingerprints.json
 
 # Downloaded reference projects (third-party, local study only)
 reference_projects/
+
+# Song undo history (daw.py keeps the last 50 versions beside each song)
+tools/music/songs/.history/
