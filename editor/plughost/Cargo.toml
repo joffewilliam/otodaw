@@ -1,0 +1,44 @@
+[package]
+name = "music-plughost"
+version = "0.1.0"
+edition = "2021"
+description = "Out-of-process VST3 and CLAP plugin host: the host process, the client the app links, and the plugin scanner"
+publish = false
+
+[lib]
+name = "plughost"
+path = "src/lib.rs"
+
+[[bin]]
+name = "music-plughost"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+vst3 = "0.3"
+clack-host = "0.2"
+clack-extensions = { version = "0.2", features = ["clack-host", "audio-ports", "gui", "latency", "note-ports", "params", "state", "tail"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_Memory",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_ErrorReporting",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
+  "Win32_Media",
+] }
+
+[dev-dependencies]
+png = "0.17"

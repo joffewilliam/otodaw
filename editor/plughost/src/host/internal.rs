@@ -1,0 +1,246 @@
+//! Plugins built into the host, for tests that must not depend on installed plugins.
+//!
+//! - `internal:sine`: a polyphonic sine instrument. Parameter 0 is gain (amplitude = value), 1 is
+//!   pitch (normalized 0.5 = no shift, range -12..+12 semitones), 2 is a read-only meter the
+//!   plugin sets itself every block (tests plugin-side parameter changes).
+//! - `internal:delay`: a stereo effect that delays its input by 64 samples and reports 64
+//!   samples of latency.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use plughost::protocol::*;
+use plughost::shm::{ev, Shm, ShmEvent, Transport};
+
+use super::{Backend, HResult, Processor, Setup, Shared};
+
+pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
+    match path.strip_prefix("internal:") {
+        Some("sine") => Ok(Box::new(Internal::new(false, shared))),
+        Some("delay") => Ok(Box::new(Internal::new(true, shared))),
+        _ => Err(format!("no internal plugin {path}")),
+    }
+}
+
+pub const DELAY: usize = 64;
+
+struct Values {
+    gain: AtomicU64,
+    pitch: AtomicU64,
+    meter: AtomicU64,
+}
+
+impl Values {
+    fn get(a: &AtomicU64) -> f64 {
+        f64::from_bits(a.load(Ordering::Relaxed))
+    }
+    fn set(a: &AtomicU64, v: f64) {
+        a.store(v.to_bits(), Ordering::Relaxed)
+    }
+}
+
+struct Internal {
+    delay: bool,
+    values: Arc<Values>,
+    shared: Arc<Shared>,
+}
+
+impl Internal {
+    fn new(delay: bool, shared: Arc<Shared>) -> Internal {
+        let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0) });
+        Internal { delay, values, shared }
+    }
+
+    fn slot(&self, id: u32) -> HResult<&AtomicU64> {
+        match id {
+            0 => Ok(&self.values.gain),
+            1 => Ok(&self.values.pitch),
+            2 => Ok(&self.values.meter),
+            _ => Err(format!("no parameter {id}")),
+        }
+    }
+}
+
+fn text(id: u32, v: f64) -> String {
+    match id {
+        1 => format!("{:+.1} st", v * 24.0 - 12.0),
+        _ => format!("{:.0}%", v * 100.0),
+    }
+}
+
+impl Backend for Internal {
+    fn info(&self) -> PluginInfo {
+        let stereo = |name: &str| BusInfo { name: name.into(), channels: 2, main: true };
+        PluginInfo {
+            name: if self.delay { "Test Delay".into() } else { "Test Sine".into() },
+            vendor: "music-plughost".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            kind: if self.delay { Kind::Effect } else { Kind::Instrument },
+            class_id: if self.delay { "internal.delay".into() } else { "internal.sine".into() },
+            inputs: if self.delay { vec![stereo("Input")] } else { vec![] },
+            outputs: vec![stereo("Output")],
+            has_editor: false,
+        }
+    }
+
+    fn params(&mut self) -> Vec<ParamInfo> {
+        let p = |id: u32, name: &str, default: f64, read_only: bool| ParamInfo {
+            id,
+            name: name.into(),
+            short_name: name.into(),
+            unit: if id == 1 { "st".into() } else { "%".into() },
+            group: String::new(),
+            min: if id == 1 { -12.0 } else { 0.0 },
+            max: if id == 1 { 12.0 } else { 1.0 },
+            default,
+            steps: 0,
+            automatable: !read_only,
+            read_only,
+            hidden: false,
+            bypass: false,
+        };
+        vec![p(0, "Gain", 0.5, false), p(1, "Pitch", 0.5, false), p(2, "Meter", 0.0, true)]
+    }
+
+    fn get_param(&mut self, id: u32) -> HResult<(f64, String)> {
+        let v = Values::get(self.slot(id)?);
+        Ok((v, text(id, v)))
+    }
+
+    fn set_param(&mut self, id: u32, value: f64) -> HResult<()> {
+        if id == 2 {
+            return Err("parameter 2 is read-only".into());
+        }
+        Values::set(self.slot(id)?, value);
+        Ok(())
+    }
+
+    fn param_text(&mut self, id: u32, value: f64) -> HResult<String> {
+        self.slot(id)?;
+        Ok(text(id, value))
+    }
+
+    fn get_state(&mut self) -> HResult<Vec<u8>> {
+        let mut s = b"SINE".to_vec();
+        s.extend_from_slice(&Values::get(&self.values.gain).to_le_bytes());
+        s.extend_from_slice(&Values::get(&self.values.pitch).to_le_bytes());
+        Ok(s)
+    }
+
+    fn set_state(&mut self, state: &[u8]) -> HResult<()> {
+        if state.len() != 20 || &state[..4] != b"SINE" {
+            return Err("not a Test Sine state".into());
+        }
+        Values::set(&self.values.gain, f64::from_le_bytes(state[4..12].try_into().unwrap()));
+        Values::set(&self.values.pitch, f64::from_le_bytes(state[12..20].try_into().unwrap()));
+        Ok(())
+    }
+
+    fn activate(&mut self, setup: &Setup) -> HResult<Box<dyn Processor>> {
+        Ok(Box::new(InternalProc {
+            delay: self.delay,
+            values: self.values.clone(),
+            shared: self.shared.clone(),
+            sr: setup.sample_rate,
+            voices: [Voice::default(); 16],
+            line: vec![[0.0; 2]; DELAY],
+            pos: 0,
+        }))
+    }
+
+    fn deactivate(&mut self) {}
+
+    fn latency(&mut self) -> (u32, u32) {
+        if self.delay {
+            (DELAY as u32, DELAY as u32)
+        } else {
+            (0, 0)
+        }
+    }
+
+    fn open_editor(&mut self, _parent: isize) -> HResult<(u32, u32)> {
+        Err("this plugin has no editor".into())
+    }
+
+    fn close_editor(&mut self) {}
+}
+
+#[derive(Clone, Copy, Default)]
+struct Voice {
+    key: i16,
+    on: bool,
+    phase: f64,
+    vel: f64,
+}
+
+struct InternalProc {
+    delay: bool,
+    values: Arc<Values>,
+    shared: Arc<Shared>,
+    sr: f64,
+    voices: [Voice; 16],
+    line: Vec<[f32; 2]>,
+    pos: usize,
+}
+
+impl Processor for InternalProc {
+    fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], _t: &Transport) -> bool {
+        let out_l = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(0), frames) };
+        let out_r = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(1), frames) };
+        if self.delay {
+            let in_l = unsafe { std::slice::from_raw_parts(shm.input_ptr(0), frames) };
+            let in_r = unsafe { std::slice::from_raw_parts(shm.input_ptr(1), frames) };
+            for i in 0..frames {
+                let [dl, dr] = self.line[self.pos];
+                self.line[self.pos] = [in_l[i], in_r[i]];
+                self.pos = (self.pos + 1) % DELAY;
+                out_l[i] = dl;
+                out_r[i] = dr;
+            }
+            return true;
+        }
+        let mut next = 0usize;
+        let mut peak = 0f32;
+        for i in 0..frames {
+            while next < events.len() && events[next].offset as usize <= i {
+                let e = events[next];
+                next += 1;
+                match e.kind {
+                    ev::NOTE_ON => {
+                        if let Some(v) = self.voices.iter_mut().find(|v| !v.on) {
+                            *v = Voice { key: e.key, on: true, phase: 0.0, vel: e.value };
+                        }
+                    }
+                    ev::NOTE_OFF => {
+                        for v in self.voices.iter_mut().filter(|v| v.on && v.key == e.key) {
+                            v.on = false;
+                        }
+                    }
+                    ev::PARAM => match e.id {
+                        0 => Values::set(&self.values.gain, e.value),
+                        1 => Values::set(&self.values.pitch, e.value),
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+            let gain = Values::get(&self.values.gain);
+            let shift = Values::get(&self.values.pitch) * 24.0 - 12.0;
+            let mut s = 0f64;
+            for v in self.voices.iter_mut().filter(|v| v.on) {
+                let f = 440.0 * 2f64.powf((v.key as f64 - 69.0 + shift) / 12.0);
+                s += (v.phase * std::f64::consts::TAU).sin() * v.vel * gain;
+                v.phase = (v.phase + f / self.sr).fract();
+            }
+            out_l[i] = s as f32;
+            out_r[i] = s as f32;
+            peak = peak.max((s as f32).abs());
+        }
+        let m = peak.min(1.0) as f64;
+        if (m - Values::get(&self.values.meter)).abs() > 1e-6 {
+            Values::set(&self.values.meter, m);
+            self.shared.report_rt(shm, 2, 0, m);
+        }
+        true
+    }
+}
