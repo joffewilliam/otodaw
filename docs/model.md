@@ -21,6 +21,7 @@ Python worker; switching them to this crate is wave 2.
 | `py` | Python's text rules where output depends on them: number formats, rounding, `repr`, `str.split`. |
 | `seams` | The traits the audio side implements (below). |
 | `pybridge` | The seams backed by the Python tools, for `daw-rs` until the engine implements them. |
+| `cli` | The command line as a function: `run(argv, default_engine, make_backends)`. `daw-rs` and `daw-rs-rust` are two binaries that call it with different seams. |
 
 The `Session` keeps these rules from `commands.py`:
 
@@ -56,18 +57,28 @@ LUFS and `measure` skips the genre checks.
 `daw-rs` runs like `daw.py`, so the same scripts run on both:
 
 ```
-daw-rs [--who <name>] <song> <command ...>     one command
-daw-rs [--who <name>] <song> -                 commands from stdin, one per line
+daw-rs [--who <name>] [--engine python|rust] <song> <command ...>     one command
+daw-rs [--who <name>] [--engine python|rust] <song> -                 commands from stdin, one per line
 daw-rs help [<command>]
 ```
 
 Build it with `cargo build --release -p music-model` in `editor/`. It reads the same settings
 file (`MUSIC_SETTINGS`, else `%APPDATA%\music-editor\settings.toml`).
 
+`--engine` picks who renders and measures. `python` is the default: the Python tools behind the
+bridge. `rust` runs `daw-rs-rust` (build it with `cargo build --release -p music-songrender`),
+which `daw-rs` finds next to itself, or at the path in `DAW_RS_RUST`. It gets the same arguments
+and the same stdin. `daw-rs-rust` takes the same commands and options and defaults to `rust`;
+`daw-rs-rust --engine python` is `daw-rs`. With `rust`, `render`, `measure`, `show ... sound`
+and `show sections` run in `editor/songrender`. Building samples, analysing them and the sample
+library still go through the Python bridge (see `docs/songrender.md`). The model crate does not
+depend on `songrender`; the second binary exists so it doesn't have to.
+
 ## The seams
 
 The model never touches audio. Commands that need audio or the library call one of three traits
-in `src/seams.rs`. The engine and the library implement them in wave 2.
+in `src/seams.rs`. `editor/songrender` implements `Renderer` (`songrender::seam::RustRenderer`).
+The sample editor and the library implement the other two in wave 2.
 
 | Trait | Methods | Used by |
 |---|---|---|
@@ -79,14 +90,15 @@ A seam error is `User` (shown with the command's usage, like a bad edit or a sli
 or `Internal` (shown as an internal error; the song is unchanged). `NoAudio` implements all three
 and fails every audio call, for tools that only edit the song.
 
-Until the engine implements them, `daw-rs` backs all three with one Python process,
+`daw-rs` backs all three with one Python process (`daw-rs-rust` only the sample builder and the
+library),
 `tools/music/daw/rs_bridge.py`, which runs the same Python code `commands.py` calls and shares one
 memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the music venv, else
 `python`.
 
 ## Tests
 
-`cargo test -p music-model` runs 40 tests:
+`cargo test -p music-model` runs 42 tests:
 
 - `tests/commands.rs` (28): the command tests of `test_commands.py` and the song tests of
   `test_daw.py`. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
@@ -95,8 +107,9 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
   track, Surge builds) stays with the Python tests and the parity check.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
-- Unit tests (11): Python number formats, path rules, keys and notes, effect specs, edit names,
-  song checks and round trips, close-match hints, project layouts and cache folder names.
+- Unit tests (13): Python number formats, path rules, keys and notes, effect specs, edit names,
+  song checks and round trips, close-match hints, project layouts and cache folder names, and the
+  `--who` / `--engine` options.
 
 ## Parity check
 
@@ -144,6 +157,11 @@ Run on 2026-11-06, after the project folders and songs without genre, BPM or key
 | `05_render`: render, stems, measure, show sound, show sections, resample | 30 | 31 | Match |
 | `06_projects`: project folders, `samples/...` paths, a moved project, lookup by name, songs with no genre, BPM or key, a hand edit that removes the BPM | 76, 7 set-up actions and 3 one-command runs | 40 | Match |
 | `riddim_01` replay: the command column of `reports/daw/riddim_01/commands.log` on a new song | 537 (553 less 16 render and measure lines) | 502 | Match |
+
+After the command line moved into the `cli` module, scripts `01_mix` to `06_projects` ran again
+with `daw-rs` and all six matched (64, 54, 9, 18, 31 and 40 files). With `--rs daw-rs-rust.exe`
+(`--engine rust`) `01_mix` to `04_turns` match and `05_render` and `06_projects` differ only in
+numbers that come from the audio; see `docs/songrender.md`.
 
 The scripts run all 30 commands and several aliases, with lines that fail on purpose to compare
 the errors: 182 in `01_mix` to `05_render` when first counted, and 20 in `06_projects`. The `riddim_01` replay made by `daw-rs` is byte for byte the
