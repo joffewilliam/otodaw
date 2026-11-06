@@ -2,6 +2,7 @@
 
 use super::inbox::wrote_while_you_worked;
 use super::{status_text, Agent, Host, Inbox};
+use crate::session::{RunState, Sessions};
 use crate::settings::Settings;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListToolsResult,
@@ -10,11 +11,9 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 /// The command guide, as built. The tool reads the code folder's copy first, so it stays
 /// current while the tools change.
@@ -34,6 +33,8 @@ the rest again.
 - Work one section at a time: build it, render, measure, fix, then the next.
 - When a sound is a matter of taste, offer 2 to 6 versions (offer, option, offer end).
 - End each turn with done \"<summary>\".
+- A run still going after 4 minutes returns what it has so far and goes on in the background: \
+call status until it says the batch ended, then go on.
 - The user talks to you in the chat; skip the guide's notes commands. Messages the user sends \
 while you work come after run's output.";
 
@@ -45,7 +46,8 @@ pub(super) struct Tools {
 struct Inner {
     host: Arc<dyn Host>,
     settings: Settings,
-    settings_file: PathBuf,
+    sessions: Arc<Sessions>,
+    run_wait: Duration,
     inbox: Inbox,
     list: Vec<Tool>,
 }
@@ -95,7 +97,8 @@ fn tool_list() -> Vec<Tool> {
         Tool::new(
             "run",
             "Runs commands on the song open in the editor, one per line (# starts a comment): the same \
-             text as `daw.py <song> -`. Stops at the first failing line. Returns the output.",
+             text as `daw.py <song> -`. Stops at the first failing line. Returns the output. A batch still \
+             running after 4 minutes goes on in the background; status shows the rest.",
             schema(json!({
                 "type": "object",
                 "properties": {"commands": {"type": "string", "description": "Command lines, one per line"}},
@@ -109,7 +112,8 @@ fn tool_list() -> Vec<Tool> {
             .with_annotations(song_edit()),
         Tool::new(
             "status",
-            "The open song, the play position in bars, the loop and whether the render worker is busy.",
+            "The open song, the play position in bars, the loop, whether the render worker is busy, and a \
+             batch running in the background with its output.",
             no_args(),
         )
         .with_annotations(read_only()),
@@ -123,8 +127,8 @@ fn tool_list() -> Vec<Tool> {
 }
 
 impl Tools {
-    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, settings_file: PathBuf, inbox: Inbox) -> Tools {
-        Tools { inner: Arc::new(Inner { host, settings, settings_file, inbox, list: tool_list() }) }
+    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox) -> Tools {
+        Tools { inner: Arc::new(Inner { host, settings, sessions, run_wait, inbox, list: tool_list() }) }
     }
 }
 
@@ -136,8 +140,8 @@ fn fail(s: impl Into<String>) -> Result<CallToolResponse, ErrorData> {
     Ok(CallToolResult::error(vec![ContentBlock::text(s.into())]).into())
 }
 
-/// The agent's name for `--who agent:<name>`: the name the request's token was issued for.
-/// Nothing the client sends changes it.
+/// The agent's name for `agent:<name>`: the name the request's token was issued for. Nothing
+/// the client sends changes it.
 fn agent_name(ctx: &RequestContext<RoleServer>) -> String {
     ctx.extensions
         .get::<http::request::Parts>()
@@ -146,60 +150,69 @@ fn agent_name(ctx: &RequestContext<RoleServer>) -> String {
         .unwrap_or_else(|| "agent".into())
 }
 
-impl Inner {
-    fn daw_py(&self) -> PathBuf {
-        self.settings.code.join("tools").join("music").join("daw").join("daw.py")
+/// `3 min 5 s`, `12 s`.
+pub(super) fn minutes(secs: f64) -> String {
+    let s = secs.round() as u64;
+    if s >= 60 {
+        format!("{} min {} s", s / 60, s % 60)
+    } else {
+        format!("{s} s")
     }
+}
 
+/// Where a running batch is: `line 7 of 12: synth lead ..., 4 min 10 s so far, by agent:claude`.
+pub(super) fn progress(st: &RunState) -> String {
+    let at = match &st.running {
+        Some((i, line)) => format!("line {i} of {}: {line}", st.lines),
+        None => format!("{} of {} lines", st.lines, st.lines),
+    };
+    let secs = st.started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+    format!("{at}, {} so far, by {}", minutes(secs), st.who)
+}
+
+impl Inner {
     fn open_song_path(&self) -> Result<PathBuf, String> {
         self.host.status().song_path.ok_or_else(|| "No song is open. Call open_song with a song name first.".to_string())
     }
 
-    /// Run `daw.py --who <who> <song> <args>` with `stdin` as its input. Returns the output and
-    /// whether it exited with 0. Stops the run when the call is cancelled.
-    async fn daw(&self, who: &str, song: &Path, args: &[&str], stdin: Option<&str>, ctx: &RequestContext<RoleServer>) -> Result<(String, bool), String> {
-        let python = self.settings.python();
-        if !python.exists() {
-            return Err(format!("No Python at {}. Run setup.py.", python.display()));
+    /// A batch still running in the background, as the refusal a new call gets. Batches run one
+    /// at a time and in order; refusing at once tells the agent where things are, where waiting
+    /// would use up the call's time limit.
+    fn busy(&self) -> Option<String> {
+        let r = self.sessions.background()?;
+        let st = r.state();
+        if st.ok.is_some() {
+            return None;
         }
-        let mut cmd = tokio::process::Command::new(&python);
-        cmd.arg("-I").arg(self.daw_py()).arg("--who").arg(who).arg(song).args(args);
-        cmd.current_dir(&self.settings.code)
-            .env("MUSIC_SETTINGS", &self.settings_file)
-            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = cmd.spawn().map_err(|e| format!("Starting daw.py: {e}"))?;
-        if let Some(input) = stdin {
-            let mut w = child.stdin.take().expect("stdin is piped");
-            let input = input.to_string();
-            tokio::spawn(async move {
-                let _ = w.write_all(input.as_bytes()).await;
-                let _ = w.shutdown().await;
-            });
-        }
-        let out = tokio::select! {
-            r = child.wait_with_output() => r.map_err(|e| format!("daw.py: {e}"))?,
-            _ = ctx.ct.cancelled() => return Err("Stopped.".into()),
-        };
-        // Python on Windows writes \r\n
-        let mut text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n").trim_end().to_string();
-        let err = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n").trim_end().to_string();
-        let code = out.status.code();
-        if !matches!(code, Some(0) | Some(1)) {
-            // not a failing command but a crash: show what Python said
-            if !err.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(&err);
+        Some(format!(
+            "The last batch is still running ({}). Batches run one at a time: call status to follow it, then send this again.",
+            progress(&st)
+        ))
+    }
+
+    /// `status`'s lines about a batch that went on in the background: its progress and the
+    /// output `run` did not return, each line once. Once its end has been shown, it is dropped.
+    fn batch_status(&self) -> Option<String> {
+        let r = self.sessions.background()?;
+        let (st, new) = r.with(|s| {
+            let new: Vec<String> = s.out[s.shown.min(s.out.len())..].to_vec();
+            s.shown = s.out.len();
+            (s.clone(), new)
+        });
+        let mut out = vec![];
+        match st.ok {
+            None => out.push(format!("batch: still running, {}", progress(&st))),
+            Some(ok) => {
+                let took = st.took.map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                out.push(format!("batch: ended{} after {}, by {}", if ok { "" } else { " at a failing line" }, minutes(took), st.who));
+                self.sessions.clear_background(&r);
             }
-            return Err(format!("daw.py stopped (exit {}):\n{text}", code.map(|c| c.to_string()).unwrap_or("none".into())));
         }
-        Ok((text, code == Some(0)))
+        if !new.is_empty() {
+            out.push(if st.ok.is_some() { "The rest of its output:".into() } else { "Its output since the last look:".into() });
+            out.extend(new);
+        }
+        Some(out.join("\n"))
     }
 
     async fn call(&self, name: &str, args: &JsonObject, ctx: &RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
@@ -224,6 +237,7 @@ impl Inner {
                     Ok(x) => x,
                     Err(e) => return fail(e),
                 };
+                self.sessions.warm(&path);
                 // The editor opens on its own thread: wait until it shows the song, so the next
                 // run goes to it.
                 for _ in 0..200 {
@@ -247,18 +261,56 @@ impl Inner {
                     Ok(p) => p,
                     Err(e) => return fail(e),
                 };
-                let result = self.daw(&who, &song, &["-"], Some(commands), ctx).await;
-                let mut out = match &result {
-                    Ok((t, _)) => t.clone(),
-                    Err(e) => e.clone(),
+                if let Some(busy) = self.busy() {
+                    return fail(busy);
+                }
+                let ticket = self.sessions.batch(&song, &who, commands);
+                let run = ticket.run.clone();
+                let mut done = ticket.done;
+                tokio::select! {
+                    _ = &mut done => {}
+                    _ = tokio::time::sleep(self.run_wait) => {}
+                    _ = ctx.ct.cancelled() => {
+                        // the lines run so far stay; the rest is not run
+                        run.stop();
+                        return fail("Stopped.");
+                    }
+                }
+                // still running: it goes on without this call (unless it ended just now)
+                let st = run.with(|s| {
+                    if s.ok.is_none() {
+                        s.background = true;
+                        s.shown = s.out.len();
+                    }
+                    s.clone()
+                });
+                let mut out = st.out.join("\n");
+                let ok = match st.ok {
+                    Some(ok) => {
+                        let took = st.took.map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                        out.push_str(&format!("\n({} s)", music_model::py::f(took, 1)));
+                        ok
+                    }
+                    None => {
+                        self.sessions.set_background(&run);
+                        if !out.is_empty() {
+                            out.push('\n');
+                        }
+                        out.push_str(&format!(
+                            "The batch is still running ({}) and goes on in the background. Call status for its progress and the rest of its output; send the next run once it has ended.",
+                            progress(&st)
+                        ));
+                        true
+                    }
                 };
                 if let Some(m) = wrote_while_you_worked(&self.inbox.drain()) {
                     out.push_str("\n\n");
                     out.push_str(&m);
                 }
-                match result {
-                    Ok((_, true)) => text(out),
-                    _ => fail(out),
+                if ok {
+                    text(out)
+                } else {
+                    fail(out)
                 }
             }
             "changes" | "picks" => {
@@ -266,13 +318,24 @@ impl Inner {
                     Ok(p) => p,
                     Err(e) => return fail(e),
                 };
-                match self.daw(&who, &song, &[name], None, ctx).await {
-                    Ok((t, true)) => text(t),
-                    Ok((t, false)) => fail(t),
-                    Err(e) => fail(e),
+                if let Some(busy) = self.busy() {
+                    return fail(busy);
+                }
+                let (lines, ok) = self.sessions.one(&song, &who, &[name.to_string()]).await;
+                if ok {
+                    text(lines.join("\n"))
+                } else {
+                    fail(lines.join("\n"))
                 }
             }
-            "status" => text(status_text(&self.host.status())),
+            "status" => {
+                let mut t = status_text(&self.host.status());
+                if let Some(b) = self.batch_status() {
+                    t.push('\n');
+                    t.push_str(&b);
+                }
+                text(t)
+            }
             "guide" => {
                 let f = self.settings.code.join("docs").join("daw_commands.md");
                 text(std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string()))

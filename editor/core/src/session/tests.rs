@@ -1,0 +1,279 @@
+//! The song sessions on scratch copies of the repository's songs, with fake audio seams. Each
+//! test makes its own folder and its own sessions thread.
+
+use super::*;
+use std::sync::atomic::AtomicU32;
+
+pub(crate) fn code() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// A folder with a song folder, a projects folder and reports, and a copy of a repository song
+/// named `name`.
+pub(crate) struct Scratch {
+    pub dir: PathBuf,
+    pub song: PathBuf,
+    pub settings: music_model::settings::Settings,
+}
+
+impl Scratch {
+    pub fn new(tag: &str, from: &str, name: &str) -> Scratch {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("music_session_{}_{tag}_{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("songs")).unwrap();
+        std::fs::create_dir_all(dir.join("projects")).unwrap();
+        let src = code().join("tools/music/songs").join(format!("{from}.song.toml"));
+        let text = std::fs::read_to_string(src).unwrap().replacen(&format!("name = \"{from}\""), &format!("name = \"{name}\""), 1);
+        let song = dir.join("songs").join(format!("{name}.song.toml"));
+        std::fs::write(&song, text).unwrap();
+        let settings = music_model::settings::Settings {
+            tools: dir.join("tools"),
+            projects: dir.join("projects"),
+            sample_folders: vec![],
+            plugin_folders: vec![],
+            song_folders: vec![dir.join("songs")],
+            reports: dir.join("reports"),
+            mcp_port: 7391,
+            file: None,
+            code: code(),
+        };
+        Scratch { dir, song, settings }
+    }
+
+    pub fn log(&self, name: &str) -> Vec<Vec<String>> {
+        let f = self.dir.join("reports").join(name).join("commands.log");
+        std::fs::read_to_string(f).unwrap_or_default().lines().map(|l| l.split('\t').map(String::from).collect()).collect()
+    }
+
+    pub fn text(&self) -> String {
+        std::fs::read_to_string(&self.song).unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Audio seams that only measure: each `measure` waits `delay`, then returns one line. Every
+/// other audio call fails.
+pub(crate) struct SlowMeasure(pub Duration);
+
+impl Renderer for SlowMeasure {
+    fn render(&mut self, _: &Song, _: i64, _: i64, _: &Path, _: bool, _: bool) -> SR<RenderReport> {
+        Err(SeamError::User("no render in this test".into()))
+    }
+    fn sounding(&mut self, _: &Song, _: i64, _: i64, _: f64) -> SR<IndexMap<String, Vec<bool>>> {
+        Err(SeamError::User("no render in this test".into()))
+    }
+    fn measure(&mut self, _: &Song, first: i64, last: i64) -> SR<Vec<String>> {
+        std::thread::sleep(self.0);
+        Ok(vec![format!("measured bars {first}-{last}")])
+    }
+}
+
+/// Sessions with `SlowMeasure` for rendering and no other audio.
+pub(crate) fn slow_sessions(s: &Scratch, delay: Duration) -> Sessions {
+    slow_sessions_on(s.settings.clone(), delay)
+}
+
+/// `slow_sessions` on any model settings.
+pub(crate) fn slow_sessions_on(settings: music_model::settings::Settings, delay: Duration) -> Sessions {
+    let make: MakeAudio = Box::new(move || {
+        Audio::of(Backends {
+            samples: Box::new(NoSound("no samples in this test".into())),
+            render: Box::new(SlowMeasure(delay)),
+            library: Box::new(NoSound("no library in this test".into())),
+        })
+    });
+    Sessions::start(settings, make, None).unwrap()
+}
+
+fn lines(text: &str) -> String {
+    text.to_string()
+}
+
+#[test]
+fn a_user_batch_runs_saves_and_logs_the_user() {
+    let s = Scratch::new("batch", "daw_test_riddim", "sess_batch");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let (out, ok) = ss.batch(&s.song, USER, &lines("# hand edits\ntrack add hand_a vol=-3\ntrack set hand_a vol=-6")).wait();
+    assert!(ok, "{out:?}");
+    assert_eq!(out.last().unwrap(), "ok: 2 commands");
+    assert!(!out.iter().any(|l| l.contains("run changes")), "the window gets no waiting line: {out:?}");
+    let text = s.text();
+    assert!(text.contains("name = \"hand_a\""), "{text}");
+    let log = s.log("sess_batch");
+    let rows: Vec<_> = log.iter().map(|r| (r[1].as_str(), r[2].as_str(), r[3].as_str())).collect();
+    assert_eq!(rows, [("user", "ok", "track add hand_a vol=-3"), ("user", "ok", "track set hand_a vol=-6")]);
+    let changes = std::fs::read_to_string(s.dir.join("reports/sess_batch/changes.jsonl")).unwrap();
+    assert_eq!(changes.lines().count(), 2, "{changes}");
+    assert!(changes.lines().all(|l| l.contains("\"who\": \"user\"") || l.contains("\"who\":\"user\"")), "{changes}");
+}
+
+#[test]
+fn a_failing_line_stops_the_batch_and_keeps_the_lines_before() {
+    let s = Scratch::new("error", "daw_test_riddim", "sess_error");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let before = s.text();
+    let (out, ok) = ss.batch(&s.song, USER, "track add hand_b\ntrack set hand_b vol=99\ntrack add hand_c").wait();
+    assert!(!ok);
+    assert!(out.iter().any(|l| l == "line 2 failed: track set hand_b vol=99"), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("  error: ")), "{out:?}");
+    assert_eq!(out.last().unwrap(), "stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)");
+    let text = s.text();
+    assert!(text.contains("hand_b") && !text.contains("hand_c"), "{text}");
+    assert_ne!(text, before);
+    assert_eq!(crate::daw::error_line(&out), out.iter().find(|l| l.starts_with("  error: ")).unwrap().trim()[6..].trim());
+    // no song open in that place: an error, not a crash
+    let (out, ok) = ss.batch(&s.dir.join("songs/nope.song.toml"), USER, "track add x").wait();
+    assert!(!ok && out.iter().any(|l| l.contains("no song file nope.song.toml yet")), "{out:?}");
+}
+
+#[test]
+fn undo_and_redo_step_through_the_same_history() {
+    let s = Scratch::new("undo", "daw_test_riddim", "sess_undo");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let original = s.text();
+    assert!(ss.batch(&s.song, USER, "track add hand_d").wait().1);
+    let edited = s.text();
+    // an agent change on top, then the user undoes both and redoes one
+    let (out, ok) = ss.batch(&s.song, "agent:claude", "track add agent_e").wait();
+    assert!(ok, "{out:?}");
+    assert!(ss.batch(&s.song, USER, "undo").wait().1);
+    assert_eq!(s.text(), edited, "undo takes back the agent's change");
+    assert!(ss.batch(&s.song, USER, "undo").wait().1);
+    assert_eq!(s.text(), original);
+    assert!(ss.batch(&s.song, USER, "redo").wait().1);
+    assert_eq!(s.text(), edited);
+    // a new change clears the redo steps
+    assert!(ss.batch(&s.song, USER, "track add hand_f").wait().1);
+    let (out, ok) = ss.batch(&s.song, USER, "redo").wait();
+    assert!(!ok, "{out:?}");
+    let who: Vec<_> = s.log("sess_undo").iter().map(|r| (r[1].clone(), r[3].clone())).collect();
+    assert_eq!(who[1], ("agent:claude".to_string(), "track add agent_e".to_string()));
+    assert!(who.iter().filter(|(_, c)| c == "undo" || c == "redo").all(|(w, _)| w == "user"), "{who:?}");
+}
+
+/// The agent sees the window's edits as the user's, between its own batches and inside them.
+#[test]
+fn the_who_column_and_the_agent_sees_hand_edits() {
+    let s = Scratch::new("who", "daw_test_riddim", "sess_who");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let (out, _) = ss.batch(&s.song, "agent:claude", "changes").wait();
+    assert!(out.iter().any(|l| l.contains("no changes by others")), "{out:?}");
+    assert!(ss.batch(&s.song, USER, "track add hand_g vol=-3").wait().1);
+    let (out, ok) = ss.batch(&s.song, "agent:claude", "track set hand_g vol=-4").wait();
+    assert!(ok, "{out:?}");
+    assert!(out.iter().any(|l| l.contains("you changed")), "the agent hears it touched a hand edit: {out:?}");
+    assert!(out.last().unwrap().contains("1 hand edit") && out.last().unwrap().contains("run changes"), "{out:?}");
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let (out, ok) = rt.block_on(ss.one(&s.song, "agent:claude", &["changes".to_string()]));
+    assert!(ok && out.iter().any(|l| l.contains("track add hand_g")), "{out:?}");
+    let rows: Vec<_> = s.log("sess_who").iter().map(|r| r[1].clone()).collect();
+    assert_eq!(rows, ["agent:claude", "user", "agent:claude", "agent:claude"]);
+}
+
+/// A hand edit runs between two lines of an agent batch, the way it ran between two daw.py
+/// commands: it doesn't wait for the batch.
+#[test]
+fn hand_edits_run_between_the_lines_of_an_agent_batch() {
+    let s = Scratch::new("between", "daw_test_riddim", "sess_between");
+    let delay = Duration::from_millis(300);
+    let ss = slow_sessions(&s, delay);
+    let agent = ss.batch(&s.song, "agent:claude", "measure 1-4\nmeasure 5-8\nmeasure 9-12\ntrack add agent_h");
+    // wait until the first measure runs
+    let t0 = Instant::now();
+    while agent.run.state().running.as_ref().map(|r| r.0) != Some(1) && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let t1 = Instant::now();
+    let (out, ok) = ss.batch(&s.song, USER, "track add hand_i").wait();
+    let waited = t1.elapsed();
+    assert!(ok, "{out:?}");
+    assert!(waited < delay * 2, "the hand edit waited {waited:?} for the agent's batch");
+    let (out, ok) = agent.wait();
+    assert!(ok, "{out:?}");
+    assert_eq!(out.iter().filter(|l| l.contains("measured bars")).count(), 3, "{out:?}");
+    let rows: Vec<_> = s.log("sess_between").iter().map(|r| format!("{} {}", r[1], r[3])).collect();
+    assert_eq!(rows[0], "agent:claude measure 1-4");
+    assert_eq!(rows[1], "user track add hand_i", "{rows:?}");
+    assert_eq!(rows.last().unwrap(), "agent:claude track add agent_h");
+}
+
+/// Agent batches run in the order they came, one at a time.
+#[test]
+fn agent_batches_stay_in_order() {
+    let s = Scratch::new("order", "daw_test_riddim", "sess_order");
+    let ss = slow_sessions(&s, Duration::from_millis(100));
+    let a = ss.batch(&s.song, "agent:claude", "measure 1-4\ntrack add first_a");
+    let b = ss.batch(&s.song, "agent:codex", "track add second_b");
+    let (_, ok_b) = b.wait();
+    let (_, ok_a) = a.wait();
+    assert!(ok_a && ok_b);
+    let rows: Vec<_> = s.log("sess_order").iter().map(|r| r[3].clone()).collect();
+    assert_eq!(rows, ["measure 1-4", "track add first_a", "track add second_b"]);
+}
+
+#[test]
+fn a_stopped_batch_ends_before_its_next_line() {
+    let s = Scratch::new("stop", "daw_test_riddim", "sess_stop");
+    let ss = slow_sessions(&s, Duration::from_millis(200));
+    let t = ss.batch(&s.song, "agent:claude", "measure 1-4\ntrack add never_j");
+    std::thread::sleep(Duration::from_millis(50));
+    t.run.stop();
+    let (out, ok) = t.wait();
+    assert!(!ok);
+    assert!(
+        out.iter().any(|l| l == "stopped (the run was stopped): 1 command before line 2 are saved; line 2 and after were not run"),
+        "{out:?}"
+    );
+    assert!(!s.text().contains("never_j"));
+}
+
+/// With no Python the song commands work and the audio commands say why they can't run.
+#[test]
+fn no_python_song_edits_work_and_audio_commands_say_so() {
+    let s = Scratch::new("nopy", "daw_test_riddim", "sess_nopy");
+    let why = no_python_text(Path::new("C:/nowhere/python.exe"));
+    let w = why.clone();
+    let ss = Sessions::start(s.settings.clone(), Box::new(move || Audio::no_python(&w)), Some(why.clone())).unwrap();
+    assert_eq!(ss.no_sound(), Some(why.as_str()));
+    let (out, ok) = ss.batch(&s.song, USER, "track add plain_k\nclip move hand 1 to 2").wait();
+    assert!(!ok); // no track hand: a song error, nothing to do with audio
+    assert!(s.text().contains("plain_k"), "{out:?}");
+    let (out, ok) = ss.batch(&s.song, USER, "measure 1-4").wait();
+    assert!(!ok);
+    assert_eq!(out[1], format!("  error: {why}"), "{out:?}");
+    assert!(why.starts_with("sound commands can't run: there is no Python at "));
+}
+
+/// A simple hand edit on a big song, with the sessions warm: well under 50 ms.
+#[test]
+fn a_hand_edit_on_riddim_01_is_quick() {
+    let s = Scratch::new("speed", "riddim_01", "sess_speed");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    ss.warm(&s.song);
+    assert!(ss.batch(&s.song, USER, "clip move growlhold 36 to 37").wait().1);
+    let mut times = vec![];
+    for k in 0..20 {
+        let cmd = if k % 2 == 0 { "clip move growlhold 37 to 36" } else { "clip move growlhold 36 to 37" };
+        let t = Instant::now();
+        let (out, ok) = ss.batch(&s.song, USER, cmd).wait();
+        times.push(t.elapsed().as_secs_f64() * 1000.0);
+        assert!(ok, "{out:?}");
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let (best, median, worst) = (times[0], times[times.len() / 2], times[times.len() - 1]);
+    eprintln!(
+        "hand edit on riddim_01 (7082 lines): fastest {best:.1} ms, median {median:.1} ms, slowest {worst:.1} ms of {}",
+        times.len()
+    );
+    // The fastest run is the one other work on the machine slows least; the
+    // median is printed, not asserted, so a busy machine can't fail the test.
+    assert!(best < 50.0, "fastest {best:.1} ms, median {median:.1} ms");
+}

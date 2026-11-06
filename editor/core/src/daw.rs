@@ -1,12 +1,14 @@
-//! Runs commands through the command layer (`tools/music/daw/daw.py`) and waits for them, for the
-//! app's own changes: a new project, BPM and key from the top bar, undo, import, render and check.
-//! Every change to a song file goes through here or through the MCP server's run tool, never
-//! straight to the file (docs/editor.md, part 1).
+//! One run of the command layer (`music_model`, in this process) that starts and ends with the
+//! call, for the app's rare changes: a new project, a rename, import, render and check. Hand
+//! edits and the agent's tools use the warm sessions in `session.rs` instead. Every change to a
+//! song file goes through the command layer, never straight to the file (docs/editor.md, part 1).
 
+use crate::session::{model_settings, Audio};
 use crate::settings::Settings;
-use std::io::Write;
+use music_model::commands::{run_batch, Env, Session};
+use std::cell::RefCell;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::rc::Rc;
 
 /// What a run printed, and whether every command worked.
 #[derive(Debug, Clone)]
@@ -18,53 +20,29 @@ pub struct Output {
 impl Output {
     /// The first error line (`  error: ...` in a batch), or the last line.
     pub fn error_line(&self) -> String {
-        let lines: Vec<&str> = self.text.lines().collect();
-        if let Some(l) = lines.iter().find(|l| l.trim_start().starts_with("error:")) {
-            return l.trim_start().trim_start_matches("error:").trim().to_string();
-        }
-        lines.last().map(|l| l.trim().to_string()).unwrap_or_default()
+        error_line(&self.text.lines().collect::<Vec<_>>())
     }
 }
 
-/// `python -I daw.py --who <who> <song> -` with `commands` (one per line) on stdin.
+/// The first `error:` line of a command's output without the `error:`, or its last line.
+pub fn error_line<S: AsRef<str>>(lines: &[S]) -> String {
+    if let Some(l) = lines.iter().map(|l| l.as_ref().trim_start()).find(|l| l.starts_with("error:")) {
+        return l.trim_start_matches("error:").trim().to_string();
+    }
+    lines.last().map(|l| l.as_ref().trim().to_string()).unwrap_or_default()
+}
+
+/// Run `commands` (one per line) on `song` as `who`, as `daw.py --who <who> <song> -` does. The
+/// audio side (a Python bridge) starts only if a command needs it and ends with the call.
 pub fn run(settings: &Settings, song: &Path, who: &str, commands: &str) -> Result<Output, String> {
-    let python = settings.python();
-    if !python.exists() {
-        return Err(format!("No Python at {}. Run setup.py.", python.display()));
-    }
-    let script = settings.code.join("tools").join("music").join("daw").join("daw.py");
-    let mut cmd = Command::new(&python);
-    cmd.arg("-I").arg(&script).arg("--who").arg(who).arg(song).arg("-");
-    cmd.current_dir(&settings.code)
-        .env("MUSIC_SETTINGS", crate::settings::settings_file())
-        .env("PYTHONIOENCODING", "utf-8")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("Starting daw.py: {e}"))?;
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let input = commands.to_string();
-    let writer = std::thread::spawn(move || {
-        let _ = stdin.write_all(input.as_bytes());
-    });
-    let out = child.wait_with_output().map_err(|e| format!("daw.py: {e}"))?;
-    let _ = writer.join();
-    let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n").trim_end().to_string();
-    match out.status.code() {
-        Some(0) => Ok(Output { text, ok: true }),
-        Some(1) => Ok(Output { text, ok: false }),
-        code => {
-            let err = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n");
-            let tail: Vec<&str> = err.trim_end().lines().rev().take(6).collect();
-            let tail: Vec<&str> = tail.into_iter().rev().collect();
-            Err(format!("daw.py stopped (exit {}): {}", code.map(|c| c.to_string()).unwrap_or("none".into()), tail.join("\n")))
-        }
-    }
+    let file = crate::settings::settings_file();
+    let log = settings.reports.join("editor").join("commands_audio.log");
+    let (make, _) = Audio::python(settings, &file, &log);
+    let audio = make();
+    let env = Rc::new(Env::new(model_settings(settings, &file)));
+    let mut s = Session::new(song, Some(who), env, Rc::new(RefCell::new(audio.backends)))?;
+    let (out, ok) = run_batch(&mut s, commands);
+    Ok(Output { text: out.join("\n"), ok })
 }
 
 /// A value for a `key=value` token: quoted, since keys hold spaces ("F minor").

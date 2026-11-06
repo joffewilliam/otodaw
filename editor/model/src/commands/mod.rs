@@ -445,6 +445,16 @@ pub struct Session {
     pub backends: Rc<RefCell<Backends>>,
     /// A renderer was made in this session (commands.Session._mem is set).
     pub(crate) rendered: std::cell::Cell<bool>,
+    /// The text this session last wrote to the song file (to skip a dumps of the old song).
+    last_dump: Option<String>,
+    /// The song file's (modified time, size) when `text` was last read or written.
+    stamp: Option<(std::time::SystemTime, u64)>,
+}
+
+/// A file's (modified time, size), or None when it isn't there.
+fn file_stamp(p: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
 }
 
 /// Seconds to wait for the song lock.
@@ -477,6 +487,8 @@ impl Session {
             env,
             backends,
             rendered: std::cell::Cell::new(false),
+            last_dump: None,
+            stamp: None,
         })
     }
 
@@ -521,7 +533,21 @@ impl Session {
             env: self.env.clone(),
             backends: self.backends.clone(),
             rendered: std::cell::Cell::new(self.rendered.get()),
+            last_dump: None,
+            stamp: None,
         }
+    }
+
+    /// Start a new run on a session kept between runs (the app keeps one per song): forget what
+    /// one `daw.py` process keeps between its own commands, so each batch behaves as a new
+    /// `daw.py` run. The song itself is read again by the next command when its file changed.
+    pub fn new_run(&mut self) {
+        self.offer = None;
+        self.offer_current.clear();
+        self.offer_lines.clear();
+        self.batch_line = None;
+        self.post.clear();
+        self.rendered.set(false);
     }
 
     /// Read the song again if its file changed since this session last read or wrote it.
@@ -529,7 +555,14 @@ impl Session {
         if self.dry {
             return Ok(());
         }
+        // the file's time and size as when this session last read or wrote it: unchanged means
+        // the same text, and the read is skipped (a session kept between runs, as the app does)
+        let stamp = file_stamp(&self.path);
+        if stamp.is_some() && stamp == self.stamp && self.text.is_some() {
+            return Ok(());
+        }
         let text = if self.path.exists() { Some(py::read_text(&self.path).map_err(|e| CmdError::Bad(e.to_string()))?) } else { None };
+        self.stamp = stamp;
         if text != self.text {
             self.song = match &text {
                 Some(t) => Some(Song::loads(t, Some(&self.path)).map_err(|e| {
@@ -711,11 +744,13 @@ impl Session {
             return vec![];
         }
         let log = self.changes_log();
-        let rows = log.entries();
-        log.add(&self.who, &join_tokens(toks), &items);
         if self.who == USER {
+            // the rows before this one only matter for an agent's "you changed" lines
+            log.add(&self.who, &join_tokens(toks), &items);
             return vec![];
         }
+        let rows = log.entries();
+        log.add(&self.who, &join_tokens(toks), &items);
         let touched: BTreeSet<&String> = items.iter().flat_map(|c| c.touched.iter()).collect();
         let mut lines: Vec<String> = vec![];
         for r in log.since_mark(&self.who, "done", Some(rows)) {
@@ -767,20 +802,41 @@ impl Session {
             }
         };
         if cmd.mutates && self.song.is_some() {
-            let changed = old.is_none() || before_text.is_none() || self.song.as_ref().unwrap().dumps() != old.as_ref().unwrap().dumps();
+            // one dumps of the new song; the old one is the text this session last wrote when
+            // the file still holds it (a song reads back to the same text: tests/song_files.rs)
+            let new_text = self.song.as_ref().unwrap().dumps();
+            let changed = match (&old, &before_text) {
+                (Some(o), Some(bt)) => {
+                    if self.last_dump.as_ref() == Some(bt) {
+                        new_text != *bt
+                    } else {
+                        new_text != o.dumps()
+                    }
+                }
+                _ => true,
+            };
             if changed && self.dry {
                 let s = self.song.as_ref().unwrap();
-                if let Err(e) = s.validate().and_then(|_| Song::loads(&s.dumps(), None).map(|_| ())) {
+                if let Err(e) = s.validate().and_then(|_| Song::loads(&new_text, None).map(|_| ())) {
                     self.song = old;
                     return Err(usage(&e, false));
                 }
             } else if changed {
                 let path = self.path.clone();
-                if let Err(e) = self.song.as_mut().unwrap().save(&path) {
-                    self.song = old;
-                    return Err(usage(&e, false));
+                match self.song.as_mut().unwrap().save_text(&path, new_text) {
+                    // the file now holds exactly this text (dumps writes no bare \r, so reading
+                    // it back with read_text gives the same string)
+                    Ok(t) => {
+                        self.text = Some(t.clone());
+                        self.last_dump = Some(t);
+                        // written under the song lock, so no other command wrote since
+                        self.stamp = file_stamp(&self.path);
+                    }
+                    Err(e) => {
+                        self.song = old;
+                        return Err(usage(&e, false));
+                    }
                 }
-                self.text = Some(py::read_text(&self.path).map_err(|e| e.to_string())?);
                 self.snapshot(before_text.as_deref()).map_err(|e| match e {
                     CmdError::Bad(m) | CmdError::Internal(m) => m,
                 })?;
@@ -804,14 +860,7 @@ impl Session {
 /// Run many command lines. Stops at the first failing line. -> (output lines, ok).
 /// For an agent, the last line says when notes, picks or changes by others wait.
 pub fn run_batch(s: &mut Session, text: &str) -> (Vec<String>, bool) {
-    let (mut out, ok) = batch(s, text);
-    if let Some(o) = s.offer.take() {
-        out.push(format!("offer {} was not saved: an offer block ends with offer end", o.name));
-    }
-    if let Some(w) = waiting_line(s) {
-        out.push(w);
-    }
-    (out, ok)
+    Batch::new(text).finish(s)
 }
 
 fn plural(n: usize) -> &'static str {
@@ -829,43 +878,147 @@ fn stop_line(done: usize, i: usize) -> String {
     )
 }
 
-fn batch(s: &mut Session, text: &str) -> (Vec<String>, bool) {
-    let mut out = vec![];
-    let mut done = 0;
-    for (k, line) in py::splitlines(text).iter().enumerate() {
-        let i = k + 1;
-        let toks = match tokenize(line) {
-            Ok(t) => t,
-            Err(CmdError::Bad(e)) | Err(CmdError::Internal(e)) => {
-                out.push(format!("line {i} failed: {}", py::strip(line)));
-                out.push(format!("  error: {e}"));
-                out.push(stop_line(done, i));
-                return (out, false);
-            }
-        };
-        if toks.is_empty() {
-            continue;
+/// A batch run one command at a time, so a caller can show its output as it comes, run other
+/// commands between two of its lines, or stop it. `run_batch` is `step` until it returns false,
+/// then `finish`; the output is the same.
+pub struct Batch {
+    lines: Vec<String>,
+    /// Index of the next line to look at.
+    next: usize,
+    done: usize,
+    out: Vec<String>,
+    ok: Option<bool>,
+}
+
+impl Batch {
+    pub fn new(text: &str) -> Batch {
+        Batch { lines: py::splitlines(text).iter().map(|l| l.to_string()).collect(), next: 0, done: 0, out: vec![], ok: None }
+    }
+
+    /// Lines in the batch, blank lines and comments included.
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// The output so far.
+    pub fn out(&self) -> &[String] {
+        &self.out
+    }
+
+    /// Commands run so far without an error.
+    pub fn done(&self) -> usize {
+        self.done
+    }
+
+    /// The batch has ended: every line ran, a line failed, or it was stopped.
+    pub fn over(&self) -> bool {
+        self.ok.is_some()
+    }
+
+    /// The next line to run as (line number from 1, its text), past blank lines and comments.
+    /// None when the batch is over or nothing is left.
+    pub fn upcoming(&self) -> Option<(usize, &str)> {
+        if self.over() {
+            return None;
         }
-        s.batch_line = Some(i);
-        let r = s.run(&toks);
-        s.batch_line = None;
-        match r {
-            Ok(res) => {
-                done += 1;
-                out.extend(res.into_iter().map(|r| format!("{i}: {r}")));
+        for (k, line) in self.lines.iter().enumerate().skip(self.next) {
+            if !matches!(tokenize(line), Ok(t) if t.is_empty()) {
+                return Some((k + 1, py::strip(line)));
             }
-            Err(e) => {
-                let msg: Vec<&str> = e.split('\n').collect();
-                out.push(format!("line {i} failed: {}", py::strip(line)));
-                out.push(format!("  error: {}", msg[0]));
-                out.extend(msg[1..].iter().map(|m| m.to_string()));
-                out.push(stop_line(done, i));
-                return (out, false);
+        }
+        None
+    }
+
+    /// Run the next command, past blank lines and comments. False once the batch is over.
+    pub fn step(&mut self, s: &mut Session) -> bool {
+        if self.over() {
+            return false;
+        }
+        while self.next < self.lines.len() {
+            let i = self.next + 1;
+            let line = std::mem::take(&mut self.lines[self.next]);
+            self.next += 1;
+            let toks = match tokenize(&line) {
+                Ok(t) => t,
+                Err(CmdError::Bad(e)) | Err(CmdError::Internal(e)) => {
+                    self.out.push(format!("line {i} failed: {}", py::strip(&line)));
+                    self.out.push(format!("  error: {e}"));
+                    self.out.push(stop_line(self.done, i));
+                    self.ok = Some(false);
+                    return false;
+                }
+            };
+            if toks.is_empty() {
+                continue;
             }
+            s.batch_line = Some(i);
+            let r = s.run(&toks);
+            s.batch_line = None;
+            match r {
+                Ok(res) => {
+                    self.done += 1;
+                    self.out.extend(res.into_iter().map(|r| format!("{i}: {r}")));
+                }
+                Err(e) => {
+                    let msg: Vec<&str> = e.split('\n').collect();
+                    self.out.push(format!("line {i} failed: {}", py::strip(&line)));
+                    self.out.push(format!("  error: {}", msg[0]));
+                    self.out.extend(msg[1..].iter().map(|m| m.to_string()));
+                    self.out.push(stop_line(self.done, i));
+                    self.ok = Some(false);
+                    return false;
+                }
+            }
+            if self.upcoming().is_none() {
+                self.end_ok();
+                return false;
+            }
+            return true;
+        }
+        self.end_ok();
+        false
+    }
+
+    fn end_ok(&mut self) {
+        if self.ok.is_none() {
+            self.out.push(format!("ok: {} command{}", self.done, plural(self.done)));
+            self.ok = Some(true);
         }
     }
-    out.push(format!("ok: {done} command{}", plural(done)));
-    (out, true)
+
+    /// End the batch before its next command. The commands run so far stay saved.
+    pub fn stop(&mut self, why: &str) {
+        let Some((i, _)) = self.upcoming() else {
+            if !self.over() {
+                self.end_ok();
+            }
+            return;
+        };
+        self.out.push(format!(
+            "stopped ({why}): {} command{} before line {i} are saved; line {i} and after were not run",
+            self.done,
+            plural(self.done)
+        ));
+        self.next = self.lines.len();
+        self.ok = Some(false);
+    }
+
+    /// Run what is left, then -> (the whole output, ok), with the lines `run_batch` adds at the
+    /// end: an offer block left open, and what waits for an agent.
+    pub fn finish(mut self, s: &mut Session) -> (Vec<String>, bool) {
+        while self.step(s) {}
+        if let Some(o) = s.offer.take() {
+            self.out.push(format!("offer {} was not saved: an offer block ends with offer end", o.name));
+        }
+        if let Some(w) = waiting_line(s) {
+            self.out.push(w);
+        }
+        (self.out, self.ok.unwrap_or(true))
+    }
 }
 
 /// '2 new notes, 1 pick: run notes, picks' when something new waits for an agent; None for the

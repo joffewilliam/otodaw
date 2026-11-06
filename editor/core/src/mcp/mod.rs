@@ -4,7 +4,7 @@
 //! The chat (ACP) side registers the server in each agent session:
 //!
 //! ```ignore
-//! let mcp = McpServer::start(McpConfig::new(settings, settings_file(), host))?;
+//! let mcp = McpServer::start(McpConfig::new(settings, host, sessions))?;
 //! mcp.url();                         // "http://127.0.0.1:7391/mcp"
 //! let g = mcp.tokens().issue("claude")?;  // one token per session, revoked when `g` drops
 //! g.headers();                       // [("Authorization", "Bearer <token>")]: mcpServers headers
@@ -12,8 +12,9 @@
 //! ```
 //!
 //! Tools: `open_song`, `run`, `changes`, `picks`, `status` and `guide`. `run`, `changes` and
-//! `picks` run `tools/music/daw/daw.py` with `--who agent:<name>`, the same as the shell does.
-//! The name is the one the token was issued for.
+//! `picks` run the commands in this process through the window's song sessions (session.rs) as
+//! `agent:<name>`, the name the token was issued for. A batch still running after `RUN_WAIT`
+//! goes on in the background; `status` shows its progress and the rest of its output.
 
 mod inbox;
 mod tools;
@@ -22,6 +23,7 @@ pub use inbox::Inbox;
 
 use crate::engine::Engine;
 use crate::mixer::BarGrid;
+use crate::session::Sessions;
 use crate::settings::Settings;
 use axum::extract::{Request, State};
 use axum::http::{header, StatusCode};
@@ -32,6 +34,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// The agent a request's token was issued for. The token check puts it in the request's
@@ -203,14 +206,21 @@ pub struct McpConfig {
     /// one and says so on stderr: agents started by the app get the real URL from the server.
     pub port: u16,
     pub settings: Settings,
-    /// The settings file the Python tools read (passed to them as MUSIC_SETTINGS).
-    pub settings_file: PathBuf,
     pub host: Arc<dyn Host>,
+    /// The song commands the window uses too (session.rs): `run`, `changes` and `picks` go
+    /// through them.
+    pub sessions: Arc<Sessions>,
+    /// How long `run` waits for its batch before it returns and the batch goes on in the
+    /// background (Codex gives a tool call 300 seconds).
+    pub run_wait: Duration,
 }
 
+/// `run`'s wait before a batch goes on in the background.
+pub const RUN_WAIT: Duration = Duration::from_secs(240);
+
 impl McpConfig {
-    pub fn new(settings: Settings, settings_file: PathBuf, host: Arc<dyn Host>) -> McpConfig {
-        McpConfig { port: settings.mcp_port, settings, settings_file, host }
+    pub fn new(settings: Settings, host: Arc<dyn Host>, sessions: Arc<Sessions>) -> McpConfig {
+        McpConfig { port: settings.mcp_port, settings, host, sessions, run_wait: RUN_WAIT }
     }
 }
 
@@ -246,7 +256,7 @@ impl McpServer {
             .enable_all()
             .build()
             .map_err(|e| format!("MCP server: {e}"))?;
-        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.settings_file, inbox.clone());
+        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone());
         let ct = cancel.clone();
         let gate = Arc::new(Gate { tokens: tokens.clone(), hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
         let thread = std::thread::Builder::new()

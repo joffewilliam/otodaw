@@ -1,5 +1,5 @@
-//! The MCP server over real HTTP on a free port, with daw.py on a scratch copy of a song.
-//! Needs the tools folder's venv Python (the same one the editor uses).
+//! The MCP server over real HTTP on a free port, with the song sessions on a scratch copy of a song.
+//! Needs the tools folder's venv Python (the sound bridge the editor uses).
 
 use super::*;
 use crate::settings::{settings_file, Settings};
@@ -112,10 +112,21 @@ impl Host for FakeHost {
     }
 }
 
+/// The song sessions the window would share with the server, with the real Python bridge.
+fn sessions(s: &Scratch) -> Arc<Sessions> {
+    let (make, none) = crate::session::Audio::python(&s.settings, &s.file, &s.dir.join("bridge.log"));
+    Arc::new(Sessions::start(crate::session::model_settings(&s.settings, &s.file), make, none).unwrap())
+}
+
 fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
+    start_with(s, sessions(s), RUN_WAIT)
+}
+
+fn start_with(s: &Scratch, sessions: Arc<Sessions>, run_wait: std::time::Duration) -> (McpServer, Arc<FakeHost>) {
     let host = Arc::new(FakeHost { settings: s.settings.clone(), open: Mutex::new(None) });
-    let mut cfg = McpConfig::new(s.settings.clone(), s.file.clone(), host.clone());
+    let mut cfg = McpConfig::new(s.settings.clone(), host.clone(), sessions);
     cfg.port = 0;
+    cfg.run_wait = run_wait;
     (McpServer::start(cfg).unwrap(), host)
 }
 
@@ -265,7 +276,7 @@ async fn a_taken_port_gives_a_free_one() {
     let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = taken.local_addr().unwrap().port();
     let host = Arc::new(FakeHost { settings: s.settings.clone(), open: Mutex::new(None) });
-    let mut cfg = McpConfig::new(s.settings.clone(), s.file.clone(), host);
+    let mut cfg = McpConfig::new(s.settings.clone(), host, sessions(&s));
     cfg.port = port;
     let srv = McpServer::start(cfg).unwrap();
     assert_ne!(srv.port(), port);
@@ -345,7 +356,7 @@ async fn run_logs_the_agent_as_who() {
     // a wrong argument name is a tool error the agent can read and fix
     let (t, err) = call(&c, "run", json!({"command": "show tracks"})).await;
     assert!(err && t.contains("run takes one argument, commands") && t.contains("got command"), "{t}");
-    // a failing line comes back as a tool error with daw.py's own words
+    // a failing line comes back as a tool error in the command's own words
     let (t, err) = call(&c, "run", json!({"commands": "track set mcp_a vol=99"})).await;
     assert!(err && t.contains("line 1 failed"), "{t}");
     assert_eq!(s.log().last().unwrap()[1], "agent:claude");
@@ -439,6 +450,74 @@ async fn changes_and_picks_run_the_commands() {
     assert!(!err && t.contains("no new picks"), "{t}");
     let log = s.log();
     assert!(log.iter().filter(|r| r[3] == "changes" || r[3] == "picks").all(|r| r[1] == "agent:claude"), "{log:?}");
+    c.cancel().await.unwrap();
+}
+
+/// A batch longer than the call's wait: `run` returns the output so far and says it goes on,
+/// a new run is refused while it runs, hand edits still go through, and `status` gives its
+/// progress and then the rest of its output, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_batch_goes_on_in_the_background() {
+    let s = Scratch::new("long");
+    let model = crate::session::model_settings(&s.settings, &s.file);
+    let ss = Arc::new(crate::session::tests::slow_sessions_on(model, std::time::Duration::from_millis(700)));
+    let (srv, _) = start_with(&s, ss.clone(), std::time::Duration::from_millis(300));
+    let (c, _g) = connect_as(&srv, "codex").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let song = s.dir.join("songs").join(format!("{SONG}.song.toml"));
+
+    let t0 = std::time::Instant::now();
+    let (t, err) = call(&c, "run", json!({"commands": "track add long_a\nmeasure 1-4\nmeasure 5-8\ntrack add long_b"})).await;
+    assert!(t0.elapsed() < std::time::Duration::from_millis(650), "run waited {:?}", t0.elapsed());
+    assert!(!err, "{t}");
+    assert!(t.contains("1: ") && t.contains("long_a"), "{t}");
+    assert!(t.contains("The batch is still running (line 2 of 4: measure 1-4") && t.contains("by agent:codex"), "{t}");
+    assert!(!t.contains("long_b"), "{t}");
+
+    // batches stay in order: a new run, changes or picks is refused while it runs
+    for (tool, args) in [("run", json!({"commands": "track add never_c"})), ("changes", json!({})), ("picks", json!({}))] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.contains("The last batch is still running") && t.contains("call status"), "{tool}: {t}");
+    }
+    // a hand edit runs between the batch's lines
+    let e = ss.edit(&song, &["track add hand_d".to_string()]).await;
+    assert!(e.ok, "{e:?}");
+
+    let (t, _) = call(&c, "status", json!({})).await;
+    assert!(t.contains("batch: still running, line "), "{t}");
+    // follow it to the end; across the status calls, each output line shows once
+    let mut seen: Vec<String> = t.lines().map(String::from).collect();
+    let mut last = String::new();
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        last = call(&c, "status", json!({})).await.0;
+        seen.extend(last.lines().map(String::from));
+        if last.contains("batch: ended") {
+            break;
+        }
+    }
+    assert!(last.contains("batch: ended after") && last.contains("by agent:codex"), "{last}");
+    for want in ["measured bars 1-4", "measured bars 5-8", "long_b", "ok: 4 commands"] {
+        assert_eq!(seen.iter().filter(|l| l.contains(want)).count(), 1, "{want}: {seen:?}");
+    }
+    // the hand edit made during the batch is in its waiting line
+    assert!(seen.iter().any(|l| l.contains("1 hand edit")), "{seen:?}");
+    let (t, _) = call(&c, "status", json!({})).await;
+    assert!(!t.contains("batch:"), "{t}");
+    // the next run goes through
+    let (t, err) = call(&c, "run", json!({"commands": "track add after_e"})).await;
+    assert!(!err && t.contains("ok: 1 command"), "{t}");
+
+    let rows: Vec<String> = s.log().iter().filter(|r| r[3].starts_with("track add")).map(|r| format!("{} {}", r[1], r[3])).collect();
+    assert_eq!(
+        rows,
+        [
+            "agent:codex track add long_a",
+            "user track add hand_d",
+            "agent:codex track add long_b",
+            "agent:codex track add after_e"
+        ]
+    );
     c.cancel().await.unwrap();
 }
 
