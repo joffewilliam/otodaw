@@ -1,0 +1,2036 @@
+=== output
+[batch --who claude rolo from line 1, exit 1]
+1: new song rolo: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\rolo.song.toml
+2: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+2: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+3: sample lead = sparky_808_eb | tune D#2
+3: lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+4: added sub: vol +0 dB, -> master, 0 clips
+5: added lead: vol +0 dB, -> master, 0 clips
+6: clip [0] on sub: bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+6:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+7: clip [1] on lead: bar 3, to the end of bar 4, lead, notes "1 3 5 3 | 5 . . -"
+7:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+8: clip [2] on lead: bar 5, to the end of bar 5, lead, notes "1 . . ."
+8:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+9: clip [3] on lead: bar 5 beat 3, to the end of bar 5, lead, notes "5 . . ."
+9:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+line 10 failed: roll
+  error: roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 9 commands before line 10 are saved; line 10 and after were not run (the song is as it was before line 10)
+(<T> s)
+[batch --who claude rolo from line 11, exit 1]
+line 1 failed: roll sub
+  error: roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 12, exit 1]
+1: clip [0] on sub: 3 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      3 beats    1     D#1
+1:     2 2:1      2 beats    1     D#1
+1:     3 2:3      2 beats    5,    A#0
+line 2 failed: roll sub 2
+  error: no sub clip starts at bar 2
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude rolo from line 14, exit 1]
+line 1 failed: roll sub 3
+  error: no sub clip starts at bar 3
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 15, exit 1]
+line 1 failed: roll nosuch 1
+  error: no track 'nosuch'; tracks: sub, lead
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 16, exit 1]
+1: clip [0] on sub: added D#1 at 1:3 (1 beat); 4 notes
+2: clip [0] on sub: 4 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+2:     1 1:1      3 beats    1     D#1
+2:     2 1:3      1 beat     1     D#1  vel 100
+2:     3 2:1      2 beats    1     D#1
+2:     4 2:3      2 beats    5,    A#0
+line 3 failed: roll sub 1 add 3:1 G1 len=2
+  error: a note would end after the clip (8 beats long)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude rolo from line 19, exit 1]
+1: clip [0] on sub: added D#1 at 2:3 (0.5 beats); 5 notes
+line 2 failed: roll sub 1 add 1:1 b3 vel=0
+  error: vel '0': velocity runs 1 to 127
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude rolo from line 21, exit 1]
+line 1 failed: roll sub 1 add 1:1 b3 vel=128
+  error: vel '128': velocity runs 1 to 127
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 22, exit 1]
+line 1 failed: roll sub 1 add 1:1 H1
+  error: note 'H1': write a note name like D#2 or a scale degree like 5' or b3
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 23, exit 1]
+line 1 failed: roll sub 1 add 1:1
+  error: roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [mute] [slide]
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 24, exit 1]
+line 1 failed: roll sub 1 add 9:1 C1
+  error: a note would end after the clip (8 beats long)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 25, exit 1]
+line 1 failed: roll sub 1 add 1:5 C1
+  error: at '1:5': bars start at 1 and beats run 1 to 4.99
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 26, exit 1]
+line 1 failed: roll sub 1 add 1:1 C1 len=0
+  error: len must be longer than 0
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 27, exit 1]
+1: clip [0] on sub: added C1 at 1:2 (0.25 beats); 6 notes
+2: clip [0] on sub: 6 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+2:     1 1:1      3 beats    1     D#1
+2:     2 1:2      0.25 beats n6,   C1   muted slide
+2:     3 1:3      1 beat     1     D#1  vel 100
+2:     4 2:1      2 beats    1     D#1
+2:     5 2:3      2 beats    5,    A#0
+2:     6 2:3      0.5 beats  1     D#1
+3: clip [1] on lead: added D#1, F#1, A#1 at 2:1 (2 beats); 8 notes
+4: clip [1] on lead: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+4:     1 1:1      1 beat     1     D#1
+4:     2 1:2      1 beat     3     F#1
+4:     3 1:3      1 beat     5     A#1
+4:     4 1:4      1 beat     3     F#1
+4:     5 2:1      2 beats    1     D#1
+4:     6 2:1      2 beats    3     F#1
+4:     7 2:1      3 beats    5     A#1
+4:     8 2:1      2 beats    5     A#1
+5: clip [1] on lead: added D#1, F#1, A#1, C#2, F1 at 2:1 (1 beat); 13 notes
+6: clip [1] on lead: 13 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+6:     1 1:1      1 beat     1     D#1
+6:     2 1:2      1 beat     3     F#1
+6:     3 1:3      1 beat     5     A#1
+6:     4 1:4      1 beat     3     F#1
+6:     5 2:1      2 beats    1     D#1
+6:     6 2:1      1 beat     1     D#1
+6:     7 2:1      1 beat     2     F1
+6:     8 2:1      2 beats    3     F#1
+6:     9 2:1      1 beat     3     F#1
+6:    10 2:1      3 beats    5     A#1
+6:    11 2:1      2 beats    5     A#1
+6:    12 2:1      1 beat     5     A#1
+6:    13 2:1      1 beat     7     C#2
+7: clip [0] on sub: moved 2 notes +0.5 beats and +12 semitones; 6 notes
+line 8 failed: roll sub 1 move 2 by=-9
+  error: a note would start before the clip
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude rolo from line 35, exit 1]
+line 1 failed: roll sub 1 move 2 pitch=100
+  error: a note would go past the MIDI range (C-1 to G9)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 36, exit 1]
+line 1 failed: roll sub 1 move 9 by=1
+  error: no note 9; the clip has 6 notes
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 37, exit 1]
+line 1 failed: roll sub 1 move
+  error: roll <track> <bar> move <notes> [by=<beats>] [pitch=<semitones>]
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 38, exit 1]
+1: clip [0] on sub: copied 2 notes +4 beats; 8 notes
+2: clip [0] on sub: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+2:     1 1:1      3 beats    1     D#1
+2:     2 1:2.5    0.25 beats n6    C2   muted slide
+2:     3 1:3.5    1 beat     1'    D#2  vel 100
+2:     4 2:1      2 beats    1     D#1
+2:     5 2:1      3 beats    1     D#1
+2:     6 2:2.5    0.25 beats n6    C2   muted slide
+2:     7 2:3      2 beats    5,    A#0
+2:     8 2:3      0.5 beats  1     D#1
+3: clip [0] on sub: copied 1 note ; 9 notes
+4: clip [0] on sub: set vel on 4 notes; 9 notes
+line 5 failed: roll sub 1 set 1-3 vel=110,90
+  error: vel= has 2 values for 3 notes; give one, or one per note
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
+(<T> s)
+[batch --who claude rolo from line 43, exit 1]
+1: clip [0] on sub: set len, note, mute on 1 note; 9 notes
+2: clip [0] on sub: set slide, unmute on 1 note; 9 notes
+3: clip [0] on sub: set noslide on 1 note; 9 notes
+4: clip [0] on sub: set at on 1 note; 9 notes
+line 5 failed: roll sub 1 set 3 at=1:9
+  error: at '1:9': bars start at 1 and beats run 1 to 4.99
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
+(<T> s)
+[batch --who claude rolo from line 48, exit 1]
+line 1 failed: roll sub 1 set 3 len=-1
+  error: len must be longer than 0
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 49, exit 1]
+line 1 failed: roll sub 1 set 3 note=H9
+  error: note 'H9': write a note name like D#2 or a scale degree like 5' or b3
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 50, exit 1]
+line 1 failed: roll sub 1 set 3
+  error: roll <track> <bar> set <notes> [at=] [len=] [vel=] [note=] [mute|unmute] [slide|noslide]
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 51, exit 1]
+1: clip [0] on sub: set vel on 9 notes; 9 notes
+2: clip [0] on sub: 9 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+2:     1 1:1      3 beats    1     D#1  vel 70
+2:     2 1:1      0.75 beats n3    G1   vel 70
+2:     3 1:2      0.25 beats n6    C2   vel 70 muted slide
+2:     4 1:3.5    1 beat     1'    D#2  vel 70
+2:     5 2:1      2 beats    1     D#1  vel 70
+2:     6 2:1      3 beats    1     D#1  vel 70
+2:     7 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+2:     8 2:3      2 beats    5,    A#0  vel 70
+2:     9 2:3      0.5 beats  1     D#1  vel 70
+3: clip [0] on sub: sliced 1 note at 1:2.5; 10 notes
+line 4 failed: roll sub 1 slice 1 5:1
+  error: no picked note plays across 5:1
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude rolo from line 55, exit 1]
+line 1 failed: roll sub 1 slice 1
+  error: roll <track> <bar> slice <notes> <bar:beat>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 56, exit 1]
+1: clip [0] on sub: 10 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      1.5 beats  1     D#1  vel 70
+1:     2 1:1      0.75 beats n3    G1   vel 70
+1:     3 1:2      0.25 beats n6    C2   vel 70 muted slide
+1:     4 1:2.5    1.5 beats  1     D#1  vel 70
+1:     5 1:3.5    1 beat     1'    D#2  vel 70
+1:     6 2:1      2 beats    1     D#1  vel 70
+1:     7 2:1      3 beats    1     D#1  vel 70
+1:     8 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+1:     9 2:3      2 beats    5,    A#0  vel 70
+1:    10 2:3      0.5 beats  1     D#1  vel 70
+2: clip [0] on sub: removed 1 note; 9 notes
+line 3 failed: roll sub 1 remove 99
+  error: no note 99; the clip has 9 notes
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude rolo from line 59, exit 1]
+1: clip [0] on sub: removed 1 note; 8 notes
+line 2 failed: roll sub 1 remove
+  error: roll <track> <bar> remove <notes>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude rolo from line 61, exit 1]
+1: clip [0] on sub: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      0.75 beats n3    G1   vel 70
+1:     2 1:2.5    1.5 beats  1     D#1  vel 70
+1:     3 1:3.5    1 beat     1'    D#2  vel 70
+1:     4 2:1      2 beats    1     D#1  vel 70
+1:     5 2:1      3 beats    1     D#1  vel 70
+1:     6 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+1:     7 2:3      2 beats    5,    A#0  vel 70
+1:     8 2:3      0.5 beats  1     D#1  vel 70
+2: clip [1] on lead: quantized 13 notes to 0.25 beats at 50%; 13 notes
+3: clip [1] on lead: quantized 13 notes to 0.5 beats at 100% with lengths; 13 notes
+line 4 failed: roll lead 3 quantize all grid=1/7
+  error: grid '1/7': use 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar or beats like 0.5b
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude rolo from line 65, exit 1]
+line 1 failed: roll lead 3 quantize all strength=150%
+  error: strength: 150 is outside 0 .. 100
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 66, exit 1]
+line 1 failed: roll lead 3 quantize
+  error: roll <track> <bar> quantize <notes|all> [grid=1/16] [strength=100%] [len]
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 67, exit 1]
+1: clip [1] on lead: 13 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      1 beat     1     D#1
+1:     2 1:2      1 beat     3     F#1
+1:     3 1:3      1 beat     5     A#1
+1:     4 1:4      1 beat     3     F#1
+1:     5 2:1      2 beats    1     D#1
+1:     6 2:1      1 beat     1     D#1
+1:     7 2:1      1 beat     2     F1
+1:     8 2:1      2 beats    3     F#1
+1:     9 2:1      1 beat     3     F#1
+1:    10 2:1      3 beats    5     A#1
+1:    11 2:1      2 beats    5     A#1
+1:    12 2:1      1 beat     5     A#1
+1:    13 2:1      1 beat     7     C#2
+line 2 failed: roll lead 3 bars 4
+  error: the clip is 8 beats long; the note text can't be longer
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude rolo from line 69, exit 1]
+1: clip [1] on lead: 13 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      1 beat     1     D#1
+1:     2 1:2      1 beat     3     F#1
+1:     3 1:3      1 beat     5     A#1
+1:     4 1:4      1 beat     3     F#1
+1:     5 2:1      2 beats    1     D#1
+1:     6 2:1      1 beat     1     D#1
+1:     7 2:1      1 beat     2     F1
+1:     8 2:1      2 beats    3     F#1
+1:     9 2:1      1 beat     3     F#1
+1:    10 2:1      3 beats    5     A#1
+1:    11 2:1      2 beats    5     A#1
+1:    12 2:1      1 beat     5     A#1
+1:    13 2:1      1 beat     7     C#2
+2: clip [1] on lead: note text is 1 bar long; 4 notes
+line 3 failed: roll lead 3 bars 0
+  error: roll <track> <bar> bars <n>: the note text's length in bars, 1 or more
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude rolo from line 72, exit 1]
+line 1 failed: roll lead 3 bars x
+  error: roll <track> <bar> bars <n>: the note text's length in bars, 1 or more
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 73, exit 1]
+1: clip [1] on lead: 4 notes, 1 bar of note text repeated over 8 beats, key D# minor, octave 1
+1:     1 1:1      1 beat     1     D#1
+1:     2 1:2      1 beat     3     F#1
+1:     3 1:3      1 beat     5     A#1
+1:     4 1:4      1 beat     3     F#1
+line 2 failed: roll lead 5
+  error: 2 lead clips start there; give bar:beat or clip=<index>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude rolo from line 75, exit 1]
+line 1 failed: roll lead 5 clip=0
+  error: clip [0] is not a lead clip that starts at 5 (clip lead 5 lists them)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 76, exit 1]
+line 1 failed: roll lead 5 clip=1
+  error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 77, exit 1]
+1: clip [2] on lead: 1 note, 1 bar of note text repeated over 4 beats, key D# minor, octave 1
+1:     1 1:1      4 beats    1     D#1
+2: clip [3] on lead: 1 note, 1 bar of note text repeated over 2 beats, key D# minor, octave 1
+2:     1 1:1      4 beats    5     A#1
+3: clip [3] on lead: added C2 at 1:2 (0.25 beats); 2 notes
+line 4 failed: roll lead 5 clip=1 add 1:2 C2
+  error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude rolo from line 81, exit 1]
+line 1 failed: roll lead 5 clip=1
+  error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rolo from line 82, exit 1]
+1: clip [2] on lead: set vel on 1 note; 1 note
+2: lead: 2 clips in bars 5-5
+2:   [2] bar 5, to the end of bar 5, lead, notes "1v50"
+2:   [3] bar 5 beat 3, to the end of bar 5, lead, notes "5 ; - . . . n6 - . . . . . . . . . ."
+3: split 1 lead clip at bar 5 beat 3
+4: split 1 sub clip at bar 1 beat 3
+5: sub: 2 clips in bars 1-2
+5:   [0] bar 1, 2 beats, sub, notes "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+5:   [1] bar 1 beat 3, 6 beats, sub, notes "1v70 - 1v70 . | 5,v70 - ; - 1'v70 . - 1v70 . . . | . - . . ; - . . . . . . . . . . . . . ~n6v70m - | 1v70 - . . . . . ."
+line 6 failed: roll sub 1
+  error: 2 sub clips start there; give bar:beat or clip=<index>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
+(<T> s)
+[batch --who claude rolo from line 88, exit 0]
+1: undid 1 change: 2 tracks, 2 samples, 5 clips, 8 bars (30 more can be undone, 1 can be redone)
+2: clip [0] on sub: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+2:     1 1:1      0.75 beats n3    G1   vel 70
+2:     2 1:2.5    1.5 beats  1     D#1  vel 70
+2:     3 1:3.5    1 beat     1'    D#2  vel 70
+2:     4 2:1      2 beats    1     D#1  vel 70
+2:     5 2:1      3 beats    1     D#1  vel 70
+2:     6 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+2:     7 2:3      2 beats    5,    A#0  vel 70
+2:     8 2:3      0.5 beats  1     D#1  vel 70
+3: undid 5 changes: 2 tracks, 2 samples, 4 clips, 8 bars (25 more can be undone, 6 can be redone)
+4: clip [0] on sub: 9 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+4:     1 1:1      1.5 beats  1     D#1  vel 70
+4:     2 1:1      0.75 beats n3    G1   vel 70
+4:     3 1:2.5    1.5 beats  1     D#1  vel 70
+4:     4 1:3.5    1 beat     1'    D#2  vel 70
+4:     5 2:1      2 beats    1     D#1  vel 70
+4:     6 2:1      3 beats    1     D#1  vel 70
+4:     7 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+4:     8 2:3      2 beats    5,    A#0  vel 70
+4:     9 2:3      0.5 beats  1     D#1  vel 70
+5: redid 4 changes: 2 tracks, 2 samples, 4 clips, 8 bars (2 more can be redone)
+6: clip [0] on sub: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+6:     1 1:1      0.75 beats n3    G1   vel 70
+6:     2 1:2.5    1.5 beats  1     D#1  vel 70
+6:     3 1:3.5    1 beat     1'    D#2  vel 70
+6:     4 2:1      2 beats    1     D#1  vel 70
+6:     5 2:1      3 beats    1     D#1  vel 70
+6:     6 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+6:     7 2:3      2 beats    5,    A#0  vel 70
+6:     8 2:3      0.5 beats  1     D#1  vel 70
+7: clip [1] on lead: added A#1, C#2 at 1:4 (0.5 beats); 6 notes
+8: clip [1] on lead: added C2 at 2:3 (0.25 beats); 13 notes
+9: clip [0] on sub: set mute on 1 note; 8 notes
+10: clip [0] on sub: 8 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+10:     1 1:1      0.75 beats n3    G1   vel 70 muted
+10:     2 1:2.5    1.5 beats  1     D#1  vel 70
+10:     3 1:3.5    1 beat     1'    D#2  vel 70
+10:     4 2:1      2 beats    1     D#1  vel 70
+10:     5 2:1      3 beats    1     D#1  vel 70
+10:     6 2:2.5    0.25 beats n6    C2   vel 70 muted slide
+10:     7 2:3      2 beats    5,    A#0  vel 70
+10:     8 2:3      0.5 beats  1     D#1  vel 70
+11: clip [1] on lead: 13 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+11:     1 1:1      1 beat     1     D#1
+11:     2 1:2      1 beat     3     F#1
+11:     3 1:3      1 beat     5     A#1
+11:     4 1:4      1 beat     3     F#1
+11:     5 1:4      0.5 beats  5     A#1  vel 60
+11:     6 1:4      0.5 beats  7     C#2  vel 60
+11:     7 2:1      1 beat     1     D#1
+11:     8 2:2      1 beat     3     F#1
+11:     9 2:3      1 beat     5     A#1
+11:    10 2:3      0.25 beats n6    C2   slide
+11:    11 2:4      1 beat     3     F#1
+11:    12 2:4      0.5 beats  5     A#1  vel 60
+11:    13 2:4      0.5 beats  7     C#2  vel 60
+12: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), mutes (5m), slides (~5) and voices (;) where the notes need them.
+12:   roll <track> <bar[:beat]> [clip=<index>]
+12:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [mute] [slide]
+12:   roll <track> <bar[:beat]> remove <notes>
+12:   roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]
+12:   roll <track> <bar[:beat]> set <notes> [at=] [len=] [vel=] [note=] [mute|unmute] [slide|noslide]
+12:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
+12:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
+12:   roll <track> <bar[:beat]> bars <n>
+12: examples:
+12:   roll sub 25
+12:   roll sub 25 add 1:3 D#1 len=1 vel=100
+12:   roll lead 9 add 2:1 1,3,5 len=2
+12:   roll sub 25 move 2,3 by=0.5 pitch=12
+12:   roll sub 25 set 1-4 vel=110,90,100,80
+12:   roll lead 9 quantize all grid=1/16 strength=50%
+12:   roll lead 9 bars 4
+ok: 12 commands
+(<T> s)
+=== file reports/rolo/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample lead sparky_808_eb tune D#2", "changed": [{"subject": "sample lead", "detail": "added", "text": "sample lead added: sparky_808_eb | tune D#2", "touched": ["sample:lead"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip lead 3-4 lead notes \"1 3 5 3 | 5 . . -\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 3", "text": "added 1 lead clip in bar 3", "touched": ["track:lead"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip lead 5 lead notes \"1 . . .\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 5", "text": "added 1 lead clip in bar 5", "touched": ["track:lead"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip lead 5:3 lead notes \"5 . . .\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 5", "text": "added 1 lead clip in bar 5", "touched": ["track:lead"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "roll sub 1 add 1:3 D#1 len=1 vel=100", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 . 5, . -> 1 . . - | 1 5, ; - . 1v100 - | -", "text": "sub clip in bar 1: notes 1 . . - | 1 . 5, . -> 1 . . - | 1 5, ; - . 1v100 - | -", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "roll sub 1 add 2:3 1 len=0.5", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; - . 1v100 - | - -> 1 . . - | 1 5, ; - . 1v100 - | - . . . 1 - . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; - . 1v100 - | - -> 1 . . - | 1 5, ; - . 1v100 - | - . . . 1 - . .", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "roll sub 1 add 1:2 C1 mute slide", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; - . 1v100 - | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; - . 1v100 - | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . .", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "roll lead 3 add 2:1 1,3,5 len=2", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1 3 5 3 | 5 . . - -> 1 3 5 3 | 1 - ; - | 3 - ; - | 5 . . - ; - | 5 -", "text": "lead clip in bar 3: notes 1 3 5 3 | 5 . . - -> 1 3 5 3 | 1 - ; - | 3 - ; - | 5 . . - ; - | 5 -", "touched": ["track:lead"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "roll lead 3 add 2:1 1,3,5,7,2 len=1", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1 3 5 3 | 1 - ; - | 3 - ; - | 5 . . - ; - | 5 - -> 1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . .", "text": "lead clip in bar 3: notes 1 3 5 3 | 1 - ; - | 3 - ; - | 5 . . - ; - | 5 - -> 1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . .", "touched": ["track:lead"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "roll sub 1 move 2,3 by=0.5 pitch=12", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . 1 - . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . 1 - . .", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "roll sub 1 copy 1-2 by=4", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . 1 - . . -> 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "roll sub 1 copy 1 by=0", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1 . . - | 1 5, ; 1 . . - | 1 . . - ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1 . . - | 1 5, ; 1 . . - | 1 . . - ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set 1-4 vel=110,90,100,80", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1 . . - | 1 5, ; 1 . . - | 1 . . - ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; 1v90 . . - | 1 . . - ; - . . . . . ~n6v100m - . . 1'v80 . . . - . | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1 . . - | 1 5, ; 1 . . - | 1 . . - ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; 1v90 . . - | 1 . . - ; - . . . . . ~n6v100m - . . 1'v80 . . . - . | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set 2 len=0.75 note=G1 mute", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v110 . . - | 1 5, ; 1v90 . . - | 1 . . - ; - . . . . . ~n6v100m - . . 1'v80 . . . - . | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90m . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1v110 . . - | 1 5, ; 1v90 . . - | 1 . . - ; - . . . . . ~n6v100m - . . 1'v80 . . . - . | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90m . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set 2 unmute slide", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v110 . . - | 1 5, ; n3v90m . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; ~n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1v110 . . - | 1 5, ; n3v90m . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; ~n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set 2 noslide", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v110 . . - | 1 5, ; ~n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1v110 . . - | 1 5, ; ~n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set 3 at=1:2", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v110 . . - | 1 5, ; n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90 . . - ~n6v100m - . . . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "text": "sub clip in bar 1: notes 1v110 . . - | 1 5, ; n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v110 . . - | 1 5, ; n3v90 . . - ~n6v100m - . . . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "roll sub 1 set all vel=70", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v110 . . - | 1 5, ; n3v90 . . - ~n6v100m - . . . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v70 . . - | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes 1v110 . . - | 1 5, ; n3v90 . . - ~n6v100m - . . . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . . -> 1v70 . . - | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "roll sub 1 slice 1 1:2.5", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v70 . . - | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes 1v70 . . - | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "roll sub 1 remove 3", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "roll sub 1 delete 1", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "roll lead 3 bars 1", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . . -> 1 3 5 3", "text": "lead clip in bar 3: notes 1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . . -> 1 3 5 3", "touched": ["track:lead"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "roll lead 5:3 add 1:2 C2", "changed": [{"subject": "lead clip in bar 5", "detail": "notes 5 . . . -> 5 ; - . . . n6 - . . . . . . . . . .", "text": "lead clip in bar 5: notes 5 . . . -> 5 ; - . . . n6 - . . . . . . . . . .", "touched": ["track:lead"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "roll lead 5:1 set 1 vel=50", "changed": [{"subject": "lead clip in bar 5", "detail": "notes 1 . . . -> 1v50", "text": "lead clip in bar 5: notes 1 . . . -> 1v50", "touched": ["track:lead"]}]}
+{"n": 30, "time": "<TIME>", "who": "claude", "command": "clip split lead 5:3", "changed": [{"subject": "lead clips", "detail": "removed 1 in bar 5", "text": "removed 1 lead clip in bar 5", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 2 in bar 5", "text": "added 2 lead clips in bar 5", "touched": ["track:lead"]}]}
+{"n": 31, "time": "<TIME>", "who": "claude", "command": "clip split sub 1:3", "changed": [{"subject": "sub clips", "detail": "removed 1 in bar 1", "text": "removed 1 sub clip in bar 1", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "added 2 in bar 1", "text": "added 2 sub clips in bar 1", "touched": ["track:sub"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub clips", "detail": "removed 2 in bar 1", "text": "removed 2 sub clips in bar 1", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 33, "time": "<TIME>", "who": "claude", "command": "undo 5", "changed": [{"subject": "sub clip in bar 1", "detail": "notes n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}, {"subject": "lead clips", "detail": "removed 4 in bars 3-5", "text": "removed 4 lead clips in bars 3-5", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 3 in bars 3-5", "text": "added 3 lead clips in bars 3-5", "touched": ["track:lead"]}]}
+{"n": 34, "time": "<TIME>", "who": "claude", "command": "redo 4", "changed": [{"subject": "sub clip in bar 1", "detail": "notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes 1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}, {"subject": "lead clips", "detail": "changed 3 in bars 3-5", "text": "changed 3 lead clips in bars 3-5", "touched": ["track:lead"]}]}
+{"n": 35, "time": "<TIME>", "who": "claude", "command": "roll lead 3 add 1:4 5,7 len=0.5 vel=60", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1 3 5 3 -> 1 3 5 3 ; - . . . . . 5v60 - ; - . . . . . 7v60 -", "text": "lead clip in bar 3: notes 1 3 5 3 -> 1 3 5 3 ; - . . . . . 5v60 - ; - . . . . . 7v60 -", "touched": ["track:lead"]}]}
+{"n": 36, "time": "<TIME>", "who": "claude", "command": "roll lead 3 add 2:3 C2 slide", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1 3 5 3 ; - . . . . . 5v60 - ; - . . . . . 7v60 - -> 1 3 5 3 | 1 3 5 3 ; - . . . . . 5v60 - | - . . . . . 5v60 - ; - . . . . . 7v60 - | - . . . . . . . ~n6 - . . 7v60 . - .", "text": "lead clip in bar 3: notes 1 3 5 3 ; - . . . . . 5v60 - ; - . . . . . 7v60 - -> 1 3 5 3 | 1 3 5 3 ; - . . . . . 5v60 - | - . . . . . 5v60 - ; - . . . . . 7v60 - | - . . . . . . . ~n6 - . . 7v60 . - .", "touched": ["track:lead"]}]}
+{"n": 37, "time": "<TIME>", "who": "claude", "command": "roll sub 1 clip=0 set 1 mute", "changed": [{"subject": "sub clip in bar 1", "detail": "notes n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70m . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "text": "sub clip in bar 1: notes n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . . -> n3v70m . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . .", "touched": ["track:sub"]}]}
+=== file reports/rolo/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	sample lead sparky_808_eb tune D#2
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	clip sub 1-2 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip lead 3-4 lead notes "1 3 5 3 | 5 . . -"
+<TIME>	claude	ok	clip lead 5 lead notes "1 . . ."
+<TIME>	claude	ok	clip lead 5:3 lead notes "5 . . ."
+<TIME>	claude	error: roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...	roll
+<TIME>	claude	error: roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...	roll sub
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	error: no sub clip starts at bar 2	roll sub 2
+<TIME>	claude	error: no sub clip starts at bar 3	roll sub 3
+<TIME>	claude	error: no track 'nosuch'; tracks: sub, lead	roll nosuch 1
+<TIME>	claude	ok	roll sub 1 add 1:3 D#1 len=1 vel=100
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	error: a note would end after the clip (8 beats long)	roll sub 1 add 3:1 G1 len=2
+<TIME>	claude	ok	roll sub 1 add 2:3 1 len=0.5
+<TIME>	claude	error: vel '0': velocity runs 1 to 127	roll sub 1 add 1:1 b3 vel=0
+<TIME>	claude	error: vel '128': velocity runs 1 to 127	roll sub 1 add 1:1 b3 vel=128
+<TIME>	claude	error: note 'H1': write a note name like D#2 or a scale degree like 5' or b3	roll sub 1 add 1:1 H1
+<TIME>	claude	error: roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [mute] [slide]	roll sub 1 add 1:1
+<TIME>	claude	error: a note would end after the clip (8 beats long)	roll sub 1 add 9:1 C1
+<TIME>	claude	error: at '1:5': bars start at 1 and beats run 1 to 4.99	roll sub 1 add 1:5 C1
+<TIME>	claude	error: len must be longer than 0	roll sub 1 add 1:1 C1 len=0
+<TIME>	claude	ok	roll sub 1 add 1:2 C1 mute slide
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll lead 3 add 2:1 1,3,5 len=2
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	roll lead 3 add 2:1 1,3,5,7,2 len=1
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	roll sub 1 move 2,3 by=0.5 pitch=12
+<TIME>	claude	error: a note would start before the clip	roll sub 1 move 2 by=-9
+<TIME>	claude	error: a note would go past the MIDI range (C-1 to G9)	roll sub 1 move 2 pitch=100
+<TIME>	claude	error: no note 9; the clip has 6 notes	roll sub 1 move 9 by=1
+<TIME>	claude	error: roll <track> <bar> move <notes> [by=<beats>] [pitch=<semitones>]	roll sub 1 move
+<TIME>	claude	ok	roll sub 1 copy 1-2 by=4
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll sub 1 copy 1 by=0
+<TIME>	claude	ok	roll sub 1 set 1-4 vel=110,90,100,80
+<TIME>	claude	error: vel= has 2 values for 3 notes; give one, or one per note	roll sub 1 set 1-3 vel=110,90
+<TIME>	claude	ok	roll sub 1 set 2 len=0.75 note=G1 mute
+<TIME>	claude	ok	roll sub 1 set 2 unmute slide
+<TIME>	claude	ok	roll sub 1 set 2 noslide
+<TIME>	claude	ok	roll sub 1 set 3 at=1:2
+<TIME>	claude	error: at '1:9': bars start at 1 and beats run 1 to 4.99	roll sub 1 set 3 at=1:9
+<TIME>	claude	error: len must be longer than 0	roll sub 1 set 3 len=-1
+<TIME>	claude	error: note 'H9': write a note name like D#2 or a scale degree like 5' or b3	roll sub 1 set 3 note=H9
+<TIME>	claude	error: roll <track> <bar> set <notes> [at=] [len=] [vel=] [note=] [mute|unmute] [slide|noslide]	roll sub 1 set 3
+<TIME>	claude	ok	roll sub 1 set all vel=70
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll sub 1 slice 1 1:2.5
+<TIME>	claude	error: no picked note plays across 5:1	roll sub 1 slice 1 5:1
+<TIME>	claude	error: roll <track> <bar> slice <notes> <bar:beat>	roll sub 1 slice 1
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll sub 1 remove 3
+<TIME>	claude	error: no note 99; the clip has 9 notes	roll sub 1 remove 99
+<TIME>	claude	ok	roll sub 1 delete 1
+<TIME>	claude	error: roll <track> <bar> remove <notes>	roll sub 1 remove
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll lead 3 quantize all grid=1/16 strength=50%
+<TIME>	claude	ok	roll lead 3 quantize all grid=1/8 strength=100% len
+<TIME>	claude	error: grid '1/7': use 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T, bar or beats like 0.5b	roll lead 3 quantize all grid=1/7
+<TIME>	claude	error: strength: 150 is outside 0 .. 100	roll lead 3 quantize all strength=150%
+<TIME>	claude	error: roll <track> <bar> quantize <notes|all> [grid=1/16] [strength=100%] [len]	roll lead 3 quantize
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	error: the clip is 8 beats long; the note text can't be longer	roll lead 3 bars 4
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	roll lead 3 bars 1
+<TIME>	claude	error: roll <track> <bar> bars <n>: the note text's length in bars, 1 or more	roll lead 3 bars 0
+<TIME>	claude	error: roll <track> <bar> bars <n>: the note text's length in bars, 1 or more	roll lead 3 bars x
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	error: 2 lead clips start there; give bar:beat or clip=<index>	roll lead 5
+<TIME>	claude	error: clip [0] is not a lead clip that starts at 5 (clip lead 5 lists them)	roll lead 5 clip=0
+<TIME>	claude	error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)	roll lead 5 clip=1
+<TIME>	claude	ok	roll lead 5 clip=2
+<TIME>	claude	ok	roll lead 5:3
+<TIME>	claude	ok	roll lead 5:3 add 1:2 C2
+<TIME>	claude	error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)	roll lead 5 clip=1 add 1:2 C2
+<TIME>	claude	error: clip [1] is not a lead clip that starts at 5 (clip lead 5 lists them)	roll lead 5 clip=1
+<TIME>	claude	ok	roll lead 5:1 set 1 vel=50
+<TIME>	claude	ok	clip lead 5
+<TIME>	claude	ok	clip split lead 5:3
+<TIME>	claude	ok	clip split sub 1:3
+<TIME>	claude	ok	clip sub 1-2
+<TIME>	claude	error: 2 sub clips start there; give bar:beat or clip=<index>	roll sub 1
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	undo 5
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	redo 4
+<TIME>	claude	ok	roll sub 1
+<TIME>	claude	ok	roll lead 3 add 1:4 5,7 len=0.5 vel=60
+<TIME>	claude	ok	roll lead 3 add 2:3 C2 slide
+<TIME>	claude	ok	roll sub 1 clip=0 set 1 mute
+<TIME>	claude	ok	roll sub 1 clip=0
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	help roll
+=== file songs/.history/rolo/000001.none
+=== file songs/.history/rolo/000002.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+=== file songs/.history/rolo/000003.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+=== file songs/.history/rolo/000004.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+=== file songs/.history/rolo/000005.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+=== file songs/.history/rolo/000006.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+=== file songs/.history/rolo/000007.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+=== file songs/.history/rolo/000008.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+=== file songs/.history/rolo/000009.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+=== file songs/.history/rolo/000010.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000011.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . 1v100 - | -"
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000012.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . 1v100 - | - . . . 1 - . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000013.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 5 . . -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000014.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 3 - ; - | 5 . . - ; - | 5 -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000015.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . . . ~n6,m - . . 1v100 . . . - . . . | - . . . 1 - . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000016.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . 1 - . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000017.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; - . . . . . ~n6m - . . 1'v100 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000018.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 5, ; 1 . . - | 1 . . - ; - . . . . . ~n6m - . . 1'v100 . . . - . | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000019.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v110 . . - | 1 5, ; 1v90 . . - | 1 . . - ; - . . . . . ~n6v100m - . . 1'v80 . . . - . | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000020.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v110 . . - | 1 5, ; n3v90m . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000021.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v110 . . - | 1 5, ; ~n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000022.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v110 . . - | 1 5, ; n3v90 . . - . . ~n6v100m - . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000023.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v110 . . - | 1 5, ; n3v90 . . - ~n6v100m - . . . . 1'v80 . . . - . | 1 . . - ; - | - . . . . . ~n6m - 1 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000024.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v70 . . - | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000025.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - ~n6v70m - . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000026.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1v70 . . 1v70 . . - . | 1v70 5,v70 ; n3v70 . . - . . . . . . 1'v70 . . . - . | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000027.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 - ; - | 1 - . . ; - | 2 - . . ; - | 3 - ; - | 3 - . . ; - | 5 . . - ; - | 5 - ; - | 5 - . . ; - | 7 - . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000028.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 . . ."
+=== file songs/.history/rolo/000029.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 ; - . . . n6 - . . . . . . . . . ."
+=== file songs/.history/rolo/000030.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1v50"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 ; - . . . n6 - . . . . . . . . . ."
+=== file songs/.history/rolo/000031.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 ; - . . . . . 5v60 - ; - . . . . . 7v60 -"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1v50"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 ; - . . . n6 - . . . . . . . . . ."
+=== file songs/.history/rolo/000032.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70 . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 3 5 3 ; - . . . . . 5v60 - | - . . . . . 5v60 - ; - . . . . . 7v60 - | - . . . . . . . ~n6 - . . 7v60 . - ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1v50"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 ; - . . . n6 - . . . . . . . . . ."
+=== file songs/rolo.song.toml
+[song]
+name = "rolo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "n3v70m . . - . . 1v70 . . . . . - . . . | 1v70 5,v70 ; - . . . . 1'v70 . - | 1v70 . . - ; - | - . . . . . ~n6v70m - 1v70 . - . . . . ."
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "1 3 5 3 | 1 3 5 3 ; - . . . . . 5v60 - | - . . . . . 5v60 - ; - . . . . . 7v60 - | - . . . . . . . ~n6 - . . 7v60 . - ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+notes = "1v50"
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "lead"
+beat = 3.0
+notes = "5 ; - . . . n6 - . . . . . . . . . ."
+=== file <git log songs>
+start
