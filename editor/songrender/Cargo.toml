@@ -20,3 +20,5 @@ toml = "0.8"
 hound = "3.5"
 # cache keys (MIT OR Apache-2.0)
 sha2 = "0.10"
+# MP3 encoder (Apache-2.0, pure Rust, no dependencies)
+rusty_mp3 = "=1.0.5"

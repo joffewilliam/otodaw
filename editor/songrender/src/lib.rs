@@ -8,6 +8,7 @@
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
 //! - `measure`: the `measure` report and the genre check (ports of measure.py and genre_check.py).
+//! - `seam`: the model's `Renderer` seam on this renderer, MP3 export, samples from the Python bridge.
 
 pub mod compare;
 pub mod duck;
@@ -18,6 +19,7 @@ pub mod notes;
 pub mod render;
 pub mod resample;
 pub mod samples;
+pub mod seam;
 
 pub use mapping::{map_song, Ids, MapOptions, Mapped};
 pub use render::{render_song, RenderConfig, RenderRequest, Rendered};
