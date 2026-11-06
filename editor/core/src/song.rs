@@ -47,6 +47,15 @@ pub struct Track {
     pub pan: f64,
     #[serde(default)]
     pub mute: bool,
+    /// Send level in dB per return, `{ verb = -14.0 }`. The mixer view shows them.
+    #[serde(default)]
+    pub sends: toml::Table,
+    /// `{ from = "kick", depth_db, attack_ms, release_ms }`; absent: not ducked.
+    #[serde(default)]
+    pub sidechain: Option<toml::Table>,
+    /// The effect chain as the song file holds it (`eq lowcut 120Hz`, `ott 35% bypass`).
+    #[serde(default)]
+    pub fx: Vec<String>,
 }
 
 fn one() -> f64 {

@@ -8,16 +8,18 @@ mod acp_mcp;
 mod acp_term;
 mod audio;
 mod layout;
+mod mixer;
 mod projects;
 
 use editor_core::engine::{Engine, SR};
 use editor_core::mcp;
 use editor_core::mixer::Msg;
-use editor_core::settings::Settings;
+use editor_core::session::{self, Sessions};
+use editor_core::settings::{settings_file, Settings};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
 
 pub struct App {
@@ -32,6 +34,8 @@ pub struct App {
     pub ops: tauri::async_runtime::RwLock<()>,
     /// Render and check runs going on. Rename waits for none.
     pub renders: std::sync::atomic::AtomicUsize,
+    /// The song commands, shared by the window's edits and the agent's MCP tools.
+    pub sessions: Option<Arc<Sessions>>,
 }
 
 /// A song by name (the projects folder first, then the song folders) or by path.
@@ -184,6 +188,7 @@ fn main() {
         Err(e) => (None, e),
     };
     let mut engine = None;
+    let mut sessions = None;
     if let Some(s) = &settings {
         match Engine::start(s.clone(), None) {
             Ok((e, port)) => {
@@ -191,8 +196,19 @@ fn main() {
                     Ok((name, rate)) => eprintln!("sound: {name} at {rate} Hz"),
                     Err(err) => problem = err,
                 }
+                if let Some(why) = e.no_sound() {
+                    problem = format!("No sound: {why}. Song edits still work.");
+                }
                 engine = Some(e);
             }
+            Err(e) => problem = e,
+        }
+        // the song commands: in this process, one warm session per open song (session.rs)
+        let file = settings_file();
+        let log = s.reports.join("editor").join("commands_audio.log");
+        let (make, no_sound) = session::Audio::python(s, &file, &log);
+        match Sessions::start(session::model_settings(s, &file), make, no_sound) {
+            Ok(ss) => sessions = Some(Arc::new(ss)),
             Err(e) => problem = e,
         }
     }
@@ -207,6 +223,7 @@ fn main() {
         open: Mutex::new(None),
         ops: Default::default(),
         renders: Default::default(),
+        sessions: sessions.clone(),
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -217,13 +234,14 @@ fn main() {
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
-            projects::project_import_files, projects::project_render, projects::song_set, projects::song_undo,
-            projects::song_redo, projects::project_close, projects::open_guide, projects::open_logs,
+            projects::project_import_files, projects::project_render, projects::song_set, projects::edit,
+            projects::project_close, projects::open_guide, projects::open_logs,
             projects::snap_layouts,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
-            layout::layout_load, layout::layout_save
+            layout::layout_load, layout::layout_save,
+            mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
@@ -266,9 +284,9 @@ fn main() {
             }
             // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
             // inbox from the managed McpServer.
-            if let Some(s) = st.settings.clone() {
+            if let (Some(s), Some(ss)) = (st.settings.clone(), sessions.clone()) {
                 let host = std::sync::Arc::new(McpHost(app.handle().clone()));
-                match mcp::McpServer::start(mcp::McpConfig::new(s, editor_core::settings::settings_file(), host)) {
+                match mcp::McpServer::start(mcp::McpConfig::new(s, host, ss)) {
                     Ok(srv) => {
                         eprintln!("MCP server: {}", srv.url());
                         acp_mcp::wire(&srv);

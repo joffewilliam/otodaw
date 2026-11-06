@@ -24,6 +24,7 @@ pub(crate) enum Msg {
     Seek(i64),
     Loop(Option<(i64, i64)>),
     Param { device: DeviceId, param: u32, value: f64 },
+    Event { device: DeviceId, event: crate::device::Event },
     Fader { node: NodeId, volume_db: f32, pan: f32, mute: bool },
     Send { node: NodeId, index: usize, level_db: f32 },
     Metronome { on: bool, db: f32 },
@@ -286,6 +287,12 @@ impl Engine {
         self.params.insert((device, param), value);
         self.push(Msg::Param { device, param, value });
     }
+    /// A live event for a device that is playing: notes, pitch bend, CC, pressure, note
+    /// expressions (MIDI input, auditioning). It plays at the start of the next block; the
+    /// offset is ignored. Values are clamped to their ranges.
+    pub fn send_event(&mut self, device: DeviceId, event: crate::device::Event) {
+        self.push(Msg::Event { device, event });
+    }
     /// The last value set from the UI (None: never set; the device has its built value).
     pub fn param_set(&self, device: DeviceId, param: u32) -> Option<f64> {
         self.params.get(&(device, param)).copied()
@@ -368,6 +375,7 @@ impl AudioSide {
                 Msg::Seek(f) => p.seek(f),
                 Msg::Loop(r) => p.set_loop(r),
                 Msg::Param { device, param, value } => p.set_param(device, param, value),
+                Msg::Event { device, event } => p.send_event(device, event),
                 Msg::Fader { node, volume_db, pan, mute } => p.set_fader(node, volume_db, pan, mute),
                 Msg::Send { node, index, level_db } => p.set_send(node, index, level_db),
                 Msg::Metronome { on, db } => p.set_metronome(on, db),

@@ -33,7 +33,7 @@ use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 use plughost::protocol::*;
 use plughost::shm::{self, ev, Shm, ShmEvent, Transport};
 
-use super::{notify, wake_main, Backend, HResult, Processor, Setup, Shared};
+use super::{bend_14, notify, seven_bit, wake_main, Backend, HResult, Processor, Setup, Shared};
 
 thread_local! {
     static IS_MAIN: Cell<bool> = const { Cell::new(false) };
@@ -258,8 +258,9 @@ pub struct ClapPlugin {
     info: PluginInfo,
     ins: Vec<Port>,
     outs: Vec<Port>,
-    /// The first note input port and whether it wants MIDI instead of CLAP note events.
-    note_port: Option<(u16, bool)>,
+    /// The first note input port, whether it wants MIDI instead of CLAP note events, and whether
+    /// it takes MIDI at all (channel messages: pitch bend, CC, pressure).
+    note_port: Option<(u16, bool, bool)>,
     params: Option<PluginParams>,
     state: Option<PluginState>,
     gui: Option<PluginGui>,
@@ -382,7 +383,7 @@ impl ClapPlugin {
                         let clap = p.supported_dialects.supports(NoteDialect::Clap);
                         let midi = p.supported_dialects.supports(NoteDialect::Midi);
                         if clap || midi {
-                            note_port = Some((0u16, !clap));
+                            note_port = Some((0u16, !clap, midi));
                         }
                     }
                 }
@@ -652,6 +653,37 @@ impl Drop for ClapPlugin {
     }
 }
 
+/// Pitch bend, CC or channel pressure as a MIDI 1.0 message.
+fn channel_midi(e: &ShmEvent) -> Option<[u8; 3]> {
+    let ch = e.channel as u8 & 0x0f;
+    match e.kind {
+        ev::PITCH_BEND => {
+            let m = bend_14(e.value);
+            Some([0xE0 | ch, (m & 0x7f) as u8, (m >> 7) as u8])
+        }
+        ev::CC => Some([0xB0 | ch, e.id as u8 & 0x7f, seven_bit(e.value)]),
+        ev::CHANNEL_PRESSURE => Some([0xD0 | ch, seven_bit(e.value), 0]),
+        _ => None,
+    }
+}
+
+/// Poly pressure or a note expression as a CLAP note expression and its value.
+fn clap_expression(e: &ShmEvent) -> Option<(NoteExpressionType, f64)> {
+    use plughost::shm::expr;
+    if e.kind == ev::POLY_PRESSURE {
+        return Some((NoteExpressionType::Pressure, e.value));
+    }
+    Some(match e.id {
+        expr::VOLUME => (NoteExpressionType::Volume, e.value),
+        expr::PAN => (NoteExpressionType::Pan, (e.value + 1.0) * 0.5),
+        expr::TUNING => (NoteExpressionType::Tuning, e.value),
+        expr::VIBRATO => (NoteExpressionType::Vibrato, e.value),
+        expr::EXPRESSION => (NoteExpressionType::Expression, e.value),
+        expr::BRIGHTNESS => (NoteExpressionType::Brightness, e.value),
+        _ => return None,
+    })
+}
+
 // ------------------------------------------------------------------ the audio side
 
 struct ClapProc {
@@ -661,7 +693,7 @@ struct ClapProc {
     params: Option<PluginParams>,
     tail: Option<PluginTail>,
     ranges: Ranges,
-    note_port: Option<(u16, bool)>,
+    note_port: Option<(u16, bool, bool)>,
     _in_ptrs: Vec<Vec<*mut f32>>,
     _out_ptrs: Vec<Vec<*mut f32>>,
     in_bufs: Vec<clap_audio_buffer>,
@@ -830,7 +862,7 @@ impl Processor for ClapProc {
             }
             match e.kind {
                 ev::NOTE_ON | ev::NOTE_OFF => {
-                    let Some((port, midi)) = self.note_port else { continue };
+                    let Some((port, midi, _)) = self.note_port else { continue };
                     let on = e.kind == ev::NOTE_ON;
                     if e.key < 0 {
                         continue;
@@ -850,6 +882,29 @@ impl Processor for ClapProc {
                     }
                 }
                 ev::PARAM => self.push_param(e.offset, e.id, e.value),
+                // CLAP has no channel-wide bend, CC or pressure outside the MIDI dialect: a port
+                // without MIDI gets none of them
+                ev::PITCH_BEND | ev::CC | ev::CHANNEL_PRESSURE => {
+                    let Some((port, _, true)) = self.note_port else { continue };
+                    if let Some(data) = channel_midi(e) {
+                        self.events.push(&MidiEvent::new(e.offset, port, data));
+                    }
+                }
+                ev::POLY_PRESSURE | ev::NOTE_EXPRESSION => {
+                    let Some((port, midi, has_midi)) = self.note_port else { continue };
+                    if e.key < 0 {
+                        continue;
+                    }
+                    if !midi {
+                        let Some((kind, value)) = clap_expression(e) else { continue };
+                        let nid: Match<u32> = if e.note_id < 0 { Match::All } else { Match::Specific(e.note_id as u32) };
+                        let pckn = Pckn::new(port, e.channel, e.key as u16, nid);
+                        self.events.push(&NoteExpressionEvent::new(e.offset, pckn, kind, value));
+                    } else if has_midi && e.kind == ev::POLY_PRESSURE {
+                        // a MIDI-only port: poly aftertouch; MIDI 1.0 has no other per-note values
+                        self.events.push(&MidiEvent::new(e.offset, port, [0xA0 | (e.channel as u8 & 0x0f), e.key as u8 & 0x7f, seven_bit(e.value)]));
+                    }
+                }
                 _ => {}
             }
         }
@@ -930,3 +985,34 @@ impl Processor for ClapProc {
 }
 
 const TRANSPORT_HAS_TEMPO_FLAGS: u32 = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(kind: u32, channel: u16, id: u32, value: f64) -> ShmEvent {
+        ShmEvent { kind, channel, id, key: 60, note_id: 5, value, ..Default::default() }
+    }
+
+    #[test]
+    fn channel_messages_become_midi_bytes() {
+        assert_eq!(channel_midi(&e(ev::PITCH_BEND, 2, 0, 0.0)), Some([0xE2, 0x00, 0x40]));
+        assert_eq!(channel_midi(&e(ev::PITCH_BEND, 0, 0, 1.0)), Some([0xE0, 0x7f, 0x7f]));
+        assert_eq!(channel_midi(&e(ev::PITCH_BEND, 0, 0, -1.0)), Some([0xE0, 0x00, 0x00]));
+        assert_eq!(channel_midi(&e(ev::CC, 15, 64, 1.0)), Some([0xBF, 64, 127]));
+        assert_eq!(channel_midi(&e(ev::CC, 0, 1, 0.5)), Some([0xB0, 1, 64]));
+        assert_eq!(channel_midi(&e(ev::CHANNEL_PRESSURE, 1, 0, 0.25)), Some([0xD1, 32, 0]));
+        assert_eq!(channel_midi(&e(ev::NOTE_ON, 0, 0, 1.0)), None);
+    }
+
+    #[test]
+    fn note_values_become_clap_expressions() {
+        use plughost::shm::expr;
+        assert_eq!(clap_expression(&e(ev::POLY_PRESSURE, 0, 0, 0.7)), Some((NoteExpressionType::Pressure, 0.7)));
+        assert_eq!(clap_expression(&e(ev::NOTE_EXPRESSION, 0, expr::PAN, -1.0)), Some((NoteExpressionType::Pan, 0.0)));
+        assert_eq!(clap_expression(&e(ev::NOTE_EXPRESSION, 0, expr::PAN, 0.0)), Some((NoteExpressionType::Pan, 0.5)));
+        assert_eq!(clap_expression(&e(ev::NOTE_EXPRESSION, 0, expr::TUNING, -12.5)), Some((NoteExpressionType::Tuning, -12.5)));
+        assert_eq!(clap_expression(&e(ev::NOTE_EXPRESSION, 0, expr::VOLUME, 2.0)), Some((NoteExpressionType::Volume, 2.0)));
+        assert_eq!(clap_expression(&e(ev::NOTE_EXPRESSION, 0, 99, 2.0)), None);
+    }
+}

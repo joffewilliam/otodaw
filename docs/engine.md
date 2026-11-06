@@ -28,6 +28,8 @@ the audio thread, then sends it to the audio thread.
   Stretch (MIT, vendored C++). It runs when the graph is built, never on the audio thread.
 - **Note clips** (`NoteClip`) send note-on and note-off events to the node's instrument at the
   exact frame. After a jump, the engine starts the notes that are already held (note chase).
+  Note clips also carry control points (pitch bend, CC, pressure and per-note expressions). See
+  "Expression events".
 - **Sends** are pre-fader or post-fader, with their own level. A return is a node that
   receives sends.
 - **Sidechain.** An insert can take a key from any node's pre-fader or post-fader tap. The key
@@ -49,6 +51,38 @@ The transport has play, stop, seek and loop. The tempo map (`TempoMap`) has temp
 time-signature changes, and converts between frames, beats and bars. The metronome clicks on
 every beat of the time signature, with a louder click on the first beat of each bar. Jumps,
 loop wraps and stops crossfade over 5 ms.
+
+### Expression events
+
+Instruments get these events besides notes and set values. All of them are `Copy`, arrive at
+their exact frame, and never allocate.
+
+| Event | Values | Meaning |
+|---|---|---|
+| `PitchBend { channel, value }` | −1 to 1 | Channel pitch bend. The instrument's bend range applies. |
+| `Cc { channel, cc, value }` | 0 to 1 | Control change. `engine::cc` names the common ones: mod wheel 1, volume 7, expression 11, sustain 64 (down at 0.5 and above), brightness 74, all sound off 120, all notes off 123. |
+| `ChannelPressure { channel, value }` | 0 to 1 | Channel aftertouch. |
+| `PolyPressure { key, channel, id, value }` | 0 to 1 | Aftertouch of one note. |
+| `NoteExpression { key, channel, id, kind, value }` | per kind | One note's tuning (semitones, −120 to 120), volume (linear gain, 0 to 4), pan (−1 to 1), brightness, vibrato or expression (0 to 1). This is the CLAP set; MPE maps onto it. |
+
+Per-note events name the note by its `id` (the note-on's id), with the key and channel too.
+
+At one frame, events come in this order: all notes off, note offs, set values, channel events
+(bend, CC, pressure), note ons, then per-note events. A per-note event at a note's first frame
+therefore finds the note started.
+
+- **Control points.** `NoteClip::with_controls(Vec<Control>)` adds points at frames from the clip
+  start. A per-note point names its note by index into the clip's sorted notes, and it is sent
+  only while that note sounds. Points past the clip end are not sent. `Engine::submit` and
+  `render` refuse a spec with unsorted points, bad note indexes, channels over 15, or values
+  that are out of range or not a number.
+- **Chase.** After a jump, each channel that the clip has control points for starts from rest:
+  bend 0, pressure 0, mod wheel 0, sustain up. Then the engine sends the newest value of every
+  controller before the jump point, and the newest per-note values of the notes that the chase
+  started. The scan is bounded and doesn't allocate.
+- **Live events.** `Engine::send_event(device, event)` sends any event to a playing device at
+  the start of the next block, for example from a MIDI keyboard. Values are clamped, and a
+  value that is not a number becomes neutral.
 
 ### Graph switches
 
@@ -103,7 +137,7 @@ pub struct ProcessCtx<'a> {
     pub input: [&'a [f32]; 2],
     pub output: [&'a mut [f32]; 2],
     pub sidechain: Option<[&'a [f32]; 2]>,
-    pub events: &'a [Event],                   // notes and set values, sorted by frame offset
+    pub events: &'a [Event],                   // notes, set values and expression, sorted by frame offset
     pub automation: &'a [ParamLane<'a>],       // per-frame values for automated parameters
     pub transport: &'a Transport,
 }
@@ -208,7 +242,8 @@ The song model (`editor/model`) turns the song into a `GraphSpec`:
 - **Frames.** Clip starts, lengths and automation points are timeline frames. Convert beats and
   bars with the spec's `TempoMap`.
 - **Notes.** Write patterns and repeats out as notes in `NoteClip`s. The engine doesn't repeat
-  patterns.
+  patterns. Pitch bend, CC and pressure lanes and per-note expression go in the clip's control
+  points (`with_controls`).
 - **Stretched clips.** Call `stretch::stretch` when building the spec, and reuse the result
   while the clip doesn't change. Pass the same `Arc<AudioData>` for an unchanged clip. Clips
   compare by pointer, so an unchanged `Arc` means no crossfade.
@@ -232,5 +267,6 @@ The song model (`editor/model`) turns the song into a `GraphSpec`:
 - A removed node fades out through its old output and through those of its sends whose
   targets still exist. If its output node was removed too, it fades out into the master. Its
   automation stops at the switch.
-- No recording and no MIDI input yet.
+- No recording and no MIDI device input yet. A MIDI input layer would convert messages to
+  events and call `Engine::send_event`.
 - The sampler has no glide, and the test devices are simple. The real devices are wave 3.

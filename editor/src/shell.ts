@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
-import { resetLayout } from "./layout";
+import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
 
 type Summary = {
@@ -184,9 +184,14 @@ async function importAudio() {
   }
 }
 
-async function undoRedo(cmd: "song_undo" | "song_redo") {
+/// Undo and Redo run as the `undo` and `redo` commands, through the same session as every hand edit.
+async function undoRedo(cmd: "undo" | "redo") {
   try {
-    await invoke(cmd);
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines: [cmd] });
+    if (!r.ok) {
+      const err = r.output.find((l) => l.trim().startsWith("error:")) ?? r.output[r.output.length - 1] ?? "";
+      showError(err.trim().replace(/^error:\s*/, ""));
+    }
   } catch (err) {
     showError(String(err));
   }
@@ -233,6 +238,11 @@ function recentItems(): Entry[] {
   return items;
 }
 
+/** A View item that shows or hides a panel. A check mark means the panel is on screen. */
+function panelItem(label: string, key: string | undefined, id: PanelId): Item {
+  return { label, key, run: () => togglePanel(id), on: () => panelShown(id), can: () => hasOpen() && canHide(id) };
+}
+
 const MENUS: Menu[] = [
   {
     title: "&File",
@@ -260,8 +270,8 @@ const MENUS: Menu[] = [
   {
     title: "&Edit",
     items: () => [
-      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("song_undo"), can: hasOpen },
-      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("song_redo"), can: hasOpen },
+      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("undo"), can: hasOpen },
+      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("redo"), can: hasOpen },
       "-",
       { label: "Cu&t", key: "Ctrl+X", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection() },
       { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection() },
@@ -277,6 +287,14 @@ const MENUS: Menu[] = [
   {
     title: "&View",
     items: () => [
+      panelItem("&Browser", "Alt+F8", "browser"),
+      panelItem("Channel rac&k", "F6", "rack"),
+      panelItem("&Piano roll", "F7", "piano"),
+      panelItem("&Mixer", "F9", "mixer"),
+      panelItem("&Changes", undefined, "changes"),
+      panelItem("C&hat", undefined, "chat"),
+      panelItem("&Sound options", undefined, "options"),
+      "-",
       { label: "&Reset layout", run: resetLayout, can: hasOpen },
       "-",
       { label: "Zoom &in", key: "Ctrl+=", run: () => editor.zoom(1.25), can: hasOpen },

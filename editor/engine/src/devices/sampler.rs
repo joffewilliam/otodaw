@@ -106,6 +106,8 @@ impl Device for Sampler {
                     }
                     Event::AllNotesOff { .. } => self.voices.iter_mut().for_each(|v| v.env.release()),
                     Event::Param { id, value, .. } => self.set_param(id, value),
+                    // a test device: no expression (the instruments crate has the real ones)
+                    _ => {}
                 }
             }
             let (mut sl, mut sr) = (0f32, 0f32);

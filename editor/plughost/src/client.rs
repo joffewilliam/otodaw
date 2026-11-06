@@ -502,6 +502,46 @@ pub enum EventKind {
     NoteOff { channel: u8, key: u8, velocity: f32, note_id: i32 },
     /// Set a parameter to a normalized value at this sample (automation).
     Param { id: u32, value: f64 },
+    /// Channel pitch bend, -1..1. The plugin's own bend range applies.
+    PitchBend { channel: u8, value: f32 },
+    /// Control change (`cc` 0..127), value 0..1.
+    Cc { channel: u8, cc: u8, value: f32 },
+    /// Channel pressure (aftertouch), 0..1.
+    ChannelPressure { channel: u8, value: f32 },
+    /// Pressure of one note, 0..1. `note_id` -1 matches the key on the channel.
+    PolyPressure { channel: u8, key: u8, note_id: i32, value: f32 },
+    /// Per-note expression; the value is in the kind's units (see `NoteExpression`).
+    NoteExpression { channel: u8, key: u8, note_id: i32, kind: NoteExpression, value: f32 },
+}
+
+/// Per-note expression kinds, as CLAP and VST3 define them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteExpression {
+    /// Linear gain 0..4, 1 = no change.
+    Volume,
+    /// -1 (left) to 1 (right).
+    Pan,
+    /// Semitones, -120..120.
+    Tuning,
+    /// 0..1.
+    Vibrato,
+    /// 0..1.
+    Expression,
+    /// 0..1.
+    Brightness,
+}
+
+impl NoteExpression {
+    pub fn code(self) -> u32 {
+        match self {
+            NoteExpression::Volume => shm::expr::VOLUME,
+            NoteExpression::Pan => shm::expr::PAN,
+            NoteExpression::Tuning => shm::expr::TUNING,
+            NoteExpression::Vibrato => shm::expr::VIBRATO,
+            NoteExpression::Expression => shm::expr::EXPRESSION,
+            NoteExpression::Brightness => shm::expr::BRIGHTNESS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -530,7 +570,49 @@ impl Event {
                 ShmEvent { kind: shm::ev::NOTE_OFF, offset: self.offset, channel: channel as u16, key: key as i16, note_id, value: velocity as f64, ..Default::default() }
             }
             EventKind::Param { id, value } => ShmEvent { kind: shm::ev::PARAM, offset: self.offset, id, note_id: -1, value, ..Default::default() },
+            EventKind::PitchBend { channel, value } => {
+                ShmEvent { kind: shm::ev::PITCH_BEND, offset: self.offset, channel: channel as u16 & 15, key: -1, note_id: -1, value: finite(value, 0.0).clamp(-1.0, 1.0), ..Default::default() }
+            }
+            EventKind::Cc { channel, cc, value } => ShmEvent {
+                kind: shm::ev::CC,
+                offset: self.offset,
+                id: cc as u32 & 127,
+                channel: channel as u16 & 15,
+                key: -1,
+                note_id: -1,
+                value: finite(value, 0.0).clamp(0.0, 1.0),
+                ..Default::default()
+            },
+            EventKind::ChannelPressure { channel, value } => {
+                ShmEvent { kind: shm::ev::CHANNEL_PRESSURE, offset: self.offset, channel: channel as u16 & 15, key: -1, note_id: -1, value: finite(value, 0.0).clamp(0.0, 1.0), ..Default::default() }
+            }
+            EventKind::PolyPressure { channel, key, note_id, value } => ShmEvent {
+                kind: shm::ev::POLY_PRESSURE,
+                offset: self.offset,
+                channel: channel as u16 & 15,
+                key: (key & 127) as i16,
+                note_id,
+                value: finite(value, 0.0).clamp(0.0, 1.0),
+                ..Default::default()
+            },
+            EventKind::NoteExpression { channel, key, note_id, kind, value } => {
+                let value = match kind {
+                    NoteExpression::Volume => finite(value, 1.0).clamp(0.0, 4.0),
+                    NoteExpression::Pan => finite(value, 0.0).clamp(-1.0, 1.0),
+                    NoteExpression::Tuning => finite(value, 0.0).clamp(-120.0, 120.0),
+                    _ => finite(value, 0.0).clamp(0.0, 1.0),
+                };
+                ShmEvent { kind: shm::ev::NOTE_EXPRESSION, offset: self.offset, id: kind.code(), channel: channel as u16 & 15, key: (key & 127) as i16, note_id, value, ..Default::default() }
+            }
         }
+    }
+}
+
+fn finite(v: f32, neutral: f64) -> f64 {
+    if v.is_finite() {
+        v as f64
+    } else {
+        neutral
     }
 }
 

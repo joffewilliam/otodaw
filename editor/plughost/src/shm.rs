@@ -32,6 +32,32 @@ pub mod ev {
     /// Before this block, clear the plugin's sound state (voices, delay lines, envelopes) and keep
     /// its parameters. Always the first event of a block.
     pub const RESET: u32 = 4;
+    /// Channel pitch bend, `value` -1..1.
+    pub const PITCH_BEND: u32 = 5;
+    /// Control change, `id` = controller number 0..127, `value` 0..1.
+    pub const CC: u32 = 6;
+    /// Channel pressure (aftertouch), `value` 0..1.
+    pub const CHANNEL_PRESSURE: u32 = 7;
+    /// Poly pressure of one note (`channel`, `key`, `note_id`), `value` 0..1.
+    pub const POLY_PRESSURE: u32 = 8;
+    /// Per-note expression, `id` = `expr::*`; `value` in that expression's units.
+    pub const NOTE_EXPRESSION: u32 = 9;
+}
+
+/// Note expression kinds (the CLAP and VST3 numbering) and their value units.
+pub mod expr {
+    /// Linear gain 0..4 (1 = no change).
+    pub const VOLUME: u32 = 0;
+    /// -1 (left) to 1 (right).
+    pub const PAN: u32 = 1;
+    /// Semitones, -120..120.
+    pub const TUNING: u32 = 2;
+    /// 0..1.
+    pub const VIBRATO: u32 = 3;
+    /// 0..1.
+    pub const EXPRESSION: u32 = 4;
+    /// 0..1.
+    pub const BRIGHTNESS: u32 = 5;
 }
 
 /// True when the block starts with a reset.
@@ -45,14 +71,14 @@ pub fn has_reset(events: &[ShmEvent]) -> bool {
 pub struct ShmEvent {
     pub kind: u32,
     pub offset: u32,
-    /// Parameter id for PARAM.
+    /// Parameter id for PARAM, controller number for CC, `expr::*` for NOTE_EXPRESSION.
     pub id: u32,
     pub channel: u16,
     pub key: i16,
     /// -1 when not used.
     pub note_id: i32,
     pub _pad: u32,
-    /// Velocity 0..1 for notes, normalized value for PARAM.
+    /// Velocity 0..1 for notes, normalized value for PARAM; see `ev` for the others.
     pub value: f64,
 }
 

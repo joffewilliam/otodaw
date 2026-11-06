@@ -7,7 +7,8 @@ import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
 import { initWaveforms } from "./waveform";
 import * as tl from "./playlist/timeline";
-import type { Song } from "./playlist/model";
+import { quote, type Song } from "./playlist/model";
+import "./mixer/mixer";
 
 type State = tl.State & {
   pending?: number | null; song_version?: number; ready_version?: number; live_version?: number; rendering?: boolean; error?: string; problem?: string;
@@ -198,13 +199,24 @@ function resetLog() {
 // the BPM and key changes still running, for editor.settled()
 const fieldsBusy = new Set<Promise<void>>();
 
+/// The BPM and key fields change the song through `edit`, like every hand edit.
 function setField(args: { bpm?: string; key?: string }) {
-  const p = invoke("song_set", args).then(
-    () => {},
-    (err) => {
-      showError(String(err));
-      showFields();
+  const failed = (err: string) => {
+    showError(err);
+    showFields();
+  };
+  let line = "song";
+  if (args.bpm != null) {
+    const b = args.bpm.trim();
+    if (b && !Number.isFinite(Number(b))) return failed("BPM is a number.");
+    line += ` bpm=${b}`;
+  }
+  if (args.key != null) line += args.key.trim() ? ` key=${quote(args.key.trim())}` : " key=";
+  const p = invoke<{ ok: boolean; output: string[] }>("edit", { lines: [line] }).then(
+    (r) => {
+      if (!r.ok) failed(tl.errorLine(r.output));
     },
+    (err) => failed(String(err)),
   );
   fieldsBusy.add(p);
   p.finally(() => fieldsBusy.delete(p));

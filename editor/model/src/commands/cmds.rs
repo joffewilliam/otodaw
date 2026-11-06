@@ -1074,11 +1074,33 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let i = cmd_fx_index(&chain, &rest[0])?;
             song.remove_fx(&track, &FxRef::N(i as i64 + 1))?;
         }
+        "bypass" | "enable" => {
+            if rest.len() != 1 {
+                return bad(format!("fx <track> {sub} <n|effect>"));
+            }
+            let i = cmd_fx_index(&chain, &rest[0])?;
+            let mut eff = fx::parse(&chain[i])?;
+            eff.bypass = sub == "bypass";
+            let mut ch = chain.clone();
+            ch[i] = eff.spec();
+            song.set_fx(&track, ch)?;
+        }
+        "move" => {
+            if rest.len() != 3 || rest[1] != "to" {
+                return bad("fx <track> move <n|effect> to <n>");
+            }
+            let from = cmd_fx_index(&chain, &rest[0])?;
+            if !rx!(r"\A\d+\z").is_match(&rest[2]) {
+                return bad("fx <track> move <n|effect> to <n>");
+            }
+            let to = cmd_fx_index(&chain, &rest[2])?;
+            song.move_fx(&track, from, to)?;
+        }
         "clear" => {
             song.automation.retain(|x| !(x.track == track && x.fx.is_some()));
             song.set_fx(&track, vec![])?;
         }
-        _ => return bad(format!("fx {track} {sub}: use add, set, remove or clear")),
+        _ => return bad(format!("fx {track} {sub}: use add, set, remove, bypass, enable, move or clear")),
     }
     fx_lines(song, &track)
 }
@@ -2740,9 +2762,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
         "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),
-    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> remove <n|effect>", "fx <track> clear", "fx <track>", "fx list"],
-        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat"],
-        "Effects on a track, in chain order. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect.", true, false, c_fx),
+    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
+        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1"],
+        "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect.", true, false, c_fx),
     cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]", "automate <track> <param> off"],
         ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate bass_a cutoff off"],
         "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). Values take units (dB, Hz, kHz, %).", true, false, c_automate),
