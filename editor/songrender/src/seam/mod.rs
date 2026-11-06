@@ -1,0 +1,170 @@
+//! The model's `Renderer` seam implemented with the Rust renderer: `render` (WAV, MP3, stems and the
+//! master figures), `sounding` (which tracks are audible in which bar) and `measure` (the report
+//! lines). The files and figures are what `daw/render.py` and the bridge's `render` give.
+//!
+//! - `RustRenderer`: the seam. It gets built samples from a `SongSamples` (the Rust sample editor,
+//!   or `bridge::BridgeSamples` while the Python editor still builds them).
+//! - `mp3`: the MP3 encoder.
+//! - `report_lines`: the lines `python -m daw.render` prints.
+
+pub mod bridge;
+pub mod mp3;
+
+use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
+use crate::render::{render_song, RenderConfig, RenderRequest, Rendered};
+use crate::samples::{write_wav, SR};
+use indexmap::IndexMap;
+use music_model::py;
+use music_model::seams::{RenderReport, Renderer, SeamError, SR as SeamResult};
+use music_model::song::Song;
+use std::path::{Path, PathBuf};
+
+fn user(e: String) -> SeamError {
+    SeamError::User(e)
+}
+
+/// The Renderer seam on the Rust renderer.
+pub struct RustRenderer {
+    samples: Box<dyn SongSamples>,
+    cfg: RenderConfig,
+    mcfg: MeasureCfg,
+}
+
+impl RustRenderer {
+    /// `repo` is the repository folder (`docs/music_research` holds the genre files and maps).
+    pub fn new(repo: &Path, samples: Box<dyn SongSamples>) -> RustRenderer {
+        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo) }
+    }
+
+    fn run(&mut self, song: &Song, first: i64, last: i64, stems: bool, master: bool) -> Result<Rendered, SeamError> {
+        song.need_tempo().map_err(user)?;
+        render_song(song, self.samples.as_mut(), &self.cfg, &RenderRequest { first, last, stems, master }).map_err(user)
+    }
+}
+
+/// Where the stems of `out` go: `<out folder>/<out stem>_stems`.
+pub fn stems_dir(out: &Path) -> PathBuf {
+    out.parent().unwrap_or(Path::new("")).join(format!("{}_stems", out.file_stem().unwrap_or_default().to_string_lossy()))
+}
+
+fn io(path: &Path, e: String) -> SeamError {
+    SeamError::Internal(format!("OSError: {} (at {})", e, path.display()))
+}
+
+/// Per plain track, per bar: is the stem above `floor_db` RMS in that bar (`rs_bridge.op_sounding`).
+pub fn sounding_of(song: &Song, res: &Rendered, first: i64, last: i64, floor_db: f64) -> IndexMap<String, Vec<bool>> {
+    let n = (song.bar_s() * SR as f64).round_ties_even() as usize;
+    let mut out = IndexMap::new();
+    for t in song.tracks.iter().filter(|t| t.kind == "track") {
+        let row = (0..=(last - first) as usize)
+            .map(|i| {
+                let Some(x) = res.stems.get(&t.name) else { return false };
+                let (a, b) = ((i * n).min(x[0].len()), ((i + 1) * n).min(x[0].len()));
+                let mut s = 0f64;
+                for ch in x {
+                    for v in &ch[a..b] {
+                        s += (*v as f64) * (*v as f64);
+                    }
+                }
+                let mean = if b > a { s / (2 * (b - a)) as f64 } else { 0.0 };
+                10.0 * mean.max(1e-24).log10() > floor_db
+            })
+            .collect();
+        out.insert(t.name.clone(), row);
+    }
+    out
+}
+
+impl Renderer for RustRenderer {
+    fn render(&mut self, song: &Song, first: i64, last: i64, out: &Path, mp3: bool, stems: bool) -> SeamResult<RenderReport> {
+        let r = self.run(song, first, last, stems, true)?;
+        write_wav(out, [&r.audio[0], &r.audio[1]], 24).map_err(|e| io(out, e))?;
+        if mp3 {
+            let f = out.with_extension("mp3");
+            mp3::write(&f, &r.audio[0], &r.audio[1], SR).map_err(|e| io(&f, e))?;
+        }
+        if stems {
+            let d = stems_dir(out);
+            for (name, x) in &r.stems {
+                let f = d.join(format!("{name}.wav"));
+                write_wav(&f, [&x[0], &x[1]], 24).map_err(|e| io(&f, e))?;
+            }
+        }
+        let m = r.master.clone().unwrap_or_default();
+        Ok(RenderReport {
+            audio_s: r.audio[0].len() as f64 / SR as f64,
+            took_s: r.seconds,
+            premaster_lufs: r.premaster_lufs,
+            premaster_peak: r.premaster_peak,
+            master_gain_db: m.gain_db,
+            limiter_gr_db: m.limiter_gr_db,
+            clip_over_db: m.clip_over_db,
+            clipped_samples_pct: m.clipped_samples_pct,
+            target_lufs: m.target_lufs,
+            lufs: r.lufs,
+            true_peak: r.true_peak,
+            bars: r.bars.iter().map(|b| (b.bar, b.rms_db)).collect(),
+        })
+    }
+
+    fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SeamResult<IndexMap<String, Vec<bool>>> {
+        let r = self.run(song, first, last, true, false)?;
+        Ok(sounding_of(song, &r, first, last, floor_db))
+    }
+
+    fn measure(&mut self, song: &Song, first: i64, last: i64) -> SeamResult<Vec<String>> {
+        let r = self.run(song, first, last, true, true)?;
+        measure_lines(song, first, last, &r, self.samples.as_mut(), &self.mcfg).map_err(user)
+    }
+}
+
+/// The lines `python -m daw.render` prints for a render (render.report_lines), genre check included.
+pub fn report_lines(song: &Song, r: &Rendered, mcfg: &MeasureCfg, genre_check: bool) -> Result<Vec<String>, String> {
+    let sr = SR as f64;
+    let mut out = vec![
+        format!("bars {}-{}: {} s rendered in {} s", r.first, r.last, py::f(r.audio[0].len() as f64 / sr, 1), py::f(r.seconds, 1)),
+        format!("before master: {} LUFS, peak {} dBFS", py::f(r.premaster_lufs, 2), py::f(r.premaster_peak, 2)),
+    ];
+    if let Some(m) = &r.master {
+        out.push(format!(
+            "master: target {} LUFS, gain {} dB, limiter reduction {} dB, clipper {} dB over its threshold on {}% of samples, {} steps",
+            py::g(m.target_lufs),
+            py::pf(m.gain_db, 2),
+            py::f(m.limiter_gr_db, 2),
+            py::f(m.clip_over_db, 2),
+            py::f(m.clipped_samples_pct, 3),
+            m.steps
+        ));
+    }
+    out.push(format!("final: {} LUFS, true peak {} dBTP", py::f(r.lufs, 2), py::f(r.true_peak, 2)));
+    for b in &r.bars {
+        out.push(format!("bar {:>3}  rms {:>6} dB  peak {:>6} dB", b.bar, py::f(b.rms_db, 1), py::f(b.peak_db, 1)));
+    }
+    if genre_check && song.info.genre.is_empty() {
+        out.push("genre check: skipped, the song has no genre".into());
+    } else if genre_check {
+        let gp = mcfg.genres.join(format!("{}.toml", song.info.genre));
+        let g: toml::Value = toml::from_str(&std::fs::read_to_string(&gp).map_err(|e| format!("{}: {e}", gp.display()))?).map_err(|e| format!("{}: {e}", gp.display()))?;
+        let mut rep = genre::Report::default();
+        genre::run(&mut rep, [&r.audio[0], &r.audio[1]], sr, &g, song.info.bpm.map(|b| b.v), 0.0, 4.0);
+        out.push("genre check:".into());
+        out.push(rep.text());
+    }
+    Ok(out)
+}
+
+/// The seams for `daw-rs`: sample building and the library through the Python bridge (until the
+/// Rust sample editor is wired in), and rendering and measuring by the Rust renderer
+/// (`Engine::Rust`) or the bridge too (`Engine::Python`).
+pub fn backends(env: &music_model::commands::Env, engine: music_model::cli::Engine) -> music_model::seams::Backends {
+    use music_model::cli::Engine;
+    use music_model::pybridge::{Py, PyBridge};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let py = Py(Rc::new(RefCell::new(PyBridge::new(&env.music()))));
+    let render: Box<dyn Renderer> = match engine {
+        Engine::Python => Box::new(py.clone()),
+        Engine::Rust => Box::new(RustRenderer::new(&env.repo, Box::new(bridge::BridgeSamples::new(py.clone())))),
+    };
+    music_model::seams::Backends { samples: Box::new(py.clone()), render, library: Box::new(py) }
+}

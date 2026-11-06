@@ -6,10 +6,12 @@
 //!   offers and picks, the song lock and commands.log.
 //! - `roll`: note clips as notes, for the piano roll and the `roll` command.
 //! - `seams`: the traits the audio engine and the sample library implement.
+//! - `cli`: the `daw-rs` command line as a function, for binaries with different audio.
 //!
 //! See docs/model.md.
 
 pub mod changes;
+pub mod cli;
 pub mod commands;
 pub mod difflib;
 pub mod edit;
