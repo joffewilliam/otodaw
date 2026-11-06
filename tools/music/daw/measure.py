@@ -207,9 +207,11 @@ def measure(song: Song, bars, renderer=None) -> Report:
     per = 8 if nb <= 24 else 16
     for i in range(0, nb, per):
         rep.body.append(f"layers bars {first + i}-{min(last, first + i + per - 1)}: " + " ".join(map(str, layers[i:i + per])))
-    mpath, mp = load_map(s.info.genre)
+    mpath, mp = load_map(s.info.genre) if s.info.genre else (None, None)
     kinds = map_kinds(mp) if mp else {}
-    if not mp:
+    if not s.info.genre:
+        rep.body.append("(no genre: layer, level and bass checks against a reference project skipped)")
+    elif not mp:
         rep.body.append(f"(no reference section map for {s.info.genre}; layer, level and bass checks against it skipped)")
     for name, a, b, kind in secs_in:
         seg = layers[a - first:b - first + 1]
@@ -317,7 +319,9 @@ def measure(song: Song, bars, renderer=None) -> Report:
     from .commands import key_note, note_name
     from .edit import measure_root
     seen = {}
-    for c in s.clips:
+    if not s.info.key:
+        rep.body.append("key: not checked, the song has no key")
+    for c in s.clips if s.info.key else []:
         if c.is_note or not (first <= c.bars[0] <= last) or c.sample in seen:
             continue
         t = s.track(c.track)
@@ -376,17 +380,20 @@ def measure(song: Song, bars, renderer=None) -> Report:
                      f"turn it down (track set {t.name} vol={t.volume_db - math.ceil(pk + 1):g}) or clip it")
 
     # ------------------------------------------------ genre check
-    import genre_check as gc
-    from check import Report as GR
-    g = tomllib.loads((GENRES / f"{s.info.genre}.toml").read_text(encoding="utf-8"))
-    gr = GR()
-    gc.run(gr, res.audio, sr, g, bpm=s.info.bpm)
-    npass = sum(1 for ln in gr.lines if ln.startswith("PASS"))
-    bad = [ln for ln in gr.lines if ln.startswith(("WARN", "FAIL"))]
-    rep.body.append(f"genre check ({s.info.genre} [measured]): {npass} pass, {gr.warns} warn, {gr.fails} fail")
-    rep.body += [f"  {ln}" for ln in bad]
-    if gr.fails:
-        rep.flag("genre", f"{gr.fails} genre check{'s' if gr.fails != 1 else ''} failed (see genre check above)")
+    if not s.info.genre:
+        rep.body.append("genre check: skipped, the song has no genre (song genre=<id>)")
+    else:
+        import genre_check as gc
+        from check import Report as GR
+        g = tomllib.loads((GENRES / f"{s.info.genre}.toml").read_text(encoding="utf-8"))
+        gr = GR()
+        gc.run(gr, res.audio, sr, g, bpm=s.info.bpm)
+        npass = sum(1 for ln in gr.lines if ln.startswith("PASS"))
+        bad = [ln for ln in gr.lines if ln.startswith(("WARN", "FAIL"))]
+        rep.body.append(f"genre check ({s.info.genre} [measured]): {npass} pass, {gr.warns} warn, {gr.fails} fail")
+        rep.body += [f"  {ln}" for ln in bad]
+        if gr.fails:
+            rep.flag("genre", f"{gr.fails} genre check{'s' if gr.fails != 1 else ''} failed (see genre check above)")
     if mpath:
         rep.data["map"] = str(mpath)
     return rep

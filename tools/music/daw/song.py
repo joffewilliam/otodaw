@@ -6,7 +6,10 @@ Every key is listed below. Unknown keys are errors. Saving writes the keys in a 
 leaves out keys at their default, so a small edit makes a small diff. Bars are 1-based and
 inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
 
-[song]           name, genre, bpm, key ("F minor"), bars (song length), sections
+[song]           name, bars (song length), sections, and optional genre, bpm and key ("F minor").
+                 A new project starts without genre, bpm and key; the agent or you set them.
+                 Until bpm is set, timing uses 120 BPM and clips don't render; note clips need
+                 the key.
                  sections = [ { name = "drop", bars = [9, 24] }, ... ]
 [samples.<name>] from   a file path (absolute, or relative to the song file or the repo) or a
                         library id (resolved through daw.library when it can be imported)
@@ -48,6 +51,7 @@ class SongError(ValueError):
 
 
 KINDS = ("track", "group", "return")
+DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
 
@@ -62,9 +66,9 @@ class Section:
 @dataclass
 class SongInfo:
     name: str
-    genre: str
-    bpm: float
-    key: str
+    genre: str                     # "" = not set
+    bpm: float | None              # None = not set
+    key: str                       # "" = not set
     bars: int
     sections: list = field(default_factory=list)
 
@@ -192,8 +196,18 @@ class Song:
 
     # ------------------------------------------------ timing
     @property
+    def tempo(self) -> float:
+        """The bpm, or DEFAULT_BPM while it is not set."""
+        return float(self.info.bpm) if self.info.bpm else DEFAULT_BPM
+
+    def need_tempo(self):
+        """Rendering clips needs the song's own tempo."""
+        if not self.info.bpm and self.clips:
+            raise SongError("the song has no BPM yet; set it first: song bpm=140")
+
+    @property
     def beat_s(self) -> float:
-        return 60.0 / self.info.bpm
+        return 60.0 / self.tempo
 
     @property
     def bar_s(self) -> float:
@@ -443,7 +457,7 @@ class Song:
             _fail("file", "needs a [song] table")
         sd = d["song"]
         _keys(sd, ("name", "genre", "bpm", "key", "bars", "sections"), "song")
-        for k in ("name", "genre", "bpm", "key", "bars"):
+        for k in ("name", "bars"):
             if k not in sd:
                 _fail("song", f"missing {k}")
         secs = []
@@ -452,7 +466,7 @@ class Song:
             if "name" not in s or "bars" not in s:
                 _fail(f"song.sections[{i}]", "needs name and bars")
             secs.append(Section(s["name"], s["bars"]))
-        info = SongInfo(sd["name"], sd["genre"], sd["bpm"], sd["key"], sd["bars"], secs)
+        info = SongInfo(sd["name"], sd.get("genre", ""), sd.get("bpm"), sd.get("key", ""), sd["bars"], secs)
         samples = {}
         for name, s in (d.get("samples") or {}).items():
             _keys(s, ("from", "edits"), f"samples.{name}")
@@ -490,10 +504,17 @@ class Song:
         from . import edit, fx
         i = self.info
         _str(i.name, "song.name", name=True)
-        _str(i.genre, "song.genre", name=True)
-        _num(i.bpm, "song.bpm", 40, 300)
+        if i.genre != "":
+            _str(i.genre, "song.genre", name=True)
+        if i.bpm is not None:
+            _num(i.bpm, "song.bpm", 40, 300)
         _num(i.bars, "song.bars", 1, 2000, integer=True)
-        key_root_mode(i.key)
+        if not isinstance(i.key, str):
+            _fail("song.key", f"must be a key like 'F minor', got {i.key!r}")
+        if i.key:
+            key_root_mode(i.key)
+        elif any(c.is_note for c in self.clips):
+            _fail("song.key", "note clips need the song key; set it first: song key=\"F minor\"")
         seen = set()
         for s in i.sections:
             _str(s.name, "section name", name=True)
@@ -635,7 +656,8 @@ class Song:
         d = self.to_dict()
         out = ["[song]"]
         for k in ("name", "genre", "bpm", "key", "bars"):
-            out.append(f"{k} = {_val(d['song'][k])}")
+            if d["song"][k] not in (None, ""):          # genre, bpm and key stay out until set
+                out.append(f"{k} = {_val(d['song'][k])}")
         if d["song"]["sections"]:
             out.append("sections = [")
             out += [f"  {_val(s)}," for s in d["song"]["sections"]]

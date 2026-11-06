@@ -132,14 +132,17 @@ def diff(old: Song | None, new: Song | None) -> list[Change]:
         return []
     if old is None:
         i = new.info
-        return [Change("song", "started", f"new song: {i.bpm:g} BPM, {i.key}, {i.bars} bars", ["song"])]
+        bpm = f"{i.bpm:g} BPM" if i.bpm else "no BPM yet"
+        return [Change("song", "started", f"new song: {bpm}, {i.key or 'no key yet'}, {i.bars} bars", ["song"])]
     if new is None:
         return [Change("song", "file removed", "song file removed", ["song"])]
     out: list[Change] = []
     for k, unit in (("bpm", " BPM"), ("key", ""), ("bars", " bars"), ("genre", ""), ("name", "")):
         a, b = getattr(old.info, k), getattr(new.info, k)
         if a != b:
-            out.append(Change(f"song {k}", f"{_g(a)} -> {_g(b)}", f"song {k} {_g(a)}{unit} -> {_g(b)}{unit}", ["song"]))
+            ta = f"{_g(a)}{unit}" if a not in (None, "") else "not set"
+            tb = f"{_g(b)}{unit}" if b not in (None, "") else "not set"
+            out.append(Change(f"song {k}", f"{ta} -> {tb}", f"song {k} {ta} -> {tb}", ["song"]))
     osec = {s.name: s.bars for s in old.info.sections}
     nsec = {s.name: s.bars for s in new.info.sections}
     for n in nsec:
