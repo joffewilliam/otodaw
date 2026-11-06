@@ -277,72 +277,7 @@ fn delay_time_change_does_not_click() {
 
 // ---------------------------------------------------------------------------------- reverb
 
-fn lowpassed_noise(n: usize, hz: f64, seed: u32) -> [Vec<f32>; 2] {
-    let mut x = noise(0.1, seed, n);
-    for ch in 0..2 {
-        let a = 1.0 - (-2.0 * std::f64::consts::PI * hz / SR).exp();
-        let mut s = 0.0;
-        for v in x[ch].iter_mut() {
-            s += (*v as f64 - s) * a;
-            *v = s as f32;
-        }
-    }
-    x
-}
-
-fn energy(x: &[Vec<f32>; 2]) -> f64 {
-    x[0].iter().chain(x[1].iter()).map(|&v| (v as f64) * (v as f64)).sum()
-}
-
-#[test]
-fn reverb_wet_energy_follows_the_input_energy() {
-    let n_in = SR as usize / 2;
-    let total = n_in + SR as usize * 20;
-    for (size, damping) in [(0.5, 0.5), (0.05, 0.2), (0.85, 1.0), (0.85, 0.2)] {
-        for (name, src, lo, hi) in [("white", noise(0.1, 4, n_in), -9.0, 0.6), ("low", lowpassed_noise(n_in, 150.0, 5), -3.0, 1.0)] {
-            let mut x = silence(total);
-            for ch in 0..2 {
-                x[ch][..n_in].copy_from_slice(&src[ch]);
-            }
-            let mut r = ReverbFx::new().with(&[("size", size), ("damping", damping), ("wet", 1.0), ("predelay", 0.0), ("lowcut", 80.0), ("highcut", 20000.0)]);
-            r.prepare(SR, 4096);
-            let y = run(&mut r, &x, SR);
-            let g = 10.0 * (energy(&y) / energy(&x)).log10();
-            println!("reverb size {size} damping {damping}, {name} noise: wet energy {g:+.1} dB re input");
-            assert!(g > lo && g < hi, "size {size} damping {damping} {name}: {g}");
-        }
-    }
-}
-
-#[test]
-fn reverb_decay_time_follows_size() {
-    // Schroeder backward integration of the impulse response, T20 x 3. The mid band is the
-    // designed decay; with the least damping the broadband response is close to it.
-    let mut got = vec![];
-    for size in [0.05, 0.3, 0.5, 0.7, 0.85] {
-        let mut r = ReverbFx::new().with(&[("size", size), ("damping", 0.2), ("wet", 1.0), ("predelay", 0.0), ("lowcut", 80.0), ("highcut", 20000.0), ("width", 1.0)]);
-        r.prepare(SR, 4096);
-        let n = SR as usize * 12;
-        let x = impulse(n, 0, 0.5);
-        let y = run(&mut r, &x, SR);
-        let e: Vec<f64> = y[0].iter().zip(&y[1]).map(|(a, b)| (*a as f64).powi(2) + (*b as f64).powi(2)).collect();
-        let mut sch = vec![0.0; n];
-        let mut acc = 0.0;
-        for i in (0..n).rev() {
-            acc += e[i];
-            sch[i] = acc;
-        }
-        let tot = sch[0];
-        let at = |db_: f64| sch.iter().position(|&v| 10.0 * (v / tot).log10() < db_).unwrap() as f64 / SR;
-        let t60 = (at(-25.0) - at(-5.0)) * 3.0;
-        let want = 0.35 * (4.5f64 / 0.35).powf((size - 0.05) / 0.8);
-        println!("reverb size {size}: decay {t60:.2} s (designed {want:.2} s)");
-        got.push((size, t60, want));
-    }
-    for (size, t60, want) in got {
-        assert!(t60 > want * 0.5 && t60 < want * 1.3, "size {size}: {t60} vs {want}");
-    }
-}
+// Level, decay time and impulse response against the Python reverb: tests/reverb.rs.
 
 #[test]
 fn reverb_damping_darkens_the_tail() {

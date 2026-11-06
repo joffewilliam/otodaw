@@ -17,6 +17,7 @@ pub mod multiband;
 pub mod oversample;
 pub mod pitch;
 pub mod reverb;
+mod reverb_gain;
 pub mod spec;
 pub mod stereo;
 pub mod testutil;

@@ -27,7 +27,7 @@ same. Ranges can be wider only where the table below says so.
 | `flanger` | Short modulated delay with feedback. | `rate`, `depth`, `delay`, `feedback` (-0.9 to 0.9), `mix` | 0 |
 | `phaser` | 2 to 12 all-pass stages. | `rate`, `depth`, `center`, `feedback`, `stages`, `mix` | 0 |
 | `delay` | Tempo-synced delay with ping-pong and low and high cut in the feedback loop. | `time` (beats), `feedback`, `wet`, `lowcut`, `highcut`, `pingpong` | 0 |
-| `reverb` | Feedback delay network. | `size`, `wet`, `damping`, `predelay`, `lowcut`, `highcut`, `width` | 0 |
+| `reverb` | Freeverb (8 combs, 4 allpasses per channel), as in the Python effect, with its 6 dB/oct input filters, pre-delay and wet gain. | `size`, `wet`, `damping`, `predelay`, `lowcut`, `highcut`, `width` | 0 |
 | `width` | Stereo width with a mono-low crossover. | `amount`, `above`, `mono_low` | 0 |
 | `crush` | Bit depth and sample rate reduction. | `bits`, `rate`, `mix` | 0 |
 | `pitch` | Pitch shift with formant control (Signalsmith Stretch, the engine's). | `semitones`, `formant`, `formant_comp`, `mix` | 5792 frames at 48 kHz |
@@ -117,19 +117,20 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 
 ## Tests
 
-`cargo test --release -p music-dsp` runs 89 tests. All pass.
+`cargo test -p music-dsp` runs 91 tests. All pass.
 
 | File | Tests | What they check |
 | --- | --- | --- |
 | `tests/eq.rs` | 10 | Response within 0.5 dB of the analog design (bell, shelves, cuts at each slope, notch), summing of bands, no click on gain and frequency moves, state. |
 | `tests/dynamics.rs` | 20 | Compressor static curve against the formula (4 knees and ratios, 7 levels; 0.6 dB), attack and release at the time constant (10%), RMS detector, sidechain, look-ahead, gate timing, limiter true peak at -6, -1 and -0.3 dB on noise, a sine and an inter-sample test signal, clipper ceiling and aliasing, saturation level match and DC. Clip `true_peak`: 72 cases (3 ceilings, 3 drives, hard and soft, 4 signals) stay under the ceiling in true peak, the level and latency match the plain mode, no click when it is switched on or off. |
-| `tests/time_fx.rs` | 18 | Ladder filter against the Pedalboard measurements (1 dB), high-pass passband, saturation, default type, state, old states; `svf` modes against Butterworth, resonance, sweeps (both types); delay grid, feedback, loop filters, ping-pong, tail; reverb energy, decay, damping, pre-delay, width, stability. |
+| `tests/time_fx.rs` | 16 | Ladder filter against the Pedalboard measurements (1 dB), high-pass passband, saturation, default type, state, old states; `svf` modes against Butterworth, resonance, sweeps (both types); delay grid, feedback, loop filters, ping-pong, tail; reverb damping, pre-delay, width, stability. |
+| `tests/reverb.rs` | 3 | The reverb against numbers printed from the Python effect by `tools/reverb_golden.py`: impulse response samples (1%) and energy per window (0.1 dB), decay time at 5 sizes (3%), wet level for white noise at 4 settings (0.3 dB). |
 | `tests/transient.rs` | 5 | Unity at rest, attack moves the start of a note and not the decay, sustain moves the decay and not the start, gain stays inside the range, state. |
 | `tests/misc_fx.rs` | 14 | Modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
 | `tests/fx_measure.rs` | 3 | The measurements of `tools/music/daw/test_fx.py` at its settings and with its limits, on the same kinds of signals. Run it with `--release`. |
-| unit tests in `src` | 3 | Oversampler. |
+| unit tests in `src` | 4 | Oversampler; the reverb's gain table against the Python gain between its points (0.05 dB). |
 
 ## Compared with the Python effects (Pedalboard)
 
@@ -164,7 +165,7 @@ as expected for filters and modulation with different phase).
 | `chorus` (2 settings) | -2.0 to +2.9 | -2.2 to +0.8 | -0.4 to +4.0 | 1.4 to 3.9 | -8 to +2 | Different LFO shape and start phase. On a single note the level depends on where the LFO is. |
 | `width` 1.3 and 0 | 0.00 | 0.00 to 0.06 | up to +2.0 | 0.03 to 1.0 | -1 to +1.4 | Ours puts the whole signal through the crossover allpass pair; Python uses zero-phase filters. Same levels, shifted phase. |
 | `delay` (2 settings) | -0.64 to -0.09 | -0.70 to +1.29 | -0.7 to +0.1 | 0.3 to 1.3 | -10 to -19 | Python filters the wet once outside the loop (6 dB/oct); ours filters each repeat (12 dB/oct), so later repeats are darker. |
-| `reverb` (2 settings) | -0.27 to -0.01 | -0.19 to +0.14 | -0.0 to +0.4 | 0.1 to 0.9 | -7 to -20 | Freeverb against a feedback delay network; both are scaled to carry the energy of the input. |
+| `reverb` (2 settings) | 0.00 | 0.00 | 0.00 | 0.00 | -77 to -129 | Same design (Freeverb) and the same wet gain. `tools/compare_reverb.py` has the impulse and noise burst numbers. |
 | `gate` | 0.00 | 0.00 | 0.00 | 0.02 | -49 to -52 | Per sample against per 32-sample block. |
 | `crush` 8 bits | 0.00 | 0.00 | 0.00 | 0.00 | -178 | Identical. |
 | `crush` 12 bits, 12 kHz | 0.00 | -0.01 | +0.04 | 0.17 | -19 / -37 | Same hold; small differences at the first held sample. |
@@ -202,7 +203,7 @@ test.
 
 ## CPU
 
-`cargo run --release -p music-dsp --example bench`. 96 kHz, blocks of 256 frames, stereo, noise
+`cargo run --release -p music-dsp --example bench` (add an effect name to run only that one). The `reverb` row is from `bench -- reverb` on 2026-11-06 after the reverb became Freeverb; the other rows are from the earlier full run. 96 kHz, blocks of 256 frames, stereo, noise
 input, 20 s after a 2 s warm-up, best of 3 runs. Share of one core, as a percentage of the time the
 audio lasts. "Heavy" is the most expensive setting (all 8 EQ bands at 48 dB/oct, RMS detector with
 5 ms look-ahead, 12 phaser stages, feedback at its limit and so on). The machine was running other
@@ -224,7 +225,7 @@ jobs during the measurement, so the numbers move by up to 2x between runs.
 | `flanger` | 0.86% | 0.99% |
 | `phaser` | 1.39% | 1.50% |
 | `delay` | 0.62% | 0.60% |
-| `reverb` | 3.64% | 3.08% |
+| `reverb` | 0.53% | 0.52% |
 | `width` | 0.43% | 0.39% |
 | `crush` | 0.25% | 0.26% |
 | `pitch` | 7.71% | 9.11% |
@@ -243,7 +244,7 @@ Heavy `clip` has `true_peak` on (the limiter is most of its cost). The `filter` 
 - `limiter`: the engine's limiter has a fixed 0 dBTP ceiling, no release setting and no reset. The
   effect scales the input and output to make `gain` and `ceiling`, and resets by pushing silence
   through. A ceiling setter, release and reset in the engine would remove this.
-- `reverb` wet energy is 1.6 to 8.5 dB below the input energy, depending on `size` and `damping`.
+- `reverb` wet gain is a table measured from the Python effect at 48 kHz (`size` in steps of 0.025, `width` in steps of 0.125, interpolated). It has no `damping` axis (damping moves the Python gain by under 0.05 dB), and at other sample rates the table is the 48 kHz one; Python only runs at 48 kHz. The wet carries the energy of the input only for noise below 40 Hz; white noise comes out 3 to 6.5 dB lower, as in Python.
 - `flanger` and `phaser` can add up to 1/(1 - |feedback|) of level at high feedback.
 - `pitch` can smear up to -40 dB ahead of a sharp onset (the stretcher's window).
 - `ott` tail test allows -20 dB residual (relaxed from a tighter limit) because the causal
