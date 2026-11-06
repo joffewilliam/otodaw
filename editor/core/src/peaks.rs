@@ -596,7 +596,7 @@ impl PeakStore {
         &self.dir
     }
 
-    /// Call `f` (from the computing thread) each time peaks land.
+    /// Call `f` each time the samples or their peaks change (from the computing thread when peaks land).
     pub fn set_notify(&self, f: Notify) {
         *self.notify.lock().unwrap() = Some(f);
     }
@@ -618,19 +618,35 @@ impl PeakStore {
         let used: HashSet<&String> = names.values().collect();
         s.assets.retain(|k, _| used.contains(k));
         s.failed.retain(|k, _| used.contains(k));
-        if names != s.names {
+        let changed = names != s.names;
+        if changed {
             s.names = names;
             s.version += 1;
+        }
+        drop(s);
+        if changed {
+            self.fire();
+        }
+    }
+
+    fn fire(&self) {
+        if let Some(f) = self.notify.lock().unwrap().as_ref() {
+            f();
         }
     }
 
     /// Forget every sample (a new song opened): its clips show plain blocks until its render.
     pub fn clear(&self) {
         let mut s = self.state.lock().unwrap();
-        if !s.names.is_empty() {
+        let changed = !s.names.is_empty();
+        if changed {
             s.names.clear();
             s.assets.clear();
             s.version += 1;
+        }
+        drop(s);
+        if changed {
+            self.fire();
         }
     }
 
