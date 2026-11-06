@@ -36,8 +36,3 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
 .bw-ghost.ok { background: #3d6fd8; }
 body.bw-dragging, body.bw-dragging * { cursor: grabbing !important; }
-
-/* Until the layout has a browser panel of its own (index.ts): a dock over the right edge. */
-#browser-dock { position: absolute; z-index: 20; background: #1f2126; top: 0; right: 0; bottom: 0; width: 420px; display: none;
-  border-left: 1px solid #30343c; box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35); }
-#browser-dock.on { display: flex; }

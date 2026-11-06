@@ -1,7 +1,6 @@
-// Puts the browser panel in the window. When the layout has a `browser` panel
-// (`[data-panel="browser"]`, from the mixer work), it fills that panel's body. Until then a dock
-// over the right edge holds it, and Alt+F8 shows and hides it. (The mixer work adds the real
-// panel and View > Browser; then this file mounts there and the dock goes.)
+// Puts the browser panel in the window: it fills the layout's `browser` panel (src/layout.ts).
+// View > Browser shows and hides it; hiding it stops a sample that is playing.
+import { mountPanel, onPanelShown } from "../layout";
 import { mountBrowser, type Mounted } from "./panel";
 
 export { timings } from "./panel";
@@ -17,28 +16,11 @@ function song() {
 }
 
 export function initBrowser() {
-  const own = document.querySelector<HTMLElement>('#workspace [data-panel="browser"] .pbody');
-  if (own) {
-    mounted = mountBrowser(own, { song });
-    return;
-  }
-  const ws = document.getElementById("workspace")!;
-  const dock = document.createElement("div");
-  dock.id = "browser-dock";
-  ws.append(dock);
-  const toggle = (on = !dock.classList.contains("on")) => {
-    dock.classList.toggle("on", on);
-    if (on) {
-      mounted ??= mountBrowser(dock, { song });
-      mounted.focusSearch();
-    } else {
-      mounted?.stop();
-    }
-  };
-  document.addEventListener("keydown", (e) => {
-    if (e.altKey && e.code === "F8") {
-      e.preventDefault();
-      toggle();
-    }
+  if (mounted) return;
+  const root = document.createElement("div");
+  mountPanel("browser", root);
+  mounted = mountBrowser(root, { song });
+  onPanelShown("browser", (on) => {
+    if (!on) mounted?.stop();
   });
 }
