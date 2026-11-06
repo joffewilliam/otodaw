@@ -1,6 +1,8 @@
 """Check framework/sound.py: every riddim recipe, 3 seeds, a 2-bar 150 BPM phrase each.
 
-    python tools/music/framework/test_sound.py [--seeds 1 2 3]
+    python tools/music/framework/test_sound.py [--seeds 1 2 3] [--only growl sub/clean_sine_sub ...]
+
+--only limits the run to parts or part/recipe names (results.json then holds only those rows).
 
 Measures the growl band (250-3000 Hz) or the sub band (40-250 Hz) the same way as
 docs/music_research/tools/measure.js movement(): Hann frames of 4096 at 48 kHz, hop 512, centroid
@@ -9,10 +11,16 @@ p10/p50/p90, brightness-to-level correlation (centroid vs band level in dB) and 
 than 40 dB under the phrase's loudest frame are skipped, because an isolated part has true silence
 between notes (a full mix, which measure.js reads, does not).
 
-Targets are the genre's [measured] ranges. Writes one WAV per recipe and seed and results.json to
+Targets are the genre's [measured] ranges. The reference sub band is a full mix's, so it holds the kick
+too: each sub is also measured summed with the riddim kick the drums module picks for that seed
+(halftime_core: kick on beat 1 of each bar, rendered through engine.plugin_render), and that sum is what
+is judged. The isolated sub is reported beside it.
+
+Writes one WAV per recipe and seed (plus sub_<recipe>_kick_seed<n>.wav) and results.json to
 reports/sound_test/. One Surge XT instance is loaded and each patch is swapped in through its state, all
-under the render lock. Exit code 1 when a build, render or the seeds-differ check fails; measurements out
-of range are reported, not failed, so the numbers can be read in full.
+under the render lock. Exit code 1 when a build or render fails, when two seeds sound the same, when a
+pitched spec has no tune_cents, when a pad's test chord peaks over -6 dBFS, or when a growl seed or a
+sub + kick seed is outside any of the three ranges.
 """
 from __future__ import annotations
 
@@ -28,6 +36,7 @@ import soundfile as sf
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+import engine  # noqa: E402
 import plugins  # noqa: E402
 import sound  # noqa: E402
 from paths import SR  # noqa: E402
@@ -46,6 +55,9 @@ PHRASES = {
     "pad": [(0, 32, 53), (0, 32, 56), (0, 32, 60)],
     "fx": [(0, 32, 60)],
 }
+KICK_STEPS = [0, 16]      # genre drums.patterns halftime_core: kick on beat 1 of each bar
+PAD_PEAK_MAX_DB = -6.0    # a calibrated pad chord must leave this much headroom
+JUDGED = {"growl": "growl", "sub": "sub+kick"}   # part -> which measurement must be in range
 
 
 class SharedSurge:
@@ -78,6 +90,23 @@ def phrase_events(part, transpose=0):
         ev.append(((s + n) * step - 0.01, 0, bytes([0x80, k + transpose, 0])))
     ev.sort(key=lambda e: (e[0], e[1]))
     return [(b, t) for t, _, b in ev]
+
+
+def kick_render(genre, seed, dur):
+    """The riddim kick the drums module picks for `seed`, on KICK_STEPS, through the engine's own
+    render path, at its catalogue gain. -> (audio, catalogue name)."""
+    kick = sound.build(genre, "drums", "", random.Random(seed), BPM)["kick"]
+    note = kick["note"] + kick.get("transpose", 0)
+    step = 60.0 / BPM / 4
+    ev = []
+    for s in KICK_STEPS:
+        ev += [(bytes([0x90, note, 100]), s * step), (bytes([0x80, note, 0]), s * step + 0.25)]
+    y = np.asarray(engine.plugin_render(kick, ev, dur), dtype=np.float32) * 10 ** (kick.get("gain_db", 0.0) / 20)
+    return y, kick["catalogue_name"]
+
+
+def fit(y, n):
+    return np.pad(y, ((0, 0), (0, max(0, n - y.shape[1]))))[:, :n]
 
 
 def movement(x, lo, hi, n=4096, hop=512, gate_db=40.0):
@@ -119,9 +148,19 @@ def targets(genre):
 
 
 def main():
-    seeds = [1, 2, 3]
-    if "--seeds" in sys.argv:
-        seeds = [int(s) for s in sys.argv[sys.argv.index("--seeds") + 1:]]
+    seeds, only = [1, 2, 3], []
+    args = sys.argv[1:]
+    for flag in ("--seeds", "--only"):
+        if flag in args:
+            i = args.index(flag) + 1
+            vals = []
+            while i < len(args) and not args[i].startswith("--"):
+                vals.append(args[i])
+                i += 1
+            if flag == "--seeds":
+                seeds = [int(s) for s in vals]
+            else:
+                only = vals
     genre = tomllib.loads(GENRE.read_text(encoding="utf-8"))
     recipes = sound.load_recipes("riddim")
     tg = targets(genre)
@@ -131,6 +170,8 @@ def main():
         surge = SharedSurge()
         for part in ("growl", "sub", "lead", "pad", "fx"):
             for name in sorted(recipes[part]):
+                if only and part not in only and f"{part}/{name}" not in only:
+                    continue
                 cents = []
                 draws = []
                 for seed in seeds:
@@ -153,13 +194,36 @@ def main():
                            "tune_cents": spec["tune_cents"], "transpose": spec["transpose"],
                            "peak_dbfs": round(float(20 * np.log10(np.abs(x).max() + 1e-12)), 1), "drawn": spec["drawn"],
                            "wav": str(wav)}
+                    if spec["pitched"] and spec["tune_cents"] is None:
+                        fails.append(f"{part}/{name} seed {seed}: pitched but no tune_cents")
+                    if part == "pad" and row["peak_dbfs"] > PAD_PEAK_MAX_DB:
+                        fails.append(f"{part}/{name} seed {seed}: chord peaks at {row['peak_dbfs']} dBFS "
+                                     f"(limit {PAD_PEAK_MAX_DB})")
                     if part in BANDS:
                         band = "growl" if part in ("growl", "lead") else "sub"
-                        mv = movement(x[:, :int(2 * 4 * 60 / BPM * SR)], *BANDS[part])
+                        n2 = int(2 * 4 * 60 / BPM * SR)
+                        mv = movement(x[:, :n2], *BANDS[part])
                         row["band"] = BANDS[part]
                         row.update({k: round(v, 4) if isinstance(v, float) else v for k, v in mv.items()})
                         if part in tg:
                             row["in_range"] = {k: tg[band][k][0] <= mv[k] <= tg[band][k][1] for k in ("p50", "corr", "change")}
+                        if part == "sub":
+                            kick, kname = kick_render(genre, seed, dur)
+                            xk = x + fit(kick, x.shape[1])
+                            kwav = OUT / f"{part}_{name}_kick_seed{seed}.wav"
+                            sf.write(kwav, xk.T, SR, subtype="PCM_16")
+                            wavs.append(kwav)
+                            mk = movement(xk[:, :n2], *BANDS[part])
+                            row["with_kick"] = {"kick": kname, **{k: round(v, 4) if isinstance(v, float) else v
+                                                                  for k, v in mk.items()},
+                                                "in_range": {k: tg[band][k][0] <= mk[k] <= tg[band][k][1]
+                                                             for k in ("p50", "corr", "change")},
+                                                "wav": str(kwav)}
+                        judged = row["with_kick"]["in_range"] if JUDGED.get(part) == "sub+kick" else \
+                            row.get("in_range") if part in JUDGED else None
+                        if judged and not all(judged.values()):
+                            bad = [k for k, v in judged.items() if not v]
+                            fails.append(f"{part}/{name} seed {seed}: {JUDGED[part]} out of range on {', '.join(bad)}")
                         cents.append(mv["p50"])
                     draws.append(json.dumps(spec["drawn"], sort_keys=True))
                     results.append(row)
@@ -179,12 +243,17 @@ def main():
         tune = "n/a" if r["tune_cents"] is None else f"{r['tune_cents']:+.0f}"
         print(f"{r['part']:6s} {r['recipe']:24s} {r['seed']:4d} {r['p10']:5.0f} {r['p50']:5.0f} {r['p90']:5.0f} "
               f"{r['corr']:+.2f} {r['change']:.4f} {r['gain_db']:+5.1f} {tune:>5s}  {flags}")
+        if "with_kick" in r:
+            k = r["with_kick"]
+            flags = " ".join("ok" if v else "OUT" for v in k["in_range"].values())
+            print(f"{'':6s} {'  + kick ' + k['kick']:24s} {'':4s} {k['p10']:5.0f} {k['p50']:5.0f} {k['p90']:5.0f} "
+                  f"{k['corr']:+.2f} {k['change']:.4f} {'':5s} {'':>5s}  {flags}")
     for band, t in tg.items():
         print(f"target {band}: p50 {t['p50']} Hz, corr {t['corr']}, change {t['change']}")
     print("WAVs:", *[str(w) for w in wavs], sep="\n  ")
     for f in fails:
         print("FAIL", f)
-    print("FAIL" if fails else "PASS (builds, renders, seeds differ)")
+    print("FAIL" if fails else "PASS (builds, renders, seeds differ, tuned, growls and sub + kick in range)")
     return 1 if fails else 0
 
 

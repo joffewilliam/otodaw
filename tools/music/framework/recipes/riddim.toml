@@ -5,6 +5,7 @@
 #   words      plan words that push toward this recipe (each hit multiplies the weight by 4)
 #   weight     base odds
 #   range      playable MIDI range; test_note is the calibration note
+#   test_chord optional intervals above test_note played together for the level calibration (pads)
 #   set        fixed Surge XT parameters (XML names, see "Surge XT parameters" in docs/framework.md)
 #   draw       ranges: [lo, hi] numbers are drawn uniformly (whole numbers if both bounds are whole),
 #              a list of names is a choice
@@ -92,20 +93,24 @@ a_osc1_param0 = [0.6, 1.0]      # shape toward square
 a_osc2_param0 = [0.0, 0.6]
 a_level_o2 = [-9.0, -3.0]
 a_osc2_pitch = [0.03, 0.12]     # detune, semitones
-a_filter1_cutoff = [600.0, 1000.0]   # first formant
+a_filter1_cutoff = [750.0, 1000.0]   # first formant (under 750 the vowel sits too dark)
 a_filter2_cutoff = [1400.0, 2600.0]  # second formant
 a_filter1_resonance = [0.45, 0.75]
 a_filter2_resonance = [0.45, 0.75]
 a_ws_drive = [4.0, 14.0]
 a_env1_decay = [150.0, 400.0]
+# Vowel LFO: smooth shapes on the 1/8 triplet. A square LFO only jumps between two vowels (timbre
+# change 0.019, under the reference); 1/4 is too slow and 1/16 too fast for the reference movement.
 [[growl.square_formant_flow.lfo]]
 slot = 0
-shape = ["Triangle", "Square", "Sine"]
-rate = ["1/8", "1/4", "1/8T"]
-to = { a_filter1_cutoff = [7.0, 12.0], a_filter2_cutoff = [-9.0, -5.0], a_osc1_param0 = [-0.6, -0.3] }
+shape = ["Triangle", "Sine"]
+rate = ["1/8T"]
+to = { a_filter1_cutoff = [7.0, 11.0], a_filter2_cutoff = [-8.0, -5.0], a_osc1_param0 = [-0.6, -0.3] }
+# Drive steps on a square, not Sample & Hold: Surge's S&H is unseeded, so the same seed measured
+# corr -0.11 on one render and -0.23 on the next.
 [[growl.square_formant_flow.lfo]]
 slot = 1
-shape = ["Square", "Sample & Hold"]
+shape = ["Square"]
 rate = ["1/16", "1/16T"]
 to = { a_ws_drive = [2.0, 6.0] }
 
@@ -132,18 +137,21 @@ a_env1_release = 40
 a_osc1_retrigger = 1
 a_osc2_retrigger = 1
 [growl.fold_talker.draw]
-a_ws_type = ["Single Fold", "Double Fold", "West Coast Fold", "Soft Single Fold"]
-a_level_o2 = [-10.0, -4.0]
-a_filter1_cutoff = [150.0, 300.0]
-a_filter2_cutoff = [3000.0, 6000.0]
+# Single Fold and Soft Single Fold measured too dark and too still (centroid 650-800 Hz); the
+# double and West Coast folds keep the fold harmonics up in the growl band.
+a_ws_type = ["Double Fold", "West Coast Fold"]
+a_level_o2 = [-16.0, -10.0]
+a_filter1_cutoff = [250.0, 400.0]
+a_filter2_cutoff = [6000.0, 9000.0]
 a_filter2_resonance = [0.1, 0.35]
-a_ws_drive = [0.0, 6.0]
+a_ws_drive = [2.0, 5.0]
 a_env1_decay = [150.0, 400.0]
+# The drive moves on sixteenths: on eighths the fold changes too slowly (timbre change 0.017-0.021).
 [[growl.fold_talker.lfo]]
 slot = 0
-shape = ["Triangle", "Sawtooth", "Square"]
-rate = ["1/8", "1/8T", "1/16"]
-to = { a_ws_drive = [10.0, 18.0], a_osc1_param0 = [0.3, 0.8] }
+shape = ["Sawtooth", "Triangle"]
+rate = ["1/16", "1/16T"]
+to = { a_ws_drive = [12.0, 18.0], a_osc1_param0 = [0.3, 0.8] }
 [[growl.fold_talker.lfo]]
 slot = 1
 shape = ["Sine", "Triangle"]
@@ -175,20 +183,21 @@ a_osc1_param5 = [0.08, 0.18]    # unison detune (1.0 = 100 cents)
 a_level_noise = [-18.0, -10.0]
 a_filter1_cutoff = [300.0, 1000.0]
 a_filter1_resonance = [0.4, 0.8]
-a_filter2_cutoff = [500.0, 1100.0]
+a_filter2_cutoff = [800.0, 950.0]    # band-pass centre: 500-1100 put the centroid at 850-1220 Hz
 a_filter2_resonance = [0.3, 0.55]
 a_ws_drive = [6.0, 15.0]
 a_env1_decay = [150.0, 500.0]
+# Allpass sweep on eighths: 1/4 moves too little (0.030-0.034), 1/16 too much (0.047).
 [[growl.flange_allpass_barker.lfo]]
 slot = 0
 shape = ["Sawtooth", "Triangle"]
-rate = ["1/4", "1/8", "1/8T", "1/16"]
-to = { a_filter1_cutoff = [12.0, 24.0] }
+rate = ["1/8", "1/8T"]
+to = { a_filter1_cutoff = [18.0, 24.0] }
 [[growl.flange_allpass_barker.lfo]]
 slot = 1
 shape = ["Triangle", "Sine"]
 rate = ["1/2", "1/1"]
-to = { a_filter2_cutoff = [3.0, 7.0] }
+to = { a_filter2_cutoff = [3.0, 6.0] }
 
 # ================================================================== sub
 [sub.clean_sine_sub]
@@ -237,19 +246,21 @@ a_env2_sustain = 0.0
 a_osc1_retrigger = 1
 a_osc2_retrigger = 1
 [sub.trench_gated_sub.draw]
-a_level_o2 = [-18.0, -10.0]
-a_filter1_cutoff = [120.0, 300.0]
-a_ws_drive = [3.0, 9.0]
+a_level_o2 = [-24.0, -16.0]          # octave square: louder than -16 dB lifts the centroid past 65 Hz
+a_filter1_cutoff = [100.0, 180.0]
+a_ws_drive = [2.0, 6.0]
 a_env1_attack = [2.0, 8.0]
 a_env1_decay = [300.0, 800.0]
 a_env1_release = [60.0, 200.0]
 a_env2_decay = [40.0, 120.0]
+# The gate dips the sine only; the octave square holds through, so the dips are quieter and brighter
+# (gating the whole voice changed level without timbre, correlation -0.06 to -0.16).
 [[sub.trench_gated_sub.lfo]]
 slot = 0
 shape = ["Square", "Triangle"]
 rate = ["1/4", "1/8T"]
 unipolar = 1
-to = { a_volume = [-0.45, -0.25] }
+to = { a_level_o1 = [-0.45, -0.25] }
 [[sub.trench_gated_sub.mod]]
 source = "filter_env"
 target = "a_pitch"
@@ -324,6 +335,7 @@ words = ["pad", "dark", "warm", "ambient", "intro", "wide", "soft"]
 weight = 1.0
 range = [36, 84]
 test_note = 57
+test_chord = [0, 3, 7]          # level is set on a minor triad, the chord pads play
 use = "riddim pad: detuned saws, low-passed, slow attack, slow filter drift"
 [pad.detuned_saw_pad.set]
 a_osc1_type = "Classic"
