@@ -100,10 +100,47 @@ def main():
     ap.add_argument("out", nargs="?")
     ap.add_argument("--cache")
     ap.add_argument("--parity-songs")
+    ap.add_argument("--decode", help="folder: write every MP3 and AIFF library file as Python reads it")
+    ap.add_argument("--repeat",help="names: build these again under --cache and null them against <out>")
     ap.add_argument("--onsets", action="store_true", help="only add edit.onsets of the samples already in <out>")
     a = ap.parse_args()
     if a.parity_songs:
         parity_songs(Path(a.parity_songs))
+        return
+    if a.decode:
+        # every MP3 and AIFF file of the library index, read as edit.load_audio reads it
+        from daw.edit import load_audio
+        from paths import CACHE
+        idx = json.loads((CACHE / "library_index.json").read_text(encoding="utf-8"))
+        out = Path(a.decode)
+        (out / "decode").mkdir(parents=True, exist_ok=True)
+        rows = []
+        for i, rec in enumerate(idx["samples"].values()):
+            p = rec.get("path") or ""
+            if Path(p).suffix.lower() in (".mp3", ".aif", ".aiff"):
+                w = out / "decode" / f"{i}.wav"
+                sf.write(str(w), load_audio(Path(p)).T, 48000, subtype="FLOAT")
+                rows.append([p, str(w)])
+        (out / "decode.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        print(f"{len(rows)} files")
+        return
+    if a.repeat:
+        # the named samples built again from empty caches (--cache), against the first build in <out>:
+        # how far Surge's own randomness moves a Python render
+        from daw.song import Song
+        redirect(Path(a.cache))
+        song = Song.load(a.song)
+        names = a.repeat.split(",")
+        r, info, _ = build_all(song, names)
+        for n in names:
+            if "error" in info[n]:
+                print(f"{n}: {info[n]['error']}")
+                continue
+            y = r.editor.get(n).x.astype(np.float64)
+            x = sf.read(str(Path(a.out) / "samples" / f"{n}.wav"), dtype="float32", always_2d=True)[0].T.astype(np.float64)
+            k = min(x.shape[1], y.shape[1])
+            d = float(((y[:, :k] - x[:, :k]) ** 2).sum()) / max(float((x[:, :k] ** 2).sum()), 1e-30)
+            print(f"{n}: python run against python run, null {10 * math.log10(max(d, 1e-24)):.0f} dB")
         return
     if a.onsets:
         from daw.edit import onsets

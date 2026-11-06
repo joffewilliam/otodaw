@@ -69,6 +69,31 @@ fn main() {
     println!("rust: {} samples, cold {cold:.2} s, warm {warm:.2} s (rebuilt while warm: {rebuilt:?})", names.len());
     println!("python: cold {:.2} s, warm {:.2} s", pj["cold_s"].as_f64().unwrap_or(f64::NAN), pj["warm_s"].as_f64().unwrap_or(f64::NAN));
 
+    // --repeat <folder>: the Surge XT samples rendered again from empty caches, against the first
+    // Rust render (how far Surge's own randomness moves a render)
+    if let Some(c) = arg(&a, "--repeat") {
+        let _ = std::fs::remove_dir_all(&c);
+        let mut again = Editor::new(cfg.clone().cache_root(&c));
+        println!();
+        println!("| Surge sample | rust run against rust run, null dB | band diff dB |");
+        println!("|---|---|---|");
+        for n in &names {
+            let first = song.samples[n].edits.first().cloned().unwrap_or_default();
+            if !first.starts_with("resample synth") || errors.contains_key(n) {
+                continue;
+            }
+            again.new_request();
+            let (Ok(x), Ok(y)) = (ed.sample(&song, n), again.sample(&song, n)) else { continue };
+            let (xl, xr, yl, yr) = (x.data.left(), x.data.right(), y.data.left(), y.data.right());
+            let k = xl.len().min(yl.len());
+            println!(
+                "| {n} | {:.0} | {:+.2} |",
+                null_db([&yl[..k], &yr[..k]], [&xl[..k], &xr[..k]]),
+                band_max_diff(&bands_db([yl, yr], 48000.0), &bands_db([xl, xr], 48000.0))
+            );
+        }
+    }
+
     // the shared cache: the Python run's files, found by the Rust keys
     let mut shared = Editor::new(match arg(&a, "--py-cache") {
         Some(c) => {
@@ -154,6 +179,35 @@ fn main() {
             bd,
             if key { "yes" } else { "no" },
         );
+    }
+
+    // the shared Surge XT caches: the Surge samples built again (no edit cache) with the Python
+    // run's patch and stem folders; equal keys find Python's renders, so nothing new is rendered
+    if let Some(pc) = arg(&a, "--py-cache") {
+        let stems = |d: &Path| std::fs::read_dir(d.join("stems")).map(|r| r.count()).unwrap_or(0);
+        let before = stems(&pc);
+        let mut c3 = cfg.clone().cache_root(&pc);
+        c3.disk_cache = false;
+        let mut e3 = Editor::new(c3);
+        println!();
+        println!("| Surge sample, from Python's stem cache | null dB against Python |");
+        println!("|---|---|");
+        for n in &names {
+            let first = song.samples[n].edits.first().cloned().unwrap_or_default();
+            if !first.starts_with("resample synth") || pj["samples"][n]["error"].is_string() {
+                continue;
+            }
+            e3.new_request();
+            match e3.sample(&song, n) {
+                Ok(x) => {
+                    let t = load_audio(&py.join("samples").join(format!("{n}.wav"))).unwrap();
+                    let k = x.data.frames().min(t.frames());
+                    println!("| {n} | {:.0} |", null_db([&x.data.left()[..k], &x.data.right()[..k]], [&t.left()[..k], &t.right()[..k]]));
+                }
+                Err(e) => println!("| {n} | error: {} |", e.text()),
+            }
+        }
+        println!("stems rendered because no Python stem had the key: {}", stems(&pc) - before);
     }
 
     // the measurements alone, on the same audio (Python's samples): root, chroma key, `chop onsets`

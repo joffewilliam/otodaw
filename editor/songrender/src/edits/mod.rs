@@ -13,6 +13,7 @@
 //! on). A changed source file gets a new key, so it is built again; both editors read each
 //! other's files.
 
+pub mod decode;
 pub mod key;
 pub mod library;
 pub mod npz;

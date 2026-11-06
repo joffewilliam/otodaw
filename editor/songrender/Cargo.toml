@@ -26,6 +26,8 @@ rustfft = "6"
 crc32fast = "1"
 # the Surge XT patch XML (MIT OR Apache-2.0)
 regex = "1"
+# MP3 sample sources, gapless (MIT OR Apache-2.0)
+nanomp3 = "0.2"
 
 [dev-dependencies]
 # the sampler's slice detection, measured against `chop onsets` in examples/sample_parity.rs
