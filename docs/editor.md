@@ -1,0 +1,427 @@
+# Music editor: front-end spec
+
+Status: proposal, not approved. Nothing here is built.
+
+The editor is a Windows desktop app that sits on the music creator app (`docs/daw.md`). It shows
+the song while the agent builds it with `daw.py` commands, plays the song on a loop, and lets you
+edit by hand, write notes for the agent, and pick between sounds the agent offers. The agent keeps
+working through commands. The editor shows each change as it lands and plays the new audio from
+the next bar.
+
+This spec replaces the Paperwing draft (`docs/music_app/spec.md` on the Paperwing branch
+`docs/music-app`). That draft described the old note-based JSON song files and `compose.py`; the
+editor now reads and writes the TOML song file through the command layer.
+
+Layout: C, picked 2026-11-05. The timeline runs the full width, with sections and notes shown as
+bars above the tracks. The bottom row holds the piano roll and the change log. The new notes
+section and the sound options panel sit together, notes on top. Where that pair goes is a pick on
+the mockup page (the last part of this file).
+
+## Decisions
+
+| Question | Answer (2026-11-05) |
+|---|---|
+| Do your hand edits lock clips? | No. They guide the agent: it sees what you changed and takes it as direction (part 4). |
+| When does a changed track start playing while the song loops? | At the next bar (part 3). |
+| How does the agent show sound choices? | In the sound options panel: it offers 2 to 6 versions, you play each in place and pick one (part 6). |
+| How do you talk to the agent? | Notes, in a section above the options panel. A note fades away after the agent reads it. A history tab keeps old notes (part 5). |
+| Version history | Git commits of the song file, pushed to GitHub. The editor's undo works on top of that (part 7). |
+| Effects | Pedalboard for now. It gets replaced before the product makes money (part 10). |
+| Scope | General from the start. Buyers bring their own sounds and plugins (part 12). |
+
+## 1. Files
+
+The editor uses the files the command layer already writes, plus two new ones beside the song.
+
+| File | What it holds | Who writes it |
+|---|---|---|
+| `tools/music/songs/<song>.song.toml` | The song (`song.py`): sections, samples with edits, tracks, groups, returns, clips, automation | The command layer only |
+| `reports/daw/<song>/commands.log` | Every command with its time and result | The command layer |
+| `tools/music/songs/.history/<song>/` | One snapshot per change, for `undo` | The command layer |
+| `tools/music/songs/<song>.notes.toml` | Your notes for the agent (part 5) | The editor; the agent marks notes read |
+| `tools/music/songs/<song>.options.toml` | The agent's sound offers and your picks (part 6) | The agent offers; the editor records picks |
+| `reports/daw/<song>/` | Renders, auditions, measure reports | The render worker |
+
+Rules:
+
+- The editor never writes the song file itself. Every change, yours or the agent's, runs as a
+  command through `commands.Session.run`. So `song.py` checks every value, each change gets a
+  snapshot for undo, and each change lands in `commands.log`.
+- The log gets one more column: who ran the command (`user`, or the agent's name, such as
+  `claude` or `codex`). Lines without the column are the agent's. The new line format is
+  `time <tab> who <tab> result <tab> command`.
+- The song file and the command line can change from two places at once (the editor and a
+  `daw.py` run in the agent's shell). A lock file beside the song (`<song>.song.toml.lock`)
+  makes commands run one at a time. Before each command, `Session` reloads the song if the file
+  changed since it last read it. Today a batch reads the file once at the start, so this is a
+  change to `commands.py`.
+
+## 2. Playback while building
+
+The editor doesn't run instruments live. It plays rendered audio and mixes it itself. Rendering
+stays in the Python code in `tools/music/daw/`.
+
+### How it plays
+
+- The render worker (part 9) renders the whole song with `Renderer.render(stems=True,
+  master=False, levels=False)` and writes one audio file per top-level output: each group that
+  feeds the master, each return, and each track outside a group. `riddim_01` has 9 (`mixbus`,
+  `music`, `beds`, `impact`, `zap`, `vox`, `verb`, `echo`, and the muted `bdesign`).
+- The player reads those files from disk (memory-mapped, not loaded whole) and sums them. For
+  `riddim_01` (86 bars at 140 BPM, about 2.5 minutes) the 9 files are about 520 MB as 32-bit
+  float.
+- The player runs the master itself: the gain from the last full render, then a true-peak
+  limiter. It sounds close to the final file. **Render** runs `render all` and `measure all` and
+  writes the exact final files with the checks.
+- Volume, pan, mute and solo on a top-level output apply in the player at once, without a
+  render. A change to a track inside a group re-renders that group from the cached outputs of
+  its other tracks.
+- Solo on a track inside a group plays that track's own output, which the worker renders on
+  request and keeps.
+- The song loops. The playhead, the loop range and a click-to-jump ruler work like any DAW.
+  Click a section bar to loop that section.
+
+### Swapping in a changed track
+
+1. A command changes the song. The clips it touches show striped until their new audio is ready.
+2. The render worker renders the outputs that changed and writes new files.
+3. The player switches to the new files at the next bar line that is at least 100 ms away, with
+   a 5 ms crossfade so there's no click. The song keeps playing.
+4. If the song changes again during the render, the worker finishes, drops the stale result and
+   renders the newest version.
+
+The next bar is the only switch point. There is no setting for it.
+
+## 3. Render times
+
+Measured 2026-11-05 on this PC (24 threads) on `riddim_01`, with every sample and plugin sound
+already cached on disk from the agent's last `render all`. Each change was made in memory; the
+song file was not touched.
+
+| Render of the whole song (86 bars), with track outputs, no master stage | Time |
+|---|---|
+| Nothing changed, track chains in memory | 9.0 s |
+| Nothing changed, track chains read from the disk cache | 26.2 s |
+| `hat` volume changed (a track in the `drums` group) | 11.1 s |
+| `bass_a` effect changed (`ott depth=60%`) | 11.9 s |
+| `pad` volume changed (a track in the `music` group) | 11.8 s |
+| Bars 31-38 only, first render of that window | 14.8 s |
+| Bars 31-38 only, `bass_b` effect changed | 9.8 s |
+
+One run each. Another agent may have been working on the PC, so treat the times as rough.
+
+What this means for the swap:
+
+- Today a changed track plays from the next bar about 12 seconds after the command.
+- Most of that is a fixed cost: 9 seconds with nothing changed. `render.py` caches each track's
+  chain output (clips and effects), but redoes every track's sidechain, fader and pan and sums
+  all 37 tracks on every render. Build step 2 caches each track's final output too, so a render
+  redoes only the tracks a change touches and the groups they feed, then profiles what's left.
+  Target: a one-track change heard within 2 seconds.
+- A render of only some bars isn't faster today (9.8 seconds for bars 31-38). The cache key of a
+  track includes the render window, so it also can't reuse the whole-song cache. The worker
+  renders the whole song.
+- A new sound costs more. The first `synth` build of a Surge sound takes about 2 minutes, then
+  it's cached (`docs/daw_commands.md`). Loading a VST3 in Pedalboard on Windows waits 10 to 40
+  seconds (`engine.py`), so the worker keeps loaded plugins.
+
+## 4. Hand edits guide the agent
+
+Your edits don't lock anything. The agent may change what you changed, but it reads your edits
+first and takes them as direction.
+
+- Each hand edit runs as a command and lands in `commands.log` with `user` as who.
+- At the start of each turn the agent runs `changes`. It prints your commands since the agent's
+  last `changes`, each with what it changed:
+
+  ```
+  22:04 user  track set hat vol=-6dB           hat volume -3 dB -> -6 dB
+  22:05 user  clip remove zap 34               removed 1 zap clip in bar 34
+  22:05 user  clip move growlhold 36 to 37     growlhold clip now bars 37-38
+  ```
+
+- When an agent command touches a track or clip you changed since its last turn, the command's
+  output adds one line: `you changed hat volume at 22:04 (-3 dB -> -6 dB)`.
+- The agent guide (`docs/daw_commands.md`) gets these rules:
+  - Treat the user's edits as direction. Keep them, and carry the same intent to similar places
+    when it fits (the hats in `drop2a` went down 3 dB, so check the hats in `drop1a`).
+  - Change something the user edited only when the song needs it, and say why in the turn
+    summary (`done`, part 7).
+  - Never put back a user edit without saying so.
+
+## 5. Notes
+
+The notes section sits above the sound options panel. It has two tabs: **Notes** and
+**History**.
+
+1. Optional: select bars on the ruler, or some tracks, or some clips.
+2. Write a note and press Enter.
+3. The note shows in the notes section. If you selected something, the note also shows as a bar
+   above the tracks over those bars.
+4. At its next turn the agent reads new notes with `notes`. Reading marks them read.
+5. The editor fades a read note out of the notes section, and its bar above the tracks, over
+   2 seconds. The note moves to **History**.
+
+- You can edit or delete a note until the agent reads it. To add to a read note, write a new one.
+- The agent can answer a note with `note answer <id> "<text>"`. The answer shows under the note
+  in **History**.
+- **History** lists every note, newest first, with when you wrote it, when the agent read it,
+  its answer, and the commands the agent ran in that turn.
+- The notes file stores for each note: `id`, `text`, `bars` (optional), `tracks` (optional),
+  `written`, `read` (empty until read) and `answer` (optional).
+
+Each batch the agent runs ends with one line when something new waits, so an agent on a long
+turn sees it between batches:
+
+```
+2 new notes, 1 pick: run notes, picks
+```
+
+## 6. Sound options
+
+The agent designs and mixes several versions of a sound, then offers them in the sound options
+panel. You play each version in the song, at its place, and pick one. The pick goes back to the
+agent.
+
+### Offer
+
+An offer is a short command block. Each option is one or more commands, applied on top of the
+current song. The song file doesn't change until you pick.
+
+```
+offer bass "Bass" drop1a
+option 1 "FM growl" sample bass resample track bsrc_fm 1-4 normalize -3 chop beats 1
+option 2 "Square formant" sample bass resample track bsrc_sq 1-4 normalize -3 chop beats 1
+option 3 "Both layered" current
+offer end
+```
+
+- `offer <name> "<title>" <bars or section>` starts an offer. The bars are where the options play.
+- `option <n> "<label>" <command>` adds a command to option n. Repeat the line for more commands.
+  `current` means the song as it is.
+- `offer end` checks every option on a copy of the song and saves the offer. If a command fails,
+  the offer isn't saved and the output names the option and the line.
+- An offer has 2 to 6 options. `offer remove <name>` takes one back.
+
+The options file stores for each offer: `name`, `title`, `bars`, the options (`n`, `label`,
+`commands`), `state` (`open`, `picked`, `none`) and the pick time.
+
+### Play
+
+- After an offer lands, the worker renders each option on a copy of the song, in the
+  background. Only the outputs the option changes are rendered again; the rest come from the
+  cache.
+- Click **Play** on an option. The player loops the offer's bars with that option in the song.
+  Click **Play** on another option to switch at the next bar, so you compare in place.
+- Click **Stop** to go back to the song as it is.
+- If the song changes under an open offer, the worker renders its options again against the new
+  song. An option whose commands no longer work shows **Can't play**.
+
+### Pick
+
+- Click **Pick**. The editor runs that option's commands on the song as `user`, logs
+  `pick bass 2`, and moves the offer to the notes **History**.
+- Click **None** when no option fits. The agent can offer again.
+- At its next turn the agent reads picks with `picks`:
+
+  ```
+  bass (drop1a): picked 2 "Square formant"
+  hats (drop1a): none
+  ```
+
+## 7. Version history and undo
+
+- The song folder is a git repository. The editor commits the song file, the notes file and the
+  options file:
+  - when the agent ends a turn with `done "<summary>"`; the summary is the commit message,
+  - when you pick an option,
+  - after 2 minutes with no commands, if anything changed (a hand edit, or an agent that didn't
+    run `done`).
+- After each commit the editor pushes to GitHub when the repository has a remote. Git's own
+  credential manager signs in; the editor stores no tokens.
+- **Undo** (Ctrl+Z) steps back one change, yours or the agent's, from the `.history` snapshots.
+  **Redo** (Ctrl+Y) steps forward again until the next new change. Undo runs as the `undo`
+  command, so the agent sees it in `changes`.
+- The editor keeps 500 snapshots per song instead of today's 50, so undo covers a long session.
+- **Versions** in the top bar lists the commits of the song: message, time and who. Click one to
+  hear it (the worker renders it in the background), then click **Restore** to make it the
+  current song. Restore is one change, so undo takes it back.
+
+## 8. Agent hookup
+
+The agent can work two ways. Both show the same in the editor.
+
+- **Shell:** the agent runs `daw.py` as today. The editor watches the song file and
+  `commands.log` and shows each change.
+- **MCP:** the editor runs an MCP server on `http://127.0.0.1:7391/mcp` (Streamable HTTP; port
+  in settings). The tools run the same commands, without a shell.
+
+To connect Claude Code:
+
+```
+claude mcp add --transport http music-editor http://127.0.0.1:7391/mcp
+```
+
+To connect Codex, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.music_editor]
+url = "http://127.0.0.1:7391/mcp"
+```
+
+For a client that only starts stdio servers, the editor ships a small bridge program that
+forwards stdio to the same server. The server listens only on 127.0.0.1 and asks for a token
+that the editor shows in its settings.
+
+| Tool | What it does |
+|---|---|
+| `open_song` | Opens a song in the editor, or lists the songs |
+| `run` | Runs a batch of commands, the same text as `daw.py <song> -`, and returns the output |
+| `changes`, `notes`, `picks` | The same as the commands of those names (parts 4, 5 and 6) |
+| `wait` | Waits up to a set time for a new note, pick or hand edit, then returns it |
+
+An app can't wake an agent between turns. The agent gets your notes and picks in one of two ways:
+you tell it to check, or it calls `wait` in a loop while it works for you. The top bar shows
+which agents are connected and which one is waiting.
+
+## 9. Render worker
+
+- One long-running Python process that uses `tools/music/daw/` as it is: `render.py`, `edit.py`,
+  `fx.py`, `library.py`, `measure.py`, and Surge XT through `engine.py`.
+- It keeps one `Renderer` memory cache for the open song, as `Session.renderer` does today, plus
+  the disk caches in `TOOLS/cache/daw_tracks` and `TOOLS/cache/daw_edits`. When memory passes a
+  set limit (4 GB by default), it drops the least recently used entries; the disk cache stays.
+- It keeps loaded plugins between renders.
+- The editor starts it and talks to it over a local pipe, one JSON message per line.
+- Jobs, in this order: the change you're hearing, the option you're playing, other options,
+  `audition`, then **Render** (`render all` and `measure all`).
+
+## 10. Effects: Pedalboard now, replaced later
+
+Today every effect in `fx.py` and every edit in `edit.py` runs on Pedalboard, and Pedalboard
+loads Surge XT. Pedalboard is GPL-3, so the render worker built on it is GPL-3 too.
+
+Plan: keep Pedalboard while the product is built and tested. Before the product makes money,
+replace it with our own effects and our own VST3 host (VST3 SDK, MIT licence since 3.8), behind
+the same effect list, names and ranges in `fx.py`, so song files don't change. The effect tests
+(`test_fx.py`) measure level change, tail and distortion; the new effects must pass the same
+tests.
+
+## 11. Editing by hand
+
+Every hand edit is a command (part 4). Some commands exist today; the editor needs a few more.
+
+- Timeline: drag clips to move them (snaps to the beat; hold Alt for no snap), drag the end to
+  resize, split at the playhead, duplicate, delete, copy and paste across tracks. Drag a box to
+  select many pattern hits.
+- Tracks: mute, solo, fader and pan per track and group. Solo is for listening only and isn't
+  saved.
+- Piano roll (double-click a clip):
+  - For a note clip, rows are the notes of the song key. Notes are scale degrees in the song
+    file (`1 . . - | 1 . 5, .`), so drawn notes snap to the scale.
+  - For pattern hits, rows are the samples and slices the track plays (`bass.0`, `bass.3`,
+    `blo.2`). Drag a hit to another row to change its slice.
+  - A velocity or gain lane runs under the rows.
+- Effects: the track's chain from `fx.py`, with each value limited to its range (`fx set`).
+- Automation: draw points on a lane over the track (`automate`).
+- Sections: rename, move or resize the section bars (`section`).
+- Samples: the track's samples with their edits; **Play** runs `audition`. A library list runs
+  `find`; drag a result onto a track to place a clip.
+- Tempo and key: in the top bar (`song bpm=`, `song key=`). A change re-renders every output.
+
+New commands:
+
+| Command | Does |
+|---|---|
+| `clip move <track> <bars> to <bar[:beat]> [track=]` | Moves the clips that start in those bars |
+| `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=]` | Changes one clip: length, gain, start in the sample, notes |
+| `clip copy <track> <bars> to <bar[:beat]> [track=]` | Copies clips |
+| `clip split <track> <bar:beat>` | Splits a clip at a point |
+| `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
+| `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
+| `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
+
+## 12. General from the start
+
+The editor has no Paperwing paths or sounds built in.
+
+- The library (`library.py`) indexes any folder of samples you add in settings, beside the
+  default `TOOLS/libs`. Folder and file names give the first tags; the analysis gives the rest.
+- Plugins: you add VST3 folders in settings. Surge XT is the first synth; any VST3 instrument or
+  effect you add is listed for `synth` and `fx` after a scan measures it like the built-in
+  effects.
+- Genres: genre files (`docs/music_research/genres/*.toml`) and reference maps ship as data.
+  `new genre=` lists what's installed.
+- Paths come from settings, not code. Today `paths.py` and `TOOLS` point at
+  `D:\New folder\tools\music`; build step 1 moves that into settings.
+
+### What can't ship inside the app
+
+| Sound or code | Why |
+|---|---|
+| EDMProd packs | Licence not checked yet. Treat as no redistribution until it is |
+| Spitfire BBC Symphony Orchestra Discover | Spitfire EULA: no redistribution. A buyer with their own free copy can use it |
+| LABS and Splice samples | Splice Terms 5.3: no redistribution. Buyers install their own |
+| Sonniss GDC bundles | No redistribution, no use with AI tools |
+| SampleRadar, Philharmonia, Voxengo | No redistribution |
+| ElevenLabs chops made on the free plan | Not for commercial use |
+| Surge XT | GPL-3: free for buyers to install, not bundled inside a closed app |
+| Pedalboard | GPL-3: replaced before sale (part 10) |
+
+Can likely ship: VCSL (CC0), sfizz (BSD), our SFZ mappings, genre files and catalogue. VSCO 2 CE
+is CC0, but Versilian asks people not to resell the raw samples, so offer it as a download link.
+The repository README already says every licence gets a full review before anything is sold.
+
+## 13. Tech choice
+
+The editor needs: a fast timeline and piano roll, a player that sums output files and switches
+them on a bar line, an MCP server, file watching, a Python render worker, and a Windows
+installer for a paid download.
+
+| | Tauri 2 (Rust and web UI) | Electron (Node and web UI) | JUCE (C++) |
+|---|---|---|---|
+| UI (timeline, piano roll) | Web (TypeScript, canvas). Fast to build | Same | C++ drawing. Slowest to build |
+| Player | Rust (`cpal`), sample-exact switch, streams from disk | Web Audio holds whole files in memory, or a native add-on | Best: built for audio apps |
+| MCP server | Official Rust SDK (`rmcp`) | Official TypeScript SDK | No SDK; we write it |
+| Hosting plugins later (part 10) | Needs a VST3 host (VST3 SDK, MIT) | Same | Built in |
+| Install size | About 10 MB plus the worker | About 150 MB plus the worker | About 10 MB plus the worker |
+| Licence cost | None (MIT or Apache) | None (MIT) | Paid licence above a revenue limit, or AGPL |
+
+Recommendation: Tauri 2. The player is the one part that must be solid, and Rust gives a
+native, sample-exact player that streams long files from disk. The UI stays web code, which is
+fast to build and change. MCP has an official Rust SDK. JUCE would be the pick for a live audio
+engine, which the editor doesn't need: the Python worker renders.
+
+## 14. Build order
+
+1. Command layer changes: the `who` column in `commands.log`, the song lock and reload before
+   each command, 500 snapshots, redo, paths from settings, and the new commands (`clip move`,
+   `clip set`, `clip copy`, `clip split`, `changes`, `notes`, `note answer`, `picks`, `offer`,
+   `option`, `done`). Tests in `test_commands.py`.
+2. Render worker: whole-song output files, cached final outputs per track, the job order, kept
+   plugins, the memory limit. Measure each against the table in part 3.
+3. App shell, timeline (view only) and the player with the next-bar switch and the live master.
+4. Live view of agent changes: file watching, outlines, striped clips, the change log.
+5. MCP server and its tools. Test with Claude Code and Codex.
+6. Notes section with the fade and **History**, and the note bars above the tracks.
+7. Sound options panel: offers, option renders, **Play**, **Pick**, **None**.
+8. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.
+9. Version history: commits, pushes, **Versions**, **Restore**.
+10. **Render** with checks, settings (sample folders, plugin folders, paths), the Pedalboard
+    replacement (part 10), and the installer.
+
+## 15. Open questions
+
+1. Where do song commits go? Today the songs sit in the code repository (`tools/music/songs`),
+   so the editor's commits would mix with code commits. Recommendation: a separate songs
+   repository (for buyers, the editor makes one per song folder).
+
+## Mockup page
+
+To serve the mockup page and save picks, run:
+
+```
+python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/editor" 8837
+```
+
+Then open `http://127.0.0.1:8837/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.
