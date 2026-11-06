@@ -5,6 +5,7 @@
 mod audio;
 
 use editor_core::engine::{Engine, SR};
+use editor_core::mcp;
 use editor_core::mixer::Msg;
 use editor_core::settings::Settings;
 use serde_json::{json, Value};
@@ -48,11 +49,35 @@ fn songs(app: State<App>) -> Vec<String> {
 
 #[tauri::command]
 fn open_song(app: State<App>, name: String) -> Result<(), String> {
+    open_song_in(&app, &name).map(|_| ())
+}
+
+/// The window's open_song and the MCP server's open_song tool.
+fn open_song_in(app: &App, name: &str) -> Result<PathBuf, String> {
     let e = app.engine.as_ref().ok_or("No render worker")?;
-    let p = song_path(&app, &name).ok_or_else(|| format!("No song {name}"))?;
+    let p = song_path(app, name).ok_or_else(|| format!("No song {name}"))?;
     e.open(&p);
-    save_last_song(&name);
-    Ok(())
+    save_last_song(name);
+    Ok(p)
+}
+
+/// What the MCP server sees of the editor.
+struct McpHost(tauri::AppHandle);
+
+impl mcp::Host for McpHost {
+    fn songs(&self) -> Vec<String> {
+        songs(self.0.state::<App>())
+    }
+    fn open_song(&self, name: &str) -> Result<PathBuf, String> {
+        open_song_in(&self.0.state::<App>(), name)
+    }
+    fn status(&self) -> mcp::Status {
+        let app = self.0.state::<App>();
+        match &app.engine {
+            Some(e) => mcp::status_of(e),
+            None => mcp::Status { error: app.problem.lock().unwrap().clone(), ..Default::default() },
+        }
+    }
 }
 
 #[tauri::command]
@@ -198,6 +223,23 @@ fn main() {
                 let _ = win.set_size(tauri::PhysicalSize::new(w, h));
             }
             let st = app.state::<App>();
+            // The agent's tools (docs/editor.md part 8). The chat side reads the URL, token and
+            // inbox from the managed McpServer.
+            if let Some(s) = st.settings.clone() {
+                let host = std::sync::Arc::new(McpHost(app.handle().clone()));
+                match mcp::McpServer::start(mcp::McpConfig::new(s, editor_core::settings::settings_file(), host)) {
+                    Ok(srv) => {
+                        eprintln!("MCP server: {}", srv.url());
+                        app.manage(srv);
+                    }
+                    Err(e) => {
+                        let mut p = st.problem.lock().unwrap();
+                        if p.is_empty() {
+                            *p = e;
+                        }
+                    }
+                }
+            }
             let name = first.clone().or_else(|| songs(st.clone()).into_iter().next());
             if let Some(n) = name {
                 if let Err(e) = open_song(st.clone(), n) {

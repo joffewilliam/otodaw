@@ -8,6 +8,7 @@ pub mod limiter;
 pub mod live;
 pub mod loudness;
 pub mod master;
+pub mod mcp;
 pub mod mixer;
 pub mod resample;
 pub mod settings;
