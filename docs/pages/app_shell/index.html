@@ -20,7 +20,8 @@
   button { background: #2a2e35; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 6px 14px; font: inherit; cursor: pointer; }
   button.on { background: #3d6fd8; border-color: #3d6fd8; }
   textarea { width: 100%; box-sizing: border-box; min-height: 120px; background: #1e2126; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 10px; font: 14px/1.4 system-ui, sans-serif; }
-  #saved { color: #7f8690; font-size: 13px; margin-left: 10px; }
+  #saved { position: fixed; top: 8px; right: 12px; z-index: 20; color: #9aa0a8; font-size: 13px; background: #16181c; padding: 2px 8px; border-radius: 4px; }
+  #saved:empty { display: none; }
   #big { position: fixed; inset: 0; background: rgba(8, 9, 11, 0.94); display: none; flex-direction: column; align-items: center; padding-top: 12px; z-index: 10; }
   #big.show { display: flex; }
   #big .bar { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
@@ -880,11 +881,33 @@ const DECISIONS = [
 // ------------------------------------------------------------------ page and picks
 const NAME = "app_shell";
 let picks = {};
+// Saves go out one at a time and retry until the server takes them, so a failed POST (server
+// restarted, file busy) can't drop a pick. The state shows at the top right of the window.
+let wanted = 0, stored = 0, sending = false, loaded = false;
+function showSaved(t) { document.getElementById("saved").textContent = t; }
 function save() {
-  fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) })
-    .then(r => { document.getElementById("saved").textContent = r.ok ? "Saved" : "Not saved"; })
-    .catch(() => { document.getElementById("saved").textContent = "Not saved"; });
+  wanted++;
+  showSaved("Saving");
+  flush();
 }
+async function flush() {
+  if (sending || !loaded) return;
+  sending = true;
+  while (stored < wanted) {
+    const n = wanted;
+    try {
+      const r = await fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) });
+      if (!r.ok) throw new Error(r.status);
+      stored = n;
+    } catch (e) {
+      showSaved("Not saved, retrying");
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+  sending = false;
+  showSaved("Saved");
+}
+addEventListener("beforeunload", e => { if (stored < wanted) { e.preventDefault(); e.returnValue = ""; } });
 
 function mount(box, html, maxW, maxH) {
   box.innerHTML = `<div class="screen">${html}</div>`;
@@ -979,11 +1002,19 @@ document.getElementById("notes").addEventListener("input", e => {
   nt = setTimeout(save, 500);
 });
 
-fetch("/picks/" + NAME).then(r => r.ok ? r.json() : {}).then(p => {
-  picks = p || {};
-  document.getElementById("notes").value = picks.notes || "";
-  draw();
-}).catch(() => draw());
+// Load earlier picks before anything can save, so a failed load never writes an empty file over
+// them. Clicks made before the load finishes are kept and saved after it.
+function load() {
+  fetch("/picks/" + NAME).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(p => {
+    picks = Object.assign(p || {}, picks);
+    loaded = true;
+    document.getElementById("notes").value = picks.notes || "";
+    draw();
+    if (stored < wanted) flush(); else showSaved("");
+  }).catch(() => { showSaved("Not connected, retrying"); setTimeout(load, 1500); });
+}
+draw();
+load();
 </script>
 </body>
 </html>
