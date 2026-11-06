@@ -46,6 +46,50 @@ fn k_filters(sr: f64) -> (Biquad, Biquad) {
     (shelf, hp)
 }
 
+/// Momentary loudness (BS.1770-4: a 400 ms window, read every 100 ms) of a stream, for the
+/// mixer's master meter. Allocation free, so the audio thread can run it.
+pub struct Momentary {
+    f: [(Biquad, Biquad); 2],
+    step: usize,
+    n: usize,
+    acc: f64,
+    ring: [f64; 4],
+    at: usize,
+}
+
+impl Momentary {
+    pub fn new(sr: u32) -> Momentary {
+        let (a1, a2) = k_filters(sr as f64);
+        let (b1, b2) = k_filters(sr as f64);
+        Momentary { f: [(a1, a2), (b1, b2)], step: (sr as usize / 10).max(1), n: 0, acc: 0.0, ring: [0.0; 4], at: 0 }
+    }
+
+    /// Feed interleaved stereo. Returns the loudness in LUFS (-inf for silence) when a 100 ms
+    /// step ended inside this block; the last one if several did.
+    pub fn push(&mut self, lr: &[f32]) -> Option<f64> {
+        let mut out = None;
+        for fr in lr.chunks_exact(2) {
+            for (ch, x) in fr.iter().enumerate() {
+                let (s1, hp) = &mut self.f[ch];
+                let y = hp.run(s1.run(*x as f64));
+                self.acc += y * y;
+            }
+            self.n += 1;
+            if self.n == self.step {
+                self.ring[self.at] = self.acc;
+                self.at = (self.at + 1) % 4;
+                self.acc = 0.0;
+                self.n = 0;
+                let z = self.ring.iter().sum::<f64>() / (4 * self.step) as f64;
+                let l = if z > 0.0 { -0.691 + 10.0 * z.log10() } else { f64::NEG_INFINITY };
+                // under -70 LUFS is silence (the standard's absolute gate): filter tails don't read as sound
+                out = Some(if l < -70.0 { f64::NEG_INFINITY } else { l });
+            }
+        }
+        out
+    }
+}
+
 /// Integrated loudness in LUFS of interleaved stereo; -inf for silence.
 pub fn integrated_lufs(lr: &[f32], sr: u32) -> f64 {
     let n = lr.len() / 2;
@@ -114,6 +158,34 @@ mod tests {
         let half: Vec<f32> = lr.iter().enumerate().map(|(i, v)| if i % 2 == 0 { *v } else { 0.0 }).collect();
         let l1 = integrated_lufs(&half, sr as u32);
         assert!((l1 + 3.01).abs() < 0.05, "{l1}");
+    }
+
+    #[test]
+    fn momentary_reads_the_same_as_integrated_on_a_steady_tone() {
+        let sr = 48000;
+        let lr: Vec<f32> = (0..sr * 2)
+            .flat_map(|i| {
+                let s = 0.25 * (2.0 * std::f64::consts::PI * 997.0 * i as f64 / sr as f64).sin() as f32;
+                [s, s]
+            })
+            .collect();
+        let want = integrated_lufs(&lr, sr as u32);
+        let mut m = Momentary::new(sr as u32);
+        // uneven blocks, as an audio callback delivers them
+        let mut got = None;
+        for c in lr.chunks(2 * 333) {
+            got = m.push(c).or(got);
+        }
+        let got = got.unwrap();
+        assert!((got - want).abs() < 0.1, "momentary {got} integrated {want}");
+        // the sine at 0.25 is 12 dB under full scale: about -12 LUFS
+        assert!((got + 12.04).abs() < 0.15, "{got}");
+        // a second of silence pushes the tone out of the 400 ms window
+        let mut last = None;
+        for c in vec![0.0f32; sr * 2].chunks(2 * 1024) {
+            last = m.push(c).or(last);
+        }
+        assert_eq!(last, Some(f64::NEG_INFINITY));
     }
 
     #[test]

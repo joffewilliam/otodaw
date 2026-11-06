@@ -5,6 +5,7 @@ import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
 import { drawClipWave, initWaveforms } from "./waveform";
+import "./mixer/mixer";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };

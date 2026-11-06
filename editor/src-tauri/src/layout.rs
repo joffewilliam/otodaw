@@ -7,6 +7,16 @@ use std::path::{Path, PathBuf};
 /// The file's version. A file with another version reads as no file, so the default layout shows.
 pub const VERSION: u32 = 1;
 
+/// A hidden panel and where it goes back to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenPanel {
+    pub panel: String,
+    pub row: String,
+    pub i: u32,
+    pub share: f64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutFile {
@@ -18,12 +28,16 @@ pub struct LayoutFile {
     pub right_heights: Vec<f64>,
     pub bottom_height: f64,
     pub right_width: f64,
+    /// The hidden panels. Files from before panels could hide have none and still read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<HiddenPanel>,
 }
 
 impl LayoutFile {
     fn usable(&self) -> bool {
         self.version == VERSION
             && self.bottom_widths.iter().chain(&self.right_heights).chain([&self.bottom_height, &self.right_width]).all(|v| v.is_finite())
+            && self.hidden.iter().all(|h| h.share.is_finite())
     }
 }
 
@@ -84,6 +98,7 @@ mod tests {
             right_heights: vec![1.0],
             bottom_height: 290.0,
             right_width: 330.0,
+            hidden: vec![],
         }
     }
 
@@ -108,6 +123,41 @@ mod tests {
         write(&p, &s).unwrap();
         assert_eq!(read(&p), Some(s));
         assert!(!p.with_extension("toml.tmp").exists());
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn hidden_panels_round_trip_and_old_files_without_them_still_read() {
+        let p = temp("hidden");
+        let mut s = sample();
+        s.hidden = vec![
+            HiddenPanel { panel: "mixer".into(), row: "bottom".into(), i: 0, share: 0.5 },
+            HiddenPanel { panel: "browser".into(), row: "right".into(), i: 0, share: 0.6 },
+        ];
+        write(&p, &s).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("[[hidden]]") && text.contains("panel = \"mixer\""), "{text}");
+        assert_eq!(read(&p), Some(s));
+        // a file written before panels could hide has no hidden table
+        write(&p, &sample()).unwrap();
+        let old = std::fs::read_to_string(&p).unwrap();
+        assert!(!old.contains("hidden"), "{old}");
+        assert_eq!(parse(&old).unwrap().hidden, vec![]);
+        let bad = format!("{old}[[hidden]]
+panel = \"mixer\"
+row = \"bottom\"
+i = 0
+share = nan
+");
+        assert_eq!(parse(&bad), None);
+        let extra = format!("{old}[[hidden]]
+panel = \"mixer\"
+row = \"bottom\"
+i = 0
+share = 0.5
+size = 3
+");
+        assert_eq!(parse(&extra), None);
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 

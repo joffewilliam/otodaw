@@ -1,11 +1,13 @@
 // The panels in #workspace (docs/app_shell.md part 6): swap a panel by dragging its title onto
-// another, the timeline by its grip; resize by the dividers. The layout logic is in
-// layout_model.ts; the file is %APPDATA%\music-editor\layout.toml (src-tauri/src/layout.rs).
+// another, the timeline by its grip; resize by the dividers; show and hide panels from the View
+// menu. The layout logic is in layout_model.ts; the file is %APPDATA%\music-editor\layout.toml
+// (src-tauri/src/layout.rs).
 import { invoke } from "@tauri-apps/api/core";
 import {
-  PANELS, defaultLayout, dragDivider, fromFile, geometry, swap, toFile,
+  PANELS, defaultLayout, dragDivider, fromFile, geometry, shown, swap, toFile, toggle,
   type DividerKind, type Geometry, type Layout, type LayoutFile, type PanelId,
 } from "./layout_model";
+export type { PanelId } from "./layout_model";
 
 const ws = document.getElementById("workspace")!;
 const panel = Object.fromEntries(PANELS.map((id) => [id, ws.querySelector(`[data-panel="${id}"]`) as HTMLElement])) as Record<PanelId, HTMLElement>;
@@ -20,12 +22,24 @@ let L: Layout = defaultLayout();
 let g: Geometry;
 const dividers = new Map<string, HTMLElement>();
 
+/** Who wants to know when a panel appears or goes (a panel that polls only while it is on screen). */
+const watchers = new Map<PanelId, Set<(on: boolean) => void>>();
+let wasShown = new Set<PanelId>();
+
 function apply() {
   g = geometry(L, ws.clientWidth, ws.clientHeight);
+  const now = new Set<PanelId>();
   for (const id of PANELS) {
     const r = g.rects[id];
+    panel[id].hidden = !r;
+    if (!r) continue;
+    now.add(id);
     Object.assign(panel[id].style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
   }
+  for (const id of PANELS) {
+    if (now.has(id) !== wasShown.has(id)) watchers.get(id)?.forEach((f) => f(now.has(id)));
+  }
+  wasShown = now;
   const keep = new Set<string>();
   for (const d of g.dividers) {
     const key = `${d.kind}${d.i}`;
@@ -84,6 +98,7 @@ function title(id: PanelId): string {
 
 function panelAt(x: number, y: number): PanelId | null {
   for (const id of PANELS) {
+    if (panel[id].hidden) continue;
     const r = panel[id].getBoundingClientRect();
     if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return id;
   }
@@ -109,7 +124,7 @@ function startPanelDrag(e: PointerEvent, id: PanelId, handle: HTMLElement) {
     ghost.style.top = `${ev.clientY + 10}px`;
     target = panelAt(ev.clientX, ev.clientY);
     if (target && target !== id) {
-      const r = g.rects[target];
+      const r = g.rects[target]!;
       Object.assign(drop.style, { display: "block", left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     } else {
       drop.style.display = "none";
@@ -136,6 +151,44 @@ function startPanelDrag(e: PointerEvent, id: PanelId, handle: HTMLElement) {
 for (const id of PANELS) {
   const handle = panel[id].querySelector(id === "timeline" ? ".grip" : ".ptitle") as HTMLElement;
   handle.addEventListener("pointerdown", (e) => startPanelDrag(e, id, handle));
+}
+
+/** Put `el` in the panel `id` (`.pbody`), in place of what is there. This is how a feature fills
+ * its panel: the channel rack mounts into "rack", the browser into "browser", the mixer into
+ * "mixer". The panel may be hidden; `el` stays in the page and is laid out when the panel shows. */
+export function mountPanel(id: PanelId, el: HTMLElement) {
+  const body = panel[id].querySelector(".pbody") as HTMLElement | null;
+  if (!body) throw new Error(`panel ${id} has no body to mount into`);
+  body.replaceChildren(el);
+}
+
+/** Whether the panel is on screen now. */
+export function panelShown(id: PanelId): boolean {
+  return shown(L, id);
+}
+
+/** Call `f` with the panel's state now, and again whenever the panel appears (true) or goes
+ * (false). Returns a function that stops it. */
+export function onPanelShown(id: PanelId, f: (on: boolean) => void): () => void {
+  const set = watchers.get(id) ?? new Set();
+  set.add(f);
+  watchers.set(id, set);
+  f(shown(L, id));
+  return () => set.delete(f);
+}
+
+/** View menu: show a hidden panel, hide a shown one. The panel in the main area stays. */
+export function togglePanel(id: PanelId) {
+  const next = toggle(L, id);
+  if (next === L) return;
+  L = next;
+  apply();
+  save();
+}
+
+/** Whether the View menu can hide the panel (it can show any hidden one, but not hide the main area's). */
+export function canHide(id: PanelId): boolean {
+  return !shown(L, id) || L.main !== id;
 }
 
 /** View > Reset layout: every panel back where it starts. */

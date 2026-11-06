@@ -1,14 +1,18 @@
-// The panel layout (docs/app_shell.md part 6): which panel sits in which slot, and how big the
-// bottom row and the right column are. No DOM and no imports, so the tests run in plain Node
-// (tests/layout.test.ts). src/layout.ts puts it on screen.
+// The panel layout (docs/app_shell.md part 6): which panel sits in which slot, which panels are
+// hidden, and how big the bottom row and the right column are. No DOM and no imports, so the
+// tests run in plain Node (tests/layout.test.ts). src/layout.ts puts it on screen.
 
-export const PANELS = ["timeline", "piano", "changes", "chat", "options"] as const;
+export const PANELS = ["timeline", "piano", "changes", "chat", "options", "mixer", "rack", "browser"] as const;
 export type PanelId = (typeof PANELS)[number];
 
 /** Smallest panel, smallest main area, and the width of a divider, in CSS pixels. */
 export const MIN_W = 200, MIN_H = 110, MAIN_MIN_W = 320, MAIN_MIN_H = 150, DIV = 4;
-/** The layout file's version. A file with another version falls back to the default. */
+/** The layout file's version. A file with another version falls back to the default. Files
+ * written before panels could be hidden have this version too and still load. */
 export const VERSION = 1;
+
+/** Where a hidden panel goes back to: the row, the place in it, and its share of the row. */
+export type Home = { row: "bottom" | "right"; i: number; share: number };
 
 export type Layout = {
   main: PanelId;
@@ -20,6 +24,8 @@ export type Layout = {
   /** Wanted sizes in px. A small window shows them smaller; the wanted size stays. */
   bottomHeight: number;
   rightWidth: number;
+  /** A panel in none of main, bottom and right is hidden. Where each hidden panel was last. */
+  home: Partial<Record<PanelId, Home>>;
 };
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -34,23 +40,48 @@ export type Geometry = {
   rightW: number;
   bottomSizes: number[];
   rightSizes: number[];
-  rects: Record<PanelId, Rect>;
+  /** The panels that are shown; a hidden panel has no rect. */
+  rects: Partial<Record<PanelId, Rect>>;
   dividers: Divider[];
 };
+
+/** Where a panel goes the first time it is shown (or when the layout file has no place for it). */
+export const DEFAULT_HOME: Record<PanelId, Home> = {
+  timeline: { row: "bottom", i: 0, share: 0.4 },
+  piano: { row: "bottom", i: 0, share: 0.26 },
+  changes: { row: "bottom", i: 1, share: 0.3 },
+  chat: { row: "bottom", i: 2, share: 0.44 },
+  mixer: { row: "bottom", i: 0, share: 0.5 },
+  rack: { row: "bottom", i: 0, share: 0.35 },
+  options: { row: "right", i: 1, share: 0.4 },
+  browser: { row: "right", i: 0, share: 0.6 },
+};
+
+/** The bottom row height a panel needs to be usable when it is first shown in its default slot. */
+export const WANTS_HEIGHT: Partial<Record<PanelId, number>> = { mixer: 400, rack: 300 };
+
+/** The panels a layout file from before hiding existed always held. */
+const ORIGINAL: readonly PanelId[] = ["timeline", "piano", "changes", "chat", "options"];
 
 export function defaultLayout(): Layout {
   return {
     main: "timeline",
     bottom: ["piano", "changes", "chat"],
-    right: ["options"],
+    right: ["browser", "options"],
     bottomWidths: [0.26, 0.3, 0.44],
-    rightHeights: [1],
+    rightHeights: [0.6, 0.4],
     bottomHeight: 290,
     rightWidth: 330,
+    home: {},
   };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Whether the panel is on screen. */
+export function shown(L: Layout, id: PanelId): boolean {
+  return L.main === id || L.bottom.includes(id) || L.right.includes(id);
+}
 
 /** Sizes that add up to `total`, follow the shares, and keep each at least `min` where there is room. */
 export function split(total: number, shares: number[], min: number): number[] {
@@ -78,7 +109,7 @@ export function split(total: number, shares: number[], min: number): number[] {
 function limits(L: Layout, W: number, H: number) {
   // the left side holds the main area above and the bottom row's panels side by side
   const nb = L.bottom.length;
-  const leftMin = Math.max(MAIN_MIN_W, nb * MIN_W + (nb - 1) * DIV);
+  const leftMin = Math.max(MAIN_MIN_W, nb ? nb * MIN_W + (nb - 1) * DIV : 0);
   const rightMin = MIN_W;
   const rightMax = Math.max(rightMin, W - DIV - leftMin);
   const bottomMin = MIN_H;
@@ -86,18 +117,19 @@ function limits(L: Layout, W: number, H: number) {
   return { rightMin, rightMax, bottomMin, bottomMax };
 }
 
-/** Where every panel and divider goes in a workspace of W x H. */
+/** Where every shown panel and divider goes in a workspace of W x H. A row or column with no
+ * panel takes no room and has no divider. */
 export function geometry(L: Layout, W: number, H: number): Geometry {
   const lim = limits(L, W, H);
-  const rightW = Math.round(clamp(L.rightWidth, lim.rightMin, lim.rightMax));
-  const bottomH = Math.round(clamp(L.bottomHeight, lim.bottomMin, lim.bottomMax));
-  const leftW = Math.max(0, W - rightW - DIV);
-  const mainH = Math.max(0, H - bottomH - DIV);
   const nb = L.bottom.length, nr = L.right.length;
-  const rects = {} as Record<PanelId, Rect>;
+  const rightW = nr ? Math.round(clamp(L.rightWidth, lim.rightMin, lim.rightMax)) : 0;
+  const bottomH = nb ? Math.round(clamp(L.bottomHeight, lim.bottomMin, lim.bottomMax)) : 0;
+  const leftW = Math.max(0, W - rightW - (nr ? DIV : 0));
+  const mainH = Math.max(0, H - bottomH - (nb ? DIV : 0));
+  const rects: Partial<Record<PanelId, Rect>> = {};
   const dividers: Divider[] = [];
   rects[L.main] = { x: 0, y: 0, w: leftW, h: mainH };
-  const bottomSizes = split(Math.max(0, leftW - (nb - 1) * DIV), L.bottomWidths, MIN_W);
+  const bottomSizes = split(Math.max(0, leftW - Math.max(0, nb - 1) * DIV), L.bottomWidths, MIN_W);
   let x = 0;
   L.bottom.forEach((id, i) => {
     rects[id] = { x, y: mainH + DIV, w: bottomSizes[i], h: bottomH };
@@ -105,7 +137,7 @@ export function geometry(L: Layout, W: number, H: number): Geometry {
     if (i < nb - 1) dividers.push({ kind: "bottom", i, dir: "v", rect: { x, y: mainH + DIV, w: DIV, h: bottomH } });
     x += DIV;
   });
-  const rightSizes = split(Math.max(0, H - (nr - 1) * DIV), L.rightHeights, MIN_H);
+  const rightSizes = split(Math.max(0, H - Math.max(0, nr - 1) * DIV), L.rightHeights, MIN_H);
   let y = 0;
   L.right.forEach((id, i) => {
     rects[id] = { x: leftW + DIV, y, w: rightW, h: rightSizes[i] };
@@ -113,8 +145,8 @@ export function geometry(L: Layout, W: number, H: number): Geometry {
     if (i < nr - 1) dividers.push({ kind: "right", i, dir: "h", rect: { x: leftW + DIV, y, w: rightW, h: DIV } });
     y += DIV;
   });
-  dividers.push({ kind: "rightWidth", i: 0, dir: "v", rect: { x: leftW, y: 0, w: DIV, h: H } });
-  dividers.push({ kind: "bottomHeight", i: 0, dir: "h", rect: { x: 0, y: mainH, w: leftW, h: DIV } });
+  if (nr) dividers.push({ kind: "rightWidth", i: 0, dir: "v", rect: { x: leftW, y: 0, w: DIV, h: H } });
+  if (nb) dividers.push({ kind: "bottomHeight", i: 0, dir: "h", rect: { x: 0, y: mainH, w: leftW, h: DIV } });
   return { leftW, mainH, bottomH, rightW, bottomSizes, rightSizes, rects, dividers };
 }
 
@@ -157,7 +189,7 @@ function put(L: Layout, s: Slot, id: PanelId) {
   else L[s.row][s.i] = id;
 }
 
-/** Panels a and b trade places. Sizes stay with the places. */
+/** Panels a and b trade places. Sizes stay with the places. A hidden panel can't trade. */
 export function swap(L: Layout, a: PanelId, b: PanelId): Layout {
   const out = { ...L, bottom: [...L.bottom], right: [...L.right] };
   const sa = slotOf(out, a), sb = slotOf(out, b);
@@ -167,7 +199,63 @@ export function swap(L: Layout, a: PanelId, b: PanelId): Layout {
   return out;
 }
 
+/** The shares of a row after place `i` leaves, adding up to 1. */
+function without(shares: number[], i: number): number[] {
+  const rest = shares.filter((_, k) => k !== i);
+  const t = rest.reduce((a, b) => a + b, 0);
+  return t > 0 ? rest.map((v) => v / t) : rest.map(() => 1 / rest.length);
+}
+
+/** Hide a panel. The panel in the main area stays (swap another panel in first). The place and
+ * share it leaves are kept for `show`. */
+export function hide(L: Layout, id: PanelId): Layout {
+  if (L.main === id) return L;
+  const row = L.bottom.includes(id) ? "bottom" : L.right.includes(id) ? "right" : null;
+  if (!row) return L;
+  const i = L[row].indexOf(id);
+  const shares = row === "bottom" ? L.bottomWidths : L.rightHeights;
+  const out: Layout = {
+    ...L,
+    bottom: [...L.bottom],
+    right: [...L.right],
+    home: { ...L.home, [id]: { row, i, share: shares[i] } },
+  };
+  out[row].splice(i, 1);
+  if (row === "bottom") out.bottomWidths = without(L.bottomWidths, i);
+  else out.rightHeights = without(L.rightHeights, i);
+  return out;
+}
+
+/** Show a hidden panel where it was last, or in its default slot. The others in the row give up
+ * room in proportion. A panel that needs more height than the bottom row has (the mixer) raises
+ * it the first time the panel is shown in its default slot. */
+export function show(L: Layout, id: PanelId): Layout {
+  if (shown(L, id)) return L;
+  const remembered = L.home[id];
+  const h = remembered ?? DEFAULT_HOME[id];
+  const home = { ...L.home };
+  delete home[id];
+  const out: Layout = { ...L, bottom: [...L.bottom], right: [...L.right], home };
+  const list = out[h.row];
+  const i = clamp(Math.round(h.i), 0, list.length);
+  const share = list.length ? clamp(h.share, 0.1, 0.8) : 1;
+  const shares = (h.row === "bottom" ? L.bottomWidths : L.rightHeights).map((v) => v * (1 - share));
+  list.splice(i, 0, id);
+  shares.splice(i, 0, share);
+  if (h.row === "bottom") out.bottomWidths = shares;
+  else out.rightHeights = shares;
+  const want = WANTS_HEIGHT[id];
+  if (h.row === "bottom" && !remembered && want && out.bottomHeight < want) out.bottomHeight = want;
+  return out;
+}
+
+/** Show a hidden panel; hide a shown one. */
+export function toggle(L: Layout, id: PanelId): Layout {
+  return shown(L, id) ? hide(L, id) : show(L, id);
+}
+
 /** What layout.toml holds (the Rust side reads and writes it as TOML). */
+export type HomeFile = { panel: string; row: string; i: number; share: number };
 export type LayoutFile = {
   version: number;
   main: string;
@@ -177,6 +265,8 @@ export type LayoutFile = {
   right_heights: number[];
   bottom_height: number;
   right_width: number;
+  /** The hidden panels and where each goes back to. Files from before panels could hide have none. */
+  hidden?: HomeFile[];
 };
 
 export function toFile(L: Layout): LayoutFile {
@@ -189,6 +279,11 @@ export function toFile(L: Layout): LayoutFile {
     right_heights: [...L.rightHeights],
     bottom_height: L.bottomHeight,
     right_width: L.rightWidth,
+    // a panel never shown has no place yet and is not listed: it is hidden by default
+    hidden: PANELS.filter((id) => !shown(L, id) && L.home[id]).map((id) => {
+      const h = L.home[id]!;
+      return { panel: id, row: h.row, i: h.i, share: h.share };
+    }),
   };
 }
 
@@ -197,26 +292,26 @@ const goodShares = (v: unknown, n: number): v is number[] =>
   Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && x > 0);
 const goodSize = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100000;
 
-/** A layout from the file, or null when the file is from another version or doesn't hold every
- * panel once in the default's places. */
+/** A layout from the file, or null when the file is from another version or doesn't place every
+ * original panel (shown or listed hidden) once. A panel the file doesn't know (written before the
+ * panel existed) gets its default: the browser is shown, the mixer and the channel rack are
+ * hidden. Hidden entries that don't read are ignored; the panel goes back to its default slot. */
 export function fromFile(f: unknown): Layout | null {
   if (!f || typeof f !== "object") return null;
   const o = f as Record<string, unknown>;
-  const d = defaultLayout();
   if (o.version !== VERSION) return null;
   const { main, bottom, right } = o;
   if (!isPanel(main) || !Array.isArray(bottom) || !Array.isArray(right)) return null;
-  if (bottom.length !== d.bottom.length || right.length !== d.right.length) return null;
   if (!bottom.every(isPanel) || !right.every(isPanel)) return null;
-  const all = [main, ...bottom, ...right];
-  if (new Set(all).size !== PANELS.length || all.length !== PANELS.length) return null;
+  const placed = [main, ...bottom, ...right];
+  if (new Set(placed).size !== placed.length) return null;
   if (!goodShares(o.bottom_widths, bottom.length) || !goodShares(o.right_heights, right.length)) return null;
   if (!goodSize(o.bottom_height) || !goodSize(o.right_width)) return null;
   const norm = (s: number[]) => {
     const t = s.reduce((a, b) => a + b, 0);
     return s.map((v) => v / t);
   };
-  return {
+  let L: Layout = {
     main,
     bottom: [...bottom],
     right: [...right],
@@ -224,5 +319,28 @@ export function fromFile(f: unknown): Layout | null {
     rightHeights: norm(o.right_heights),
     bottomHeight: o.bottom_height,
     rightWidth: o.right_width,
+    home: {},
   };
+  // the hidden panels the file lists; an entry that doesn't read gives the panel's default place
+  const listed = new Map<PanelId, Home>();
+  if (Array.isArray(o.hidden)) {
+    for (const e of o.hidden as unknown[]) {
+      if (!e || typeof e !== "object") continue;
+      const h = e as Record<string, unknown>;
+      if (!isPanel(h.panel) || placed.includes(h.panel)) continue;
+      const ok =
+        (h.row === "bottom" || h.row === "right") &&
+        typeof h.i === "number" && Number.isInteger(h.i) && h.i >= 0 && h.i <= PANELS.length &&
+        typeof h.share === "number" && Number.isFinite(h.share) && h.share > 0 && h.share <= 1;
+      listed.set(h.panel, ok ? { row: h.row as Home["row"], i: h.i as number, share: h.share as number } : DEFAULT_HOME[h.panel]);
+    }
+  }
+  for (const id of PANELS) {
+    if (placed.includes(id)) continue;
+    if (listed.has(id)) L.home[id] = listed.get(id)!;
+    else if (ORIGINAL.includes(id)) return null;
+    else if (id === "browser") L = show(L, id);
+    // the mixer and the channel rack: hidden until first shown
+  }
+  return L;
 }

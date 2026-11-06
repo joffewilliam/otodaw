@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
-import { resetLayout } from "./layout";
+import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
 
 type Summary = {
@@ -223,6 +223,11 @@ function recentItems(): Entry[] {
   return items;
 }
 
+/** A View item that shows or hides a panel. A check mark means the panel is on screen. */
+function panelItem(label: string, key: string | undefined, id: PanelId): Item {
+  return { label, key, run: () => togglePanel(id), on: () => panelShown(id), can: () => hasOpen() && canHide(id) };
+}
+
 const MENUS: Menu[] = [
   {
     title: "&File",
@@ -267,6 +272,14 @@ const MENUS: Menu[] = [
   {
     title: "&View",
     items: () => [
+      panelItem("&Browser", "Alt+F8", "browser"),
+      panelItem("Channel rac&k", "F6", "rack"),
+      panelItem("&Piano roll", "F7", "piano"),
+      panelItem("&Mixer", "F9", "mixer"),
+      panelItem("&Changes", undefined, "changes"),
+      panelItem("C&hat", undefined, "chat"),
+      panelItem("&Sound options", undefined, "options"),
+      "-",
       { label: "&Reset layout", run: resetLayout, can: hasOpen },
       "-",
       { label: "Zoom &in", key: "Ctrl+=", run: () => editor.zoom(1.25), can: hasOpen },

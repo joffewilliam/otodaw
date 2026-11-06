@@ -461,8 +461,8 @@ Every hand edit is a command (part 4). Some commands exist today; the editor nee
 - Timeline: drag clips to move them (snaps to the beat; hold Alt for no snap), drag the end to
   resize, split at the playhead, duplicate, delete, copy and paste across tracks. Drag a box to
   select many pattern hits.
-- Tracks: mute, solo, fader and pan per track and group. Solo is for listening only and isn't
-  saved.
+- Tracks: mute, solo, fader and pan per track and group, in the mixer view (below). Solo is for
+  listening only and isn't saved.
 - Piano roll (double-click a clip):
   - For a note clip, rows are the notes of the song key. Notes are scale degrees in the song
     file (`1 . . - | 1 . 5, .`), so drawn notes snap to the scale.
@@ -487,6 +487,64 @@ New commands:
 | `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
+
+### The mixer view
+
+**View > Mixer** (F9) shows a strip for each track, group and return in song order (a group's
+tracks under it), the returns after the tracks, and the master at the right. A strip has the color
+of its timeline row.
+
+A strip has, top to bottom:
+
+| Part | Does |
+|---|---|
+| Name | The track's name |
+| Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
+| Sends | One row per send: the return and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **+** adds a send to a return the track doesn't send to yet. |
+| Output | Master or a group (`track set <t> group=`). A track can't go to itself or to a group below it, and a return always feeds the master. |
+| Sidechain | The track that ducks this one, or none. Changing the key keeps the depth, attack and release the track has. |
+| Pan | Drag; double-click for center; a small hold at center. |
+| Fader | In dB, -inf at the bottom, 0 dB at three quarters of the way up, +6 dB at the top. Double-click for 0 dB. Hold Ctrl while dragging to move a tenth as far. |
+| Meter | The peak of the strip's sound, with a hold line. A red mark shows it went over 0 dB; click the meter to clear it. |
+| M, S | Mute (`track set <t> mute`) and solo. |
+
+The master strip has a peak meter and the loudness of the output (momentary LUFS, a 400 ms window,
+BS.1770 weighting). It has no fader: the song has no master volume.
+
+**What each gesture sends.** Every change is a command line sent through `edit` as one batch
+(`who` = user), so it is one undo step and shows in **Changes**:
+
+| Gesture | Command |
+|---|---|
+| Fader | `track set <t> vol=<dB>` |
+| Pan | `track set <t> pan=<-1 to 1>` |
+| Mute | `track set <t> mute` or `unmute` |
+| Output | `track set <t> group=<group>` or `group=none` |
+| Send level, new send, remove send | `send <t> <return> <dB>` or `off` |
+| Sidechain | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
+| Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
+| Bypass, enable | `fx <t> bypass <n>`, `fx <t> enable <n>` |
+| Reorder | `fx <t> move <n> to <n>` |
+
+A fader or pan drag is heard while you drag it: the page tells the player the value (`preview`),
+which applies it to the output at once without touching the song. On mouse-up the page sends the
+one command and stops the preview. A drag that ends where it started sends nothing.
+
+**Meters are real.** The player's mixer holds one atomic per output and one for the master. The
+audio thread raises it with the loudest sample of each block and the page reads and clears it
+(`levels`, about 20 times a second while the mixer shows). The master's peak is taken after the
+limiter, so it is what reaches the speakers. A strip with no output of its own has no meter.
+
+**Limits.** The player mixes the top-level outputs only: a group, a return, and a track outside a
+group (part 2). So a track inside a group has no meter and no solo; its sound is in the group's
+meter. Mute, volume and pan of such a track change the song and re-render the group. Solo is for
+listening only and isn't in the song file; it holds until you clear it or the track goes.
+
+Code: `editor/src/mixer/model.ts` (strip order, fader taper, meter behavior and the command lines;
+tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.css` (the panel),
+`editor/src-tauri/src/mixer.rs` (`levels`, `solo`, `preview`, `preview_clear`, `effect_names`),
+and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
+(solo and preview in `gains_for`).
 
 ## 12. General from the start
 
