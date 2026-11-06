@@ -224,7 +224,12 @@ fn a_stopped_batch_ends_before_its_next_line() {
     let s = Scratch::new("stop", "daw_test_riddim", "sess_stop");
     let ss = slow_sessions(&s, Duration::from_millis(200));
     let t = ss.batch(&s.song, "agent:claude", "measure 1-4\ntrack add never_j");
-    std::thread::sleep(Duration::from_millis(50));
+    // stop while line 1 runs (a fixed sleep can land before it starts on a busy machine)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while t.run.state().running.as_ref().map(|r| r.0) != Some(1) {
+        assert!(Instant::now() < deadline, "line 1 never started: {:?}", t.run.state());
+        std::thread::sleep(Duration::from_millis(1));
+    }
     t.run.stop();
     let (out, ok) = t.wait();
     assert!(!ok);
