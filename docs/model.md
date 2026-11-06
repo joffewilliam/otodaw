@@ -119,7 +119,7 @@ Run on 2026-11-06. Every script matched.
 | `05_render`: render, stems, measure, show sound, show sections, resample | 30 | 31 | Match |
 | `riddim_01` replay: the command column of `reports/daw/riddim_01/commands.log` on a new song | 537 (553 less 16 render and measure lines) | 502 | Match |
 
-The scripts run all 30 commands and most aliases, with about 200 lines that fail on purpose to
+The scripts run all 30 commands and several aliases, with 182 lines that fail on purpose to
 compare the errors. The `riddim_01` replay made by `daw-rs` is byte for byte the
 `tools/music/songs/riddim_01.song.toml` in the repository, with the same four failing lines as
 the original log.
