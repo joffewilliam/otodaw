@@ -31,6 +31,8 @@ Replies:
 Each entry of "outputs": name, kind, file, changed (written by this job), volume_db, pan, mute,
 automated (volume or pan automation is baked into the file). A render reply also carries sr, frames,
 and the master stage's target: target_lufs (the genre's loudness) and ceiling_dbtp (true peak).
+A render reply also carries "samples": per song sample, file (the cached edited audio, an .npz), source
+(the file it came from) and edits (how many), for the editor's waveforms.
 
 Jobs run one at a time in this order: render and solo (what you hear), the option you're playing,
 other options, audition, final. A new job replaces a queued job of the same kind (render; solo of
@@ -62,6 +64,7 @@ if __package__ in (None, ""):                       # run as a script: daw/ is a
 
 import numpy as np
 
+from . import edit as ed
 from .render import Renderer
 from .song import Song, SongError
 
@@ -288,8 +291,26 @@ class Worker:
                 if not (t.kind == "return" or not t.group):
                     continue
                 outs.append(self._output(r, t, win, cut, d, play_muted=True))
+            samples = self.sample_files(r, song)
         return {"outputs": outs, "sr": r.sr, "frames": win[1] - cut, **master_target(song),
-                "seconds": round(time.time() - t0, 3)}
+                "samples": samples, "seconds": round(time.time() - t0, 3)}
+
+    def sample_files(self, r: Renderer, song: Song) -> dict:
+        """Where the audio of each song sample is, for the editor's waveforms: the edited sample the
+        renderer cached ("file", an .npz with x (2, n) and the chop slices, absent until built) and
+        the source file ("source", None for a resample), with the number of edits. A sample whose
+        file is gone or unreadable is left out."""
+        out = {}
+        for name, sd in song.samples.items():
+            try:
+                f = ed._cache_dir() / f"{name}_{r.editor.chain_key(name)}.npz"
+                src = None
+                if sd.from_ != "resample":
+                    src = str(ed.resolve_source(sd.from_, song.path))
+                out[name] = {"file": str(f) if f.exists() else None, "source": src, "edits": len(sd.edits)}
+            except (ed.EditError, OSError, SongError):
+                continue
+        return out
 
     def solo(self, song: Song, track: str) -> dict:
         t0 = time.time()

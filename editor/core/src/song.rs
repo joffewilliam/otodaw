@@ -48,6 +48,10 @@ fn one() -> f64 {
     1.0
 }
 
+fn declick() -> f64 {
+    2.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Clip {
     pub track: String,
@@ -61,6 +65,18 @@ pub struct Clip {
     pub gain_db: f64,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Audio clips: seconds into the sample where the clip starts, whether it repeats the sample
+    /// to fill its length, the declick fades and whether it plays backwards (song.py).
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default, rename = "loop")]
+    pub looped: bool,
+    #[serde(default = "declick")]
+    pub fade_in_ms: f64,
+    #[serde(default = "declick")]
+    pub fade_out_ms: f64,
+    #[serde(default)]
+    pub reverse: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

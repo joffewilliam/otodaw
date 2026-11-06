@@ -3,10 +3,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
+import { drawClipWave, initWaveforms } from "./waveform";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
-type Clip = { track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null };
+type Clip = {
+  track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
+  start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
+};
 type Song = { song: { name: string; bpm: number; key: string; bars: number; sections: Section[] }; tracks: Track[]; clips: Clip[] };
 type State = {
   sr: number; pos?: number; playing?: boolean; loop?: [number, number]; pending?: number | null;
@@ -165,6 +169,10 @@ function draw() {
         ctx.globalAlpha = r.mute ? 0.4 : 1;
         ctx.fillStyle = r.color;
         ctx.fillRect(cx, y + 3, cw, ROW - 6);
+        // the waveform of an audio clip, once its peaks are in
+        const waved = cw >= 3 && drawClipWave(ctx, song.clips[c.i], {
+          x: cx, w: cw, y: y + 3, h: ROW - 6, ppb, secPerBar: 240 / song.song.bpm, from: HEAD, to: w, color: r.color, clipSec: (c.b - c.a) * (240 / song.song.bpm),
+        });
         if (striped.has(c.i) && stripe) {
           ctx.fillStyle = stripe;
           ctx.fillRect(cx, y + 3, cw, ROW - 6);
@@ -174,6 +182,12 @@ function draw() {
           ctx.beginPath();
           ctx.rect(cx, y, cw - 3, ROW);
           ctx.clip();
+          if (waved) {
+            // a dark edge keeps the name readable over the waveform
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "rgba(20,22,26,0.7)";
+            ctx.strokeText(c.label, cx + 4, y + ROW / 2);
+          }
           ctx.fillStyle = "rgba(255,255,255,0.88)";
           ctx.fillText(c.label, cx + 4, y + ROW / 2);
           ctx.restore();
@@ -562,6 +576,7 @@ songSel.addEventListener("change", () => {
 
 // ------------------------------------------------------------------ loop
 let busy = false;
+const drawMs: number[] = ((window as unknown as { __drawMs: number[] }).__drawMs = []);
 async function tick() {
   if (!busy) {
     busy = true;
@@ -581,9 +596,14 @@ async function tick() {
     }
     busy = false;
   }
+  const t0 = performance.now();
   draw();
+  // the last 600 draw times, for frame time checks (read from the page's console)
+  drawMs.push(performance.now() - t0);
+  if (drawMs.length > 600) drawMs.shift();
   requestAnimationFrame(tick);
 }
 
 // the timeline fits the whole song to its width: wait for the saved layout first
 Promise.all([loadSongs(), layoutReady]).then(() => requestAnimationFrame(tick));
+initWaveforms().catch((err) => console.error(err));

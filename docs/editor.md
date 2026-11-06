@@ -60,6 +60,24 @@ Rules:
   changed since it last read it. Today a batch reads the file once at the start, so this is a
   change to `commands.py`.
 
+### Waveform peaks
+
+Audio clips show their waveform on the timeline (note clips keep their plain block).
+
+- The worker's render reply lists each sample's cached edited audio (`samples`: `file`, `source`,
+  `edits`). That file, an `.npz` in `daw_edits`, is what the renderer plays, so the waveform
+  matches what you hear. A sample with no edits that isn't cached yet is read from its source WAV.
+- `editor/core/src/peaks.rs` computes min and max peaks per channel at 64, 512, 4096 and 32768
+  frames a peak, on a thread of its own. It keeps them in
+  `%LOCALAPPDATA%\music-editor\cache\peaks\`, one file per audio file, named by a hash of its
+  path, size and modified time. A changed file gets new peaks; an unchanged one is never computed
+  again; files unused for 60 days are deleted.
+- When peaks land, the app sends a `peaks-ready` event. `peak_info` lists the samples that have
+  peaks; `peak_data(id, level)` returns one level as binary f32 pairs, stereo combined.
+- `src/waveform.ts` draws each clip from the level with about one peak a pixel, mirrored around
+  the row's middle, with the clip's start offset, loop, reverse, gain and fades
+  (`src/waveform_model.ts` has the math). A clip without peaks shows its plain block.
+
 ## 2. Playback while building
 
 The editor doesn't run instruments live. It plays rendered audio and mixes it itself. Rendering
