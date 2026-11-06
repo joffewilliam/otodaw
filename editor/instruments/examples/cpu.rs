@@ -4,6 +4,7 @@
 //! runs, so other load on the machine (which comes and goes) skews the numbers less.
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example cpu
+//! Add words to time only the rows that contain one of them: ... --example cpu -- Pad sampler
 
 use engine::{Device, Event, ProcessCtx, Transport};
 use instruments::sampler::p as sp;
@@ -47,6 +48,10 @@ fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
 }
 
 fn row(name: &str, mk: &dyn Fn() -> Box<dyn Device>, key: u8) {
+    let only: Vec<String> = std::env::args().skip(1).collect();
+    if !only.is_empty() && !only.iter().any(|w| name.contains(w.as_str())) {
+        return;
+    }
     let one = measure(mk().as_mut(), 1, key);
     let many = measure(mk().as_mut(), 32, key);
     println!("{name:<34} 1 voice {:>6.2}%   32 voices {:>6.1}%   per voice at 32 {:>6.2}%", one * 100.0, many * 100.0, many * 100.0 / 32.0);
