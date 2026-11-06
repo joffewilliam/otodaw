@@ -15,7 +15,8 @@ music-engine = { path = "../engine" }
 music-dsp = { path = "../dsp" }
 indexmap = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
-toml = "0.8"
+# file order of tables (recipes draw their values in file order, as Python dicts do)
+toml = { version = "0.8", features = ["preserve_order"] }
 # WAV reading and writing (Apache-2.0)
 hound = "3.5"
 # cache keys (MIT OR Apache-2.0)

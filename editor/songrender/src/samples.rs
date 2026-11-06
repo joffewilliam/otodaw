@@ -32,6 +32,29 @@ pub trait SampleSource {
     fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String>;
     /// Its measured root (MIDI with cents), or None when it has no clear pitch.
     fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String>;
+    /// A text that changes whenever the built audio or slices of `name` change, for the render
+    /// cache (`render_cache`). The default hashes the audio; the editor gives its chain key.
+    fn content_key(&mut self, song: &Song, name: &str) -> Result<String, String> {
+        let b = self.get(song, name)?;
+        Ok(audio_hash(&b))
+    }
+}
+
+/// sha256 of a built sample's frames and slices, as hex.
+pub fn audio_hash(b: &Built) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for ch in [b.data.left(), b.data.right()] {
+        h.update((ch.len() as u64).to_le_bytes());
+        for v in ch {
+            h.update(v.to_bits().to_le_bytes());
+        }
+    }
+    for (a, e) in &b.slices {
+        h.update((*a as u64).to_le_bytes());
+        h.update((*e as u64).to_le_bytes());
+    }
+    format!("{:x}", h.finalize())
 }
 
 /// A slice of a built sample: its frames, no slices of its own.
