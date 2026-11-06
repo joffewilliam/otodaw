@@ -33,6 +33,8 @@ pub struct Rig {
     pub events: Vec<RecorderEvent>,
     /// Input frames the simulated device has produced.
     pub received: Arc<std::sync::atomic::AtomicU64>,
+    /// The MIDI clock on the ticks; take it for a MIDI test.
+    pub midi_clock: Option<recording::timeline::MidiClock>,
 }
 
 pub fn noise(n: usize, seed: u32) -> Vec<f32> {
@@ -79,7 +81,8 @@ pub fn rig_full(cfg: SimConfig, bars: i64, monitor: bool, performer: Option<reco
     let (mon_p, mon_c, _) = frame_ring(SR as usize);
     let proc = InputProcessor::new(SR, SR, 2, ChannelMap::Stereo { left: 0, right: 1 }, cap_p, mon_p).unwrap();
     let received = proc.received();
-    let (out_sync, reader) = sync_channel(received.clone(), 1 << 16, 256);
+    let (mut out_sync, reader) = sync_channel(received.clone(), 1 << 16, 256);
+    let midi_clock = Some(recording::timeline::MidiClock::new(out_sync.tap(1 << 16), SR));
     if monitor {
         let mut mo = NodeSpec::new(4, "monitor");
         mo.instrument = Some(DeviceSlot::new(MONITOR.0, InputMonitor::new(mon_c, 512, 1024)));
@@ -88,12 +91,12 @@ pub fn rig_full(cfg: SimConfig, bars: i64, monitor: bool, performer: Option<reco
     eng.submit(spec).unwrap();
     let lat = LatencyState::new(sr);
     let rec = Recorder::new(SR, cap_c, reader, lat.clone());
-    let mut sim = SimDevice::new(cfg, audio, proc, out_sync);
+    let mut sim = SimDevice::new(cfg, audio, proc, out_sync, SR);
     if let Some(p) = performer {
         sim = sim.performer(p);
     }
     sim.run(4096);
-    Rig { eng, sim, rec, lat, tempo, music, dir: tempfile::tempdir().unwrap(), events: vec![], received }
+    Rig { eng, sim, rec, lat, tempo, music, dir: tempfile::tempdir().unwrap(), events: vec![], received, midi_clock }
 }
 
 impl Rig {

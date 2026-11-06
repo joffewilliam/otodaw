@@ -2652,6 +2652,7 @@ dependencies = [
  "midir",
  "music-engine",
  "music-model",
+ "music-songrender",
  "rtrb",
  "serde",
  "tempfile",

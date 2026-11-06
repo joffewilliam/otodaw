@@ -18,6 +18,7 @@
 use crate::clock::OutputSync;
 use crate::input::InputProcessor;
 use engine::{AudioSide, Shared};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 pub struct SimConfig {
@@ -57,12 +58,24 @@ pub struct SimDevice {
     /// Everything the output produced, in order (the engine's audio as the device plays it).
     pub keep_output: bool,
     pub output: Vec<[f32; 2]>,
+    /// The time stamps of the ticks: simulated frame `t` is `t * 1e9 / rate` ns.
+    clock: Arc<AtomicU64>,
+    rate: f64,
 }
 
 impl SimDevice {
-    pub fn new(cfg: SimConfig, audio: AudioSide, proc: InputProcessor, sync: OutputSync) -> SimDevice {
+    /// The device stamps its ticks with simulated time; stamp MIDI events with `ns_at` and they
+    /// line up with the ticks.
+    pub fn new(cfg: SimConfig, audio: AudioSide, proc: InputProcessor, mut sync: OutputSync, sample_rate: u32) -> SimDevice {
         let shared = audio.shared();
-        SimDevice { cfg, audio, shared, proc, sync, performer: None, t: 0, out_hist: vec![], in_next: 0, buf: vec![], keep_output: false, output: vec![] }
+        let clock = Arc::new(AtomicU64::new(0));
+        sync.use_clock(clock.clone());
+        SimDevice { cfg, audio, shared, proc, sync, performer: None, t: 0, out_hist: vec![], in_next: 0, buf: vec![], keep_output: false, output: vec![], clock, rate: sample_rate as f64 }
+    }
+
+    /// The time stamp (ns) of simulated frame `t`.
+    pub fn ns_at(&self, t: u64) -> u64 {
+        (t as f64 * 1e9 / self.rate).round() as u64
     }
 
     pub fn performer(mut self, p: Performer) -> SimDevice {
@@ -81,6 +94,7 @@ impl SimDevice {
                 self.output.push([f[0], f[1]]);
             }
         }
+        self.clock.store(self.ns_at(self.t), Ordering::Release);
         self.sync.tick(&self.shared, n);
     }
 
