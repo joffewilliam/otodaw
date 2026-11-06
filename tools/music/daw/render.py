@@ -401,7 +401,12 @@ def master_stage(mix, target, sr=SR, bus_clip_db=0.5):
     import engine
     cfg = {**engine.MASTER_DEFAULTS, "target_lufs": target, "bus_clip_db": bus_clip_db, "bus_clip_shape": "hard",
            "loudness_tol_lu": 0.2}
-    gain_db = target - analysis.lufs(mix, sr)
+    loud = analysis.lufs(mix, sr)
+    if not np.isfinite(loud):
+        # silence (a new, empty project): nothing to gain or limit
+        return mix.astype(np.float32), {"target_lufs": target, "gain_db": 0.0, "limiter_gr_db": 0.0, "clip_over_db": 0.0,
+                                        "clipped_samples_pct": 0.0, "clip_dbfs": 0.0, "steps": 0}
+    gain_db = target - loud
     y, mlog = engine._master_clipped(mix.astype(np.float32), (0, mix.shape[1]), cfg, gain_db)
     last = mlog[-1]
     over = float(fxm.a2db(np.abs(mix).max())) + last["gain_db"] - last["bus_clip_dbfs"]

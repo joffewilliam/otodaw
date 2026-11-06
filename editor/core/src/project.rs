@@ -156,8 +156,9 @@ pub fn create(settings: &Settings, parent: &Path, name: &str) -> Result<PathBuf,
         }
     }
     if let Some(repo) = repo_for(&folder) {
-        ensure_gitignore(&repo, parent);
-        commit_paths(&repo, &Layout::of(&song, settings).song_files(), "New project")?;
+        let mut files = Layout::of(&song, settings).song_files();
+        files.extend(ensure_gitignore(&repo, parent));
+        commit_paths(&repo, &files, "New project")?;
     }
     Ok(song)
 }
@@ -187,18 +188,19 @@ pub fn init_repo(folder: &Path) -> Result<(), String> {
 }
 
 /// Add the projects lines to the .gitignore of a repository whose top folder is the projects
-/// folder. Other repositories are left as they are.
-fn ensure_gitignore(repo: &git2::Repository, projects: &Path) {
-    let Some(top) = repo.workdir() else { return };
+/// folder, and return that file so the next version holds it. Other repositories are left as they
+/// are.
+fn ensure_gitignore(repo: &git2::Repository, projects: &Path) -> Option<PathBuf> {
+    let top = repo.workdir()?;
     let same = |a: &Path, b: &Path| a.canonicalize().ok().is_some_and(|x| b.canonicalize().ok().is_some_and(|y| x == y));
     if !same(top, projects) {
-        return;
+        return None;
     }
     let f = top.join(".gitignore");
     let have = std::fs::read_to_string(&f).unwrap_or_default();
     let missing: Vec<&str> = GITIGNORE.iter().copied().filter(|l| !have.lines().any(|h| h.trim() == *l)).collect();
     if missing.is_empty() {
-        return;
+        return Some(f);
     }
     let mut text = have.clone();
     if !text.is_empty() && !text.ends_with('\n') {
@@ -208,7 +210,7 @@ fn ensure_gitignore(repo: &git2::Repository, projects: &Path) {
         text.push_str(l);
         text.push('\n');
     }
-    let _ = std::fs::write(&f, text);
+    std::fs::write(&f, text).ok().map(|_| f)
 }
 
 fn rel_path(repo: &git2::Repository, p: &Path) -> Result<String, String> {
@@ -429,8 +431,9 @@ pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) 
         return Err(e);
     }
     if let Some(repo) = repo_for(&folder) {
-        ensure_gitignore(&repo, parent);
-        commit_paths(&repo, &Layout::of(&new_song, settings).song_files(), &format!("Copied from {}", lay.name))?;
+        let mut files = Layout::of(&new_song, settings).song_files();
+        files.extend(ensure_gitignore(&repo, parent));
+        commit_paths(&repo, &files, &format!("Copied from {}", lay.name))?;
     }
     Ok(new_song)
 }
@@ -784,6 +787,7 @@ mod tests {
         assert!(d.join("untitled_1/commands.log").is_file());
         assert!(!d.join("reports").exists());
         assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().message(), Some("New project"));
+        assert_eq!(head_files(&repo), [".gitignore", "untitled_1/untitled_1.song.toml"]);
         assert!(create(&s, &d, "untitled_1").unwrap_err().contains("already exists"));
         // bpm and key by hand, through the command layer
         let o = daw::run(&s, &song, "user", &format!("song bpm=140 key={}", daw::quote("F minor"))).unwrap();
