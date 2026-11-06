@@ -167,50 +167,57 @@ fn switch_after_a_daw_command() {
     let mut lim = Limiter::new(SR, -1.0);
     let mut want = Vec::with_capacity(2 * (n + lat));
     let mut pre_new_vs_old = 0f32;
+    // The player mixed n + lat frames; its limiter output for frame j < n depends on the input up
+    // to frame j + lat (the look-ahead), so the model mixes all n + lat frames too, not silence
+    // after n, and only the first n outputs are compared.
     for j in 0..n + lat {
         let (mut l, mut r) = (0f32, 0f32);
-        if j < n {
-            let pos = p0 + j as u64;
-            if pos < sw_at {
-                let k = 1.0f32 * m;
+        let pos = p0 + j as u64;
+        if pos < sw_at {
+            let k = 1.0f32 * m;
+            let (a, b) = voice(&old, &gains_old, pos);
+            l += a * k;
+            r += b * k;
+        } else {
+            let i = (pos - sw_at) as u32;
+            let wn = if i >= xf { 1.0 } else { 0.0 + (1.0 - 0.0) * (i as f32 / xf as f32) };
+            let (a, b) = voice(&new, &gains_new, pos);
+            l += a * (wn * m);
+            r += b * (wn * m);
+            if i < xf {
+                let wo = 1.0 + (0.0 - 1.0) * (i as f32 / xf as f32);
                 let (a, b) = voice(&old, &gains_old, pos);
-                l += a * k;
-                r += b * k;
+                l += a * (wo * m);
+                r += b * (wo * m);
             } else {
-                let i = (pos - sw_at) as u32;
-                let wn = if i >= xf { 1.0 } else { 0.0 + (1.0 - 0.0) * (i as f32 / xf as f32) };
-                let (a, b) = voice(&new, &gains_new, pos);
-                l += a * (wn * m);
-                r += b * (wn * m);
-                if i < xf {
-                    let wo = 1.0 + (0.0 - 1.0) * (i as f32 / xf as f32);
-                    let (a, b) = voice(&old, &gains_old, pos);
-                    l += a * (wo * m);
-                    r += b * (wo * m);
-                } else {
-                    let (a, _) = voice(&old, &gains_old, pos);
-                    let (c, _) = voice(&new, &gains_new, pos);
-                    pre_new_vs_old = pre_new_vs_old.max((a - c).abs());
-                }
+                let (a, _) = voice(&old, &gains_old, pos);
+                let (c, _) = voice(&new, &gains_new, pos);
+                pre_new_vs_old = pre_new_vs_old.max((a - c).abs());
             }
-            if (j as u32) < xf {
-                let t = 0.0 + (1.0 - 0.0) * (j as u32 as f32 / xf as f32);
-                l *= t;
-                r *= t;
-            }
+        }
+        if (j as u32) < xf {
+            let t = 0.0 + (1.0 - 0.0) * (j as u32 as f32 / xf as f32);
+            l *= t;
+            r *= t;
         }
         let (a, b) = lim.process(l, r);
         want.push(a);
         want.push(b);
     }
     let mut worst = 0f32;
+    let mut worst_at = 0usize;
     let mut peak = 0f32;
     for i in 0..2 * n {
-        worst = worst.max((out[2 * lat + i] - want[2 * lat + i]).abs());
+        let d = (out[2 * lat + i] - want[2 * lat + i]).abs();
+        if d > worst {
+            worst = d;
+            worst_at = i / 2;
+        }
         peak = peak.max(out[2 * lat + i].abs());
     }
+    let at = if worst > 0.0 { format!(", at frame {worst_at} of {n}, {:+} from the switch", worst_at as i64 - (sw_at - p0) as i64) } else { String::new() };
     println!(
-        "played {:.1} s; largest difference from the offline mix: {worst:e} ({:.1} dB under the peak); new vs old files after the switch differ by up to {pre_new_vs_old:.4}",
+        "played {:.1} s; largest difference from the offline mix: {worst:e} ({:.1} dB under the peak{at}); new vs old files after the switch differ by up to {pre_new_vs_old:.4}",
         n as f64 / SR as f64,
         a2db(peak) - a2db(worst.max(1e-12))
     );
