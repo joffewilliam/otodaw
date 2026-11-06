@@ -5,10 +5,11 @@
 use crate::acp::{self, Cmd, Conn, Event, Kind, PermOption};
 use crate::acp_mcp;
 use crate::acp_term::{Term, TermEvent};
+use editor_core::mcp::Grant;
 use editor_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, State};
@@ -66,12 +67,45 @@ struct Inner {
     thread: Option<Thread>,
     /// Sessions the current connection has open (made or loaded).
     live: HashSet<String>,
+    /// The MCP token of each live session. A session's token is revoked when it leaves this map:
+    /// the connection ends, another agent is picked, or **New chat** leaves the session behind.
+    grants: HashMap<String, Grant>,
     working: bool,
     queued: Vec<String>,
     term: Option<Term>,
 }
 
+impl Inner {
+    /// The connection is gone or replaced: its sessions end and their tokens are revoked.
+    fn end_sessions(&mut self) {
+        self.conn = None;
+        self.live.clear();
+        self.grants.clear();
+    }
+}
+
 pub struct Chat(Arc<Mutex<Inner>>);
+
+/// How the chat starts an agent's adapter: what `acp::find` gives, as is. The MCP server's URL
+/// and tokens never go in the environment or on the command line; each session gets its token
+/// over the adapter's stdin (`acp_mcp::session_servers`).
+pub fn launch_for(kind: Kind, agents: &std::path::Path) -> Result<acp::Launch, acp::Missing> {
+    acp::find(kind, agents)
+}
+
+/// Take the unread messages out of the thread: the last user item with each text, from `from`
+/// on. Returns whether anything was taken.
+pub fn unsend(items: &mut Vec<Item>, from: usize, texts: &[String]) -> bool {
+    let mut took = false;
+    for text in texts {
+        let at = items.iter().rposition(|x| matches!(x, Item::User { text: t } if t == text));
+        if let Some(n) = at.filter(|n| *n >= from) {
+            items.remove(n);
+            took = true;
+        }
+    }
+    took
+}
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -189,6 +223,7 @@ impl Chat {
             song: String::new(),
             thread: None,
             live: HashSet::new(),
+            grants: HashMap::new(),
             working: false,
             queued: vec![],
             term: None,
@@ -254,13 +289,10 @@ impl Chat {
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
-            let mut launch = match acp::find(kind, &agents) {
+            let launch = match launch_for(kind, &agents) {
                 Ok(l) => l,
                 Err(m) => return me.set_status("missing", m.line(kind)),
             };
-            if let (Kind::Codex, Some(c)) = (kind, acp_mcp::codex_config()) {
-                launch.env.push(("CODEX_CONFIG".into(), c));
-            }
             let sink_me = Chat(me.0.clone());
             let sink: acp::Sink = Arc::new(move |e| sink_me.on_event(gen, e));
             match Conn::start(launch, &cwd, sink) {
@@ -271,8 +303,8 @@ impl Chat {
                         if i.gen != gen {
                             return; // the user picked another agent meanwhile
                         }
+                        i.end_sessions();
                         i.conn = Some(c.clone());
-                        i.live.clear();
                     }
                     me.check_signin(&c, gen);
                 }
@@ -302,8 +334,7 @@ impl Chat {
                     if i.gen != gen {
                         return;
                     }
-                    i.conn = None;
-                    i.live.clear();
+                    i.end_sessions();
                     i.working = false;
                     i.agent.name()
                 };
@@ -324,13 +355,19 @@ impl Chat {
         self.edit(|t| apply(&mut t.items, &e).into_iter().collect(), store);
     }
 
-    /// Run one turn with `texts` as the prompt, in the background.
+    /// Run one turn with `texts` as the prompt, in the background. Messages the agent didn't read
+    /// go out as the next turn when the turn ends; after **Stop** they go back in the chat box.
     fn turn(&self, texts: Vec<String>) {
-        self.0.lock().unwrap().working = true;
+        let from = {
+            let mut i = self.0.lock().unwrap();
+            i.working = true;
+            i.thread.as_ref().map(|t| t.items.len()).unwrap_or(0)
+        };
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
             let r = me.turn_blocking(texts);
+            let stopped = matches!(&r, Ok(reason) if reason == "cancelled");
             let more = {
                 let mut i = me.0.lock().unwrap();
                 i.working = false;
@@ -339,15 +376,33 @@ impl Chat {
                 m
             };
             match r {
-                Ok(reason) if reason == "cancelled" => me.edit(|t| { t.items.push(Item::Stopped); vec![t.items.len() - 1] }, true),
+                Ok(_) if stopped => me.stopped(more.clone(), from),
                 Ok(_) => me.edit(|_| vec![], true),
                 Err(e) => me.edit(|t| { t.items.push(Item::Error { text: e }); vec![t.items.len() - 1] }, true),
             }
             me.push_state();
-            if !more.is_empty() {
+            if !stopped && !more.is_empty() {
                 me.turn(vec![more.join("\n\n")]);
             }
         });
+    }
+
+    /// The turn was stopped. Messages typed during it that the agent never read leave the thread
+    /// and go back in the chat box (the UI puts them before what is typed there); nothing is sent.
+    fn stopped(&self, unread: Vec<String>, from: usize) {
+        let i = &mut *self.0.lock().unwrap();
+        let Some(t) = i.thread.as_mut() else { return };
+        let took = unsend(&mut t.items, from, &unread);
+        t.items.push(Item::Stopped);
+        save(t);
+        if took {
+            emit("chat", json!({ "kind": "thread", "thread": t }));
+        } else {
+            emit("chat", json!({ "kind": "item", "thread": t.id, "i": t.items.len() - 1, "item": Item::Stopped }));
+        }
+        if !unread.is_empty() {
+            emit("chat", json!({ "kind": "unread", "thread": t.id, "texts": unread }));
+        }
     }
 
     fn turn_blocking(&self, texts: Vec<String>) -> Result<String, String> {
@@ -374,22 +429,33 @@ impl Chat {
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
         let kind = conn.launch.kind;
-        let mcp = acp_mcp::session_servers(kind, conn.info.mcp_http);
         let meta = acp_mcp::session_meta(kind).unwrap_or(Value::Null);
-        let (session, first) = rt.block_on(async {
+        // each session made or loaded here gets a token of its own; a failed attempt's token is
+        // revoked when it drops
+        let (session, first, grant) = rt.block_on(async {
             if let (Some(s), true) = (&saved, live) {
-                return Ok::<_, String>((s.clone(), false));
+                return Ok::<_, String>((s.clone(), false, None));
             }
             if let (Some(s), true) = (&saved, conn.info.load_session) {
-                if conn.load_session(s, &cwd, mcp.clone(), meta.clone()).await.is_ok() {
-                    return Ok((s.clone(), false));
+                let g = acp_mcp::grant(kind);
+                let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
+                if conn.load_session(s, &cwd, mcp, meta.clone()).await.is_ok() {
+                    return Ok((s.clone(), false, g));
                 }
             }
-            Ok((conn.new_session(&cwd, mcp.clone(), meta.clone()).await?, true))
+            let g = acp_mcp::grant(kind);
+            let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
+            Ok((conn.new_session(&cwd, mcp, meta.clone()).await?, true, g))
         })?;
         {
             let mut i = self.0.lock().unwrap();
-            i.live.insert(session.clone());
+            // a connection that was replaced meanwhile keeps no token
+            if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
+                i.live.insert(session.clone());
+                if let Some(g) = grant {
+                    i.grants.insert(session.clone(), g);
+                }
+            }
             if let Some(t) = i.thread.as_mut() {
                 t.session = Some(session.clone());
                 save(t);
@@ -420,7 +486,7 @@ pub fn chat_state(chat: State<Chat>, song: String) -> Value {
             if let Some(t) = &i.thread {
                 if t.agent != i.agent {
                     i.agent = t.agent;
-                    i.conn = None;
+                    i.end_sessions();
                     i.status = Status::default();
                 }
             }
@@ -446,9 +512,8 @@ pub fn chat_use(chat: State<Chat>, agent: String) -> Result<(), String> {
             return Err("Stop the turn first.".into());
         }
         i.agent = k;
-        i.conn = None;
+        i.end_sessions();
         i.gen += 1;
-        i.live.clear();
         i.term = None;
         i.status = Status::default();
         let song = i.song.clone();
@@ -485,6 +550,12 @@ pub fn chat_new(chat: State<Chat>) -> Result<(), String> {
             return Err("Stop the turn first.".into());
         }
         let (song, agent) = (i.song.clone(), i.agent);
+        // the newest thread is the one a song opens with, so the old session is never used
+        // again: it ends here and its token is revoked
+        if let Some(s) = i.thread.as_ref().and_then(|t| t.session.clone()) {
+            i.grants.remove(&s);
+            i.live.remove(&s);
+        }
         i.thread = Some(new_thread(&song, agent));
     }
     chat.push_state();
@@ -647,6 +718,50 @@ mod tests {
                 Item::Agent { text: "Done".into() },
             ]
         );
+    }
+
+    #[test]
+    fn stop_takes_unread_messages_out_of_the_thread() {
+        let u = |t: &str| Item::User { text: t.into() };
+        let a = |t: &str| Item::Agent { text: t.into() };
+        // "same" was sent in an earlier turn too; only the copy from this turn (from 2) goes
+        let mut items = vec![u("same"), a("ok"), u("build the drop"), a("Working"), u("same"), u("hats quieter"), a("more")];
+        assert!(unsend(&mut items, 2, &["same".into(), "hats quieter".into()]));
+        assert_eq!(items, vec![u("same"), a("ok"), u("build the drop"), a("Working"), a("more")]);
+        // a text not in this turn takes nothing
+        assert!(!unsend(&mut items, 2, &["same".into()]));
+        assert!(!unsend(&mut items, 0, &[]));
+    }
+
+    /// The adapter's process gets nothing of the MCP server: no token, no URL, no port, no
+    /// CODEX_CONFIG. Checks the launch spec the chat really uses, with a live server and live
+    /// session tokens, and this process's own environment the adapter inherits.
+    #[test]
+    fn no_token_in_the_adapters_environment_or_command_line() {
+        let srv = crate::acp_mcp::tests::server();
+        let agents = editor_core::settings::Settings::load().unwrap().tools.join("agents");
+        for k in [Kind::Claude, Kind::Codex] {
+            let g = acp_mcp::grant(k).unwrap();
+            let l = launch_for(k, &agents).unwrap_or_else(|m| panic!("{}", m.line(k)));
+            let port = srv.port().to_string();
+            let mut words: Vec<String> = l.args.clone();
+            words.push(l.program.display().to_string());
+            for (key, v) in &l.env {
+                words.push(key.clone());
+                words.push(v.clone());
+            }
+            for w in &words {
+                assert!(!w.contains(g.token()), "{k:?}: the token in {w}");
+                assert!(!w.contains(&srv.url()) && !w.contains(&port), "{k:?}: the server in {w}");
+                assert!(!w.to_lowercase().contains("bearer") && !w.contains("mcp_servers"), "{k:?}: {w}");
+            }
+            assert!(l.env.iter().all(|(key, _)| key != "CODEX_CONFIG"), "{k:?}");
+            let keys: Vec<&str> = l.env.iter().map(|(key, _)| key.as_str()).collect();
+            assert_eq!(keys, [if k == Kind::Claude { "CLAUDE_CODE_EXECUTABLE" } else { "CODEX_PATH" }]);
+            for (key, v) in std::env::vars() {
+                assert!(!v.contains(g.token()) && !key.contains(g.token()), "the token in this process's {key}");
+            }
+        }
     }
 
     #[test]
