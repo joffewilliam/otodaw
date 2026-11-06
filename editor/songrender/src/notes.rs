@@ -195,7 +195,8 @@ impl NotePlayer {
                     v.off_pending = true;
                 }
             }
-            Event::Param { .. } => {}
+            // song note clips carry no bend, CC or expression events
+            _ => {}
         }
     }
 
