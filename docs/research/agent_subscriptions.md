@@ -271,3 +271,24 @@ If no agent is ready, the chat shows one line, "Connect an agent to chat", with 
 - I did not run either app. Everything above comes from the source code and the documents linked here.
 - Enforcement dates for Anthropic's blocks come from secondary reports.
 - This is research, not legal advice.
+
+## Update, 2026-11-06: Anthropic's current wording, OpenCode, and ACP
+
+- **Anthropic's legal page** (https://code.claude.com/docs/en/legal-and-compliance, read 2026-11-06)
+  still tells developers using the Agent SDK to use API keys and bars routing requests through
+  plan credentials. It now also has a section "Can customers offer Claude Code in their products?":
+  running Claude Code in a product needs the Commercial Terms, an unmodified binary with its
+  sign-in methods intact, and each end user signing in with their own key or subscription, billed
+  to them. It says the rule doesn't prevent "an end user from signing in to the unmodified Claude
+  Code binary with their own Claude subscription". So: running the user's own installed `claude`,
+  signed in through Anthropic's own flow, with our app never touching the credentials, fits the
+  written terms. Going through the Agent SDK stays the grey part.
+- **OpenCode** 2.2.3 (October 30, 2026) added a "Claude Agent" provider that runs the user's own
+  Claude Code through the Agent SDK and never reads the credentials. Anthropic hasn't commented in
+  public. In March 2026 OpenCode had removed its earlier Claude Pro/Max plugin after legal requests
+  from Anthropic; that plugin used the subscription login directly.
+- **ACP (Agent Client Protocol)** lists about 50 agents a client can run through one protocol,
+  including Claude (adapter: github.com/zed-industries/claude-agent-acp, built on the Agent SDK),
+  Codex CLI (adapter: github.com/agentclientprotocol/codex-acp), Gemini CLI, GitHub Copilot,
+  Cursor, OpenCode and Goose. Each agent keeps its own sign-in. Using ACP as the app's agent layer
+  means one chat-thread implementation for every agent instead of one per agent.
