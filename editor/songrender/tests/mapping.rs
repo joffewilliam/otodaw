@@ -294,3 +294,18 @@ fn bad_songs_are_errors() {
     s.automation.push(a);
     assert!(map_song(&s, &mut Ids::new(), &mut Mem::new(), &MapOptions::default(), &|_| true).is_err());
 }
+
+#[test]
+fn muted_clips_do_not_play() {
+    let mut s = song();
+    s.clips[0].mute = true; // the kick's audio clip
+    s.clips[2].mute = true; // the bass note clip
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    assert!(node(&m, "kick").clips.audio.is_empty());
+    assert!(node(&m, "bass").clips.notes.is_empty());
+    assert_eq!(node(&m, "hat").clips.audio.len(), 1);
+    // the file form reads and maps the same
+    let text = SONG.replacen("gain_db = -2.0\n", "gain_db = -2.0\nmute = true\n", 1);
+    let m = map(&Song::loads(&text, None).unwrap(), &mut Ids::new(), &MapOptions::default());
+    assert!(node(&m, "kick").clips.audio.is_empty());
+}

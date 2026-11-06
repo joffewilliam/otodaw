@@ -1062,6 +1062,74 @@ fn clip_move_copy() {
 }
 
 #[test]
+fn clip_index_picks() {
+    // clip=<index,...> limits move, copy, remove and split to the named clips (the editor's
+    // hand edits name each clip this way)
+    let mut e = T::new("ids").basic(16);
+    e.run("track add k2");
+    e.run("pattern kick 1 hit \"x x x x\"");
+    let ids: Vec<usize> = e.song().clips_on("kick").into_iter().map(|(i, _)| i).collect();
+    assert_eq!(ids.len(), 4);
+    // one clip of four in the bar: beat 2 to bar 3 beat 2
+    let out = e.run(&format!("clip move kick 1:2 to 3:2 clip={}", ids[1]));
+    assert!(out[0].contains("moved 1 kick clip: now bar 3"), "{out:?}");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (c.bars[0], c.beat.v)).collect();
+    assert_eq!(k, [(1, 1.0), (3, 2.0), (1, 3.0), (1, 4.0)], "the index order stays");
+    // two clips, from the first one's place, onto another track
+    let out = e.run(&format!("clip move kick 1:3-1 to 5:1 clip={},{} track=k2", ids[3], ids[2]));
+    assert!(out[0].contains("moved 2 kick clips to k2"), "{out:?}");
+    assert_eq!(e.clips("k2").iter().map(|c| (c.bars[0], c.beat.v)).collect::<Vec<_>>(), [(5, 1.0), (5, 2.0)]);
+    // copy one, the rest stay
+    e.run(&format!("clip copy kick 1-3 to 9 clip={}", ids[0]));
+    assert_eq!(e.clips("kick").iter().map(|c| (c.bars[0], c.beat.v)).collect::<Vec<_>>(), [(1, 1.0), (3, 2.0), (9, 1.0)]);
+    // remove one of two that start in bars 1-9
+    let n = e.song().clips.len();
+    e.run(&format!("clip remove kick 1-9 clip={}", n - 1));
+    assert_eq!(e.clips("kick").iter().map(|c| (c.bars[0], c.beat.v)).collect::<Vec<_>>(), [(1, 1.0), (3, 2.0)]);
+    // split only the named clip when two play across the point
+    e.run("clip pad 1-2 pad");
+    e.run("clip pad 1-2 pad gain=-6");
+    let pads: Vec<usize> = e.song().clips_on("pad").into_iter().map(|(i, _)| i).collect();
+    e.run(&format!("clip split pad 2:1 clip={}", pads[1]));
+    let p: Vec<_> = e.clips("pad").iter().map(|c| (c.bars, c.gain_db.v)).collect();
+    assert_eq!(p, [([1, 2], 0.0), ([1, 1], -6.0), ([2, 2], -6.0)]);
+    // errors name the clip and leave the song as it was
+    e.fails(&format!("clip move kick 1 to 2 clip={}", pads[0]), &format!("clip [{}] is not a kick clip at 1", pads[0]));
+    e.fails("clip move kick 1 to 2 clip=x", "not a clip index");
+    e.fails(&format!("clip remove kick 1-9 clip={}", pads[0]), "is not a kick clip that starts in bars 1-9");
+    e.fails("clip remove kick 1-9 clip=999", "clip [999] is not a kick clip");
+    e.fails(&format!("clip split pad 1:3 clip={}", ids[0]), "must play across the point");
+    e.fails("clip move kick 1 to 2 gain=1", "unknown option 'gain='");
+}
+
+#[test]
+fn track_move() {
+    let mut e = T::new("tmove").basic(8);
+    let order = |e: &T| e.song().tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(order(&e), ["kick", "bass_a", "pad"]);
+    let out = e.run("track move pad before kick");
+    assert_eq!(out, ["moved track pad: now first"]);
+    assert_eq!(order(&e), ["pad", "kick", "bass_a"]);
+    let out = e.run("track move pad after kick");
+    assert_eq!(out, ["moved track pad: now between kick and bass_a"]);
+    e.run("track move kick last");
+    assert_eq!(order(&e), ["pad", "bass_a", "kick"]);
+    e.run("track move kick first");
+    assert_eq!(order(&e), ["kick", "pad", "bass_a"]);
+    e.run("undo");
+    assert_eq!(order(&e), ["pad", "bass_a", "kick"]);
+    // the agent sees the user's reorder in changes
+    let mut user = e.other("user");
+    u(&mut user, "track move kick first");
+    let out = e.run("changes");
+    assert!(out.iter().any(|l| l.contains("track move kick first") && l.contains("track order now kick, pad, bass_a")), "{out:?}");
+    e.fails("track move kick before kick", "can't move before itself");
+    e.fails("track move kick before nobody", "no track 'nobody'");
+    e.fails("track move nobody first", "no track 'nobody'");
+    e.fails("track move kick up", "track move <name> before|after");
+}
+
+#[test]
 fn clip_set() {
     let mut e = T::new("set").basic(8);
     e.run("pattern bass_a 1 bass \"0 1 2 3\"");
@@ -1424,6 +1492,47 @@ fn round_trip_stable() {
     assert_eq!(diff, ["volume_db = -3.0"], "one change gave a diff of {diff:?}");
 }
 
+#[test]
+fn clip_mute_and_track_color() {
+    let mut e = T::new("mutecolor").basic(8);
+    e.run("clip pad 1-2 pad");
+    e.run("clip pad 3-4 pad mute");
+    let cs = e.clips("pad");
+    assert_eq!((cs[0].mute, cs[1].mute), (false, true));
+    let text = e.text().unwrap();
+    assert_eq!(text.matches("mute = true").count(), 1, "only the muted clip writes mute:\n{text}");
+    let out = e.run("clip set pad 1 mute");
+    assert!(out[0].ends_with("muted"), "{out:?}");
+    e.run("clip set pad 3 unmute");
+    let cs = e.clips("pad");
+    assert_eq!((cs[0].mute, cs[1].mute), (true, false));
+    // a split keeps the mute on both halves; a copy keeps it
+    e.run("clip split pad 2:1");
+    assert!(e.clips("pad").iter().filter(|c| c.bars[0] <= 2).all(|c| c.mute));
+    e.run("clip copy pad 1 to 5");
+    assert!(e.clips("pad").iter().find(|c| c.bars[0] == 5).unwrap().mute);
+    // track color: written after mute, cleared by none, checked
+    let out = e.run("track set kick color=#E0703A");
+    assert!(out[0].contains("color #e0703a"), "{out:?}");
+    assert!(e.text().unwrap().contains("name = \"kick\"\ncolor = \"#e0703a\""));
+    e.fails("track set kick color=red", "use #rrggbb");
+    e.fails("track set kick color=#12345", "use #rrggbb");
+    // the agent sees both in changes
+    let mut user = e.other("user");
+    u(&mut user, "track set kick color=#336699");
+    u(&mut user, "clip set pad 3 mute");
+    let out = e.run("changes");
+    assert!(out.iter().any(|l| l.contains("kick color #e0703a -> #336699")), "{out:?}");
+    assert!(out.iter().any(|l| l.contains("pad clip in bar 3: muted")), "{out:?}");
+    e.run("track set kick color=none");
+    assert!(!e.text().unwrap().contains("color ="));
+    // a song file with them reads back byte for byte
+    let s = e.song();
+    assert_eq!(s.dumps(), e.text().unwrap());
+    // a broken value in the file is an error with its place
+    let bad = e.text().unwrap().replacen("mute = true", "mute = 1", 1);
+    assert!(Song::loads(&bad, None).unwrap_err().contains("mute"));
+}
 // ---------------------------------------------------------------- roll: a note clip's notes
 #[test]
 fn roll_lists_and_edits_notes() {

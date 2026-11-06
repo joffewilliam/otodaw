@@ -122,10 +122,12 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat",
+                "velocity", "release_ms", "bars", "beat", "mute",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
-                if va != vb {
+                if va != vb && k == "mute" {
+                    bits.push(if b.mute { "muted" } else { "unmuted" }.to_string());
+                } else if va != vb {
                     let name = match k {
                         "gain_db" => "gain",
                         "fade_in_ms" => "fade in",
@@ -279,6 +281,11 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let d = if t.mute { "muted" } else { "unmuted" };
             out.push(ch(n.clone(), d, format!("{n} {d}"), tt.clone()));
         }
+        if o.color != t.color {
+            let c = |x: &str| if x.is_empty() { "default".to_string() } else { x.to_string() };
+            let d = format!("{} -> {}", c(&o.color), c(&t.color));
+            out.push(ch(format!("{n} color"), d.clone(), format!("{n} color {d}"), tt.clone()));
+        }
         if o.group != t.group {
             let m = |g: &str| if g.is_empty() { "master".to_string() } else { g.to_string() };
             let d = format!("{} -> {}", m(&o.group), m(&t.group));
@@ -322,6 +329,14 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         if !new.tracks.iter().any(|t| t.name == o.name) {
             out.push(ch(format!("{} {}", o.kind, o.name), "removed", format!("{} {} removed", o.kind, o.name), vec![format!("track:{}", o.name)]));
         }
+    }
+    // the order of the tracks both songs have (track move)
+    let kept_old: Vec<&str> = old.tracks.iter().map(|t| t.name.as_str()).filter(|n| new.tracks.iter().any(|t| t.name == *n)).collect();
+    let kept_new: Vec<&str> = new.tracks.iter().map(|t| t.name.as_str()).filter(|n| old.tracks.iter().any(|t| t.name == *n)).collect();
+    if kept_old != kept_new {
+        let moved: Vec<String> = kept_new.iter().enumerate().filter(|(i, n)| kept_old[*i] != **n).map(|(_, n)| format!("track:{n}")).collect();
+        let d = kept_new.join(", ");
+        out.push(ch("track order", d.clone(), format!("track order now {d}"), moved));
     }
     let mut names: Vec<&str> = vec![];
     for c in old.clips.iter().chain(new.clips.iter()) {

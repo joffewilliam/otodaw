@@ -17,6 +17,7 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
 [[tracks]]       name, kind ("track", "group" or "return"; default "track"),
                  group     the group track this one feeds (default: the master),
                  volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
+                 color     "#rrggbb" the editor draws the track in (default: the editor's own),
                  sends     { <return name> = <dB> }, post-fader,
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
                  fx        list of effect strings (daw/fx.py), in chain order
@@ -24,11 +25,11 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  default 1), beats (length in beats; default: to the end of the last bar),
                  start (seconds into the sample, default 0), loop (default false),
                  gain_db (default 0), fade_in_ms / fade_out_ms (default 2, a declick),
-                 reverse (default false)
+                 reverse (default false), mute (default false: a muted clip doesn't play)
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
                  octave (octave of degree 1, default 1), glide_ms (default 0), velocity (1-127,
-                 default 127), release_ms (default 30), gain_db (default 0)
+                 default 127), release_ms (default 30), gain_db (default 0), mute
 [[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
                  chain; without it param is a track param: volume_db or pan),
                  points = [ [bar, value], ... ] with bar a position (9.0 = start of bar 9,
@@ -54,6 +55,7 @@ KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 # ---------------------------------------------------------------- parts
@@ -88,6 +90,7 @@ class Track:
     volume_db: float = 0.0
     pan: float = 0.0
     mute: bool = False
+    color: str = ""                # "#rrggbb"; "" = the editor's default
     sends: dict = field(default_factory=dict)
     sidechain: dict = field(default_factory=dict)
     fx: list = field(default_factory=list)
@@ -116,6 +119,7 @@ class Clip:
     glide_ms: float = 0.0
     velocity: int = 127
     release_ms: float = 30.0
+    mute: bool = False             # a muted clip stays in the song and doesn't play
 
     @property
     def is_note(self) -> bool:
@@ -123,9 +127,9 @@ class Clip:
 
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
-                   "fade_out_ms", "reverse")
+                   "fade_out_ms", "reverse", "mute")
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
-                  "release_ms", "gain_db")
+                  "release_ms", "gain_db", "mute")
 
 
 @dataclass
@@ -541,6 +545,8 @@ class Song:
             _num(t.volume_db, f"{w} volume_db", -120, 12)
             _num(t.pan, f"{w} pan", -1, 1)
             _bool(t.mute, f"{w} mute")
+            if not isinstance(t.color, str) or (t.color and not COLOR_RE.fullmatch(t.color)):
+                _fail(f"{w} color", f"{t.color!r}: use #rrggbb")
             if not isinstance(t.fx, list):
                 _fail(w, "fx must be a list of effect strings")
             for j, spec in enumerate(t.fx):
@@ -597,6 +603,7 @@ class Song:
             if c.beats is not None:
                 _num(c.beats, f"{w} beats", 1 / 64, 4 * (c.bars[1] - c.bars[0] + 1))
             _num(c.gain_db, f"{w} gain_db", -60, 12)
+            _bool(c.mute, f"{w} mute")
             if c.is_note:
                 from framework import plan
                 try:
