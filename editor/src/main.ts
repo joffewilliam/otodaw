@@ -576,6 +576,7 @@ songSel.addEventListener("change", () => {
 
 // ------------------------------------------------------------------ loop
 let busy = false;
+const drawMs: number[] = ((window as unknown as { __drawMs: number[] }).__drawMs = []);
 async function tick() {
   if (!busy) {
     busy = true;
@@ -595,7 +596,11 @@ async function tick() {
     }
     busy = false;
   }
+  const t0 = performance.now();
   draw();
+  // the last 600 draw times, for frame time checks (read from the page's console)
+  drawMs.push(performance.now() - t0);
+  if (drawMs.length > 600) drawMs.shift();
   requestAnimationFrame(tick);
 }
 
