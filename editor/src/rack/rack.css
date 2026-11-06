@@ -18,7 +18,7 @@
 .rk-chip { padding: 0 6px; height: 20px; font-variant-numeric: tabular-nums; }
 .rk-chip .x { margin-left: 4px; color: #8a909c; }
 .rk-chip:hover .x { color: #e06374; }
-.rk-msg { color: #9aa1ad; }
+.rk-msg { color: #9aa1ad; min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rk-msg.bad { color: #e8788a; }
 
 .rk-rows { flex: 1; min-height: 0; overflow: auto; }

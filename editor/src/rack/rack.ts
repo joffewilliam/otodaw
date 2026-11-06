@@ -32,6 +32,8 @@ type State = {
   /** A drag in progress: the rack does not rebuild under it. */
   dragging: boolean;
   pending: number;
+  /** When the edit just sent is waited for in the song the app reads (performance.now()); 0 = not waiting. */
+  hold: number;
 };
 
 let S: State | null = null;
@@ -63,26 +65,40 @@ function say(text: string, bad = false) {
   }
 }
 
-/** Send a batch of commands as the user. One batch is one undo step. */
-async function edit(lines: string[]): Promise<boolean> {
+/** Batches go one after the other, in the order the gestures ended. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Send a batch of commands as the user. One batch is one undo step. The rows' drafts stay until
+ * the last batch is in, so a gesture started in between begins from what the page shows. */
+function edit(lines: string[]): Promise<boolean> {
   const s = S;
-  if (!s || !lines.length) return true;
+  if (!s || !lines.length) return Promise.resolve(true);
   s.pending++;
-  try {
-    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
-    if (!r.ok) {
-      say(errorLine(r.output), true);
-      return false;
+  const run = queue.then(async () => {
+    let ok = false;
+    try {
+      const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
+      ok = r.ok;
+      if (!ok) say(errorLine(r.output), true);
+    } catch (err) {
+      say(errorLine([String(err)]), true);
     }
-    return true;
-  } catch (err) {
-    say(errorLine([String(err)]), true);
-    return false;
-  } finally {
     s.pending--;
-    s.draft.clear();
-    await poll(true);
-  }
+    if (ok) {
+      // The app sees the song file change a moment after the edit. Until it does, the page keeps
+      // what it shows (the drafts and the chosen pattern); it reads the song when it changes, or
+      // after two seconds if it never does.
+      s.hold = performance.now() + 2000;
+      await poll();
+    } else {
+      if (!s.pending) s.draft.clear();
+      s.hold = 0;
+      await poll(true);
+    }
+    return ok;
+  });
+  queue = run;
+  return run;
 }
 
 /** The line of a failed batch that says what is wrong: the first `error:` line, else the last. */
@@ -99,11 +115,16 @@ async function poll(force = false) {
   try {
     const st = await invoke<{ sr?: number; song_version?: number; pos?: number }>("state");
     if (st.pos != null && s.song) s.playBar = barAtFrame(st.pos, s.song.bpm, st.sr ?? 48000);
-    if (force || (st.song_version != null && st.song_version !== s.version)) {
+    const changed = st.song_version != null && st.song_version !== s.version;
+    if (force || changed || (s.hold > 0 && performance.now() > s.hold)) {
       const r = await invoke<{ version: number; song: unknown }>("song");
       if (s.dragging) return;
       s.version = r.version;
       s.song = fromJson(r.song);
+      if (!s.pending && (changed || force || s.hold > 0)) {
+        s.draft.clear();
+        s.hold = 0;
+      }
       render();
     } else {
       syncPlace();
@@ -186,7 +207,8 @@ function render() {
   const song = s.song;
   if (!song) return;
   const p = pattern(s);
-  if (p) s.current = p.name;
+  // A pattern an edit is about to make is not in the song yet: keep its name until the edit is in.
+  if (p && !s.pending && !s.hold) s.current = p.name;
 
   // ---- bar: pattern and its settings
   const bar = h("div", "rk-bar-top");
@@ -327,7 +349,10 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
     const m = { cellW: CELL_W, rowH: ROW_H, steps: stepCount(p), rows: 1 };
     const hit = cellAt(m, e.clientX - r.left, e.clientY - r.top);
     if (!hit) return;
-    const start = rowVel(p, p.rows.find((x) => x.track === track)!);
+    // Edits still on their way count: a quick second click starts from the first one's result.
+    const prev = s.draft.get(track);
+    const now = pattern(s) ?? p;
+    const start = prev ?? rowVel(now, now.rows.find((x) => x.track === track)!);
     let vel = start;
     const mode: Mode = modeFor(vel[hit.step], e.button, s.velMode || e.altKey);
     let last = hit.step;
@@ -352,7 +377,9 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
       cv.removeEventListener("pointercancel", up);
       s.dragging = false;
       if (vel === start || fmtSteps(vel, perBar(p.step)) === fmtSteps(start, perBar(p.step))) {
-        s.draft.delete(track);
+        if (prev) s.draft.set(track, prev);
+        else s.draft.delete(track);
+        drawRow(cv, p, start, color, muted);
         return;
       }
       void edit([setRowSteps(p, track, vel)]);
@@ -543,7 +570,7 @@ const root = h("div", "rack");
 mountPanel("rack", root);
 S = {
   root, song: null, version: -1, current: "", velMode: false, draft: new Map(), busy: false,
-  playBar: 1, placeBar: null, times: 1, msg: null, timer: 0, dragging: false, pending: 0,
+  playBar: 1, placeBar: null, times: 1, msg: null, timer: 0, dragging: false, pending: 0, hold: 0,
 };
 
 // The browser's pointer drag: a sample is accepted anywhere on the panel.

@@ -490,7 +490,8 @@ New commands:
 
 ### Channel rack
 
-A step sequencer in its own panel (`editor/src/rack/`; View > Channel rack, F6). The logic is in
+A step sequencer in the `rack` panel (`editor/src/rack/`; **View > Channel rack**, F6; hidden until
+first shown). `rack.ts` mounts itself with `mountPanel("rack", ...)`. The logic is in
 `rack_model.ts` (no DOM, tested with Node); `rack.ts` draws it and sends edits.
 
 What the rack maps to in the song file:
@@ -512,11 +513,15 @@ How it works:
   and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
   it.
 - A gesture is one batch of commands sent with `edit`, on mouse-up: one undo step. The grid
-  draws the change at once; the batch replaces it when the song comes back.
-- Solo shows only when the app gives the rack a solo hook; it is for listening and is not saved
-  (part 11 above).
-- `addRowFromSample(sampleRef)` adds a track and a row for a song sample, a library id or a file.
-  The sample browser calls it for a drop on the rack.
+  draws the change at once and keeps it until the app has read the changed song; a second gesture
+  in between starts from what the grid shows, and batches go in the order the gestures ended. An
+  error from the model (a pattern that would run past the song, hits that miss a finer step) shows
+  in the bar and the grid goes back to the song.
+- The rack has no solo button: the mixer owns solo (listening only, not saved).
+- `addRowFromSample(payload)` takes the browser's `SamplePayload` and adds a track named after the
+  sample and a row in every pattern; the song takes the library id. The panel accepts a sample
+  from the browser's pointer drag: it calls `preventDefault()` on `browser-dragover` for a
+  `sample` payload and adds the row on `browser-drop`.
 - Rows play audio clips only. Note clips and instruments stay in the piano roll.
 
 Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
