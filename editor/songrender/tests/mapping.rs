@@ -1,0 +1,277 @@
+﻿//! The mapping: graph shape for small songs, stable ids across edits, solo, note and audio clips.
+
+use engine::clip::AudioData;
+use engine::graph::{DeviceSource, NodeSpec, Output, Tap, Target};
+use music_model::song::{Num, Song};
+use songrender::mapping::{clip_notes, map_song, solo_mutes, Ids, MapOptions, Mapped};
+use songrender::samples::{Built, SampleSource};
+use std::sync::Arc;
+
+/// Every sample is the same 1 s stereo ramp; root C4.
+struct Mem(Arc<Built>);
+
+impl Mem {
+    fn new() -> Mem {
+        let n = 48000;
+        let l: Vec<f32> = (0..n).map(|i| i as f32 / n as f32).collect();
+        Mem(Arc::new(Built { data: Arc::new(AudioData::stereo(l.clone(), l)), slices: vec![] }))
+    }
+}
+
+impl SampleSource for Mem {
+    fn get(&mut self, _: &Song, _: &str) -> Result<Arc<Built>, String> {
+        Ok(self.0.clone())
+    }
+    fn root(&mut self, _: &Song, _: &str) -> Result<Option<f64>, String> {
+        Ok(Some(60.0))
+    }
+}
+
+const SONG: &str = r#"
+[song]
+name = "t"
+genre = "riddim"
+bpm = 120.0
+key = "C minor"
+bars = 8
+
+[samples.k]
+from = "kick.wav"
+
+[[tracks]]
+name = "kick"
+group = "drums"
+volume_db = -3.0
+fx = ["eq lowcut 40Hz"]
+
+[[tracks]]
+name = "hat"
+group = "drums"
+pan = 0.25
+sends = { verb = -10.0 }
+
+[[tracks]]
+name = "bass"
+sidechain = { from = "kick", depth_db = 6.0, release_ms = 110.0 }
+fx = ["eq lowcut 30Hz", "filter lp cutoff=700Hz res=0.3"]
+
+[[tracks]]
+name = "drums"
+kind = "group"
+fx = ["comp threshold=-12dB ratio=3 attack=10ms release=80ms"]
+
+[[tracks]]
+name = "verb"
+kind = "return"
+fx = ["reverb size=60% wet=100%"]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "k"
+gain_db = -2.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "k"
+start = 0.25
+loop = true
+fade_in_ms = 10.0
+reverse = true
+
+[[clips]]
+track = "bass"
+bars = [1, 2]
+sample = "k"
+notes = "1 . 3 . | 5 . . ."
+
+[[automation]]
+track = "bass"
+param = "volume_db"
+points = [[1.0, -6.0], [3.0, 0.0]]
+
+[[automation]]
+track = "bass"
+param = "cutoff"
+fx = 2
+points = [[1.0, 300.0], [2.0, 2000.0]]
+"#;
+
+fn song() -> Song {
+    Song::loads(SONG, None).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn map(s: &Song, ids: &mut Ids, opts: &MapOptions) -> Mapped {
+    map_song(s, ids, &mut Mem::new(), opts, &|_| true).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn node<'a>(m: &'a Mapped, name: &str) -> &'a NodeSpec {
+    let id = m.nodes[name];
+    m.spec.nodes.iter().find(|n| n.id == id).unwrap()
+}
+
+fn new_devices(n: &NodeSpec) -> Vec<bool> {
+    n.instrument.iter().chain(n.inserts.iter()).map(|s| matches!(s.device, DeviceSource::New(_))).collect()
+}
+
+#[test]
+fn graph_shape() {
+    let s = song();
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    // five tracks and the master node
+    assert_eq!(m.spec.nodes.len(), 6);
+    let (kick, hat, bass, drums, verb) = (node(&m, "kick"), node(&m, "hat"), node(&m, "bass"), node(&m, "drums"), node(&m, "verb"));
+    assert_eq!(kick.output, Output::Node(m.nodes["drums"]));
+    assert_eq!(hat.output, Output::Node(m.nodes["drums"]));
+    assert_eq!(bass.output, Output::Master);
+    assert_eq!(drums.output, Output::Master);
+    assert_eq!(verb.output, Output::Master);
+    assert_eq!(kick.volume_db, -3.0);
+    assert_eq!(hat.pan, 0.25);
+    // post-fader send
+    assert_eq!(hat.sends.len(), 1);
+    assert_eq!(hat.sends[0].to, m.nodes["verb"]);
+    assert_eq!(hat.sends[0].level_db, -10.0);
+    assert!(!hat.sends[0].pre_fader);
+    // effects in order, the duck last, keyed on the kick's effects output
+    assert_eq!(kick.inserts.len(), 1);
+    assert_eq!(bass.inserts.len(), 3);
+    let sc = bass.inserts[2].sidechain.expect("duck keyed on the kick");
+    assert_eq!(sc.from, m.nodes["kick"]);
+    assert_eq!(sc.tap, Tap::PreFader);
+    assert!(bass.inserts[..2].iter().all(|d| d.sidechain.is_none()));
+    // note clips play through the note player; audio clips are engine clips
+    assert!(bass.instrument.is_some() && bass.clips.notes.len() == 1 && bass.clips.audio.is_empty());
+    assert!(kick.instrument.is_none() && kick.clips.audio.len() == 1);
+    assert!(drums.clips.audio.is_empty() && drums.clips.notes.is_empty() && drums.inserts.len() == 1);
+    // automation: the fader, and fx 2's cutoff on the device it names
+    assert_eq!(bass.automation.len(), 2);
+    assert_eq!(bass.automation[0].target, Target::Volume);
+    match bass.automation[1].target {
+        Target::Param { device, .. } => assert_eq!(device, bass.inserts[1].id),
+        t => panic!("{t:?}"),
+    }
+    // the master stage runs after the engine
+    assert_eq!(m.spec.master.ceiling_dbtp, None);
+    assert_eq!(m.spec.master.gain_db, 0.0);
+}
+
+#[test]
+fn audio_clips_as_render_py() {
+    let s = song();
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    let k = &node(&m, "kick").clips.audio[0];
+    // 120 bpm: a bar is 2 s
+    assert_eq!((k.start, k.length, k.offset), (0, 4 * 96000, 0));
+    assert!((k.gain - 10f32.powf(-2.0 / 20.0)).abs() < 1e-7);
+    assert_eq!(k.looped, None);
+    let h = &node(&m, "hat").clips.audio[0];
+    assert_eq!((h.start, h.length, h.offset), (96000, 96000, 12000));
+    assert_eq!(h.looped, Some((12000, 48000)));
+    assert_eq!(h.fade_in, 480);
+    assert!(h.reverse);
+}
+
+#[test]
+fn note_text_to_frames() {
+    let s = song();
+    let c = s.clips.iter().find(|c| c.track == "bass").unwrap();
+    // 2 bars at 120 bpm (a beat is 24000 frames); a dot holds the note
+    let notes = clip_notes(&s, c, 2 * 96000, 48000.0).unwrap();
+    let starts: Vec<u64> = notes.iter().map(|n| n.0).collect();
+    assert_eq!(starts, vec![0, 48000, 96000]);
+    let lens: Vec<u64> = notes.iter().map(|n| n.1).collect();
+    assert_eq!(lens, vec![48000, 48000, 96000]);
+    // degrees 1, 3, 5 of C minor: C, Eb, G
+    assert_eq!(notes[1].2 - notes[0].2, 3);
+    assert_eq!(notes[2].2 - notes[0].2, 7);
+}
+
+#[test]
+fn a_pattern_that_fills_the_clip_does_not_repeat_for_a_sliver() {
+    // 140 bpm: 8 bars round up to a fraction of a frame over 32 beats
+    let mut s = song();
+    s.info.bpm = Some(Num::f(140.0));
+    let c = s.clips.iter().find(|c| c.track == "bass").unwrap().clone();
+    let len = (s.bar_time(9.0) * 48000.0).round() as u64;
+    assert!(len as f64 / 48000.0 / s.beat_s() > 32.0);
+    let notes = clip_notes(&s, &c, len, 48000.0).unwrap();
+    assert_eq!(notes.len(), 12);
+    assert!(notes.iter().all(|n| n.0 < len));
+}
+
+#[test]
+fn ids_stay_and_unchanged_devices_are_kept() {
+    let mut s = song();
+    let mut ids = Ids::new();
+    let a = map(&s, &mut ids, &MapOptions::default());
+    // change the bass's filter and the kick's volume
+    s.set_fx("bass", vec!["eq lowcut 30Hz".into(), "filter lp cutoff=900Hz res=0.3".into()]).unwrap();
+    s.set_track("kick", |t| t.volume_db = Num::f(-4.0)).unwrap();
+    let b = map(&s, &mut ids, &MapOptions::default());
+    assert_eq!(a.nodes, b.nodes);
+    let (ab, bb) = (node(&a, "bass"), node(&b, "bass"));
+    // instrument and eq kept, filter rebuilt (new id), duck kept
+    assert_eq!(new_devices(bb), vec![false, false, true, false]);
+    assert_eq!(ab.instrument.as_ref().unwrap().id, bb.instrument.as_ref().unwrap().id);
+    assert_eq!(ab.inserts[0].id, bb.inserts[0].id);
+    assert_ne!(ab.inserts[1].id, bb.inserts[1].id);
+    assert_eq!(ab.inserts[2].id, bb.inserts[2].id);
+    // a fader change keeps every device
+    assert_eq!(new_devices(node(&b, "kick")), vec![false]);
+    // a new clip rebuilds the note player only
+    let mut c = s.clips.iter().find(|c| c.track == "bass").unwrap().clone();
+    c.bars = [5, 6];
+    s.add_clip(c).unwrap();
+    let d = map(&s, &mut ids, &MapOptions::default());
+    assert_eq!(new_devices(node(&d, "bass")), vec![true, false, false, false]);
+    // the first mapping builds every device
+    assert!(new_devices(ab).iter().all(|n| *n));
+    // a rename keeps the node and its devices
+    ids.rename("hat", "hats");
+    s.rename_track("hat", "hats").unwrap();
+    let e = map(&s, &mut ids, &MapOptions::default());
+    assert_eq!(e.nodes["hats"], a.nodes["hat"]);
+    assert_eq!(new_devices(node(&e, "hats")), Vec::<bool>::new());
+}
+
+#[test]
+fn a_device_the_engine_lacks_is_rebuilt() {
+    let s = song();
+    let mut ids = Ids::new();
+    map(&s, &mut ids, &MapOptions::default());
+    let m = map_song(&s, &mut ids, &mut Mem::new(), &MapOptions::default(), &|_| false).unwrap();
+    assert!(new_devices(node(&m, "bass")).iter().all(|n| *n));
+}
+
+#[test]
+fn solo_mutes_the_rest() {
+    let s = song();
+    let names = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let mut muted: Vec<String> = solo_mutes(&s, &names(&["hat"])).unwrap().into_iter().collect();
+    muted.sort();
+    // the hat plays through its group and keeps its reverb
+    assert_eq!(muted, names(&["bass", "kick"]));
+    let mut muted: Vec<String> = solo_mutes(&s, &names(&["drums"])).unwrap().into_iter().collect();
+    muted.sort();
+    assert_eq!(muted, names(&["bass"]));
+    assert!(solo_mutes(&s, &[]).unwrap().is_empty());
+    assert!(solo_mutes(&s, &names(&["nope"])).is_err());
+    let m = map(&s, &mut Ids::new(), &MapOptions { solo: names(&["bass"]), ..MapOptions::default() });
+    assert!(node(&m, "kick").mute && node(&m, "hat").mute && node(&m, "drums").mute && node(&m, "verb").mute);
+    assert!(!node(&m, "bass").mute);
+}
+
+#[test]
+fn bad_songs_are_errors() {
+    let mut s = song();
+    s.track_mut("bass").unwrap().fx = vec!["nosuch 3dB".into()];
+    assert!(map_song(&s, &mut Ids::new(), &mut Mem::new(), &MapOptions::default(), &|_| true).is_err());
+    let mut s = song();
+    s.automation.retain(|a| a.fx.is_none());
+    let mut a = s.automation[0].clone();
+    a.param = "width".into();
+    s.automation.push(a);
+    assert!(map_song(&s, &mut Ids::new(), &mut Mem::new(), &MapOptions::default(), &|_| true).is_err());
+}
