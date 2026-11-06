@@ -1,7 +1,10 @@
 /* The agent chat in the bottom row (src/chat.ts). */
 #chat { border-left: 1px solid #30343c; }
 .chathead { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 4px; }
-.chathead button { height: 20px; padding: 0 8px; font-weight: 400; }
+.chathead button { height: 20px; line-height: 18px; padding: 0 8px; font-weight: 400; }
+#thread table { border-collapse: collapse; margin: 4px 0; white-space: normal; }
+#thread th, #thread td { border: 1px solid #30343c; padding: 2px 8px; text-align: left; vertical-align: top; }
+#thread th { color: #c9ced6; font-weight: 600; background: #23262d; }
 #chatagent { height: 22px; border: none; background: transparent; color: #e3e6ea; font-weight: 600; padding: 0 4px; }
 #chatagent:hover { background: #31353e; }
 #chatagent option { background: #25282f; }

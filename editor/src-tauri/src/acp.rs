@@ -363,9 +363,20 @@ pub fn tool_line(update: &Value) -> Option<String> {
             let n = t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count();
             return Some(if n == 1 { "1 command".into() } else { format!("{n} commands") });
         }
-        return Some("Commands".into());
+        // the input still streams; an update with no input at all keeps the line it has
+        return if raw.is_null() { None } else { Some("Commands".into()) };
     }
-    update["title"].as_str().filter(|t| !t.is_empty()).map(|t| t.lines().next().unwrap_or(t).to_string())
+    let title = update["title"].as_str().filter(|t| !t.is_empty())?;
+    let title = title.lines().next().unwrap_or(title);
+    // Claude names MCP tools mcp__<server>__<tool>
+    if let Some((server, tool)) = title.strip_prefix("mcp__").and_then(|r| r.split_once("__")) {
+        let mut t = tool.replace('_', " ");
+        if let Some(c) = t.get(..1) {
+            t.replace_range(..1, &c.to_uppercase());
+        }
+        return Some(if server == "music-editor" { t } else { format!("{t} ({server})") });
+    }
+    Some(title.to_string())
 }
 
 /// One `session/update` notification, as wire JSON, into chat events.
@@ -764,8 +775,15 @@ mod tests {
         assert_eq!(tool_line(&one).as_deref(), Some("1 command"));
         let streaming = json!({"name": "mcp__music-editor__run", "title": "run", "rawInput": {}});
         assert_eq!(tool_line(&streaming).as_deref(), Some("Commands"));
+        // a later status update with no input keeps the counted line
+        let status = json!({"_meta": {"claudeCode": {"toolName": "mcp__music-editor__run"}}, "title": "mcp__music-editor__run", "status": "completed"});
+        assert_eq!(tool_line(&status), None);
+        let refined = json!({"_meta": {"claudeCode": {"toolName": "mcp__music-editor__run"}}, "rawInput": {"commands": "show tracks"}});
+        assert_eq!(tool_line(&refined).as_deref(), Some("1 command"));
         let read = json!({"title": "Read docs/daw_commands.md\nmore", "rawInput": {"file_path": "x"}});
         assert_eq!(tool_line(&read).as_deref(), Some("Read docs/daw_commands.md"));
+        assert_eq!(tool_line(&json!({"title": "mcp__music-editor__changes"})).as_deref(), Some("Changes"));
+        assert_eq!(tool_line(&json!({"title": "mcp__blender__get_scene"})).as_deref(), Some("Get scene (blender)"));
     }
 
     #[test]

@@ -34,12 +34,37 @@ let fit: FitAddon | null = null;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/// Agent text: escaped, with `code`, **bold** and code blocks kept readable.
+const inline = (s: string) => s.replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+
+/// Markdown table lines (`| a | b |`) into a table; the `|---|` line is dropped.
+function table(rows: string[]): string {
+  const cells = (r: string) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+  const body = rows.filter((r) => !/^\s*\|[\s:|-]+\|\s*$/.test(r));
+  const [head, ...rest] = body;
+  return `<table><tr>${cells(head).map((c) => `<th>${c}</th>`).join("")}</tr>`
+    + rest.map((r) => `<tr>${cells(r).map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + `</table>`;
+}
+
+/// Agent text: escaped, with `code`, **bold**, code blocks and tables kept readable.
 function rich(s: string): string {
-  return esc(s)
-    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => `<pre>${c}</pre>`)
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  const out: string[] = [];
+  const parts = esc(s).split(/```[^\n]*\n([\s\S]*?)```/);
+  parts.forEach((p, k) => {
+    if (k % 2) return out.push(`<pre>${p}</pre>`);
+    const lines = p.split("\n");
+    for (let i = 0; i < lines.length; ) {
+      if (lines[i].trim().startsWith("|")) {
+        const t: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) t.push(lines[i++]);
+        out.push(table(t));
+      } else {
+        const t: string[] = [];
+        while (i < lines.length && !lines[i].trim().startsWith("|")) t.push(lines[i++]);
+        out.push(inline(t.join("\n")));
+      }
+    }
+  });
+  return out.join("");
 }
 
 function itemHtml(it: Item, i: number): string {

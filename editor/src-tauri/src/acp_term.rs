@@ -5,7 +5,7 @@
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub enum TermEvent {
     Data(String),
@@ -102,6 +102,7 @@ impl Drop for Term {
 mod tests {
     use super::*;
     use crate::acp::{find, login_command, Kind};
+    use std::sync::Mutex;
 
     /// The sign-in terminal runs the adapter's terminal auth command shape (`<adapter> --cli ...`)
     /// and shows its output. `--version` stands in for `auth login`, so nothing signs in or out.
