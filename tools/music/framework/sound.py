@@ -281,25 +281,60 @@ def default_render(spec, events, dur):
     return engine.plugin_render(spec, events, dur)
 
 
-def calibrate(spec: dict, render=default_render, note=None, hold=1.0, total=2.0):
-    """One velocity-100 test note: gain_db so it peaks at TARGET_PEAK_DB, tune_cents by YIN."""
+# Oscillator 1 alone: both filters, the waveshaper, oscillators 2 and 3 and the noise switched off.
+DRY_OFF = {"a_filter1_type": 0, "a_filter2_type": 0, "a_ws_type": 0, "a_mute_o2": 1, "a_mute_o3": 1,
+           "a_mute_noise": 1}
+
+
+def dry_patch(source: str) -> Path:
+    """The patch with only oscillator 1 sounding, unfiltered and unshaped, for the pitch measurement.
+    Comb, allpass, band-pass and folding effects colour the harmonics (YIN then finds no pitch, or an
+    octave harmonic); the oscillator pitch underneath is what the tuning is about. Pitch modulation
+    (a_pitch) is kept."""
+    p = Patch(Path(source).read_bytes())
+    for k, v in DRY_OFF.items():
+        p.set(k, v)
+    return save_patch(p, Path(source).stem.rsplit("_", 1)[0] + "_dry")
+
+
+def _notes_events(keys, hold):
+    return ([(bytes([0x90, k, 100]), 0.0) for k in keys] +
+            [(bytes([0x80, k, 0]), hold) for k in keys])
+
+
+def calibrate(spec: dict, render=default_render, note=None, hold=1.0, total=None):
+    """gain_db so a velocity-100 test peaks at TARGET_PEAK_DB, and tune_cents by YIN.
+    Level: the test note, or the chord spec["test_chord"] (intervals above the test note) for parts
+    that play chords. hold: long enough for the attack to finish (build passes attack + 0.5 s).
+    Tuning: oscillator 1 alone (dry_patch), one test note. A pitched spec whose oscillator has no
+    measurable pitch is an error."""
     k = note if note is not None else spec["test_note"]
-    ev = [(bytes([0x90, k, 100]), 0.0), (bytes([0x80, k, 0]), hold)]
-    x = render(spec, ev, total)
+    total = total if total is not None else hold + 1.0
+    keys = [k + i for i in spec.get("test_chord") or [0]]
+    x = render(spec, _notes_events(keys, hold), total)
     peak = float(np.abs(x).max())
     if peak < 1e-5:
-        raise RuntimeError(f"{spec.get('recipe')}: test note {k} is silent")
+        raise RuntimeError(f"{spec.get('recipe')}: test notes {keys} are silent")
     spec["gain_db"] = round(TARGET_PEAK_DB - 20 * math.log10(peak), 1)
     spec["tune_cents"] = None
     if spec["pitched"]:
-        f = analysis.yin_pitch(x, SR, start=0.05, length=0.4)
-        if f is not None:
-            c = float(analysis.cents(f, k))
-            octs = int(round(c / 1200))
-            if octs:
-                spec["transpose"] = -12 * octs
-            spec["tune_cents"] = round(c - 1200 * octs, 1)
+        dry = dict(spec, source=str(dry_patch(spec["source"])))
+        y = render(dry, _notes_events([k], max(hold, 0.6)), max(hold, 0.6) + 0.5)
+        f = analysis.yin_pitch(y, SR, start=0.05, length=0.4)
+        if f is None:
+            raise RuntimeError(f"{spec.get('recipe')}: no pitch found on oscillator 1 for test note {k}")
+        c = float(analysis.cents(f, k))
+        octs = int(round(c / 1200))
+        if octs:
+            spec["transpose"] = -12 * octs
+        spec["tune_cents"] = round(c - 1200 * octs, 1)
     return spec
+
+
+def attack_seconds(r: dict, drawn: dict, bpm: float) -> float:
+    """The amp envelope attack the recipe sets or drew, in seconds."""
+    v = drawn.get("a_env1_attack", (r.get("set") or {}).get("a_env1_attack", 1.0))
+    return 1.0 / note_value_hz(v, bpm) if isinstance(v, str) else float(v) / 1000.0
 
 
 # ---------------------------------------------------------------- catalogue parts
@@ -364,8 +399,10 @@ def build(genre: dict, part: str, words: str, rng: random.Random, bpm: float, *,
         "gain_db": 0.0, "transpose": 0, "fine_tune_cents": 0.0, "tune_cents": None,
         "recipe": name, "drawn": drawn, "bpm": bpm,
     }
+    if r.get("test_chord"):
+        spec["test_chord"] = [int(i) for i in r["test_chord"]]
     if calibrate_level:
-        calibrate(spec, render)
+        calibrate(spec, render, hold=max(1.0, attack_seconds(r, drawn, bpm) + 0.5))
     return spec
 
 

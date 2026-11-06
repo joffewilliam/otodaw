@@ -154,6 +154,14 @@ How `framework/sound.py` sets Surge XT from code (Surge XT 1.3 in Pedalboard, ch
   note restarts the LFO on the grid.
 - **Loading.** Surge applies a new state on the next audio block, and the VST parameter readback lags
   by a patch. Render a short silent block after setting `raw_state` (engine.py already does).
+- **Calibration.** `gain_db` comes from one velocity-100 test note held past the attack, or from the
+  recipe's `test_chord` for pads. `tune_cents` is measured on oscillator 1 alone (filters, waveshaper,
+  other oscillators and noise switched off, `sound.dry_patch`), because comb, allpass, band-pass and
+  fold sounds hide the pitch from YIN or push it onto an octave harmonic.
+- **Checks.** `framework/test_sound.py` fails when a growl seed is outside the genre's mid-band ranges
+  or a sub summed with the riddim kick is outside the sub-band ranges (the reference sub band is a
+  full mix, kick included). `framework/test_engine_path.py` renders a growl and the kick through the
+  engine's per-track path from `Song.instruments` and compares them with the test renders.
 
 ## Test
 
