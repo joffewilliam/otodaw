@@ -356,7 +356,7 @@ def master_stage(mix, target, sr=SR, bus_clip_db=0.5):
     clipped_pct = float((np.abs(gained) > thr).mean() * 100)
     return y, {"target_lufs": target, "gain_db": last["gain_db"], "limiter_gr_db": last["max_gr_db"],
                "clip_over_db": round(max(0.0, over), 2), "clipped_samples_pct": round(clipped_pct, 3),
-               "steps": len(mlog)}
+               "clip_dbfs": last["bus_clip_dbfs"], "steps": len(mlog)}
 
 
 def bar_levels(y, sr, bar_s, first_bar):
