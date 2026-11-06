@@ -316,7 +316,8 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
     Ok(out)
 }
 
-fn curve(song: &Song, points: &[[music_model::song::Num; 2]], sr: f64) -> Result<Curve, String> {
+/// An automation lane's points (bar, value) as an engine curve on timeline frames.
+pub fn curve(song: &Song, points: &[[music_model::song::Num; 2]], sr: f64) -> Result<Curve, String> {
     let pts = points.iter().map(|p| Point { frame: (song.bar_time(p[0].v) * sr).round() as i64, value: p[1].v as f32, shape: Shape::Linear }).collect();
     Curve::new(pts)
 }
