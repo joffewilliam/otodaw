@@ -1,6 +1,6 @@
 // The channel rack's logic (docs/editor.md, "Channel rack"): step lines, hit timing, hit testing,
-// painting, and the command lines each gesture sends. No DOM and no imports, so the tests run in
-// plain Node (tests/rack.test.ts). rack.ts puts it on screen.
+// painting, and the command lines each gesture sends. No DOM and no runtime imports (only types), so
+// the tests run in plain Node (tests/rack.test.ts). rack.ts puts it on screen.
 //
 // The step line and the timing mirror editor/model/src/pattern.rs: a hit plays from its step (plus
 // the swing delay on every second step) to the next hit of its row; its velocity is the clip's
@@ -211,11 +211,8 @@ export const deletePattern = (name: string): string[] => [`pattern remove ${name
 export const placePattern = (name: string, bar: number, times: number): string[] => [`pattern place ${name} ${bar}${times > 1 ? ` times=${times}` : ""}`];
 export const unplacePattern = (name: string, bar: number): string[] => [`pattern unplace ${name} ${bar}`];
 
-/** What the sample browser drags (`SamplePayload` in editor/src/browser/model.ts). */
-export type SamplePayload = {
-  type: "sample"; id: string; name: string; path: string; sampleType: string;
-  kind: "loop" | "one_shot"; bpm: number | null; key: string | null; length: number | null;
-};
+/** What the sample browser drags. */
+export type { SamplePayload } from "../browser/model";
 
 export type AddRow = { lines: string[]; track: string; sample: string; pattern: string };
 

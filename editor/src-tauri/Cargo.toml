@@ -27,6 +27,9 @@ futures = "0.3"
 portable-pty = "0.9"
 # Open project, Save as and Import audio pickers (MIT or Apache 2.0)
 tauri-plugin-dialog = "2"
+# the browser panel: the plugin list from the scanner
+music-plugdev = { path = "../plugdev" }
+music-plughost = { path = "../plughost" }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

@@ -58,7 +58,7 @@ function btn(cls: string, text: string, title: string): HTMLButtonElement {
 
 /** The first `error:` line without its prefix, or the last line (what the status line shows). */
 function errorLine(out: string[]): string {
-  const e = out.find((l) => l.startsWith("error:"));
+  const e = out.map((l) => l.trim()).find((l) => l.startsWith("error:"));
   return e ? e.slice(6).trim() : out[out.length - 1] ?? "The change failed";
 }
 

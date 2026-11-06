@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "test": "node --experimental-strip-types --no-warnings --test tests/layout.test.ts tests/waveform.test.ts tests/mixer.test.ts tests/playlist.test.ts tests/rack.test.ts tests/pianoroll.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/layout.test.ts tests/waveform.test.ts tests/mixer.test.ts tests/playlist.test.ts tests/rack.test.ts tests/pianoroll.test.ts tests/browser.test.ts tests/drops.test.ts tests/playlist_model.test.ts",
     "test:model": "node --experimental-strip-types --no-warnings --test tests/playlist_model.test.ts"
   },
   "dependencies": {

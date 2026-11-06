@@ -8,6 +8,7 @@ import { soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
+import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
 
 export const HEAD = 190, RULER = 20, SECT = 22;
@@ -1584,6 +1585,28 @@ export const view = {
 
 /// Resolves when the edits sent so far have answered.
 export const settled = () => Promise.all([...busy]).then(() => {});
+
+/// Where a sample dropped at a client point would land, for the browser panel (browser/drops.ts):
+/// the plain track under the point, or the space under the last track (a new track then), at the
+/// snapped beat. `x`, `y` and `h` are the client position and height of the clip's start line.
+/// Null anywhere else (a group, the headers, past the song's end).
+export function timelineSpotAt(clientX: number, clientY: number): Placed | null {
+  if (!song) return null;
+  const r = cv.getBoundingClientRect();
+  const x = clientX - r.left, y = clientY - r.top;
+  if (x < HEAD || x > r.width || y < TOP || y > r.height) return null;
+  const p = Math.max(0, M.snapDown(beatAt(x), snap));
+  if (p >= song.song.bars * 4) return null;
+  const bar = Math.floor(p / 4) + 1;
+  const at = { bar, beat: Math.round((p - (bar - 1) * 4) * 10000) / 10000 + 1, x: r.left + xOfBeat(p) };
+  const row = M.rowAt(boxes, y - TOP + yScroll);
+  if (row >= 0) {
+    if (!plainRow(row)) return null;
+    return { ...at, track: rows[row].tracks[0], row, below: false, y: r.top + rowY(row), h: boxes[row].h };
+  }
+  const end = boxes.length ? boxes[boxes.length - 1].top + boxes[boxes.length - 1].h : 0;
+  return { ...at, track: "", row: rows.length, below: true, y: r.top + TOP + end - yScroll, h: ROW_H };
+}
 
 /// Place a song sample (or slice, `name.3`) where the mouse is, for drops from the browser panel.
 /// `before` runs first in the same batch (for example `sample kick kick_56` to add a library

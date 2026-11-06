@@ -3,6 +3,7 @@
 // player's state and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
+import { initBrowser } from "./browser";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
 import { initWaveforms } from "./waveform";
@@ -294,8 +295,9 @@ Object.assign(editor, {
   edits: tl.edits,
 });
 
-// for the browser panel: drop a sample on the timeline (playlist/timeline.ts dropOnTimeline)
-(window as unknown as { dropOnTimeline: typeof tl.dropOnTimeline }).dropOnTimeline = tl.dropOnTimeline;
+// for the browser panel: drop a sample on the timeline (playlist/timeline.ts; browser/drops.ts)
+(window as unknown as { dropOnTimeline: typeof tl.dropOnTimeline; timelineSpotAt: typeof tl.timelineSpotAt }).dropOnTimeline = tl.dropOnTimeline;
+(window as unknown as { timelineSpotAt: typeof tl.timelineSpotAt }).timelineSpotAt = tl.timelineSpotAt;
 
 // ------------------------------------------------------------------ loop
 let busy = false;
@@ -324,5 +326,6 @@ async function tick() {
 }
 
 // the timeline fits the whole song to its width: wait for the saved layout first
+layoutReady.then(initBrowser);
 layoutReady.then(() => requestAnimationFrame(tick));
 initWaveforms().catch((err) => console.error(err));
