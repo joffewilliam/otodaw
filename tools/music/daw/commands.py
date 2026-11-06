@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import shlex
 import math
 import re
 import time
@@ -282,8 +283,27 @@ class Session:
 
     # ------------------------------------------------ run
     def run(self, toks: list[str]) -> list[str]:
+        """Run one command and append it to reports/daw/<song>/commands.log with ok or error."""
         if not toks:
             return []
+        try:
+            out = self._run(toks)
+        except CommandError as e:
+            self._log(toks, "error: " + str(e).splitlines()[0])
+            raise
+        self._log(toks, "ok")
+        return out
+
+    def _log(self, toks, result):
+        try:
+            d = REPORTS / self.name
+            d.mkdir(parents=True, exist_ok=True)
+            with open(d / "commands.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{result}\t{shlex.join(toks)}\n")
+        except OSError:
+            pass
+
+    def _run(self, toks: list[str]) -> list[str]:
         name = toks[0].lower()
         name = ALIASES.get(name, name)
         cmd = COMMANDS.get(name)
