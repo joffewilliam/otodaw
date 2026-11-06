@@ -368,8 +368,12 @@ pub fn tool_line(update: &Value) -> Option<String> {
     }
     let title = update["title"].as_str().filter(|t| !t.is_empty())?;
     let title = title.lines().next().unwrap_or(title);
-    // Claude names MCP tools mcp__<server>__<tool>
-    if let Some((server, tool)) = title.strip_prefix("mcp__").and_then(|r| r.split_once("__")) {
+    // Claude names MCP tools mcp__<server>__<tool>, Codex mcp.<server>.<tool>
+    let mcp = title
+        .strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .or_else(|| title.strip_prefix("mcp.").and_then(|r| r.rsplit_once('.')));
+    if let Some((server, tool)) = mcp {
         let mut t = tool.replace('_', " ");
         if let Some(c) = t.get(..1) {
             t.replace_range(..1, &c.to_uppercase());
@@ -784,6 +788,7 @@ mod tests {
         assert_eq!(tool_line(&read).as_deref(), Some("Read docs/daw_commands.md"));
         assert_eq!(tool_line(&json!({"title": "mcp__music-editor__changes"})).as_deref(), Some("Changes"));
         assert_eq!(tool_line(&json!({"title": "mcp__blender__get_scene"})).as_deref(), Some("Get scene (blender)"));
+        assert_eq!(tool_line(&json!({"title": "mcp.music-editor.picks"})).as_deref(), Some("Picks"));
     }
 
     #[test]
