@@ -38,3 +38,6 @@ reference_projects/
 
 # Song undo history (daw.py keeps the last 50 versions beside each song)
 tools/music/songs/.history/
+
+# Pick page results (pickserve writes them beside each page)
+docs/pages/**/*.picks.json
