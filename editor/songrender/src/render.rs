@@ -3,7 +3,7 @@
 //! range, and master it.
 
 use crate::mapping::{clip_frames, map_song, Ids, MapOptions, SR};
-use crate::master::{a2db, lufs, master_stage, peak, MasterInfo};
+use crate::master::{a2db, lufs, master_stage_params, peak, MasterInfo, MasterParams};
 use crate::resample::true_peak_db;
 use crate::samples::SampleSource;
 use engine::render::{render, RenderOptions};
@@ -38,6 +38,8 @@ pub struct Rendered {
     pub true_peak: f64,
     /// None when rendered without the master.
     pub master: Option<MasterInfo>,
+    /// The master's last gain and ceiling, unrounded (None without the master, or silent).
+    pub master_params: Option<MasterParams>,
     pub bars: Vec<BarLevel>,
     /// Post-fader output per track, before the master.
     pub stems: IndexMap<String, Stereo>,
@@ -175,9 +177,10 @@ pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConf
     let t_m = Instant::now();
     if req.master {
         let target = genre_target_lufs(cfg, &song.info.genre)?;
-        let (y, info) = master_stage([&out.premaster[0], &out.premaster[1]], target);
+        let (y, info, params) = master_stage_params([&out.premaster[0], &out.premaster[1]], target);
         out.audio = y;
         out.master = Some(info);
+        out.master_params = params;
     } else {
         out.audio = out.premaster.clone();
     }
