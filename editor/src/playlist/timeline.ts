@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
 import { soloed, toggleSolo } from "../solo";
+import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
@@ -769,14 +770,6 @@ function hitAt(x: number, y: number): Hit {
 }
 
 // ------------------------------------------------------------------ input
-/// The piano roll sets `openPianoRoll` (or puts it on window): double-clicking a note clip calls it
-/// with the clip's track and its index in the song's clips.
-export const hooks: { openPianoRoll: ((track: string, clip: number) => void) | null } = { openPianoRoll: null };
-function openPianoRoll(track: string, clip: number) {
-  const f = hooks.openPianoRoll ?? (window as unknown as { openPianoRoll?: unknown }).openPianoRoll;
-  if (typeof f === "function") f(track, clip);
-}
-
 const pos = (e: MouseEvent) => {
   const r = cv.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -841,6 +834,7 @@ cv.addEventListener("mousedown", (e) => {
   const c = song.clips[h.i];
   brush = { ...c };
   if (e.detail === 2 && M.isNote(c) && h.part === "body") {
+    // the piano roll shows the clip (by its index in the song's clips) and opens its panel
     openPianoRoll(c.track, h.i);
     return;
   }

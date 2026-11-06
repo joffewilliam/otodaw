@@ -19,7 +19,7 @@ master stage, and the parity with Python. The sample edits, the `Renderer` seam,
 | Volume, pan, mute | The node fader. Automation of `volume_db` and `pan` goes to the fader lanes. |
 | Effect automation | A `Target::Param` lane on the device the automation names (`fx = <index or name>`), by parameter name. |
 | Audio clip | `AudioClip`: start and length in frames (`round(seconds * 48000)`), offset from `start`, loop from `start` to the sample end, gain, fade in and out, reverse. |
-| Note clip | Notes on `notes::NotePlayer`, the track's instrument: a port of `edit.play_notes` (re-pitch from the measured root by linear interpolation, glide, 3 ms choke, linear release, 0.5 ms attack). The note text repeats over the clip and each note is cut at the clip end. Clips that sound at the same time get their own channels, so they play apart as in Python. |
+| Note clip | Notes on `notes::NotePlayer`, the track's instrument: a port of `edit.play_notes` (re-pitch from the measured root by linear interpolation, glide, 3 ms choke, linear release, 0.5 ms attack). The note text repeats over the clip and each note is cut at the clip end. A note plays at the clip's velocity times its own (`v1`-`v127`); muted notes (`m`) don't play. Each voice of the note text (`;`) and each clip that sounds at the same time get their own channel, so they play apart as in Python. A slide note (`~`) slides from the note before it in its voice over the glide time, or 60 ms without glide: the mapping lengthens the note before it to reach it and sends CC 65 on its channel, so slides work on the first 16 channels of a track. |
 | Solo | `MapOptions::solo`: every track that is not soloed, inside a soloed group, a group a soloed track plays through, or a return a sounding track sends to, is muted. |
 | Master | No limiter in the engine. The master stage runs after the engine (below). |
 
@@ -127,8 +127,8 @@ the whole song again; a per-node cache is not done yet.
 
 | File | Tests | What |
 |---|---|---|
-| `tests/mapping.rs` | 8 | Graph shape, audio clip frames, note text to frames, no sliver repeat, stable ids and kept devices, rebuild when the engine lacks a device, solo, bad songs. |
-| `tests/notes.rs` | 3 | Note player against a port of `play_notes` (restarts, chokes, releases, glides) at block sizes 512, 129, 37 and 16. |
+| `tests/mapping.rs` | 9 | Graph shape, audio clip frames, note text to frames, note velocity, mutes, voices and slides, no sliver repeat, stable ids and kept devices, rebuild when the engine lacks a device, solo, bad songs. |
+| `tests/notes.rs` | 4 | Note player against a port of `play_notes` (restarts, chokes, releases, glides, slide notes) at block sizes 512, 129, 37 and 16. |
 | `tests/duck.rs` | 1 | Duck against a port of `render._duck` at three settings and block sizes, grid off the render start. |
 | `src/master.rs`, `src/resample.rs` | 4 | Reflecting filters, limiter ceiling, `firwin` against scipy, resampled sine. |
 

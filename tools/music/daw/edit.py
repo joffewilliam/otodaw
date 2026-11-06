@@ -479,19 +479,24 @@ def render_synth(song, part: str, kw: dict, sr=SR) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- the note-clip instrument
+SLIDE_MS = 60.0   # the slide time of a slide note (~ in note text) in a clip without glide=
+
+
 def play_notes(s: Sample, root: float, events, sr=SR, glide_ms=0.0, release_ms=30.0, length=None):
-    """Play a one-shot as a mono instrument. events: [(start_s, dur_s, midi, gain)] sorted by start.
-    Each note re-pitches the sample from its measured root (resampling, like a sampler). A note that
-    starts at or before the previous note's end, with glide_ms > 0, slides the pitch from the old
-    note to the new over glide_ms without restarting the sample (a real pitch slide). Otherwise the
-    new note restarts the sample and chokes the last one (3 ms fade). A note-off fades the voice
-    over release_ms. length: output samples (default: last note end + release)."""
+    """Play a one-shot as a mono instrument. events: [(start_s, dur_s, midi, gain[, slide])] sorted
+    by start. Each note re-pitches the sample from its measured root (resampling, like a sampler). A
+    note that starts at or before the previous note's end, with glide_ms > 0, slides the pitch from
+    the old note to the new over glide_ms without restarting the sample (a real pitch slide); a
+    slide note (slide true) always does, over glide_ms or SLIDE_MS, and holds the sound across a gap
+    before it. Otherwise the new note restarts the sample and chokes the last one (3 ms fade). A
+    note-off fades the voice over release_ms. length: output samples (default: last note end +
+    release)."""
     if not events:
         return np.zeros((2, length or 0), np.float32)
     chains, cur = [], [events[0]]
     for e in events[1:]:
         p = cur[-1]
-        if glide_ms > 0 and e[0] <= p[0] + p[1] + 1e-6:
+        if (glide_ms > 0 and e[0] <= p[0] + p[1] + 1e-6) or (len(e) > 4 and e[4]):
             cur.append(e)
         else:
             chains.append(cur)
@@ -502,7 +507,7 @@ def play_notes(s: Sample, root: float, events, sr=SR, glide_ms=0.0, release_ms=3
     n = length if length is not None else end_all
     out = np.zeros((2, n), np.float32)
     choke = int(0.003 * sr)
-    gl = max(1, int(glide_ms / 1000 * sr))
+    gl = max(1, int((glide_ms if glide_ms > 0 else SLIDE_MS) / 1000 * sr))
     src = s.x
     for ci, ch in enumerate(chains):
         a = int(round(ch[0][0] * sr))

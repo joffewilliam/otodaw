@@ -196,6 +196,9 @@ class Song:
         self.tracks: list[Track] = tracks or []
         self.clips: list[Clip] = clips or []
         self.automation: list[Automation] = automation or []
+        # [[patterns]] belong to the Rust model (editor/model/src/pattern.rs); the Python tools keep
+        # them as they are so a song with patterns still opens, renders and saves
+        self.patterns: list[dict] = []
         self.path = Path(path) if path else None
 
     # ------------------------------------------------ timing
@@ -456,7 +459,7 @@ class Song:
 
     @classmethod
     def from_dict(cls, d: dict, path=None) -> "Song":
-        _keys(d, ("song", "samples", "tracks", "clips", "automation"), "file")
+        _keys(d, ("song", "samples", "tracks", "clips", "automation", "patterns"), "file")
         if "song" not in d:
             _fail("file", "needs a [song] table")
         sd = d["song"]
@@ -500,6 +503,7 @@ class Song:
                     _fail(f"automation[{i}]", f"missing {k}")
             autos.append(Automation(a["track"], a["param"], a["points"], a.get("fx")))
         s = cls(info, samples, tracks, clips, autos, path)
+        s.patterns = [dict(p) for p in d.get("patterns") or []]
         s.validate()
         return s
 
@@ -682,6 +686,15 @@ class Song:
         for a in d["automation"]:
             out += ["", "[[automation]]"]
             out += [f"{k} = {_val(v)}" for k, v in a.items()]
+        for p in self.patterns:                  # as the Rust model writes them
+            out += ["", "[[patterns]]"]
+            for k in ("name", "bars", "step", "swing", "placed"):
+                if k in p:
+                    out.append(f"{k} = {_val(p[k])}")
+            if p.get("rows"):
+                out.append("rows = [")
+                out += [f"  {_val(r)}," for r in p["rows"]]
+                out.append("]")
         return "\n".join(out) + "\n"
 
     def save(self, path=None):

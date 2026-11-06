@@ -35,6 +35,7 @@ Added in wave 2:
 |---|---|
 | `song` | The song file types, their checks (unknown keys are errors) and the TOML reader and writer. The writer keeps `song.py`'s key order and number format, so a save gives the same bytes as Python. |
 | `fx`, `edit`, `theory` | The effect list and value ranges, the edit names, keys and note names. |
+| `roll` | Note text as notes: reading it (velocity, mute and slide marks, voices, steps down to 1/48 beat), pitches in the song key, and writing notes back as the shortest text that keeps them. The `roll` command (`commands/roll.rs`) and the piano roll use it. |
 | `commands` | `Session` (one song and the commands run on it), the tokenizer, the parsers, batches, and the 30 commands in `commands/cmds.rs`. |
 | `changes`, `sidefiles` | `changes.jsonl` (what each command changed), the notes file and the options file. |
 | `layout` | Where a song's undo steps, logs, renders and player output go: in a project folder or beside a flat song. |
@@ -108,18 +109,24 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 43 tests:
+`cargo test -p music-model` runs 66 tests:
 
-- `tests/commands.rs` (31): the command tests of `test_commands.py` and the song tests of
-  `test_daw.py`, plus `clip_index_picks`, `track_move` and `clip_mute_and_track_color` for the
-  playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+- `tests/commands.rs` (42): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
+  `docs/daw_commands.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
+  for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
-  track, Surge builds) stays with the Python tests and the parity check.
+  track, Surge builds) stays with the Python tests and the parity check. Three are for `roll`:
+  every action and its errors, the text growing and `clip split` on edited text, and the new
+  marks writing back byte for byte.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
-- Unit tests (11): Python number formats, path rules, keys and notes, effect specs, edit names,
-  song checks and round trips, close-match hints, project layouts and cache folder names.
+- Unit tests (23): Python number formats, path rules, keys and notes, effect specs, edit names,
+  song checks and round trips, close-match hints, project layouts and cache folder names, the
+  step lines, swing, velocity and restamping of named patterns, and five for `roll` (old text
+  reads as before, the new marks and voices, pitches and spelling, write round trips, plain
+  text and unrolling).
 
 ## Parity check
 
@@ -180,6 +187,12 @@ Python writes it, and the timing in `measure`'s first line is now left out of th
 
 These are left as they are on purpose. None of them changes a song file.
 
+- `roll` is in `daw-rs` only, so `help` lists one more command there and `daw.py roll` is an
+  unknown command. `daw.py` reads and renders the note marks `roll` writes; its `clip split` refuses
+  text with voices (`;`) or with 32, 64, 96 or 192 steps in a bar, and says to use the editor or
+  `daw-rs`. The
+  parity scripts don't use `roll` or the new marks, but `01_mix` runs `help`: rerun it and expect
+  that one difference.
 - `daw.py help <unknown>` crashes with a Python traceback. `daw-rs` prints
   `error: no command '<unknown>'`. Both exit with 1.
 - A song file broken by hand reads with a different TOML error text (the `toml` crate and

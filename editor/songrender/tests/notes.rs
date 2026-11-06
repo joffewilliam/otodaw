@@ -1,26 +1,26 @@
-﻿//! The note-clip instrument against a line-by-line port of edit.play_notes (offline, it knows
+//! The note-clip instrument against a line-by-line port of edit.play_notes (offline, it knows
 //! the whole clip), through the engine with odd block sizes.
 
-use engine::clip::{AudioData, ClipSet, Note, NoteClip};
+use engine::clip::{AudioData, ClipSet, Control, ControlKind, Note, NoteClip};
 use engine::graph::{GraphSpec, MasterStage, NodeSpec};
 use engine::render::{render, RenderOptions};
 use engine::time::TempoMap;
-use songrender::notes::{NotePlayer, Program};
+use songrender::notes::{NotePlayer, Program, SLIDE_CC, SLIDE_MS};
 use std::sync::Arc;
 
 const SR: f64 = 48000.0;
 
-/// edit.play_notes, events (start frame, end frame, midi, gain), sorted by start.
-fn play_notes(src: &AudioData, root: f64, events: &[(i64, i64, f64, f32)], glide_ms: f64, release_ms: f64, n: usize) -> [Vec<f32>; 2] {
+/// edit.play_notes, events (start frame, end frame, midi, gain, slide), sorted by start.
+fn play_notes(src: &AudioData, root: f64, events: &[(i64, i64, f64, f32, bool)], glide_ms: f64, release_ms: f64, n: usize) -> [Vec<f32>; 2] {
     let mut out = [vec![0f32; n], vec![0f32; n]];
     if events.is_empty() {
         return out;
     }
-    let mut chains: Vec<Vec<(i64, i64, f64, f32)>> = vec![];
+    let mut chains: Vec<Vec<(i64, i64, f64, f32, bool)>> = vec![];
     let mut cur = vec![events[0]];
     for e in &events[1..] {
         let p = cur.last().unwrap();
-        if glide_ms > 0.0 && e.0 <= p.1 {
+        if (glide_ms > 0.0 && e.0 <= p.1) || e.4 {
             cur.push(*e);
         } else {
             chains.push(cur);
@@ -30,7 +30,7 @@ fn play_notes(src: &AudioData, root: f64, events: &[(i64, i64, f64, f32)], glide
     chains.push(cur);
     let rel = (release_ms / 1000.0 * SR) as i64;
     let choke = (0.003 * SR) as i64;
-    let gl = ((glide_ms / 1000.0 * SR) as i64).max(1);
+    let gl = (((if glide_ms > 0.0 { glide_ms } else { SLIDE_MS }) / 1000.0 * SR) as i64).max(1);
     let m_src = src.frames();
     for (ci, ch) in chains.iter().enumerate() {
         let a = ch[0].0;
@@ -118,6 +118,13 @@ fn source() -> Arc<AudioData> {
 }
 
 fn run(notes: &[(u64, u64, u8)], glide_ms: f64, release_ms: f64, n: usize, block: usize) -> ([Vec<f32>; 2], [Vec<f32>; 2]) {
+    let notes: Vec<(u64, u64, u8, bool)> = notes.iter().map(|(s, l, k)| (*s, *l, *k, false)).collect();
+    run_s(&notes, glide_ms, release_ms, n, block)
+}
+
+/// As `run`, with slide notes as the mapping sends them: a SLIDE_CC point of 1 at the note
+/// (0 a frame later), and the note before it lengthened to reach it.
+fn run_s(notes: &[(u64, u64, u8, bool)], glide_ms: f64, release_ms: f64, n: usize, block: usize) -> ([Vec<f32>; 2], [Vec<f32>; 2]) {
     let src = source();
     let root = 57.3;
     let gain = 0.7f32;
@@ -129,16 +136,28 @@ fn run(notes: &[(u64, u64, u8)], glide_ms: f64, release_ms: f64, n: usize, block
     let mut node = NodeSpec::new(1, "t");
     node.instrument = Some(engine::graph::DeviceSlot::new(1, np));
     let start = 1000i64;
+    let mut played: Vec<(u64, u64, u8)> = notes.iter().map(|(s, l, k, _)| (*s, *l, *k)).collect();
+    let mut controls = vec![];
+    for i in 1..notes.len() {
+        if notes[i].3 {
+            let a = notes[i].0;
+            if played[i - 1].0 + played[i - 1].1 < a {
+                played[i - 1].1 = a - played[i - 1].0;
+            }
+            controls.push(Control { at: a, kind: ControlKind::Cc { channel: 0, cc: SLIDE_CC, value: 1.0 } });
+            controls.push(Control { at: a + 1, kind: ControlKind::Cc { channel: 0, cc: SLIDE_CC, value: 0.0 } });
+        }
+    }
     node.clips = Arc::new(ClipSet {
         audio: vec![],
-        notes: vec![NoteClip::new(start, n as u64, notes.iter().map(|(s, l, k)| Note { start: *s, length: *l, key: *k, velocity: vel, channel: 0 }).collect())],
+        notes: vec![NoteClip::new(start, n as u64, played.iter().map(|(s, l, k)| Note { start: *s, length: *l, key: *k, velocity: vel, channel: 0 }).collect()).with_controls(controls)],
     });
     node.volume_db = 20.0 * (gain as f64).log10() as f32;
     spec.nodes.push(node);
     spec.nodes.push(NodeSpec::master());
     let total = n + 4000;
     let r = render(spec, &RenderOptions::frames(start, start + total as i64)).unwrap();
-    let evs: Vec<(i64, i64, f64, f32)> = notes.iter().map(|(s, l, k)| (*s as i64, (*s + *l).min(n as u64) as i64, *k as f64, vel * gain)).collect();
+    let evs: Vec<(i64, i64, f64, f32, bool)> = notes.iter().map(|(s, l, k, sl)| (*s as i64, (*s + *l).min(n as u64) as i64, *k as f64, vel * gain, *sl)).collect();
     let want = play_notes(&src, root, &evs, glide_ms, release_ms, total);
     (r.audio, want)
 }
@@ -190,4 +209,21 @@ fn a_short_gap_differs_only_inside_the_release() {
             assert!((got[c][i] - want[c][i]).abs() < 1e-6, "frame {i}");
         }
     }
+}
+
+#[test]
+fn slide_notes_match_play_notes() {
+    // without glide: a touching slide, a slide across a gap, then plain restarts (gaps longer
+    // than the release, see a_short_gap_differs_only_inside_the_release); with glide:
+    // a slide across a gap
+    let notes = [(0, 4000, 60, false), (4000, 3000, 64, true), (9000, 2000, 55, true), (11000, 3000, 67, false), (16000, 2000, 62, false)];
+    for block in [512, 37] {
+        let (got, want) = run_s(&notes, 0.0, 30.0, 18000, block);
+        let (d, at) = worst(&got, &want);
+        assert!(d < 1e-6, "block {block}: off by {d} at frame {at}");
+    }
+    let notes = [(0, 4000, 60, false), (6000, 3000, 64, true), (9000, 3000, 55, false)];
+    let (got, want) = run_s(&notes, 40.0, 30.0, 14000, 512);
+    let (d, at) = worst(&got, &want);
+    assert!(d < 1e-6, "with glide: off by {d} at frame {at}");
 }

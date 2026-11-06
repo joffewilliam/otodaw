@@ -35,6 +35,8 @@ HOOK_KEYS = {"part", "register", "notes", "chords"}
 PART_KEYS = {"notes", "register"}
 REGISTERS = ("low", "mid", "high")
 TOKENS_PER_BAR = (1, 2, 3, 4, 6, 8, 12, 16, 24, 48)
+# steps a bar of note text can have (patterns keep TOKENS_PER_BAR); each divides 192
+NOTE_STEPS = (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192)
 
 
 class PlanError(ValueError):
@@ -51,7 +53,11 @@ class NoteEvent:
     degree: int
     alter: int = 0
     octave: int = 0
-    explicit: bool = False      # written with b or #: measured from the major scale (b3 = minor third)
+    explicit: bool = False      # written with b, # or n: measured from the major scale (b3 = minor third)
+    vel: int = 127              # v<1-127>
+    mute: bool = False          # m: kept in the text, not played
+    slide: bool = False         # ~: slides into this note from the one before it in its voice
+    voice: int = 0              # 0-based; voices are separated by ';'
 
     def pitch(self, scale: Scale, base_octave: int) -> int:
         return degree_pitch(scale, self.degree, self.alter, self.explicit, base_octave + self.octave)
@@ -71,6 +77,7 @@ def degree_pitch(scale: Scale, degree: int, alter: int, explicit: bool, octave: 
 
 
 _TOKEN = re.compile(r"([b#]*)(\d+)(['’,]*)")
+_NOTE_TOKEN = re.compile(r"(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)")
 
 
 def parse_token(tok: str):
@@ -87,36 +94,71 @@ def parse_token(tok: str):
     return deg, alter, octave
 
 
+def parse_note_token(tok: str):
+    """A note token with its marks -> (degree, alter, octave, explicit, vel, mute, slide).
+    "~b3'v90m" slides in, flat 3rd an octave up, velocity 90, muted; 'n3' is the major scale's 3rd."""
+    m = _NOTE_TOKEN.fullmatch(tok)
+    if not m:
+        raise PlanError(f"bad note token '{tok}': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'")
+    deg = int(m.group(3))
+    if deg < 1:
+        raise PlanError(f"bad note token '{tok}': scale degrees start at 1")
+    acc = m.group(2)
+    alter = acc.count("#") - acc.count("b")
+    octave = sum(1 if c in "'’" else -1 for c in m.group(4))
+    vel = 127
+    if m.group(5) is not None:
+        vel = int(m.group(5))
+        if not 1 <= vel <= 127:
+            raise PlanError(f"bad note token '{tok}': velocity runs 1 to 127 (v1 to v127)")
+    return deg, alter, octave, bool(acc), vel, bool(m.group(6)), bool(m.group(1))
+
+
 def parse_note_text(text: str, beats_per_bar: float = 4.0) -> tuple[list[NoteEvent], int]:
-    """Note text -> (events, bars). Times are in beats from the start of the text."""
+    """Note text -> (events, bars). Times are in beats from the start of the text. Voices (';') come
+    one after the other in the list, each in time order; every voice has the same bars."""
     if not isinstance(text, str) or not text.strip():
         raise PlanError("note text is empty")
-    bars = [b for b in text.split("|")]
-    if bars and not bars[-1].strip():          # a trailing '|' closes the last bar
-        bars = bars[:-1]
+    voices = text.split(";")
+    many = len(voices) > 1
     events: list[NoteEvent] = []
-    cur: NoteEvent | None = None               # the note a '.' extends (None after a rest)
-    for bi, bar in enumerate(bars):
-        toks = bar.split()
-        if not toks:
-            raise PlanError(f"bar {bi + 1} of the note text is empty (use '-' for a rest bar)")
-        if len(toks) not in TOKENS_PER_BAR:
-            raise PlanError(f"bar {bi + 1} has {len(toks)} steps; a bar needs one of {', '.join(map(str, TOKENS_PER_BAR))} "
-                            "steps so they fall on the grid")
-        step = beats_per_bar / len(toks)
-        for si, tok in enumerate(toks):
-            t = bi * beats_per_bar + si * step
-            if tok == ".":
-                if cur is not None:
-                    cur.dur += step
-                continue
-            if tok == "-":
-                cur = None
-                continue
-            deg, alter, octave = parse_token(tok)
-            cur = NoteEvent(t, step, deg, alter, octave, explicit=tok[0] in "b#")
-            events.append(cur)
-    return events, len(bars)
+    bars0 = 0
+    for vi, voice in enumerate(voices):
+        pre = f"voice {vi + 1}: " if many else ""
+        if not voice.strip():
+            raise PlanError(f"voice {vi + 1} of the note text is empty (use '-' for a rest bar)")
+        bars = [b for b in voice.split("|")]
+        if bars and not bars[-1].strip():          # a trailing '|' closes the last bar
+            bars = bars[:-1]
+        cur: NoteEvent | None = None               # the note a '.' extends (None after a rest)
+        for bi, bar in enumerate(bars):
+            toks = bar.split()
+            if not toks:
+                raise PlanError(f"{pre}bar {bi + 1} of the note text is empty (use '-' for a rest bar)")
+            if len(toks) not in NOTE_STEPS:
+                raise PlanError(f"{pre}bar {bi + 1} has {len(toks)} steps; a bar needs one of {', '.join(map(str, NOTE_STEPS))} "
+                                "steps so they fall on the grid")
+            step = beats_per_bar / len(toks)
+            for si, tok in enumerate(toks):
+                t = bi * beats_per_bar + si * step
+                if tok == ".":
+                    if cur is not None:
+                        cur.dur += step
+                    continue
+                if tok == "-":
+                    cur = None
+                    continue
+                try:
+                    deg, alter, octave, explicit, vel, mute, slide = parse_note_token(tok)
+                except PlanError as e:
+                    raise PlanError(f"{pre}{e}") from None
+                cur = NoteEvent(t, step, deg, alter, octave, explicit=explicit, vel=vel, mute=mute, slide=slide, voice=vi)
+                events.append(cur)
+        if vi == 0:
+            bars0 = len(bars)
+        elif len(bars) != bars0:
+            raise PlanError(f"voice {vi + 1} has {len(bars)} bar{'' if len(bars) == 1 else 's'}; voice 1 has {bars0}")
+    return events, bars0
 
 
 def notes_from_text(text: str, scale: Scale, base_octave: int, start: float = 0.0, vel: int = 96,

@@ -1,0 +1,475 @@
+//! Note clips as a list of notes: the note text read into notes and written back, for the piano
+//! roll and the `roll` command (docs/daw_commands.md, "Note text").
+//!
+//! The note text is the agent's format (`1 . . - | 1 . 5, .`) with a few additions that old
+//! texts never use, so every old text reads as before:
+//!
+//! - a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps;
+//! - a note token can end in `v<1-127>` (velocity) and `m` (muted), start with `~` (slide into it
+//!   from the note before it), and take `n` for a natural degree of the major scale (`n3` is the
+//!   major third in any mode, as `b3` is the minor third);
+//! - `;` separates voices: lines of notes that play at the same time, each with the same bars.
+//!
+//! Inside the model a note's place and length are ticks of 1/48 beat (192 per bar), the finest
+//! grid the text can hold.
+
+use crate::py;
+use crate::theory::{self, scale_pcs};
+use regex::Regex;
+use std::sync::OnceLock;
+
+pub const TICKS_PER_BEAT: i64 = 48;
+pub const TICKS_PER_BAR: i64 = 192;
+/// Steps a bar of note text can have. Each divides 192.
+pub const NOTE_STEPS: [usize; 14] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
+/// Semitones of the major scale, for degrees written with b, # or n.
+pub const MAJOR_STEPS: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
+pub const VEL_MAX: u8 = 127;
+
+/// A note's pitch as the text writes it: a scale degree with its marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pitch {
+    pub degree: i64,
+    pub alter: i64,
+    pub octave: i64,
+    /// Written with b, # or n: measured from the major scale, so it means the same in every mode.
+    pub explicit: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// Ticks from the start of the note text.
+    pub start: i64,
+    pub len: i64,
+    pub pitch: Pitch,
+    /// 1-127. 127 is written as no mark.
+    pub vel: u8,
+    pub mute: bool,
+    pub slide: bool,
+}
+
+/// A note clip's text as notes. `bars` is the length of the text; the clip repeats it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Roll {
+    pub bars: i64,
+    pub notes: Vec<Note>,
+}
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).unwrap())
+}
+
+fn bad_token(tok: &str) -> String {
+    format!("bad note token '{tok}': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'")
+}
+
+/// One note token -> (pitch, velocity, muted, slide).
+pub fn parse_token(tok: &str) -> Result<(Pitch, u8, bool, bool), String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)$");
+    let Some(m) = r.captures(tok) else { return Err(bad_token(tok)) };
+    let degree: i64 = m[3].parse().map_err(|_| bad_token(tok))?;
+    if degree < 1 {
+        return Err(format!("bad note token '{tok}': scale degrees start at 1"));
+    }
+    let acc = &m[2];
+    let alter = acc.matches('#').count() as i64 - acc.matches('b').count() as i64;
+    let octave = m[4].chars().map(|c| if c == '\'' || c == '’' { 1 } else { -1 }).sum();
+    let vel = match m.get(5) {
+        None => VEL_MAX,
+        Some(v) => match v.as_str().parse::<u32>() {
+            Ok(x) if (1..=127).contains(&x) => x as u8,
+            _ => return Err(format!("bad note token '{tok}': velocity runs 1 to 127 (v1 to v127)")),
+        },
+    };
+    let pitch = Pitch { degree, alter, octave, explicit: !acc.is_empty() };
+    Ok((pitch, vel, !m[6].is_empty(), !m[1].is_empty()))
+}
+
+/// The note text -> notes. The errors are plan.parse_note_text's for the old forms.
+pub fn parse(text: &str) -> Result<Roll, String> {
+    if py::strip(text).is_empty() {
+        return Err("note text is empty".into());
+    }
+    let voices: Vec<&str> = text.split(';').collect();
+    let many = voices.len() > 1;
+    let mut notes = vec![];
+    let mut bars0 = 0usize;
+    for (vi, voice) in voices.iter().enumerate() {
+        let pre = if many { format!("voice {}: ", vi + 1) } else { String::new() };
+        if py::strip(voice).is_empty() {
+            return Err(format!("voice {} of the note text is empty (use '-' for a rest bar)", vi + 1));
+        }
+        let mut bars: Vec<&str> = voice.split('|').collect();
+        if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
+            bars.pop();
+        }
+        let mut cur: Option<usize> = None;
+        for (bi, bar) in bars.iter().enumerate() {
+            let toks = py::split(bar);
+            if toks.is_empty() {
+                return Err(format!("{pre}bar {} of the note text is empty (use '-' for a rest bar)", bi + 1));
+            }
+            if !NOTE_STEPS.contains(&toks.len()) {
+                return Err(format!(
+                    "{pre}bar {} has {} steps; a bar needs one of {} steps so they fall on the grid",
+                    bi + 1,
+                    toks.len(),
+                    NOTE_STEPS.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            let step = TICKS_PER_BAR / toks.len() as i64;
+            for (si, tok) in toks.iter().enumerate() {
+                let t = bi as i64 * TICKS_PER_BAR + si as i64 * step;
+                if *tok == "." {
+                    if let Some(c) = cur {
+                        let n: &mut Note = &mut notes[c];
+                        n.len += step;
+                    }
+                    continue;
+                }
+                if *tok == "-" {
+                    cur = None;
+                    continue;
+                }
+                let (pitch, vel, mute, slide) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
+                notes.push(Note { start: t, len: step, pitch, vel, mute, slide });
+                cur = Some(notes.len() - 1);
+            }
+        }
+        if vi == 0 {
+            bars0 = bars.len();
+        } else if bars.len() != bars0 {
+            return Err(format!("voice {} has {} bar{}; voice 1 has {}", vi + 1, bars.len(), if bars.len() == 1 { "" } else { "s" }, bars0));
+        }
+    }
+    Ok(Roll { bars: bars0 as i64, notes })
+}
+
+/// A key as the root pitch class and the scale's semitones.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub root: i64,
+    pub steps: Vec<i64>,
+}
+
+impl Key {
+    pub fn parse(key: &str) -> Result<Key, String> {
+        let (root, _) = scale_pcs(key)?;
+        let (_, mode) = theory::parse_key(key).map_err(|e| format!("song.key: {e}"))?;
+        Ok(Key { root, steps: theory::scale(&mode).unwrap().to_vec() })
+    }
+
+    /// plan.degree_pitch: the MIDI note of a pitch in a clip of base octave `octave`.
+    pub fn midi(&self, p: &Pitch, octave: i64) -> i64 {
+        let oct = octave + p.octave;
+        if !p.explicit {
+            let n = self.steps.len() as i64;
+            let (o, k) = ((p.degree - 1).div_euclid(n), (p.degree - 1).rem_euclid(n));
+            return 12 * (oct + 1 + o) + self.root + self.steps[k as usize];
+        }
+        let (o, k) = ((p.degree - 1).div_euclid(7), (p.degree - 1).rem_euclid(7));
+        12 * (oct + 1 + o) + self.root + MAJOR_STEPS[k as usize] + p.alter
+    }
+
+    /// The pitch to write for a MIDI note: a plain degree when it is in the scale, else b2, b3,
+    /// #4, b6, b7 or a natural (n3, n6, n7) of the major scale; octaves as ' and ,.
+    pub fn spell(&self, midi: i64, octave: i64) -> Pitch {
+        let rel = midi - 12 * (octave + 1) - self.root;
+        let (o, s) = (rel.div_euclid(12), rel.rem_euclid(12));
+        if let Some(k) = self.steps.iter().position(|x| *x == s) {
+            return Pitch { degree: k as i64 + 1, alter: 0, octave: o, explicit: false };
+        }
+        let (k, alter) = match s {
+            1 => (1, -1),
+            3 => (2, -1),
+            6 => (3, 1),
+            8 => (5, -1),
+            10 => (6, -1),
+            _ => (MAJOR_STEPS.iter().position(|x| *x == s).unwrap() as i64, 0),
+        };
+        Pitch { degree: k + 1, alter, octave: o, explicit: true }
+    }
+
+    pub fn in_scale(&self, midi: i64) -> bool {
+        self.steps.contains(&(midi - self.root).rem_euclid(12))
+    }
+}
+
+/// A MIDI number as a note name: 39 -> D#2.
+pub fn midi_name(m: i64) -> String {
+    format!("{}{}", theory::NOTE_NAMES[m.rem_euclid(12) as usize], m.div_euclid(12) - 1)
+}
+
+/// A note name (`D#2`, `Eb2`, `C-1`) -> MIDI number.
+pub fn parse_name(s: &str) -> Option<i64> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"^([A-G])([#b]?)(-?\d+)$");
+    let m = r.captures(s)?;
+    let base = match &m[1] {
+        "C" => 0,
+        "D" => 2,
+        "E" => 4,
+        "F" => 5,
+        "G" => 7,
+        "A" => 9,
+        _ => 11,
+    };
+    let acc = match &m[2] {
+        "#" => 1,
+        "b" => -1,
+        _ => 0,
+    };
+    let o: i64 = m[3].parse().ok()?;
+    let v = 12 * (o + 1) + base + acc;
+    (0..=127).contains(&v).then_some(v)
+}
+
+/// The text of one note.
+pub fn token(n: &Note) -> String {
+    let p = &n.pitch;
+    let mut s = String::new();
+    if n.slide {
+        s.push('~');
+    }
+    if p.explicit {
+        if p.alter == 0 {
+            s.push('n');
+        } else {
+            let c = if p.alter < 0 { "b" } else { "#" };
+            s.push_str(&c.repeat(p.alter.unsigned_abs() as usize));
+        }
+    }
+    s.push_str(&p.degree.to_string());
+    let m = if p.octave > 0 { "'" } else { "," };
+    s.push_str(&m.repeat(p.octave.unsigned_abs() as usize));
+    if n.vel != VEL_MAX {
+        s.push_str(&format!("v{}", n.vel));
+    }
+    if n.mute {
+        s.push('m');
+    }
+    s
+}
+
+/// Notes -> note text of `bars` bars. The notes go into as few voices as can hold them without
+/// overlaps, in the order given (sort them low to high first, so the lowest line is voice 1); a
+/// slide note goes in the voice whose last note ends nearest before it. Each bar takes the fewest
+/// steps that keep every note in place. Notes past the end are cut at it.
+pub fn write(bars: i64, notes: &[Note]) -> String {
+    let total = bars.max(1) * TICKS_PER_BAR;
+    let mut order: Vec<&Note> = notes.iter().filter(|n| n.start < total && n.len > 0).collect();
+    order.sort_by_key(|n| n.start);
+    let mut voices: Vec<(i64, Vec<Note>)> = vec![];
+    for n in order {
+        let fits = voices.iter().enumerate().filter(|(_, v)| v.0 <= n.start);
+        let pick = if n.slide { fits.max_by_key(|(_, v)| v.0).map(|(i, _)| i) } else { fits.map(|(i, _)| i).next() };
+        let mut n = *n;
+        n.len = n.len.min(total - n.start);
+        match pick {
+            Some(i) => {
+                voices[i].0 = n.start + n.len;
+                voices[i].1.push(n);
+            }
+            None => voices.push((n.start + n.len, vec![n])),
+        }
+    }
+    if voices.is_empty() {
+        voices.push((0, vec![]));
+    }
+    let mut out = vec![];
+    for (_, vn) in &voices {
+        let mut toks: Vec<Option<String>> = vec![None; total as usize];
+        let mut end = 0;
+        for n in vn {
+            if n.start > end {
+                toks[end as usize] = Some("-".into());
+            }
+            toks[n.start as usize] = Some(token(n));
+            end = n.start + n.len;
+        }
+        if end < total {
+            toks[end as usize] = Some("-".into());
+        }
+        // a bar that starts in a rest starts with '-' (a '.' there would hold nothing)
+        let mut resting = false;
+        for (j, t) in toks.iter_mut().enumerate() {
+            match t {
+                Some(x) => resting = x == "-",
+                None if resting && j as i64 % TICKS_PER_BAR == 0 => *t = Some("-".into()),
+                None => {}
+            }
+        }
+        let mut bar_texts = vec![];
+        for b in 0..bars.max(1) {
+            let chunk = &toks[(b * TICKS_PER_BAR) as usize..((b + 1) * TICKS_PER_BAR) as usize];
+            for k in NOTE_STEPS {
+                let g = TICKS_PER_BAR as usize / k;
+                if chunk.iter().enumerate().all(|(j, t)| j % g == 0 || t.is_none()) {
+                    let steps: Vec<&str> = chunk.iter().step_by(g).map(|t| t.as_deref().unwrap_or(".")).collect();
+                    bar_texts.push(steps.join(" "));
+                    break;
+                }
+            }
+        }
+        out.push(bar_texts.join(" | "));
+    }
+    out.join(" ; ")
+}
+
+/// Notes sorted by start, then low to high (`key` and `octave` give the pitches); ties keep
+/// their order. The `roll` command numbers notes in this order.
+pub fn sorted(notes: &[Note], key: &Key, octave: i64) -> Vec<Note> {
+    let mut v = notes.to_vec();
+    v.sort_by_key(|n| (n.start, key.midi(&n.pitch, octave)));
+    v
+}
+
+/// The text is the old note text: one voice, steps the old parser takes, plain tokens.
+pub fn is_plain(text: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"^([b#]*)(\d+)(['’,]*)$");
+    if text.contains(';') {
+        return false;
+    }
+    let mut bars: Vec<&str> = text.split('|').collect();
+    if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
+        bars.pop();
+    }
+    bars.iter().all(|b| {
+        let t = py::split(b);
+        theory::TOKENS_PER_BAR.contains(&t.len()) && t.iter().all(|x| *x == "." || *x == "-" || r.is_match(x))
+    })
+}
+
+/// The notes of a clip from `from` ticks for `len` ticks, as a new text that starts there. A
+/// note cut at the start begins there and does not slide.
+pub fn unroll(r: &Roll, from: i64, len: i64) -> Roll {
+    let period = r.bars * TICKS_PER_BAR;
+    let mut notes = vec![];
+    if period > 0 {
+        let mut rep = from.div_euclid(period) - 1;
+        while rep * period < from + len {
+            for n in &r.notes {
+                let a = rep * period + n.start;
+                let b = a + n.len;
+                let (s, e) = (a.max(from), b.min(from + len));
+                if e > s {
+                    let mut m = *n;
+                    m.start = s - from;
+                    m.len = e - s;
+                    if a < from {
+                        m.slide = false;
+                    }
+                    notes.push(m);
+                }
+            }
+            rep += 1;
+        }
+    }
+    Roll { bars: ((len + TICKS_PER_BAR - 1) / TICKS_PER_BAR).max(1), notes }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(k: &str) -> Key {
+        Key::parse(k).unwrap()
+    }
+
+    #[test]
+    fn old_texts_read_as_before() {
+        let r = parse("1 . . - | 1 . 5, .").unwrap();
+        assert_eq!(r.bars, 2);
+        assert_eq!(r.notes.len(), 3);
+        assert_eq!((r.notes[0].start, r.notes[0].len), (0, 144));
+        assert_eq!((r.notes[2].start, r.notes[2].len, r.notes[2].pitch.octave), (192 + 96, 96, -1));
+        assert!(r.notes.iter().all(|n| n.vel == 127 && !n.mute && !n.slide));
+        assert!(parse("1 2 3").is_ok());
+        assert!(parse("1 2 3 4 5").unwrap_err().contains("bar 1 has 5 steps"));
+        assert_eq!(parse("1 x").unwrap_err(), bad_token("x"));
+        assert!(parse("0").unwrap_err().contains("scale degrees start at 1"));
+        assert_eq!(parse(" ").unwrap_err(), "note text is empty");
+    }
+
+    #[test]
+    fn new_marks_and_voices() {
+        let r = parse("~b3'v90 . 5m - ; 1 . . . ").unwrap();
+        assert_eq!(r.notes.len(), 3);
+        let a = r.notes[0];
+        assert!(a.slide && a.vel == 90 && a.pitch == Pitch { degree: 3, alter: -1, octave: 1, explicit: true });
+        assert!(r.notes[1].mute && r.notes[1].start == 96);
+        assert_eq!((r.notes[2].start, r.notes[2].len), (0, 192));
+        assert!(parse("1v0").unwrap_err().contains("velocity runs 1 to 127"));
+        assert!(parse("1v128").unwrap_err().contains("velocity runs 1 to 127"));
+        assert!(parse("1 | 2 ; 1").unwrap_err().contains("voice 2 has 1 bar; voice 1 has 2"));
+        assert!(parse("1 ; ").unwrap_err().contains("voice 2 of the note text is empty"));
+        assert!(parse("1 ; 1 2 3 4 5").unwrap_err().starts_with("voice 2: bar 1 has 5 steps"));
+        assert_eq!(parse("n3").unwrap().notes[0].pitch, Pitch { degree: 3, alter: 0, octave: 0, explicit: true });
+        let fine = format!("1 {}", vec!["."; 31].join(" "));
+        assert_eq!(parse(&fine).unwrap().notes[0].len, 192);
+    }
+
+    #[test]
+    fn pitches_and_spelling() {
+        let k = key("D# minor");
+        let p = |t: &str| parse_token(t).unwrap().0;
+        assert_eq!(k.midi(&p("1"), 1), 27); // D#1
+        assert_eq!(k.midi(&p("5,"), 1), 22); // A#0
+        assert_eq!(k.midi(&p("b3"), 1), 30);
+        assert_eq!(k.midi(&p("n3"), 1), 31);
+        assert_eq!(k.midi(&p("8"), 1), 39);
+        for m in 10..100 {
+            for kk in ["D# minor", "C major", "F phrygian", "A minor pentatonic", "G blues"] {
+                let k = key(kk);
+                let s = k.spell(m, 2);
+                assert_eq!(k.midi(&s, 2), m, "{kk} {m} {s:?}");
+                assert_eq!(s.explicit, !k.in_scale(m));
+            }
+        }
+        assert_eq!(parse_name("D#2"), Some(39));
+        assert_eq!(parse_name("Eb2"), Some(39));
+        assert_eq!(parse_name("C-1"), Some(0));
+        assert_eq!(parse_name("d2"), None);
+        assert_eq!(midi_name(39), "D#2");
+    }
+
+    #[test]
+    fn write_round_trips() {
+        for t in ["1 . . - | 1 . 5, .", "1 2 3 4", "- - 1 .", "1v90 . ~5'm - ; 3 . . .", "-", "- | 1"] {
+            let r = parse(t).unwrap();
+            let w = write(r.bars, &r.notes);
+            let back = parse(&w).unwrap();
+            let norm = |r: &Roll| {
+                let mut v = r.notes.clone();
+                v.sort_by_key(|n| (n.start, n.pitch.degree, n.pitch.octave));
+                v
+            };
+            assert_eq!(norm(&back), norm(&r), "{t} -> {w}");
+            assert_eq!(back.bars, r.bars);
+        }
+        assert_eq!(write(2, &parse("1 . . - | 1 . 5, .").unwrap().notes), "1 . . - | 1 5,");
+        assert_eq!(write(1, &parse("1 . . . . . . .").unwrap().notes), "1");
+        assert_eq!(write(2, &[]), "- | -");
+        // overlapping notes take two voices; a note at 1/32 takes 32 steps
+        let k = key("C major");
+        let n = |start, len, m| Note { start, len, pitch: k.spell(m, 1), vel: 127, mute: false, slide: false };
+        assert_eq!(write(1, &[n(0, 192, 24), n(48, 48, 28)]), "1 ; - 3 - .");
+        assert_eq!(write(1, &[n(6, 6, 24)]).split(' ').count(), 32);
+        assert_eq!(write(1, &[n(1, 1, 24)]).split(' ').count(), 192);
+    }
+
+    #[test]
+    fn plain_and_unroll() {
+        assert!(is_plain("1 . . - | 1 . 5, ."));
+        assert!(!is_plain("1v90 . . -"));
+        assert!(!is_plain("1 ; 3"));
+        let r = parse("1 . 2 . | 3 . . .").unwrap();
+        // from beat 1 of the first bar for 2 bars: 1 is cut, then 2, 3, then the text again
+        let u = unroll(&r, 48, 384);
+        let got: Vec<(i64, i64, i64)> = u.notes.iter().map(|n| (n.start, n.len, n.pitch.degree)).collect();
+        assert_eq!(got, [(0, 48, 1), (48, 96, 2), (144, 192, 3), (336, 48, 1)]);
+        assert_eq!(u.bars, 2);
+    }
+}
