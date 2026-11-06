@@ -2504,6 +2504,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "music-instruments"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "music-engine",
+]
+
+[[package]]
 name = "music-plughost"
 version = "0.1.0"
 dependencies = [

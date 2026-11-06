@@ -1,0 +1,25 @@
+[package]
+name = "music-instruments"
+version = "0.1.0"
+edition = "2021"
+description = "Built-in instruments for the engine: sampler with slice mode, drum sampler and synth"
+publish = false
+license = "MIT"
+
+[lib]
+name = "instruments"
+
+[features]
+# Count heap use inside audio code (forwards to the engine's marker); the rt_alloc test needs it.
+rt-check = ["music-engine/rt-check"]
+
+[dependencies]
+music-engine = { path = "../engine" }
+
+[dev-dependencies]
+# WAV reading and writing in tests and the render example (Apache-2.0)
+hound = "3.5"
+
+[[test]]
+name = "rt_alloc"
+required-features = ["rt-check"]
