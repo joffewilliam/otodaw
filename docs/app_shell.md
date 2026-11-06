@@ -259,12 +259,54 @@ The chat panel is a thread with the agent. Its title is the agent's name.
 
 - You write and press Enter. The agent answers in the thread, and ends each turn with a short list
   of what it did.
-- Under each answer, a line such as `14 commands` links to those commands in **Changes**.
+- Each tool call shows as one short grey line. A call to the editor's `run` tool shows as
+  `14 commands`; the commands themselves are in **Changes**. Lines don't link to **Changes** yet.
 - While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
-- A message sent during a turn reaches the agent at its next batch, as notes do in the spec.
+- A message sent during a turn reaches the agent at its next batch, as notes do in the spec. A
+  message the agent hasn't read when the turn ends is sent as the next turn, also after **Stop**.
 - The agent's questions and approval requests show in the thread with their buttons.
 - Limit and account errors show in the vendor's own words.
-- **New chat** starts a new thread. Threads are saved with the project.
+- **New chat** starts a new thread. A small menu in the chat header picks Claude or Codex; changing
+  it starts a new thread.
+- Threads are saved per song in `%APPDATA%\music-editor\chats\<song>\<thread>.json`, not in the
+  project. Opening a song shows its latest thread and continues the agent's session when the agent
+  can load it.
+
+### How the chat is built
+
+The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through the official
+`agent-client-protocol` Rust crate. The adapter runs the user's own CLI.
+
+| | Claude | Codex |
+|---|---|---|
+| Adapter | `@agentclientprotocol/claude-agent-acp` | `@agentclientprotocol/codex-acp` |
+| CLI it runs | The user's `claude`, through `CLAUDE_CODE_EXECUTABLE` | The user's `codex`, through `CODEX_PATH` |
+| Sign-in | The adapter's terminal method (`claude auth login --claudeai`) in the in-app terminal | `codex login` in the in-app terminal |
+| Signed-in check | `claude auth status` | `codex login status` |
+| Editor tools | Passed as an HTTP MCP server in each session, with its tools allowed | Set in Codex's config (`CODEX_CONFIG`), tools approved, 900 s per call |
+| Permission mode | `default`, set after each new or loaded session | Codex's own setting |
+
+- **Finding an adapter**: the app looks, in order, at `MUSIC_EDITOR_CLAUDE_ACP` or
+  `MUSIC_EDITOR_CODEX_ACP`, then at `<tools>\agents\claude` or `<tools>\agents\codex`
+  (`node_modules\<package>\dist\index.js`, run by Node.js), then at `claude-agent-acp` or
+  `codex-acp` on `PATH`. `<tools>` is the tools folder in settings.
+- **Installing an adapter**: `npm install --ignore-scripts --omit=optional <package>` into that
+  folder. `--omit=optional` skips the CLI copies the packages bundle, so the adapter always runs
+  the user's own CLI. The adapters need Node.js 22 or later. Step 6 puts this behind **Install** and
+  **Update**.
+- **Missing pieces** show one line: `Claude is not installed.`, `Node.js is not installed.` or
+  `The Claude adapter is not installed.`
+- **Processes**: adapters and the sign-in terminal run hidden, each in a Windows job object, so
+  closing the app ends them and everything they started.
+- **Sign-in**: **Sign in** opens a terminal in the chat panel and runs the agent's own login there.
+  The vendor's login opens the browser. The app passes keys between the terminal and the login
+  program and nothing else: it never reads, stores or forwards codes or tokens, and never sends
+  `auth/login` for terminal methods. When the login program ends, the app checks sign-in again
+  and closes the terminal.
+- **The first prompt** of a thread names the open song and its file. Sessions run in the code folder
+  from settings (the music repo).
+- **The change log** shows MCP calls as `Claude` or `Codex`; each session sends
+  `X-Agent-Name` with the MCP token.
 
 ### Chat and the notes column (open)
 
