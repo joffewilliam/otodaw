@@ -6,6 +6,9 @@ use crate::mixer::BarGrid;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// Timing of a song whose bpm is not set yet (song.py DEFAULT_BPM).
+pub const DEFAULT_BPM: f64 = 120.0;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Section {
     pub name: String,
@@ -17,6 +20,8 @@ pub struct Info {
     pub name: String,
     #[serde(default)]
     pub genre: String,
+    /// 0 while a new project has no tempo yet (song.py: timing uses DEFAULT_BPM then).
+    #[serde(default)]
     pub bpm: f64,
     #[serde(default)]
     pub key: String,
@@ -87,10 +92,19 @@ pub struct Song {
 impl Song {
     pub fn parse(text: &str) -> Result<Song, String> {
         let s: Song = toml::from_str(text).map_err(|e| e.to_string())?;
-        if !(s.song.bpm > 0.0) || s.song.bars == 0 {
-            return Err("the song needs bpm and bars".into());
+        if !(s.song.bpm >= 0.0) || s.song.bars == 0 {
+            return Err("the song needs bars".into());
         }
         Ok(s)
+    }
+
+    /// The bpm, or DEFAULT_BPM while it is not set (the same rule as song.py).
+    pub fn tempo(&self) -> f64 {
+        if self.song.bpm > 0.0 {
+            self.song.bpm
+        } else {
+            DEFAULT_BPM
+        }
     }
 
     pub fn load(path: &Path) -> Result<Song, String> {
@@ -99,7 +113,7 @@ impl Song {
     }
 
     pub fn grid(&self, sr: u32) -> BarGrid {
-        BarGrid::new(self.song.bpm, self.song.bars, sr)
+        BarGrid::new(self.tempo(), self.song.bars, sr)
     }
 
     pub fn track(&self, name: &str) -> Option<&Track> {
@@ -126,5 +140,13 @@ mod tests {
         assert_eq!(s.clips.len(), 932);
         assert_eq!(s.track("bdesign").unwrap().kind, "group");
         assert!(s.automated("music") && !s.automated("zap"));
+    }
+
+    #[test]
+    fn reads_a_new_project_with_no_tempo_or_key() {
+        let s = Song::parse("[song]\nname = \"untitled_1\"\nbars = 64\n").unwrap();
+        assert_eq!((s.song.bpm, s.song.key.as_str(), s.song.genre.as_str()), (0.0, "", ""));
+        assert_eq!(s.tempo(), DEFAULT_BPM);
+        assert!(Song::parse("[song]\nname = \"x\"\nbars = 0\n").is_err());
     }
 }

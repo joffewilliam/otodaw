@@ -3,6 +3,7 @@
 //! all of it runs in tests; the Tauri app (`editor/src-tauri`) adds the window and the device.
 
 pub mod changelog;
+pub mod daw;
 pub mod engine;
 pub mod limiter;
 pub mod live;
@@ -10,6 +11,7 @@ pub mod loudness;
 pub mod master;
 pub mod mcp;
 pub mod mixer;
+pub mod project;
 pub mod resample;
 pub mod settings;
 pub mod song;
