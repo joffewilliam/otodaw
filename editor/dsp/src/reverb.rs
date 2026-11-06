@@ -6,7 +6,7 @@
 //! The design is the published Freeverb one (public domain): the delay lengths below are for 44.1 kHz
 //! and scale with the sample rate, `feedback = 0.7 + 0.28 * size`, `damper = 0.4 * damping`, the
 //! allpass feedback is 0.5 and the input gain is 0.015. Measured against Pedalboard's reverb, this
-//! code matches its impulse response to -100 dB at 48 kHz.
+//! code matches its impulse response to -128 dB or better at 48 kHz (`tools/compare_reverb.py`).
 //!
 //! Around the reverb the Python effect does three more things, and so does this one:
 //!
@@ -17,10 +17,10 @@
 //!   `tools/gen_reverb_gain.py`) and the code interpolates it in `size` and `width`;
 //! - the output is a cross-fade, `out = (1 - wet) * in + wet * reverb`.
 //!
-//! The decay time is Freeverb's: about 1 s at `size` 0.05, 2 s at 0.5 and 4 s at 0.85 at the lowest
-//! frequencies (60 dB), and shorter for the highs as `damping` rises.
+//! The decay time is Freeverb's, and `damping` shortens it for the highs. With `damping` 0.2, the
+//! decay (60 dB from the Schroeder integral) is 0.6 s at `size` 0.05, 1.1 s at 0.5 and 2.9 s at 0.85.
 
-use crate::common::{flush, Bank, Core, Fx, PDef, Ring};
+use crate::common::{Bank, Core, Fx, PDef, Ring};
 use crate::reverb_gain::{GAIN_DB, SIZES, SIZE_MIN, SIZE_STEP, WIDTHS, WIDTH_STEP};
 use engine::device::{ProcessCtx, Tail};
 
@@ -55,6 +55,17 @@ const DAMP_SCALE: f32 = 0.4;
 /// Freeverb's own wet gain at a wet level of 1.
 const WET_SCALE: f32 = 3.0;
 
+/// Round to a multiple of 2^-27 (about 7.5e-9): add 0.1 and take it away in 32-bit arithmetic. Pedalboard's
+/// reverb does this to every feedback state to keep denormals out, and the rounding leaves a constant
+/// residue of about 1e-7 after the tail has died away (a feedback of 0.7 or more cannot round it down to
+/// zero). The Python renders contain that residue, so this does too: without it, a silent tail is digital
+/// silence here and -130 dBFS noise there, and `measure` counts a near-silent frame like a loud one when it
+/// averages the band shares.
+#[inline(always)]
+fn undenormalise(x: f32) -> f32 {
+    (x + 0.1) - 0.1
+}
+
 /// A feedback comb filter with a one-pole low-pass in the loop.
 struct Comb {
     buf: Vec<f32>,
@@ -69,8 +80,8 @@ impl Comb {
     #[inline(always)]
     fn run(&mut self, x: f32, feedback: f32, damp: f32) -> f32 {
         let out = self.buf[self.pos];
-        self.store = flush(out * (1.0 - damp) + self.store * damp);
-        self.buf[self.pos] = flush(x + self.store * feedback);
+        self.store = undenormalise(out * (1.0 - damp) + self.store * damp);
+        self.buf[self.pos] = undenormalise(x + self.store * feedback);
         self.pos += 1;
         if self.pos == self.buf.len() {
             self.pos = 0;
@@ -96,7 +107,7 @@ impl Allpass {
     #[inline(always)]
     fn run(&mut self, x: f32) -> f32 {
         let held = self.buf[self.pos];
-        self.buf[self.pos] = flush(x + held * ALLPASS_FEEDBACK);
+        self.buf[self.pos] = undenormalise(x + held * ALLPASS_FEEDBACK);
         self.pos += 1;
         if self.pos == self.buf.len() {
             self.pos = 0;

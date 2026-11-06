@@ -104,7 +104,7 @@ REASONS = {
     "chorus": "Different LFO shape, start phase and interpolation; the chorus is a time-varying delay, so the waveforms never line up. On a single bass note the level depends on where the LFO is during the note (comb filtering), so it differs by a few dB.",
     "width": "Ours splits at the mono-low crossover and sends both mid and side through the crossover, so the image keeps its balance and the whole signal gets a common allpass phase shift; the Python version uses zero-phase filters (sosfiltfilt).",
     "delay": "Same grid; JUCE's Delay uses a fixed delay with feedback, ours cross-fades on time changes and uses cubic interpolation. The Python delay filters the wet signal once after the delay (6 dB/oct low-cut and high-cut); ours filters inside the feedback loop (12 dB/oct, same defaults 200 Hz and 8 kHz), so each repeat is filtered once more and later repeats are darker and thinner.",
-    "reverb": "Freeverb (JUCE) against a feedback delay network. The Python reverb is scaled to carry the energy of its input; ours is calibrated the same way. The tails are different reverbs, so waveform and spectrum differ.",
+    "reverb": "Freeverb in both, with the same input filters, pre-delay and wet gain (see compare_reverb.py for impulse and noise burst numbers).",
     "gate": "Ours is sample-by-sample; the Python gate decides per 32-sample block of peaks.",
     "crush": "Bit depth: the same steps (2^-bits). Rate: sample and hold in both; ours holds from the first sample of each period, the Python one indexes by floor(n / step) * step, so they are identical for integer steps.",
     "gain": "No difference expected.",

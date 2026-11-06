@@ -1,7 +1,8 @@
 //! The reverb against the Python reverb (`tools/music/daw/fx.py`, Pedalboard's Freeverb with the wet gain
 //! fx.py applies). The numbers below were printed by `tools/reverb_golden.py` from the Python effect; see the
-//! script for how each is measured. The rest of the reverb tests (pre-delay, width, stability, tail,
-//! damping) are in `time_fx.rs`.
+//! script for how each is measured. The last window of the third impulse (-90 dB) is the constant residue
+//! that Pedalboard's reverb leaves after the tail (see `undenormalise` in `src/reverb.rs`). The other reverb
+//! tests (pre-delay, width, stability, tail, damping) are in `time_fx.rs`.
 
 use dsp::testutil::*;
 use engine::device::Device;
@@ -48,10 +49,6 @@ fn impulse_response_matches_the_python_reverb() {
         for (k, (a, b)) in [(0.0, 0.25), (0.25, 0.5), (0.5, 1.0), (1.0, 3.0)].into_iter().enumerate() {
             let (gl, gr) = (window_db(&y[0], a, b), window_db(&y[1], a, b));
             println!("{spec}: window {k}: left {gl:.2} ({}), right {gr:.2} ({})", left[k], right[k]);
-            if left[k] < -80.0 {
-                // the tail is at the 32-bit rounding floor of the Python run
-                continue;
-            }
             assert!((gl - left[k]).abs() < 0.1, "{spec}: left window {k}: {gl} against {}", left[k]);
             assert!((gr - right[k]).abs() < 0.1, "{spec}: right window {k}: {gr} against {}", right[k]);
         }
