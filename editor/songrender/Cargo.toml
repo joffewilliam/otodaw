@@ -20,3 +20,14 @@ toml = "0.8"
 hound = "3.5"
 # cache keys (MIT OR Apache-2.0)
 sha2 = "0.10"
+# spectra for the chroma key (MIT OR Apache-2.0)
+rustfft = "6"
+# zip checksums of the .npz edit cache (MIT OR Apache-2.0)
+crc32fast = "1"
+# the Surge XT patch XML (MIT OR Apache-2.0)
+regex = "1"
+
+# Surge XT for `resample synth`, through the plug-in host (Windows)
+[target.'cfg(windows)'.dependencies]
+music-plugdev = { path = "../plugdev" }
+music-plughost = { path = "../plughost" }
