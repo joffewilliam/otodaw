@@ -27,6 +27,7 @@ right (layout B on the mockup page, picked 2026-11-05).
 | How do you talk to the agent? | Notes, in a section above the options panel. A note fades away after the agent reads it. A history tab keeps old notes (part 5). |
 | Where do the notes and options go? | A full-height column on the right, notes on top (layout B on the mockup page). |
 | Version history | Git commits of the song file, pushed to GitHub. The editor's undo works on top of that (part 7). |
+| Where do song commits go? | The code repository, beside the code (`tools/music/songs`). Each commit holds only one song's files (part 7). |
 | Effects | Pedalboard for now. It gets replaced before the product makes money (part 10). |
 | Scope | General from the start. Buyers bring their own sounds and plugins (part 12). |
 
@@ -232,8 +233,10 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 
 ## 7. Version history and undo
 
-- The song folder is a git repository. The editor commits the song file, the notes file and the
-  options file:
+- Songs stay in the code repository (`tools/music/songs`). The editor commits only the song's
+  own files (the song file, the notes file and the options file), so each commit holds one song's
+  change. For buyers, the editor commits to whichever git repository holds the song folder. It
+  commits:
   - when the agent ends a turn with `done "<summary>"`; the summary is the commit message,
   - when you pick an option,
   - after 2 minutes with no commands, if anything changed (a hand edit, or an agent that didn't
@@ -413,9 +416,7 @@ engine, which the editor doesn't need: the Python worker renders.
 
 ## 15. Open questions
 
-1. Where do song commits go? Today the songs sit in the code repository (`tools/music/songs`),
-   so the editor's commits would mix with code commits. Recommendation: a separate songs
-   repository (for buyers, the editor makes one per song folder).
+None.
 
 ## Mockup page
 
