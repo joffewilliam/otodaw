@@ -28,8 +28,8 @@
 .rk-color { width: 4px; height: 22px; border-radius: 2px; flex: none; }
 .rk-name { width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .rk-m, .rk-s { width: 24px; padding: 0; text-align: center; }
-.rk-m.on { background: #d4863a; border-color: #e0983f; color: #1b1d22; }
-.rk-s.on { background: #d4b13f; border-color: #e3c24c; color: #1b1d22; }
+.rack .rk-m.on { background: #d4863a; border-color: #e0983f; color: #1b1d22; }
+.rack .rk-s.on { background: #d4b13f; border-color: #e3c24c; color: #1b1d22; }
 .rk-route { width: 78px; padding: 0 2px; }
 .rk-more { width: 24px; padding: 0; }
 .rk-gridwrap { padding: 0; flex: none; }
@@ -49,5 +49,5 @@
 .rk-err { color: #e8788a; font-size: 11px; padding-top: 2px; }
 
 /* the temporary host: a drawer over the bottom of the window until the panel system hosts it */
-#rack-drawer { position: fixed; left: 0; right: 0; bottom: 0; height: 46vh; z-index: 500; display: none; border-top: 2px solid #3a3f48; background: #1f2126; }
+#rack-drawer { position: fixed; left: 0; right: 0; bottom: 0; height: 58vh; z-index: 500; display: none; border-top: 2px solid #3a3f48; background: #1f2126; }
 #rack-drawer.open { display: block; }
