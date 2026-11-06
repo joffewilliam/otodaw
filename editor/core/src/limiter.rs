@@ -11,8 +11,6 @@ use std::collections::VecDeque;
 
 pub const TAPS: usize = 48; // taps of each interpolation phase: x[c-23] .. x[c+24]
 const OVERSAMPLE: usize = 8; // the detector looks at 8 points a sample: 4x can under-read by 0.7 dB
-const PHASES: usize = OVERSAMPLE - 1; // points at c + 1/8 .. 7/8
-const BACK: usize = 23;
 
 fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
@@ -61,9 +59,18 @@ pub struct Limiter {
     thr: f32,
     rel: f32,
     l: usize,
-    h: [[f32; TAPS]; PHASES],
-    hist: [[f32; TAPS]; 2], // last TAPS input samples per channel, ring
+    taps: usize,
+    back: usize,
+    /// Interpolation phases, one after the other (`taps` each).
+    h: Vec<f32>,
+    /// Largest sum of |taps| over the phases: no point between samples can pass
+    /// hsum * the largest |x| in the window, so below thr / hsum the interpolation is skipped.
+    hsum: f32,
+    /// Input history per channel, written twice (at i and i + taps) so the window is one slice.
+    hist: [Vec<f32>; 2],
     hi: usize,
+    /// Running maximum of |x| (both channels) over the last `taps` frames.
+    win_max: VecDeque<(u64, f32)>,
     prev_between: f32,
     v: f32,
     n: u64,
@@ -77,51 +84,55 @@ pub struct Limiter {
 }
 
 impl Limiter {
-    /// ceiling_dbtp: the true peak never to pass. The limiter aims 0.25 dB under it.
+    /// The player's limiter: 8x detector, 48 taps a phase. ceiling_dbtp: the true peak never to
+    /// pass; the limiter aims 0.25 dB under it.
     pub fn new(sr: u32, ceiling_dbtp: f32) -> Limiter {
-        let l = (sr as f64 * 0.0015).round().max(TAPS as f64) as usize; // 1.5 ms look-ahead
-        let taps = interp_taps(OVERSAMPLE, TAPS);
-        let mut h = [[0f32; TAPS]; PHASES];
-        for (k, ph) in taps.iter().enumerate() {
-            for (j, v) in ph.iter().enumerate() {
-                h[k][j] = *v as f32;
-            }
-        }
+        Limiter::with_detector(sr, ceiling_dbtp, OVERSAMPLE, TAPS)
+    }
+
+    /// A limiter with another peak detector (a cheaper one estimates the master gain over a
+    /// whole song).
+    pub fn with_detector(sr: u32, ceiling_dbtp: f32, oversample: usize, taps: usize) -> Limiter {
+        let back = taps / 2 - 1;
+        let l = (sr as f64 * 0.0015).round().max(taps as f64) as usize; // 1.5 ms look-ahead
+        let phases = interp_taps(oversample, taps);
+        let hsum = phases.iter().map(|p| p.iter().map(|v| v.abs()).sum::<f64>()).fold(1.0f64, f64::max) as f32;
+        let h: Vec<f32> = phases.iter().flatten().map(|&v| v as f32).collect();
         let w = 2 * l + 1;
+        let lat = (taps - 1 - back) + 2 * l;
         let mut lim = Limiter {
             thr: db2a(ceiling_dbtp - 0.25),
             rel: (1.0 - (-1.0 / (sr as f64 * 0.060)).exp()) as f32,
             l,
+            taps,
+            back,
             h,
-            hist: [[0.0; TAPS]; 2],
+            hsum: hsum * 1.0001,
+            hist: [vec![0.0; 2 * taps], vec![0.0; 2 * taps]],
             hi: 0,
+            win_max: VecDeque::with_capacity(taps + 2),
             prev_between: 0.0,
             v: 1.0,
             n: 0,
             mins: VecDeque::with_capacity(w + 2),
             avg: VecDeque::with_capacity(w + 2),
-            sum: 0.0,
+            sum: w as f64,
             since_resum: 0,
-            delay: VecDeque::with_capacity(Self::latency_of(l) + 2),
+            delay: VecDeque::with_capacity(lat + 2),
             min_gain: 1.0,
         };
         for _ in 0..w {
             lim.avg.push_back(1.0);
         }
-        lim.sum = w as f64;
-        for _ in 0..Self::latency_of(l) {
+        for _ in 0..lat {
             lim.delay.push_back((0.0, 0.0));
         }
         lim
     }
 
-    fn latency_of(l: usize) -> usize {
-        (TAPS - 1 - BACK) + 2 * l
-    }
-
     /// Frames from input to output.
     pub fn latency(&self) -> usize {
-        Self::latency_of(self.l)
+        (self.taps - 1 - self.back) + 2 * self.l
     }
 
     pub fn take_min_gain(&mut self) -> f32 {
@@ -131,24 +142,45 @@ impl Limiter {
     /// Push one frame; returns the limited frame `latency()` frames back.
     #[inline]
     pub fn process(&mut self, l_in: f32, r_in: f32) -> (f32, f32) {
-        // input history
+        let t = self.taps;
+        let i = self.n;
+        self.n += 1;
+        // input history: after this, hist[ch][hi..hi + t] is the window, oldest first
         self.hist[0][self.hi] = l_in;
+        self.hist[0][self.hi + t] = l_in;
         self.hist[1][self.hi] = r_in;
-        self.hi = (self.hi + 1) % TAPS;
-        // the frame c = newest - 6 is the centre: taps x[c-5..c+6] are the whole history, oldest first
-        let mut between = 0f32;
-        for ch in 0..2 {
-            let hs = &self.hist[ch];
-            for ph in &self.h {
-                let mut acc = 0f32;
-                for j in 0..TAPS {
-                    acc += ph[j] * hs[(self.hi + j) % TAPS];
-                }
-                between = between.max(acc.abs());
+        self.hist[1][self.hi + t] = r_in;
+        self.hi = (self.hi + 1) % t;
+        let a = l_in.abs().max(r_in.abs());
+        while let Some(&(_, b)) = self.win_max.back() {
+            if b <= a {
+                self.win_max.pop_back();
+            } else {
+                break;
             }
         }
-        let c_idx = (self.hi + BACK) % TAPS;
-        let xc = self.hist[0][c_idx].abs().max(self.hist[1][c_idx].abs());
+        self.win_max.push_back((i, a));
+        while let Some(&(j, _)) = self.win_max.front() {
+            if j + t as u64 <= i {
+                self.win_max.pop_front();
+            } else {
+                break;
+            }
+        }
+        let wmax = self.win_max.front().map(|x| x.1).unwrap_or(0.0);
+        // the centre frame c = newest - (t - 1 - back); points between c and c + 1
+        let mut between = 0f32;
+        if wmax * self.hsum > self.thr {
+            for ch in 0..2 {
+                let win = &self.hist[ch][self.hi..self.hi + t];
+                for ph in self.h.chunks_exact(t) {
+                    let acc: f32 = ph.iter().zip(win).map(|(h, x)| h * x).sum();
+                    between = between.max(acc.abs());
+                }
+            }
+        }
+        let c = self.hi + self.back;
+        let xc = self.hist[0][c].abs().max(self.hist[1][c].abs());
         let peak = xc.max(between).max(self.prev_between);
         self.prev_between = between;
         let req = if peak > self.thr { self.thr / peak } else { 1.0 };
@@ -156,8 +188,6 @@ impl Limiter {
         self.v = env;
         // sliding minimum over 2l+1 frames
         let w = (2 * self.l + 1) as u64;
-        let i = self.n;
-        self.n += 1;
         while let Some(&(_, b)) = self.mins.back() {
             if b >= env {
                 self.mins.pop_back();
@@ -193,13 +223,17 @@ impl Limiter {
 
     /// Limit a whole interleaved stereo buffer, output aligned with the input (offline use).
     pub fn run_offline(sr: u32, ceiling_dbtp: f32, lr: &[f32], gain: f32) -> Vec<f32> {
-        let mut lim = Limiter::new(sr, ceiling_dbtp);
-        let lat = lim.latency();
+        Limiter::new(sr, ceiling_dbtp).run_all(lr, gain)
+    }
+
+    /// Run this limiter over a whole buffer (times `gain`), output aligned with the input.
+    pub fn run_all(mut self, lr: &[f32], gain: f32) -> Vec<f32> {
+        let lat = self.latency();
         let n = lr.len() / 2;
         let mut out = Vec::with_capacity(lr.len());
         for i in 0..n + lat {
             let (a, b) = if i < n { (lr[2 * i] * gain, lr[2 * i + 1] * gain) } else { (0.0, 0.0) };
-            let (x, y) = lim.process(a, b);
+            let (x, y) = self.process(a, b);
             if i >= lat {
                 out.push(x);
                 out.push(y);

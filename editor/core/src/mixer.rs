@@ -109,6 +109,8 @@ pub enum Msg {
     /// Loop frames a..b (b exclusive).
     Loop(u64, u64),
     Grid(BarGrid),
+    /// Forget every set (another song opens). Send Stop first and let it fade.
+    Reset,
 }
 
 /// Things the mixer is done with, freed on the control thread instead of the audio callback.
@@ -144,6 +146,8 @@ pub struct Shared {
     pub switches: AtomicU64,
     pub last_switch_at: AtomicU64,
     pub last_switch_played: AtomicU64,
+    /// Playhead when the last waiting set arrived (its switch is the next bar line 100 ms on).
+    pub scheduled_from: AtomicU64,
     /// Lowest limiter gain in the last block, as f32 bits.
     pub limiter_gain: AtomicU32,
 }
@@ -405,6 +409,7 @@ impl Mixer {
                     }
                     Some(c) => {
                         let (wraps, frame) = self.next_switch(c.pos);
+                        self.shared.scheduled_from.store(c.pos, Ordering::Relaxed);
                         self.pending = Some(Pending { slot, wraps, frame });
                     }
                 }
@@ -476,6 +481,17 @@ impl Mixer {
                 }
                 self.reschedule();
             }
+            Msg::Reset => {
+                self.cur = None;
+                self.fading = [None; FADING];
+                self.pending = None;
+                self.playing = false;
+                self.transport = Ramp::fixed(0.0);
+                self.wraps = 0;
+                self.loop_a = 0;
+                self.loop_b = self.grid.end();
+                self.free_unused_slots();
+            }
         }
         self.publish();
     }
@@ -489,6 +505,8 @@ impl Mixer {
                 s.set_id.store(sl.set.id, Ordering::Relaxed);
                 s.set_version.store(sl.set.version, Ordering::Relaxed);
             }
+        } else {
+            s.set_id.store(0, Ordering::Relaxed);
         }
         match self.pending {
             Some(p) => {
