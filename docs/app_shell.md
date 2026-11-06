@@ -458,6 +458,68 @@ Code: `editor/src/layout_model.ts` (the layout logic, tested by `npm test` in `e
 `editor/src/layout.ts` (the panels on screen, `resetLayout()`), and
 `editor/src-tauri/src/layout.rs` (`layout_load`, `layout_save`).
 
+### Browser
+
+Samples, plugins and projects in one panel (roadmap wave 2).
+
+- **Tree.** *Packs* (each pack with its folders, named as on disk), *Samples by type* (All, Loops,
+  One-shots, each sample type, the catalogue instruments), *Tags*, *Plugins* (Instruments, Effects,
+  from the plugin scanner's cache) and *Projects* (Recent, All). Every count is what its list shows.
+- **Search.** The box takes the `find` syntax (`kick key=F bpm=130-150 length<2 loop pack=edmprod`,
+  `docs/daw_commands.md`) and plain words, inside the node picked in the tree. A search that can't
+  be read shows its error in the footer. For plugins and projects every word must be in the name,
+  the maker or the folder. The list shows 1,000 lines at most; the footer says "1,000 of 8,538".
+  Unlike the agent's `find`, the panel also lists libraries marked `ai_ok = false`.
+- **Preview.** A click plays the sample through the app's sound output at -6 dB; a click on the
+  playing sample, Esc, or starting a drag stops it. Up and Down move through the list and play each
+  line. With **Follow song** on, a loop plays at the song's BPM and in the song's key, and a
+  one-shot is tuned to the key; the footer says what changed ("140 to 120 BPM, +2 st"). A file
+  that needs a stretch or a tune starts from its first 3 s and goes on in the whole file (the
+  parts are the same sound, so there is no seam). Decoded and fitted audio is kept (128 MB).
+  WAV, MP3, AIFF, FLAC and Ogg play.
+- **Drag.** A sample or plugin line is dragged with the pointer (HTML5 drag and drop can't be used:
+  the window's file drop handler takes it). The target is the element under the pointer. It gets
+  three DOM events (`bubbles`), each with `detail = { payload, x, y }` (client pixels):
+  - `browser-dragover`: call `preventDefault()` to accept the drop (the pointer is then blue).
+  - `browser-dragleave`: the pointer left, or the drag ended elsewhere.
+  - `browser-drop`: released over an accepting target.
+
+  ```ts
+  type SamplePayload = {
+    type: "sample";
+    id: string;            // library id, what `sample <name> <id>` takes
+    name: string;
+    path: string;          // the sound file
+    sampleType: string;    // kick, snare, drum_loop, ...
+    kind: "loop" | "one_shot";
+    bpm: number | null;
+    key: string | null;    // "Bm", "F#m", "C"
+    length: number | null; // seconds
+  };
+  type PluginPayload = {
+    type: "plugin";
+    id: string;            // the scanner's id
+    name: string; vendor: string;
+    kind: "instrument" | "effect";
+    format: string;        // vst3, clap
+  };
+  ```
+
+  Targets (to be wired once those panels are on main): the timeline `dropOnTimeline(sampleRef, x,
+  y)` and the channel rack `addRowFromSample(sampleRef)` take a `SamplePayload`; a mixer insert
+  slot takes a `PluginPayload` with `kind: "effect"`. The catalogue instruments have no sound file
+  and can't be dragged.
+- **Where.** The `browser` panel (right column, above Sound options; **View > Browser**, Alt+F8).
+  Until that panel is in the layout, `initBrowser()` shows a dock over the right edge on Alt+F8.
+
+Code: `editor/src/browser/model.ts` (the panel's rules, tested by `npm test`), `panel.ts`,
+`browser.css`, `index.ts`; `editor/core/src/browser/` (`library.rs` the index and `find`, `tree.rs`,
+`preview.rs` decode, fit and the voice; `mod.rs` the search); `editor/src-tauri/src/browser.rs`
+(the commands `browser_load`, `browser_search`, `browser_preview`, `browser_stop`,
+`browser_preview_state`, `browser_plugins` and the events `browser-preview`, `browser-plugins`).
+`find` is checked against `tools/music/daw/library.py` by
+`tools/music/daw/parity/browser_find.py` and `editor/core/tests/browser_parity.rs`.
+
 ## 7. Onboarding
 
 First launch opens a wizard over the start screen. Each step is also in **Settings**. The wizard

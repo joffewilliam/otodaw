@@ -44,7 +44,7 @@ function cells(mode: Mode, it: Item): string[] {
   }
   if (mode === "plugins") {
     const p = it as Plugin;
-    return [p.name, p.vendor, p.kind === "instrument" ? "Instrument" : "Effect", p.format];
+    return [p.name, p.vendor, p.kind === "instrument" ? "Instrument" : "Effect", p.format.toUpperCase()];
   }
   const p = it as Project;
   return [p.name, p.key, p.bpm ? String(Math.round(p.bpm * 10) / 10) : "", p.bars ? String(p.bars) : ""];

@@ -1232,27 +1232,6 @@ mod tests {
         assert!(s2.prep_ms < 5.0, "{} ms", s2.prep_ms);
     }
 
-    /// Does the stretch of the start of a file equal the start of the stretch of the whole file?
-    #[test]
-    #[ignore]
-    fn prefix_experiment() {
-        let sr = 48000usize;
-        let n = sr * 9;
-        let f = |i: usize| ((i as f64 * 0.013).sin() * 0.3 + (i as f64 * 0.0031).sin() * 0.2 + ((i * 7919) % 1000) as f64 / 20000.0) as f32;
-        let l: Vec<f32> = (0..n).map(f).collect();
-        let r: Vec<f32> = (0..n).map(|i| f(i + 5)).collect();
-        for (ratio, st) in [(1.17, -3.0), (0.85, 2.0), (1.0, 5.0)] {
-            let full = stretch(&AudioData::stereo(l.clone(), r.clone()), ratio, st, 48000.0).unwrap();
-            let h = sr * 3;
-            let part = stretch(&AudioData::stereo(l[..h].to_vec(), r[..h].to_vec()), ratio, st, 48000.0).unwrap();
-            let m = ((h as f64) * ratio) as usize;
-            for cut in [m - 20000, m - 8000, m - 2000] {
-                let d = (0..cut).map(|i| (full.left()[i] - part.left()[i]).abs()).fold(0f32, f32::max);
-                eprintln!("ratio {ratio} st {st}: first {cut} of {m} frames differ by at most {d:.6}");
-            }
-        }
-    }
-
     /// Time from play to first sound for the library's real files, with the song at 128 BPM in
     /// F minor. Prints the times (run: cargo test -p music-editor-core preview_times -- --ignored
     /// --nocapture); the numbers depend on the machine, so nothing is asserted.
