@@ -31,6 +31,25 @@ pub fn is_project(song: &Path) -> bool {
     n.ends_with(SONG_EXT) && song.parent().and_then(|p| p.file_name()).map(|f| f.to_string_lossy() == name_of(song)).unwrap_or(false)
 }
 
+/// The project's folder name in the cache folder: `<name>-<8 hex digits>`, the digits a hash of the
+/// project folder's full path. So two projects of the same name in different folders, and the
+/// cache's own folders (`peaks`), never share a folder. tools/music/daw/layout.py makes the same
+/// name: the path is made absolute, `\\?\` is dropped, `/` becomes `\`, trailing `\` go, ASCII
+/// letters are lowercased, and the UTF-8 bytes are hashed with 32-bit FNV-1a.
+pub fn cache_name(name: &str, folder: &Path) -> String {
+    let abs = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let full = abs.to_string_lossy();
+    let s: &str = &full;
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s).replace('/', "\\");
+    let s = s.trim_end_matches('\\').to_ascii_lowercase();
+    let mut h: u32 = 0x811c_9dc5;
+    for b in s.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{name}-{h:08x}")
+}
+
 /// Where a song's files go.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
@@ -62,7 +81,7 @@ impl Layout {
                 history: folder.join(".history"),
                 logs: folder.clone(),
                 renders: folder.join("renders"),
-                outputs: cache.join(&name),
+                outputs: cache.join(cache_name(&name, &folder)),
                 samples: Some(folder.join("samples")),
                 project: true,
                 folder,
@@ -360,7 +379,9 @@ pub fn rename(settings: &Settings, song: &Path, new_name: &str) -> Result<PathBu
     rename_song_name(settings, &new_song, new_name)?;
     let old_cache = lay.outputs.clone();
     if old_cache.exists() {
-        let _ = std::fs::rename(&old_cache, crate::settings::cache_folder().join(new_name));
+        let new_cache = Layout::of(&new_song, settings).outputs;
+        let _ = std::fs::remove_dir_all(&new_cache);
+        let _ = std::fs::rename(&old_cache, &new_cache);
     }
     if let Some(repo) = repo_for(&new_folder) {
         let mut files = lay.song_files();
@@ -640,13 +661,25 @@ mod tests {
         assert_eq!(l.history, Path::new("D:/Music editor/riddim_01/.history"));
         assert_eq!(l.logs, Path::new("D:/Music editor/riddim_01"));
         assert_eq!(l.renders, Path::new("D:/Music editor/riddim_01/renders"));
-        assert_eq!(l.outputs, Path::new("C:/cache/riddim_01"));
+        assert_eq!(l.outputs, Path::new("C:/cache").join(cache_name("riddim_01", Path::new("D:/Music editor/riddim_01"))));
         assert_eq!(l.song_files()[1], Path::new("D:/Music editor/riddim_01/riddim_01.notes.toml"));
         let f = Layout::with(Path::new("D:/code/tools/music/songs/riddim_01.song.toml"), Path::new("D:/reports"), Path::new("C:/cache"));
         assert!(!f.project);
         assert_eq!(f.history, Path::new("D:/code/tools/music/songs/.history/riddim_01"));
         assert_eq!(f.logs, Path::new("D:/reports/riddim_01"));
         assert_eq!(f.outputs, Path::new("D:/reports/riddim_01/outputs"));
+    }
+
+    #[test]
+    fn cache_names_differ_by_folder_and_match_layout_py() {
+        let a = cache_name("riddim_01", Path::new("D:/Music editor/riddim_01"));
+        // the same folder written another way
+        assert_eq!(a, cache_name("riddim_01", Path::new(r"d:\music editor\riddim_01\")));
+        assert_ne!(a, cache_name("riddim_01", Path::new("E:/Other/riddim_01")));
+        assert!(a.starts_with("riddim_01-") && a.len() == "riddim_01-".len() + 8);
+        // the same vector is in tools/music/daw/test_commands.py
+        #[cfg(windows)]
+        assert_eq!(a, "riddim_01-4361b332");
     }
 
     #[test]

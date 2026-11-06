@@ -209,10 +209,12 @@ Documents\Music editor\
 - Moving a project folder out of the projects folder leaves its history behind. **Save as...** to
   another place starts the copy with no history.
 - The player's output files (about 520 MB for `riddim_01`) are a cache that can be rebuilt. They go
-  in `%LOCALAPPDATA%\music-editor\cache\<project>`, not in the project. So a project folder stays
-  small enough to copy, mail or back up.
+  in `%LOCALAPPDATA%\music-editor\cache\<project>-<8 hex digits>`, not in the project. So a project
+  folder stays small enough to copy, mail or back up. The digits are a hash of the project folder's
+  path, so two projects of the same name in different folders, and the cache's own `peaks` folder,
+  never share a folder. A moved project builds its cache again; **Rename** moves it.
 - Library samples stay where they are, by library id, as today. Only imported files are copied in.
-  The command layer has to resolve `samples\...` paths against the project folder.
+  The command layer resolves `samples\...` paths against the project folder.
 - Windows links a file type to an app by its last extension only. `riddim_01.song.toml` ends in
   `.toml`, so the app can't own double-click without claiming every `.toml` file. Open from the app,
   the recent list, or by dropping the file on the window.

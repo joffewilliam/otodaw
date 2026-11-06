@@ -52,7 +52,7 @@ A song is a project folder (`docs/app_shell.md`, part 2): the folder `<song>` ho
 | `<song>\samples\` | Imported audio; `samples\...` paths in the song resolve against the folder | The editor (**Import audio**) |
 | `<song>\renders\` | Renders, auditions, measure reports | The render worker |
 | `<song>\chats\` | Chat threads | The editor |
-| `%LOCALAPPDATA%\music-editor\cache\<song>\` | The player's output files, a cache that can be rebuilt | The render worker |
+| `%LOCALAPPDATA%\music-editor\cache\<song>-<hash>\` | The player's output files, a cache that can be rebuilt; the hash is of the project folder's path | The render worker |
 
 A flat song file (any other `*.song.toml`, as in `tools/music/songs`) still opens. Its snapshots go
 in `.history\<song>\` beside it, and its logs, renders and player output in `<reports>\<song>\`

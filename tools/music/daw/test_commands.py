@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import shutil
 import sys
 import tempfile
@@ -34,6 +35,7 @@ import soundfile as sf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from daw import commands as C  # noqa: E402
 from daw import edit as ed  # noqa: E402
+from daw import layout  # noqa: E402
 from daw.song import Song  # noqa: E402
 
 SR = 48000
@@ -975,7 +977,12 @@ def test_project_layout():
         s = C.Session(proj / "lofi_rain.song.toml", who="user")
         lay = s.layout
         assert lay.project and lay.history == proj / ".history" and lay.logs == proj
-        assert lay.renders == proj / "renders" and lay.outputs == d / "cache" / "lofi_rain"
+        assert lay.renders == proj / "renders" and lay.outputs == d / "cache" / layout.cache_name("lofi_rain", proj)
+        # cache names: one per folder, the same as editor/core/src/project.rs makes
+        assert layout.cache_name("lofi_rain", proj) == layout.cache_name("lofi_rain", str(proj).upper() + "/")
+        assert layout.cache_name("lofi_rain", proj) != layout.cache_name("lofi_rain", d / "x" / "lofi_rain")
+        if os.name == "nt":
+            assert layout.cache_name("riddim_01", "D:/Music editor/riddim_01") == "riddim_01-4361b332"
         s.run(C.tokenize("new bars=64"))
         assert (proj / "commands.log").exists() and (proj / ".history").is_dir()
         assert not (d / "reports").exists(), "a project writes nothing to the reports folder"
@@ -1007,7 +1014,7 @@ def test_project_layout():
         from daw.worker import Worker
         w = Worker(mem_limit=64 * 2 ** 20, disk_cache=False, keep_plugins=False)
         res = w.open(moved / "lofi_rain.song.toml")
-        assert Path(res["outputs_dir"]) == d / "cache" / "lofi_rain", res
+        assert Path(res["outputs_dir"]) == d / "cache" / layout.cache_name("lofi_rain", moved), res
     finally:
         C.CACHE, C.PROJECTS = saved_cache, saved_projects
 
