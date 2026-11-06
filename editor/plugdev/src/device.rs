@@ -390,6 +390,29 @@ impl PluginDevice {
         }
     }
 
+    /// After a prepare: sends back any writable value the plugin changed while activating, so
+    /// prepare never changes the plugin's settings. Control side.
+    fn restore_values(&mut self, before: &[(u32, f64)]) {
+        let sh = &*self.shared;
+        let Ok(after) = sh.remote.values() else { return };
+        let mut restored = 0;
+        for (&(id, was), &(id2, now)) in before.iter().zip(&after) {
+            let Some(i) = sh.map.index(id) else { continue };
+            if id != id2 || !sh.map.writable(i) || (was - now).abs() < 1e-9 {
+                continue;
+            }
+            if sh.remote.set_param(id, was).is_ok() {
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            let _ = sh.refresh_values();
+            for l in self.lanes.iter_mut() {
+                *l = LaneState::NEW;
+            }
+        }
+    }
+
     /// The block's events for the plugin, in order, into `self.events`.
     fn gather(&mut self, events: &[Event], automation: &[engine::ParamLane<'_>]) {
         let sh = &*self.shared;
@@ -480,10 +503,15 @@ impl Device for PluginDevice {
         let block_time = Duration::from_secs_f64(max_block as f64 / sample_rate);
         self.deadline = if self.opts.offline { Deadline::Offline } else { Deadline::Within(self.opts.deadline.unwrap_or(block_time / 2)) };
         self.stall_after = self.opts.stall_after.unwrap_or(((0.25 * sample_rate / max_block as f64).ceil() as u32).max(1));
+        // some plugins (Surge XT Effects) drop values set before their first activation
+        let before = self.shared.remote.values().ok();
         let result = {
             let mut p = self.shared.cell.lock();
             p.prepare(setup).map(|_| (p.latency(), p.tail()))
         };
+        if let (Ok(_), Some(before)) = (&result, before) {
+            self.restore_values(&before);
+        }
         self.zero = vec![0.0; max_block];
         let ac = |buses: &[plughost::BusInfo], main: bool| buses.iter().find(|b| b.main == main).map(|b| b.channels as usize).unwrap_or(0);
         let info = &self.shared.info;
