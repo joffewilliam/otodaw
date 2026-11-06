@@ -60,6 +60,8 @@ tests pass, it works in the real app, and its doc is updated.
 2. **Editing.** Hand edits in the playlist, the piano roll, the mixer view, the channel rack and
    step sequencer, the browser, plugin windows in the UI, automation lanes. The engine is wired
    to the model, so edits play at the next bar without the Python worker.
+   - The app and its MCP tools run commands through the Rust model, in process, with the
+     `edit` command for hand edits. Done: `editor/core/src/session.rs`, `docs/editor.md` part 8.
 3. **Devices.** Built-in instruments and effects in `editor/dsp`, each measured against the
    matching `fx.py` effect where one exists. Pedalboard retires.
 4. **Product.** Onboarding, agent setup screen, settings window, sound options, version history,

@@ -1,0 +1,30 @@
+[package]
+name = "music-dsp"
+version = "0.1.0"
+edition = "2021"
+description = "The editor's built-in effects: EQ, dynamics, filter, delay, reverb, modulation and more, each a Device for the audio engine"
+publish = false
+license = "MIT"
+
+[lib]
+name = "dsp"
+
+[dependencies]
+# the Device trait, the true-peak limiter and the vendored Signalsmith Stretch (MIT)
+music-engine = { path = "../engine" }
+
+[build-dependencies]
+# compiles the streaming pitch shifter wrapper around the engine's vendored Signalsmith Stretch
+cc = "1"
+
+[features]
+# test builds: count the pitch shifter's C++ heap use as well (used by tests/rt_alloc.rs)
+rt-check = []
+
+[dev-dependencies]
+# the tests build this crate with the C++ allocation counter on
+music-dsp = { path = ".", features = ["rt-check"] }
+# the example programs write WAV files
+hound = "3.5"
+# the allocation test marks audio code with the engine's counter
+music-engine = { path = "../engine", features = ["rt-check"] }

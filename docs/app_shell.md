@@ -127,6 +127,7 @@ and after 2 minutes with no commands. Those automatic versions aren't built yet.
 
 | Item | Shortcut |
 |---|---|
+| **Browser**, **Channel rack**, **Piano roll**, **Mixer**, **Changes**, **Chat**, **Sound options** | Alt+F8, F6, F7, F9, none, none, none. Each shows or hides its panel, with a check mark while it shows (part 6). |
 | **Reset layout** | Puts every panel back where it starts (part 6) |
 | **Zoom in**, **Zoom out** | Ctrl+=, Ctrl+- |
 | **Whole song** | Ctrl+0. Fits the whole song in the timeline. |
@@ -438,21 +439,64 @@ right column holds one panel.
 - **Fit.** The timeline, the chat and its sign-in terminal fit their panel after every resize and
   swap. A timeline that showed the whole song keeps showing it. At 110 px tall the chat has room
   for its box and about one terminal line.
+- **Show and hide.** The **View** menu has an item for each panel. A hidden panel's row or column
+  gives its room to the others; a row or column with no panels takes no room at all (no divider,
+  no empty space). Showing a panel puts it back where it last was, in the same row at the same
+  place and share, or in its default slot if it has never been shown (below). Hiding the main
+  area's panel is refused: swap another panel into the main area first. Hiding keeps the panel's
+  place for later; **Reset layout** shows the default panels again and forgets the places.
 - **Saved.** The layout is saved per user in `%APPDATA%\music-editor\layout.toml` (next to
   `settings.toml`) after each swap and each divider drag, and comes back on the next start. A
-  file that isn't TOML, has another `version`, or doesn't hold each panel once in the default's
-  places falls back to the default. **View > Reset layout** puts it back and saves.
+  file that isn't TOML, has another `version`, places a panel twice or leaves out one of the
+  five panels every earlier file held falls back to the default. **View > Reset layout** puts it back and saves.
 
 ```toml
 version = 1
 main = "timeline"
 bottom = ["piano", "changes", "chat"]
-right = ["options"]
+right = ["browser", "options"]
 bottom_widths = [0.26, 0.3, 0.44]   # shares of the row
-right_heights = [1.0]               # shares of the column
+right_heights = [0.6, 0.4]          # shares of the column
 bottom_height = 290.0               # px
 right_width = 330.0                 # px
+
+[[hidden]]                          # one per hidden panel: where it goes back to
+panel = "mixer"
+row = "bottom"
+i = 0                               # its place in the row
+share = 0.5                         # its share of the row's width
 ```
+
+The panels are `timeline`, `piano`, `changes`, `chat`, `options`, `mixer`, `rack` and `browser`.
+A panel in none of `main`, `bottom` and `right` is hidden. The `[[hidden]]` tables are optional:
+a file from before panels could hide still loads at version 1. A panel the file doesn't mention
+(`mixer`, `rack`, `browser` in an old file) gets its default: the mixer and the channel rack
+hidden, the browser at the top of the right column, taking 60% of its height.
+
+Where a panel goes the first time it shows:
+
+| Panel | Slot |
+|---|---|
+| Piano roll | Bottom row, first |
+| Mixer | Bottom row, first, at half the row; the row grows to 400 px tall if it is smaller |
+| Channel rack | Bottom row, first, at 35% of the row; the row grows to 300 px tall if it is smaller |
+| Browser | Right column, top |
+
+### Mounting a feature in its panel
+
+A panel's page content comes from the feature that owns it. In `editor/src/layout.ts`:
+
+```ts
+mountPanel(id: PanelId, el: HTMLElement)          // puts el in the panel's body
+panelShown(id: PanelId): boolean                  // is it on screen now
+onPanelShown(id, (on: boolean) => void): () => void  // now, and when it appears or goes; returns "stop"
+togglePanel(id: PanelId)                          // what the View item does
+```
+
+`mountPanel("rack", el)` once at start-up is enough: the panel may be hidden, `el` stays in the
+page and is laid out when the panel shows. A feature that polls the player (the mixer's meters)
+starts and stops its polling in `onPanelShown`. The View menu items and their keys are in
+`editor/src/shell.ts` (`panelItem`). The mixer is the example: `editor/src/mixer/mixer.ts`.
 
 Code: `editor/src/layout_model.ts` (the layout logic, tested by `npm test` in `editor`),
 `editor/src/layout.ts` (the panels on screen, `resetLayout()`), and

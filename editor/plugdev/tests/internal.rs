@@ -24,6 +24,17 @@ const BLOCK: usize = 256;
 const SINE: u64 = 10;
 const DELAY: u64 = 20;
 
+/// Real-time deadline for tests that check behavior, not timing. The test loop isn't paced,
+/// so one late block from a busy machine (the default deadline is 2.7 ms) would make every
+/// following block miss too, until the host caught up. The host's audio thread runs at Pro
+/// Audio priority, so 250 ms holds with every core busy.
+const PATIENT: Duration = Duration::from_millis(250);
+
+/// Real-time options with the `PATIENT` deadline.
+fn patient() -> DeviceOptions {
+    DeviceOptions { deadline: Some(PATIENT), ..DeviceOptions::default() }
+}
+
 fn sine(opts: DeviceOptions) -> (PluginDevice, PluginHandle) {
     PluginDevice::launch(host_opts(), PluginRef::internal("sine"), opts).unwrap()
 }
@@ -135,7 +146,7 @@ fn an_automated_ramp_reaches_the_plugin_smoothly() {
 
 #[test]
 fn set_values_and_the_plugins_own_edits_reach_the_cache() {
-    let (dev, mut h) = sine(DeviceOptions::default());
+    let (dev, mut h) = sine(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
     s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 96000, 69, 0.8)], 96000));
@@ -166,7 +177,7 @@ fn set_values_and_the_plugins_own_edits_reach_the_cache() {
 
 #[test]
 fn stop_releases_held_notes() {
-    let (dev, _h) = sine(DeviceOptions::default());
+    let (dev, h) = sine(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
     s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 480000, 69, 0.8)], 480000));
@@ -179,6 +190,8 @@ fn stop_releases_held_notes() {
             e.stop();
         }
     });
+    // no missed block, so the silence below is the plugin's own, not a missed block's
+    assert_eq!(h.stats().missed, 0, "{:?}", h.stats());
     assert!(peak(&out[0][6000..12000]) > 0.3);
     assert_eq!(peak(&out[0][stop_at + 1024..]), 0.0, "the note-off went to the plugin");
 }
@@ -222,7 +235,7 @@ fn delay_compensation_lines_up_a_dry_track() {
 
 #[test]
 fn a_latency_change_while_playing_asks_for_a_new_graph() {
-    let (dev, mut h) = delay(DeviceOptions::default());
+    let (dev, mut h) = delay(patient());
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let at = (3.0 * SR) as i64; // after the bar-2 switch at 2 s
     eng.submit(pdc_spec(DeviceSlot::boxed(DELAY, Box::new(dev)), at)).unwrap();
@@ -252,7 +265,10 @@ fn a_latency_change_while_playing_asks_for_a_new_graph() {
 
 #[test]
 fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
-    let opts = DeviceOptions { deadline: Some(Duration::from_millis(3)), stall_after: Some(4), ..DeviceOptions::default() };
+    // a deadline well over a busy machine's scheduling delay (see PATIENT), and well under the
+    // 500 ms the hung blocks may take in all
+    let deadline = Duration::from_millis(100);
+    let opts = DeviceOptions { deadline: Some(deadline), stall_after: Some(4), ..DeviceOptions::default() };
     let (dev, mut h) = sine(opts);
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
     let mut s = spec();
@@ -262,6 +278,7 @@ fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
     eng.submit(s).unwrap();
     eng.play();
     let a = play(&mut eng, &mut audio, 9600, &[256], |_, _| {});
+    assert_eq!(h.stats().missed, 0, "before the hang: {:?}", h.stats());
     assert!(peak(&a[0]) > 0.3);
     h.remote().test_hang().unwrap();
     let t = Instant::now();
@@ -271,19 +288,23 @@ fn a_hung_plugin_misses_deadlines_in_silence_and_restarts() {
     println!("hung: 9600 frames in {took:?}, missed {} of {} blocks", st.missed, st.missed + st.blocks);
     assert!(st.missed >= 36, "{st:?}");
     assert_eq!(peak(&b[0][512..]), 0.0, "silence while it hangs");
+    // one block waits out the deadline; the rest see the host still busy and return at once
     assert!(took < Duration::from_millis(500), "the engine is not held up: {took:?}");
+    assert!(took < deadline * 3, "only one block waited for the deadline: {took:?}");
     let n = h.poll();
     assert!(n.contains(&Notice::Stalled { missed: 4 }), "{n:?}");
     h.restart(None).unwrap();
     assert!(h.is_alive());
+    let missed = h.stats().missed;
     let c = play(&mut eng, &mut audio, 14400, &[256], |_, _| {});
+    assert_eq!(h.stats().missed, missed, "after the restart: {:?}", h.stats());
     assert!(peak(&c[0][4800..]) > 0.3, "plays again after the restart");
     assert_eq!(h.stats().restarts, 1);
 }
 
 #[test]
 fn a_crash_goes_silent_the_engine_plays_on_and_restart_restores_the_state() {
-    let (mut dev, mut h) = sine(DeviceOptions::default());
+    let (mut dev, mut h) = sine(patient());
     dev.set_param(0, 0.25);
     let saved = h.save_state().unwrap();
     let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
@@ -396,4 +417,64 @@ fn parameters_map_to_plain_values() {
     let ps = s.params();
     assert_eq!(ps.iter().map(|p| (p.name.as_str(), p.min, p.max)).collect::<Vec<_>>(), [("Gain", 0.0, 1.0), ("Pitch", -12.0, 12.0), ("Meter", 0.0, 1.0)]);
     assert_eq!(s.param(1), 0.0, "pitch default is plain 0 semitones");
+}
+
+#[test]
+fn control_points_reach_the_plugin_at_their_frames() {
+    use engine::{Control, ControlKind, Expression};
+    // the test sine bends 2 semitones and follows note expression tuning
+    let (dev, h) = sine(DeviceOptions::offline());
+    let mut s = spec();
+    let mut n = synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![], 48000);
+    let c = |at, kind| Control { at, kind };
+    let clip = NoteClip::new(0, 48000, vec![note(0, 40000, 69, 0.8)]).with_controls(vec![
+        c(9600, ControlKind::PitchBend { channel: 0, value: 1.0 }),
+        c(19200, ControlKind::PitchBend { channel: 0, value: 0.0 }),
+        c(19200, ControlKind::NoteExpression { note: 0, kind: Expression::Tuning, value: -5.0 }),
+        // other channels and controllers don't move the pitch
+        c(28800, ControlKind::PitchBend { channel: 4, value: -1.0 }),
+        c(28800, ControlKind::Cc { channel: 0, cc: engine::cc::SUSTAIN, value: 1.0 }),
+        c(28800, ControlKind::ChannelPressure { channel: 0, value: 0.5 }),
+        c(28800, ControlKind::PolyPressure { note: 0, value: 0.5 }),
+    ]);
+    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![clip] });
+    s.nodes.push(n);
+    let r = engine::render(s, &RenderOptions::frames(0, 48000)).unwrap();
+    let a = &r.audio[0];
+    let f = pitch(&a[2400..9600], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz before the bend");
+    let f = pitch(&a[9600..19200], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(2.0 / 12.0)).abs() < 2.0, "{f} Hz at bend +1");
+    let f = pitch(&a[19200..28800], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-5.0 / 12.0)).abs() < 2.0, "{f} Hz at tuning -5");
+    let f = pitch(&a[28800..38400], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-5.0 / 12.0)).abs() < 2.0, "{f} Hz after the other controllers");
+    // the bend lands on its frame: the waveform matches 440 Hz up to frame 9600
+    let w = std::f64::consts::TAU * 440.0 / SR;
+    let shift = (0..200).map(|i| (a[9400 + i] as f64 - 0.4 * (w * (9400 + i) as f64).sin()).abs()).fold(0.0, f64::max);
+    assert!(shift < 1e-3, "{shift}: pitch moved before the bend's frame");
+    let after = (0..200).map(|i| (a[9800 + i] as f64 - 0.4 * (w * (9800 + i) as f64).sin()).abs()).fold(0.0, f64::max);
+    assert!(after > 0.01, "pitch didn't move after the bend's frame");
+    assert_eq!(h.stats().dropped_events, 0);
+}
+
+#[test]
+fn live_expression_events_reach_the_plugin() {
+    let (dev, _h) = sine(patient());
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    let mut s = spec();
+    s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 480000, 69, 0.8)], 480000));
+    eng.submit(s).unwrap();
+    eng.play();
+    let mut sent = false;
+    let out = play(&mut eng, &mut audio, 24000, &[256], |f, e| {
+        if f >= 12000 && !sent {
+            sent = true;
+            e.send_event(DeviceId(SINE), engine::Event::PitchBend { offset: 0, channel: 0, value: -1.0 });
+        }
+    });
+    let f = pitch(&out[0][4800..11000], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz");
+    let f = pitch(&out[0][14000..], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-2.0 / 12.0)).abs() < 2.0, "{f} Hz after a live bend of -1");
 }

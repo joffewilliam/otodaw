@@ -1,10 +1,12 @@
 // Projects in the window (docs/app_shell.md parts 1 to 4): the start screen's list, open, new,
 // save version, save as, rename, import audio, render and check, the top bar's BPM and key, undo
-// and close. The work on disk is in editor/core/src/project.rs; every song change runs through
-// the command layer (editor_core::daw).
+// and close, and `edit`, the UI's hand edits. The work on disk is in editor/core/src/project.rs;
+// every song change runs through the command layer: the warm sessions (editor_core::session) for
+// hand edits, or a run of its own (editor_core::daw) for new, rename, import and render.
 
 use crate::App;
 use editor_core::project::{self, Layout};
+use editor_core::session::Edit;
 use editor_core::{daw, settings::Settings};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -84,6 +86,9 @@ pub fn open_path(handle: &AppHandle, path: &Path) -> Result<PathBuf, String> {
     let e = app.engine.as_ref().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let song = plain(&song_file_of(path)?);
     e.open(&song);
+    if let Some(ss) = &app.sessions {
+        ss.warm(&song); // the first hand edit or agent run is then quick
+    }
     *app.open.lock().unwrap() = Some(song.clone());
     let lay = Layout::of(&song, &s);
     if lay.project {
@@ -318,8 +323,9 @@ async fn import_files(s: Settings, song: PathBuf, files: Vec<PathBuf>) -> Result
     blocking(move || project::import_audio(&s, &song, &files)).await
 }
 
-/// Run commands on the open song as the user. Returns what the command layer printed; a failed
-/// command is an error with its error line.
+/// Run commands on the open song as the user in a run of their own (Render and check: it must
+/// not hold up hand edits). Returns what the command layer printed; a failed command is an error
+/// with its error line.
 async fn run_user(app: &App, commands: String) -> Result<String, String> {
     let s = settings(app)?;
     let song = open_song_path(app)?;
@@ -331,11 +337,36 @@ async fn run_user(app: &App, commands: String) -> Result<String, String> {
     }
 }
 
-/// A song change from the window: runs alongside other changes, never alongside Save version,
-/// Save as or Rename.
-async fn change(app: &App, commands: String) -> Result<String, String> {
+/// Hand edits: `lines` as one batch on the open song as the user, through the warm session the
+/// agent's tools use too. Runs alongside other changes, never alongside Save version, Save as or
+/// Rename.
+pub async fn edit_lines(app: &App, lines: &[String]) -> Edit {
     let _change = app.ops.read().await;
-    run_user(app, commands).await
+    let Some(ss) = app.sessions.as_ref() else {
+        return Edit::refused(app.problem.lock().unwrap().clone());
+    };
+    match open_song_path(app) {
+        Ok(song) => ss.edit(&song, lines).await,
+        Err(e) => Edit::refused(e),
+    }
+}
+
+/// A song change from the window's own controls; a failed command is an error with its error line.
+async fn change(app: &App, commands: String) -> Result<String, String> {
+    let e = edit_lines(app, &[commands]).await;
+    if e.ok {
+        Ok(e.output.join("\n"))
+    } else {
+        Err(e.error_line())
+    }
+}
+
+/// `invoke('edit', { lines })` -> `{ ok, output }`: the UI's hand edits (playlist, piano roll,
+/// mixer, channel rack, browser, Undo and Redo). They show in the timeline and play from the
+/// next bar the same way the agent's changes do: the editor sees the song file change.
+#[tauri::command]
+pub async fn edit(app: State<'_, App>, lines: Vec<String>) -> Result<Edit, String> {
+    Ok(edit_lines(&app, &lines).await)
 }
 
 /// Counts a Render and check run while it lives.
@@ -390,16 +421,6 @@ pub async fn song_set(app: State<'_, App>, bpm: Option<String>, key: Option<Stri
         return Ok(());
     }
     change(&app, parts.join(" ")).await.map(|_| ())
-}
-
-#[tauri::command]
-pub async fn song_undo(app: State<'_, App>) -> Result<String, String> {
-    change(&app, "undo".into()).await
-}
-
-#[tauri::command]
-pub async fn song_redo(app: State<'_, App>) -> Result<String, String> {
-    change(&app, "redo".into()).await
 }
 
 #[tauri::command]

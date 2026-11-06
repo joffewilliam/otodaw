@@ -3,12 +3,15 @@
 //! (`engine::rt`, on with the `rt-check` feature). The test drives the real-time path through
 //! everything it does: graph switches at bar lines (kept, replaced and removed devices and
 //! nodes), loops, seeks, stop and play, set values, faders, sends, the metronome, automation,
-//! sidechains, delay compensation and the worker pool.
+//! sidechains, delay compensation, the worker pool, and expression events (control points in
+//! note clips, their chase after a seek, live events).
 //!
 //! Run: cargo test -p music-engine --features rt-check --test rt_alloc
 
 use engine::demo;
-use engine::{DeviceId, Engine, EngineConfig, NodeId};
+use engine::devices::{TestSynth, Wave};
+use engine::{ClipSet, Control, ControlKind, DeviceId, DeviceSlot, Engine, EngineConfig, Event, Expression, Note, NoteClip, NodeId, NodeSpec};
+use std::sync::Arc;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -117,6 +120,47 @@ fn audio_threads_never_touch_the_heap() {
     run(&mut audio, &mut eng, 20000, &sizes);
     eng.set_loop(None);
     eng.play();
+    run(&mut audio, &mut eng, 48000, &sizes);
+    // expression: a clip with points of every kind, live events, a seek into held notes
+    let mut s = demo::small_song(sr, block, 140.0, 8, 1, true, &kit);
+    s.nodes.retain(|n| n.id != NodeId(demo::ids::ECHO));
+    for n in s.nodes.iter_mut() {
+        n.sends.clear();
+    }
+    let notes: Vec<Note> = (0..16).map(|i| Note { start: i * 9000, length: 40000, key: 48 + i as u8, velocity: 0.7, channel: (i % 4) as u8 }).collect();
+    let kinds = |i: u64| -> ControlKind {
+        let note = (i % 16) as u32;
+        let v = (i % 7) as f32 / 7.0;
+        match i % 7 {
+            0 => ControlKind::PitchBend { channel: (i % 4) as u8, value: v * 2.0 - 1.0 },
+            1 => ControlKind::Cc { channel: (i % 4) as u8, cc: [1u8, 64, 74, 11][(i / 7 % 4) as usize], value: v },
+            2 => ControlKind::ChannelPressure { channel: (i % 4) as u8, value: v },
+            3 => ControlKind::PolyPressure { note, value: v },
+            4 => ControlKind::NoteExpression { note, kind: Expression::Tuning, value: v * 4.0 - 2.0 },
+            5 => ControlKind::NoteExpression { note, kind: Expression::Volume, value: v },
+            _ => ControlKind::NoteExpression { note, kind: Expression::Brightness, value: v },
+        }
+    };
+    let controls: Vec<Control> = (0..4000u64).map(|i| Control { at: i * 47, kind: kinds(i) }).collect();
+    let mut n = NodeSpec::new(900, "expression");
+    n.instrument = Some(DeviceSlot::new(901, TestSynth::new(Wave::Saw)));
+    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 190000, notes).with_controls(controls)] });
+    s.nodes.push(n);
+    eng.submit(s).unwrap();
+    eng.seek(0);
+    run(&mut audio, &mut eng, 4 * 96000, &sizes);
+    assert!(eng.settled());
+    for k in 0..300u32 {
+        let dev = DeviceId(901);
+        eng.send_event(dev, Event::PitchBend { offset: 0, channel: (k % 16) as u8, value: (k as f32 / 300.0) * 2.0 - 1.0 });
+        eng.send_event(dev, Event::NoteExpression { offset: 0, key: 60, channel: 0, id: 3, kind: Expression::Pan, value: 0.2 });
+        if k % 30 == 0 {
+            run(&mut audio, &mut eng, 512, &sizes);
+        }
+    }
+    eng.seek(100_000);
+    run(&mut audio, &mut eng, 48000, &sizes);
+    eng.seek(55_555);
     run(&mut audio, &mut eng, 48000, &sizes);
     // the big graph through the worker pool
     eng.submit(demo::big(sr, block, 30, 4, 8, &kit)).unwrap();

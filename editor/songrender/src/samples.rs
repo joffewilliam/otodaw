@@ -1,0 +1,155 @@
+//! Built samples as the mapping uses them: the audio at 48 kHz, the slices and the root note.
+//!
+//! `SampleSource` is what the mapping asks for a clip's sample (`bass` or a slice `bass.3`). The
+//! Rust editor (`edits::Editor`) is the real one; `DumpSamples` reads samples the Python editor
+//! built (`tools/py_dump.py`), so a render can be compared with Python's from the same samples.
+
+use engine::clip::AudioData;
+use music_model::song::Song;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub const SR: u32 = 48000;
+
+/// One built sample (or one slice of it).
+#[derive(Clone, Debug)]
+pub struct Built {
+    pub data: Arc<AudioData>,
+    /// [start, end) frames of each slice of the whole sample (empty without a chop edit).
+    pub slices: Vec<(usize, usize)>,
+}
+
+impl Built {
+    pub fn peak_db(&self) -> f64 {
+        let p = self.data.left().iter().chain(self.data.right()).fold(0f32, |m, v| m.max(v.abs()));
+        20.0 * (p as f64).max(1e-12).log10()
+    }
+}
+
+pub trait SampleSource {
+    /// The sample or slice `name` (`<sample>` or `<sample>.<slice>`), built.
+    fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String>;
+    /// Its measured root (MIDI with cents), or None when it has no clear pitch.
+    fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String>;
+}
+
+/// A slice of a built sample: its frames, no slices of its own.
+pub fn slice_of(whole: &Built, name: &str, i: &str) -> Result<Built, String> {
+    let k: usize = i.parse().map_err(|_| format!("'{name}': slice '{i}' is not a number"))?;
+    if whole.slices.is_empty() {
+        return Err("sample has no slices (add a chop edit)".into());
+    }
+    if k >= whole.slices.len() {
+        return Err(format!("slice {k}: the sample has {} slices (0..{})", whole.slices.len(), whole.slices.len() - 1));
+    }
+    let (a, b) = whole.slices[k];
+    Ok(Built { data: Arc::new(AudioData::stereo(whole.data.left()[a..b].to_vec(), whole.data.right()[a..b].to_vec())), slices: vec![] })
+}
+
+/// Read a WAV file as stereo f32 at 48 kHz (edit.load_audio: mono to both sides, more channels
+/// keep the first two, other rates through resample_poly).
+pub fn load_audio(path: &Path) -> Result<AudioData, String> {
+    let mut r = hound::WavReader::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let spec = r.spec();
+    let ch = spec.channels as usize;
+    let samples: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),
+        hound::SampleFormat::Int => {
+            // soundfile's float reading: int / 2^(bits-1)
+            let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f64;
+            r.samples::<i32>().map(|s| s.map(|v| (v as f64 * scale) as f32)).collect::<Result<_, _>>()
+        }
+    }
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    if ch == 0 {
+        return Err(format!("{}: no channels", path.display()));
+    }
+    let n = samples.len() / ch;
+    let l: Vec<f32> = (0..n).map(|i| samples[i * ch]).collect();
+    let r: Vec<f32> = if ch == 1 { l.clone() } else { (0..n).map(|i| samples[i * ch + 1]).collect() };
+    if spec.sample_rate == SR {
+        return Ok(AudioData::stereo(l, r));
+    }
+    let up = SR as usize;
+    let down = spec.sample_rate as usize;
+    let conv = |x: &[f32]| -> Vec<f32> {
+        let xd: Vec<f64> = x.iter().map(|v| *v as f64).collect();
+        crate::resample::resample_poly(&xd, up, down).into_iter().map(|v| v as f32).collect()
+    };
+    Ok(AudioData::stereo(conv(&l), conv(&r)))
+}
+
+/// Write planar stereo as a WAV: 24-bit PCM (`bits` 24) or 32-bit float (`bits` 32).
+pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> {
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    let float = bits == 32;
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: SR,
+        bits_per_sample: bits,
+        sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+    };
+    let mut w = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
+    let max = ((1i64 << (bits - 1)) - 1) as f64;
+    for (l, r) in ch[0].iter().zip(ch[1]) {
+        for v in [*l, *r] {
+            if float {
+                w.write_sample(v).map_err(|e| e.to_string())?;
+            } else {
+                // soundfile: clip, then scale by 2^(bits-1) and round
+                let s = ((v as f64).clamp(-1.0, 1.0) * (max + 1.0)).round().clamp(-max - 1.0, max) as i32;
+                w.write_sample(s).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    w.finalize().map_err(|e| e.to_string())
+}
+
+/// Samples the Python editor built, from `py_dump.py`'s folder (`samples/<name>.wav`,
+/// `samples.json`).
+pub struct DumpSamples {
+    dir: PathBuf,
+    info: serde_json::Value,
+    mem: HashMap<String, Arc<Built>>,
+}
+
+impl DumpSamples {
+    pub fn open(dir: &Path) -> Result<DumpSamples, String> {
+        let t = std::fs::read_to_string(dir.join("samples.json")).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let info = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+        Ok(DumpSamples { dir: dir.to_path_buf(), info, mem: HashMap::new() })
+    }
+}
+
+impl SampleSource for DumpSamples {
+    fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String> {
+        if let Some(b) = self.mem.get(name) {
+            return Ok(b.clone());
+        }
+        let b = match name.split_once('.') {
+            Some((base, i)) => {
+                let whole = self.get(song, base)?;
+                Arc::new(slice_of(&whole, name, i)?)
+            }
+            None => {
+                let data = load_audio(&self.dir.join("samples").join(format!("{name}.wav")))?;
+                let slices = self.info[name]["slices"]
+                    .as_array()
+                    .map(|a| a.iter().map(|p| (p[0].as_u64().unwrap_or(0) as usize, p[1].as_u64().unwrap_or(0) as usize)).collect())
+                    .unwrap_or_default();
+                Arc::new(Built { data: Arc::new(data), slices })
+            }
+        };
+        self.mem.insert(name.to_string(), b.clone());
+        Ok(b)
+    }
+    fn root(&mut self, _song: &Song, name: &str) -> Result<Option<f64>, String> {
+        if let Some(e) = self.info[name]["error"].as_str() {
+            return Err(e.to_string());
+        }
+        Ok(self.info[name]["root"].as_f64())
+    }
+}

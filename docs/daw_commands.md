@@ -63,6 +63,8 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `fx <track> add <effect>` | `fx bass add clip 6dB trim=-3dB` | Adds an effect at the end (`at=1` puts it first). |
 | `fx <track> set <n\|effect> <values>` | `fx bass_a set ott depth=50%` | Changes values, keeps the rest. Starting with an effect name replaces it. |
 | `fx <track> remove <n\|effect>` | `fx bass_a remove sat` | Removes an effect. `fx <track>` lists the chain; `fx list` shows every effect and range. |
+| `fx <track> bypass <n\|effect>` | `fx bass_a bypass 2` | Keeps the effect in the chain but the audio passes it by. The chain lists it with `bypass` at the end. `fx <track> enable <n\|effect>` takes the bypass off. |
+| `fx <track> move <n\|effect> to <n>` | `fx bass_a move ott to 1` | Puts an effect at another place in the chain. Automation follows the effect. |
 | `automate <track> <param> <bar:value...>` | `automate bass_a cutoff 23:250Hz 24.9:2kHz 25:3kHz` | Draws a lane. `volume` and `pan` are the track's; any other name is an effect parameter on the track. `automate <track> <param> off`. |
 | `clip <track> <bars> <sample> [loop] [beats=] [start=] [gain=]` | `clip choir 1-16 choir_dark` | Places an audio clip. `loop` repeats the sample to fill the clip. |
 | `clip <track> <bars> <sample> notes "<text>" [glide=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key; `.` holds, `-` rests, `5,` is the 5th an octave down. |
