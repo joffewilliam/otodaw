@@ -203,7 +203,7 @@ test.
 
 ## CPU
 
-`cargo run --release -p music-dsp --example bench`. 96 kHz, blocks of 256 frames, stereo, noise
+`cargo run --release -p music-dsp --example bench` (add an effect name to run only that one). The `reverb` row is from `bench -- reverb` on 2026-11-06 after the reverb became Freeverb; the other rows are from the earlier full run. 96 kHz, blocks of 256 frames, stereo, noise
 input, 20 s after a 2 s warm-up, best of 3 runs. Share of one core, as a percentage of the time the
 audio lasts. "Heavy" is the most expensive setting (all 8 EQ bands at 48 dB/oct, RMS detector with
 5 ms look-ahead, 12 phaser stages, feedback at its limit and so on). The machine was running other
@@ -225,7 +225,7 @@ jobs during the measurement, so the numbers move by up to 2x between runs.
 | `flanger` | 0.86% | 0.99% |
 | `phaser` | 1.39% | 1.50% |
 | `delay` | 0.62% | 0.60% |
-| `reverb` | 3.64% | 3.08% |
+| `reverb` | 0.53% | 0.52% |
 | `width` | 0.43% | 0.39% |
 | `crush` | 0.25% | 0.26% |
 | `pitch` | 7.71% | 9.11% |

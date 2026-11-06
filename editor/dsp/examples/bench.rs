@@ -85,7 +85,12 @@ fn main() {
     println!("96 kHz, blocks of {BLOCK} frames, stereo; share of one core in real time (best of 3)");
     println!("{:<9} {:>10} {:>10} {:>14}", "effect", "default", "heavy", "latency (48k)");
     let mut worst: f64 = 0.0;
+    // an optional first argument runs only the effect of that name
+    let only = std::env::args().nth(1);
     for (name, a, b) in rows {
+        if only.as_deref().is_some_and(|o| o != *name) {
+            continue;
+        }
         let da = bench(a, 20.0);
         let db_ = bench(b, 20.0);
         worst = worst.max(da).max(db_);
