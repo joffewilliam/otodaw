@@ -114,7 +114,12 @@ pub(crate) mod tests {
         static SRV: OnceLock<McpServer> = OnceLock::new();
         SRV.get_or_init(|| {
             let s = editor_core::settings::Settings::load().expect("settings");
-            let mut cfg = McpConfig::new(s, editor_core::settings::settings_file(), Arc::new(NoEditor));
+            let file = editor_core::settings::settings_file();
+            let model = editor_core::session::model_settings(&s, &file);
+            // song edits only: this server is never asked to make sound
+            let make: editor_core::session::MakeAudio = Box::new(|| editor_core::session::Audio::no_python("no sound in this test"));
+            let sessions = Arc::new(editor_core::session::Sessions::start(model, make, None).expect("sessions"));
+            let mut cfg = McpConfig::new(s, Arc::new(NoEditor), sessions);
             cfg.port = 0;
             let srv = McpServer::start(cfg).expect("server");
             wire(&srv);
