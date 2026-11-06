@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Music editor: app shell</title>
+<style>
+  body { margin: 0; padding: 20px 24px 60px; background: #16181c; color: #e8e8e8; font: 15px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lead { color: #9aa0a8; margin: 0 0 22px; font-size: 14px; }
+  .dec { margin: 0 0 36px; padding-top: 14px; border-top: 1px solid #2a2e35; }
+  .dec > h2 { font-size: 19px; margin: 0 0 2px; }
+  .dec > .q { color: #9aa0a8; margin: 0 0 4px; font-size: 14px; }
+  .dec > .rec { color: #c9d6f2; margin: 0 0 12px; font-size: 14px; }
+  .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .opt h3 { font-size: 16px; margin: 0 0 4px; }
+  .opt p { margin: 0 0 8px; color: #9aa0a8; font-size: 13px; min-height: 36px; }
+  .thumb { position: relative; width: 100%; overflow: hidden; border: 2px solid #2a2e35; border-radius: 6px; cursor: zoom-in; margin-bottom: 6px; }
+  .opt.on .thumb { border-color: #3d6fd8; }
+  .row { margin-top: 4px; display: flex; gap: 8px; }
+  button { background: #2a2e35; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 6px 14px; font: inherit; cursor: pointer; }
+  button.on { background: #3d6fd8; border-color: #3d6fd8; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 120px; background: #1e2126; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 10px; font: 14px/1.4 system-ui, sans-serif; }
+  #saved { color: #7f8690; font-size: 13px; margin-left: 10px; }
+  #big { position: fixed; inset: 0; background: rgba(8, 9, 11, 0.94); display: none; flex-direction: column; align-items: center; padding-top: 12px; z-index: 10; }
+  #big.show { display: flex; }
+  #big .bar { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+  #big .bar span { margin-right: 12px; font-size: 17px; }
+  #bigbox { position: relative; overflow: hidden; border-radius: 6px; }
+
+  /* ---------- the app screen (drawn at 1600 x 900, scaled to fit) ---------- */
+  .screen { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; background: #1b1d22;
+            font: 12px/1.3 "Segoe UI", system-ui, sans-serif; color: #d6d9de; overflow: hidden; user-select: none; }
+  .screen * { box-sizing: border-box; }
+  .abs { position: absolute; }
+  .panel { position: absolute; background: #202329; border: 1px solid #2c3038; overflow: hidden; }
+  .ptitle { height: 28px; line-height: 28px; padding: 0 10px; font-weight: 600; color: #aeb4bd; border-bottom: 1px solid #2c3038; background: #23262d; white-space: nowrap; overflow: hidden; }
+  .ptitle .sub { font-weight: 400; color: #8b929c; margin-left: 8px; }
+  .tabs { display: flex; height: 28px; border-bottom: 1px solid #2c3038; background: #23262d; }
+  .tab { padding: 0 14px; line-height: 28px; color: #8b929c; cursor: pointer; font-weight: 600; }
+  .tab.on { color: #e3e6ea; box-shadow: inset 0 -2px 0 #3d6fd8; }
+  .top { position: absolute; left: 0; top: 0; width: 1600px; height: 40px; background: #25282f; border-bottom: 1px solid #30343c;
+         display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+  .tbtn { min-width: 28px; height: 24px; padding: 0 8px; border-radius: 4px; background: #31353e; display: flex; align-items: center; justify-content: center; color: #e3e6ea; font-size: 12px; }
+  .tbtn.lit { background: #3d6fd8; }
+  .tfield { padding: 3px 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
+  .tsong { font-weight: 600; font-size: 13px; margin: 0 6px; }
+  .tgrow { flex: 1; }
+  .agent { display: flex; align-items: center; gap: 5px; color: #c4c9d0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .ruler { position: absolute; background: #23262d; border-bottom: 1px solid #30343c; }
+  .barnum { position: absolute; color: #7f8690; font-size: 10px; }
+  .sect { position: absolute; height: 16px; border-radius: 3px; background: #343944; color: #c9ced6; font-size: 10px; line-height: 16px; padding-left: 4px; overflow: hidden; white-space: nowrap; }
+  .sect.loop { background: #3d6fd8; color: #fff; }
+  .band { position: absolute; height: 16px; border-radius: 3px; background: rgba(230, 196, 70, 0.22); border: 1px solid rgba(230,196,70,0.8); font-size: 10px; line-height: 14px; padding-left: 4px; color: #f1dc8a; white-space: nowrap; overflow: hidden; }
+  .band.read { opacity: 0.3; }
+  .thead { position: absolute; background: #23262d; border-bottom: 1px solid #2a2d34; border-right: 1px solid #30343c; display: flex; align-items: center; padding: 0 6px; gap: 4px; }
+  .thead.grp { background: #282b33; font-weight: 600; }
+  .tname { flex: 1; overflow: hidden; white-space: nowrap; }
+  .car { width: 10px; color: #8b929c; font-size: 9px; }
+  .ms { width: 15px; height: 13px; border-radius: 3px; background: #31353e; font-size: 9px; line-height: 13px; text-align: center; color: #aab0b8; }
+  .ms.on { background: #c9a227; color: #17191d; }
+  .vol { width: 30px; height: 4px; border-radius: 2px; background: #3a3f48; position: relative; }
+  .vol i { position: absolute; left: 0; top: 0; height: 4px; border-radius: 2px; background: #8a919b; }
+  .lane { position: absolute; border-bottom: 1px solid #262930; }
+  .clip { position: absolute; border-radius: 2px; overflow: hidden; }
+  .clip b { position: absolute; left: 3px; top: 0; font-weight: 500; font-size: 9px; color: rgba(255,255,255,0.85); white-space: nowrap; }
+  .clip.agent { outline: 1px solid #e58a3a; }
+  .clip.pending { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0 3px, transparent 3px 7px) !important; }
+  .looprange { position: absolute; background: rgba(61, 111, 216, 0.08); border-left: 1px solid rgba(61,111,216,0.7); border-right: 1px solid rgba(61,111,216,0.7); }
+  .playhead { position: absolute; width: 2px; background: #f0f0f0; }
+  .log .e { padding: 5px 10px; border-bottom: 1px solid #2a2d34; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .e .who { font-weight: 600; margin-right: 6px; }
+  .log .e .t { color: #7f8690; margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .log .e code { font: 11px Consolas, monospace; color: #c9ced6; }
+  .log .e.dim code { color: #7f8690; }
+  .log .undo { position: absolute; right: 8px; top: 4px; padding: 1px 8px; border-radius: 3px; background: #31353e; color: #c4c9d0; font-size: 11px; }
+  .notes .c { margin: 7px 8px; padding: 6px 9px; border-radius: 5px; background: #272b33; border-left: 3px solid #e6c446; }
+  .notes .c.read { opacity: 0.3; }
+  .notes .c .where { color: #8b929c; font-size: 11px; }
+  .notes .c .ans { margin-top: 4px; padding-top: 4px; border-top: 1px solid #343944; color: #b9c0c9; }
+  .notes .c.old { border-left-color: #4b505a; }
+  .notes .c .when { float: right; color: #7f8690; font-size: 11px; }
+  .notes .add { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 6px 9px; border-radius: 5px; border: 1px solid #3d424c; background: #17191d; color: #6f7680; }
+  .offer { margin: 7px 8px; border-radius: 5px; background: #272b33; overflow: hidden; }
+  .offer .oh { padding: 5px 9px; font-weight: 600; display: flex; align-items: center; }
+  .offer .oh .where { font-weight: 400; color: #8b929c; margin-left: 8px; flex: 1; }
+  .offer .oh .none { padding: 1px 8px; border-radius: 3px; background: #31353e; color: #c4c9d0; font-size: 11px; font-weight: 400; }
+  .ch { display: flex; align-items: center; gap: 8px; padding: 3px 9px; border-top: 1px solid #30343c; }
+  .ch.playing { background: #2b3550; }
+  .ch .pl { width: 22px; height: 18px; border-radius: 4px; background: #31353e; text-align: center; line-height: 18px; font-size: 10px; }
+  .ch.playing .pl { background: #3d6fd8; color: #fff; }
+  .ch .lb { flex: 1; white-space: nowrap; overflow: hidden; }
+  .ch .now { color: #8b929c; font-size: 11px; }
+  .ch .pk { padding: 1px 10px; border-radius: 3px; background: #31353e; color: #c4c9d0; font-size: 11px; }
+  .key { position: absolute; border-bottom: 1px solid #2a2d34; font: 10px Consolas, monospace; color: #aeb4bd; padding-left: 5px; background: #262930; overflow: hidden; }
+  .pn { position: absolute; border-radius: 2px; background: #7a5aa8; border: 1px solid #a586d0; }
+  .gain { position: absolute; width: 3px; background: #7a5aa8; }
+  .gridv { position: absolute; width: 1px; background: #2a2d34; }
+  .gridv.bar { background: #3a3f48; }
+  .tool { padding: 2px 7px; border-radius: 3px; background: #31353e; color: #c4c9d0; font-size: 11px; }
+  .tool.on { background: #3d6fd8; color: #fff; }
+
+  /* ---------- app shell pieces ---------- */
+  .tbar { position: absolute; left: 0; width: 1600px; display: flex; align-items: center; color: #c4c9d0; font-size: 12px; }
+  .tbar .ic { width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg, #3d6fd8, #7a5aa8); margin: 0 8px 0 12px; flex: none; }
+  .mi { padding: 0 10px; line-height: 32px; height: 32px; cursor: pointer; }
+  .mi.on { background: #2c3038; color: #fff; }
+  .ttl { position: absolute; left: 0; right: 0; text-align: center; color: #8b929c; pointer-events: none; }
+  .wb { width: 46px; line-height: 32px; height: 32px; text-align: center; color: #aeb4bd; font-size: 13px; }
+  .nmenu { position: absolute; left: 0; width: 1600px; height: 20px; background: #f3f3f3; display: flex; align-items: center; color: #1a1a1a; font: 12px "Segoe UI", sans-serif; }
+  .nmenu .mi { line-height: 20px; height: 20px; padding: 0 7px; }
+  .nmenu .mi.on { background: #cce4f7; color: #1a1a1a; }
+  .menu { position: absolute; background: #262930; border: 1px solid #3a3f48; border-radius: 6px; padding: 4px 0; box-shadow: 0 8px 24px rgba(0,0,0,.5); min-width: 260px; z-index: 5; }
+  .menu .it { display: flex; padding: 0 14px 0 30px; height: 26px; line-height: 26px; color: #d6d9de; position: relative; white-space: nowrap; }
+  .menu .it .k { margin-left: auto; padding-left: 36px; color: #7f8690; }
+  .menu .it.hi { background: #3d6fd8; color: #fff; }
+  .menu .it.hi .k { color: #dfe7fb; }
+  .menu .it.dis { color: #6a707a; }
+  .menu .it .ck { position: absolute; left: 11px; }
+  .menu .sep { height: 1px; background: #3a3f48; margin: 4px 0; }
+  .menu.light { background: #f9f9f9; border: 1px solid #c8c8c8; border-radius: 0; box-shadow: 2px 2px 6px rgba(0,0,0,.35); }
+  .menu.light .it { color: #1a1a1a; }
+  .menu.light .it .k { color: #555; }
+  .menu.light .it.hi { background: #cce4f7; color: #1a1a1a; }
+  .menu.light .it.hi .k { color: #555; }
+  .menu.light .sep { background: #d6d6d6; }
+  .dim { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; background: rgba(8, 9, 11, 0.62); }
+  .dlg { position: absolute; background: #22252b; border: 1px solid #3a3f48; border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.6); overflow: hidden; display: flex; flex-direction: column; font-size: 13px; }
+  .dlg .dh { height: 46px; line-height: 46px; padding: 0 20px; font-size: 15px; font-weight: 600; border-bottom: 1px solid #30343c; flex: none; }
+  .dlg .dbody { flex: 1; display: flex; min-height: 0; }
+  .dlg .db { flex: 1; padding: 20px; position: relative; overflow: hidden; }
+  .dlg .df { height: 58px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 20px; border-top: 1px solid #30343c; flex: none; }
+  .dlg .side { width: 200px; border-right: 1px solid #30343c; padding: 10px 8px; background: #1f2227; flex: none; }
+  .dlg .side .s { padding: 8px 12px; border-radius: 6px; color: #aeb4bd; margin-bottom: 2px; }
+  .dlg .side .s.on { background: #2b3550; color: #fff; }
+  .dlg .side .s .n { display: inline-block; width: 18px; color: #7f8690; }
+  .dlg .side .s.done .n { color: #5fb878; }
+  .b { padding: 6px 16px; border-radius: 5px; background: #31353e; color: #e3e6ea; font-size: 12px; display: inline-block; white-space: nowrap; }
+  .b.p { background: #3d6fd8; color: #fff; }
+  .b.sm { padding: 3px 10px; font-size: 11px; }
+  .lb { color: #8b929c; font-size: 11px; margin: 0 0 5px; }
+  .in { height: 30px; line-height: 30px; padding: 0 10px; border-radius: 5px; background: #17191d; border: 1px solid #3a3f48; color: #e3e6ea; white-space: nowrap; overflow: hidden; }
+  .in.f { border-color: #3d6fd8; box-shadow: 0 0 0 2px rgba(61,111,216,.3); }
+  .in.ph { color: #6f7680; }
+  .in.dd::after { content: "\25BE"; float: right; color: #8b929c; }
+  .fg { margin-bottom: 16px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 16px; }
+  .hrow { display: flex; align-items: center; gap: 8px; }
+  .li { padding: 8px 12px; border-radius: 6px; display: flex; align-items: center; gap: 10px; color: #d6d9de; }
+  .li.on { background: #2b3550; }
+  .li .st { margin-left: auto; color: #8b929c; font-size: 11px; }
+  .li .st.ok { color: #5fb878; }
+  .grp { color: #7f8690; font-size: 11px; font-weight: 600; margin: 12px 12px 4px; text-transform: none; }
+  .logo { width: 22px; height: 22px; border-radius: 5px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; }
+  .prog { height: 6px; border-radius: 3px; background: #31353e; overflow: hidden; }
+  .prog i { display: block; height: 6px; background: #3d6fd8; }
+  .mono { font: 12px/1.5 Consolas, monospace; }
+  .code { background: #17191d; border: 1px solid #3a3f48; border-radius: 5px; padding: 8px 10px; font: 12px/1.5 Consolas, monospace; color: #c9ced6; white-space: pre-wrap; word-break: break-all; }
+  .h4 { font-size: 13px; font-weight: 600; color: #c4c9d0; margin: 0 0 10px; }
+  .bigh { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  .tile { background: #262930; border: 1px solid #343944; border-radius: 8px; padding: 14px; }
+  .tile.on { border-color: #3d6fd8; background: #26304a; }
+  .muted { color: #8b929c; }
+  .ok { color: #5fb878; }
+  .fl { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2c3038; }
+  .term { position: absolute; background: #0f1012; border: 1px solid #3a3f48; border-radius: 8px; overflow: hidden; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+  .term .tt { height: 32px; background: #202226; display: flex; align-items: center; color: #c4c9d0; font-size: 12px; }
+  .term .tt .tabn { background: #0f1012; height: 32px; line-height: 32px; padding: 0 14px; border-radius: 6px 6px 0 0; margin-left: 8px; }
+  .term pre { margin: 0; padding: 10px 14px; font: 12px/1.55 Consolas, monospace; color: #d6d9de; white-space: pre-wrap; }
+  .tree { font: 15px/1.75 Consolas, monospace; color: #d6d9de; white-space: pre; }
+  .tree .c { color: #7f8690; }
+  .tree .gt { color: #e58a3a; }
+  .chat .m { margin: 8px 10px; padding: 7px 10px; border-radius: 6px; background: #272b33; line-height: 1.4; }
+  .chat .m.you { background: #2b3550; margin-left: 40px; }
+  .chat .m .w { font-size: 11px; color: #8b929c; margin-bottom: 2px; }
+  .chat .box { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 6px 9px; border-radius: 5px; border: 1px solid #3d424c; background: #17191d; color: #6f7680; }
+  .aline { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #2c3038; background: #252830; }
+  .caret { display: inline-block; width: 1px; height: 14px; background: #e3e6ea; vertical-align: middle; margin-left: 1px; }
+</style>
+</head>
+<body>
+<h1>Music editor: app shell</h1>
+<p class="lead">One pick per row. Click a picture to see it large. Click a picked option again to unpick it. The spec is <code>docs/app_shell.md</code>.</p>
+<div id="decs"></div>
+<div class="dec">
+  <h2>Notes</h2>
+  <textarea id="notes" placeholder="Anything else"></textarea>
+  <span id="saved"></span>
+</div>
+<div id="big">
+  <div class="bar"><span id="bigtitle"></span><span id="bigscreens" style="display:flex;gap:6px;margin:0"></span><button id="bigpick">Pick</button><button id="bigclose">Close</button></div>
+  <div id="bigbox"></div>
+</div>
+<script>
+// ------------------------------------------------------------------ song data: riddim_01.song.toml (tracks, sections, clips), from docs/pages/editor/index.html
+const SONG = {"song":{"name":"riddim_01","bpm":140.0,"key":"D# minor","bars":86},"sections":[["intro_sweep",1,2],["intro",3,10],["build_synths",11,18],["build_drums",19,26],["false_drop1",27,30],["drop1a",31,38],["drop1b",39,46],["build_mid",47,54],["false_drop2",55,58],["drop2a",59,66],["drop2b",67,74],["outro",75,82],["end",83,86]],"tracks":[["bdesign","group","",0.0,true],["bsrc_fm","track","bdesign",0.0,false],["bsrc_sq","track","bdesign",-5.0,false],["drums","group","mixbus",-1.0,false],["kick","track","drums",-5.0,false],["clap","track","drums",-1.0,false],["snaretail","track","drums",-8.0,false],["hat","track","drums",-3.0,false],["hat2","track","drums",-7.0,false],["ride","track","drums",-10.0,false],["brkperc","track","drums",-12.0,false],["bass","group","mixbus",0.0,false],["sub","track","bass",2.0,false],["bass_a","track","bass",-1.0,false],["bass_b","track","bass",1.0,false],["bass_lp","track","bass",0.0,false],["bass_run","track","bass",-5.0,false],["bass_hi","track","bass",-10.0,false],["growlhold","track","bass",-9.0,false],["music","group","",-1.0,false],["pad","track","music",-12.0,false],["pad3","track","music",-15.0,false],["choir","track","music",-10.0,false],["choirsyn","track","music",-16.0,false],["drone","track","music",-18.0,false],["fxbed","track","beds",-16.0,false],["riser","track","beds",-18.0,false],["impact","track","",-10.0,false],["zap","track","",-16.0,false],["vox","track","",-12.0,false],["amb","track","beds",-24.0,false],["verb","return","",0.0,false],["echo","return","",0.0,false],["clapbuild","track","drums",-12.0,false],["bass_br","track","bass",1.0,false],["beds","group","",0.0,false],["mixbus","group","",0.0,false]],"clips":[["bsrc_fm",1,1,16,"growl_fm",0,0],["bsrc_sq",1,1,16,"growl_sq",0,0],["riser",1,1,8,"riser",0,0],["fxbed",1,3.0,6.0,"revcrash",0,0],["amb",1,1,40,"amb",0,0],["pad",3,1,32,"pad",1,0],["pad3",3,1,32,"pad",1,0],["choir",3,1,32,"choirlib",0,0],["fxbed",3,1,32,"downlift",0,-6.0],["pad",11,1,28,"pad",1,0],["pad3",11,1,28,"pad",1,0],["choirsyn",11,1,28,"choir",1,0],["choir",11,1,32,"choirlib",0,0],["drone",11,1,28,"drone",0,0],["kick",11,1,1.0,"kick",0,-6.0],["kick",15,1,1.0,"kick",0,-6.0],["clapbuild",11,3.0,1.0,"clap",0,0],["clapbuild",12,3.0,1.0,"clap",0,0],["clapbuild",13,3.0,1.0,"clap",0,0],["clapbuild",14,3.0,1.0,"clap",0,0],["clapbuild",15,2.0,1.0,"clap",0,0],["clapbuild",15,4.0,1.0,"clap",0,0],["clapbuild",16,2.0,1.0,"clap",0,0],["clapbuild",16,4.0,1.0,"clap",0,0],["clapbuild",17,1,0.5,"clap",0,0],["clapbuild",17,1.5,0.5,"clap",0,0],["clapbuild",17,2.0,0.5,"clap",0,0],["clapbuild",17,2.5,0.5,"clap",0,0],["clapbuild",17,3.0,0.5,"clap",0,0],["clapbuild",17,3.5,0.5,"clap",0,0],["clapbuild",17,4.0,0.5,"clap",0,0],["clapbuild",17,4.5,0.5,"clap",0,0],["clapbuild",18,1,0.25,"clap",0,0],["clapbuild",18,1.25,0.25,"clap",0,0],["clapbuild",18,1.5,0.25,"clap",0,0],["clapbuild",18,1.75,0.25,"clap",0,0],["clapbuild",18,2.0,0.25,"clap",0,0],["clapbuild",18,2.25,0.25,"clap",0,0],["clapbuild",18,2.5,0.25,"clap",0,0],["clapbuild",18,2.75,0.25,"clap",0,0],["clapbuild",18,3.0,0.25,"clap",0,0],["clapbuild",18,3.25,0.25,"clap",0,0],["clapbuild",18,3.5,0.25,"clap",0,0],["clapbuild",18,3.75,0.25,"clap",0,0],["clapbuild",18,4.0,0.25,"clap",0,0],["clapbuild",18,4.25,0.25,"clap",0,0],["clapbuild",18,4.5,0.25,"clap",0,0],["clapbuild",18,4.75,0.25,"clap",0,0],["riser",11,1,32,"riser",0,0],["fxbed",18,3.0,2.0,"revcrash",0,0],["vox",18,2.75,0.5,"vox.2",0,0],["vox",18,3.25,0.5,"vox.4",0,0],["vox",18,3.75,0.5,"vox.9",0,0],["vox",18,4.25,0.25,"vox.2",0,0],["vox",18,4.5,0.25,"vox.4",0,0],["vox",18,4.75,0.25,"vox.9",0,0],["brkperc",19,1,28,"brk",0,0],["hat",23,1.5,0.5,"hat",0,0],["hat",23,2.5,0.5,"hat",0,0],["hat",23,3.5,0.5,"hat",0,0],["hat",23,4.5,0.5,"hat",0,0],["hat",24,1.5,0.5,"hat",0,0],["hat",24,2.5,0.5,"hat",0,0],["hat",24,3.5,0.5,"hat",0,0],["hat",24,4.5,0.5,"hat",0,0],["hat",25,1.5,0.5,"hat",0,0],["hat",25,2.5,0.5,"hat",0,0],["hat",25,3.5,0.5,"hat",0,0],["hat",25,4.5,0.5,"hat",0,0],["clapbuild",19,3.0,1.0,"clap",0,0],["clapbuild",20,3.0,1.0,"clap",0,0],["clapbuild",21,3.0,1.0,"clap",0,0],["clapbuild",22,3.0,1.0,"clap",0,0],["clapbuild",23,2.0,1.0,"clap",0,0],["clapbuild",23,4.0,1.0,"clap",0,0],["clapbuild",24,2.0,1.0,"clap",0,0],["clapbuild",24,4.0,1.0,"clap",0,0],["clapbuild",25,1,0.5,"clap",0,0],["clapbuild",25,1.5,0.5,"clap",0,0],["clapbuild",25,2.0,0.5,"clap",0,0],["clapbuild",25,2.5,0.5,"clap",0,0],["clapbuild",25,3.0,0.5,"clap",0,0],["clapbuild",25,3.5,0.5,"clap",0,0],["clapbuild",25,4.0,0.5,"clap",0,0],["clapbuild",25,4.5,0.5,"clap",0,0],["clapbuild",26,1,0.25,"clap",0,0],["clapbuild",26,1.25,0.25,"clap",0,0],["clapbuild",26,1.5,0.25,"clap",0,0],["clapbuild",26,1.75,0.25,"clap",0,0],["clapbuild",26,2.0,0.25,"clap",0,0],["clapbuild",26,2.25,0.25,"clap",0,0],["clapbuild",26,2.5,0.25,"clap",0,0],["clapbuild",26,2.75,0.25,"clap",0,0],["choir",19,1,28,"choirlib",0,0],["pad",19,1,4,"pad",1,0],["pad3",19,1,4,"pad",1,0],["choirsyn",19,1,28,"choir",1,0],["riser",19,1,32,"riser",0,0],["fxbed",25,3.0,6.0,"revcrash",0,0],["vox",26,3.5,0.5,"vox.2",0,0],["vox",26,4.0,0.5,"vox.4",0,0],["vox",26,4.5,0.5,"vox.9",0,0],["kick",27,1,1.0,"kick",0,0],["kick",30,3.0,1.0,"kick",0,0],["bass_a",27,1,1.0,"blo.0",0,0],["bass_a",27,2.0,1.0,"blo.0",0,0],["bass_a",27,3.0,1.0,"blo.3",0,0],["bass_a",27,4.0,1.0,"blo.0",0,0],["bass_a",28,1,1.0,"blo.0",0,0],["bass_a",28,2.0,1.0,"blo.0",0,0],["bass_a",28,3.0,1.0,"blo.3",0,0],["bass_a",28,4.0,1.0,"blo.0",0,0],["bass_lp",29,1,2.0,"blo.0",0,0],["sub",27,1,8,"s808",1,0],["clap",30,3.0,1.0,"clap",0,0],["clapbuild",30,3.0,0.25,"clap",0,-4.0],["clapbuild",30,3.25,0.25,"clap",0,-4.0],["clapbuild",30,3.5,0.25,"clap",0,-4.0],["clapbuild",30,3.75,0.25,"clap",0,-4.0],["clapbuild",30,4.0,0.25,"clap",0,-4.0],["clapbuild",30,4.25,0.25,"clap",0,-4.0],["clapbuild",30,4.5,0.25,"clap",0,-4.0],["clapbuild",30,4.75,0.25,"clap",0,-4.0],["fxbed",30,3.0,2.0,"revcrash",0,0],["kick",31,1,0.5,"kick",0,0],["kick",32,1,0.5,"kick",0,0],["kick",32,4.0,0.5,"kick",0,0],["kick",33,1,0.5,"kick",0,0],["kick",34,1,0.5,"kick",0,0],["kick",34,4.0,0.5,"kick",0,0],["kick",35,1,0.5,"kick",0,0],["kick",36,1,0.5,"kick",0,0],["kick",36,4.0,0.5,"kick",0,0],["kick",37,1,0.5,"kick",0,0],["kick",38,1,0.5,"kick",0,0],["kick",38,4.0,0.5,"kick",0,0],["clap",31,3.0,0.5,"clap",0,0],["clap",32,3.0,0.5,"clap",0,0],["clap",33,3.0,0.5,"clap",0,0],["clap",34,3.0,0.5,"clap",0,0],["clap",35,3.0,0.5,"clap",0,0],["clap",36,3.0,0.5,"clap",0,0],["clap",37,3.0,0.5,"clap",0,0],["clap",38,3.0,0.5,"clap",0,0],["snaretail",32,3.0,0.5,"snaretail",0,0],["snaretail",34,3.0,0.5,"snaretail",0,0],["snaretail",36,3.0,0.5,"snaretail",0,0],["snaretail",38,3.0,0.5,"snaretail",0,0],["hat",31,1.666667,0.333,"hat",0,0],["hat",31,2.666667,0.333,"hat",0,0],["hat",31,3.666667,0.333,"hat",0,0],["hat",31,4.666667,0.333,"hat",0,0],["hat",32,1.666667,0.333,"hat",0,0],["hat",32,2.666667,0.333,"hat",0,0],["hat",32,3.666667,0.333,"hat",0,0],["hat",32,4.666667,0.333,"hat",0,0],["hat",33,1.666667,0.333,"hat",0,0],["hat",33,2.666667,0.333,"hat",0,0],["hat",33,3.666667,0.333,"hat",0,0],["hat",33,4.666667,0.333,"hat",0,0],["hat",34,1.666667,0.333,"hat",0,0],["hat",34,2.666667,0.333,"hat",0,0],["hat",34,3.666667,0.333,"hat",0,0],["hat",34,4.666667,0.333,"hat",0,0],["hat",35,1.666667,0.333,"hat",0,0],["hat",35,2.666667,0.333,"hat",0,0],["hat",35,3.666667,0.333,"hat",0,0],["hat",35,4.666667,0.333,"hat",0,0],["hat",36,1.666667,0.333,"hat",0,0],["hat",36,2.666667,0.333,"hat",0,0],["hat",36,3.666667,0.333,"hat",0,0],["hat",36,4.666667,0.333,"hat",0,0],["hat",37,1.666667,0.333,"hat",0,0],["hat",37,2.666667,0.333,"hat",0,0],["hat",37,3.666667,0.333,"hat",0,0],["hat",37,4.666667,0.333,"hat",0,0],["hat",38,1.666667,0.333,"hat",0,0],["hat",38,2.666667,0.333,"hat",0,0],["hat",38,3.666667,0.333,"hat",0,0],["hat",38,4.666667,0.333,"hat",0,0],["hat2",31,4.5,0.25,"hat2",0,0],["hat2",32,3.5,0.25,"hat2",0,0],["hat2",32,4.5,0.25,"hat2",0,0],["hat2",33,4.5,0.25,"hat2",0,0],["hat2",34,3.5,0.25,"hat2",0,0],["hat2",34,4.5,0.25,"hat2",0,0],["hat2",35,4.5,0.25,"hat2",0,0],["hat2",36,3.5,0.25,"hat2",0,0],["hat2",36,4.5,0.25,"hat2",0,0],["hat2",37,4.5,0.25,"hat2",0,0],["hat2",38,3.5,0.25,"hat2",0,0],["hat2",38,4.5,0.25,"hat2",0,0],["sub",31,1,32,"sub",1,0],["bass_a",31,1,1.0,"bass.0",0,0],["bass_a",31,2.0,0.5,"bass.3",0,0],["bass_a",31,2.5,0.5,"bass.3",0,0],["bass_a",31,4.0,1.0,"bass.5",0,0],["bass_a",33,1,1.0,"bass.0",0,0],["bass_a",33,2.0,0.5,"bass.3",0,0],["bass_a",33,2.5,0.5,"bass.3",0,0],["bass_a",33,4.0,1.0,"bass.5",0,0],["bass_a",35,1,1.0,"bass.0",0,0],["bass_a",35,2.0,0.5,"bass.3",0,0],["bass_a",35,2.5,0.5,"bass.3",0,0],["bass_a",35,4.0,1.0,"bass.5",0,0],["bass_a",37,1,1.0,"bass.0",0,0],["bass_a",37,2.0,0.5,"bass.3",0,0],["bass_a",37,2.5,0.5,"bass.3",0,0],["bass_a",37,4.0,1.0,"bass.5",0,0],["bass_b",32,1,1.0,"bass.2",0,0],["bass_b",32,2.0,0.5,"bass.9",0,0],["bass_b",32,3.5,0.5,"bass.9",0,0],["bass_b",32,4.0,1.0,"bass.7",0,0],["bass_b",36,1,1.0,"bass.2",0,0],["bass_b",36,2.0,0.5,"bass.9",0,0],["bass_b",36,2.5,0.5,"bass.9",0,0],["bass_b",36,4.0,1.0,"bass.11",0,0],["bass_run",38,1,0.25,"bass.6",0,0],["bass_run",38,1.25,0.25,"bass.6",0,0],["bass_run",38,1.5,0.25,"bass.6",0,0],["bass_run",38,1.75,0.25,"bass.6",0,0],["bass_run",38,2.0,0.25,"bass.7",0,0],["bass_run",38,2.25,0.25,"bass.7",0,0],["bass_run",38,2.5,0.25,"bass.7",0,0],["bass_run",38,2.75,0.25,"bass.7",0,0],["growlhold",36,4.0,2.5,"fillg",0,0],["growlhold",38,3.0,2.0,"fillg",0,0],["zap",34,4.5,0.5,"zap",0,0],["zap",38,4.5,0.5,"zap",0,0],["riser",35,1,16,"riser",0,-12.0],["bass_lp",34,1,1.5,"blo.0",0,0],["bass_lp",34,3.0,0.5,"blo.3",0,0],["bass_lp",34,4.0,1.0,"bm3.5",0,0],["riser",19,1,32,"riser",0,-6.0],["bass_br",32,1,1.0,"bass.2",0,0],["bass_br",32,2.0,0.5,"bass.9",0,0],["bass_br",32,3.5,0.5,"bass.9",0,0],["bass_br",32,4.0,1.0,"bass.7",0,0],["bass_br",36,1,1.0,"bass.2",0,0],["bass_br",36,2.0,0.5,"bass.9",0,0],["bass_br",36,2.5,0.5,"bass.9",0,0],["bass_br",36,4.0,1.0,"bass.11",0,0],["kick",39,1,0.5,"kick",0,0],["kick",40,1,0.5,"kick",0,0],["kick",40,4.0,0.5,"kick",0,0],["kick",41,1,0.5,"kick",0,0],["kick",42,1,0.5,"kick",0,0],["kick",42,4.0,0.5,"kick",0,0],["kick",43,1,0.5,"kick",0,0],["kick",44,1,0.5,"kick",0,0],["kick",44,4.0,0.5,"kick",0,0],["kick",45,1,0.5,"kick",0,0],["kick",46,1,0.5,"kick",0,0],["kick",46,4.0,0.5,"kick",0,0],["clap",39,3.0,0.5,"clap",0,0],["clap",40,3.0,0.5,"clap",0,0],["clap",41,3.0,0.5,"clap",0,0],["clap",42,3.0,0.5,"clap",0,0],["clap",43,3.0,0.5,"clap",0,0],["clap",44,3.0,0.5,"clap",0,0],["clap",45,3.0,0.5,"clap",0,0],["clap",46,3.0,0.5,"clap",0,0],["snaretail",40,3.0,0.5,"snaretail",0,0],["snaretail",42,3.0,0.5,"snaretail",0,0],["snaretail",44,3.0,0.5,"snaretail",0,0],["snaretail",46,3.0,0.5,"snaretail",0,0],["hat",39,1.666667,0.333,"hat",0,0],["hat",39,2.666667,0.333,"hat",0,0],["hat",39,3.666667,0.333,"hat",0,0],["hat",39,4.666667,0.333,"hat",0,0],["hat",40,1.666667,0.333,"hat",0,0],["hat",40,2.666667,0.333,"hat",0,0],["hat",40,3.666667,0.333,"hat",0,0],["hat",40,4.666667,0.333,"hat",0,0],["hat",41,1.666667,0.333,"hat",0,0],["hat",41,2.666667,0.333,"hat",0,0],["hat",41,3.666667,0.333,"hat",0,0],["hat",41,4.666667,0.333,"hat",0,0],["hat",42,1.666667,0.333,"hat",0,0],["hat",42,2.666667,0.333,"hat",0,0],["hat",42,3.666667,0.333,"hat",0,0],["hat",42,4.666667,0.333,"hat",0,0],["hat",43,1.666667,0.333,"hat",0,0],["hat",43,2.666667,0.333,"hat",0,0],["hat",43,3.666667,0.333,"hat",0,0],["hat",43,4.666667,0.333,"hat",0,0],["hat",44,1.666667,0.333,"hat",0,0],["hat",44,2.666667,0.333,"hat",0,0],["hat",44,3.666667,0.333,"hat",0,0],["hat",44,4.666667,0.333,"hat",0,0],["hat",45,1.666667,0.333,"hat",0,0],["hat",45,2.666667,0.333,"hat",0,0],["hat",45,3.666667,0.333,"hat",0,0],["hat",45,4.666667,0.333,"hat",0,0],["hat",46,1.666667,0.333,"hat",0,0],["hat",46,2.666667,0.333,"hat",0,0],["hat",46,3.666667,0.333,"hat",0,0],["hat",46,4.666667,0.333,"hat",0,0],["hat2",39,3.5,0.25,"hat2",0,0],["hat2",39,4.5,0.25,"hat2",0,0],["hat2",40,2.5,0.25,"hat2",0,0],["hat2",40,3.5,0.25,"hat2",0,0],["hat2",40,4.25,0.25,"hat2",0,0],["hat2",40,4.5,0.25,"hat2",0,0],["hat2",41,3.5,0.25,"hat2",0,0],["hat2",41,4.5,0.25,"hat2",0,0],["hat2",42,2.5,0.25,"hat2",0,0],["hat2",42,3.5,0.25,"hat2",0,0],["hat2",42,4.25,0.25,"hat2",0,0],["hat2",42,4.5,0.25,"hat2",0,0],["hat2",43,3.5,0.25,"hat2",0,0],["hat2",43,4.5,0.25,"hat2",0,0],["hat2",44,2.5,0.25,"hat2",0,0],["hat2",44,3.5,0.25,"hat2",0,0],["hat2",44,4.25,0.25,"hat2",0,0],["hat2",44,4.5,0.25,"hat2",0,0],["hat2",45,3.5,0.25,"hat2",0,0],["hat2",45,4.5,0.25,"hat2",0,0],["hat2",46,2.5,0.25,"hat2",0,0],["hat2",46,3.5,0.25,"hat2",0,0],["hat2",46,4.25,0.25,"hat2",0,0],["hat2",46,4.5,0.25,"hat2",0,0],["ride",41,1,0.5,"ride",0,0],["ride",41,2.0,0.5,"ride",0,0],["ride",41,3.0,0.5,"ride",0,0],["ride",41,4.0,0.5,"ride",0,0],["ride",42,1,0.5,"ride",0,0],["ride",42,2.0,0.5,"ride",0,0],["ride",42,3.0,0.5,"ride",0,0],["ride",42,4.0,0.5,"ride",0,0],["ride",43,1,0.5,"ride",0,0],["ride",43,2.0,0.5,"ride",0,0],["ride",43,3.0,0.5,"ride",0,0],["ride",43,4.0,0.5,"ride",0,0],["ride",44,1,0.5,"ride",0,0],["ride",44,2.0,0.5,"ride",0,0],["ride",44,3.0,0.5,"ride",0,0],["ride",44,4.0,0.5,"ride",0,0],["ride",45,1,0.5,"ride",0,0],["ride",45,2.0,0.5,"ride",0,0],["ride",45,3.0,0.5,"ride",0,0],["ride",45,4.0,0.5,"ride",0,0],["ride",46,1,0.5,"ride",0,0],["ride",46,2.0,0.5,"ride",0,0],["ride",46,3.0,0.5,"ride",0,0],["ride",46,4.0,0.5,"ride",0,0],["sub",39,1,32,"sub",1,0],["bass_a",39,1,1.0,"bass.1",0,0],["bass_a",39,4.0,1.0,"bass.4",0,0],["bass_a",40,2.0,0.5,"bass.1",0,0],["bass_a",40,2.5,0.5,"bass.1",0,0],["bass_a",41,1,1.0,"bass.1",0,0],["bass_a",41,4.0,1.0,"bass.4",0,0],["bass_a",42,2.0,0.5,"bass.1",0,0],["bass_a",42,2.5,0.5,"bass.1",0,0],["bass_a",43,1,1.0,"bass.1",0,0],["bass_a",43,4.0,1.0,"bass.4",0,0],["bass_a",45,1,1.0,"bass.1",0,0],["bass_a",45,4.0,1.0,"bass.4",0,0],["bass_a",46,2.0,0.5,"bass.1",0,0],["bass_a",46,2.5,0.5,"bass.1",0,0],["bass_b",39,2.0,0.5,"bass.8",0,0],["bass_b",40,1,1.0,"bass.10",0,0],["bass_b",40,4.0,1.0,"bass.12",0,0],["bass_b",41,2.0,0.5,"bass.8",0,0],["bass_b",43,2.0,0.5,"bass.8",0,0],["bass_b",44,1,1.0,"bass.10",0,0],["bass_b",44,4.0,1.0,"bass.12",0,0],["bass_b",45,2.0,0.5,"bass.8",0,0],["bass_br",39,2.0,0.5,"bass.8",0,0],["bass_br",40,1,1.0,"bass.10",0,0],["bass_br",40,4.0,1.0,"bass.12",0,0],["bass_br",41,2.0,0.5,"bass.8",0,0],["bass_br",43,2.0,0.5,"bass.8",0,0],["bass_br",44,1,1.0,"bass.10",0,0],["bass_br",44,4.0,1.0,"bass.12",0,0],["bass_br",45,2.0,0.5,"bass.8",0,0],["bass_lp",39,2.5,0.5,"blo.4",0,0],["bass_lp",40,4.5,0.5,"blo.1",0,0],["bass_lp",41,2.5,0.5,"blo.4",0,0],["bass_lp",43,2.5,0.5,"blo.4",0,0],["bass_lp",44,4.5,0.5,"blo.1",0,0],["bass_lp",45,2.5,0.5,"blo.4",0,0],["bass_lp",42,1,1.0,"blo.1",0,0],["bass_lp",42,2.5,0.5,"blo.4",0,0],["bass_lp",42,4.0,1.0,"bm3.5",0,0],["bass_a",44,1,0.5,"bass.1",0,0],["bass_a",44,1.5,0.5,"bass.1",0,0],["bass_a",44,2.0,0.5,"bass.4",0,0],["bass_a",44,2.5,0.5,"bass.4",0,0],["bass_a",44,4.0,1.0,"bass.13",0,0],["bass_run",46,1,0.25,"bass.6",0,0],["bass_run",46,1.25,0.25,"bass.6",0,0],["bass_run",46,1.5,0.25,"bass.6",0,0],["bass_run",46,1.75,0.25,"bass.6",0,0],["bass_run",46,2.0,0.25,"bass.7",0,0],["bass_run",46,2.25,0.25,"bass.7",0,0],["bass_run",46,2.5,0.25,"bass.7",0,0],["bass_run",46,2.75,0.25,"bass.7",0,0],["bass_run",46,3.0,0.25,"bass.6",0,0],["bass_run",46,3.5,0.25,"bass.7",0,0],["growlhold",44,4.0,2.5,"fillg",0,0],["growlhold",46,3.0,2.0,"fillg",0,0],["zap",42,4.5,0.5,"zap",0,0],["zap",46,4.5,0.5,"zap",0,0],["riser",43,1,16,"riser",0,-12.0],["hat",47,1.5,0.5,"hat",0,-4.0],["hat",47,2.5,0.5,"hat",0,-4.0],["hat",47,3.5,0.5,"hat",0,-4.0],["hat",47,4.5,0.5,"hat",0,-4.0],["hat",48,1.5,0.5,"hat",0,-4.0],["hat",48,2.5,0.5,"hat",0,-4.0],["hat",48,3.5,0.5,"hat",0,-4.0],["hat",48,4.5,0.5,"hat",0,-4.0],["hat",49,1.5,0.5,"hat",0,-4.0],["hat",49,2.5,0.5,"hat",0,-4.0],["hat",49,3.5,0.5,"hat",0,-4.0],["hat",49,4.5,0.5,"hat",0,-4.0],["hat",50,1.5,0.5,"hat",0,-4.0],["hat",50,2.5,0.5,"hat",0,-4.0],["hat",50,3.5,0.5,"hat",0,-4.0],["hat",50,4.5,0.5,"hat",0,-4.0],["hat",51,1.5,0.5,"hat",0,-4.0],["hat",51,2.5,0.5,"hat",0,-4.0],["hat",51,3.5,0.5,"hat",0,-4.0],["hat",51,4.5,0.5,"hat",0,-4.0],["hat",52,1.5,0.5,"hat",0,-4.0],["hat",52,2.5,0.5,"hat",0,-4.0],["hat",52,3.5,0.5,"hat",0,-4.0],["hat",52,4.5,0.5,"hat",0,-4.0],["hat",53,1.5,0.5,"hat",0,-4.0],["hat",53,2.5,0.5,"hat",0,-4.0],["hat",53,3.5,0.5,"hat",0,-4.0],["hat",53,4.5,0.5,"hat",0,-4.0],["hat",54,1.5,0.5,"hat",0,-4.0],["hat",54,2.5,0.5,"hat",0,-4.0],["hat",54,3.5,0.5,"hat",0,-4.0],["hat",54,4.5,0.5,"hat",0,-4.0],["clapbuild",47,3.0,1.0,"clap",0,0],["clapbuild",48,3.0,1.0,"clap",0,0],["clapbuild",49,3.0,1.0,"clap",0,0],["clapbuild",50,3.0,1.0,"clap",0,0],["clapbuild",51,2.0,1.0,"clap",0,0],["clapbuild",51,4.0,1.0,"clap",0,0],["clapbuild",52,2.0,1.0,"clap",0,0],["clapbuild",52,4.0,1.0,"clap",0,0],["clapbuild",53,1,0.5,"clap",0,0],["clapbuild",53,1.5,0.5,"clap",0,0],["clapbuild",53,2.0,0.5,"clap",0,0],["clapbuild",53,2.5,0.5,"clap",0,0],["clapbuild",53,3.0,0.5,"clap",0,0],["clapbuild",53,3.5,0.5,"clap",0,0],["clapbuild",53,4.0,0.5,"clap",0,0],["clapbuild",53,4.5,0.5,"clap",0,0],["clapbuild",54,1,0.25,"clap",0,0],["clapbuild",54,1.25,0.25,"clap",0,0],["clapbuild",54,1.5,0.25,"clap",0,0],["clapbuild",54,1.75,0.25,"clap",0,0],["clapbuild",54,2.0,0.25,"clap",0,0],["clapbuild",54,2.25,0.25,"clap",0,0],["clapbuild",54,2.5,0.25,"clap",0,0],["clapbuild",54,2.75,0.25,"clap",0,0],["choir",47,1,32,"choirlib",0,0],["pad",47,1,4,"pad",1,0],["pad3",47,1,4,"pad",1,0],["choirsyn",47,1,28,"choir",1,0],["drone",47,1,28,"drone",0,0],["riser",47,1,32,"riser",0,-6.0],["fxbed",53,3.0,6.0,"revcrash",0,0],["vox",50,3.5,0.5,"vox.2",0,0],["vox",50,4.0,0.5,"vox.4",0,0],["vox",54,3.5,0.5,"vox.2",0,0],["vox",54,4.0,0.5,"vox.4",0,0],["vox",54,4.5,0.5,"vox.9",0,0],["brkperc",51,1,12,"brk",0,0],["kick",55,1,1.0,"kick",0,0],["kick",58,3.0,1.0,"kick",0,0],["bass_a",55,1,1.0,"blo.0",0,0],["bass_a",55,3.0,1.0,"blo.0",0,0],["bass_a",56,1,1.0,"blo.0",0,0],["bass_a",56,3.0,1.0,"blo.0",0,0],["bass_hi",55,2.0,1.0,"bass.0",0,0],["bass_hi",55,4.0,1.0,"bass.0",0,0],["bass_hi",56,2.0,1.0,"bass.0",0,0],["bass_hi",56,4.0,1.0,"bass.0",0,0],["sub",55,1,8,"s808",1,0],["vox",57,1,0.25,"vox.2",0,0],["vox",57,1.25,0.25,"vox.2",0,0],["vox",57,1.5,0.25,"vox.2",0,0],["vox",57,1.75,0.25,"vox.2",0,0],["vox",57,2.0,0.25,"vox.2",0,0],["vox",57,2.25,0.25,"vox.2",0,0],["vox",57,2.5,0.25,"vox.2",0,0],["vox",57,2.75,0.25,"vox.2",0,0],["vox",57,3.0,0.25,"vox.4",0,0],["vox",57,3.25,0.25,"vox.4",0,0],["vox",57,3.5,0.25,"vox.4",0,0],["vox",57,3.75,0.25,"vox.4",0,0],["vox",57,4.0,0.25,"vox.4",0,0],["vox",57,4.25,0.25,"vox.4",0,0],["vox",57,4.5,0.25,"vox.4",0,0],["vox",57,4.75,0.25,"vox.4",0,0],["vox",58,1,0.25,"vox.9",0,0],["vox",58,1.25,0.25,"vox.9",0,0],["vox",58,1.5,0.25,"vox.9",0,0],["vox",58,1.75,0.25,"vox.9",0,0],["vox",58,2.0,0.25,"vox.9",0,0],["vox",58,2.25,0.25,"vox.9",0,0],["vox",58,2.5,0.25,"vox.9",0,0],["vox",58,2.75,0.25,"vox.9",0,0],["clap",58,3.0,1.0,"clap",0,0],["clapbuild",58,3.0,0.25,"clap",0,-4.0],["clapbuild",58,3.25,0.25,"clap",0,-4.0],["clapbuild",58,3.5,0.25,"clap",0,-4.0],["clapbuild",58,3.75,0.25,"clap",0,-4.0],["clapbuild",58,4.0,0.25,"clap",0,-4.0],["clapbuild",58,4.25,0.25,"clap",0,-4.0],["clapbuild",58,4.5,0.25,"clap",0,-4.0],["clapbuild",58,4.75,0.25,"clap",0,-4.0],["fxbed",56,1,8,"downlift",0,-8.0],["fxbed",58,3.0,2.0,"revcrash",0,0],["kick",59,1,0.5,"kick",0,0],["kick",60,1,0.5,"kick",0,0],["kick",60,4.0,0.5,"kick",0,0],["kick",61,1,0.5,"kick",0,0],["kick",62,1,0.5,"kick",0,0],["kick",62,4.0,0.5,"kick",0,0],["kick",63,1,0.5,"kick",0,0],["kick",64,1,0.5,"kick",0,0],["kick",64,4.0,0.5,"kick",0,0],["kick",65,1,0.5,"kick",0,0],["kick",66,1,0.5,"kick",0,0],["kick",66,4.0,0.5,"kick",0,0],["clap",59,3.0,0.5,"clap",0,0],["clap",60,3.0,0.5,"clap",0,0],["clap",61,3.0,0.5,"clap",0,0],["clap",62,3.0,0.5,"clap",0,0],["clap",63,3.0,0.5,"clap",0,0],["clap",64,3.0,0.5,"clap",0,0],["clap",65,3.0,0.5,"clap",0,0],["clap",66,3.0,0.5,"clap",0,0],["snaretail",60,3.0,0.5,"snaretail",0,0],["snaretail",62,3.0,0.5,"snaretail",0,0],["snaretail",64,3.0,0.5,"snaretail",0,0],["snaretail",66,3.0,0.5,"snaretail",0,0],["hat",59,1.666667,0.333,"hat",0,0],["hat",59,2.666667,0.333,"hat",0,0],["hat",59,3.666667,0.333,"hat",0,0],["hat",59,4.666667,0.333,"hat",0,0],["hat",60,1.666667,0.333,"hat",0,0],["hat",60,2.666667,0.333,"hat",0,0],["hat",60,3.666667,0.333,"hat",0,0],["hat",60,4.666667,0.333,"hat",0,0],["hat",61,1.666667,0.333,"hat",0,0],["hat",61,2.666667,0.333,"hat",0,0],["hat",61,3.666667,0.333,"hat",0,0],["hat",61,4.666667,0.333,"hat",0,0],["hat",62,1.666667,0.333,"hat",0,0],["hat",62,2.666667,0.333,"hat",0,0],["hat",62,3.666667,0.333,"hat",0,0],["hat",62,4.666667,0.333,"hat",0,0],["hat",63,1.666667,0.333,"hat",0,0],["hat",63,2.666667,0.333,"hat",0,0],["hat",63,3.666667,0.333,"hat",0,0],["hat",63,4.666667,0.333,"hat",0,0],["hat",64,1.666667,0.333,"hat",0,0],["hat",64,2.666667,0.333,"hat",0,0],["hat",64,3.666667,0.333,"hat",0,0],["hat",64,4.666667,0.333,"hat",0,0],["hat",65,1.666667,0.333,"hat",0,0],["hat",65,2.666667,0.333,"hat",0,0],["hat",65,3.666667,0.333,"hat",0,0],["hat",65,4.666667,0.333,"hat",0,0],["hat",66,1.666667,0.333,"hat",0,0],["hat",66,2.666667,0.333,"hat",0,0],["hat",66,3.666667,0.333,"hat",0,0],["hat",66,4.666667,0.333,"hat",0,0],["ride",59,1,0.5,"ride",0,0],["ride",59,2.0,0.5,"ride",0,0],["ride",59,3.0,0.5,"ride",0,0],["ride",59,4.0,0.5,"ride",0,0],["ride",60,1,0.5,"ride",0,0],["ride",60,2.0,0.5,"ride",0,0],["ride",60,3.0,0.5,"ride",0,0],["ride",60,4.0,0.5,"ride",0,0],["ride",61,1,0.5,"ride",0,0],["ride",61,2.0,0.5,"ride",0,0],["ride",61,3.0,0.5,"ride",0,0],["ride",61,4.0,0.5,"ride",0,0],["ride",62,1,0.5,"ride",0,0],["ride",62,2.0,0.5,"ride",0,0],["ride",62,3.0,0.5,"ride",0,0],["ride",62,4.0,0.5,"ride",0,0],["ride",63,1,0.5,"ride",0,0],["ride",63,2.0,0.5,"ride",0,0],["ride",63,3.0,0.5,"ride",0,0],["ride",63,4.0,0.5,"ride",0,0],["ride",64,1,0.5,"ride",0,0],["ride",64,2.0,0.5,"ride",0,0],["ride",64,3.0,0.5,"ride",0,0],["ride",64,4.0,0.5,"ride",0,0],["ride",65,1,0.5,"ride",0,0],["ride",65,2.0,0.5,"ride",0,0],["ride",65,3.0,0.5,"ride",0,0],["ride",65,4.0,0.5,"ride",0,0],["ride",66,1,0.5,"ride",0,0],["ride",66,2.0,0.5,"ride",0,0],["ride",66,3.0,0.5,"ride",0,0],["ride",66,4.0,0.5,"ride",0,0],["sub",59,1,32,"sub",1,0],["bass_a",59,1,1.0,"bhi.0",0,0],["bass_a",59,2.0,0.5,"bass.3",0,0],["bass_a",59,4.0,1.0,"bhi.5",0,0],["bass_a",60,2.0,0.5,"bass.0",0,0],["bass_a",60,2.5,0.5,"bass.0",0,0],["bass_a",61,1,1.0,"bhi.0",0,0],["bass_a",61,2.0,0.5,"bass.3",0,0],["bass_a",61,4.0,1.0,"bhi.5",0,0],["bass_a",63,1,1.0,"bhi.0",0,0],["bass_a",63,2.0,0.5,"bass.3",0,0],["bass_a",63,4.0,1.0,"bhi.5",0,0],["bass_a",64,2.0,0.5,"bass.0",0,0],["bass_a",64,2.5,0.5,"bass.0",0,0],["bass_a",65,1,1.0,"bhi.0",0,0],["bass_a",65,2.0,0.5,"bass.3",0,0],["bass_a",65,4.0,1.0,"bhi.5",0,0],["bass_hi",59,2.5,0.5,"bass.3",0,0],["bass_hi",60,1,1.0,"bhi.2",0,0],["bass_hi",60,4.5,0.5,"bhi3.7",0,0],["bass_hi",61,2.5,0.5,"bass.3",0,0],["bass_hi",62,1,1.0,"bhi.2",0,0],["bass_hi",62,4.5,0.5,"bhi3.7",0,0],["bass_hi",63,2.5,0.5,"bass.3",0,0],["bass_hi",65,2.5,0.5,"bass.3",0,0],["bass_b",59,3.5,0.5,"bass.5",0,0],["bass_b",60,3.5,0.5,"bass.9",0,0],["bass_b",60,4.0,1.0,"bass.9",0,0],["bass_b",61,3.5,0.5,"bass.5",0,0],["bass_b",62,3.5,0.5,"bass.9",0,0],["bass_b",62,4.0,1.0,"bass.9",0,0],["bass_b",63,3.5,0.5,"bass.5",0,0],["bass_b",64,3.5,0.5,"bass.9",0,0],["bass_b",64,4.0,1.0,"bass.9",0,0],["bass_b",65,3.5,0.5,"bass.5",0,0],["bass_br",59,3.5,0.5,"bass.5",0,0],["bass_br",60,3.5,0.5,"bass.9",0,0],["bass_br",60,4.0,1.0,"bass.9",0,0],["bass_br",61,3.5,0.5,"bass.5",0,0],["bass_br",62,3.5,0.5,"bass.9",0,0],["bass_br",62,4.0,1.0,"bass.9",0,0],["bass_br",63,3.5,0.5,"bass.5",0,0],["bass_br",64,3.5,0.5,"bass.9",0,0],["bass_br",64,4.0,1.0,"bass.9",0,0],["bass_br",65,3.5,0.5,"bass.5",0,0],["bass_a",62,1,0.5,"bhi.0",0,0],["bass_a",62,1.5,0.5,"bhi.0",0,0],["bass_a",62,2.0,0.5,"bass.3",0,0],["bass_a",62,2.5,0.5,"bass.3",0,0],["bass_a",62,4.0,1.0,"bhi3.5",0,0],["bass_hi",64,1,1.0,"bhi.2",0,0],["bass_hi",64,2.0,0.5,"bhi.8",0,0],["bass_hi",64,4.0,0.5,"bhi3.7",0,0],["bass_hi",64,4.5,0.5,"bhi3.7",0,0],["bass_run",66,1,0.25,"bhi.6",0,0],["bass_run",66,1.25,0.25,"bhi.6",0,0],["bass_run",66,1.5,0.25,"bhi.6",0,0],["bass_run",66,1.75,0.25,"bhi.6",0,0],["bass_run",66,2.0,0.25,"bhi.7",0,0],["bass_run",66,2.25,0.25,"bhi.7",0,0],["bass_run",66,2.5,0.25,"bhi.7",0,0],["bass_run",66,2.75,0.25,"bhi.7",0,0],["bass_run",66,3.0,0.25,"bhi.6",0,0],["bass_run",66,3.5,0.25,"bhi.7",0,0],["growlhold",64,4.0,2.5,"fillg",0,0],["growlhold",66,3.0,2.0,"fillg",0,0],["zap",62,4.5,0.5,"zap",0,0],["zap",66,4.5,0.5,"zap",0,0],["riser",63,1,16,"riser",0,-12.0],["kick",67,1,0.5,"kick",0,0],["kick",68,1,0.5,"kick",0,0],["kick",68,4.0,0.5,"kick",0,0],["kick",69,1,0.5,"kick",0,0],["kick",70,1,0.5,"kick",0,0],["kick",70,4.0,0.5,"kick",0,0],["kick",71,1,0.5,"kick",0,0],["kick",72,1,0.5,"kick",0,0],["kick",72,4.0,0.5,"kick",0,0],["kick",73,1,0.5,"kick",0,0],["kick",74,1,0.5,"kick",0,0],["kick",74,4.0,0.5,"kick",0,0],["clap",67,3.0,0.5,"clap",0,0],["clap",68,3.0,0.5,"clap",0,0],["clap",69,3.0,0.5,"clap",0,0],["clap",70,3.0,0.5,"clap",0,0],["clap",71,3.0,0.5,"clap",0,0],["clap",72,3.0,0.5,"clap",0,0],["clap",73,3.0,0.5,"clap",0,0],["clap",74,3.0,0.5,"clap",0,0],["snaretail",68,3.0,0.5,"snaretail",0,0],["snaretail",70,3.0,0.5,"snaretail",0,0],["snaretail",72,3.0,0.5,"snaretail",0,0],["snaretail",74,3.0,0.5,"snaretail",0,0],["hat",68,1.666667,0.333,"hat",0,0],["hat",68,2.666667,0.333,"hat",0,0],["hat",68,3.666667,0.333,"hat",0,0],["hat",68,4.666667,0.333,"hat",0,0],["hat",69,1.666667,0.333,"hat",0,0],["hat",69,2.666667,0.333,"hat",0,0],["hat",69,3.666667,0.333,"hat",0,0],["hat",69,4.666667,0.333,"hat",0,0],["hat",70,1.666667,0.333,"hat",0,0],["hat",70,2.666667,0.333,"hat",0,0],["hat",70,3.666667,0.333,"hat",0,0],["hat",70,4.666667,0.333,"hat",0,0],["hat",71,1.666667,0.333,"hat",0,0],["hat",71,2.666667,0.333,"hat",0,0],["hat",71,3.666667,0.333,"hat",0,0],["hat",71,4.666667,0.333,"hat",0,0],["hat",72,1.666667,0.333,"hat",0,0],["hat",72,2.666667,0.333,"hat",0,0],["hat",72,3.666667,0.333,"hat",0,0],["hat",72,4.666667,0.333,"hat",0,0],["hat",73,1.666667,0.333,"hat",0,0],["hat",73,2.666667,0.333,"hat",0,0],["hat",73,3.666667,0.333,"hat",0,0],["hat",73,4.666667,0.333,"hat",0,0],["hat",74,1.666667,0.333,"hat",0,0],["hat",74,2.666667,0.333,"hat",0,0],["hat",74,3.666667,0.333,"hat",0,0],["hat",74,4.666667,0.333,"hat",0,0],["hat",67,1.666667,0.333,"hat",0,0],["hat",67,2.666667,0.333,"hat",0,0],["hat",67,3.666667,0.333,"hat",0,0],["ride",68,1,0.5,"ride",0,0],["ride",68,2.0,0.5,"ride",0,0],["ride",68,3.0,0.5,"ride",0,0],["ride",68,4.0,0.5,"ride",0,0],["ride",69,1,0.5,"ride",0,0],["ride",69,2.0,0.5,"ride",0,0],["ride",69,3.0,0.5,"ride",0,0],["ride",69,4.0,0.5,"ride",0,0],["ride",70,1,0.5,"ride",0,0],["ride",70,2.0,0.5,"ride",0,0],["ride",70,3.0,0.5,"ride",0,0],["ride",70,4.0,0.5,"ride",0,0],["ride",71,1,0.5,"ride",0,0],["ride",71,2.0,0.5,"ride",0,0],["ride",71,3.0,0.5,"ride",0,0],["ride",71,4.0,0.5,"ride",0,0],["ride",72,1,0.5,"ride",0,0],["ride",72,2.0,0.5,"ride",0,0],["ride",72,3.0,0.5,"ride",0,0],["ride",72,4.0,0.5,"ride",0,0],["ride",73,1,0.5,"ride",0,0],["ride",73,2.0,0.5,"ride",0,0],["ride",73,3.0,0.5,"ride",0,0],["ride",73,4.0,0.5,"ride",0,0],["ride",74,1,0.5,"ride",0,0],["ride",74,2.0,0.5,"ride",0,0],["ride",74,3.0,0.5,"ride",0,0],["ride",74,4.0,0.5,"ride",0,0],["ride",67,1,0.5,"ride",0,0],["ride",67,2.0,0.5,"ride",0,0],["ride",67,3.0,0.5,"ride",0,0],["sub",67,1,32,"sub",1,0],["bass_a",68,2.0,0.5,"bhi.0",0,0],["bass_a",68,2.5,0.5,"bhi.0",0,0],["bass_a",69,1,1.0,"bass.0",0,0],["bass_a",69,2.0,0.5,"bhi.3",0,0],["bass_a",69,4.0,1.0,"bass.6",0,0],["bass_a",70,2.0,0.5,"bhi.0",0,0],["bass_a",70,2.5,0.5,"bhi.0",0,0],["bass_a",71,1,1.0,"bass.0",0,0],["bass_a",71,2.0,0.5,"bhi.3",0,0],["bass_a",71,4.0,1.0,"bass.6",0,0],["bass_a",72,2.0,0.5,"bhi.0",0,0],["bass_a",72,2.5,0.5,"bhi.0",0,0],["bass_a",73,1,1.0,"bass.0",0,0],["bass_a",73,2.0,0.5,"bhi.3",0,0],["bass_a",73,4.0,1.0,"bass.6",0,0],["bass_a",67,1,1.0,"bass.0",0,0],["bass_a",67,2.0,0.5,"bhi.3",0,0],["bass_hi",67,1.5,0.5,"bass.6",0,0],["bass_hi",69,1.5,0.5,"bass.6",0,0],["bass_hi",70,4.0,1.0,"bass.8",0,0],["bass_hi",71,1.5,0.5,"bass.6",0,0],["bass_hi",72,4.0,1.0,"bass.8",0,0],["bass_hi",73,1.5,0.5,"bass.6",0,0],["bass_hi",68,4.0,0.5,"bass.8",0,0],["bass_hi",68,4.5,0.5,"bhi3.2",0,0],["bass_lp",70,1,1.0,"blo.4",0,0],["bass_lp",70,3.5,0.5,"blo.4",0,0],["bass_lp",72,1,1.0,"blo.4",0,0],["bass_lp",72,3.5,0.5,"blo.4",0,0],["bass_b",67,3.0,0.5,"bass.10",0,0],["bass_b",69,3.0,0.5,"bass.10",0,0],["bass_b",73,3.0,0.5,"bass.10",0,0],["bass_br",67,3.0,0.5,"bass.10",0,0],["bass_br",69,3.0,0.5,"bass.10",0,0],["bass_br",73,3.0,0.5,"bass.10",0,0],["bass_b",71,2.5,0.5,"bhi.1",0,0],["bass_b",71,3.0,0.5,"bhi.10",0,0],["bass_b",72,1,1.0,"bhi.2",0,0],["bass_br",71,2.5,0.5,"bhi.1",0,0],["bass_br",71,3.0,0.5,"bhi.10",0,0],["bass_br",72,1,1.0,"bhi.2",0,0],["bass_run",74,1,0.25,"bhi.6",0,0],["bass_run",74,1.25,0.25,"bhi.6",0,0],["bass_run",74,1.5,0.25,"bhi.6",0,0],["bass_run",74,1.75,0.25,"bhi.6",0,0],["bass_run",74,2.0,0.25,"bhi.7",0,0],["bass_run",74,2.25,0.25,"bhi.7",0,0],["bass_run",74,2.5,0.25,"bhi.7",0,0],["bass_run",74,2.75,0.25,"bhi.7",0,0],["bass_run",74,3.0,0.25,"bhi.6",0,0],["bass_run",74,3.25,0.25,"bhi.6",0,0],["bass_run",74,3.5,0.25,"bhi.7",0,0],["bass_run",74,3.75,0.25,"bhi.7",0,0],["growlhold",72,4.0,2.5,"fillg",0,0],["growlhold",74,3.0,2.0,"fillg",0,0],["zap",70,4.5,0.5,"zap",0,0],["zap",74,4.5,0.5,"zap",0,0],["riser",71,1,16,"riser",0,-12.0],["pad",75,1,28,"pad",1,0],["pad3",75,1,28,"pad",1,0],["choir",75,1,32,"choirlib",0,0],["amb",75,1,48,"amb",0,0],["fxbed",75,1,24,"downlift",0,-8.0],["fxbed",82,1,4.0,"revcrash",0,0],["choir",83,1,8,"choirlib",0,0],["impact",27,1,8.0,"impact",0,-12.0],["impact",47,1,12.0,"impact",0,-10.0],["impact",55,1,8.0,"impact",0,-12.0],["impact",59,1,8.0,"impact",0,-12.0],["bass_run",6,4.0,1.0,"bass.3",0,-20.0],["bass_run",10,3.0,1.0,"bass.7",0,-20.0],["bass_run",78,4.0,1.0,"bass.3",0,-20.0],["vox",10,3.5,0.25,"vox.2",0,-12.0],["vox",10,4.0,0.25,"vox.4",0,-12.0],["vox",10,4.5,0.5,"vox.9",0,-12.0],["vox",81,3.5,0.5,"vox.2",0,-12.0],["vox",81,4.0,0.5,"vox.4",0,-12.0],["vox",81,4.5,0.5,"vox.9",0,-12.0],["impact",3,1,12.0,"impact",0,-20.0],["impact",75,1,12.0,"impact",0,-20.0],["kick",75,1,1.0,"kick",0,-18.0],["kick",19,1,0.5,"kick",0,-16.0],["kick",19,3.0,0.5,"kick",0,-16.0],["kick",20,1,0.5,"kick",0,-16.0],["kick",20,3.0,0.5,"kick",0,-16.0],["kick",21,1,0.5,"kick",0,-16.0],["kick",21,3.0,0.5,"kick",0,-16.0],["kick",22,1,0.5,"kick",0,-16.0],["kick",22,3.0,0.5,"kick",0,-16.0],["kick",23,1,0.5,"kick",0,-15.0],["kick",23,2.0,0.5,"kick",0,-15.0],["kick",23,3.0,0.5,"kick",0,-15.0],["kick",23,4.0,0.5,"kick",0,-15.0],["kick",24,1,0.5,"kick",0,-15.0],["kick",24,2.0,0.5,"kick",0,-15.0],["kick",24,3.0,0.5,"kick",0,-15.0],["kick",24,4.0,0.5,"kick",0,-15.0],["kick",25,1,0.5,"kick",0,-14.0],["kick",25,2.0,0.5,"kick",0,-14.0],["kick",25,3.0,0.5,"kick",0,-14.0],["kick",25,4.0,0.5,"kick",0,-14.0],["kick",25,4.5,0.5,"kick",0,-14.0],["kick",26,1,0.5,"kick",0,-12.0],["kick",26,1.5,0.5,"kick",0,-12.0],["kick",26,2.0,0.5,"kick",0,-12.0],["kick",26,2.5,0.5,"kick",0,-12.0],["kick",47,1,0.5,"kick",0,-16.0],["kick",47,3.0,0.5,"kick",0,-16.0],["kick",48,1,0.5,"kick",0,-16.0],["kick",48,3.0,0.5,"kick",0,-16.0],["kick",49,1,0.5,"kick",0,-16.0],["kick",49,3.0,0.5,"kick",0,-16.0],["kick",50,1,0.5,"kick",0,-16.0],["kick",50,3.0,0.5,"kick",0,-16.0],["kick",51,1,0.5,"kick",0,-16.0],["kick",51,3.0,0.5,"kick",0,-16.0],["kick",52,1,0.5,"kick",0,-16.0],["kick",52,3.0,0.5,"kick",0,-16.0],["kick",53,1,0.5,"kick",0,-14.0],["kick",53,2.0,0.5,"kick",0,-14.0],["kick",53,3.0,0.5,"kick",0,-14.0],["kick",53,4.0,0.5,"kick",0,-14.0],["kick",54,1,0.5,"kick",0,-12.0],["kick",54,1.5,0.5,"kick",0,-12.0],["kick",54,2.0,0.5,"kick",0,-12.0],["kick",54,2.5,0.5,"kick",0,-12.0],["bass_a",23,2.0,0.5,"blo.0",0,-12.0],["bass_a",23,4.0,0.5,"blo.0",0,-12.0],["bass_a",24,2.0,0.5,"blo.0",0,-12.0],["bass_a",24,3.0,0.5,"blo.0",0,-12.0],["bass_a",24,4.0,0.5,"blo.0",0,-12.0],["bass_a",25,2.0,0.5,"blo.0",0,-12.0],["bass_a",25,4.0,0.5,"blo.0",0,-12.0],["bass_a",51,2.0,0.5,"blo.0",0,-12.0],["bass_a",51,4.0,0.5,"blo.0",0,-12.0],["bass_a",52,2.0,0.5,"blo.0",0,-12.0],["bass_a",52,3.0,0.5,"blo.0",0,-12.0],["bass_a",52,4.0,0.5,"blo.0",0,-12.0],["bass_a",53,2.0,0.5,"blo.0",0,-12.0],["bass_a",53,4.0,0.5,"blo.0",0,-12.0],["bass_lp",19,1,2.0,"blo.0",0,-12.0],["bass_lp",23,1,2.0,"blo.0",0,-12.0],["bass_lp",47,1,2.0,"blo.0",0,-12.0],["bass_lp",51,1,2.0,"blo.0",0,-12.0],["bass_run",26,1,0.5,"bass.6",0,-8.0],["bass_run",26,1.5,0.5,"bass.6",0,-8.0],["bass_run",26,2.0,0.5,"bass.7",0,-8.0],["bass_run",26,2.5,0.5,"bass.7",0,-8.0],["bass_run",54,1,0.5,"bass.6",0,-8.0],["bass_run",54,1.5,0.5,"bass.6",0,-8.0],["bass_run",54,2.0,0.5,"bass.7",0,-8.0],["bass_run",54,2.5,0.5,"bass.7",0,-8.0],["growlhold",20,3.0,2.0,"fillg",0,-8.0],["growlhold",48,3.0,2.0,"fillg",0,-8.0],["hat2",3,3.0,0.333,"hat2",0,-20.0],["hat2",4,3.0,0.333,"hat2",0,-20.0],["hat2",4,4.0,0.333,"hat2",0,-20.0],["hat2",5,3.0,0.333,"hat2",0,-20.0],["hat2",6,3.0,0.333,"hat2",0,-20.0],["hat2",6,4.0,0.333,"hat2",0,-20.0],["hat2",7,3.0,0.333,"hat2",0,-20.0],["hat2",8,3.0,0.333,"hat2",0,-20.0],["hat2",8,4.0,0.333,"hat2",0,-20.0],["hat2",9,3.0,0.333,"hat2",0,-20.0],["hat2",10,3.0,0.333,"hat2",0,-20.0],["hat2",10,4.0,0.333,"hat2",0,-20.0],["impact",83,1,16,"impact",0,0]]};
+</script>
+<script>
+// ================================================================== app shell mockups (each screen is drawn at 1600 x 900, scaled to fit)
+const W = 1600, H = 900;
+const BARS = SONG.song.bars;
+const TRACK = Object.fromEntries(SONG.tracks.map(t => [t[0], { kind: t[1], group: t[2], vol: t[3], mute: t[4] }]));
+const CLIPS = {};
+for (const c of SONG.clips) (CLIPS[c[0]] ||= []).push(c);
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+const COL = { drums: "#8c4a4a", bass: "#6a4c8c", music: "#3f6290", beds: "#3f7a76", fx: "#8a6a3a", design: "#555a63" };
+const ROWS = [
+  { name: "bdesign", tracks: ["bsrc_fm", "bsrc_sq"], grp: true, closed: true, col: COL.design, depth: 0 },
+  { name: "mixbus", grp: true, depth: 0 },
+  { name: "drums", grp: true, depth: 1 },
+  ...["kick", "clap", "clapbuild", "snaretail", "hat", "hat2", "ride", "brkperc"].map(n => ({ name: n, col: COL.drums, depth: 2 })),
+  { name: "bass", grp: true, depth: 1 },
+  ...["sub", "bass_a", "bass_b", "bass_br", "bass_lp", "bass_run", "bass_hi", "growlhold"].map(n => ({ name: n, col: COL.bass, depth: 2 })),
+  { name: "music", tracks: ["pad", "pad3", "choir", "choirsyn", "drone"], grp: true, closed: true, col: COL.music, depth: 0 },
+  { name: "beds", tracks: ["fxbed", "riser", "amb"], grp: true, closed: true, col: COL.beds, depth: 0 },
+  ...["impact", "zap", "vox"].map(n => ({ name: n, col: COL.fx, depth: 0 })),
+];
+const LOOP = [31, 38], PLAY_BAR = 33.4;
+let NOTES = [];
+const NOTES_CLI = [
+  { n: 1, text: "Intro choir runs too long", bars: [3, 25], where: "Bars 3-25 · choir", read: true },
+  { n: 2, text: "More movement in the bass in drop1b", bars: [39, 46], where: "Bars 39-46" },
+  { n: 3, text: "Hats too loud in drop 2", bars: [59, 74], where: "Bars 59-74 · hat" },
+];
+const OFFERS = [
+  { title: "Bass", where: "drop1a · bars 31-38", opts: [["FM growl"], ["Square formant", "playing"], ["Both layered", "now"]] },
+  { title: "Hats", where: "drop1a · bars 31-38", opts: [["Casiotone MT-70", "now"], ["TR-8 909 closed hat"]] },
+];
+const LOG = [
+  ["22:14", "fx bass_b set eq lowcut 240Hz", 0], ["22:13", "offer hats \"Hats\" drop1a", 0], ["22:13", "offer bass \"Bass\" drop1a", 0],
+  ["22:12", "notes", 1], ["22:12", "changes", 1], ["22:10", "clip remove zap 34", 0, 1], ["22:09", "track set hat vol=-6dB", 0, 1],
+  ["22:02", "measure all", 1], ["22:01", "render all", 1], ["22:01", "automate beds volume 1:-18dB 10.9:-18dB 11:-6dB 18.9:-6dB 19:-8dB", 0],
+  ["22:01", "automate verb volume 1:-16dB 10.9:-16dB 11:-5dB 74.9:-5dB", 0], ["21:59", "automate impact volume 1:-10dB 82.9:-10dB 83:-2dB", 0],
+];
+const AGENT_COL = "#e58a3a";
+
+// ------------------------------------------------------------------ menus
+const MENUS = {
+  File: [["New project", "Ctrl+N"], ["Open project...", "Ctrl+O"], ["Open recent", ">"], "-",
+         ["Save version", "Ctrl+S"], ["Save as...", "Ctrl+Shift+S"], ["Rename..."], ["Show in Explorer"], "-",
+         ["Import audio...", "Ctrl+I"], ["Export audio...", "Ctrl+Shift+R"], ["Render and check", "Ctrl+R"], "-",
+         ["Project settings..."], ["Versions..."], "-", ["Close project", "Ctrl+W"], ["Exit", "Alt+F4"]],
+  Edit: [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Y"], "-", ["Cut", "Ctrl+X"], ["Copy", "Ctrl+C"], ["Paste", "Ctrl+V"],
+         ["Duplicate", "Ctrl+D"], ["Delete", "Del"], "-", ["Split at playhead", "Ctrl+E"], ["Select all", "Ctrl+A"], "-",
+         ["Settings...", "Ctrl+,"]],
+  View: [["Piano roll", "", 1], ["Changes", "", 1], ["Notes and options", "", 1], "-", ["Zoom in", "Ctrl+="], ["Zoom out", "Ctrl+-"],
+         ["Whole song", "Ctrl+0"], ["Follow playhead", "", 1], "-", ["Full screen", "F11"]],
+  Play: [["Play or stop", "Space"], ["Go to start", "Home"], ["Loop", "Ctrl+L"], ["Loop selection", "Ctrl+Shift+L"], "-",
+         ["Previous section", "Ctrl+Left"], ["Next section", "Ctrl+Right"]],
+  Agent: [["Claude Code: waiting", "", 0, 1], "-", ["Connect agent..."], ["Stop turn", "Ctrl+."], "-",
+          ["Copy setup command"], ["Copy token"], ["New token"], "-", ["Disconnect"]],
+  Help: [["Demo song"], ["Keyboard shortcuts", "Ctrl+/"], ["Agent command guide"], "-", ["Open log folder"],
+         ["Check for updates"], ["Licences"], ["About"]],
+};
+const RECENT = ["riddim_01", "lofi_rain", "house_sketch", "bossa_night", "trailer_cue", "riddim_sketch"];
+let MENU = "File";
+let HILITE = { File: "Open recent" };
+
+function menuBox(name, x, y, light, sub) {
+  let o = `<div class="menu ${light ? "light" : ""}" style="left:${x}px;top:${y}px">`;
+  for (const it of MENUS[name]) {
+    if (it === "-") { o += `<div class="sep"></div>`; continue; }
+    const [label, k = "", ck, dis] = it;
+    const hi = HILITE[name] === label && sub;
+    o += `<div class="it ${hi ? "hi" : ""} ${dis ? "dis" : ""}">${ck ? `<span class="ck">&#10003;</span>` : ""}${esc(label)}<span class="k">${k === ">" ? "&#9656;" : esc(k)}</span></div>`;
+  }
+  o += `</div>`;
+  if (sub && name === "File") {
+    const iy = y + 4 + 2 * 26;
+    o += `<div class="menu ${light ? "light" : ""}" style="left:${x + 262}px;top:${iy - 4}px;min-width:300px">`;
+    RECENT.forEach((r, i) => { o += `<div class="it"><span style="color:${light ? "#555" : "#7f8690"};width:18px">${i + 1}</span>${r}<span class="k">Documents\\Music editor</span></div>`; });
+    o += `<div class="sep"></div><div class="it">Clear list</div></div>`;
+  }
+  return o;
+}
+
+function menuWidth(n) { return n.length * 7 + 20; }
+
+// style A: menus in a dark title bar. B: standard dark title bar, menu row under it. C: native Windows menu bar.
+function chrome(title, style = "A", open = null) {
+  const names = Object.keys(MENUS);
+  if (style === "A") {
+    let o = `<div class="tbar" style="top:0;height:32px;background:#141619;border-bottom:1px solid #2a2d34"><span class="ic"></span>`;
+    let mx = 36, ox = 0;
+    for (const n of names) { if (n === open) ox = mx; o += `<span class="mi ${n === open ? "on" : ""}" data-menu="${n}">${n}</span>`; mx += menuWidth(n); }
+    o += `<span class="ttl">${esc(title)}</span><span style="flex:1"></span><span class="wb">&#8212;</span><span class="wb">&#9634;</span><span class="wb">&#10005;</span></div>`;
+    if (open) o += menuBox(open, ox, 32, false, true);
+    return { html: o, y: 33 };
+  }
+  if (style === "B") {
+    let o = `<div class="tbar" style="top:0;height:32px;background:#202020"><span class="ic"></span><span style="color:#e6e6e6">${esc(title)}</span><span style="flex:1"></span><span class="wb">&#8212;</span><span class="wb">&#9634;</span><span class="wb">&#10005;</span></div>`;
+    o += `<div class="tbar" style="top:32px;height:28px;background:#23262d;border-bottom:1px solid #30343c;padding-left:6px">`;
+    let mx = 6, ox = 0;
+    for (const n of names) { if (n === open) ox = mx; o += `<span class="mi ${n === open ? "on" : ""}" data-menu="${n}" style="line-height:28px;height:28px">${n}</span>`; mx += menuWidth(n); }
+    o += `</div>`;
+    if (open) o += menuBox(open, ox, 60, false, true);
+    return { html: o, y: 61 };
+  }
+  let o = `<div class="tbar" style="top:0;height:32px;background:#202020"><span class="ic"></span><span style="color:#e6e6e6">${esc(title)}</span><span style="flex:1"></span><span class="wb">&#8212;</span><span class="wb">&#9634;</span><span class="wb">&#10005;</span></div>`;
+  o += `<div class="nmenu" style="top:32px">`;
+  let mx = 0, ox = 0;
+  for (const n of names) { if (n === open) ox = mx; o += `<span class="mi ${n === open ? "on" : ""}" data-menu="${n}">${n}</span>`; mx += n.length * 6.6 + 14; }
+  o += `</div>`;
+  if (open) o += menuBox(open, ox, 52, true, true);
+  return { html: o, y: 52 };
+}
+
+// ------------------------------------------------------------------ editor pieces (layout B from the editor spec)
+function topBar(y, o = {}) {
+  const agent = o.agent === undefined ? ["Claude Code", AGENT_COL] : o.agent;
+  return `<div class="top" style="top:${y}px">
+    <div class="tbtn ${o.empty ? "" : "lit"}">&#9654;</div><div class="tbtn">&#9632;</div><div class="tbtn ${o.empty ? "" : "lit"}">&#10227;</div>
+    <div class="tfield">${o.empty ? "1 : 1" : "33 : 2"}</div><div class="tfield">${o.bpm ?? SONG.song.bpm} BPM</div><div class="tfield" style="${o.key === "" ? "color:#6f7680" : ""}">${o.key === "" ? "Key" : (o.key ?? SONG.song.key)}</div>
+    <div class="tgrow"></div>
+    <span style="color:#c4c9d0">${o.status ?? (o.empty ? "" : "bass_b plays from bar 34")}</span>
+    <div class="tgrow"></div>
+    <div class="tbtn">Undo</div><div class="tbtn">Redo</div><div class="tbtn">Versions</div><div class="tbtn">Render</div>
+    ${agent ? `<span class="agent" style="margin-left:8px"><i class="dot" style="background:${agent[1]}"></i>${agent[0]}</span>` : ""}
+  </div>`;
+}
+
+function timeline(x, y, w, h) {
+  const HW = 168, RH = 58;
+  const laneW = w - HW, bw = laneW / BARS;
+  const rowH = (h - RH) / ROWS.length;
+  const bx = b => x + HW + (b - 1) * bw;
+  let o = `<div class="ruler" style="left:${x}px;top:${y}px;width:${w}px;height:${RH}px"></div>`;
+  for (let b = 1; b <= BARS; b += 4) o += `<div class="barnum" style="left:${bx(b) + 2}px;top:${y + 2}px">${b}</div>`;
+  for (const [n, a, z] of SONG.sections) {
+    const loop = a === LOOP[0] && z === LOOP[1];
+    o += `<div class="sect ${loop ? "loop" : ""}" style="left:${bx(a) + 1}px;top:${y + 18}px;width:${(z - a + 1) * bw - 2}px">${n}</div>`;
+  }
+  for (const nt of NOTES) if (nt.bars)
+    o += `<div class="band ${nt.read ? "read" : ""}" style="left:${bx(nt.bars[0])}px;top:${y + 38}px;width:${(nt.bars[1] - nt.bars[0] + 1) * bw - 2}px">${nt.n}  ${nt.text}</div>`;
+  ROWS.forEach((r, i) => {
+    const ty = y + RH + i * rowH;
+    const t = TRACK[r.name] || {};
+    const mute = !!t.mute;
+    const car = r.grp ? (r.closed ? "&#9656;" : "&#9662;") : "";
+    const vol = Math.max(0.1, Math.min(1, (t.vol ?? 0) / 24 + 0.75));
+    o += `<div class="thead ${r.grp ? "grp" : ""}" style="left:${x}px;top:${ty}px;width:${HW}px;height:${rowH}px;padding-left:${6 + r.depth * 12}px">
+      <span class="car">${car}</span><span class="tname">${r.name}</span><span class="ms ${mute ? "on" : ""}">M</span><span class="ms">S</span>
+      <span class="vol"><i style="width:${vol * 30}px"></i></span></div>`;
+    o += `<div class="lane" style="left:${x + HW}px;top:${ty}px;width:${laneW}px;height:${rowH}px;background:${i % 2 ? "#1d1f24" : "#1b1d22"}"></div>`;
+    const names = r.tracks || (r.grp ? [] : [r.name]);
+    for (const tn of names) for (const c of CLIPS[tn] || []) {
+      const [, bar, beat, beats, sample] = c;
+      const cx = bx(bar + (beat - 1) / 4), cw = Math.max(1.6, beats / 4 * bw - (beats >= 4 ? 1 : 0.4));
+      let cls = "clip";
+      if (tn === "bass_b") cls += " agent pending";
+      const label = cw > 60 && rowH > 14 ? `<b>${sample}</b>` : "";
+      o += `<div class="${cls}" style="left:${cx}px;top:${ty + 2}px;width:${cw}px;height:${rowH - 4}px;background:${r.col};opacity:${mute ? 0.45 : 1}">${label}</div>`;
+    }
+  });
+  const laneTop = y + RH, laneH = rowH * ROWS.length;
+  o += `<div class="looprange" style="left:${bx(LOOP[0])}px;top:${laneTop}px;width:${(LOOP[1] - LOOP[0] + 1) * bw}px;height:${laneH}px"></div>`;
+  o += `<div class="playhead" style="left:${bx(PLAY_BAR)}px;top:${y}px;height:${RH + laneH}px"></div>`;
+  return o;
+}
+
+function emptyTimeline(x, y, w, h, bars, sects = []) {
+  const HW = 168, RH = 58, laneW = w - HW, bw = laneW / bars;
+  const bx = b => x + HW + (b - 1) * bw;
+  let o = `<div class="ruler" style="left:${x}px;top:${y}px;width:${w}px;height:${RH}px"></div>`;
+  for (let b = 1; b <= bars; b += 4) o += `<div class="barnum" style="left:${bx(b) + 2}px;top:${y + 2}px">${b}</div>`;
+  for (const [n, a, z] of sects) o += `<div class="sect" style="left:${bx(a) + 1}px;top:${y + 18}px;width:${(z - a + 1) * bw - 2}px">${n}</div>`;
+  o += `<div class="abs" style="left:${x}px;top:${y + RH}px;width:${HW}px;height:${h - RH}px;background:#202329;border-right:1px solid #30343c"></div>`;
+  o += `<div class="abs" style="left:${x + HW}px;top:${y + RH}px;width:${laneW}px;height:${h - RH}px;background:#1b1d22"></div>`;
+  for (let b = 1; b <= bars; b += 4) o += `<div class="gridv" style="left:${bx(b)}px;top:${y + RH}px;height:${h - RH}px;background:#23262c"></div>`;
+  o += `<div class="playhead" style="left:${bx(1)}px;top:${y}px;height:${h}px;opacity:.6"></div>`;
+  return o;
+}
+
+function pianoRoll(x, y, w, h) {
+  const KW = 64, TOOLS = 30, GAIN = 40;
+  const hits = (CLIPS.bass_a || []).filter(c => c[1] >= LOOP[0] && c[1] <= LOOP[1]);
+  const rows = [...new Set(hits.map(c => c[4]))].sort((a, b) => {
+    const [pa, sa] = a.split("."), [pb, sb] = b.split(".");
+    return pa === pb ? (+sa) - (+sb) : pa.localeCompare(pb);
+  });
+  const gy = y + 28 + TOOLS, gh = h - 28 - TOOLS - GAIN, rh = gh / rows.length;
+  const gx = x + KW, gw = w - KW - 2;
+  const beats = (LOOP[1] - LOOP[0] + 1) * 4, bw = gw / beats;
+  let o = `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="ptitle">bass_a<span class="sub">drop1a · bars ${LOOP[0]}-${LOOP[1]}</span></div>
+    <div class="abs" style="left:8px;top:34px;display:flex;gap:6px"><span class="tool on">Draw</span><span class="tool">Select</span><span class="tool">Grid 1/8</span></div></div>`;
+  rows.forEach((s, i) => {
+    const ry = gy + i * rh;
+    o += `<div class="key" style="left:${x + 1}px;top:${ry}px;width:${KW - 2}px;height:${rh}px;line-height:${rh}px">${s}</div>`;
+    o += `<div class="abs" style="left:${gx}px;top:${ry}px;width:${gw}px;height:${rh}px;background:${i % 2 ? "#1a1c20" : "#1e2126"};border-bottom:1px solid #24272d"></div>`;
+  });
+  for (let b = 0; b <= beats; b++) o += `<div class="gridv ${b % 4 ? "" : "bar"}" style="left:${gx + b * bw}px;top:${gy}px;height:${gh}px"></div>`;
+  for (let b = 0; b < beats; b += 4) o += `<div class="barnum" style="left:${gx + b * bw + 3}px;top:${gy - 14}px">${LOOP[0] + b / 4}</div>`;
+  const vy = gy + gh;
+  o += `<div class="abs" style="left:${gx}px;top:${vy}px;width:${gw}px;height:${GAIN}px;background:#191b1f;border-top:1px solid #30343c"></div>`;
+  o += `<div class="abs" style="left:${x + 8}px;top:${vy + 13}px;color:#7f8690;font-size:10px">Gain</div>`;
+  for (const c of hits) {
+    const [, bar, beat, len, s, , gain] = c;
+    const b0 = (bar - LOOP[0]) * 4 + (beat - 1);
+    const i = rows.indexOf(s);
+    o += `<div class="pn" style="left:${gx + b0 * bw + 1}px;top:${gy + i * rh + 1}px;width:${len * bw - 2}px;height:${rh - 2}px"></div>`;
+    const gh2 = Math.max(4, (GAIN - 8) * (1 + (gain || 0) / 12));
+    o += `<div class="gain" style="left:${gx + b0 * bw + 1}px;top:${vy + GAIN - gh2 - 3}px;height:${gh2}px"></div>`;
+  }
+  return o;
+}
+
+function emptyPanel(x, y, w, h, title) {
+  return `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="ptitle">${title}</div></div>`;
+}
+
+function changeLog(x, y, w, h, who = ["Claude Code", AGENT_COL], tabs = null) {
+  let o = `<div class="panel log" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">`;
+  o += tabs ? tabsHtml(tabs, "Changes") : `<div class="ptitle">Changes</div>`;
+  o += `<div style="position:relative">`;
+  LOG.forEach(([t, cmd, dim, you], i) => {
+    const [wn, wc] = you ? ["You", "#aeb4bd"] : who;
+    o += `<div class="e ${dim ? "dim" : ""}" style="position:relative;${i === 0 ? "padding-right:64px" : ""}"><span class="t">${t}</span><span class="who" style="color:${wc}">${wn}</span><code>${esc(cmd)}</code>${i === 0 ? `<span class="undo">Undo</span>` : ""}</div>`;
+  });
+  return o + `</div></div>`;
+}
+
+function tabsHtml(list, on) {
+  return `<div class="tabs">${list.map(t => `<div class="tab ${t === on ? "on" : ""}">${t}</div>`).join("")}</div>`;
+}
+
+function notesPanel(x, y, w, h, o = {}) {
+  const tabs = o.tabs || ["Notes", "History"];
+  let s = `<div class="panel notes" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${tabsHtml(tabs, o.on || "Notes")}`;
+  let top = 28;
+  if (o.agentLine) { s += `<div class="aline"><i class="dot" style="background:${o.agentLine[1]}"></i><b style="font-weight:600">${o.agentLine[0]}</b><span class="muted" style="flex:1;margin-left:4px;white-space:nowrap;overflow:hidden">${o.agentLine[2]}</span><span class="b sm">Stop</span></div>`; top += 33; }
+  s += `<div style="position:absolute;left:0;right:0;top:${top}px;bottom:44px;overflow:hidden">`;
+  if (o.body !== undefined) s += o.body;
+  else for (const nt of NOTES)
+    s += `<div class="c ${nt.read ? "read" : ""}"><b>${nt.n}</b>  ${esc(nt.text)}${nt.where ? `<div class="where">${nt.where}</div>` : ""}${nt.ans ? `<div class="ans">${esc(nt.ans)}</div>` : ""}</div>`;
+  s += `</div>`;
+  s += o.focus ? `<div class="add" style="border-color:#3d6fd8;color:#e3e6ea;box-shadow:0 0 0 2px rgba(61,111,216,.3)">${o.typed ? esc(o.typed) : ""}<span class="caret"></span>${o.typed ? "" : `<span style="color:#6f7680">New note</span>`}</div>`
+                : `<div class="add">${o.box || "New note"}</div>`;
+  return s + `</div>`;
+}
+
+function optionsPanel(x, y, w, h, empty) {
+  let o = `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="ptitle">Options</div>`;
+  if (!empty) for (const of of OFFERS) {
+    o += `<div class="offer"><div class="oh">${of.title}<span class="where">${of.where}</span><span class="none">None</span></div>`;
+    of.opts.forEach(([label, st], i) => {
+      const playing = st === "playing";
+      o += `<div class="ch ${playing ? "playing" : ""}"><span class="pl">${playing ? "&#9632;" : "&#9654;"}</span><span class="lb">${i + 1}  ${label}</span>${st === "now" ? `<span class="now">now</span>` : ""}<span class="pk">Pick</span></div>`;
+    });
+    o += `</div>`;
+  }
+  return o + `</div>`;
+}
+
+// the whole editor window. o: style, menu, title, agent, notes (options for notesPanel), bottom (html fn), empty, bars, sects
+function editor(o = {}) {
+  NOTES = o.notesList || (o.empty ? [] : NOTES_CLI);
+  const ch = chrome(o.title || "riddim_01 - Music editor", o.style || "A", o.menu || null);
+  const y0 = ch.y, T = 40, yb = y0 + T;
+  const RW = 380, LX = W - RW, BH = 300, PW = 700, NH = o.NH || 330;
+  let s = topBar(y0, o.top || {});
+  if (o.empty) {
+    s += emptyTimeline(0, yb, LX, H - yb - BH, o.bars || 64, o.sects || []);
+    s += emptyPanel(0, H - BH, PW, BH, "Piano roll") + emptyPanel(PW, H - BH, LX - PW, BH, "Changes");
+    s += notesPanel(LX, yb, RW, NH, o.notes || { focus: true, body: "" }) + optionsPanel(LX, yb + NH, RW, H - yb - NH, true);
+  } else {
+    s += timeline(0, yb, LX, H - yb - BH);
+    s += pianoRoll(0, H - BH, PW, BH);
+    s += o.bottom ? o.bottom(PW, H - BH, LX - PW, BH) : changeLog(PW, H - BH, LX - PW, BH, o.who);
+    s += notesPanel(LX, yb, RW, NH, o.notes || {}) + optionsPanel(LX, yb + NH, RW, H - yb - NH);
+  }
+  return s + (o.over || "") + ch.html;
+}
+
+// ------------------------------------------------------------------ projects for the start screen
+function lens(list) { let a = 1; return list.map(([n, l]) => { const r = [n, a, a + l - 1]; a += l; return r; }); }
+const PROJ = [
+  { name: "riddim_01", genre: "Riddim", bpm: 140, key: "D# minor", sects: SONG.sections, when: "Today 22:14", bars: 86 },
+  { name: "lofi_rain", genre: "Lofi hip hop", bpm: 80, key: "A minor", sects: lens([["intro", 4], ["loop_a", 16], ["breakdown", 4], ["loop_b", 8], ["outro", 4]]), when: "Yesterday 19:40" },
+  { name: "house_sketch", genre: "Deep house", bpm: 122, key: "F minor", sects: lens([["intro", 16], ["build", 8], ["groove_a", 16], ["groove_b", 16], ["breakdown", 8], ["outro", 16]]), when: "Nov 3" },
+  { name: "bossa_night", genre: "Bossa nova", bpm: 116, key: "D minor", sects: lens([["intro", 4], ["a", 8], ["a2", 8], ["b", 8], ["a3", 8], ["outro", 4]]), when: "Nov 2" },
+  { name: "trailer_cue", genre: "Cinematic orchestral", bpm: 108, key: "C minor", sects: lens([["intro_bed", 4], ["theme", 4], ["build", 8], ["peak", 8], ["breakdown", 4], ["final_peak", 8], ["tail", 2]]), when: "Oct 30" },
+  { name: "riddim_sketch", genre: "Riddim", bpm: 140, key: "F minor", sects: [], when: "Oct 29" },
+];
+for (const p of PROJ) p.bars = p.bars || (p.sects.length ? p.sects[p.sects.length - 1][2] : 64);
+function sectCol(n) {
+  if (/drop|peak|groove|loop_a|^a/.test(n)) return "#6a4c8c";
+  if (/build|theme|loop_b|^b/.test(n)) return "#3f6290";
+  if (/break/.test(n)) return "#3f7a76";
+  return "#3a3f48";
+}
+function strip(p, x, y, w, h) {
+  if (!p.sects.length) return `<div class="abs" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:3px;background:#22252b;border:1px dashed #3a3f48"></div>`;
+  let o = "";
+  for (const [n, a, z] of p.sects) o += `<div class="abs" style="left:${x + (a - 1) / p.bars * w}px;top:${y}px;width:${(z - a + 1) / p.bars * w - 1.5}px;height:${h}px;border-radius:2px;background:${sectCol(n)}"></div>`;
+  return o;
+}
+// a small arrangement drawing: rows light up by section energy
+function miniArr(p, x, y, w, h) {
+  let o = `<div class="abs" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#1b1d22;border-radius:4px"></div>`;
+  if (!p.sects.length) return o;
+  const rows = 7, rh = (h - 8) / rows, cols = ["#8c4a4a", "#8c4a4a", "#6a4c8c", "#6a4c8c", "#3f6290", "#3f7a76", "#8a6a3a"];
+  p.sects.forEach(([n, a, z], si) => {
+    const e = /drop|peak|groove|loop_a|^a/.test(n) ? 7 : /build|theme|loop_b|^b/.test(n) ? 5 : /break/.test(n) ? 3 : 2;
+    for (let r = 0; r < rows; r++) {
+      const on = (r * 3 + si * 5) % 7 < e;
+      if (!on) continue;
+      o += `<div class="abs" style="left:${x + 4 + (a - 1) / p.bars * (w - 8)}px;top:${y + 4 + r * rh}px;width:${(z - a + 1) / p.bars * (w - 8) - 1.5}px;height:${rh - 2}px;border-radius:2px;background:${cols[r]}"></div>`;
+    }
+  });
+  return o;
+}
+
+function startList(o = {}) {
+  const ch = chrome("Music editor", "A", o.menu || null);
+  const y = ch.y;
+  let s = `<div class="abs" style="left:0;top:${y}px;width:300px;height:${H - y}px;background:#1f2227;border-right:1px solid #2c3038;padding:28px 22px;box-sizing:border-box">
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <span class="b p" style="padding:10px 16px;font-size:13px">New project</span>
+      <span class="b" style="padding:10px 16px;font-size:13px">Open</span>
+      <span class="b" style="padding:10px 16px;font-size:13px">Demo song</span>
+    </div>
+    ${o.firstRun ? "" : `<div style="position:absolute;left:22px;right:22px;bottom:22px" class="hrow"><i class="dot" style="background:${AGENT_COL}"></i><span style="flex:1">Claude Code</span><span class="b sm">Change</span></div>`}
+  </div>`;
+  const x0 = 340, wl = W - x0 - 40;
+  s += `<div class="abs" style="left:${x0}px;top:${y + 26}px;width:${wl}px;display:flex;align-items:center"><span class="bigh" style="flex:1">${o.title || "Recent"}</span><span class="in ph" style="width:260px">Search</span></div>`;
+  if (o.checklist) s += o.checklist(x0, y + 74, wl);
+  const list = o.projects ?? PROJ;
+  const ty = y + (o.checklist ? 300 : 80);
+  if (list.length) {
+    s += `<div class="abs muted" style="left:${x0}px;top:${ty}px;width:${wl}px;display:flex;font-size:11px;padding:0 12px;box-sizing:border-box">
+      <span style="width:180px">Name</span><span style="width:360px">Sections</span><span style="width:160px">Genre</span><span style="width:70px">BPM</span><span style="width:100px">Key</span><span style="width:130px">Changed</span><span>Folder</span></div>`;
+    list.forEach((p, i) => {
+      const ry = ty + 22 + i * 52;
+      s += `<div class="abs" style="left:${x0}px;top:${ry}px;width:${wl}px;height:46px;border-radius:6px;background:${i === 0 ? "#252a35" : "#202329"};display:flex;align-items:center;padding:0 12px;box-sizing:border-box;font-size:13px">
+        <b style="width:180px;font-weight:600">${p.name}</b><span style="width:360px"></span><span style="width:160px">${p.genre}</span><span style="width:70px">${p.bpm}</span><span style="width:100px">${p.key}</span><span style="width:130px" class="muted">${p.when}</span><span class="muted" style="white-space:nowrap">Documents\\Music editor</span></div>`;
+      s += strip(p, x0 + 192, ry + 16, 340, 14);
+    });
+  } else s += `<div class="abs muted" style="left:${x0}px;top:${ty + 10}px;font-size:14px">No projects yet</div>`;
+  return s + (o.over || "") + ch.html;
+}
+
+function startCards(o = {}) {
+  const ch = chrome("Music editor", "A", null);
+  const y = ch.y;
+  let s = `<div class="abs" style="left:60px;top:${y + 26}px;width:${W - 120}px;display:flex;align-items:center;gap:10px"><span class="bigh" style="flex:1">Projects</span><span class="in ph" style="width:260px">Search</span><span class="b">Open</span><span class="b">Demo song</span></div>`;
+  const cw = 350, chh = 250, gap = 26, x0 = 60, y0 = y + 90;
+  const cards = [null, ...PROJ.slice(0, 7)];
+  cards.forEach((p, i) => {
+    const cx = x0 + (i % 4) * (cw + gap), cy = y0 + Math.floor(i / 4) * (chh + gap + 20);
+    if (!p) {
+      s += `<div class="abs" style="left:${cx}px;top:${cy}px;width:${cw}px;height:${chh}px;border-radius:10px;border:2px dashed #3a3f48;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#c4c9d0"><span style="font-size:44px;line-height:44px;color:#3d6fd8">+</span><span style="font-size:14px">New project</span></div>`;
+      return;
+    }
+    s += `<div class="abs" style="left:${cx}px;top:${cy}px;width:${cw}px;height:${chh}px;border-radius:10px;background:#202329;border:1px solid ${i === 1 ? "#3d6fd8" : "#2c3038"}"></div>`;
+    s += miniArr(p, cx + 12, cy + 12, cw - 24, 150);
+    s += `<div class="abs" style="left:${cx + 14}px;top:${cy + 176}px;font-size:15px;font-weight:600">${p.name}</div>
+          <div class="abs muted" style="left:${cx + 14}px;top:${cy + 200}px;font-size:12px">${p.genre} · ${p.bpm} BPM · ${p.key}</div>
+          <div class="abs muted" style="left:${cx + 14}px;top:${cy + 220}px;font-size:12px">${p.when}</div>`;
+  });
+  return s + ch.html;
+}
+
+// ------------------------------------------------------------------ dialogs
+function dialog(x, y, w, h, title, body, foot, side) {
+  return `<div class="dim"></div><div class="dlg" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+    ${title ? `<div class="dh">${title}</div>` : ""}<div class="dbody">${side || ""}<div class="db">${body}</div></div>${foot ? `<div class="df">${foot}</div>` : ""}</div>`;
+}
+const SETTINGS_SECTIONS = ["General", "Audio", "Sounds", "Plugins", "Agent", "Versions", "Keyboard"];
+function settingsSide(on) { return `<div class="side">${SETTINGS_SECTIONS.map(s => `<div class="s ${s === on ? "on" : ""}">${s}</div>`).join("")}</div>`; }
+function settingsWin(on, body) { return dialog(200, 110, 1200, 700, "Settings", body, `<span class="b">Close</span>`, settingsSide(on)); }
+
+const LOGOS = {
+  "Claude Code": ["#d97757", "C"], "Codex": ["#10a37f", "X"], "Gemini CLI": ["#4285f4", "G"], "Other MCP client": ["#555a63", "+"],
+  "Anthropic": ["#d97757", "A"], "OpenAI": ["#10a37f", "O"], "Google": ["#4285f4", "G"], "OpenRouter": ["#6467f2", "R"],
+  "Ollama": ["#444a55", "L"], "LM Studio": ["#5a4bd6", "M"],
+};
+function li(name, st, on, stOk) {
+  const [c, t] = LOGOS[name] || ["#555", "?"];
+  return `<div class="li ${on ? "on" : ""}"><span class="logo" style="background:${c}">${t}</span>${name}<span class="st ${stOk ? "ok" : ""}">${st || ""}</span></div>`;
+}
+const CLI_LIST = [["Claude Code", "Connected", 1], ["Codex", "Installed"], ["Gemini CLI", "Not installed"], ["Other MCP client", ""]];
+const API_LIST = [["Anthropic", "Key saved", 1], ["OpenAI", ""], ["Google", ""], ["OpenRouter", ""], ["Ollama", "Running"], ["LM Studio", "Not running"]];
+
+function cliDetail(name = "Claude Code") {
+  return `<div class="bigh">${name}</div><div class="muted" style="margin-bottom:18px">Connected · waiting for notes</div>
+    <div class="fg"><div class="lb">Setup command</div><div class="code">claude mcp add --transport http music-editor http://127.0.0.1:7391/mcp --header "Authorization: Bearer ••••••••••••••••"</div>
+    <div class="hrow" style="margin-top:8px"><span class="b p">Set up for me</span><span class="b">Copy</span></div></div>
+    <div class="g2"><div class="fg"><div class="lb">Token</div><div class="hrow"><span class="in" style="flex:1">••••••••••••••••••••••••</span><span class="b">Show</span><span class="b">Copy</span><span class="b">New token</span></div></div>
+    <div class="fg"><div class="lb">Port</div><div class="in" style="width:120px">7391</div></div></div>`;
+}
+function apiDetail(name = "Anthropic") {
+  return `<div class="bigh">${name}</div><div class="muted" style="margin-bottom:18px">Key works</div>
+    <div class="fg"><div class="lb">API key</div><div class="hrow"><span class="in" style="flex:1">••••••••••••••••••••••••••••3f9a</span><span class="b">Remove</span></div></div>
+    <div class="g2"><div class="fg"><div class="lb">Model</div><div class="in dd">Claude Opus</div></div>
+    <div class="fg"><div class="lb">Spending limit per day</div><div class="in">$5.00</div></div></div>
+    <div class="fg"><div class="lb">Today</div><div>$1.84 · 412k tokens</div></div>
+    <div class="hrow"><span class="b">Test</span></div>`;
+}
+function agentTwoCol(listHtml, detailHtml) {
+  return `<div style="display:flex;gap:24px;height:100%"><div style="width:280px;flex:none;border-right:1px solid #30343c;padding-right:16px">${listHtml}</div><div style="flex:1">${detailHtml}</div></div>`;
+}
+const listCli = () => CLI_LIST.map(([n, s, ok], i) => li(n, s, i === 0, ok)).join("");
+const listApi = () => API_LIST.map(([n, s, ok], i) => li(n, s, i === 0, ok)).join("");
+const listBoth = () => `<div class="grp">In the app</div>${API_LIST.map(([n, s, ok], i) => li(n, s, i === 0, ok)).join("")}<div class="grp">CLI agent</div>${CLI_LIST.map(([n, s, ok]) => li(n, s, false, ok)).join("")}`;
+
+function agentBothList() { return agentTwoCol(listBoth(), apiDetail()); }
+function agentTwoPaths() {
+  return `<div class="g2" style="margin-bottom:22px">
+      <div class="tile on"><div class="bigh" style="font-size:15px">Use an API key</div><div class="muted">Anthropic, OpenAI, Google, OpenRouter, Ollama, LM Studio</div></div>
+      <div class="tile"><div class="bigh" style="font-size:15px">Use a CLI agent</div><div class="muted">Claude Code, Codex, Gemini CLI</div></div></div>
+    <div class="hrow" style="margin-bottom:18px">${API_LIST.map(([n], i) => `<span class="b ${i === 0 ? "p" : ""}">${n}</span>`).join("")}</div>
+    <div class="fg"><div class="lb">API key</div><div class="hrow"><span class="in" style="flex:1">••••••••••••••••••••••••••••3f9a</span><span class="b">Remove</span></div></div>
+    <div class="g2"><div class="fg"><div class="lb">Model</div><div class="in dd">Claude Opus</div></div><div class="fg"><div class="lb">Spending limit per day</div><div class="in">$5.00</div></div></div>
+    <div class="hrow"><span class="b">Test</span><span class="ok" style="margin-left:6px">Key works</span></div>`;
+}
+function agentFound() {
+  const row = (n, st, btn, on) => { const [c, t] = LOGOS[n]; return `<div class="fl" style="${on ? "background:#26304a;border-radius:6px;padding:7px 10px" : "padding:7px 10px"}"><span class="logo" style="background:${c}">${t}</span><span style="width:160px">${n}</span><span class="muted" style="flex:1">${st}</span><span class="b ${on ? "p" : ""}">${btn}</span></div>`; };
+  return `<div class="h4">On this PC</div>
+    ${row("Claude Code", "Installed", "Connect", 1)}${row("Codex", "Installed", "Connect")}${row("Ollama", "Running · llama3.1:8b, qwen3:14b", "Use")}
+    <div class="h4" style="margin-top:26px">API key</div>
+    <div class="hrow" style="gap:8px">${["Anthropic", "OpenAI", "Google", "OpenRouter"].map(n => `<span class="b">${n}</span>`).join("")}</div>
+    <div class="h4" style="margin-top:26px">Other</div>
+    <div class="hrow"><span class="b">Gemini CLI</span><span class="b">LM Studio</span><span class="b">Other MCP client</span></div>`;
+}
+
+const termText = `<span style="color:#d97757">✻</span> Claude Code
+<span style="color:#7f8690">~/Documents/Music editor/riddim_01</span>
+
+<span style="color:#8b929c">&gt;</span> Build the drops. Check my notes in the editor while you work.
+
+● music-editor - changes
+  ⎿  22:09 user  track set hat vol=-6dB   hat volume -3 dB -&gt; -6 dB
+     22:10 user  clip remove zap 34       removed 1 zap clip in bar 34
+● music-editor - notes
+  ⎿  2  More movement in the bass in drop1b (bars 39-46)
+     3  Hats too loud in drop 2 (bars 59-74, hat)
+● I'll offer three bass versions for drop1a first, then carry the pick to drop1b.
+● music-editor - run (offer bass "Bass" drop1a ...)
+  ⎿  offer bass: 3 options, checked
+● music-editor - wait (600 s)
+  ⎿  waiting for a note, pick or hand edit`;
+
+// ------------------------------------------------------------------ onboarding pieces
+const STEPS = ["Sounds", "Sound device", "Agent", "First song"];
+function wizSide(on) { return `<div class="side" style="padding-top:18px">${STEPS.map((s, i) => `<div class="s ${i === on ? "on" : ""} ${i < on ? "done" : ""}"><span class="n">${i < on ? "&#10003;" : i + 1}</span>${s}</div>`).join("")}</div>`; }
+function wizard(step, body, foot) {
+  return startList({ projects: [], title: "Recent", firstRun: true, over: dialog(300, 120, 1000, 660, "Set up", body, foot || `<span class="b">Skip</span><span class="b p">Next</span>`, wizSide(step)) });
+}
+function soundsBody() {
+  return `<div class="h4">Sample folders</div>
+    <div class="fl"><span style="flex:1" class="mono">C:\\Users\\Sam\\Music\\Samples</span><span class="muted">1,204 samples</span><span class="b sm">Remove</span></div>
+    <div class="fl"><span style="flex:1" class="mono">D:\\Splice\\Samples</span><span class="muted">Scanning 2,310</span><span class="b sm">Remove</span></div>
+    <div class="hrow" style="margin:10px 0 24px"><span class="b">Add folder</span></div>
+    <div class="h4">Plugin folders</div>
+    <div class="fl"><span style="flex:1" class="mono">C:\\Program Files\\Common Files\\VST3</span><span class="muted">34 of 112</span><span class="b sm">Remove</span></div>
+    <div class="prog" style="margin:10px 0 6px"><i style="width:30%"></i></div>
+    <div class="muted" style="font-size:12px;margin-bottom:10px">Serum 2.vst3</div>
+    <div class="hrow" style="margin-bottom:24px"><span class="b">Add folder</span></div>
+    <div class="fl" style="border:none"><span class="logo" style="background:#2f7d4f">S</span><span style="flex:1">Surge XT</span><span class="muted">Not found</span><span class="b">Get Surge XT</span></div>`;
+}
+function deviceBody() {
+  return `<div class="fg" style="width:520px"><div class="lb">Output</div><div class="in dd">Speakers (Realtek(R) Audio)</div></div>
+    <div class="hrow"><span class="b">Test sound</span></div>`;
+}
+function firstSongBody() {
+  const t = (h, on) => `<div class="tile ${on ? "on" : ""}" style="height:150px;display:flex;align-items:flex-end"><div class="bigh" style="font-size:15px">${h}</div></div>`;
+  return `<div class="g3" style="margin-top:10px">${t("Demo song", 1)}${t("New project")}${t("Open project")}</div>`;
+}
+function checklist(x, y, w) {
+  const row = (done, h, st, btn) => `<div class="fl" style="padding:10px 14px"><span style="width:22px;color:${done ? "#5fb878" : "#5c626c"};font-size:15px">${done ? "&#10003;" : "&#9675;"}</span><span style="width:160px;font-weight:600">${h}</span><span class="muted" style="flex:1">${st}</span>${btn ? `<span class="b ${btn[1] ? "p" : ""}">${btn[0]}</span>` : ""}</div>`;
+  return `<div class="abs" style="left:${x}px;top:${y}px;width:${w}px;background:#202329;border:1px solid #2c3038;border-radius:8px;padding:6px 0">
+    ${row(1, "Sounds", "1,204 samples · plugins: 34 of 112", ["Folders"])}
+    ${row(1, "Sound device", "Speakers (Realtek(R) Audio)", ["Change"])}
+    ${row(0, "Agent", "", ["Connect", 1])}
+    ${row(0, "First song", "", ["Demo song"])}</div>`;
+}
+
+// ------------------------------------------------------------------ project folder trees
+function treeScreen(title, text) {
+  return `<div class="abs" style="left:0;top:0;width:${W}px;height:${H}px;background:#1b1d22"></div>
+    <div class="abs" style="left:60px;top:40px;font-size:20px;font-weight:600;color:#e3e6ea">${title}</div>
+    <div class="abs tree" style="left:60px;top:90px">${text}</div>`;
+}
+const TREE_A = `Documents\\Music editor\\
+  riddim_01\\
+    <span class="gt">.git\\</span>                      <span class="c">versions of this song only</span>
+    .gitignore                 <span class="c">renders, .history, commands.log</span>
+    riddim_01.song.toml
+    riddim_01.notes.toml
+    riddim_01.options.toml
+    samples\\                   <span class="c">audio files you imported (copied in)</span>
+    renders\\                   <span class="c">exports, stems, measure reports</span>
+    .history\\                  <span class="c">undo steps</span>
+    commands.log
+  lofi_rain\\
+    <span class="gt">.git\\</span>
+    lofi_rain.song.toml
+    ...
+  house_sketch\\
+    <span class="gt">.git\\</span>
+    ...`;
+const TREE_B = `Documents\\Music editor\\
+  <span class="gt">.git\\</span>                        <span class="c">versions of every song</span>
+  .gitignore                   <span class="c">renders, .history, commands.log in every project</span>
+  riddim_01\\
+    riddim_01.song.toml
+    riddim_01.notes.toml
+    riddim_01.options.toml
+    samples\\
+    renders\\
+    .history\\
+    commands.log
+  lofi_rain\\
+    lofi_rain.song.toml
+    ...
+  house_sketch\\
+    ...`;
+const TREE_C = `Documents\\Music editor\\
+  <span class="gt">.git\\</span>                        <span class="c">versions of every song</span>
+  songs\\
+    riddim_01.song.toml
+    riddim_01.notes.toml
+    riddim_01.options.toml
+    lofi_rain.song.toml
+    lofi_rain.notes.toml
+    lofi_rain.options.toml
+    .history\\riddim_01\\
+    .history\\lofi_rain\\
+  reports\\
+    riddim_01\\                 <span class="c">renders, commands.log</span>
+    lofi_rain\\`;
+
+// ------------------------------------------------------------------ built-in agent notes and chat
+const NOTES_API = [
+  { n: 4, text: "Make the drops hit harder. Keep my hat changes.", where: "Whole song" },
+  { n: 2, text: "More movement in the bass in drop1b", bars: [39, 46], where: "Bars 39-46" },
+  { n: 3, text: "Hats too loud in drop 2", bars: [59, 74], where: "Bars 59-74 · hat", read: true, ans: "Hats down 3 dB in drop2a and drop2b." },
+];
+const chatBody = `<div class="chat">
+  <div class="m you"><div class="w">You · 21:40</div>Make a dark riddim song. D# minor, 140 BPM.</div>
+  <div class="m"><div class="w">Anthropic · 21:58</div>Song is 86 bars in 13 sections. Drums and bass are in. Two options for the drop1a bass are in Options.</div>
+  <div class="m you"><div class="w">You · 22:05</div>More movement in the bass in drop1b</div>
+  <div class="m"><div class="w">Anthropic · 22:06</div>Waiting for your bass pick in drop1a, then I'll carry it to drop1b.</div></div>`;
+function chatPanel(x, y, w, h, tabs) {
+  return `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">${tabsHtml(tabs, "Chat")}<div class="aline"><i class="dot" style="background:${AGENT_COL}"></i><b>Anthropic</b><span class="muted" style="flex:1;margin-left:4px">measure drop2a</span><span class="b sm">Stop</span></div>
+    <div style="position:absolute;left:0;right:0;top:61px;bottom:44px;overflow:hidden">${chatBody}</div><div class="chat"><div class="box">Message</div></div></div>`;
+}
+const AGENT_API = ["Anthropic", AGENT_COL];
+
+// ------------------------------------------------------------------ the decisions
+const DECISIONS = [
+  {
+    id: "menu", title: "Menu bar", q: "Where the menus sit. Click a menu name in the large view to open it.",
+    rec: "A", why: "one row, dark like the rest of the app, the way Bitwig, Reaper and VS Code do it.",
+    opts: {
+      A: { name: "In a dark title bar", text: "Menus, project name and window buttons share one row.", screens: [() => editor({ style: "A", menu: MENU })] },
+      B: { name: "Under the Windows title bar", text: "The standard dark Windows title bar, with a menu row under it.", screens: [() => editor({ style: "B", menu: MENU })] },
+      C: { name: "Native Windows menu", text: "The Windows menu bar. It stays light in dark mode.", screens: [() => editor({ style: "C", menu: MENU })] },
+    },
+  },
+  {
+    id: "start", title: "Start screen", q: "What you see with no project open.",
+    rec: "A", why: "a list shows more projects at once and the section strip shows each song's shape.",
+    opts: {
+      A: { name: "Recent list", text: "New, Open and Demo song on the left. Recent projects with their sections on the right.", screens: [() => startList()] },
+      B: { name: "Project cards", text: "A card per project with a small drawing of its tracks.", screens: [() => startCards()] },
+      C: { name: "No start screen", text: "The app opens the last project. Other projects are in File > Open recent.", screens: [() => editor({ style: "A", menu: "File" })] },
+    },
+  },
+  {
+    id: "new", title: "New empty project", q: "What New project asks, and what the empty project looks like.",
+    rec: "A", why: "it names the folder up front, and each field the agent should choose stays on Agent picks.",
+    opts: {
+      A: {
+        name: "Small dialog, then empty editor", text: "Name, folder, genre, key, BPM and length. Leave any on Agent picks.",
+        screens: [
+          () => startList({ over: dialog(500, 220, 600, 400, "New project", `
+            <div class="fg"><div class="lb">Name</div><div class="in f">riddim_02<span class="caret"></span></div></div>
+            <div class="fg"><div class="lb">Folder</div><div class="hrow"><span class="in" style="flex:1">Documents\\Music editor</span><span class="b">Browse</span></div></div>
+            <div class="g2"><div class="fg"><div class="lb">Genre</div><div class="in dd">Riddim</div></div><div class="fg"><div class="lb">Key</div><div class="in dd">Agent picks</div></div>
+            <div class="fg"><div class="lb">BPM</div><div class="in dd">Agent picks</div></div><div class="fg"><div class="lb">Length</div><div class="in dd">Agent picks</div></div></div>`,
+            `<span class="b">Cancel</span><span class="b p">Create</span>`) }),
+          () => editor({ empty: true, title: "riddim_02 - Music editor", top: { empty: true, bpm: 140, key: "" } }),
+        ],
+      },
+      B: {
+        name: "No dialog", text: "New project opens an empty editor named untitled_1. The first note goes in a large box in the middle.",
+        screens: [() => editor({
+          empty: true, title: "untitled_1 - Music editor", top: { empty: true, bpm: 120, key: "" }, notes: { body: "" },
+          over: `<div class="abs" style="left:310px;top:330px;width:600px;height:120px;border-radius:8px;background:#17191d;border:1px solid #3d6fd8;box-shadow:0 0 0 3px rgba(61,111,216,.25);padding:14px 16px;box-sizing:border-box;font-size:15px;color:#6f7680"><span class="caret" style="height:18px"></span> New note</div>`,
+        })],
+      },
+      C: {
+        name: "Pick a genre first", text: "A genre screen, then the empty editor with that genre's sections laid out.",
+        screens: [
+          () => {
+            const ch = chrome("Music editor", "A");
+            const g = [["Riddim", "138-151 BPM", 1], ["Deep house", "112-127 BPM"], ["Lofi hip hop", "65-95 BPM"], ["Bossa nova", "70-150 BPM"], ["Cinematic orchestral", "50-165 BPM"], ["Empty", ""]];
+            let s = `<div class="abs bigh" style="left:120px;top:${ch.y + 40}px">New project</div><div class="abs" style="left:120px;top:${ch.y + 80}px;width:420px"><div class="lb">Name</div><div class="in f">riddim_02<span class="caret"></span></div></div>`;
+            g.forEach(([n, b, on], i) => {
+              const x = 120 + (i % 3) * 460, y = ch.y + 170 + Math.floor(i / 3) * 180;
+              const p = { sects: n === "Riddim" ? lens([["intro", 8], ["build", 8], ["false_drop", 4], ["drop_1a", 8], ["drop_1b", 8], ["break", 8], ["drop_2a", 8], ["drop_2b", 8], ["outro", 8]]) : n === "Empty" ? [] : PROJ[[0, 2, 1, 3, 4][i]].sects };
+              p.bars = p.sects.length ? p.sects[p.sects.length - 1][2] : 1;
+              s += `<div class="abs tile ${on ? "on" : ""}" style="left:${x}px;top:${y}px;width:420px;height:150px;box-sizing:border-box"></div>`;
+              s += strip(p, x + 16, y + 20, 388, 22);
+              s += `<div class="abs" style="left:${x + 16}px;top:${y + 90}px;font-size:16px;font-weight:600">${n}</div><div class="abs muted" style="left:${x + 16}px;top:${y + 116}px">${b}</div>`;
+            });
+            s += `<div class="abs" style="right:120px;top:${H - 70}px;display:flex;gap:8px"><span class="b">Cancel</span><span class="b p">Create</span></div>`;
+            return s + ch.html;
+          },
+          () => editor({ empty: true, title: "riddim_02 - Music editor", top: { empty: true, bpm: 140, key: "" }, bars: 68,
+            sects: lens([["intro_ambience", 8], ["build", 8], ["false_drop", 4], ["drop_1a", 8], ["drop_1b", 8], ["break", 8], ["drop_2a", 8], ["drop_2b", 8], ["outro", 8]]) }),
+        ],
+      },
+    },
+  },
+  {
+    id: "paths", title: "Agent paths the app supports", q: "How the agent reaches the app. Shown as the Agent page of Settings.",
+    rec: "C", why: "most buyers of a music app don't use a CLI agent, so they need an API key path; people who do keep their own agent and subscription.",
+    opts: {
+      A: { name: "CLI agent over MCP only", text: "Claude Code, Codex, Gemini CLI or any MCP client. The app writes the setup and shows the token.", screens: [() => editor({ over: settingsWin("Agent", agentTwoCol(listCli(), cliDetail())) })] },
+      B: { name: "API key inside the app only", text: "The app runs the agent itself with your key. Local models through Ollama or LM Studio.", screens: [() => editor({ over: settingsWin("Agent", agentTwoCol(listApi(), apiDetail())), top: { agent: AGENT_API } })] },
+      C: { name: "Both", text: "Either path. The list shows both.", screens: [() => editor({ over: settingsWin("Agent", agentBothList()), top: { agent: AGENT_API } })] },
+    },
+  },
+  {
+    id: "setup", title: "Agent setup screen", q: "How the setup screen is laid out when the app supports both paths.",
+    rec: "C", why: "you see what is already on your PC and connect it in one click; the rest stays one click away.",
+    opts: {
+      A: { name: "One list", text: "Every agent in one list, grouped by path. Details on the right.", screens: [() => editor({ over: settingsWin("Agent", agentBothList()), top: { agent: AGENT_API } })] },
+      B: { name: "Two paths first", text: "Pick API key or CLI agent, then the provider.", screens: [() => editor({ over: settingsWin("Agent", agentTwoPaths()), top: { agent: AGENT_API } })] },
+      C: { name: "Found on this PC first", text: "The app looks for installed CLI agents and local model servers and lists those first.", screens: [() => editor({ over: settingsWin("Agent", agentFound()), top: { agent: null } })] },
+    },
+  },
+  {
+    id: "cli", title: "Where a CLI agent runs", q: "Where you type to Claude Code, Codex or Gemini CLI.",
+    rec: "A", why: "less to build, and the CLI keeps its own window, updates and permission prompts. The wait tool brings your notes to it. A panel can come later.",
+    opts: {
+      A: { name: "Its own terminal", text: "You run the CLI in Windows Terminal beside the app.", screens: [() => editor({ over: `<div class="term" style="left:640px;top:360px;width:900px;height:500px"><div class="tt"><span class="tabn">Claude Code</span><span style="flex:1"></span><span class="wb">&#8212;</span><span class="wb">&#9634;</span><span class="wb">&#10005;</span></div><pre>${termText}</pre></div>` })] },
+      B: { name: "A terminal panel in the app", text: "The app starts the CLI in a tab beside Changes. It can type into it when you write a note.", screens: [() => editor({ bottom: (x, y, w, h) => `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#0f1012">${tabsHtml(["Terminal", "Changes"], "Terminal")}<pre class="mono" style="margin:0;padding:8px 12px;color:#d6d9de;white-space:pre-wrap;font-size:11px;line-height:1.45">${termText.split("\n").slice(5).join("\n")}\n\n<span style="color:#8b929c">&gt;</span> <span class="caret"></span></pre></div>` })] },
+    },
+  },
+  {
+    id: "talk", title: "Where you talk to a built-in agent", q: "For the API key path, where you write to the agent and see its answers.",
+    rec: "A", why: "one place to write, as the approved spec says; a note with nothing selected is a message to the whole song. Answers and turn summaries land in History.",
+    opts: {
+      A: { name: "Notes only", text: "Notes stay the one place to write. The agent's state and Stop sit at the top of the notes.", screens: [() => editor({ notesList: NOTES_API, top: { agent: AGENT_API }, who: AGENT_API, notes: { agentLine: ["Anthropic", AGENT_COL, "measure drop2a"] } })] },
+      B: { name: "Chat tab", text: "A Chat tab beside Notes and History for talk that isn't tied to bars.", screens: [() => { NOTES = NOTES_CLI; const ch = chrome("riddim_01 - Music editor"); const yb = ch.y + 40; return topBar(ch.y, { agent: AGENT_API }) + timeline(0, yb, 1220, H - yb - 300) + pianoRoll(0, 600, 700, 300) + changeLog(700, 600, 520, 300, AGENT_API) + chatPanel(1220, yb, 380, 330, ["Notes", "Chat", "History"]) + optionsPanel(1220, yb + 330, 380, H - yb - 330) + ch.html; }] },
+      C: { name: "Chat in the bottom row", text: "Chat and Changes share the bottom row. Notes stay on the right.", screens: [() => editor({ notesList: NOTES_CLI, top: { agent: AGENT_API }, bottom: (x, y, w, h) => chatPanel(x, y, w, h, ["Chat", "Changes"]) })] },
+    },
+  },
+  {
+    id: "onboard", title: "Onboarding", q: "What the first launch asks.",
+    rec: "A", why: "the scan starts on the first step and runs while you do the rest; every step has Skip and lives in Settings later.",
+    opts: {
+      A: { name: "Short wizard", text: "Four steps: sounds, sound device, agent, first song. Skip on every step.",
+        screens: [() => wizard(0, soundsBody()), () => wizard(1, deviceBody()), () => wizard(2, agentFound()), () => wizard(3, firstSongBody(), `<span class="b">Skip</span><span class="b p">Open</span>`)] },
+      B: { name: "Checklist on the start screen", text: "The same four items on the start screen. Do them in any order.", screens: [() => startList({ projects: [], title: "Start", firstRun: true, checklist })] },
+      C: { name: "Minimal", text: "The demo song opens at once. Plugin folders scan in the background. The agent setup opens with your first note.",
+        screens: [
+          () => editor({ title: "demo - Music editor", top: { agent: null, status: "Scanning plugins 34 of 112" }, notesList: [], notes: { focus: true, body: "" } }),
+          () => editor({ title: "demo - Music editor", top: { agent: null, status: "Scanning plugins 34 of 112" }, notesList: [{ n: 1, text: "Make the drop darker", where: "Whole song" }], notes: {},
+            over: dialog(330, 160, 900, 600, "Connect an agent", agentFound(), `<span class="b">Not now</span>`) }),
+        ] },
+    },
+  },
+  {
+    id: "disk", title: "What a project is on disk", q: "Folders and version history for a buyer.",
+    rec: "A", why: "a project folder is whole on its own: copy, move, back up or delete it and its versions go with it.",
+    opts: {
+      A: { name: "Folder per project, its own git repository", text: "Each project folder holds its song files and its own version history.", screens: [() => treeScreen("Folder per project, its own git repository", TREE_A)] },
+      B: { name: "Folder per project, one git repository", text: "One version history for the whole projects folder.", screens: [() => treeScreen("Folder per project, one git repository", TREE_B)] },
+      C: { name: "Today's layout", text: "Song files side by side in one songs folder, as in the approved spec.", screens: [() => treeScreen("Today's layout (approved spec, part 1)", TREE_C)] },
+    },
+  },
+];
+
+// ------------------------------------------------------------------ page and picks
+const NAME = "app_shell";
+let picks = {};
+function save() {
+  fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) })
+    .then(r => { document.getElementById("saved").textContent = r.ok ? "Saved" : "Not saved"; })
+    .catch(() => { document.getElementById("saved").textContent = "Not saved"; });
+}
+
+function mount(box, html, maxW, maxH) {
+  box.innerHTML = `<div class="screen">${html}</div>`;
+  const s = Math.min(maxW / W, maxH ? maxH / H : 9);
+  box.style.width = W * s + "px";
+  box.style.height = H * s + "px";
+  box.firstChild.style.transform = `scale(${s})`;
+}
+
+function draw() {
+  const root = document.getElementById("decs");
+  root.innerHTML = "";
+  for (const d of DECISIONS) {
+    const sec = document.createElement("div");
+    sec.className = "dec";
+    sec.innerHTML = `<h2>${d.title}</h2><p class="q">${d.q}</p><p class="rec">Recommended: ${d.rec}. ${d.why.charAt(0).toUpperCase() + d.why.slice(1)}</p><div class="opts"></div>`;
+    root.appendChild(sec);
+    const opts = sec.querySelector(".opts");
+    for (const [k, o] of Object.entries(d.opts)) {
+      const on = picks[d.id] === k;
+      const el = document.createElement("div");
+      el.className = "opt" + (on ? " on" : "");
+      el.innerHTML = `<h3>${k}. ${o.name}</h3><p>${o.text}</p><div class="thumbs"></div>
+        <div class="row"><button class="pick ${on ? "on" : ""}">${on ? "Picked" : "Pick"}</button><button class="view">View large</button></div>`;
+      opts.appendChild(el);
+      const tw = el.clientWidth - 4;
+      o.screens.forEach((fn, i) => {
+        const th = document.createElement("div");
+        th.className = "thumb";
+        el.querySelector(".thumbs").appendChild(th);
+        mount(th, fn(), tw);
+        th.onclick = () => openBig(d, k, i);
+      });
+      el.querySelector(".view").onclick = () => openBig(d, k, 0);
+      el.querySelector(".pick").onclick = () => pick(d, k);
+    }
+  }
+}
+
+function pick(d, k) {
+  if (picks[d.id] === k) delete picks[d.id]; else picks[d.id] = k;
+  save();
+  draw();
+  if (big) setBig();
+}
+
+let big = null;
+function setBig() {
+  const { d, k, i } = big;
+  const o = d.opts[k];
+  document.getElementById("bigtitle").textContent = `${d.title}: ${k}. ${o.name}`;
+  const sc = document.getElementById("bigscreens");
+  sc.innerHTML = "";
+  if (o.screens.length > 1) o.screens.forEach((_, j) => {
+    const b = document.createElement("button");
+    b.textContent = j + 1;
+    if (j === i) b.className = "on";
+    b.onclick = () => { big.i = j; setBig(); };
+    sc.appendChild(b);
+  });
+  const p = document.getElementById("bigpick");
+  p.textContent = picks[d.id] === k ? "Picked" : "Pick";
+  p.className = picks[d.id] === k ? "on" : "";
+  const box = document.getElementById("bigbox");
+  mount(box, o.screens[i](), innerWidth - 40, innerHeight - 70);
+  box.firstChild.onclick = e => {
+    const m = e.target.closest("[data-menu]");
+    if (!m || d.id !== "menu") return;
+    MENU = MENU === m.dataset.menu ? null : m.dataset.menu;
+    setBig();
+    draw();
+  };
+}
+function openBig(d, k, i) { big = { d, k, i }; document.getElementById("big").className = "show"; setBig(); }
+document.getElementById("bigpick").onclick = () => pick(big.d, big.k);
+document.getElementById("bigclose").onclick = () => { big = null; document.getElementById("big").className = ""; };
+document.addEventListener("keydown", e => {
+  if (!big) return;
+  if (e.key === "Escape") document.getElementById("bigclose").onclick();
+  const n = big.d.opts[big.k].screens.length;
+  if (e.key === "ArrowRight" && big.i < n - 1) { big.i++; setBig(); }
+  if (e.key === "ArrowLeft" && big.i > 0) { big.i--; setBig(); }
+});
+let rt = 0;
+addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { draw(); if (big) setBig(); }, 150); });
+
+let nt = 0;
+document.getElementById("notes").addEventListener("input", e => {
+  picks.notes = e.target.value;
+  document.getElementById("saved").textContent = "";
+  clearTimeout(nt);
+  nt = setTimeout(save, 500);
+});
+
+fetch("/picks/" + NAME).then(r => r.ok ? r.json() : {}).then(p => {
+  picks = p || {};
+  document.getElementById("notes").value = picks.notes || "";
+  draw();
+}).catch(() => draw());
+</script>
+</body>
+</html>
