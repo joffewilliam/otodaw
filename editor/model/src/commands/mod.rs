@@ -11,6 +11,7 @@ mod cmds;
 pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
 
 use crate::changes::{self, ChangesLog};
+use crate::layout::{self, Layout};
 use crate::lock::SongLock;
 use crate::paths;
 use crate::py;
@@ -82,18 +83,21 @@ pub(crate) fn re_get(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Rege
 }
 
 // ---------------------------------------------------------------- where things live
-/// The folders the commands use: song folders, reports, the genre files and the code folder.
+/// The folders the commands use: song folders, projects, reports, the player cache, the genre
+/// files and the code folder.
 #[derive(Clone, Debug)]
 pub struct Env {
     pub settings: Settings,
     /// The repository folder (holds tools/music and docs).
     pub repo: PathBuf,
+    /// The player's output files of projects (settings::cache_folder).
+    pub cache: PathBuf,
 }
 
 impl Env {
     pub fn new(settings: Settings) -> Env {
         let repo = settings.code.clone();
-        Env { settings, repo }
+        Env { settings, repo, cache: crate::settings::cache_folder() }
     }
     /// Read the settings file (MUSIC_SETTINGS or %APPDATA%\music-editor\settings.toml).
     pub fn load() -> Result<Env, String> {
@@ -105,6 +109,13 @@ impl Env {
     pub fn reports(&self) -> &Path {
         &self.settings.reports
     }
+    pub fn projects(&self) -> &Path {
+        &self.settings.projects
+    }
+    /// Where a song's history, logs and renders go (a project folder, or a flat song).
+    pub fn layout(&self, song: &Path) -> Layout {
+        layout::of(song, self.reports(), &self.cache)
+    }
     pub fn genres(&self) -> PathBuf {
         self.repo.join("docs").join("music_research").join("genres")
     }
@@ -112,13 +123,17 @@ impl Env {
         &self.settings.song_folders[0]
     }
 
-    /// A song name is looked up in each song folder, first match wins; a new song goes in the
-    /// first folder. A path is used as it is.
+    /// A song name is looked up as a project in the projects folder, then in each song folder,
+    /// first match wins; a new song goes in the first song folder. A path is used as it is.
     pub fn song_path(&self, arg: &str) -> PathBuf {
         let p = paths::pyp(arg);
         let suffix_toml = p.extension().map(|e| e == "toml").unwrap_or(false);
         if suffix_toml || arg.contains('/') || arg.contains('\\') || p.exists() {
             return if p.is_absolute() { p } else { paths::resolve(&std::env::current_dir().unwrap_or_default().join(&p)) };
+        }
+        let proj = self.projects().join(arg).join(format!("{arg}.song.toml"));
+        if !self.projects().as_os_str().is_empty() && proj.exists() {
+            return proj;
         }
         for d in &self.settings.song_folders {
             let f = d.join(format!("{arg}.song.toml"));
@@ -195,7 +210,7 @@ pub fn num(text: &str, what: &str, units: &[&str], lo: Option<f64>, hi: Option<f
         return match (lo, hi) {
             (Some(l), Some(h)) => bad(format!("{what}: {} is outside {} .. {}", py::g(v), py::g(l), py::g(h))),
             // commands.py formats a missing bound with :g, which raises TypeError (a bug kept as it is)
-            _ => Err(CmdError::Internal("TypeError: unsupported format string passed to NoneType.__format__ (at commands.py:104)".into())),
+            _ => Err(CmdError::Internal("TypeError: unsupported format string passed to NoneType.__format__ (at commands.py:108)".into())),
         };
     }
     Ok(v)
@@ -428,6 +443,8 @@ pub struct Session {
     pub(crate) post: Vec<Post>,
     pub env: Rc<Env>,
     pub backends: Rc<RefCell<Backends>>,
+    /// A renderer was made in this session (commands.Session._mem is set).
+    pub(crate) rendered: std::cell::Cell<bool>,
 }
 
 /// Seconds to wait for the song lock.
@@ -459,6 +476,7 @@ impl Session {
             post: vec![],
             env,
             backends,
+            rendered: std::cell::Cell::new(false),
         })
     }
 
@@ -469,8 +487,12 @@ impl Session {
     pub fn options_path(&self) -> PathBuf {
         self.path.with_file_name(format!("{}.options.toml", self.name))
     }
+    /// Where this song's history, logs and renders go (a project folder, or a flat song).
+    pub fn layout(&self) -> Layout {
+        self.env.layout(&self.path)
+    }
     pub fn changes_log(&self) -> ChangesLog {
-        ChangesLog::new(&self.env.reports().join(&self.name))
+        ChangesLog::new(&self.layout().logs)
     }
     /// The song's own files: what a song commit holds.
     pub fn song_files(&self) -> Vec<PathBuf> {
@@ -498,6 +520,7 @@ impl Session {
             post: vec![],
             env: self.env.clone(),
             backends: self.backends.clone(),
+            rendered: std::cell::Cell::new(self.rendered.get()),
         }
     }
 
@@ -525,6 +548,13 @@ impl Session {
             None => bad(self.no_song()),
         }
     }
+    /// commands.Session.renderer: making a renderer needs the song, and its own tempo when it has
+    /// clips. Call it where commands.py makes one, before the audio seams.
+    pub(crate) fn renderer(&self) -> CR<()> {
+        self.need()?.need_tempo()?;
+        self.rendered.set(true);
+        Ok(())
+    }
     pub fn need_mut(&mut self) -> CR<&mut Song> {
         let e = self.no_song();
         self.song.as_mut().ok_or(CmdError::Bad(e))
@@ -539,7 +569,7 @@ impl Session {
 
     // ------------------------------------------------ undo history
     pub fn history_dir(&self) -> PathBuf {
-        self.path.parent().unwrap_or(Path::new(".")).join(".history").join(&self.name)
+        self.layout().history
     }
     pub(crate) fn numbered(&self, d: &Path, text: Option<&str>, keep: usize) -> CR<()> {
         std::fs::create_dir_all(d).map_err(|e| CmdError::Bad(e.to_string()))?;
@@ -560,11 +590,13 @@ impl Session {
     }
     /// Keep the song as it was before a change (None: there was no file), for undo.
     pub fn snapshot(&self, text: Option<&str>) -> CR<()> {
-        let parent = self.history_dir().parent().unwrap().to_path_buf();
-        let new_dir = !parent.exists();
-        self.numbered(&self.history_dir(), text, HISTORY_KEEP)?;
+        let lay = self.layout();
+        // the .history folder: the history itself in a project, its parent for a flat song
+        let hidden = if lay.project { lay.history.clone() } else { lay.history.parent().unwrap().to_path_buf() };
+        let new_dir = !hidden.exists();
+        self.numbered(&lay.history, text, HISTORY_KEEP)?;
         if new_dir {
-            hide(&parent);
+            hide(&hidden);
         }
         Ok(())
     }
@@ -655,7 +687,11 @@ impl Session {
         if self.dry {
             return;
         }
-        let d = self.env.reports().join(&self.name);
+        let lay = self.layout();
+        if lay.project && !lay.folder.is_dir() {
+            return; // the project moved or was renamed: don't make its folder again
+        }
+        let d = lay.logs;
         if std::fs::create_dir_all(&d).is_err() {
             return;
         }

@@ -2548,6 +2548,7 @@ name = "music-model"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dirs",
  "indexmap 2.14.2",
  "regex",
  "serde_json",

@@ -187,15 +187,21 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         (None, None) => return vec![],
         (None, Some(n)) => {
             let i = &n.info;
-            return vec![ch("song", "started", format!("new song: {} BPM, {}, {} bars", py::g(i.bpm.v), i.key, i.bars), vec!["song".into()])];
+            let bpm = match i.bpm {
+                Some(b) if b.v != 0.0 => format!("{} BPM", py::g(b.v)),
+                _ => "no BPM yet".to_string(),
+            };
+            let key = if i.key.is_empty() { "no key yet" } else { i.key.as_str() };
+            return vec![ch("song", "started", format!("new song: {bpm}, {key}, {} bars", i.bars), vec!["song".into()])];
         }
         (Some(_), None) => return vec![ch("song", "file removed", "song file removed", vec!["song".into()])],
         (Some(o), Some(n)) => (o, n),
     };
     let mut out = vec![];
     let song = vec!["song".to_string()];
+    let bpm_text = |b: &Option<Num>| b.map(|n| n.g_or_str()).unwrap_or_default();
     let fields: [(&str, String, String, &str); 5] = [
-        ("bpm", old.info.bpm.g_or_str(), new.info.bpm.g_or_str(), " BPM"),
+        ("bpm", bpm_text(&old.info.bpm), bpm_text(&new.info.bpm), " BPM"),
         ("key", old.info.key.clone(), new.info.key.clone(), ""),
         ("bars", old.info.bars.to_string(), new.info.bars.to_string(), " bars"),
         ("genre", old.info.genre.clone(), new.info.genre.clone(), ""),
@@ -207,7 +213,10 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             _ => a != b,
         };
         if differ {
-            out.push(ch(format!("song {k}"), format!("{a} -> {b}"), format!("song {k} {a}{unit} -> {b}{unit}"), song.clone()));
+            // a value that is not set (no bpm, no key, no genre) reads "not set"
+            let ta = if a.is_empty() { "not set".to_string() } else { format!("{a}{unit}") };
+            let tb = if b.is_empty() { "not set".to_string() } else { format!("{b}{unit}") };
+            out.push(ch(format!("song {k}"), format!("{ta} -> {tb}"), format!("song {k} {ta} -> {tb}"), song.clone()));
         }
     }
     let osec: IndexMap<&str, [i64; 2]> = old.info.sections.iter().map(|s| (s.name.as_str(), s.bars)).collect();

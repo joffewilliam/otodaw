@@ -11,6 +11,7 @@
 //! engine implements the seams.
 
 use music_model::changes::ChangesLog;
+use music_model::layout;
 use music_model::commands::{self, join_tokens, run_batch, split_edits, tokenize, Env, Session, HISTORY_KEEP};
 use music_model::seams::*;
 use music_model::settings::{self, Settings};
@@ -77,7 +78,7 @@ fn fake_build(song: &Song, name: &str) -> SR<Built> {
         match w[0] {
             "pitch" => root = root.map(|r| r + w[1].parse::<f64>().unwrap()),
             "trim" => secs = time_s(w[2], song.beat_s(), secs) - time_s(w[1], song.beat_s(), secs),
-            "stretch" => secs *= w[1].parse::<f64>().unwrap() / w.get(2).map(|x| x.parse::<f64>().unwrap()).unwrap_or(song.info.bpm.v),
+            "stretch" => secs *= w[1].parse::<f64>().unwrap() / w.get(2).map(|x| x.parse::<f64>().unwrap()).unwrap_or(song.tempo()),
             "chop" => {
                 let step = w[2].parse::<f64>().unwrap() * song.beat_s();
                 slices = (0..(secs / step).round() as usize).map(|i| (i as f64 * step, ((i + 1) as f64 * step).min(secs))).collect();
@@ -177,6 +178,7 @@ fn code() -> PathBuf {
 fn env_for(dir: &Path) -> Rc<Env> {
     let st = Settings {
         tools: dir.join("tools"),
+        projects: dir.join("projects"),
         sample_folders: vec![],
         plugin_folders: vec![],
         song_folders: vec![dir.to_path_buf()],
@@ -185,7 +187,9 @@ fn env_for(dir: &Path) -> Rc<Env> {
         file: None,
         code: code(),
     };
-    Rc::new(Env::new(st))
+    let mut env = Env::new(st);
+    env.cache = dir.join("cache");
+    Rc::new(env)
 }
 
 struct T {
@@ -240,7 +244,7 @@ impl T {
         Song::load(&self.path).unwrap()
     }
     fn basic(mut self, bars: i64) -> T {
-        self.run(&format!("new key=\"C minor\" bpm=120 bars={bars}"));
+        self.run(&format!("new key=\"C minor\" bpm=120 bars={bars} genre=riddim"));
         let (h, b, p) = (self.files["hit"].clone(), self.files["bass"].clone(), self.files["pad"].clone());
         self.run(&format!("sample hit \"{h}\""));
         self.run(&format!("sample bass \"{b}\" chop beats 0.5"));
@@ -315,7 +319,7 @@ fn new_song_section() {
     e.fails("new bpm=120", "");
     e.run("song bars=16 bpm=125");
     let sg = e.song();
-    assert!(sg.info.bars == 16 && sg.info.bpm.v == 125.0);
+    assert!(sg.info.bars == 16 && sg.info.bpm.unwrap().v == 125.0);
     e.run("section intro 1-8 drop 9-16");
     assert_eq!(e.song().info.sections.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["intro", "drop"]);
     e.fails("section outro 9-20", "run past");
@@ -564,6 +568,99 @@ fn show() {
     assert!(row(&out, "bass_a").ends_with("####") && row(&out, "layers").ends_with("2222"), "{out:?}");
     let out = e.run("show sections");
     assert!(out.join("\n").contains("4/4") && out.last().unwrap().split_whitespace().next() == Some("layers"), "{out:?}");
+}
+
+/// A name-only project: new with no key, bpm or genre; song sets them later (app_shell part 4).
+#[test]
+fn new_without_key_or_genre() {
+    let mut e = T::new("bare");
+    let out = e.run("new bars=64");
+    assert!(out[0].contains("no genre yet, no BPM yet, no key yet, 64 bars"), "{out:?}");
+    let text = e.text().unwrap();
+    assert!(!text.contains("bpm") && !text.contains("key") && !text.contains("genre"), "{text}");
+    let sg = e.song();
+    assert!(sg.info.bpm.is_none() && sg.info.key.is_empty() && sg.info.genre.is_empty() && sg.tempo() == 120.0);
+    assert!(e.run("song")[0].contains("no BPM yet"));
+    e.run("song bpm=140 key=\"F minor\"");
+    let sg = e.song();
+    assert!(sg.info.bpm.unwrap().v == 140.0 && sg.info.key == "F minor");
+    e.run("song bpm= key="); // cleared again: no clips yet
+    let sg = e.song();
+    assert!(sg.info.bpm.is_none() && sg.info.key.is_empty());
+    e.fails("song genre=nosuchgenre", "no genre file");
+    e.fails("song bpm=500", "outside");
+    assert_eq!(e.run("synth"), v(&["no genre yet: synth recipes come from the genre (song genre=riddim)"]));
+    // samples and tracks can come first; clips ask for the bpm, note clips for the key
+    let h = e.files["hit"].clone();
+    e.run(&format!("sample hit \"{h}\""));
+    e.run("track add kick");
+    e.fails("clip kick 1-2 hit", "no BPM yet");
+    e.run("song bpm=120");
+    e.run("clip kick 1-2 hit");
+    e.fails("song bpm=", "keeps a BPM");
+    e.fails("clip kick 3-4 hit notes \"1 . . .\"", "need the song key");
+    assert!(e.run("render 1-2 nomp3")[0].contains("rendered bars 1-2"));
+    // the change log says what was not set
+    let rows = ChangesLog::new(&e.dir.join("reports").join("t")).entries();
+    let details: Vec<String> = rows.iter().flat_map(|r| r.changed.iter().map(|c| c.text.clone())).collect();
+    assert!(details.iter().any(|d| d == "new song: no BPM yet, no key yet, 64 bars"), "{details:?}");
+    assert!(details.iter().any(|d| d == "song bpm not set -> 140 BPM"), "{details:?}");
+    // a hand-made file with clips and no bpm: rendering asks for the bpm
+    let hand = e.text().unwrap().replace("bpm = 120.0\n", "");
+    assert!(!hand.contains("bpm"), "{hand}");
+    std::fs::write(&e.path, hand).unwrap();
+    e.fails("render 1-2", "the song has no BPM yet; set it first: song bpm=140");
+    assert!(e.song().need_tempo().is_err());
+}
+
+/// A song in a folder of its own name is a project: history, logs and renders stay inside it,
+/// samples/... is relative to it, player output goes to the cache (app_shell part 2).
+#[test]
+fn project_layout() {
+    let d = temp_dir("projects_home");
+    let proj = d.join("lofi_rain");
+    std::fs::create_dir_all(proj.join("samples")).unwrap();
+    std::fs::write(proj.join("samples").join("pad.wav"), b"RIFF").unwrap();
+    let mut env = (*env_for(&d)).clone();
+    env.settings.projects = d.clone();
+    let env = Rc::new(env);
+    let song_file = |p: &Path| p.join("lofi_rain.song.toml");
+    let mut s = Session::new(&song_file(&proj), Some("user"), env.clone(), backends()).unwrap();
+    let lay = s.layout();
+    assert!(lay.project && lay.history == proj.join(".history") && lay.logs == proj && lay.renders == proj.join("renders"));
+    assert_eq!(lay.outputs, d.join("cache").join(layout::cache_name("lofi_rain", &proj)));
+    u(&mut s, "new bars=64");
+    assert!(proj.join("commands.log").exists() && proj.join(".history").is_dir());
+    assert!(!d.join("reports").exists(), "a project writes nothing to the reports folder");
+    u(&mut s, "song bpm=90");
+    u(&mut s, "sample rain samples/pad.wav");
+    assert_eq!(Song::load(&song_file(&proj)).unwrap().samples["rain"].from, "samples/pad.wav");
+    u(&mut s, "track add keys");
+    u(&mut s, "clip keys 1-2 rain");
+    let out = u(&mut s, "render 1-2 nomp3");
+    assert!(proj.join("renders").join("lofi_rain_b1-2.wav").exists(), "{out:?}");
+    u(&mut s, "undo");
+    assert!(Song::load(&song_file(&proj)).unwrap().clips.is_empty());
+    // a command for the old place fails and doesn't make the folder again
+    let moved = d.join("moved").join("lofi_rain");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&proj, &moved).unwrap();
+    let mut old = Session::new(&song_file(&proj), Some("user"), env.clone(), backends()).unwrap();
+    assert!(old.run(&tokenize("song bpm=100").unwrap()).is_err());
+    assert!(!proj.exists(), "the old project folder came back");
+    // the project still plays after the folder moves
+    let mut s2 = Session::new(&song_file(&moved), Some("user"), env.clone(), backends()).unwrap();
+    u(&mut s2, "redo");
+    assert!(u(&mut s2, "render 1-2 nomp3")[0].contains("rendered"));
+    // a name finds the project in the projects folder
+    std::fs::create_dir_all(d.join("other")).unwrap();
+    std::fs::write(d.join("other").join("other.song.toml"), "[song]\nname = \"other\"\nbars = 4\n").unwrap();
+    assert_eq!(env.song_path("other"), d.join("other").join("other.song.toml"));
+    // a flat song keeps the old places
+    let flat = Session::new(&d.join("flat").join("f.song.toml"), Some("user"), env.clone(), backends()).unwrap();
+    assert!(!flat.layout().project && flat.layout().logs == d.join("reports").join("f"));
+    assert_eq!(flat.layout().history, d.join("flat").join(".history").join("f"));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

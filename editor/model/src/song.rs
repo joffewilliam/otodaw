@@ -13,6 +13,8 @@ use std::sync::OnceLock;
 
 pub const KINDS: [&str; 3] = ["track", "group", "return"];
 pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
+/// Timing of a song whose bpm is not set yet.
+pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
 pub const AUDIO_CLIP_KEYS: [&str; 11] =
     ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse"];
@@ -134,8 +136,11 @@ pub struct Section {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SongInfo {
     pub name: String,
+    /// "" = not set.
     pub genre: String,
-    pub bpm: Num,
+    /// None = not set.
+    pub bpm: Option<Num>,
+    /// "" = not set.
     pub key: String,
     pub bars: i64,
     pub sections: Vec<Section>,
@@ -466,8 +471,22 @@ impl Song {
     }
 
     // ------------------------------------------------ timing
+    /// The bpm, or DEFAULT_BPM while it is not set.
+    pub fn tempo(&self) -> f64 {
+        match self.info.bpm {
+            Some(b) if b.v != 0.0 => b.v,
+            _ => DEFAULT_BPM,
+        }
+    }
+    /// Rendering clips needs the song's own tempo.
+    pub fn need_tempo(&self) -> R<()> {
+        if self.info.bpm.map(|b| b.v == 0.0).unwrap_or(true) && !self.clips.is_empty() {
+            return Err("the song has no BPM yet; set it first: song bpm=140".into());
+        }
+        Ok(())
+    }
     pub fn beat_s(&self) -> f64 {
-        60.0 / self.info.bpm.v
+        60.0 / self.tempo()
     }
     pub fn bar_s(&self) -> f64 {
         4.0 * self.beat_s()
@@ -536,7 +555,8 @@ impl Song {
 
     // ------------------------------------------------ edits: song and sections
     /// Song.set_song: change name, genre, bpm, key or bars, then check.
-    pub fn set_song(&mut self, name: Option<String>, genre: Option<String>, bpm: Option<Num>, key: Option<String>, bars: Option<i64>) -> R<()> {
+    /// `bpm`: Some(None) clears it.
+    pub fn set_song(&mut self, name: Option<String>, genre: Option<String>, bpm: Option<Option<Num>>, key: Option<String>, bars: Option<i64>) -> R<()> {
         self.checked(|s| {
             if let Some(v) = name {
                 s.info.name = v;
@@ -802,7 +822,7 @@ impl Song {
         keys(d, &["song", "samples", "tracks", "clips", "automation"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
-        for k in ["name", "genre", "bpm", "key", "bars"] {
+        for k in ["name", "bars"] {
             if sd.get(k).is_none() {
                 return fail("song", &format!("missing {k}"));
             }
@@ -823,13 +843,21 @@ impl Song {
         }
         let info = SongInfo {
             name: str_of(sd.get("name").unwrap(), "song.name")?,
-            genre: str_of(sd.get("genre").unwrap(), "song.genre")?,
-            bpm: num_of(sd.get("bpm").unwrap(), "song.bpm", false)?,
-            key: match sd.get("key").unwrap() {
-                PyVal::Str(s) => s.clone(),
-                other => return Err(format!("song.key: key '{}': write a root and a mode, like 'F minor' or 'F# phrygian'", other.str())),
+            genre: match sd.get("genre") {
+                None => String::new(),
+                Some(PyVal::Str(g)) if g.is_empty() => String::new(),
+                Some(g) => str_of(g, "song.genre")?,
+            },
+            bpm: match sd.get("bpm") {
+                None => None,
+                Some(b) => Some(num_of(b, "song.bpm", false)?),
             },
             bars: num_of(sd.get("bars").unwrap(), "song.bars", true)?.v as i64,
+            key: match sd.get("key") {
+                None => String::new(),
+                Some(PyVal::Str(s)) => s.clone(),
+                Some(other) => return Err(format!("song.key: must be a key like 'F minor', got {}", other.repr())),
+            },
             sections: secs,
         };
         let mut samples = IndexMap::new();
@@ -1019,10 +1047,18 @@ impl Song {
     pub fn validate(&self) -> R<()> {
         let i = &self.info;
         str_chk(&i.name, "song.name", true)?;
-        str_chk(&i.genre, "song.genre", true)?;
-        num_chk(i.bpm, "song.bpm", bi(40), bi(300))?;
+        if !i.genre.is_empty() {
+            str_chk(&i.genre, "song.genre", true)?;
+        }
+        if let Some(b) = i.bpm {
+            num_chk(b, "song.bpm", bi(40), bi(300))?;
+        }
         num_chk(Num::i(i.bars), "song.bars", bi(1), bi(2000))?;
-        key_root_mode(&i.key)?;
+        if !i.key.is_empty() {
+            key_root_mode(&i.key)?;
+        } else if self.clips.iter().any(|c| c.is_note()) {
+            return fail("song.key", "note clips need the song key; set it first: song key=\"F minor\"");
+        }
         let mut seen = std::collections::HashSet::new();
         for s in &i.sections {
             str_chk(&s.name, "section name", true)?;
@@ -1183,9 +1219,16 @@ impl Song {
         let i = &self.info;
         let mut out: Vec<String> = vec!["[song]".into()];
         out.push(format!("name = {}", py::json_str(&i.name, false)));
-        out.push(format!("genre = {}", py::json_str(&i.genre, false)));
-        out.push(format!("bpm = {}", val(&i.bpm.pyval())));
-        out.push(format!("key = {}", py::json_str(&i.key, false)));
+        // genre, bpm and key stay out until set
+        if !i.genre.is_empty() {
+            out.push(format!("genre = {}", py::json_str(&i.genre, false)));
+        }
+        if let Some(b) = i.bpm {
+            out.push(format!("bpm = {}", val(&b.pyval())));
+        }
+        if !i.key.is_empty() {
+            out.push(format!("key = {}", py::json_str(&i.key, false)));
+        }
         out.push(format!("bars = {}", i.bars));
         if !i.sections.is_empty() {
             out.push("sections = [".into());

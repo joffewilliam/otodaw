@@ -69,15 +69,7 @@ fn last_part(from: &str) -> &str {
 }
 
 // ---------------------------------------------------------------- song and sections
-fn c_new(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
-    let x = split_args(a, &["force"], Some(&["key", "bpm", "bars", "genre"]))?;
-    if let Some(p) = x.pos.first() {
-        return bad(format!("unexpected '{p}'"));
-    }
-    if s.path.exists() && !fl_has(&x, "force") {
-        return bad(format!("{} already exists; add force to start over (undo brings it back)", crate::song::file_name(&s.path)));
-    }
-    let genre = x.kv.get("genre").cloned().unwrap_or_else(|| "riddim".into());
+fn genre_file(s: &Session, genre: &str) -> CR<PathBuf> {
     let gfile = s.env.genres().join(format!("{genre}.toml"));
     if !gfile.exists() {
         let names: Vec<String> = std::fs::read_dir(s.env.genres())
@@ -91,58 +83,99 @@ fn c_new(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             .unwrap_or_default();
         return bad(format!("no genre file {genre}; genres: {}", names.join(", ")));
     }
-    let Some(key) = x.kv.get("key").cloned() else {
-        return bad("new needs the song key, like key=\"F minor\" (quotes keep the space)");
-    };
+    Ok(gfile)
+}
+
+/// 'riddim_01: riddim, 140 BPM, F minor, 86 bars (147.4 s)'; what is not set yet says so.
+pub(crate) fn song_line(song: &Song) -> String {
+    let i = &song.info;
+    let bpm = i.bpm.filter(|b| b.v != 0.0);
+    let parts = [
+        if i.genre.is_empty() { st("no genre yet") } else { i.genre.clone() },
+        match bpm {
+            Some(b) => format!("{} BPM", py::g(b.v)),
+            None => st("no BPM yet"),
+        },
+        if i.key.is_empty() { st("no key yet") } else { i.key.clone() },
+        format!("{} bars", i.bars) + &if bpm.is_some() { format!(" ({} s)", py::f(i.bars as f64 * song.bar_s(), 1)) } else { String::new() },
+    ];
+    format!("{}: {}", i.name, parts.join(", "))
+}
+
+fn c_new(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let x = split_args(a, &["force"], Some(&["key", "bpm", "bars", "genre"]))?;
+    if let Some(p) = x.pos.first() {
+        return bad(format!("unexpected '{p}'"));
+    }
+    if s.path.exists() && !fl_has(&x, "force") {
+        return bad(format!("{} already exists; add force to start over (undo brings it back)", crate::song::file_name(&s.path)));
+    }
+    let genre = x.kv.get("genre").cloned().unwrap_or_default();
     let bpm = if let Some(b) = x.kv.get("bpm") {
-        num(b, "bpm", &["bpm"], Some(40.0), Some(300.0))?
-    } else {
+        Some(num(b, "bpm", &["bpm"], Some(40.0), Some(300.0))?)
+    } else if !genre.is_empty() {
+        let gfile = genre_file(s, &genre)?;
         let text = py::read_text(&gfile).map_err(|e| CmdError::Bad(e.to_string()))?;
         let g: toml::Table = text.parse().map_err(|e: toml::de::Error| CmdError::Bad(e.to_string()))?;
-        match g.get("tempo").and_then(|t| t.get("bpm")).and_then(|b| b.get("common")) {
+        Some(match g.get("tempo").and_then(|t| t.get("bpm")).and_then(|b| b.get("common")) {
             Some(toml::Value::Integer(i)) => *i as f64,
             Some(toml::Value::Float(f)) => *f,
-            Some(_) => return Err(CmdError::Internal("TypeError: float() argument must be a string or a real number (at commands.py:652)".into())),
+            Some(_) => return Err(CmdError::Internal("TypeError: float() argument must be a string or a real number (at commands.py:677)".into())),
             None => 120.0,
-        }
+        })
+    } else {
+        None
     };
+    if !genre.is_empty() {
+        genre_file(s, &genre)?;
+    }
     let bars_txt = x.kv.get("bars").cloned().unwrap_or_else(|| "8".into());
     let bars = num(&bars_txt, "bars", &[], Some(1.0), Some(2000.0))? as i64;
-    let info = SongInfo { name: s.name.clone(), genre: genre.clone(), bpm: Num::f(bpm), key: key.clone(), bars, sections: vec![] };
+    let key = x.kv.get("key").cloned().unwrap_or_default();
+    let info = SongInfo { name: s.name.clone(), genre, bpm: bpm.filter(|b| *b != 0.0).map(Num::f), key, bars, sections: vec![] };
     let song = Song::new(info, Some(s.path.clone()));
     song.validate()?;
-    let line = format!("new song {}: {genre}, {} BPM, {key}, {bars} bars ({} s) -> {}", s.name, py::g(bpm), py::f(bars as f64 * song.bar_s(), 1), s.path.display());
+    let line = format!("new song {} -> {}", song_line(&song), s.path.display());
     s.song = Some(song);
     Ok(vec![line])
 }
 
 fn c_song(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
-    let song = s.need_mut()?;
+    s.need()?;
     let x = split_args(a, &[], Some(&["bpm", "key", "bars", "genre", "name"]))?;
     if let Some(p) = x.pos.first() {
         return bad(format!("unexpected '{p}'; use key=value"));
     }
+    let has_clips = !s.need()?.clips.is_empty();
     let bpm = match x.kv.get("bpm") {
-        Some(b) => Some(Num::f(num(b, "bpm", &["bpm"], None, None)?)),
+        Some(b) if py::strip(b).is_empty() => {
+            if has_clips {
+                return bad("the song has clips: it keeps a BPM (give a number)");
+            }
+            Some(None)
+        }
+        Some(b) => Some(Some(Num::f(num(b, "bpm", &["bpm"], None, None)?))),
         None => None,
     };
     let bars = match x.kv.get("bars") {
         Some(b) => Some(num(b, "bars", &[], None, None)? as i64),
         None => None,
     };
-    let (key, genre, name) = (x.kv.get("key").cloned(), x.kv.get("genre").cloned(), x.kv.get("name").cloned());
+    if let Some(g) = x.kv.get("genre") {
+        let g = py::strip(g);
+        if !g.is_empty() {
+            genre_file(s, &g)?;
+        }
+    }
+    let get = |k: &str| x.kv.get(k).map(|v| py::strip(v).to_string());
+    let (key, genre, name) = (get("key"), get("genre"), get("name"));
+    let song = s.need_mut()?;
     if bpm.is_some() || bars.is_some() || key.is_some() || genre.is_some() || name.is_some() {
         song.set_song(name, genre, bpm, key, bars)?;
     }
-    let i = &song.info;
     Ok(vec![format!(
-        "song {}: {}, {} BPM, {}, {} bars ({} s), {} tracks, {} samples, {} clips",
-        i.name,
-        i.genre,
-        py::g(i.bpm.v),
-        i.key,
-        i.bars,
-        py::f(i.bars as f64 * song.bar_s(), 1),
+        "song {}, {} tracks, {} samples, {} clips",
+        song_line(song),
         song.tracks.len(),
         song.samples.len(),
         song.clips.len()
@@ -203,7 +236,7 @@ fn c_find(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let lib = &mut be.library;
     let mut kw = lib.parse_query(a)?;
     let mut note = String::new();
-    let song_key = s.song.as_ref().map(|x| x.info.key.clone());
+    let song_key = s.song.as_ref().map(|x| x.info.key.clone()).filter(|k| !k.is_empty());
     if !kw.get("key").map(|v| v.truthy()).unwrap_or(false) {
         if let Some(k) = &song_key {
             kw.insert("key".into(), PyVal::Str(k.clone()));
@@ -295,7 +328,7 @@ fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let name = &a[0];
     if s.song.as_ref().map(|x| x.samples.contains_key(base_of(name))).unwrap_or(false) {
         let info = sample_info(s, name)?;
-        let out_dir = s.env.reports().join(&s.name).join("audition");
+        let out_dir = s.layout().renders.join("audition");
         std::fs::create_dir_all(&out_dir).map_err(|e| CmdError::Bad(e.to_string()))?;
         let f = out_dir.join(format!("{}.wav", name.replace('.', "_")));
         let be = s.backends.clone();
@@ -314,7 +347,7 @@ fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("'{name}' is not a song sample ({have}) or a library id (find lists ids)"));
     };
     let mut tune = String::new();
-    if let Some(song) = &s.song {
+    if let Some(song) = s.song.as_ref().filter(|x| !x.info.key.is_empty()) {
         if rec.get("root_midi").map(|v| !matches!(v, PyVal::None)).unwrap_or(false) && rget(&rec, "kind")?.str() == "one_shot" {
             let rm = rec.get("root_midi").unwrap().as_num().ok_or_else(|| CmdError::Bad("could not convert string to float".into()))?;
             let kn = key_note(Some(rm), &song.info.key)?;
@@ -331,7 +364,7 @@ fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         rget(&rec, "type")?.str(),
         rf(rget(&rec, "length_s")?, 2, 778)?,
         rf(rget(&rec, "peak_db")?, 1, 778)?,
-        rf(&loud, 1, 778)?
+        rf(&loud, 1, 813)?
     );
     let centroid = match rec.get("centroid_hz") {
         Some(v) if v.truthy() => v.clone(),
@@ -347,7 +380,7 @@ fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         or_dash(rec.get("key")),
         or_dash(rec.get("root_note")),
         or_dash(rec.get("bpm")),
-        rf(&centroid, 0, 780)?,
+        rf(&centroid, 0, 815)?,
         rec.get("stereo").map(|v| v.str()).unwrap_or_default(),
         tags,
         tune
@@ -364,6 +397,7 @@ fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 /// Build a song sample (or slice) and describe it in one line.
 pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
     let song = s.need()?;
+    s.renderer()?;
     let be = s.backends.clone();
     let mut be = be.borrow_mut();
     let smp = be.samples.build(song, name)?;
@@ -390,7 +424,7 @@ pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
         let k = be.samples.chroma_key(song, name)?;
         match k.pc {
             Some(pc) if k.corr >= 0.6 => {
-                let fits = if drum {
+                let fits = if drum || song.info.key.is_empty() {
                     String::new()
                 } else {
                     format!(" ({} {})", if key_fits(pc, &k.mode, &song.info.key)? { "in" } else { "not" }, song.info.key)
@@ -403,7 +437,7 @@ pub(crate) fn sample_info(s: &mut Session, name: &str) -> CR<String> {
         let root = if secs >= 0.09 { be.samples.root_midi(song, name)? } else { None };
         match root {
             Some(r) => {
-                let kn = key_note(Some(r), &song.info.key)?;
+                let kn = if song.info.key.is_empty() { String::new() } else { key_note(Some(r), &song.info.key)? };
                 parts.push(format!("root {}{}", note_name(Some(r), true), if !kn.is_empty() && !drum { format!(" ({kn})") } else { String::new() }));
             }
             None => parts.push(st("no clear pitch")),
@@ -450,25 +484,57 @@ pub fn split_edits(tokens: &[String]) -> Vec<String> {
     edits
 }
 
+/// A sample source: a file or a library id. A file inside a project folder is kept relative to it
+/// (`samples/scream.wav`), so the project still plays when the folder moves; other files get
+/// their full path.
 fn resolve_from(s: &Session, text: &str) -> CR<String> {
     if text == "resample" {
         return Ok(text.into());
     }
     let p = paths::pyp(text);
+    let folder = if crate::layout::is_project(&s.path) { s.path.parent().map(|f| f.to_path_buf()) } else { None };
     let cands: Vec<PathBuf> = if p.is_absolute() {
         vec![p.clone()]
     } else {
-        vec![std::env::current_dir().unwrap_or_default().join(&p), s.env.repo.join(&p), s.env.music().join(&p)]
+        let mut v: Vec<PathBuf> = folder.iter().map(|f| f.join(&p)).collect();
+        v.extend([std::env::current_dir().unwrap_or_default().join(&p), s.env.repo.join(&p), s.env.music().join(&p)]);
+        v
     };
     for c in cands {
         if c.is_file() {
-            return Ok(paths::posix(&paths::resolve(&c)));
+            let c = paths::resolve(&c);
+            if let Some(f) = &folder {
+                if let Some(rel) = relative_to(&c, &paths::resolve(f)) {
+                    return Ok(rel);
+                }
+            }
+            return Ok(paths::posix(&c));
         }
     }
     if let Some(rec) = resolve_library_id(s, text)? {
         return Ok(rget(&rec, "id")?.str());
     }
     bad(format!("'{text}' is not a file or a library id (find lists ids; quote paths with spaces)"))
+}
+
+/// PurePath.relative_to(...).as_posix(), None when `p` is not inside `base`. Windows paths
+/// compare without case, as pathlib does there.
+fn relative_to(p: &Path, base: &Path) -> Option<String> {
+    let norm = |c: std::path::Component| {
+        let t = c.as_os_str().to_string_lossy().into_owned();
+        if cfg!(windows) {
+            t.replace('/', "\\").to_lowercase()
+        } else {
+            t
+        }
+    };
+    let pc: Vec<std::path::Component> = p.components().collect();
+    let bc: Vec<std::path::Component> = base.components().collect();
+    if bc.len() > pc.len() || !bc.iter().zip(&pc).all(|(a, b)| norm(*a) == norm(*b)) {
+        return None;
+    }
+    let rest: Vec<String> = pc[bc.len()..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    Some(if rest.is_empty() { ".".into() } else { rest.join("/") })
 }
 
 fn sample_line(n: &str, from: &str, edits: &[String]) -> String {
@@ -527,6 +593,9 @@ fn c_sample(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need()?;
     if a.is_empty() {
+        if song.info.genre.is_empty() {
+            return Ok(vec![st("no genre yet: synth recipes come from the genre (song genre=riddim)")]);
+        }
         let f = s.env.music().join("framework").join("recipes").join(format!("{}.toml", song.info.genre));
         if !f.exists() {
             return Ok(vec![format!("no Surge recipes for {}", song.info.genre)]);
@@ -865,7 +934,7 @@ fn fx_lines(song: &Song, track: &str) -> CR<Vec<String>> {
 }
 
 fn first_word(sp: &str) -> CR<&str> {
-    py::split(sp).first().copied().ok_or_else(|| CmdError::Internal("IndexError: list index out of range (at commands.py:1157)".into()))
+    py::split(sp).first().copied().ok_or_else(|| CmdError::Internal("IndexError: list index out of range (at commands.py:1205)".into()))
 }
 
 fn cmd_fx_index(chain: &[String], which: &str) -> CR<usize> {
@@ -1571,7 +1640,7 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         if let Some(notes) = &c.notes {
             let mut steps = note_steps(notes)?;
             if steps.is_empty() {
-                return Err(CmdError::Internal("IndexError: list index out of range (at commands.py:1648)".into()));
+                return Err(CmdError::Internal("IndexError: list index out of range (at commands.py:1696)".into()));
             }
             if steps[0] == "." {
                 steps[0] = st("-");
@@ -1615,6 +1684,7 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             } else {
                 // a loop restarts at start=: play the rest of the current pass, then loop again from start=
                 let built = {
+                    s.renderer()?;
                     let be = s.backends.clone();
                     let mut be = be.borrow_mut();
                     be.samples.build(s.need()?, &c.sample)?
@@ -1697,7 +1767,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let Some(m) = rx!(r"\A1/(\d+)([tT]?)\z").captures(st) else { return bad("step= is a note value like 1/8, 1/16 or 1/8T") };
         let dn: f64 = m[1].parse::<f64>().unwrap_or(f64::INFINITY);
         if dn == 0.0 {
-            return Err(CmdError::Internal("ZeroDivisionError: float division by zero (at commands.py:1751)".into()));
+            return Err(CmdError::Internal("ZeroDivisionError: float division by zero (at commands.py:1799)".into()));
         }
         let stl = 4.0 / dn * if m[2].is_empty() { 1.0 } else { 2.0 / 3.0 };
         for b in &bars_txt {
@@ -1832,7 +1902,7 @@ fn out_file(s: &Session, first: i64, last: i64) -> CR<PathBuf> {
             label = sec.name.clone();
         }
     }
-    Ok(s.env.reports().join(&s.name).join(format!("{}_{label}.wav", s.name)))
+    Ok(s.layout().renders.join(format!("{}_{label}.wav", s.name)))
 }
 
 fn s_(x: &str) -> String {
@@ -1853,6 +1923,7 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mp3 = !x.fl.contains("nomp3");
     let stems = x.fl.contains("stems");
     let r = {
+        s.renderer()?;
         let be = s.backends.clone();
         let mut be = be.borrow_mut();
         be.render.render(song, first, last, &f, mp3, stems)?
@@ -1891,6 +1962,7 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 fn c_measure(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need()?;
     let (first, last) = parse_range(a, song)?;
+    s.renderer()?;
     let be = s.backends.clone();
     let mut be = be.borrow_mut();
     Ok(be.render.measure(song, first, last)?)
@@ -1926,6 +1998,7 @@ fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         }
     }
     let sound: Option<IndexMap<String, Vec<bool>>> = if x.fl.contains("sound") || by_section {
+        s.renderer()?;
         let be = s.backends.clone();
         let mut be = be.borrow_mut();
         Some(be.render.sounding(song, first, last, -60.0)?)
@@ -2394,6 +2467,9 @@ fn offer_end(s: &mut Session) -> CR<Vec<String>> {
     o.options.sort_by_key(|x| x.n);
     s.need()?;
     for opt in &o.options {
+        if !s.rendered.get() && s.song.is_some() {
+            s.renderer()?; // commands.Session.scratch makes the first renderer
+        }
         let mut sc = s.scratch();
         for (k, line) in opt.commands.iter().enumerate() {
             let r = match tokenize(line) {
@@ -2452,7 +2528,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         for l in &opt.commands {
             let toks = tokenize(l)?;
             let Some(cmd) = toks.first().and_then(|t| lookup(t)) else {
-                return Err(CmdError::Internal("AttributeError: 'NoneType' object has no attribute 'fn' (at commands.py:2316)".into()));
+                return Err(CmdError::Internal("AttributeError: 'NoneType' object has no attribute 'fn' (at commands.py:2364)".into()));
             };
             match (cmd.f)(s, &toks[1..]) {
                 Ok(_) => {}
@@ -2546,10 +2622,10 @@ macro_rules! cmd {
 }
 
 pub static COMMANDS: &[Cmd] = &[
-    cmd!("new", ["new key=\"F minor\" [bpm=140] [bars=8] [genre=riddim] [force]"], ["new key=\"D# minor\" bpm=140 bars=24"],
-        "Start a song file. bpm defaults to the genre's common tempo. force replaces an existing file (undo brings it back).", true, false, c_new),
-    cmd!("song", ["song [bpm=] [key=\"F minor\"] [bars=] [genre=]"], ["song bars=86"],
-        "Show or change the song's tempo, key, length and genre.", true, false, c_song),
+    cmd!("new", ["new [key=\"F minor\"] [bpm=140] [bars=8] [genre=riddim] [force]"], ["new key=\"D# minor\" bpm=140 bars=24", "new bars=64"],
+        "Start a song file. Genre, bpm and key can wait: set them later with song. With a genre and no bpm, bpm is the genre's common tempo. force replaces an existing file (undo brings it back).", true, false, c_new),
+    cmd!("song", ["song [bpm=] [key=\"F minor\"] [bars=] [genre=]"], ["song bars=86", "song bpm=140 key=\"F minor\""],
+        "Show or change the song's tempo, key, length and genre. In a new project the tempo and key may not be set yet: set them when the song needs them. Set by hand, they are the user's choice: work to them.", true, false, c_song),
     cmd!("section", ["section <name> <bars> [<name> <bars> ...]", "section remove <name>", "section"],
         ["section intro 1-8 drop 9-24", "section remove intro"],
         "Name parts of the arrangement. Section names that start with intro, build, drop, break, outro or impact are compared with the reference project of that kind by measure.", true, false, c_section),

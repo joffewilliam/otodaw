@@ -7,12 +7,14 @@ use crate::paths::{self, pyp};
 use crate::song::toml_err;
 use std::path::{Path, PathBuf};
 
-pub const KEYS: [&str; 6] = ["tools", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port"];
+pub const KEYS: [&str; 7] = ["tools", "projects", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port"];
 pub const MCP_PORT: i64 = 7391;
 
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub tools: PathBuf,
+    /// The projects folder: one folder per project (docs/app_shell.md, part 2).
+    pub projects: PathBuf,
     pub sample_folders: Vec<PathBuf>,
     pub plugin_folders: Vec<PathBuf>,
     pub song_folders: Vec<PathBuf>,
@@ -48,6 +50,22 @@ fn default_tools() -> PathBuf {
     let base = if cfg!(windows) { std::env::var("LOCALAPPDATA").ok().filter(|s| !s.is_empty()) } else { None };
     let base = base.map(|b| pyp(&b)).unwrap_or_else(|| home().join(".local").join("share"));
     base.join("music-editor").join("tools")
+}
+
+/// The Documents folder (it may be moved, for example into OneDrive), else ~/Documents.
+pub fn documents_folder() -> PathBuf {
+    dirs::document_dir().unwrap_or_else(|| home().join("Documents"))
+}
+
+pub fn default_projects() -> PathBuf {
+    documents_folder().join("Music editor")
+}
+
+/// %LOCALAPPDATA%/music-editor/cache: the player's output files, one folder per project.
+pub fn cache_folder() -> PathBuf {
+    let base = if cfg!(windows) { std::env::var("LOCALAPPDATA").ok().filter(|s| !s.is_empty()) } else { None };
+    let base = base.map(|b| pyp(&b)).unwrap_or_else(|| home().join(".cache"));
+    base.join("music-editor").join("cache")
 }
 
 /// os.path.expandvars + expanduser for one path text.
@@ -155,6 +173,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
         Some(_) => return Err(format!("{}: mcp_port must be a port number from 1 to 65535", path.display())),
     };
     let tools = if d.contains_key("tools") { one("tools")? } else { default_tools() };
+    let projects = if d.contains_key("projects") { one("projects")? } else { default_projects() };
     let sample_folders = many("sample_folders")?;
     let plugin_folders = many("plugin_folders")?;
     let mut song_folders = many("song_folders")?;
@@ -164,6 +183,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     let reports = if d.contains_key("reports") { one("reports")? } else { code.join("reports").join("daw") };
     Ok(Settings {
         tools,
+        projects,
         sample_folders,
         plugin_folders,
         song_folders,
@@ -182,6 +202,7 @@ impl Settings {
         let mut lines = vec![
             "# Music creator app settings (tools/music/settings.py)".to_string(),
             format!("tools = {}", q(&self.tools)),
+            format!("projects = {}", q(&self.projects)),
             format!("sample_folders = [{}]", self.sample_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")),
             format!("plugin_folders = [{}]", self.plugin_folders.iter().map(|p| q(p)).collect::<Vec<_>>().join(", ")),
         ];
