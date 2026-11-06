@@ -1,0 +1,451 @@
+//! Named step patterns: the channel rack's data (docs/editor.md, "Channel rack").
+//!
+//! A pattern is a short loop of hits on a step grid. Each row plays one song sample on one plain
+//! track. A pattern sits on the playlist at the bars in `placed`; the clips there are plain audio
+//! clips made from the pattern, one per hit, so every renderer plays them as it plays any clip.
+//! Editing the pattern makes the placed clips again (`restamp`).
+//!
+//! A hit starts at its step, plus the swing delay on every second step, and plays until the next
+//! hit of its row or the end of the pattern. Its velocity is the clip's gain: 127 is 0 dB.
+
+use crate::py::{self, PyVal};
+use crate::song::{name_ok, val, Clip, Num, Pattern, PatternRow, Song};
+
+type R<T> = Result<T, String>;
+
+/// The step grids: note value and steps per bar.
+pub const GRIDS: [(&str, usize); 8] =
+    [("1/4", 4), ("1/8", 8), ("1/16", 16), ("1/32", 32), ("1/4T", 6), ("1/8T", 12), ("1/16T", 24), ("1/32T", 48)];
+pub const DEFAULT_STEP: &str = "1/16";
+pub const MAX_BARS: i64 = 64;
+pub const SWING_MAX: f64 = 80.0;
+pub const FULL: u8 = 127;
+
+pub fn steps_per_bar(step: &str) -> Option<usize> {
+    GRIDS.iter().find(|(n, _)| *n == step).map(|(_, k)| *k)
+}
+
+/// Steps in the whole pattern.
+pub fn step_count(p: &Pattern) -> usize {
+    steps_per_bar(&p.step).unwrap_or(16) * p.bars as usize
+}
+
+fn fail<T>(w: &str, m: &str) -> R<T> {
+    Err(format!("{w}: {m}"))
+}
+
+// ---------------------------------------------------------------- the step line
+/// One row's step line -> a velocity per step (0 = no hit). Tokens: `x` (velocity 127), `x@80`,
+/// `-`; `|` between bars is allowed anywhere and ignored.
+pub fn parse_steps(text: &str, want: usize) -> R<Vec<u8>> {
+    let mut out = vec![];
+    for tk in py::split(&text.replace('|', " ")) {
+        out.push(match tk {
+            "-" => 0,
+            "x" => FULL,
+            _ => match tk.strip_prefix("x@").and_then(|n| n.parse::<u8>().ok()) {
+                Some(v) if (1..=127).contains(&v) => v,
+                _ => return Err(format!("bad step '{tk}': use x, x@<1-127> or -")),
+            },
+        });
+    }
+    if out.len() != want {
+        return Err(format!("the row has {} steps; the pattern has {want}", out.len()));
+    }
+    Ok(out)
+}
+
+/// A velocity per step -> the step line, one bar per `|`.
+pub fn fmt_steps(vel: &[u8], per_bar: usize) -> String {
+    vel.chunks(per_bar.max(1))
+        .map(|bar| {
+            bar.iter()
+                .map(|&v| match v {
+                    0 => "-".to_string(),
+                    FULL => "x".to_string(),
+                    n => format!("x@{n}"),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+/// A line of rests as long as the pattern.
+pub fn empty_steps(bars: i64, step: &str) -> String {
+    fmt_steps(&vec![0; steps_per_bar(step).unwrap_or(16) * bars as usize], steps_per_bar(step).unwrap_or(16))
+}
+
+pub fn row_velocities(p: &Pattern, r: &PatternRow) -> R<Vec<u8>> {
+    parse_steps(&r.steps, step_count(p)).map_err(|e| format!("pattern {} row {}: {e}", p.name, r.track))
+}
+
+// ---------------------------------------------------------------- hits and clips
+/// One hit: the row, its start and length in beats from the pattern's start, and its velocity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub row: usize,
+    pub start: f64,
+    pub len: f64,
+    pub vel: u8,
+}
+
+/// The swing delay of a step, in beats: every second step plays late, `swing` percent of the way
+/// through its pair (50 is straight).
+pub fn delay(p: &Pattern, step: usize) -> f64 {
+    if step % 2 == 1 {
+        let len = 4.0 / steps_per_bar(&p.step).unwrap_or(16) as f64;
+        (p.swing.v - 50.0) / 100.0 * 2.0 * len
+    } else {
+        0.0
+    }
+}
+
+pub fn hits(p: &Pattern) -> R<Vec<Hit>> {
+    let per = steps_per_bar(&p.step).ok_or_else(|| format!("pattern {}: step {} is not a grid", p.name, p.step))?;
+    let len = 4.0 / per as f64;
+    let end = p.bars as f64 * 4.0;
+    let mut out = vec![];
+    for (ri, r) in p.rows.iter().enumerate() {
+        let vel = row_velocities(p, r)?;
+        let on: Vec<usize> = (0..vel.len()).filter(|&i| vel[i] > 0).collect();
+        for (k, &i) in on.iter().enumerate() {
+            let start = i as f64 * len + delay(p, i);
+            let stop = match on.get(k + 1) {
+                Some(&j) => j as f64 * len + delay(p, j),
+                None => end,
+            };
+            out.push(Hit { row: ri, start, len: stop - start, vel: vel[i] });
+        }
+    }
+    Ok(out)
+}
+
+/// The gain of a velocity, in dB (127 = 0 dB).
+pub fn gain_of(vel: u8) -> f64 {
+    py::round(20.0 * (vel as f64 / 127.0).log10(), 2)
+}
+
+/// The velocity a gain stands for.
+pub fn vel_of(gain_db: f64) -> u8 {
+    ((127.0 * 10f64.powf(gain_db / 20.0)).round() as i64).clamp(1, 127) as u8
+}
+
+/// The clips of one placement of the pattern, starting at bar `at`.
+pub fn clips_at(p: &Pattern, at: i64) -> R<Vec<Clip>> {
+    let mut out = vec![];
+    for h in hits(p)? {
+        let r = &p.rows[h.row];
+        let bar = at + (h.start / 4.0 + 1e-9).floor() as i64;
+        let beat = h.start - 4.0 * (bar - at) as f64;
+        let end = at + ((h.start + h.len - 1e-9) / 4.0).floor() as i64;
+        let mut c = Clip::new(&r.track, [bar, end.max(bar)], &r.sample);
+        c.beat = Num::f(py::round(1.0 + beat, 6));
+        c.beats = Some(Num::f(py::round(h.len, 6)));
+        c.gain_db = Num::f(gain_of(h.vel));
+        out.push(c);
+    }
+    Ok(out)
+}
+
+fn same(a: &Clip, b: &Clip) -> bool {
+    a.track == b.track
+        && a.bars == b.bars
+        && a.sample == b.sample
+        && a.notes.is_none()
+        && b.notes.is_none()
+        && (a.beat.v - b.beat.v).abs() < 1e-5
+        && match (a.beats, b.beats) {
+            (Some(x), Some(y)) => (x.v - y.v).abs() < 1e-5,
+            _ => false,
+        }
+        && (a.gain_db.v - b.gain_db.v).abs() < 0.006
+}
+
+/// Take the clips of one placement out of the song. -> how many were found. A clip the user
+/// moved or changed no longer matches, so it stays.
+pub fn take_placed(song: &mut Song, p: &Pattern, at: i64) -> R<usize> {
+    let mut found = 0;
+    for g in clips_at(p, at)? {
+        if let Some(i) = song.clips.iter().position(|c| same(c, &g)) {
+            song.clips.remove(i);
+            found += 1;
+        }
+    }
+    Ok(found)
+}
+
+/// The pattern changed from `old` to `new`: replace the clips of every placement. A placement
+/// whose clips are all gone (the user deleted or moved them) is dropped. -> (placements kept,
+/// placements dropped).
+pub fn restamp(song: &mut Song, old: &Pattern, new: &mut Pattern) -> R<(usize, usize)> {
+    let mut kept = vec![];
+    let mut dropped = 0;
+    for &at in &old.placed {
+        let n = clips_at(old, at)?.len();
+        let found = take_placed(song, old, at)?;
+        if n == 0 || found > 0 {
+            kept.push(at);
+        } else {
+            dropped += 1;
+        }
+    }
+    new.placed = kept.clone();
+    for &at in &kept {
+        let end = at + new.bars - 1;
+        if end > song.info.bars {
+            return Err(format!("pattern {} placed at bar {at} would end at bar {end}; the song has {} bars", new.name, song.info.bars));
+        }
+        song.clips.extend(clips_at(new, at)?);
+    }
+    Ok((kept.len(), dropped))
+}
+
+// ---------------------------------------------------------------- checks
+pub fn check_all(song: &Song) -> R<()> {
+    let mut seen = std::collections::HashSet::new();
+    for p in &song.patterns {
+        let w = format!("pattern {}", p.name);
+        if !name_ok(&p.name) {
+            return fail("pattern name", &format!("'{}': use letters, digits, '_' and '-' only", p.name));
+        }
+        if !seen.insert(p.name.clone()) {
+            return fail(&w, "appears twice");
+        }
+        if !(1..=MAX_BARS).contains(&p.bars) {
+            return fail(&w, &format!("bars {} is outside 1 .. {MAX_BARS}", p.bars));
+        }
+        if steps_per_bar(&p.step).is_none() {
+            return fail(&w, &format!("step '{}': use one of {}", p.step, GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")));
+        }
+        if !(p.swing.v >= 50.0 && p.swing.v <= SWING_MAX) {
+            return fail(&w, &format!("swing {} is outside 50 .. {}", p.swing.repr(), py::g(SWING_MAX)));
+        }
+        let mut last = 0;
+        for &b in &p.placed {
+            if b <= last {
+                return fail(&w, "placed bars must be in order, each once");
+            }
+            if b < 1 || b + p.bars - 1 > song.info.bars {
+                return fail(&w, &format!("placed at bar {b}: the pattern runs past the song's {} bars", song.info.bars));
+            }
+            if b < last + p.bars && last > 0 {
+                return fail(&w, &format!("placed at bar {b} overlaps its placement at bar {last}"));
+            }
+            last = b;
+        }
+        let mut tracks = std::collections::HashSet::new();
+        for r in &p.rows {
+            let t = song.track(&r.track).map_err(|e| format!("{w}: {e}"))?;
+            if t.kind != "track" {
+                return fail(&w, &format!("'{}' is a {} track; rows go on plain tracks", r.track, t.kind));
+            }
+            if !tracks.insert(r.track.clone()) {
+                return fail(&w, &format!("two rows on track {}", r.track));
+            }
+            if r.sample.contains('.') {
+                return fail(&w, &format!("sample '{}': a row plays a whole sample, not a slice", r.sample));
+            }
+            song.sample(&r.sample).map_err(|e| format!("{w}: {e}"))?;
+            row_velocities(p, r)?;
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- file
+pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
+    let w = format!("patterns[{i}]");
+    let PyVal::Dict(m) = d else { return fail(&w, "must be a table") };
+    const ALLOWED: [&str; 6] = ["name", "bars", "step", "swing", "placed", "rows"];
+    let mut bad: Vec<&String> = m.keys().filter(|k| !ALLOWED.contains(&k.as_str())).collect();
+    bad.sort();
+    if !bad.is_empty() {
+        return fail(&w, &format!("unknown key {}; allowed: {}", bad.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "), ALLOWED.join(", ")));
+    }
+    let Some(PyVal::Str(name)) = m.get("name") else { return fail(&w, "needs a name") };
+    let w = format!("pattern {name}");
+    let bars = match m.get("bars") {
+        None => 1,
+        Some(PyVal::Int(n)) => *n,
+        Some(o) => return fail(&w, &format!("bars must be a whole number, got {}", o.repr())),
+    };
+    let step = match m.get("step") {
+        None => DEFAULT_STEP.to_string(),
+        Some(PyVal::Str(s)) => s.clone(),
+        Some(o) => return fail(&w, &format!("step must be a note value like 1/16, got {}", o.repr())),
+    };
+    let swing = match m.get("swing") {
+        None => Num::f(50.0),
+        Some(PyVal::Int(n)) => Num::i(*n),
+        Some(PyVal::Float(x)) => Num::f(*x),
+        Some(o) => return fail(&w, &format!("swing must be a number, got {}", o.repr())),
+    };
+    let mut placed = vec![];
+    if let Some(v) = m.get("placed") {
+        let PyVal::List(l) = v else { return fail(&w, "placed must be a list of bar numbers") };
+        for b in l {
+            let PyVal::Int(n) = b else { return fail(&w, &format!("placed: {} is not a bar number", b.repr())) };
+            placed.push(*n);
+        }
+    }
+    let mut rows = vec![];
+    if let Some(v) = m.get("rows") {
+        let PyVal::List(l) = v else { return fail(&w, "rows must be a list of { track, sample, steps }") };
+        for (j, r) in l.iter().enumerate() {
+            let PyVal::Dict(rm) = r else { return fail(&w, &format!("rows[{j}] must be a table")) };
+            if let Some(k) = rm.keys().find(|k| !["track", "sample", "steps"].contains(&k.as_str())) {
+                return fail(&w, &format!("rows[{j}]: unknown key {k}; allowed: track, sample, steps"));
+            }
+            let get = |k: &str| -> R<String> {
+                match rm.get(k) {
+                    Some(PyVal::Str(s)) => Ok(s.clone()),
+                    _ => fail(&w, &format!("rows[{j}] needs {k}")),
+                }
+            };
+            rows.push(PatternRow { track: get("track")?, sample: get("sample")?, steps: get("steps")? });
+        }
+    }
+    Ok(Pattern { name: name.clone(), bars, step, swing, placed, rows })
+}
+
+pub fn dump(p: &Pattern) -> Vec<String> {
+    let q = |s: &str| py::json_str(s, false);
+    let mut out = vec!["[[patterns]]".to_string(), format!("name = {}", q(&p.name)), format!("bars = {}", p.bars), format!("step = {}", q(&p.step))];
+    if p.swing.v != 50.0 {
+        out.push(format!("swing = {}", val(&p.swing.pyval())));
+    }
+    if !p.placed.is_empty() {
+        out.push(format!("placed = [{}]", p.placed.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ")));
+    }
+    if !p.rows.is_empty() {
+        out.push("rows = [".into());
+        for r in &p.rows {
+            out.push(format!("  {{ track = {}, sample = {}, steps = {} }},", q(&r.track), q(&r.sample), q(&r.steps)));
+        }
+        out.push("]".into());
+    }
+    out
+}
+
+/// Move the hits of a row to a new grid or length. Hits that don't land on a step of the new grid
+/// are an error (the caller says which pattern).
+pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
+    let from = steps_per_bar(&p.step).ok_or("bad step")?;
+    let to = steps_per_bar(step).ok_or_else(|| format!("step '{step}': use one of {}", GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")))?;
+    let mut out = vec![];
+    for r in &p.rows {
+        let vel = row_velocities(p, r)?;
+        let mut new = vec![0u8; to * bars as usize];
+        for (i, &v) in vel.iter().enumerate() {
+            if v == 0 {
+                continue;
+            }
+            // position in 1/48 bar units: both grids divide 48
+            let bar = i / from;
+            let pos = (i % from) * (48 / from);
+            if bar as i64 >= bars {
+                continue;
+            }
+            if pos % (48 / to) != 0 {
+                return Err(format!("row {} has hits that don't land on the {step} grid; clear them or choose a finer step", r.track));
+            }
+            new[bar * to + pos / (48 / to)] = v;
+        }
+        out.push((r.track.clone(), fmt_steps(&new, to)));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pat(step: &str, bars: i64, swing: f64, rows: Vec<(&str, &str)>) -> Pattern {
+        Pattern {
+            name: "p".into(),
+            bars,
+            step: step.into(),
+            swing: Num::f(swing),
+            placed: vec![],
+            rows: rows.into_iter().map(|(t, s)| PatternRow { track: t.into(), sample: t.into(), steps: s.into() }).collect(),
+        }
+    }
+
+    #[test]
+    fn step_lines() {
+        assert_eq!(parse_steps("x - x@64 - | - - - x", 8).unwrap(), vec![127, 0, 64, 0, 0, 0, 0, 127]);
+        assert!(parse_steps("x - y", 3).unwrap_err().contains("bad step 'y'"));
+        assert!(parse_steps("x@0", 1).is_err() && parse_steps("x@128", 1).is_err());
+        assert!(parse_steps("x -", 3).unwrap_err().contains("2 steps"));
+        assert_eq!(fmt_steps(&[127, 0, 64, 0, 0, 0, 0, 1], 4), "x - x@64 - | - - - x@1");
+        assert_eq!(empty_steps(1, "1/8"), "- - - - - - - -");
+    }
+
+    #[test]
+    fn hits_hold_until_the_next_hit() {
+        let p = pat("1/4", 1, 50.0, vec![("k", "x - x@64 -")]);
+        let h = hits(&p).unwrap();
+        assert_eq!(h, vec![Hit { row: 0, start: 0.0, len: 2.0, vel: 127 }, Hit { row: 0, start: 2.0, len: 2.0, vel: 64 }]);
+    }
+
+    #[test]
+    fn swing_delays_every_second_step() {
+        // 1/16 steps are 0.25 beat; 2/3 swing puts the second of a pair 2/3 of the way (0.5 beat pair)
+        let p = pat("1/16", 1, 200.0 / 3.0, vec![("h", "x x x x - - - - - - - - - - - -")]);
+        let h = hits(&p).unwrap();
+        let third = 0.5 / 6.0 * 2.0 * 0.5; // (66.7-50)/100 * 2 * 0.25
+        assert!((h[1].start - (0.25 + third)).abs() < 1e-9);
+        assert!((h[0].len - (0.25 + third)).abs() < 1e-9);
+        assert!((h[1].len - (0.25 - third)).abs() < 1e-9);
+        assert!((h[3].start + h[3].len - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clips_carry_position_length_and_gain() {
+        let mut p = pat("1/8", 2, 50.0, vec![("k", "x - - - - - - x@64 | - - - - x - - -")]);
+        p.rows[0].sample = "kick".into();
+        let c = clips_at(&p, 5).unwrap();
+        assert_eq!(c.len(), 3);
+        assert_eq!((c[0].bars, c[0].beat.v, c[0].beats.unwrap().v, c[0].gain_db.v), ([5, 5], 1.0, 3.5, 0.0));
+        assert_eq!((c[1].bars, c[1].beat.v, c[1].beats.unwrap().v), ([5, 6], 4.5, 2.5));
+        assert_eq!(c[1].gain_db.v, -5.95);
+        assert_eq!((c[2].bars, c[2].beat.v, c[2].beats.unwrap().v), ([6, 6], 3.0, 2.0));
+        assert_eq!(c[2].sample, "kick");
+    }
+
+    #[test]
+    fn the_file_checks_patterns() {
+        let base = "[song]\nname = \"t\"\nbars = 4\n\n[samples.k]\nfrom = \"a.wav\"\nedits = []\n\n[[tracks]]\nname = \"kick\"\n\n";
+        let ok = format!("{base}[[patterns]]\nname = \"a\"\nbars = 1\nstep = \"1/8\"\nswing = 60.0\nplaced = [2]\nrows = [\n  {{ track = \"kick\", sample = \"k\", steps = \"x - - - x@90 - - -\" }},\n]\n");
+        assert_eq!(Song::loads(&ok, None).unwrap().dumps(), ok);
+        let bad = |from: &str, to: &str| Song::loads(&ok.replace(from, to), None).unwrap_err();
+        assert!(bad("bars = 1", "bars = 0").contains("bars 0 is outside 1 .. 64"));
+        assert!(bad("1/8", "1/7").contains("step '1/7'"));
+        assert!(bad("60.0", "99.0").contains("swing 99.0 is outside 50 .. 80"));
+        assert!(bad("[2]", "[5]").contains("runs past the song's 4 bars"));
+        assert!(bad("\"kick\", sample", "\"nope\", sample").contains("no track 'nope'"));
+        assert!(bad("\"k\", steps", "\"zz\", steps").contains("no sample 'zz'"));
+        assert!(bad("x - - - x@90", "x - - x@90").contains("7 steps; the pattern has 8"));
+        assert!(bad("name = \"a\"", "name = \"a\"\ncolor = 3").contains("unknown key color"));
+        assert!(bad("name = \"a\"", "name = \"a b\"").contains("letters, digits"));
+    }
+
+    #[test]
+    fn velocity_and_gain_round_trip() {
+        for v in 1..=127u8 {
+            assert_eq!(vel_of(gain_of(v)), v, "velocity {v}");
+        }
+    }
+
+    #[test]
+    fn converting_keeps_hits_on_the_grid() {
+        let p = pat("1/8", 1, 50.0, vec![("k", "x - x@50 - - - - -")]);
+        let c = convert(&p, "1/16", 2).unwrap();
+        assert_eq!(c[0].1, "x - - - x@50 - - - - - - - - - - - | - - - - - - - - - - - - - - - -");
+        let q = pat("1/16", 1, 50.0, vec![("k", "x x - - - - - - - - - - - - - -")]);
+        assert!(convert(&q, "1/8", 1).unwrap_err().contains("don't land"));
+        assert!(convert(&p, "1/3", 1).is_err());
+    }
+}

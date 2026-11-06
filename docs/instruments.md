@@ -20,6 +20,34 @@ All the code is our own. The only dependency is the engine. Tests use `hound` (A
 - **State.** `save_state` and `load_state` store every parameter. Samples belong to the host and
   are not in the state.
 
+## Expression
+
+The sampler and the synth take the engine's expression events (see "Expression events" in
+`docs/engine.md`). The drum sampler ignores them.
+
+- **Pitch bend.** Each channel's bend moves its notes by `Bend range` semitones (default 2).
+- **Mod wheel** (CC 1), **channel pressure**, **poly pressure** and **brightness** (CC 74, or a
+  note's brightness expression). The synth has them as mod matrix sources: `mod wheel`,
+  `aftertouch` and `brightness`. A note's poly pressure replaces its channel's pressure, and a
+  note's brightness expression replaces CC 74. The sampler has `Mod wheel to cutoff`,
+  `Aftertouch to cutoff`, `Aftertouch to level` and `Brightness to cutoff`.
+- **Sustain pedal** (CC 64). While the pedal is down, note offs wait; they play when it comes
+  up. Playing a held note again starts it fresh. All notes off clears the pedal. Up to 128
+  note offs can wait; past that, notes end at once.
+- **Note expressions.** Tuning, volume and pan move one note. Vibrato and expression are
+  accepted and ignored.
+- **MPE.** With `MPE` on (lower zone), channel 0 is the master channel: its bend (at `Bend
+  range`), mod wheel and pedal apply to every note. Channels 1 to 15 carry one note each, and
+  their bend uses `MPE bend range` (default 48). Pressure and CC 74 on a note's channel belong
+  to that note.
+- **No zipper noise.** Every value glides to its new target with a 3 ms time constant, at the
+  16-frame control rate, counted on the device's own frames. The output is the same at any
+  block size. A value that holds still lands exactly on its target, so pitch stays accurate.
+- **Old states.** The synth's `Pitch bend` and `Mod wheel` parameters and the sampler's `Pitch
+  bend` parameter are retired. They keep their ids, are hidden from `params()`, and ignore set
+  values and automation. A saved value from an older state becomes every channel's starting
+  bend and mod wheel, so old songs sound the same.
+
 ## Sampler
 
 `Sampler` plays one sample, or a key map of zones (`Zone`: key range, velocity range, root key,
@@ -28,10 +56,12 @@ tune, gain, round-robin group).
 - Start, end, reverse, and a forward or ping-pong loop with a crossfade.
 - Amp and filter envelopes, a filter (low, band, high, notch, 12 or 24 dB; the 24 dB low pass
   is a ladder with drive), key tracking and velocity.
-- Mono or poly, legato, glide, a voice limit and stealing without clicks, pitch bend.
+- Mono or poly, legato, glide, a voice limit and stealing without clicks. Expression: see
+  "Expression".
 - **Resampling.** Windowed sinc with 16 zero crossings. Pitching up reads half-rate copies made
-  when the sample loads, and lowers the cutoff, so nothing folds back. Linear reading is a
-  setting for a lo-fi sound.
+  when the sample loads, and lowers the cutoff, so nothing folds back. The kernel comes from
+  64 precomputed tables for read ratios 1 to 2, each made at its ratio's lower cutoff, with 256
+  points per zero crossing. Linear reading is a setting for a lo-fi sound.
 - **Slice mode.** Slices come from markers, from a beat grid, or from transients
   (`detect_slices`). Each slice plays on its own key from `Slice key` up and has its own pitch,
   gain and reverse. Slices get short fades at both ends.
@@ -59,8 +89,9 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
 - Two filters (any mode, filter 1 with drive), serial or parallel, with a shaper (soft, hard,
   fold, asymmetric) between them.
 - Three envelopes (amp, 2, 3), two LFOs (7 shapes, free or synced to the song, retrigger), and
-  an 8-slot mod matrix with 10 sources and 27 targets.
-- Mono or poly up to 32 voices, legato, glide, stealing without clicks, pitch bend, mod wheel.
+  an 8-slot mod matrix with 12 sources and 27 targets.
+- Mono or poly up to 32 voices, legato, glide, stealing without clicks. Expression: see
+  "Expression".
 
 ### Factory presets
 
@@ -100,22 +131,51 @@ All at 48 kHz unless stated.
 | Transients in Chorus Saw Bass 150 A# | the same 8 as `edit.py onsets` |
 
 CPU at 96 kHz in 256-frame blocks, as a share of one core
-(`cargo run -p music-instruments --release --example cpu`):
+(`cargo run -p music-instruments --release --example cpu`, optionally followed by words that
+pick rows, for example `cpu sinc pad`). Each row is the fastest of 5 runs. "Before" is commit
+4a27025 measured with the same `cpu` example. Both columns were measured on 2026-11-06 with
+other work loading the machine, so the numbers are higher than on a quiet machine; compare the
+columns with each other.
+
+| Instrument | Before, 1 voice | After, 1 voice | Before, 32 voices | After, 32 voices |
+| --- | --- | --- | --- | --- |
+| Synth, one saw | 0.76% | 1.05% | 29.9% | 28.2% |
+| Synth Sub | 0.67% | 0.86% | 23.8% | 24.0% |
+| Synth Reese | 1.64% | 1.53% | 46.3% | 46.2% |
+| Synth Growl | 1.85% | 1.80% | 52.8% | 54.7% |
+| Synth Pad (12 oscillator voices) | 2.64% | 2.18% | 80.9% | 66.9% |
+| Synth Pluck | 1.56% | 1.39% | 47.9% | 42.5% |
+| Synth Lead | 1.54% | 1.44% | 45.3% | 45.0% |
+| Synth Choir lead | 1.92% | 1.83% | 57.3% | 55.4% |
+| Synth Noise riser | 1.30% | 1.34% | 41.2% | 37.7% |
+| Sampler, sinc, pitched up | 4.14% | 1.07% | 121.8% | 29.7% |
+| Sampler, sinc, pitched down | 2.79% | 0.78% | 92.0% | 27.7% |
+| Sampler, sinc, stereo, pitched up | 4.25% | 1.19% | 131.7% | 34.1% |
+| Sampler, linear | 0.70% | 0.58% | 18.5% | 18.7% |
+
+The sampler rows again after the guard fix (8913bd5), with the machine at about 50% load:
 
 | Instrument | 1 voice | 32 voices |
 | --- | --- | --- |
-| Synth, one saw | 0.7% | 22.6% |
-| Synth Sub | 1.2% | 28.5% |
-| Synth Reese | 1.2% | 41.1% |
-| Synth Growl | 1.8% | 51.1% |
-| Synth Pad (12 oscillator voices) | 2.6% | 69.2% |
-| Synth Pluck | 2.2% | 42.9% |
-| Synth Lead | 1.6% | 46.5% |
-| Synth Choir lead | 2.4% | 60.7% |
-| Synth Noise riser | 1.7% | 38.1% |
-| Sampler, sinc, pitched up | 3.0% | 77.3% |
-| Sampler, sinc, pitched down | 1.9% | 68.3% |
-| Sampler, linear | 0.6% | 10.6% |
+| Sampler, sinc, pitched up | 0.76% | 20.9% |
+| Sampler, sinc, pitched down | 0.71% | 18.4% |
+| Sampler, sinc, stereo, pitched up | 0.76% | 22.9% |
+| Sampler, linear | 0.54% | 14.4% |
+
+What changed:
+
+- **Sampler.** The sinc kernel is read from precomputed tables instead of being computed per
+  tap, and the dot product runs 8 taps at a time. The table error is -93 dB against the exact
+  kernel (`table_weights_match_the_kernel`). Aliasing and pitch are unchanged: pitch-up
+  aliasing -88.1 to -92.4 dB, pitch-down -89.0 to -89.1 dB, worst pitch error 0.055 cents.
+  Each copy has 47 zero frames on both sides (`GUARD`), enough for the widest table row (at most 39
+  taps before the read point and 43 after it, with the padding to 8 taps), so every read
+  inside the sample uses the table.
+- **Synth.** Cheaper wavetable and oscillator reads, and unison detune and pan are worked out
+  only when their controls change. Worst pitch error stays 0.017 cents.
+- **Targets.** The sinc sampler at 32 voices is under 30% mono and 34% stereo. Pad (66.9%)
+  and Choir lead (55.4%) miss the 35% target. Getting there needs the oscillators of all
+  unison voices processed together with SIMD, which is a rewrite of the synth's inner loop.
 
 ## Tests
 
@@ -132,16 +192,11 @@ cargo test -p music-instruments --release --features rt-check --test rt_alloc
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
 | `tests/drums.rs` | `drums.rs` |
 | `tests/synth.rs` | `synth/`, `blep.rs`, `wavetable.rs`, `lfo.rs` |
-| `tests/rt_alloc.rs` | all instruments, alone and in an engine graph |
+| `tests/expression.rs` | `expr.rs`, and expression in `sampler.rs` and `synth/` |
+| `tests/rt_alloc.rs` | all instruments, alone and in an engine graph, with expression events |
 
 The sampler and drum tests read real samples from the sample library
 (`PAPERWING_MUSIC_TOOLS`, default `D:\New folder\tools\music`).
-
-## Needed in the engine
-
-- **Pitch bend, CC and aftertouch events.** `Event` has notes and parameters only, so pitch bend
-  and the mod wheel are parameters for now. An `Event::PitchBend`, `Event::Cc` and per-note
-  expression (MPE) would let a MIDI keyboard drive them.
 
 ## Limits
 
@@ -149,5 +204,6 @@ The sampler and drum tests read real samples from the sample library
 - Velocity layers switch hard; there is no crossfade between layers.
 - Loop points stored in a WAV file's `smpl` chunk are not read.
 - Synth LFOs that are not retriggered ignore the LFO rate targets of the mod matrix.
-- 32 voices of the heavier presets, or of sinc sampler voices, take most of a core at 96 kHz.
-  The sinc reader is the first thing to speed up.
+- 32 voices of Pad or Choir lead take more than half a core at 96 kHz. See "Measured".
+- The sampler's pressure and brightness move the filter; with the filter off they only move
+  the level (`Aftertouch to level`).

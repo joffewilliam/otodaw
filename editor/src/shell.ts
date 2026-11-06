@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
-import { resetLayout } from "./layout";
+import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
 
 type Summary = {
@@ -27,6 +27,7 @@ export const editor = {
   songInfo: (): { bpm: number; key: string; bars: number } | null => null,
   zoom: (_f: number) => {},
   whole: () => {},
+  zoomToSelection: () => {},
   goStart: () => {},
   section: (_dir: number) => {},
   loop: () => {},
@@ -35,6 +36,20 @@ export const editor = {
   setFollow: (_on: boolean) => {},
   /// Resolves when the BPM and key changes sent from the top bar have finished.
   settled: (): Promise<void> => Promise.resolve(),
+  /// The timeline's clip edits for the Edit menu (playlist/timeline.ts).
+  edits: {
+    hasSelection: () => false,
+    canPaste: () => false,
+    canSplit: () => false,
+    hasClips: () => false,
+    cut: () => {},
+    copy: () => {},
+    paste: () => {},
+    duplicate: () => {},
+    del: () => {},
+    split: () => {},
+    selectAll: () => {},
+  },
 };
 
 /// The keys the BPM and key fields offer (any key the song file has is added).
@@ -223,6 +238,11 @@ function recentItems(): Entry[] {
   return items;
 }
 
+/** A View item that shows or hides a panel. A check mark means the panel is on screen. */
+function panelItem(label: string, key: string | undefined, id: PanelId): Item {
+  return { label, key, run: () => togglePanel(id), on: () => panelShown(id), can: () => hasOpen() && canHide(id) };
+}
+
 const MENUS: Menu[] = [
   {
     title: "&File",
@@ -253,13 +273,13 @@ const MENUS: Menu[] = [
       { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("undo"), can: hasOpen },
       { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("redo"), can: hasOpen },
       "-",
-      { label: "Cu&t", key: "Ctrl+X", can: NEVER },
-      { label: "&Copy", key: "Ctrl+C", can: NEVER },
-      { label: "&Paste", key: "Ctrl+V", can: NEVER },
-      { label: "&Duplicate", key: "Ctrl+D", can: NEVER },
-      { label: "De&lete", key: "Del", can: NEVER },
-      { label: "&Split at playhead", key: "Ctrl+E", can: NEVER },
-      { label: "Select &all", key: "Ctrl+A", can: NEVER },
+      { label: "Cu&t", key: "Ctrl+X", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection() },
+      { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection() },
+      { label: "&Paste", key: "Ctrl+V", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste() },
+      { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection() },
+      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection() },
+      { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit() },
+      { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips() },
       "-",
       { label: "Se&ttings...", key: "Ctrl+,", can: NEVER },
     ],
@@ -267,11 +287,20 @@ const MENUS: Menu[] = [
   {
     title: "&View",
     items: () => [
+      panelItem("&Browser", "Alt+F8", "browser"),
+      panelItem("Channel rac&k", "F6", "rack"),
+      panelItem("&Piano roll", "F7", "piano"),
+      panelItem("&Mixer", "F9", "mixer"),
+      panelItem("&Changes", undefined, "changes"),
+      panelItem("C&hat", undefined, "chat"),
+      panelItem("&Sound options", undefined, "options"),
+      "-",
       { label: "&Reset layout", run: resetLayout, can: hasOpen },
       "-",
       { label: "Zoom &in", key: "Ctrl+=", run: () => editor.zoom(1.25), can: hasOpen },
       { label: "Zoom &out", key: "Ctrl+-", run: () => editor.zoom(0.8), can: hasOpen },
       { label: "&Whole song", key: "Ctrl+0", run: () => editor.whole(), can: hasOpen },
+      { label: "Zoom to &selection", key: "Ctrl+Shift+0", run: () => editor.zoomToSelection(), can: () => hasOpen() && editor.edits.hasSelection() },
       { label: "&Follow playhead", run: () => editor.setFollow(!editor.following()), on: () => editor.following(), can: hasOpen },
       "-",
       { label: "F&ull screen", key: "F11", run: () => quiet(toggleFullscreen()), on: () => fullscreen },
@@ -548,6 +577,11 @@ const TEXT_KEYS = new Set(["Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+X", "Ctrl+C
 const BROWSER_KEYS = new Set(["F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+G", "Ctrl+Shift+G", "Ctrl+H", "Ctrl+J", "Ctrl+U", "F3", "F7", "Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward", "Ctrl+Shift+Del"]);
 
 let altDown = false, altUsed = false;
+
+/** A panel used Alt with the mouse (Alt+drag, Alt+wheel): letting go of Alt then doesn't light the menus. */
+export function altUsedByMouse() {
+  if (altDown) altUsed = true;
+}
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Alt") {

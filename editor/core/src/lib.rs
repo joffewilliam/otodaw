@@ -5,17 +5,19 @@
 pub mod changelog;
 pub mod daw;
 pub mod engine;
-pub mod limiter;
 pub mod live;
-pub mod loudness;
 pub mod master;
 pub mod mcp;
 pub mod mixer;
 pub mod peaks;
 pub mod project;
-pub mod resample;
 pub mod session;
 pub mod settings;
 pub mod song;
 pub mod wav;
 pub mod worker;
+
+// The limiter, the loudness meter and the resampler live in `editor/engine` (the lowest crate
+// that needs them); they are re-exported here so `editor_core::limiter` and the others keep
+// working.
+pub use audio_engine::{limiter, loudness, resample};

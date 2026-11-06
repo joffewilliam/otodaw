@@ -35,6 +35,7 @@ Added in wave 2:
 |---|---|
 | `song` | The song file types, their checks (unknown keys are errors) and the TOML reader and writer. The writer keeps `song.py`'s key order and number format, so a save gives the same bytes as Python. |
 | `fx`, `edit`, `theory` | The effect list and value ranges, the edit names, keys and note names. |
+| `roll` | Note text as notes: reading it (velocity, mute and slide marks, voices, steps down to 1/48 beat), pitches in the song key, and writing notes back as the shortest text that keeps them. The `roll` command (`commands/roll.rs`) and the piano roll use it. |
 | `commands` | `Session` (one song and the commands run on it), the tokenizer, the parsers, batches, and the 30 commands in `commands/cmds.rs`. |
 | `changes`, `sidefiles` | `changes.jsonl` (what each command changed), the notes file and the options file. |
 | `layout` | Where a song's undo steps, logs, renders and player output go: in a project folder or beside a flat song. |
@@ -42,6 +43,7 @@ Added in wave 2:
 | `py` | Python's text rules where output depends on them: number formats, rounding, `repr`, `str.split`. |
 | `seams` | The traits the audio side implements (below). |
 | `pybridge` | The seams backed by the Python tools, for `daw-rs` until the engine implements them. |
+| `cli` | The command line as a function: `run(argv, default_engine, make_backends)`. `daw-rs` and `daw-rs-rust` are two binaries that call it with different seams. |
 
 The `Session` keeps these rules from `commands.py`:
 
@@ -77,19 +79,28 @@ LUFS and `measure` skips the genre checks.
 `daw-rs` runs like `daw.py`, so the same scripts run on both:
 
 ```
-daw-rs [--who <name>] <song> <command ...>     one command
-daw-rs [--who <name>] <song> -                 commands from stdin, one per line
+daw-rs [--who <name>] [--engine python|rust] <song> <command ...>     one command
+daw-rs [--who <name>] [--engine python|rust] <song> -                 commands from stdin, one per line
 daw-rs help [<command>]
 ```
 
 Build it with `cargo build --release -p music-model` in `editor/`. It reads the same settings
 file (`MUSIC_SETTINGS`, else `%APPDATA%\music-editor\settings.toml`).
 
+`--engine` picks who renders and measures. `python` is the default: the Python tools behind the
+bridge. `rust` runs `daw-rs-rust` (build it with `cargo build --release -p music-songrender`),
+which `daw-rs` finds next to itself, or at the path in `DAW_RS_RUST`. It gets the same arguments
+and the same stdin. `daw-rs-rust` takes the same commands and options and defaults to `rust`;
+`daw-rs-rust --engine python` is `daw-rs`. With `rust`, `render`, `measure`, `show ... sound`
+and `show sections` run in `editor/songrender`. Building samples, analysing them and the sample
+library still go through the Python bridge (see `docs/songrender.md`). The model crate does not
+depend on `songrender`; the second binary exists so it doesn't have to.
+
 ## The seams
 
 The model never touches audio. Commands that need audio or the library call one of three traits
-in `src/seams.rs`. In the app, `PyBridge` implements them through the Python bridge; the Rust
-engine and library replace it later.
+in `src/seams.rs`. `editor/songrender` implements `Renderer` (`songrender::seam::RustRenderer`).
+The sample editor and the library implement the other two in wave 2; until then `PyBridge` implements them through the Python bridge.
 
 | Trait | Methods | Used by |
 |---|---|---|
@@ -101,24 +112,32 @@ A seam error is `User` (shown with the command's usage, like a bad edit or a sli
 or `Internal` (shown as an internal error; the song is unchanged). `NoAudio` implements all three
 and fails every audio call, for tools that only edit the song.
 
-Until the engine implements them, `daw-rs` backs all three with one Python process,
+`daw-rs` backs all three with one Python process (`daw-rs-rust` only the sample builder and the
+library),
 `tools/music/daw/rs_bridge.py`, which runs the same Python code `commands.py` calls and shares one
 memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the music venv, else
 `python`.
 
 ## Tests
 
-`cargo test -p music-model` runs 40 tests:
+`cargo test -p music-model` runs 68 tests:
 
-- `tests/commands.rs` (28): the command tests of `test_commands.py` and the song tests of
-  `test_daw.py`. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+- `tests/commands.rs` (42): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
+  `docs/daw_commands.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
+  for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
-  track, Surge builds) stays with the Python tests and the parity check.
+  track, Surge builds) stays with the Python tests and the parity check. Three are for `roll`:
+  every action and its errors, the text growing and `clip split` on edited text, and the new
+  marks writing back byte for byte.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
-- Unit tests (11): Python number formats, path rules, keys and notes, effect specs, edit names,
-  song checks and round trips, close-match hints, project layouts and cache folder names.
+- Unit tests (25): Python number formats, path rules, keys and notes, effect specs, edit names,
+  song checks and round trips, close-match hints, project layouts and cache folder names, the
+  step lines, swing, velocity and restamping of named patterns, five for `roll` (old text
+  reads as before, the new marks and voices, pitches and spelling, write round trips, plain
+  text and unrolling), and the `--who` / `--engine` options.
 
 ## Parity check
 
@@ -167,6 +186,11 @@ Run on 2026-11-06, after the project folders and songs without genre, BPM or key
 | `06_projects`: project folders, `samples/...` paths, a moved project, lookup by name, songs with no genre, BPM or key, a hand edit that removes the BPM | 76, 7 set-up actions and 3 one-command runs | 40 | Match |
 | `riddim_01` replay: the command column of `reports/daw/riddim_01/commands.log` on a new song | 537 (553 less 16 render and measure lines) | 502 | Match |
 
+After the command line moved into the `cli` module, scripts `01_mix` to `06_projects` ran again
+with `daw-rs` and all six matched (64, 54, 9, 18, 31 and 40 files). With `--rs daw-rs-rust.exe`
+(`--engine rust`) `01_mix` to `04_turns` match and `05_render` and `06_projects` differ only in
+numbers that come from the audio; see `docs/songrender.md`.
+
 The scripts run all 30 commands and several aliases, with lines that fail on purpose to compare
 the errors: 182 in `01_mix` to `05_render` when first counted, and 20 in `06_projects`. The `riddim_01` replay made by `daw-rs` is byte for byte the
 `tools/music/songs/riddim_01.song.toml` in the repository, with the same four failing lines as
@@ -179,6 +203,12 @@ Python writes it, and the timing in `measure`'s first line is now left out of th
 
 These are left as they are on purpose. None of them changes a song file.
 
+- `roll` is in `daw-rs` only, so `help` lists one more command there and `daw.py roll` is an
+  unknown command. `daw.py` reads and renders the note marks `roll` writes; its `clip split` refuses
+  text with voices (`;`) or with 32, 64, 96 or 192 steps in a bar, and says to use the editor or
+  `daw-rs`. The
+  parity scripts don't use `roll` or the new marks, but `01_mix` runs `help`: rerun it and expect
+  that one difference.
 - `daw.py help <unknown>` crashes with a Python traceback. `daw-rs` prints
   `error: no command '<unknown>'`. Both exit with 1.
 - A song file broken by hand reads with a different TOML error text (the `toml` crate and
@@ -186,3 +216,9 @@ These are left as they are on purpose. None of them changes a song file.
 - A number written with digits from another script (for example Arabic-Indic digits) reads in
   Python and is an error in Rust, which reads ASCII digits only.
 - In a library record, NaN travels through the bridge as a marker and comes back as NaN.
+- `clip move|copy|remove|split` take `clip=<index,...>`, and `track move` exists, for the
+  playlist's hand edits (editor.md part 11). `daw.py` has neither, so their usage and help
+  text differ from Python's.
+- `clip set ... mute|unmute`, `clip ... mute` and `track set ... color=` exist in `daw-rs`
+  only. `song.py` reads, checks and writes clip `mute` and track `color` the same way, and both
+  renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that.

@@ -47,6 +47,18 @@ pub struct Track {
     pub pan: f64,
     #[serde(default)]
     pub mute: bool,
+    /// `#rrggbb` the timeline draws the track in; empty = its own palette color.
+    #[serde(default)]
+    pub color: String,
+    /// Send level in dB per return, `{ verb = -14.0 }`. The mixer view shows them.
+    #[serde(default)]
+    pub sends: toml::Table,
+    /// `{ from = "kick", depth_db, attack_ms, release_ms }`; absent: not ducked.
+    #[serde(default)]
+    pub sidechain: Option<toml::Table>,
+    /// The effect chain as the song file holds it (`eq lowcut 120Hz`, `ott 35% bypass`).
+    #[serde(default)]
+    pub fx: Vec<String>,
 }
 
 fn one() -> f64 {
@@ -82,6 +94,31 @@ pub struct Clip {
     pub fade_out_ms: f64,
     #[serde(default)]
     pub reverse: bool,
+    /// Note clips: the base octave of the scale degrees, the clip velocity, glide and release
+    /// (song.py), for the piano roll; the timeline copies and pastes clips with them.
+    #[serde(default = "octave_one")]
+    pub octave: i64,
+    #[serde(default = "vel_full")]
+    pub velocity: i64,
+    #[serde(default)]
+    pub glide_ms: f64,
+    #[serde(default = "release")]
+    pub release_ms: f64,
+    /// A muted clip stays in the song and doesn't play; the timeline draws it faded.
+    #[serde(default)]
+    pub mute: bool,
+}
+
+fn octave_one() -> i64 {
+    1
+}
+
+fn vel_full() -> i64 {
+    127
+}
+
+fn release() -> f64 {
+    30.0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,6 +131,42 @@ pub struct Automation {
     pub points: Vec<[f64; 2]>,
 }
 
+/// One row of a named pattern (editor/model/src/pattern.rs): a track, the sample its hits play and
+/// its step line. The channel rack shows these; the player only needs the clips made from them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PatternRow {
+    pub track: String,
+    pub sample: String,
+    pub steps: String,
+}
+
+fn step_16() -> String {
+    "1/16".into()
+}
+
+fn straight() -> f64 {
+    50.0
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Pattern {
+    pub name: String,
+    #[serde(default = "pattern_bars")]
+    pub bars: u32,
+    #[serde(default = "step_16")]
+    pub step: String,
+    #[serde(default = "straight")]
+    pub swing: f64,
+    #[serde(default)]
+    pub placed: Vec<u32>,
+    #[serde(default)]
+    pub rows: Vec<PatternRow>,
+}
+
+fn pattern_bars() -> u32 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub song: Info,
@@ -103,6 +176,12 @@ pub struct Song {
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub automation: Vec<Automation>,
+    #[serde(default)]
+    pub patterns: Vec<Pattern>,
+    /// The song's samples by name. The channel rack lists the names in its Add row menu; the
+    /// player does not read the definitions.
+    #[serde(default)]
+    pub samples: std::collections::BTreeMap<String, toml::Value>,
 }
 
 impl Song {
@@ -156,6 +235,19 @@ mod tests {
         assert_eq!(s.clips.len(), 932);
         assert_eq!(s.track("bdesign").unwrap().kind, "group");
         assert!(s.automated("music") && !s.automated("zap"));
+    }
+
+    #[test]
+    fn reads_patterns() {
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[[patterns]]\nname = \"a\"\nbars = 2\nswing = 58.0\nplaced = [1, 3]\nrows = [\n  { track = \"k\", sample = \"s\", steps = \"x -\" },\n]\n\n[[patterns]]\nname = \"b\"\n";
+        let s = Song::parse(t).unwrap();
+        assert_eq!(s.patterns.len(), 2);
+        let (a, b) = (&s.patterns[0], &s.patterns[1]);
+        assert_eq!((a.bars, a.step.as_str(), a.swing, a.placed.clone(), a.rows[0].steps.as_str()), (2, "1/16", 58.0, vec![1, 3], "x -"));
+        assert_eq!((b.bars, b.swing, b.rows.len()), (1, 50.0, 0));
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[samples.kick]\nsrc = \"a.wav\"\n\n[samples.snare]\nsrc = \"b.wav\"\n";
+        let names: Vec<_> = Song::parse(t).unwrap().samples.keys().cloned().collect();
+        assert_eq!(names, vec!["kick", "snare"]);
     }
 
     #[test]

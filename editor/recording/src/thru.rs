@@ -10,7 +10,10 @@
 //!   The block size is the thru latency on top of the device's.
 //! - The sustain pedal holds released notes until it comes up. Controllers 120 and 123 (all
 //!   sound off, all notes off) and a transport jump release everything.
-//! - Pitch bend becomes a parameter event for the instrument parameter chosen with `bend`.
+//! - Pitch bend becomes an `Event::PitchBend` on channel 0, or a parameter event for the
+//!   instrument parameter chosen with `bend`. Other controllers, channel pressure and polyphonic
+//!   pressure (for a note that is sounding) become `Event::Cc`, `Event::ChannelPressure` and
+//!   `Event::PolyPressure`.
 //! - Parameters on top of the instrument's own: `PARAM_ON`, `PARAM_CHANNEL` (0: all channels)
 //!   and `PARAM_TRANSPOSE` (semitones).
 //!
@@ -98,6 +101,14 @@ impl Thru {
         }
     }
 
+    fn push_or_drop(&mut self, e: Event) {
+        if self.mine.len() < self.mine.capacity() {
+            self.mine.push(e);
+        } else {
+            self.dropped += 1;
+        }
+    }
+
     fn release_all(&mut self) {
         while let Some(v) = self.voices.pop() {
             self.release(v);
@@ -166,14 +177,23 @@ impl Thru {
                     }
                 }
                 CC_ALL_SOUND_OFF | CC_ALL_NOTES_OFF => self.release_all(),
-                _ => {}
+                _ => self.push_or_drop(Event::Cc { offset: 0, channel: 0, cc: controller, value: value as f32 / 127.0 }),
             },
-            MidiMessage::PitchBend { channel, value } if ch_ok(channel, self.channel) => {
-                if let Some(t) = self.bend {
-                    if self.mine.len() < self.mine.capacity() {
-                        let x = (value as f64 + 8192.0) / 16383.0;
-                        self.mine.push(Event::Param { offset: 0, id: t.param, value: t.min + x * (t.max - t.min) });
-                    }
+            MidiMessage::PitchBend { channel, value } if ch_ok(channel, self.channel) => match self.bend {
+                // a parameter chosen with `bend` takes the bend; otherwise the instrument gets
+                // the engine's pitch bend event and its own bend range
+                Some(t) => {
+                    let x = (value as f64 + 8192.0) / 16383.0;
+                    self.push_or_drop(Event::Param { offset: 0, id: t.param, value: t.min + x * (t.max - t.min) });
+                }
+                None => self.push_or_drop(Event::PitchBend { offset: 0, channel: 0, value: (value as f32 / 8192.0).clamp(-1.0, 1.0) }),
+            },
+            MidiMessage::ChannelPressure { channel, pressure } if ch_ok(channel, self.channel) => {
+                self.push_or_drop(Event::ChannelPressure { offset: 0, channel: 0, value: pressure as f32 / 127.0 });
+            }
+            MidiMessage::PolyPressure { channel, key, pressure } if ch_ok(channel, self.channel) => {
+                if let Some(v) = self.voices.iter().find(|v| v.channel == channel && v.key == key).copied() {
+                    self.push_or_drop(Event::PolyPressure { offset: 0, key: v.sounding, channel: 0, id: v.id, value: pressure as f32 / 127.0 });
                 }
             }
             _ => {}
@@ -181,18 +201,9 @@ impl Thru {
     }
 }
 
-/// The order the engine keeps within one offset: all off, note offs, parameters, note ons.
-fn rank(e: &Event) -> u8 {
-    match e {
-        Event::AllNotesOff { .. } => 0,
-        Event::NoteOff { .. } => 1,
-        Event::Param { .. } => 2,
-        Event::NoteOn { .. } => 3,
-    }
-}
-
+/// The order the engine keeps within one offset (`Event::rank`).
 fn key_of(e: &Event) -> (u32, u8) {
-    (e.offset(), rank(e))
+    (e.offset(), e.rank())
 }
 
 impl Device for Thru {
@@ -244,7 +255,7 @@ impl Device for Thru {
         // a stable insertion sort (a few events; no allocation)
         for i in 1..self.mine.len() {
             let mut j = i;
-            while j > 0 && rank(&self.mine[j - 1]) > rank(&self.mine[j]) {
+            while j > 0 && self.mine[j - 1].rank() > self.mine[j].rank() {
                 self.mine.swap(j - 1, j);
                 j -= 1;
             }

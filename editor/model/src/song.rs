@@ -16,11 +16,16 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 11] =
-    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse"];
-pub const NOTE_CLIP_KEYS: [&str; 11] =
-    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db"];
-const TRACK_KEYS: [&str; 9] = ["name", "kind", "group", "volume_db", "pan", "mute", "sends", "sidechain", "fx"];
+pub const AUDIO_CLIP_KEYS: [&str; 12] =
+    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute"];
+pub const NOTE_CLIP_KEYS: [&str; 12] =
+    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
+const TRACK_KEYS: [&str; 10] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "sends", "sidechain", "fx"];
+
+/// A track color: `#rrggbb`, or empty for the editor's default.
+pub fn color_ok(s: &str) -> bool {
+    s.is_empty() || (s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+}
 
 pub type SongError = String;
 type R<T> = Result<T, SongError>;
@@ -161,6 +166,8 @@ pub struct Track {
     pub volume_db: Num,
     pub pan: Num,
     pub mute: bool,
+    /// `#rrggbb` the editor draws the track in; empty = its default color.
+    pub color: String,
     pub sends: IndexMap<String, Num>,
     /// `{ from = <track>, depth_db, attack_ms, release_ms }`; empty = no sidechain.
     pub sidechain: IndexMap<String, PyVal>,
@@ -176,6 +183,7 @@ impl Track {
             volume_db: Num::f(0.0),
             pan: Num::f(0.0),
             mute: false,
+            color: String::new(),
             sends: IndexMap::new(),
             sidechain: IndexMap::new(),
             fx: Vec::new(),
@@ -211,6 +219,8 @@ pub struct Clip {
     pub glide_ms: Num,
     pub velocity: i64,
     pub release_ms: Num,
+    /// A muted clip stays in the song and doesn't play.
+    pub mute: bool,
 }
 
 impl Clip {
@@ -232,6 +242,7 @@ impl Clip {
             glide_ms: Num::f(0.0),
             velocity: 127,
             release_ms: Num::f(30.0),
+            mute: false,
         }
     }
     pub fn is_note(&self) -> bool {
@@ -256,6 +267,7 @@ impl Clip {
             "glide_ms" => self.glide_ms.pyval(),
             "velocity" => PyVal::Int(self.velocity),
             "release_ms" => self.release_ms.pyval(),
+            "mute" => PyVal::Bool(self.mute),
             _ => PyVal::None,
         }
     }
@@ -265,10 +277,33 @@ impl Clip {
 }
 
 /// All clip fields in dataclass order.
-pub const CLIP_FIELDS: [&str; 16] = [
+pub const CLIP_FIELDS: [&str; 17] = [
     "track", "bars", "sample", "beat", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes",
-    "octave", "glide_ms", "velocity", "release_ms",
+    "octave", "glide_ms", "velocity", "release_ms", "mute",
 ];
+
+/// One row of a pattern: a plain track and the song sample its hits play. `steps` is the row's
+/// step line (`x - x@80 - | ...`, see `pattern.rs`), always as long as the pattern.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatternRow {
+    pub track: String,
+    pub sample: String,
+    pub steps: String,
+}
+
+/// A named step pattern (the channel rack). `placed` lists the bars where it sits on the
+/// playlist; the clips there are made from the pattern (see `pattern.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pattern {
+    pub name: String,
+    pub bars: i64,
+    /// The step grid: `1/16`, `1/8T`, ...
+    pub step: String,
+    /// Percent: 50 is straight, 66.7 is triplet swing.
+    pub swing: Num,
+    pub placed: Vec<i64>,
+    pub rows: Vec<PatternRow>,
+}
 
 /// An effect named by number (1-based) or by name.
 #[derive(Clone, Debug, PartialEq)]
@@ -462,12 +497,13 @@ pub struct Song {
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     pub automation: Vec<Automation>,
+    pub patterns: Vec<Pattern>,
     pub path: Option<PathBuf>,
 }
 
 impl Song {
     pub fn new(info: SongInfo, path: Option<PathBuf>) -> Song {
-        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], path }
+        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], patterns: vec![], path }
     }
 
     // ------------------------------------------------ timing
@@ -614,6 +650,10 @@ impl Song {
                 &format!("still used by clips [{}]; remove them first", used.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")),
             );
         }
+        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.sample == name)).map(|p| p.name.as_str()).collect();
+        if !rows.is_empty() {
+            return fail(&format!("samples.{name}"), &format!("still used by pattern {}; change or remove the row first", rows.join(", ")));
+        }
         self.samples.shift_remove(name);
         Ok(())
     }
@@ -665,6 +705,11 @@ impl Song {
                 a.track = new.into();
             }
         }
+        for p in self.patterns.iter_mut() {
+            for r in p.rows.iter_mut().filter(|r| r.track == name) {
+                r.track = new.into();
+            }
+        }
         self.validate()
     }
 
@@ -682,6 +727,10 @@ impl Song {
             .collect();
         if !users.is_empty() {
             return fail(&format!("track {name}"), &format!("used by {} (group, send or sidechain)", users.join(", ")));
+        }
+        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.track == name)).map(|p| p.name.as_str()).collect();
+        if !rows.is_empty() {
+            return fail(&format!("track {name}"), &format!("has a row in pattern {}; remove the row first: pattern row <pattern> {name} remove", rows.join(", ")));
         }
         self.tracks.retain(|t| t.name != name);
         self.clips.retain(|c| c.track != name);
@@ -757,6 +806,40 @@ impl Song {
         r
     }
 
+    /// Move the effect at place `from` to place `to` (0-based places in the chain). Automation
+    /// that points at an effect by number follows the effect it points at.
+    pub fn move_fx(&mut self, track: &str, from: usize, to: usize) -> R<()> {
+        let mut ch = self.track(track)?.fx.clone();
+        if from >= ch.len() || to >= ch.len() {
+            return fail(&format!("track {track}"), &format!("the chain has {} effects", ch.len()));
+        }
+        let spec = ch.remove(from);
+        ch.insert(to, spec);
+        let old = self.automation.clone();
+        for a in self.automation.iter_mut() {
+            if a.track == track {
+                if let Some(FxRef::N(n)) = &mut a.fx {
+                    let j = (*n - 1) as usize;
+                    let k = if j == from {
+                        to
+                    } else if from < to && j > from && j <= to {
+                        j - 1
+                    } else if to < from && j >= to && j < from {
+                        j + 1
+                    } else {
+                        j
+                    };
+                    *n = k as i64 + 1;
+                }
+            }
+        }
+        let r = self.set_fx(track, ch);
+        if r.is_err() {
+            self.automation = old;
+        }
+        r
+    }
+
     // ------------------------------------------------ edits: clips
     pub fn add_clip(&mut self, c: Clip) -> R<usize> {
         self.checked(|s| {
@@ -819,7 +902,7 @@ impl Song {
     }
 
     pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
-        keys(d, &["song", "samples", "tracks", "clips", "automation"], "file")?;
+        keys(d, &["song", "samples", "tracks", "clips", "automation", "patterns"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
         for k in ["name", "bars"] {
@@ -913,6 +996,12 @@ impl Song {
             if let Some(v) = t.get("mute") {
                 tr.mute = bool_of(v, &format!("{w} mute"))?;
             }
+            if let Some(v) = t.get("color") {
+                tr.color = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o => return fail(&format!("{w} color"), &format!("use #rrggbb, got {}", o.repr())),
+                };
+            }
             if let Some(v) = t.get("fx") {
                 let PyVal::List(l) = v else { return fail(&w, "fx must be a list of effect strings") };
                 for (j, e) in l.iter().enumerate() {
@@ -999,6 +1088,9 @@ impl Song {
             if let Some(v) = c.get("reverse") {
                 cl.reverse = bool_of(v, &format!("{w} reverse"))?;
             }
+            if let Some(v) = c.get("mute") {
+                cl.mute = bool_of(v, &format!("{w} mute"))?;
+            }
             if let Some(v) = c.get("notes") {
                 cl.notes = Some(match v {
                     PyVal::Str(s) => s.clone(),
@@ -1038,7 +1130,11 @@ impl Song {
             };
             autos.push(Automation { track, param, points, fx });
         }
-        let s = Song { info, samples, tracks, clips, automation: autos, path: path.map(|p| p.to_path_buf()) };
+        let mut patterns = Vec::new();
+        for (i, p) in list(d.get("patterns")).iter().enumerate() {
+            patterns.push(crate::pattern::from_value(p, i)?);
+        }
+        let s = Song { info, samples, tracks, clips, automation: autos, patterns, path: path.map(|p| p.to_path_buf()) };
         s.validate()?;
         Ok(s)
     }
@@ -1083,6 +1179,9 @@ impl Song {
             }
             num_chk(t.volume_db, &format!("{w} volume_db"), bi(-120), bi(12))?;
             num_chk(t.pan, &format!("{w} pan"), bi(-1), bi(1))?;
+            if !color_ok(&t.color) {
+                return fail(&format!("{w} color"), &format!("'{}': use #rrggbb", t.color));
+            }
             for (j, spec) in t.fx.iter().enumerate() {
                 if let Err(e) = fx::parse(spec) {
                     return fail(&format!("{w} fx[{}]", j + 1), &e);
@@ -1158,7 +1257,7 @@ impl Song {
             }
             num_chk(c.gain_db, &format!("{w} gain_db"), bi(-60), bi(12))?;
             if let Some(notes) = &c.notes {
-                if let Err(e) = theory::parse_note_text(notes) {
+                if let Err(e) = crate::roll::parse(notes) {
                     return fail(&w, &format!("notes: {e}"));
                 }
                 num_chk(Num::i(c.octave), &format!("{w} octave"), bi(-1), bi(8))?;
@@ -1171,6 +1270,7 @@ impl Song {
                 num_chk(c.fade_out_ms, &format!("{w} fade_out_ms"), bi(0), bi(60000))?;
             }
         }
+        crate::pattern::check_all(self)?;
         for (k, a) in self.automation.iter().enumerate() {
             let w = format!("automation[{k}] ({} {})", a.track, a.param);
             if kind_of(&a.track).is_none() {
@@ -1262,6 +1362,9 @@ impl Song {
             if t.mute {
                 out.push("mute = true".into());
             }
+            if !t.color.is_empty() {
+                out.push(format!("color = {}", py::json_str(&t.color, false)));
+            }
             if !t.sends.is_empty() {
                 let d: IndexMap<String, PyVal> = t.sends.iter().map(|(k, v)| (k.clone(), v.pyval())).collect();
                 out.push(format!("sends = {}", val(&PyVal::Dict(d))));
@@ -1298,6 +1401,10 @@ impl Song {
             }
             let pts = PyVal::List(a.points.iter().map(|p| PyVal::List(vec![p[0].pyval(), p[1].pyval()])).collect());
             out.push(format!("points = {}", val(&pts)));
+        }
+        for p in &self.patterns {
+            out.push(String::new());
+            out.extend(crate::pattern::dump(p));
         }
         out.join("\n") + "\n"
     }

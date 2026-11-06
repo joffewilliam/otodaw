@@ -11,7 +11,8 @@ automated tests. One ignored test uses the real default input (see [Tests](#test
 ## What the crate does
 
 - Lists the sound inputs and opens one at the engine's sample rate. If the device runs at
-  another rate, the core resampler converts.
+  another rate, the resampler in `editor/engine` (`engine::resample`) converts. `editor/core`
+  re-exports it, together with the limiter and the loudness meter.
 - Writes takes as 24-bit or 32-bit float WAV files from a writer thread. The input callback
   pushes into a lock-free ring and does not allocate.
 - Places each take on the timeline with latency compensation: device input latency, output
@@ -159,8 +160,9 @@ Create everything on the control thread, then move the audio-thread parts into t
    moved notes (`max_snap_beats`), how many notes fall outside the scale and how many it dropped.
 
 4. Play a keyboard through an instrument. Wrap the instrument with `Thru::new(instrument,
-   live)` before you add it to the graph. Optionally route pitch bend to an instrument
-   parameter with `.bend(BendTarget { param, min, max })`. `Thru` adds the parameters
+   live)` before you add it to the graph. Pitch bend, controllers and pressure reach the
+   instrument as engine events. To send pitch bend to an instrument parameter instead, use
+   `.bend(BendTarget { param, min, max })`. `Thru` adds the parameters
    `PARAM_ON`, `PARAM_CHANNEL` and `PARAM_TRANSPOSE`.
 
 5. MIDI learn.
@@ -261,8 +263,10 @@ checks the file's length and that the input lost no frames.
   `MidiOptions::offset_frames`.
 - `to_note_text` writes one note per voice at a time and snaps to the grid. Chords use several
   voices, up to `max_voices`.
-- The engine's `Event` has no pitch bend or controller event. Bend reaches an instrument only
-  through `Thru::bend`, and controllers reach a parameter only through MIDI learn.
+- `Thru` forwards pitch bend, controllers, channel pressure and polyphonic pressure to the
+  instrument as engine events, on channel 0. A recorded `MidiTake` keeps its bends,
+  controllers and pedal in its own lists; they are not yet turned into `NoteClip` control
+  points (`engine::Control`), so they do not play back from the clip.
 - A graph with a high-latency plugin on another track delays the monitor track with the rest
   (plugin delay compensation). Bypass slow plugins while recording.
 - The loopback measurement needs a physical or virtual cable from an output to the input.

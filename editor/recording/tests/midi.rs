@@ -721,7 +721,7 @@ fn song_with(key: &str, text: &str, octave: i64) -> (music_model::song::Song, mu
 fn model_notes(key: &str, text: &str, octave: i64, len: u64) -> Vec<Note> {
     let (song, clip) = song_with(key, text, octave);
     let v = songrender::mapping::clip_notes(&song, &clip, len, 48000.0).unwrap();
-    v.into_iter().map(|(start, length, key)| Note { start, length, key, velocity: 1.0, channel: 0 }).collect()
+    v.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: 1.0, channel: 0 }).collect()
 }
 
 fn take_of(start: i64, length: u64, notes: Vec<Note>) -> MidiTake {
@@ -1028,10 +1028,43 @@ fn pitch_bend_drives_the_chosen_parameter() {
     assert_eq!(v[0], -2.0);
     assert_eq!(v[1], 2.0);
     assert!(v[2].abs() < 1e-3, "{}", v[2]);
-    // without a target it does nothing
+    // with a target the instrument gets no pitch bend event
+    assert!(!ev.iter().any(|e| matches!(e, Event::PitchBend { .. })));
+}
+
+#[test]
+fn pitch_bend_without_a_target_is_the_engines_pitch_bend_event() {
     let mut t = thru_rig(None);
-    t.send(MidiMessage::PitchBend { channel: 0, value: 1000 });
-    assert!(t.block(&[]).is_empty());
+    t.send(MidiMessage::PitchBend { channel: 3, value: 4096 });
+    t.send(MidiMessage::PitchBend { channel: 3, value: -8192 });
+    t.send(MidiMessage::PitchBend { channel: 3, value: 8191 });
+    let ev = t.block(&[]);
+    let v: Vec<f32> = ev.iter().filter_map(|e| if let Event::PitchBend { channel: 0, value, .. } = e { Some(*value) } else { None }).collect();
+    assert_eq!(v, vec![0.5, -1.0, 8191.0 / 8192.0]);
+}
+
+#[test]
+fn controllers_and_pressure_reach_the_instrument_as_engine_events() {
+    let mut t = thru_rig(None);
+    t.send(on(60, 100));
+    t.send(cc(1, 127));
+    t.send(cc(74, 0));
+    t.send(MidiMessage::ChannelPressure { channel: 0, pressure: 64 });
+    t.send(MidiMessage::PolyPressure { channel: 0, key: 60, pressure: 127 });
+    // a pressure on a key that is not sounding is dropped
+    t.send(MidiMessage::PolyPressure { channel: 0, key: 61, pressure: 127 });
+    let ev = t.block(&[]);
+    let id = note_ons(&ev)[0].2;
+    assert!(ev.contains(&Event::Cc { offset: 0, channel: 0, cc: 1, value: 1.0 }));
+    assert!(ev.contains(&Event::Cc { offset: 0, channel: 0, cc: 74, value: 0.0 }));
+    assert!(ev.contains(&Event::ChannelPressure { offset: 0, channel: 0, value: 64.0 / 127.0 }));
+    assert!(ev.contains(&Event::PolyPressure { offset: 0, key: 60, channel: 0, id, value: 1.0 }));
+    assert_eq!(ev.iter().filter(|e| matches!(e, Event::PolyPressure { .. })).count(), 1);
+    // the sustain pedal and the all-off controllers are not forwarded as controllers
+    let mut t = thru_rig(None);
+    t.send(cc(64, 127));
+    t.send(cc(123, 0));
+    assert!(!t.block(&[]).iter().any(|e| matches!(e, Event::Cc { .. })));
 }
 
 #[test]

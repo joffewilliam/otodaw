@@ -29,15 +29,32 @@ impl Script {
         self.0.push((frame, Event::Param { offset: 0, id, value }));
         self
     }
+    /// Any event at `frame` (its offset is set by `render`).
+    pub fn event(mut self, frame: usize, e: Event) -> Script {
+        self.0.push((frame, e));
+        self
+    }
+    pub fn on_ch(mut self, frame: usize, key: u8, vel: f32, id: u32, channel: u8) -> Script {
+        self.0.push((frame, Event::NoteOn { offset: 0, key, velocity: vel, channel, id }));
+        self
+    }
+    pub fn off_ch(mut self, frame: usize, key: u8, id: u32, channel: u8) -> Script {
+        self.0.push((frame, Event::NoteOff { offset: 0, key, channel, id }));
+        self
+    }
+    pub fn bend(self, frame: usize, channel: u8, value: f32) -> Script {
+        self.event(frame, Event::PitchBend { offset: 0, channel, value })
+    }
+    pub fn cc(self, frame: usize, channel: u8, cc: u8, value: f32) -> Script {
+        self.event(frame, Event::Cc { offset: 0, channel, cc, value })
+    }
+    pub fn expr(self, frame: usize, key: u8, id: u32, kind: engine::Expression, value: f32) -> Script {
+        self.event(frame, Event::NoteExpression { offset: 0, key, channel: 0, id, kind, value })
+    }
 }
 
 fn with_offset(e: Event, off: u32) -> Event {
-    match e {
-        Event::NoteOn { key, velocity, channel, id, .. } => Event::NoteOn { offset: off, key, velocity, channel, id },
-        Event::NoteOff { key, channel, id, .. } => Event::NoteOff { offset: off, key, channel, id },
-        Event::AllNotesOff { .. } => Event::AllNotesOff { offset: off },
-        Event::Param { id, value, .. } => Event::Param { offset: off, id, value },
-    }
+    e.at(off)
 }
 
 /// Render `frames` of a device (prepared here) at `sr`, in blocks of `block`.
@@ -66,12 +83,7 @@ pub fn render(d: &mut dyn Device, sr: f64, block: usize, frames: usize, script: 
 }
 
 fn rank(e: &Event) -> u8 {
-    match e {
-        Event::AllNotesOff { .. } => 0,
-        Event::NoteOff { .. } => 1,
-        Event::Param { .. } => 2,
-        Event::NoteOn { .. } => 3,
-    }
+    e.rank()
 }
 
 /// A band-limited saw sample (additive, harmonics under 0.45 of the rate).

@@ -197,7 +197,56 @@ def test_render():
     assert err < 1e-3, f"bars 5-6 alone differ from the full render by {err}"
 
 
-TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render]
+def test_mute_and_color():
+    s = make_song()
+    s.track("pad").color = "#3a8fe0"
+    k = next(i for i, c in enumerate(s.clips) if c.track == "kick")
+    s.clips[k].mute = True
+    text = s.dumps()
+    assert 'name = "pad"\ncolor = "#3a8fe0"' in text, text
+    assert text.count("mute = true") == 1 + sum(t.mute for t in s.tracks)
+    assert Song.loads(text, s.path).dumps() == text, "mute and color must read back the same"
+    raises(lambda: Song.loads(text.replace('"#3a8fe0"', '"blue"')), "use #rrggbb")
+    raises(lambda: Song.loads(text.replace("mute = true", "mute = 1", 1)), "mute")
+    kick = R.Renderer(Song.loads(text, s.path), disk_cache=False).render(master=False, stems=True).stems["kick"]
+    assert np.abs(kick).max() == 0.0, "a muted clip must not play"
+
+
+def test_note_marks():
+    """Velocity (v), mute (m), slide (~) and voices (;) in note text reach the audio."""
+    s = make_song()
+    text = s.dumps() + '\n[[clips]]\ntrack = "pad"\nbars = [1, 1]\nsample = "tone"\nnotes = "1"\noctave = 4\n'
+
+    def play(notes, vel=127):
+        t = text.replace('notes = "1"', f'notes = "{notes}"\nvelocity = {vel}' if vel != 127 else f'notes = "{notes}"')
+        song = Song.loads(t, s.path)
+        r = R.Renderer(song, disk_cache=False)
+        c = song.clips[-1]
+        return r._note_clip(c, int(round(song.bar_s * SR)))
+
+    beat = int(round(0.5 * SR))
+    pk = lambda y, k: np.abs(y[:, k * beat + 2000:(k + 1) * beat - 2000]).max()
+    y = play("1 1v64 1m 1")
+    full, half, muted, last = pk(y, 0), pk(y, 1), pk(y, 2), pk(y, 3)
+    assert abs(half / full - 64 / 127) < 0.02, f"v64 plays at {half / full:.3f} of full"
+    assert muted < 1e-6, "a muted note must not play"
+    assert abs(last / full - 1) < 0.02
+    # the clip's velocity scales every note's own
+    y2 = play("1 1v64 1m 1", vel=64)
+    assert abs(pk(y2, 1) / full - (64 / 127) ** 2) < 0.02
+    # voices play at once: the sum of each voice alone
+    both = play("1 . . . ; 5 . . .")
+    err = np.abs(both - (play("1 . . .") + play("5 . . ."))).max()
+    assert err < 1e-5, f"two voices differ from their sum by {err}"
+    # a slide note keeps the sound going and slides the pitch (no glide= on the clip)
+    sl = play("1 - ~5 .")
+    assert pk(sl, 1) > 0.05, "a slide note holds the sound across the gap before it"
+    assert abs(pitch_of(sl, 3 * beat, 4 * beat - 2000) - 67) < 0.3
+    # old text renders the same as before: one voice, no marks
+    assert np.array_equal(play("1 . 5 ."), play("1 . 5v127 ."))
+
+
+TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color]
 
 if __name__ == "__main__":
     bad = 0

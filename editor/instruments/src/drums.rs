@@ -294,6 +294,9 @@ impl Device for Drums {
                         }
                     }
                     Event::Param { id, value, .. } => self.params.set_smooth(id, value),
+                    // pads are one-shots at their own tuning: bend, controllers and note
+                    // expressions don't apply
+                    _ => {}
                 }
             }
             let to_ctrl = CONTROL - (self.frame % CONTROL as u64) as usize;

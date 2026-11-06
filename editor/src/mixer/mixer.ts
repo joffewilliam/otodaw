@@ -1,0 +1,594 @@
+// The mixer panel (docs/editor.md, the mixer view): a strip per track, group and return, and the
+// master. Every change is a command line sent through `edit` (one batch, one undo step); a fader
+// or pan drag is heard at once through `preview` and sent when the mouse is released. The logic
+// that needs no page is in model.ts.
+import { invoke } from "@tauri-apps/api/core";
+import { keepSolo, onSolo, soloed, toggleSolo } from "../solo";
+import { mountPanel, onPanelShown } from "../layout";
+import { showError } from "../shell";
+import {
+  Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, keys, lufsText, meterPos, moveTarget,
+  panText, posToDb, routes, strips, type SongFile, type Strip,
+} from "./model";
+import "./mixer.css";
+
+type Levels = { set: number; outputs: Record<string, number>; master: number; lufs: number | null };
+
+const NEW_SEND_DB = -10;
+const POLL_MS = 50;
+
+const root = div("mx");
+const scroller = div("mx-scroll");
+const masterSlot = div("mx-master");
+root.append(scroller, masterSlot);
+mountPanel("mixer", root);
+// the playlist's track names solo too: keep the S buttons in step
+onSolo(() => root.querySelectorAll<HTMLElement>("[data-solo]").forEach((b) => b.classList.toggle("on", soloed(b.dataset.solo!))));
+
+let song: SongFile | null = null;
+let songVersion = -1;
+let list: Strip[] = [];
+let effects: string[] = [];
+const meters = new Map<string, Meter>();
+const canvases = new Map<string, HTMLCanvasElement>();
+let lufs: number | null = null;
+let masterText: HTMLElement | null = null;
+/** Drags going on: the strips are not rebuilt under the pointer. */
+let busy = 0;
+let stale = false;
+let timer = 0;
+let last = 0;
+
+// ------------------------------------------------------------------ small helpers
+
+function div(cls: string, text?: string): HTMLDivElement {
+  const d = document.createElement("div");
+  d.className = cls;
+  if (text != null) d.textContent = text;
+  return d;
+}
+
+function btn(cls: string, text: string, title: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.className = cls;
+  b.textContent = text;
+  b.title = title;
+  return b;
+}
+
+/** The first `error:` line without its prefix, or the last line (what the status line shows). */
+function errorLine(out: string[]): string {
+  const e = out.find((l) => l.startsWith("error:"));
+  return e ? e.slice(6).trim() : out[out.length - 1] ?? "The change failed";
+}
+
+/** Send command lines as one batch (one undo step). Returns whether they worked. */
+async function edit(lines: string[]): Promise<boolean> {
+  let ok = false;
+  try {
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
+    ok = r.ok;
+    if (!ok) showError(errorLine(r.output));
+  } catch (err) {
+    showError(String(err));
+  }
+  await refresh();
+  return ok;
+}
+
+// ------------------------------------------------------------------ menus
+
+let menu: HTMLElement | null = null;
+
+function closeMenu() {
+  menu?.remove();
+  menu = null;
+}
+
+/** A pick list at the pointer. */
+function pick(e: MouseEvent, items: string[], done: (item: string) => void) {
+  closeMenu();
+  const m = div("mx-menu");
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.textContent = it;
+    b.addEventListener("click", () => {
+      closeMenu();
+      done(it);
+    });
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(4, Math.min(e.clientX, innerWidth - r.width - 4))}px`;
+  m.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - r.height - 4))}px`;
+  menu = m;
+}
+
+window.addEventListener("pointerdown", (e) => {
+  if (menu && !menu.contains(e.target as Node)) closeMenu();
+}, true);
+window.addEventListener("keydown", (e) => e.key === "Escape" && closeMenu());
+window.addEventListener("blur", closeMenu);
+
+// ------------------------------------------------------------------ dragging a fader, a pan or a send
+
+type Drag = {
+  /** The part that moves under the pointer and the rail it moves on. */
+  rail: HTMLElement;
+  axis: "x" | "y";
+  /** The position now, 0 to 1 along the rail (bottom or left is 0). */
+  start: () => number;
+  /** The position while dragging; the page shows it and the player previews it. */
+  move: (pos: number, fine: boolean) => void;
+  /** The mouse is up: the final position, and whether it moved. */
+  end: (pos: number, moved: boolean, fine: boolean) => void;
+  reset: () => void;
+};
+
+function drag(target: HTMLElement, d: Drag) {
+  target.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    d.reset();
+  });
+  target.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    target.setPointerCapture(e.pointerId);
+    busy++;
+    const rect = d.rail.getBoundingClientRect();
+    const size = d.axis === "y" ? rect.height : rect.width;
+    const at = (ev: PointerEvent) => (d.axis === "y" ? rect.bottom - ev.clientY : ev.clientX - rect.left) / size;
+    let pos = d.start();
+    let moved = false;
+    let fine = e.ctrlKey;
+    let prev = d.axis === "y" ? e.clientY : e.clientX;
+    // a press on the rail away from the handle jumps there; a press on the handle holds its place
+    const handle = (e.target as HTMLElement).closest(".mx-thumb");
+    if (!handle) {
+      pos = Math.min(1, Math.max(0, at(e)));
+      d.move(pos, fine);
+      moved = true;
+    }
+    const onMove = (ev: PointerEvent) => {
+      const cur = d.axis === "y" ? ev.clientY : ev.clientX;
+      const delta = (d.axis === "y" ? prev - cur : cur - prev) / size;
+      prev = cur;
+      if (delta === 0) return;
+      fine = ev.ctrlKey;
+      pos = dragPos(pos, delta, fine);
+      moved = true;
+      d.move(pos, fine);
+    };
+    const onUp = () => {
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+      busy--;
+      d.end(pos, moved, fine);
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  });
+}
+
+/** Hear a fader or pan value before it is in the song. */
+function preview(name: string, volumeDb?: number, pan?: number) {
+  invoke("preview", { name, volumeDb: volumeDb ?? null, pan: pan ?? null }).catch(() => {});
+}
+
+/** Commit what a drag left, then stop previewing. */
+async function commit(lines: string[]) {
+  if (lines.length && !(await edit(lines))) render();
+  await invoke("preview_clear").catch(() => {});
+  if (stale && !busy) render();
+}
+
+// ------------------------------------------------------------------ one strip
+
+function render() {
+  stale = false;
+  closeMenu();
+  list = strips(song);
+  canvases.clear();
+  masterText = null;
+  scroller.replaceChildren();
+  masterSlot.replaceChildren();
+  for (const s of list) {
+    const el = s.kind === "master" ? masterStrip(s) : strip(s);
+    (s.kind === "master" ? masterSlot : scroller).append(el);
+  }
+  keepSolo((n) => list.some((s) => s.name === n && !!s.output));
+}
+
+function strip(s: Strip): HTMLElement {
+  const el = div(`mx-strip ${s.kind}${s.depth ? " nested" : ""}${s.mute ? " muted" : ""}`);
+  const bar = div("mx-bar");
+  bar.style.background = s.color;
+  const name = div("mx-name", s.name);
+  name.title = s.name;
+  el.append(bar, name);
+  const slots = div("mx-slots");
+  slots.append(inserts(s), sends(s));
+  el.append(slots);
+  if (s.kind !== "return") el.append(routing(s));
+  el.append(panner(s), faderRow(s), buttons(s));
+  return el;
+}
+
+function inserts(s: Strip): HTMLElement {
+  const box = div("mx-ins");
+  const rows: HTMLElement[] = [];
+  s.inserts.forEach((ins, i) => {
+    const row = div(`mx-slot${ins.bypass ? " off" : ""}`);
+    row.append(div("mx-dot"), div("mx-slot-name", ins.name));
+    row.title = ins.text;
+    rows.push(row);
+    box.append(row);
+    slotGestures(box, rows, row, s, i);
+  });
+  const add = btn("mx-add", "+", "Add an effect");
+  add.addEventListener("click", (e) => {
+    if (!effects.length) return;
+    pick(e, effects, (name) => void edit([cmd.fxAdd(s.name, name)]));
+  });
+  box.append(add);
+  return box;
+}
+
+/** Click bypasses, right-click removes, a drag moves the effect to another place in the chain. */
+function slotGestures(box: HTMLElement, rows: HTMLElement[], row: HTMLElement, s: Strip, i: number) {
+  row.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    void edit([cmd.fxRemove(s.name, i + 1)]);
+  });
+  row.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    row.setPointerCapture(e.pointerId);
+    busy++;
+    const y0 = e.clientY;
+    let dragging = false;
+    let gap = i;
+    const line = div("mx-gap");
+    const gapAt = (y: number) => {
+      let g = 0;
+      for (const r of rows) {
+        const b = r.getBoundingClientRect();
+        if (y > b.top + b.height / 2) g++;
+      }
+      return g;
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!dragging && Math.abs(ev.clientY - y0) < 4) return;
+      if (!dragging) {
+        dragging = true;
+        row.classList.add("lifted");
+        box.append(line);
+      }
+      gap = gapAt(ev.clientY);
+      const rect = box.getBoundingClientRect();
+      const ref = rows[Math.min(gap, rows.length - 1)].getBoundingClientRect();
+      line.style.top = `${(gap < rows.length ? ref.top : ref.bottom) - rect.top - 1}px`;
+    };
+    const onUp = () => {
+      row.removeEventListener("pointermove", onMove);
+      row.removeEventListener("pointerup", onUp);
+      row.removeEventListener("pointercancel", onUp);
+      busy--;
+      line.remove();
+      row.classList.remove("lifted");
+      if (!dragging) {
+        void edit([cmd.fxBypass(s.name, i + 1, !s.inserts[i].bypass)]);
+        return;
+      }
+      const to = moveTarget(i, gap, s.inserts.length);
+      if (to == null) {
+        if (stale && !busy) render();
+        return;
+      }
+      void edit([cmd.fxMove(s.name, i + 1, to)]);
+    };
+    row.addEventListener("pointermove", onMove);
+    row.addEventListener("pointerup", onUp);
+    row.addEventListener("pointercancel", onUp);
+  });
+}
+
+function sends(s: Strip): HTMLElement {
+  const box = div("mx-sends");
+  for (const sd of s.sends) {
+    const row = div("mx-send");
+    const name = div("mx-send-name", sd.to);
+    name.title = sd.to;
+    const rail = div("mx-send-rail");
+    const fill = div("mx-send-fill");
+    const thumb = div("mx-thumb");
+    const val = div("mx-send-val", dbText(sd.db));
+    rail.append(fill, thumb);
+    row.append(name, rail, val);
+    row.title = `Send to ${sd.to}`;
+    const show = (p: number) => {
+      fill.style.width = thumb.style.left = `${p * 100}%`;
+    };
+    show(dbToPos(sd.db));
+    drag(row, {
+      rail,
+      axis: "x",
+      start: () => dbToPos(sd.db),
+      move: (p) => {
+        show(p);
+        val.textContent = dbText(commitDb(posToDb(p)));
+      },
+      end: (p, moved) => {
+        const db = commitDb(posToDb(p));
+        void commit(moved && db !== sd.db ? [cmd.send(s.name, sd.to, db)] : []);
+        if (!moved || db === sd.db) {
+          show(dbToPos(sd.db));
+          val.textContent = dbText(sd.db);
+        }
+      },
+      reset: () => void commit([cmd.send(s.name, sd.to, NEW_SEND_DB)]),
+    });
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      void edit([cmd.send(s.name, sd.to, null)]);
+    });
+    box.append(row);
+  }
+  const free = freeReturns(list, s.name);
+  if (free.length) {
+    const add = btn("mx-add", "+", "Add a send");
+    add.addEventListener("click", (e) => pick(e, free, (to) => void edit([cmd.send(s.name, to, NEW_SEND_DB)])));
+    box.append(add);
+  }
+  return box;
+}
+
+function routing(s: Strip): HTMLElement {
+  const box = div("mx-route");
+  const to = document.createElement("select");
+  to.title = "Output";
+  to.append(new Option("Master", ""));
+  for (const g of routes(list, s.name)) to.append(new Option(g, g));
+  to.value = s.group;
+  to.addEventListener("change", () => void edit([cmd.route(s.name, to.value)]));
+  const sc = document.createElement("select");
+  sc.title = "Sidechain";
+  sc.append(new Option("No sidechain", ""));
+  for (const k of keys(list, s.name)) sc.append(new Option(`Sidechain: ${k}`, k));
+  sc.value = s.sidechain?.from ?? "";
+  sc.addEventListener("change", () => void edit([cmd.sidechain(s.name, sc.value || null, s.sidechain)]));
+  box.append(to, sc);
+  return box;
+}
+
+function panner(s: Strip): HTMLElement {
+  const box = div("mx-pan");
+  const rail = div("mx-pan-rail");
+  const mid = div("mx-pan-mid");
+  const thumb = div("mx-thumb");
+  const val = div("mx-pan-val", panText(s.pan));
+  rail.append(mid, thumb);
+  box.append(rail, val);
+  const show = (pan: number) => {
+    thumb.style.left = `${((pan + 1) / 2) * 100}%`;
+    val.textContent = panText(pan);
+  };
+  show(s.pan);
+  const panOf = (p: number, fine: boolean) => commitPan(p * 2 - 1, fine);
+  drag(box, {
+    rail,
+    axis: "x",
+    start: () => (s.pan + 1) / 2,
+    move: (p, fine) => {
+      const pan = panOf(p, fine);
+      show(pan);
+      preview(s.name, undefined, pan);
+    },
+    end: (p, moved, fine) => {
+      const pan = panOf(p, fine);
+      if (!moved || pan === s.pan) show(s.pan);
+      void commit(moved && pan !== s.pan ? [cmd.pan(s.name, pan)] : []);
+    },
+    reset: () => void commit([cmd.pan(s.name, 0)]),
+  });
+  return box;
+}
+
+const MARKS = [6, 0, -6, -12, -24, -48];
+
+function faderRow(s: Strip): HTMLElement {
+  const row = div("mx-fm");
+  const fader = div("mx-fader");
+  const rail = div("mx-rail");
+  const thumb = div("mx-thumb");
+  for (const m of MARKS) {
+    const tick = div("mx-tick", m > 0 ? `+${m}` : String(m));
+    tick.style.bottom = `${dbToPos(m) * 100}%`;
+    rail.append(tick);
+  }
+  rail.append(thumb);
+  fader.append(rail);
+  const val = div("mx-val");
+  const show = (db: number) => {
+    thumb.style.bottom = `${dbToPos(db) * 100}%`;
+    val.textContent = dbText(db);
+  };
+  show(s.volume_db);
+  drag(fader, {
+    rail,
+    axis: "y",
+    start: () => dbToPos(s.volume_db),
+    move: (p) => {
+      const db = commitDb(posToDb(p));
+      show(db);
+      preview(s.name, db);
+    },
+    end: (p, moved) => {
+      const db = commitDb(posToDb(p));
+      if (!moved || db === s.volume_db) show(s.volume_db);
+      void commit(moved && db !== s.volume_db ? [cmd.volume(s.name, db)] : []);
+    },
+    reset: () => void commit(s.volume_db === 0 ? [] : [cmd.volume(s.name, 0)]),
+  });
+  row.append(fader);
+  if (s.output) {
+    const cv = document.createElement("canvas");
+    cv.className = "mx-meter";
+    cv.title = "Peak";
+    cv.addEventListener("click", () => meters.get(s.name)?.reset());
+    canvases.set(s.name, cv);
+    row.append(cv);
+  }
+  const box = div("mx-fm-box");
+  box.append(row, val);
+  return box;
+}
+
+function buttons(s: Strip): HTMLElement {
+  const box = div("mx-btns");
+  const m = btn(`mx-m${s.mute ? " on" : ""}`, "M", "Mute");
+  m.addEventListener("click", () => void edit([cmd.mute(s.name, !s.mute)]));
+  const so = btn(`mx-s${soloed(s.name) ? " on" : ""}`, "S", s.output ? "Solo" : "Solo works on groups, returns and tracks outside a group");
+  so.disabled = !s.output;
+  so.dataset.solo = s.name;
+  so.addEventListener("click", () => toggleSolo(s.name));
+  box.append(m, so);
+  return box;
+}
+
+function masterStrip(s: Strip): HTMLElement {
+  const el = div("mx-strip master");
+  const bar = div("mx-bar");
+  bar.style.background = s.color;
+  el.append(bar, div("mx-name", s.name));
+  const row = div("mx-fm");
+  const cv = document.createElement("canvas");
+  cv.className = "mx-meter wide";
+  cv.title = "Peak";
+  cv.addEventListener("click", () => meters.get(s.name)?.reset());
+  canvases.set(s.name, cv);
+  const marks = div("mx-fader");
+  const rail = div("mx-rail");
+  for (const m of MARKS) {
+    const tick = div("mx-tick", m > 0 ? `+${m}` : String(m));
+    tick.style.bottom = `${dbToPos(m) * 100}%`;
+    rail.append(tick);
+  }
+  marks.append(rail);
+  row.append(marks, cv);
+  masterText = div("mx-loud");
+  const box = div("mx-fm-box");
+  box.append(row, masterText);
+  el.append(box);
+  paintMasterText();
+  return el;
+}
+
+function paintMasterText() {
+  if (!masterText) return;
+  const m = meters.get("Master");
+  masterText.replaceChildren();
+  masterText.append(div("mx-loud-n", lufsText(lufs)), div("mx-loud-u", "LUFS"), div("mx-loud-p", `Peak ${dbText(m?.hold ?? -Infinity)}`));
+}
+
+// ------------------------------------------------------------------ meters
+
+function paintMeters() {
+  for (const [name, cv] of canvases) {
+    const m = meters.get(name);
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) continue;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const c = cv.getContext("2d")!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = "#14161a";
+    c.fillRect(0, 0, w, h);
+    if (!m) continue;
+    const y = (db: number) => h - meterPos(db) * h;
+    const grad = c.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0, "#3fae6a");
+    grad.addColorStop(meterPos(-12), "#7cc04a");
+    grad.addColorStop(meterPos(-4), "#e0c23c");
+    grad.addColorStop(meterPos(0), "#e5745f");
+    grad.addColorStop(1, "#e5745f");
+    c.fillStyle = grad;
+    c.fillRect(0, y(m.db), w, h - y(m.db));
+    if (isFinite(m.hold)) {
+      c.fillStyle = "#e3e6ea";
+      c.fillRect(0, Math.min(h - 1, y(m.hold)), w, 1);
+    }
+    c.fillStyle = "#3a3f48";
+    c.fillRect(0, y(0), w, 1);
+    if (m.clip) {
+      c.fillStyle = "#e5392b";
+      c.fillRect(0, 0, w, 4);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ polling
+
+async function refresh() {
+  try {
+    const st = await invoke<{ song_version?: number }>("state");
+    if (st.song_version != null && st.song_version !== songVersion) {
+      const r = await invoke<{ version: number; song: SongFile | null }>("song");
+      songVersion = r.version;
+      song = r.song;
+      if (busy) stale = true;
+      else render();
+    }
+  } catch {
+    // the status line shows the problem; the strips stay as they were
+  }
+}
+
+async function tick() {
+  timer = 0;
+  try {
+    await refresh();
+    const lv = await invoke<Levels>("levels");
+    const now = performance.now();
+    const dt = last ? Math.min(0.5, (now - last) / 1000) : POLL_MS / 1000;
+    last = now;
+    for (const s of list) {
+      if (!s.output) continue;
+      let m = meters.get(s.name);
+      if (!m) meters.set(s.name, (m = new Meter()));
+      m.update(s.kind === "master" ? lv.master : lv.outputs[s.name] ?? 0, dt);
+    }
+    lufs = lv.lufs;
+    paintMeters();
+    paintMasterText();
+  } catch {
+    // no sound engine: the meters stay empty
+  }
+  if (running) timer = window.setTimeout(tick, POLL_MS);
+}
+
+let running = false;
+
+function start() {
+  if (running) return;
+  running = true;
+  last = 0;
+  tick();
+}
+
+function stop() {
+  running = false;
+  window.clearTimeout(timer);
+  timer = 0;
+  closeMenu();
+}
+
+invoke<string[]>("effect_names").then((n) => (effects = n)).catch(() => {});
+// poll only while the panel is on screen
+onPanelShown("mixer", (on) => (on ? start() : stop()));

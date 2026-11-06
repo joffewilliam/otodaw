@@ -192,6 +192,7 @@ impl Backend for Internal {
             shared: self.shared.clone(),
             sr: setup.sample_rate,
             voices: [Voice::default(); 16],
+            bend: [0.0; 16],
             line: vec![[0.0; 2]; MAX_DELAY + 1],
             pos: 0,
         }))
@@ -218,10 +219,17 @@ impl Backend for Internal {
 #[derive(Clone, Copy, Default)]
 struct Voice {
     key: i16,
+    channel: u16,
+    id: i32,
     on: bool,
     phase: f64,
     vel: f64,
+    /// Note expression tuning, semitones.
+    tuning: f64,
 }
+
+/// The test sine's pitch bend range in semitones (the usual synth default).
+const BEND_RANGE: f64 = 2.0;
 
 struct InternalProc {
     delay: bool,
@@ -229,6 +237,8 @@ struct InternalProc {
     shared: Arc<Shared>,
     sr: f64,
     voices: [Voice; 16],
+    /// Pitch bend per channel, -1..1.
+    bend: [f64; 16],
     line: Vec<[f32; 2]>,
     pos: usize,
 }
@@ -237,6 +247,7 @@ impl Processor for InternalProc {
     fn process(&mut self, shm: &Shm, frames: usize, events: &[ShmEvent], _t: &Transport) -> bool {
         if plughost::shm::has_reset(events) {
             self.voices = [Voice::default(); 16];
+            self.bend = [0.0; 16];
             for x in self.line.iter_mut() {
                 *x = [0.0; 2];
             }
@@ -266,7 +277,7 @@ impl Processor for InternalProc {
                 match e.kind {
                     ev::NOTE_ON => {
                         if let Some(v) = self.voices.iter_mut().find(|v| !v.on) {
-                            *v = Voice { key: e.key, on: true, phase: 0.0, vel: e.value };
+                            *v = Voice { key: e.key, channel: e.channel & 15, id: e.note_id, on: true, phase: 0.0, vel: e.value, tuning: 0.0 };
                         }
                     }
                     ev::NOTE_OFF => {
@@ -279,6 +290,13 @@ impl Processor for InternalProc {
                         1 => Values::set(&self.values.pitch, e.value),
                         _ => {}
                     },
+                    ev::PITCH_BEND => self.bend[e.channel as usize & 15] = e.value,
+                    ev::NOTE_EXPRESSION if e.id == plughost::shm::expr::TUNING => {
+                        let hit = |v: &Voice| v.on && if e.note_id >= 0 { v.id == e.note_id } else { v.key == e.key && v.channel == e.channel & 15 };
+                        for v in self.voices.iter_mut().filter(|v| hit(v)) {
+                            v.tuning = e.value;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -286,7 +304,8 @@ impl Processor for InternalProc {
             let shift = Values::get(&self.values.pitch) * 24.0 - 12.0;
             let mut s = 0f64;
             for v in self.voices.iter_mut().filter(|v| v.on) {
-                let f = 440.0 * 2f64.powf((v.key as f64 - 69.0 + shift) / 12.0);
+                let st = v.key as f64 - 69.0 + shift + self.bend[v.channel as usize & 15] * BEND_RANGE + v.tuning;
+                let f = 440.0 * 2f64.powf(st / 12.0);
                 s += (v.phase * std::f64::consts::TAU).sin() * v.vel * gain;
                 v.phase = (v.phase + f / self.sr).fract();
             }

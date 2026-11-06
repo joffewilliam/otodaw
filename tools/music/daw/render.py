@@ -158,7 +158,9 @@ class Renderer:
                  "kind": t.kind, "fx": t.fx,
                  "auto": [asdict(a) for a in self.song.automation_for(name) if a.fx is not None]}
         if t.kind == "track":
-            cl = [asdict(c) for _, c in self.song.clips_on(name)]
+            # muted clips don't sound, so they stay out of the key (and keys of songs without
+            # muted clips stay as they were before clips had a mute)
+            cl = [{k: v for k, v in asdict(c).items() if k != "mute"} for _, c in self.song.clips_on(name) if not c.mute]
             parts["clips"] = cl
             parts["samples"] = sorted({self._sample_key(c["sample"]) for c in cl})
         elif t.kind == "group":
@@ -182,6 +184,8 @@ class Renderer:
         y = np.zeros((2, n), np.float32)
         s, sr = self.song, self.sr
         for _, c in s.clips_on(name):
+            if c.mute:
+                continue
             cs, ce = s.clip_span(c)
             c0, c1 = int(round(cs * sr)), int(round(ce * sr))
             if c.is_note:
@@ -229,20 +233,31 @@ class Renderer:
         evs, nbars = plan.parse_note_text(c.notes)
         clip_beats = L / sr / s.beat_s
         pat = nbars * 4.0
-        events, rep = [], 0
-        while rep * pat < clip_beats - 1e-9:
-            for e in evs:
-                b0 = rep * pat + e.start
-                if b0 >= clip_beats - 1e-9:
-                    break
-                d = min(e.dur, clip_beats - b0)
-                events.append((b0 * s.beat_s, d * s.beat_s, e.pitch(scale, c.octave), c.velocity / 127.0))
-            rep += 1
         root = self.editor.root(c.sample)
         if root is None:
             raise SongError(f"note clip on {c.track}: sample '{c.sample}' has no measurable pitch")
         smp = self.editor.get(c.sample)
-        y = ed.play_notes(smp, root, events, sr, c.glide_ms, c.release_ms, length=L + int(c.release_ms / 1000 * sr))
+        n = L + int(c.release_ms / 1000 * sr)
+        y = None
+        # each voice (';' in the note text) is its own mono line; a note's gain is the clip's
+        # velocity times its own (v<1-127>, 127 without a mark); muted notes don't play
+        for v in sorted({e.voice for e in evs}):
+            events, rep = [], 0
+            line = [e for e in evs if e.voice == v]
+            while rep * pat < clip_beats - 1e-9:
+                for e in line:
+                    b0 = rep * pat + e.start
+                    if b0 >= clip_beats - 1e-9:
+                        break
+                    if e.mute:
+                        continue
+                    d = min(e.dur, clip_beats - b0)
+                    events.append((b0 * s.beat_s, d * s.beat_s, e.pitch(scale, c.octave), c.velocity / 127.0 * e.vel / 127.0, e.slide))
+                rep += 1
+            yv = ed.play_notes(smp, root, events, sr, c.glide_ms, c.release_ms, length=n)
+            y = yv if y is None else y + yv
+        if y is None:
+            y = np.zeros((2, n), np.float32)
         return y * np.float32(fxm.db2a(c.gain_db))
 
     # ------------------------------------------------ tracks

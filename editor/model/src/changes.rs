@@ -122,10 +122,12 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat",
+                "velocity", "release_ms", "bars", "beat", "mute",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
-                if va != vb {
+                if va != vb && k == "mute" {
+                    bits.push(if b.mute { "muted" } else { "unmuted" }.to_string());
+                } else if va != vb {
                     let name = match k {
                         "gain_db" => "gain",
                         "fade_in_ms" => "fade in",
@@ -279,6 +281,11 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let d = if t.mute { "muted" } else { "unmuted" };
             out.push(ch(n.clone(), d, format!("{n} {d}"), tt.clone()));
         }
+        if o.color != t.color {
+            let c = |x: &str| if x.is_empty() { "default".to_string() } else { x.to_string() };
+            let d = format!("{} -> {}", c(&o.color), c(&t.color));
+            out.push(ch(format!("{n} color"), d.clone(), format!("{n} color {d}"), tt.clone()));
+        }
         if o.group != t.group {
             let m = |g: &str| if g.is_empty() { "master".to_string() } else { g.to_string() };
             let d = format!("{} -> {}", m(&o.group), m(&t.group));
@@ -323,6 +330,14 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             out.push(ch(format!("{} {}", o.kind, o.name), "removed", format!("{} {} removed", o.kind, o.name), vec![format!("track:{}", o.name)]));
         }
     }
+    // the order of the tracks both songs have (track move)
+    let kept_old: Vec<&str> = old.tracks.iter().map(|t| t.name.as_str()).filter(|n| new.tracks.iter().any(|t| t.name == *n)).collect();
+    let kept_new: Vec<&str> = new.tracks.iter().map(|t| t.name.as_str()).filter(|n| old.tracks.iter().any(|t| t.name == *n)).collect();
+    if kept_old != kept_new {
+        let moved: Vec<String> = kept_new.iter().enumerate().filter(|(i, n)| kept_old[*i] != **n).map(|(_, n)| format!("track:{n}")).collect();
+        let d = kept_new.join(", ");
+        out.push(ch("track order", d.clone(), format!("track order now {d}"), moved));
+    }
     let mut names: Vec<&str> = vec![];
     for c in old.clips.iter().chain(new.clips.iter()) {
         if !names.contains(&c.track.as_str()) {
@@ -338,6 +353,31 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             continue;
         }
         out.extend(clip_changes(n, &a, &b));
+    }
+    for p in &new.patterns {
+        let tt: Vec<String> = std::iter::once(format!("pattern:{}", p.name)).chain(p.rows.iter().map(|r| format!("track:{}", r.track))).collect();
+        match old.patterns.iter().find(|o| o.name == p.name) {
+            None => out.push(ch(format!("pattern {}", p.name), "added", format!("pattern {} added", p.name), tt)),
+            Some(o) => {
+                if o.rows != p.rows || o.bars != p.bars || o.step != p.step {
+                    out.push(ch(format!("pattern {}", p.name), "steps changed", format!("pattern {} steps changed", p.name), tt.clone()));
+                }
+                if o.swing != p.swing {
+                    let d = format!("{} -> {}", py::g(o.swing.v), py::g(p.swing.v));
+                    out.push(ch(format!("pattern {} swing", p.name), d.clone(), format!("pattern {} swing {d}", p.name), tt.clone()));
+                }
+                if o.placed != p.placed {
+                    let at = |v: &[i64]| if v.is_empty() { "nowhere".to_string() } else { v.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ") };
+                    let d = format!("bars {} -> {}", at(&o.placed), at(&p.placed));
+                    out.push(ch(format!("pattern {} placement", p.name), d.clone(), format!("pattern {} placed {d}", p.name), tt));
+                }
+            }
+        }
+    }
+    for o in &old.patterns {
+        if !new.patterns.iter().any(|p| p.name == o.name) {
+            out.push(ch(format!("pattern {}", o.name), "removed", format!("pattern {} removed", o.name), vec![format!("pattern:{}", o.name)]));
+        }
     }
     type AKey = (String, String, String);
     let akey = |a: &crate::song::Automation| -> AKey {

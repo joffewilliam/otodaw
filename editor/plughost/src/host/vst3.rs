@@ -19,7 +19,7 @@ use vst3::{Class, ComPtr, ComWrapper, Interface};
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::*;
 
-use super::{notify, Backend, HResult, Processor, Setup, Shared};
+use super::{bend_14, notify, Backend, HResult, Processor, Setup, Shared};
 
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
@@ -1126,9 +1126,62 @@ struct Vst3Proc {
     mode: i32,
     sr: f64,
     continuous: i64,
+    /// `IMidiMapping`: the parameter each channel's controller drives (0..127 CC, 128 channel
+    /// pressure, 129 pitch bend), `NO_PARAM` for none.
+    midi_map: Box<[[u32; MIDI_CTRLS]; 16]>,
+    /// Note expression type ids (bit n = type n) the controller lists for bus 0, channel 0.
+    note_expr: u32,
 }
 
 unsafe impl Send for Vst3Proc {}
+
+const MIDI_CTRLS: usize = ControllerNumbers_::kCountCtrlNumber as usize;
+const NO_PARAM: u32 = u32::MAX;
+
+/// What the controller maps MIDI controllers to, and the note expressions it lists.
+fn midi_assignments(controller: Option<&ComPtr<IEditController>>, event_ins: i32) -> (Box<[[u32; MIDI_CTRLS]; 16]>, u32) {
+    let mut map = Box::new([[NO_PARAM; MIDI_CTRLS]; 16]);
+    let mut types = 0u32;
+    let Some(c) = controller else { return (map, types) };
+    if event_ins <= 0 {
+        return (map, types);
+    }
+    unsafe {
+        if let Some(mm) = c.cast::<IMidiMapping>() {
+            for (ch, row) in map.iter_mut().enumerate() {
+                for (n, slot) in row.iter_mut().enumerate() {
+                    let mut id: ParamID = 0;
+                    if mm.getMidiControllerAssignment(0, ch as i16, n as CtrlNumber, &mut id) == kResultOk {
+                        *slot = id;
+                    }
+                }
+            }
+        }
+        if let Some(ne) = c.cast::<INoteExpressionController>() {
+            for i in 0..ne.getNoteExpressionCount(0, 0).clamp(0, 1024) {
+                let mut info: NoteExpressionTypeInfo = std::mem::zeroed();
+                if ne.getNoteExpressionInfo(0, 0, i, &mut info) == kResultOk && info.typeId < 32 {
+                    types |= 1 << info.typeId;
+                }
+            }
+        }
+    }
+    (map, types)
+}
+
+/// A host note expression value as the VST3 normalized value of the same standard type.
+fn vst3_expression_norm(id: u32, v: f64) -> f64 {
+    use plughost::shm::expr;
+    match id {
+        // plain = 20 log10(4 norm): unity gain at 0.25
+        expr::VOLUME => v / 4.0,
+        expr::PAN => (v + 1.0) * 0.5,
+        // plain = 240 (norm - 0.5) semitones
+        expr::TUNING => 0.5 + v / 240.0,
+        _ => v,
+    }
+    .clamp(0.0, 1.0)
+}
 
 impl Vst3Proc {
     fn new(p: &Vst3Plugin, setup: &Setup, block: &Shm) -> Vst3Proc {
@@ -1191,6 +1244,7 @@ impl Vst3Proc {
         };
         let in_bufs = mk(&mut in_ptrs);
         let out_bufs = mk(&mut out_ptrs);
+        let (midi_map, note_expr) = midi_assignments(p.controller.as_ref(), p.event_ins);
         Vst3Proc {
             processor: p.processor.clone(),
             shared: p.shared.clone(),
@@ -1209,6 +1263,8 @@ impl Vst3Proc {
             mode: if setup.offline { ProcessModes_::kOffline as i32 } else { ProcessModes_::kRealtime as i32 },
             sr: setup.sample_rate,
             continuous: 0,
+            midi_map,
+            note_expr,
         }
     }
 }
@@ -1293,6 +1349,40 @@ impl Processor for Vst3Proc {
                         }
                     }
                 }
+                // VST3 has no MIDI channel messages: the controller maps them to parameters
+                // (IMidiMapping); unmapped ones are dropped
+                ev::PITCH_BEND | ev::CC | ev::CHANNEL_PRESSURE => {
+                    let (n, norm) = match e.kind {
+                        ev::PITCH_BEND => (ControllerNumbers_::kPitchBend as usize, bend_14(e.value) as f64 / 16383.0),
+                        ev::CC => (e.id as usize & 127, e.value),
+                        _ => (ControllerNumbers_::kAfterTouch as usize, e.value),
+                    };
+                    let id = self.midi_map[e.channel as usize & 15][n];
+                    if id != NO_PARAM {
+                        self.in_changes.add(id, e.offset as i32, norm.clamp(0.0, 1.0));
+                    }
+                }
+                ev::POLY_PRESSURE if list.len() < list.capacity() && e.key >= 0 => {
+                    list.push(Event {
+                        busIndex: 0,
+                        sampleOffset: e.offset as i32,
+                        ppqPosition: 0.0,
+                        flags: Event_::EventFlags_::kIsLive as u16,
+                        r#type: Event_::EventTypes_::kPolyPressureEvent as u16,
+                        __field0: Event__type0 { polyPressure: PolyPressureEvent { channel: e.channel as i16, pitch: e.key, pressure: e.value as f32, noteId: e.note_id } },
+                    });
+                }
+                // note expressions name the note by id; types the controller doesn't list are dropped
+                ev::NOTE_EXPRESSION if list.len() < list.capacity() && e.note_id >= 0 && e.id < 32 && self.note_expr & (1 << e.id) != 0 => {
+                    list.push(Event {
+                        busIndex: 0,
+                        sampleOffset: e.offset as i32,
+                        ppqPosition: 0.0,
+                        flags: Event_::EventFlags_::kIsLive as u16,
+                        r#type: Event_::EventTypes_::kNoteExpressionValueEvent as u16,
+                        __field0: Event__type0 { noteExpressionValue: NoteExpressionValueEvent { typeId: e.id, noteId: e.note_id, value: vst3_expression_norm(e.id, e.value) } },
+                    });
+                }
                 _ => {}
             }
         }
@@ -1365,5 +1455,23 @@ impl Processor for Vst3Proc {
             }
         }
         r == kResultOk
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plughost::shm::expr;
+
+    #[test]
+    fn note_expressions_use_the_standard_vst3_scales() {
+        assert_eq!(vst3_expression_norm(expr::VOLUME, 1.0), 0.25);
+        assert_eq!(vst3_expression_norm(expr::PAN, 0.0), 0.5);
+        assert_eq!(vst3_expression_norm(expr::TUNING, 12.0), 0.55);
+        assert_eq!(vst3_expression_norm(expr::TUNING, -120.0), 0.0);
+        assert_eq!(vst3_expression_norm(expr::BRIGHTNESS, 0.3), 0.3);
+        // bend as a mapped parameter: centre reads back as 8192
+        let centre = bend_14(0.0) as f64 / 16383.0;
+        assert_eq!((centre * 16383.0).round(), 8192.0);
     }
 }

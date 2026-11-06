@@ -458,17 +458,10 @@ tests.
 
 Every hand edit is a command (part 4). Some commands exist today; the editor needs a few more.
 
-- Timeline: drag clips to move them (snaps to the beat; hold Alt for no snap), drag the end to
-  resize, split at the playhead, duplicate, delete, copy and paste across tracks. Drag a box to
-  select many pattern hits.
-- Tracks: mute, solo, fader and pan per track and group. Solo is for listening only and isn't
-  saved.
-- Piano roll (double-click a clip):
-  - For a note clip, rows are the notes of the song key. Notes are scale degrees in the song
-    file (`1 . . - | 1 . 5, .`), so drawn notes snap to the scale.
-  - For pattern hits, rows are the samples and slices the track plays (`bass.0`, `bass.3`,
-    `blo.2`). Drag a hit to another row to change its slice.
-  - A velocity or gain lane runs under the rows.
+- Timeline: see [Playlist](#playlist) below.
+- Tracks: mute, solo, fader and pan per track and group, in the mixer view (below). Solo is for
+  listening only and isn't saved.
+- Piano roll: see "The piano roll" below.
 - Effects: the track's chain from `fx.py`, with each value limited to its range (`fx set`).
 - Automation: draw points on a lane over the track (`automate`).
 - Sections: rename, move or resize the section bars (`section`).
@@ -484,9 +477,275 @@ New commands:
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=]` | Changes one clip: length, gain, start in the sample, notes |
 | `clip copy <track> <bars> to <bar[:beat]> [track=]` | Copies clips |
 | `clip split <track> <bar:beat>` | Splits a clip at a point |
+| `clip move\|copy\|remove\|split ... clip=<index,...>` | Acts on exactly those clips (indexes in the song's clip list) |
+| `track move <name> before\|after <track>`, `track move <name> first\|last` | Reorders a track |
 | `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
+| `roll <track> <bar[:beat]> ...` | A note clip's notes one by one: add, remove, move, copy, set, slice, quantize, bars (`docs/daw_commands.md`, Note text) |
+
+### The piano roll
+
+The **Piano roll** panel shows one note clip: its notes on a keyboard grid, with a velocity lane
+under them. Code: `editor/src/pianoroll/` (`model.ts` the logic, `view.ts` the panel,
+`audition.ts` the keyboard sound) and `editor/src-tauri/src/audition.rs`. Tests:
+`editor/tests/pianoroll.test.ts`; the note model's are in `editor/model` (`src/roll.rs`,
+`tests/commands.rs`).
+
+**Opening a clip.** `openPianoRoll(track, clip)` (exported from `src/pianoroll/view.ts`, and
+`window.openPianoRoll`) shows a clip and opens the panel when it is closed. `clip` is the clip's
+index in the song's clips, as in `roll ... clip=`. When the piano roll doesn't have that song
+version yet (the playlist just made the clip), it opens the clip when the version arrives.
+`openPianoRoll(ref)` also works, with `ref` the clip's index or `{ track, bar, beat }` (where it
+starts; `beat` 1 by default). The playlist calls it on double-click. The clip list in the panel's
+toolbar opens any note clip too. The panel follows the clip through edits; it closes when the clip
+is gone. The panel mounts through `mountPanel("piano", ...)` and runs its loop (it reads `state`
+every frame) only while `onPanelShown` says it is on screen.
+
+**Every edit is one `roll` command.** A gesture sends one line through `edit` (the in-process song
+commands, part 8) on mouse-up, so it is one undo step (Ctrl+Z) and one `user` entry in the change
+log. While dragging, the notes on screen are a preview; they stay until the
+song shows the change, or go back with an error message if the command fails. Notes are numbered
+as `roll` lists them, so the line names notes by number.
+
+**What it shows:**
+
+- Rows: the notes C-1 to G9. Notes of the song key are lighter and the root note bluer,
+  and the keys have a blue mark. Click or drag along the keys to hear the clip's sample.
+- The ruler gives song bars. Past the clip end is dark.
+- The note text repeats over the clip when it is shorter: the repeats are dim, and a line marks
+  where the first repeat starts. Edit the first copy; **Bars** sets how long the text is.
+- Notes: brighter for a higher velocity, gray when muted, a white corner for a slide, the name
+  when there's room. Selected notes are orange.
+- **Ghosts:** outlines of the notes of other note clips that play at the same time, on any track.
+- The playhead. **Follow** scrolls to it while playing.
+
+**Tools** (letter keys while the panel has focus):
+
+| Tool | Key | Does |
+|---|---|---|
+| Draw | P | Click to add a note (or the chord in the chord list); drag right for its length. Click a note to select it and drag to move it; drag its right end to resize. |
+| Select | E | Drag a box to select. Click and drag notes the same as Draw. |
+| Delete | D | Click or drag over notes to delete them. A right-click deletes with any tool. |
+| Slice | C | Click a note, or drag up or down across notes, to cut them at that place. |
+| Mute | T | Click a note to mute or unmute it (the selected notes, when it is selected). |
+| Slide | S | Click a note to make it a slide (its pitch glides from the note before) or not; draw to add slide notes. |
+
+**Mouse and keys:**
+
+- Ctrl-click adds a note to the selection or takes it out; Ctrl-drag on the grid adds a box.
+- Alt while moving copies. Shift while dragging turns snap off.
+- A new note takes the length and velocity of the last note drawn, moved or resized.
+- Del deletes the selected notes, Ctrl+A selects all, Esc clears the selection.
+- Up and Down move the selection a semitone; Shift for an octave. With **Key** on, Up and Down
+  move each note to the next note of the scale.
+- Left and Right move it one snap step; Shift for a bar. Ctrl+B copies it after itself.
+- Q quantizes the selection, or every note when none is selected.
+- Wheel scrolls up and down; Shift+wheel scrolls in time; Ctrl+wheel zooms in time; Alt+wheel
+  zooms the rows.
+
+**Toolbar:** the clip, the tools, **Snap** (Bar, Beat, 1/2 to 1/12 beat, None; the same values as
+the playlist), **Key** (new and moved notes land on the song's scale), the chord list (Major,
+Minor, 7, Major 7, Minor 7, Sus2, Sus4, In key: stacked thirds of the scale), **Quantize** with a
+strength (100%, 75%, 50%, 25%) and **Ends** (the ends move to the grid too), **Bars**,
+**Ghosts** and **Follow**.
+
+**Velocity lane.** One bar per note. Drag across the lane to set the velocity of the notes
+under the pointer to its height (only the selected notes, when some are selected).
+
+**Keyboard sound.** `audition_sample` builds the clip's sample after its edits once, through the
+model's audition seam (the Python bridge until the Rust engine has one), and sends it with its
+root note. The page pitches it the way a note clip plays it (resampled from the root), so after
+the first build a key plays at once. The sample builds again when its definition or source file
+changes. Every sample plays with its peak at -27 dBFS at full velocity (`AUDITION_PEAK_DB`), so
+keys sound about as loud for any sample, and a key with the fade of the key before it stays under
+-20 dBFS.
+
+**Not done:** pan and fine-pitch lanes. Note text has no pan or fine-pitch marks yet; they need
+new marks in `roll.rs`, both renderers (Python `play_notes`, and the note player reading the
+engine's note expressions) and two lanes. Also not done: the scale-aware arpeggio, and pattern
+hits (the piano roll is for note clips).
+
+### Channel rack
+
+A step sequencer in the `rack` panel (`editor/src/rack/`; **View > Channel rack**, F6; hidden until
+first shown). `rack.ts` mounts itself with `mountPanel("rack", ...)`. The logic is in
+`rack_model.ts` (no DOM, tested with Node); `rack.ts` draws it and sends edits.
+
+What the rack maps to in the song file:
+
+| Rack | Song file |
+|---|---|
+| Pattern | A `[[patterns]]` entry: `name`, `bars` (1 to 64), `step` (`1/4` to `1/32`, triplets `1/8T`), `swing` (50 to 80), `placed` (bars), `rows` |
+| Row | A track plus the sample it plays, in every pattern (a pattern's row has a `steps` line). The UI adds and removes a row in all patterns together |
+| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest |
+| Hit | An audio clip, not a note clip: it plays the sample at its own pitch, so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
+| Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
+| Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
+| Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
+| Volume, pan, mute, output | The row's track (`track set`) |
+
+How it works:
+
+- Click a cell to toggle it. Drag to paint (a drag that starts on a set cell erases). Right-click
+  and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
+  it.
+- A gesture is one batch of commands sent with `edit`, on mouse-up: one undo step. The grid
+  draws the change at once and keeps it until the app has read the changed song; a second gesture
+  in between starts from what the grid shows, and batches go in the order the gestures ended. An
+  error from the model (a pattern that would run past the song, hits that miss a finer step) shows
+  in the bar and the grid goes back to the song.
+- The rack has no solo button: the mixer owns solo (listening only, not saved).
+- `addRowFromSample(payload)` takes the browser's `SamplePayload` and adds a track named after the
+  sample and a row in every pattern; the song takes the library id. The panel accepts a sample
+  from the browser's pointer drag: it calls `preventDefault()` on `browser-dragover` for a
+  `sample` payload and adds the row on `browser-drop`.
+- Rows play audio clips only. Note clips and instruments stay in the piano roll.
+
+Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
+`set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
+works.
+
+### Playlist
+
+The timeline panel edits the song by hand, the way FL Studio's playlist does. Code:
+`src/playlist/model.ts` (pure: snapping, hit-testing, command lines) and
+`src/playlist/timeline.ts` (drawing and input). `main.ts` feeds it the song and the play state.
+
+Each gesture is drawn locally while the mouse is down. On mouse-up it sends its command lines in
+one `invoke('edit', { lines })` call, so the song changes once and Undo takes the whole gesture
+back. The preview stays on screen until the changed song comes back. A failed edit shows its
+error line and the clips go back.
+
+**Tools** (the buttons above the track names; keys work after a click in the timeline):
+
+| Tool | Key | Click or drag on a clip | On an empty lane |
+|---|---|---|---|
+| Select | E | Select, move, trim, fade, gain | Drag a box to select |
+| Draw | P | Same as Select | Click places a copy of the last clicked clip; drag paints copies |
+| Slice | C | Splits the clip at the snapped point | Nothing |
+| Delete | D | Deletes what the drag crosses | Drag deletes what it crosses |
+| Mute | T | Mutes or unmutes what the drag crosses | Nothing |
+
+Esc cancels a drag, or clears the selection.
+
+**Mouse, in any tool:**
+
+- Click selects a clip, Ctrl-click adds or removes one, and a drag on an empty lane selects with
+  a box. A click on a track name selects the track's clips.
+- Drag a clip to move the selection in time and across tracks. Ctrl-drag copies it.
+- Drag either edge to trim. Growing the left edge of an audio clip that doesn't loop starts it
+  earlier in its sample. Shift-drag the body of an audio clip to slip the sample under the clip.
+- The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
+  up or down (-60 to +24 dB). The value shows while dragging.
+- Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
+- Double-click a note clip to open it in the piano roll (`openPianoRoll(track, clip)` from
+  `pianoroll/view.ts`, with the clip's index in the song's clips).
+- Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
+  or None. Note clips split on quarter beats at the finest.
+
+**View:** Ctrl+wheel zooms around the mouse, wheel scrolls tracks, Shift+wheel scrolls in time,
+Alt+wheel changes every track's height. View > Zoom to selection (Ctrl+Shift+0). While playing,
+the view follows the playhead. The bottom edge of a track name sets that track's height
+(20 to 240 px, 72 by default); waveforms and note previews grow with it. Heights are saved per
+song in the window, not in the song file.
+
+**Edit menu:** Cut, Copy, Paste (at the playhead, snapped), Duplicate (right after the
+selection), Delete, Split at playhead and Select all work on the selected clips.
+
+**Track names:** M mutes. S solos, on the rows of outputs (tracks outside a group, groups and
+returns); it is the mixer's solo, so both show the same. Double-click renames. The arrow folds a group. Drag a name up or down
+to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Default color, Move
+up, Move down and Delete track. The color is saved in the song (`track set <t> color=#rrggbb`); a
+group's tracks take its color unless they have their own.
+
+**Ruler and sections:** a click in the ruler moves the playhead, and a drag loops those bars
+(**Whole song** in the top bar plays everything again). In the section strip, drag a section to move it, drag an edge to resize it,
+double-click it to rename it and double-click an empty spot to add one. Right-click for Add
+section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`. The tempo shows
+in the top bar and the time signature (4/4) in the corner.
+
+**Drawing:** note clips show their notes; automation shows as a line over its track; fades show
+as slopes in the clip's corners; a clip with gain shows it after its name; a muted clip is grey and faded
+(`clip set ... mute`, which both renderers leave out).
+
+**For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
+`timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
+returns `false` when the point is not over a plain track or the space under the last track.
+Under the last track it adds a new track first. The clip starts at the snapped beat under the
+mouse and lasts the sample's length, rounded up to the snap step. `before` holds command lines to
+run first in the same batch (for example a `sample add`), so the drop is one Undo step.
+
+**Not done:**
+
+- Markers apart from sections: the song file has no field for them.
+
+**Tests:**
+
+| File | Run | Covers |
+|---|---|---|
+| `tests/playlist.test.ts` | `npm test` | Snapping, hit-testing, drag math, names, note previews and the command lines of each gesture |
+| `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
+| `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
+| `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
+
+### The mixer view
+
+**View > Mixer** (F9) shows a strip for each track, group and return in song order (a group's
+tracks under it), the returns after the tracks, and the master at the right. A strip has the color
+of its timeline row.
+
+A strip has, top to bottom:
+
+| Part | Does |
+|---|---|
+| Name | The track's name |
+| Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
+| Sends | One row per send: the return and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **+** adds a send to a return the track doesn't send to yet. |
+| Output | Master or a group (`track set <t> group=`). A track can't go to itself or to a group below it, and a return always feeds the master. |
+| Sidechain | The track that ducks this one, or none. Changing the key keeps the depth, attack and release the track has. |
+| Pan | Drag; double-click for center; a small hold at center. |
+| Fader | In dB, -inf at the bottom, 0 dB at three quarters of the way up, +6 dB at the top. Double-click for 0 dB. Hold Ctrl while dragging to move a tenth as far. |
+| Meter | The peak of the strip's sound, with a hold line. A red mark shows it went over 0 dB; click the meter to clear it. |
+| M, S | Mute (`track set <t> mute`) and solo. |
+
+The master strip has a peak meter and the loudness of the output (momentary LUFS, a 400 ms window,
+BS.1770 weighting). It has no fader: the song has no master volume.
+
+**What each gesture sends.** Every change is a command line sent through `edit` as one batch
+(`who` = user), so it is one undo step and shows in **Changes**:
+
+| Gesture | Command |
+|---|---|
+| Fader | `track set <t> vol=<dB>` |
+| Pan | `track set <t> pan=<-1 to 1>` |
+| Mute | `track set <t> mute` or `unmute` |
+| Output | `track set <t> group=<group>` or `group=none` |
+| Send level, new send, remove send | `send <t> <return> <dB>` or `off` |
+| Sidechain | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
+| Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
+| Bypass, enable | `fx <t> bypass <n>`, `fx <t> enable <n>` |
+| Reorder | `fx <t> move <n> to <n>` |
+
+A fader or pan drag is heard while you drag it: the page tells the player the value (`preview`),
+which applies it to the output at once without touching the song. On mouse-up the page sends the
+one command and stops the preview. A drag that ends where it started sends nothing.
+
+**Meters are real.** The player's mixer holds one atomic per output and one for the master. The
+audio thread raises it with the loudest sample of each block and the page reads and clears it
+(`levels`, about 20 times a second while the mixer shows). The master's peak is taken after the
+limiter, so it is what reaches the speakers. A strip with no output of its own has no meter.
+
+**Limits.** The player mixes the top-level outputs only: a group, a return, and a track outside a
+group (part 2). So a track inside a group has no meter and no solo; its sound is in the group's
+meter. Mute, volume and pan of such a track change the song and re-render the group. Solo is for
+listening only and isn't in the song file; it holds until you clear it or the track goes.
+
+Code: `editor/src/mixer/model.ts` (strip order, fader taper, meter behavior and the command lines;
+tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.css` (the panel),
+`editor/src-tauri/src/mixer.rs` (`levels`, `solo`, `preview`, `preview_clear`, `effect_names`),
+and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
+(solo and preview in `gains_for`).
 
 ## 12. General from the start
 

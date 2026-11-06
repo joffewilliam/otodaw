@@ -1,0 +1,545 @@
+//! The sample editor: runs a song sample's edit chain on its source and caches the result, in
+//! place of `tools/music/daw/edit.py`'s `Editor`. docs/songrender.md, "Sample edits".
+//!
+//! - `ops`: the audio of each edit (tune, pitch, stretch, trim, fade, reverse, chop, layer, drive,
+//!   normalize).
+//! - `recipe`, `surge`, `pyrandom`: `resample synth`, a Surge XT recipe of the genre drawn with
+//!   Python's random numbers and rendered through the plug-in host.
+//! - `track`: `resample track|group`, the effects output of a track or group from the engine.
+//! - `key`, `npz`, `library`: the cache keys and files Python uses, and the source lookup.
+//!
+//! The cache is the Python editor's: `<tools>/cache/daw_edits/<name>_<key>.npz`, keyed by the hash
+//! of the source file's path, size and modified time and of the edit chain (and what it depends
+//! on). A changed source file gets a new key, so it is built again; both editors read each
+//! other's files.
+
+pub mod decode;
+pub mod key;
+pub mod library;
+pub mod npz;
+pub mod ops;
+pub mod pyrandom;
+pub mod recipe;
+pub mod surge;
+pub mod track;
+
+use crate::analysis;
+use crate::samples::{load_audio, slice_of, Built, SampleSource, SR};
+use engine::clip::AudioData;
+use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
+use music_model::edit::{note_number, parse_edit, Edit, Time};
+use music_model::py::PyVal;
+use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
+use music_model::song::Song;
+use ops::Smp;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Where the editor reads and writes.
+#[derive(Clone, Debug)]
+pub struct EditConfig {
+    /// The repository (holds tools/music and docs/music_research/genres).
+    pub repo: PathBuf,
+    /// `<tools>/cache` (stems, framework_patches, library_index.json).
+    pub cache: PathBuf,
+    /// The built samples: `<cache>/daw_edits`.
+    pub edit_cache: PathBuf,
+    /// The library index: `<cache>/library_index.json`.
+    pub index_file: PathBuf,
+    /// Genre files: `<repo>/docs/music_research/genres`.
+    pub genres: PathBuf,
+    pub recipe: recipe::RecipeConfig,
+    /// Read and write `edit_cache` (off: build every sample in memory only).
+    pub disk_cache: bool,
+    /// Engine worker threads for `resample track|group`.
+    pub threads: usize,
+}
+
+impl EditConfig {
+    /// The folders Python uses: the tools folder from the settings file, the repo given.
+    pub fn new(repo: &Path) -> Result<EditConfig, String> {
+        let st = music_model::settings::load(None)?;
+        Ok(EditConfig::with_tools(repo, &st.tools, &st.plugin_folders))
+    }
+
+    /// The folders under a given tools folder (`<tools>/cache/...`).
+    pub fn with_tools(repo: &Path, tools: &Path, plugin_folders: &[PathBuf]) -> EditConfig {
+        // pathlib's spelling, so patch paths (part of the stem keys) match Python's
+        let tools = music_model::paths::pyp(&tools.to_string_lossy());
+        let cache = tools.join("cache");
+        let threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(1).min(8);
+        EditConfig {
+            repo: repo.to_path_buf(),
+            edit_cache: cache.join("daw_edits"),
+            index_file: cache.join("library_index.json"),
+            genres: repo.join("docs").join("music_research").join("genres"),
+            recipe: recipe::RecipeConfig {
+                recipes: repo.join("tools").join("music").join("framework").join("recipes"),
+                cache: cache.clone(),
+                surge: surge::SurgePaths::find(&tools, plugin_folders),
+                no_cache: std::env::var("MUSIC_NO_CACHE").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
+            },
+            cache,
+            disk_cache: true,
+            threads,
+        }
+    }
+
+    /// Every cache folder under `root` instead (`root/daw_edits`, `root/stems`,
+    /// `root/framework_patches`), for cold builds and tests.
+    pub fn cache_root(mut self, root: &Path) -> EditConfig {
+        let root = music_model::paths::pyp(&root.to_string_lossy());
+        self.edit_cache = root.join("daw_edits");
+        self.recipe.cache = root.clone();
+        self.cache = root;
+        self
+    }
+}
+
+/// What went wrong in a build: the song or the request (shown to the user), or the audio side.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuildError {
+    User(String),
+    Internal(String),
+}
+
+impl From<String> for BuildError {
+    fn from(s: String) -> BuildError {
+        BuildError::User(s)
+    }
+}
+
+impl BuildError {
+    pub fn text(&self) -> &str {
+        match self {
+            BuildError::User(s) | BuildError::Internal(s) => s,
+        }
+    }
+}
+
+type BR<T> = Result<T, BuildError>;
+
+/// Faults of the plug-in host, Surge XT or the engine (rs_bridge's "internal" errors).
+fn internal(e: String) -> BuildError {
+    BuildError::Internal(e)
+}
+
+/// The sample editor. Built samples stay in memory by chain key for its whole life.
+pub struct Editor {
+    pub cfg: EditConfig,
+    mem: HashMap<String, Arc<Built>>,
+    roots: HashMap<String, Option<f64>>,
+    /// Chain keys while one request runs (the song stays as it is).
+    keys: HashMap<String, String>,
+    keying: HashSet<String>,
+    building: HashSet<String>,
+    /// Builds that ran (not from a cache) since `take_built`.
+    built: Vec<String>,
+}
+
+fn smp_of(b: &Built) -> Smp {
+    Smp { l: b.data.left().to_vec(), r: b.data.right().to_vec(), slices: b.slices.clone() }
+}
+
+fn built_of(x: Smp, slices: Vec<(usize, usize)>) -> Built {
+    Built { data: Arc::new(AudioData::stereo(x.l, x.r)), slices }
+}
+
+fn mtime_s(m: &std::fs::Metadata) -> i64 {
+    match m.modified() {
+        Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => d.as_secs() as i64,
+            Err(e) => -(e.duration().as_secs_f64().ceil() as i64),
+        },
+        Err(_) => 0,
+    }
+}
+
+impl Editor {
+    pub fn new(cfg: EditConfig) -> Editor {
+        Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
+    }
+
+    /// Forget the chain keys (call when the song may have changed). Every public call does it.
+    pub fn new_request(&mut self) {
+        self.keys.clear();
+        self.keying.clear();
+    }
+
+    /// Names of the samples built (not read from a cache) since the last call.
+    pub fn take_built(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.built)
+    }
+
+    /// The cache file of a sample.
+    pub fn cache_file(&mut self, song: &Song, name: &str) -> BR<PathBuf> {
+        self.new_request();
+        let k = self.chain_key(song, name)?;
+        Ok(self.cfg.edit_cache.join(format!("{name}_{k}.npz")))
+    }
+
+    fn source(&self, song: &Song, from: &str) -> Result<PathBuf, String> {
+        library::resolve_source(from, song.path.as_deref(), &self.cfg.repo, &self.cfg.index_file)
+    }
+
+    /// `Editor._chain_key_of`: the sample's source identity and edit chain, hashed.
+    pub fn chain_key(&mut self, song: &Song, name: &str) -> BR<String> {
+        if let Some(k) = self.keys.get(name) {
+            return Ok(k.clone());
+        }
+        if !self.keying.insert(name.to_string()) {
+            return Err(BuildError::User(format!("sample '{name}' depends on itself (layer or resample loop)")));
+        }
+        let r = self.chain_key_of(song, name);
+        self.keying.remove(name);
+        let k = r?;
+        self.keys.insert(name.to_string(), k.clone());
+        Ok(k)
+    }
+
+    fn chain_key_of(&mut self, song: &Song, name: &str) -> BR<String> {
+        let sd = song.sample(name)?.clone();
+        let mut parts = vec![PyVal::Int(EDIT_VERSION), PyVal::Int(SR as i64), PyVal::List(sd.edits.iter().map(|e| PyVal::Str(e.clone())).collect())];
+        if sd.from != "resample" {
+            let p = self.source(song, &sd.from)?;
+            let m = std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            parts.push(PyVal::Str(music_model::paths::resolve(&p).to_string_lossy().to_lowercase()));
+            parts.push(PyVal::Int(m.len() as i64));
+            parts.push(PyVal::Int(mtime_s(&m)));
+        }
+        for t in &sd.edits {
+            let e = parse_edit(t)?;
+            let uses_bpm = match &e {
+                Edit::Stretch(_) | Edit::ChopBeats(_) | Edit::ChopOnsets(_) | Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => true,
+                Edit::Trim(a, b) => matches!(a, Time::B(_)) || matches!(b, Time::B(_)),
+                _ => false,
+            };
+            if uses_bpm {
+                parts.push(key::num(song.info.bpm));
+            }
+            match &e {
+                Edit::Layer(other, ..) => {
+                    let k = self.chain_key(song, other)?;
+                    parts.push(PyVal::Str(k));
+                }
+                Edit::ResampleSynth(..) => {
+                    parts.push(PyVal::Str(song.info.genre.clone()));
+                    parts.push(PyVal::Str(song.info.key.clone()));
+                }
+                Edit::ResampleTrack(kind, tname, first, last) => {
+                    let k = self.resample_key(song, kind, tname, *first, *last)?;
+                    parts.push(PyVal::Str(k));
+                }
+                _ => {}
+            }
+        }
+        Ok(sha24(&PyVal::List(parts).json(true)))
+    }
+
+    /// `Renderer._resample_track(kind, name, first, last, key_only=True)`.
+    fn resample_key(&mut self, song: &Song, kind: &str, name: &str, first: i64, last: i64) -> BR<String> {
+        let t = song.track(name)?;
+        if t.kind != kind {
+            return Err(BuildError::User(format!("resample {kind} {name}: '{name}' is a {} track", t.kind)));
+        }
+        let (a0, _, a1) = crate::render::window(song, first, last);
+        let mut ks = KeyCalc { ed: self, err: None };
+        let r = render_chain_key(song, &mut ks, name, (a0, a1 - a0));
+        if let Some(e) = ks.err {
+            return Err(e);
+        }
+        Ok(r?)
+    }
+
+    /// The whole sample `name`, from memory, the cache file or built.
+    pub fn whole(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        let key = self.chain_key(song, name)?;
+        if let Some(b) = self.mem.get(&key) {
+            return Ok(b.clone());
+        }
+        let f = self.cfg.edit_cache.join(format!("{name}_{key}.npz"));
+        if self.cfg.disk_cache && f.is_file() {
+            // a file that does not read (cut short, another version) is built again
+            if let Ok(c) = npz::read(&f) {
+                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                self.mem.insert(key, b.clone());
+                return Ok(b);
+            }
+        }
+        if !self.building.insert(name.to_string()) {
+            return Err(BuildError::User(format!("sample '{name}' depends on itself (layer or resample loop)")));
+        }
+        let r = self.build_chain(song, name);
+        self.building.remove(name);
+        let b = Arc::new(r?);
+        if self.cfg.disk_cache {
+            npz::write(&f, b.data.left(), b.data.right(), &b.slices).map_err(internal)?;
+        }
+        self.built.push(name.to_string());
+        self.mem.insert(key, b.clone());
+        Ok(b)
+    }
+
+    /// A sample or one slice of it (`bass.3`).
+    pub fn sample(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        match name.split_once('.') {
+            Some((base, i)) => {
+                let whole = self.whole(song, base)?;
+                Ok(Arc::new(slice_of(&whole, name, i)?))
+            }
+            None => self.whole(song, name),
+        }
+    }
+
+    /// `edit.measure_root` of a sample or slice, kept per chain key.
+    pub fn root_of(&mut self, song: &Song, name: &str) -> BR<Option<f64>> {
+        let (base, sl) = match name.split_once('.') {
+            Some((b, s)) => (b, Some(s)),
+            None => (name, None),
+        };
+        let k = format!("{}{}", self.chain_key(song, base)?, sl.map(|s| format!(".{s}")).unwrap_or_default());
+        if let Some(r) = self.roots.get(&k) {
+            return Ok(*r);
+        }
+        let b = self.sample(song, name)?;
+        let r = analysis::measure_root([b.data.left(), b.data.right()], SR as f64);
+        self.roots.insert(k, r);
+        Ok(r)
+    }
+
+    /// `Editor._build`: the source, then each edit in turn.
+    fn build_chain(&mut self, song: &Song, name: &str) -> BR<Built> {
+        let sd = song.sample(name)?.clone();
+        let bpm = song.tempo();
+        let mut edits = vec![];
+        for t in &sd.edits {
+            edits.push((parse_edit(t)?, t.clone()));
+        }
+        let mut x: Option<Smp> = if sd.from == "resample" {
+            if !matches!(edits.first(), Some((Edit::ResampleSynth(..), _)) | Some((Edit::ResampleTrack(..), _))) {
+                return Err(BuildError::User(format!("samples.{name}: from = \"resample\" needs a resample edit first")));
+            }
+            None
+        } else {
+            let p = self.source(song, &sd.from)?;
+            let a = load_audio(&p)?;
+            Some(Smp::new(a.left().to_vec(), a.right().to_vec()))
+        };
+        let mut slices: Vec<(usize, usize)> = vec![];
+        for (e, text) in &edits {
+            match e {
+                Edit::ResampleSynth(part, kw) => {
+                    x = Some(self.resample_synth(song, part, kw)?);
+                    slices.clear();
+                    continue;
+                }
+                Edit::ResampleTrack(kind, tname, first, last) => {
+                    x = Some(self.resample_track(song, kind, tname, *first, *last)?);
+                    slices.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            let Some(cur) = x.as_mut() else {
+                return Err(BuildError::User(format!("samples.{name}: no audio before '{text}'")));
+            };
+            match e {
+                Edit::Tune(note) => {
+                    let Some(r) = analysis::measure_root(cur.ch(), SR as f64) else {
+                        return Err(BuildError::User(format!("samples.{name}: tune: no clear pitch measured, so it can't be tuned")));
+                    };
+                    *cur = ops::shift(cur, *note as f64 - r, 1.0).map_err(internal)?;
+                }
+                Edit::Pitch(s) => *cur = ops::shift(cur, *s, 1.0).map_err(internal)?,
+                Edit::Stretch(v) => {
+                    let dst = v.get(1).copied().unwrap_or(bpm);
+                    *cur = ops::shift(cur, 0.0, dst / v[0]).map_err(internal)?;
+                }
+                Edit::Trim(a, b) => {
+                    let n = cur.frames();
+                    match ops::trim(cur, a, b, bpm) {
+                        Some(y) => *cur = y,
+                        None => return Err(BuildError::User(format!("samples.{name}: '{text}' leaves nothing (sample is {:.2} s)", n as f64 / SR as f64))),
+                    }
+                }
+                Edit::Fade(dir, t) => ops::fade(cur, dir == "out", t, bpm),
+                Edit::Reverse => {
+                    ops::reverse(cur);
+                    slices.clear();
+                }
+                Edit::ChopBeats(beats) => slices = ops::slices_from(&ops::beat_starts(cur.frames(), *beats, bpm), cur.frames()),
+                Edit::ChopOnsets(db) => slices = ops::slices_from(&analysis::onsets(cur.ch(), SR as f64, *db, 0.05), cur.frames()),
+                Edit::Layer(other, gain_db, own_db) => {
+                    let o = self.whole(song, other)?;
+                    *cur = ops::layer(cur, &smp_of(&o), *gain_db, *own_db);
+                }
+                Edit::Drive(d) => *cur = ops::drive(cur, *d),
+                Edit::Normalize(p) => ops::normalize(cur, *p),
+                Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => unreachable!(),
+            }
+        }
+        let x = x.ok_or_else(|| BuildError::User(format!("samples.{name}: no audio")))?;
+        Ok(built_of(x, slices))
+    }
+
+    /// `edit.render_synth`: one held note of a Surge XT recipe of the song's genre.
+    fn resample_synth(&mut self, song: &Song, part: &str, kw: &indexmap::IndexMap<String, String>) -> BR<Smp> {
+        if song.info.genre.is_empty() {
+            return Err(BuildError::User("synth sounds come from the genre's recipes; set the genre first: song genre=riddim".into()));
+        }
+        let bpm = match song.info.bpm {
+            Some(b) if b.v != 0.0 => b.v,
+            _ => return Err(BuildError::User("the song has no BPM yet; set it first: song bpm=140".into())),
+        };
+        if song.info.key.is_empty() && !kw.contains_key("note") {
+            return Err(BuildError::User("the song has no key yet; set it (song key=\"F minor\") or give note=".into()));
+        }
+        let gpath = self.cfg.genres.join(format!("{}.toml", song.info.genre));
+        let gtext = std::fs::read_to_string(&gpath).map_err(|e| format!("{}: {e}", gpath.display()))?;
+        let genre: toml::Value = toml::from_str(&gtext).map_err(|e| format!("{}: {e}", gpath.display()))?;
+        let gid = genre.get("meta").and_then(|m| m.get("id")).and_then(|i| i.as_str()).ok_or_else(|| format!("{}: no [meta] id", gpath.display()))?;
+        let seed_text = kw.get("seed").map(|s| s.as_str()).unwrap_or("1");
+        let seed: i64 = seed_text.trim().parse().map_err(|_| format!("invalid literal for int() with base 10: '{seed_text}'"))?;
+        let mut rng = pyrandom::PyRandom::new(seed);
+        let words = kw.get("words").map(|w| w.replace(',', " ")).unwrap_or_default();
+        let spec = recipe::build(&self.cfg.recipe, gid, part, &words, &mut rng, bpm, kw.get("recipe").map(|s| s.as_str())).map_err(|e| {
+            // Surge XT, the host or the patch files failing is the audio side's fault
+            if e.starts_with("Surge XT") || e.starts_with("the plug-in host") || e.contains("are silent") || e.contains("no pitch found") {
+                BuildError::Internal(e)
+            } else {
+                BuildError::User(e)
+            }
+        })?;
+        let note = match kw.get("note") {
+            Some(n) => note_number(n)?,
+            None => {
+                let (root, _) = music_model::song::key_root_mode(&song.info.key)?;
+                note_number(&format!("{root}2"))?
+            }
+        };
+        let beats_text = kw.get("beats").map(|s| s.as_str()).unwrap_or("4");
+        let beats = music_model::py::parse_float(beats_text).ok_or_else(|| format!("could not convert string to float: '{beats_text}'"))?;
+        let hold = beats * 60.0 / bpm;
+        let y = recipe::render_note(&self.cfg.recipe, &spec, note, hold).map_err(internal)?;
+        let [l, r] = y;
+        Ok(Smp::new(l, r))
+    }
+
+    /// `Renderer._resample_track`: the effects output of a track or group, bars first..last.
+    fn resample_track(&mut self, song: &Song, kind: &str, name: &str, first: i64, last: i64) -> BR<Smp> {
+        let t = song.track(name)?;
+        if t.kind != kind {
+            return Err(BuildError::User(format!("resample {kind} {name}: '{name}' is a {} track", t.kind)));
+        }
+        let threads = self.cfg.threads;
+        let mut src = WithSong { ed: self, song, err: None };
+        let r = track::render_chain_out(song, &mut src, name, first, last, threads);
+        if let Some(e) = src.err {
+            return Err(e);
+        }
+        let [l, r] = r.map_err(|e| if e.starts_with("render:") { BuildError::Internal(e) } else { BuildError::User(e) })?;
+        Ok(Smp::new(l, r))
+    }
+}
+
+/// The render keys' view of the editor (errors kept with their kind).
+struct KeyCalc<'a> {
+    ed: &'a mut Editor,
+    err: Option<BuildError>,
+}
+
+impl SampleKeys for KeyCalc<'_> {
+    fn sample_chain_key(&mut self, song: &Song, base: &str) -> Result<String, String> {
+        self.ed.chain_key(song, base).map_err(|e| {
+            let t = e.text().to_string();
+            self.err = Some(e);
+            t
+        })
+    }
+}
+
+/// Samples for the engine while a track renders for `resample`: always looked up in the whole
+/// song (the render maps only the part of it that feeds the track).
+struct WithSong<'a> {
+    ed: &'a mut Editor,
+    song: &'a Song,
+    err: Option<BuildError>,
+}
+
+impl WithSong<'_> {
+    fn keep<T>(&mut self, r: BR<T>) -> Result<T, String> {
+        r.map_err(|e| {
+            let t = e.text().to_string();
+            if self.err.is_none() {
+                self.err = Some(e);
+            }
+            t
+        })
+    }
+}
+
+impl SampleSource for WithSong<'_> {
+    fn get(&mut self, _: &Song, name: &str) -> Result<Arc<Built>, String> {
+        let r = self.ed.sample(self.song, name);
+        self.keep(r)
+    }
+    fn root(&mut self, _: &Song, name: &str) -> Result<Option<f64>, String> {
+        let r = self.ed.root_of(self.song, name);
+        self.keep(r)
+    }
+}
+
+impl SampleKeys for Editor {
+    fn sample_chain_key(&mut self, song: &Song, base: &str) -> Result<String, String> {
+        self.chain_key(song, base).map_err(|e| e.text().to_string())
+    }
+}
+
+/// The editor as the renderer's sample source.
+impl SampleSource for Editor {
+    fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String> {
+        self.new_request();
+        self.sample(song, name).map_err(|e| e.text().to_string())
+    }
+    fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String> {
+        self.new_request();
+        self.root_of(song, name).map_err(|e| e.text().to_string())
+    }
+}
+
+fn seam(e: BuildError) -> SeamError {
+    match e {
+        BuildError::User(s) => SeamError::User(s),
+        BuildError::Internal(s) => SeamError::Internal(s),
+    }
+}
+
+/// The model's `SampleBuilder` seam (rs_bridge.py's build, root_midi, chroma_key, write_wav).
+impl SampleBuilder for Editor {
+    fn build(&mut self, song: &Song, name: &str) -> SeamResult<BuiltSample> {
+        self.new_request();
+        let t0 = Instant::now();
+        let b = self.sample(song, name).map_err(seam)?;
+        let took = t0.elapsed().as_secs_f64();
+        let slices = if name.contains('.') { vec![] } else { b.slices.clone() };
+        Ok(BuiltSample { sr: SR, frames: b.data.frames(), peak_db: b.peak_db(), slices, build_s: took })
+    }
+    fn root_midi(&mut self, song: &Song, name: &str) -> SeamResult<Option<f64>> {
+        self.new_request();
+        self.root_of(song, name).map_err(seam)
+    }
+    fn chroma_key(&mut self, song: &Song, name: &str) -> SeamResult<KeyRead> {
+        self.new_request();
+        let b = self.sample(song, name).map_err(seam)?;
+        let m: Vec<f32> = b.data.left().iter().zip(b.data.right()).map(|(l, r)| (l + r) / 2.0).collect();
+        let k = analysis::chroma_key(&m, SR as f64);
+        Ok(KeyRead { pc: k.pc, mode: k.mode, corr: k.corr })
+    }
+    fn write_wav(&mut self, song: &Song, name: &str, path: &Path) -> SeamResult<()> {
+        self.new_request();
+        let b = self.sample(song, name).map_err(seam)?;
+        crate::samples::write_wav(path, [b.data.left(), b.data.right()], 24).map_err(|e| SeamError::Internal(e))
+    }
+}

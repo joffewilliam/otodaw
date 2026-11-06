@@ -6,8 +6,7 @@
 //! counts the frames it produces (`received`), which `clock` uses to tie the input to the
 //! timeline. It never allocates, locks or does I/O.
 //!
-//! Rate conversion uses the player's resampler (`editor/core/src/resample.rs`, included by
-//! path as the engine does with the limiter). That resampler pulls its input in blocks of 256
+//! Rate conversion uses the player's resampler (`editor/engine/src/resample.rs`). That resampler pulls its input in blocks of 256
 //! frames, so when the rates differ the processor holds back up to `resampler_latency()` device
 //! frames; the monitor path hears them as extra delay. Recorded takes are indexed by frame, so
 //! they are not shifted.

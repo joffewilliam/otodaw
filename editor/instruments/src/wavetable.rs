@@ -108,6 +108,20 @@ impl Wavetable {
         l
     }
 
+    /// The two frames around table position `pos` (0..1) in copy `level`, for reading many
+    /// phases at one position (unison voices). `FramePair::read` gives the same values as
+    /// `read`.
+    #[inline]
+    pub fn frames_at(&self, level: usize, pos: f32) -> FramePair<'_> {
+        let lv = &self.levels[level];
+        let fp = pos.clamp(0.0, 1.0) * (self.frames - 1) as f32;
+        let f0 = (fp as usize).min(self.frames - 1);
+        let f1 = (f0 + 1).min(self.frames - 1);
+        let ff = fp - f0 as f32;
+        let stride = lv.len + 1;
+        FramePair { a: &lv.data[f0 * stride..(f0 + 1) * stride], b: &lv.data[f1 * stride..(f1 + 1) * stride], ff, len: lv.len, one: ff <= 0.0 || f0 == f1 }
+    }
+
     /// Value at `phase` (0..1) and table position `pos` (0..1) in copy `level`.
     #[inline]
     pub fn read(&self, level: usize, pos: f32, phase: f64) -> f32 {
@@ -128,6 +142,34 @@ impl Wavetable {
         let b = &lv.data[f1 * stride + i..f1 * stride + i + 2];
         let vb = b[0] + (b[1] - b[0]) * t;
         va + (vb - va) * ff
+    }
+}
+
+/// Two neighbouring frames of one copy (from `Wavetable::frames_at`).
+pub struct FramePair<'a> {
+    a: &'a [f32],
+    b: &'a [f32],
+    ff: f32,
+    len: usize,
+    /// Only frame `a` counts.
+    one: bool,
+}
+
+impl FramePair<'_> {
+    /// Value at `phase` (0..1).
+    #[inline]
+    pub fn read(&self, phase: f64) -> f32 {
+        let x = phase * self.len as f64;
+        let i = (x as usize).min(self.len - 1);
+        let t = (x - i as f64) as f32;
+        let a = &self.a[i..i + 2];
+        let va = a[0] + (a[1] - a[0]) * t;
+        if self.one {
+            return va;
+        }
+        let b = &self.b[i..i + 2];
+        let vb = b[0] + (b[1] - b[0]) * t;
+        va + (vb - va) * self.ff
     }
 }
 

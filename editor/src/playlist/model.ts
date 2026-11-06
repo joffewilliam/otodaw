@@ -1,0 +1,439 @@
+// The playlist's edit logic (docs/editor.md part 11): clip places in beats, snapping, hit-testing
+// and the command lines each gesture sends. No drawing, no DOM and no Tauri here, so the tests run
+// in node (tests/playlist.test.ts). Every edit is a list of command lines from docs/daw_commands.md;
+// the timeline sends them as one batch (`edit`), so one gesture is one undo step.
+
+export type Section = { name: string; bars: [number, number] };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string };
+export type Clip = {
+  track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
+  start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
+  octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
+};
+export type Automation = { track: string; param: string; fx?: unknown; points: [number, number][] };
+export type Song = {
+  song: { name: string; bpm: number; key: string; bars: number; sections: Section[] };
+  tracks: Track[]; clips: Clip[]; automation?: Automation[];
+};
+
+/// A song with no BPM yet plays and draws at this tempo (song.rs DEFAULT_BPM).
+export const DEFAULT_BPM = 120;
+export const tempo = (s: Song) => s.song.bpm || DEFAULT_BPM;
+/// Seconds a beat.
+export const beatSec = (s: Song) => 60 / tempo(s);
+
+// ------------------------------------------------------------------ places in beats
+// A place is beats from the song start: bar 1 beat 1 is 0, bar 2 is 4. The song file says
+// `bars = [first, last]`, `beat` (1 to 4.99) and `beats` (the length; none = to the end of `last`).
+
+export const clipStart = (c: Clip) => (c.bars[0] - 1) * 4 + (c.beat - 1);
+export const clipLen = (c: Clip) => (c.beats != null ? c.beats : (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1));
+export const clipEnd = (c: Clip) => clipStart(c) + clipLen(c);
+export const isNote = (c: Clip) => c.notes != null;
+
+const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
+/// Numbers as the commands take them: up to 6 decimals, no trailing zeros.
+export const num = (x: number) => String(round6(x) === 0 ? 0 : round6(x));
+
+/// Beats from the start -> `bar` or `bar:beat` (the model's `at`: rounded to a millionth).
+export function pointText(p: number): string {
+  p = Math.max(0, round6(p));
+  let bar = Math.floor(p / 4 + 1e-9) + 1;
+  let beat = round6(p - (bar - 1) * 4 + 1);
+  if (beat >= 5 - 1e-9) {
+    bar += 1;
+    beat = 1;
+  }
+  return beat === 1 ? String(bar) : `${bar}:${num(beat)}`;
+}
+/// The bar a place is in (1-based).
+export const barOf = (p: number) => Math.floor(round6(p) / 4 + 1e-9) + 1;
+
+// ------------------------------------------------------------------ snap
+export type Snap = "bar" | "beat" | "1/2" | "1/4" | "1/8" | "1/16" | "none";
+export const SNAPS: { id: Snap; label: string }[] = [
+  { id: "bar", label: "Bar" },
+  { id: "beat", label: "Beat" },
+  { id: "1/2", label: "1/2 beat" },
+  { id: "1/4", label: "1/4 beat" },
+  { id: "1/8", label: "1/8 beat" },
+  { id: "1/16", label: "1/16 beat" },
+  { id: "none", label: "None" },
+];
+/// The grid step in beats (0 for none).
+export function snapStep(s: Snap): number {
+  switch (s) {
+    case "bar": return 4;
+    case "beat": return 1;
+    case "1/2": return 0.5;
+    case "1/4": return 0.25;
+    case "1/8": return 0.125;
+    case "1/16": return 0.0625;
+    default: return 0;
+  }
+}
+/// The place on the grid nearest to p (p itself with no snap, or with Alt held: `off`).
+export function snapTo(p: number, s: Snap, off = false): number {
+  const g = snapStep(s);
+  if (off || !g) return p;
+  return Math.round(p / g) * g;
+}
+/// The grid line at or before p (where a click on the grid places a clip).
+export function snapDown(p: number, s: Snap, off = false): number {
+  const g = snapStep(s);
+  if (off || !g) return p;
+  return Math.floor(p / g + 1e-9) * g;
+}
+/// The shortest clip a trim leaves: one grid step, or 1/16 beat with no snap.
+export const minLen = (s: Snap, off = false) => (off ? 0 : snapStep(s)) || 0.0625;
+
+/// A drag of `raw` beats that keeps the grabbed place `anchor` on the grid.
+export function snapDelta(anchor: number, raw: number, s: Snap, off = false): number {
+  return snapTo(anchor + raw, s, off) - anchor;
+}
+
+// ------------------------------------------------------------------ rows
+/// One row of the timeline: a track, or a group (closed: it stands for every track under it).
+export type Row = { name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[] };
+export type RowBox = { top: number; h: number };
+
+/// The rows' tops and heights (px from the first row's top) from each row's height.
+export function rowBoxes(rows: Row[], heightOf: (r: Row) => number): RowBox[] {
+  const out: RowBox[] = [];
+  let y = 0;
+  for (const r of rows) {
+    const h = heightOf(r);
+    out.push({ top: y, h });
+    y += h;
+  }
+  return out;
+}
+/// The row at y (px from the first row's top), or -1 past the last one.
+export function rowAt(boxes: RowBox[], y: number): number {
+  if (y < 0) return -1;
+  let lo = 0, hi = boxes.length - 1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    const b = boxes[m];
+    if (y < b.top) hi = m - 1;
+    else if (y >= b.top + b.h) lo = m + 1;
+    else return m;
+  }
+  return -1;
+}
+
+// ------------------------------------------------------------------ hit-testing
+export type View = {
+  /// first visible bar (1 = the song start), pixels a bar, the lanes' left edge in px
+  x0: number; ppb: number; left: number;
+};
+export const xOfBeat = (v: View, p: number) => v.left + (1 + p / 4 - v.x0) * v.ppb;
+export const beatAtX = (v: View, x: number) => ((x - v.left) / v.ppb + v.x0 - 1) * 4;
+
+/// What the mouse is on in a clip.
+export type Part = "body" | "left" | "right" | "fadein" | "fadeout" | "gain";
+/// The edges take this many px (less on a narrow clip), the fade handles a square this size.
+export const EDGE = 6, HANDLE = 8;
+
+/// Which part of a clip drawn at [x, x + w] x [y, y + h] the point (px, py) is on. `audio`: the
+/// clip has fade and gain handles (they show when the clip is tall and wide enough).
+export function clipPart(x: number, w: number, y: number, h: number, px: number, py: number, audio: boolean): Part | null {
+  if (px < x || px > x + w || py < y || py > y + h) return null;
+  const handles = audio && h >= 24 && w >= 4 * HANDLE;
+  if (handles && py <= y + HANDLE) {
+    if (px <= x + HANDLE) return "fadein";
+    if (px >= x + w - HANDLE) return "fadeout";
+    if (Math.abs(px - (x + w / 2)) <= HANDLE / 2 + 1) return "gain";
+  }
+  const e = Math.min(EDGE, w / 4);
+  if (px <= x + e) return "left";
+  if (px >= x + w - e) return "right";
+  return "body";
+}
+
+/// Clips whose drawn box meets the rectangle (rubber band), from their boxes.
+export function inBand(boxes: { i: number; x: number; w: number; y: number; h: number }[], x0: number, y0: number, x1: number, y1: number): number[] {
+  const [ax, bx] = x0 < x1 ? [x0, x1] : [x1, x0];
+  const [ay, by] = y0 < y1 ? [y0, y1] : [y1, y0];
+  return boxes.filter((b) => b.x <= bx && b.x + b.w >= ax && b.y <= by && b.y + b.h >= ay).map((b) => b.i);
+}
+
+// ------------------------------------------------------------------ command lines
+/// A value in a command line: quoted when it has a space, a quote or a #.
+export function quote(s: string): string {
+  if (s !== "" && !/[\s"'#]/.test(s)) return s;
+  return `"${s.replace(/"/g, "'")}"`;
+}
+
+/// Group clip indexes by track (in index order inside each group), tracks in first-index order.
+function byTrack(song: Song, ids: number[]): Map<string, number[]> {
+  const m = new Map<string, number[]>();
+  for (const i of [...new Set(ids)].sort((a, b) => a - b)) {
+    const c = song.clips[i];
+    if (!c) continue;
+    m.set(c.track, [...(m.get(c.track) || []), i]);
+  }
+  return m;
+}
+
+/// `<first place>-<last start bar>`: the place every clip in `ids` starts at or after, through the
+/// bar the last one starts in. With clip= the command takes exactly those clips.
+function span(song: Song, ids: number[]): { where: string; origin: number } {
+  const starts = ids.map((i) => clipStart(song.clips[i]));
+  const origin = Math.min(...starts);
+  const last = Math.max(...ids.map((i) => song.clips[i].bars[0]));
+  const head = pointText(origin);
+  return { where: barOf(origin) === last ? head : `${head}-${last}`, origin };
+}
+
+/// Move (or copy) clips `ids` by `delta` beats, each to `dest(track)` (the same track, or the one
+/// the drag moved it to). One line per source and destination track.
+export function moveLines(song: Song, ids: number[], delta: number, dest: (track: string) => string, copy = false): string[] {
+  const out: string[] = [];
+  const groups = new Map<string, number[]>();
+  for (const [t, list] of byTrack(song, ids)) {
+    for (const i of list) {
+      const key = `${t}\u0000${dest(t)}`;
+      groups.set(key, [...(groups.get(key) || []), i]);
+    }
+  }
+  for (const [key, list] of groups) {
+    const [from, to] = key.split("\u0000");
+    if (Math.abs(delta) < 1e-9 && from === to) continue;
+    const { where, origin } = span(song, list);
+    const target = origin + delta;
+    if (target < -1e-9) continue;
+    out.push(`clip ${copy ? "copy" : "move"} ${quote(from)} ${where} to ${pointText(target)} clip=${list.join(",")}${to !== from ? ` track=${quote(to)}` : ""}`);
+  }
+  return out;
+}
+
+/// Remove clips `ids`: one line per track. A line drops clips from the list, so the indexes in the
+/// lines after it are the ones after that line ran.
+export function removeLines(song: Song, ids: number[]): string[] {
+  const out: string[] = [];
+  const gone: number[] = [];
+  for (const [t, list] of byTrack(song, ids)) {
+    const shifted = list.map((i) => i - gone.filter((g) => g < i).length);
+    const a = Math.min(...list.map((i) => song.clips[i].bars[0]));
+    const b = Math.max(...list.map((i) => song.clips[i].bars[0]));
+    out.push(`clip remove ${quote(t)} ${a === b ? a : `${a}-${b}`} clip=${shifted.join(",")}`);
+    gone.push(...list);
+  }
+  return out;
+}
+
+/// `clip set` for one clip, named by its place and index.
+export function setLine(song: Song, i: number, opts: string): string {
+  const c = song.clips[i];
+  return `clip set ${quote(c.track)} ${pointText(clipStart(c))} ${opts} clip=${i}`;
+}
+
+/// Split clip i at place p. A split replaces the clip with its parts at the same index, so lines for
+/// several clips go from the highest index down.
+export function splitLine(song: Song, i: number, p: number): string {
+  const c = song.clips[i];
+  // a note clip splits on its own quarter-beat grid (the model's 1/12-beat grid, in places a
+  // command can write exactly)
+  if (isNote(c)) p = clipStart(c) + Math.round((p - clipStart(c)) * 4) / 4;
+  return `clip split ${quote(c.track)} ${pointText(p)} clip=${i}`;
+}
+
+/// Split every clip in `ids` that plays across p, highest index first.
+export function splitLines(song: Song, ids: number[], p: number): string[] {
+  return [...new Set(ids)]
+    .filter((i) => song.clips[i] && clipStart(song.clips[i]) < p - 1e-6 && clipEnd(song.clips[i]) > p + 1e-6)
+    .sort((a, b) => b - a)
+    .map((i) => splitLine(song, i, p));
+}
+
+/// Move the right edge of clip i to `end` (beats from the start).
+export function trimRightLine(song: Song, i: number, end: number): string | null {
+  const c = song.clips[i];
+  const len = round6(end - clipStart(c));
+  if (len <= 0 || Math.abs(len - clipLen(c)) < 1e-6) return null;
+  return setLine(song, i, `beats=${num(len)}`);
+}
+
+/// How far left the left edge of clip i can go (beats, <= 0): an audio clip that does not loop can
+/// show the part of its sample before `start`; others only shrink.
+export function leftRoom(song: Song, i: number): number {
+  const c = song.clips[i];
+  if (isNote(c) || c.loop) return 0;
+  return 0 - Math.min(clipStart(c), c.start / beatSec(song));
+}
+
+/// Move the left edge of clip i by d beats (positive: shorter), keeping what plays where it plays.
+/// Shorter: split at the new edge and remove the part before it. Longer (audio that doesn't loop):
+/// move the clip and start that much earlier in the sample.
+export function trimLeftLines(song: Song, i: number, d: number): string[] {
+  const c = song.clips[i];
+  const p0 = clipStart(c);
+  if (Math.abs(d) < 1e-6) return [];
+  if (d > 0) {
+    if (d >= clipLen(c) - 1e-6) return [];
+    return [splitLine(song, i, p0 + d), `clip remove ${quote(c.track)} ${c.bars[0]} clip=${i}`];
+  }
+  d = Math.max(d, leftRoom(song, i));
+  if (Math.abs(d) < 1e-6) return [];
+  const p1 = p0 + d;
+  const start = Math.max(0, c.start + d * beatSec(song));
+  return [
+    `clip move ${quote(c.track)} ${pointText(p0)} to ${pointText(p1)} clip=${i}`,
+    `clip set ${quote(c.track)} ${pointText(p1)} beats=${num(clipLen(c) - d)} start=${num(start)} clip=${i}`,
+  ];
+}
+
+/// Slide what an audio clip plays inside it by d beats (positive: later), the clip stays put.
+export function slipLine(song: Song, i: number, d: number): string | null {
+  const c = song.clips[i];
+  if (isNote(c)) return null;
+  const start = Math.max(0, round6(c.start - d * beatSec(song)));
+  if (Math.abs(start - c.start) < 1e-6) return null;
+  return setLine(song, i, `start=${num(start)}`);
+}
+
+/// The longest fade a clip takes, in ms (its whole length).
+export const maxFadeMs = (song: Song, i: number) => clipLen(song.clips[i]) * beatSec(song) * 1000;
+
+export function fadeLine(song: Song, i: number, which: "in" | "out", ms: number): string | null {
+  const c = song.clips[i];
+  if (isNote(c)) return null;
+  const v = Math.round(Math.max(0, Math.min(ms, maxFadeMs(song, i))) * 10) / 10;
+  const old = which === "in" ? c.fade_in_ms : c.fade_out_ms;
+  if (Math.abs(v - old) < 0.05) return null;
+  return setLine(song, i, `fade_${which}=${num(v)}ms`);
+}
+
+/// Clip gain is kept in -60 .. +24 dB, in tenths.
+export const clampGain = (db: number) => Math.round(Math.max(-60, Math.min(24, db)) * 10) / 10;
+/// Mute or unmute clips: one line per clip whose mute changes.
+export function muteLines(song: Song, ids: number[], on: boolean): string[] {
+  return ids.filter((i) => song.clips[i] && !!song.clips[i].mute !== on).map((i) => setLine(song, i, on ? "mute" : "unmute"));
+}
+
+/// A track color line: `#rrggbb`, or "" for the default color.
+export function colorLine(track: string, color: string): string {
+  return `track set ${quote(track)} color=${color || "none"}`;
+}
+
+export function gainLine(song: Song, i: number, db: number): string | null {
+  const v = clampGain(db);
+  if (Math.abs(v - song.clips[i].gain_db) < 0.05) return null;
+  return setLine(song, i, `gain=${num(v)}`);
+}
+
+/// A new clip like `c` (all it plays, its length) at place p on `track`: the `clip` line that adds
+/// it. Draw and paste use it.
+export function addLine(c: Clip, track: string, p: number): string {
+  const parts = ["clip", quote(track), pointText(p), quote(c.sample)];
+  if (c.notes != null) {
+    parts.push("notes", quote(c.notes));
+    if (c.octave != null && c.octave !== 1) parts.push(`octave=${c.octave}`);
+    if (c.glide_ms) parts.push(`glide=${num(c.glide_ms)}ms`);
+    if (c.velocity != null && c.velocity !== 127) parts.push(`vel=${c.velocity}`);
+    if (c.release_ms != null && c.release_ms !== 30) parts.push(`release=${num(c.release_ms)}ms`);
+  } else {
+    if (c.loop) parts.push("loop");
+    if (c.reverse) parts.push("reverse");
+    if (c.start) parts.push(`start=${num(c.start)}`);
+    if (c.fade_in_ms !== 2) parts.push(`fade_in=${num(c.fade_in_ms)}ms`);
+    if (c.fade_out_ms !== 2) parts.push(`fade_out=${num(c.fade_out_ms)}ms`);
+  }
+  parts.push(`beats=${num(clipLen(c))}`);
+  if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);
+  if (c.mute) parts.push("mute");
+  return parts.join(" ");
+}
+
+/// Copied clips: each clip's data, its track and its place from the first one's start.
+export type Copied = { clips: { clip: Clip; track: string; at: number }[]; len: number };
+export function copyOf(song: Song, ids: number[]): Copied | null {
+  const list = [...new Set(ids)].filter((i) => song.clips[i]).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const origin = Math.min(...list.map((i) => clipStart(song.clips[i])));
+  const end = Math.max(...list.map((i) => clipEnd(song.clips[i])));
+  return { clips: list.map((i) => ({ clip: { ...song.clips[i] }, track: song.clips[i].track, at: clipStart(song.clips[i]) - origin })), len: end - origin };
+}
+/// Paste at place p, each clip on its own track (tracks that are gone or no longer plain are left out).
+export function pasteLines(song: Song, cp: Copied, p: number): string[] {
+  const plain = new Set(song.tracks.filter((t) => t.kind === "track").map((t) => t.name));
+  return cp.clips.filter((x) => plain.has(x.track)).map((x) => addLine(x.clip, x.track, p + x.at));
+}
+/// Duplicate: copies of the clips right after them, on the grid (whole bars when the clips span bars).
+export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
+  const cp = copyOf(song, ids);
+  if (!cp) return [];
+  const g = snapStep(s) || 0;
+  const step = g ? Math.max(g, Math.ceil(cp.len / g - 1e-9) * g) : cp.len;
+  return moveLines(song, ids, step, (t) => t, true);
+}
+
+// ------------------------------------------------------------------ tracks and sections
+/// A typed name as the song takes names (letters, digits, `_` and `-`): spaces become `_`. Null
+/// when something else is left.
+export function cleanName(typed: string): string | null {
+  const n = typed.trim().replace(/\s+/g, "_");
+  return /^[A-Za-z0-9_-]+$/.test(n) ? n : null;
+}
+
+/// A track name not taken yet: `track_2`, `track_3` ...
+export function freeName(song: Song, base = "track"): string {
+  const taken = new Set(song.tracks.map((t) => t.name));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}_${n}`)) return `${base}_${n}`;
+}
+
+/// Move a section to start at bar `a`, keeping its length; or set its bars.
+export const sectionLine = (name: string, a: number, b: number) => `section ${quote(name)} ${a}-${b}`;
+export function renameSectionLines(s: Section, to: string): string[] {
+  return [`section remove ${quote(s.name)}`, sectionLine(to, s.bars[0], s.bars[1])];
+}
+
+/// Where a new section goes when you add one at bar `at`: up to 8 bars, not into the next section.
+export function newSectionBars(song: Song, at: number): [number, number] | null {
+  const secs = song.song.sections;
+  if (secs.some((s) => at >= s.bars[0] && at <= s.bars[1])) return null;
+  const next = Math.min(song.song.bars + 1, ...secs.filter((s) => s.bars[0] > at).map((s) => s.bars[0]));
+  return [at, Math.min(at + 7, next - 1)];
+}
+/// A section name not taken yet.
+export function freeSection(song: Song): string {
+  const taken = new Set(song.song.sections.map((s) => s.name));
+  for (let n = 1; ; n++) if (!taken.has(`part${n}`)) return `part${n}`;
+}
+
+// ------------------------------------------------------------------ note previews
+/// Note text -> notes as (step from the clip start, steps it lasts, pitch), 48 steps a bar,
+/// pitch in scale steps (7 an octave). Text that does not read gives none.
+export function noteShapes(text: string): { at: number; len: number; pitch: number }[] {
+  const bars = text.split("|");
+  if (bars.length && !bars[bars.length - 1].trim()) bars.pop();
+  const steps: string[] = [];
+  for (const b of bars) {
+    const tk = b.trim().split(/\s+/).filter(Boolean);
+    if (!tk.length || 48 % tk.length) return [];
+    const k = 48 / tk.length;
+    for (const t of tk) {
+      steps.push(t);
+      for (let j = 1; j < k; j++) steps.push(".");
+    }
+  }
+  const out: { at: number; len: number; pitch: number }[] = [];
+  for (let j = 0; j < steps.length; j++) {
+    const t = steps[j];
+    if (t === "." || t === "-") continue;
+    const m = t.match(/^([#b]?)(\d+)([,']*)$/);
+    if (!m) continue;
+    const oct = [...m[3]].reduce((a, ch) => a + (ch === "'" ? 1 : -1), 0);
+    let k = j + 1;
+    while (k < steps.length && steps[k] === ".") k++;
+    out.push({ at: j, len: k - j, pitch: Number(m[2]) - 1 + oct * 7 + (m[1] === "#" ? 0.5 : m[1] === "b" ? -0.5 : 0) });
+  }
+  return out;
+}
+/// The note text's length in steps (48 a bar).
+export const noteSteps = (text: string) => {
+  const bars = text.split("|").filter((b, i, a) => i < a.length - 1 || b.trim());
+  return bars.length * 48;
+};

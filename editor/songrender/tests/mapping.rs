@@ -179,13 +179,32 @@ fn note_text_to_frames() {
     let c = s.clips.iter().find(|c| c.track == "bass").unwrap();
     // 2 bars at 120 bpm (a beat is 24000 frames); a dot holds the note
     let notes = clip_notes(&s, c, 2 * 96000, 48000.0).unwrap();
-    let starts: Vec<u64> = notes.iter().map(|n| n.0).collect();
+    let starts: Vec<u64> = notes.iter().map(|n| n.start).collect();
     assert_eq!(starts, vec![0, 48000, 96000]);
-    let lens: Vec<u64> = notes.iter().map(|n| n.1).collect();
+    let lens: Vec<u64> = notes.iter().map(|n| n.len).collect();
     assert_eq!(lens, vec![48000, 48000, 96000]);
     // degrees 1, 3, 5 of C minor: C, Eb, G
-    assert_eq!(notes[1].2 - notes[0].2, 3);
-    assert_eq!(notes[2].2 - notes[0].2, 7);
+    assert_eq!(notes[1].key - notes[0].key, 3);
+    assert_eq!(notes[2].key - notes[0].key, 7);
+}
+
+#[test]
+fn note_velocity_mute_voices_and_slides() {
+    let s = song();
+    let mut c = s.clips.iter().find(|c| c.track == "bass").unwrap().clone();
+    c.velocity = 100;
+    // voice 1: a half-velocity note, a muted one, a slide after a rest; voice 2: one held note
+    c.notes = Some("1v64 3m - ~5 ; 1' . . .".into());
+    let notes = clip_notes(&s, &c, 96000, 48000.0).unwrap();
+    let v1: Vec<_> = notes.iter().filter(|n| n.voice == 0).collect();
+    let v2: Vec<_> = notes.iter().filter(|n| n.voice == 1).collect();
+    assert_eq!(v1.len(), 2);
+    assert!((v1[0].vel - (100.0 * 64.0 / 127.0 / 127.0) as f32).abs() < 1e-6);
+    // the slide note's note before it is lengthened over the muted note and the rest
+    assert_eq!((v1[0].start, v1[0].len), (0, 72000));
+    assert!(v1[1].slide && v1[1].start == 72000 && v1[1].key - v1[0].key == 7);
+    assert!((v1[1].vel - (100.0 / 127.0) as f32).abs() < 1e-6);
+    assert_eq!((v2.len(), v2[0].len, v2[0].key - v1[0].key), (1, 96000, 12));
 }
 
 #[test]
@@ -198,7 +217,7 @@ fn a_pattern_that_fills_the_clip_does_not_repeat_for_a_sliver() {
     assert!(len as f64 / 48000.0 / s.beat_s() > 32.0);
     let notes = clip_notes(&s, &c, len, 48000.0).unwrap();
     assert_eq!(notes.len(), 12);
-    assert!(notes.iter().all(|n| n.0 < len));
+    assert!(notes.iter().all(|n| n.start < len));
 }
 
 #[test]
@@ -274,4 +293,19 @@ fn bad_songs_are_errors() {
     a.param = "width".into();
     s.automation.push(a);
     assert!(map_song(&s, &mut Ids::new(), &mut Mem::new(), &MapOptions::default(), &|_| true).is_err());
+}
+
+#[test]
+fn muted_clips_do_not_play() {
+    let mut s = song();
+    s.clips[0].mute = true; // the kick's audio clip
+    s.clips[2].mute = true; // the bass note clip
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    assert!(node(&m, "kick").clips.audio.is_empty());
+    assert!(node(&m, "bass").clips.notes.is_empty());
+    assert_eq!(node(&m, "hat").clips.audio.len(), 1);
+    // the file form reads and maps the same
+    let text = SONG.replacen("gain_db = -2.0\n", "gain_db = -2.0\nmute = true\n", 1);
+    let m = map(&Song::loads(&text, None).unwrap(), &mut Ids::new(), &MapOptions::default());
+    assert!(node(&m, "kick").clips.audio.is_empty());
 }

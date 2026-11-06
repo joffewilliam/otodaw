@@ -1,0 +1,1023 @@
+// The piano roll panel (docs/editor.md part 11): the note clip picked in the playlist, drawn as
+// notes on a keyboard grid, with a velocity lane under it. Every gesture is one `roll` command
+// line sent on mouse-up through `edit` (one undo step); while dragging, the notes on screen are a
+// preview. The logic is in model.ts.
+//
+// openPianoRoll(track, clip) shows a clip and opens the panel: the playlist calls it on
+// double-click.
+import { invoke } from "@tauri-apps/api/core";
+import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
+import { altUsedByMouse, showError } from "../shell";
+import { forgetSamples, playNote, prepare } from "./audition";
+import {
+  CHORDS, SNAPS, TPB, TPBAR, atText, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, midiAt, noteName,
+  notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes, tickAt, xOf, yOf,
+  type ClipAt, type Gesture, type Key, type Note, type View,
+} from "./model";
+import "./pianoroll.css";
+
+type SongClip = {
+  track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
+  octave?: number; velocity?: number;
+};
+type Song = { song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string }[]; clips: SongClip[] };
+type State = { sr: number; pos?: number; playing?: boolean; song_version?: number };
+
+/** A note clip: its track and where it starts. A number is an index in the song's clips. */
+export type ClipRef = { track: string; bar: number; beat?: number } | number;
+
+const KEYS_W = 56, RULER_H = 18, VEL_H = 58, SPLIT = 4;
+const MIN_MIDI = 0, MAX_MIDI = 127;
+const TOOLS = ["Draw", "Select", "Delete", "Slice", "Mute", "Slide"] as const;
+type Tool = (typeof TOOLS)[number];
+const TOOL_KEYS: Record<string, Tool> = { p: "Draw", e: "Select", d: "Delete", c: "Slice", t: "Mute", s: "Slide" };
+
+// ------------------------------------------------------------------ DOM
+const body = document.createElement("div");
+body.className = "pr";
+body.innerHTML = `
+  <div class="prbar">
+    <select class="prclip" title="Clip"></select>
+    <span class="prtools">${TOOLS.map((t) => `<button data-tool="${t}" title="${t} (${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()})">${t}</button>`).join("")}</span>
+    <select class="prsnap" title="Snap">${SNAPS.map((s, i) => `<option value="${i}">${s.label}</option>`).join("")}</select>
+    <button class="prkey" title="Snap to key">Key</button>
+    <select class="prchord" title="Chord">${CHORDS.map((c, i) => `<option value="${i}">${c.label}</option>`).join("")}</select>
+    <button class="prq" title="Quantize (Q)">Quantize</button>
+    <select class="prstr" title="Strength"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
+    <button class="prends" title="Quantize ends too">Ends</button>
+    <label class="prbars" title="Bars before the notes repeat">Bars <input type="number" min="1" step="1"></label>
+    <button class="prghost" title="Notes of other clips">Ghosts</button>
+    <button class="prfollow" title="Follow playhead">Follow</button>
+  </div>
+  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><div class="prempty">Double-click a note clip</div></div>`;
+mountPanel("piano", body);
+const $ = <T extends HTMLElement>(sel: string) => body.querySelector(sel) as T;
+const cv = $<HTMLCanvasElement>(".prcv");
+const g = cv.getContext("2d")!;
+const clipSel = $<HTMLSelectElement>(".prclip"), snapSel = $<HTMLSelectElement>(".prsnap"), chordSel = $<HTMLSelectElement>(".prchord");
+const strSel = $<HTMLSelectElement>(".prstr"), barsIn = $<HTMLInputElement>(".prbars input"), empty = $<HTMLElement>(".prempty");
+const keyBtn = $<HTMLButtonElement>(".prkey"), ghostBtn = $<HTMLButtonElement>(".prghost"), followBtn = $<HTMLButtonElement>(".prfollow");
+const endsBtn = $<HTMLButtonElement>(".prends");
+snapSel.value = "4"; // 1/4 beat
+
+// ------------------------------------------------------------------ state
+let song: Song | null = null;
+let songVersion = -1;
+let st: State = { sr: 48000 };
+let ref: { track: string; bar: number; beat: number } | null = null;
+/** The open clip as read from the song. */
+let clip: {
+  index: number; at: ClipAt; c: SongClip; key: Key | null; octave: number; bars: number; notes: Note[];
+  start: number; len: number; error: string;
+} | null = null;
+/** Notes on screen instead of the clip's while dragging, and after mouse-up until the song changes. */
+let preview: Note[] | null = null;
+let pendingVersion = -1;
+/** Notes to select once the song shows an edit (new or moved notes). */
+let pendingSelect: { start: number; midi: number }[] | null = null;
+let sel = new Set<number>();
+let tool: Tool = "Draw";
+let keySnap = false, ghosts = true, follow = true, ends = false;
+let lastLen = 12, lastVel = 127;
+let view: View = { left: KEYS_W, x0: 0, ppt: 1.2, top: 72, rowH: 11, gridTop: RULER_H };
+let dirty = true;
+const drawMs: number[] = ((window as unknown as { __rollMs: number[] }).__rollMs = []);
+
+const snap = () => SNAPS[Number(snapSel.value)]?.ticks ?? 12;
+const shown = (): Note[] => preview ?? clip?.notes ?? [];
+const W = () => cv.clientWidth, H = () => cv.clientHeight;
+const gridBottom = () => H() - VEL_H - SPLIT;
+const velTop = () => H() - VEL_H;
+
+// ------------------------------------------------------------------ the clip
+function clipStartBeats(c: SongClip) {
+  return (c.bars[0] - 1) * 4 + (c.beat - 1);
+}
+function clipLenBeats(c: SongClip) {
+  return c.beats ?? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1);
+}
+
+function findClip(): number {
+  if (!song || !ref) return -1;
+  return song.clips.findIndex((c) => c.track === ref!.track && c.bars[0] === ref!.bar && Math.abs(c.beat - ref!.beat) < 1e-6 && c.notes != null);
+}
+
+/** Read the open clip from the song again (a new song version, or another clip). */
+function readClip() {
+  const old = clip ? shown() : null;
+  const oldSel = old ? [...sel].map((i) => old[i]).filter(Boolean) : [];
+  const i = findClip();
+  if (!song || i < 0) {
+    clip = null;
+    preview = null;
+    sel.clear();
+    fillClipList();
+    dirty = true;
+    return;
+  }
+  const c = song.clips[i];
+  const key = parseKey(song.song.key);
+  const octave = c.octave ?? 1;
+  const same = song.clips.filter((x) => x.track === c.track && x.bars[0] === c.bars[0]);
+  const exact = same.filter((x) => Math.abs(x.beat - c.beat) < 1e-6);
+  const at: ClipAt = {
+    track: c.track,
+    where: same.length > 1 || c.beat !== 1 ? `${c.bars[0]}:${c.beat}` : `${c.bars[0]}`,
+    index: exact.length > 1 ? i : undefined,
+  };
+  let bars = 1, notes: Note[] = [], error = "";
+  if (!key) error = "Set the song key to edit notes";
+  else {
+    try {
+      const r = parseNotes(c.notes!, key, octave);
+      bars = r.bars;
+      notes = sortNotes(r.notes);
+    } catch (e) {
+      error = String((e as Error).message ?? e);
+    }
+  }
+  const prev = clip;
+  clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error };
+  // keep the selection on the same notes (by place and pitch) after an edit
+  sel = new Set();
+  for (const n of oldSel) {
+    const k = notes.findIndex((m, j) => !sel.has(j) && m.start === n.start && m.midi === n.midi);
+    if (k >= 0) sel.add(k);
+  }
+  if (!prev || prev.c.sample !== c.sample || prev.at.track !== at.track) prepareSample(c.sample);
+  if (document.activeElement !== barsIn) barsIn.value = String(bars);
+  fillClipList();
+  dirty = true;
+}
+
+let audMs = -1;
+function prepareSample(sample: string) {
+  prepare(sample).then((ms) => {
+    audMs = ms;
+    console.info(`piano roll: ${sample} ready to audition in ${ms.toFixed(0)} ms`);
+  }, (err) => console.error(`piano roll: ${sample} can't audition: ${err}`));
+}
+
+/** The clip list in the toolbar: every note clip, the open one picked. */
+function fillClipList() {
+  const opts: string[] = ['<option value="">Clip</option>'];
+  if (song) {
+    song.clips.forEach((c, i) => {
+      if (c.notes == null) return;
+      const at = `${c.bars[0]}${c.beat !== 1 ? `:${c.beat}` : ""}`;
+      opts.push(`<option value="${i}">${esc(c.track)} ${at}</option>`);
+    });
+  }
+  const html = opts.join("");
+  if (clipSel.dataset.html !== html) {
+    clipSel.innerHTML = html;
+    clipSel.dataset.html = html;
+  }
+  clipSel.value = clip ? String(clip.index) : "";
+  empty.hidden = !!clip;
+  empty.textContent = song && song.clips.some((c) => c.notes != null) ? "Pick a note clip" : "No note clips";
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** A clip the playlist asked for before the piano roll had the song version with it. */
+let pendingOpen: { track: string; clip: number } | null = null;
+
+/** Show a note clip in the piano roll and open the panel. The playlist calls this on
+ * double-click: `openPianoRoll(track, clip)`, clip being the clip's index in the song's clips
+ * (as in `roll ... clip=`). Also takes a ClipRef alone. */
+export function openPianoRoll(r: ClipRef | string, index?: number) {
+  if (typeof r === "string") {
+    const c = index != null ? song?.clips[index] : undefined;
+    if (!c || c.track !== r) {
+      // the song here is older than the playlist's: open it when the next version arrives
+      pendingOpen = index != null ? { track: r, clip: index } : null;
+      songVersion = -1;
+      if (!panelShown("piano")) togglePanel("piano");
+      return;
+    }
+    r = index!;
+  }
+  pendingOpen = null;
+  if (typeof r === "number") {
+    const c = song?.clips[r];
+    if (!c) return;
+    ref = { track: c.track, bar: c.bars[0], beat: c.beat };
+  } else {
+    ref = { track: r.track, bar: r.bar, beat: r.beat ?? 1 };
+  }
+  preview = null;
+  sel.clear();
+  if (!panelShown("piano")) togglePanel("piano");
+  readClip();
+  if (clip) {
+    // the panel may have only just opened: fit once it has its size
+    if (W() - KEYS_W > 0) fitClip();
+    else fitOnShow = true;
+  }
+}
+let fitOnShow = false;
+(window as unknown as { openPianoRoll: typeof openPianoRoll }).openPianoRoll = openPianoRoll;
+
+/** The view to the clip: its first bars across the width, its notes in the middle. */
+function fitClip() {
+  if (!clip) return;
+  const w = W() - KEYS_W;
+  if (w <= 0) return;
+  const span = Math.min(clip.len, Math.max(TPBAR, clip.bars * TPBAR));
+  view.ppt = w / span;
+  view.x0 = 0;
+  const ms = clip.notes.map((n) => n.midi);
+  const mid = ms.length ? (Math.min(...ms) + Math.max(...ms)) / 2 : 12 * (clip.octave + 2);
+  const rows = (gridBottom() - RULER_H) / view.rowH;
+  view.top = Math.round(mid + rows / 2);
+  clampView();
+}
+
+function clampView() {
+  const rows = Math.max(1, (gridBottom() - RULER_H) / view.rowH);
+  view.top = Math.max(Math.ceil(MIN_MIDI + rows - 1), Math.min(MAX_MIDI, view.top));
+  const len = clip?.len ?? TPBAR * 4;
+  const w = W() - KEYS_W;
+  view.ppt = Math.max(w / (len + TPBAR), Math.min(12, view.ppt));
+  view.x0 = Math.max(0, Math.min(view.x0, Math.max(0, len - w / view.ppt + TPB)));
+}
+
+// ------------------------------------------------------------------ edits
+/** Send one gesture as one command line; the preview stays until the song shows the change. */
+async function send(gs: Gesture, next: Note[] | null) {
+  if (!clip) return;
+  const line = gestureLine(clip.at, gs);
+  if (!line) {
+    preview = null;
+    dirty = true;
+    return;
+  }
+  preview = next;
+  pendingVersion = songVersion;
+  dirty = true;
+  try {
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines: [line] });
+    if (!r.ok) {
+      const lines = r.output.flatMap((o) => o.split("\n"));
+      throw new Error(lines.find((l) => l.includes("error")) ?? lines.join(" "));
+    }
+  } catch (err) {
+    showError(String((err as Error).message ?? err).replace(/^\s*error:\s*/, ""));
+    preview = null;
+    pendingVersion = -1;
+    dirty = true;
+  }
+}
+
+// ------------------------------------------------------------------ drawing
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = W(), h = H();
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#1b1d22";
+  g.fillRect(0, 0, w, h);
+  if (!clip || w <= KEYS_W) return;
+  clampView();
+  const v = view, key = clip.key;
+  const gb = gridBottom();
+  const lastTick = tickAt(v, w);
+  // rows
+  g.save();
+  g.beginPath();
+  g.rect(KEYS_W, RULER_H, w - KEYS_W, gb - RULER_H);
+  g.clip();
+  const mTop = v.top, mBot = midiAt(v, gb - 1);
+  for (let m = mTop; m >= Math.max(0, mBot); m--) {
+    const y = yOf(v, m);
+    let c = isBlack(m) ? "#1a1c20" : "#202227";
+    if (key && inScale(key, m)) c = (m - key.root) % 12 === 0 ? "#2b3140" : "#252a33";
+    g.fillStyle = c;
+    g.fillRect(KEYS_W, y, w - KEYS_W, v.rowH);
+    if (m % 12 === 0) {
+      g.fillStyle = "#353a44";
+      g.fillRect(KEYS_W, y + v.rowH - 1, w - KEYS_W, 1);
+    }
+  }
+  // past the clip end
+  const endX = xOf(v, clip.len);
+  if (endX < w) {
+    g.fillStyle = "rgba(10,11,13,0.6)";
+    g.fillRect(endX, RULER_H, w - endX, gb - RULER_H);
+  }
+  // grid lines
+  const step = gridStep(v.ppt, snap());
+  for (let t = Math.floor(v.x0 / step) * step; t <= lastTick; t += step) {
+    const x = Math.round(xOf(v, t));
+    g.fillStyle = t % TPBAR === 0 ? "#3d434e" : t % TPB === 0 ? "#2c3038" : "#24272d";
+    g.fillRect(x, RULER_H, 1, gb - RULER_H);
+  }
+  // where the note text repeats
+  const period = clip.bars * TPBAR;
+  if (period < clip.len) {
+    g.fillStyle = "rgba(255,255,255,0.03)";
+    const x = xOf(v, period);
+    g.fillRect(x, RULER_H, Math.min(endX, w) - x, gb - RULER_H);
+    g.fillStyle = "#5b6472";
+    g.fillRect(Math.round(x), RULER_H, 1, gb - RULER_H);
+  }
+  // ghost notes: other note clips that play at the same time
+  if (ghosts && song) {
+    g.strokeStyle = "rgba(170,180,195,0.35)";
+    g.lineWidth = 1;
+    for (const gn of ghostNotes()) {
+      const x = xOf(v, gn.start), y = yOf(v, gn.midi);
+      if (x > w || x + gn.len * v.ppt < KEYS_W || y > gb || y + v.rowH < RULER_H) continue;
+      g.strokeRect(x + 0.5, y + 0.5, Math.max(2, gn.len * v.ppt - 1), v.rowH - 1);
+    }
+  }
+  // the notes: the text's own, then its repeats dimmed
+  const notes = shown();
+  const reps = repeats({ bars: clip.bars, notes }, clip.len);
+  const color = (n: Note, on: boolean) => {
+    if (n.mute) return on ? "#7d8592" : "#4a5059";
+    const a = 0.45 + 0.55 * (n.vel / 127);
+    return on ? `rgba(255, 196, 120, ${a})` : `rgba(102, 170, 255, ${a})`;
+  };
+  g.font = "9px 'Segoe UI', system-ui, sans-serif";
+  g.textBaseline = "middle";
+  reps.forEach(({ note: n, rep }, k) => {
+    const x = xOf(v, n.start), nw = Math.max(2, n.len * v.ppt - 1), y = yOf(v, n.midi);
+    if (x > w || x + nw < KEYS_W || y > gb || y + v.rowH < RULER_H) return;
+    const i = rep === 0 ? k % Math.max(1, notes.length) : -1;
+    const on = rep === 0 && sel.has(i);
+    g.globalAlpha = rep === 0 ? 1 : 0.35;
+    g.fillStyle = color(n, on);
+    g.fillRect(x, y + 1, nw, v.rowH - 2);
+    g.fillStyle = on ? "#ffe2b8" : "#cfe2ff";
+    g.fillRect(x, y + 1, 1, v.rowH - 2);
+    if (n.slide) {
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.moveTo(x + 1, y + v.rowH - 1);
+      g.lineTo(x + Math.min(8, nw), y + 1);
+      g.lineTo(x + 1, y + 1);
+      g.fill();
+    }
+    if (nw > 26 && v.rowH >= 9 && rep === 0) {
+      g.fillStyle = "rgba(10,12,16,0.85)";
+      g.fillText(noteName(n.midi), x + 3, y + v.rowH / 2);
+    }
+  });
+  g.globalAlpha = 1;
+  // box select and slice line
+  if (drag?.kind === "box") {
+    g.strokeStyle = "#e3e6ea";
+    g.setLineDash([3, 3]);
+    g.strokeRect(Math.min(drag.x1, drag.x2) + 0.5, Math.min(drag.y1, drag.y2) + 0.5, Math.abs(drag.x2 - drag.x1), Math.abs(drag.y2 - drag.y1));
+    g.setLineDash([]);
+  }
+  if (drag?.kind === "slice") {
+    g.fillStyle = "#ff6b6b";
+    g.fillRect(Math.round(xOf(v, drag.t)), Math.min(drag.y1, drag.y2) - 4, 1, Math.abs(drag.y2 - drag.y1) + 8);
+  }
+  g.restore();
+
+  // the keyboard
+  g.save();
+  g.beginPath();
+  g.rect(0, RULER_H, KEYS_W, gb - RULER_H);
+  g.clip();
+  for (let m = mTop; m >= Math.max(0, mBot); m--) {
+    const y = yOf(v, m);
+    const black = isBlack(m);
+    g.fillStyle = heldKey === m ? "#6aa0ff" : black ? "#2a2d33" : "#d9dce1";
+    g.fillRect(0, y, KEYS_W - 1, v.rowH - (black ? 0 : 1));
+    if (key && inScale(key, m)) {
+      g.fillStyle = "#3d6fd8";
+      g.fillRect(KEYS_W - 5, y + 1, 4, v.rowH - 2);
+    }
+    if (m % 12 === 0 && v.rowH >= 8) {
+      g.fillStyle = "#30343c";
+      g.font = "9px 'Segoe UI', system-ui, sans-serif";
+      g.fillText(noteName(m), 4, y + v.rowH / 2);
+    }
+  }
+  g.restore();
+
+  // ruler
+  g.fillStyle = "#23262d";
+  g.fillRect(0, 0, w, RULER_H);
+  g.save();
+  g.beginPath();
+  g.rect(KEYS_W, 0, w - KEYS_W, RULER_H);
+  g.clip();
+  g.fillStyle = "#9aa1ab";
+  g.font = "10px 'Segoe UI', system-ui, sans-serif";
+  const barStep = [1, 2, 4, 8, 16].find((b) => b * TPBAR * v.ppt >= 30) ?? 32;
+  for (let b = 0; b * TPBAR <= Math.min(lastTick, clip.len); b += barStep) {
+    const x = xOf(v, b * TPBAR);
+    g.fillRect(Math.round(x), RULER_H - 6, 1, 6);
+    g.fillText(String(clip.c.bars[0] + b), x + 3, RULER_H / 2);
+  }
+  g.restore();
+
+  // velocity lane
+  const vt = velTop();
+  g.fillStyle = "#30343c";
+  g.fillRect(0, vt - SPLIT, w, SPLIT);
+  g.fillStyle = "#17191d";
+  g.fillRect(KEYS_W, vt, w - KEYS_W, VEL_H);
+  g.fillStyle = "#23262d";
+  g.fillRect(0, vt, KEYS_W, VEL_H);
+  g.fillStyle = "#8b929c";
+  g.fillText("Velocity", 6, vt + 12);
+  g.save();
+  g.beginPath();
+  g.rect(KEYS_W, vt, w - KEYS_W, VEL_H);
+  g.clip();
+  notes.forEach((n, i) => {
+    const x = xOf(v, n.start);
+    if (x < KEYS_W - 4 || x > w) return;
+    const hgt = (n.vel / 127) * (VEL_H - 6);
+    const on = sel.has(i);
+    g.fillStyle = n.mute ? "#4a5059" : on ? "#ffc478" : "#66aaff";
+    g.fillRect(Math.round(x), vt + VEL_H - hgt, 2, hgt);
+    g.fillRect(Math.round(x) - 2, vt + VEL_H - hgt, 6, 2);
+  });
+  g.restore();
+
+  // playhead
+  const ph = playTick();
+  if (ph != null) {
+    const x = xOf(v, ph);
+    if (x >= KEYS_W && x <= w) {
+      g.fillStyle = "#f0f0f0";
+      g.fillRect(Math.round(x) - 1, 0, 2, h);
+    }
+  }
+  if (clip.error) {
+    g.fillStyle = "#e5745f";
+    g.font = "12px 'Segoe UI', system-ui, sans-serif";
+    g.fillText(clip.error, KEYS_W + 10, RULER_H + 14);
+  }
+}
+
+/** The playhead in ticks from the clip start, or null. */
+function playTick(): number | null {
+  if (!clip || !song || st.pos == null) return null;
+  const beatFrames = (60 / (song.song.bpm || 120)) * st.sr;
+  return (st.pos / beatFrames) * TPB - clip.start;
+}
+
+let ghostCache: { version: number; index: number; notes: Note[] } | null = null;
+/** Notes of the other note clips that overlap this clip, in this clip's ticks. */
+function ghostNotes(): Note[] {
+  if (!song || !clip) return [];
+  if (ghostCache && ghostCache.version === songVersion && ghostCache.index === clip.index) return ghostCache.notes;
+  const key = parseKey(song.song.key);
+  const out: Note[] = [];
+  if (key) {
+    song.clips.forEach((c, i) => {
+      if (i === clip!.index || c.notes == null) return;
+      const s = Math.round(clipStartBeats(c) * TPB), len = Math.round(clipLenBeats(c) * TPB);
+      if (s >= clip!.start + clip!.len || s + len <= clip!.start) return;
+      try {
+        const r = parseNotes(c.notes, key, c.octave ?? 1);
+        for (const { note } of repeats(r, len)) {
+          const t = s + note.start - clip!.start;
+          if (t + note.len > 0 && t < clip!.len) out.push({ ...note, start: t });
+        }
+      } catch {
+        /* a clip whose text doesn't read shows no ghosts */
+      }
+    });
+  }
+  ghostCache = { version: songVersion, index: clip.index, notes: out };
+  return out;
+}
+
+// ------------------------------------------------------------------ input
+type Drag =
+  | { kind: "draw"; start: number; midis: number[]; len: number; slide: boolean }
+  | { kind: "move"; ids: number[]; anchor: number; t0: number; m0: number; by: number; pitch: number; copy: boolean; base: Note[] }
+  | { kind: "resize"; ids: number[]; anchor: number; t0: number; d: number; base: Note[] }
+  | { kind: "box"; x1: number; y1: number; x2: number; y2: number; add: boolean; before: Set<number> }
+  | { kind: "erase"; ids: Set<number> }
+  | { kind: "vel"; vels: Map<number, number>; px: number }
+  | { kind: "slice"; t: number; y1: number; y2: number }
+  | { kind: "keys" };
+let drag: Drag | null = null;
+let heldKey = -1;
+let stopKey: (() => void) | null = null;
+
+function audition(midi: number, vel = 127) {
+  stopKey?.();
+  stopKey = clip ? playNote(clip.c.sample, midi, vel) : null;
+}
+function releaseKey() {
+  stopKey?.();
+  stopKey = null;
+  heldKey = -1;
+}
+
+const pos = (e: MouseEvent) => {
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+};
+const clampMidi = (m: number) => Math.max(MIN_MIDI, Math.min(MAX_MIDI, m));
+
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+
+cv.addEventListener("mousedown", (e) => {
+  cv.focus();
+  if (e.altKey) altUsedByMouse();
+  if (!clip || clip.error) return;
+  const { x, y } = pos(e);
+  const notes = clip.notes;
+  const grid = e.shiftKey ? 1 : snap();
+  if (y < RULER_H) return;
+  // the keyboard: hear the note
+  if (x < KEYS_W && y < gridBottom()) {
+    heldKey = midiAt(view, y);
+    audition(heldKey);
+    drag = { kind: "keys" };
+    dirty = true;
+    return;
+  }
+  // the velocity lane
+  if (y >= velTop()) {
+    // a note at the clip start has its bar on the lane's left edge: let it be grabbed there
+    if (x < KEYS_W - 6) return;
+    drag = { kind: "vel", vels: new Map(), px: x };
+    velAt(x, y);
+    return;
+  }
+  if (y >= gridBottom()) return;
+  const hit = hitNote(notes, view, x, y);
+  const t = tickAt(view, x), m = clampMidi(midiAt(view, y));
+  if (e.button === 2 || tool === "Delete") {
+    drag = { kind: "erase", ids: new Set(hit ? [hit.i] : []) };
+    preview = notes.filter((_, i) => !(drag as { ids: Set<number> }).ids.has(i));
+    dirty = true;
+    return;
+  }
+  if (e.button !== 0) return;
+  if (tool === "Mute" || (tool === "Slide" && hit)) {
+    if (!hit) return;
+    const ids = sel.has(hit.i) ? [...sel] : [hit.i];
+    const flagOn = tool === "Mute" ? !ids.every((i) => notes[i].mute) : !ids.every((i) => notes[i].slide);
+    const flag = tool === "Mute" ? (flagOn ? "mute" : "unmute") : flagOn ? "slide" : "noslide";
+    const next = notes.map((n, i) => (ids.includes(i) ? (tool === "Mute" ? { ...n, mute: flagOn } : { ...n, slide: flagOn }) : n));
+    send({ kind: "flag", ids, flag }, next);
+    return;
+  }
+  if (tool === "Slice") {
+    drag = { kind: "slice", t: Math.max(0, snapTick(t, grid)), y1: y, y2: y };
+    dirty = true;
+    return;
+  }
+  if (hit && hit.zone === "end") {
+    if (!sel.has(hit.i)) sel = new Set([hit.i]);
+    drag = { kind: "resize", ids: [...sel], anchor: hit.i, t0: t, d: 0, base: notes };
+    return;
+  }
+  if (hit) {
+    if (e.ctrlKey) {
+      sel.has(hit.i) ? sel.delete(hit.i) : sel.add(hit.i);
+      dirty = true;
+      return;
+    }
+    if (!sel.has(hit.i)) sel = new Set([hit.i]);
+    const n = notes[hit.i];
+    lastLen = n.len;
+    lastVel = n.vel;
+    audition(n.midi, n.vel);
+    drag = { kind: "move", ids: [...sel], anchor: hit.i, t0: t, m0: n.midi, by: 0, pitch: 0, copy: e.altKey, base: notes };
+    dirty = true;
+    return;
+  }
+  // empty grid: a box with Select (or Ctrl), else a new note
+  if (tool === "Select" || e.ctrlKey) {
+    drag = { kind: "box", x1: x, y1: y, x2: x, y2: y, add: e.ctrlKey, before: new Set(sel) };
+    if (!e.ctrlKey) sel.clear();
+    dirty = true;
+    return;
+  }
+  const start = Math.max(0, snapTick(t, grid, "floor"));
+  if (start >= clip.len) return;
+  const root = keySnap && clip.key ? snapToScale(clip.key, m) : m;
+  const midis = chordNotes(CHORDS[Number(chordSel.value)], root, clip.key).map(clampMidi);
+  const len = Math.max(1, Math.min(lastLen, clip.len - start));
+  sel.clear();
+  drag = { kind: "draw", start, midis, len, slide: tool === "Slide" };
+  audition(root, lastVel);
+  drawPreview();
+});
+
+function drawPreview() {
+  if (!clip || drag?.kind !== "draw") return;
+  const d = drag;
+  preview = [...clip.notes, ...d.midis.map((midi) => ({ start: d.start, len: d.len, midi, vel: lastVel, mute: false, slide: d.slide }))];
+  dirty = true;
+}
+
+/** Velocity lane: the notes the pointer passes over get the height it is at. */
+function velAt(x: number, y: number) {
+  if (!clip || drag?.kind !== "vel") return;
+  const vel = Math.max(1, Math.min(127, Math.round(((velTop() + VEL_H - y) / (VEL_H - 6)) * 127)));
+  const [a, b] = [Math.min(drag.px, x) - 3, Math.max(drag.px, x) + 3];
+  const onlySel = sel.size > 0;
+  const vels = drag.vels;
+  clip.notes.forEach((n, i) => {
+    const nx = xOf(view, n.start);
+    if (nx >= a && nx <= b && (!onlySel || sel.has(i))) vels.set(i, vel);
+  });
+  drag.px = x;
+  preview = clip.notes.map((n, i) => (vels.has(i) ? { ...n, vel: vels.get(i)! } : n));
+  dirty = true;
+}
+
+window.addEventListener("mousemove", (e) => {
+  if (!drag || !clip) return;
+  const { x, y } = pos(e);
+  const t = tickAt(view, x);
+  const grid = e.shiftKey ? 1 : snap();
+  switch (drag.kind) {
+    case "keys": {
+      const m = clampMidi(midiAt(view, Math.min(y, gridBottom() - 1)));
+      if (m !== heldKey) {
+        heldKey = m;
+        audition(m);
+        dirty = true;
+      }
+      break;
+    }
+    case "draw": {
+      const end = Math.max(drag.start + grid, snapTick(t, grid, "round"));
+      drag.len = Math.max(1, Math.min(end - drag.start, clip.len - drag.start));
+      drawPreview();
+      break;
+    }
+    case "move": {
+      const base = drag.base, ids = new Set(drag.ids);
+      const a = base[drag.anchor];
+      const minStart = Math.min(...drag.ids.map((i) => base[i].start));
+      const maxEnd = Math.max(...drag.ids.map((i) => base[i].start + base[i].len));
+      const by = Math.max(-minStart, Math.min(clip.len - maxEnd, snapTick(a.start + (t - drag.t0), grid) - a.start));
+      let target = clampMidi(midiAt(view, y));
+      if (keySnap && clip.key) target = snapToScale(clip.key, target);
+      const pitch = target - drag.m0;
+      if (pitch !== drag.pitch) audition(target, a.vel);
+      drag.by = by;
+      drag.pitch = pitch;
+      drag.copy = e.altKey;
+      if (e.altKey) altUsedByMouse();
+      const moved = base.filter((_, i) => ids.has(i)).map((n) => ({ ...n, start: n.start + by, midi: clampMidi(n.midi + pitch) }));
+      preview = drag.copy ? [...base, ...moved] : [...base.filter((_, i) => !ids.has(i)), ...moved];
+      dirty = true;
+      break;
+    }
+    case "resize": {
+      const a = drag.base[drag.anchor];
+      const end = snapTick(a.start + a.len + (t - drag.t0), grid);
+      drag.d = end - (a.start + a.len);
+      const d = drag.d, ids = new Set(drag.ids);
+      preview = drag.base.map((n, i) => (ids.has(i) ? { ...n, len: Math.max(grid, Math.min(n.len + d, clip!.len - n.start)) } : n));
+      dirty = true;
+      break;
+    }
+    case "box": {
+      drag.x2 = x;
+      drag.y2 = y;
+      const inBox = notesInBox(clip.notes, view, drag.x1, drag.y1, x, y);
+      sel = new Set(drag.add ? [...drag.before, ...inBox] : inBox);
+      dirty = true;
+      break;
+    }
+    case "erase": {
+      const hit = hitNote(clip.notes, view, x, y);
+      if (hit && !drag.ids.has(hit.i)) {
+        drag.ids.add(hit.i);
+        const ids = drag.ids;
+        preview = clip.notes.filter((_, i) => !ids.has(i));
+        dirty = true;
+      }
+      break;
+    }
+    case "vel":
+      velAt(x, y);
+      break;
+    case "slice":
+      drag.y2 = y;
+      dirty = true;
+      break;
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  if (!drag || !clip) {
+    drag = null;
+    return;
+  }
+  const d = drag;
+  drag = null;
+  releaseKey();
+  dirty = true;
+  const notes = clip.notes;
+  switch (d.kind) {
+    case "draw":
+      lastLen = d.len;
+      send({ kind: "add", at: d.start, midis: d.midis, len: d.len, vel: lastVel, slide: d.slide }, preview);
+      // the new notes are selected once the song shows them
+      sel = new Set();
+      pendingSelect = d.midis.map((midi) => ({ start: d.start, midi }));
+      break;
+    case "move":
+      if (!d.by && !d.pitch && !d.copy) {
+        preview = null;
+        break;
+      }
+      pendingSelect = d.ids.map((i) => ({ start: d.base[i].start + d.by, midi: clampMidi(d.base[i].midi + d.pitch) }));
+      send({ kind: d.copy ? "copy" : "move", ids: d.ids, by: d.by, pitch: d.pitch }, preview);
+      break;
+    case "resize": {
+      if (!d.d || !preview) {
+        preview = null;
+        break;
+      }
+      const lens = d.ids.map((i) => preview![i].len);
+      lastLen = preview[d.anchor].len;
+      send({ kind: "len", ids: d.ids, lens }, preview);
+      break;
+    }
+    case "box":
+      break;
+    case "erase":
+      if (!d.ids.size) {
+        preview = null;
+        break;
+      }
+      sel.clear();
+      send({ kind: "remove", ids: [...d.ids] }, preview);
+      break;
+    case "vel": {
+      if (!d.vels.size) {
+        preview = null;
+        break;
+      }
+      const ids = [...d.vels.keys()];
+      lastVel = d.vels.get(ids[ids.length - 1])!;
+      send({ kind: "vel", ids, vels: ids.map((i) => d.vels.get(i)!) }, preview);
+      break;
+    }
+    case "slice": {
+      const [a, b] = [Math.min(d.y1, d.y2), Math.max(d.y1, d.y2)];
+      const top = midiAt(view, a), bot = midiAt(view, b);
+      const ids = notes.map((n, i) => ({ n, i })).filter(({ n }) => n.midi <= top && n.midi >= bot && d.t > n.start && d.t < n.start + n.len).map(({ i }) => i);
+      if (!ids.length) break;
+      const next = notes.flatMap((n, i) => (ids.includes(i) ? [{ ...n, len: d.t - n.start }, { ...n, start: d.t, len: n.start + n.len - d.t, slide: false }] : [n]));
+      send({ kind: "slice", ids, at: d.t }, next);
+      break;
+    }
+    case "keys":
+      break;
+  }
+});
+
+cv.addEventListener("wheel", (e) => {
+  if (!clip) return;
+  e.preventDefault();
+  if (e.altKey) altUsedByMouse();
+  const { x, y } = pos(e);
+  if (e.ctrlKey) {
+    const at = tickAt(view, Math.max(KEYS_W, x));
+    view.ppt *= Math.exp(-e.deltaY * 0.0015);
+    clampView();
+    view.x0 = at - (Math.max(KEYS_W, x) - KEYS_W) / view.ppt;
+  } else if (e.altKey) {
+    const at = midiAt(view, y);
+    view.rowH = Math.max(5, Math.min(28, view.rowH * Math.exp(-e.deltaY * 0.0015)));
+    view.top = Math.round(at + (y - RULER_H) / view.rowH);
+  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    view.x0 += (e.shiftKey ? e.deltaY : e.deltaX) / view.ppt;
+  } else {
+    view.top -= Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 40));
+  }
+  clampView();
+  dirty = true;
+}, { passive: false });
+
+// keys while the piano roll has focus; the rest go on to the menus (Ctrl+Z is Undo there)
+cv.addEventListener("keydown", (e) => {
+  if (!clip || clip.error) return;
+  const notes = clip.notes;
+  const ids = [...sel].sort((a, b) => a - b);
+  const k = e.key.toLowerCase();
+  const stop = () => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  if (!e.ctrlKey && !e.altKey && TOOL_KEYS[k]) {
+    stop();
+    setTool(TOOL_KEYS[k]);
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    stop();
+    if (!ids.length) return;
+    sel.clear();
+    send({ kind: "remove", ids }, notes.filter((_, i) => !ids.includes(i)));
+  } else if (e.ctrlKey && k === "a") {
+    stop();
+    sel = new Set(notes.map((_, i) => i));
+    dirty = true;
+  } else if (e.key === "Escape") {
+    stop();
+    sel.clear();
+    dirty = true;
+  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.ctrlKey) {
+    stop();
+    if (!ids.length) return;
+    const dir = e.key === "ArrowUp" ? 1 : -1;
+    if (keySnap && clip.key && !e.shiftKey) {
+      const midis = ids.map((i) => clampMidi(scaleStep(clip!.key!, notes[i].midi, dir)));
+      pendingSelect = ids.map((i, j) => ({ start: notes[i].start, midi: midis[j] }));
+      send({ kind: "notes", ids, midis }, notes.map((n, i) => (ids.includes(i) ? { ...n, midi: midis[ids.indexOf(i)] } : n)));
+    } else {
+      const p = dir * (e.shiftKey ? 12 : 1);
+      if (ids.some((i) => notes[i].midi + p < MIN_MIDI || notes[i].midi + p > MAX_MIDI)) return;
+      pendingSelect = ids.map((i) => ({ start: notes[i].start, midi: notes[i].midi + p }));
+      send({ kind: "move", ids, by: 0, pitch: p }, notes.map((n, i) => (ids.includes(i) ? { ...n, midi: n.midi + p } : n)));
+    }
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey) {
+    stop();
+    if (!ids.length) return;
+    const by = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? TPBAR : snap());
+    if (ids.some((i) => notes[i].start + by < 0 || notes[i].start + notes[i].len + by > clip!.len)) return;
+    pendingSelect = ids.map((i) => ({ start: notes[i].start + by, midi: notes[i].midi }));
+    send({ kind: "move", ids, by, pitch: 0 }, notes.map((n, i) => (ids.includes(i) ? { ...n, start: n.start + by } : n)));
+  } else if (e.ctrlKey && k === "b") {
+    // duplicate the selection after itself
+    stop();
+    if (!ids.length) return;
+    const a = Math.min(...ids.map((i) => notes[i].start)), b = Math.max(...ids.map((i) => notes[i].start + notes[i].len));
+    const by = snapTick(b - a, snap()) || snap();
+    if (b + by > clip.len) return;
+    pendingSelect = ids.map((i) => ({ start: notes[i].start + by, midi: notes[i].midi }));
+    send({ kind: "copy", ids, by, pitch: 0 }, [...notes, ...ids.map((i) => ({ ...notes[i], start: notes[i].start + by }))]);
+  } else if (k === "q" && !e.ctrlKey) {
+    stop();
+    doQuantize();
+  }
+});
+
+function doQuantize() {
+  if (!clip || clip.error || !clip.notes.length) return;
+  const ids = sel.size ? [...sel].sort((a, b) => a - b) : clip.notes.map((_, i) => i);
+  const strength = Number(strSel.value);
+  const next = quantize(clip.notes, ids, snap(), strength, ends, clip.len);
+  pendingSelect = sel.size ? ids.map((i) => ({ start: next[i].start, midi: next[i].midi })) : null;
+  send({ kind: "quantize", ids: sel.size ? ids : "all", grid: snap(), strength, ends }, next);
+}
+
+// ------------------------------------------------------------------ toolbar
+function setTool(t: Tool) {
+  tool = t;
+  body.querySelectorAll<HTMLButtonElement>(".prtools button").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
+  cv.dataset.tool = t;
+}
+setTool("Draw");
+body.querySelector(".prtools")!.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+  if (b?.dataset.tool) setTool(b.dataset.tool as Tool);
+  cv.focus();
+});
+const toggle = (b: HTMLButtonElement, on: boolean) => b.classList.toggle("on", on);
+toggle(ghostBtn, ghosts);
+toggle(followBtn, follow);
+keyBtn.addEventListener("click", () => toggle(keyBtn, (keySnap = !keySnap)));
+ghostBtn.addEventListener("click", () => {
+  toggle(ghostBtn, (ghosts = !ghosts));
+  dirty = true;
+});
+followBtn.addEventListener("click", () => toggle(followBtn, (follow = !follow)));
+endsBtn.addEventListener("click", () => toggle(endsBtn, (ends = !ends)));
+$(".prq").addEventListener("click", doQuantize);
+snapSel.addEventListener("change", () => {
+  lastLen = Math.max(1, snap());
+  dirty = true;
+  cv.focus();
+});
+clipSel.addEventListener("change", () => {
+  if (clipSel.value !== "") openPianoRoll(Number(clipSel.value));
+  else {
+    ref = null;
+    readClip();
+  }
+});
+barsIn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") barsIn.blur();
+  if (e.key === "Escape") {
+    barsIn.value = String(clip?.bars ?? "");
+    barsIn.blur();
+  }
+});
+barsIn.addEventListener("change", () => {
+  const n = Math.round(Number(barsIn.value));
+  if (!clip || !(n >= 1) || n === clip.bars) {
+    barsIn.value = String(clip?.bars ?? "");
+    return;
+  }
+  send({ kind: "bars", bars: n }, null);
+});
+
+// ------------------------------------------------------------------ the loop
+let busy = false;
+async function poll() {
+  if (busy) return;
+  busy = true;
+  try {
+    st = await invoke<State>("state");
+    if (st.song_version != null && st.song_version !== songVersion) {
+      const r = await invoke<{ version: number; song: Song | null }>("song");
+      if (song?.song.name !== r.song?.song.name) {
+        forgetSamples();
+        ref = null;
+      }
+      songVersion = r.version;
+      song = r.song;
+      // the song changed under a drag (the agent, or an undo): its note numbers are stale
+      if (drag && drag.kind !== "keys") {
+        drag = null;
+        preview = null;
+      }
+      if (pendingVersion >= 0 && songVersion !== pendingVersion) {
+        preview = null;
+        pendingVersion = -1;
+      }
+      readClip();
+      if (pendingOpen) {
+        const p = pendingOpen;
+        if (song?.clips[p.clip]?.track === p.track) openPianoRoll(p.track, p.clip);
+        else pendingOpen = null;
+      }
+      if (pendingSelect && clip) {
+        sel = new Set();
+        for (const p of pendingSelect) {
+          const k = clip.notes.findIndex((n, j) => !sel.has(j) && n.start === p.start && n.midi === p.midi);
+          if (k >= 0) sel.add(k);
+        }
+        pendingSelect = null;
+      }
+    }
+    if (st.playing) dirty = true;
+    if (follow && st.playing && clip) {
+      const t = playTick();
+      const vis = (W() - KEYS_W) / view.ppt;
+      if (t != null && t >= 0 && t <= clip.len && (t > view.x0 + vis * 0.95 || t < view.x0)) {
+        view.x0 = t - vis * 0.05;
+        dirty = true;
+      }
+    }
+  } catch (err) {
+    console.error(err);
+  }
+  busy = false;
+}
+
+let lastW = 0, lastH = 0;
+// the loop runs while the panel is shown
+let shownNow = false;
+function frame() {
+  if (!shownNow) return;
+  if (body.offsetWidth > 0 && body.offsetHeight > 0) {
+    poll();
+    if (W() !== lastW || H() !== lastH) {
+      lastW = W();
+      lastH = H();
+      dirty = true;
+      if (fitOnShow && clip && W() - KEYS_W > 0) {
+        fitOnShow = false;
+        fitClip();
+      }
+    }
+    if (dirty) {
+      const t0 = performance.now();
+      draw();
+      drawMs.push(performance.now() - t0);
+      if (drawMs.length > 600) drawMs.shift();
+      dirty = false;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+onPanelShown("piano", (on) => {
+  const was = shownNow;
+  shownNow = on;
+  if (on && !was) requestAnimationFrame(frame);
+});
+
+/** For checks from the page console: the open clip, its notes on screen and the selection. */
+(window as unknown as { pianoRoll: unknown }).pianoRoll = {
+  state: () => ({ clip: clip && { at: clip.at, bars: clip.bars, len: clip.len, notes: shown() }, sel: [...sel], tool, audMs }),
+  view: () => ({ ...view }),
+  at: atText,
+};

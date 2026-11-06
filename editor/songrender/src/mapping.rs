@@ -13,15 +13,15 @@
 //! (`DeviceSlot::keep`) with their state.
 
 use crate::duck::Duck;
-use crate::notes::{NotePlayer, Program};
+use crate::notes::{NotePlayer, Program, SLIDE_CC};
 use crate::samples::SampleSource;
 use engine::automation::{Curve, Point, Shape};
-use engine::clip::{AudioClip, ClipSet, Note, NoteClip};
+use engine::clip::{AudioClip, ClipSet, Control, ControlKind, Note, NoteClip};
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
 use engine::time::TempoMap;
 use indexmap::IndexMap;
-use music_model::song::{fx_index, key_root_mode, Clip, Song};
-use music_model::theory;
+use music_model::song::{fx_index, Clip, Song};
+use music_model::roll;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -147,67 +147,81 @@ fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, sr: f64) ->
     Ok(Some(a))
 }
 
-/// The notes of a note clip as render._note_clip works them out: the note text repeated over the
-/// clip, each note cut at the clip end. -> (start, length) frames from the clip start and keys.
-pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<(u64, u64, u8)>, String> {
-    let (root_name, mode) = key_root_mode(&song.info.key)?;
-    let steps = theory::scale(&mode).ok_or_else(|| format!("song.key: unknown mode '{mode}'"))?;
-    let root_pc = theory::NOTE_NAMES
-        .iter()
-        .position(|n| *n == root_name)
-        .map(|p| p as i64)
-        .or_else(|| {
-            let flats = [("Db", 1), ("Eb", 3), ("Gb", 6), ("Ab", 8), ("Bb", 10), ("Cb", 11), ("Fb", 4), ("E#", 5), ("B#", 0)];
-            flats.iter().find(|(n, _)| *n == root_name).map(|(_, p)| *p)
-        })
-        .ok_or_else(|| format!("song.key: unknown root '{root_name}'"))?;
+/// One note of a note clip on the timeline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClipNote {
+    /// Frames from the clip start.
+    pub start: u64,
+    pub len: u64,
+    pub key: u8,
+    /// The clip's velocity times the note's, 0..1.
+    pub vel: f32,
+    /// The note text's voice (`;` parts), from 0.
+    pub voice: usize,
+    /// Slides from the note before it in its voice (`~`). That note is lengthened to reach it.
+    pub slide: bool,
+}
+
+/// The notes of a note clip as render._note_clip works them out: each voice of the note text
+/// repeated over the clip, each note cut at the clip end, muted notes left out. A slide note
+/// joins the note before it in its voice (play_notes holds the sound across a gap).
+pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNote>, String> {
+    let key = roll::Key::parse(&song.info.key)?;
     let text = c.notes.as_deref().unwrap_or("");
-    let (evs, nbars) = theory::parse_note_text(text)?;
+    let whole = roll::parse(text)?;
+    let voices = if text.contains(';') { text.split(';').map(roll::parse).collect::<Result<Vec<_>, _>>()? } else { vec![whole.clone()] };
     let beat_s = song.beat_s();
     let clip_beats = len as f64 / sr / beat_s;
-    let pat = nbars as f64 * 4.0;
+    let pat = whole.bars as f64 * 4.0;
+    let tpb = roll::TICKS_PER_BEAT as f64;
+    let vel_c = c.velocity as f64 / 127.0;
     let mut out = vec![];
-    let mut rep = 0usize;
-    const MAJOR: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
-    while (rep as f64) * pat < clip_beats - 1e-9 {
-        for e in &evs {
-            let b0 = rep as f64 * pat + e.start;
-            if b0 >= clip_beats - 1e-9 {
-                break;
+    for (vi, r) in voices.iter().enumerate() {
+        let mut line: Vec<ClipNote> = vec![];
+        let mut rep = 0usize;
+        while (rep as f64) * pat < clip_beats - 1e-9 {
+            for e in &r.notes {
+                let b0 = rep as f64 * pat + e.start as f64 / tpb;
+                if b0 >= clip_beats - 1e-9 {
+                    break;
+                }
+                if e.mute {
+                    continue;
+                }
+                let d = (e.len as f64 / tpb).min(clip_beats - b0);
+                let pitch = key.midi(&e.pitch, c.octave);
+                if !(0..=127).contains(&pitch) {
+                    return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
+                }
+                let s = b0 * beat_s;
+                let a = (s * sr).round() as u64;
+                if a >= len {
+                    // render.py differs here on purpose: its clip length is rounded to frames, so a
+                    // pattern that fills the clip can repeat for a sliver (under one frame) at the
+                    // end, and play_notes then glides or restarts the sample in the release tail.
+                    break;
+                }
+                let off = ((s + d * beat_s) * sr).round() as u64;
+                let slide = e.slide && !line.is_empty();
+                if slide {
+                    let p = line.last_mut().unwrap();
+                    if p.start + p.len < a {
+                        p.len = a - p.start;
+                    }
+                }
+                let vel = (vel_c * e.vel as f64 / 127.0).clamp(0.0, 1.0) as f32;
+                line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide });
             }
-            let d = e.dur.min(clip_beats - b0);
-            let octave = c.octave + e.octave;
-            let pitch = if !e.explicit {
-                let i = e.degree - 1;
-                let n = steps.len() as i64;
-                let (o, k) = (i.div_euclid(n), i.rem_euclid(n));
-                12 * (octave + 1 + o) + root_pc + steps[k as usize]
-            } else {
-                let i = e.degree - 1;
-                let (o, k) = (i.div_euclid(7), i.rem_euclid(7));
-                12 * (octave + 1 + o) + root_pc + MAJOR[k as usize] + e.alter
-            };
-            if !(0..=127).contains(&pitch) {
-                return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
-            }
-            let s = b0 * beat_s;
-            let a = (s * sr).round() as u64;
-            if a >= len {
-                // render.py differs here on purpose: its clip length is rounded to frames, so a
-                // pattern that fills the clip can repeat for a sliver (under one frame) at the
-                // end, and play_notes then glides or restarts the sample in the release tail.
-                break;
-            }
-            let off = ((s + d * beat_s) * sr).round() as u64;
-            out.push((a, off.saturating_sub(a).max(1), pitch as u8));
+            rep += 1;
         }
-        rep += 1;
+        out.extend(line);
     }
     Ok(out)
 }
 
 /// Note clips of one track: their programs and engine clips. Clips that would sound at the same
-/// time with the same settings get their own channels, so they play apart as in render.py.
+/// time with the same settings get their own channels, so they play apart as in render.py; so
+/// does each voice of a clip's note text.
 fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: f64) -> Result<(Vec<Program>, Vec<usize>, Vec<NoteClip>, String), String> {
     let mut progs: Vec<Program> = vec![];
     let mut prog_keys: Vec<String> = vec![];
@@ -235,21 +249,41 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: 
         };
         let len = (c1 - c0) as u64;
         let notes = clip_notes(song, c, len, sr)?;
+        let nv = notes.iter().map(|n| n.voice + 1).max().unwrap_or(0);
         let sound_end = c1 + (c.release_ms.v / 1000.0 * sr) as i64 + (crate::notes::CHOKE_S * sr) as i64 + 1;
-        let ch = match chans.iter().position(|(p, end)| *p == pi && *end <= c0) {
-            Some(k) => k,
-            None => {
-                chans.push((pi, i64::MIN));
-                chans.len() - 1
+        let mut vch = vec![];
+        for _ in 0..nv {
+            let ch = match chans.iter().position(|(p, end)| *p == pi && *end <= c0) {
+                Some(k) => k,
+                None => {
+                    chans.push((pi, i64::MIN));
+                    chans.len() - 1
+                }
+            };
+            if ch > 255 {
+                return Err(format!("track {}: more than 256 note clip voices sound at once", c.track));
             }
-        };
-        if ch > 255 {
-            return Err(format!("track {}: more than 256 note clips sound at once", c.track));
+            chans[ch].1 = sound_end;
+            vch.push(ch as u8);
         }
-        chans[ch].1 = sound_end;
         key.push_str(&format!("{pk}@{c0}+{len}:{};", c.notes.as_deref().unwrap_or("")));
-        let vel = (c.velocity as f64 / 127.0) as f32;
-        out.push(NoteClip::new(c0, len, notes.into_iter().map(|(s, l, k)| Note { start: s, length: l, key: k, velocity: vel.clamp(0.0, 1.0), channel: ch as u8 }).collect()));
+        let mut controls = vec![];
+        for n in notes.iter().filter(|n| n.slide) {
+            let channel = vch[n.voice];
+            if channel > 15 {
+                return Err(format!(
+                    "track {}: a slide note plays on note channel {}; slides work on the first 16 (have fewer note clips sound at once on this track)",
+                    c.track,
+                    channel as usize + 1
+                ));
+            }
+            controls.push(Control { at: n.start, kind: ControlKind::Cc { channel, cc: SLIDE_CC, value: 1.0 } });
+            if n.start + 1 < len {
+                controls.push(Control { at: n.start + 1, kind: ControlKind::Cc { channel, cc: SLIDE_CC, value: 0.0 } });
+            }
+        }
+        let ns = notes.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: vch[n.voice] }).collect();
+        out.push(NoteClip::new(c0, len, ns).with_controls(controls));
     }
     let chan_prog = chans.iter().map(|(p, _)| *p).collect();
     Ok((progs, chan_prog, out, key))
@@ -354,7 +388,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         let mut keys: Vec<String> = vec![];
         let mut instrument: Option<(NotePlayer, String)> = None;
         if t.kind == "track" {
-            let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name).collect();
+            // a muted clip stays in the song and does not play
+            let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name && !c.mute).collect();
             let mut set = ClipSet::default();
             let mut notes = vec![];
             for c in &mine {

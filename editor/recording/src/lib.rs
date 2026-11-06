@@ -28,15 +28,8 @@ pub mod timeline;
 pub mod thru;
 pub mod writer;
 
-/// The player's true-peak limiter source, included by path as the engine does: the resampler
-/// below needs its Bessel function.
-#[path = "../../core/src/limiter.rs"]
-#[allow(dead_code)]
-mod limiter;
-
-/// The player's sample-rate converter (`editor/core/src/resample.rs`).
-#[path = "../../core/src/resample.rs"]
-pub mod resample;
+/// The player's sample-rate converter, from `editor/engine`.
+pub use engine::resample;
 
 pub use clock::{now_ns, sync_channel, OutputSync, SyncEntry, SyncReader};
 pub use input::{ChannelMap, InputProcessor};
