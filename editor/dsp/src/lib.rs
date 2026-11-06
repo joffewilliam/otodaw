@@ -20,6 +20,7 @@ pub mod reverb;
 pub mod spec;
 pub mod stereo;
 pub mod testutil;
+pub mod transient;
 
 pub use bitcrush::BitcrushFx;
 pub use common::{Bank, Core, Fx, PDef};
@@ -34,6 +35,7 @@ pub use multiband::MultibandFx;
 pub use pitch::PitchShiftFx;
 pub use reverb::ReverbFx;
 pub use stereo::{UtilityFx, WidthFx};
+pub use transient::TransientFx;
 
 use engine::device::Device;
 
@@ -61,6 +63,7 @@ pub fn catalog() -> Vec<(&'static str, Ctor)> {
         ("crush", || Box::new(BitcrushFx::new())),
         ("pitch", || Box::new(PitchShiftFx::new())),
         ("gain", || Box::new(UtilityFx::new())),
+        ("transient", || Box::new(TransientFx::new())),
     ]
 }
 
