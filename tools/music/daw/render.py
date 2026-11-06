@@ -19,6 +19,7 @@ track re-renders only that track and what it feeds.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -94,6 +95,21 @@ class Renderer:
         self.mem: dict[str, np.ndarray] = {}
         self.disk = disk_cache
         self._win = None
+        self._keys: dict | None = None       # cache keys, kept only inside keys_pass()
+
+    @contextlib.contextmanager
+    def keys_pass(self):
+        """Compute each cache key once while the song stays as it is (render() runs inside one).
+        Without it a key is worked out again for every track that depends on it, which on a big
+        song costs seconds. Nested passes share the outer one."""
+        if self._keys is not None:
+            yield
+            return
+        self._keys, self.editor._keys = {}, {}
+        try:
+            yield
+        finally:
+            self._keys, self.editor._keys = None, None
 
     # ------------------------------------------------ window and curves
     def _window(self, first, last):
@@ -115,6 +131,22 @@ class Renderer:
 
     def _chain_key(self, name, win):
         """Everything a track's chain output depends on."""
+        if self._keys is None:
+            return self._chain_key_of(name, win)
+        k = ("chain", name, win)
+        if k not in self._keys:
+            self._keys[k] = self._chain_key_of(name, win)
+        return self._keys[k]
+
+    def _final_key(self, name, win, play_muted=False):
+        if self._keys is None:
+            return self._final_key_of(name, win, play_muted)
+        k = ("final", name, win, play_muted)
+        if k not in self._keys:
+            self._keys[k] = self._final_key_of(name, win, play_muted)
+        return self._keys[k]
+
+    def _chain_key_of(self, name, win):
         t = self.song.track(name)
         parts = {"v": RENDER_VERSION, "win": win, "sr": self.sr, "bpm": self.song.info.bpm, "key": self.song.info.key,
                  "kind": t.kind, "fx": t.fx,
@@ -129,10 +161,13 @@ class Renderer:
             parts["in"] = [(o.name, o.sends[name], self._final_key(o.name, win)) for o in self.song.tracks if name in o.sends]
         return _hash(parts)
 
-    def _final_key(self, name, win):
+    def _final_key_of(self, name, win, play_muted=False):
+        """play_muted: the key of the track's output as if it were not muted (the worker writes
+        muted top-level outputs that way, so the player can unmute at once)."""
         t = self.song.track(name)
         sc = t.sidechain
-        return _hash({"chain": self._chain_key(name, win), "vol": t.volume_db, "pan": t.pan, "mute": t.mute,
+        mute = t.mute and not play_muted
+        return _hash({"chain": self._chain_key(name, win), "vol": t.volume_db, "pan": t.pan, "mute": mute,
                       "sc": sc, "sck": self._chain_key(sc["from"], win) if sc else None,
                       "auto": [asdict(a) for a in self.song.automation_for(name) if a.fx is None]})
 
@@ -248,8 +283,8 @@ class Renderer:
             f.with_suffix(".tmp.npy").replace(f)
         return x
 
-    def _final(self, name, win):
-        key = "final:" + self._final_key(name, win)
+    def _final(self, name, win, play_muted=False):
+        key = "final:" + self._final_key(name, win, play_muted)
         if key in self.mem:
             return self.mem[key]
         t = self.song.track(name)
@@ -257,21 +292,29 @@ class Renderer:
         x = self._chain_out(name, win)
         if t.sidechain:
             x = x * self._duck(t.sidechain, win)[None]
-        if t.mute:
+        autos = [a for a in self.song.automation_for(name) if a.fx is None]
+        if t.mute and not play_muted:
             y = np.zeros_like(x)
+        elif not autos:
+            # A fixed fader: the same float32 numbers as the curve below, worked out once. db2a runs on
+            # a short array, so it takes the same (vectorised) path as on the full curve.
+            g = fxm.db2a(np.full(64, t.volume_db, np.float32)).astype(np.float32)[0]
+            pan = np.float32(t.pan)
+            one = np.float32(1)
+            gl, gr = g * np.minimum(one, one - pan), g * np.minimum(one, one + pan)
+            y = x * np.array([[gl], [gr]], np.float32)
         else:
             vol = np.full(n, t.volume_db, np.float32)
             pan = np.full(n, t.pan, np.float32)
-            for a in self.song.automation_for(name):
-                if a.fx is None:
-                    c = self._curve(a.points, n, a0)
-                    if a.param == "volume_db":
-                        vol = c
-                    else:
-                        pan = c
+            for a in autos:
+                c = self._curve(a.points, n, a0)
+                if a.param == "volume_db":
+                    vol = c
+                else:
+                    pan = c
             g = fxm.db2a(vol).astype(np.float32)
             y = x * np.stack([g * np.minimum(1, 1 - pan), g * np.minimum(1, 1 + pan)])
-        self.mem[key] = y.astype(np.float32)
+        self.mem[key] = y.astype(np.float32, copy=False)
         return self.mem[key]
 
     def _duck(self, sc, win):
@@ -283,7 +326,7 @@ class Renderer:
         lv = fxm.block_peak(key, blk)
         env = fxm.smooth_ar(lv, sc["attack_ms"], sc["release_ms"], blk, self.sr, down_is_attack=False)
         amt = np.clip((fxm.a2db(env) + 40.0) / 34.0, 0, 1)
-        return fxm.db2a(fxm.expand(-sc["depth_db"] * amt, key.shape[1], blk)).astype(np.float32)
+        return fxm.gain_of_db(-sc["depth_db"] * amt, key.shape[1], blk)
 
     def _resample_track(self, kind, name, first, last, key_only=False):
         t = self.song.track(name)
@@ -291,12 +334,17 @@ class Renderer:
             raise ed.EditError(f"resample {kind} {name}: '{name}' is a {t.kind} track")
         a0, aout, a1 = self._window(first, last)
         win = (a0, a1 - a0)
-        if key_only:
-            return self._chain_key(name, win)
-        return self._chain_out(name, win)[:, aout - a0:]
+        with self.keys_pass():
+            if key_only:
+                return self._chain_key(name, win)
+            return self._chain_out(name, win)[:, aout - a0:]
 
     # ------------------------------------------------ render
     def render(self, bars=None, stems=False, master=True, levels=True) -> Result:
+        with self.keys_pass():
+            return self._render(bars, stems, master, levels)
+
+    def _render(self, bars, stems, master, levels) -> Result:
         import time
         t_start = time.time()
         s = self.song

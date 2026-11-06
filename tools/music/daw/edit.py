@@ -297,9 +297,17 @@ class Editor:
         self.render_track = render_track
         self.mem: dict[str, Sample] = {}
         self._building: set = set()
+        self._keys: dict | None = None    # set by render.Renderer.keys_pass: keys while the song stays as it is
 
     def chain_key(self, name: str) -> str:
         """Hash of the sample's source file identity and its edit chain (plus what they depend on)."""
+        if self._keys is None:
+            return self._chain_key_of(name)
+        if name not in self._keys:
+            self._keys[name] = self._chain_key_of(name)
+        return self._keys[name]
+
+    def _chain_key_of(self, name: str) -> str:
         sd = self.song.sample(name)
         parts = [EDIT_VERSION, self.sr, sd.edits]
         if sd.from_ != "resample":
