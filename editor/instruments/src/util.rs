@@ -42,6 +42,12 @@ pub fn flush(x: f32) -> f32 {
 #[derive(Clone, Copy, Debug)]
 pub struct Rng(u32);
 
+impl Default for Rng {
+    fn default() -> Self {
+        Rng::new(1)
+    }
+}
+
 impl Rng {
     pub fn new(seed: u32) -> Rng {
         // mix the seed so nearby seeds give unrelated streams

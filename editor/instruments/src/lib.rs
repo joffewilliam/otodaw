@@ -4,14 +4,20 @@
 //! automation, state save and load.
 
 pub mod alloc;
+pub mod blep;
 pub mod env;
+pub mod fft;
 pub mod filter;
+pub mod lfo;
 pub mod params;
 pub mod sample;
 pub mod sampler;
 pub mod slices;
+pub mod synth;
 pub mod util;
+pub mod wavetable;
 
 pub use sample::{Interp, SampleBuf};
 pub use sampler::{Sampler, Slice, Zone};
+pub use synth::Synth;
 pub use slices::DetectOptions;
