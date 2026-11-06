@@ -2,6 +2,7 @@
 // UI calls. The player, song reader and worker client are in editor/core.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod acp;
 mod audio;
 
 use editor_core::engine::{Engine, SR};
