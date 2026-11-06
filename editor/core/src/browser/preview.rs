@@ -341,9 +341,18 @@ struct Voice {
 }
 
 enum Msg {
-    Play { buf: Arc<Buf>, seq: u64, looping: bool, gain_db: f32 },
+    /// Start a voice. `total` is the length of the finished audio in frames: `buf` may be only its
+    /// first part (`Swap` follows).
+    Play { buf: Arc<Buf>, seq: u64, looping: bool, gain_db: f32, total: usize },
+    /// Replace the audio of voice `seq` with a longer part of the same audio, at the same place.
+    Swap { buf: Arc<Buf>, seq: u64, looping: bool, total: usize },
     Stop,
 }
+
+/// The change from a part to a longer part (or the whole) is a crossfade of this many frames. The
+/// parts are the same audio (the stretch of a start is the start of the stretch), so it is a safety
+/// for a swap that comes late.
+const SWAP_FADE: usize = 240;
 
 /// What the audio side tells the control side.
 pub struct Shared {
@@ -391,7 +400,7 @@ impl PreviewMixer {
     pub fn mix(&mut self, out: &mut [f32]) {
         loop {
             match self.rx.try_recv() {
-                Ok(Msg::Play { buf, seq, looping, gain_db }) => {
+                Ok(Msg::Play { buf, seq, looping, gain_db, total }) => {
                     if let Some(old) = self.cur.take() {
                         let mut old = old;
                         old.step = -old.env.max(1e-6) / FADE_OUT as f32;
@@ -400,9 +409,28 @@ impl PreviewMixer {
                         }
                     }
                     let gain = 10f32.powf(gain_db / 20.0);
-                    self.shared.len.store(buf.frames() as u64, Ordering::Relaxed);
+                    self.shared.len.store(total.max(buf.frames()) as u64, Ordering::Relaxed);
                     self.cur = Some(Voice { buf, seq, pos: 0, looping, gain, env: 0.0, step: 1.0 / FADE_IN as f32, started: false });
                     self.shared.playing.store(true, Ordering::Relaxed);
+                }
+                Ok(Msg::Swap { buf, seq, looping, total }) => {
+                    // only the voice that is still playing (not one that was stopped or replaced)
+                    let live = self.cur.as_ref().map_or(false, |v| v.seq == seq && v.step >= 0.0);
+                    if !live {
+                        let _ = self.garbage.try_send(buf);
+                        continue;
+                    }
+                    let old = self.cur.take().unwrap();
+                    let new = Voice { buf, seq, pos: old.pos, looping, gain: old.gain, env: 0.0, step: 1.0 / SWAP_FADE as f32, started: true };
+                    // the old part fades out over the same frames; the new one fades in
+                    let mut old = old;
+                    old.step = -old.env.max(1e-6) / SWAP_FADE as f32;
+                    old.looping = false;
+                    if let Some(prev) = self.fading.replace(old) {
+                        self.throw(prev);
+                    }
+                    self.shared.len.store(total.max(new.buf.frames()) as u64, Ordering::Relaxed);
+                    self.cur = Some(new);
                 }
                 Ok(Msg::Stop) => {
                     if let Some(v) = self.cur.as_mut() {
@@ -586,13 +614,51 @@ impl Previewer {
     }
 }
 
-fn prepare(req: &Request, raw: &Mutex<Cache>, fitted: &Mutex<Cache>) -> Result<(Arc<Buf>, bool), String> {
-    let key = (req.path.clone(), req.fit.ratio.to_bits(), req.fit.semitones);
-    if let Some(b) = fitted.lock().unwrap().get(&key) {
-        return Ok((b, true));
+/// The first part of a long file that needs a stretch or a tune is this long (source seconds); the
+/// sound starts when that part is ready.
+const FIRST_PART_S: usize = 3;
+
+/// The source frames of the parts a file of `n` frames is made ready in. Each part is the start of
+/// the file; the last is the whole. A part is four times the one before, so a part is ready well
+/// before the one playing has run out. A short file is one part.
+fn plan_stages(n: usize) -> Vec<usize> {
+    let mut v = vec![];
+    let mut s = FIRST_PART_S * SR as usize;
+    while s + s / 2 < n {
+        v.push(s);
+        s *= 4;
     }
-    let raw_key = (req.path.clone(), 1f64.to_bits(), 0);
+    v.push(n);
+    v
+}
+
+/// The stretch and tune of the first `n` frames of `base`. The stretch of a start is the start of
+/// the stretch of the whole, up to the last few thousand frames, so a longer part can replace a
+/// shorter one while it plays.
+fn fit_part(base: &Buf, n: usize, fit: &Fit) -> Result<Arc<Buf>, String> {
+    let data = AudioData::stereo(base.left[..n].to_vec(), base.right[..n].to_vec());
+    let s = stretch(&data, fit.ratio, fit.semitones as f64, SR as f64)?;
+    Ok(Arc::new(Buf { left: s.left().to_vec(), right: s.right().to_vec() }))
+}
+
+type Key = (PathBuf, u64, i32);
+
+/// What `prepare` made.
+enum Prepared {
+    /// All of it.
+    Whole { buf: Arc<Buf>, cached: bool },
+    /// The first part; `rest` are the source sizes of the parts still to make.
+    Part { first: Arc<Buf>, base: Arc<Buf>, rest: Vec<usize>, total: usize },
+}
+
+fn prepare(req: &Request, raw: &Mutex<Cache>, fitted: &Mutex<Cache>) -> Result<Prepared, String> {
+    let key: Key = (req.path.clone(), req.fit.ratio.to_bits(), req.fit.semitones);
+    if let Some(b) = fitted.lock().unwrap().get(&key) {
+        return Ok(Prepared::Whole { buf: b, cached: true });
+    }
+    let raw_key: Key = (req.path.clone(), 1f64.to_bits(), 0);
     let cached_raw = raw.lock().unwrap().get(&raw_key);
+    let was_cached = cached_raw.is_some();
     let base = match cached_raw {
         Some(b) => b,
         None => {
@@ -605,20 +671,74 @@ fn prepare(req: &Request, raw: &Mutex<Cache>, fitted: &Mutex<Cache>) -> Result<(
             b
         }
     };
-    let out = if req.fit.changes_audio() {
-        let data = AudioData::stereo(base.left.clone(), base.right.clone());
-        let s = stretch(&data, req.fit.ratio, req.fit.semitones as f64, SR as f64)?;
-        Arc::new(Buf { left: s.left().to_vec(), right: s.right().to_vec() })
-    } else {
-        base
-    };
-    fitted.lock().unwrap().put(key, out.clone());
-    Ok((out, false))
+    if !req.fit.changes_audio() {
+        return Ok(Prepared::Whole { buf: base, cached: was_cached });
+    }
+    let stages = plan_stages(base.frames());
+    let first = fit_part(&base, stages[0], &req.fit)?;
+    if stages.len() == 1 {
+        fitted.lock().unwrap().put(key, first.clone());
+        return Ok(Prepared::Whole { buf: first, cached: false });
+    }
+    let total = (base.frames() as f64 * req.fit.ratio).round() as usize;
+    Ok(Prepared::Part { first, base, rest: stages[1..].to_vec(), total })
+}
+
+/// The longer parts of a voice that started from its first part.
+struct Upgrade {
+    base: Arc<Buf>,
+    rest: Vec<usize>,
+    fit: Fit,
+    key: Key,
+    looping: bool,
+    seq: u64,
+    gen: u64,
+    total: usize,
+}
+
+/// Makes the longer parts, one voice at a time (the newest request first), and sends each to the
+/// audio side. Work for a voice that was stopped or replaced is dropped between parts.
+fn upgrader(jobs: Receiver<Upgrade>, audio: Sender<Msg>, fitted: Arc<Mutex<Cache>>, sh: Arc<Shared>) {
+    while let Ok(mut up) = jobs.recv() {
+        while let Ok(newer) = jobs.try_recv() {
+            up = newer;
+        }
+        let last = up.rest.len() - 1;
+        for (i, n) in up.rest.iter().enumerate() {
+            if up.gen != sh.generation.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(buf) = fit_part(&up.base, *n, &up.fit) else { break };
+            if i == last {
+                fitted.lock().unwrap().put(up.key.clone(), buf.clone());
+            }
+            if up.gen != sh.generation.load(Ordering::SeqCst) {
+                break;
+            }
+            let mut msg = Msg::Swap { buf, seq: up.seq, looping: up.looping && i == last, total: up.total };
+            // the audio side takes messages every block; wait a little if its queue is full
+            for _ in 0..50 {
+                match audio.try_send(msg) {
+                    Ok(()) => break,
+                    Err(crossbeam_channel::TrySendError::Full(m)) => {
+                        msg = m;
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(_) => return,
+                }
+            }
+        }
+    }
 }
 
 fn worker(jobs: Receiver<Job>, audio: Sender<Msg>, garbage: Receiver<Arc<Buf>>, sh: Arc<Shared>, on_event: impl Fn(Event)) {
     let raw = Mutex::new(Cache { items: VecDeque::new(), bytes: 0 });
-    let fitted = Mutex::new(Cache { items: VecDeque::new(), bytes: 0 });
+    let fitted = Arc::new(Mutex::new(Cache { items: VecDeque::new(), bytes: 0 }));
+    let (utx, urx) = unbounded::<Upgrade>();
+    {
+        let (a, f, s) = (audio.clone(), fitted.clone(), sh.clone());
+        std::thread::Builder::new().name("preview-parts".into()).spawn(move || upgrader(urx, a, f, s)).expect("the preview parts thread starts");
+    }
     let mut seq = 0u64;
     while let Ok(mut job) = jobs.recv() {
         // only the newest request matters
@@ -630,7 +750,7 @@ fn worker(jobs: Receiver<Job>, audio: Sender<Msg>, garbage: Receiver<Arc<Buf>>, 
             continue;
         }
         let t_prep = Instant::now();
-        let (buf, cached) = match prepare(&job.req, &raw, &fitted) {
+        let prepared = match prepare(&job.req, &raw, &fitted) {
             Ok(x) => x,
             Err(error) => {
                 on_event(Event::Failed { id: job.req.id.clone(), error });
@@ -643,8 +763,15 @@ fn worker(jobs: Receiver<Job>, audio: Sender<Msg>, garbage: Receiver<Arc<Buf>>, 
         }
         seq += 1;
         let queued = Instant::now();
-        let seconds = buf.frames() as f64 / SR as f64;
-        if audio.try_send(Msg::Play { buf, seq, looping: job.req.looping, gain_db: job.req.gain_db }).is_err() {
+        let (buf, cached, looping, total, more) = match prepared {
+            Prepared::Whole { buf, cached } => {
+                let total = buf.frames();
+                (buf, cached, job.req.looping, total, None)
+            }
+            Prepared::Part { first, base, rest, total } => (first, false, false, total, Some((base, rest))),
+        };
+        let seconds = total as f64 / SR as f64;
+        if audio.try_send(Msg::Play { buf, seq, looping, gain_db: job.req.gain_db, total }).is_err() {
             on_event(Event::Failed { id: job.req.id.clone(), error: "The sound output isn't taking audio.".into() });
             continue;
         }
@@ -664,6 +791,10 @@ fn worker(jobs: Receiver<Job>, audio: Sender<Msg>, garbage: Receiver<Arc<Buf>>, 
             let device_ms = sh.device_us.load(Ordering::Relaxed) as f64 / 1000.0;
             let total_ms = ms(job.t0, callback) + device_ms;
             on_event(Event::Started(Started { id: job.req.id.clone(), prep_ms, queue_ms, device_ms, total_ms, cached, seconds }));
+        }
+        if let Some((base, rest)) = more {
+            let key: Key = (job.req.path.clone(), job.req.fit.ratio.to_bits(), job.req.fit.semitones);
+            let _ = utx.send(Upgrade { base, rest, fit: job.req.fit.clone(), key, looping: job.req.looping, seq, gen: job.gen, total });
         }
     }
 }
@@ -1040,5 +1171,113 @@ mod tests {
         rig.pv.play(req("x", &p, Fit::none(), false));
         let Event::Started(s3) = rig.wait() else { panic!() };
         assert!((s3.seconds - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_long_file_is_made_ready_in_growing_parts() {
+        let s = SR as usize;
+        assert_eq!(plan_stages(2 * s), [2 * s]);
+        assert_eq!(plan_stages(4 * s), [4 * s]);
+        assert_eq!(plan_stages(9 * s), [3 * s, 9 * s]);
+        assert_eq!(plan_stages(27 * s), [3 * s, 12 * s, 27 * s]);
+        assert_eq!(plan_stages(60 * s), [3 * s, 12 * s, 60 * s]);
+        // every part is the start of the file and the last is all of it
+        for n in [1, 1000, 4 * s, 5 * s, 20 * s, 60 * s] {
+            let p = plan_stages(n);
+            assert_eq!(*p.last().unwrap(), n);
+            assert!(p.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
+    fn a_long_file_starts_from_its_first_part_and_goes_on_in_the_whole() {
+        let d = tmp("parts");
+        let p = d.join("long.wav");
+        let noise = |n: usize| (((n * 2654435761usize) >> 7) % 2000) as f32 / 4000.0 - 0.25 + 0.2 * (n as f32 * 0.02).sin();
+        write_wav(&p, 48000, 2, 16, noise, 288000);
+        let fit = Fit { ratio: 1.2, semitones: -2, text: String::new() };
+        let (l, r) = to_48k(decode_file(&p, 60.0).unwrap());
+        let want = fit_part(&Buf { left: l, right: r }, 288000, &fit).unwrap();
+        let rig = Rig::new(256);
+        rig.pv.play(req("long", &p, fit.clone(), false));
+        let Event::Started(s) = rig.wait() else { panic!("not started") };
+        assert!((s.seconds - 7.2).abs() < 0.01, "{} s", s.seconds);
+        assert!(!s.cached);
+        // the first part is 3 s of the file, 3.6 s of sound: play past its end
+        let t = Instant::now();
+        let first = |out: &[f32]| out.iter().position(|v| v.abs() > 1e-9).map(|i| i / 2);
+        loop {
+            {
+                let out = rig.sink.lock().unwrap();
+                if first(&out).map_or(false, |f| out.len() / 2 >= f + 192000) {
+                    break;
+                }
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "the sound stopped");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let out = rig.sink.lock().unwrap();
+        // the device runs before the click: the voice starts at the first sound
+        let f0 = first(&out).unwrap();
+        let g = 10f32.powf(PREVIEW_GAIN_DB / 20.0);
+        // after the fade-in, every frame is the whole file's stretch at -6 dB, also across the swap
+        let worst = (200..192000).map(|i| (out[2 * (f0 + i)] - g * want.left[i]).abs()).fold(0f32, f32::max);
+        assert!(worst < 2e-4, "differs from the whole stretch by {worst}");
+        drop(out);
+        // a repeat click is the finished audio from the cache
+        rig.pv.stop();
+        rig.pv.play(req("long", &p, fit, false));
+        let Event::Started(s2) = rig.wait() else { panic!("not started") };
+        assert!(s2.cached, "the whole stretch is cached once the last part is made");
+        assert!(s2.prep_ms < 5.0, "{} ms", s2.prep_ms);
+    }
+
+    /// Does the stretch of the start of a file equal the start of the stretch of the whole file?
+    #[test]
+    #[ignore]
+    fn prefix_experiment() {
+        let sr = 48000usize;
+        let n = sr * 9;
+        let f = |i: usize| ((i as f64 * 0.013).sin() * 0.3 + (i as f64 * 0.0031).sin() * 0.2 + ((i * 7919) % 1000) as f64 / 20000.0) as f32;
+        let l: Vec<f32> = (0..n).map(f).collect();
+        let r: Vec<f32> = (0..n).map(|i| f(i + 5)).collect();
+        for (ratio, st) in [(1.17, -3.0), (0.85, 2.0), (1.0, 5.0)] {
+            let full = stretch(&AudioData::stereo(l.clone(), r.clone()), ratio, st, 48000.0).unwrap();
+            let h = sr * 3;
+            let part = stretch(&AudioData::stereo(l[..h].to_vec(), r[..h].to_vec()), ratio, st, 48000.0).unwrap();
+            let m = ((h as f64) * ratio) as usize;
+            for cut in [m - 20000, m - 8000, m - 2000] {
+                let d = (0..cut).map(|i| (full.left()[i] - part.left()[i]).abs()).fold(0f32, f32::max);
+                eprintln!("ratio {ratio} st {st}: first {cut} of {m} frames differ by at most {d:.6}");
+            }
+        }
+    }
+
+    /// Time from play to first sound for the library's real files, with the song at 128 BPM in
+    /// F minor. Prints the times (run: cargo test -p music-editor-core preview_times -- --ignored
+    /// --nocapture); the numbers depend on the machine, so nothing is asserted.
+    #[test]
+    #[ignore]
+    fn preview_times_of_real_files() {
+        use crate::browser::library::Library;
+        let st = crate::settings::Settings::load().expect("settings");
+        let lib = Library::load(&Library::index_path(&st.tools)).expect("index");
+        let song = SongRef { bpm: 128.0, key: "F minor".into() };
+        let mut loops = vec![];
+        let mut shots = vec![];
+        for r in lib.records.iter().filter(|r| r.path.as_deref().map_or(false, |p| p.to_lowercase().ends_with(".wav") && Path::new(p).exists())) {
+            if r.kind == "loop" && r.bpm.is_some() && loops.len() < 6 && r.length_s.unwrap_or(0.0) > 8.0 && r.length_s.unwrap_or(0.0) < 40.0 {
+                loops.push(r);
+            } else if r.kind == "one_shot" && r.key_root.is_some() && shots.len() < 6 {
+                shots.push(r);
+            }
+        }
+        let rig = Rig::new(256);
+        for r in loops.iter().chain(shots.iter()) {
+            let f = fit(r, &song);
+            rig.pv.play(req(&r.id, Path::new(r.path.as_deref().unwrap()), f.clone(), r.kind == "loop"));
+            let Event::Started(s) = rig.wait() else { panic!() };
+            eprintln!("{:>8} {:6.1} s  fit [{}]  prep {:7.1} ms  total {:7.1} ms", r.kind, r.length_s.unwrap_or(0.0), f.text, s.prep_ms, s.total_ms);
+        }
     }
 }
