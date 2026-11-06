@@ -175,7 +175,11 @@ signinBtn.addEventListener("click", () => {
   });
 });
 el("termclose").addEventListener("click", () => invoke("term_close"));
-window.addEventListener("resize", () => !termWrap.hidden && fit?.fit());
+// the thread stays at its end, and the sign-in terminal fits its panel, on every resize and swap
+let threadAtEnd = true;
+threadEl.addEventListener("scroll", () => (threadAtEnd = atBottom()));
+new ResizeObserver(() => threadAtEnd && (threadEl.scrollTop = threadEl.scrollHeight)).observe(threadEl);
+new ResizeObserver(() => !termWrap.hidden && fit?.fit()).observe(el("termbox"));
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === ".") invoke("chat_stop");
 });
