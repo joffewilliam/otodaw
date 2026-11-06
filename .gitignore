@@ -32,3 +32,6 @@ tools/music/**/*.npy
 
 # Sameness store: local per machine
 tools/music/songs/fingerprints.json
+
+# Downloaded reference projects (third-party, local study only)
+reference_projects/
