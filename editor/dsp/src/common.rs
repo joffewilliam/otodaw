@@ -309,11 +309,14 @@ pub trait Core: Send + 'static {
 pub struct Fx<C: Core> {
     core: C,
     bank: Bank,
+    /// Copies of the input and the sidechain with non-finite samples set to 0, used only for a
+    /// block that has any (a NaN in a feedback path would stay there for good).
+    clean: [Vec<f32>; 4],
 }
 
 impl<C: Core> Fx<C> {
     pub fn new() -> Fx<C> {
-        Fx { core: C::create(), bank: Bank::new(C::defs()) }
+        Fx { core: C::create(), bank: Bank::new(C::defs()), clean: [vec![], vec![], vec![], vec![]] }
     }
     /// An effect with some parameters set (by name), for tests and the command-line renderer.
     pub fn with(mut self, settings: &[(&str, f64)]) -> Fx<C> {
@@ -388,6 +391,9 @@ impl<C: Core> Device for Fx<C> {
     }
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
         self.bank.set_sample_rate(sample_rate);
+        for c in self.clean.iter_mut() {
+            *c = vec![0.0; max_block.max(1)];
+        }
         self.core.prepare(sample_rate, max_block.max(1), &self.bank);
         self.core.reset();
         self.bank.snap_all();
@@ -400,6 +406,34 @@ impl<C: Core> Device for Fx<C> {
     }
     fn process(&mut self, ctx: ProcessCtx<'_>) {
         let _g = FtzGuard::new();
+        let n = ctx.frames;
+        let bad = |x: &[f32]| x[..n].iter().any(|v| !v.is_finite());
+        let sc_bad = ctx.sidechain.map_or(false, |s| bad(s[0]) || bad(s[1]));
+        if n <= self.clean[0].len() && (bad(ctx.input[0]) || bad(ctx.input[1]) || sc_bad) {
+            let [a, b, c, d] = &mut self.clean;
+            let fix = |dst: &mut Vec<f32>, src: &[f32]| {
+                for (o, &v) in dst[..n].iter_mut().zip(src) {
+                    *o = if v.is_finite() { v } else { 0.0 };
+                }
+            };
+            fix(a, ctx.input[0]);
+            fix(b, ctx.input[1]);
+            let sc = ctx.sidechain.map(|s| {
+                fix(c, s[0]);
+                fix(d, s[1]);
+            });
+            let ctx2 = ProcessCtx {
+                frames: n,
+                input: [&a[..n], &b[..n]],
+                output: ctx.output,
+                sidechain: sc.map(|_| [&c[..n], &d[..n]]),
+                events: ctx.events,
+                automation: ctx.automation,
+                transport: ctx.transport,
+            };
+            self.core.process(ctx2, &mut self.bank);
+            return;
+        }
         self.core.process(ctx, &mut self.bank);
     }
     fn reset(&mut self) {
