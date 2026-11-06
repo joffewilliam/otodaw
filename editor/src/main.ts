@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
+import { installRackDrawer } from "./rack/rack_host";
 import { editor, KEYS, note, showError } from "./shell";
 import { drawClipWave, initWaveforms } from "./waveform";
 
@@ -743,3 +744,4 @@ async function tick() {
 // the timeline fits the whole song to its width: wait for the saved layout first
 layoutReady.then(() => requestAnimationFrame(tick));
 initWaveforms().catch((err) => console.error(err));
+installRackDrawer();

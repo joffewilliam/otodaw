@@ -141,6 +141,10 @@ pub struct Song {
     pub automation: Vec<Automation>,
     #[serde(default)]
     pub patterns: Vec<Pattern>,
+    /// The song's samples by name. The channel rack lists the names in its Add row menu; the
+    /// player does not read the definitions.
+    #[serde(default)]
+    pub samples: std::collections::BTreeMap<String, toml::Value>,
 }
 
 impl Song {
@@ -204,6 +208,9 @@ mod tests {
         let (a, b) = (&s.patterns[0], &s.patterns[1]);
         assert_eq!((a.bars, a.step.as_str(), a.swing, a.placed.clone(), a.rows[0].steps.as_str()), (2, "1/16", 58.0, vec![1, 3], "x -"));
         assert_eq!((b.bars, b.swing, b.rows.len()), (1, 50.0, 0));
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[samples.kick]\nsrc = \"a.wav\"\n\n[samples.snare]\nsrc = \"b.wav\"\n";
+        let names: Vec<_> = Song::parse(t).unwrap().samples.keys().cloned().collect();
+        assert_eq!(names, vec!["kick", "snare"]);
     }
 
     #[test]
