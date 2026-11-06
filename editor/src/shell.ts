@@ -1,0 +1,853 @@
+// The app shell (docs/app_shell.md parts 1 to 4): the title bar with its menus and window
+// buttons, the keyboard shortcuts, the start screen, and the project dialogs. Rust
+// (src-tauri/src/projects.rs) does the work on disk; main.ts fills `editor` with the timeline's
+// view and play actions.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getVersion } from "@tauri-apps/api/app";
+import { agentLine, agentName, focusChat } from "./chat";
+import { resetLayout } from "./layout";
+import "./shell.css";
+
+type Summary = {
+  name: string; path: string; folder: string; bpm: number; key: string; bars: number;
+  sections: [string, number, number][]; changed: number; missing: boolean;
+};
+type Open = { path: string; name: string; folder: string; project: boolean; versions: boolean };
+type ProjectState = { open: Open | null; projects: string; untitled: string; problem: string };
+
+/// What main.ts does for the View and Play menus.
+export const editor = {
+  closed: () => {},
+  /// The open song's name, once main.ts has read it.
+  songName: (): string | null => null,
+  isEmpty: () => false,
+  songInfo: (): { bpm: number; key: string; bars: number } | null => null,
+  zoom: (_f: number) => {},
+  whole: () => {},
+  goStart: () => {},
+  section: (_dir: number) => {},
+  loop: () => {},
+  looping: () => false,
+  following: () => true,
+  setFollow: (_on: boolean) => {},
+  /// Resolves when the BPM and key changes sent from the top bar have finished.
+  settled: (): Promise<void> => Promise.resolve(),
+};
+
+/// The keys the BPM and key fields offer (any key the song file has is added).
+const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const KEYS = ROOTS.flatMap((r) => [`${r} minor`, `${r} major`]);
+
+const el = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const win = getCurrentWindow();
+
+let proj: ProjectState = { open: null, projects: "", untitled: "untitled_1", problem: "" };
+let list: { recent: Summary[]; others: Summary[] } = { recent: [], others: [] };
+
+// ------------------------------------------------------------------ status notes
+
+let noteText = "", noteBad = false, noteUntil = 0;
+/// The top bar's status line shows this while it lasts (main.ts showState).
+export function note(): { text: string; bad: boolean } | null {
+  return noteText && performance.now() < noteUntil ? { text: noteText, bad: noteBad } : null;
+}
+function showNote(text: string, ms = 4000) {
+  noteText = text;
+  noteBad = false;
+  noteUntil = performance.now() + ms;
+}
+/// An error from a menu command: in the status line, or in a dialog on the start screen.
+export function showError(text: string) {
+  if (proj.open) {
+    noteText = text;
+    noteBad = true;
+    noteUntil = performance.now() + 8000;
+  } else {
+    alertDialog(text);
+  }
+}
+async function run(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  try {
+    return await invoke(cmd, args);
+  } catch (err) {
+    showError(String(err));
+    throw err;
+  }
+}
+const quiet = (p: Promise<unknown>) => p.catch(() => {});
+
+// ------------------------------------------------------------------ the project
+
+async function refreshList() {
+  try {
+    list = await invoke("project_list");
+  } catch (err) {
+    console.error(err);
+  }
+  drawStart();
+}
+
+function setProject(s: ProjectState) {
+  const was = proj.open?.path;
+  proj = s;
+  const open = !!s.open;
+  el("start").hidden = open;
+  el("top").hidden = !open;
+  el("workspace").hidden = !open;
+  if (s.open?.path !== was) editor.closed();
+  el("tbname").textContent = s.open?.name ?? "";
+  quiet(win.setTitle(s.open ? `${s.open.name} - Music editor` : "Music editor"));
+  el("startagentname").textContent = agentName();
+  refreshList();
+  if (!open) closeMenus();
+}
+
+/// A new or empty project opens with the chat box focused, once the song is read.
+function focusChatWhenEmpty() {
+  const t0 = performance.now();
+  const wait = () => {
+    const name = proj.open?.name;
+    if (name && editor.songName() === name) {
+      if (editor.isEmpty()) focusChat();
+    } else if (performance.now() - t0 < 3000) setTimeout(wait, 50);
+  };
+  wait();
+}
+
+async function openProject(path: string) {
+  try {
+    await invoke("project_open", { path });
+    focusChatWhenEmpty();
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+async function pickProject() {
+  try {
+    if (await invoke<boolean>("project_pick")) focusChatWhenEmpty();
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+async function saveVersion() {
+  const hash = await run("project_save_version").catch(() => undefined);
+  if (hash === undefined) return;
+  showNote(hash ? "Version saved" : "No changes since the last version");
+}
+
+let rendering = false;
+async function renderAndCheck() {
+  if (rendering) return;
+  rendering = true;
+  noteText = "Rendering and checking";
+  noteBad = false;
+  noteUntil = Infinity;
+  try {
+    const out = await invoke<string>("project_render");
+    // the measure report's `problems:` line sums it up
+    const line = out.split("\n").map((l) => l.replace(/^\s*\d+:\s*/, "").trim()).find((l) => l.startsWith("problems:")) ?? "";
+    showNote(line ? `Checked. Problems: ${line.slice(9).trim()}` : "Checked", 10000);
+  } catch (err) {
+    noteUntil = 0;
+    showError(String(err));
+  }
+  rendering = false;
+}
+
+async function importAudio() {
+  try {
+    const names = await invoke<string[]>("project_import");
+    if (names.length) showNote(`Imported ${names.join(", ")}`);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+async function undoRedo(cmd: "song_undo" | "song_redo") {
+  try {
+    await invoke(cmd);
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
+async function toggleFullscreen() {
+  await win.setFullscreen(!(await win.isFullscreen()));
+  fullscreen = await win.isFullscreen();
+}
+let fullscreen = false;
+
+// ------------------------------------------------------------------ menus
+
+type Item = {
+  label: string | (() => string);
+  key?: string;
+  run?: () => void;
+  /// disabled when this returns false
+  can?: () => boolean;
+  /// a check mark when this returns true
+  on?: () => boolean;
+  /// left out when this returns false
+  show?: () => boolean;
+  sub?: () => Entry[];
+  /// a line of text, not clickable
+  text?: boolean;
+};
+type Entry = Item | "-";
+type Menu = { title: string; items: () => Entry[] };
+
+const NEVER = () => false;
+const hasOpen = () => !!proj.open;
+const isProject = () => !!proj.open?.project;
+const hasVersions = () => !!proj.open?.versions;
+
+function recentItems(): Entry[] {
+  const names = list.recent.map((s) => s.name);
+  const items: Entry[] = list.recent.map((s) => ({
+    label: names.filter((n) => n === s.name).length > 1 ? `${s.name}  (${s.folder})` : s.name,
+    run: () => openProject(s.path),
+  }));
+  if (!items.length) items.push({ label: "No recent projects", can: NEVER });
+  items.push("-", { label: "&Clear list", run: () => quiet(run("recent_clear")), can: () => list.recent.length > 0 });
+  return items;
+}
+
+const MENUS: Menu[] = [
+  {
+    title: "&File",
+    items: () => [
+      { label: "&New project", key: "Ctrl+N", run: newDialog },
+      { label: "&Open project...", key: "Ctrl+O", run: pickProject },
+      { label: "Open &recent", sub: recentItems },
+      "-",
+      { label: "&Save version", key: "Ctrl+S", run: saveVersion, can: hasOpen, show: () => !proj.open || hasVersions() },
+      { label: "Save &as...", key: "Ctrl+Shift+S", run: saveAsDialog, can: hasOpen },
+      { label: "Rena&me...", run: renameDialog, can: isProject },
+      { label: "Show in &Explorer", run: () => quiet(run("project_show")), can: hasOpen },
+      "-",
+      { label: "&Import audio...", key: "Ctrl+I", run: importAudio, can: isProject },
+      { label: "Ex&port audio...", key: "Ctrl+Shift+R", can: NEVER },
+      { label: "Render and &check", key: "Ctrl+R", run: renderAndCheck, can: () => hasOpen() && !rendering },
+      "-",
+      { label: "Project se&ttings...", run: settingsDialog, can: hasOpen },
+      { label: "&Versions...", can: NEVER, show: () => !proj.open || hasVersions() },
+      "-",
+      { label: "C&lose project", key: "Ctrl+W", run: () => quiet(run("project_close")), can: hasOpen },
+      { label: "E&xit", key: "Alt+F4", run: () => quiet(win.close()) },
+    ],
+  },
+  {
+    title: "&Edit",
+    items: () => [
+      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("song_undo"), can: hasOpen },
+      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("song_redo"), can: hasOpen },
+      "-",
+      { label: "Cu&t", key: "Ctrl+X", can: NEVER },
+      { label: "&Copy", key: "Ctrl+C", can: NEVER },
+      { label: "&Paste", key: "Ctrl+V", can: NEVER },
+      { label: "&Duplicate", key: "Ctrl+D", can: NEVER },
+      { label: "De&lete", key: "Del", can: NEVER },
+      { label: "&Split at playhead", key: "Ctrl+E", can: NEVER },
+      { label: "Select &all", key: "Ctrl+A", can: NEVER },
+      "-",
+      { label: "Se&ttings...", key: "Ctrl+,", can: NEVER },
+    ],
+  },
+  {
+    title: "&View",
+    items: () => [
+      { label: "&Reset layout", run: resetLayout, can: hasOpen },
+      "-",
+      { label: "Zoom &in", key: "Ctrl+=", run: () => editor.zoom(1.25), can: hasOpen },
+      { label: "Zoom &out", key: "Ctrl+-", run: () => editor.zoom(0.8), can: hasOpen },
+      { label: "&Whole song", key: "Ctrl+0", run: () => editor.whole(), can: hasOpen },
+      { label: "&Follow playhead", run: () => editor.setFollow(!editor.following()), on: () => editor.following(), can: hasOpen },
+      "-",
+      { label: "F&ull screen", key: "F11", run: () => quiet(toggleFullscreen()), on: () => fullscreen },
+    ],
+  },
+  {
+    title: "&Play",
+    items: () => [
+      { label: "&Play or stop", key: "Space", run: () => quiet(invoke("toggle")), can: hasOpen },
+      { label: "&Go to start", key: "Home", run: () => editor.goStart(), can: hasOpen },
+      "-",
+      { label: "&Loop", key: "Ctrl+L", run: () => editor.loop(), on: () => editor.looping(), can: hasOpen },
+      { label: "Loop &selection", key: "Ctrl+Shift+L", can: NEVER },
+      "-",
+      { label: "P&revious section", key: "Ctrl+Left", run: () => editor.section(-1), can: hasOpen },
+      { label: "&Next section", key: "Ctrl+Right", run: () => editor.section(1), can: hasOpen },
+    ],
+  },
+  {
+    title: "&Agent",
+    items: () => [
+      { label: () => agentLine(), text: true },
+      "-",
+      { label: "&New chat", run: () => quiet(run("chat_new")), can: hasOpen },
+      { label: "&Stop turn", key: "Ctrl+.", run: () => quiet(run("chat_stop")), can: hasOpen },
+      "-",
+      { label: "&Connect agent...", can: NEVER },
+      { label: "&Disconnect", can: NEVER },
+    ],
+  },
+  {
+    title: "&Help",
+    items: () => [
+      { label: "&Demo song", can: NEVER },
+      { label: "&Keyboard shortcuts", key: "Ctrl+/", run: shortcutsDialog },
+      { label: "&Agent command guide", run: () => quiet(run("open_guide")) },
+      { label: "Open &log folder", run: () => quiet(run("open_logs")) },
+      "-",
+      { label: "Check for &updates", can: NEVER },
+      { label: "L&icences", can: NEVER },
+      { label: "A&bout", run: aboutDialog },
+    ],
+  },
+];
+
+const labelOf = (i: Item) => (typeof i.label === "function" ? i.label() : i.label);
+const mnemonic = (label: string) => (label.match(/&(\w)/)?.[1] ?? "").toLowerCase();
+const labelHtml = (label: string) => esc(label).replace(/&amp;(\w)/, "<u>$1</u>");
+const enabled = (i: Item) => !i.text && (i.run != null || i.sub != null) && (i.can ? i.can() : true);
+const visible = (e: Entry) => e === "-" || !e.show || e.show();
+
+const menusEl = el("menus");
+menusEl.innerHTML = MENUS.map((m, i) => `<div class="mtitle" data-m="${i}">${labelHtml(m.title)}</div>`).join("");
+const titles = [...menusEl.querySelectorAll<HTMLElement>(".mtitle")];
+
+/// The open menus: [0] the menu bar's drop-down, [1] a submenu.
+type Open1 = { el: HTMLElement; entries: Entry[]; hot: number };
+let openM = -1;
+let stack: Open1[] = [];
+/// The menu bar has the keyboard (Alt or F10) with no menu open: the title `kbTitle` is lit.
+let kbTitle = -1;
+let kbMode = false;
+
+function buildMenu(entries: Entry[], x: number, y: number, kb: boolean): Open1 {
+  const m = document.createElement("div");
+  m.className = "menu" + (kb ? " kb" : "");
+  m.innerHTML = entries
+    .map((e, i) => {
+      if (e === "-") return `<div class="msep"></div>`;
+      const cls = ["mitem", enabled(e) ? "" : "off", e.on?.() ? "on" : "", e.sub ? "sub" : "", e.text ? "label" : ""].join(" ");
+      return `<div class="${cls}" data-i="${i}"><span>${e.text ? esc(labelOf(e)) : labelHtml(labelOf(e))}</span>${e.key ? `<span class="sc">${esc(e.key)}</span>` : ""}</div>`;
+    })
+    .join("");
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
+  m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
+  const o: Open1 = { el: m, entries, hot: -1 };
+  m.addEventListener("mousemove", (ev) => {
+    const it = (ev.target as HTMLElement).closest(".mitem") as HTMLElement | null;
+    if (!it) return;
+    const i = Number(it.dataset.i);
+    const level = stack.indexOf(o);
+    if (o.hot !== i) {
+      setHot(o, i);
+      if (level === 0) {
+        closeSub();
+        const e = entries[i];
+        if (e !== "-" && e.sub && enabled(e)) openSub(false);
+      }
+    }
+  });
+  m.addEventListener("mousedown", (ev) => ev.preventDefault());
+  m.addEventListener("click", (ev) => {
+    const it = (ev.target as HTMLElement).closest(".mitem") as HTMLElement | null;
+    if (!it) return;
+    activate(o, Number(it.dataset.i), false);
+  });
+  return o;
+}
+
+function setHot(o: Open1, i: number) {
+  o.hot = i;
+  o.el.querySelectorAll(".mitem.hot").forEach((x) => x.classList.remove("hot"));
+  o.el.querySelector(`.mitem[data-i="${i}"]`)?.classList.add("hot");
+}
+
+function openMenu(i: number, kb: boolean) {
+  closeMenus(false);
+  openM = i;
+  kbMode = kb;
+  kbTitle = -1;
+  titles.forEach((t) => t.classList.remove("kb"));
+  titles[i].classList.add("open");
+  const r = titles[i].getBoundingClientRect();
+  if (i === 0) quiet(refreshList());
+  const entries = MENUS[i].items().filter(visible);
+  const o = buildMenu(entries, r.left, r.bottom, kb);
+  stack = [o];
+  if (kb) moveHot(o, 1);
+}
+
+function openSub(kb: boolean) {
+  const o = stack[0];
+  const e = o.entries[o.hot];
+  if (!e || e === "-" || !e.sub) return;
+  const r = o.el.querySelector(`.mitem[data-i="${o.hot}"]`)!.getBoundingClientRect();
+  const s = buildMenu(e.sub(), r.right - 2, r.top - 5, kb);
+  stack[1] = s;
+  if (kb) moveHot(s, 1);
+}
+
+function closeSub() {
+  stack[1]?.el.remove();
+  stack.length = Math.min(stack.length, 1);
+}
+
+function closeMenus(all = true) {
+  for (const o of stack) o.el.remove();
+  stack = [];
+  titles.forEach((t) => t.classList.remove("open"));
+  openM = -1;
+  if (all) {
+    kbTitle = -1;
+    kbMode = false;
+    titles.forEach((t) => t.classList.remove("kb"));
+    document.body.classList.remove("alt");
+  }
+}
+
+function activate(o: Open1, i: number, kb: boolean) {
+  const e = o.entries[i];
+  if (!e || e === "-" || !enabled(e)) return;
+  if (e.sub) {
+    setHot(o, i);
+    closeSub();
+    openSub(kb);
+    return;
+  }
+  closeMenus();
+  runAfterFields(e);
+}
+
+/// Run a menu item after the top bar's BPM and key changes: a BPM typed but not yet sent goes
+/// first (its change event fires on blur), so Save version or Rename right after it includes it.
+function runAfterFields(item: Item) {
+  const a = document.activeElement;
+  if ((a instanceof HTMLInputElement || a instanceof HTMLSelectElement) && a.closest("#top")) a.blur();
+  editor.settled().then(() => item.run?.());
+}
+
+/// The next item that takes the keyboard (separators and text lines are skipped).
+function moveHot(o: Open1, dir: number) {
+  const n = o.entries.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (((o.hot < 0 && dir < 0 ? 0 : o.hot) + dir * k) % n + n) % n;
+    const e = o.entries[i];
+    if (e !== "-" && !e.text) {
+      setHot(o, i);
+      return;
+    }
+  }
+}
+
+function lightTitle(i: number) {
+  kbTitle = i;
+  titles.forEach((t, k) => t.classList.toggle("kb", k === i));
+}
+
+titles.forEach((t, i) => {
+  t.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (openM === i) closeMenus();
+    else openMenu(i, false);
+  });
+  t.addEventListener("mouseenter", () => {
+    if (openM >= 0 && openM !== i) openMenu(i, kbMode);
+  });
+});
+window.addEventListener("mousedown", (e) => {
+  const t = e.target as HTMLElement;
+  if ((openM >= 0 || kbTitle >= 0) && !t.closest(".menu") && !t.closest(".mtitle")) closeMenus();
+});
+window.addEventListener("blur", () => closeMenus());
+
+/// Keys while the menus have the keyboard. True when the key was used.
+function menuKey(e: KeyboardEvent): boolean {
+  if (openM < 0 && kbTitle < 0) return false;
+  const k = e.key;
+  if (openM < 0) {
+    if (k === "ArrowLeft" || k === "ArrowRight") lightTitle((kbTitle + (k === "ArrowLeft" ? -1 : 1) + MENUS.length) % MENUS.length);
+    else if (k === "Enter" || k === "ArrowDown" || k === "ArrowUp" || k === " ") openMenu(kbTitle, true);
+    else if (k === "Escape") closeMenus();
+    else if (k.length === 1) {
+      const i = MENUS.findIndex((m) => mnemonic(m.title) === k.toLowerCase());
+      if (i >= 0) openMenu(i, true);
+    } else if (k !== "Alt" && k !== "Shift" && k !== "Control") closeMenus();
+    return true;
+  }
+  const top = stack[stack.length - 1];
+  if (!top) return false;
+  stack.forEach((o) => o.el.classList.add("kb"));
+  if (k === "ArrowDown" || k === "ArrowUp") moveHot(top, k === "ArrowDown" ? 1 : -1);
+  else if (k === "ArrowRight") {
+    const e = top.entries[top.hot];
+    if (stack.length === 1 && e && e !== "-" && e.sub && enabled(e)) openSub(true);
+    else openMenu((openM + 1) % MENUS.length, true);
+  } else if (k === "ArrowLeft") {
+    if (stack.length > 1) closeSub();
+    else openMenu((openM - 1 + MENUS.length) % MENUS.length, true);
+  } else if (k === "Enter" || k === " ") activate(top, top.hot, true);
+  else if (k === "Escape") {
+    if (stack.length > 1) closeSub();
+    else {
+      const i = openM;
+      closeMenus();
+      lightTitle(i);
+    }
+  } else if (k.length === 1) {
+    const i = top.entries.findIndex((x) => x !== "-" && !x.text && mnemonic(labelOf(x)) === k.toLowerCase());
+    if (i >= 0) activate(top, i, true);
+  }
+  return true;
+}
+
+// ------------------------------------------------------------------ keyboard
+
+/// `Ctrl+Shift+S`-style names, as the menus show them.
+function comboOf(e: KeyboardEvent): string {
+  const names: Record<string, string> = { ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", " ": "Space", Delete: "Del", "+": "=" };
+  let k = names[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+  if (e.code === "NumpadAdd") k = "=";
+  if (e.code === "NumpadSubtract") k = "-";
+  if (e.code === "Equal") k = "=";
+  if (e.code === "Minus") k = "-";
+  if (/^Digit\d$/.test(e.code)) k = e.code.slice(5);
+  // Shift counts with Ctrl or Alt, or on a named key; alone it only makes a capital letter
+  const shift = e.shiftKey && (e.ctrlKey || e.altKey || k.length > 1);
+  return `${e.ctrlKey ? "Ctrl+" : ""}${shift ? "Shift+" : ""}${e.altKey ? "Alt+" : ""}${k}`;
+}
+
+/// Every shortcut in the menus, plus Ctrl+Shift+Z for Redo.
+function shortcuts(): Map<string, Item> {
+  const m = new Map<string, Item>();
+  for (const menu of MENUS) for (const e of menu.items()) if (e !== "-" && e.key) m.set(e.key, e);
+  const redo = m.get("Ctrl+Y");
+  if (redo) m.set("Ctrl+Shift+Z", redo);
+  return m;
+}
+
+/// Keys a text field keeps for itself.
+const TEXT_KEYS = new Set(["Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Left", "Ctrl+Right", "Home", "Space", "Del"]);
+/// WebView2's own keys (reload, print, find, back...) that an app must not have.
+const BROWSER_KEYS = new Set(["F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+G", "Ctrl+Shift+G", "Ctrl+H", "Ctrl+J", "Ctrl+U", "F3", "F7", "Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward", "Ctrl+Shift+Del"]);
+
+let altDown = false, altUsed = false;
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Alt") {
+    if (!e.repeat) {
+      altDown = true;
+      altUsed = false;
+      document.body.classList.add("alt");
+    }
+    e.preventDefault();
+    return;
+  }
+  if (altDown) altUsed = true;
+  if (!el("dialog").hidden) return; // the dialog has the keys (dialogKeys)
+  if (menuKey(e)) {
+    e.preventDefault();
+    return;
+  }
+  const combo = comboOf(e);
+  // Alt+letter opens that menu
+  if (e.altKey && !e.ctrlKey && e.key.length === 1) {
+    const i = MENUS.findIndex((m) => mnemonic(m.title) === e.key.toLowerCase());
+    if (i >= 0) {
+      e.preventDefault();
+      openMenu(i, true);
+      return;
+    }
+  }
+  if (combo === "F10") {
+    e.preventDefault();
+    lightTitle(0);
+    return;
+  }
+  const t = e.target as HTMLElement;
+  if (t.closest?.("#term")) return; // the sign-in terminal gets every key
+  const inText = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+  const item = shortcuts().get(combo);
+  if (item && !(inText && TEXT_KEYS.has(combo))) {
+    if (combo === "Ctrl+.") return; // chat.ts stops the turn
+    e.preventDefault();
+    if (enabled(item)) runAfterFields(item);
+    return;
+  }
+  if (BROWSER_KEYS.has(combo)) e.preventDefault();
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.key !== "Alt") return;
+  e.preventDefault();
+  document.body.classList.remove("alt");
+  const tap = altDown && !altUsed;
+  altDown = false;
+  if (!tap || !el("dialog").hidden) return;
+  if (openM >= 0 || kbTitle >= 0) closeMenus();
+  else lightTitle(0);
+});
+window.addEventListener("blur", () => {
+  altDown = false;
+  document.body.classList.remove("alt");
+});
+
+// the page's own right-click menu (Back, Reload, Print...) is a browser's, not the app's
+window.addEventListener("contextmenu", (e) => {
+  const t = e.target as HTMLElement;
+  if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) e.preventDefault();
+});
+
+// ------------------------------------------------------------------ window buttons
+
+el("winmin").addEventListener("click", () => quiet(win.minimize()));
+el("winmax").addEventListener("click", () => quiet(win.toggleMaximize()));
+el("winclose").addEventListener("click", () => quiet(win.close()));
+async function showMaximized() {
+  const max = await win.isMaximized();
+  el("winmax").classList.toggle("max", max);
+  el("winmax").title = max ? "Restore" : "Maximize";
+  fullscreen = await win.isFullscreen();
+}
+quiet(win.onResized(() => quiet(showMaximized())));
+quiet(showMaximized());
+// Windows 11's snap layouts: hovering maximize asks for them (projects.rs snap_layouts)
+let snapTimer = 0;
+el("winmax").addEventListener("mouseenter", () => {
+  snapTimer = window.setTimeout(() => quiet(invoke("snap_layouts")), 600);
+});
+el("winmax").addEventListener("mouseleave", () => clearTimeout(snapTimer));
+el("winmax").addEventListener("mousedown", () => clearTimeout(snapTimer));
+
+// ------------------------------------------------------------------ drop a project or audio files
+
+const AUDIO = ["wav", "flac", "aif", "aiff", "mp3", "ogg"];
+quiet(
+  getCurrentWebview().onDragDropEvent(async (ev) => {
+    if (ev.payload.type !== "drop") return;
+    const paths = ev.payload.paths;
+    if (!paths.length) return;
+    const audio = paths.filter((p) => AUDIO.includes(p.split(".").pop()!.toLowerCase()));
+    if (audio.length === paths.length) {
+      if (!proj.open) return showError("Open a project first.");
+      try {
+        const names = await invoke<string[]>("project_import_files", { files: audio });
+        if (names.length) showNote(`Imported ${names.join(", ")}`);
+      } catch (err) {
+        showError(String(err));
+      }
+      return;
+    }
+    openProject(paths[0]);
+  }),
+);
+
+// ------------------------------------------------------------------ start screen
+
+const searchEl = el("startsearch") as HTMLInputElement;
+
+function when(secs: number): string {
+  if (!secs) return "";
+  const d = new Date(secs * 1000), now = new Date();
+  const mins = (now.getTime() - d.getTime()) / 60000;
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${Math.floor(mins)} min ago`;
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86400000);
+  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (days === 0) return `Today ${hm}`;
+  if (days === 1) return `Yesterday ${hm}`;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function strip(s: Summary): string {
+  if (!s.bars) return `<div class="strip"></div>`;
+  const parts = s.sections.map(([n, a, b]) => {
+    const left = ((a - 1) / s.bars) * 100, w = ((b - a + 1) / s.bars) * 100;
+    return `<i style="left:${left}%;width:${w}%" title="${esc(n)}"></i>`;
+  });
+  return `<div class="strip">${parts.join("")}</div>`;
+}
+
+function drawStart() {
+  const q = searchEl.value.trim().toLowerCase();
+  const rows = [...list.recent, ...list.others].filter((s) => !q || s.name.toLowerCase().includes(q) || s.folder.toLowerCase().includes(q));
+  el("startlist").innerHTML = rows
+    .map((s) => `<div class="prow" data-path="${esc(s.path)}" title="${esc(s.path)}">`
+      + `<span class="n">${esc(s.name)}</span>${strip(s)}`
+      + `<span class="v">${s.bpm ? `${s.bpm} BPM` : ""}</span><span class="v">${esc(s.key)}</span>`
+      + `<span class="d">${when(s.changed)}</span><span class="d">${esc(s.folder)}</span></div>`)
+    .join("");
+}
+
+searchEl.addEventListener("input", drawStart);
+searchEl.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    searchEl.value = "";
+    drawStart();
+  }
+  if (e.key === "Enter") {
+    const first = el("startlist").querySelector<HTMLElement>(".prow");
+    if (first) openProject(first.dataset.path!);
+  }
+});
+el("startlist").addEventListener("click", (e) => {
+  const row = (e.target as HTMLElement).closest(".prow") as HTMLElement | null;
+  if (row) openProject(row.dataset.path!);
+});
+el("startnew").addEventListener("click", newDialog);
+el("startopen").addEventListener("click", pickProject);
+
+// ------------------------------------------------------------------ dialogs
+
+const dlgEl = el("dialog");
+let dlgKeys: ((e: KeyboardEvent) => void) | null = null;
+
+/// Show a dialog. `main` runs on Enter and on the main button; it returns an error to show, or
+/// nothing to close.
+function dialog(title: string, body: string, main: string | null, onMain: ((d: HTMLElement) => Promise<string | void>) | null) {
+  const back = document.activeElement as HTMLElement | null;
+  closeMenus();
+  dlgEl.innerHTML = `<div class="dlg"><h3>${esc(title)}</h3>${body}<div class="err"></div><div class="btns">`
+    + (main ? `<button data-b="cancel">Cancel</button><button class="main" data-b="main">${esc(main)}</button>` : `<button class="main" data-b="cancel">OK</button>`)
+    + `</div></div>`;
+  dlgEl.hidden = false;
+  const d = dlgEl.firstElementChild as HTMLElement;
+  const errEl = d.querySelector(".err") as HTMLElement;
+  let busy = false;
+  const close = () => {
+    dlgEl.hidden = true;
+    dlgEl.innerHTML = "";
+    dlgKeys = null;
+    back?.focus?.();
+  };
+  const go = async () => {
+    if (busy || !onMain) return;
+    busy = true;
+    d.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    errEl.textContent = "";
+    let err: string | void;
+    try {
+      err = await onMain(d);
+    } catch (e) {
+      err = String(e);
+    }
+    busy = false;
+    d.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    if (err) errEl.textContent = err;
+    else close();
+  };
+  d.querySelector('[data-b="cancel"]')!.addEventListener("click", () => !busy && close());
+  d.querySelector('[data-b="main"]')?.addEventListener("click", go);
+  dlgKeys = (e) => {
+    if (e.key === "Escape" && !busy) {
+      e.preventDefault();
+      close();
+    } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLSelectElement)) {
+      e.preventDefault();
+      if (onMain) go();
+      else close();
+    }
+  };
+  const first = d.querySelector<HTMLInputElement>("input:not([disabled])");
+  if (first) {
+    first.focus();
+    first.select();
+  } else (d.querySelector(".main") as HTMLElement).focus();
+}
+window.addEventListener("keydown", (e) => dlgKeys?.(e));
+
+const field = (id: string, label: string, value: string, extra = "") =>
+  `<div class="row"><label for="${id}">${esc(label)}</label><input class="text" id="${id}" value="${esc(value)}" spellcheck="false" autocomplete="off" ${extra}></div>`;
+const val = (d: HTMLElement, id: string) => (d.querySelector(`#${id}`) as HTMLInputElement).value.trim();
+
+function alertDialog(text: string) {
+  dialog("Music editor", `<p>${esc(text)}</p>`, null, null);
+}
+
+function newDialog() {
+  dialog("New project", field("dname", "Name", proj.untitled), "Create", async (d) => {
+    await invoke("project_new", { name: val(d, "dname") });
+    focusChatWhenEmpty();
+  });
+}
+
+function saveAsDialog() {
+  const o = proj.open;
+  if (!o) return;
+  const parent = o.project ? o.folder.replace(/[\\/][^\\/]+$/, "") : proj.projects;
+  const body = field("dname", "Name", `${o.name}_copy`)
+    + `<div class="row"><label for="dfolder">Folder</label><div class="pair"><input class="text" id="dfolder" value="${esc(parent)}" spellcheck="false"><button id="dchange">Change</button></div></div>`;
+  dialog("Save as", body, "Save", async (d) => {
+    await invoke("project_save_as", { name: val(d, "dname"), folder: val(d, "dfolder") });
+  });
+  dlgEl.querySelector("#dchange")!.addEventListener("click", async () => {
+    const f = dlgEl.querySelector("#dfolder") as HTMLInputElement;
+    const picked = await invoke<string | null>("pick_folder", { start: f.value }).catch(() => null);
+    if (picked) f.value = picked;
+  });
+}
+
+function renameDialog() {
+  const o = proj.open;
+  if (!o?.project) return;
+  dialog("Rename", field("dname", "Name", o.name), "Rename", async (d) => {
+    const name = val(d, "dname");
+    if (name !== o.name) await invoke("project_rename", { name });
+  });
+}
+
+function settingsDialog() {
+  const o = proj.open;
+  const s = editor.songInfo();
+  if (!o || !s) return;
+  const keys = ["", ...KEYS];
+  if (s.key && !keys.includes(s.key)) keys.push(s.key);
+  const body = field("dname", "Name", o.name, o.project ? "" : "disabled")
+    + field("dbpm", "BPM", s.bpm ? String(s.bpm) : "")
+    + `<div class="row"><label for="dkey">Key</label><select id="dkey">${keys.map((k) => `<option value="${esc(k)}"${k === s.key ? " selected" : ""}>${k ? esc(k) : "None"}</option>`).join("")}</select></div>`
+    + field("dbars", "Length", String(s.bars));
+  dialog("Project settings", body, "Save", async (d) => {
+    const bpm = val(d, "dbpm"), key = (d.querySelector("#dkey") as HTMLSelectElement).value, bars = val(d, "dbars");
+    const args: Record<string, string> = {};
+    if (bpm !== (s.bpm ? String(s.bpm) : "")) args.bpm = bpm;
+    if (key !== s.key) args.key = key;
+    if (bars !== String(s.bars)) args.bars = bars;
+    if (Object.keys(args).length) await invoke("song_set", args);
+    const name = val(d, "dname");
+    if (o.project && name !== o.name) await invoke("project_rename", { name });
+  });
+}
+
+function shortcutsDialog() {
+  const rows: string[] = [];
+  for (const m of MENUS) {
+    for (const e of m.items()) {
+      if (e === "-" || !e.key || !enabled(e)) continue;
+      rows.push(`<tr><td class="k">${esc(e.key)}</td><td>${esc(labelOf(e).replace("&", "").replace(/\.\.\.$/, ""))}</td></tr>`);
+    }
+  }
+  rows.push(`<tr><td class="k">Ctrl+Shift+Z</td><td>Redo</td></tr>`, `<tr><td class="k">Alt, F10</td><td>Menus</td></tr>`);
+  dialog("Keyboard shortcuts", `<table>${rows.join("")}</table>`, null, null);
+}
+
+async function aboutDialog() {
+  const v = await getVersion().catch(() => "");
+  dialog("About", `<p>Music editor ${esc(v)}</p>`, null, null);
+}
+
+// ------------------------------------------------------------------ start
+
+listen<ProjectState>("project", (e) => setProject(e.payload));
+invoke<ProjectState>("project_state").then(setProject, (err) => console.error(err));

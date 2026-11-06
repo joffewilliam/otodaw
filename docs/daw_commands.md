@@ -24,8 +24,12 @@ Use the venv Python (`<tools>/venv/Scripts/python.exe`; on this PC
 - Put a whole section in one stdin batch. Lines that start with `#` are comments.
 - A batch stops at the first line that fails. It says which line and why. The lines before it are
   saved; the song is as it was before the failing line. Fix that line and send the rest again.
-- Every change saves the old file in `songs/.history/<song>/` (the last 500). `undo` steps back;
+- Every change saves the old file (the last 500). In a project folder (`x/x.song.toml`) the steps
+  go in `x/.history/`; for a flat song file, in `.history/<song>/` beside it. `undo` steps back;
   `redo` steps forward again until the next new change.
+- In a project folder, `samples/...` paths resolve against the folder, renders go in `x/renders/`,
+  and `commands.log` and `changes.jsonl` sit beside the song. For a flat song they go in
+  `<reports>/<song>/` from the settings.
 - The editor can change the song while you work. Each command takes the song lock and reads the
   song again first, so nothing is lost. A command waits while the other side's command runs.
 - Quote values with spaces: `key="D# minor"`, `notes "1 . . - | 1 . 5, ."`, file paths.
@@ -39,8 +43,8 @@ Each command prints what changed in a line or two, with numbers where they help.
 
 | Command | Example | Does |
 |---|---|---|
-| `new key= [bpm=] [bars=] [genre=] [force]` | `new key="D# minor" bpm=140 bars=86` | Starts the song file. bpm defaults to the genre's common tempo. |
-| `song [bpm=] [key=] [bars=]` | `song bars=96` | Shows or changes the song. |
+| `new [key=] [bpm=] [bars=8] [genre=] [force]` | `new key="D# minor" bpm=140 bars=86` | Starts the song file. Key, BPM and genre can wait. With a genre and no bpm, bpm is the genre's common tempo. `force` replaces an existing file. |
+| `song [bpm=] [key=] [bars=] [genre=]` | `song bars=96` | Shows or changes the song. An empty value (`key=`) clears BPM or key; a song with clips keeps its BPM. If BPM or key is empty, set it when the song needs it. If the user set it by hand, work to it. |
 | `section <name> <bars> ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `section remove <name>`. |
 | `find <words> [key=] [bpm=] [length<] [loop] [n=]` | `find 808` | Lists library samples, best first, in the song key (`key=any` for all). `tune` is the semitones to the key. |
 | `audition <sample or id>` | `audition bass.3` | Measures a song sample after its edits and writes a WAV to listen to; or shows a library sample's tags. |
@@ -69,7 +73,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
-| `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to `reports/daw/<song>/`; prints loudness, master figures and per-bar levels. |
+| `render [<bars>\|<section>\|all]` | `render drop1` | Writes WAV and MP3 to the song's renders folder; prints loudness, master figures and per-bar levels. |
 | `measure [<bars>\|<section>\|all]` | `measure drop1` | Renders and checks the bars against the genre and the reference project. Lists plain problems. |
 | `undo [<n>]` | `undo 3` | Steps back n changes, yours or the user's. |
 | `redo [<n>]` | `redo` | Steps forward again after `undo`, until the next new change. |

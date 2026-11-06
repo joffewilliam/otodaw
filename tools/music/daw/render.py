@@ -78,7 +78,12 @@ def write_mp3(wav, mp3, kbps=320):
     return mp3
 
 
+DEFAULT_LUFS = -14.0     # master target of a song with no genre yet (the usual streaming level)
+
+
 def genre_target_lufs(genre_id: str) -> float:
+    if not genre_id:
+        return DEFAULT_LUFS
     g = tomllib.loads((GENRES / f"{genre_id}.toml").read_text(encoding="utf-8"))
     return float(g["mix"]["loudness_lufs"]["common"])
 
@@ -89,6 +94,7 @@ def _hash(obj) -> str:
 
 class Renderer:
     def __init__(self, song: Song, sr=SR, preroll_bars=4, tail_s=4.0, disk_cache=True):
+        song.need_tempo()
         self.song, self.sr = song, sr
         self.preroll_bars, self.tail_s = preroll_bars, tail_s
         self.editor = ed.Editor(song, render_track=self._resample_track, sr=sr)
@@ -275,7 +281,7 @@ class Renderer:
                 j = a.fx - 1 if isinstance(a.fx, int) else [k for k, sp in enumerate(t.fx) if sp.split()[0] == a.fx][0]
                 if j == i:
                     curves[a.param] = self._curve(a.points, n, a0)
-            return fxm.Ctx(self.sr, self.song.info.bpm, curves)
+            return fxm.Ctx(self.sr, self.song.tempo, curves)
         x = fxm.run_chain(t.fx, x, ctx_for)
         self.mem[key] = x
         if f is not None:
@@ -395,7 +401,12 @@ def master_stage(mix, target, sr=SR, bus_clip_db=0.5):
     import engine
     cfg = {**engine.MASTER_DEFAULTS, "target_lufs": target, "bus_clip_db": bus_clip_db, "bus_clip_shape": "hard",
            "loudness_tol_lu": 0.2}
-    gain_db = target - analysis.lufs(mix, sr)
+    loud = analysis.lufs(mix, sr)
+    if not np.isfinite(loud):
+        # silence (a new, empty project): nothing to gain or limit
+        return mix.astype(np.float32), {"target_lufs": target, "gain_db": 0.0, "limiter_gr_db": 0.0, "clip_over_db": 0.0,
+                                        "clipped_samples_pct": 0.0, "clip_dbfs": 0.0, "steps": 0}
+    gain_db = target - loud
     y, mlog = engine._master_clipped(mix.astype(np.float32), (0, mix.shape[1]), cfg, gain_db)
     last = mlog[-1]
     over = float(fxm.a2db(np.abs(mix).max())) + last["gain_db"] - last["bus_clip_dbfs"]
@@ -429,7 +440,9 @@ def report_lines(song: Song, r: Result, genre_check=True) -> list[str]:
                    f"{m['clipped_samples_pct']:.3f}% of samples, {m['steps']} steps")
     out.append(f"final: {r.lufs:.2f} LUFS, true peak {r.true_peak:.2f} dBTP")
     out += r.bar_lines()
-    if genre_check:
+    if genre_check and not song.info.genre:
+        out.append("genre check: skipped, the song has no genre")
+    elif genre_check:
         import genre_check as gc
         from check import Report
         g = tomllib.loads((GENRES / f"{song.info.genre}.toml").read_text(encoding="utf-8"))

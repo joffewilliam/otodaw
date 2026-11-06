@@ -253,8 +253,9 @@ class Worker:
         if self.out_root is not None:
             d = self.out_root
         else:
-            from .commands import REPORTS
-            d = REPORTS / self.name / "outputs"
+            from .commands import CACHE, REPORTS
+            from .layout import of
+            d = of(self.path, reports=REPORTS, cache=CACHE).outputs
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -271,7 +272,10 @@ class Worker:
             raise WorkerError(str(e)) from None
 
     def renderer(self, song: Song) -> Renderer:
-        r = Renderer(song, disk_cache=self.disk_cache)
+        try:
+            r = Renderer(song, disk_cache=self.disk_cache)
+        except SongError as e:               # clips but no bpm yet
+            raise WorkerError(str(e)) from None
         r.mem, r.editor.mem = self.mem, self.emem
         return r
 

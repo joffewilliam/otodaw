@@ -37,14 +37,27 @@ right (layout B on the mockup page, picked 2026-11-05).
 
 The editor uses the files the command layer already writes, plus two new ones beside the song.
 
+A song is a project folder (`docs/app_shell.md`, part 2): the folder `<song>` holds
+`<song>.song.toml`. The projects folder comes from the `projects` setting (default
+`Documents\Music editor`).
+
 | File | What it holds | Who writes it |
 |---|---|---|
-| `tools/music/songs/<song>.song.toml` | The song (`song.py`): sections, samples with edits, tracks, groups, returns, clips, automation | The command layer only |
-| `reports/daw/<song>/commands.log` | Every command with its time and result | The command layer |
-| `tools/music/songs/.history/<song>/` | One snapshot per change, for `undo` | The command layer |
-| `tools/music/songs/<song>.notes.toml` | Your notes for the agent (part 5) | The editor; the agent marks notes read |
-| `tools/music/songs/<song>.options.toml` | The agent's sound offers and your picks (part 6) | The agent offers; the editor records picks |
-| `reports/daw/<song>/` | Renders, auditions, measure reports | The render worker |
+| `<song>\<song>.song.toml` | The song (`song.py`): sections, samples with edits, tracks, groups, returns, clips, automation | The command layer only |
+| `<song>\commands.log` | Every command with its time and result | The command layer |
+| `<song>\changes.jsonl` | Each change in a form the editor and the agent read (`changes`) | The command layer |
+| `<song>\.history\` | One snapshot per change, for `undo` | The command layer |
+| `<song>\<song>.notes.toml` | Your notes for the agent (part 5) | The editor; the agent marks notes read |
+| `<song>\<song>.options.toml` | The agent's sound offers and your picks (part 6) | The agent offers; the editor records picks |
+| `<song>\samples\` | Imported audio; `samples\...` paths in the song resolve against the folder | The editor (**Import audio**) |
+| `<song>\renders\` | Renders, auditions, measure reports | The render worker |
+| `<song>\chats\` | Chat threads | The editor |
+| `%LOCALAPPDATA%\music-editor\cache\<song>-<hash>\` | The player's output files, a cache that can be rebuilt; the hash is of the project folder's path | The render worker |
+
+A flat song file (any other `*.song.toml`, as in `tools/music/songs`) still opens. Its snapshots go
+in `.history\<song>\` beside it, and its logs, renders and player output in `<reports>\<song>\`
+from the settings (default `reports/daw`). The paths live in `editor/core/src/project.rs`
+(`Layout`) and `tools/music/daw/layout.py`.
 
 Rules:
 
@@ -253,10 +266,13 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 
 ## 7. Version history and undo
 
-- Songs stay in the code repository (`tools/music/songs`). The editor commits only the song's
-  own files (the song file, the notes file and the options file), so each commit holds one song's
-  change. For buyers, the editor commits to whichever git repository holds the song folder. It
-  commits:
+- Songs are project folders in the projects folder (`docs/app_shell.md`, part 2); the flat songs
+  in `tools/music/songs` still open. The editor commits only the song's own files (the song file,
+  the notes file and the options file), so each commit holds one song's change. It commits with
+  the built-in `git2` library to whichever Git repository holds the song's folder; a song outside
+  any repository has no versions. Built so far: the first version at **New project** (`New
+  project`), **Save as** (`Copied from <song>`), **Rename** (`Renamed from <song>`), and **Save
+  version** (Ctrl+S, `Saved`). Still to build, it commits:
   - when the agent ends a turn with `done "<summary>"`; the summary is the commit message,
   - when you pick an option,
   - after 2 minutes with no commands, if anything changed (a hand edit, or an agent that didn't
@@ -498,7 +514,9 @@ engine, which the editor doesn't need: the Python worker renders.
    tools registered in each session. Test with Claude Code and Codex.
 6. App shell: the menus, the start screen with recent projects, **New project**, the onboarding
    wizard (agent, sounds, sound device, projects folder and Git), panels that drag and resize, and
-   the saved layout.
+   the saved layout. Built: the panels and saved layout; project folders, the title bar and menus,
+   the start screen and **New project**. Not yet: onboarding, the settings window and the agent
+   setup screen.
 7. Chat context: drag notes or clips into the chat.
 8. Sound options panel: offers, option renders, **Play**, **Pick**, **None**.
 9. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.

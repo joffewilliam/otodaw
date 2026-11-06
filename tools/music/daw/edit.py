@@ -363,7 +363,7 @@ class Editor:
 
     def _build(self, name: str) -> Sample:
         sd = self.song.sample(name)
-        sr, bpm = self.sr, self.song.info.bpm
+        sr, bpm = self.sr, self.song.tempo
         edits = [parse_edit(t) for t in sd.edits]
         if sd.from_ == "resample":
             if not edits or edits[0].op != "resample":
@@ -457,13 +457,18 @@ def render_synth(song, part: str, kw: dict, sr=SR) -> np.ndarray:
     from framework import sound
     import engine
     from .song import key_root_mode
+    if not song.info.genre:
+        raise EditError("synth sounds come from the genre's recipes; set the genre first: song genre=riddim")
+    if not song.info.bpm:
+        raise EditError("the song has no BPM yet; set it first: song bpm=140")
+    if not song.info.key and "note" not in kw:
+        raise EditError("the song has no key yet; set it (song key=\"F minor\") or give note=")
     gpath = MUSIC.parents[1] / "docs" / "music_research" / "genres" / f"{song.info.genre}.toml"
     genre = tomllib.loads(gpath.read_text(encoding="utf-8"))
     rng = random.Random(int(kw.get("seed", 1)))
     words = kw.get("words", "").replace(",", " ")
     spec = sound.build(genre, part, words, rng, song.info.bpm, recipe=kw.get("recipe"))
-    root, _ = key_root_mode(song.info.key)
-    note = note_number(kw["note"]) if "note" in kw else note_number(f"{root}2")
+    note = note_number(kw["note"]) if "note" in kw else note_number(f"{key_root_mode(song.info.key)[0]}2")
     hold = float(kw.get("beats", 4)) * 60.0 / song.info.bpm
     k = int(note + spec.get("transpose", 0))
     ev = [(bytes([0x90, k, 100]), 0.0), (bytes([0x80, k, 0]), hold)]
