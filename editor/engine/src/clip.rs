@@ -4,7 +4,7 @@
 //! reading a clip here is a plain copy with gain and fades: the same numbers in playback and in
 //! an offline render.
 
-use crate::device::Event;
+use crate::device::{Event, Expression};
 use std::sync::Arc;
 
 /// Stereo sample data at the engine's rate, planar. Mono sources are copied to both sides.
@@ -214,20 +214,50 @@ pub struct Note {
     pub channel: u8,
 }
 
-/// Notes placed on the timeline. Notes are cut at the clip end. A pattern that repeats is written
-/// out in full by the builder.
+/// What a control point in a note clip sets. Values use the ranges of the matching `Event`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ControlKind {
+    PitchBend { channel: u8, value: f32 },
+    Cc { channel: u8, cc: u8, value: f32 },
+    ChannelPressure { channel: u8, value: f32 },
+    /// `note` is an index into the clip's `notes` (sorted, as `NoteClip::new` leaves them). The
+    /// point is sent only while that note sounds.
+    PolyPressure { note: u32, value: f32 },
+    NoteExpression { note: u32, kind: Expression, value: f32 },
+}
+
+/// A controller value at a frame of a note clip: a step to the new value. The instrument smooths
+/// the steps; a curve is written out as points (the piano roll's lanes do that).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Control {
+    /// Frames from the clip start.
+    pub at: u64,
+    pub kind: ControlKind,
+}
+
+/// Notes placed on the timeline, with controller points (pitch bend, CC, pressure, note
+/// expressions). Notes and points are cut at the clip end. A pattern that repeats is written out
+/// in full by the builder.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteClip {
     pub start: i64,
     pub length: u64,
     /// Sorted by start.
     pub notes: Vec<Note>,
+    /// Sorted by frame (stable, so points at one frame keep their order).
+    pub controls: Vec<Control>,
 }
 
 impl NoteClip {
     pub fn new(start: i64, length: u64, mut notes: Vec<Note>) -> NoteClip {
         notes.sort_by(|a, b| a.start.cmp(&b.start).then(a.key.cmp(&b.key)));
-        NoteClip { start, length, notes }
+        NoteClip { start, length, notes, controls: Vec::new() }
+    }
+    /// Add controller points. Per-note points name notes by their index in `self.notes`.
+    pub fn with_controls(mut self, mut controls: Vec<Control>) -> NoteClip {
+        controls.sort_by_key(|c| c.at);
+        self.controls = controls;
+        self
     }
     pub fn end(&self) -> i64 {
         self.start + self.length as i64
@@ -238,7 +268,47 @@ impl NoteClip {
                 return Err(format!("note clip at frame {}: note key {} velocity {} length {} is not valid", self.start, n.key, n.velocity, n.length));
             }
         }
+        for c in &self.controls {
+            let bad = match c.kind {
+                ControlKind::PitchBend { channel, value } => channel > 15 || !(-1.0..=1.0).contains(&value),
+                ControlKind::Cc { channel, cc, value } => channel > 15 || cc > 127 || !(0.0..=1.0).contains(&value),
+                ControlKind::ChannelPressure { channel, value } => channel > 15 || !(0.0..=1.0).contains(&value),
+                ControlKind::PolyPressure { note, value } => note as usize >= self.notes.len() || !(0.0..=1.0).contains(&value),
+                ControlKind::NoteExpression { note, kind, value } => {
+                    let (lo, hi) = kind.range();
+                    note as usize >= self.notes.len() || !(lo..=hi).contains(&value)
+                }
+            };
+            if bad {
+                return Err(format!("note clip at frame {}: control point at {} ({:?}) is not valid", self.start, c.at, c.kind));
+            }
+        }
+        if !self.controls.windows(2).all(|w| w[0].at <= w[1].at) {
+            return Err(format!("note clip at frame {}: control points are not sorted", self.start));
+        }
         Ok(())
+    }
+    /// The event for control point `c`, at block offset `offset`; None for a per-note point whose
+    /// note isn't sounding at timeline frame `t`.
+    fn control_event(&self, clip: usize, c: &Control, offset: u32, t: i64) -> Option<Event> {
+        let note = |j: u32| -> Option<(u8, u8, u32)> {
+            let j = j as usize;
+            let (on, off) = self.span(j);
+            (on <= t && t < off).then(|| (self.notes[j].key, self.notes[j].channel, Clips::note_id(clip, j)))
+        };
+        Some(match c.kind {
+            ControlKind::PitchBend { channel, value } => Event::PitchBend { offset, channel, value },
+            ControlKind::Cc { channel, cc, value } => Event::Cc { offset, channel, cc, value },
+            ControlKind::ChannelPressure { channel, value } => Event::ChannelPressure { offset, channel, value },
+            ControlKind::PolyPressure { note: j, value } => {
+                let (key, channel, id) = note(j)?;
+                Event::PolyPressure { offset, key, channel, id, value }
+            }
+            ControlKind::NoteExpression { note: j, kind, value } => {
+                let (key, channel, id) = note(j)?;
+                Event::NoteExpression { offset, key, channel, id, kind, value }
+            }
+        })
     }
     /// Timeline span of note j, cut at the clip end: [on, off).
     #[inline]
@@ -275,6 +345,8 @@ pub(crate) struct Clips {
     /// t - longest have ended).
     audio_longest: u64,
     notes_longest: u64,
+    /// Channels that have channel control points (bit per channel), reset on a jump.
+    pub ctl_channels: u16,
 }
 
 impl Clips {
@@ -292,7 +364,14 @@ impl Clips {
         }
         let audio_longest = set.audio.iter().map(|c| c.length).max().unwrap_or(0);
         let notes_longest = set.notes.iter().map(|c| c.length).max().unwrap_or(0);
-        Ok(Clips { set, audio_longest, notes_longest })
+        let mut ctl_channels = 0u16;
+        for c in set.notes.iter().flat_map(|c| &c.controls) {
+            match c.kind {
+                ControlKind::PitchBend { channel, .. } | ControlKind::Cc { channel, .. } | ControlKind::ChannelPressure { channel, .. } => ctl_channels |= 1 << channel,
+                _ => {}
+            }
+        }
+        Ok(Clips { set, audio_longest, notes_longest, ctl_channels })
     }
 
     pub fn has_notes(&self) -> bool {
@@ -353,6 +432,85 @@ impl Clips {
                     push(Event::NoteOff { offset: (off - t0) as u32, key: nt.key, channel: nt.channel, id });
                 } else if sounding.len() < sounding.capacity() {
                     sounding.push(Sounding { key: nt.key, channel: nt.channel, id, off });
+                }
+            }
+            // control points in [t0, t1), inside the clip
+            let lo = (t0 - c.start).max(0) as u64;
+            let hi = ((t1.min(c.end())) - c.start).max(0) as u64;
+            let k0 = c.controls.partition_point(|x| x.at < lo);
+            for p in &c.controls[k0..] {
+                if p.at >= hi {
+                    break;
+                }
+                let t = c.start + p.at as i64;
+                if let Some(e) = c.control_event(ci, p, (t - t0) as u32, t) {
+                    push(e);
+                }
+            }
+        }
+    }
+
+    /// After a jump to frame t: put every channel that has control points back to rest (pitch
+    /// bend centre, mod wheel, sustain and pressure off), then send the last value of each
+    /// controller before t in the clips that hold t, and the last expressions of the notes that
+    /// `chase` restarted. Offset 0. Call after `chase`.
+    pub fn chase_controls(&self, t: i64, push: &mut impl FnMut(Event)) {
+        for ch in 0..16u8 {
+            if self.ctl_channels & (1 << ch) != 0 {
+                push(Event::PitchBend { offset: 0, channel: ch, value: 0.0 });
+                push(Event::ChannelPressure { offset: 0, channel: ch, value: 0.0 });
+                push(Event::Cc { offset: 0, channel: ch, cc: crate::device::cc::MOD_WHEEL, value: 0.0 });
+                push(Event::Cc { offset: 0, channel: ch, cc: crate::device::cc::SUSTAIN, value: 0.0 });
+            }
+        }
+        let cs = &self.set.notes;
+        let first = cs.partition_point(|c| c.start + self.notes_longest as i64 <= t);
+        let last = cs.partition_point(|c| c.start < t);
+        for ci in first..last {
+            let c = &cs[ci];
+            if c.end() <= t || c.controls.is_empty() {
+                continue;
+            }
+            // newest first; each controller once
+            let mut seen = [0u64; 33];
+            let mut notes_seen = [(u32::MAX, 0u8); 256];
+            let mut n_seen = 0usize;
+            let k1 = c.controls.partition_point(|x| (x.at as i64) < t - c.start);
+            for p in c.controls[..k1].iter().rev() {
+                let key = match p.kind {
+                    ControlKind::PitchBend { channel, .. } => Some(channel as usize),
+                    ControlKind::ChannelPressure { channel, .. } => Some(16 + channel as usize),
+                    ControlKind::Cc { channel, cc, .. } => Some(32 + channel as usize * 128 + cc as usize),
+                    _ => None,
+                };
+                match key {
+                    Some(k) => {
+                        if seen[k / 64] & (1 << (k % 64)) != 0 {
+                            continue;
+                        }
+                        seen[k / 64] |= 1 << (k % 64);
+                    }
+                    None => {
+                        let (note, kind) = match p.kind {
+                            ControlKind::PolyPressure { note, .. } => (note, 0u8),
+                            ControlKind::NoteExpression { note, kind, .. } => (note, 1 + kind.index() as u8),
+                            _ => unreachable!(),
+                        };
+                        // only for a note that chase restarted, from a point inside the note
+                        let (on, off) = c.span(note as usize);
+                        if !(on < t && t < off && on <= c.start + p.at as i64) || notes_seen[..n_seen].contains(&(note, kind)) {
+                            continue;
+                        }
+                        if n_seen == notes_seen.len() {
+                            continue;
+                        }
+                        notes_seen[n_seen] = (note, kind);
+                        n_seen += 1;
+                    }
+                }
+                // a per-note point goes out only when its note sounds at t
+                if let Some(e) = c.control_event(ci, p, 0, t) {
+                    push(e);
                 }
             }
         }

@@ -397,3 +397,63 @@ fn parameters_map_to_plain_values() {
     assert_eq!(ps.iter().map(|p| (p.name.as_str(), p.min, p.max)).collect::<Vec<_>>(), [("Gain", 0.0, 1.0), ("Pitch", -12.0, 12.0), ("Meter", 0.0, 1.0)]);
     assert_eq!(s.param(1), 0.0, "pitch default is plain 0 semitones");
 }
+
+#[test]
+fn control_points_reach_the_plugin_at_their_frames() {
+    use engine::{Control, ControlKind, Expression};
+    // the test sine bends 2 semitones and follows note expression tuning
+    let (dev, h) = sine(DeviceOptions::offline());
+    let mut s = spec();
+    let mut n = synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![], 48000);
+    let c = |at, kind| Control { at, kind };
+    let clip = NoteClip::new(0, 48000, vec![note(0, 40000, 69, 0.8)]).with_controls(vec![
+        c(9600, ControlKind::PitchBend { channel: 0, value: 1.0 }),
+        c(19200, ControlKind::PitchBend { channel: 0, value: 0.0 }),
+        c(19200, ControlKind::NoteExpression { note: 0, kind: Expression::Tuning, value: -5.0 }),
+        // other channels and controllers don't move the pitch
+        c(28800, ControlKind::PitchBend { channel: 4, value: -1.0 }),
+        c(28800, ControlKind::Cc { channel: 0, cc: engine::cc::SUSTAIN, value: 1.0 }),
+        c(28800, ControlKind::ChannelPressure { channel: 0, value: 0.5 }),
+        c(28800, ControlKind::PolyPressure { note: 0, value: 0.5 }),
+    ]);
+    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![clip] });
+    s.nodes.push(n);
+    let r = engine::render(s, &RenderOptions::frames(0, 48000)).unwrap();
+    let a = &r.audio[0];
+    let f = pitch(&a[2400..9600], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz before the bend");
+    let f = pitch(&a[9600..19200], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(2.0 / 12.0)).abs() < 2.0, "{f} Hz at bend +1");
+    let f = pitch(&a[19200..28800], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-5.0 / 12.0)).abs() < 2.0, "{f} Hz at tuning -5");
+    let f = pitch(&a[28800..38400], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-5.0 / 12.0)).abs() < 2.0, "{f} Hz after the other controllers");
+    // the bend lands on its frame: the waveform matches 440 Hz up to frame 9600
+    let w = std::f64::consts::TAU * 440.0 / SR;
+    let shift = (0..200).map(|i| (a[9400 + i] as f64 - 0.4 * (w * (9400 + i) as f64).sin()).abs()).fold(0.0, f64::max);
+    assert!(shift < 1e-3, "{shift}: pitch moved before the bend's frame");
+    let after = (0..200).map(|i| (a[9800 + i] as f64 - 0.4 * (w * (9800 + i) as f64).sin()).abs()).fold(0.0, f64::max);
+    assert!(after > 0.01, "pitch didn't move after the bend's frame");
+    assert_eq!(h.stats().dropped_events, 0);
+}
+
+#[test]
+fn live_expression_events_reach_the_plugin() {
+    let (dev, _h) = sine(DeviceOptions::default());
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    let mut s = spec();
+    s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 480000, 69, 0.8)], 480000));
+    eng.submit(s).unwrap();
+    eng.play();
+    let mut sent = false;
+    let out = play(&mut eng, &mut audio, 24000, &[256], |f, e| {
+        if f >= 12000 && !sent {
+            sent = true;
+            e.send_event(DeviceId(SINE), engine::Event::PitchBend { offset: 0, channel: 0, value: -1.0 });
+        }
+    });
+    let f = pitch(&out[0][4800..11000], SR).unwrap();
+    assert!(cents(f, 440.0).abs() < 2.0, "{f} Hz");
+    let f = pitch(&out[0][14000..], SR).unwrap();
+    assert!(cents(f, 440.0 * 2f64.powf(-2.0 / 12.0)).abs() < 2.0, "{f} Hz after a live bend of -1");
+}

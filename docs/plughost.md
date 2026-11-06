@@ -34,7 +34,9 @@ time, the client kills the host and returns `Error::Timeout`.
 
 - A header with atomics: request and done sequence numbers, frame count, event count, transport,
   the time the plugin took, error flag, latency, tail, and the parameter-change ring indexes.
-- Up to 2048 events for each block (note on, note off, parameter, reset), sorted by sample offset.
+- Up to 2048 events for each block (note on, note off, parameter, reset, pitch bend, CC,
+  channel pressure, poly pressure, note expression), sorted by sample offset. Protocol
+  version 3.
 - A ring of 4096 plugin-side parameter changes (begin, value, end), from host to client.
 - Planar `f32` input and output channels.
 
@@ -76,6 +78,29 @@ gives `min` and `max` as plain values.
 **Reset.** `Plugin::reset` calls the plugin's own reset (VST3 `setProcessing` off and on, CLAP
 `reset`). It also sends a note-off for each note still held, because Surge XT keeps its voices
 through its own reset.
+
+**Expression events.** The client's `EventKind` has `PitchBend`, `Cc`, `ChannelPressure`,
+`PolyPressure` and `NoteExpression` (kinds `Volume`, `Pan`, `Tuning`, `Vibrato`, `Expression`,
+`Brightness`). The client clamps every value to its range, and a value that is not a number
+becomes neutral. Each format gets them like this:
+
+| Event | CLAP | VST3 |
+| --- | --- | --- |
+| Pitch bend | `CLAP_EVENT_MIDI` 0xE0, 14-bit (8192 = centre) | The parameter `IMidiMapping` gives for `kPitchBend`, value = 14-bit bend / 16383 |
+| CC | `CLAP_EVENT_MIDI` 0xB0, 7-bit | The parameter `IMidiMapping` gives for that controller, value 0..1 |
+| Channel pressure | `CLAP_EVENT_MIDI` 0xD0, 7-bit | The parameter `IMidiMapping` gives for `kAfterTouch` |
+| Poly pressure | `CLAP_EVENT_NOTE_EXPRESSION` pressure; MIDI 0xA0 on a MIDI-only note port | `PolyPressureEvent` |
+| Note expression | `CLAP_EVENT_NOTE_EXPRESSION`: volume (0..4), pan (−1..1 becomes 0..1), tuning (semitones), vibrato, expression, brightness | `NoteExpressionValueEvent` with the standard scales: volume / 4, pan 0..1, 0.5 + tuning / 240, others as is |
+
+What gets dropped:
+
+- **CLAP:** bend, CC and channel pressure when the note port has no MIDI dialect. Note
+  expressions when the port prefers MIDI (MIDI 1.0 has no per-note values except poly
+  pressure).
+- **VST3:** bend, CC and pressure the controller has no `IMidiMapping` assignment for. The
+  host reads the assignments for all 16 channels and 130 controllers at prepare. Note
+  expressions whose type the controller doesn't list (`INoteExpressionController`, bus 0,
+  channel 0), and note expressions with no note id.
 
 ## Scanner
 
@@ -155,9 +180,10 @@ handle.stats(); handle.latency(); handle.last_error(); handle.remote();
 | --- | --- |
 | `info`, `params` | Cached at load. Plain values are `min..max` from the plugin. A VST3 parameter with n steps becomes `steps: Some(n + 1)`. Read-only parameters are listed but ignore writes. |
 | `prepare` | Prepares the plugin. On an error it outputs silence and sends `PrepareFailed`. Values the plugin dropped while activating are sent again (Surge XT Effects drops them). |
-| `process` | RT-safe, proven by `tests/rt_alloc.rs`. Notes, set values and automation go out at their exact frames, sorted: note-offs, then values, then note-ons. A missed deadline, a busy plugin, or a dead host gives silence and a count in `stats()`. |
+| `process` | RT-safe, proven by `tests/rt_alloc.rs`. Notes, set values, expression and automation go out at their exact frames, sorted: note-offs, then values, then channel events (bend, CC, pressure), then note-ons, then per-note events. A missed deadline, a busy plugin, or a dead host gives silence and a count in `stats()`. |
+| Expression events | Mapped one to one to the client's `EventKind`s (see "Expression events" above). Per-note events carry the engine's note id. |
 | Automation lanes | Thinned to points: a change of 1/1024 of the range at least 32 frames apart, any jump of 1/64 at once, and the exact end value when the lane goes flat. Stepped parameters send every change. |
-| `Event::AllNotesOff` | Note-offs for the held notes, so effect tails ring on. |
+| `Event::AllNotesOff` | Note-offs for the held notes, so effect tails ring on, and sustain up (CC 64 = 0) on each channel whose pedal is down. |
 | `param(id)` | A value cache, filled from `set_param`, events, automation and the plugin's own edits. |
 | `latency`, `tail` | From the plugin. A latency change sends `LatencyChanged`. Call `engine.set_device_latency(id, n)`, then submit the spec again, keeping the device. |
 | `save_state`, `load_state` | Through the pipe. The handle keeps the last saved state for `restart`. |
@@ -216,6 +242,8 @@ offline render unless noted:
 | Two renders, fresh instances | Bit-identical, once Surge's oscillator restarts its phase on each note (`A Osc 1 Retrigger`). With the init patch's random start phase, renders differ from frame 10. |
 | Octave +1 automated at frame 19300 | Pitch 440.08 → 879.82 Hz. The render changes at 19200 (VST3, 256-frame blocks), 19296 (VST3 at 32-frame blocks, and CLAP). |
 | Global Volume to 0 at frame 36077 | −46 dB. The render changes at 35840 (VST3, 256-frame blocks), 36064 (VST3 at 32-frame blocks, and CLAP). |
+| Pitch bend, Surge XT alone (bend range 2 semitones) | Bend +1: 493.65 Hz (want 493.88, −0.8 cents). Bend −0.5: 415.24 Hz (want 415.30, −0.3 cents). The same in VST3 (through `IMidiMapping`) and CLAP (MIDI). |
+| Note expression tuning +7 | CLAP: 658.57 Hz (want 659.26, −1.8 cents). VST3: dropped, 439.75 Hz; Surge XT's VST3 lists no note expressions. |
 | State round trip | 50 400 bytes. The restored instance renders the same samples and saves the same bytes. |
 | Delay compensation, EQ + `internal:delay` at 300 frames | Graph latency 300. The wet click lands on the dry click's frame, correlation 1.0000. |
 | Host killed while the engine plays | The plugin's slot is silent from the next block, the built-in synth plays on, `Crashed` arrives at once. `restart` takes 0.16–0.17 s and plays at the same level (±0.00 dB) and pitch. |
@@ -235,7 +263,8 @@ tests also check a broken DLL (`Failed`), a crash (`Crashed`, `0xc0000005`), and
 | Test file | Covers | Run |
 | --- | --- | --- |
 | Unit tests in `src/protocol.rs` and `src/shm.rs` | Frames, buses, shared-memory layout, ring | `cargo test -p music-plughost --lib` |
-| `tests/internal.rs` | Client, protocol, crash, hang, restart, reset, shared host (built-in test plugins) | `cargo test -p music-plughost --test internal` |
+| Unit tests in `src/host/clap.rs` and `src/host/vst3.rs` | MIDI bytes for bend, CC and pressure; CLAP and VST3 note expression values | `cargo test -p music-plughost --bins` |
+| `tests/internal.rs` | Client, protocol, crash, hang, restart, reset, shared host, pitch bend and note tuning, clamped values (built-in test plugins) | `cargo test -p music-plughost --test internal` |
 | `tests/scanner.rs` | Scanner, cache, crash and time limit; `scan_this_pc` is ignored | `cargo test -p music-plughost --test scanner` |
 | `tests/real_plugins.rs` | Surge XT VST3 and CLAP, sfizz VST3, editors, latency bench (all ignored) | `cargo test -p music-plughost --test real_plugins -- --ignored --test-threads 1` |
 
@@ -244,6 +273,11 @@ The adapter's tests are in `editor/plugdev`:
 | Test file | Covers | Run |
 | --- | --- | --- |
 | Unit tests in `src/convert.rs`, `src/thin.rs`, `src/registry.rs` | Plain and normalized values, thinning, registry | `cargo test -p music-plugdev --lib` |
-| `tests/internal.rs` | Notes, sample-accurate automation, value cache, plugin edits, delay compensation, latency change while playing, hang, crash, restart, state (built-in test plugins) | `cargo test -p music-plugdev --test internal` |
-| `tests/rt_alloc.rs` | No heap use on audio threads, crash and restart included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
-| `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
+| `tests/internal.rs` | Notes, sample-accurate automation, value cache, plugin edits, delay compensation, latency change while playing, hang, crash, restart, state, control points and live expression events (built-in test plugins) | `cargo test -p music-plugdev --test internal` |
+| `tests/rt_alloc.rs` | No heap use on audio threads, crash, restart and expression events included | `cargo test -p music-plugdev --features rt-check --test rt_alloc` |
+| `tests/real_plugins.rs` | Surge XT into Surge XT Effects: pitch, automation timing, bit-identical renders, state, delay compensation, killed host; Surge XT pitch bend and note tuning (all ignored) | `cargo test -p music-plugdev --test real_plugins -- --ignored --test-threads 1` |
+
+The real-time tests in `plugdev/tests/internal.rs` (`stop_releases_held_notes`,
+`a_hung_plugin_misses_deadlines_in_silence_and_restarts`) failed now and then on 2026-11-06
+while other work kept the CPU at 100%, and passed on rerun. They depend on the host process
+getting CPU time within the deadline.

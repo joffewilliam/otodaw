@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 /// Bumped when a message or the shared memory layout changes. The client checks it on start.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Frames larger than this are refused (a broken or hostile peer can't make us allocate more).
 pub const MAX_FRAME: usize = 512 << 20;

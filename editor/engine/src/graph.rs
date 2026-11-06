@@ -234,7 +234,7 @@ pub type Registry = HashMap<DeviceId, DeviceMeta>;
 // ------------------------------------------------------------------ the built graph
 
 pub(crate) const MAX_EVENTS: usize = 1024;
-pub(crate) const MAX_UI_EVENTS: usize = 64;
+pub(crate) const MAX_UI_EVENTS: usize = 256;
 pub(crate) const MAX_SOUNDING: usize = 512;
 pub(crate) const MAX_LANES_PER_DEVICE: usize = 32;
 
