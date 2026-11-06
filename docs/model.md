@@ -145,9 +145,21 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 on two scratch folders that start the same (a `songs/` git repository, `projects/`, `reports/`
 and a settings file), then compares them.
 
+**Rust is the reference.** New commands are added to the Rust model only. The Python command
+code (`daw/commands.py`) is frozen and will retire; `song.py` and the Python renderer stay and
+read every song field. So the check has two parts:
+
+1. the shared scripts (`parity/scripts`) run through both sides and must match, except for a
+   written list of Rust-only additions (below);
+2. the Rust-only scripts (`parity/rust_only`) run through `daw-rs` only, against saved results,
+   and then Python reads and renders what they wrote.
+
 ```
-python tools/music/daw/parity/parity.py              every script in parity/scripts
-python tools/music/daw/parity/parity.py --only 02    one script
+python tools/music/daw/parity/parity.py              both parts
+python tools/music/daw/parity/parity.py --only 02    scripts whose name has 02 (both parts)
+python tools/music/daw/parity/parity.py --no-rust-only    only the shared scripts
+python tools/music/daw/parity/parity.py --rust-only       only the Rust-only scripts
+python tools/music/daw/parity/parity.py --bless           run the Rust-only scripts and save their results
 python tools/music/daw/parity/parity.py --log <commands.log> --log-name riddim_01
 ```
 
@@ -171,10 +183,87 @@ same Python code (`daw-rs` through the bridge), so matching audio says the comma
 the same audio, not that a Rust engine sounds right. The engine has its own tests
 (`docs/engine.md`).
 
+### Rust-only additions
+
+`parity/additions.py` lists what the Rust model has and `daw.py` does not. `parity.py` applies
+the list to the `daw-rs` side before the compare; every other line still has to match exactly.
+There are four kinds of rule, each for one named command and one place (the `help` list, the
+`help <command>` block, or any line):
+
+- **drop**: a whole line that belongs to a Rust-only command, subcommand or example is left out
+  (exact text);
+- **rewrite**: a whole line that is Python's plus a Rust-only option becomes Python's (both
+  written out);
+- **desc**: a help description is Python's with Rust-only passages added; the passages are
+  written out, and the line must equal Python's with them put in;
+- **replace**: a Rust-only part inside a line (an error's list of subcommands or options) is
+  swapped for Python's.
+
+The report prints how many lines each rule skipped. A rule that skips 0 lines did not run in
+that run (the scripts it covers were not in it). When Rust-only text changes, the compare fails
+until `additions.py` says so; that is the point of the list.
+
+| Command | Rust only | Rules |
+|---|---|---|
+| `roll` | the whole command | `help-list-roll` |
+| `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
+| `fx` | `bypass`, `enable`, `move` | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
+| `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split` | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
+| `track` | `color=`, `track move` | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
+
+`error-usage-help-suffix`: an error's usage line ends in `  (help <command>)` when the command has
+more than one usage. Rust has several for `pattern`, Python one, so that one line loses the
+suffix. `fx` and the others have several on both sides, so they have no rule.
+
+Add a row and its rules here and in `additions.py` when a command or option comes only to Rust.
+`07_help.daw` runs `help` for the overview and every command `daw.py` has, so changed help text
+shows up.
+
+### Rust-only scripts
+
+`parity/rust_only/*.txt` use the script format of `parity/scripts` and run through `daw-rs` only.
+Each has a saved result, `rust_only/expected/<script>.expected`: the output of every batch, and
+every file in `songs/` and `reports/` (undo and redo steps as one hash each). `--bless` writes
+them; read the diff in git before committing it. After each script, every song it left is opened
+with Python:
+
+- `song.py` reads it, passes its checks, and writes it back byte for byte;
+- the Python renderer renders bars 1-2 in memory (change it with `#pyrender <bars> [silent]` in
+  the script); the result must be finite and not silent. Nothing is played.
+
+| Script | Covers |
+|---|---|
+| `roll.txt` | `roll`: list, `add` (names, degrees, chords), `move`, `copy`, `set`, `slice`, `remove`, `quantize`, `bars`, `clip=` and `bar:beat` to pick a clip, every error; `clip split` on rolled text; undo and redo; `help roll` |
+| `patterns.txt` | named patterns: `new` (and `from=`), `clone`, `rename`, `set` (swing, step, bars, with placements), `row` (new, change, remove, velocities), `place`, `unplace`, `remove` (with `clips`), `list`; a hand-moved clip; `track rename|remove` and `sample remove` with rows; undo and redo; `help pattern` |
+| `fx.txt` | `fx bypass`, `enable`, `move` by number and by name, the errors, automation that follows a moved effect, undo and redo; `help fx` |
+| `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
+
 ### Results
 
-Run on 2026-11-06, after the project folders and songs without genre, BPM or key came to
-`commands.py`. Every script matched.
+Run on 2026-11-06 with the Rust-only additions list (the table below has the older counts of
+files and lines; the new script is `07_help`: 33 lines, `help` for the overview and 30
+commands, 2 files). All seven shared scripts matched, 0 differences. The skip counts, summed
+over the seven runs:
+
+| Rule | Lines skipped |
+|---|---|
+| `help-list-roll` | 3 |
+| `help-list-clip` | 3 |
+| `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples` | 4, 36, 20 |
+| `help-fx-text`, `help-fx-usage`, `help-fx-examples` | 1, 3, 2 |
+| `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
+| `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 2 |
+| `error-fx-subcommands` (output and `commands.log`) | 2 |
+| `error-usage-help-suffix` | 9 |
+| `error-track-options` | 4 |
+| `error-clip-options` | 2 |
+| `error-clip-usage` | 44 |
+
+The four Rust-only scripts pass: output and files equal the saved results, Python reads each
+song and writes it back byte for byte, and renders bars 1-2.
+
+The older run, after the project folders and songs without genre, BPM or key came to
+`commands.py`: every script matched.
 
 | Script | Lines | Files compared | Result |
 |---|---|---|---|
@@ -203,12 +292,10 @@ Python writes it, and the timing in `measure`'s first line is now left out of th
 
 These are left as they are on purpose. None of them changes a song file.
 
-- `roll` is in `daw-rs` only, so `help` lists one more command there and `daw.py roll` is an
-  unknown command. `daw.py` reads and renders the note marks `roll` writes; its `clip split` refuses
-  text with voices (`;`) or with 32, 64, 96 or 192 steps in a bar, and says to use the editor or
-  `daw-rs`. The
-  parity scripts don't use `roll` or the new marks, but `01_mix` runs `help`: rerun it and expect
-  that one difference.
+- `roll` is in `daw-rs` only, and `daw.py roll` is an unknown command. `daw.py` reads and renders
+  the note marks `roll` writes; its `clip split` refuses text with voices (`;`) or with 32, 64, 96
+  or 192 steps in a bar, and says to use the editor or `daw-rs`. The shared scripts don't use
+  `roll` or the new marks; `rust_only/roll.txt` does.
 - `daw.py help <unknown>` crashes with a Python traceback. `daw-rs` prints
   `error: no command '<unknown>'`. Both exit with 1.
 - A song file broken by hand reads with a different TOML error text (the `toml` crate and
@@ -218,7 +305,11 @@ These are left as they are on purpose. None of them changes a song file.
 - In a library record, NaN travels through the bridge as a marker and comes back as NaN.
 - `clip move|copy|remove|split` take `clip=<index,...>`, and `track move` exists, for the
   playlist's hand edits (editor.md part 11). `daw.py` has neither, so their usage and help
-  text differ from Python's.
+  text differ from Python's; the "Rust-only additions" list above covers those lines.
 - `clip set ... mute|unmute`, `clip ... mute` and `track set ... color=` exist in `daw-rs`
   only. `song.py` reads, checks and writes clip `mute` and track `color` the same way, and both
-  renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that.
+  renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that, and
+  `rust_only/playlist.txt` runs the commands.
+- `pattern set <name> step=1/32` on a pattern with hits (seen from 1/8) panics in
+  `pattern::convert` (`index out of bounds`, `pattern.rs` line 354): the code says both grids divide
+  48, which 1/32 does not. Not covered by `rust_only/patterns.txt` until it is fixed.

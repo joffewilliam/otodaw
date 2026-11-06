@@ -1,0 +1,133 @@
+# named patterns: new, clone, rename, set, row, place, unplace, remove, list; help pattern
+#song pato
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+sample clap drums/clap_1
+track add kick
+track add hat
+track add clap group=nosuch
+track add clap
+pattern
+pattern list
+pattern new beat bars=1 swing=58
+pattern new
+pattern new beat
+pattern new bad bars=0
+pattern new bad bars=65
+pattern new bad step=1/7
+pattern new bad swing=90
+pattern new bad swing=40
+pattern new bad nosuchoption=1
+pattern new from=beat
+pattern new alt from=nosuch
+pattern
+pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
+pattern row beat hat sample=hat "- - x@70 - - - x@70 - - - x@70 - - - x@70 -"
+pattern row beat clap sample=clap "- - - - x - - - | - - - - x - - -"
+pattern row beat nosuch sample=kick "x - - -"
+pattern row beat kick "x - -"
+pattern row beat kick "x - - - y - - - x - - - x - - -"
+pattern row beat kick "x@0 - - - x - - - x - - - x - - -"
+pattern row beat kick "x@128 - - - x - - - x - - -  x - - -"
+pattern row beat kick sample=nosuch "x - - - x - - - x - - - x - - -"
+pattern row beat snare "x - - -"
+pattern row nosuch kick "x"
+pattern row beat kick
+pattern row beat
+pattern
+pattern place beat 1 times=4
+pattern place beat 17
+pattern place beat 0
+pattern place beat 5 times=0
+pattern place beat 9 times=9
+pattern place nosuch 1
+clip kick
+clip hat 1-4
+show 1-8
+pattern set beat swing=62
+clip hat 1-4
+pattern set beat swing=40
+pattern set beat swing=50
+pattern set beat step=1/8
+pattern set beat step=1/16T
+pattern set beat step=1/16
+pattern set beat bars=2
+pattern
+pattern set beat bars=1
+pattern set beat bars=70
+pattern set beat step=1/7
+pattern set beat
+pattern set nosuch bars=2
+pattern row beat kick "x - - - x - - - x - - - x - x -"
+clip kick 1-4
+pattern row beat hat "- x - - - - - - - - - - - - - -"
+pattern set beat step=1/8
+pattern row beat hat "x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -"
+pattern row beat hat remove
+pattern row beat hat remove
+pattern row beat hat sample=hat "x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -"
+clip hat 1-2
+pattern clone beat beat_b
+pattern clone beat beat_b
+pattern clone nosuch x
+pattern clone beat
+pattern rename beat_b fill
+pattern rename fill beat
+pattern rename nosuch x
+pattern rename fill
+pattern new alt from=beat
+pattern set alt bars=2
+pattern set alt step=1/32T
+pattern set alt step=1/16 swing=66.7
+pattern set alt bars=1
+pattern new alt2 from=beat swing=55
+pattern new quarter bars=2 step=1/4T
+pattern row quarter clap "x - x | x - x"
+pattern row quarter clap sample=clap "x - x | x - x | x - x | x - x"
+pattern
+pattern place fill 5 times=2
+clip clap 1-8
+pattern unplace fill 5
+pattern unplace fill 5
+pattern unplace fill 6
+pattern unplace nosuch 1
+pattern place fill 5
+clip move clap 5 to 6
+pattern row fill clap sample=clap "x - - - x - - - x - - - x - x -"
+clip clap 1-8
+clip remove clap 6
+pattern row fill clap sample=clap "x - - - - - - - x - - - x - x -"
+pattern
+track add perc
+pattern row alt perc sample=clap "- - - - x - - - - - - - x - - -"
+pattern
+track remove perc
+sample remove clap
+track rename perc shaker
+pattern
+track remove hat
+track rename nosuch x
+pattern remove nosuch
+pattern remove
+pattern remove alt
+pattern remove fill clips
+pattern place beat 9 times=2
+pattern remove beat
+clip hat 1-16
+pattern remove beat clips
+pattern
+undo
+pattern
+undo 4
+pattern
+redo 3
+pattern
+# the saved song keeps patterns, their placements and the clips they made
+pattern new final bars=2 step=1/8 swing=60
+pattern row final kick sample=kick "x - - - x - - - | x - x - x - - -"
+pattern row final hat sample=hat "x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@90 | x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@100"
+pattern place final 1 times=4
+pattern place quarter 9
+pattern
+help pattern

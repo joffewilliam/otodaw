@@ -1,0 +1,381 @@
+=== output
+[batch --who claude fxo from line 1, exit 1]
+1: new song fxo: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\fxo.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 1, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: kick fx: 1. eq lowcut 40Hz
+9: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB
+10: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 4dB trim=-2dB
+11: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 4dB trim=-2dB
+12: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB bypass | 3. clip 4dB trim=-2dB
+13: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB bypass | 3. clip 4dB trim=-2dB
+14: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB bypass | 3. clip 4dB trim=-2dB
+15: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB bypass | 3. clip 4dB trim=-2dB
+16: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 4dB trim=-2dB
+17: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 4dB trim=-2dB
+18: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 4dB trim=-2dB bypass
+19: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 6dB trim=-2dB bypass
+20: kick fx: 1. eq lowcut 40Hz | 2. sat 3dB | 3. clip 6dB trim=-2dB bypass
+21: kick fx: 1. clip 6dB trim=-2dB bypass | 2. eq lowcut 40Hz | 3. sat 3dB
+22: kick fx: 1. clip 6dB trim=-2dB bypass | 2. eq lowcut 40Hz | 3. sat 3dB
+23: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz
+24: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz
+line 25 failed: fx kick move sat to 9
+  error: effect 9: the chain has 3 (fx <track> lists them)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 24 commands before line 25 are saved; line 25 and after were not run (the song is as it was before line 25)
+(<T> s)
+[batch --who claude fxo from line 26, exit 1]
+line 1 failed: fx kick move 9 to 1
+  error: effect 9: the chain has 3 (fx <track> lists them)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 27, exit 1]
+line 1 failed: fx kick move eq
+  error: fx <track> move <n|effect> to <n>
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 28, exit 1]
+line 1 failed: fx kick move eq to
+  error: fx <track> move <n|effect> to <n>
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 29, exit 1]
+line 1 failed: fx kick bypass
+  error: fx <track> bypass <n|effect>
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 30, exit 1]
+line 1 failed: fx kick bypass 9
+  error: effect 9: the chain has 3 (fx <track> lists them)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 31, exit 1]
+line 1 failed: fx kick bypass nosuch
+  error: effect 'nosuch' is not in the chain
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 32, exit 1]
+line 1 failed: fx kick enable
+  error: fx <track> enable <n|effect>
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 33, exit 1]
+line 1 failed: fx kick enable nosuch
+  error: effect 'nosuch' is not in the chain
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 34, exit 1]
+line 1 failed: fx nosuch bypass 1
+  error: no track 'nosuch'; tracks: kick, sub
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 35, exit 1]
+1: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz | 4. eq highcut 12kHz
+line 2 failed: fx kick bypass eq
+  error: effect 'eq' is in the chain more than once; use its number
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude fxo from line 37, exit 1]
+line 1 failed: fx kick move eq to 1
+  error: effect 'eq' is in the chain more than once; use its number
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 38, exit 1]
+line 1 failed: fx kick enable eq
+  error: effect 'eq' is in the chain more than once; use its number
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fxo from line 39, exit 0]
+1: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz
+2: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz | 5. filter lp 2kHz
+3: automated kick cutoff (effect 5: filter): 1:500Hz, 4:4kHz
+4: kick fx: 1. filter lp 2kHz | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz
+5: automated kick cutoff (effect 1: filter): 1:500Hz, 4:4kHz
+6: kick fx: 1. filter lp 2kHz bypass | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz
+7: automated kick cutoff (effect 1: filter): 5:1kHz
+8: kick fx: 1. filter lp 2kHz bypass | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz
+9: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz
+10: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz
+11: sub fx: 1. sat 2dB
+12: sub fx: 1. sat 2dB bypass
+13: sub fx: 1. sat 2dB bypass
+14: sub fx: 1. sat 2dB bypass
+15: sub fx: 1. sat 2dB bypass
+16: kick: vol +0 dB, -> master, fx: clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz, 1 clip
+16: sub: vol +0 dB, -> master, fx: sat 2dB bypass, 1 clip
+17: undid 1 change: 2 tracks, 2 samples, 2 clips, 8 bars (25 more can be undone, 1 can be redone)
+18: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz
+19: undid 3 changes: 2 tracks, 2 samples, 2 clips, 8 bars (22 more can be undone, 4 can be redone)
+20: kick fx: 1. filter lp 2kHz bypass | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz
+21: redid 2 changes: 2 tracks, 2 samples, 2 clips, 8 bars (2 more can be redone)
+22: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz
+23: sub fx: 1. sat 2dB
+24: sub fx: 1. sat 2dB bypass
+25: kick fx: 1. clip 6dB trim=-2dB bypass | 2. sat 3dB | 3. eq lowcut 40Hz bypass | 4. eq highcut 12kHz | 5. filter lp 2kHz
+26: automated kick cutoff (effect 5: filter): 1:500Hz, 4:4kHz
+27: kick fx: 1. filter lp 2kHz | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz
+28: kick fx: 1. filter lp 2kHz | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz bypass
+29: kick fx: 1. filter lp 2kHz | 2. clip 6dB trim=-2dB bypass | 3. sat 3dB | 4. eq lowcut 40Hz bypass | 5. eq highcut 12kHz bypass
+30: sub fx: 1. sat 2dB bypass
+31: fx: Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect.
+31:   fx <track> add <effect ...> [at=<n>]
+31:   fx <track> set <n|effect> <values ...>
+31:   fx <track> remove <n|effect>
+31:   fx <track> bypass <n|effect>
+31:   fx <track> enable <n|effect>
+31:   fx <track> move <n|effect> to <n>
+31:   fx <track> clear
+31:   fx <track>
+31:   fx list
+31: examples:
+31:   fx bass_a add eq lowcut 120Hz
+31:   fx bass add clip 9dB trim=-4dB
+31:   fx bass_a set ott depth=50%
+31:   fx bass_a set 2 filter lp 2kHz
+31:   fx bass_a remove sat
+31:   fx bass_a bypass 2
+31:   fx bass_a move ott to 1
+ok: 31 commands
+(<T> s)
+=== file reports/fxo/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 1-4 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "fx kick add eq lowcut 40Hz", "changed": [{"subject": "kick effects", "detail": "added eq lowcut 40Hz", "text": "kick effects: added eq lowcut 40Hz", "touched": ["track:kick"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "fx kick add sat 3dB", "changed": [{"subject": "kick effects", "detail": "added sat 3dB", "text": "kick effects: added sat 3dB", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx kick add clip 4dB trim=-2dB", "changed": [{"subject": "kick effects", "detail": "added clip 4dB trim=-2dB", "text": "kick effects: added clip 4dB trim=-2dB", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx kick bypass 2", "changed": [{"subject": "kick effects", "detail": "2. sat 3dB -> sat 3dB bypass", "text": "kick effects: 2. sat 3dB -> sat 3dB bypass", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx kick enable 2", "changed": [{"subject": "kick effects", "detail": "2. sat 3dB bypass -> sat 3dB", "text": "kick effects: 2. sat 3dB bypass -> sat 3dB", "touched": ["track:kick"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx kick bypass clip", "changed": [{"subject": "kick effects", "detail": "3. clip 4dB trim=-2dB -> clip 4dB trim=-2dB bypass", "text": "kick effects: 3. clip 4dB trim=-2dB -> clip 4dB trim=-2dB bypass", "touched": ["track:kick"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "fx kick set 3 6dB", "changed": [{"subject": "kick effects", "detail": "3. clip 4dB trim=-2dB bypass -> clip 6dB trim=-2dB bypass", "text": "kick effects: 3. clip 4dB trim=-2dB bypass -> clip 6dB trim=-2dB bypass", "touched": ["track:kick"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "fx kick move 3 to 1", "changed": [{"subject": "kick effects", "detail": "eq lowcut 40Hz | sat 3dB | clip 6dB trim=-2dB bypass -> clip 6dB trim=-2dB bypass | eq lowcut 40Hz | sat 3dB", "text": "kick effects: eq lowcut 40Hz | sat 3dB | clip 6dB trim=-2dB bypass -> clip 6dB trim=-2dB bypass | eq lowcut 40Hz | sat 3dB", "touched": ["track:kick"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "fx kick move eq to 3", "changed": [{"subject": "kick effects", "detail": "clip 6dB trim=-2dB bypass | eq lowcut 40Hz | sat 3dB -> clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz", "text": "kick effects: clip 6dB trim=-2dB bypass | eq lowcut 40Hz | sat 3dB -> clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz", "touched": ["track:kick"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "fx kick add eq highcut 12kHz", "changed": [{"subject": "kick effects", "detail": "added eq highcut 12kHz", "text": "kick effects: added eq highcut 12kHz", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "fx kick bypass 3", "changed": [{"subject": "kick effects", "detail": "3. eq lowcut 40Hz -> eq lowcut 40Hz bypass", "text": "kick effects: 3. eq lowcut 40Hz -> eq lowcut 40Hz bypass", "touched": ["track:kick"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "fx kick add filter lp 2kHz", "changed": [{"subject": "kick effects", "detail": "added filter lp 2kHz", "text": "kick effects: added filter lp 2kHz", "touched": ["track:kick"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "automate kick cutoff 1:500Hz 4:4kHz fx=5", "changed": [{"subject": "kick cutoff automation", "detail": "added", "text": "kick cutoff automation added", "touched": ["track:kick"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "fx kick move filter to 1", "changed": [{"subject": "kick effects", "detail": "clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz | filter lp 2kHz -> filter lp 2kHz | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "text": "kick effects: clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz | filter lp 2kHz -> filter lp 2kHz | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "removed", "text": "kick cutoff automation removed", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "added", "text": "kick cutoff automation added", "touched": ["track:kick"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "fx kick bypass filter", "changed": [{"subject": "kick effects", "detail": "1. filter lp 2kHz -> filter lp 2kHz bypass", "text": "kick effects: 1. filter lp 2kHz -> filter lp 2kHz bypass", "touched": ["track:kick"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "automate kick cutoff 5:1kHz", "changed": [{"subject": "kick cutoff automation", "detail": "changed", "text": "kick cutoff automation changed", "touched": ["track:kick"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "fx kick remove 1", "changed": [{"subject": "kick effects", "detail": "removed filter lp 2kHz bypass", "text": "kick effects: removed filter lp 2kHz bypass", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "removed", "text": "kick cutoff automation removed", "touched": ["track:kick"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "fx sub add sat 2dB", "changed": [{"subject": "sub effects", "detail": "added sat 2dB", "text": "sub effects: added sat 2dB", "touched": ["track:sub"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "fx sub bypass sat", "changed": [{"subject": "sub effects", "detail": "1. sat 2dB -> sat 2dB bypass", "text": "sub effects: 1. sat 2dB -> sat 2dB bypass", "touched": ["track:sub"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub effects", "detail": "1. sat 2dB bypass -> sat 2dB", "text": "sub effects: 1. sat 2dB bypass -> sat 2dB", "touched": ["track:sub"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "undo 3", "changed": [{"subject": "kick effects", "detail": "clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz -> filter lp 2kHz bypass | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "text": "kick effects: clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz -> filter lp 2kHz bypass | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "touched": ["track:kick"]}, {"subject": "sub effects", "detail": "removed sat 2dB", "text": "sub effects: removed sat 2dB", "touched": ["track:sub"]}, {"subject": "kick cutoff automation", "detail": "added", "text": "kick cutoff automation added", "touched": ["track:kick"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "redo 2", "changed": [{"subject": "kick effects", "detail": "removed filter lp 2kHz bypass", "text": "kick effects: removed filter lp 2kHz bypass", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "removed", "text": "kick cutoff automation removed", "touched": ["track:kick"]}]}
+{"n": 30, "time": "<TIME>", "who": "claude", "command": "fx sub add sat 2dB", "changed": [{"subject": "sub effects", "detail": "added sat 2dB", "text": "sub effects: added sat 2dB", "touched": ["track:sub"]}]}
+{"n": 31, "time": "<TIME>", "who": "claude", "command": "fx sub bypass sat", "changed": [{"subject": "sub effects", "detail": "1. sat 2dB -> sat 2dB bypass", "text": "sub effects: 1. sat 2dB -> sat 2dB bypass", "touched": ["track:sub"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "fx kick add filter lp 2kHz", "changed": [{"subject": "kick effects", "detail": "added filter lp 2kHz", "text": "kick effects: added filter lp 2kHz", "touched": ["track:kick"]}]}
+{"n": 33, "time": "<TIME>", "who": "claude", "command": "automate kick cutoff 1:500Hz 4:4kHz fx=5", "changed": [{"subject": "kick cutoff automation", "detail": "added", "text": "kick cutoff automation added", "touched": ["track:kick"]}]}
+{"n": 34, "time": "<TIME>", "who": "claude", "command": "fx kick move filter to 1", "changed": [{"subject": "kick effects", "detail": "clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz | filter lp 2kHz -> filter lp 2kHz | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "text": "kick effects: clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz | filter lp 2kHz -> filter lp 2kHz | clip 6dB trim=-2dB bypass | sat 3dB | eq lowcut 40Hz bypass | eq highcut 12kHz", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "removed", "text": "kick cutoff automation removed", "touched": ["track:kick"]}, {"subject": "kick cutoff automation", "detail": "added", "text": "kick cutoff automation added", "touched": ["track:kick"]}]}
+{"n": 35, "time": "<TIME>", "who": "claude", "command": "fx kick bypass 5", "changed": [{"subject": "kick effects", "detail": "5. eq highcut 12kHz -> eq highcut 12kHz bypass", "text": "kick effects: 5. eq highcut 12kHz -> eq highcut 12kHz bypass", "touched": ["track:kick"]}]}
+=== file reports/fxo/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	fx kick add eq lowcut 40Hz
+<TIME>	claude	ok	fx kick add sat 3dB
+<TIME>	claude	ok	fx kick add clip 4dB trim=-2dB
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx kick bypass 2
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx kick bypass sat
+<TIME>	claude	ok	fx kick bypass 2
+<TIME>	claude	ok	fx kick enable 2
+<TIME>	claude	ok	fx kick enable sat
+<TIME>	claude	ok	fx kick bypass clip
+<TIME>	claude	ok	fx kick set 3 6dB
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx kick move 3 to 1
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx kick move eq to 3
+<TIME>	claude	ok	fx kick move 2 to 2
+<TIME>	claude	error: effect 9: the chain has 3 (fx <track> lists them)	fx kick move sat to 9
+<TIME>	claude	error: effect 9: the chain has 3 (fx <track> lists them)	fx kick move 9 to 1
+<TIME>	claude	error: fx <track> move <n|effect> to <n>	fx kick move eq
+<TIME>	claude	error: fx <track> move <n|effect> to <n>	fx kick move eq to
+<TIME>	claude	error: fx <track> bypass <n|effect>	fx kick bypass
+<TIME>	claude	error: effect 9: the chain has 3 (fx <track> lists them)	fx kick bypass 9
+<TIME>	claude	error: effect 'nosuch' is not in the chain	fx kick bypass nosuch
+<TIME>	claude	error: fx <track> enable <n|effect>	fx kick enable
+<TIME>	claude	error: effect 'nosuch' is not in the chain	fx kick enable nosuch
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, sub	fx nosuch bypass 1
+<TIME>	claude	ok	fx kick add eq highcut 12kHz
+<TIME>	claude	error: effect 'eq' is in the chain more than once; use its number	fx kick bypass eq
+<TIME>	claude	error: effect 'eq' is in the chain more than once; use its number	fx kick move eq to 1
+<TIME>	claude	error: effect 'eq' is in the chain more than once; use its number	fx kick enable eq
+<TIME>	claude	ok	fx kick bypass 3
+<TIME>	claude	ok	fx kick add filter lp 2kHz
+<TIME>	claude	ok	automate kick cutoff 1:500Hz 4:4kHz fx=5
+<TIME>	claude	ok	fx kick move filter to 1
+<TIME>	claude	ok	automate kick cutoff 1:500Hz 4:4kHz
+<TIME>	claude	ok	fx kick bypass filter
+<TIME>	claude	ok	automate kick cutoff 5:1kHz
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx kick remove 1
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx sub add sat 2dB
+<TIME>	claude	ok	fx sub bypass sat
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub bypass sat
+<TIME>	claude	ok	fx sub move sat to 1
+<TIME>	claude	ok	show tracks
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	undo 3
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	redo 2
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx sub add sat 2dB
+<TIME>	claude	ok	fx sub bypass sat
+<TIME>	claude	ok	fx kick add filter lp 2kHz
+<TIME>	claude	ok	automate kick cutoff 1:500Hz 4:4kHz fx=5
+<TIME>	claude	ok	fx kick move filter to 1
+<TIME>	claude	ok	fx kick bypass 5
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	help fx
+=== file songs/.history/fxo/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/fxo/000002.toml
+sha256 58d914c02bbbd26092e5e62029279ccc86c8ba44763b64c6211c0820719f0ba4
+=== file songs/.history/fxo/000003.toml
+sha256 d45b831ef792769a4a22e1edff4df1221a20900d6de6baa67a5f37be3db723b7
+=== file songs/.history/fxo/000004.toml
+sha256 e5eb8a76cc5fcfe2891171f8f13ebfcb1629155d01e44949d8bbe18085c2825b
+=== file songs/.history/fxo/000005.toml
+sha256 8d70ab219786fed3857cd6c3bbd9a9465866fdf744eab92037c7e21cd1385c30
+=== file songs/.history/fxo/000006.toml
+sha256 5550f0e76fc6f557ac37a66ebcf9d1a20b965be0ff5466d467dcd9e00b1b79a5
+=== file songs/.history/fxo/000007.toml
+sha256 ee015ccdf639c97a5ffaeb93578a85dfcc3fa4f9d8c24f4b4e96474ca4decc5c
+=== file songs/.history/fxo/000008.toml
+sha256 e985b6262149828981b9206a15a9480ef322626c49d14a0906621779d9fd0982
+=== file songs/.history/fxo/000009.toml
+sha256 d1f6e9c29bdc35bb4d32304e02fad117f51a3caa632af45895ad72b23c77511f
+=== file songs/.history/fxo/000010.toml
+sha256 2ee9f7cc75f733bef1f2f88c5b2ff2efb912819f939a9009033d3b98bfa163a7
+=== file songs/.history/fxo/000011.toml
+sha256 210f8c1f48ccdcce624e6d2f3edafaf721859297cd0fd30f733b015c656219ad
+=== file songs/.history/fxo/000012.toml
+sha256 d2315ca4beeba5d22c01f3968336a67f66c13cd8cd0e4ed0e3ed6ccf6cb9649d
+=== file songs/.history/fxo/000013.toml
+sha256 210f8c1f48ccdcce624e6d2f3edafaf721859297cd0fd30f733b015c656219ad
+=== file songs/.history/fxo/000014.toml
+sha256 ab8586700a3234c4d4d7765652ff16bcf9bf3a723fa3d219b6fc1c1f973a8e9a
+=== file songs/.history/fxo/000015.toml
+sha256 20e714a2253a965f273a4cd08bd11af50929100633d9abbc7ce0ac8099ef6e98
+=== file songs/.history/fxo/000016.toml
+sha256 668684542a0372fa4839a00a5f1391dc9fc3741b3fb5cb732d9442af73c60632
+=== file songs/.history/fxo/000017.toml
+sha256 9caf5a3fd325df2150c363ac649d4e97b8646f3571b8b635de66f5276e251f9c
+=== file songs/.history/fxo/000018.toml
+sha256 f0d5b374c8984b0c4101b423b13a403d00fe899f7f98ae6302e216928f83437a
+=== file songs/.history/fxo/000019.toml
+sha256 ed7d6664d1f8e4854680f58f8a11dd90ef4e321c68e8d5e9f07493770cf548b7
+=== file songs/.history/fxo/000020.toml
+sha256 3ba49e13d5c039879707b9889faee6f2b7b004913623b582a8abd85450dbea6d
+=== file songs/.history/fxo/000021.toml
+sha256 6208d5e7650a9d17f7a7647f9d7f1704252a430956811918308a74ec4b070675
+=== file songs/.history/fxo/000022.toml
+sha256 1efa65a525a101af26c64a76152327ec3452ac0cbd3bfca2805d61141a7703db
+=== file songs/.history/fxo/000023.toml
+sha256 5e90dd37c87c95e7d7006ae51f12b1d72675e9f349be4c53b1c54527d0379a84
+=== file songs/.history/fxo/000024.toml
+sha256 1d4bca467fa5a90d5d8ae650519aca74502886bec19b196dea4e2e553ba0f1c9
+=== file songs/.history/fxo/000025.toml
+sha256 ed7d6664d1f8e4854680f58f8a11dd90ef4e321c68e8d5e9f07493770cf548b7
+=== file songs/.history/fxo/000026.toml
+sha256 581c27d057516a1a50fdf4a2403bba69597a5e2595d06e57b21fea6567ad87b7
+=== file songs/.history/fxo/000027.toml
+sha256 adf188564c14dc99cdf85f07679c1b0b0d8af0edbf0129bb049a0f3f3b130f21
+=== file songs/.history/fxo/000028.toml
+sha256 dd1867c911999a6d7f14194ffb6a0f82eca705f6027a5cbe2ae7c3f377ae140a
+=== file songs/.history/fxo/000029.toml
+sha256 42e4847113fe524a94d623757770efa6fa460176e1b6d50b0f9b1e58d4c57e32
+=== file songs/.history/fxo/000030.toml
+sha256 f19b34aeb356e165f9cae9f6e5c93f433e442233332a69b34c4de07d64177a97
+=== file songs/fxo.song.toml
+[song]
+name = "fxo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+fx = [
+  "filter lp 2kHz",
+  "clip 6dB trim=-2dB bypass",
+  "sat 3dB",
+  "eq lowcut 40Hz bypass",
+  "eq highcut 12kHz bypass",
+]
+
+[[tracks]]
+name = "sub"
+fx = [
+  "sat 2dB bypass",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [1, 4]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[automation]]
+track = "kick"
+param = "cutoff"
+fx = 1
+points = [[1.0, 500.0], [4.0, 4000.0]]
+=== file <git log songs>
+start
