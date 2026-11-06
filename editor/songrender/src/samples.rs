@@ -93,14 +93,15 @@ pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> 
         sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
     };
     let mut w = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
-    let max = ((1i64 << (bits - 1)) - 1) as f64;
     for (l, r) in ch[0].iter().zip(ch[1]) {
         for v in [*l, *r] {
             if float {
                 w.write_sample(v).map_err(|e| e.to_string())?;
             } else {
-                // soundfile: clip, then scale by 2^(bits-1) and round
-                let s = ((v as f64).clamp(-1.0, 1.0) * (max + 1.0)).round().clamp(-max - 1.0, max) as i32;
+                // libsndfile (what soundfile writes): round to a 32-bit integer (x * 2^31, ties to
+                // even, clipped), then shift right to the bit depth, which rounds toward minus infinity
+                let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
+                let s = (s32 >> (32 - bits)) as i32;
                 w.write_sample(s).map_err(|e| e.to_string())?;
             }
         }

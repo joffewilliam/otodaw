@@ -90,6 +90,14 @@ def op_write_wav(req):
     return None
 
 
+def op_write_wav32(req):
+    """The built sample as a 32-bit float WAV: what the Rust renderer reads (nothing is rounded)."""
+    import soundfile as sf
+    smp = renderer(song_of(req)).editor.get(req["name"])
+    sf.write(req["out"], smp.x.T, smp.sr, subtype="FLOAT")
+    return None
+
+
 # ---------------------------------------------------------------- Renderer
 def op_render(req):
     song = song_of(req)
