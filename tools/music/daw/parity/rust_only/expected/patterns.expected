@@ -305,14 +305,16 @@ line 4 failed: pattern set beat step=1/8
 stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
 (<T> s)
 [batch --who claude pato from line 64, exit 1]
-1: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
-2: pattern beat: 1 bar, step 1/16, swing 50, 2 rows, 7 hits, placed at bars 1, 2, 3, 4
-line 3 failed: pattern row beat hat remove
+1: pattern beat: 1 bar, step 1/32, swing 50, 3 rows, 8 hits, placed at bars 1, 2, 3, 4
+2: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 8 hits, placed at bars 1, 2, 3, 4
+3: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
+4: pattern beat: 1 bar, step 1/16, swing 50, 2 rows, 7 hits, placed at bars 1, 2, 3, 4
+line 5 failed: pattern row beat hat remove
   error: pattern beat has no row on hat
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
-stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
 (<T> s)
-[batch --who claude pato from line 67, exit 1]
+[batch --who claude pato from line 69, exit 1]
 1: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
 2: hat: 16 clips in bars 1-2
 2:   [7] bar 1, 0.5 beats, hat, gain -2.99 dB
@@ -337,38 +339,38 @@ line 4 failed: pattern clone beat beat_b
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
 (<T> s)
-[batch --who claude pato from line 71, exit 1]
+[batch --who claude pato from line 73, exit 1]
 line 1 failed: pattern clone nosuch x
   error: no pattern 'nosuch'; patterns: beat, beat_b
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 72, exit 1]
+[batch --who claude pato from line 74, exit 1]
 line 1 failed: pattern clone beat
   error: pattern clone <name> <new name>
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 73, exit 1]
+[batch --who claude pato from line 75, exit 1]
 1: pattern beat_b is now fill
 line 2 failed: pattern rename fill beat
   error: pattern beat already exists
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
 (<T> s)
-[batch --who claude pato from line 75, exit 1]
+[batch --who claude pato from line 77, exit 1]
 line 1 failed: pattern rename nosuch x
   error: no pattern 'nosuch'; patterns: beat, fill
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 76, exit 1]
+[batch --who claude pato from line 78, exit 1]
 line 1 failed: pattern rename fill
   error: pattern rename <old> <new>
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 77, exit 1]
+[batch --who claude pato from line 79, exit 1]
 1: pattern alt: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, not placed
 2: pattern alt: 2 bars, step 1/16, swing 50, 3 rows, 15 hits, not placed
 3: pattern alt: 2 bars, step 1/32T, swing 50, 3 rows, 15 hits, not placed
@@ -379,14 +381,14 @@ line 6 failed: pattern new alt2 from=beat swing=55
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
 (<T> s)
-[batch --who claude pato from line 83, exit 1]
+[batch --who claude pato from line 85, exit 1]
 1: pattern quarter: 2 bars, step 1/4T, swing 50, 0 rows, 0 hits, not placed
 line 2 failed: pattern row quarter clap "x - x | x - x"
   error: a new row needs sample=<sample> (song samples: kick, hat, clap)
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
 (<T> s)
-[batch --who claude pato from line 85, exit 1]
+[batch --who claude pato from line 87, exit 1]
 1: pattern quarter: 2 bars, step 1/4T, swing 50, 1 row, 8 hits, not placed
 2: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
 2:   kick (kick): x - - - x - - - x - - - x - x -
@@ -422,14 +424,14 @@ line 6 failed: pattern unplace fill 5
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
 (<T> s)
-[batch --who claude pato from line 91, exit 1]
+[batch --who claude pato from line 93, exit 1]
 1: pattern fill no longer placed at bar 6: 15 clips removed
 line 2 failed: pattern unplace nosuch 1
   error: no pattern 'nosuch'; patterns: beat, fill, alt, quarter
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
 (<T> s)
-[batch --who claude pato from line 93, exit 1]
+[batch --who claude pato from line 95, exit 1]
 1: placed pattern fill at bar 5: 15 clips
 2: moved 2 clap clips: now bar 6
 3: pattern fill: 1 bar, step 1/16, swing 50, 3 rows, 18 hits, placed at bar 5
@@ -487,13 +489,13 @@ line 11 failed: track remove perc
   usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
 stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
 (<T> s)
-[batch --who claude pato from line 104, exit 1]
+[batch --who claude pato from line 106, exit 1]
 line 1 failed: sample remove clap
   error: samples.clap: still used by clips [5, 6, 20, 21, 35, 36, 50, 51, 65, 66, 67, 68]; remove them first
   usage: sample <name> <library id | file> [edit ...]  (help sample)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 105, exit 1]
+[batch --who claude pato from line 107, exit 1]
 1: renamed track perc to shaker
 2: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
 2:   kick (kick): x - - - x - - - x - - - x - x -
@@ -515,25 +517,25 @@ line 3 failed: track remove hat
   usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
 stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
 (<T> s)
-[batch --who claude pato from line 108, exit 1]
+[batch --who claude pato from line 110, exit 1]
 line 1 failed: track rename nosuch x
   error: no track 'nosuch'; tracks: kick, hat, clap, shaker
   usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 109, exit 1]
+[batch --who claude pato from line 111, exit 1]
 line 1 failed: pattern remove nosuch
   error: no pattern 'nosuch'; patterns: beat, fill, alt, quarter
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 110, exit 1]
+[batch --who claude pato from line 112, exit 1]
 line 1 failed: pattern remove
   error: pattern remove <name> [clips]
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude pato from line 111, exit 1]
+[batch --who claude pato from line 113, exit 1]
 1: removed pattern alt
 2: removed pattern fill and 17 clips
 3: placed pattern beat at bar 9 2 times (to bar 10): 30 clips
@@ -592,17 +594,17 @@ line 6 failed: pattern remove beat clips
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
 (<T> s)
-[batch --who claude pato from line 117, exit 0]
+[batch --who claude pato from line 119, exit 0]
 1: pattern quarter: 2 bars, step 1/4T, swing 50, 1 row, 8 hits, not placed
 1:   clap (clap): x - x x - x | x - x x - x
-2: undid 1 change: 4 tracks, 3 samples, 90 clips, 16 bars (45 more can be undone, 1 can be redone)
+2: undid 1 change: 4 tracks, 3 samples, 90 clips, 16 bars (47 more can be undone, 1 can be redone)
 3: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4, 9, 10
 3:   kick (kick): x - - - x - - - x - - - x - x -
 3:   clap (clap): - - - - x - - - - - - - x - - -
 3:   hat (hat): x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -
 3: pattern quarter: 2 bars, step 1/4T, swing 50, 1 row, 8 hits, not placed
 3:   clap (clap): x - x x - x | x - x x - x
-4: undid 4 changes: 4 tracks, 3 samples, 77 clips, 16 bars (41 more can be undone, 5 can be redone)
+4: undid 4 changes: 4 tracks, 3 samples, 77 clips, 16 bars (43 more can be undone, 5 can be redone)
 5: pattern beat: 1 bar, step 1/16, swing 50, 3 rows, 15 hits, placed at bars 1, 2, 3, 4
 5:   kick (kick): x - - - x - - - x - - - x - x -
 5:   clap (clap): - - - - x - - - - - - - x - - -
@@ -682,41 +684,43 @@ ok: 14 commands
 {"n": 17, "time": "<TIME>", "who": "claude", "command": "pattern set beat step=1/16", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
 {"n": 18, "time": "<TIME>", "who": "claude", "command": "pattern row beat kick \"x - - - x - - - x - - - x - x -\"", "changed": [{"subject": "kick clips", "detail": "removed 4 in bars 1-4", "text": "removed 4 kick clips in bars 1-4", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 8 in bars 1-4", "text": "added 8 kick clips in bars 1-4", "touched": ["track:kick"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
 {"n": 19, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat \"- x - - - - - - - - - - - - - -\"", "changed": [{"subject": "hat clips", "detail": "removed 16 in bars 1-4", "text": "removed 16 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "hat clips", "detail": "added 4 in bars 1-4", "text": "added 4 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
-{"n": 20, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat \"x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -\"", "changed": [{"subject": "hat clips", "detail": "removed 4 in bars 1-4", "text": "removed 4 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "hat clips", "detail": "added 32 in bars 1-4", "text": "added 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
-{"n": 21, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat remove", "changed": [{"subject": "hat clips", "detail": "removed 32 in bars 1-4", "text": "removed 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:clap"]}]}
-{"n": 22, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat sample=hat \"x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -\"", "changed": [{"subject": "hat clips", "detail": "added 32 in bars 1-4", "text": "added 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 23, "time": "<TIME>", "who": "claude", "command": "pattern clone beat beat_b", "changed": [{"subject": "pattern beat_b", "detail": "added", "text": "pattern beat_b added", "touched": ["pattern:beat_b", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 24, "time": "<TIME>", "who": "claude", "command": "pattern rename beat_b fill", "changed": [{"subject": "pattern fill", "detail": "added", "text": "pattern fill added", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern beat_b", "detail": "removed", "text": "pattern beat_b removed", "touched": ["pattern:beat_b"]}]}
-{"n": 25, "time": "<TIME>", "who": "claude", "command": "pattern new alt from=beat", "changed": [{"subject": "pattern alt", "detail": "added", "text": "pattern alt added", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 26, "time": "<TIME>", "who": "claude", "command": "pattern set alt bars=2", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 27, "time": "<TIME>", "who": "claude", "command": "pattern set alt step=1/32T", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 28, "time": "<TIME>", "who": "claude", "command": "pattern set alt step=1/16 swing=66.7", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern alt swing", "detail": "50 -> 66.7", "text": "pattern alt swing 50 -> 66.7", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 29, "time": "<TIME>", "who": "claude", "command": "pattern set alt bars=1", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 30, "time": "<TIME>", "who": "claude", "command": "pattern new quarter bars=2 step=1/4T", "changed": [{"subject": "pattern quarter", "detail": "added", "text": "pattern quarter added", "touched": ["pattern:quarter"]}]}
-{"n": 31, "time": "<TIME>", "who": "claude", "command": "pattern row quarter clap sample=clap \"x - x | x - x | x - x | x - x\"", "changed": [{"subject": "pattern quarter", "detail": "steps changed", "text": "pattern quarter steps changed", "touched": ["pattern:quarter", "track:clap"]}]}
-{"n": 32, "time": "<TIME>", "who": "claude", "command": "pattern place fill 5 times=2", "changed": [{"subject": "kick clips", "detail": "added 10 in bars 5-6", "text": "added 10 kick clips in bars 5-6", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 4 in bars 5-6", "text": "added 4 clap clips in bars 5-6", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 16 in bars 5-6", "text": "added 16 hat clips in bars 5-6", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars nowhere -> 5, 6", "text": "pattern fill placed bars nowhere -> 5, 6", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 33, "time": "<TIME>", "who": "claude", "command": "pattern unplace fill 5", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 2 in bar 5", "text": "removed 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars 5, 6 -> 6", "text": "pattern fill placed bars 5, 6 -> 6", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 34, "time": "<TIME>", "who": "claude", "command": "pattern unplace fill 6", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 6", "text": "removed 5 kick clips in bar 6", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 2 in bar 6", "text": "removed 2 clap clips in bar 6", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 6", "text": "removed 8 hat clips in bar 6", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars 6 -> nowhere", "text": "pattern fill placed bars 6 -> nowhere", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 35, "time": "<TIME>", "who": "claude", "command": "pattern place fill 5", "changed": [{"subject": "kick clips", "detail": "added 5 in bar 5", "text": "added 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 2 in bar 5", "text": "added 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 8 in bar 5", "text": "added 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars nowhere -> 5", "text": "pattern fill placed bars nowhere -> 5", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 36, "time": "<TIME>", "who": "claude", "command": "clip move clap 5 to 6", "changed": [{"subject": "clap clips", "detail": "moved to bar 6", "text": "clap 2 clips now bar 6", "touched": ["track:clap"]}]}
-{"n": 37, "time": "<TIME>", "who": "claude", "command": "pattern row fill clap sample=clap \"x - - - x - - - x - - - x - x -\"", "changed": [{"subject": "clap clips", "detail": "added 5 in bar 5", "text": "added 5 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "pattern fill", "detail": "steps changed", "text": "pattern fill steps changed", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 38, "time": "<TIME>", "who": "claude", "command": "clip remove clap 6", "changed": [{"subject": "clap clips", "detail": "removed 2 in bar 6", "text": "removed 2 clap clips in bar 6", "touched": ["track:clap"]}]}
-{"n": 39, "time": "<TIME>", "who": "claude", "command": "pattern row fill clap sample=clap \"x - - - - - - - x - - - x - x -\"", "changed": [{"subject": "clap clips", "detail": "removed 2 in bar 5", "text": "removed 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "clap clips", "detail": "added 1 in bar 5", "text": "added 1 clap clip in bar 5", "touched": ["track:clap"]}, {"subject": "pattern fill", "detail": "steps changed", "text": "pattern fill steps changed", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 40, "time": "<TIME>", "who": "claude", "command": "track add perc", "changed": [{"subject": "track perc", "detail": "added", "text": "track perc added", "touched": ["track:perc"]}]}
-{"n": 41, "time": "<TIME>", "who": "claude", "command": "pattern row alt perc sample=clap \"- - - - x - - - - - - - x - - -\"", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:perc"]}]}
-{"n": 42, "time": "<TIME>", "who": "claude", "command": "track rename perc shaker", "changed": [{"subject": "track shaker", "detail": "added", "text": "track shaker added", "touched": ["track:shaker"]}, {"subject": "track perc", "detail": "removed", "text": "track perc removed", "touched": ["track:perc"]}, {"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:shaker"]}]}
-{"n": 43, "time": "<TIME>", "who": "claude", "command": "pattern remove alt", "changed": [{"subject": "pattern alt", "detail": "removed", "text": "pattern alt removed", "touched": ["pattern:alt"]}]}
-{"n": 44, "time": "<TIME>", "who": "claude", "command": "pattern remove fill clips", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 4 in bar 5", "text": "removed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill", "detail": "removed", "text": "pattern fill removed", "touched": ["pattern:fill"]}]}
-{"n": 45, "time": "<TIME>", "who": "claude", "command": "pattern place beat 9 times=2", "changed": [{"subject": "kick clips", "detail": "added 10 in bars 9-10", "text": "added 10 kick clips in bars 9-10", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 4 in bars 9-10", "text": "added 4 clap clips in bars 9-10", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 16 in bars 9-10", "text": "added 16 hat clips in bars 9-10", "touched": ["track:hat"]}, {"subject": "pattern beat placement", "detail": "bars 1, 2, 3, 4 -> 1, 2, 3, 4, 9, 10", "text": "pattern beat placed bars 1, 2, 3, 4 -> 1, 2, 3, 4, 9, 10", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 46, "time": "<TIME>", "who": "claude", "command": "pattern remove beat", "changed": [{"subject": "pattern beat", "detail": "removed", "text": "pattern beat removed", "touched": ["pattern:beat"]}]}
-{"n": 47, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "pattern beat", "detail": "added", "text": "pattern beat added", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
-{"n": 48, "time": "<TIME>", "who": "claude", "command": "undo 4", "changed": [{"subject": "track perc", "detail": "added", "text": "track perc added", "touched": ["track:perc"]}, {"subject": "track shaker", "detail": "removed", "text": "track shaker removed", "touched": ["track:shaker"]}, {"subject": "kick clips", "detail": "removed 10 in bars 9-10", "text": "removed 10 kick clips in bars 9-10", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 5 in bar 5", "text": "added 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "changed 4 in bar 5", "text": "changed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 16 in bars 9-10", "text": "removed 16 hat clips in bars 9-10", "touched": ["track:hat"]}, {"subject": "hat clips", "detail": "added 8 in bar 5", "text": "added 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern beat placement", "detail": "bars 1, 2, 3, 4, 9, 10 -> 1, 2, 3, 4", "text": "pattern beat placed bars 1, 2, 3, 4, 9, 10 -> 1, 2, 3, 4", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern fill", "detail": "added", "text": "pattern fill added", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern alt", "detail": "added", "text": "pattern alt added", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:perc"]}]}
-{"n": 49, "time": "<TIME>", "who": "claude", "command": "redo 3", "changed": [{"subject": "track shaker", "detail": "added", "text": "track shaker added", "touched": ["track:shaker"]}, {"subject": "track perc", "detail": "removed", "text": "track perc removed", "touched": ["track:perc"]}, {"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 4 in bar 5", "text": "removed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill", "detail": "removed", "text": "pattern fill removed", "touched": ["pattern:fill"]}, {"subject": "pattern alt", "detail": "removed", "text": "pattern alt removed", "touched": ["pattern:alt"]}]}
-{"n": 50, "time": "<TIME>", "who": "claude", "command": "pattern new final bars=2 step=1/8 swing=60", "changed": [{"subject": "pattern final", "detail": "added", "text": "pattern final added", "touched": ["pattern:final"]}]}
-{"n": 51, "time": "<TIME>", "who": "claude", "command": "pattern row final kick sample=kick \"x - - - x - - - | x - x - x - - -\"", "changed": [{"subject": "pattern final", "detail": "steps changed", "text": "pattern final steps changed", "touched": ["pattern:final", "track:kick"]}]}
-{"n": 52, "time": "<TIME>", "who": "claude", "command": "pattern row final hat sample=hat \"x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@90 | x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@100\"", "changed": [{"subject": "pattern final", "detail": "steps changed", "text": "pattern final steps changed", "touched": ["pattern:final", "track:kick", "track:hat"]}]}
-{"n": 53, "time": "<TIME>", "who": "claude", "command": "pattern place final 1 times=4", "changed": [{"subject": "kick clips", "detail": "added 20 in bars 1-8", "text": "added 20 kick clips in bars 1-8", "touched": ["track:kick"]}, {"subject": "hat clips", "detail": "added 64 in bars 1-8", "text": "added 64 hat clips in bars 1-8", "touched": ["track:hat"]}, {"subject": "pattern final placement", "detail": "bars nowhere -> 1, 3, 5, 7", "text": "pattern final placed bars nowhere -> 1, 3, 5, 7", "touched": ["pattern:final", "track:kick", "track:hat"]}]}
-{"n": 54, "time": "<TIME>", "who": "claude", "command": "pattern place quarter 9", "changed": [{"subject": "clap clips", "detail": "added 8 in bars 9-10", "text": "added 8 clap clips in bars 9-10", "touched": ["track:clap"]}, {"subject": "pattern quarter placement", "detail": "bars nowhere -> 9", "text": "pattern quarter placed bars nowhere -> 9", "touched": ["pattern:quarter", "track:clap"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "pattern set beat step=1/32", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "pattern set beat step=1/16", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat \"x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -\"", "changed": [{"subject": "hat clips", "detail": "removed 4 in bars 1-4", "text": "removed 4 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "hat clips", "detail": "added 32 in bars 1-4", "text": "added 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat", "track:clap"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat remove", "changed": [{"subject": "hat clips", "detail": "removed 32 in bars 1-4", "text": "removed 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:clap"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat sample=hat \"x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -\"", "changed": [{"subject": "hat clips", "detail": "added 32 in bars 1-4", "text": "added 32 hat clips in bars 1-4", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "pattern clone beat beat_b", "changed": [{"subject": "pattern beat_b", "detail": "added", "text": "pattern beat_b added", "touched": ["pattern:beat_b", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "pattern rename beat_b fill", "changed": [{"subject": "pattern fill", "detail": "added", "text": "pattern fill added", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern beat_b", "detail": "removed", "text": "pattern beat_b removed", "touched": ["pattern:beat_b"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "pattern new alt from=beat", "changed": [{"subject": "pattern alt", "detail": "added", "text": "pattern alt added", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "pattern set alt bars=2", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "pattern set alt step=1/32T", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 30, "time": "<TIME>", "who": "claude", "command": "pattern set alt step=1/16 swing=66.7", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern alt swing", "detail": "50 -> 66.7", "text": "pattern alt swing 50 -> 66.7", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 31, "time": "<TIME>", "who": "claude", "command": "pattern set alt bars=1", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "pattern new quarter bars=2 step=1/4T", "changed": [{"subject": "pattern quarter", "detail": "added", "text": "pattern quarter added", "touched": ["pattern:quarter"]}]}
+{"n": 33, "time": "<TIME>", "who": "claude", "command": "pattern row quarter clap sample=clap \"x - x | x - x | x - x | x - x\"", "changed": [{"subject": "pattern quarter", "detail": "steps changed", "text": "pattern quarter steps changed", "touched": ["pattern:quarter", "track:clap"]}]}
+{"n": 34, "time": "<TIME>", "who": "claude", "command": "pattern place fill 5 times=2", "changed": [{"subject": "kick clips", "detail": "added 10 in bars 5-6", "text": "added 10 kick clips in bars 5-6", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 4 in bars 5-6", "text": "added 4 clap clips in bars 5-6", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 16 in bars 5-6", "text": "added 16 hat clips in bars 5-6", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars nowhere -> 5, 6", "text": "pattern fill placed bars nowhere -> 5, 6", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 35, "time": "<TIME>", "who": "claude", "command": "pattern unplace fill 5", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 2 in bar 5", "text": "removed 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars 5, 6 -> 6", "text": "pattern fill placed bars 5, 6 -> 6", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 36, "time": "<TIME>", "who": "claude", "command": "pattern unplace fill 6", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 6", "text": "removed 5 kick clips in bar 6", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 2 in bar 6", "text": "removed 2 clap clips in bar 6", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 6", "text": "removed 8 hat clips in bar 6", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars 6 -> nowhere", "text": "pattern fill placed bars 6 -> nowhere", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 37, "time": "<TIME>", "who": "claude", "command": "pattern place fill 5", "changed": [{"subject": "kick clips", "detail": "added 5 in bar 5", "text": "added 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 2 in bar 5", "text": "added 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 8 in bar 5", "text": "added 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill placement", "detail": "bars nowhere -> 5", "text": "pattern fill placed bars nowhere -> 5", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 38, "time": "<TIME>", "who": "claude", "command": "clip move clap 5 to 6", "changed": [{"subject": "clap clips", "detail": "moved to bar 6", "text": "clap 2 clips now bar 6", "touched": ["track:clap"]}]}
+{"n": 39, "time": "<TIME>", "who": "claude", "command": "pattern row fill clap sample=clap \"x - - - x - - - x - - - x - x -\"", "changed": [{"subject": "clap clips", "detail": "added 5 in bar 5", "text": "added 5 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "pattern fill", "detail": "steps changed", "text": "pattern fill steps changed", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 40, "time": "<TIME>", "who": "claude", "command": "clip remove clap 6", "changed": [{"subject": "clap clips", "detail": "removed 2 in bar 6", "text": "removed 2 clap clips in bar 6", "touched": ["track:clap"]}]}
+{"n": 41, "time": "<TIME>", "who": "claude", "command": "pattern row fill clap sample=clap \"x - - - - - - - x - - - x - x -\"", "changed": [{"subject": "clap clips", "detail": "removed 2 in bar 5", "text": "removed 2 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "clap clips", "detail": "added 1 in bar 5", "text": "added 1 clap clip in bar 5", "touched": ["track:clap"]}, {"subject": "pattern fill", "detail": "steps changed", "text": "pattern fill steps changed", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 42, "time": "<TIME>", "who": "claude", "command": "track add perc", "changed": [{"subject": "track perc", "detail": "added", "text": "track perc added", "touched": ["track:perc"]}]}
+{"n": 43, "time": "<TIME>", "who": "claude", "command": "pattern row alt perc sample=clap \"- - - - x - - - - - - - x - - -\"", "changed": [{"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:perc"]}]}
+{"n": 44, "time": "<TIME>", "who": "claude", "command": "track rename perc shaker", "changed": [{"subject": "track shaker", "detail": "added", "text": "track shaker added", "touched": ["track:shaker"]}, {"subject": "track perc", "detail": "removed", "text": "track perc removed", "touched": ["track:perc"]}, {"subject": "pattern alt", "detail": "steps changed", "text": "pattern alt steps changed", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:shaker"]}]}
+{"n": 45, "time": "<TIME>", "who": "claude", "command": "pattern remove alt", "changed": [{"subject": "pattern alt", "detail": "removed", "text": "pattern alt removed", "touched": ["pattern:alt"]}]}
+{"n": 46, "time": "<TIME>", "who": "claude", "command": "pattern remove fill clips", "changed": [{"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 4 in bar 5", "text": "removed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill", "detail": "removed", "text": "pattern fill removed", "touched": ["pattern:fill"]}]}
+{"n": 47, "time": "<TIME>", "who": "claude", "command": "pattern place beat 9 times=2", "changed": [{"subject": "kick clips", "detail": "added 10 in bars 9-10", "text": "added 10 kick clips in bars 9-10", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "added 4 in bars 9-10", "text": "added 4 clap clips in bars 9-10", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "added 16 in bars 9-10", "text": "added 16 hat clips in bars 9-10", "touched": ["track:hat"]}, {"subject": "pattern beat placement", "detail": "bars 1, 2, 3, 4 -> 1, 2, 3, 4, 9, 10", "text": "pattern beat placed bars 1, 2, 3, 4 -> 1, 2, 3, 4, 9, 10", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 48, "time": "<TIME>", "who": "claude", "command": "pattern remove beat", "changed": [{"subject": "pattern beat", "detail": "removed", "text": "pattern beat removed", "touched": ["pattern:beat"]}]}
+{"n": 49, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "pattern beat", "detail": "added", "text": "pattern beat added", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}]}
+{"n": 50, "time": "<TIME>", "who": "claude", "command": "undo 4", "changed": [{"subject": "track perc", "detail": "added", "text": "track perc added", "touched": ["track:perc"]}, {"subject": "track shaker", "detail": "removed", "text": "track shaker removed", "touched": ["track:shaker"]}, {"subject": "kick clips", "detail": "removed 10 in bars 9-10", "text": "removed 10 kick clips in bars 9-10", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 5 in bar 5", "text": "added 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "changed 4 in bar 5", "text": "changed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 16 in bars 9-10", "text": "removed 16 hat clips in bars 9-10", "touched": ["track:hat"]}, {"subject": "hat clips", "detail": "added 8 in bar 5", "text": "added 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern beat placement", "detail": "bars 1, 2, 3, 4, 9, 10 -> 1, 2, 3, 4", "text": "pattern beat placed bars 1, 2, 3, 4, 9, 10 -> 1, 2, 3, 4", "touched": ["pattern:beat", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern fill", "detail": "added", "text": "pattern fill added", "touched": ["pattern:fill", "track:kick", "track:clap", "track:hat"]}, {"subject": "pattern alt", "detail": "added", "text": "pattern alt added", "touched": ["pattern:alt", "track:kick", "track:clap", "track:hat", "track:perc"]}]}
+{"n": 51, "time": "<TIME>", "who": "claude", "command": "redo 3", "changed": [{"subject": "track shaker", "detail": "added", "text": "track shaker added", "touched": ["track:shaker"]}, {"subject": "track perc", "detail": "removed", "text": "track perc removed", "touched": ["track:perc"]}, {"subject": "kick clips", "detail": "removed 5 in bar 5", "text": "removed 5 kick clips in bar 5", "touched": ["track:kick"]}, {"subject": "clap clips", "detail": "removed 4 in bar 5", "text": "removed 4 clap clips in bar 5", "touched": ["track:clap"]}, {"subject": "hat clips", "detail": "removed 8 in bar 5", "text": "removed 8 hat clips in bar 5", "touched": ["track:hat"]}, {"subject": "pattern fill", "detail": "removed", "text": "pattern fill removed", "touched": ["pattern:fill"]}, {"subject": "pattern alt", "detail": "removed", "text": "pattern alt removed", "touched": ["pattern:alt"]}]}
+{"n": 52, "time": "<TIME>", "who": "claude", "command": "pattern new final bars=2 step=1/8 swing=60", "changed": [{"subject": "pattern final", "detail": "added", "text": "pattern final added", "touched": ["pattern:final"]}]}
+{"n": 53, "time": "<TIME>", "who": "claude", "command": "pattern row final kick sample=kick \"x - - - x - - - | x - x - x - - -\"", "changed": [{"subject": "pattern final", "detail": "steps changed", "text": "pattern final steps changed", "touched": ["pattern:final", "track:kick"]}]}
+{"n": 54, "time": "<TIME>", "who": "claude", "command": "pattern row final hat sample=hat \"x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@90 | x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@100\"", "changed": [{"subject": "pattern final", "detail": "steps changed", "text": "pattern final steps changed", "touched": ["pattern:final", "track:kick", "track:hat"]}]}
+{"n": 55, "time": "<TIME>", "who": "claude", "command": "pattern place final 1 times=4", "changed": [{"subject": "kick clips", "detail": "added 20 in bars 1-8", "text": "added 20 kick clips in bars 1-8", "touched": ["track:kick"]}, {"subject": "hat clips", "detail": "added 64 in bars 1-8", "text": "added 64 hat clips in bars 1-8", "touched": ["track:hat"]}, {"subject": "pattern final placement", "detail": "bars nowhere -> 1, 3, 5, 7", "text": "pattern final placed bars nowhere -> 1, 3, 5, 7", "touched": ["pattern:final", "track:kick", "track:hat"]}]}
+{"n": 56, "time": "<TIME>", "who": "claude", "command": "pattern place quarter 9", "changed": [{"subject": "clap clips", "detail": "added 8 in bars 9-10", "text": "added 8 clap clips in bars 9-10", "touched": ["track:clap"]}, {"subject": "pattern quarter placement", "detail": "bars nowhere -> 9", "text": "pattern quarter placed bars nowhere -> 9", "touched": ["pattern:quarter", "track:clap"]}]}
 === file reports/pato/commands.log
 [CRLF line endings]
 <TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
@@ -782,6 +786,8 @@ ok: 14 commands
 <TIME>	claude	ok	clip kick 1-4
 <TIME>	claude	ok	pattern row beat hat "- x - - - - - - - - - - - - - -"
 <TIME>	claude	error: row hat has hits that don't land on the 1/8 grid; clear them or choose a finer step	pattern set beat step=1/8
+<TIME>	claude	ok	pattern set beat step=1/32
+<TIME>	claude	ok	pattern set beat step=1/16
 <TIME>	claude	ok	pattern row beat hat "x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -"
 <TIME>	claude	ok	pattern row beat hat remove
 <TIME>	claude	error: pattern beat has no row on hat	pattern row beat hat remove
@@ -890,62 +896,66 @@ sha256 73a89db5976a3225cb1bf005114591b4a3425170296dda3986a7dc3ae060c40c
 === file songs/.history/pato/000020.toml
 sha256 21f9463f59bbed00753637cd3dc5644823a850452aa2530877dde45edb9bad93
 === file songs/.history/pato/000021.toml
-sha256 807786c9d2ba6091c587eb902c0a77388367256013eb4b44506e0bf9b78c6c37
+sha256 d4e95de0dc754d88f688fb11af7d9eefa2ad124ed8c42b38e9737ca010cf7578
 === file songs/.history/pato/000022.toml
-sha256 b247881eba5e86e19a783c0384d32805e8736ff6d56c13f9b5e16d263a657b1f
+sha256 21f9463f59bbed00753637cd3dc5644823a850452aa2530877dde45edb9bad93
 === file songs/.history/pato/000023.toml
-sha256 ed6b08a6e931a851c994d98c36a3b79eca7c288cf548a9bf3a6e1a598fb8e5ea
+sha256 807786c9d2ba6091c587eb902c0a77388367256013eb4b44506e0bf9b78c6c37
 === file songs/.history/pato/000024.toml
-sha256 aab6c58fcd5f05ce1761f718a8a2295afc24eb7cff411c9ffede7fcae2a84f3c
+sha256 b247881eba5e86e19a783c0384d32805e8736ff6d56c13f9b5e16d263a657b1f
 === file songs/.history/pato/000025.toml
-sha256 f6e8b39561a6eb98dfacf31fae9c5d85d89dab1c0f3a6b50516ae6c85001d210
+sha256 ed6b08a6e931a851c994d98c36a3b79eca7c288cf548a9bf3a6e1a598fb8e5ea
 === file songs/.history/pato/000026.toml
-sha256 ba661d4f8798ef5042f7c52f404dc9035031570757ea56b242a403a38d86bbcd
+sha256 aab6c58fcd5f05ce1761f718a8a2295afc24eb7cff411c9ffede7fcae2a84f3c
 === file songs/.history/pato/000027.toml
-sha256 7d84ca18c9e1e484448f90afdd99940f60a4fa7250fa50f7ee458c6bb7ed8b46
+sha256 f6e8b39561a6eb98dfacf31fae9c5d85d89dab1c0f3a6b50516ae6c85001d210
 === file songs/.history/pato/000028.toml
-sha256 e08a1ab39798121818e4190e7e4d0d3e84f65f5847bb19f731bcd00e1d15f964
+sha256 ba661d4f8798ef5042f7c52f404dc9035031570757ea56b242a403a38d86bbcd
 === file songs/.history/pato/000029.toml
-sha256 f6a3aac345ac9f32c20119ea153d690c0318c47e6547e490ce5bfc5cd2e44af1
+sha256 7d84ca18c9e1e484448f90afdd99940f60a4fa7250fa50f7ee458c6bb7ed8b46
 === file songs/.history/pato/000030.toml
-sha256 a659f9a3101a88e7f4aaae6bdcc5eafcd797dab2d461cd26f402d5126899021d
+sha256 e08a1ab39798121818e4190e7e4d0d3e84f65f5847bb19f731bcd00e1d15f964
 === file songs/.history/pato/000031.toml
-sha256 3531a2308c5600d6b6cc3d94b97decb97a742be8707f4337feac1f55989b4670
+sha256 f6a3aac345ac9f32c20119ea153d690c0318c47e6547e490ce5bfc5cd2e44af1
 === file songs/.history/pato/000032.toml
-sha256 99908615f9e44fa4fa11897ea4b561233e7320212d1a64a77ccbed3a89b94330
+sha256 a659f9a3101a88e7f4aaae6bdcc5eafcd797dab2d461cd26f402d5126899021d
 === file songs/.history/pato/000033.toml
-sha256 1cf68bf24edc2e4f4e35252307f0883492ce5b4ad82bfc03c6f155ecf3e38783
+sha256 3531a2308c5600d6b6cc3d94b97decb97a742be8707f4337feac1f55989b4670
 === file songs/.history/pato/000034.toml
-sha256 66fc881efafedce5df7b0f587647e0661a39235e98ae5bfed71196fec37b3117
-=== file songs/.history/pato/000035.toml
 sha256 99908615f9e44fa4fa11897ea4b561233e7320212d1a64a77ccbed3a89b94330
+=== file songs/.history/pato/000035.toml
+sha256 1cf68bf24edc2e4f4e35252307f0883492ce5b4ad82bfc03c6f155ecf3e38783
 === file songs/.history/pato/000036.toml
-sha256 e43f982b8a8e2909b58188d0cff1898cca55a4eb8671e039a7746e06440acf29
+sha256 66fc881efafedce5df7b0f587647e0661a39235e98ae5bfed71196fec37b3117
 === file songs/.history/pato/000037.toml
-sha256 241b75de2ddc7bbf28a5801b22fdc7cff615a62048093354ebf4502083868874
+sha256 99908615f9e44fa4fa11897ea4b561233e7320212d1a64a77ccbed3a89b94330
 === file songs/.history/pato/000038.toml
-sha256 150e08f1f195117b3306bf15a8b19f2264f1ce19eba75adf93f8007def45271e
+sha256 e43f982b8a8e2909b58188d0cff1898cca55a4eb8671e039a7746e06440acf29
 === file songs/.history/pato/000039.toml
-sha256 bfc94b53bad79d9296a1093a2b28e204933083cf05daa8d7a13f419a22b8933f
+sha256 241b75de2ddc7bbf28a5801b22fdc7cff615a62048093354ebf4502083868874
 === file songs/.history/pato/000040.toml
-sha256 aa7be22d662027b6749f258e9b60edfac7372fba401797b7f67cc658c9e5c2fa
+sha256 150e08f1f195117b3306bf15a8b19f2264f1ce19eba75adf93f8007def45271e
 === file songs/.history/pato/000041.toml
-sha256 f8a2ab94da4f4be255d0d10525cdb9c43d5ed800fe1d6523099c4e339575576a
+sha256 bfc94b53bad79d9296a1093a2b28e204933083cf05daa8d7a13f419a22b8933f
 === file songs/.history/pato/000042.toml
-sha256 b79358b4e19648fb880901f6dc19c6426bcb207f01f87a0ab15f3ac28bfa5fb1
+sha256 aa7be22d662027b6749f258e9b60edfac7372fba401797b7f67cc658c9e5c2fa
 === file songs/.history/pato/000043.toml
-sha256 8b4ea74cae7a70a154e8800f39c5be335c4f3553b5afa1e0dba8cb1b8d7dbdce
+sha256 f8a2ab94da4f4be255d0d10525cdb9c43d5ed800fe1d6523099c4e339575576a
 === file songs/.history/pato/000044.toml
-sha256 5fdcbf65ad217a9e7843d44935a728c7123ac573a9ec96dceee5738fda876732
+sha256 b79358b4e19648fb880901f6dc19c6426bcb207f01f87a0ab15f3ac28bfa5fb1
 === file songs/.history/pato/000045.toml
-sha256 b73bc2813601eba0981c17344d10c168fd6bbcab436c0f546a922adf43aaf33f
+sha256 8b4ea74cae7a70a154e8800f39c5be335c4f3553b5afa1e0dba8cb1b8d7dbdce
 === file songs/.history/pato/000046.toml
-sha256 918fd44c75c927bf39fbfb9528e70b4f6a5bfef3b30a4cb01be914fe83e1c173
+sha256 5fdcbf65ad217a9e7843d44935a728c7123ac573a9ec96dceee5738fda876732
 === file songs/.history/pato/000047.toml
-sha256 5e89268a9c6361b0bdf34a528719e299d31d9fe1bc1b72bc27539f39159e7973
+sha256 b73bc2813601eba0981c17344d10c168fd6bbcab436c0f546a922adf43aaf33f
 === file songs/.history/pato/000048.toml
-sha256 c5a9b11b48eb01f8304d4280305d949b7b763f025e7248c89f8d16f06b4ecd2d
+sha256 918fd44c75c927bf39fbfb9528e70b4f6a5bfef3b30a4cb01be914fe83e1c173
 === file songs/.history/pato/000049.toml
+sha256 5e89268a9c6361b0bdf34a528719e299d31d9fe1bc1b72bc27539f39159e7973
+=== file songs/.history/pato/000050.toml
+sha256 c5a9b11b48eb01f8304d4280305d949b7b763f025e7248c89f8d16f06b4ecd2d
+=== file songs/.history/pato/000051.toml
 sha256 5f24c4efc382ae9db7852799041e9cac75eb7fefc1a971b842382345efc1329c
 === file songs/pato.song.toml
 [song]

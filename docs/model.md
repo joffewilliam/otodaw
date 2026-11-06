@@ -310,6 +310,3 @@ These are left as they are on purpose. None of them changes a song file.
   only. `song.py` reads, checks and writes clip `mute` and track `color` the same way, and both
   renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that, and
   `rust_only/playlist.txt` runs the commands.
-- `pattern set <name> step=1/32` on a pattern with hits (seen from 1/8) panics in
-  `pattern::convert` (`index out of bounds`, `pattern.rs` line 354): the code says both grids divide
-  48, which 1/32 does not. Not covered by `rust_only/patterns.txt` until it is fixed.

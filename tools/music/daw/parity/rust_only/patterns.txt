@@ -63,6 +63,8 @@ pattern row beat kick "x - - - x - - - x - - - x - x -"
 clip kick 1-4
 pattern row beat hat "- x - - - - - - - - - - - - - -"
 pattern set beat step=1/8
+pattern set beat step=1/32
+pattern set beat step=1/16
 pattern row beat hat "x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 -"
 pattern row beat hat remove
 pattern row beat hat remove
