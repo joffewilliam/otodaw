@@ -86,10 +86,10 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 40 tests:
+`cargo test -p music-model` runs 42 tests:
 
-- `tests/commands.rs` (28): the command tests of `test_commands.py` and the song tests of
-  `test_daw.py`. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
+- `tests/commands.rs` (30): the command tests of `test_commands.py` and the song tests of
+  `test_daw.py`, plus `clip_index_picks` and `track_move` for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
   track, Surge builds) stays with the Python tests and the parity check.
@@ -164,3 +164,6 @@ These are left as they are on purpose. None of them changes a song file.
 - A number written with digits from another script (for example Arabic-Indic digits) reads in
   Python and is an error in Rust, which reads ASCII digits only.
 - In a library record, NaN travels through the bridge as a marker and comes back as NaN.
+- `clip move|copy|remove|split` take `clip=<index,...>`, and `track move` exists, for the
+  playlist's hand edits (editor.md part 11). `daw.py` has neither, so their usage and help
+  text differ from Python's.

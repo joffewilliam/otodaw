@@ -673,7 +673,7 @@ export function send(lines: string[], d: Drag | null = null, after: typeof selec
   if (!lines.length || !song) return Promise.resolve(false);
   if (d) pending = { drag: d, version: songVersion, until: performance.now() + 4000 };
   selectAfter = after;
-  const p = invoke<{ ok: boolean; output: string }>("edit", { lines }).then(
+  const p = invoke<{ ok: boolean; output: string[] | string }>("edit", { lines }).then(
     (r) => {
       if (!r.ok) {
         pending = null;
@@ -694,8 +694,8 @@ export function send(lines: string[], d: Drag | null = null, after: typeof selec
   return p;
 }
 /// The first `error:` of a batch's output, else its last line.
-export function errorLine(out: string): string {
-  const lines = out.split("\n");
+export function errorLine(out: string[] | string): string {
+  const lines = (Array.isArray(out) ? out : [out]).flatMap((l) => l.split("\n"));
   const e = lines.find((l) => l.trim().startsWith("error:"));
   return (e ? e.trim().slice(6) : lines[lines.length - 1] || "The edit failed").trim();
 }
@@ -1569,6 +1569,19 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
   }
   return send(lines, null, { from: song.clips.length });
 }
+/// What the timeline shows, for driving the app in tests (tests/playlist_app.mjs).
+(window as unknown as { __playlist: unknown }).__playlist = {
+  clips: () => shown.map((b) => ({ ...b, track: song?.clips[b.i]?.track })),
+  rows: () => rows.map((r, k) => ({ name: r.name, group: r.group, plain: plainRow(k), y: rowY(k), h: boxes[k].h })),
+  selected: () => [...sel].sort((a, b) => a - b),
+  song: () => song,
+  version: () => songVersion,
+  snap: () => snap,
+  tool: () => tool,
+  drag: () => (drag ? { ...drag, ids: "ids" in drag ? [...drag.ids] : undefined } : null),
+  view: () => ({ x0, ppb, yScroll, head: HEAD, top: TOP }),
+};
+
 const emptyClip = (sample: string): Clip => ({
   track: "", bars: [1, 1], sample, beat: 1, beats: null, notes: null, start: 0, loop: false, reverse: false, gain_db: 0, fade_in_ms: 2, fade_out_ms: 2,
 });

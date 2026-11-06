@@ -418,9 +418,7 @@ tests.
 
 Every hand edit is a command (part 4). Some commands exist today; the editor needs a few more.
 
-- Timeline: drag clips to move them (snaps to the beat; hold Alt for no snap), drag the end to
-  resize, split at the playhead, duplicate, delete, copy and paste across tracks. Drag a box to
-  select many pattern hits.
+- Timeline: see [Playlist](#playlist) below.
 - Tracks: mute, solo, fader and pan per track and group. Solo is for listening only and isn't
   saved.
 - Piano roll (double-click a clip):
@@ -444,9 +442,91 @@ New commands:
 | `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=]` | Changes one clip: length, gain, start in the sample, notes |
 | `clip copy <track> <bars> to <bar[:beat]> [track=]` | Copies clips |
 | `clip split <track> <bar:beat>` | Splits a clip at a point |
+| `clip move\|copy\|remove\|split ... clip=<index,...>` | Acts on exactly those clips (indexes in the song's clip list) |
+| `track move <name> before\|after <track>`, `track move <name> first\|last` | Reorders a track |
 | `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
+
+### Playlist
+
+The timeline panel edits the song by hand, the way FL Studio's playlist does. Code:
+`src/playlist/model.ts` (pure: snapping, hit-testing, command lines) and
+`src/playlist/timeline.ts` (drawing and input). `main.ts` feeds it the song and the play state.
+
+Each gesture is drawn locally while the mouse is down. On mouse-up it sends its command lines in
+one `invoke('edit', { lines })` call, so the song changes once and Undo takes the whole gesture
+back. The preview stays on screen until the changed song comes back. A failed edit shows its
+error line and the clips go back.
+
+**Tools** (the buttons above the track names; keys work after a click in the timeline):
+
+| Tool | Key | Click or drag on a clip | On an empty lane |
+|---|---|---|---|
+| Select | E | Select, move, trim, fade, gain | Drag a box to select |
+| Draw | P | Same as Select | Click places a copy of the last clicked clip; drag paints copies |
+| Slice | C | Splits the clip at the snapped point | Nothing |
+| Delete | D | Deletes what the drag crosses | Drag deletes what it crosses |
+
+Esc cancels a drag, or clears the selection.
+
+**Mouse, in any tool:**
+
+- Click selects a clip, Ctrl-click adds or removes one, and a drag on an empty lane selects with
+  a box. A click on a track name selects the track's clips.
+- Drag a clip to move the selection in time and across tracks. Ctrl-drag copies it.
+- Drag either edge to trim. Growing the left edge of an audio clip that doesn't loop starts it
+  earlier in its sample. Shift-drag the body of an audio clip to slip the sample under the clip.
+- The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
+  up or down (-60 to +24 dB). The value shows while dragging.
+- Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
+- Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
+  or None. Note clips split on quarter beats at the finest.
+
+**View:** Ctrl+wheel zooms around the mouse, wheel scrolls tracks, Shift+wheel scrolls in time,
+Alt+wheel changes every track's height. View > Zoom to selection (Ctrl+Shift+0). While playing,
+the view follows the playhead. The bottom edge of a track name sets that track's height
+(20 to 240 px, 48 by default); waveforms and note previews grow with it. Heights and track colors
+are saved per song in the window, not in the song file.
+
+**Edit menu:** Cut, Copy, Paste (at the playhead, snapped), Duplicate (right after the
+selection), Delete, Split at playhead and Select all work on the selected clips.
+
+**Track names:** M mutes. Double-click renames. The arrow folds a group. Drag a name up or down
+to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Move up, Move down
+and Delete track.
+
+**Ruler and sections:** a click in the ruler moves the playhead, and a drag loops those bars
+(**Whole song** in the top bar plays everything again). In the section strip, drag a section to move it, drag an edge to resize it,
+double-click it to rename it and double-click an empty spot to add one. Right-click for Add
+section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`. The tempo shows
+in the top bar and the time signature (4/4) in the corner.
+
+**Drawing:** note clips show their notes; automation shows as a line over its track; fades show
+as slopes in the clip's corners; a clip with gain shows it after its name.
+
+**For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
+`timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
+returns `false` when the point is not over a plain track or the space under the last track.
+Under the last track it adds a new track first. The clip starts at the snapped beat under the
+mouse and lasts the sample's length, rounded up to the snap step. `before` holds command lines to
+run first in the same batch (for example a `sample add`), so the drop is one Undo step.
+
+**Not done:**
+
+- Clip mute and a mute tool: the song file has no field for it, and `song.py` would reject one
+  while the Python worker still reads song files.
+- Solo: needs the engine to silence the other outputs; the mixer work owns it.
+- Markers apart from sections, and track colors in the song file, for the same `song.py` reason.
+
+**Tests:**
+
+| File | Run | Covers |
+|---|---|---|
+| `tests/playlist.test.ts` | `npm test` | Snapping, hit-testing, drag math, names, note previews and the command lines of each gesture |
+| `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
+| `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
+| `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
 
 ## 12. General from the start
 
