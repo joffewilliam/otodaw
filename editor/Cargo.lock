@@ -2453,6 +2453,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "music-dsp"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "music-engine",
+]
+
+[[package]]
 name = "music-editor"
 version = "0.1.0"
 dependencies = [
