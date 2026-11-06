@@ -302,8 +302,8 @@ impl Core for SatCore {
                     _ => {}
                 }
                 if self.matched[k] {
-                    // follow the input and output power; hold the gain while the input is quiet
-                    self.px += (0.5 * (xl * xl + xr * xr) - self.px) * self.pc;
+                    // follow the input (delayed like the output) and output power; hold the gain while the input is quiet
+                    self.px += (0.5 * (dl * dl + dr * dr) - self.px) * self.pc;
                     self.py += (0.5 * (yl * yl + yr * yr) - self.py) * self.pc;
                     self.px = flush(self.px);
                     self.py = flush(self.py);

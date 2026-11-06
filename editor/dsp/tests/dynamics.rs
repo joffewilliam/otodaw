@@ -37,7 +37,7 @@ fn compressor_timing_is_the_time_constant() {
     // DC steps are exact: the output / input ratio is the gain. A step from quiet to -6 dB,
     // threshold -26, ratio 4: final reduction -15 dB, 63.2% of it at `attack` ms.
     for (att, rel) in [(5.0f64, 100.0f64), (1.0, 20.0), (20.0, 500.0)] {
-        let mut c = Compressor::new().with(&[("threshold", -26.0), ("ratio", 4.0), ("knee", 0.0), ("attack", att), ("release", rel)]);
+        let mut c = Compressor::new().with(&[("threshold", -26.0), ("ratio", 4.0), ("knee", 0.0), ("attack", att), ("release", rel), ("lookahead", 0.0)]);
         c.prepare(SR, 4096);
         let n_hold = (SR * 3.0) as usize;
         let mut x = dc(0.5, n_hold);
@@ -106,9 +106,12 @@ fn compressor_lookahead_is_latency_and_delays_the_audio() {
     let y = run(&mut c, &x, SR);
     let at = y[0].iter().position(|v| v.abs() > 0.1).unwrap();
     assert_eq!(at, 500 + lat);
-    // with 0 ms there is no latency
-    let c0 = Compressor::new();
+    // with 0 ms there is no latency; the default is 1 ms, as the Python compressor reads each block before it applies the gain
+    let c0 = Compressor::new().with(&[("lookahead", 0.0)]);
     assert_eq!(c0.latency(), 0);
+    let mut cd = Compressor::new();
+    cd.prepare(SR, 4096);
+    assert_eq!(cd.latency(), 48);
 }
 
 #[test]
@@ -121,7 +124,7 @@ fn compressor_lookahead_catches_the_peak() {
         x[0][i] = 0.9 * (2.0 * std::f32::consts::PI * 200.0 * i as f32 / SR as f32).sin();
         x[1][i] = x[0][i];
     }
-    let settings = [("threshold", -30.0), ("ratio", 20.0), ("knee", 0.0), ("attack", 1.0), ("release", 100.0)];
+    let settings = [("threshold", -30.0), ("ratio", 20.0), ("knee", 0.0), ("attack", 1.0), ("release", 100.0), ("lookahead", 0.0)];
     let mut a = Compressor::new().with(&settings);
     a.prepare(SR, 4096);
     let ya = run(&mut a, &x, SR);
@@ -138,11 +141,11 @@ fn compressor_lookahead_catches_the_peak() {
 #[test]
 fn compressor_mix_and_makeup() {
     let x = noise(0.5, 1, 20000);
-    let mut c = Compressor::new().with(&[("mix", 0.0), ("threshold", -40.0), ("ratio", 20.0)]);
+    let mut c = Compressor::new().with(&[("mix", 0.0), ("threshold", -40.0), ("ratio", 20.0), ("lookahead", 0.0)]);
     c.prepare(SR, 4096);
     let y = run(&mut c, &x, SR);
     assert_eq!(y[0], x[0]);
-    let mut c = Compressor::new().with(&[("threshold", 0.0), ("ratio", 1.0), ("makeup", 3.0)]);
+    let mut c = Compressor::new().with(&[("threshold", 0.0), ("ratio", 1.0), ("makeup", 3.0), ("lookahead", 0.0)]);
     c.prepare(SR, 4096);
     let y = run(&mut c, &x, SR);
     let g = db(rms(&y[0]) / rms(&x[0]));

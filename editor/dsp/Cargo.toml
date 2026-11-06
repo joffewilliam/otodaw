@@ -24,5 +24,7 @@ rt-check = []
 [dev-dependencies]
 # the tests build this crate with the C++ allocation counter on
 music-dsp = { path = ".", features = ["rt-check"] }
+# the example programs write WAV files
+hound = "3.5"
 # the allocation test marks audio code with the engine's counter
 music-engine = { path = "../engine", features = ["rt-check"] }

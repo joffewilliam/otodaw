@@ -36,8 +36,8 @@ static COMP_DEFS: [PDef; 10] = [
     PDef::new("mix", "frac", 0.0, 1.0, 1.0),
     // 0 peak, 1 RMS
     PDef::new("detect", "choice", 0.0, 1.0, 0.0).stepped(2),
-    // whole milliseconds of look-ahead, which is also the latency
-    PDef::new("lookahead", "ms", 0.0, 10.0, 0.0).stepped(11),
+    // whole milliseconds of look-ahead, which is also the latency. 1 ms by default: the Python compressor reads each 32-sample block before it applies the gain, about the same look-ahead
+    PDef::new("lookahead", "ms", 0.0, 10.0, 1.0).stepped(11),
     PDef::new("sc_hp", "Hz", 20.0, 1000.0, 20.0).log(),
 ];
 
@@ -63,6 +63,9 @@ pub struct CompCore {
     ar: f32,
     rms_p: f32,
     rms_c: f32,
+    /// Peak follower: instant attack, 1 ms release (about the 32-sample block peak of the Python side)
+    pk: f32,
+    pk_r: f32,
     hp: Coef,
     hp_on: bool,
     hp_st: [State; 2],
@@ -85,6 +88,8 @@ impl Core for CompCore {
             ar: 0.0,
             rms_p: 0.0,
             rms_c: 0.0,
+            pk: 0.0,
+            pk_r: 0.0,
             hp: Coef::THRU,
             hp_on: false,
             hp_st: [State::default(); 2],
@@ -96,6 +101,7 @@ impl Core for CompCore {
         self.dl = Ring::new(n);
         self.dr = Ring::new(n);
         self.rms_c = one_pole_coef(10.0, sr);
+        self.pk_r = (-1.0 / (sr * 0.001)).exp() as f32;
     }
     fn latency(&self, bank: &Bank) -> u32 {
         (bank.target(comp::LOOKAHEAD) * 0.001 * self.sr).round() as u32
@@ -108,6 +114,7 @@ impl Core for CompCore {
         self.dr.clear();
         self.gr_db = 0.0;
         self.rms_p = 0.0;
+        self.pk = 0.0;
         self.hp_st = [State::default(); 2];
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
@@ -141,7 +148,9 @@ impl Core for CompCore {
                 kr = self.hp_st[1].run(&self.hp, kr as f64) as f32;
             }
             let lvl = if bank.get(comp::DETECT) < 0.5 {
-                kl.abs().max(kr.abs())
+                let a = kl.abs().max(kr.abs());
+                self.pk = if a > self.pk { a } else { flush(a + (self.pk - a) * self.pk_r) };
+                self.pk
             } else {
                 self.rms_p += (0.5 * (kl * kl + kr * kr) - self.rms_p) * self.rms_c;
                 self.rms_p = flush(self.rms_p);
@@ -193,7 +202,7 @@ static GATE_DEFS: [PDef; 8] = [
     PDef::new("release", "ms", 1.0, 1000.0, 50.0).log(),
     PDef::new("floor", "dB", -80.0, 0.0, -80.0),
     PDef::new("hysteresis", "dB", 0.0, 12.0, 3.0),
-    PDef::new("lookahead", "ms", 0.0, 10.0, 0.0).stepped(11),
+    PDef::new("lookahead", "ms", 0.0, 10.0, 1.0).stepped(11),
     PDef::new("sc_hp", "Hz", 20.0, 1000.0, 20.0).log(),
 ];
 

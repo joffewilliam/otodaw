@@ -2457,6 +2457,7 @@ name = "music-dsp"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "hound",
  "music-dsp",
  "music-engine",
 ]
