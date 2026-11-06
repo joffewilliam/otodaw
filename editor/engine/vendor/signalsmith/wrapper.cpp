@@ -1,0 +1,30 @@
+// A small C interface to Signalsmith Stretch for the engine's stretch.rs (planar buffers).
+#include "signalsmith-stretch.h"
+#include <cstddef>
+
+extern "C" {
+
+struct engine_stretch {
+    signalsmith::stretch::SignalsmithStretch<float> s;
+};
+
+engine_stretch *engine_stretch_new(int channels, float sample_rate) {
+    auto *h = new engine_stretch;
+    h->s.presetDefault(channels, sample_rate);
+    return h;
+}
+
+void engine_stretch_free(engine_stretch *h) { delete h; }
+
+void engine_stretch_transpose(engine_stretch *h, float factor) { h->s.setTransposeFactor(factor); }
+
+int engine_stretch_input_latency(engine_stretch *h) { return h->s.inputLatency(); }
+
+int engine_stretch_output_latency(engine_stretch *h) { return h->s.outputLatency(); }
+
+// in/out: arrays of `channels` pointers to planar buffers.
+int engine_stretch_exact(engine_stretch *h, const float *const *in, int in_frames, float **out, int out_frames) {
+    return h->s.exact(in, in_frames, out, out_frames) ? 1 : 0;
+}
+
+} // extern "C"
