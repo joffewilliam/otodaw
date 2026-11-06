@@ -29,7 +29,8 @@ Replies:
     {"id": .., "event": "error", "error": "..."}
     {"id": .., "event": "status", ...}
 Each entry of "outputs": name, kind, file, changed (written by this job), volume_db, pan, mute,
-automated (volume or pan automation is baked into the file).
+automated (volume or pan automation is baked into the file). A render reply also carries sr, frames,
+and the master stage's target: target_lufs (the genre's loudness) and ceiling_dbtp (true peak).
 
 Jobs run one at a time in this order: render and solo (what you hear), the option you're playing,
 other options, audition, final. A new job replaces a queued job of the same kind (render; solo of
@@ -194,6 +195,18 @@ def read_wav_f32(path: Path) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- the worker
+def master_target(song: Song) -> dict:
+    """What the master stage aims for (render.master_stage): the genre's loudness and the true-peak
+    ceiling. The player's live master uses them."""
+    import engine
+    from .render import genre_target_lufs
+    try:
+        target = genre_target_lufs(song.info.genre)
+    except (OSError, KeyError, ValueError):
+        target = engine.MASTER_DEFAULTS["target_lufs"]
+    return {"target_lufs": target, "ceiling_dbtp": engine.MASTER_DEFAULTS["ceiling_dbtp"]}
+
+
 def song_path_of(name_or_path: str) -> Path:
     """A song path, or a name looked up in the song folders from the settings (commands.song_path)."""
     p = Path(name_or_path)
@@ -275,7 +288,8 @@ class Worker:
                 if not (t.kind == "return" or not t.group):
                     continue
                 outs.append(self._output(r, t, win, cut, d, play_muted=True))
-        return {"outputs": outs, "sr": r.sr, "frames": win[1] - cut, "seconds": round(time.time() - t0, 3)}
+        return {"outputs": outs, "sr": r.sr, "frames": win[1] - cut, **master_target(song),
+                "seconds": round(time.time() - t0, 3)}
 
     def solo(self, song: Song, track: str) -> dict:
         t0 = time.time()

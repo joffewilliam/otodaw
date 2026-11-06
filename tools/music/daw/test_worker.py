@@ -197,6 +197,7 @@ def test_outputs_sum_to_render(e: Env):
     assert spare["mute"] and np.abs(W.read_wav_f32(Path(spare["file"]))).max() > 1e-3, \
         "a muted group is written as if not muted, so the player can unmute it"
     assert np.array_equal(summed(res), ref.audio), "the sum of the files must be Renderer.render's mix"
+    assert res["target_lufs"] == R.genre_target_lufs("riddim") and res["ceiling_dbtp"] == -1.0, res
     lead = [o for o in res["outputs"] if o["name"] == "lead"][0]
     assert lead["automated"] and not [o for o in res["outputs"] if o["name"] == "pad"][0]["automated"]
 
