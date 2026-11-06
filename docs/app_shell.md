@@ -558,9 +558,13 @@ Samples, plugins and projects in one panel (roadmap wave 2).
     (unless the song already has a sample from that id) and `clip <track> <bar[:beat]> <name>
     [loop] beats=<n>`. A loop lasts the whole bars it plays at its own tempo and loops; a one-shot
     lasts the beats it plays; neither runs past the last bar. The timeline gives the hit test as
-    `window.timelineSpotAt(clientX, clientY)`, which returns `{ track, row, bar, beat, x, y, h }` (the
-    client position of the clip's start line, for the marker) or `null`. Today `main.ts` provides
-    it; the playlist rewrite has to provide it too.
+    `window.timelineSpotAt(clientX, clientY)` (`timelineSpotAt` in `playlist/timeline.ts`, set on
+    `window` by `main.ts`). It returns `{ track, row, bar, beat, below, x, y, h }` or `null`
+    (`x`, `y` and `h` are the client position and height of the clip's start line, for the marker).
+    The start is snapped with the playlist's snap setting, so `beat` can be a fraction. Groups,
+    returns, the ruler and the headers give `null`. Under the last track `below` is `true` and `track`
+    is empty: the drop then adds a track named after the sample (`track add <name>`) and puts the
+    clip on it, in the same batch.
   - **Mixer insert chain** (`.mx-ins` of a strip): a `PluginPayload` with `kind: "effect"` becomes
     `fx <track> add <name> [at=<n>]` at the gap under the pointer (a blue line shows it). The song
     knows built-in effects by name only, so a third-party plugin is refused with the command's own
