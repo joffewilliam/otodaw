@@ -12,7 +12,8 @@ pub mod editor;
 pub mod mp3;
 
 use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
-use crate::render::{render_song, RenderConfig, RenderRequest, Rendered};
+use crate::cache::RenderCache;
+use crate::render::{render_song, render_song_cached, RenderConfig, RenderRequest, Rendered};
 use crate::samples::{write_wav, SR};
 use indexmap::IndexMap;
 use music_model::py;
@@ -29,17 +30,30 @@ pub struct RustRenderer {
     samples: Box<dyn SongSamples>,
     cfg: RenderConfig,
     mcfg: MeasureCfg,
+    /// The per-track render cache, kept from one render to the next (None: every render is full).
+    cache: Option<RenderCache>,
 }
 
 impl RustRenderer {
     /// `repo` is the repository folder (`docs/music_research` holds the genre files and maps).
+    /// Renders keep the per-track cache.
     pub fn new(repo: &Path, samples: Box<dyn SongSamples>) -> RustRenderer {
-        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo) }
+        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo), cache: Some(RenderCache::new()) }
+    }
+
+    /// Render without the cache: every render runs every track, and no track's signal is kept.
+    pub fn without_cache(mut self) -> RustRenderer {
+        self.cache = None;
+        self
     }
 
     fn run(&mut self, song: &Song, first: i64, last: i64, stems: bool, master: bool) -> Result<Rendered, SeamError> {
         song.need_tempo().map_err(user)?;
-        render_song(song, self.samples.as_mut(), &self.cfg, &RenderRequest { first, last, stems, master }).map_err(user)
+        let req = RenderRequest { first, last, stems, master };
+        match &mut self.cache {
+            Some(c) => render_song_cached(song, self.samples.as_mut(), &self.cfg, &req, c).map_err(user),
+            None => render_song(song, self.samples.as_mut(), &self.cfg, &req).map_err(user),
+        }
     }
 }
 
