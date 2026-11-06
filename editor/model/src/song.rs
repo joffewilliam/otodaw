@@ -757,6 +757,40 @@ impl Song {
         r
     }
 
+    /// Move the effect at place `from` to place `to` (0-based places in the chain). Automation
+    /// that points at an effect by number follows the effect it points at.
+    pub fn move_fx(&mut self, track: &str, from: usize, to: usize) -> R<()> {
+        let mut ch = self.track(track)?.fx.clone();
+        if from >= ch.len() || to >= ch.len() {
+            return fail(&format!("track {track}"), &format!("the chain has {} effects", ch.len()));
+        }
+        let spec = ch.remove(from);
+        ch.insert(to, spec);
+        let old = self.automation.clone();
+        for a in self.automation.iter_mut() {
+            if a.track == track {
+                if let Some(FxRef::N(n)) = &mut a.fx {
+                    let j = (*n - 1) as usize;
+                    let k = if j == from {
+                        to
+                    } else if from < to && j > from && j <= to {
+                        j - 1
+                    } else if to < from && j >= to && j < from {
+                        j + 1
+                    } else {
+                        j
+                    };
+                    *n = k as i64 + 1;
+                }
+            }
+        }
+        let r = self.set_fx(track, ch);
+        if r.is_err() {
+            self.automation = old;
+        }
+        r
+    }
+
     // ------------------------------------------------ edits: clips
     pub fn add_clip(&mut self, c: Clip) -> R<usize> {
         self.checked(|s| {
