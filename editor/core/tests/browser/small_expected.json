@@ -1,0 +1,3639 @@
+{
+ "results": [
+  {
+   "kw": {
+    "type": "808",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "epsilon_fx/fx/crash_analog_314",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/zing_airy_245",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/swell_heavy_264",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/pulse_dub_177",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/thud_metal_201",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/hum_deep_377",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "type word"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [
+     "dirty",
+     "punchy"
+    ],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/drums/zing_punchy_085",
+     "score": 1.55,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/bloom_punchy_360",
+     "score": 1.45,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/pulse_dirty_211",
+     "score": 1.45,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/hum_bright_352",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "plain words"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [
+     "vinyl"
+    ],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/thud_dark_390",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_short_041",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/snap_long_116",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_soft_167",
+     "score": 1.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_analog_165",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_rave_380",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/glow_dub_070",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/shard_crunch_315",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/shard_long_175",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/glow_deep_195",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/pulse_metal_416",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/shard_deep_131",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/thud_vinyl_106",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/snap_airy_241",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/crash_soft_249",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/drift_analog_054",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/boom_glass_079",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/pulse_clean_242",
+     "score": 1.6,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "one word"
+  },
+  {
+   "kw": {
+    "type": "kick",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/glow_vinyl_004",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_deep_207",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_metal_382",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/boom_dark_001",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/snap_vinyl_166",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_crunch_121",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/surge_kick",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "type kick"
+  },
+  {
+   "kw": {
+    "type": "snare",
+    "words": [],
+    "limit": 5,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/snap_heavy_310",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_heavy_109",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/snap_dub_132",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/zing_clean_234",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/boom_gritty_339",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "type with n"
+  },
+  {
+   "kw": {
+    "type": "pad",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/vox/hum_deep_146",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/shard_gritty_044",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/pulse_clean_242",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/zing_choir_417",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/shard_dark_270",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/shard_rave_196",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/crash_dirty_297",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/glow_airy_015",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/bloom_glass_254",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/swell_metal_119",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/hum_long_345",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/drift_vinyl_016",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/swell_vinyl_244",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/choir_pad",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "type option"
+  },
+  {
+   "kw": {
+    "type": "kick,snare",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/snap_heavy_310",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/glow_vinyl_004",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_heavy_109",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_deep_207",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_metal_382",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/snap_dub_132",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/boom_dark_001",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/snap_vinyl_166",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/zing_clean_234",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/boom_gritty_339",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/crash_dub_399",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/drift_glass_212",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/thud_tape_220",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_crunch_121",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/glow_dark_274",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/boom_heavy_144",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/snap_dark_024",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "two types"
+  },
+  {
+   "kw": {
+    "type": "hats",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/synths/leads/snap_tape_136",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/thud_tape_092",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_vinyl_050",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/crash_choir_036",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_vinyl_171",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/hum_soft_096",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/boom_dirty_306",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/hum_bright_069",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/drift_heavy_322",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/pulse_short_286",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/thud_tape_049",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/boom_short_059",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/glow_choir_197",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/drift_short_097",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/bloom_heavy_389",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/zing_rave_047",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/boom_rave_000",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "alias hats"
+  },
+  {
+   "kw": {
+    "type": "drums",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": 1.0,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "gamma_vox/fx/snap_dub_132",
+     "score": 1.484,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/bloom_heavy_169",
+     "score": 1.482,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/pulse_long_311",
+     "score": 1.479,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/snap_tape_136",
+     "score": 1.468,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.466,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_heavy_109",
+     "score": 1.466,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/glow_dub_070",
+     "score": 1.439,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/crash_choir_036",
+     "score": 1.43,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/swell_short_347",
+     "score": 1.429,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/drift_heavy_322",
+     "score": 1.429,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/snap_choir_206",
+     "score": 1.369,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/thud_warm_235",
+     "score": 1.362,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/swell_crunch_374",
+     "score": 1.354,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/pulse_short_286",
+     "score": 1.33,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/boom_heavy_144",
+     "score": 1.284,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_crunch_121",
+     "score": 1.269,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.246,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/boom_rave_000",
+     "score": 1.181,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/glow_long_115",
+     "score": 1.127,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "alias drums"
+  },
+  {
+   "kw": {
+    "type": "vox",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/vox/boom_dub_065",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_short_041",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/bloom_dark_170",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/swell_gritty_269",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/bass/subs/shard_gritty_232",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/crash_analog_191",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/hum_choir_179",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/thud_tape_060",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/bloom_short_326",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_metal_386",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/boom_warm_369",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/shard_deep_299",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/thud_choir_190",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/swell_dub_321",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/thud_deep_134",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "alias vox"
+  },
+  {
+   "kw": {
+    "type": "cymbals",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/vox/hum_dub_356",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_analog_282",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/glow_dub_070",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_heavy_031",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/pulse_gritty_221",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_crunch_271",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/bass/subs/pulse_analog_192",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/swell_short_347",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/boom_airy_287",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/drift_airy_350",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/boom_tape_071",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/zing_short_111",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/glow_airy_214",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/pulse_dub_124",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/hum_analog_219",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/boom_glass_180",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/hum_wide_126",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/thud_choir_247",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/shard_dub_281",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/zing_bright_379",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "alias cymbals"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/drums/zing_punchy_085",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/boom_choir_354",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_glass_164",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/boom_vinyl_292",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/drift_clean_257",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_analog_165",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/snap_heavy_290",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_crunch_075",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/drift_metal_335",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/pulse_rave_385",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/bloom_dark_170",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/bloom_punchy_360",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/glow_dirty_021",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/drift_heavy_296",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_airy_236",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/boom_dark_391",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/snap_airy_241",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_crunch_271",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/bloom_warm_064",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "loop word"
+  },
+  {
+   "kw": {
+    "type": "bass",
+    "words": [],
+    "limit": null,
+    "bpm": "130-150",
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/drums/drift_heavy_296",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    }
+   ],
+   "name": "bass loop bpm range"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": "140",
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "gamma_vox/synths/leads/drift_clean_257",
+     "score": 2.828,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/bloom_warm_064",
+     "score": 2.8,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/snap_airy_241",
+     "score": 2.733,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/crash_soft_120",
+     "score": 2.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/thud_deep_040",
+     "score": 2.5,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/drift_metal_335",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "beta_loops/drums/drift_heavy_296",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "beta_loops/vox/zing_crunch_271",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "epsilon_fx/bass/subs/thud_glass_289",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "epsilon_fx/vox/boom_warm_414",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "beta_loops/vox/glow_soft_141",
+     "score": 2.1,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "gamma_vox/fx/snap_tape_412",
+     "score": 2.1,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "beta_loops/vox/zing_warm_086",
+     "score": 2.0,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "alpha_kit/bass/subs/thud_choir_190",
+     "score": 1.9,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "alpha_kit/fx/shard_airy_010",
+     "score": 1.9,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "epsilon_fx/fx/snap_soft_139",
+     "score": 1.9,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "epsilon_fx/vox/snap_airy_404",
+     "score": 1.9,
+     "tune": null,
+     "note": "double-time"
+    }
+   ],
+   "name": "bpm single"
+  },
+  {
+   "kw": {
+    "type": "drum_loop",
+    "words": [],
+    "limit": null,
+    "bpm": "87",
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "epsilon_fx/synths/leads/zing_dirty_209",
+     "score": 2.479,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/bass/subs/thud_wide_397",
+     "score": 2.2,
+     "tune": null,
+     "note": "half-time"
+    }
+   ],
+   "name": "bpm single type"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": "70-80",
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "epsilon_fx/fx/shard_metal_309",
+     "score": 2.788,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/bloom_punchy_360",
+     "score": 2.751,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_airy_236",
+     "score": 2.745,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/pulse_short_286",
+     "score": 2.7,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_airy_020",
+     "score": 2.683,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_crunch_075",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/drift_metal_335",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/pulse_rave_385",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/drift_heavy_296",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_crunch_271",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/thud_glass_289",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/boom_warm_414",
+     "score": 2.675,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/bloom_clean_371",
+     "score": 2.647,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/bloom_metal_074",
+     "score": 2.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/shard_analog_259",
+     "score": 2.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/pulse_wide_402",
+     "score": 2.575,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/snap_tape_412",
+     "score": 2.575,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/snap_clean_302",
+     "score": 2.5,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_warm_086",
+     "score": 2.475,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/glow_metal_174",
+     "score": 2.475,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "bpm half time"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": "160-180",
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 2.792,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_glass_164",
+     "score": 2.788,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/glow_dirty_021",
+     "score": 2.786,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/zing_punchy_085",
+     "score": 2.764,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/bass/subs/thud_wide_397",
+     "score": 2.745,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/swell_clean_007",
+     "score": 2.745,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/boom_dark_391",
+     "score": 2.693,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/boom_rave_395",
+     "score": 2.676,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/snap_heavy_290",
+     "score": 2.664,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/thud_glass_277",
+     "score": 2.664,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/pulse_tape_162",
+     "score": 2.464,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/glow_dark_002",
+     "score": 2.445,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/crash_analog_185",
+     "score": 2.364,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/hum_soft_205",
+     "score": 2.364,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_crunch_075",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "alpha_kit/fx/pulse_rave_385",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "alpha_kit/synths/leads/bloom_dark_170",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "gamma_vox/vox/glow_bright_112",
+     "score": 2.2,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "gamma_vox/bass/subs/glow_clean_392",
+     "score": 2.1,
+     "tune": null,
+     "note": "double-time"
+    },
+    {
+     "id": "gamma_vox/drums/pulse_wide_402",
+     "score": 2.1,
+     "tune": null,
+     "note": "double-time"
+    }
+   ],
+   "name": "bpm double time"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "F",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 2.9,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "alpha_kit/fx/zing_vinyl_230",
+     "score": 2.8,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "beta_loops/drums/hum_soft_096",
+     "score": 2.8,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "epsilon_fx/drums/zing_vinyl_104",
+     "score": 2.8,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "gamma_vox/bass/subs/boom_long_252",
+     "score": 2.8,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "gamma_vox/vox/shard_vinyl_022",
+     "score": 2.725,
+     "tune": 0,
+     "note": "relative"
+    },
+    {
+     "id": "alpha_kit/synths/leads/boom_rave_395",
+     "score": 2.7,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "beta_loops/fx/snap_vinyl_166",
+     "score": 2.7,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "epsilon_fx/synths/leads/drift_short_149",
+     "score": 2.7,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "epsilon_fx/vox/zing_tape_224",
+     "score": 2.7,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "gamma_vox/drums/thud_choir_247",
+     "score": 2.6,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "gamma_vox/fx/pulse_tape_162",
+     "score": 2.6,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "gamma_vox/fx/snap_bright_227",
+     "score": 2.6,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "alpha_kit/bass/subs/boom_choir_330",
+     "score": 2.5,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "alpha_kit/synths/leads/glow_deep_195",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "beta_loops/vox/boom_dark_391",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "epsilon_fx/drums/shard_bright_284",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "epsilon_fx/synths/leads/swell_heavy_264",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "epsilon_fx/vox/boom_dub_394",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "gamma_vox/bass/subs/swell_warm_142",
+     "score": 2.5,
+     "tune": 0,
+     "note": "relative root"
+    }
+   ],
+   "name": "key F"
+  },
+  {
+   "kw": {
+    "type": "bass",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "F minor",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/bass/subs/snap_rave_380",
+     "score": 1.87,
+     "tune": 4,
+     "note": "tune +4"
+    },
+    {
+     "id": "alpha_kit/bass/subs/glow_glass_280",
+     "score": 1.675,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "gamma_vox/vox/hum_glass_102",
+     "score": 1.675,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "beta_loops/fx/bloom_tight_061",
+     "score": 1.575,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "epsilon_fx/bass/subs/drift_heavy_359",
+     "score": 1.475,
+     "tune": null,
+     "note": "key unknown"
+    }
+   ],
+   "name": "key F minor words"
+  },
+  {
+   "kw": {
+    "type": "lead",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "Fm",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/fx/shard_long_175",
+     "score": 2.005,
+     "tune": -1,
+     "note": "tune -1"
+    },
+    {
+     "id": "gamma_vox/vox/crash_warm_327",
+     "score": 2.005,
+     "tune": 1,
+     "note": "tune +1"
+    },
+    {
+     "id": "alpha_kit/fx/swell_gritty_405",
+     "score": 1.675,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "gamma_vox/bass/subs/shard_deep_042",
+     "score": 1.475,
+     "tune": null,
+     "note": "key unknown"
+    }
+   ],
+   "name": "key Fm"
+  },
+  {
+   "kw": {
+    "type": "pad",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "C#maj",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "gamma_vox/synths/leads/crash_dirty_297",
+     "score": 2.4,
+     "tune": 0,
+     "note": "relative root"
+    },
+    {
+     "id": "beta_loops/vox/hum_deep_146",
+     "score": 1.96,
+     "tune": 2,
+     "note": "tune +2"
+    },
+    {
+     "id": "gamma_vox/drums/pulse_clean_242",
+     "score": 1.915,
+     "tune": 3,
+     "note": "tune +3"
+    },
+    {
+     "id": "gamma_vox/drums/zing_choir_417",
+     "score": 1.87,
+     "tune": 4,
+     "note": "tune +4"
+    },
+    {
+     "id": "beta_loops/bass/subs/shard_rave_196",
+     "score": 1.86,
+     "tune": 2,
+     "note": "tune +2"
+    },
+    {
+     "id": "epsilon_fx/vox/swell_metal_119",
+     "score": 1.805,
+     "tune": -1,
+     "note": "tune -1"
+    },
+    {
+     "id": "epsilon_fx/fx/shard_gritty_044",
+     "score": 1.675,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "alpha_kit/vox/shard_dark_270",
+     "score": 1.575,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "epsilon_fx/vox/bloom_glass_254",
+     "score": 1.475,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "alpha_kit/drums/hum_long_345",
+     "score": 1.375,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "epsilon_fx/fx/swell_vinyl_244",
+     "score": 1.375,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "instrument/choir_pad",
+     "score": 1.125,
+     "tune": null,
+     "note": "instrument"
+    }
+   ],
+   "name": "key sharp major"
+  },
+  {
+   "kw": {
+    "type": "chord",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "Bb",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/fx/glow_metal_005",
+     "score": 2.825,
+     "tune": 0,
+     "note": "relative"
+    },
+    {
+     "id": "beta_loops/bass/subs/pulse_long_251",
+     "score": 2.8,
+     "tune": 0,
+     "note": "same root"
+    },
+    {
+     "id": "gamma_vox/fx/shard_soft_167",
+     "score": 1.97,
+     "tune": 4,
+     "note": "tune +4"
+    },
+    {
+     "id": "alpha_kit/fx/zing_vinyl_230",
+     "score": 1.825,
+     "tune": 5,
+     "note": "tune +5"
+    },
+    {
+     "id": "beta_loops/fx/bloom_wide_346",
+     "score": 1.825,
+     "tune": -5,
+     "note": "tune -5"
+    },
+    {
+     "id": "beta_loops/synths/leads/pulse_dark_026",
+     "score": 1.77,
+     "tune": 4,
+     "note": "tune +4"
+    },
+    {
+     "id": "gamma_vox/vox/snap_bright_012",
+     "score": 1.77,
+     "tune": -4,
+     "note": "tune -4"
+    },
+    {
+     "id": "epsilon_fx/fx/swell_clean_029",
+     "score": 1.675,
+     "tune": null,
+     "note": "key unknown"
+    },
+    {
+     "id": "gamma_vox/vox/hum_dark_072",
+     "score": 1.475,
+     "tune": null,
+     "note": "key unknown"
+    }
+   ],
+   "name": "key flat"
+  },
+  {
+   "kw": {
+    "type": "music_loop",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "A",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [],
+   "name": "key with loop"
+  },
+  {
+   "kw": {
+    "type": "808",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "D#",
+    "kind": "one_shot",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/bass/subs/zing_airy_245",
+     "score": 2.8,
+     "tune": 0,
+     "note": "exact"
+    },
+    {
+     "id": "epsilon_fx/fx/crash_analog_314",
+     "score": 1.925,
+     "tune": 5,
+     "note": "tune +5"
+    },
+    {
+     "id": "beta_loops/drums/thud_metal_201",
+     "score": 1.86,
+     "tune": 2,
+     "note": "tune +2"
+    },
+    {
+     "id": "epsilon_fx/synths/leads/swell_heavy_264",
+     "score": 1.825,
+     "tune": -5,
+     "note": "tune -5"
+    },
+    {
+     "id": "gamma_vox/fx/pulse_dub_177",
+     "score": 1.78,
+     "tune": -6,
+     "note": "tune -6"
+    },
+    {
+     "id": "gamma_vox/drums/hum_deep_377",
+     "score": 1.625,
+     "tune": -5,
+     "note": "tune -5"
+    }
+   ],
+   "name": "key one shots"
+  },
+  {
+   "kw": {
+    "type": "clap",
+    "words": [],
+    "limit": 8,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": 1.0,
+    "length_min": null
+   },
+   "rows": [],
+   "name": "length max"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": 12,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": 3.0
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/bass/subs/hum_rave_225",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/glow_metal_005",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/thud_dark_390",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/thud_tape_092",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/crash_rave_187",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/drift_soft_145",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_choir_305",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_vinyl_050",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/shard_long_175",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/hum_tape_340",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/boom_choir_246",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_vinyl_171",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "length min"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": 2.0,
+    "length_min": 1.0
+   },
+   "rows": [
+    {
+     "id": "beta_loops/synths/leads/snap_long_116",
+     "score": 1.498,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_analog_282",
+     "score": 1.488,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_short_041",
+     "score": 1.485,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/drift_dub_194",
+     "score": 1.485,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/swell_vinyl_127",
+     "score": 1.445,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/zing_heavy_255",
+     "score": 1.444,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/crash_analog_314",
+     "score": 1.442,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/boom_vinyl_292",
+     "score": 1.431,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/hum_rave_349",
+     "score": 1.427,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/drift_clean_257",
+     "score": 1.421,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/crash_long_406",
+     "score": 1.416,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_soft_167",
+     "score": 1.408,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/boom_airy_287",
+     "score": 1.399,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/crash_soft_249",
+     "score": 1.394,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_rave_380",
+     "score": 1.392,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/bass/subs/glow_dub_237",
+     "score": 1.387,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/shard_vinyl_022",
+     "score": 1.386,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_analog_165",
+     "score": 1.385,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/pulse_soft_101",
+     "score": 1.35,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/zing_vinyl_230",
+     "score": 1.348,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "length range"
+  },
+  {
+   "kw": {
+    "type": "perc",
+    "words": [],
+    "limit": 6,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": 0.5,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/drums/thud_warm_235",
+     "score": 1.324,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "length equals"
+  },
+  {
+   "kw": {
+    "type": "hats",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": "bright",
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "epsilon_fx/fx/hum_bright_069",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/drift_heavy_322",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/boom_short_059",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/bloom_heavy_389",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "bright word"
+  },
+  {
+   "kw": {
+    "type": "kick",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": "dark",
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_metal_382",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "dark word"
+  },
+  {
+   "kw": {
+    "type": "snare",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": "mid",
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "epsilon_fx/fx/boom_gritty_339",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/thud_tape_220",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/drums/boom_heavy_144",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "mid word"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": 15,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": "2000-4000",
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/drums/zing_punchy_085",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/hum_tight_250",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/boom_dub_065",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/thud_dark_390",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/snap_long_116",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/hum_dub_356",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/crash_bright_304",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_glass_164",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_analog_282",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/swell_vinyl_127",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/drift_soft_145",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/glow_glass_280",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/snap_analog_165",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_crunch_075",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "bright range"
+  },
+  {
+   "kw": {
+    "type": "fx",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": "6000",
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/bass/subs/glow_crunch_090",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/pulse_analog_342",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "bright minimum"
+  },
+  {
+   "kw": {
+    "type": "kick",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": "edm",
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [],
+   "name": "pack option edm"
+  },
+  {
+   "kw": {
+    "type": "kick",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": "alpha",
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "pack option alpha"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": "delta",
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "delta_restricted/bass/subs/bloom_dark_128",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/hum_airy_343",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/hum_long_198",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/snap_dub_168",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/drums/pulse_analog_158",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/fx/glow_punchy_123",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/fx/shard_bright_113",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/synths/leads/shard_crunch_088",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/vox/drift_clean_303",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/bloom_gritty_038",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/crash_rave_093",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/drift_dub_218",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/glow_bright_193",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/glow_soft_043",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/glow_wide_293",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/pulse_dark_188",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/pulse_rave_118",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/shard_tape_223",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/snap_wide_333",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "delta_restricted/bass/subs/swell_glass_298",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "restricted pack named"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": 5,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": "sonniss",
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [],
+   "name": "restricted pack named real"
+  },
+  {
+   "kw": {
+    "type": "pad",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": "one_shot",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/vox/hum_deep_146",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/shard_gritty_044",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/pulse_clean_242",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/zing_choir_417",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/shard_dark_270",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/shard_rave_196",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/synths/leads/crash_dirty_297",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/bloom_glass_254",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/vox/swell_metal_119",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/drums/hum_long_345",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/swell_vinyl_244",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "kind one shot"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": "instrument",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "instrument/choir_pad",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/drumkit",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/organ",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/surge_kick",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "kind instrument"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": 4,
+    "bpm": null,
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/drums/zing_punchy_085",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/boom_choir_354",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/pulse_glass_164",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "kind option"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [
+     "loops"
+    ],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": "loop",
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/synths/leads/thud_soft_011",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/glow_dirty_021",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/drift_heavy_296",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/thud_airy_236",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/boom_dark_391",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/snap_airy_241",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_crunch_271",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/bloom_clean_371",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/swell_punchy_231",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/glow_clean_351",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/pulse_short_286",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/glow_soft_141",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/swell_tight_186",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/crash_bright_051",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/zing_warm_086",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/drift_vinyl_016",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/bloom_dirty_216",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "second kind word is a word"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [
+     "dirty",
+     "heavy"
+    ],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "gamma_vox/drums/boom_short_272",
+     "score": 1.5,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/snap_heavy_310",
+     "score": 1.45,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_heavy_031",
+     "score": 1.45,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/thud_dirty_355",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/crash_analog_276",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/drift_dirty_057",
+     "score": 1.25,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "words option"
+  },
+  {
+   "kw": {
+    "type": "bass",
+    "words": [
+     "dirty"
+    ],
+    "limit": 7,
+    "bpm": null,
+    "key": "F",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": 3.0,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/fx/bloom_tight_061",
+     "score": 2.032,
+     "tune": null,
+     "note": "key unknown"
+    }
+   ],
+   "name": "mixed"
+  },
+  {
+   "kw": {
+    "type": "kick",
+    "words": [],
+    "limit": 0,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/fx/glow_vinyl_004",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_deep_207",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/swell_metal_382",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/crash_clean_155",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/boom_dark_001",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/snap_vinyl_166",
+     "score": 1.2,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_crunch_121",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "instrument/surge_kick",
+     "score": 0.6,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "limit 0"
+  },
+  {
+   "kw": {
+    "type": "fx",
+    "words": [],
+    "limit": 60,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "beta_loops/bass/subs/pulse_vinyl_261",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/bass/subs/shard_tight_419",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "epsilon_fx/synths/leads/boom_dub_324",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/hum_dub_366",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/hum_bright_352",
+     "score": 1.1,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/bass/subs/glow_crunch_090",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/vox/pulse_analog_342",
+     "score": 1.0,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "limit over 20"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [
+     "zzzznotaword"
+    ],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [],
+   "name": "no match"
+  },
+  {
+   "kw": {
+    "type": "drums",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "rows": [
+    {
+     "id": "alpha_kit/synths/leads/shard_bright_275",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/vox/drift_long_260",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/pulse_rave_161",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/synths/leads/snap_tape_136",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/hum_dub_356",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/drums/thud_tape_092",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "gamma_vox/fx/shard_analog_282",
+     "score": 1.4,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/bloom_vinyl_050",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/fx/glow_dub_070",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/hum_tape_340",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "alpha_kit/synths/leads/snap_heavy_310",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/bloom_heavy_031",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/crash_choir_036",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/bass/subs/zing_vinyl_171",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/hum_soft_096",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/drums/pulse_long_311",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/fx/pulse_soft_101",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/boom_dirty_306",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/drift_analog_291",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    },
+    {
+     "id": "beta_loops/vox/pulse_gritty_221",
+     "score": 1.3,
+     "tune": null,
+     "note": ""
+    }
+   ],
+   "name": "words in the id"
+  },
+  {
+   "kw": {
+    "type": "wibble",
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": null,
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "error": "unknown type 'wibble'. Types: kick, snare, clap, hat_closed, hat_open, ride, crash, cymbal, perc, tom, 808, sub, bass, growl, lead, pluck, chord, pad, keys, guitar, strings, brass, choir, vocal, vocal_chop, fx, riser, downlifter, impact, sweep, noise, foley, texture, drum_loop, top_loop, music_loop, fill",
+   "name": "error unknown type"
+  },
+  {
+   "error": "unknown option 'colour'",
+   "name": "error unknown option"
+  },
+  {
+   "kw": {
+    "type": null,
+    "words": [],
+    "limit": null,
+    "bpm": null,
+    "key": "H",
+    "kind": null,
+    "pack": null,
+    "bright": null,
+    "length_max": null,
+    "length_min": null
+   },
+   "error": "cannot read key 'H' (examples: F, F#m, Bb major)",
+   "name": "error bad key"
+  },
+  {
+   "error": "could not convert string to float: 'x'",
+   "name": "error bad length"
+  },
+  {
+   "error": "invalid literal for int() with base 10: 'many'",
+   "name": "error bad limit"
+  },
+  {
+   "head": "6 best matches:",
+   "ids": [
+    "epsilon_fx/fx/crash_analog_314",
+    "alpha_kit/bass/subs/zing_airy_245",
+    "epsilon_fx/synths/leads/swell_heavy_264",
+    "gamma_vox/fx/pulse_dub_177",
+    "beta_loops/drums/thud_metal_201",
+    "gamma_vox/drums/hum_deep_377"
+   ],
+   "dropped": false,
+   "name": "command default"
+  },
+  {
+   "head": "5 best matches (in F minor; key=any for every key):",
+   "ids": [
+    "alpha_kit/bass/subs/snap_rave_380",
+    "alpha_kit/bass/subs/glow_glass_280",
+    "gamma_vox/vox/hum_glass_102",
+    "beta_loops/fx/bloom_tight_061",
+    "epsilon_fx/bass/subs/drift_heavy_359"
+   ],
+   "dropped": false,
+   "name": "command song key"
+  },
+  {
+   "head": "5 best matches (in A minor; key=any for every key):",
+   "ids": [
+    "gamma_vox/fx/swell_short_347",
+    "epsilon_fx/synths/leads/crash_airy_099",
+    "epsilon_fx/fx/shard_wide_114",
+    "gamma_vox/fx/crash_dirty_137",
+    "gamma_vox/vox/snap_long_362"
+   ],
+   "dropped": false,
+   "name": "command song key loop"
+  },
+  {
+   "head": "6 best matches:",
+   "ids": [
+    "alpha_kit/bass/subs/glow_glass_280",
+    "alpha_kit/bass/subs/snap_rave_380",
+    "beta_loops/drums/drift_heavy_296",
+    "gamma_vox/vox/hum_glass_102",
+    "beta_loops/fx/bloom_tight_061",
+    "epsilon_fx/bass/subs/drift_heavy_359"
+   ],
+   "dropped": false,
+   "name": "command key any"
+  },
+  {
+   "head": "4 best matches:",
+   "ids": [
+    "gamma_vox/vox/crash_warm_327",
+    "alpha_kit/fx/shard_long_175",
+    "alpha_kit/fx/swell_gritty_405",
+    "gamma_vox/bass/subs/shard_deep_042"
+   ],
+   "dropped": false,
+   "name": "command key given"
+  },
+  {
+   "head": "1 best matches (none in G major; these are in other keys: tune or pitch them):",
+   "ids": [
+    "alpha_kit/synths/leads/thud_crunch_055"
+   ],
+   "dropped": true,
+   "name": "command retry without key"
+  },
+  {
+   "head": "3 best matches (in C major; key=any for every key):",
+   "ids": [
+    "gamma_vox/drums/swell_deep_207",
+    "alpha_kit/synths/leads/shard_bright_275",
+    "alpha_kit/vox/drift_long_260"
+   ],
+   "dropped": false,
+   "name": "command n"
+  },
+  {
+   "head": "no match (none in C major; these are in other keys: tune or pitch them); try fewer words",
+   "ids": [],
+   "dropped": true,
+   "name": "command no match"
+  },
+  {
+   "error": "unknown type 'wibble'. Types: kick, snare, clap, hat_closed, hat_open, ride, crash, cymbal, perc, tom, 808, sub, bass, growl, lead, pluck, chord, pad, keys, guitar, strings, brass, choir, vocal, vocal_chop, fx, riser, downlifter, impact, sweep, noise, foley, texture, drum_loop, top_loop, music_loop, fill",
+   "name": "command error"
+  }
+ ]
+}

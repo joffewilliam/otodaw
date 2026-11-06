@@ -1,0 +1,161 @@
+"""Query parity for the editor's browser (editor/core/src/browser/library.rs).
+
+Runs a list of `find` queries through `library.py` and writes what it answers: the parsed query,
+and the matching ids, scores, tunes and notes in order. The Rust test
+(editor/core/tests/browser_parity.rs) runs the same queries and compares.
+
+    python -I tools/music/daw/parity/browser_find.py fixture            write the small test index
+    python -I tools/music/daw/parity/browser_find.py run --index <file> --queries <file> --out <file>
+    python -I tools/music/daw/parity/browser_find.py small               rewrite small_expected.json
+
+A query is {"name", "args": [...], "mode": "find" | "command", "song_key": "F minor" or null}.
+`find` is `library.find(**library.parse_cli_query(args))`. `command` is the `find` command
+(`commands.c_find`), which adds the song's key and the 10-row limit.
+"""
+import argparse
+import json
+import random
+import sys
+import types
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MUSIC = HERE.parent.parent                              # tools/music
+sys.path.insert(0, str(MUSIC))
+
+from daw import library as L                              # noqa: E402
+
+TESTS = HERE.parent.parent.parent.parent / "editor" / "core" / "tests" / "browser"
+KEYS_OUT = ["limit", "bpm", "key", "kind", "pack", "bright", "length_max", "length_min"]
+
+
+def norm_kw(kw):
+    out = {"type": kw.get("type"), "words": list(kw.get("words") or [])}
+    for k in KEYS_OUT:
+        out[k] = kw.get(k)
+    return out
+
+
+def rows_of(rows):
+    return [{"id": r["id"], "score": r["score"], "tune": r["tune"], "note": r["note"]} for r in rows]
+
+
+def run_find(data, args):
+    try:
+        kw = L.parse_cli_query(args)
+    except Exception as e:
+        return {"error": str(e)}
+    out = {"kw": norm_kw(kw)}
+    try:
+        out["rows"] = rows_of(L.find(index=data, **kw))
+    except Exception as e:
+        out["error"] = str(e)
+    return out
+
+
+def run_command(data, args, song_key):
+    from daw import commands
+    L._index = lambda: data                              # c_find calls L.find without an index
+    s = types.SimpleNamespace(song=types.SimpleNamespace(info=types.SimpleNamespace(key=song_key)) if song_key else None)
+    try:
+        lines = commands.c_find(s, args)
+    except Exception as e:
+        return {"error": str(e)}
+    rows = []
+    for ln in lines[2:-1] if len(lines) > 3 else []:
+        rows.append(ln.split()[0])
+    return {"head": lines[0], "ids": rows, "dropped": "none in" in lines[0]}
+
+
+def run(index, queries):
+    data = json.loads(Path(index).read_text(encoding="utf-8"))
+    out = []
+    for q in queries["queries"]:
+        r = run_find(data, q["args"]) if q.get("mode", "find") == "find" else run_command(data, q["args"], q.get("song_key"))
+        r["name"] = q["name"]
+        out.append(r)
+    return {"results": out}
+
+
+# --------------------------------------------------------------------------------- the fixture
+
+WORDS = ["dirty", "punchy", "dark", "bright", "wide", "clean", "soft", "heavy", "tight", "deep", "warm", "vinyl",
+         "analog", "short", "long", "metal", "glass", "choir", "dub", "rave", "tape", "crunch", "airy", "gritty"]
+NAMES = ["boom", "snap", "thud", "zing", "crash", "pulse", "swell", "bloom", "shard", "drift", "hum", "glow"]
+PCS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+
+def fixture_index():
+    """A small invented index with the fields of the real one. Seeded, so it never changes."""
+    rnd = random.Random(20261106)
+    packs = [("alpha_kit", True), ("beta_loops", True), ("gamma_vox", True), ("delta_restricted", False), ("epsilon_fx", True)]
+    recs = {}
+    for i in range(420):
+        pack, ok = packs[i % len(packs)]
+        ty = rnd.choice(L.TYPES)
+        loop = ty.endswith("_loop") or rnd.random() < 0.18
+        if loop and ty in ("kick", "snare", "clap", "tom"):
+            ty = "drum_loop"
+        kind = "loop" if loop else "one_shot"
+        folder = rnd.choice(["drums", "synths/leads", "fx", "vox", "bass/subs"])
+        stem = f"{rnd.choice(NAMES)}_{rnd.choice(WORDS)}_{i:03d}"
+        rid = f"{pack}/{folder.replace('/', '/')}/{stem}"
+        has_key = rnd.random() < 0.55
+        root = rnd.choice(PCS) if has_key else None
+        mode = rnd.choice([None, None, "minor", "major"]) if has_key else None
+        key = None if root is None else root + ({"minor": "m", "major": ""}.get(mode, ""))
+        key_src = rnd.choice(["name", "folder", "measured:yin", "measured:chroma"]) if has_key else None
+        has_bpm = loop and rnd.random() < 0.9
+        bpm = rnd.choice([70.0, 75.0, 80.0, 87.5, 90.0, 100.0, 120.0, 128.0, 140.0, 150.0, 160.0, 174.0]) if has_bpm else None
+        if has_bpm and rnd.random() < 0.2:
+            bpm = round(bpm + rnd.random() * 6 - 3, 2)
+        length = round(rnd.choice([0.08, 0.15, 0.3, 0.6, 0.9, 1.5, 2.0, 2.5, 4.0, 8.0]) * (1 + rnd.random() * 0.3), 3)
+        centroid = round(rnd.uniform(300, 9000), 1)
+        tags = rnd.sample(WORDS, rnd.randint(1, 4)) + ([ty.split("_")[0]] if rnd.random() < 0.3 else [])
+        recs[rid] = {
+            "pack": pack, "name": stem.replace("_", " "), "id": rid, "kind": kind,
+            "kind_source": "name", "type": ty, "type_source": rnd.choice(["name", "name", "folder", "pack", "measured"]),
+            "bpm": bpm, "bpm_source": "name" if has_bpm else None, "bpm_conf": 1.0 if has_bpm else 0,
+            "bars": (2 if has_bpm else None), "key": key, "key_root": root, "key_mode": mode,
+            "key_source": key_src, "key_conf": 1.0 if has_key else 0.0,
+            "root_note": None, "root_midi": None, "root_source": None,
+            "length_s": length, "peak_db": -1.0, "loudness": -14.0, "rms_db": -18.0, "centroid_hz": centroid,
+            "tail_s": 0.1, "stereo": "stereo", "width": 0.2, "tags": tags,
+            "path": f"C:/invented/{pack}/{folder}/{stem}.wav", "ai_ok": ok, "redistribute": None, "licence": None,
+            "bright_pct": round(rnd.random(), 2),
+        }
+    for name, ty, use in [("organ", "keys", "organ (sfz)"), ("surge_kick", "kick", "drums (electronic kick)"),
+                          ("choir_pad", "pad", "pad, choir ooh"), ("drumkit", None, "drums (GM map)")]:
+        recs[f"instrument/{name}"] = {
+            "id": f"instrument/{name}", "name": name, "pack": "catalogue", "kind": "instrument", "type": ty,
+            "type_source": "catalogue", "engine": "sfizz", "pitched": True, "range": [36, 82], "use": use,
+            "tags": [w for w in use.replace("(", " ").replace(")", " ").replace(",", " ").split() if len(w) > 2],
+            "path": None, "bpm": None, "key": None, "length_s": None, "ai_ok": True}
+    return {"version": 1, "analysis_version": 2, "built": "2026-11-06 00:00:00", "libs": "invented",
+            "skipped_libs": {}, "demos_skipped": 0, "errors": {}, "files": {}, "samples": recs}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", choices=["fixture", "run", "small"])
+    ap.add_argument("--index")
+    ap.add_argument("--queries", default=str(TESTS / "queries.json"))
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    if a.what == "fixture":
+        TESTS.mkdir(parents=True, exist_ok=True)
+        (TESTS / "small_index.json").write_text(json.dumps(fixture_index(), separators=(",", ":")), encoding="utf-8")
+        print("wrote", TESTS / "small_index.json")
+        return
+    queries = json.loads(Path(a.queries).read_text(encoding="utf-8"))
+    if a.what == "small":
+        res = run(TESTS / "small_index.json", queries)
+        (TESTS / "small_expected.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+        print("wrote", TESTS / "small_expected.json", len(res["results"]), "queries")
+        return
+    res = run(a.index, queries)
+    Path(a.out).write_text(json.dumps(res), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
