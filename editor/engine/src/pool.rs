@@ -145,8 +145,9 @@ impl Drop for Pool {
     }
 }
 
+/// Run the calling thread at time-critical priority (Windows; elsewhere it does nothing).
 #[cfg(windows)]
-fn raise_priority() {
+pub fn raise_priority() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
     unsafe {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -154,7 +155,7 @@ fn raise_priority() {
 }
 
 #[cfg(not(windows))]
-fn raise_priority() {}
+pub fn raise_priority() {}
 
 #[cfg(test)]
 mod tests {

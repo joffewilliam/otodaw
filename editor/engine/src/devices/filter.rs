@@ -24,6 +24,7 @@ pub struct Filter {
     last: (f32, f32),
     g: f32,
     k: f32,
+    a: [f32; 3],
 }
 
 impl Filter {
@@ -37,6 +38,7 @@ impl Filter {
             last: (f32::NAN, f32::NAN),
             g: 0.0,
             k: 0.0,
+            a: [0.0; 3],
         }
     }
 
@@ -44,8 +46,10 @@ impl Filter {
     fn coefs(&mut self, fc: f32, r: f32) {
         if (fc, r) != self.last {
             let f = fc.min((self.sr * 0.49) as f32);
-            self.g = (std::f64::consts::PI * f as f64 / self.sr).tan() as f32;
+            self.g = (std::f32::consts::PI * f / self.sr as f32).tan();
             self.k = 2.0 - 1.98 * r; // damping: 2 (no resonance) .. 0.02
+            let a1 = 1.0 / (1.0 + self.g * (self.g + self.k));
+            self.a = [a1, self.g * a1, self.g * self.g * a1];
             self.last = (fc, r);
         }
     }
@@ -111,10 +115,8 @@ impl Device for Filter {
                 None => self.res.next(),
             };
             self.coefs(fc, r);
-            let (g, k) = (self.g, self.k);
-            let a1 = 1.0 / (1.0 + g * (g + k));
-            let a2 = g * a1;
-            let a3 = g * a2;
+            let k = self.k;
+            let [a1, a2, a3] = self.a;
             let x2 = [il[i], ir[i]];
             let mut y2 = [0f32; 2];
             for ch in 0..2 {

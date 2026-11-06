@@ -4,6 +4,8 @@ use crate::device::{load_params, save_params, Device, DeviceInfo, DeviceKind, Ev
 const DEPTH: u32 = 0;
 const ATTACK: u32 = 1;
 const RELEASE: u32 = 2;
+/// -6 dBFS: the key level for full depth.
+const FULL: f32 = 0.501_187_2;
 
 /// Sidechain ducking, as render.py's `_duck`: the key's peak level through an attack/release
 /// follower; full depth when the key is at -6 dBFS or above, none below -40 dBFS, linear in dB
@@ -71,9 +73,15 @@ impl Device for Ducker {
             if self.env < 1e-20 {
                 self.env = 0.0;
             }
-            let db = 20.0 * self.env.max(1e-12).log10();
-            let amt = ((db + 40.0) / 34.0).clamp(0.0, 1.0);
-            let g = db2a(-depth * amt);
+            // amount: 0 at -40 dB, 1 at -6 dB, linear in dB; the gain 10^(-depth*amt/20) is
+            // (100*env)^(-depth/34) between
+            let g = if self.env <= 0.01 {
+                1.0
+            } else if self.env >= FULL {
+                db2a(-depth)
+            } else {
+                (100.0 * self.env).powf(-depth / 34.0)
+            };
             ol[i] = il[i] * g;
             or[i] = ir[i] * g;
         }

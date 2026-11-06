@@ -9,11 +9,13 @@ const PAN: u32 = 1;
 pub struct Gain {
     gain_db: Smoothed,
     pan: Smoothed,
+    // the last dB value and its amplitude
+    last: (f32, f32),
 }
 
 impl Gain {
     pub fn new(gain_db: f32) -> Gain {
-        Gain { gain_db: Smoothed::new(gain_db.clamp(-90.0, 24.0)), pan: Smoothed::new(0.0) }
+        Gain { gain_db: Smoothed::new(gain_db.clamp(-90.0, 24.0)), pan: Smoothed::new(0.0), last: (f32::NAN, 0.0) }
     }
 }
 
@@ -59,7 +61,10 @@ impl Device for Gain {
                 }
                 None => self.pan.next(),
             };
-            let a = db2a(gd);
+            if gd != self.last.0 {
+                self.last = (gd, db2a(gd));
+            }
+            let a = self.last.1;
             ol[i] = il[i] * a * (1.0 - pn).min(1.0);
             or[i] = ir[i] * a * (1.0 + pn).min(1.0);
         }
