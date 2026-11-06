@@ -1,0 +1,390 @@
+//! The live master's true-peak limiter: 8x oversampled peak detection, a look-ahead gain that
+//! always reaches the needed reduction before the peak, and a release. Streaming, one stereo frame
+//! at a time, no allocation after `new`.
+//!
+//! The gain at frame m is the average, over a window around m, of the windowed minimum of the
+//! needed gain; m lies in every window, so the gain at m is never above what frame m needs. The
+//! limiter works 0.25 dB under the ceiling, as engine.py's master does, which covers the peaks
+//! between samples after the gain is applied.
+
+use std::collections::VecDeque;
+
+pub const TAPS: usize = 48; // taps of each interpolation phase: x[c-23] .. x[c+24]
+const OVERSAMPLE: usize = 8; // the detector looks at 8 points a sample: 4x can under-read by 0.7 dB
+const PHASES: usize = OVERSAMPLE - 1; // points at c + 1/8 .. 7/8
+const BACK: usize = 23;
+
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    while term > 1e-12 * sum {
+        term *= (x / (2.0 * k)) * (x / (2.0 * k));
+        sum += term;
+        k += 1.0;
+    }
+    sum
+}
+
+/// Kaiser-windowed sinc interpolator taps (points between samples at k/oversample), each phase
+/// normalised to unity gain at DC.
+pub fn interp_taps(oversample: usize, taps: usize) -> Vec<Vec<f64>> {
+    let back = taps / 2 - 1;
+    let r = (taps / 2) as f64;
+    let beta = 6.0;
+    (1..oversample)
+        .map(|k| {
+            let f = k as f64 / oversample as f64;
+            let mut h: Vec<f64> = (0..taps)
+                .map(|j| {
+                    let d = j as f64 - back as f64 - f;
+                    let sinc = if d.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * d).sin() / (std::f64::consts::PI * d) };
+                    let u = (d / r).clamp(-1.0, 1.0); // -1..1 across the window
+                    let w = bessel_i0(beta * (1.0 - u * u).sqrt()) / bessel_i0(beta);
+                    sinc * w
+                })
+                .collect();
+            let s: f64 = h.iter().sum();
+            h.iter_mut().for_each(|v| *v /= s);
+            h
+        })
+        .collect()
+}
+
+pub fn db2a(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+pub fn a2db(a: f32) -> f32 {
+    20.0 * a.max(1e-12).log10()
+}
+
+pub struct Limiter {
+    thr: f32,
+    rel: f32,
+    l: usize,
+    h: [[f32; TAPS]; PHASES],
+    hist: [[f32; TAPS]; 2], // last TAPS input samples per channel, ring
+    hi: usize,
+    prev_between: f32,
+    v: f32,
+    n: u64,
+    mins: VecDeque<(u64, f32)>,
+    avg: VecDeque<f32>,
+    sum: f64,
+    since_resum: u32,
+    delay: VecDeque<(f32, f32)>,
+    /// Lowest gain since the last `take_min_gain` (for a meter).
+    min_gain: f32,
+}
+
+impl Limiter {
+    /// ceiling_dbtp: the true peak never to pass. The limiter aims 0.25 dB under it.
+    pub fn new(sr: u32, ceiling_dbtp: f32) -> Limiter {
+        let l = (sr as f64 * 0.0015).round().max(TAPS as f64) as usize; // 1.5 ms look-ahead
+        let taps = interp_taps(OVERSAMPLE, TAPS);
+        let mut h = [[0f32; TAPS]; PHASES];
+        for (k, ph) in taps.iter().enumerate() {
+            for (j, v) in ph.iter().enumerate() {
+                h[k][j] = *v as f32;
+            }
+        }
+        let w = 2 * l + 1;
+        let mut lim = Limiter {
+            thr: db2a(ceiling_dbtp - 0.25),
+            rel: (1.0 - (-1.0 / (sr as f64 * 0.060)).exp()) as f32,
+            l,
+            h,
+            hist: [[0.0; TAPS]; 2],
+            hi: 0,
+            prev_between: 0.0,
+            v: 1.0,
+            n: 0,
+            mins: VecDeque::with_capacity(w + 2),
+            avg: VecDeque::with_capacity(w + 2),
+            sum: 0.0,
+            since_resum: 0,
+            delay: VecDeque::with_capacity(Self::latency_of(l) + 2),
+            min_gain: 1.0,
+        };
+        for _ in 0..w {
+            lim.avg.push_back(1.0);
+        }
+        lim.sum = w as f64;
+        for _ in 0..Self::latency_of(l) {
+            lim.delay.push_back((0.0, 0.0));
+        }
+        lim
+    }
+
+    fn latency_of(l: usize) -> usize {
+        (TAPS - 1 - BACK) + 2 * l
+    }
+
+    /// Frames from input to output.
+    pub fn latency(&self) -> usize {
+        Self::latency_of(self.l)
+    }
+
+    pub fn take_min_gain(&mut self) -> f32 {
+        std::mem::replace(&mut self.min_gain, 1.0)
+    }
+
+    /// Push one frame; returns the limited frame `latency()` frames back.
+    #[inline]
+    pub fn process(&mut self, l_in: f32, r_in: f32) -> (f32, f32) {
+        // input history
+        self.hist[0][self.hi] = l_in;
+        self.hist[1][self.hi] = r_in;
+        self.hi = (self.hi + 1) % TAPS;
+        // the frame c = newest - 6 is the centre: taps x[c-5..c+6] are the whole history, oldest first
+        let mut between = 0f32;
+        for ch in 0..2 {
+            let hs = &self.hist[ch];
+            for ph in &self.h {
+                let mut acc = 0f32;
+                for j in 0..TAPS {
+                    acc += ph[j] * hs[(self.hi + j) % TAPS];
+                }
+                between = between.max(acc.abs());
+            }
+        }
+        let c_idx = (self.hi + BACK) % TAPS;
+        let xc = self.hist[0][c_idx].abs().max(self.hist[1][c_idx].abs());
+        let peak = xc.max(between).max(self.prev_between);
+        self.prev_between = between;
+        let req = if peak > self.thr { self.thr / peak } else { 1.0 };
+        let env = req.min(self.v + (1.0 - self.v) * self.rel);
+        self.v = env;
+        // sliding minimum over 2l+1 frames
+        let w = (2 * self.l + 1) as u64;
+        let i = self.n;
+        self.n += 1;
+        while let Some(&(_, b)) = self.mins.back() {
+            if b >= env {
+                self.mins.pop_back();
+            } else {
+                break;
+            }
+        }
+        self.mins.push_back((i, env));
+        while let Some(&(j, _)) = self.mins.front() {
+            if j + w <= i {
+                self.mins.pop_front();
+            } else {
+                break;
+            }
+        }
+        let m = self.mins.front().map(|x| x.1).unwrap_or(1.0);
+        // moving average of the minimum over 2l+1 frames
+        let old = self.avg.pop_front().unwrap_or(1.0);
+        self.avg.push_back(m);
+        self.sum += m as f64 - old as f64;
+        self.since_resum += 1;
+        if self.since_resum >= 8192 {
+            self.sum = self.avg.iter().map(|&v| v as f64).sum();
+            self.since_resum = 0;
+        }
+        let g = ((self.sum / w as f64) as f32).min(1.0);
+        self.min_gain = self.min_gain.min(g);
+        // the delayed audio frame that gain belongs to
+        self.delay.push_back((l_in, r_in));
+        let (a, b) = self.delay.pop_front().unwrap_or((0.0, 0.0));
+        (a * g, b * g)
+    }
+
+    /// Limit a whole interleaved stereo buffer, output aligned with the input (offline use).
+    pub fn run_offline(sr: u32, ceiling_dbtp: f32, lr: &[f32], gain: f32) -> Vec<f32> {
+        let mut lim = Limiter::new(sr, ceiling_dbtp);
+        let lat = lim.latency();
+        let n = lr.len() / 2;
+        let mut out = Vec::with_capacity(lr.len());
+        for i in 0..n + lat {
+            let (a, b) = if i < n { (lr[2 * i] * gain, lr[2 * i + 1] * gain) } else { (0.0, 0.0) };
+            let (x, y) = lim.process(a, b);
+            if i >= lat {
+                out.push(x);
+                out.push(y);
+            }
+        }
+        out
+    }
+}
+
+/// True peak (linear) of an interleaved stereo buffer: the largest of |x| and the points
+/// between samples from a windowed-sinc interpolator with `taps` taps per phase.
+pub fn true_peak(lr: &[f32], oversample: usize, taps: usize) -> f32 {
+    let h = interp_taps(oversample, taps);
+    let back = taps / 2 - 1;
+    let n = lr.len() / 2;
+    let mut p = 0f64;
+    for ch in 0..2 {
+        let x = |i: isize| -> f64 {
+            if i < 0 || i as usize >= n {
+                0.0
+            } else {
+                lr[2 * i as usize + ch] as f64
+            }
+        };
+        for c in 0..n as isize {
+            p = p.max(x(c).abs());
+            for ph in &h {
+                let mut acc = 0.0;
+                for (j, v) in ph.iter().enumerate() {
+                    acc += v * x(c - back as isize + j as isize);
+                }
+                p = p.max(acc.abs());
+            }
+        }
+    }
+    p as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lcg(seed: &mut u64) -> f32 {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((*seed >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+    }
+
+    /// Hard test signals: loud noise, full-scale square waves, a sine just under Nyquist, lone
+    /// spikes, bursts after silence, and a level that steps up suddenly.
+    fn signals() -> Vec<(&'static str, Vec<f32>)> {
+        let sr = 48000.0f32;
+        let n = 48000;
+        let mut seed = 7u64;
+        let mut out = vec![];
+        let mut v = vec![];
+        for _ in 0..n {
+            let a = lcg(&mut seed) * 4.0;
+            v.push(a);
+            v.push(lcg(&mut seed) * 4.0);
+        }
+        out.push(("noise +12 dB", v));
+        let mut v = vec![];
+        for i in 0..n {
+            let s = if (i / 37) % 2 == 0 { 2.0 } else { -2.0 };
+            v.push(s);
+            v.push(-s);
+        }
+        out.push(("square +6 dB", v));
+        let mut v = vec![];
+        for i in 0..n {
+            let s = (2.0 * std::f32::consts::PI * 11_990.0 * i as f32 / sr + 0.785).sin() * 3.0;
+            v.push(s);
+            v.push(s);
+        }
+        out.push(("sine 11.99 kHz +9.5 dB, peaks between samples", v));
+        let mut v = vec![0f32; 2 * n];
+        for k in (100..n).step_by(997) {
+            v[2 * k] = 8.0;
+            v[2 * k + 3] = -8.0;
+        }
+        out.push(("spikes +18 dB", v));
+        let mut v = vec![];
+        for i in 0..n {
+            let on = (i / 2400) % 2 == 1;
+            let s = if on { (i as f32 * 0.9).sin() * 6.0 + lcg(&mut seed) } else { 0.0 };
+            v.push(s);
+            v.push(s * 0.7);
+        }
+        out.push(("bursts after silence", v));
+        let mut v = vec![];
+        for i in 0..n {
+            let a = if i < n / 2 { 0.1 } else { 10.0 };
+            let s = (2.0 * std::f32::consts::PI * 3000.0 * i as f32 / sr).sin() * a;
+            v.push(s);
+            v.push(s);
+        }
+        out.push(("step up 40 dB", v));
+        out
+    }
+
+    /// Low-pass at 20 kHz (255-tap Kaiser-windowed sinc), so a test signal is audio-band like a
+    /// render, not full-band up to Nyquist.
+    fn audio_band(x: &[f32]) -> Vec<f32> {
+        let (taps, mid, fc) = (255usize, 127isize, 20_000.0 / 48_000.0);
+        let h: Vec<f64> = (0..taps)
+            .map(|j| {
+                let d = (j as isize - mid) as f64;
+                let s = if d == 0.0 { 2.0 * fc } else { (2.0 * std::f64::consts::PI * fc * d).sin() / (std::f64::consts::PI * d) };
+                let u = d / mid as f64;
+                s * bessel_i0(8.0 * (1.0 - u * u).max(0.0).sqrt()) / bessel_i0(8.0)
+            })
+            .collect();
+        let n = x.len() / 2;
+        let mut y = vec![0f32; x.len()];
+        for ch in 0..2 {
+            for i in 0..n {
+                let mut acc = 0.0;
+                for (j, v) in h.iter().enumerate() {
+                    let k = i as isize + j as isize - mid;
+                    if k >= 0 && (k as usize) < n {
+                        acc += v * x[2 * k as usize + ch] as f64;
+                    }
+                }
+                y[2 * i + ch] = acc as f32;
+            }
+        }
+        y
+    }
+
+    fn sample_peak(y: &[f32]) -> f32 {
+        y.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn never_over_the_ceiling() {
+        for ceiling in [-1.0f32, -0.3, -6.0] {
+            let c = db2a(ceiling);
+            for (name, raw) in signals() {
+                let x = audio_band(&raw);
+                assert!(true_peak(&x, 4, TAPS) > 1.2 * c, "{name}: the test signal must go over the ceiling");
+                let y = Limiter::run_offline(48000, ceiling, &x, 1.0);
+                assert_eq!(y.len(), x.len());
+                let sp = sample_peak(&y);
+                assert!(sp <= db2a(ceiling - 0.25) * 1.000001, "{name}: sample peak {} dB", a2db(sp));
+                // a much finer meter than the limiter's own detector (8x, 48 taps a phase)
+                let tp = true_peak(&y, 32, 128);
+                assert!(tp <= c, "{name} at {ceiling} dBTP: true peak {:.3} dBTP (32x meter)", a2db(tp));
+                let tp4 = true_peak(&y, 4, 12);
+                assert!(tp4 <= c, "{name} at {ceiling} dBTP: true peak {:.3} dBTP (BS.1770-style 4x meter)", a2db(tp4));
+            }
+        }
+    }
+
+    #[test]
+    fn full_band_signals_stay_under_the_ceiling_on_a_4x_meter() {
+        // Content right up to Nyquist (white noise, raw squares and spikes) has peaks between samples
+        // that only an endless interpolator finds exactly; the BS.1770-style 4x meter (12 taps a
+        // phase) and the limiter's own 8x detector both read it under the ceiling.
+        for (name, x) in signals() {
+            let y = Limiter::run_offline(48000, -1.0, &x, 1.0);
+            assert!(sample_peak(&y) <= db2a(-1.25) * 1.000001, "{name}");
+            let tp4 = true_peak(&y, 4, 12);
+            assert!(tp4 <= db2a(-1.0), "{name}: {:.3} dBTP", a2db(tp4));
+            let tp8 = true_peak(&y, 8, TAPS);
+            assert!(tp8 <= db2a(-1.0), "{name}: {:.3} dBTP on the 8x detector", a2db(tp8));
+        }
+    }
+
+    #[test]
+    fn quiet_audio_passes_unchanged_after_the_latency() {
+        let mut seed = 3u64;
+        let x: Vec<f32> = (0..20000).map(|_| lcg(&mut seed) * 0.2).collect();
+        let y = Limiter::run_offline(48000, -1.0, &x, 1.0);
+        assert_eq!(x, y);
+    }
+
+    #[test]
+    fn gain_comes_back_after_a_peak() {
+        let mut x = vec![0.1f32; 2 * 48000];
+        x[2 * 1000] = 4.0;
+        x[2 * 1000 + 1] = 4.0;
+        let y = Limiter::run_offline(48000, -1.0, &x, 1.0);
+        let late = y[2 * 40000] / x[2 * 40000];
+        assert!(late > 0.999, "gain after 0.8 s is {late}");
+        let near = y[2 * 1100] / x[2 * 1100];
+        assert!(near < 0.9, "gain just after the peak is {near}");
+    }
+}

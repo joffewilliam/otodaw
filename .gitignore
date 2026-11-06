@@ -43,3 +43,9 @@ tools/music/songs/*.tmp
 
 # Pick page results (pickserve writes them beside each page)
 docs/pages/**/*.picks.json
+
+# Editor app (Rust, Node, Tauri): build output and installed packages
+editor/target/
+editor/node_modules/
+editor/dist/
+editor/src-tauri/gen/
