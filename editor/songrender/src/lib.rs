@@ -7,10 +7,12 @@
 //! - `samples`: built samples as the mapping reads them.
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
+//! - `measure`: the `measure` report and the genre check (ports of measure.py and genre_check.py).
 
 pub mod compare;
 pub mod duck;
 pub mod mapping;
+pub mod measure;
 pub mod master;
 pub mod notes;
 pub mod render;
