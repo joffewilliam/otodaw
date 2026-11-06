@@ -1,6 +1,7 @@
 // The editor window: top bar and the timeline (view only, docs/editor.md step 3). The player
 // runs in Rust; this file draws the song file and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
+import { initBrowser } from "./browser";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
@@ -743,3 +744,4 @@ async function tick() {
 // the timeline fits the whole song to its width: wait for the saved layout first
 layoutReady.then(() => requestAnimationFrame(tick));
 initWaveforms().catch((err) => console.error(err));
+layoutReady.then(initBrowser);
