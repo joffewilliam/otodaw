@@ -103,9 +103,21 @@ pub struct Automation {
     pub points: Vec<[f64; 2]>,
 }
 
+/// A song sample: where it comes from (a library id, a file, or `resample`) and its edits. The
+/// browser's drops use the names to reuse a sample already in the song.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SampleDef {
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub edits: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub song: Info,
+    #[serde(default)]
+    pub samples: std::collections::BTreeMap<String, SampleDef>,
     #[serde(default)]
     pub tracks: Vec<Track>,
     #[serde(default)]

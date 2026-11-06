@@ -36,3 +36,4 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
 .bw-ghost.ok { background: #3d6fd8; }
 body.bw-dragging, body.bw-dragging * { cursor: grabbing !important; }
+.bw-mark { position: fixed; z-index: 65; display: none; width: 2px; background: #3d6fd8; pointer-events: none; }

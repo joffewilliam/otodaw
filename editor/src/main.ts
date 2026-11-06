@@ -2,6 +2,8 @@
 // runs in Rust; this file draws the song file and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
 import { initBrowser } from "./browser";
+import type { TimelineHooks } from "./browser/drops";
+import { dropSpot } from "./browser/drops_model";
 import { chatSong } from "./chat";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
@@ -632,6 +634,15 @@ window.addEventListener("mouseup", (e) => {
   }
   drag = null;
 });
+
+// For the browser panel's drops (browser/drops.ts): the track, bar and beat a dropped sample lands on.
+(window as unknown as TimelineHooks).timelineSpotAt = (clientX, clientY) => {
+  if (!song) return null;
+  const r = cv.getBoundingClientRect();
+  const spot = dropSpot({ head: HEAD, top: TOP, row: ROW, x0, ppb, yScroll, bars: song.song.bars, rows }, clientX - r.left, clientY - r.top);
+  if (!spot) return null;
+  return { ...spot, x: r.left + xOf(spot.bar + (spot.beat - 1) / 4), y: r.top + TOP + spot.row * ROW - yScroll, h: ROW };
+};
 
 cv.addEventListener("wheel", (e) => {
   e.preventDefault();

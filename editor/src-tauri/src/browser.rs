@@ -90,6 +90,12 @@ pub async fn browser_search(b: State<'_, Browser>, text: String, scope: Option<S
     serde_json::to_value(r).map_err(|e| e.to_string())
 }
 
+/// The preview level in dB: PREVIEW_GAIN_DB, or MUSIC_EDITOR_PREVIEW_DB when it is set (testing
+/// the window on another monitor with the sound low).
+fn gain_db() -> f32 {
+    std::env::var("MUSIC_EDITOR_PREVIEW_DB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(PREVIEW_GAIN_DB)
+}
+
 /// Play a sample. With `follow`, loops go to the song's tempo and keys to the song's key. Returns
 /// at once; `browser-preview` events say when the sound starts or why it can't.
 #[tauri::command]
@@ -99,7 +105,7 @@ pub async fn browser_preview(b: State<'_, Browser>, id: String, bpm: f64, key: S
     let path = rec.path.clone().ok_or("This one has no sound file.")?;
     let fit = if follow { preview::fit(rec, &SongRef { bpm, key }) } else { Fit::none() };
     let text = fit.text.clone();
-    b.preview.play(Request { id, path: PathBuf::from(path), fit, looping: rec.kind == "loop", gain_db: PREVIEW_GAIN_DB });
+    b.preview.play(Request { id, path: PathBuf::from(path), fit, looping: rec.kind == "loop", gain_db: gain_db() });
     Ok(json!({ "fit": text }))
 }
 
