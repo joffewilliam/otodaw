@@ -14,8 +14,8 @@ editor now reads and writes the TOML song file through the command layer.
 
 Layout: C, picked 2026-11-05. The timeline runs the full width, with sections and notes shown as
 bars above the tracks. The bottom row holds the piano roll and the change log. The new notes
-section and the sound options panel sit together, notes on top. Where that pair goes is a pick on
-the mockup page (the last part of this file).
+section and the sound options panel sit together, notes on top, in a full-height column on the
+right (layout B on the mockup page, picked 2026-11-05).
 
 ## Decisions
 
@@ -25,6 +25,7 @@ the mockup page (the last part of this file).
 | When does a changed track start playing while the song loops? | At the next bar (part 3). |
 | How does the agent show sound choices? | In the sound options panel: it offers 2 to 6 versions, you play each in place and pick one (part 6). |
 | How do you talk to the agent? | Notes, in a section above the options panel. A note fades away after the agent reads it. A history tab keeps old notes (part 5). |
+| Where do the notes and options go? | A full-height column on the right, notes on top (layout B on the mockup page). |
 | Version history | Git commits of the song file, pushed to GitHub. The editor's undo works on top of that (part 7). |
 | Effects | Pedalboard for now. It gets replaced before the product makes money (part 10). |
 | Scope | General from the start. Buyers bring their own sounds and plugins (part 12). |
@@ -421,7 +422,7 @@ engine, which the editor doesn't need: the Python worker renders.
 To serve the mockup page and save picks, run:
 
 ```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/editor" 8837
+python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/editor" 8838
 ```
 
-Then open `http://127.0.0.1:8837/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.
+Then open `http://127.0.0.1:8838/index.html`. Picks save to `docs/pages/editor/editor.picks.json`.
