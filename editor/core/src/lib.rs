@@ -21,4 +21,5 @@ pub mod worker;
 // The limiter, the loudness meter and the resampler live in `editor/engine` (the lowest crate
 // that needs them); they are re-exported here so `editor_core::limiter` and the others keep
 // working.
-pub use audio_engine::{limiter, loudness, resample};
+// `::engine` is the engine crate (this crate has its own `engine` module)
+pub use ::engine::{limiter, loudness, resample};

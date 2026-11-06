@@ -12,9 +12,6 @@ name = "editor_core"
 memmap2 = "0.9"
 # the song model and commands (editor/model), run in this process (src/session.rs)
 music-model = { path = "../model" }
-# the limiter, loudness meter and resampler (editor/engine); re-exported from lib.rs. Renamed
-# because this crate has its own `engine` module.
-audio-engine = { package = "music-engine", path = "../engine" }
 indexmap = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -35,6 +32,8 @@ git2 = { version = "0.20", default-features = false }
 # the browser (src/browser): the query syntax, WAV preview files, stretch and tune of a preview
 regex = "1"
 hound = "3.5"
+# the browser preview (stretch and tune) and the limiter, loudness meter and resampler, re-exported
+# from lib.rs
 music-engine = { path = "../engine" }
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aiff", "pcm", "flac", "ogg", "vorbis"] }
 
