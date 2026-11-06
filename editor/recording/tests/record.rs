@@ -150,6 +150,33 @@ fn loop_recording_makes_one_take_per_pass() {
 }
 
 #[test]
+fn a_loop_that_wraps_inside_an_engine_block_still_makes_one_take_per_pass() {
+    // 60077 frames is not a multiple of the engine's 256-frame block, so the loop wraps in the
+    // middle of a block; the 480-frame output callbacks leave part of that block undelivered
+    // when the tick runs.
+    let mut r = rig(cfg(480, 333, 600, 50, false));
+    r.measure().unwrap();
+    let (a, len) = (100000i64, 60077u64);
+    let plan = RecordPlan::from_frames(&r.tempo, a, None, Some((a, a + len as i64)), 0, r.dir.path(), "odd");
+    r.rec.start(&mut r.eng, plan, None);
+    r.run(2 * len + 30000);
+    r.rec.stop(&mut r.eng);
+    r.run(4096);
+    r.wait_takes(3, 40000);
+    let takes = r.rec.takes().to_vec();
+    assert_eq!(takes.len(), 3, "{takes:?}");
+    for (k, t) in takes.iter().enumerate() {
+        assert_eq!(t.pass, k as u32);
+        assert_eq!(t.timeline_start, a, "pass {k}");
+        let want = if k < 2 { len } else { 30000 };
+        assert!((t.frames as i64 - want as i64).abs() <= 400, "pass {k}: {} frames, expected about {want}", t.frames);
+        // the callbacks are not in step, so the pairing is exact to a fraction of a buffer
+        let shift = best_shift(t, &r.music, 200);
+        assert!(shift.abs() <= 30, "pass {k}: the take is {shift} frames off the music");
+    }
+}
+
+#[test]
 fn stopping_the_transport_ends_the_take_where_it_stopped() {
     let mut r = rig(cfg(512, 512, 512, 0, false));
     r.measure().unwrap();

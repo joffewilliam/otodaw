@@ -16,8 +16,8 @@
 //!
 //! **Pairing.** Each tick pairs the audible position with the input count. Their difference
 //! moves by up to one input buffer from tick to tick (the two callbacks aren't in step), so the
-//! recorder uses the median of the last 128 ticks. A take starts once 8 ticks are in, and the
-//! writer's history reaches back for the frames before that.
+//! recorder uses the median over the last 2 seconds of ticks. A take starts once 1 second of
+//! ticks is in, and the writer's history (3 seconds) reaches back for the frames before that.
 //!
 //! **Punch.** With `punch = Some((in, out))` a take covers only that range. Without a punch the
 //! take runs from `play_from` until `stop`.
@@ -197,6 +197,7 @@ impl Recorder {
     /// `start` to also play.
     pub fn arm(&mut self, plan: RecordPlan) {
         self.sync.clear();
+        self.sync.set_loop(plan.loop_range);
         self.state = Some(State { plan, prev_end: None, pass: 0, pass_done: false, active: None, over: false, woff: 0, window: VecDeque::new(), window_frames: 0 });
     }
 

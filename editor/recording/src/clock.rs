@@ -22,7 +22,7 @@
 //! The tick pushes 40 bytes into a lock-free queue and does nothing else.
 
 use engine::Shared;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -55,32 +55,117 @@ pub fn now_ns() -> u64 {
 pub fn sync_channel(received: Arc<AtomicU64>, capacity: usize, engine_block: usize) -> (OutputSync, SyncReader) {
     let (tx, rx) = rtrb::RingBuffer::new(capacity);
     now_ns();
-    (OutputSync { tx, received, lost: Arc::new(AtomicU64::new(0)), block: engine_block.max(1) as u64, delivered: 0 }, SyncReader { rx })
+    let looping = Arc::new(LoopCell::default());
+    (
+        OutputSync { tx, taps: Vec::new(), received, lost: Arc::new(AtomicU64::new(0)), block: engine_block.max(1) as u64, delivered: 0, virtual_clock: None, looping: looping.clone(), last_end: None },
+        SyncReader { rx, looping },
+    )
+}
+
+/// The loop range the engine plays, shared between the control thread (which sets it) and the
+/// tick (which needs it to place the end of a callback when the loop wraps inside an engine
+/// block).
+#[derive(Default)]
+struct LoopCell {
+    /// Odd while a write is in progress.
+    seq: AtomicU64,
+    on: AtomicBool,
+    a: AtomicI64,
+    b: AtomicI64,
+}
+
+impl LoopCell {
+    fn set(&self, r: Option<(i64, i64)>) {
+        self.seq.fetch_add(1, Ordering::AcqRel);
+        match r {
+            Some((a, b)) => {
+                self.a.store(a, Ordering::Relaxed);
+                self.b.store(b, Ordering::Relaxed);
+                self.on.store(true, Ordering::Relaxed);
+            }
+            None => self.on.store(false, Ordering::Relaxed),
+        }
+        self.seq.fetch_add(1, Ordering::Release);
+    }
+
+    /// The range, or `None` when there is none or it is being written.
+    fn get(&self) -> Option<(i64, i64)> {
+        let s1 = self.seq.load(Ordering::Acquire);
+        if s1 & 1 == 1 {
+            return None;
+        }
+        let (on, a, b) = (self.on.load(Ordering::Relaxed), self.a.load(Ordering::Relaxed), self.b.load(Ordering::Relaxed));
+        fence(Ordering::Acquire);
+        if self.seq.load(Ordering::Relaxed) != s1 {
+            return None;
+        }
+        on.then_some((a, b))
+    }
 }
 
 pub struct OutputSync {
     tx: rtrb::Producer<SyncEntry>,
+    /// More readers of the same ticks (the MIDI clock).
+    taps: Vec<rtrb::Producer<SyncEntry>>,
     received: Arc<AtomicU64>,
     lost: Arc<AtomicU64>,
     block: u64,
     /// Frames delivered by all the callbacks so far.
     delivered: u64,
+    /// A clock a simulated device sets, instead of `now_ns`.
+    virtual_clock: Option<Arc<AtomicU64>>,
+    looping: Arc<LoopCell>,
+    /// `pos_end` of the last tick while the transport played.
+    last_end: Option<i64>,
 }
 
 impl OutputSync {
+    fn time(&self) -> u64 {
+        match &self.virtual_clock {
+            Some(c) => c.load(Ordering::Acquire),
+            None => now_ns(),
+        }
+    }
+
+    /// Stamp the ticks with this clock instead of the real one: for a simulated device that
+    /// runs faster than real time (`sim::SimDevice`).
+    pub fn use_clock(&mut self, clock: Arc<AtomicU64>) {
+        self.virtual_clock = Some(clock);
+    }
+
     /// Call it from the output callback right after `AudioSide::process*` filled `frames`
     /// frames. Audio thread safe.
     pub fn tick(&mut self, shared: &Shared, frames: usize) {
         self.delivered += frames as u64;
         // frames of the last rendered block that the callbacks have not delivered yet
-        let held = (self.block - self.delivered % self.block) % self.block;
+        let held = ((self.block - self.delivered % self.block) % self.block) as i64;
+        let position = shared.position.load(Ordering::Relaxed);
+        let playing = shared.playing.load(Ordering::Relaxed);
+        let graph_latency = shared.live_latency.load(Ordering::Relaxed) as u32;
+        let mut pos_end = position - held;
+        if playing {
+            // A block that wraps the loop inside puts the end of the block after the loop start,
+            // while the frames the callback delivered can still be before the loop end.
+            if let Some((a, b)) = self.looping.get() {
+                let (la, lb) = (a - graph_latency as i64, b - graph_latency as i64);
+                if held > 0 && lb > la && pos_end < la && position >= la {
+                    let wrapped = pos_end + (lb - la);
+                    if self.last_end.map(|e| e + frames as i64 == wrapped).unwrap_or(false) {
+                        pos_end = wrapped;
+                    }
+                }
+            }
+            self.last_end = Some(pos_end);
+        } else {
+            self.last_end = None;
+        }
         let e = SyncEntry {
-            pos_end: shared.position.load(Ordering::Relaxed) - held as i64,
+            pos_end,
             frames: frames as u32,
             received: self.received.load(Ordering::Acquire),
-            playing: shared.playing.load(Ordering::Relaxed),
-            graph_latency: shared.live_latency.load(Ordering::Relaxed) as u32,
-            ns: now_ns(),
+            playing,
+            graph_latency,
+            ns: self.time(),
         };
         self.tick_entry(e);
     }
@@ -94,15 +179,28 @@ impl OutputSync {
             received: self.received.load(Ordering::Acquire),
             playing,
             graph_latency,
-            ns: now_ns(),
+            ns: self.time(),
         };
         self.tick_entry(e);
     }
 
     fn tick_entry(&mut self, e: SyncEntry) {
+        engine::rt::enter();
         if self.tx.push(e).is_err() {
             self.lost.fetch_add(1, Ordering::Relaxed);
         }
+        for t in self.taps.iter_mut() {
+            let _ = t.push(e);
+        }
+        engine::rt::leave();
+    }
+
+    /// Another reader of the same ticks, for `MidiClock`. Call it before the `OutputSync` goes
+    /// to the audio thread.
+    pub fn tap(&mut self, capacity: usize) -> SyncReader {
+        let (tx, rx) = rtrb::RingBuffer::new(capacity);
+        self.taps.push(tx);
+        SyncReader { rx, looping: self.looping.clone() }
     }
 
     /// Entries lost because the control thread didn't read them.
@@ -113,9 +211,17 @@ impl OutputSync {
 
 pub struct SyncReader {
     rx: rtrb::Consumer<SyncEntry>,
+    looping: Arc<LoopCell>,
 }
 
 impl SyncReader {
+    /// Tell the tick the loop range the engine plays (`Engine::set_loop`), so it can place the
+    /// end of a callback when the loop wraps inside an engine block. `Recorder` and
+    /// `MidiRecorder` set it when they arm.
+    pub fn set_loop(&self, range: Option<(i64, i64)>) {
+        self.looping.set(range);
+    }
+
     pub fn pop(&mut self) -> Option<SyncEntry> {
         self.rx.pop().ok()
     }
