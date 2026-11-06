@@ -4,6 +4,7 @@
 //!   song.py writes).
 //! - `commands`: the command language (`daw.py` syntax, output and errors), undo and redo,
 //!   offers and picks, the song lock and commands.log.
+//! - `roll`: note clips as notes, for the piano roll and the `roll` command.
 //! - `seams`: the traits the audio engine and the sample library implement.
 //!
 //! See docs/model.md.
@@ -19,6 +20,7 @@ pub mod lock;
 pub mod paths;
 pub mod pybridge;
 pub mod py;
+pub mod roll;
 pub mod seams;
 pub mod settings;
 pub mod sidefiles;

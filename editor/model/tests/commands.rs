@@ -1194,3 +1194,94 @@ fn round_trip_stable() {
     let diff: Vec<&str> = new.lines().filter(|l| !old.contains(l)).collect();
     assert_eq!(diff, ["volume_db = -3.0"], "one change gave a diff of {diff:?}");
 }
+
+// ---------------------------------------------------------------- roll: a note clip's notes
+#[test]
+fn roll_lists_and_edits_notes() {
+    let mut e = T::new("roll").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . . - | 3 . 5, .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    let out = e.run("roll pad 1");
+    assert_eq!(out[0], "clip [0] on pad: 3 notes, 2 bars of note text repeated over 8 beats, key C minor, octave 1");
+    assert_eq!(out[1].split_whitespace().collect::<Vec<_>>(), ["1", "1:1", "3", "beats", "1", "C1"]);
+    assert_eq!(out[3].split_whitespace().collect::<Vec<_>>(), ["3", "2:3", "2", "beats", "5,", "G0"]);
+    // add a note in the rest: D#1 is the 3rd of C minor
+    let out = e.run("roll pad 1 add 1:4 D#1 len=1");
+    assert_eq!(out, ["clip [0] on pad: added D#1 at 1:4 (1 beat); 4 notes"]);
+    assert_eq!(notes(&e), "1 . . 3 | 3 5,");
+    e.run("roll pad 1 set 2 vel=90");
+    assert_eq!(notes(&e), "1 . . 3v90 | 3 5,");
+    // C#1 is not in the key: written b2
+    e.run("roll pad 1 move 1 pitch=1");
+    assert_eq!(notes(&e), "b2 . . 3v90 | 3 5,");
+    e.run("roll pad 1 set 4 mute slide");
+    assert_eq!(notes(&e), "b2 . . 3v90 | 3 ~5,m");
+    e.run("roll pad 1 set 1,2 vel=100,80");
+    assert_eq!(notes(&e), "b2v100 . . 3v80 | 3 ~5,m");
+    e.run("roll pad 1 set 4 unmute noslide");
+    e.run("roll pad 1 remove 3-4");
+    assert_eq!(notes(&e), "b2v100 . . 3v80 | -");
+    // a chord takes voices
+    e.run("roll pad 1 add 2:1 C1,D#1,G1 len=2");
+    let r = music_model::roll::parse(&notes(&e)).unwrap();
+    assert_eq!(r.notes.len(), 5);
+    assert_eq!(notes(&e).matches(';').count(), 2, "{}", notes(&e));
+    // slice, quantize, copy
+    e.run("roll pad 1 slice 1 1:2");
+    assert!(notes(&e).starts_with("b2v100 b2v100 . 3v80 |"), "{}", notes(&e));
+    e.run("roll pad 1 remove all");
+    e.run("roll pad 1 add 1:1.25 C1 len=2");
+    e.run("roll pad 1 quantize all grid=1/4");
+    assert_eq!(notes(&e), "1 - | -");
+    e.run("roll pad 1 copy 1 by=4 pitch=12");
+    assert_eq!(notes(&e), "1 - | 1' -");
+    // undo takes one roll edit back
+    e.run("undo");
+    assert_eq!(notes(&e), "1 - | -");
+    // errors leave the song as it was
+    e.fails("roll pad 1 add 3:1 C1", "would end after the clip");
+    e.fails("roll pad 1 add 1:1.1 C1", "1/48-beat grid");
+    e.fails("roll pad 1 add 1:1 H1", "note 'H1'");
+    e.fails("roll pad 1 set 9 vel=90", "no note 9");
+    e.fails("roll pad 1 set 1 vel=0", "velocity runs 1 to 127");
+    e.fails("roll pad 1 move 1 by=-1", "before the clip");
+    e.fails("roll pad 1 dance", "unknown roll action");
+    e.fails("roll pad 1 add 1:1 C1 by=2", "add takes no by=");
+    e.run("pattern kick 1 hit \"x - - -\"");
+    e.fails("roll kick 1", "audio clip");
+    e.fails("roll pad 5", "no pad clip starts at bar 5");
+}
+
+#[test]
+fn roll_grows_the_note_text_and_splits() {
+    let mut e = T::new("roll_grow").basic(8);
+    e.run("clip pad 3-6 bass notes \"1 . . .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    // a note in bar 2 of a 1-bar text: the text repeats to 2 bars first
+    e.run("roll pad 3 add 2:1 D#1 len=1");
+    assert_eq!(notes(&e), "1 | 1 ; - | 3 - . .");
+    e.run("roll pad 3 bars 4");
+    assert_eq!(music_model::roll::parse(&notes(&e)).unwrap().bars, 4);
+    e.run("roll pad 3 bars 1");
+    assert_eq!(notes(&e), "1");
+    e.fails("roll pad 3 bars 5", "can't be longer");
+    // a split of an edited clip writes out the notes the second part plays
+    e.run("roll pad 3 set 1 vel=90");
+    e.run("clip split pad 4:3");
+    let c = e.clips("pad");
+    assert_eq!(c.len(), 2);
+    assert_eq!(c[0].notes.as_deref(), Some("1v90"));
+    assert_eq!(c[1].notes.as_deref(), Some("1v90 1v90 | . 1v90 | . -"), "{:?}", c[1]);
+}
+
+#[test]
+fn new_note_marks_round_trip_in_the_song_file() {
+    let mut e = T::new("roll_file").basic(8);
+    e.run("clip pad 1-2 bass notes \"1v90 . ~5'm - ; n3 . . .\" vel=100");
+    let before = e.text().unwrap();
+    assert!(before.contains("notes = \"1v90 . ~5'm - ; n3 . . .\""), "{before}");
+    let s = e.song();
+    std::fs::write(&e.path, s.dumps()).unwrap();
+    assert_eq!(e.text().unwrap(), before);
+    e.fails("clip pad 3 bass notes \"1 ; 1 | 2\"", "voice 2 has 2 bars; voice 1 has 1");
+}

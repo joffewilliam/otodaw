@@ -1158,7 +1158,7 @@ impl Song {
             }
             num_chk(c.gain_db, &format!("{w} gain_db"), bi(-60), bi(12))?;
             if let Some(notes) = &c.notes {
-                if let Err(e) = theory::parse_note_text(notes) {
+                if let Err(e) = crate::roll::parse(notes) {
                     return fail(&w, &format!("notes: {e}"));
                 }
                 num_chk(Num::i(c.octave), &format!("{w} octave"), bi(-1), bi(8))?;
