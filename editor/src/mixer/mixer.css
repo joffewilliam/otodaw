@@ -1,0 +1,84 @@
+/* The mixer panel (src/mixer/mixer.ts). */
+.mx { position: absolute; inset: 0; display: flex; background: #1b1d22; }
+.mx-scroll { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 4px; overflow-x: auto; overflow-y: hidden; }
+.mx-master { flex: none; padding: 4px 4px 4px 0; display: flex; border-left: 1px solid #30343c; padding-left: 4px; }
+.mx-strip { flex: none; width: 104px; display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px;
+  background: #25282f; border: 1px solid #30343c; border-radius: 4px; overflow-x: hidden; overflow-y: auto; }
+.mx-strip.master { width: 96px; }
+.mx-strip.muted .mx-name, .mx-strip.muted .mx-ins, .mx-strip.muted .mx-sends { opacity: 0.55; }
+.mx-strip.nested { background: #22252b; }
+.mx-bar { flex: none; height: 4px; }
+.mx-name { flex: none; padding: 0 6px; font-weight: 600; color: #e3e6ea; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.mx-strip.group .mx-name::before { content: "\25A0  "; color: #7f8690; font-size: 9px; }
+
+.mx-ins, .mx-sends { flex: none; position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
+.mx-slot { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 5px; border-radius: 3px;
+  background: #31353e; cursor: pointer; }
+.mx-slot:hover { background: #3a3f48; }
+.mx-slot.off { background: #2a2d34; color: #7f8690; }
+.mx-slot.lifted { opacity: 0.5; }
+.mx-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #56b37f; }
+.mx-slot.off .mx-dot { background: transparent; border: 1px solid #5c626c; box-sizing: border-box; }
+.mx-slot-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-gap { position: absolute; left: 4px; right: 4px; height: 2px; background: #3d6fd8; pointer-events: none; }
+.mx-add { height: 18px; padding: 0; color: #7f8690; background: transparent; border: 1px dashed #3a3f48; }
+.mx-add:hover { color: #e3e6ea; background: #2a2d34; }
+
+.mx-send { display: grid; grid-template-columns: 1fr 34px; grid-template-areas: "n v" "r r"; align-items: center;
+  column-gap: 4px; padding: 1px 2px; cursor: ew-resize; }
+.mx-send-name { grid-area: n; color: #aeb4bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-send-val { grid-area: v; text-align: right; color: #aeb4bd; font-variant-numeric: tabular-nums; }
+.mx-send-rail { grid-area: r; position: relative; height: 10px; margin: 2px 4px 0 4px; }
+.mx-send-rail::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: #3a3f48; }
+.mx-send-fill { position: absolute; left: 0; top: 4px; height: 2px; background: #3d6fd8; }
+.mx-send-rail .mx-thumb, .mx-pan-rail .mx-thumb { top: 0; width: 6px; height: 10px; margin-left: -3px; border-radius: 2px;
+  background: #d6d9de; }
+
+.mx-route { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 0 4px; }
+.mx-route select { width: 100%; height: 22px; padding: 0 4px; font-weight: 400; background: #2a2d34; border-color: #3a3f48;
+  text-overflow: ellipsis; }
+
+.mx-pan { flex: none; display: grid; grid-template-columns: 1fr 30px; align-items: center; gap: 4px; padding: 0 6px 0 8px;
+  cursor: ew-resize; }
+.mx-pan-rail { position: relative; height: 14px; }
+.mx-pan-rail::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: #3a3f48; }
+.mx-pan-mid { position: absolute; left: 50%; top: 2px; height: 10px; width: 1px; background: #5c626c; }
+.mx-pan-rail .mx-thumb { top: 2px; }
+.mx-pan-val { text-align: right; color: #aeb4bd; font-variant-numeric: tabular-nums; }
+
+.mx-fm-box { flex: 1; min-height: 140px; display: flex; flex-direction: column; gap: 4px; padding: 0 6px; }
+.mx-fm { flex: 1; min-height: 0; display: flex; gap: 6px; justify-content: center; }
+.mx-fader { position: relative; width: 44px; cursor: ns-resize; padding: 9px 0; box-sizing: border-box; }
+.mx-rail { position: relative; width: 100%; height: 100%; }
+.mx-rail::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 4px; border-radius: 2px;
+  background: #14161a; }
+.mx-tick { position: absolute; left: 0; width: 14px; height: 0; line-height: 0; text-align: right; font-size: 9px;
+  color: #7f8690; margin-bottom: 0; }
+.mx-fader .mx-thumb { position: absolute; left: 11px; width: 22px; height: 12px; margin-bottom: -6px; border-radius: 2px;
+  background: linear-gradient(#e3e6ea, #aeb4bd); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.mx-fader .mx-thumb::after { content: ""; position: absolute; left: 3px; right: 3px; top: 5px; height: 2px; background: #25282f; }
+.mx-meter { width: 12px; height: calc(100% - 18px); margin: 9px 0; flex: none; border-radius: 2px; cursor: pointer; }
+.mx-meter.wide { width: 24px; }
+.mx-strip.master .mx-fader { width: 30px; cursor: default; }
+.mx-strip.master .mx-rail::before { display: none; }
+.mx-val { flex: none; text-align: center; padding: 1px 0; border-radius: 3px; background: #17191d; color: #e3e6ea;
+  font-variant-numeric: tabular-nums; }
+
+.mx-loud { flex: none; display: flex; flex-direction: column; align-items: center; padding: 2px 0; border-radius: 3px;
+  background: #17191d; font-variant-numeric: tabular-nums; }
+.mx-loud-n { font-size: 15px; font-weight: 600; color: #e3e6ea; }
+.mx-loud-u { font-size: 9px; color: #7f8690; }
+.mx-loud-p { color: #aeb4bd; }
+
+.mx-btns { flex: none; display: flex; gap: 4px; padding: 0 6px; }
+.mx-btns button { flex: 1; padding: 0; font-weight: 700; }
+.mx-btns button:disabled { opacity: 0.35; cursor: default; }
+.mx-m.on { background: #e0864a; border-color: #e0864a; color: #1b1d22; }
+.mx-s.on { background: #d4b13f; border-color: #d4b13f; color: #1b1d22; }
+
+.mx-menu { position: fixed; z-index: 70; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column;
+  min-width: 120px; padding: 3px; background: #2a2d34; border: 1px solid #3a3f48; border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
+.mx-menu button { height: 24px; text-align: left; border: 0; background: transparent; }
+.mx-menu button:hover { background: #3d6fd8; }
