@@ -20,13 +20,15 @@ pub mod time;
 
 mod process;
 
-/// The player's true-peak limiter, shared with `editor/core` (same source file).
-#[path = "../../core/src/limiter.rs"]
+/// The true-peak limiter. `editor/core` re-exports it for the player.
 pub mod limiter;
 
-/// BS.1770 loudness, shared with `editor/core` (same source file).
-#[path = "../../core/src/loudness.rs"]
+/// BS.1770 loudness. `editor/core` re-exports it for the player.
 pub mod loudness;
+
+/// Sample-rate conversion for the sound device callbacks. `editor/core` re-exports it for the
+/// player; `editor/recording` uses it for the input.
+pub mod resample;
 
 pub use automation::{Curve, Point, Shape};
 pub use clip::{AudioClip, AudioData, ClipSet, Control, ControlKind, Note, NoteClip};

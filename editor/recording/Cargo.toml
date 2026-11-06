@@ -1,0 +1,39 @@
+[package]
+name = "music-recording"
+version = "0.1.0"
+edition = "2021"
+description = "Recording for the editor: audio input with monitoring and latency compensation, punch and loop takes, the metronome, MIDI input and MIDI learn"
+publish = false
+license = "MIT"
+
+[lib]
+name = "recording"
+
+[features]
+# Count heap use on the audio threads (the engine marks them); the rt_alloc test turns it on.
+rt-check = ["engine/rt-check"]
+
+[dependencies]
+engine = { package = "music-engine", path = "../engine" }
+# the song model's note text and clip (editor/model)
+music-model = { path = "../model" }
+# the sound device (Apache-2.0)
+cpal = "0.15"
+# real-time safe single-producer single-consumer queues (MIT OR Apache-2.0)
+rtrb = "0.3"
+# WAV writing (Apache-2.0)
+hound = "3.5"
+# MIDI ports (MIT)
+midir = "0.10"
+# the MIDI learn file (MIT OR Apache-2.0)
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+# the note text round trip: the recorded notes must come back as songrender builds them
+songrender = { package = "music-songrender", path = "../songrender" }
+
+[[test]]
+name = "rt_alloc"
+required-features = ["rt-check"]
