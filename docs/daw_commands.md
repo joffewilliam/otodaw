@@ -56,6 +56,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. |
 | `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`. |
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
+| `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
 | `group <name> <tracks...> [vol=]` | `group bass bass_a bass_b sub` | Makes a group bus and routes tracks into it. |
 | `return <name> <effect>` | `return verb reverb size=60% wet=100%` | Makes an effect bus. |
 | `send <track> <return> <dB\|off>` | `send clap verb -14` | Sends a track to a return. |

@@ -874,6 +874,33 @@ fn clip_index_picks() {
 }
 
 #[test]
+fn track_move() {
+    let mut e = T::new("tmove").basic(8);
+    let order = |e: &T| e.song().tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(order(&e), ["kick", "bass_a", "pad"]);
+    let out = e.run("track move pad before kick");
+    assert_eq!(out, ["moved track pad: now first"]);
+    assert_eq!(order(&e), ["pad", "kick", "bass_a"]);
+    let out = e.run("track move pad after kick");
+    assert_eq!(out, ["moved track pad: now between kick and bass_a"]);
+    e.run("track move kick last");
+    assert_eq!(order(&e), ["pad", "bass_a", "kick"]);
+    e.run("track move kick first");
+    assert_eq!(order(&e), ["kick", "pad", "bass_a"]);
+    e.run("undo");
+    assert_eq!(order(&e), ["pad", "bass_a", "kick"]);
+    // the agent sees the user's reorder in changes
+    let mut user = e.other("user");
+    u(&mut user, "track move kick first");
+    let out = e.run("changes");
+    assert!(out.iter().any(|l| l.contains("track move kick first") && l.contains("track order now kick, pad, bass_a")), "{out:?}");
+    e.fails("track move kick before kick", "can't move before itself");
+    e.fails("track move kick before nobody", "no track 'nobody'");
+    e.fails("track move nobody first", "no track 'nobody'");
+    e.fails("track move kick up", "track move <name> before|after");
+}
+
+#[test]
 fn clip_set() {
     let mut e = T::new("set").basic(8);
     e.run("pattern bass_a 1 bass \"0 1 2 3\"");

@@ -323,6 +323,14 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             out.push(ch(format!("{} {}", o.kind, o.name), "removed", format!("{} {} removed", o.kind, o.name), vec![format!("track:{}", o.name)]));
         }
     }
+    // the order of the tracks both songs have (track move)
+    let kept_old: Vec<&str> = old.tracks.iter().map(|t| t.name.as_str()).filter(|n| new.tracks.iter().any(|t| t.name == *n)).collect();
+    let kept_new: Vec<&str> = new.tracks.iter().map(|t| t.name.as_str()).filter(|n| old.tracks.iter().any(|t| t.name == *n)).collect();
+    if kept_old != kept_new {
+        let moved: Vec<String> = kept_new.iter().enumerate().filter(|(i, n)| kept_old[*i] != **n).map(|(_, n)| format!("track:{n}")).collect();
+        let d = kept_new.join(", ");
+        out.push(ch("track order", d.clone(), format!("track order now {d}"), moved));
+    }
     let mut names: Vec<&str> = vec![];
     for c in old.clips.iter().chain(new.clips.iter()) {
         if !names.contains(&c.track.as_str()) {

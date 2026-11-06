@@ -713,7 +713,7 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let mut a: Vec<String> = a.to_vec();
     let mut sub = a[0].clone();
-    if !["add", "set", "remove", "rename"].contains(&sub.as_str()) {
+    if !["add", "set", "remove", "rename", "move"].contains(&sub.as_str()) {
         if song.has_track(&sub) {
             if a.len() == 1 {
                 return Ok(vec![track_line(song, song.track(&sub)?)]);
@@ -756,6 +756,43 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let n = song.clips_on(&name).len();
             song.remove_track(&name, a[2..].iter().any(|x| x == "clips"))?;
             Ok(vec![format!("removed track {name}{}", if n > 0 { format!(" and its {n} clips") } else { String::new() })])
+        }
+        "move" => {
+            // the order of the track list: rows in the editor, `show` and `track` list in this order
+            let usage = "track move <name> before|after <track>, or track move <name> first|last";
+            let at = a.get(2).map(|x| x.as_str());
+            let other = a.get(3).cloned();
+            let i = song.tracks.iter().position(|t| t.name == name).ok_or_else(|| CmdError::Bad(format!("no track '{name}'")))?;
+            let t = song.tracks.remove(i);
+            let j = match (at, &other) {
+                (Some("first"), None) => 0,
+                (Some("last"), None) => song.tracks.len(),
+                (Some(w @ ("before" | "after")), Some(o)) => {
+                    if *o == name {
+                        song.tracks.insert(i, t);
+                        return bad(format!("{name} can't move {w} itself"));
+                    }
+                    match song.tracks.iter().position(|x| &x.name == o) {
+                        Some(k) => k + usize::from(w == "after"),
+                        None => {
+                            song.tracks.insert(i, t);
+                            return bad(format!("no track '{o}'"));
+                        }
+                    }
+                }
+                _ => {
+                    song.tracks.insert(i, t);
+                    return bad(usage);
+                }
+            };
+            song.tracks.insert(j, t);
+            let k = song.tracks.iter().position(|x| x.name == name).unwrap();
+            let next = |d: isize| song.tracks.get((k as isize + d) as usize).filter(|_| k as isize + d >= 0).map(|x| x.name.clone());
+            Ok(vec![match (next(-1), next(1)) {
+                (None, _) => format!("moved track {name}: now first"),
+                (Some(b), Some(n)) => format!("moved track {name}: now between {b} and {n}"),
+                (Some(b), None) => format!("moved track {name}: now last, after {b}"),
+            }])
         }
         _ => {
             if a.len() < 3 {
@@ -2690,9 +2727,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track [<name>]"],
-        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track remove fx2 clips"],
-        "Add, change, remove or list tracks. vol is the fader in dB; group= sends it to a group track. remove ... clips also removes its clips.", true, false, c_track),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track remove fx2 clips", "track move hat before clap"],
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
