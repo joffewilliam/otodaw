@@ -514,7 +514,8 @@ Samples, plugins and projects in one panel (roadmap wave 2).
   be read shows its error in the footer. For plugins and projects every word must be in the name,
   the maker or the folder. The list shows 1,000 lines at most; the footer says "1,000 of 8,538".
   Unlike the agent's `find`, the panel also lists libraries marked `ai_ok = false`.
-- **Preview.** A click plays the sample through the app's sound output at -6 dB; a click on the
+- **Preview.** A click plays the sample through the app's sound output at -6 dB
+  (`MUSIC_EDITOR_PREVIEW_DB` sets another level, for testing quietly); a click on the
   playing sample, Esc, or starting a drag stops it. Up and Down move through the list and play each
   line. With **Follow song** on, a loop plays at the song's BPM and in the song's key, and a
   one-shot is tuned to the key; the footer says what changed ("140 to 120 BPM, +2 st"). A file
@@ -549,15 +550,35 @@ Samples, plugins and projects in one panel (roadmap wave 2).
   };
   ```
 
-  Targets (to be wired once those panels are on main): the timeline `dropOnTimeline(sampleRef, x,
-  y)` and the channel rack `addRowFromSample(sampleRef)` take a `SamplePayload`; a mixer insert
-  slot takes a `PluginPayload` with `kind: "effect"`. The catalogue instruments have no sound file
-  and can't be dragged.
-- **Where.** The `browser` panel (right column, above Sound options; **View > Browser**, Alt+F8).
-  Until that panel is in the layout, `initBrowser()` shows a dock over the right edge on Alt+F8.
+  Targets. Each drop is one `edit` batch, so one Undo step, logged as `user`. The catalogue
+  instruments have no sound file and can't be dragged.
+  - **Timeline** (`browser/drops.ts`, rules in `drops_model.ts`): a sample goes on the plain track
+    under the pointer, at the nearest bar (nearest beat once a beat is 14 px wide). A group, a
+    return, the headers and the space past the song take no drop. The lines are `sample <name> <id>`
+    (unless the song already has a sample from that id) and `clip <track> <bar[:beat]> <name>
+    [loop] beats=<n>`. A loop lasts the whole bars it plays at its own tempo and loops; a one-shot
+    lasts the beats it plays; neither runs past the last bar. The timeline gives the hit test as
+    `window.timelineSpotAt(clientX, clientY)`, which returns `{ track, row, bar, beat, x, y, h }` (the
+    client position of the clip's start line, for the marker) or `null`. Today `main.ts` provides
+    it; the playlist rewrite has to provide it too.
+  - **Mixer insert chain** (`.mx-ins` of a strip): a `PluginPayload` with `kind: "effect"` becomes
+    `fx <track> add <name> [at=<n>]` at the gap under the pointer (a blue line shows it). The song
+    knows built-in effects by name only, so a third-party plugin is refused with the command's own
+    message (`unknown effect 'Surge XT Effects'; effects: eq, comp, ...`). An instrument is not
+    accepted.
+  - **Channel rack** (`rack/rack.ts`): takes a `SamplePayload` anywhere on the panel and calls
+    `addRowFromSample(payload)` itself.
+- **Where.** The `browser` panel (right column, above Sound options; **View > Browser**, Alt+F8),
+  mounted with `mountPanel("browser", ...)`. Hiding the panel stops a sample that is playing.
+- **Plugin list.** From the plugin scanner: the standard VST3 and CLAP folders
+  (`%CommonProgramFiles%` and `%LOCALAPPDATA%\Programs\Common`), plus the copies inside `tools`
+  (`surge-xt/Surge Synth Team`, `sfizz_x/commoncf/VST3`). The `plugin_folders` of the settings file
+  are not read yet (the app's settings reader leaves them out). VST2 files are not listed. The
+  scan runs again each time the app starts, and reuses the cache for files that did not change
+  (`%LOCALAPPDATA%\music-editor\plugin-scan.json`).
 
 Code: `editor/src/browser/model.ts` (the panel's rules, tested by `npm test`), `panel.ts`,
-`browser.css`, `index.ts`; `editor/core/src/browser/` (`library.rs` the index and `find`, `tree.rs`,
+`drops.ts`, `drops_model.ts` (tested), `browser.css`, `index.ts`; `editor/core/src/browser/` (`library.rs` the index and `find`, `tree.rs`,
 `preview.rs` decode, fit and the voice; `mod.rs` the search); `editor/src-tauri/src/browser.rs`
 (the commands `browser_load`, `browser_search`, `browser_preview`, `browser_stop`,
 `browser_preview_state`, `browser_plugins` and the events `browser-preview`, `browser-plugins`).
