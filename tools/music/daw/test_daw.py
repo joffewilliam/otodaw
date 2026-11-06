@@ -20,6 +20,7 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from daw import edit as ed  # noqa: E402
+from daw import fx  # noqa: E402
 from daw import render as R  # noqa: E402
 from daw.song import Song, SongError  # noqa: E402
 
@@ -212,6 +213,246 @@ def test_mute_and_color():
     assert np.abs(kick).max() == 0.0, "a muted clip must not play"
 
 
+# A song with hosted plugins, written as Rust's Song::dumps writes it (editor/model/src/song.rs):
+# [plugins.*] after [samples.*], `instrument` after `color`, `plugin <key>` effects, a sample-less
+# note clip, and plugin automation lanes whose param is the parameter id.
+PLUGIN_SONG = """[song]
+name = "t"
+bpm = 120.0
+key = "C minor"
+bars = 8
+
+[samples.hit]
+from = "hit.wav"
+edits = []
+
+[plugins.a1b2c3d4]
+name = "Surge XT Effects"
+id = "vst3:ABCDEF0123456789"
+format = "vst3"
+vendor = "Surge Synth Team"
+version = "1.3.1"
+state = "a1b2c3d4.0123abcd.state"
+params = [
+  { id = 12, name = "Mix", value = 0.5 },
+  { id = 7, name = "Drive", value = 1.0 },
+  { id = 4294967295, name = "", value = -0.25 },
+]
+
+[plugins.lead-1]
+name = "Vital"
+id = "clap:audio.vital.synth"
+format = "clap"
+
+[[tracks]]
+name = "drums"
+fx = [
+  "eq lowcut 30Hz",
+  "plugin a1b2c3d4",
+]
+
+[[tracks]]
+name = "lead"
+volume_db = -3.0
+color = "#aabbcc"
+instrument = "lead-1"
+sends = { verb = -6.0 }
+
+[[tracks]]
+name = "verb"
+kind = "return"
+fx = [
+  "reverb wet=100%",
+]
+
+[[clips]]
+track = "drums"
+bars = [1, 4]
+sample = "hit"
+loop = true
+
+[[clips]]
+track = "lead"
+bars = [1, 4]
+sample = ""
+notes = "1 . 5 ."
+
+[[automation]]
+track = "lead"
+param = "12"
+fx = "instrument"
+points = [[1.0, 0.0], [5.0, 1.0]]
+
+[[automation]]
+track = "drums"
+param = "7"
+fx = 2
+points = [[1.0, 0.25], [5.0, 0.75]]
+
+[[automation]]
+track = "drums"
+param = "12"
+fx = "plugin"
+points = [[2.0, 0.0], [3.0, 1.0]]
+"""
+
+
+def test_plugins_round_trip():
+    s = Song.loads(PLUGIN_SONG)
+    assert s.dumps() == PLUGIN_SONG, "a plugin song must be written back byte for byte"
+    assert list(s.plugins) == ["a1b2c3d4", "lead-1"]
+    p = s.plugins["a1b2c3d4"]
+    assert (p.name, p.id, p.format, p.vendor, p.version, p.state) == (
+        "Surge XT Effects", "vst3:ABCDEF0123456789", "vst3", "Surge Synth Team", "1.3.1", "a1b2c3d4.0123abcd.state")
+    assert [(q.id, q.name, q.value) for q in p.params] == [(12, "Mix", 0.5), (7, "Drive", 1.0), (4294967295, "", -0.25)]
+    assert s.track("lead").instrument == "lead-1" and s.track("drums").instrument == ""
+    e = fx.parse("plugin a1b2c3d4 bypass")
+    assert e.is_plugin and e.plugin == "a1b2c3d4" and e.bypass and e.spec() == "plugin a1b2c3d4 bypass" and not e.PARAMS
+    assert fx.parse("plugin a1b2c3d4").spec() == "plugin a1b2c3d4"
+    assert not fx.parse("gain 3dB").is_plugin
+    # a plugin that has only the required keys
+    mini = PLUGIN_SONG.replace('vendor = "Surge Synth Team"\nversion = "1.3.1"\nstate = "a1b2c3d4.0123abcd.state"\n', "")
+    assert Song.loads(mini).dumps() == mini
+    # a whole number value reads back as a float, whatever it was written as
+    assert Song.loads(PLUGIN_SONG.replace("value = 1.0", "value = 1")).dumps() == PLUGIN_SONG
+    # reading and listing work on a plugin song
+    assert Song.loads(PLUGIN_SONG).plugin_uses() == [("a1b2c3d4", "drums", 1), ("lead-1", "lead", None)]
+
+
+def test_plugin_errors():
+    def bad(old, new, match):
+        raises(lambda: Song.loads(PLUGIN_SONG.replace(old, new, 1)), match)
+
+    bad("[plugins.lead-1]", "[plugins.lead-1]\ncolour = 1", "plugins.lead-1: unknown key colour; allowed: name, id, format, vendor, version, state, params")
+    bad('name = "Vital"\n', "", "plugins.lead-1: missing name")
+    bad('id = "clap:audio.vital.synth"\n', "", "plugins.lead-1: missing id")
+    bad('format = "clap"\n', "", "plugins.lead-1: missing format")
+    bad('format = "clap"', 'format = 3', "plugins.lead-1 format: must be text, got 3")
+    bad('format = "clap"', 'format = "au"', "plugins.lead-1 format: 'au': use one of vst3, clap")
+    bad('id = "clap:audio.vital.synth"', 'id = "vst3:audio"', "plugins.lead-1 id: 'vst3:audio': a clap plugin id is clap:<id>")
+    bad('id = "clap:audio.vital.synth"', 'id = "clap:"', "plugins.lead-1 id: 'clap:': a clap plugin id is clap:<id>")
+    bad('name = "Vital"', 'name = ""', "plugins.lead-1 name: must be a non-empty string")
+    for st in ("x.wav", "../a.state", ".hidden.state", "a b.state", ".state"):
+        bad("a1b2c3d4.0123abcd.state", st, "plugins.a1b2c3d4 state: ")
+    bad("{ id = 7, name", "{ id = 12, name", "plugins.a1b2c3d4 params: id 12 appears twice")
+    bad("{ id = 7,", "{ id = -1,", "plugins.a1b2c3d4 params: id -1: a parameter id is a whole number 0..4294967295")
+    bad("{ id = 7,", "{ id = 4294967296,", "a parameter id is a whole number 0..4294967295")
+    bad("{ id = 7,", "{ id = 7.5,", "id 7.5: a parameter id is a whole number")
+    bad("{ id = 7, name", "{ nme = 1, name", "plugins.a1b2c3d4 params: unknown key nme; allowed: id, name, value")
+    bad('name = "Drive", value = 1.0', 'name = 5, value = 1.0', "id 7: name must be text, got 5")
+    bad('name = "Drive", value = 1.0', 'name = "Drive"', "id 7: missing value")
+    bad('value = 1.0', 'value = "loud"', "plugins.a1b2c3d4 params id 7: must be a number, got 'loud'")
+    bad("params = [", "params = 4\nxparams = [", "unknown key xparams")
+    raises(lambda: Song.loads(PLUGIN_SONG.replace("[plugins.lead-1]", "[plugins.lead.1]")), "plugins.lead")
+    raises(lambda: Song.loads(PLUGIN_SONG.replace("[plugins.lead-1]", '[plugins."lead 1"]').replace('"lead-1"', '"lead 1"')),
+           "a plugin key is letters, digits, '_' and '-'")
+    # uses
+    bad('instrument = "lead-1"\n', "", "plugins.lead-1: no track uses it; remove the table or add plugin lead-1 to a chain")
+    bad('instrument = "lead-1"', 'instrument = "nope"', "track lead instrument: 'nope': no [plugins.nope] table")
+    bad('instrument = "lead-1"', 'instrument = 3', "track lead instrument: must be the key of a [plugins] table, got 3")
+    bad('"plugin a1b2c3d4"', '"plugin zzz"', "track drums fx[2]: plugin zzz: no [plugins.zzz] table")
+    bad('"plugin a1b2c3d4"', '"plugin"', "track drums fx[2]: plugin: name the plugin, like: fx lead add plugin")
+    bad('"plugin a1b2c3d4"', '"plugin a b"', "track drums fx[2]: plugin: the song file writes a plugin effect as 'plugin <key>', got 'a b'")
+    bad('"plugin a1b2c3d4"', '"plugin a1b2c3d4", "plugin a1b2c3d4 bypass"',
+        "plugins.a1b2c3d4: is used in more than one place; each plugin is one instance, in one chain or as one instrument")
+    bad('"plugin a1b2c3d4",', '"plugin a1b2c3d4",\n  "plugin lead-1",', "plugins.lead-1: is used in more than one place")
+    bad('name = "drums"\n', 'name = "drums"\ninstrument = "a1b2c3d4"\n', "is used in more than one place")
+    bad('instrument = "lead-1"\nsends = { verb = -6.0 }\n\n[[tracks]]\nname = "verb"\nkind = "return"\n',
+        'sends = { verb = -6.0 }\n\n[[tracks]]\nname = "verb"\nkind = "return"\ninstrument = "lead-1"\n',
+        "track verb: a return track has no instrument; note clips go on plain tracks")
+    # note clips and the instrument
+    bad('sample = ""\nnotes', 'sample = "hit"\nnotes',
+        "clips[1]: lead plays its plugin instrument; its note clips have no sample (sample = \"\")")
+    no_inst = PLUGIN_SONG.replace('instrument = "lead-1"\n', "").replace("[plugins.lead-1]\nname = \"Vital\"\nid = \"clap:audio.vital.synth\"\nformat = \"clap\"\n\n", "")
+    no_inst = no_inst.replace('[[automation]]\ntrack = "lead"\nparam = "12"\nfx = "instrument"\npoints = [[1.0, 0.0], [5.0, 1.0]]\n\n', "")
+    raises(lambda: Song.loads(no_inst), "clips[1]: a note clip needs a sample, or a plugin instrument on lead "
+                                         "(track set lead instrument=plugin:\"<name>\")")
+    # automation lanes
+    bad('param = "12"\nfx = "instrument"', 'param = "volume_db"\nfx = "instrument"',
+        "automation[0] (lead volume_db): a plugin lane's param is the plugin's parameter id, got 'volume_db'")
+    bad('param = "12"\nfx = "instrument"', 'param = "4294967296"\nfx = "instrument"', "a plugin lane's param is the plugin's parameter id")
+    bad('param = "7"\nfx = 2', 'param = "-7"\nfx = 2', "a plugin lane's param is the plugin's parameter id, got '-7'")
+    bad('param = "7"\nfx = 2', 'param = "mix"\nfx = 2', "a plugin lane's param is the plugin's parameter id, got 'mix'")
+    bad('param = "7"\nfx = 2', 'param = ""\nfx = 2', "got ''")
+    bad('track = "lead"\nparam = "12"\nfx = "instrument"', 'track = "drums"\nparam = "12"\nfx = "instrument"',
+        "automation[0] (drums 12): fx 'instrument': drums has no plugin instrument")
+    # values of a plugin lane have no range
+    ok = PLUGIN_SONG.replace("[5.0, 1.0]]", "[5.0, 1000.0]]", 1)
+    assert Song.loads(ok).dumps() == ok
+    raises(lambda: Song.loads(PLUGIN_SONG.replace("[plugins.lead-1]", "[plugins]\nx = 1\n[plugins.lead-1]")), "plugins.x: must be a table")
+    raises(lambda: Song.loads(PLUGIN_SONG.replace('params = [\n  { id = 12, name = "Mix", value = 0.5 },\n', 'params = [\n  { id = 12, name = "Mix", value = nan },\n')),
+           "is not a number")
+
+
+def test_plugin_edits():
+    """Removing the last use of a plugin drops its table; a failed edit keeps everything."""
+    s = Song.loads(PLUGIN_SONG)
+    s.remove_fx("drums", 2)
+    assert "a1b2c3d4" not in s.plugins and "lead-1" in s.plugins
+    assert all(a.fx != 2 and a.fx != "plugin" for a in s.automation if a.track == "drums"), "its lanes go with the effect"
+    assert [a.track for a in s.automation] == ["lead"], "the instrument lane stays"
+    assert "[plugins.a1b2c3d4]" not in s.dumps() and Song.loads(s.dumps()).dumps() == s.dumps()
+    # removing an effect before the plugin keeps the plugin lane pointing at it
+    t = Song.loads(PLUGIN_SONG)
+    t.remove_fx("drums", 1)
+    assert [a.fx for a in t.automation if a.track == "drums"] == [1, "plugin"]
+    assert t.track("drums").fx == ["plugin a1b2c3d4"]
+    t.add_fx("drums", "gain 1dB", at=1)
+    assert [a.fx for a in t.automation if a.track == "drums"] == [2, "plugin"]
+    # a track with an instrument goes: its table goes with it
+    u = Song.loads(PLUGIN_SONG)
+    u.remove_track("lead", with_clips=True)
+    assert list(u.plugins) == ["a1b2c3d4"] and u.automation[0].track == "drums"
+    u.remove_track("drums", with_clips=True)
+    assert u.plugins == {}
+    # set_fx([]) drops the chain's plugin
+    v = Song.loads(PLUGIN_SONG)
+    v.automation = [a for a in v.automation if a.track != "drums"]     # (the command layer's `fx clear` does this)
+    v.set_fx("drums", [])
+    assert list(v.plugins) == ["lead-1"]
+    # a failed edit puts the table back
+    w = Song.loads(PLUGIN_SONG)
+    raises(lambda: w.set_fx("drums", ["gain 99dB"]), "outside")
+    assert list(w.plugins) == ["a1b2c3d4", "lead-1"] and w.track("drums").fx == ["eq lowcut 30Hz", "plugin a1b2c3d4"]
+    # a song that was never edited keeps an unused plugin as an error on load, not a silent drop
+    raises(lambda: Song.loads(PLUGIN_SONG.replace('  "plugin a1b2c3d4",\n', "")), "plugins.a1b2c3d4: no track uses it")
+
+
+def test_plugin_render_refusal():
+    """The Python renderer stops before rendering a song that uses a plugin; reading still works."""
+    s = Song.loads(PLUGIN_SONG)
+    want = ('track lead uses plugin "Vital" (clap); the Python renderer can\'t host plugins: '
+            "render with --engine rust (daw-rs-rust) or the editor")
+    # the first use in track order names the track: drums (an effect) comes first
+    want_drums = ('track drums uses plugin "Surge XT Effects" (vst3); the Python renderer can\'t host plugins: '
+                  "render with --engine rust (daw-rs-rust) or the editor")
+    assert s.plugin_refusal() == want_drums
+    r = R.Renderer(s, disk_cache=False)            # making the renderer is fine (sample builds don't render)
+    for call in (lambda: r.render(), lambda: r.render((1, 2), stems=True, master=False), lambda: r._chain_out("lead", (0, 100)),
+                 lambda: r._resample_track("track", "drums", 1, 2)):
+        raises(call, want_drums)
+    # an instrument alone
+    inst_only = PLUGIN_SONG.replace('  "plugin a1b2c3d4",\n', "").replace("[plugins.a1b2c3d4]", "[plugins.zzz]")
+    inst_only = inst_only[:inst_only.index("[plugins.zzz]")] + inst_only[inst_only.index("[plugins.lead-1]"):]
+    inst_only = inst_only.replace('[[automation]]\ntrack = "drums"\nparam = "7"\nfx = 2\npoints = [[1.0, 0.25], [5.0, 0.75]]\n\n', "")
+    inst_only = inst_only.replace('[[automation]]\ntrack = "drums"\nparam = "12"\nfx = "plugin"\npoints = [[2.0, 0.0], [3.0, 1.0]]\n', "")
+    s2 = Song.loads(inst_only)
+    assert s2.plugin_refusal() == want, s2.plugin_refusal()
+    raises(lambda: R.Renderer(s2, disk_cache=False).render(), want)
+    # a song with no plugin renders as before
+    assert make_song().plugin_refusal() is None
+    # the command line prints it as a normal error (no traceback)
+    from daw import render as render_mod
+    import io
+    import contextlib
+    p = TMP / "plug.song.toml"
+    p.write_text(PLUGIN_SONG, encoding="utf-8")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert render_mod.main([str(p)]) == 1
+    assert buf.getvalue().strip() == "error: " + want_drums
+
+
 def test_note_marks():
     """Velocity (v), mute (m), slide (~) and voices (;) in note text reach the audio."""
     s = make_song()
@@ -246,7 +487,8 @@ def test_note_marks():
     assert np.array_equal(play("1 . 5 ."), play("1 . 5v127 ."))
 
 
-TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color]
+TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal]
 
 if __name__ == "__main__":
     bad = 0

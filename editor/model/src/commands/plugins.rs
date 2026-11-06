@@ -1,0 +1,496 @@
+//! The commands for hosted VST3 and CLAP plugins (Rust only; docs/daw_commands.md, "Plugins"):
+//! a plugin effect in a chain, a plugin instrument on a track, plugin values and presets, plugin
+//! automation, and the plugin list. The installed plugins come from the `Plugins` seam.
+
+use super::*;
+use crate::seams::{PluginDesc, PluginParamDesc};
+use crate::song::{plugin_key_of, FxRef, Num, PluginInst, INSTRUMENT_FX};
+
+fn lower(s: &str) -> String {
+    s.to_lowercase()
+}
+
+/// A plugin by id, or by name (any case). With both formats installed and no `format`, VST3.
+pub(super) fn resolve(s: &Session, what: &str, format: Option<&str>) -> CR<PluginDesc> {
+    if let Some(f) = format {
+        if !crate::song::PLUGIN_FORMATS.contains(&f) {
+            return bad(format!("format={f}: use vst3 or clap"));
+        }
+    }
+    let list = s.plugins.borrow_mut().list()?;
+    let fits = |d: &PluginDesc| format.map(|f| d.format == f).unwrap_or(true);
+    if let Some(d) = list.iter().find(|d| d.id == what) {
+        return Ok(d.clone());
+    }
+    let named: Vec<&PluginDesc> = list.iter().filter(|d| lower(&d.name) == lower(what) && fits(d)).collect();
+    match named.len() {
+        0 => {}
+        1 => return Ok(named[0].clone()),
+        _ => {
+            if let Some(d) = named.iter().find(|d| d.format == "vst3") {
+                return Ok((*d).clone());
+            }
+            return Ok(named[0].clone());
+        }
+    }
+    let words: Vec<String> = what.split_whitespace().map(lower).collect();
+    let near: Vec<&PluginDesc> = list
+        .iter()
+        .filter(|d| fits(d) && words.iter().any(|w| lower(&format!("{} {}", d.name, d.vendor)).contains(w.as_str())))
+        .collect();
+    let hint = if near.is_empty() {
+        "plugins lists the installed ones".to_string()
+    } else {
+        let mut names: Vec<String> = near.iter().map(|d| format!("\"{}\" ({})", d.name, d.format)).collect();
+        names.dedup();
+        format!("near: {}", names.into_iter().take(8).collect::<Vec<_>>().join(", "))
+    };
+    bad(format!("no plugin '{what}'{} installed; {hint}", format.map(|f| format!(" ({f})")).unwrap_or_default()))
+}
+
+pub(super) fn params_of(s: &Session, id: &str) -> CR<Vec<PluginParamDesc>> {
+    Ok(s.plugins.borrow_mut().params(id)?)
+}
+
+/// A parameter by id, or by name (any case).
+pub(super) fn find_param<'a>(ps: &'a [PluginParamDesc], what: &str, plugin: &str) -> CR<&'a PluginParamDesc> {
+    if py::is_digits(what) {
+        if let Ok(id) = what.parse::<u32>() {
+            if let Some(p) = ps.iter().find(|p| p.id == id) {
+                return Ok(p);
+            }
+        }
+    }
+    let hits: Vec<&PluginParamDesc> = ps.iter().filter(|p| lower(&p.name) == lower(what)).collect();
+    match hits.len() {
+        1 => Ok(hits[0]),
+        0 => {
+            let w = lower(what);
+            let near: Vec<String> = ps.iter().filter(|p| lower(&p.name).contains(&w)).take(6).map(|p| format!("{} \"{}\"", p.id, p.name)).collect();
+            bad(format!(
+                "{plugin} has no parameter '{what}'; {}",
+                if near.is_empty() { format!("plugins \"{plugin}\" <words> finds them") } else { format!("near: {}", near.join(", ")) }
+            ))
+        }
+        _ => bad(format!("{plugin} has {} parameters named '{what}'; use its id: {}", hits.len(), hits.iter().map(|p| p.id.to_string()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// A plain value for a parameter: a number in its range, or `n%` of the range. Stepped
+/// parameters take whole steps.
+pub(super) fn param_value(p: &PluginParamDesc, text: &str, plugin: &str) -> CR<f64> {
+    let t = py::strip(text);
+    let v = if let Some(pc) = t.strip_suffix('%') {
+        let f = num(pc, &p.name, &[], None, None)?;
+        p.min + f / 100.0 * (p.max - p.min)
+    } else {
+        num(t, &p.name, &[], None, None)?
+    };
+    if v < p.min - 1e-9 || v > p.max + 1e-9 {
+        return bad(format!("{plugin} {} {}: outside {} .. {}", p.name, py::g(v), py::g(p.min), py::g(p.max)));
+    }
+    if p.read_only {
+        return bad(format!("{plugin} {}: read-only (the plugin sets it)", p.name));
+    }
+    if p.steps > 0 {
+        let step = (p.max - p.min) / p.steps as f64;
+        let k = ((v - p.min) / step).round();
+        return Ok(p.min + k * step);
+    }
+    Ok(v)
+}
+
+fn kind_word(d: &PluginDesc) -> &str {
+    d.kind.as_str()
+}
+
+/// `name version (format)`.
+pub(super) fn desc_text(p: &PluginInst) -> String {
+    let v = if p.version.is_empty() { String::new() } else { format!(" {}", p.version) };
+    format!("{}{v} ({})", p.name, p.format)
+}
+
+/// One line about a plugin in the song.
+pub(super) fn inst_line(p: &PluginInst) -> String {
+    let mut bits = vec![format!("plugin {}: {}", p.key, desc_text(p))];
+    bits.push(if p.state.is_empty() { "default state".to_string() } else { format!("state {}", p.state) });
+    if !p.params.is_empty() {
+        bits.push(format!(
+            "set: {}",
+            p.params.iter().map(|q| format!("{} {}={}", q.id, if q.name.is_empty() { "?" } else { &q.name }, py::g(q.value.v))).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    bits.join(", ")
+}
+
+/// A chain entry as `fx <track>` lists it: the spec, with the plugin's name after a plugin.
+pub(super) fn chain_entry(song: &Song, spec: &str) -> String {
+    match plugin_key_of(spec).and_then(|k| song.plugins.get(k)) {
+        Some(p) => format!("{spec} ({})", p.name),
+        None => spec.to_string(),
+    }
+}
+
+fn new_inst(song: &Song, d: &PluginDesc) -> PluginInst {
+    PluginInst {
+        key: song.new_plugin_key(),
+        name: d.name.clone(),
+        id: d.id.clone(),
+        format: d.format.clone(),
+        vendor: d.vendor.clone(),
+        version: d.version.clone(),
+        state: String::new(),
+        params: vec![],
+    }
+}
+
+/// `fx <track> add plugin <name or id> [format=vst3|clap] [at=<n>]`. `rest` starts after `plugin`.
+pub(super) fn fx_add(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<String>> {
+    let x = split_args(rest, &[], Some(&["format", "at"]))?;
+    if x.pos.is_empty() {
+        return bad(format!("name the plugin, like: fx {track} add plugin \"Surge XT Effects\" [format=vst3|clap] [at=<n>] (plugins lists them)"));
+    }
+    let what = x.pos.join(" ");
+    let at = match x.kv.get("at") {
+        Some(v) => Some(num(v, "at", &[], None, None)? as i64),
+        None => None,
+    };
+    let d = resolve(s, &what, x.kv.get("format").map(|f| f.as_str()))?;
+    if d.kind == "instrument" {
+        return bad(format!("{} is an instrument; put it on a track with: track set {track} instrument=plugin:\"{}\"", d.name, d.name));
+    }
+    let song = s.need_mut()?;
+    song.track(track)?;
+    let inst = new_inst(song, &d);
+    let key = inst.key.clone();
+    let line = inst_line(&inst);
+    song.plugins.insert(key.clone(), inst);
+    if let Err(e) = song.add_fx(track, &format!("plugin {key}"), at) {
+        song.plugins.shift_remove(&key);
+        return Err(CmdError::Bad(e));
+    }
+    let mut out = super::cmds::fx_lines(song, track)?;
+    out.push(format!("  {line}"));
+    Ok(out)
+}
+
+/// Write `bytes` as the plugin's new state; its values set by commands go (the state holds them).
+fn set_state(song: &mut Song, path: &Path, dry: bool, key: &str, bytes: &[u8]) -> CR<String> {
+    let name = if dry { crate::song::state_file_name(key, bytes) } else { crate::song::write_state(path, key, bytes)? };
+    let p = song.plugins.get_mut(key).unwrap();
+    p.state = name.clone();
+    p.params.clear();
+    Ok(name)
+}
+
+/// `fx <track> set <n|plugin> <param>=<value> ... | preset=<name> | state=<file> | <param>=default`
+/// on the plugin at chain place `i`, or on the track's instrument (`i` = None).
+pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &[String]) -> CR<Vec<String>> {
+    let song = s.need()?;
+    let key = match i {
+        Some(i) => plugin_key_of(&song.track(track)?.fx[i]).unwrap().to_string(),
+        None => song.track(track)?.instrument.clone(),
+    };
+    let p = song.plugins[&key].clone();
+    let mut sets: Vec<(String, String)> = vec![];
+    for v in vals {
+        let Some((k, val)) = v.rsplit_once('=') else {
+            return bad(format!("'{v}': name it like <parameter>=<value> (the parameter's id or name; quote names with spaces: \"Global Volume\"=0.5)"));
+        };
+        sets.push((k.to_string(), val.to_string()));
+    }
+    let mut notes = vec![];
+    // presets and state files first: they replace the whole state, values set after them stay
+    let mut rest = vec![];
+    for (k, val) in sets {
+        match k.as_str() {
+            "preset" => {
+                let bytes = s.plugins.borrow_mut().preset_state(&p.id, &val)?;
+                let (path, dry) = (s.path.clone(), s.dry);
+                let song = s.need_mut()?;
+                let f = set_state(song, &path, dry, &key, &bytes)?;
+                notes.push(format!("  preset \"{val}\" loaded ({} bytes, {f})", bytes.len()));
+            }
+            "state" => {
+                if !crate::song::state_name_ok(&val) && !val.is_empty() {
+                    return bad(format!("state={val}: a state file in the song's .plugins folder, like {key}.0123abcd.state"));
+                }
+                if !val.is_empty() && !s.dry {
+                    let f = crate::song::plugins_dir(&s.path).join(&val);
+                    if !f.is_file() {
+                        return bad(format!("state={val}: no file {}", f.display()));
+                    }
+                }
+                let song = s.need_mut()?;
+                song.plugins.get_mut(&key).unwrap().state = val.clone();
+                notes.push(format!("  state {}", if val.is_empty() { "cleared (the plugin's defaults)".to_string() } else { val }));
+            }
+            _ => rest.push((k, val)),
+        }
+    }
+    if !rest.is_empty() {
+        let ps = params_of(s, &p.id)?;
+        let mut changes = vec![];
+        for (k, val) in rest {
+            let q = find_param(&ps, &k, &p.name)?;
+            if val == "default" {
+                changes.push((q.id, q.name.clone(), None));
+                continue;
+            }
+            changes.push((q.id, q.name.clone(), Some(param_value(q, &val, &p.name)?)));
+        }
+        let song = s.need_mut()?;
+        let inst = song.plugins.get_mut(&key).unwrap();
+        for (id, name, v) in changes {
+            match v {
+                Some(v) => inst.set_param(id, &name, v),
+                None => inst.params.retain(|q| q.id != id),
+            }
+        }
+    }
+    let song = s.need_mut()?;
+    song.validate()?;
+    let mut out = match i {
+        Some(_) => super::cmds::fx_lines(song, track)?,
+        None => vec![format!("{track} instrument: {}", desc_text(&song.plugins[&key]))],
+    };
+    out.extend(notes);
+    out.push(format!("  {}", inst_line(&song.plugins[&key])));
+    Ok(out)
+}
+
+/// `track set <t> instrument=plugin:"<name or id>" [format=]` / `instrument=none`. Note clips of
+/// the track lose their samples when it gets an instrument (they play the plugin).
+pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: Option<&str>) -> CR<Vec<String>> {
+    let v = py::strip(value);
+    if ["", "none", "samples"].contains(&v) {
+        let song = s.need_mut()?;
+        let t = song.track(track)?;
+        if t.instrument.is_empty() {
+            return bad(format!("{track} has no plugin instrument"));
+        }
+        let bare: Vec<usize> = song.clips.iter().enumerate().filter(|(_, c)| c.track == track && c.is_note() && c.sample.is_empty()).map(|(i, _)| i).collect();
+        if !bare.is_empty() {
+            return bad(format!(
+                "note clips [{}] on {track} play the plugin and have no sample; give them one (clip set ... sample=) or remove them first",
+                bare.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+        song.set_track(track, |t| t.instrument.clear())?;
+        return Ok(vec![format!("{track}: note clips play their samples")]);
+    }
+    let Some(what) = v.strip_prefix("plugin:") else {
+        return bad(format!("instrument={v}: use instrument=plugin:\"<name or id>\", or instrument=none"));
+    };
+    let d = resolve(s, what, format)?;
+    if d.kind != "instrument" {
+        return bad(format!("{} is an effect, not an instrument; add it with: fx {track} add plugin \"{}\"", d.name, d.name));
+    }
+    let song = s.need_mut()?;
+    let t = song.track(track)?;
+    if t.kind != "track" {
+        return bad(format!("'{track}' is a {} track; instruments go on plain tracks", t.kind));
+    }
+    let old = t.instrument.clone();
+    let inst = new_inst(song, &d);
+    let key = inst.key.clone();
+    let line = inst_line(&inst);
+    song.plugins.insert(key.clone(), inst);
+    let mut cleared = 0;
+    let backup = song.clone();
+    for c in song.clips.iter_mut().filter(|c| c.track == track && c.is_note()) {
+        if !c.sample.is_empty() {
+            c.sample.clear();
+            cleared += 1;
+        }
+    }
+    if !old.is_empty() {
+        song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+    }
+    if let Err(e) = song.set_track(track, |t| t.instrument = key.clone()) {
+        *song = backup;
+        song.plugins.shift_remove(&key);
+        return Err(CmdError::Bad(e));
+    }
+    let mut out = vec![format!("{track} instrument: {}", desc_text(&song.plugins[&key])), format!("  {line}")];
+    if cleared > 0 {
+        out.push(format!("  {cleared} note clip{} now play it (their samples are off)", if cleared == 1 { "" } else { "s" }));
+    }
+    Ok(out)
+}
+
+/// The plugins on a track a lane can target: (fx ref, chain place or None, plugin).
+fn track_plugins(song: &Song, track: &str) -> CR<Vec<(FxRef, PluginInst)>> {
+    let t = song.track(track)?;
+    let mut out = vec![];
+    for (j, f) in t.fx.iter().enumerate() {
+        if let Some(k) = plugin_key_of(f) {
+            out.push((FxRef::N(j as i64 + 1), song.plugins[k].clone()));
+        }
+    }
+    if !t.instrument.is_empty() {
+        out.push((FxRef::Name(INSTRUMENT_FX.into()), song.plugins[&t.instrument].clone()));
+    }
+    Ok(out)
+}
+
+/// `automate` on a plugin parameter, or None when the lane is not a plugin's (the built-in path
+/// handles it). `param` is the parameter's id or name; `fx=<n>` or `fx=instrument` picks the plugin.
+pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String]) -> CR<Option<Vec<String>>> {
+    let pl = param.to_lowercase();
+    if ["volume", "vol", "volume_db", "pan"].contains(&pl.as_str()) {
+        return Ok(None);
+    }
+    let song = s.need()?;
+    let plugs = track_plugins(song, track)?;
+    if plugs.is_empty() {
+        return Ok(None);
+    }
+    let chain = song.track(track)?.fx.clone();
+    let pick: Vec<(FxRef, PluginInst)> = match fx_sel {
+        Some(f) if f == INSTRUMENT_FX => {
+            let v: Vec<_> = plugs.into_iter().filter(|(r, _)| *r == FxRef::Name(INSTRUMENT_FX.into())).collect();
+            if v.is_empty() {
+                return bad(format!("fx=instrument: {track} has no plugin instrument"));
+            }
+            v
+        }
+        Some(f) => {
+            let j = super::cmds::cmd_fx_index_pub(&chain, f)?;
+            if plugin_key_of(&chain[j]).is_none() {
+                return Ok(None);
+            }
+            plugs.into_iter().filter(|(r, _)| *r == FxRef::N(j as i64 + 1)).collect()
+        }
+        None => {
+            // a built-in effect with this parameter: the built-in path
+            for sp in &chain {
+                if let Ok(e) = crate::fx::parse(sp) {
+                    if e.kind.params.iter().any(|q| q.name == pl) {
+                        return Ok(None);
+                    }
+                }
+            }
+            plugs
+        }
+    };
+    let mut hits = vec![];
+    for (r, p) in pick.iter() {
+        let ps = params_of(s, &p.id)?;
+        if let Ok(q) = find_param(&ps, param, &p.name) {
+            hits.push((r.clone(), p.clone(), q.clone()));
+        } else if pick.len() == 1 {
+            find_param(&ps, param, &p.name)?;
+        }
+    }
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    if hits.len() > 1 {
+        return bad(format!(
+            "{} plugins on {track} have '{param}'; add fx=<n> or fx=instrument",
+            hits.len()
+        ));
+    }
+    let (r, p, q) = hits.remove(0);
+    let id = q.id.to_string();
+    let where_ = match &r {
+        FxRef::N(n) => format!("effect {n}: {}", p.name),
+        _ => format!("instrument: {}", p.name),
+    };
+    let song = s.need_mut()?;
+    if off {
+        song.remove_automation(track, &id, Some(r))?;
+        return Ok(Some(vec![format!("removed {track} {} automation ({where_})", q.name)]));
+    }
+    if pts.is_empty() {
+        return bad("give points like 9:0.5 (bar 9, value 0.5)");
+    }
+    let rx = rx!(r"\A(\d+(?:\.\d+)?)[:@](.+)\z");
+    let mut points = vec![];
+    for t in pts {
+        let Some(m) = rx.captures(t) else { return bad(format!("point '{t}': write bar:value, like 9:0.5 or 9:50%")) };
+        let bar = py::parse_float(&m[1]).unwrap_or(0.0);
+        let v = if q.read_only { return bad(format!("{} {}: read-only (the plugin sets it)", p.name, q.name)) } else { param_value(&q, &m[2], &p.name)? };
+        points.push([Num::f(bar), Num::f(v)]);
+    }
+    let shown = points.iter().map(|[b, v]| format!("{}:{}", py::g(b.v), py::g(v.v))).collect::<Vec<_>>().join(", ");
+    song.set_automation(track, &id, points, Some(r))?;
+    Ok(Some(vec![format!("automated {track} {} \"{}\" ({where_}): {shown}", q.id, q.name)]))
+}
+
+fn desc_line(d: &PluginDesc) -> String {
+    let v = if d.version.is_empty() { String::new() } else { format!(" {}", d.version) };
+    format!("{}{v} | {} | {} {} | {}", d.name, d.vendor, d.format, kind_word(d), d.id)
+}
+
+fn param_line(p: &PluginParamDesc) -> String {
+    let mut s = format!("  {} \"{}\" {}..{} (default {})", p.id, p.name, py::g(p.min), py::g(p.max), py::g(p.default));
+    if p.steps > 0 {
+        s.push_str(&format!(" {} steps", p.steps + 1));
+    }
+    if !p.unit.is_empty() {
+        s.push_str(&format!(" {}", p.unit));
+    }
+    if !p.group.is_empty() {
+        s.push_str(&format!(" [{}]", p.group));
+    }
+    if p.read_only {
+        s.push_str(" read-only");
+    }
+    s
+}
+
+/// The plugin list, or the ones whose name, vendor, format, kind or category has every word.
+pub(super) fn list_lines(s: &Session, words: &[String]) -> CR<Vec<String>> {
+    let list = s.plugins.borrow_mut().list()?;
+    let ws: Vec<String> = words.iter().map(|w| lower(w)).collect();
+    let rows: Vec<String> = list
+        .iter()
+        .filter(|d| {
+            let hay = lower(&format!("{} {} {} {} {}", d.name, d.vendor, d.format, d.kind, d.category));
+            ws.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .map(desc_line)
+        .collect();
+    if rows.is_empty() {
+        return Ok(vec![if ws.is_empty() { "no plugins installed".to_string() } else { format!("no plugin has {}", words.join(" ")) }]);
+    }
+    let mut out = vec![format!("{} plugin{}: name version | vendor | format kind | id", rows.len(), if rows.len() == 1 { "" } else { "s" })];
+    out.extend(rows);
+    Ok(out)
+}
+
+/// `plugins`, `plugins <words>`, `plugins <name or id> [format=] [<words>]` (its parameters),
+/// `plugins <name or id> presets`.
+pub(super) fn c_plugins(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let x = split_args(a, &[], Some(&["format"]))?;
+    let fmt = x.kv.get("format").map(|f| f.as_str());
+    if x.pos.is_empty() {
+        return list_lines(s, &[]);
+    }
+    let d = match resolve(s, &x.pos[0], fmt) {
+        Ok(d) => d,
+        Err(_) if fmt.is_none() => return list_lines(s, &x.pos),
+        Err(e) => return Err(e),
+    };
+    let rest = &x.pos[1..];
+    if rest.first().map(|w| w == "presets").unwrap_or(false) {
+        let ps = s.plugins.borrow_mut().presets(&d.id)?;
+        let mut out = vec![format!("{}: {} factory preset{}", desc_line(&d), ps.len(), if ps.len() == 1 { "" } else { "s" })];
+        out.extend(ps.iter().map(|p| format!("  {p}")));
+        return Ok(out);
+    }
+    let ps = params_of(s, &d.id)?;
+    let ws: Vec<String> = rest.iter().map(|w| lower(w)).collect();
+    let shown: Vec<&PluginParamDesc> = ps.iter().filter(|p| ws.iter().all(|w| lower(&format!("{} {}", p.name, p.group)).contains(w.as_str()))).collect();
+    let mut out = vec![desc_line(&d)];
+    out.push(if ws.is_empty() {
+        format!("{} parameters: id \"name\" min..max (default)", ps.len())
+    } else {
+        format!("{} of {} parameters have {}: id \"name\" min..max (default)", shown.len(), ps.len(), rest.join(" "))
+    });
+    out.extend(shown.into_iter().map(param_line));
+    Ok(out)
+}

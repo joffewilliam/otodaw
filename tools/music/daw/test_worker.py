@@ -425,8 +425,32 @@ def test_render_names_each_samples_audio(e: Env):
     assert again["tone"]["file"] is None and again["tone"]["source"].endswith("tone.wav"), again["tone"]
 
 
+def test_plugin_song_refused(e: Env):
+    """A song that uses a hosted plugin is refused with one message, before anything renders."""
+    plug = '[plugins.lead-1]\nname = "Vital"\nid = "clap:audio.vital.synth"\nformat = "clap"\n\n'
+    text = e.text.replace("[[tracks]]", plug + "[[tracks]]", 1).replace('name = "lead"\n', 'name = "lead"\ninstrument = "lead-1"\n', 1)
+    text += '\n[[clips]]\ntrack = "lead"\nbars = [1, 2]\nsample = ""\nnotes = "1 . 5 ."\n'
+    want = ('track lead uses plugin "Vital" (clap); the Python renderer can\'t host plugins: '
+            "render with --engine rust (daw-rs-rust) or the editor")
+    w = e.worker()
+    song = e.song(text)
+    for call in (lambda: w.render_outputs(song), lambda: w.solo(song, "kick")):
+        try:
+            call()
+        except W.WorkerError as ex:
+            assert str(ex) == want, str(ex)
+        else:
+            raise AssertionError("a plugin song rendered")
+    assert not e.out.exists() or not list(e.out.glob("*.wav")), "nothing was rendered"
+    out = io.StringIO()
+    W.serve(iter([json.dumps({"id": 1, "op": "render", "text": text})]), out, worker=w, warm=False)
+    msg = json.loads(out.getvalue().splitlines()[-1])
+    assert msg["event"] == "error" and msg["error"] == want, msg
+
+
 TESTS = [test_render_names_each_samples_audio, test_outputs_sum_to_render, test_one_track_change, test_fixed_fader_same_numbers, test_memory_limit,
-         test_job_order, test_pipe_protocol, test_solo_and_option, test_prune, test_plugin_pool, test_wav_file]
+         test_job_order, test_pipe_protocol, test_solo_and_option, test_prune, test_plugin_pool, test_wav_file,
+         test_plugin_song_refused]
 
 if __name__ == "__main__":
     import time

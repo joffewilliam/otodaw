@@ -324,6 +324,40 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let d = list_change(&o.fx, &t.fx);
             out.push(ch(format!("{n} effects"), d.clone(), format!("{n} effects: {d}"), tt.clone()));
         }
+        if o.instrument != t.instrument {
+            let name = |s: &crate::song::Song, k: &str| if k.is_empty() { "samples".to_string() } else { s.plugins.get(k).map(|p| p.name.clone()).unwrap_or_else(|| k.to_string()) };
+            let d = format!("{} -> {}", name(old, &o.instrument), name(new, &t.instrument));
+            out.push(ch(format!("{n} instrument"), d.clone(), format!("{n} instrument {d}"), tt.clone()));
+        }
+        // a plugin both songs have on this track: its values, state and version
+        let keys: Vec<&str> = t.fx.iter().filter_map(|f| crate::song::plugin_key_of(f)).chain((!t.instrument.is_empty()).then_some(t.instrument.as_str())).collect();
+        for k in keys {
+            let (Some(a), Some(b)) = (old.plugins.get(k), new.plugins.get(k)) else { continue };
+            if a == b {
+                continue;
+            }
+            let mut parts = vec![];
+            for q in &b.params {
+                match a.param(q.id) {
+                    Some(p) if p.value == q.value => {}
+                    Some(p) => parts.push(format!("{} {} -> {}", q.name, py::g(p.value.v), py::g(q.value.v))),
+                    None => parts.push(format!("{} {}", q.name, py::g(q.value.v))),
+                }
+            }
+            for p in &a.params {
+                if b.param(p.id).is_none() {
+                    parts.push(format!("{} back to the state's value", p.name));
+                }
+            }
+            if a.state != b.state {
+                parts.push(if b.state.is_empty() { "state cleared".to_string() } else { "new state".to_string() });
+            }
+            if a.version != b.version {
+                parts.push(format!("version {} -> {}", a.version, b.version));
+            }
+            let d = parts.join(", ");
+            out.push(ch(format!("{n} {}", b.name), d.clone(), format!("{n} {}: {d}", b.name), tt.clone()));
+        }
     }
     for o in &old.tracks {
         if !new.tracks.iter().any(|t| t.name == o.name) {

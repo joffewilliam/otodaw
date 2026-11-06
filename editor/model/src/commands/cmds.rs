@@ -231,6 +231,9 @@ fn c_find(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.is_empty() {
         return bad("say what to look for, like: find 808");
     }
+    if a[0] == "plugin" || a[0] == "plugins" {
+        return super::plugins::list_lines(s, &a[1..]);
+    }
     let be = s.backends.clone();
     let mut be = be.borrow_mut();
     let lib = &mut be.library;
@@ -706,8 +709,13 @@ fn track_line(song: &Song, t: &Track) -> String {
         let depth = t.sidechain.get("depth_db").and_then(|v| v.as_num()).unwrap_or(6.0);
         bits.push(format!("ducked by {} {} dB", t.sc_from().unwrap_or_default(), py::g(depth)));
     }
+    if !t.instrument.is_empty() {
+        if let Some(p) = song.plugins.get(&t.instrument) {
+            bits.push(format!("instrument {}", super::plugins::desc_text(p)));
+        }
+    }
     if !t.fx.is_empty() {
-        bits.push(format!("fx: {}", t.fx.join(" | ")));
+        bits.push(format!("fx: {}", t.fx.iter().map(|f| super::plugins::chain_entry(song, f)).collect::<Vec<_>>().join(" | ")));
     }
     let n = song.clips_on(&t.name).len();
     if t.kind == "track" {
@@ -739,6 +747,52 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("track {sub} needs a track name"));
     }
     let name = a[1].clone();
+    // instrument=plugin:"<name>" [format=]: the plugin seam, after the track's other options
+    let mut inst: Option<String> = None;
+    let mut inst_fmt: Option<String> = None;
+    if sub == "add" || sub == "set" {
+        let mut keep = a[..2].to_vec();
+        for w in &a[2..] {
+            let lw = py::lower(w);
+            if lw.starts_with("instrument=") {
+                inst = Some(w["instrument=".len()..].to_string());
+            } else if lw.starts_with("format=") {
+                inst_fmt = Some(w["format=".len()..].to_string());
+            } else {
+                keep.push(w.clone());
+            }
+        }
+        if inst_fmt.is_some() && inst.is_none() {
+            return bad("format= goes with instrument=plugin:\"<name>\"");
+        }
+        a = keep;
+    }
+    if let Some(v) = inst {
+        let only = a.len() == 2;
+        let mut out = vec![];
+        if sub == "add" {
+            let x = split_args(&a[2..], &["mute", "unmute"], None)?;
+            if let Some(p) = x.pos.first() {
+                return bad(format!("unexpected '{p}'"));
+            }
+            let kw = track_kw(&x.kv, &x.fl)?;
+            let mut t = Track::new(&name);
+            apply_track(&mut t, &kw);
+            s.need_mut()?.add_track(t)?;
+        } else if !only {
+            let x = split_args(&a[2..], &["mute", "unmute"], None)?;
+            if let Some(p) = x.pos.first() {
+                return bad(format!("unexpected '{p}'"));
+            }
+            let kw = track_kw(&x.kv, &x.fl)?;
+            s.need_mut()?.set_track(&name, |t| apply_track(t, &kw))?;
+        }
+        out.extend(super::plugins::set_instrument(s, &name, &v, inst_fmt.as_deref())?);
+        let song = s.need()?;
+        out.insert(0, format!("{}{}", if sub == "add" { "added " } else { "" }, track_line(song, song.track(&name)?)));
+        return Ok(out);
+    }
+    let song = s.need_mut()?;
     match sub.as_str() {
         "add" => {
             let x = split_args(&a[2..], &["mute", "unmute"], None)?;
@@ -973,12 +1027,19 @@ fn c_sidechain(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 }
 
 // ---------------------------------------------------------------- effects
-fn fx_lines(song: &Song, track: &str) -> CR<Vec<String>> {
+pub(super) fn fx_lines(song: &Song, track: &str) -> CR<Vec<String>> {
     let t = song.track(track)?;
     if t.fx.is_empty() {
         return Ok(vec![format!("{track}: no effects")]);
     }
-    Ok(vec![format!("{track} fx: {}", t.fx.iter().enumerate().map(|(i, sp)| format!("{}. {sp}", i + 1)).collect::<Vec<_>>().join(" | "))])
+    Ok(vec![format!(
+        "{track} fx: {}",
+        t.fx.iter().enumerate().map(|(i, sp)| format!("{}. {}", i + 1, super::plugins::chain_entry(song, sp))).collect::<Vec<_>>().join(" | ")
+    )])
+}
+
+pub(super) fn cmd_fx_index_pub(chain: &[String], which: &str) -> CR<usize> {
+    cmd_fx_index(chain, which)
 }
 
 fn first_word(sp: &str) -> CR<&str> {
@@ -1027,9 +1088,24 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return fx_lines(song, &track);
     }
     let (mut sub, mut rest) = (a[1].clone(), a[2..].to_vec());
-    if fx::is_effect(&sub) {
+    if fx::is_effect(&sub) || sub == "plugin" {
         sub = st("add");
         rest = a[1..].to_vec();
+    }
+    if sub == "add" && rest.first().map(|w| w == "plugin").unwrap_or(false) {
+        return super::plugins::fx_add(s, &track, &rest[1..]);
+    }
+    if sub == "set" && rest.len() >= 2 && rest[0] == crate::song::INSTRUMENT_FX {
+        if song.track(&track)?.instrument.is_empty() {
+            return bad(format!("{track} has no plugin instrument"));
+        }
+        return super::plugins::plugin_set(s, &track, None, &rest[1..]);
+    }
+    if sub == "set" && rest.len() >= 2 {
+        let i = cmd_fx_index(&chain, &rest[0])?;
+        if crate::song::plugin_key_of(&chain[i]).is_some() {
+            return super::plugins::plugin_set(s, &track, Some(i), &rest[1..]);
+        }
     }
     match sub.as_str() {
         "add" => {
@@ -1123,6 +1199,11 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad("automate <track> <param> <bar:value> ...");
     }
     let track = x.pos[0].clone();
+    song.track(&track)?;
+    if let Some(out) = super::plugins::automate(s, &track, &x.pos[1], x.kv.get("fx").map(|f| f.as_str()), x.fl.contains("off"), &x.pos[2..])? {
+        return Ok(out);
+    }
+    let song = s.need_mut()?;
     let mut param = py::lower(&x.pos[1]);
     let pts = &x.pos[2..];
     let chain = song.track(&track)?.fx.clone();
@@ -1365,6 +1446,11 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("'{track}' is a {kind} track; clips go on plain tracks (track add <name> group={track})"));
     }
     let mut x = split_args(&a[1..], &["loop", "reverse", "notes", "mute"], None)?;
+    let plays_plugin = !song.track(&track)?.instrument.is_empty();
+    if plays_plugin && x.fl.contains("notes") && x.pos.len() == 2 {
+        // a note clip on a plugin instrument's track has no sample
+        x.pos.insert(1, String::new());
+    }
     if x.fl.contains("notes") {
         if x.pos.len() < 3 {
             return bad("notes needs the note text in quotes: notes \"1 . . - | 1 . 5, .\"");
@@ -1408,6 +1494,10 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     apply_clip(&mut c, &kw);
     let idx = song.add_clip(c)?;
     let line = format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]));
+    if sample.is_empty() {
+        let p = song.instrument(&track).map(super::plugins::desc_text).unwrap_or_default();
+        return Ok(vec![line, format!("  plays {p}")]);
+    }
     let info = sample_info(s, &sample)?;
     let extra = info.split_once(": ").map(|x| x.1.to_string()).unwrap_or_default();
     Ok(vec![line, format!("  {sample}: {extra}")])
@@ -2108,6 +2198,9 @@ fn c_render(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let d = f.parent().unwrap().join(format!("{}_stems", f.file_stem().unwrap().to_string_lossy()));
         lines.push(format!("stems -> {}", d.display()));
     }
+    if !song.plugins.is_empty() {
+        lines.extend(s.plugins.borrow_mut().render_notes());
+    }
     Ok(lines)
 }
 
@@ -2783,7 +2876,10 @@ pub static COMMANDS: &[Cmd] = &[
         "Name parts of the arrangement. Section names that start with intro, build, drop, break, outro or impact are compared with the reference project of that kind by measure.", true, false, c_section),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
-        "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key.", false, false, c_find),
+        "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),
+    cmd!("plugins", ["plugins [<words>]", "plugins <name or id> [format=vst3|clap] [<words>]", "plugins <name or id> presets"],
+        ["plugins", "plugins surge", "plugins \"Surge XT Effects\"", "plugins \"Surge XT\" volume", "plugins \"Surge XT\" presets"],
+        "List the installed VST3 and CLAP plugins (name, version, vendor, format, kind, id), or the ones with every word. With one plugin's name or id: its parameters (id, name, min..max, default, steps, unit, group), the ones with every word after it. presets lists its factory presets, where its format exposes them. Use what it shows with fx <track> add plugin, track set <track> instrument=plugin:, fx <track> set and automate.", false, false, super::plugins::c_plugins),
     cmd!("audition", ["audition <song sample[.slice] | library id>"], ["audition bass.3", "audition sparky_808_eb"],
         "Measure a song sample after its edits (length, slices, root note, peak, loudness) and write it to reports/daw/<song>/audition/ to listen; or show a library sample's tags.", false, false, c_audition),
     cmd!("sample", ["sample <name> <library id | file> [edit ...]", "sample <name> + <edit ...>", "sample <name> edits <edit ...>", "sample remove <name>", "sample [<name>]"],
@@ -2792,9 +2888,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
-        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track remove fx2 clips", "track move hat before clap"],
-        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=plugin:\"<name or id>\"|none] [format=vst3|clap] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track remove fx2 clips", "track move hat before clap"],
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
@@ -2805,12 +2901,12 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
         "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),
-    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
-        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1"],
-        "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect.", true, false, c_fx),
-    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]", "automate <track> <param> off"],
-        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate bass_a cutoff off"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). Values take units (dB, Hz, kHz, %).", true, false, c_automate),
+    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
+        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4"],
+        "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
+    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> off"],
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %).", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",
@@ -2819,7 +2915,7 @@ pub static COMMANDS: &[Cmd] = &[
                   "clip split <track> <bar:beat> [clip=<index,...>]"],
         ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
          "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3"],
-        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument: note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.", true, false, c_clip),
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",

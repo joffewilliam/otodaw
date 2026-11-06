@@ -174,6 +174,94 @@ impl Library for NoAudio {
     }
 }
 
+/// One installed plugin, as the plugin list knows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginDesc {
+    /// `vst3:<class id>` or `clap:<plugin id>`.
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+    pub version: String,
+    /// `vst3` or `clap`.
+    pub format: String,
+    /// `instrument` or `effect`.
+    pub kind: String,
+    pub category: String,
+}
+
+/// One parameter of a plugin. Values are plain, `min..max`; `steps` > 0: whole steps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginParamDesc {
+    pub id: u32,
+    pub name: String,
+    pub unit: String,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+    /// 0 = continuous; n = n + 1 values from min to max.
+    pub steps: u32,
+    pub read_only: bool,
+    /// The plugin's group for it ("" = none).
+    pub group: String,
+}
+
+/// The installed VST3 and CLAP plugins: what `fx ... add plugin`, `track set instrument=plugin:`,
+/// `fx set` on a plugin, `automate` on a plugin, `plugins` and `find plugin` need. The audio side
+/// implements it (`editor/songrender/src/plugins.rs`); the model only names plugins, values and
+/// state files.
+pub trait Plugins {
+    /// Every installed plugin with audio out.
+    fn list(&mut self) -> SR<Vec<PluginDesc>>;
+    /// A plugin's parameters (loads it once; cached after).
+    fn params(&mut self, id: &str) -> SR<Vec<PluginParamDesc>>;
+    /// The factory presets the plugin's format exposes, by name.
+    fn presets(&mut self, id: &str) -> SR<Vec<String>>;
+    /// The plugin's whole state after loading a factory preset.
+    fn preset_state(&mut self, id: &str, preset: &str) -> SR<Vec<u8>>;
+    /// Lines to add to a render's output (missing plugins, plugins that crashed or lost blocks
+    /// in the render just made). Drains them.
+    fn render_notes(&mut self) -> Vec<String> {
+        vec![]
+    }
+}
+
+pub const NO_PLUGINS: &str = "plugins need the Rust engine: run daw-rs-rust (or daw-rs --engine rust), or the editor";
+
+/// No plugin host in this program.
+pub struct NoPlugins;
+
+impl Plugins for NoPlugins {
+    fn list(&mut self) -> SR<Vec<PluginDesc>> {
+        Err(SeamError::User(NO_PLUGINS.into()))
+    }
+    fn params(&mut self, _: &str) -> SR<Vec<PluginParamDesc>> {
+        Err(SeamError::User(NO_PLUGINS.into()))
+    }
+    fn presets(&mut self, _: &str) -> SR<Vec<String>> {
+        Err(SeamError::User(NO_PLUGINS.into()))
+    }
+    fn preset_state(&mut self, _: &str, _: &str) -> SR<Vec<u8>> {
+        Err(SeamError::User(NO_PLUGINS.into()))
+    }
+}
+
+type MakePlugins = fn() -> Box<dyn Plugins>;
+static PLUGINS: std::sync::OnceLock<MakePlugins> = std::sync::OnceLock::new();
+
+/// Set once at start by a program that hosts plugins (`daw-rs-rust`, the editor). Every
+/// `Session` made after it gets a plugin list from `make`; before it, or without it, `NoPlugins`.
+pub fn set_plugins(make: MakePlugins) {
+    let _ = PLUGINS.set(make);
+}
+
+/// The plugin list for a new session.
+pub fn make_plugins() -> Box<dyn Plugins> {
+    match PLUGINS.get() {
+        Some(f) => f(),
+        None => Box::new(NoPlugins),
+    }
+}
+
 impl Backends {
     pub fn none() -> Backends {
         Backends { samples: Box::new(NoAudio), render: Box::new(NoAudio), library: Box::new(NoAudio) }

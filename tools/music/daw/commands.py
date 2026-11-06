@@ -1023,6 +1023,9 @@ def _track_line(song, t):
     if t.sidechain:
         sc = t.sidechain
         bits.append(f"ducked by {sc['from']} {sc.get('depth_db', 6):g} dB")
+    if t.instrument:
+        p = song.plugins.get(t.instrument)
+        bits.append(f'instrument: plugin "{p.name}"' if p else f"instrument: plugin {t.instrument}")
     if t.fx:
         bits.append(f"fx: {' | '.join(t.fx)}")
     n = len(song.clips_on(t.name))
@@ -1122,6 +1125,7 @@ def c_return(s: Session, a):
     fxl = []
     if spec:
         from . import fx as fxm
+        _no_plugin_add(spec)
         fxm.parse(spec)
         fxl = [spec]
     if song.has_track(name):
@@ -1193,7 +1197,24 @@ def _fx_lines(song, track):
     t = song.track(track)
     if not t.fx:
         return [f"{track}: no effects"]
-    return [f"{track} fx: " + " | ".join(f"{i}. {sp}" for i, sp in enumerate(t.fx, 1))]
+    return [f"{track} fx: " + " | ".join(f"{i}. {_fx_text(song, sp)}" for i, sp in enumerate(t.fx, 1))]
+
+
+def _fx_text(song, spec):
+    """An effect as `fx <track>` lists it: a plugin effect shows the plugin's name and format."""
+    from .song import plugin_key_of
+    key = plugin_key_of(spec)
+    p = song.plugins.get(key) if key is not None else None
+    if p is None:
+        return spec
+    return f'{spec} ({p.name}, {p.format})'
+
+
+def _no_plugin_add(spec):
+    """Plugin effects are added by the Rust command line and the editor; Python only reads them."""
+    if spec.split()[:1] == ["plugin"]:
+        raise CommandError("plugin effects are added with the Rust command line (daw-rs-rust) or the editor; "
+                           "this command line can't add plugins")
 
 
 def _fx_index(chain, which):
@@ -1229,7 +1250,7 @@ def c_fx(s: Session, a):
     if len(a) == 1:
         return _fx_lines(song, track)
     sub, rest = a[1], a[2:]
-    if sub in fxm.EFFECTS:          # forgiving: fx bass_a eq lowcut 120Hz == add
+    if sub in fxm.EFFECTS or sub == "plugin":          # forgiving: fx bass_a eq lowcut 120Hz == add
         sub, rest = "add", a[1:]
     if sub == "add":
         at = None
@@ -1240,6 +1261,7 @@ def c_fx(s: Session, a):
             else:
                 keep.append(x)
         spec = " ".join(keep)
+        _no_plugin_add(spec)
         fxm.parse(spec)
         song.add_fx(track, spec, at)
     elif sub == "set":
@@ -1247,6 +1269,7 @@ def c_fx(s: Session, a):
             raise CommandError("fx <track> set <n|effect> <values>")
         i = _fx_index(t.fx, rest[0])
         vals = rest[1:]
+        _no_plugin_add(" ".join(vals))
         if vals[0] in fxm.EFFECTS:
             spec = " ".join(vals)
             fxm.parse(spec)
@@ -1272,7 +1295,8 @@ def c_fx(s: Session, a):
         i = _fx_index(t.fx, rest[0])
         song.remove_fx(track, i + 1)
     elif sub == "clear":
-        song.automation = [x for x in song.automation if not (x.track == track and x.fx is not None)]
+        from .song import INSTRUMENT_FX
+        song.automation = [x for x in song.automation if not (x.track == track and x.fx is not None and x.fx != INSTRUMENT_FX)]
         song.set_fx(track, [])
     else:
         raise CommandError(f"fx {track} {sub}: use add, set, remove or clear")
@@ -1467,7 +1491,7 @@ def c_clip(s: Session, a):
 def _clip_text(c: Clip) -> str:
     where = f"bar {c.bars[0]}" + (f" beat {c.beat:g}" if c.beat != 1 else "")
     ln = f"{c.beats:g} beats" if c.beats is not None else f"to the end of bar {c.bars[1]}"
-    bits = [f"{where}, {ln}, {c.sample}"]
+    bits = [f"{where}, {ln}, {c.sample or 'plugin instrument'}"]
     if c.is_note:
         bits.append(f'notes "{c.notes}"')
         if c.glide_ms:

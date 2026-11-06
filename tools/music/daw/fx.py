@@ -13,6 +13,9 @@ value (1/8, 1/16T, 1/4D) in beats. A value outside the range is an error, not cl
 
 API:
     parse(spec) -> Effect          Effect.process(x, ctx) -> y   (x: (2, n) float32)
+                                   "plugin <key>" [bypass] parses to a PluginFx (a hosted plugin from
+                                   the song's [plugins] table); it has no parameters here and this
+                                   module can't run it: the Rust engine hosts plugins
     Effect.spec() -> str           Effect.check_auto(param, values)
     Ctx(sr, bpm, curves)           curves: {param: per-sample array} from automation
     EFFECTS                        {name: effect class}, each with PARAMS (name, default, lo, hi, auto)
@@ -252,6 +255,11 @@ class Effect:
     ADDS_LEVEL = False           # drive, clip, gain: allowed to raise the level
     TIME_FX = False              # delay, reverb, chorus: allowed a tail
     bypass = False               # a trailing "bypass" word: the effect stays in the chain, the audio passes it by
+    plugin = None                # the key of a hosted plugin ("plugin <key>"); None for the built-in effects
+
+    @property
+    def is_plugin(self) -> bool:
+        return self.plugin is not None
 
     def __init__(self, **values):
         self.v = {p.name: p.default for p in self.PARAMS}
@@ -705,6 +713,41 @@ class Gain(Effect):
         return (x * db2a(self.curve("db", ctx, x.shape[1]))[None].astype(np.float32)).astype(np.float32)
 
 
+PLUGIN_KEY_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
+
+
+def plugin_key_ok(k: str) -> bool:
+    """A plugin key: the table name in [plugins.<key>], as "plugin <key>" names it."""
+    return bool(PLUGIN_KEY_RE.fullmatch(k))
+
+
+class PluginFx(Effect):
+    """"plugin <key>": a hosted VST3 or CLAP plugin. Its parameters are the plugin's own, by id, and live
+    in the song's [plugins.<key>] table. It is not in EFFECTS (it can't be added or run here)."""
+    NAME = "plugin"
+    PARAMS: list[P] = []
+    POSITIONAL: list[str] = []
+
+    def __init__(self, key=""):
+        super().__init__()
+        self.plugin = key
+
+    @classmethod
+    def param(cls, name) -> P:
+        raise FxError("a plugin's parameters are its own, by id: set them with the Rust command line "
+                      "(daw-rs-rust) or in the editor")
+
+    def check_auto(self, param, values):
+        raise FxError("a plugin lane is checked by the song: its param is the plugin's parameter id")
+
+    def spec(self) -> str:
+        return f"plugin {self.plugin}" + (" bypass" if self.bypass else "")
+
+    def process(self, x, ctx):
+        raise FxError(f"plugin {self.plugin}: the Python renderer can't host plugins: "
+                      "render with --engine rust (daw-rs-rust) or the editor")
+
+
 EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
                                 Transient, Gain)}
 
@@ -718,6 +761,14 @@ def parse(spec: str) -> Effect:
     if bypass:
         toks.pop()
     name = toks[0]
+    if name == "plugin":
+        if len(toks) == 2 and plugin_key_ok(toks[1]):
+            e = PluginFx(toks[1])
+            e.bypass = bypass
+            return e
+        if len(toks) == 1:
+            raise FxError('plugin: name the plugin, like: fx lead add plugin "Surge XT Effects"')
+        raise FxError(f"plugin: the song file writes a plugin effect as 'plugin <key>', got '{' '.join(toks[1:])}'")
     cls = EFFECTS.get(name)
     if cls is None:
         raise FxError(f"unknown effect '{name}'; effects: {', '.join(EFFECTS)}")

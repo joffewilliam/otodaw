@@ -18,20 +18,30 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  group     the group track this one feeds (default: the master),
                  volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
                  color     "#rrggbb" the editor draws the track in (default: the editor's own),
+                 instrument the key of a [plugins.<key>] table that plays the track's note clips,
                  sends     { <return name> = <dB> }, post-fader,
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
-                 fx        list of effect strings (daw/fx.py), in chain order
+                 fx        list of effect strings (daw/fx.py), in chain order; "plugin <key>" (and
+                           "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table
+[plugins.<key>]  a hosted VST3 or CLAP plugin, used once: as one effect in a chain or as one track's
+                 instrument. The Rust editor and daw-rs-rust host them; this Python code reads, checks
+                 and writes them as the Rust model does and refuses to render a song that uses one.
+                 name, id ("vst3:<id>" or "clap:<id>"), format ("vst3" or "clap"), vendor, version,
+                 state (a file name ending .state in the song's .plugins folder), and
+                 params = [ { id = <number>, name = "<text>", value = <number> }, ... ]
 [[clips]]        audio clip: track, bars, sample, beat (1-based start beat in the first bar,
                  default 1), beats (length in beats; default: to the end of the last bar),
                  start (seconds into the sample, default 0), loop (default false),
                  gain_db (default 0), fade_in_ms / fade_out_ms (default 2, a declick),
                  reverse (default false), mute (default false: a muted clip doesn't play)
+                 (a note clip on a track with an instrument has sample = "")
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
                  octave (octave of degree 1, default 1), glide_ms (default 0), velocity (1-127,
                  default 127), release_ms (default 30), gain_db (default 0), mute
 [[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
-                 chain; without it param is a track param: volume_db or pan),
+                 chain, or "instrument" for the track's plugin instrument; without it param is a
+                 track param: volume_db or pan; a plugin lane's param is the plugin's parameter id),
                  points = [ [bar, value], ... ] with bar a position (9.0 = start of bar 9,
                  9.5 = half way through bar 9), linear between points, held outside them
 A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
@@ -54,6 +64,9 @@ class SongError(ValueError):
 KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
+INSTRUMENT_FX = "instrument"   # what fx = "instrument" on an automation lane means
+PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "params")
+PLUGIN_FORMATS = ("vst3", "clap")
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -91,9 +104,48 @@ class Track:
     pan: float = 0.0
     mute: bool = False
     color: str = ""                # "#rrggbb"; "" = the editor's default
+    instrument: str = ""           # key of the [plugins] table that plays the note clips; "" = their samples
     sends: dict = field(default_factory=dict)
     sidechain: dict = field(default_factory=dict)
     fx: list = field(default_factory=list)
+
+
+@dataclass
+class PluginParam:
+    """One parameter value set on a plugin, by the plugin's parameter id."""
+    id: int
+    name: str
+    value: float
+
+
+@dataclass
+class PluginInst:
+    """A hosted plugin in the song ([plugins.<key>]). Python never hosts it; it only keeps it."""
+    key: str
+    name: str
+    id: str                        # "vst3:<class id>" or "clap:<plugin id>"
+    format: str                    # "vst3" or "clap"
+    vendor: str = ""
+    version: str = ""
+    state: str = ""                # state file in the song's .plugins folder; "" = the plugin's defaults
+    params: list = field(default_factory=list)
+
+
+def plugin_key_of(spec) -> str | None:
+    """The key of a "plugin <key>" or "plugin <key> bypass" effect string, else None."""
+    t = spec.split() if isinstance(spec, str) else []
+    if len(t) == 2 and t[0] == "plugin":
+        return t[1]
+    if len(t) == 3 and t[0] == "plugin" and t[2] == "bypass":
+        return t[1]
+    return None
+
+
+STATE_RE = re.compile(r"[A-Za-z0-9_.\-]+")
+
+
+def state_name_ok(s) -> bool:
+    return isinstance(s, str) and s.endswith(".state") and len(s) > 6 and bool(STATE_RE.fullmatch(s)) and not s.startswith(".")
 
 
 SIDECHAIN_DEFAULTS = {"depth_db": 6.0, "attack_ms": 1.0, "release_ms": 120.0}
@@ -190,8 +242,9 @@ class Song:
     """A song file in memory. Edit it with the add_/set_/remove_ methods (each checks its input),
     then save(). path is where it was loaded from (relative sample paths resolve against it)."""
 
-    def __init__(self, info: SongInfo, samples=None, tracks=None, clips=None, automation=None, path=None):
+    def __init__(self, info: SongInfo, samples=None, tracks=None, clips=None, automation=None, path=None, plugins=None):
         self.info = info
+        self.plugins: dict[str, PluginInst] = plugins or {}
         self.samples: dict[str, SampleDef] = samples or {}
         self.tracks: list[Track] = tracks or []
         self.clips: list[Clip] = clips or []
@@ -260,6 +313,35 @@ class Song:
 
     def children(self, group: str) -> list[Track]:
         return [t for t in self.tracks if t.group == group]
+
+    # ------------------------------------------------ plugins
+    def plugin_uses(self) -> list[tuple[str, str, int | None]]:
+        """Where each plugin is used: (key, track, chain index 0-based, or None for the instrument)."""
+        out = []
+        for t in self.tracks:
+            if t.instrument:
+                out.append((t.instrument, t.name, None))
+            for j, spec in enumerate(t.fx if isinstance(t.fx, list) else []):
+                k = plugin_key_of(spec)
+                if k is not None:
+                    out.append((k, t.name, j))
+        return out
+
+    def drop_unused_plugins(self):
+        """Drop the [plugins] tables no chain or instrument uses any more (after an effect, an
+        instrument or a track goes)."""
+        used = {u[0] for u in self.plugin_uses()}
+        self.plugins = {k: p for k, p in self.plugins.items() if k in used}
+
+    def plugin_refusal(self) -> str | None:
+        """The message that stops the Python renderer when the song uses a plugin, else None."""
+        for key, track, _ in self.plugin_uses():
+            p = self.plugins.get(key)
+            if p is None:
+                continue
+            return (f'track {track} uses plugin "{p.name}" ({p.format}); the Python renderer can\'t host plugins: '
+                    f"render with --engine rust (daw-rs-rust) or the editor")
+        return None
 
     # ------------------------------------------------ edits: song and sections
     def set_song(self, **kw):
@@ -354,6 +436,7 @@ class Song:
         self.tracks = [t for t in self.tracks if t.name != name]
         self.clips = [c for c in self.clips if c.track != name]
         self.automation = [a for a in self.automation if a.track != name]
+        self.drop_unused_plugins()
 
     def set_fx(self, track: str, chain: list[str]):
         self.set_track(track, fx=list(chain))
@@ -382,7 +465,7 @@ class Song:
         old = copy.deepcopy(self.automation)
         keep = []
         for a in self.automation:
-            if a.track == track and a.fx is not None:
+            if a.track == track and a.fx is not None and a.fx != INSTRUMENT_FX:
                 j = _fx_index(ch, a.fx, "")
                 if j == i:
                     continue
@@ -437,9 +520,13 @@ class Song:
             _fail(f"automation {track} {param}", "no such lane")
 
     def _recheck(self, undo):
+        """Drop the plugin tables nothing uses now, then check the song; a failed check undoes the edit."""
+        plugins = dict(self.plugins)
         try:
+            self.drop_unused_plugins()
             self.validate()
         except SongError:
+            self.plugins = plugins
             undo()
             raise
 
@@ -459,7 +546,7 @@ class Song:
 
     @classmethod
     def from_dict(cls, d: dict, path=None) -> "Song":
-        _keys(d, ("song", "samples", "tracks", "clips", "automation", "patterns"), "file")
+        _keys(d, ("song", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
         if "song" not in d:
             _fail("file", "needs a [song] table")
         sd = d["song"]
@@ -480,6 +567,12 @@ class Song:
             if "from" not in s:
                 _fail(f"samples.{name}", "missing from")
             samples[name] = SampleDef(name, s["from"], list(s.get("edits", [])))
+        plugins = {}
+        pl = d.get("plugins")
+        if pl is not None and not isinstance(pl, dict):
+            _fail("plugins", "must be tables [plugins.<key>]")
+        for key, p in (pl or {}).items():
+            plugins[key] = _read_plugin(key, p)
         tracks = []
         tkeys = [f.name for f in fields(Track)]
         for i, t in enumerate(d.get("tracks") or []):
@@ -502,7 +595,7 @@ class Song:
                 if k not in a:
                     _fail(f"automation[{i}]", f"missing {k}")
             autos.append(Automation(a["track"], a["param"], a["points"], a.get("fx")))
-        s = cls(info, samples, tracks, clips, autos, path)
+        s = cls(info, samples, tracks, clips, autos, path, plugins)
         s.patterns = [dict(p) for p in d.get("patterns") or []]
         s.validate()
         return s
@@ -551,10 +644,31 @@ class Song:
                 _fail(w, "fx must be a list of effect strings")
             for j, spec in enumerate(t.fx):
                 try:
-                    fx.parse(spec)
+                    eff = fx.parse(spec)
                 except fx.FxError as e:
                     _fail(f"{w} fx[{j + 1}]", str(e))
-        kinds = {t.name: t.kind for t in self.tracks}
+                if eff.plugin is not None and eff.plugin not in self.plugins:
+                    _fail(f"{w} fx[{j + 1}]", f"plugin {eff.plugin}: no [plugins.{eff.plugin}] table")
+            if not isinstance(t.instrument, str):
+                _fail(f"{w} instrument", f"must be the key of a [plugins] table, got {t.instrument!r}")
+            if t.instrument:
+                if t.kind != "track":
+                    _fail(w, f"a {t.kind} track has no instrument; note clips go on plain tracks")
+                if t.instrument not in self.plugins:
+                    _fail(f"{w} instrument", f"'{t.instrument}': no [plugins.{t.instrument}] table")
+        for p in self.plugins.values():
+            _check_plugin(p)
+        used = {}
+        for key, _, _ in self.plugin_uses():
+            used[key] = used.get(key, 0) + 1
+        for key in self.plugins:
+            n = used.get(key, 0)
+            if n == 0:
+                _fail(f"plugins.{key}", f"no track uses it; remove the table or add plugin {key} to a chain")
+            if n > 1:
+                _fail(f"plugins.{key}", "is used in more than one place; each plugin is one instance, "
+                                         "in one chain or as one instrument")
+        kinds ={t.name: t.kind for t in self.tracks}
         for t in self.tracks:
             w = f"track {t.name}"
             if t.group:
@@ -596,7 +710,14 @@ class Song:
             if kinds[c.track] != "track":
                 _fail(w, f"'{c.track}' is a {kinds[c.track]} track; clips go on plain tracks")
             _bars(c.bars, w, i.bars)
-            self.sample(c.sample)
+            if c.is_note and any(t.name == c.track and t.instrument for t in self.tracks):
+                if c.sample:
+                    _fail(w, f"{c.track} plays its plugin instrument; its note clips have no sample (sample = \"\")")
+            elif c.sample == "" and c.is_note:
+                _fail(w, f"a note clip needs a sample, or a plugin instrument on {c.track} "
+                         f"(track set {c.track} instrument=plugin:\"<name>\")")
+            else:
+                self.sample(c.sample)
             if "." in c.sample and not c.sample.split(".", 1)[1].isdigit():
                 _fail(w, f"sample '{c.sample}': a slice is <sample>.<number>")
             _num(c.beat, f"{w} beat", 1, 4.999999)
@@ -642,9 +763,20 @@ class Song:
                 for p in a.points:
                     _num(p[1], f"{w} value", lo, hi)
             else:
+                def id_param():
+                    if not (isinstance(a.param, str) and a.param.isascii() and a.param.isdigit() and int(a.param) <= 0xFFFFFFFF):
+                        _fail(w, f"a plugin lane's param is the plugin's parameter id, got '{a.param}'")
+                if a.fx == INSTRUMENT_FX:
+                    if not self.track(a.track).instrument:
+                        _fail(w, f"fx 'instrument': {a.track} has no plugin instrument")
+                    id_param()
+                    continue
                 chain = self.track(a.track).fx
                 j = _fx_index(chain, a.fx, w)
                 eff = fx.parse(chain[j])
+                if eff.plugin is not None:
+                    id_param()
+                    continue
                 try:
                     eff.check_auto(a.param, [p[1] for p in a.points])
                 except fx.FxError as e:
@@ -676,6 +808,13 @@ class Song:
         for n, s in d["samples"].items():
             out += ["", f"[samples.{n}]", f"from = {_val(s['from'])}"]
             out.append(_list_lines("edits", s["edits"]))
+        for k, p in self.plugins.items():
+            out += ["", f"[plugins.{k}]", f"name = {_val(p.name)}", f"id = {_val(p.id)}", f"format = {_val(p.format)}"]
+            out += [f"{n} = {_val(v)}" for n, v in (("vendor", p.vendor), ("version", p.version), ("state", p.state)) if v]
+            if p.params:
+                out.append("params = [")
+                out += [f"  {_val({'id': q.id, 'name': q.name, 'value': float(q.value)})}," for q in p.params]
+                out.append("]")
         for t in d["tracks"]:
             out += ["", "[[tracks]]"]
             for k, v in t.items():
@@ -717,6 +856,64 @@ def key_root_mode(text: str):
         return plan.parse_key(text)
     except plan.PlanError as e:
         raise SongError(f"song.key: {e}") from None
+
+
+def _read_plugin(key, p) -> PluginInst:
+    """A [plugins.<key>] table -> PluginInst (the types are checked here, the values in _check_plugin)."""
+    w = f"plugins.{key}"
+    _keys(p, PLUGIN_KEYS, w)
+
+    def text(k, need):
+        if k not in p:
+            if need:
+                _fail(w, f"missing {k}")
+            return ""
+        if not isinstance(p[k], str):
+            _fail(f"{w} {k}", f"must be text, got {p[k]!r}")
+        return p[k]
+
+    params = []
+    if "params" in p:
+        if not isinstance(p["params"], list):
+            _fail(w, "params must be a list of { id, name, value }")
+        for q in p["params"]:
+            _keys(q, ("id", "name", "value"), f"{w} params")
+            pid = q.get("id")
+            if isinstance(pid, bool) or not isinstance(pid, int) or not 0 <= pid <= 0xFFFFFFFF:
+                shown = repr(pid) if "id" in q else "missing"
+                _fail(f"{w} params", f"id {shown}: a parameter id is a whole number 0..4294967295")
+            name = q.get("name", "")
+            if not isinstance(name, str):
+                _fail(f"{w} params", f"id {pid}: name must be text, got {name!r}")
+            if "value" not in q:
+                _fail(f"{w} params", f"id {pid}: missing value")
+            v = q["value"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                _fail(f"{w} params id {pid}", f"must be a number, got {v!r}")
+            params.append(PluginParam(pid, name, float(v)))
+    return PluginInst(key, text("name", True), text("id", True), text("format", True), text("vendor", False),
+                      text("version", False), text("state", False), params)
+
+
+def _check_plugin(p: PluginInst):
+    from . import fx
+    w = f"plugins.{p.key}"
+    if not fx.plugin_key_ok(p.key):
+        _fail(w, "a plugin key is letters, digits, '_' and '-'")
+    _str(p.name, f"{w} name")
+    if p.format not in PLUGIN_FORMATS:
+        _fail(f"{w} format", f"'{p.format}': use one of {', '.join(PLUGIN_FORMATS)}")
+    if not p.id.startswith(p.format + ":") or len(p.id) <= len(p.format) + 1:
+        _fail(f"{w} id", f"'{p.id}': a {p.format} plugin id is {p.format}:<id>")
+    if p.state and not state_name_ok(p.state):
+        _fail(f"{w} state", f"'{p.state}': a state file name in the song's .plugins folder, like {p.key}.0123abcd.state")
+    seen = set()
+    for q in p.params:
+        if q.id in seen:
+            _fail(f"{w} params", f"id {q.id} appears twice")
+        seen.add(q.id)
+        if not math.isfinite(q.value):
+            _fail(f"{w} params", f"id {q.id}: value {q.value!r} is not a number")
 
 
 def _check_sample(sd: SampleDef, where):

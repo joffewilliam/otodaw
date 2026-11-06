@@ -329,6 +329,46 @@ def test_undo_and_history():
     assert not e2.path.exists(), "undo of new removes the file"
 
 
+def test_plugin_song_commands():
+    """A song with hosted plugins (made by the Rust model) opens, lists, shows and saves from Python;
+    Python can't add plugins or render them, and removing a plugin's last use drops its table."""
+    e = Env("plugins").basic()
+    text = e.path.read_text(encoding="utf-8")
+    plug = ('[plugins.a1b2c3d4]\nname = "Surge XT Effects"\nid = "vst3:ABCDEF0123456789"\nformat = "vst3"\n'
+            'params = [\n  { id = 12, name = "Mix", value = 0.5 },\n]\n\n'
+            '[plugins.lead-1]\nname = "Vital"\nid = "clap:audio.vital.synth"\nformat = "clap"\n\n')
+    text = text.replace("[[tracks]]", plug + "[[tracks]]", 1)
+    text = text.replace('name = "kick"\n', 'name = "kick"\nfx = [\n  "plugin a1b2c3d4",\n]\n', 1)
+    text = text.replace('name = "pad"\n', 'name = "pad"\ninstrument = "lead-1"\n', 1)
+    text += '\n[[clips]]\ntrack = "pad"\nbars = [1, 2]\nsample = ""\nnotes = "1 . 5 ."\n'
+    e.path.write_text(text, encoding="utf-8")
+    assert "kick fx: 1. plugin a1b2c3d4 (Surge XT Effects, vst3)" in e.run("fx kick")[0]
+    assert any('instrument: plugin "Vital"' in ln for ln in e.run("track"))
+    e.run("show")
+    e.run("clip pad")
+    # no commands add plugins
+    msg = "plugin effects are added with the Rust command line (daw-rs-rust) or the editor"
+    e.fails("fx bass_a add plugin Surge", msg)
+    e.fails("fx bass_a add plugin a1b2c3d4", msg)
+    e.fails("fx bass_a plugin a1b2c3d4", msg)
+    e.fails("fx kick set 1 plugin lead-1", msg)
+    e.fails("return verb plugin a1b2c3d4", msg)
+    # rendering is refused with one line, and the song is as it was
+    want = ('track kick uses plugin "Surge XT Effects" (vst3); the Python renderer can\'t host plugins: '
+            "render with --engine rust (daw-rs-rust) or the editor")
+    e.fails("render all", want)
+    e.fails("measure all", want)
+    # other edits keep the plugins; removing the last use drops the table
+    e.run("track set bass_a vol=-3")
+    assert "[plugins.a1b2c3d4]" in e.path.read_text(encoding="utf-8")
+    e.run("fx kick remove 1")
+    t = e.path.read_text(encoding="utf-8")
+    assert "[plugins.a1b2c3d4]" not in t and "[plugins.lead-1]" in t and 'instrument = "lead-1"' in t, t
+    e.run("clip remove pad")
+    e.run("track remove pad")
+    assert "[plugins" not in e.path.read_text(encoding="utf-8")
+
+
 def test_show():
     e = Env("show").basic()
     e.run("group low bass_a")
@@ -1027,7 +1067,7 @@ def test_project_layout():
 
 
 TESTS = [test_tokenize, test_new_song_section, test_new_without_key_or_genre, test_project_layout, test_sample_edits, test_tracks_groups_returns, test_fx_and_automate,
-         test_clips, test_pattern, test_batch_stops_at_failing_line, test_undo_and_history, test_show,
+         test_plugin_song_commands, test_clips, test_pattern, test_batch_stops_at_failing_line, test_undo_and_history, test_show,
          test_render_writes_files, test_measure_flags_on_generated_song, test_measure_test_song,
          test_resample_track_and_group, test_synth,
          test_join_tokens_round_trip, test_log_who_column, test_reload_and_lock, test_redo, test_clip_move_copy,

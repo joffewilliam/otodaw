@@ -157,6 +157,29 @@ def main():
             fails.append(f"'{bad}' was accepted")
         except fx.FxError:
             pass
+    # plugin effects: "plugin <key>" [bypass] parses to a plugin with no parameters and writes back as it was
+    for spec in ("plugin a1b2c3d4", "plugin a1b2c3d4 bypass", "plugin lead-1", "plugin " + "k" * 64):
+        e = fx.parse(spec)
+        if not (e.is_plugin and e.spec() == spec and e.bypass == spec.endswith("bypass") and not e.PARAMS):
+            fails.append(f"'{spec}' did not parse as a plugin that writes back the same")
+    if "plugin" in fx.EFFECTS:
+        fails.append("plugin is listed with the built-in effects")
+    for spec, want in (("plugin", "plugin: name the plugin"), ("plugin bypass", "plugin: name the plugin"),
+                       ("plugin a b", "writes a plugin effect as 'plugin <key>', got 'a b'"),
+                       ("plugin a.b", "got 'a.b'"), ("plugin " + "k" * 65, "got '"), ("plugin a b bypass", "got 'a b'")):
+        try:
+            fx.parse(spec)
+            fails.append(f"'{spec}' was accepted")
+        except fx.FxError as err:
+            if want not in str(err):
+                fails.append(f"'{spec}': error '{err}' lacks '{want}'")
+    for call in (lambda: fx.parse("plugin a").param("mix"), lambda: fx.parse("plugin a").check_auto("mix", [1.0]),
+                 lambda: fx.parse("plugin a").process(sig["noise"][0], fx.Ctx(SR, 140.0))):
+        try:
+            call()
+            fails.append("a plugin effect ran or took a built-in parameter")
+        except fx.FxError:
+            pass
     # automation: a filter swept fast stays stable
     x = sig["noise"][0]
     n = x.shape[1]

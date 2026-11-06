@@ -20,7 +20,11 @@ pub const AUDIO_CLIP_KEYS: [&str; 12] =
     ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute"];
 pub const NOTE_CLIP_KEYS: [&str; 12] =
     ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
-const TRACK_KEYS: [&str; 10] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "sends", "sidechain", "fx"];
+const TRACK_KEYS: [&str; 11] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "sends", "sidechain", "fx"];
+const PLUGIN_KEYS: [&str; 7] = ["name", "id", "format", "vendor", "version", "state", "params"];
+pub const PLUGIN_FORMATS: [&str; 2] = ["vst3", "clap"];
+/// What `fx = "instrument"` on an automation lane means: the track's plugin instrument.
+pub const INSTRUMENT_FX: &str = "instrument";
 
 /// A track color: `#rrggbb`, or empty for the editor's default.
 pub fn color_ok(s: &str) -> bool {
@@ -172,6 +176,95 @@ pub struct Track {
     /// `{ from = <track>, depth_db, attack_ms, release_ms }`; empty = no sidechain.
     pub sidechain: IndexMap<String, PyVal>,
     pub fx: Vec<String>,
+    /// The key of the plugin in `[plugins]` that plays this track's note clips; empty = the
+    /// note clips play their samples.
+    pub instrument: String,
+}
+
+/// One parameter value a command set on a plugin (`fx set`, or an edit in the plugin's window),
+/// by the plugin's parameter id. `name` is the plugin's name for it, written for people reading
+/// the file; the id is what counts. The value is plain, in the parameter's own range.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginParam {
+    pub id: u32,
+    pub name: String,
+    pub value: Num,
+}
+
+/// A hosted plugin in the song (`[plugins.<key>]`): an effect in one chain (`plugin <key>`) or
+/// one track's instrument (`instrument = "<key>"`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginInst {
+    pub key: String,
+    pub name: String,
+    /// The plugin list's id: `vst3:<class id>` or `clap:<plugin id>`.
+    pub id: String,
+    /// `vst3` or `clap`.
+    pub format: String,
+    pub vendor: String,
+    /// The version that saved the state ("" = unknown).
+    pub version: String,
+    /// The state file in `<song>.plugins/` beside the song ("" = the plugin's defaults). The
+    /// plugin's whole state, as it saves it; the file name holds a hash of the bytes, so every
+    /// saved state is its own file and undo returns to the old one.
+    pub state: String,
+    /// Values set by commands, applied after the state.
+    pub params: Vec<PluginParam>,
+}
+
+impl PluginInst {
+    pub fn param(&self, id: u32) -> Option<&PluginParam> {
+        self.params.iter().find(|p| p.id == id)
+    }
+    /// Set (or add) a parameter value.
+    pub fn set_param(&mut self, id: u32, name: &str, value: f64) {
+        match self.params.iter_mut().find(|p| p.id == id) {
+            Some(p) => {
+                p.value = Num::f(value);
+                p.name = name.to_string();
+            }
+            None => self.params.push(PluginParam { id, name: name.to_string(), value: Num::f(value) }),
+        }
+    }
+}
+
+/// A state file name: `<key>.<hash>.state`, nothing else (no folders).
+pub fn state_name_ok(s: &str) -> bool {
+    s.ends_with(".state") && s.len() > 6 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') && !s.starts_with('.')
+}
+
+/// The state file name for these bytes: `<key>.<16 hex digits of FNV-1a 64>.state`.
+pub fn state_file_name(key: &str, bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{key}.{h:016x}.state")
+}
+
+/// Write a plugin's state beside the song (`<song>.plugins/<key>.<hash>.state`, kept if it is
+/// there already) -> the file name for the plugin's `state`.
+pub fn write_state(song_path: &Path, key: &str, bytes: &[u8]) -> R<String> {
+    let dir = plugins_dir(song_path);
+    let name = state_file_name(key, bytes);
+    let f = dir.join(&name);
+    if f.is_file() && std::fs::read(&f).map(|b| b == bytes).unwrap_or(false) {
+        return Ok(name);
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let tmp = dir.join(format!("{name}.tmp"));
+    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &f).map_err(|e| format!("{}: {e}", f.display()))?;
+    Ok(name)
+}
+
+/// The folder beside a song that holds its plugin state files: `<song name>.plugins`
+/// (`x.song.toml` -> `x.plugins`).
+pub fn plugins_dir(song_path: &Path) -> PathBuf {
+    let name = file_name(song_path);
+    let stem = name.strip_suffix(".song.toml").or_else(|| name.strip_suffix(".toml")).unwrap_or(&name).to_string();
+    song_path.with_file_name(format!("{stem}.plugins"))
 }
 
 impl Track {
@@ -187,6 +280,7 @@ impl Track {
             sends: IndexMap::new(),
             sidechain: IndexMap::new(),
             fx: Vec::new(),
+            instrument: String::new(),
         }
     }
     /// The sidechain value with its default (depth_db, attack_ms, release_ms).
@@ -467,6 +561,42 @@ fn check_sample(sd: &SampleDef, where_: &str) -> R<()> {
     Ok(())
 }
 
+/// The key of a `plugin <key>` effect spec (bypassed or not), else None.
+pub fn plugin_key_of(spec: &str) -> Option<&str> {
+    let t = py::split(spec);
+    match t.as_slice() {
+        ["plugin", k] | ["plugin", k, "bypass"] => Some(k),
+        _ => None,
+    }
+}
+
+fn check_plugin(p: &PluginInst) -> R<()> {
+    let w = format!("plugins.{}", p.key);
+    if !fx::plugin_key_ok(&p.key) {
+        return fail(&w, "a plugin key is letters, digits, '_' and '-'");
+    }
+    str_chk(&p.name, &format!("{w} name"), false)?;
+    if !PLUGIN_FORMATS.contains(&p.format.as_str()) {
+        return fail(&format!("{w} format"), &format!("'{}': use one of {}", p.format, PLUGIN_FORMATS.join(", ")));
+    }
+    if !p.id.starts_with(&format!("{}:", p.format)) || p.id.len() <= p.format.len() + 1 {
+        return fail(&format!("{w} id"), &format!("'{}': a {} plugin id is {}:<id>", p.id, p.format, p.format));
+    }
+    if !p.state.is_empty() && !state_name_ok(&p.state) {
+        return fail(&format!("{w} state"), &format!("'{}': a state file name in the song's .plugins folder, like {}.0123abcd.state", p.state, p.key));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for q in &p.params {
+        if !seen.insert(q.id) {
+            return fail(&format!("{w} params"), &format!("id {} appears twice", q.id));
+        }
+        if !q.value.v.is_finite() {
+            return fail(&format!("{w} params"), &format!("id {}: value {} is not a number", q.id, q.value.repr()));
+        }
+    }
+    Ok(())
+}
+
 /// song._fx_index: the 0-based place of an effect named by number or name.
 pub fn fx_index(chain: &[String], which: &FxRef, where_: &str) -> R<usize> {
     match which {
@@ -498,12 +628,82 @@ pub struct Song {
     pub clips: Vec<Clip>,
     pub automation: Vec<Automation>,
     pub patterns: Vec<Pattern>,
+    /// Hosted plugins by key, in file order.
+    pub plugins: IndexMap<String, PluginInst>,
     pub path: Option<PathBuf>,
 }
 
 impl Song {
     pub fn new(info: SongInfo, path: Option<PathBuf>) -> Song {
-        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], patterns: vec![], path }
+        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], patterns: vec![], plugins: IndexMap::new(), path }
+    }
+
+    // ------------------------------------------------ plugins
+    /// The plugin of effect `j` (0-based) on a track's chain, if that effect is a plugin.
+    pub fn fx_plugin(&self, track: &str, j: usize) -> Option<&PluginInst> {
+        let t = self.tracks.iter().find(|t| t.name == track)?;
+        let spec = t.fx.get(j)?;
+        let key = plugin_key_of(spec)?;
+        self.plugins.get(key)
+    }
+
+    /// A track's plugin instrument.
+    pub fn instrument(&self, track: &str) -> Option<&PluginInst> {
+        let t = self.tracks.iter().find(|t| t.name == track)?;
+        if t.instrument.is_empty() {
+            None
+        } else {
+            self.plugins.get(&t.instrument)
+        }
+    }
+
+    /// Where each plugin is used: key -> (track, Some(chain index) or None for the instrument).
+    pub fn plugin_uses(&self) -> Vec<(String, String, Option<usize>)> {
+        let mut out = vec![];
+        for t in &self.tracks {
+            if !t.instrument.is_empty() {
+                out.push((t.instrument.clone(), t.name.clone(), None));
+            }
+            for (j, f) in t.fx.iter().enumerate() {
+                if let Some(k) = plugin_key_of(f) {
+                    out.push((k.to_string(), t.name.clone(), Some(j)));
+                }
+            }
+        }
+        out
+    }
+
+    /// Drop the `[plugins]` tables no chain or instrument uses any more (after an effect, an
+    /// instrument or a track goes). Their state files stay for undo.
+    pub fn drop_unused_plugins(&mut self) {
+        let used: std::collections::HashSet<String> = self.plugin_uses().into_iter().map(|u| u.0).collect();
+        self.plugins.retain(|k, _| used.contains(k));
+    }
+
+    /// A key no plugin in this song has: 8 hex digits.
+    pub fn new_plugin_key(&self) -> String {
+        use std::hash::{BuildHasher, Hasher};
+        loop {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+            let k = format!("{:08x}", h.finish() as u32);
+            if !self.plugins.contains_key(&k) {
+                return k;
+            }
+        }
+    }
+
+    /// The folder of this song's plugin state files (None for a song with no path).
+    pub fn plugins_dir(&self) -> Option<PathBuf> {
+        self.path.as_deref().map(plugins_dir)
+    }
+
+    /// The state file of a plugin, when it has one.
+    pub fn state_path(&self, p: &PluginInst) -> Option<PathBuf> {
+        if p.state.is_empty() {
+            return None;
+        }
+        Some(self.plugins_dir()?.join(&p.state))
     }
 
     // ------------------------------------------------ timing
@@ -582,7 +782,11 @@ impl Song {
     /// Run an edit and check the song; on a failed check the song is as it was.
     fn checked(&mut self, f: impl FnOnce(&mut Song) -> R<()>) -> R<()> {
         let backup = self.clone();
-        let r = f(self).and_then(|_| self.validate());
+        let r = f(self).and_then(|_| {
+            // a removed effect, instrument or track takes its plugin table with it
+            self.drop_unused_plugins();
+            self.validate()
+        });
         if r.is_err() {
             *self = backup;
         }
@@ -735,6 +939,7 @@ impl Song {
         self.tracks.retain(|t| t.name != name);
         self.clips.retain(|c| c.track != name);
         self.automation.retain(|a| a.track != name);
+        self.drop_unused_plugins();
         Ok(())
     }
 
@@ -902,7 +1107,7 @@ impl Song {
     }
 
     pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
-        keys(d, &["song", "samples", "tracks", "clips", "automation", "patterns"], "file")?;
+        keys(d, &["song", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
         for k in ["name", "bars"] {
@@ -967,6 +1172,59 @@ impl Song {
                 samples.insert(name.clone(), SampleDef { name: name.clone(), from, edits });
             }
         }
+        let mut plugins = IndexMap::new();
+        match d.get("plugins") {
+            None => {}
+            Some(PyVal::Dict(m)) => {
+                for (key, p) in m {
+                    let w = format!("plugins.{key}");
+                    keys(p, &PLUGIN_KEYS, &w)?;
+                    let s = |k: &str, need: bool| -> R<String> {
+                        match p.get(k) {
+                            None if need => fail(&w, &format!("missing {k}")),
+                            None => Ok(String::new()),
+                            Some(PyVal::Str(x)) => Ok(x.clone()),
+                            Some(o) => fail(&format!("{w} {k}"), &format!("must be text, got {}", o.repr())),
+                        }
+                    };
+                    let mut params = vec![];
+                    match p.get("params") {
+                        None => {}
+                        Some(PyVal::List(l)) => {
+                            for q in l {
+                                keys(q, &["id", "name", "value"], &format!("{w} params"))?;
+                                let id = match q.get("id") {
+                                    Some(PyVal::Int(n)) if (0..=u32::MAX as i64).contains(n) => *n as u32,
+                                    o => return fail(&format!("{w} params"), &format!("id {}: a parameter id is a whole number 0..4294967295", o.map(|v| v.repr()).unwrap_or("missing".into()))),
+                                };
+                                let name = match q.get("name") {
+                                    None => String::new(),
+                                    Some(PyVal::Str(x)) => x.clone(),
+                                    Some(o) => return fail(&format!("{w} params"), &format!("id {id}: name must be text, got {}", o.repr())),
+                                };
+                                let Some(v) = q.get("value") else { return fail(&format!("{w} params"), &format!("id {id}: missing value")) };
+                                params.push(PluginParam { id, name, value: num_of(v, &format!("{w} params id {id}"), false)? });
+                            }
+                        }
+                        Some(_) => return fail(&w, "params must be a list of { id, name, value }"),
+                    }
+                    plugins.insert(
+                        key.clone(),
+                        PluginInst {
+                            key: key.clone(),
+                            name: s("name", true)?,
+                            id: s("id", true)?,
+                            format: s("format", true)?,
+                            vendor: s("vendor", false)?,
+                            version: s("version", false)?,
+                            state: s("state", false)?,
+                            params,
+                        },
+                    );
+                }
+            }
+            Some(_) => return fail("plugins", "must be tables [plugins.<key>]"),
+        }
         let mut tracks = Vec::new();
         for (i, t) in list(d.get("tracks")).iter().enumerate() {
             keys(t, &TRACK_KEYS, &format!("tracks[{i}]"))?;
@@ -1000,6 +1258,12 @@ impl Song {
                 tr.color = match v {
                     PyVal::Str(s) => s.clone(),
                     o => return fail(&format!("{w} color"), &format!("use #rrggbb, got {}", o.repr())),
+                };
+            }
+            if let Some(v) = t.get("instrument") {
+                tr.instrument = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o => return fail(&format!("{w} instrument"), &format!("must be the key of a [plugins] table, got {}", o.repr())),
                 };
             }
             if let Some(v) = t.get("fx") {
@@ -1134,7 +1398,7 @@ impl Song {
         for (i, p) in list(d.get("patterns")).iter().enumerate() {
             patterns.push(crate::pattern::from_value(p, i)?);
         }
-        let s = Song { info, samples, tracks, clips, automation: autos, patterns, path: path.map(|p| p.to_path_buf()) };
+        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, path: path.map(|p| p.to_path_buf()) };
         s.validate()?;
         Ok(s)
     }
@@ -1183,9 +1447,38 @@ impl Song {
                 return fail(&format!("{w} color"), &format!("'{}': use #rrggbb", t.color));
             }
             for (j, spec) in t.fx.iter().enumerate() {
-                if let Err(e) = fx::parse(spec) {
-                    return fail(&format!("{w} fx[{}]", j + 1), &e);
+                match fx::parse(spec) {
+                    Err(e) => return fail(&format!("{w} fx[{}]", j + 1), &e),
+                    Ok(e) => {
+                        if let Some(k) = &e.plugin {
+                            if !self.plugins.contains_key(k) {
+                                return fail(&format!("{w} fx[{}]", j + 1), &format!("plugin {k}: no [plugins.{k}] table"));
+                            }
+                        }
+                    }
                 }
+            }
+            if !t.instrument.is_empty() {
+                if t.kind != "track" {
+                    return fail(&w, &format!("a {} track has no instrument; note clips go on plain tracks", t.kind));
+                }
+                if !self.plugins.contains_key(&t.instrument) {
+                    return fail(&format!("{w} instrument"), &format!("'{}': no [plugins.{}] table", t.instrument, t.instrument));
+                }
+            }
+        }
+        for p in self.plugins.values() {
+            check_plugin(p)?;
+        }
+        let mut used: IndexMap<String, usize> = IndexMap::new();
+        for (k, _, _) in self.plugin_uses() {
+            *used.entry(k).or_default() += 1;
+        }
+        for k in self.plugins.keys() {
+            match used.get(k).copied().unwrap_or(0) {
+                0 => return fail(&format!("plugins.{k}"), &format!("no track uses it; remove the table or add plugin {k} to a chain")),
+                1 => {}
+                _ => return fail(&format!("plugins.{k}"), "is used in more than one place; each plugin is one instance, in one chain or as one instrument"),
             }
         }
         let kind_of = |n: &str| self.tracks.iter().find(|t| t.name == n).map(|t| t.kind.as_str());
@@ -1245,7 +1538,16 @@ impl Song {
                 return fail(&w, &format!("'{}' is a {} track; clips go on plain tracks", c.track, kind));
             }
             bars_chk(c.bars, &w, Some(i.bars))?;
-            self.sample(&c.sample)?;
+            let plays_plugin = c.is_note() && self.tracks.iter().any(|t| t.name == c.track && !t.instrument.is_empty());
+            if plays_plugin {
+                if !c.sample.is_empty() {
+                    return fail(&w, &format!("{} plays its plugin instrument; its note clips have no sample (sample = \"\")", c.track));
+                }
+            } else if c.sample.is_empty() && c.is_note() {
+                return fail(&w, &format!("a note clip needs a sample, or a plugin instrument on {} (track set {} instrument=plugin:\"<name>\")", c.track, c.track));
+            } else {
+                self.sample(&c.sample)?;
+            }
             if let Some((_, sl)) = c.sample.split_once('.') {
                 if !py::is_digits(sl) {
                     return fail(&w, &format!("sample '{}': a slice is <sample>.<number>", c.sample));
@@ -1299,9 +1601,26 @@ impl Song {
                     }
                 }
                 Some(f) => {
+                    let id_param = || -> R<()> {
+                        if a.param.is_empty() || !a.param.chars().all(|c| c.is_ascii_digit()) || a.param.parse::<u32>().is_err() {
+                            return fail(&w, &format!("a plugin lane's param is the plugin's parameter id, got '{}'", a.param));
+                        }
+                        Ok(())
+                    };
+                    if *f == FxRef::Name(INSTRUMENT_FX.into()) {
+                        if self.track(&a.track)?.instrument.is_empty() {
+                            return fail(&w, &format!("fx 'instrument': {} has no plugin instrument", a.track));
+                        }
+                        id_param()?;
+                        continue;
+                    }
                     let chain = &self.track(&a.track)?.fx;
                     let j = fx_index(chain, f, &w)?;
                     let eff = fx::parse(&chain[j])?;
+                    if eff.is_plugin() {
+                        id_param()?;
+                        continue;
+                    }
                     let vals: Vec<f64> = a.points.iter().map(|p| p[1].v).collect();
                     let reprs: Vec<String> = a.points.iter().map(|p| p[1].repr()).collect();
                     if let Err(e) = eff.check_auto(&a.param, &vals, &reprs) {
@@ -1343,6 +1662,29 @@ impl Song {
             out.push(format!("from = {}", py::json_str(&s.from, false)));
             out.push(list_lines("edits", &s.edits));
         }
+        for (k, p) in &self.plugins {
+            out.push(String::new());
+            out.push(format!("[plugins.{k}]"));
+            out.push(format!("name = {}", py::json_str(&p.name, false)));
+            out.push(format!("id = {}", py::json_str(&p.id, false)));
+            out.push(format!("format = {}", py::json_str(&p.format, false)));
+            for (n, v) in [("vendor", &p.vendor), ("version", &p.version), ("state", &p.state)] {
+                if !v.is_empty() {
+                    out.push(format!("{n} = {}", py::json_str(v, false)));
+                }
+            }
+            if !p.params.is_empty() {
+                out.push("params = [".into());
+                for q in &p.params {
+                    let mut d = IndexMap::new();
+                    d.insert("id".to_string(), PyVal::Int(q.id as i64));
+                    d.insert("name".to_string(), PyVal::Str(q.name.clone()));
+                    d.insert("value".to_string(), PyVal::Float(q.value.v));
+                    out.push(format!("  {},", val(&PyVal::Dict(d))));
+                }
+                out.push("]".into());
+            }
+        }
         for t in &self.tracks {
             out.push(String::new());
             out.push("[[tracks]]".into());
@@ -1364,6 +1706,9 @@ impl Song {
             }
             if !t.color.is_empty() {
                 out.push(format!("color = {}", py::json_str(&t.color, false)));
+            }
+            if !t.instrument.is_empty() {
+                out.push(format!("instrument = {}", py::json_str(&t.instrument, false)));
             }
             if !t.sends.is_empty() {
                 let d: IndexMap<String, PyVal> = t.sends.iter().map(|(k, v)| (k.clone(), v.pyval())).collect();

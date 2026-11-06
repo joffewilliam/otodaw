@@ -190,6 +190,16 @@ pub fn kind(name: &str) -> Option<&'static Kind> {
     EFFECTS.iter().find(|k| k.name == name)
 }
 
+/// A hosted VST3 or CLAP plugin in a chain: `plugin <key>`, where `<key>` names its
+/// `[plugins.<key>]` table in the song (id, format, version, parameter values, state file). Its
+/// parameters are the plugin's own, by id; the model knows them through the `Plugins` seam.
+pub static PLUGIN: Kind = Kind { name: "plugin", params: &[], positional: &[] };
+
+/// A plugin key: the table name in `[plugins.<key>]`, as `plugin <key>` names it.
+pub fn plugin_key_ok(k: &str) -> bool {
+    !k.is_empty() && k.len() <= 64 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn is_effect(name: &str) -> bool {
     kind(name).is_some()
 }
@@ -197,7 +207,10 @@ pub fn is_effect(name: &str) -> bool {
 impl Kind {
     pub fn param(&self, name: &str) -> Result<&'static P, String> {
         // SAFETY of 'static: EFFECTS is static
-        let k: &'static Kind = kind(self.name).unwrap();
+        let k: &'static Kind = kind(self.name).unwrap_or(&PLUGIN);
+        if self.name == "plugin" {
+            return Err("a plugin's parameters are its own: name them by id or name (plugins <name> lists them)".to_string());
+        }
         k.params.iter().find(|p| p.name == name).ok_or_else(|| {
             format!("{} has no parameter '{}'; it has {}", self.name, name, k.params.iter().map(|p| p.name).collect::<Vec<_>>().join(", "))
         })
@@ -301,11 +314,21 @@ pub struct Effect {
     /// The effect stays in the chain but the audio passes it by. Written as a trailing `bypass`
     /// word, so `eq lowcut 120Hz bypass`.
     pub bypass: bool,
+    /// A plugin effect (`plugin <key>`): its key in the song's `[plugins]`. None for the built-in
+    /// effects.
+    pub plugin: Option<String>,
 }
 
 impl Effect {
     pub fn new(kind: &'static Kind) -> Effect {
-        Effect { kind, v: kind.params.iter().map(|p| p.default_val()).collect(), bypass: false }
+        Effect { kind, v: kind.params.iter().map(|p| p.default_val()).collect(), bypass: false, plugin: None }
+    }
+    /// `plugin <key>`.
+    pub fn plugin(key: &str) -> Effect {
+        Effect { kind: &PLUGIN, v: vec![], bypass: false, plugin: Some(key.to_string()) }
+    }
+    pub fn is_plugin(&self) -> bool {
+        self.plugin.is_some()
     }
     pub fn name(&self) -> &'static str {
         self.kind.name
@@ -397,6 +420,9 @@ impl Effect {
 
     /// Effect.spec of fx.py (with the eq and delay variants), without the bypass word.
     fn plain_spec(&self) -> String {
+        if let Some(k) = &self.plugin {
+            return format!("plugin {k}");
+        }
         let mut parts: Vec<String> = vec![self.name().to_string()];
         for name in self.kind.positional {
             let p = self.param(name).unwrap();
@@ -448,6 +474,17 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
         toks.pop();
     }
     let name = toks[0];
+    if name == "plugin" {
+        return match &toks[1..] {
+            [k] if plugin_key_ok(k) => {
+                let mut e = Effect::plugin(k);
+                e.bypass = bypass;
+                Ok(e)
+            }
+            [] => Err("plugin: name the plugin, like: fx lead add plugin \"Surge XT Effects\"".into()),
+            _ => Err(format!("plugin: the song file writes a plugin effect as 'plugin <key>', got '{}'", toks[1..].join(" "))),
+        };
+    }
     let Some(k) = kind(name) else {
         return Err(format!("unknown effect '{}'; effects: {}", name, EFFECTS.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")));
     };
@@ -522,6 +559,11 @@ mod tests {
         assert_eq!(parse("eq bell 30kHz").unwrap_err(), "eq freq 30kHz is outside 20Hz .. 20kHz");
         assert_eq!(parse("wobble").unwrap_err().split(';').next().unwrap(), "unknown effect 'wobble'");
         assert_eq!(parse("clip 3dB 4dB").unwrap_err(), "clip: extra value '4dB'; name it like param=value (drive, trim, soft, ceiling)");
+        let pl = parse("plugin a1b2c3d4").unwrap();
+        assert!(pl.is_plugin() && pl.spec() == "plugin a1b2c3d4" && pl.kind.params.is_empty());
+        assert_eq!(parse("plugin a1b2c3d4 bypass").unwrap().spec(), "plugin a1b2c3d4 bypass");
+        assert!(parse("plugin").unwrap_err().starts_with("plugin: name the plugin"));
+        assert!(parse("plugin a b").is_err());
         assert_eq!(describe()[0], "eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
     }
 }

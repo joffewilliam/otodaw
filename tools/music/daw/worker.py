@@ -272,9 +272,11 @@ class Worker:
             raise WorkerError(str(e)) from None
 
     def renderer(self, song: Song) -> Renderer:
+        """A renderer for the render, solo and warm jobs. A song that uses a plugin is refused here."""
         try:
             r = Renderer(song, disk_cache=self.disk_cache)
-        except SongError as e:               # clips but no bpm yet
+            r.check_plugins(song)            # every caller makes audio; plugins run in the Rust engine only
+        except SongError as e:               # clips but no bpm yet, or a plugin in the song
             raise WorkerError(str(e)) from None
         r.mem, r.editor.mem = self.mem, self.emem
         return r

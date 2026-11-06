@@ -103,6 +103,13 @@ class Renderer:
         self._win = None
         self._keys: dict | None = None       # cache keys, kept only inside keys_pass()
 
+    @staticmethod
+    def check_plugins(song: Song):
+        """Hosted plugins (VST3, CLAP) run in the Rust engine only: stop before any audio is made."""
+        msg = song.plugin_refusal()
+        if msg:
+            raise SongError(msg)
+
     @contextlib.contextmanager
     def keys_pass(self):
         """Compute each cache key once while the song stays as it is (render() runs inside one).
@@ -262,6 +269,7 @@ class Renderer:
 
     # ------------------------------------------------ tracks
     def _chain_out(self, name, win):
+        self.check_plugins(self.song)
         key = self._chain_key(name, win)
         if key in self.mem:
             return self.mem[key]
@@ -350,6 +358,7 @@ class Renderer:
         return fxm.gain_of_db(-sc["depth_db"] * amt, key.shape[1], blk)
 
     def _resample_track(self, kind, name, first, last, key_only=False):
+        self.check_plugins(self.song)         # the song may have changed since the renderer was made
         t = self.song.track(name)
         if t.kind != kind:
             raise ed.EditError(f"resample {kind} {name}: '{name}' is a {t.kind} track")
@@ -367,6 +376,7 @@ class Renderer:
 
     def _render(self, bars, stems, master, levels) -> Result:
         import time
+        self.check_plugins(self.song)
         t_start = time.time()
         s = self.song
         if bars is None:
@@ -478,6 +488,9 @@ def main(argv=None):
     ap.add_argument("--mp3")
     a = ap.parse_args(argv)
     song = Song.load(a.song)
+    if song.plugin_refusal():
+        print(f"error: {song.plugin_refusal()}")
+        return 1
     bars = None
     if a.bars:
         bars = tuple(int(v) for v in a.bars.split("-")) if "-" in a.bars else a.bars

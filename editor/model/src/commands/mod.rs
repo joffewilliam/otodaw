@@ -7,6 +7,7 @@
 //! lines and stops at the first failing one.
 
 mod cmds;
+mod plugins;
 mod patterns;
 mod roll;
 
@@ -445,6 +446,8 @@ pub struct Session {
     pub(crate) post: Vec<Post>,
     pub env: Rc<Env>,
     pub backends: Rc<RefCell<Backends>>,
+    /// The installed plugins (`seams::set_plugins`; `NoPlugins` in programs that host none).
+    pub plugins: Rc<RefCell<Box<dyn crate::seams::Plugins>>>,
     /// A renderer was made in this session (commands.Session._mem is set).
     pub(crate) rendered: std::cell::Cell<bool>,
     /// The text this session last wrote to the song file (to skip a dumps of the old song).
@@ -488,6 +491,7 @@ impl Session {
             post: vec![],
             env,
             backends,
+            plugins: Rc::new(RefCell::new(crate::seams::make_plugins())),
             rendered: std::cell::Cell::new(false),
             last_dump: None,
             stamp: None,
@@ -534,6 +538,7 @@ impl Session {
             post: vec![],
             env: self.env.clone(),
             backends: self.backends.clone(),
+            plugins: self.plugins.clone(),
             rendered: std::cell::Cell::new(self.rendered.get()),
             last_dump: None,
             stamp: None,
