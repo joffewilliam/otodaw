@@ -174,20 +174,24 @@ from the Python bridge. Run on 2026-11-06:
 | `02_clips` | 126 | 54 | Match |
 | `03_undo` | 32 | 9 | Match |
 | `04_turns` | 106 | 18 | Match |
-| `05_render` | 30 | 31 | 3 places in the output and 6 audio files differ |
+| `05_render` | 30 | 31 | 1 place in the output and 6 audio files differ |
 | `06_projects` | 76, 7 set-up actions, 3 one-command runs | 40 | 2 lines in the output and 1 audio file differ |
 
 Every line of output has the same text and structure in both engines, including the lines of
 `render`, `measure`, `show sound` and `show sections`. What differs is a number that comes from
 the audio, and the audio files:
 
-- `05_render`, `render b`: the level of bar 3 is -4.1 dB, Python -4.2 dB.
-- `05_render`, `measure b`: the verb return is -53.5 dB (peak -38.8), Python -50.0 dB (peak
-  -35.8). The five genre check warnings are the same warnings with other numbers: for example
-  presence 26.6 %, Python 36.0 %, and low 21.0 %, Python 11.4 %. The song is 4 bars with the
-  bus clipper 19.5 dB over, so small differences in the reverb return (the reverb in `editor/dsp`
-  is a feedback delay network, Python's is Freeverb) move the band shares a lot.
-- `06_projects`, `render 1-2` and `measure 1-2`: true peak -1.3 dBTP, Python -1.2 dBTP.
+- `05_render`, `measure b`: the `mid movement` genre warning has centroid 912 Hz, Python 915 Hz.
+  Everything else in `05_render` matches since the reverb in `editor/dsp` became Freeverb with the
+  Python wet gain (2026-11-06). Before that the level of bar 3 was -4.1 dB (Python -4.2), the verb
+  return -53.5 dB (peak -38.8; Python -50.0, peak -35.8), and the five genre check warnings had
+  other numbers (presence 26.6 %, Python 36.0 %; low 21.0 %, Python 11.4 %). The stems of `render b`
+  now differ from Python by -64 dB (master) to -124 dB (kick) relative to their own level (hat
+  -78 dB, drums -72 dB, verb -77 dB); I did not trace what is left in the hat and drums stems.
+- `06_projects`, `render 1-2` and `measure 1-2`: true peak -1.3 dBTP, Python -1.2 dBTP. The song has
+  no reverb. The two renders are the same to -141 dB, and both have a true peak of -1.24999 dBTP,
+  which is the master's -1.25 dBTP ceiling: the printed value rounds to -1.2 or -1.3 on a difference of
+  about 1e-5 dB (float rounding in the two masters).
 - The WAV and MP3 files differ byte for byte, as they must: the audio differs by the amounts in
   [Parity with Python](#parity-with-python).
 
@@ -217,7 +221,7 @@ Null is the difference signal against the Python signal (lower is closer).
 | Part | Level dB | LUFS | True peak dB | Band max dB | Null dB |
 |---|---|---|---|---|---|
 | Master | -0.02 | +0.01 | +0.00 | -0.4 | -6 |
-| Mix before the master | +0.02 | +0.05 | +0.06 | -0.4 | -6 |
+| Mix before the master | +0.02 | +0.04 | +0.00 | -0.4 | -6 |
 | Master stage alone, on the Python mix | +0.00 | +0.00 | -0.00 | +0.0 | -142 |
 | Sample tracks (kick, hat, choir, vox, impact, and others) | 0.00 | 0.00 | 0.00 | 0.0 | -54 to -139 |
 | Tracks with only `eq`, `clip`, `drive`, `sat` | 0.00 to -0.01 | | | 0.0 | -38 to -97 |
@@ -225,11 +229,11 @@ Null is the difference signal against the Python signal (lower is closer).
 | Tracks with `filter` (bsrc_fm, bsrc_sq, bass_lp, growlhold) | -0.05 to +0.05 | | -0.04 to +0.47 | +0.1 | -8 to -25 |
 | drums group (`comp`) | +0.09 | +0.12 | -0.10 | +0.2 | -33 |
 | bass_a, bass_b, bass_run, bass_hi, bass_br (`ott`, `chorus`, `width`, `delay`, `crush`, `gate`) | -0.39 to +0.24 | -0.29 to +0.35 | up to +1.07 | -1.4 to +0.6 | +2 to -3 |
-| verb return (`reverb`) | -0.49 | -0.84 | +0.12 | -1.7 | +3 |
+| verb return (`reverb`) | -0.00 | -0.01 | -0.01 | -0.0 | -28 |
 | echo return (`delay`) | +0.20 | +0.25 | -1.00 | -0.6 | -4 |
 
 Master figures, Rust | Python: mix -8.33 | -8.37 LUFS; master gain +1.65 | +1.71 dB; limiter
--1.04 | -1.13 dB; clipped samples 0.19% | 0.31%; final -7.13 | -7.14 LUFS, -1.25 | -1.25 dBTP.
+-1.03 | -1.13 dB; clipped samples 0.21% | 0.31%; final -7.13 | -7.14 LUFS, -1.25 | -1.25 dBTP.
 
 ### Every effect on its own
 
@@ -248,10 +252,11 @@ Each Rust device gets the input the Python effect got in the song (`fx_parity`).
 | `chorus` | 4 | -0.20 to +0.04 | -0.08 to +0.42 | -0.9 to +0.2 | -1 to -5 | Different LFO shape and phase. |
 | `width` | 3 | 0.00 | +0.57 to +1.07 | 0.0 | -1 to +3 | Allpass crossover against zero-phase filters: same level, shifted phase. |
 | `delay` | 2 | -0.25, +0.20 | -0.13, -1.00 | -0.5, -0.6 | -4, -19 | Different loop filter. |
-| `reverb` | 1 | -0.75 | -1.19 | -1.7 | +3 | Feedback delay network against Freeverb. |
+| `reverb` | 1 | 0.00 | 0.00 | 0.0 | -105 | Same design (Freeverb) and wet gain (editor/dsp). |
 
-The effects with a waveform that differs by design (`ott`, `chorus`, `width`, `delay`, `reverb`,
-`comp`) are within 0.25 dB in level except `reverb` (-0.75 dB). That gap is in `editor/dsp`.
+The effects with a waveform that differs by design (`ott`, `chorus`, `width`, `delay`, `comp`) are
+within 0.25 dB in level. `reverb` is the same waveform (null -105 dB; the null is the wet gain table,
+which is 0.01 dB off between its points).
 
 ### Known differences in the renderer
 
