@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use engine::DeviceKind;
 use plughost::scan::{self, ScanEntry, ScanOptions, ScanStatus};
@@ -57,6 +57,22 @@ pub struct FailedPlugin {
     pub error: Option<String>,
 }
 
+/// The folders beyond the standard ones that hold the app's plugins: the settings' `plugin_folders`
+/// (VST3 and CLAP) and the copies setup.py installs inside `tools` (Surge XT, Surge XT Effects and
+/// sfizz; tools/music/paths.py looks in the same places).
+pub fn settings_folders(plugin_folders: &[PathBuf], tools: &Path) -> Vec<(PathBuf, Format)> {
+    let mut v = Vec::new();
+    for f in plugin_folders {
+        v.push((f.clone(), Format::Vst3));
+        v.push((f.clone(), Format::Clap));
+    }
+    let surge = tools.join("surge-xt").join("Surge Synth Team");
+    v.push((surge.clone(), Format::Vst3));
+    v.push((surge, Format::Clap));
+    v.push((tools.join("sfizz_x").join("commoncf").join("VST3"), Format::Vst3));
+    v
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PluginRegistry {
     /// Sorted by name, then vendor, then format (CLAP before VST3).
@@ -68,6 +84,14 @@ impl PluginRegistry {
     /// Scan the default plugin folders (and `extra` files), reusing `cache_path`.
     pub fn scan(cache_path: &Path, extra: &[(String, Format)], opts: &ScanOptions) -> io::Result<PluginRegistry> {
         let report = scan::scan(cache_path, &scan::default_folders(), extra, opts)?;
+        Ok(PluginRegistry::from_scan(&report.entries))
+    }
+
+    /// Like `scan`, over the standard folders plus `folders`.
+    pub fn scan_with(cache_path: &Path, folders: &[(PathBuf, Format)], opts: &ScanOptions) -> io::Result<PluginRegistry> {
+        let mut all = scan::default_folders();
+        all.extend(folders.iter().cloned());
+        let report = scan::scan(cache_path, &all, &[], opts)?;
         Ok(PluginRegistry::from_scan(&report.entries))
     }
 
@@ -175,6 +199,16 @@ mod tests {
 
     fn entry(path: &str, format: Format, status: ScanStatus, classes: Vec<ScannedClass>) -> ScanEntry {
         ScanEntry { path: path.into(), format, modified: 0, size: 0, status, error: (status != ScanStatus::Ok).then(|| "boom".to_string()), classes, scan_ms: 1 }
+    }
+
+    #[test]
+    fn the_settings_folders_are_the_plugin_folders_and_the_copies_inside_tools() {
+        let f = settings_folders(&[PathBuf::from("E:/vst")], Path::new("D:/tools"));
+        let at = |p: &str, fmt: Format| f.contains(&(PathBuf::from(p), fmt));
+        assert!(at("E:/vst", Format::Vst3) && at("E:/vst", Format::Clap));
+        assert!(at("D:/tools/surge-xt/Surge Synth Team", Format::Vst3) && at("D:/tools/surge-xt/Surge Synth Team", Format::Clap));
+        assert!(at("D:/tools/sfizz_x/commoncf/VST3", Format::Vst3));
+        assert_eq!(f.len(), 5);
     }
 
     #[test]

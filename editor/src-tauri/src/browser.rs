@@ -140,14 +140,15 @@ fn plugins_json(reg: &PluginRegistry, scanning: bool) -> Value {
 /// The plugins the scanner found last time (no scan), then a scan in the background for changes.
 /// The result of the scan arrives as `browser-plugins`.
 #[tauri::command]
-pub async fn browser_plugins(b: State<'_, Browser>, rescan: bool) -> Result<Value, String> {
+pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool) -> Result<Value, String> {
     let cache = scan_cache();
+    let folders = app.settings.as_ref().map(|s| plugdev::registry::settings_folders(&s.plugin_folders, &s.tools)).unwrap_or_default();
     let known = PluginRegistry::from_scan(&ScanCache::load(&cache).entries);
     let first = plugins_json(&known, rescan);
     *b.plugins.lock().unwrap() = first.clone();
     if rescan {
         tauri::async_runtime::spawn_blocking(move || {
-            let v = match PluginRegistry::scan(&cache, &[], &ScanOptions::default()) {
+            let v = match PluginRegistry::scan_with(&cache, &folders, &ScanOptions::default()) {
                 Ok(reg) => {
                     let mut v = plugins_json(&reg, false);
                     v["error"] = Value::Null;
