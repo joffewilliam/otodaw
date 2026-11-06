@@ -55,17 +55,150 @@ pub fn seconds(t: &Time, bpm: f64) -> f64 {
 /// Time stretch and pitch shift (Python: Rubber Band through Pedalboard, high quality; here
 /// Signalsmith Stretch through the engine). `speed` is Rubber Band's stretch factor (input length
 /// over output length); the output is round(n / speed) frames, as Rubber Band's.
+///
+/// A pitch shift is not Signalsmith's own transposition: that lands up to 0.2 semitones off on
+/// plain sines (38 Hz +0.15 gives +0.125, 55 Hz +1 gives +1.196), too far for `tune`. Its time
+/// stretch keeps the pitch within 0.001 semitones, so the shift is a stretch by the pitch ratio
+/// with no transposition, then a resample back to length (`varispeed`), which moves every
+/// frequency by exactly that ratio.
 pub fn shift(x: &Smp, semis: f64, speed: f64) -> Result<Smp, String> {
     if semis.abs() < 1e-6 && (speed - 1.0).abs() < 1e-6 {
         return Ok(x.clone());
     }
-    let src = AudioData::stereo(x.l.clone(), x.r.clone());
-    let y = engine::stretch::stretch(&src, 1.0 / speed, semis, SR)?;
-    let mut out = Smp::new(y.left().to_vec(), y.right().to_vec());
     let want = round_i(x.frames() as f64 / speed).max(0) as usize;
+    let src = AudioData::stereo(x.l.clone(), x.r.clone());
+    let mut out = if semis.abs() < 1e-6 {
+        let y = engine::stretch::stretch(&src, 1.0 / speed, 0.0, SR)?;
+        Smp::new(y.left().to_vec(), y.right().to_vec())
+    } else {
+        let p = 2f64.powf(semis / 12.0);
+        let y = engine::stretch::stretch(&src, p / speed, 0.0, SR)?;
+        Smp::new(varispeed(y.left(), p, want), varispeed(y.right(), p, want))
+    };
     out.l.resize(want, 0.0);
     out.r.resize(want, 0.0);
     Ok(out)
+}
+
+/// Zero crossings of the varispeed kernel on each side, at the lower of the two rates.
+const VS_HALF: usize = 32;
+/// Table points per zero crossing (linear between them).
+const VS_RES: usize = 512;
+/// Kaiser beta of the kernel window (stop band about -100 dB).
+const VS_BETA: f64 = 10.0;
+
+/// The windowed sinc kernel at u zero crossings, u in 0..=VS_HALF, tabled.
+fn vs_table() -> &'static [f64] {
+    static T: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        use crate::resample::{bessel_i0, sinc};
+        let i0b = bessel_i0(VS_BETA);
+        (0..=VS_HALF * VS_RES + 1)
+            .map(|i| {
+                let u = i as f64 / VS_RES as f64;
+                let r = (u / VS_HALF as f64).min(1.0);
+                sinc(u) * bessel_i0(VS_BETA * (1.0 - r * r).max(0.0).sqrt()) / i0b
+            })
+            .collect()
+    })
+}
+
+/// `x` read every `step` frames (step 2 = an octave up, half as long), `n` frames out: a band
+/// limited resample by any ratio. Frame k is x at k * step; past the ends x is silent. Going up the
+/// kernel's cut off follows the lower rate (0.95 of its Nyquist), so nothing folds back.
+pub fn varispeed(x: &[f32], step: f64, n: usize) -> Vec<f32> {
+    let t = vs_table();
+    let fc = 0.95 * (1.0 / step).min(1.0);
+    let reach = VS_HALF as f64 / fc;
+    let len = x.len() as i64;
+    let kern = |d: f64| -> f64 {
+        let u = (d * fc).abs() * VS_RES as f64;
+        let i = u as usize;
+        if i >= VS_HALF * VS_RES {
+            return 0.0;
+        }
+        let f = u - i as f64;
+        t[i] + (t[i + 1] - t[i]) * f
+    };
+    crate::resample::par_map(n, |k| {
+        let pos = k as f64 * step;
+        let a = ((pos - reach).ceil() as i64).max(0);
+        let b = ((pos + reach).floor() as i64).min(len - 1);
+        let mut s = 0.0;
+        for i in a..=b {
+            s += x[i as usize] as f64 * kern(i as f64 - pos);
+        }
+        s * fc
+    })
+    .into_iter()
+    .map(|v| v as f32)
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frequency from zero crossings in the middle half.
+    fn freq(x: &[f32]) -> f64 {
+        let (a, b) = (x.len() / 4, 3 * x.len() / 4);
+        let (mut first, mut last, mut count) = (None::<f64>, 0f64, 0usize);
+        for i in a + 1..b {
+            if x[i - 1] <= 0.0 && x[i] > 0.0 {
+                // the crossing between i-1 and i
+                let t = (i - 1) as f64 + x[i - 1] as f64 / (x[i - 1] - x[i]) as f64;
+                if first.is_none() {
+                    first = Some(t);
+                } else {
+                    count += 1;
+                }
+                last = t;
+            }
+        }
+        count as f64 * SR / (last - first.unwrap())
+    }
+
+    fn sine(hz: f64, n: usize) -> Vec<f32> {
+        (0..n).map(|i| ((2.0 * std::f64::consts::PI * hz * i as f64 / SR).sin() * 0.5) as f32).collect()
+    }
+
+    fn rms(x: &[f32]) -> f64 {
+        let m = &x[x.len() / 4..3 * x.len() / 4];
+        (m.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / m.len() as f64).sqrt()
+    }
+
+    #[test]
+    fn varispeed_moves_pitch_exactly() {
+        for (hz, step) in [(38.0, 1.0089), (440.0, 2.0), (1000.0, 0.7), (5000.0, 1.5)] {
+            let x = sine(hz, 48000);
+            let n = (x.len() as f64 / step) as usize;
+            let y = varispeed(&x, step, n);
+            assert_eq!(y.len(), n);
+            let c = 1200.0 * (freq(&y) / (hz * step)).log2();
+            assert!(c.abs() < 0.05, "{hz} Hz step {step}: {c} cents off");
+            assert!((rms(&y) / rms(&x) - 1.0).abs() < 1e-3, "{hz} Hz step {step}: level {}", rms(&y) / rms(&x));
+        }
+        // above the new Nyquist: removed, not folded back
+        let y = varispeed(&sine(20000.0, 48000), 2.0, 24000);
+        assert!(rms(&y) < 1e-4, "20 kHz an octave up: rms {}", rms(&y));
+    }
+
+    #[test]
+    fn shift_is_in_tune() {
+        for (hz, semis) in [(38.0, 0.15), (55.0, 1.0), (110.0, -3.0), (440.0, 4.0)] {
+            let x = sine(hz, 96000);
+            let y = shift(&Smp::new(x.clone(), x), semis, 1.0).unwrap();
+            assert_eq!(y.frames(), 96000);
+            let got = 12.0 * (freq(&y.l) / hz).log2();
+            assert!((got - semis).abs() < 0.01, "{hz} Hz {semis:+}: got {got:+.4}");
+        }
+        // with a stretch: the length is round(n / speed), the pitch as asked
+        let x = sine(220.0, 48000);
+        let y = shift(&Smp::new(x.clone(), x), 2.0, 0.8).unwrap();
+        assert_eq!(y.frames(), 60000);
+        let got = 12.0 * (freq(&y.l) / 220.0).log2();
+        assert!((got - 2.0).abs() < 0.01, "stretched: got {got:+.4}");
+    }
 }
 
 /// `trim a b`: frames a..b, past the end padded with silence.
