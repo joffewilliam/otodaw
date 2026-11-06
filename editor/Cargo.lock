@@ -2606,6 +2606,7 @@ dependencies = [
  "indexmap 2.14.2",
  "music-dsp",
  "music-engine",
+ "music-instruments",
  "music-model",
  "music-plugdev",
  "music-plughost",
