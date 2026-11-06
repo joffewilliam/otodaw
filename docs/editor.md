@@ -270,14 +270,23 @@ The agent can work two ways. Both show the same in the editor.
 
 - Streamable HTTP, built on the official Rust SDK (`rmcp`), in `editor/core/src/mcp/`. The app
   starts it when the window opens.
-- Listens only on 127.0.0.1. Requests with a browser `Origin` header are refused.
+- Listens only on 127.0.0.1.
 - The port is `mcp_port` in `settings.toml` (default 7391). If the port is taken, the server
   takes a free one. Agents started by the app get the real URL, so they still connect.
-- Every request needs `Authorization: Bearer <token>`. The app makes a new token each run and
-  keeps it only in memory. A missing or wrong token gets `401`.
-- `run`, `changes` and `picks` run `daw.py --who agent:<name>`. The name comes from the
-  `X-Agent-Name` header when the session sets one. Otherwise it is `claude` for Claude Code,
-  `codex` for Codex, or the client's own name. `commands.log` shows `agent:claude`.
+- Each request is checked in this order:
+  1. The `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`. Anything else gets
+     `403`. This blocks DNS rebinding.
+  2. Any `Origin` header gets `403`. Agents send none; web pages always do.
+  3. `Authorization: Bearer <token>` must hold a live token. A missing, wrong or revoked token
+     gets `401`. Tokens are compared in constant time.
+- Each agent session gets its own token, made when the session starts. The token is revoked when
+  the session ends: the agent stops, you pick the other agent, **New chat** leaves the session
+  behind, or the app closes. Tokens live only in memory.
+- The token reaches the agent only in the session's `mcpServers` entry, which the app sends over
+  the adapter's stdin. It never goes in an environment variable or on a command line.
+- Each token is bound to an agent name when it is made. `run`, `changes` and `picks` run
+  `daw.py --who agent:<name>` with that name, so `commands.log` shows `agent:claude` or
+  `agent:codex`. Nothing the client sends changes the name.
 
 ### Tools
 
@@ -301,9 +310,15 @@ edits as direction, one section per batch, offer when it is a matter of taste, e
 Claude Code and Codex both read the instructions and the tools; the guide is a tool because both
 call tools without setup.
 
-Codex asks for approval before each MCP tool call. Inside the app, the chat answers those
-requests. In `codex exec` with `approval_policy = "never"`, set
-`default_tools_approval_mode = "approve"` on the server, or the calls fail.
+The tools that change the song (`open_song`, `run`, `changes`, `picks`) are marked neither
+destructive nor open-world: they touch only the open song, and every change can be undone
+(part 7). `status` and `guide` are marked read-only. With those marks, Codex's default approval
+mode (`auto`) runs the tools without asking, inside the app and in `codex exec`.
+
+Codex gives each MCP tool call 300 seconds by default. The app can't raise this for its server:
+Codex takes `tool_timeout_sec` only from its config, and a session's `mcpServers` entry replaces
+the whole `mcp_servers` config table. A `run` batch that builds several new Surge sounds (about 2
+minutes each) can pass 300 seconds; split such batches.
 
 ### For the chat side
 
@@ -311,17 +326,17 @@ The app manages the `McpServer` (`app.state::<editor_core::mcp::McpServer>()`):
 
 | Call | Returns |
 |---|---|
-| `url()` | `http://127.0.0.1:<port>/mcp` |
-| `token()` | This run's token, 64 hex characters |
-| `headers()` | `[("Authorization", "Bearer <token>")]`, for the session's `mcpServers` headers |
+| `url()` | `http://127.0.0.1:<port>/mcp`, with the real port |
+| `tokens().issue(name)` | A `Grant` for one session: `token()`, `headers()` (`[("Authorization", "Bearer <token>")]`) for the session's `mcpServers` headers. Dropping it revokes the token. |
+| `tokens().revoke_all()` | Revokes every token. Dropping the server does this too. |
 | `inbox()` | The `Inbox`: `push(text)` for each message sent during a turn, `drain()` at turn end |
 
 ### Outside the app
 
-The token changes each run and nothing shows it yet, so an agent outside the app can't connect to
-the app's server. For a check by hand, `cargo run -p music-editor-core --example mcp_serve --
-<settings.toml> <port> <song>` runs the server with the real engine and no window, and prints the
-URL and the token. Then:
+The app's tokens exist only inside the app, so an agent outside the app can't connect to the
+app's server. For a check by hand, `cargo run -p music-editor-core --example mcp_serve --
+<settings.toml> <port> <song> [<name>]` runs the server with the real engine and no window, and
+prints the URL and one token for `agent:<name>` (default `agent`). Then:
 
 ```
 claude -p --mcp-config <file> ...

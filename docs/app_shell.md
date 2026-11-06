@@ -283,7 +283,7 @@ The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through
 | CLI it runs | The user's `claude`, through `CLAUDE_CODE_EXECUTABLE` | The user's `codex`, through `CODEX_PATH` |
 | Sign-in | The adapter's terminal method (`claude auth login --claudeai`) in the in-app terminal | `codex login` in the in-app terminal |
 | Signed-in check | `claude auth status` | `codex login status` |
-| Editor tools | Passed as an HTTP MCP server in each session, with its tools allowed | Set in Codex's config (`CODEX_CONFIG`), tools approved, 900 s per call |
+| Editor tools | Passed as an HTTP MCP server in each session, with its tools allowed | Passed as an HTTP MCP server in each session; Codex's default approval mode runs them without asking; 300 s per call |
 | Permission mode | `default`, set after each new or loaded session | Codex's own setting |
 
 - **Finding an adapter**: the app looks, in order, at `MUSIC_EDITOR_CLAUDE_ACP` or
@@ -305,8 +305,11 @@ The app speaks ACP (Agent Client Protocol) to an adapter for each agent, through
   and closes the terminal.
 - **The first prompt** of a thread names the open song and its file. Sessions run in the code folder
   from settings (the music repo).
-- **The change log** shows MCP calls as `Claude` or `Codex`; each session sends
-  `X-Agent-Name` with the MCP token.
+- **The MCP token**: each session gets its own token in its `mcpServers` entry, sent over the
+  adapter's stdin. Adapters get no MCP URL or token in their environment or command line. The
+  token is revoked when the session ends (`docs/editor.md` part 8).
+- **The change log** shows MCP calls as `Claude` or `Codex`. The server takes the name from the
+  session's token, not from anything the agent sends.
 
 ### Chat and the notes column (open)
 

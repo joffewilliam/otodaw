@@ -1,20 +1,23 @@
 //! The one place the chat meets the editor's MCP server (`editor_core::mcp`). `main.rs` calls
 //! `wire` once the server runs; with no server, sessions start without the music tools and a
 //! message sent during a turn waits in the chat and goes out as the next prompt.
+//!
+//! Each agent session gets its own token (`grant`), sent only in the session's `mcpServers`
+//! entry over the adapter's stdin. Nothing about the server goes in an adapter's environment or
+//! command line.
 
 use crate::acp::Kind;
-use editor_core::mcp::{Inbox, McpServer, AGENT_HEADER};
+use editor_core::mcp::{Grant, Inbox, McpServer, Tokens};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
-/// The server name the agents see. Claude names the tools `mcp__music-editor__<tool>`.
+/// The server name the agents see. Claude names the tools `mcp__music-editor__<tool>`, Codex
+/// `mcp.music-editor.<tool>`.
 pub const NAME: &str = "music-editor";
-/// Codex's own per-tool-call limit is short; `render` through `run` can take minutes.
-const CODEX_TOOL_TIMEOUT_SEC: u64 = 900;
 
 struct Link {
     url: String,
-    headers: Vec<(String, String)>,
+    tokens: Tokens,
     inbox: Inbox,
 }
 
@@ -22,15 +25,20 @@ static LINK: OnceLock<Link> = OnceLock::new();
 
 /// Called once at start-up with the running server.
 pub fn wire(srv: &McpServer) {
-    let _ = LINK.set(Link { url: srv.url(), headers: srv.headers(), inbox: srv.inbox() });
+    let _ = LINK.set(Link { url: srv.url(), tokens: srv.tokens(), inbox: srv.inbox() });
 }
 
-/// The server's headers plus the agent's name, so `commands.log` reads `agent:<name>`.
-fn headers(kind: Kind) -> Option<(String, Vec<(String, String)>)> {
+/// A new token for one session of `kind`; `commands.log` shows its calls as `agent:<kind>`.
+/// Dropping it revokes it. None when there is no server.
+pub fn grant(kind: Kind) -> Option<Grant> {
     let l = LINK.get()?;
-    let mut h = l.headers.clone();
-    h.push((AGENT_HEADER.into(), kind.id().into()));
-    Some((l.url.clone(), h))
+    match l.tokens.issue(kind.id()) {
+        Ok(g) => Some(g),
+        Err(e) => {
+            eprintln!("{e}");
+            None
+        }
+    }
 }
 
 /// Hand a message typed during a turn to the server's inbox; its `run` tool gives it to the
@@ -45,29 +53,33 @@ pub fn inbox_push(text: &str) -> bool {
     }
 }
 
-/// Messages still in the inbox when a turn ends (the agent made no further `run` call). The chat
-/// sends them as the next prompt.
+/// Messages still in the inbox when a turn ends (the agent made no further `run` call).
 pub fn inbox_take_unread() -> Vec<String> {
     LINK.get().map(|l| l.inbox.drain()).unwrap_or_default()
 }
 
-/// The `mcpServers` entry for `session/new` and `session/load`: HTTP, the token in an
-/// Authorization header, never on a command line. Claude only: Codex gets the server through
-/// `codex_config`, which can also set approval and the time limit.
-pub fn session_servers(kind: Kind, agent_has_http: bool) -> Vec<Value> {
-    match (kind, agent_has_http, headers(kind)) {
-        (Kind::Claude, true, Some((url, h))) => vec![json!({
-            "type": "http",
-            "name": NAME,
-            "url": url,
-            "headers": h.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect::<Vec<_>>(),
-        })],
+/// The `mcpServers` entry for `session/new` and `session/load`, for Claude and Codex alike: HTTP,
+/// with the session's token in an Authorization header. Empty when the agent takes no HTTP
+/// servers or there is no server.
+pub fn session_servers(agent_has_http: bool, grant: Option<&Grant>) -> Vec<Value> {
+    match (agent_has_http, LINK.get(), grant) {
+        (true, Some(l), Some(g)) => vec![entry(&l.url, g)],
         _ => vec![],
     }
 }
 
+fn entry(url: &str, g: &Grant) -> Value {
+    json!({
+        "type": "http",
+        "name": NAME,
+        "url": url,
+        "headers": g.headers().iter().map(|(k, v)| json!({ "name": k, "value": v })).collect::<Vec<_>>(),
+    })
+}
+
 /// `_meta` for Claude's `session/new`: our own music tools run without asking each time. Every
-/// other tool keeps the default permission mode.
+/// other tool keeps the default permission mode. Codex needs nothing here: the tools are marked
+/// neither destructive nor open-world, so Codex's default approval mode runs them without asking.
 pub fn session_meta(kind: Kind) -> Option<Value> {
     match (kind, LINK.get()) {
         (Kind::Claude, Some(_)) => Some(json!({ "claudeCode": { "options": { "allowedTools": [format!("mcp__{NAME}")] } } })),
@@ -75,55 +87,67 @@ pub fn session_meta(kind: Kind) -> Option<Value> {
     }
 }
 
-/// `CODEX_CONFIG` for codex-acp (passed in the environment, not argv). codex-acp puts it in each
-/// thread's config. It carries our server with `default_tools_approval_mode = "approve"` and a
-/// longer `tool_timeout_sec`, which the ACP `mcpServers` entry can't express.
-pub fn codex_config() -> Option<String> {
-    let (url, h) = headers(Kind::Codex)?;
-    Some(codex_config_for(&url, &h))
-}
-
-fn codex_config_for(url: &str, h: &[(String, String)]) -> String {
-    let headers: serde_json::Map<String, Value> = h.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
-    json!({ "mcp_servers": { NAME: {
-        "url": url,
-        "http_headers": headers,
-        "default_tools_approval_mode": "approve",
-        "tool_timeout_sec": CODEX_TOOL_TIMEOUT_SEC,
-    } } })
-    .to_string()
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use agent_client_protocol::v1::schema::NewSessionRequest;
+    use editor_core::mcp::{Host, McpConfig, Status};
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    struct NoEditor;
+
+    impl Host for NoEditor {
+        fn songs(&self) -> Vec<String> {
+            vec![]
+        }
+        fn open_song(&self, name: &str) -> Result<PathBuf, String> {
+            Err(format!("No song {name}"))
+        }
+        fn status(&self) -> Status {
+            Status::default()
+        }
+    }
+
+    /// The test binary's one server, wired as the app wires its own.
+    pub(crate) fn server() -> &'static McpServer {
+        static SRV: OnceLock<McpServer> = OnceLock::new();
+        SRV.get_or_init(|| {
+            let s = editor_core::settings::Settings::load().expect("settings");
+            let mut cfg = McpConfig::new(s, editor_core::settings::settings_file(), Arc::new(NoEditor));
+            cfg.port = 0;
+            let srv = McpServer::start(cfg).expect("server");
+            wire(&srv);
+            srv
+        })
+    }
 
     /// The entry's shape is what the ACP schema reads as an HTTP server with headers.
     #[test]
     fn http_entry_parses_as_acp() {
-        let entry = json!({
-            "type": "http", "name": NAME, "url": "http://127.0.0.1:7391/mcp",
-            "headers": [{ "name": "Authorization", "value": "Bearer abc" }, { "name": AGENT_HEADER, "value": "claude" }],
-        });
+        let srv = server();
+        let g = grant(Kind::Codex).unwrap();
+        let servers = session_servers(true, Some(&g));
+        assert_eq!(servers, vec![entry(&srv.url(), &g)]);
         let req: NewSessionRequest =
-            serde_json::from_value(json!({ "cwd": "C:\\x", "mcpServers": [entry], "_meta": session_meta_for_test() })).unwrap();
+            serde_json::from_value(json!({ "cwd": "C:\\x", "mcpServers": servers, "_meta": session_meta(Kind::Claude) })).unwrap();
         let back = serde_json::to_value(&req).unwrap();
         assert_eq!(back["mcpServers"][0]["type"], "http");
-        assert_eq!(back["mcpServers"][0]["headers"][1]["value"], "claude");
+        assert_eq!(back["mcpServers"][0]["url"], srv.url());
+        assert_eq!(back["mcpServers"][0]["headers"][0]["value"], format!("Bearer {}", g.token()));
+        // no name header: the server binds the name to the token
+        assert_eq!(back["mcpServers"][0]["headers"].as_array().unwrap().len(), 1);
         assert_eq!(back["_meta"]["claudeCode"]["options"]["allowedTools"][0], "mcp__music-editor");
-    }
-
-    fn session_meta_for_test() -> Value {
-        json!({ "claudeCode": { "options": { "allowedTools": [format!("mcp__{NAME}")] } } })
+        assert!(session_servers(false, Some(&g)).is_empty(), "an agent without HTTP servers gets none");
+        assert!(session_servers(true, None).is_empty());
     }
 
     #[test]
-    fn codex_config_has_approval_and_timeout() {
-        let c: Value = serde_json::from_str(&codex_config_for("http://127.0.0.1:1/mcp", &[("Authorization".into(), "Bearer t".into())])).unwrap();
-        let s = &c["mcp_servers"][NAME];
-        assert_eq!(s["http_headers"]["Authorization"], "Bearer t");
-        assert_eq!(s["default_tools_approval_mode"], "approve");
-        assert_eq!(s["tool_timeout_sec"], 900);
+    fn each_grant_is_its_own_token() {
+        server();
+        let a = grant(Kind::Claude).unwrap();
+        let b = grant(Kind::Claude).unwrap();
+        assert_ne!(a.token(), b.token());
+        assert_eq!((a.name(), grant(Kind::Codex).unwrap().name()), ("claude", "codex"));
     }
 }
