@@ -1,45 +1,56 @@
 # Music editor: app shell
 
-Status: proposal, 2026-11-06. Not approved. Nothing here is built.
-
-Picks on 2026-11-06: menu bar A (menus in one dark title bar), start screen A (recent list), agent
-paths C (both: CLI over MCP and an API key in the app). Every option was turned down for: new
-empty project, agent setup screen, where a CLI agent runs, where you talk to a built-in agent,
-onboarding, and what a project is on disk. Those need new options.
+Status: proposal, updated 2026-11-06 with your decisions. Not approved as a whole. Nothing here is
+built.
 
 This proposal covers what sits around the editor (`docs/editor.md`): the window and menu bar,
-projects on disk, the start screen, new projects, agent setup, onboarding, and the settings
-window. The editor layout itself (layout B, picked 2026-11-05) doesn't change.
+projects on disk, the start screen, new projects, the agent and its chat, movable panels,
+onboarding, and the settings window. Part 11 lists where this proposal differs from the approved
+spec.
 
-Every real choice is on the pick page, `docs/pages/app_shell/index.html`. Each section marks the
-option the pick page recommends. Part 9 lists where this proposal differs from the approved spec.
+Pages:
 
-## Decisions on the pick page
+- `docs/pages/app_shell/index.html`: the first round of options.
+- `docs/pages/app_shell2/index.html`: the new pieces: the name-only dialog, a working layout you
+  can drag and resize, the onboarding wizard, and the one open choice.
 
-| Decision | Options | Recommended |
-|---|---|---|
-| Menu bar | A: in a dark title bar. B: under the Windows title bar. C: native Windows menu | A |
-| Start screen | A: recent list. B: project cards. C: no start screen | A |
-| New empty project | A: small dialog, then empty editor. B: no dialog. C: pick a genre first | A |
-| Agent paths the app supports | A: CLI agent over MCP only. B: API key inside the app only. C: both | C |
-| Agent setup screen | A: one list. B: two paths first. C: found on this PC first | C |
-| Where a CLI agent runs | A: its own terminal. B: a terminal panel in the app | A |
-| Where you talk to a built-in agent | A: notes only. B: Chat tab. C: chat in the bottom row | A |
-| Onboarding | A: short wizard. B: checklist on the start screen. C: minimal | A |
-| What a project is on disk | A: folder per project, own git repository. B: folder per project, one git repository. C: today's layout | A |
+## Decisions
+
+Your picks and decisions, 2026-11-06:
+
+| Decision | Answer |
+|---|---|
+| Menu bar | A: menus in one dark title bar. |
+| Start screen | A: the recent list. |
+| New project | Name only. You tell the agent the genre, mood and sounds in chat (part 4). |
+| Agent paths | Both: your own subscription through the agent's CLI, and an API key. The chat is the same for both (part 5). |
+| Agent setup screen | A: one list (part 5). |
+| How you talk to the agent | A chat thread. No CLI terminal window is shown (part 5). |
+| Where the chat goes | The bottom row by default. Every panel can move (part 6). |
+| Panels | Drag a panel onto another to swap them, the timeline included. Resize per row or column. The layout is saved per user (part 6). |
+| Agent required | Onboarding can't skip the agent step (part 7). |
+| Onboarding | A: the wizard, plus a step for Git repository or plain folder (part 7). |
+| What a project is on disk | B: a folder per project, one Git repository for the projects folder, set up once (part 2). |
+
+Open, for you:
+
+1. **Chat and the notes column** (part 5). Recommended: A, chat replaces the notes column.
+2. **Claude with a subscription** (part 5). A business decision from the research note:
+   `docs/research/agent_subscriptions.md`, "Terms decisions you need to make". Claude shows in the
+   agent list either way.
+
+Decided here, for you to check: the details marked **Check** in parts 1, 5, 6 and 7.
 
 ## 1. Window and menu bar
 
 The window has no standard Windows title bar. The app draws one dark row with the app icon, the
-menus, the project name in the middle, and the minimize, maximize and close buttons (option A).
-Bitwig, Reaper and VS Code do the same.
+menus, the project name in the middle, and the minimize, maximize and close buttons. Bitwig, Reaper
+and VS Code do the same.
 
 - In Tauri 2 this is `decorations: false` plus a drag region. Windows 11 shows its snap layouts
   when you hover the maximize button only if the app handles that itself. A plugin such as
   `tauri-plugin-decorum` does it; check its licence before use.
 - Alt opens the menus from the keyboard (Alt+F for **File**), as in any Windows app.
-- Option C, the native Windows menu bar, stays light in dark mode. Win32 menus have no supported
-  dark mode.
 
 ### What Save means
 
@@ -47,10 +58,11 @@ Every change already saves. Each command, yours or the agent's, writes the song 
 command layer and keeps an undo step (`docs/editor.md`, part 1). Nothing is ever unsaved, so the
 title bar has no unsaved marker.
 
-**Save version** (Ctrl+S) makes a version now: a git commit of the song's files with the message
+**Save version** (Ctrl+S) makes a version now: a Git commit of the song's files with the message
 `Saved`. If nothing changed since the last version, it does nothing. Versions still happen on
 their own as the spec says (part 7): at the agent's `done`, at each pick, and after 2 minutes with
-no commands.
+no commands. In a plain folder (part 2) there are no versions: **Save version** and **Versions...**
+don't show. Undo still works.
 
 ### File
 
@@ -60,13 +72,13 @@ no commands.
 | **Open project...** | Ctrl+O | A Windows file picker for song files (`*.song.toml`). Dropping a project folder or song file on the window also opens it. |
 | **Open recent** | | The last 10 projects. **Clear list** at the bottom. |
 | **Save version** | Ctrl+S | Makes a version now. |
-| **Save as...** | Ctrl+Shift+S | Copies the project to a new folder and name, then opens the copy. The copy starts its own history with one version, `Copied from riddim_01`. This is also how you duplicate a project; there is no separate **Duplicate** item. |
+| **Save as...** | Ctrl+Shift+S | Copies the project to a new folder and name, then opens the copy. The copy's first version is `Copied from riddim_01`. This is also how you duplicate a project. |
 | **Rename...** | | Renames the project folder and its song, notes and options files. Waits for the song lock, so no command runs during the rename. |
 | **Show in Explorer** | | Opens the project folder. |
 | **Import audio...** | Ctrl+I | Copies audio files into the project's `samples` folder and adds them to the library, so the song still plays if the original file moves. |
 | **Export audio...** | Ctrl+Shift+R | Format (WAV 24-bit, WAV 32-bit float, or MP3 320 kbps), range (whole song, loop, or a section), and stems (none, one file per top-level output, or one per track). Runs `render` and `measure` and writes to the project's `renders\export` folder. |
 | **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. |
-| **Project settings...** | | Name, BPM, key, length, genre, and the git remote for pushes. |
+| **Project settings...** | | Name, BPM, key and length. |
 | **Versions...** | | The **Versions** list from the top bar. |
 | **Close project** | Ctrl+W | Goes back to the start screen. |
 | **Exit** | Alt+F4 | Closes the app. |
@@ -87,7 +99,7 @@ no commands.
 
 | Item | Shortcut |
 |---|---|
-| **Piano roll**, **Changes**, **Notes and options** | Turn each panel on or off |
+| **Reset layout** | Puts every panel back where it starts (part 6) |
 | **Zoom in**, **Zoom out** | Ctrl+=, Ctrl+- |
 | **Whole song** | Ctrl+0 |
 | **Follow playhead** | On or off |
@@ -107,12 +119,11 @@ no commands.
 
 | Item | Shortcut | Does |
 |---|---|---|
-| The agent's name and state | | For example `Claude Code: waiting`. Not clickable. |
+| The agent's name and state | | For example `Claude: waiting`. Not clickable. |
+| **New chat** | | Starts a new thread. The old one stays in the project. **Check**: added so a long session can start fresh. |
+| **Stop turn** | Ctrl+. | Stops the agent's turn. Works for both paths. |
 | **Connect agent...** | | Opens **Settings > Agent**. |
-| **Stop turn** | Ctrl+. | Stops a built-in agent's turn. Not shown for a CLI agent, which you stop in its own window. |
-| **Copy setup command** | | The command that connects the current CLI agent, with the token. |
-| **Copy token**, **New token** | | **New token** disconnects every CLI agent until it gets the new one. |
-| **Disconnect** | | Stops the built-in agent, or closes the MCP session of a CLI agent. |
+| **Disconnect** | | Stops the agent. |
 
 ### Help
 
@@ -122,191 +133,234 @@ third-party licence; GPL and LGPL parts need it before sale.
 
 ## 2. What a project is on disk
 
-A project is one folder under a projects folder you choose. The default is
-`Documents\Music editor`; it follows the product name once there is one. The recommended layout
-(option A):
+A project is one folder in the projects folder. The default projects folder is
+`Documents\Music editor`; it follows the product name once there is one. You pick in onboarding
+(part 7) whether the projects folder is one Git repository or a plain folder. You set it up once.
 
 ```
 Documents\Music editor\
+  .git\                       versions of every song (Git repository only)
+  .gitignore                  renders, .history, commands.log in every project
   riddim_01\
-    .git\                     versions of this song only
-    .gitignore                renders, .history, commands.log
     riddim_01.song.toml
-    riddim_01.notes.toml
+    riddim_01.notes.toml      only if the notes column stays (part 5)
     riddim_01.options.toml
     samples\                  audio files you imported (copied in)
     renders\                  exports, stems, measure reports
     .history\                 undo steps
     commands.log
+  lofi_rain\
+    ...
 ```
 
 - The file names are the spec's names (part 1). Only the folders around them change.
+- If the projects folder is already inside a Git repository, the app uses that repository.
+- A project opened from somewhere else uses the repository it's inside. If it isn't inside one, it
+  has no versions.
+- Each commit still holds only one song's files, as the spec asks (part 7). The app stages only
+  that project's song, notes and options files.
+- Moving a project folder out of the projects folder leaves its history behind. **Save as...** to
+  another place starts the copy with no history.
 - The player's output files (about 520 MB for `riddim_01`) are a cache that can be rebuilt. They go
   in `%LOCALAPPDATA%\music-editor\cache\<project>`, not in the project. So a project folder stays
   small enough to copy, mail or back up.
 - Library samples stay where they are, by library id, as today. Only imported files are copied in.
   The command layer has to resolve `samples\...` paths against the project folder.
-- The app can still open a song file in a shared folder, as `tools/music/songs` is today. Files
-  beside it with the same song name belong to it, and paths follow the spec's part 1.
 - Windows links a file type to an app by its last extension only. `riddim_01.song.toml` ends in
   `.toml`, so the app can't own double-click without claiming every `.toml` file. Open from the app,
   the recent list, or by dropping the file on the window.
 
-### Version history
+### Git for buyers
 
-The spec says versions are git commits, and for buyers the editor commits to whichever git
-repository holds the song folder (part 7). With option A, each project folder is its own git
-repository, made by the app when it creates the project.
-
-- Copy, move, back up or delete a project folder and its versions go with it.
-- Each commit holds one song's files, as the spec asks, without extra rules.
-- Buyers don't have git. The app uses a git library built in: `gix` (gitoxide, MIT or Apache 2.0)
-  or `git2` (libgit2, GPL 2 with a linking exception, which allows a closed app). Nothing to install.
-- Pushing needs a remote and sign-in. Git Credential Manager comes with Git for Windows, which
-  buyers mostly don't have. Proposal: push only when the project has a remote (set in
-  **Project settings**) and Git Credential Manager is installed. Otherwise versions stay local.
-- Option B, one repository for the whole projects folder, matches how the code repository holds
-  songs today. Its cost: moving a project out loses its history, and one damaged repository takes
-  every project's history with it.
+- Buyers mostly don't have Git. The app commits with a built-in Git library: `gix` (gitoxide, MIT or
+  Apache 2.0) or `git2` (libgit2, GPL 2 with a linking exception, which allows a closed app).
+- Pushing needs a remote and a sign-in. With GitHub connected (part 7), the app pushes after each
+  version. Otherwise versions stay on this PC.
+- **Check**: the built-in library can also make the repository itself, with nothing installed. The
+  onboarding step follows your flow (part 7): set up by the app when GitHub is connected, or by the
+  agent or a copied command when it isn't. If you'd rather the app always make it, that branch
+  becomes one click.
 
 ## 3. Start screen
 
-With no project open, the app shows the start screen (option A):
+With no project open, the app shows the start screen:
 
 - Left column: **New project**, **Open**, **Demo song**. At the bottom, the connected agent and
   **Change**.
-- Right: **Recent**, a list of projects with name, a strip of the song's sections, genre, BPM,
-  key, when it changed, and folder. A search box filters the list. Click a row to open it.
+- Right: **Recent**, a list of projects with name, a strip of the song's sections, BPM, key, when it
+  changed, and folder. A search box filters the list. Click a row to open it.
 - The section strip comes from the song file's `sections`, so the start screen reads nothing but
   song files.
 
-Option C (no start screen) opens the last project at start, as Ableton and FL Studio do. A first
-launch then needs some other screen anyway.
-
 ## 4. New project and the empty project
 
-**New project** opens a small dialog (option A):
+**New project** opens a small dialog with one field, **Name** (`untitled_1`), and **Cancel** and
+**Create**. The name becomes the folder and file names. The folder is the projects folder from
+settings.
 
-| Field | Default |
-|---|---|
-| Name | `untitled_1`; becomes the folder and file names |
-| Folder | The projects folder from settings |
-| Genre | The installed genre files (`riddim`, `deep_house`, `lofi_hip_hop`, `bossa_nova`, `cinematic_orchestral`) |
-| Key, BPM, Length | **Agent picks** |
+**Create** makes the folder and an empty song through the command layer, and opens it. In a Git
+repository, it commits the empty song as the first version.
 
-**Create** runs `new` through the command layer with the fields you set, makes the folder and its
-git repository, and opens the empty project. A field left on **Agent picks** stays empty, and the
-agent sets it with `song key=`, `song bpm=` or `song bars=`. BPM starts at the genre's common tempo
-when you pick a genre, as `new` already does.
+You tell the agent what song you want in the chat: genre, mood, and the sounds to use ("dubstep,
+heavy grunge, I have these screams I want in the drop"). Choosing those is the agent's job.
 
-The empty project is the normal editor layout with nothing in it:
+BPM and key sit in the top bar. Both start empty. You can set them by hand; the agent reads them and
+works to them. If you leave them empty, the agent sets them (`song bpm=`, `song key=`).
 
-- The ruler shows 64 bars, or the length you set. No section bars, no tracks.
-- **Piano roll**, **Changes** and **Options** are empty panels with their titles.
-- The **New note** box has the focus. Type what you want the song to be and press Enter. That note,
-  with no bars selected, is the agent's first direction.
+The empty project is the normal editor with nothing in it:
 
-Option C fills the section bars from the genre file's `[arrangement]` before the agent starts, so
-you can write notes on bars at once. It costs one more screen before every new project.
+- The ruler shows 64 bars. No section bars, no tracks.
+- **Piano roll**, **Changes** and **Sound options** are empty panels with their titles.
+- The chat box has the focus.
+
+The command layer needs one change: `new` takes `key=` today. It has to work with no key and no
+genre (part 11).
 
 ## 5. Agent
 
 ### Paths
 
-The spec's part 8 covers an agent that runs in its own shell or connects over MCP. Option C adds a
-second path: the app runs the agent itself with your API key.
+Both paths stay. The chat thread is the same for both.
 
-| | API key inside the app | CLI agent over MCP |
+| | Your subscription | API key |
 |---|---|---|
-| Agents | Anthropic, OpenAI, Google, OpenRouter (many models through one key), and local models through Ollama or LM Studio | Claude Code, Codex, Gemini CLI, and any client that speaks MCP |
-| You install | Nothing. For local models: Ollama or LM Studio and a model download of several GB | The CLI and what it needs (some need Node.js), then sign in |
-| Who pays for tokens | You, per token, on your own provider account. Local models cost nothing | You, through your plan with that vendor (for example a Claude or ChatGPT plan, or Gemini CLI's free quota) or your own API key |
-| Works offline | Only with Ollama or LM Studio | No. Some CLIs can point at local models; that's their setup |
-| How you talk to it | Notes in the app (see "Where you talk") | In the CLI's own window, plus notes in the app |
-| How notes reach it | The app runs the loop, so a new note or pick starts a turn | The agent calls `changes`, `notes` and `picks` each turn, or loops on `wait` |
-| What we build | An agent loop, two provider adapters, key storage, cost limits | The MCP server (build step 5), config writing, token handling |
+| Agents | Codex (ChatGPT plan) and Claude (Claude plan), through their own CLIs | Codex and Claude with an OpenAI or Anthropic key. OpenRouter, and local models through Ollama or LM Studio, run by the app |
+| You install | The CLI, and sign in once with the vendor's own login | Nothing. For local models: Ollama or LM Studio and a model |
+| Who pays for tokens | You, through your plan | You, per token, on your own account. Local models cost nothing |
 
-We pay for no tokens on either path. Selling tokens ourselves (our own account, billed to buyers)
-is out of scope.
+We pay for no tokens on either path.
 
-Recommendation: both (option C). Most buyers of a music app don't use a CLI agent, so they need the
-API key path. People who do use one keep their agent and their plan. Build the MCP path first; it
-is already step 5 of the spec, and the built-in agent calls the same tools.
+How the app runs each agent, how it signs in, and the terms of each vendor: see
+`docs/research/agent_subscriptions.md`. In short: the app starts the agent's own CLI as a hidden
+process, reads its events, and draws them as a chat. It gives the agent the editor's tools through
+the MCP server (`docs/editor.md`, part 8) for each session. It never sees your login.
 
-### Built-in agent (API key)
+- **Codex** and **Claude** come first, each with subscription or API key. Gemini CLI is out: it
+  stopped serving consumer plans on June 18, 2026.
+- **Names**: the app calls the agents "Claude" and "Codex" in plain text, as the research note says.
+- **Claude with a subscription** is an open business decision (see Decisions). Claude shows in the
+  list either way.
 
-- Two adapters cover every provider: the Anthropic Messages API, and the OpenAI-compatible chat API
-  that OpenAI, OpenRouter, Ollama (port 11434), LM Studio (port 1234) and Google's Gemini
-  compatibility endpoint all accept.
-- The agent gets the same tools as the MCP server (`open_song`, `run`, `changes`, `notes`, `picks`)
-  and the agent guide (`docs/daw_commands.md`) as its instructions. It runs as `who` = the
-  provider's name in `commands.log`.
-- A turn starts when you write a note or make a pick while the agent is idle. A note written during
-  a turn reaches it at its next batch (the existing `2 new notes, 1 pick` line).
-- Keys go in Windows Credential Manager (the `keyring` crate), never in `settings.toml`.
-- A spending limit per day stops the agent when today's cost reaches it. The Agent page shows
-  today's cost and tokens. Each turn's cost goes in its `done` line in **History**.
-- Long sessions need context trimming: old command output drops out of the agent's context, and the
-  song file and recent changes stay. On Anthropic, prompt caching keeps the guide and tool list
-  cheap.
+### Chat
+
+The chat panel is a thread with the agent. Its title is the agent's name.
+
+- You write and press Enter. The agent answers in the thread, and ends each turn with a short list
+  of what it did.
+- Under each answer, a line such as `14 commands` links to those commands in **Changes**.
+- While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
+- A message sent during a turn reaches the agent at its next batch, as notes do in the spec.
+- The agent's questions and approval requests show in the thread with their buttons.
+- Limit and account errors show in the vendor's own words.
+- **New chat** starts a new thread. Threads are saved with the project.
+
+### Chat and the notes column (open)
+
+The approved spec has a notes column above Sound options: notes fade when the agent reads them,
+with a **History** tab (part 5 of the spec). The chat now does that job.
+
+| | A: chat replaces the notes column | B: keep both |
+|---|---|---|
+| Where you write | Only the chat | Chat for talk, notes for direction on bars |
+| Tie a message to bars | Select bars, tracks or clips; they attach to your next message | Write a note with them selected |
+| Bars above the tracks | A message with bars shows over those bars until the agent reads it | As the spec says |
+| Right column | Sound options only | Notes on top, Sound options below |
+
+Recommended: A. One place to talk to the agent. Selecting bars still ties a message to them, and
+those bars still show above the tracks until the agent reads them. With B you choose between two
+boxes every time you write.
+
+Your first-round pick for where you talk (C, chat in the bottom row) showed the notes column kept,
+which is B. Pick on the page to settle it.
+
+### Agent setup screen
+
+One list (your pick A), with details on the right. In onboarding and in **Settings > Agent**.
+
+- The list: **Codex** and **Claude** first, then **OpenRouter**, **Ollama** and **LM Studio**.
+- Codex and Claude each have **Subscription** and **API key**.
+- For a CLI agent, the app checks, in the background when the screen opens and again on
+  **Check again**: installed, recent enough, signed in (and which login), and connected to the
+  editor. Each failing state shows one short line and one button:
+
+  | State | Line | Button |
+  |---|---|---|
+  | Not installed | `Claude is not installed.` | **Install** |
+  | Too old | `Update Claude.` | **Update** |
+  | Not signed in | `Sign in to Claude.` | **Sign in** |
+  | Signing in | `Finish signing in in your browser.` | **Cancel** |
+  | Crashed | `Claude stopped.` | **Restart** |
+
+- When all checks pass, **Use Claude** connects it. The detail shows each passed check, for example
+  `Signed in with your Claude plan`, so you see what is billed.
+- API key: the key, the model and a spending limit per day. Keys go in Windows Credential Manager
+  (the `keyring` crate), never in `settings.toml`.
+
+### Built-in agent (OpenRouter and local models)
+
+- The app runs the agent loop itself through the OpenAI-compatible chat API that OpenRouter,
+  Ollama (port 11434) and LM Studio (port 1234) accept.
+- The agent gets the same tools as the MCP server and the agent guide (`docs/daw_commands.md`) as
+  its instructions.
+- A spending limit per day stops the agent when today's cost reaches it.
 - Local models are weaker at long tool-using work. The model list marks which models passed a test
   song; that test doesn't exist yet.
 
-### CLI agent over MCP
+## 6. Panels and layout
 
-- The app runs the MCP server on `http://127.0.0.1:7391/mcp` with a token, as the spec says.
-- **Set up for me** writes the config for the chosen CLI after you confirm. For Claude Code it runs
-  `claude mcp add --transport http music-editor http://127.0.0.1:7391/mcp --header "Authorization: Bearer <token>"`.
-  For Codex it adds a `[mcp_servers.music_editor]` table to `~/.codex/config.toml`. For Gemini CLI it
-  adds an `mcpServers` entry to `~/.gemini/settings.json`. The build checks each key name against
-  that CLI's current docs. **Copy** gives the same text to paste yourself.
-- The MCP server sends the agent guide as its `instructions`, so any MCP client gets the rules
-  without a project file.
-- The app finds installed CLIs on `PATH` and running local model servers on their ports. That is
-  what the setup screen lists first (option C).
+The timeline is the main area. Around it: the bottom row (piano roll, **Changes**, chat by default)
+and the right column (**Sound options**, and the notes column if it stays).
 
-### Where a CLI agent runs
+- **Swap.** Drag a panel by its title onto another panel. They swap places. This works with the
+  main area too: drag the chat onto the timeline and the chat becomes the big panel while the
+  timeline takes the chat's place. The timeline moves by the grip at its top left, above the track
+  names. **Check**: the grip is the empty corner, so the timeline gets no title bar.
+- **Resize.** One divider between the main area and the bottom row sets the row's height. One
+  divider between the left side and the right column sets the column's width. Inside a row or
+  column, a divider between each pair of panels moves only those two. No panel has its own
+  separate edge, so there's no dead space.
+- **Minimum sizes.** **Check**: any panel 200 px wide and 110 px tall; the main area 320 px wide and
+  150 px tall. A divider stops at the limit.
+- **Saved.** The layout is saved per user in `%APPDATA%\music-editor\layout.toml` and comes back on
+  the next start. **View > Reset layout** puts it back.
 
-Recommended: in its own terminal (option A). The CLI keeps its window, updates and permission
-prompts. The `wait` tool brings your notes to it.
+The page `docs/pages/app_shell2/index.html` has a working version of all of this.
 
-Option B runs the CLI in a terminal panel in the bottom row (`portable-pty` and `xterm.js`, both
-MIT). The app can then type a line into the agent when you write a note, so the agent doesn't need
-to loop on `wait`. Before selling, check each vendor's terms on running their CLI inside another
-app.
+## 7. Onboarding
 
-### Where you talk to a built-in agent
+First launch opens a wizard over the start screen. Each step is also in **Settings**. The wizard
+shows once.
 
-Recommended: notes only (option A). Notes stay the one place to write, as the approved spec decided.
-A note with nothing selected is direction for the whole song. The top of the notes section shows
-the agent's name, what it's doing (`measure drop2a`) and **Stop**. Answers and turn summaries land
-in **History**.
-
-Options B and C add a chat for talk that isn't tied to bars. That makes two places to write, and
-the spec's notes decision changes.
-
-## 6. Onboarding
-
-First launch opens a short wizard over the start screen (option A). Every step has **Skip**, and
-every step is also in **Settings**. The wizard shows once.
-
-1. **Sounds.** Sample folders and plugin folders. Plugin folders start with
+1. **Agent.** The setup screen from part 5. No **Skip**. **Next** works once an agent is connected.
+   **Check**: the agent step comes first, because the app is agent first and the Projects step can
+   use the agent.
+2. **Sounds.** Sample folders and plugin folders. Plugin folders start with
    `C:\Program Files\Common Files\VST3`. The scan starts at once, shows its progress, and keeps
    running in the background through the next steps. If Surge XT isn't found, **Get Surge XT**
-   opens its download page; the app can't bundle it (GPL 3). Skipped: the library holds only the
+   opens its download page; the app can't bundle it (GPL 3). **Skip**: the library holds only the
    sounds that ship with the app.
-2. **Sound device.** The output device and **Test sound**. Skipped: the Windows default output.
-   Nothing plays live (part 2 of the spec), so there's no buffer size, input or ASIO setting.
-3. **Agent.** The setup screen from part 5. Skipped: the app works without an agent (play, edit by
-   hand, render), and **Agent > Connect agent...** sets it up later.
-4. **First song.** **Demo song**, **New project** or **Open project**.
+3. **Sound device.** The output device and **Test sound**. **Skip**: the Windows default output.
+4. **Projects.** The projects folder (**Change**), and two choices: **Git repository** or
+   **Plain folder, no version control**.
+   - Git, and the folder is already inside a repository: nothing to do.
+   - Git, and GitHub is connected: the app makes the repository and a private GitHub copy, and
+     shows `Repository ready` with its address.
+   - Git, and GitHub isn't connected: **Have the agent set it up** sends the agent a prompt to make
+     the repository. **Copy command** shows one line, `git init "<projects folder>"`, with a copy
+     icon, to run yourself. The step watches the folder and shows `Repository ready` when the
+     repository appears.
+   - **Next** works once the repository is ready, or with **Plain folder**. **Check**: no **Skip**
+     here, since **Plain folder** is the way out.
+   - GitHub counts as connected when the GitHub CLI or Git Credential Manager on this PC is signed
+     in to GitHub. **Check**: how to detect this needs checking at build time.
+5. **First song.** **Demo song**, **New project** or **Open project**.
 
 A plugin scan takes time. The spec scans and measures each plugin like the built-in effects
 (part 12), and loading one VST3 in Pedalboard takes 10 to 40 seconds (part 3). At that rate, 100
 plugins take about 17 to 67 minutes. Proposal: list plugins from their files at once, and load and
 measure each in the background, or the first time a song uses it.
 
-## 7. Settings window
+## 8. Settings window
 
 **Edit > Settings...** (Ctrl+,) opens one window with a section list on the left.
 
@@ -316,51 +370,66 @@ measure each in the background, or the first time a song uses it.
 | Audio | Output device, **Test sound** | `[audio] output` |
 | Sounds | Sample folders, counts, **Rescan** | `sample_folders` |
 | Plugins | Plugin folders, the plugin list with each plugin's state (works, failed, not measured yet), **Scan** | `plugin_folders` |
-| Agent | The agent setup screen; model; spending limit per day; MCP port; token (**Show**, **Copy**, **New token**) | `[agent]`, `[mcp] port`. Keys and the token: Windows Credential Manager |
-| Versions | Version after how many idle minutes (2); push when a remote is set | `[versions]` |
+| Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]`, `[mcp] port`. Keys: Windows Credential Manager |
+| Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2) | `[versions]` |
 | Render | Worker memory limit (4 GB); export defaults | `[worker]`, `[export]` |
 | Keyboard | Every shortcut. Read-only at first | |
 
-The recent projects list goes in `%APPDATA%\music-editor\recent.toml`, not in the settings file.
+The recent projects list goes in `%APPDATA%\music-editor\recent.toml`, and the panel layout in
+`%APPDATA%\music-editor\layout.toml`, not in the settings file.
 
-## 8. Not in this proposal
+## 9. Not in this proposal
 
 - The product name. "Music editor" stands in for it in folder names and titles.
 - The installer, and how it ships Python and the render worker.
 - Updates, licence keys and payment.
 
-## 9. Conflicts with the approved spec
+## 10. Pick pages
+
+To serve the round 2 page and save picks, run:
+
+```
+python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/app_shell2" 8853
+```
+
+Then open `http://127.0.0.1:8853/index.html`. Picks save to
+`docs/pages/app_shell2/app_shell2.picks.json`.
+
+The first round page is `docs/pages/app_shell`, served the same way on port 8852; its picks are in
+`docs/pages/app_shell/app_shell.picks.json`.
+
+Both pages save each click one at a time and retry until the save lands. The state shows at the top
+right: **Saving**, **Saved**, or **Not saved, retrying**. A pick made before the earlier picks load
+is kept and saved after.
+
+## 11. Conflicts with the approved spec
 
 1. **File locations (part 1).** The spec puts renders and `commands.log` in `reports/daw/<song>/`
    and the song files side by side in `tools/music/songs`. This proposal puts them in a folder per
    project and moves the player's output files to a cache folder. The `reports` and `song_folders`
    settings become `projects`. The flat layout still opens.
 2. **Version history (part 7).** The spec commits to the repository that holds the song folder and
-   pushes to GitHub through Git's own credential manager. For buyers, each project folder is its own
-   repository, git is a built-in library, and pushing needs Git for Windows. Without it, versions
-   stay local.
-3. **A third way to run the agent (part 8).** The spec has two ways: shell and MCP. The built-in
-   agent with an API key is new scope: an agent loop, provider adapters, key storage and cost limits.
-   It also lifts the limit the spec states ("an app can't wake an agent between turns") for that
-   path.
-4. **The token (part 8).** The spec's connect commands for Claude Code and Codex carry no token, but
-   the server asks for one. The commands need the `Authorization` header.
-5. **Talking to the agent (decisions table).** Notes are the one place to write. Options B and C for
-   the built-in agent would add a chat and change that decision.
-6. **Build order (part 14).** Settings come at step 10, but onboarding needs sample folders, plugin
-   folders and the agent setup much earlier. Menus, the start screen and onboarding aren't in the
-   build order at all. Proposal: add them to step 3 (app shell), with the settings window.
-7. **The demo song.** `riddim_01` uses EDMProd samples in 13 places, and EDMProd packs can't ship
+   pushes to GitHub through Git's own credential manager. Here the projects folder is one
+   repository, Git is a built-in library, and pushing needs GitHub connected. A plain folder has no
+   versions at all.
+3. **Talking to the agent (decisions table, part 5).** The spec says notes are the one place to
+   write. A chat thread is new. With A, the notes column, its fade and its **History** tab go, and
+   build step 6 becomes the chat; `notes`, `note answer` and the `notes.toml` file become the chat's
+   messages and replies. With B they stay beside the chat.
+4. **How the agent runs (part 8).** The spec has two ways: the agent runs `daw.py` in its own shell,
+   or connects over MCP. Here the app starts the agent's CLI itself, hidden, and gives it the MCP
+   server per session. The spec's line "an app can't wake an agent between turns" no longer holds:
+   the app starts each turn. The built-in agent for OpenRouter and local models is new scope: an
+   agent loop, an adapter, key storage and cost limits.
+5. **The token (part 8).** The spec's connect commands carry no token, but the server asks for one.
+   The app passes it per session, not on the command line (research note, part 4).
+6. **New project (`new`).** `new` needs `key=` today and takes `genre=`. A name-only project needs
+   `new` to work with neither.
+7. **Build order (part 14).** Settings come at step 10, but onboarding needs sample folders, plugin
+   folders and the agent setup much earlier. Menus, the start screen, panels and onboarding aren't
+   in the build order at all. Proposal: add them to step 3 (app shell), with the settings window.
+   The agent adapters (Codex, then Claude) join step 5 with the MCP server.
+8. **The demo song.** `riddim_01` uses EDMProd samples in 13 places, and EDMProd packs can't ship
    (part 12). The demo needs a new song made only from sounds that can ship.
-8. **Settings file.** `tools/music/settings.py` rejects unknown keys. Every new key in part 7 needs
+9. **Settings file.** `tools/music/settings.py` rejects unknown keys. Every new key in part 8 needs
    adding there first.
-
-## Pick page
-
-To serve the pick page and save picks, run:
-
-```
-python C:/Users/dragg/.claude/tools/pickserve/pickserve.py "D:/New folder/music/docs/pages/app_shell" 8852
-```
-
-Then open `http://127.0.0.1:8852/index.html`. Picks save to `docs/pages/app_shell/app_shell.picks.json`.

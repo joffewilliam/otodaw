@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Music editor: app shell, round 2</title>
+<style>
+  body { margin: 0; padding: 20px 24px 60px; background: #16181c; color: #e8e8e8; font: 15px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .lead { color: #9aa0a8; margin: 0 0 22px; font-size: 14px; }
+  .sec { margin: 0 0 40px; padding-top: 14px; border-top: 1px solid #2a2e35; }
+  .q { color: #9aa0a8; margin: 0 0 12px; font-size: 14px; }
+  .rec { color: #c9d6f2; margin: 0 0 12px; font-size: 14px; }
+  .pbtn { background: #2a2e35; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .pbtn:hover { background: #333842; }
+  .pbtn.on { background: #3d6fd8; border-color: #3d6fd8; }
+  .ctl { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; flex-wrap: wrap; }
+  textarea.pnotes { width: 100%; box-sizing: border-box; min-height: 110px; background: #1e2126; color: #e8e8e8; border: 1px solid #3a3f48; border-radius: 6px; padding: 10px; font: 14px/1.4 system-ui, sans-serif; }
+  #saved { position: fixed; top: 8px; right: 12px; z-index: 50; color: #9aa0a8; font-size: 13px; background: #16181c; padding: 2px 8px; border-radius: 4px; border: 1px solid #2a2e35; }
+  #saved:empty { display: none; }
+  #saved.bad { color: #e5745f; border-color: #e5745f; }
+
+  /* ---------- app look (from editor/src/style.css) ---------- */
+  .app { font: 12px/1.3 "Segoe UI", system-ui, sans-serif; color: #d6d9de; user-select: none; }
+  .app * { box-sizing: border-box; }
+  .app button { height: 26px; padding: 0 10px; border-radius: 4px; border: 1px solid #3a3f48; background: #31353e; color: #e3e6ea; font: inherit; cursor: pointer; white-space: nowrap; }
+  .app button:hover { background: #3a3f48; }
+  .app button.p { background: #3d6fd8; border-color: #3d6fd8; color: #fff; }
+  .app button.p:hover { background: #4a7be0; }
+  .app button:disabled { opacity: 0.4; cursor: default; }
+  .app .field { padding: 4px 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
+  .app input[type=text], .app .in { height: 28px; padding: 0 8px; border-radius: 4px; border: 1px solid #3a3f48; background: #17191d; color: #e3e6ea; font: inherit; display: flex; align-items: center; }
+  .app input[type=text]:focus { outline: none; border-color: #3d6fd8; }
+  .muted { color: #8b929c; }
+  .mono { font-family: Consolas, monospace; font-size: 12px; }
+
+  /* window */
+  #win { position: relative; border: 1px solid #30343c; border-radius: 6px; overflow: hidden; background: #1b1d22; display: flex; flex-direction: column; }
+  .tbar { height: 32px; flex: none; display: flex; align-items: center; background: #141519; border-bottom: 1px solid #262930; position: relative; }
+  .tbar .icon { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
+  .tbar .icon i { width: 14px; height: 14px; border-radius: 3px; background: linear-gradient(135deg, #3d6fd8, #c46fd1); display: block; }
+  .menu { padding: 0 9px; height: 32px; line-height: 32px; color: #c9ced6; cursor: default; }
+  .menu:hover, .menu.open { background: #2a2d34; }
+  .tbar .ttl { position: absolute; left: 0; right: 0; text-align: center; color: #8b929c; pointer-events: none; }
+  .tbar .wb { margin-left: auto; display: flex; }
+  .tbar .wb span { width: 44px; height: 32px; display: flex; align-items: center; justify-content: center; color: #aeb4bd; font-size: 13px; }
+  .dd { position: absolute; top: 32px; min-width: 210px; background: #25282f; border: 1px solid #3a3f48; border-radius: 0 0 6px 6px; padding: 4px 0; z-index: 30; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+  .dd div { padding: 5px 14px; display: flex; justify-content: space-between; gap: 24px; color: #d6d9de; }
+  .dd div:hover { background: #3d6fd8; color: #fff; }
+  .dd div span { color: #8b929c; }
+  .dd div:hover span { color: #dfe6f7; }
+  .dd hr { border: none; border-top: 1px solid #3a3f48; margin: 4px 0; }
+  .top { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: #25282f; border-bottom: 1px solid #30343c; }
+  .top .grow { flex: 1; }
+  .top .agent { display: flex; align-items: center; gap: 6px; color: #c4c9d0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .top input.tf { width: 64px; height: 24px; border: none; padding: 0 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font: inherit; }
+  .top input.tf.k { width: 84px; }
+
+  /* layout area */
+  #area { position: relative; flex: 1; min-height: 0; background: #16181c; }
+  .pn { position: absolute; display: flex; flex-direction: column; background: #1f2126; overflow: hidden; }
+  .ph { height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 600; color: #c9ced6; background: #25282f; border-bottom: 1px solid #30343c; cursor: grab; white-space: nowrap; overflow: hidden; }
+  .ph .r { margin-left: auto; display: flex; gap: 6px; align-items: center; font-weight: 400; color: #8b929c; }
+  .ph button { height: 20px; padding: 0 8px; font-size: 11px; }
+  .pb { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .div { position: absolute; z-index: 5; }
+  .div::before { content: ""; position: absolute; inset: -3px; }
+  .div.v { cursor: col-resize; }
+  .div.h { cursor: row-resize; }
+  .div:hover, .div.on { background: #3d6fd8; }
+  #drop { position: absolute; z-index: 8; border: 2px solid #3d6fd8; background: rgba(61, 111, 216, 0.16); pointer-events: none; display: none; border-radius: 3px; }
+  #ghost { position: fixed; z-index: 60; pointer-events: none; display: none; padding: 5px 12px; border-radius: 4px; background: #3d6fd8; color: #fff; font: 600 12px "Segoe UI", system-ui, sans-serif; box-shadow: 0 6px 18px rgba(0,0,0,0.5); }
+  body.dragging, body.dragging * { cursor: grabbing !important; }
+  body.sizing-v, body.sizing-v * { cursor: col-resize !important; }
+  body.sizing-h, body.sizing-h * { cursor: row-resize !important; }
+  canvas.full { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  .grip { position: absolute; left: 0; top: 0; width: 190px; height: 42px; cursor: grab; z-index: 2; display: flex; align-items: center; padding-left: 10px; color: #5c626c; font-size: 14px; letter-spacing: -2px; }
+  .grip:hover { color: #aeb4bd; }
+
+  /* chat */
+  .chat { display: flex; flex-direction: column; height: 100%; }
+  .msgs { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+  .m { max-width: 640px; line-height: 1.45; }
+  .m.you { align-self: flex-end; background: #2c3340; border-radius: 8px; padding: 7px 11px; }
+  .m.ag ul { margin: 4px 0 4px; padding-left: 18px; }
+  .m.ag li { margin: 2px 0; }
+  .m code { font: 11px Consolas, monospace; color: #c9ced6; background: #262930; padding: 0 3px; border-radius: 3px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; background: rgba(230,196,70,0.18); border: 1px solid rgba(230,196,70,0.7); color: #f1dc8a; border-radius: 3px; padding: 1px 6px; margin-bottom: 4px; }
+  .chip b { cursor: pointer; font-weight: 400; }
+  .cmds { color: #8b929c; font-size: 11px; cursor: pointer; }
+  .cmds:hover { color: #c9ced6; }
+  .cin { flex: none; border-top: 1px solid #30343c; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .cin .row { display: flex; gap: 8px; align-items: flex-end; }
+  .cin textarea { flex: 1; resize: none; height: 34px; min-height: 34px; background: #17191d; color: #e3e6ea; border: 1px solid #3a3f48; border-radius: 6px; padding: 8px 10px; font: inherit; }
+  .cin textarea:focus { outline: none; border-color: #3d6fd8; }
+
+  /* change log */
+  .log { height: 100%; overflow-y: auto; }
+  .log .e { padding: 4px 10px; border-bottom: 1px solid #2a2d34; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .e:hover { background: #262930; }
+  .log .t { color: #7f8690; margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .log .who { font-weight: 600; margin-right: 8px; }
+  .log .rr { color: #7f8690; margin-right: 8px; }
+  .log code { font: 11px Consolas, monospace; color: #c9ced6; }
+
+  /* sound options + notes */
+  .opts { padding: 10px; overflow-y: auto; height: 100%; }
+  .offer { background: #23262d; border: 1px solid #2c3038; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+  .offer .oh { font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; }
+  .orow { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid #2a2d34; }
+  .orow .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .orow button { height: 22px; padding: 0 8px; font-size: 11px; }
+  .orow button.on { background: #3d6fd8; border-color: #3d6fd8; }
+  .tabs { display: flex; height: 28px; border-bottom: 1px solid #2c3038; background: #23262d; flex: none; }
+  .tab { padding: 0 14px; line-height: 28px; color: #8b929c; cursor: pointer; font-weight: 600; }
+  .tab.on { color: #e3e6ea; box-shadow: inset 0 -2px 0 #3d6fd8; }
+  .note { margin: 8px 10px; padding: 7px 10px; background: #23262d; border-left: 3px solid #e6c446; border-radius: 3px; }
+
+  /* dialogs */
+  .stage { position: relative; background: #1b1d22; border: 1px solid #30343c; border-radius: 6px; overflow: hidden; }
+  .dlg { background: #25282f; border: 1px solid #3a3f48; border-radius: 8px; box-shadow: 0 16px 50px rgba(0,0,0,0.5); }
+  .dlg .dh { padding: 14px 18px 4px; font-size: 15px; font-weight: 600; color: #e3e6ea; }
+  .dlg .db { padding: 10px 18px; }
+  .dlg .df { padding: 12px 18px 16px; display: flex; gap: 8px; justify-content: flex-end; }
+  .lb { color: #aeb4bd; margin-bottom: 4px; }
+
+  /* wizard */
+  .wiz { display: flex; width: 860px; max-width: 100%; height: 540px; }
+  .wside { width: 190px; flex: none; background: #202329; border-right: 1px solid #30343c; padding: 16px 0; border-radius: 8px 0 0 8px; }
+  .wside div { padding: 7px 18px; color: #8b929c; cursor: pointer; display: flex; gap: 8px; }
+  .wside div.on { color: #e3e6ea; background: #2c3340; box-shadow: inset 3px 0 0 #3d6fd8; }
+  .wside div.done { color: #aeb4bd; }
+  .wside div i { font-style: normal; width: 14px; color: #5fb878; }
+  .wmain { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .wmain .db { flex: 1; overflow-y: auto; }
+  .h4 { font-weight: 600; color: #c9ced6; margin: 0 0 8px; font-size: 13px; }
+  .fl { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2c3038; }
+  .prog { height: 4px; border-radius: 2px; background: #31353e; overflow: hidden; }
+  .prog i { display: block; height: 4px; background: #3d6fd8; }
+  .logo { width: 20px; height: 20px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 11px; flex: none; }
+  .alist { width: 230px; flex: none; border-right: 1px solid #30343c; padding-right: 12px; overflow-y: auto; }
+  .grp { color: #8b929c; font-size: 11px; margin: 10px 0 4px; }
+  .grp:first-child { margin-top: 0; }
+  .li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+  .li:hover { background: #2a2d34; }
+  .li.on { background: #2c3340; }
+  .li .st { margin-left: auto; color: #8b929c; font-size: 11px; }
+  .li .st.ok { color: #5fb878; }
+  .tile { border: 2px solid #3a3f48; border-radius: 8px; padding: 12px 14px; cursor: pointer; background: #202329; flex: 1; }
+  .tile:hover { border-color: #4a505b; }
+  .tile.on { border-color: #3d6fd8; background: #232a38; }
+  .tile .tt { font-weight: 600; font-size: 13px; color: #e3e6ea; }
+  .ok { color: #5fb878; }
+  .code { display: flex; align-items: center; gap: 8px; background: #141519; border: 1px solid #30343c; border-radius: 6px; padding: 8px 10px; font: 12px Consolas, monospace; color: #d6d9de; }
+  .code span { flex: 1; user-select: all; }
+  .cp { width: 26px; height: 26px; border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #aeb4bd; }
+  .cp:hover { background: #2a2d34; color: #fff; }
+  .spin { width: 12px; height: 12px; border: 2px solid #3a3f48; border-top-color: #3d6fd8; border-radius: 50%; display: inline-block; animation: sp 0.8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+
+  /* the open choice */
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 1200px; }
+  .card { border: 2px solid #2a2e35; border-radius: 8px; padding: 14px; cursor: pointer; background: #1b1d22; }
+  .card:hover { border-color: #3a3f48; }
+  .card.on { border-color: #3d6fd8; background: #1c2230; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; }
+  .card p { margin: 0 0 10px; color: #9aa0a8; font-size: 13px; }
+  .card .state { font-size: 13px; color: #9aa0a8; margin-top: 10px; }
+  .card.on .state { color: #8fb0f5; }
+  .mini { position: relative; height: 210px; background: #16181c; border: 1px solid #2c3038; border-radius: 4px; font: 11px "Segoe UI", system-ui, sans-serif; color: #aeb4bd; }
+  .mini div { position: absolute; background: #23262d; border: 1px solid #30343c; border-radius: 3px; padding: 4px 6px; overflow: hidden; }
+  .mini .hl { border-color: #3d6fd8; background: #232a38; color: #dfe6f7; }
+</style>
+</head>
+<body>
+<h1>Music editor: app shell, round 2</h1>
+<p class="lead">The new pieces from your 2026-11-06 decisions. The proposal is <code>docs/app_shell.md</code>.</p>
+<span id="saved"></span>
+
+<div class="sec">
+  <h2>New project</h2>
+  <p class="q">Name only. Genre, mood and sounds go to the agent in chat.</p>
+  <div class="stage app" style="height:260px;display:flex;align-items:center;justify-content:center;max-width:860px">
+    <div class="dlg" style="width:400px" id="np1"></div>
+  </div>
+</div>
+
+<div class="sec">
+  <h2>Layout</h2>
+  <p class="q">Drag a panel's title onto another panel to swap them, including onto the timeline. Drag the timeline by the dots at its top left. Drag the lines between panels to resize.</p>
+  <div class="ctl"><button class="pbtn" id="reset">Reset layout</button></div>
+  <div id="win" class="app">
+    <div class="tbar" id="tbar">
+      <div class="icon"><i></i></div>
+      <div class="menu" data-m="File">File</div><div class="menu" data-m="Edit">Edit</div><div class="menu" data-m="View">View</div>
+      <div class="menu" data-m="Play">Play</div><div class="menu" data-m="Agent">Agent</div><div class="menu" data-m="Help">Help</div>
+      <div class="ttl">riddim_01 - Music editor</div>
+      <div class="wb"><span>&#8212;</span><span>&#9744;</span><span>&#10005;</span></div>
+    </div>
+    <div class="top">
+      <button id="play" style="min-width:34px">&#9654;</button>
+      <span class="field" style="min-width:54px;text-align:center">34 : 1</span>
+      <input class="tf" type="text" value="140 BPM">
+      <input class="tf k" type="text" value="D# minor">
+      <button>Whole song</button>
+      <span class="grow"></span>
+      <span class="agent"><span class="dot" style="background:#5fb878"></span><span id="agstate">Claude: waiting</span></span>
+      <button>Versions</button>
+      <button>Render</button>
+    </div>
+    <div id="area"><div id="drop"></div></div>
+  </div>
+</div>
+
+<div class="sec">
+  <h2>First launch</h2>
+  <p class="q">The agent comes first and has no Skip. Projects asks Git repository or plain folder.</p>
+  <div class="ctl"><span style="color:#9aa0a8;font-size:14px">This PC:</span><button class="pbtn on" id="gh1">GitHub connected</button><button class="pbtn" id="gh0">GitHub not connected</button></div>
+  <div class="stage app" style="padding:30px;display:flex;justify-content:center;max-width:1000px">
+    <div class="dlg wiz" id="wiz"></div>
+  </div>
+</div>
+
+<div class="sec">
+  <h2>Your call: chat and the notes column</h2>
+  <p class="q">The approved spec has a notes column for talking to the agent. The chat now does that job. Click to pick, click again to unpick. Your pick also shows in the layout above.</p>
+  <p class="rec">Recommended: A. One place to talk to the agent. Selecting bars still ties a message to them, and those bars still show above the tracks until the agent reads them.</p>
+  <div class="cards" id="cards"></div>
+</div>
+
+<div class="sec">
+  <h2>Notes</h2>
+  <textarea class="pnotes" id="pnotes" placeholder="Anything else"></textarea>
+</div>
+
+<div id="ghost"></div>
+
+<script>
+// riddim_01.song.toml: sections, tracks, clips (from docs/pages/editor/index.html)
+const SONG = {"song":{"name":"riddim_01","bpm":140.0,"key":"D# minor","bars":86},"sections":[["intro_sweep",1,2],["intro",3,10],["build_synths",11,18],["build_drums",19,26],["false_drop1",27,30],["drop1a",31,38],["drop1b",39,46],["build_mid",47,54],["false_drop2",55,58],["drop2a",59,66],["drop2b",67,74],["outro",75,82],["end",83,86]],"tracks":[["bdesign","group","",0.0,true],["bsrc_fm","track","bdesign",0.0,false],["bsrc_sq","track","bdesign",-5.0,false],["drums","group","mixbus",-1.0,false],["kick","track","drums",-5.0,false],["clap","track","drums",-1.0,false],["snaretail","track","drums",-8.0,false],["hat","track","drums",-3.0,false],["hat2","track","drums",-7.0,false],["ride","track","drums",-10.0,false],["brkperc","track","drums",-12.0,false],["bass","group","mixbus",0.0,false],["sub","track","bass",2.0,false],["bass_a","track","bass",-1.0,false],["bass_b","track","bass",1.0,false],["bass_lp","track","bass",0.0,false],["bass_run","track","bass",-5.0,false],["bass_hi","track","bass",-10.0,false],["growlhold","track","bass",-9.0,false],["music","group","",-1.0,false],["pad","track","music",-12.0,false],["pad3","track","music",-15.0,false],["choir","track","music",-10.0,false],["choirsyn","track","music",-16.0,false],["drone","track","music",-18.0,false],["fxbed","track","beds",-16.0,false],["riser","track","beds",-18.0,false],["impact","track","",-10.0,false],["zap","track","",-16.0,false],["vox","track","",-12.0,false],["amb","track","beds",-24.0,false],["verb","return","",0.0,false],["echo","return","",0.0,false],["clapbuild","track","drums",-12.0,false],["bass_br","track","bass",1.0,false],["beds","group","",0.0,false],["mixbus","group","",0.0,false]],"clips":[["bsrc_fm",1,1,16,"growl_fm",0,0],["bsrc_sq",1,1,16,"growl_sq",0,0],["riser",1,1,8,"riser",0,0],["fxbed",1,3.0,6.0,"revcrash",0,0],["amb",1,1,40,"amb",0,0],["pad",3,1,32,"pad",1,0],["pad3",3,1,32,"pad",1,0],["choir",3,1,32,"choirlib",0,0],["fxbed",3,1,32,"downlift",0,-6.0],["pad",11,1,28,"pad",1,0],["pad3",11,1,28,"pad",1,0],["choirsyn",11,1,28,"choir",1,0],["choir",11,1,32,"choirlib",0,0],["drone",11,1,28,"drone",0,0],["kick",11,1,1.0,"kick",0,-6.0],["kick",15,1,1.0,"kick",0,-6.0],["clapbuild",11,3.0,1.0,"clap",0,0],["clapbuild",12,3.0,1.0,"clap",0,0],["clapbuild",13,3.0,1.0,"clap",0,0],["clapbuild",14,3.0,1.0,"clap",0,0],["clapbuild",15,2.0,1.0,"clap",0,0],["clapbuild",15,4.0,1.0,"clap",0,0],["clapbuild",16,2.0,1.0,"clap",0,0],["clapbuild",16,4.0,1.0,"clap",0,0],["clapbuild",17,1,0.5,"clap",0,0],["clapbuild",17,1.5,0.5,"clap",0,0],["clapbuild",17,2.0,0.5,"clap",0,0],["clapbuild",17,2.5,0.5,"clap",0,0],["clapbuild",17,3.0,0.5,"clap",0,0],["clapbuild",17,3.5,0.5,"clap",0,0],["clapbuild",17,4.0,0.5,"clap",0,0],["clapbuild",17,4.5,0.5,"clap",0,0],["clapbuild",18,1,0.25,"clap",0,0],["clapbuild",18,1.25,0.25,"clap",0,0],["clapbuild",18,1.5,0.25,"clap",0,0],["clapbuild",18,1.75,0.25,"clap",0,0],["clapbuild",18,2.0,0.25,"clap",0,0],["clapbuild",18,2.25,0.25,"clap",0,0],["clapbuild",18,2.5,0.25,"clap",0,0],["clapbuild",18,2.75,0.25,"clap",0,0],["clapbuild",18,3.0,0.25,"clap",0,0],["clapbuild",18,3.25,0.25,"clap",0,0],["clapbuild",18,3.5,0.25,"clap",0,0],["clapbuild",18,3.75,0.25,"clap",0,0],["clapbuild",18,4.0,0.25,"clap",0,0],["clapbuild",18,4.25,0.25,"clap",0,0],["clapbuild",18,4.5,0.25,"clap",0,0],["clapbuild",18,4.75,0.25,"clap",0,0],["riser",11,1,32,"riser",0,0],["fxbed",18,3.0,2.0,"revcrash",0,0],["vox",18,2.75,0.5,"vox.2",0,0],["vox",18,3.25,0.5,"vox.4",0,0],["vox",18,3.75,0.5,"vox.9",0,0],["vox",18,4.25,0.25,"vox.2",0,0],["vox",18,4.5,0.25,"vox.4",0,0],["vox",18,4.75,0.25,"vox.9",0,0],["brkperc",19,1,28,"brk",0,0],["hat",23,1.5,0.5,"hat",0,0],["hat",23,2.5,0.5,"hat",0,0],["hat",23,3.5,0.5,"hat",0,0],["hat",23,4.5,0.5,"hat",0,0],["hat",24,1.5,0.5,"hat",0,0],["hat",24,2.5,0.5,"hat",0,0],["hat",24,3.5,0.5,"hat",0,0],["hat",24,4.5,0.5,"hat",0,0],["hat",25,1.5,0.5,"hat",0,0],["hat",25,2.5,0.5,"hat",0,0],["hat",25,3.5,0.5,"hat",0,0],["hat",25,4.5,0.5,"hat",0,0],["clapbuild",19,3.0,1.0,"clap",0,0],["clapbuild",20,3.0,1.0,"clap",0,0],["clapbuild",21,3.0,1.0,"clap",0,0],["clapbuild",22,3.0,1.0,"clap",0,0],["clapbuild",23,2.0,1.0,"clap",0,0],["clapbuild",23,4.0,1.0,"clap",0,0],["clapbuild",24,2.0,1.0,"clap",0,0],["clapbuild",24,4.0,1.0,"clap",0,0],["clapbuild",25,1,0.5,"clap",0,0],["clapbuild",25,1.5,0.5,"clap",0,0],["clapbuild",25,2.0,0.5,"clap",0,0],["clapbuild",25,2.5,0.5,"clap",0,0],["clapbuild",25,3.0,0.5,"clap",0,0],["clapbuild",25,3.5,0.5,"clap",0,0],["clapbuild",25,4.0,0.5,"clap",0,0],["clapbuild",25,4.5,0.5,"clap",0,0],["clapbuild",26,1,0.25,"clap",0,0],["clapbuild",26,1.25,0.25,"clap",0,0],["clapbuild",26,1.5,0.25,"clap",0,0],["clapbuild",26,1.75,0.25,"clap",0,0],["clapbuild",26,2.0,0.25,"clap",0,0],["clapbuild",26,2.25,0.25,"clap",0,0],["clapbuild",26,2.5,0.25,"clap",0,0],["clapbuild",26,2.75,0.25,"clap",0,0],["choir",19,1,28,"choirlib",0,0],["pad",19,1,4,"pad",1,0],["pad3",19,1,4,"pad",1,0],["choirsyn",19,1,28,"choir",1,0],["riser",19,1,32,"riser",0,0],["fxbed",25,3.0,6.0,"revcrash",0,0],["vox",26,3.5,0.5,"vox.2",0,0],["vox",26,4.0,0.5,"vox.4",0,0],["vox",26,4.5,0.5,"vox.9",0,0],["kick",27,1,1.0,"kick",0,0],["kick",30,3.0,1.0,"kick",0,0],["bass_a",27,1,1.0,"blo.0",0,0],["bass_a",27,2.0,1.0,"blo.0",0,0],["bass_a",27,3.0,1.0,"blo.3",0,0],["bass_a",27,4.0,1.0,"blo.0",0,0],["bass_a",28,1,1.0,"blo.0",0,0],["bass_a",28,2.0,1.0,"blo.0",0,0],["bass_a",28,3.0,1.0,"blo.3",0,0],["bass_a",28,4.0,1.0,"blo.0",0,0],["bass_lp",29,1,2.0,"blo.0",0,0],["sub",27,1,8,"s808",1,0],["clap",30,3.0,1.0,"clap",0,0],["clapbuild",30,3.0,0.25,"clap",0,-4.0],["clapbuild",30,3.25,0.25,"clap",0,-4.0],["clapbuild",30,3.5,0.25,"clap",0,-4.0],["clapbuild",30,3.75,0.25,"clap",0,-4.0],["clapbuild",30,4.0,0.25,"clap",0,-4.0],["clapbuild",30,4.25,0.25,"clap",0,-4.0],["clapbuild",30,4.5,0.25,"clap",0,-4.0],["clapbuild",30,4.75,0.25,"clap",0,-4.0],["fxbed",30,3.0,2.0,"revcrash",0,0],["kick",31,1,0.5,"kick",0,0],["kick",32,1,0.5,"kick",0,0],["kick",32,4.0,0.5,"kick",0,0],["kick",33,1,0.5,"kick",0,0],["kick",34,1,0.5,"kick",0,0],["kick",34,4.0,0.5,"kick",0,0],["kick",35,1,0.5,"kick",0,0],["kick",36,1,0.5,"kick",0,0],["kick",36,4.0,0.5,"kick",0,0],["kick",37,1,0.5,"kick",0,0],["kick",38,1,0.5,"kick",0,0],["kick",38,4.0,0.5,"kick",0,0],["clap",31,3.0,0.5,"clap",0,0],["clap",32,3.0,0.5,"clap",0,0],["clap",33,3.0,0.5,"clap",0,0],["clap",34,3.0,0.5,"clap",0,0],["clap",35,3.0,0.5,"clap",0,0],["clap",36,3.0,0.5,"clap",0,0],["clap",37,3.0,0.5,"clap",0,0],["clap",38,3.0,0.5,"clap",0,0],["snaretail",32,3.0,0.5,"snaretail",0,0],["snaretail",34,3.0,0.5,"snaretail",0,0],["snaretail",36,3.0,0.5,"snaretail",0,0],["snaretail",38,3.0,0.5,"snaretail",0,0],["hat",31,1.666667,0.333,"hat",0,0],["hat",31,2.666667,0.333,"hat",0,0],["hat",31,3.666667,0.333,"hat",0,0],["hat",31,4.666667,0.333,"hat",0,0],["hat",32,1.666667,0.333,"hat",0,0],["hat",32,2.666667,0.333,"hat",0,0],["hat",32,3.666667,0.333,"hat",0,0],["hat",32,4.666667,0.333,"hat",0,0],["hat",33,1.666667,0.333,"hat",0,0],["hat",33,2.666667,0.333,"hat",0,0],["hat",33,3.666667,0.333,"hat",0,0],["hat",33,4.666667,0.333,"hat",0,0],["hat",34,1.666667,0.333,"hat",0,0],["hat",34,2.666667,0.333,"hat",0,0],["hat",34,3.666667,0.333,"hat",0,0],["hat",34,4.666667,0.333,"hat",0,0],["hat",35,1.666667,0.333,"hat",0,0],["hat",35,2.666667,0.333,"hat",0,0],["hat",35,3.666667,0.333,"hat",0,0],["hat",35,4.666667,0.333,"hat",0,0],["hat",36,1.666667,0.333,"hat",0,0],["hat",36,2.666667,0.333,"hat",0,0],["hat",36,3.666667,0.333,"hat",0,0],["hat",36,4.666667,0.333,"hat",0,0],["hat",37,1.666667,0.333,"hat",0,0],["hat",37,2.666667,0.333,"hat",0,0],["hat",37,3.666667,0.333,"hat",0,0],["hat",37,4.666667,0.333,"hat",0,0],["hat",38,1.666667,0.333,"hat",0,0],["hat",38,2.666667,0.333,"hat",0,0],["hat",38,3.666667,0.333,"hat",0,0],["hat",38,4.666667,0.333,"hat",0,0],["hat2",31,4.5,0.25,"hat2",0,0],["hat2",32,3.5,0.25,"hat2",0,0],["hat2",32,4.5,0.25,"hat2",0,0],["hat2",33,4.5,0.25,"hat2",0,0],["hat2",34,3.5,0.25,"hat2",0,0],["hat2",34,4.5,0.25,"hat2",0,0],["hat2",35,4.5,0.25,"hat2",0,0],["hat2",36,3.5,0.25,"hat2",0,0],["hat2",36,4.5,0.25,"hat2",0,0],["hat2",37,4.5,0.25,"hat2",0,0],["hat2",38,3.5,0.25,"hat2",0,0],["hat2",38,4.5,0.25,"hat2",0,0],["sub",31,1,32,"sub",1,0],["bass_a",31,1,1.0,"bass.0",0,0],["bass_a",31,2.0,0.5,"bass.3",0,0],["bass_a",31,2.5,0.5,"bass.3",0,0],["bass_a",31,4.0,1.0,"bass.5",0,0],["bass_a",33,1,1.0,"bass.0",0,0],["bass_a",33,2.0,0.5,"bass.3",0,0],["bass_a",33,2.5,0.5,"bass.3",0,0],["bass_a",33,4.0,1.0,"bass.5",0,0],["bass_a",35,1,1.0,"bass.0",0,0],["bass_a",35,2.0,0.5,"bass.3",0,0],["bass_a",35,2.5,0.5,"bass.3",0,0],["bass_a",35,4.0,1.0,"bass.5",0,0],["bass_a",37,1,1.0,"bass.0",0,0],["bass_a",37,2.0,0.5,"bass.3",0,0],["bass_a",37,2.5,0.5,"bass.3",0,0],["bass_a",37,4.0,1.0,"bass.5",0,0],["bass_b",32,1,1.0,"bass.2",0,0],["bass_b",32,2.0,0.5,"bass.9",0,0],["bass_b",32,3.5,0.5,"bass.9",0,0],["bass_b",32,4.0,1.0,"bass.7",0,0],["bass_b",36,1,1.0,"bass.2",0,0],["bass_b",36,2.0,0.5,"bass.9",0,0],["bass_b",36,2.5,0.5,"bass.9",0,0],["bass_b",36,4.0,1.0,"bass.11",0,0],["bass_run",38,1,0.25,"bass.6",0,0],["bass_run",38,1.25,0.25,"bass.6",0,0],["bass_run",38,1.5,0.25,"bass.6",0,0],["bass_run",38,1.75,0.25,"bass.6",0,0],["bass_run",38,2.0,0.25,"bass.7",0,0],["bass_run",38,2.25,0.25,"bass.7",0,0],["bass_run",38,2.5,0.25,"bass.7",0,0],["bass_run",38,2.75,0.25,"bass.7",0,0],["growlhold",36,4.0,2.5,"fillg",0,0],["growlhold",38,3.0,2.0,"fillg",0,0],["zap",34,4.5,0.5,"zap",0,0],["zap",38,4.5,0.5,"zap",0,0],["riser",35,1,16,"riser",0,-12.0],["bass_lp",34,1,1.5,"blo.0",0,0],["bass_lp",34,3.0,0.5,"blo.3",0,0],["bass_lp",34,4.0,1.0,"bm3.5",0,0],["riser",19,1,32,"riser",0,-6.0],["bass_br",32,1,1.0,"bass.2",0,0],["bass_br",32,2.0,0.5,"bass.9",0,0],["bass_br",32,3.5,0.5,"bass.9",0,0],["bass_br",32,4.0,1.0,"bass.7",0,0],["bass_br",36,1,1.0,"bass.2",0,0],["bass_br",36,2.0,0.5,"bass.9",0,0],["bass_br",36,2.5,0.5,"bass.9",0,0],["bass_br",36,4.0,1.0,"bass.11",0,0],["kick",39,1,0.5,"kick",0,0],["kick",40,1,0.5,"kick",0,0],["kick",40,4.0,0.5,"kick",0,0],["kick",41,1,0.5,"kick",0,0],["kick",42,1,0.5,"kick",0,0],["kick",42,4.0,0.5,"kick",0,0],["kick",43,1,0.5,"kick",0,0],["kick",44,1,0.5,"kick",0,0],["kick",44,4.0,0.5,"kick",0,0],["kick",45,1,0.5,"kick",0,0],["kick",46,1,0.5,"kick",0,0],["kick",46,4.0,0.5,"kick",0,0],["clap",39,3.0,0.5,"clap",0,0],["clap",40,3.0,0.5,"clap",0,0],["clap",41,3.0,0.5,"clap",0,0],["clap",42,3.0,0.5,"clap",0,0],["clap",43,3.0,0.5,"clap",0,0],["clap",44,3.0,0.5,"clap",0,0],["clap",45,3.0,0.5,"clap",0,0],["clap",46,3.0,0.5,"clap",0,0],["snaretail",40,3.0,0.5,"snaretail",0,0],["snaretail",42,3.0,0.5,"snaretail",0,0],["snaretail",44,3.0,0.5,"snaretail",0,0],["snaretail",46,3.0,0.5,"snaretail",0,0],["hat",39,1.666667,0.333,"hat",0,0],["hat",39,2.666667,0.333,"hat",0,0],["hat",39,3.666667,0.333,"hat",0,0],["hat",39,4.666667,0.333,"hat",0,0],["hat",40,1.666667,0.333,"hat",0,0],["hat",40,2.666667,0.333,"hat",0,0],["hat",40,3.666667,0.333,"hat",0,0],["hat",40,4.666667,0.333,"hat",0,0],["hat",41,1.666667,0.333,"hat",0,0],["hat",41,2.666667,0.333,"hat",0,0],["hat",41,3.666667,0.333,"hat",0,0],["hat",41,4.666667,0.333,"hat",0,0],["hat",42,1.666667,0.333,"hat",0,0],["hat",42,2.666667,0.333,"hat",0,0],["hat",42,3.666667,0.333,"hat",0,0],["hat",42,4.666667,0.333,"hat",0,0],["hat",43,1.666667,0.333,"hat",0,0],["hat",43,2.666667,0.333,"hat",0,0],["hat",43,3.666667,0.333,"hat",0,0],["hat",43,4.666667,0.333,"hat",0,0],["hat",44,1.666667,0.333,"hat",0,0],["hat",44,2.666667,0.333,"hat",0,0],["hat",44,3.666667,0.333,"hat",0,0],["hat",44,4.666667,0.333,"hat",0,0],["hat",45,1.666667,0.333,"hat",0,0],["hat",45,2.666667,0.333,"hat",0,0],["hat",45,3.666667,0.333,"hat",0,0],["hat",45,4.666667,0.333,"hat",0,0],["hat",46,1.666667,0.333,"hat",0,0],["hat",46,2.666667,0.333,"hat",0,0],["hat",46,3.666667,0.333,"hat",0,0],["hat",46,4.666667,0.333,"hat",0,0],["hat2",39,3.5,0.25,"hat2",0,0],["hat2",39,4.5,0.25,"hat2",0,0],["hat2",40,2.5,0.25,"hat2",0,0],["hat2",40,3.5,0.25,"hat2",0,0],["hat2",40,4.25,0.25,"hat2",0,0],["hat2",40,4.5,0.25,"hat2",0,0],["hat2",41,3.5,0.25,"hat2",0,0],["hat2",41,4.5,0.25,"hat2",0,0],["hat2",42,2.5,0.25,"hat2",0,0],["hat2",42,3.5,0.25,"hat2",0,0],["hat2",42,4.25,0.25,"hat2",0,0],["hat2",42,4.5,0.25,"hat2",0,0],["hat2",43,3.5,0.25,"hat2",0,0],["hat2",43,4.5,0.25,"hat2",0,0],["hat2",44,2.5,0.25,"hat2",0,0],["hat2",44,3.5,0.25,"hat2",0,0],["hat2",44,4.25,0.25,"hat2",0,0],["hat2",44,4.5,0.25,"hat2",0,0],["hat2",45,3.5,0.25,"hat2",0,0],["hat2",45,4.5,0.25,"hat2",0,0],["hat2",46,2.5,0.25,"hat2",0,0],["hat2",46,3.5,0.25,"hat2",0,0],["hat2",46,4.25,0.25,"hat2",0,0],["hat2",46,4.5,0.25,"hat2",0,0],["ride",41,1,0.5,"ride",0,0],["ride",41,2.0,0.5,"ride",0,0],["ride",41,3.0,0.5,"ride",0,0],["ride",41,4.0,0.5,"ride",0,0],["ride",42,1,0.5,"ride",0,0],["ride",42,2.0,0.5,"ride",0,0],["ride",42,3.0,0.5,"ride",0,0],["ride",42,4.0,0.5,"ride",0,0],["ride",43,1,0.5,"ride",0,0],["ride",43,2.0,0.5,"ride",0,0],["ride",43,3.0,0.5,"ride",0,0],["ride",43,4.0,0.5,"ride",0,0],["ride",44,1,0.5,"ride",0,0],["ride",44,2.0,0.5,"ride",0,0],["ride",44,3.0,0.5,"ride",0,0],["ride",44,4.0,0.5,"ride",0,0],["ride",45,1,0.5,"ride",0,0],["ride",45,2.0,0.5,"ride",0,0],["ride",45,3.0,0.5,"ride",0,0],["ride",45,4.0,0.5,"ride",0,0],["ride",46,1,0.5,"ride",0,0],["ride",46,2.0,0.5,"ride",0,0],["ride",46,3.0,0.5,"ride",0,0],["ride",46,4.0,0.5,"ride",0,0],["sub",39,1,32,"sub",1,0],["bass_a",39,1,1.0,"bass.1",0,0],["bass_a",39,4.0,1.0,"bass.4",0,0],["bass_a",40,2.0,0.5,"bass.1",0,0],["bass_a",40,2.5,0.5,"bass.1",0,0],["bass_a",41,1,1.0,"bass.1",0,0],["bass_a",41,4.0,1.0,"bass.4",0,0],["bass_a",42,2.0,0.5,"bass.1",0,0],["bass_a",42,2.5,0.5,"bass.1",0,0],["bass_a",43,1,1.0,"bass.1",0,0],["bass_a",43,4.0,1.0,"bass.4",0,0],["bass_a",45,1,1.0,"bass.1",0,0],["bass_a",45,4.0,1.0,"bass.4",0,0],["bass_a",46,2.0,0.5,"bass.1",0,0],["bass_a",46,2.5,0.5,"bass.1",0,0],["bass_b",39,2.0,0.5,"bass.8",0,0],["bass_b",40,1,1.0,"bass.10",0,0],["bass_b",40,4.0,1.0,"bass.12",0,0],["bass_b",41,2.0,0.5,"bass.8",0,0],["bass_b",43,2.0,0.5,"bass.8",0,0],["bass_b",44,1,1.0,"bass.10",0,0],["bass_b",44,4.0,1.0,"bass.12",0,0],["bass_b",45,2.0,0.5,"bass.8",0,0],["bass_br",39,2.0,0.5,"bass.8",0,0],["bass_br",40,1,1.0,"bass.10",0,0],["bass_br",40,4.0,1.0,"bass.12",0,0],["bass_br",41,2.0,0.5,"bass.8",0,0],["bass_br",43,2.0,0.5,"bass.8",0,0],["bass_br",44,1,1.0,"bass.10",0,0],["bass_br",44,4.0,1.0,"bass.12",0,0],["bass_br",45,2.0,0.5,"bass.8",0,0],["bass_lp",39,2.5,0.5,"blo.4",0,0],["bass_lp",40,4.5,0.5,"blo.1",0,0],["bass_lp",41,2.5,0.5,"blo.4",0,0],["bass_lp",43,2.5,0.5,"blo.4",0,0],["bass_lp",44,4.5,0.5,"blo.1",0,0],["bass_lp",45,2.5,0.5,"blo.4",0,0],["bass_lp",42,1,1.0,"blo.1",0,0],["bass_lp",42,2.5,0.5,"blo.4",0,0],["bass_lp",42,4.0,1.0,"bm3.5",0,0],["bass_a",44,1,0.5,"bass.1",0,0],["bass_a",44,1.5,0.5,"bass.1",0,0],["bass_a",44,2.0,0.5,"bass.4",0,0],["bass_a",44,2.5,0.5,"bass.4",0,0],["bass_a",44,4.0,1.0,"bass.13",0,0],["bass_run",46,1,0.25,"bass.6",0,0],["bass_run",46,1.25,0.25,"bass.6",0,0],["bass_run",46,1.5,0.25,"bass.6",0,0],["bass_run",46,1.75,0.25,"bass.6",0,0],["bass_run",46,2.0,0.25,"bass.7",0,0],["bass_run",46,2.25,0.25,"bass.7",0,0],["bass_run",46,2.5,0.25,"bass.7",0,0],["bass_run",46,2.75,0.25,"bass.7",0,0],["bass_run",46,3.0,0.25,"bass.6",0,0],["bass_run",46,3.5,0.25,"bass.7",0,0],["growlhold",44,4.0,2.5,"fillg",0,0],["growlhold",46,3.0,2.0,"fillg",0,0],["zap",42,4.5,0.5,"zap",0,0],["zap",46,4.5,0.5,"zap",0,0],["riser",43,1,16,"riser",0,-12.0],["hat",47,1.5,0.5,"hat",0,-4.0],["hat",47,2.5,0.5,"hat",0,-4.0],["hat",47,3.5,0.5,"hat",0,-4.0],["hat",47,4.5,0.5,"hat",0,-4.0],["hat",48,1.5,0.5,"hat",0,-4.0],["hat",48,2.5,0.5,"hat",0,-4.0],["hat",48,3.5,0.5,"hat",0,-4.0],["hat",48,4.5,0.5,"hat",0,-4.0],["hat",49,1.5,0.5,"hat",0,-4.0],["hat",49,2.5,0.5,"hat",0,-4.0],["hat",49,3.5,0.5,"hat",0,-4.0],["hat",49,4.5,0.5,"hat",0,-4.0],["hat",50,1.5,0.5,"hat",0,-4.0],["hat",50,2.5,0.5,"hat",0,-4.0],["hat",50,3.5,0.5,"hat",0,-4.0],["hat",50,4.5,0.5,"hat",0,-4.0],["hat",51,1.5,0.5,"hat",0,-4.0],["hat",51,2.5,0.5,"hat",0,-4.0],["hat",51,3.5,0.5,"hat",0,-4.0],["hat",51,4.5,0.5,"hat",0,-4.0],["hat",52,1.5,0.5,"hat",0,-4.0],["hat",52,2.5,0.5,"hat",0,-4.0],["hat",52,3.5,0.5,"hat",0,-4.0],["hat",52,4.5,0.5,"hat",0,-4.0],["hat",53,1.5,0.5,"hat",0,-4.0],["hat",53,2.5,0.5,"hat",0,-4.0],["hat",53,3.5,0.5,"hat",0,-4.0],["hat",53,4.5,0.5,"hat",0,-4.0],["hat",54,1.5,0.5,"hat",0,-4.0],["hat",54,2.5,0.5,"hat",0,-4.0],["hat",54,3.5,0.5,"hat",0,-4.0],["hat",54,4.5,0.5,"hat",0,-4.0],["clapbuild",47,3.0,1.0,"clap",0,0],["clapbuild",48,3.0,1.0,"clap",0,0],["clapbuild",49,3.0,1.0,"clap",0,0],["clapbuild",50,3.0,1.0,"clap",0,0],["clapbuild",51,2.0,1.0,"clap",0,0],["clapbuild",51,4.0,1.0,"clap",0,0],["clapbuild",52,2.0,1.0,"clap",0,0],["clapbuild",52,4.0,1.0,"clap",0,0],["clapbuild",53,1,0.5,"clap",0,0],["clapbuild",53,1.5,0.5,"clap",0,0],["clapbuild",53,2.0,0.5,"clap",0,0],["clapbuild",53,2.5,0.5,"clap",0,0],["clapbuild",53,3.0,0.5,"clap",0,0],["clapbuild",53,3.5,0.5,"clap",0,0],["clapbuild",53,4.0,0.5,"clap",0,0],["clapbuild",53,4.5,0.5,"clap",0,0],["clapbuild",54,1,0.25,"clap",0,0],["clapbuild",54,1.25,0.25,"clap",0,0],["clapbuild",54,1.5,0.25,"clap",0,0],["clapbuild",54,1.75,0.25,"clap",0,0],["clapbuild",54,2.0,0.25,"clap",0,0],["clapbuild",54,2.25,0.25,"clap",0,0],["clapbuild",54,2.5,0.25,"clap",0,0],["clapbuild",54,2.75,0.25,"clap",0,0],["choir",47,1,32,"choirlib",0,0],["pad",47,1,4,"pad",1,0],["pad3",47,1,4,"pad",1,0],["choirsyn",47,1,28,"choir",1,0],["drone",47,1,28,"drone",0,0],["riser",47,1,32,"riser",0,-6.0],["fxbed",53,3.0,6.0,"revcrash",0,0],["vox",50,3.5,0.5,"vox.2",0,0],["vox",50,4.0,0.5,"vox.4",0,0],["vox",54,3.5,0.5,"vox.2",0,0],["vox",54,4.0,0.5,"vox.4",0,0],["vox",54,4.5,0.5,"vox.9",0,0],["brkperc",51,1,12,"brk",0,0],["kick",55,1,1.0,"kick",0,0],["kick",58,3.0,1.0,"kick",0,0],["bass_a",55,1,1.0,"blo.0",0,0],["bass_a",55,3.0,1.0,"blo.0",0,0],["bass_a",56,1,1.0,"blo.0",0,0],["bass_a",56,3.0,1.0,"blo.0",0,0],["bass_hi",55,2.0,1.0,"bass.0",0,0],["bass_hi",55,4.0,1.0,"bass.0",0,0],["bass_hi",56,2.0,1.0,"bass.0",0,0],["bass_hi",56,4.0,1.0,"bass.0",0,0],["sub",55,1,8,"s808",1,0],["vox",57,1,0.25,"vox.2",0,0],["vox",57,1.25,0.25,"vox.2",0,0],["vox",57,1.5,0.25,"vox.2",0,0],["vox",57,1.75,0.25,"vox.2",0,0],["vox",57,2.0,0.25,"vox.2",0,0],["vox",57,2.25,0.25,"vox.2",0,0],["vox",57,2.5,0.25,"vox.2",0,0],["vox",57,2.75,0.25,"vox.2",0,0],["vox",57,3.0,0.25,"vox.4",0,0],["vox",57,3.25,0.25,"vox.4",0,0],["vox",57,3.5,0.25,"vox.4",0,0],["vox",57,3.75,0.25,"vox.4",0,0],["vox",57,4.0,0.25,"vox.4",0,0],["vox",57,4.25,0.25,"vox.4",0,0],["vox",57,4.5,0.25,"vox.4",0,0],["vox",57,4.75,0.25,"vox.4",0,0],["vox",58,1,0.25,"vox.9",0,0],["vox",58,1.25,0.25,"vox.9",0,0],["vox",58,1.5,0.25,"vox.9",0,0],["vox",58,1.75,0.25,"vox.9",0,0],["vox",58,2.0,0.25,"vox.9",0,0],["vox",58,2.25,0.25,"vox.9",0,0],["vox",58,2.5,0.25,"vox.9",0,0],["vox",58,2.75,0.25,"vox.9",0,0],["clap",58,3.0,1.0,"clap",0,0],["clapbuild",58,3.0,0.25,"clap",0,-4.0],["clapbuild",58,3.25,0.25,"clap",0,-4.0],["clapbuild",58,3.5,0.25,"clap",0,-4.0],["clapbuild",58,3.75,0.25,"clap",0,-4.0],["clapbuild",58,4.0,0.25,"clap",0,-4.0],["clapbuild",58,4.25,0.25,"clap",0,-4.0],["clapbuild",58,4.5,0.25,"clap",0,-4.0],["clapbuild",58,4.75,0.25,"clap",0,-4.0],["fxbed",56,1,8,"downlift",0,-8.0],["fxbed",58,3.0,2.0,"revcrash",0,0],["kick",59,1,0.5,"kick",0,0],["kick",60,1,0.5,"kick",0,0],["kick",60,4.0,0.5,"kick",0,0],["kick",61,1,0.5,"kick",0,0],["kick",62,1,0.5,"kick",0,0],["kick",62,4.0,0.5,"kick",0,0],["kick",63,1,0.5,"kick",0,0],["kick",64,1,0.5,"kick",0,0],["kick",64,4.0,0.5,"kick",0,0],["kick",65,1,0.5,"kick",0,0],["kick",66,1,0.5,"kick",0,0],["kick",66,4.0,0.5,"kick",0,0],["clap",59,3.0,0.5,"clap",0,0],["clap",60,3.0,0.5,"clap",0,0],["clap",61,3.0,0.5,"clap",0,0],["clap",62,3.0,0.5,"clap",0,0],["clap",63,3.0,0.5,"clap",0,0],["clap",64,3.0,0.5,"clap",0,0],["clap",65,3.0,0.5,"clap",0,0],["clap",66,3.0,0.5,"clap",0,0],["snaretail",60,3.0,0.5,"snaretail",0,0],["snaretail",62,3.0,0.5,"snaretail",0,0],["snaretail",64,3.0,0.5,"snaretail",0,0],["snaretail",66,3.0,0.5,"snaretail",0,0],["hat",59,1.666667,0.333,"hat",0,0],["hat",59,2.666667,0.333,"hat",0,0],["hat",59,3.666667,0.333,"hat",0,0],["hat",59,4.666667,0.333,"hat",0,0],["hat",60,1.666667,0.333,"hat",0,0],["hat",60,2.666667,0.333,"hat",0,0],["hat",60,3.666667,0.333,"hat",0,0],["hat",60,4.666667,0.333,"hat",0,0],["hat",61,1.666667,0.333,"hat",0,0],["hat",61,2.666667,0.333,"hat",0,0],["hat",61,3.666667,0.333,"hat",0,0],["hat",61,4.666667,0.333,"hat",0,0],["hat",62,1.666667,0.333,"hat",0,0],["hat",62,2.666667,0.333,"hat",0,0],["hat",62,3.666667,0.333,"hat",0,0],["hat",62,4.666667,0.333,"hat",0,0],["hat",63,1.666667,0.333,"hat",0,0],["hat",63,2.666667,0.333,"hat",0,0],["hat",63,3.666667,0.333,"hat",0,0],["hat",63,4.666667,0.333,"hat",0,0],["hat",64,1.666667,0.333,"hat",0,0],["hat",64,2.666667,0.333,"hat",0,0],["hat",64,3.666667,0.333,"hat",0,0],["hat",64,4.666667,0.333,"hat",0,0],["hat",65,1.666667,0.333,"hat",0,0],["hat",65,2.666667,0.333,"hat",0,0],["hat",65,3.666667,0.333,"hat",0,0],["hat",65,4.666667,0.333,"hat",0,0],["hat",66,1.666667,0.333,"hat",0,0],["hat",66,2.666667,0.333,"hat",0,0],["hat",66,3.666667,0.333,"hat",0,0],["hat",66,4.666667,0.333,"hat",0,0],["ride",59,1,0.5,"ride",0,0],["ride",59,2.0,0.5,"ride",0,0],["ride",59,3.0,0.5,"ride",0,0],["ride",59,4.0,0.5,"ride",0,0],["ride",60,1,0.5,"ride",0,0],["ride",60,2.0,0.5,"ride",0,0],["ride",60,3.0,0.5,"ride",0,0],["ride",60,4.0,0.5,"ride",0,0],["ride",61,1,0.5,"ride",0,0],["ride",61,2.0,0.5,"ride",0,0],["ride",61,3.0,0.5,"ride",0,0],["ride",61,4.0,0.5,"ride",0,0],["ride",62,1,0.5,"ride",0,0],["ride",62,2.0,0.5,"ride",0,0],["ride",62,3.0,0.5,"ride",0,0],["ride",62,4.0,0.5,"ride",0,0],["ride",63,1,0.5,"ride",0,0],["ride",63,2.0,0.5,"ride",0,0],["ride",63,3.0,0.5,"ride",0,0],["ride",63,4.0,0.5,"ride",0,0],["ride",64,1,0.5,"ride",0,0],["ride",64,2.0,0.5,"ride",0,0],["ride",64,3.0,0.5,"ride",0,0],["ride",64,4.0,0.5,"ride",0,0],["ride",65,1,0.5,"ride",0,0],["ride",65,2.0,0.5,"ride",0,0],["ride",65,3.0,0.5,"ride",0,0],["ride",65,4.0,0.5,"ride",0,0],["ride",66,1,0.5,"ride",0,0],["ride",66,2.0,0.5,"ride",0,0],["ride",66,3.0,0.5,"ride",0,0],["ride",66,4.0,0.5,"ride",0,0],["sub",59,1,32,"sub",1,0],["bass_a",59,1,1.0,"bhi.0",0,0],["bass_a",59,2.0,0.5,"bass.3",0,0],["bass_a",59,4.0,1.0,"bhi.5",0,0],["bass_a",60,2.0,0.5,"bass.0",0,0],["bass_a",60,2.5,0.5,"bass.0",0,0],["bass_a",61,1,1.0,"bhi.0",0,0],["bass_a",61,2.0,0.5,"bass.3",0,0],["bass_a",61,4.0,1.0,"bhi.5",0,0],["bass_a",63,1,1.0,"bhi.0",0,0],["bass_a",63,2.0,0.5,"bass.3",0,0],["bass_a",63,4.0,1.0,"bhi.5",0,0],["bass_a",64,2.0,0.5,"bass.0",0,0],["bass_a",64,2.5,0.5,"bass.0",0,0],["bass_a",65,1,1.0,"bhi.0",0,0],["bass_a",65,2.0,0.5,"bass.3",0,0],["bass_a",65,4.0,1.0,"bhi.5",0,0],["bass_hi",59,2.5,0.5,"bass.3",0,0],["bass_hi",60,1,1.0,"bhi.2",0,0],["bass_hi",60,4.5,0.5,"bhi3.7",0,0],["bass_hi",61,2.5,0.5,"bass.3",0,0],["bass_hi",62,1,1.0,"bhi.2",0,0],["bass_hi",62,4.5,0.5,"bhi3.7",0,0],["bass_hi",63,2.5,0.5,"bass.3",0,0],["bass_hi",65,2.5,0.5,"bass.3",0,0],["bass_b",59,3.5,0.5,"bass.5",0,0],["bass_b",60,3.5,0.5,"bass.9",0,0],["bass_b",60,4.0,1.0,"bass.9",0,0],["bass_b",61,3.5,0.5,"bass.5",0,0],["bass_b",62,3.5,0.5,"bass.9",0,0],["bass_b",62,4.0,1.0,"bass.9",0,0],["bass_b",63,3.5,0.5,"bass.5",0,0],["bass_b",64,3.5,0.5,"bass.9",0,0],["bass_b",64,4.0,1.0,"bass.9",0,0],["bass_b",65,3.5,0.5,"bass.5",0,0],["bass_br",59,3.5,0.5,"bass.5",0,0],["bass_br",60,3.5,0.5,"bass.9",0,0],["bass_br",60,4.0,1.0,"bass.9",0,0],["bass_br",61,3.5,0.5,"bass.5",0,0],["bass_br",62,3.5,0.5,"bass.9",0,0],["bass_br",62,4.0,1.0,"bass.9",0,0],["bass_br",63,3.5,0.5,"bass.5",0,0],["bass_br",64,3.5,0.5,"bass.9",0,0],["bass_br",64,4.0,1.0,"bass.9",0,0],["bass_br",65,3.5,0.5,"bass.5",0,0],["bass_a",62,1,0.5,"bhi.0",0,0],["bass_a",62,1.5,0.5,"bhi.0",0,0],["bass_a",62,2.0,0.5,"bass.3",0,0],["bass_a",62,2.5,0.5,"bass.3",0,0],["bass_a",62,4.0,1.0,"bhi3.5",0,0],["bass_hi",64,1,1.0,"bhi.2",0,0],["bass_hi",64,2.0,0.5,"bhi.8",0,0],["bass_hi",64,4.0,0.5,"bhi3.7",0,0],["bass_hi",64,4.5,0.5,"bhi3.7",0,0],["bass_run",66,1,0.25,"bhi.6",0,0],["bass_run",66,1.25,0.25,"bhi.6",0,0],["bass_run",66,1.5,0.25,"bhi.6",0,0],["bass_run",66,1.75,0.25,"bhi.6",0,0],["bass_run",66,2.0,0.25,"bhi.7",0,0],["bass_run",66,2.25,0.25,"bhi.7",0,0],["bass_run",66,2.5,0.25,"bhi.7",0,0],["bass_run",66,2.75,0.25,"bhi.7",0,0],["bass_run",66,3.0,0.25,"bhi.6",0,0],["bass_run",66,3.5,0.25,"bhi.7",0,0],["growlhold",64,4.0,2.5,"fillg",0,0],["growlhold",66,3.0,2.0,"fillg",0,0],["zap",62,4.5,0.5,"zap",0,0],["zap",66,4.5,0.5,"zap",0,0],["riser",63,1,16,"riser",0,-12.0],["kick",67,1,0.5,"kick",0,0],["kick",68,1,0.5,"kick",0,0],["kick",68,4.0,0.5,"kick",0,0],["kick",69,1,0.5,"kick",0,0],["kick",70,1,0.5,"kick",0,0],["kick",70,4.0,0.5,"kick",0,0],["kick",71,1,0.5,"kick",0,0],["kick",72,1,0.5,"kick",0,0],["kick",72,4.0,0.5,"kick",0,0],["kick",73,1,0.5,"kick",0,0],["kick",74,1,0.5,"kick",0,0],["kick",74,4.0,0.5,"kick",0,0],["clap",67,3.0,0.5,"clap",0,0],["clap",68,3.0,0.5,"clap",0,0],["clap",69,3.0,0.5,"clap",0,0],["clap",70,3.0,0.5,"clap",0,0],["clap",71,3.0,0.5,"clap",0,0],["clap",72,3.0,0.5,"clap",0,0],["clap",73,3.0,0.5,"clap",0,0],["clap",74,3.0,0.5,"clap",0,0],["snaretail",68,3.0,0.5,"snaretail",0,0],["snaretail",70,3.0,0.5,"snaretail",0,0],["snaretail",72,3.0,0.5,"snaretail",0,0],["snaretail",74,3.0,0.5,"snaretail",0,0],["hat",68,1.666667,0.333,"hat",0,0],["hat",68,2.666667,0.333,"hat",0,0],["hat",68,3.666667,0.333,"hat",0,0],["hat",68,4.666667,0.333,"hat",0,0],["hat",69,1.666667,0.333,"hat",0,0],["hat",69,2.666667,0.333,"hat",0,0],["hat",69,3.666667,0.333,"hat",0,0],["hat",69,4.666667,0.333,"hat",0,0],["hat",70,1.666667,0.333,"hat",0,0],["hat",70,2.666667,0.333,"hat",0,0],["hat",70,3.666667,0.333,"hat",0,0],["hat",70,4.666667,0.333,"hat",0,0],["hat",71,1.666667,0.333,"hat",0,0],["hat",71,2.666667,0.333,"hat",0,0],["hat",71,3.666667,0.333,"hat",0,0],["hat",71,4.666667,0.333,"hat",0,0],["hat",72,1.666667,0.333,"hat",0,0],["hat",72,2.666667,0.333,"hat",0,0],["hat",72,3.666667,0.333,"hat",0,0],["hat",72,4.666667,0.333,"hat",0,0],["hat",73,1.666667,0.333,"hat",0,0],["hat",73,2.666667,0.333,"hat",0,0],["hat",73,3.666667,0.333,"hat",0,0],["hat",73,4.666667,0.333,"hat",0,0],["hat",74,1.666667,0.333,"hat",0,0],["hat",74,2.666667,0.333,"hat",0,0],["hat",74,3.666667,0.333,"hat",0,0],["hat",74,4.666667,0.333,"hat",0,0],["hat",67,1.666667,0.333,"hat",0,0],["hat",67,2.666667,0.333,"hat",0,0],["hat",67,3.666667,0.333,"hat",0,0],["ride",68,1,0.5,"ride",0,0],["ride",68,2.0,0.5,"ride",0,0],["ride",68,3.0,0.5,"ride",0,0],["ride",68,4.0,0.5,"ride",0,0],["ride",69,1,0.5,"ride",0,0],["ride",69,2.0,0.5,"ride",0,0],["ride",69,3.0,0.5,"ride",0,0],["ride",69,4.0,0.5,"ride",0,0],["ride",70,1,0.5,"ride",0,0],["ride",70,2.0,0.5,"ride",0,0],["ride",70,3.0,0.5,"ride",0,0],["ride",70,4.0,0.5,"ride",0,0],["ride",71,1,0.5,"ride",0,0],["ride",71,2.0,0.5,"ride",0,0],["ride",71,3.0,0.5,"ride",0,0],["ride",71,4.0,0.5,"ride",0,0],["ride",72,1,0.5,"ride",0,0],["ride",72,2.0,0.5,"ride",0,0],["ride",72,3.0,0.5,"ride",0,0],["ride",72,4.0,0.5,"ride",0,0],["ride",73,1,0.5,"ride",0,0],["ride",73,2.0,0.5,"ride",0,0],["ride",73,3.0,0.5,"ride",0,0],["ride",73,4.0,0.5,"ride",0,0],["ride",74,1,0.5,"ride",0,0],["ride",74,2.0,0.5,"ride",0,0],["ride",74,3.0,0.5,"ride",0,0],["ride",74,4.0,0.5,"ride",0,0],["ride",67,1,0.5,"ride",0,0],["ride",67,2.0,0.5,"ride",0,0],["ride",67,3.0,0.5,"ride",0,0],["sub",67,1,32,"sub",1,0],["bass_a",68,2.0,0.5,"bhi.0",0,0],["bass_a",68,2.5,0.5,"bhi.0",0,0],["bass_a",69,1,1.0,"bass.0",0,0],["bass_a",69,2.0,0.5,"bhi.3",0,0],["bass_a",69,4.0,1.0,"bass.6",0,0],["bass_a",70,2.0,0.5,"bhi.0",0,0],["bass_a",70,2.5,0.5,"bhi.0",0,0],["bass_a",71,1,1.0,"bass.0",0,0],["bass_a",71,2.0,0.5,"bhi.3",0,0],["bass_a",71,4.0,1.0,"bass.6",0,0],["bass_a",72,2.0,0.5,"bhi.0",0,0],["bass_a",72,2.5,0.5,"bhi.0",0,0],["bass_a",73,1,1.0,"bass.0",0,0],["bass_a",73,2.0,0.5,"bhi.3",0,0],["bass_a",73,4.0,1.0,"bass.6",0,0],["bass_a",67,1,1.0,"bass.0",0,0],["bass_a",67,2.0,0.5,"bhi.3",0,0],["bass_hi",67,1.5,0.5,"bass.6",0,0],["bass_hi",69,1.5,0.5,"bass.6",0,0],["bass_hi",70,4.0,1.0,"bass.8",0,0],["bass_hi",71,1.5,0.5,"bass.6",0,0],["bass_hi",72,4.0,1.0,"bass.8",0,0],["bass_hi",73,1.5,0.5,"bass.6",0,0],["bass_hi",68,4.0,0.5,"bass.8",0,0],["bass_hi",68,4.5,0.5,"bhi3.2",0,0],["bass_lp",70,1,1.0,"blo.4",0,0],["bass_lp",70,3.5,0.5,"blo.4",0,0],["bass_lp",72,1,1.0,"blo.4",0,0],["bass_lp",72,3.5,0.5,"blo.4",0,0],["bass_b",67,3.0,0.5,"bass.10",0,0],["bass_b",69,3.0,0.5,"bass.10",0,0],["bass_b",73,3.0,0.5,"bass.10",0,0],["bass_br",67,3.0,0.5,"bass.10",0,0],["bass_br",69,3.0,0.5,"bass.10",0,0],["bass_br",73,3.0,0.5,"bass.10",0,0],["bass_b",71,2.5,0.5,"bhi.1",0,0],["bass_b",71,3.0,0.5,"bhi.10",0,0],["bass_b",72,1,1.0,"bhi.2",0,0],["bass_br",71,2.5,0.5,"bhi.1",0,0],["bass_br",71,3.0,0.5,"bhi.10",0,0],["bass_br",72,1,1.0,"bhi.2",0,0],["bass_run",74,1,0.25,"bhi.6",0,0],["bass_run",74,1.25,0.25,"bhi.6",0,0],["bass_run",74,1.5,0.25,"bhi.6",0,0],["bass_run",74,1.75,0.25,"bhi.6",0,0],["bass_run",74,2.0,0.25,"bhi.7",0,0],["bass_run",74,2.25,0.25,"bhi.7",0,0],["bass_run",74,2.5,0.25,"bhi.7",0,0],["bass_run",74,2.75,0.25,"bhi.7",0,0],["bass_run",74,3.0,0.25,"bhi.6",0,0],["bass_run",74,3.25,0.25,"bhi.6",0,0],["bass_run",74,3.5,0.25,"bhi.7",0,0],["bass_run",74,3.75,0.25,"bhi.7",0,0],["growlhold",72,4.0,2.5,"fillg",0,0],["growlhold",74,3.0,2.0,"fillg",0,0],["zap",70,4.5,0.5,"zap",0,0],["zap",74,4.5,0.5,"zap",0,0],["riser",71,1,16,"riser",0,-12.0],["pad",75,1,28,"pad",1,0],["pad3",75,1,28,"pad",1,0],["choir",75,1,32,"choirlib",0,0],["amb",75,1,48,"amb",0,0],["fxbed",75,1,24,"downlift",0,-8.0],["fxbed",82,1,4.0,"revcrash",0,0],["choir",83,1,8,"choirlib",0,0],["impact",27,1,8.0,"impact",0,-12.0],["impact",47,1,12.0,"impact",0,-10.0],["impact",55,1,8.0,"impact",0,-12.0],["impact",59,1,8.0,"impact",0,-12.0],["bass_run",6,4.0,1.0,"bass.3",0,-20.0],["bass_run",10,3.0,1.0,"bass.7",0,-20.0],["bass_run",78,4.0,1.0,"bass.3",0,-20.0],["vox",10,3.5,0.25,"vox.2",0,-12.0],["vox",10,4.0,0.25,"vox.4",0,-12.0],["vox",10,4.5,0.5,"vox.9",0,-12.0],["vox",81,3.5,0.5,"vox.2",0,-12.0],["vox",81,4.0,0.5,"vox.4",0,-12.0],["vox",81,4.5,0.5,"vox.9",0,-12.0],["impact",3,1,12.0,"impact",0,-20.0],["impact",75,1,12.0,"impact",0,-20.0],["kick",75,1,1.0,"kick",0,-18.0],["kick",19,1,0.5,"kick",0,-16.0],["kick",19,3.0,0.5,"kick",0,-16.0],["kick",20,1,0.5,"kick",0,-16.0],["kick",20,3.0,0.5,"kick",0,-16.0],["kick",21,1,0.5,"kick",0,-16.0],["kick",21,3.0,0.5,"kick",0,-16.0],["kick",22,1,0.5,"kick",0,-16.0],["kick",22,3.0,0.5,"kick",0,-16.0],["kick",23,1,0.5,"kick",0,-15.0],["kick",23,2.0,0.5,"kick",0,-15.0],["kick",23,3.0,0.5,"kick",0,-15.0],["kick",23,4.0,0.5,"kick",0,-15.0],["kick",24,1,0.5,"kick",0,-15.0],["kick",24,2.0,0.5,"kick",0,-15.0],["kick",24,3.0,0.5,"kick",0,-15.0],["kick",24,4.0,0.5,"kick",0,-15.0],["kick",25,1,0.5,"kick",0,-14.0],["kick",25,2.0,0.5,"kick",0,-14.0],["kick",25,3.0,0.5,"kick",0,-14.0],["kick",25,4.0,0.5,"kick",0,-14.0],["kick",25,4.5,0.5,"kick",0,-14.0],["kick",26,1,0.5,"kick",0,-12.0],["kick",26,1.5,0.5,"kick",0,-12.0],["kick",26,2.0,0.5,"kick",0,-12.0],["kick",26,2.5,0.5,"kick",0,-12.0],["kick",47,1,0.5,"kick",0,-16.0],["kick",47,3.0,0.5,"kick",0,-16.0],["kick",48,1,0.5,"kick",0,-16.0],["kick",48,3.0,0.5,"kick",0,-16.0],["kick",49,1,0.5,"kick",0,-16.0],["kick",49,3.0,0.5,"kick",0,-16.0],["kick",50,1,0.5,"kick",0,-16.0],["kick",50,3.0,0.5,"kick",0,-16.0],["kick",51,1,0.5,"kick",0,-16.0],["kick",51,3.0,0.5,"kick",0,-16.0],["kick",52,1,0.5,"kick",0,-16.0],["kick",52,3.0,0.5,"kick",0,-16.0],["kick",53,1,0.5,"kick",0,-14.0],["kick",53,2.0,0.5,"kick",0,-14.0],["kick",53,3.0,0.5,"kick",0,-14.0],["kick",53,4.0,0.5,"kick",0,-14.0],["kick",54,1,0.5,"kick",0,-12.0],["kick",54,1.5,0.5,"kick",0,-12.0],["kick",54,2.0,0.5,"kick",0,-12.0],["kick",54,2.5,0.5,"kick",0,-12.0],["bass_a",23,2.0,0.5,"blo.0",0,-12.0],["bass_a",23,4.0,0.5,"blo.0",0,-12.0],["bass_a",24,2.0,0.5,"blo.0",0,-12.0],["bass_a",24,3.0,0.5,"blo.0",0,-12.0],["bass_a",24,4.0,0.5,"blo.0",0,-12.0],["bass_a",25,2.0,0.5,"blo.0",0,-12.0],["bass_a",25,4.0,0.5,"blo.0",0,-12.0],["bass_a",51,2.0,0.5,"blo.0",0,-12.0],["bass_a",51,4.0,0.5,"blo.0",0,-12.0],["bass_a",52,2.0,0.5,"blo.0",0,-12.0],["bass_a",52,3.0,0.5,"blo.0",0,-12.0],["bass_a",52,4.0,0.5,"blo.0",0,-12.0],["bass_a",53,2.0,0.5,"blo.0",0,-12.0],["bass_a",53,4.0,0.5,"blo.0",0,-12.0],["bass_lp",19,1,2.0,"blo.0",0,-12.0],["bass_lp",23,1,2.0,"blo.0",0,-12.0],["bass_lp",47,1,2.0,"blo.0",0,-12.0],["bass_lp",51,1,2.0,"blo.0",0,-12.0],["bass_run",26,1,0.5,"bass.6",0,-8.0],["bass_run",26,1.5,0.5,"bass.6",0,-8.0],["bass_run",26,2.0,0.5,"bass.7",0,-8.0],["bass_run",26,2.5,0.5,"bass.7",0,-8.0],["bass_run",54,1,0.5,"bass.6",0,-8.0],["bass_run",54,1.5,0.5,"bass.6",0,-8.0],["bass_run",54,2.0,0.5,"bass.7",0,-8.0],["bass_run",54,2.5,0.5,"bass.7",0,-8.0],["growlhold",20,3.0,2.0,"fillg",0,-8.0],["growlhold",48,3.0,2.0,"fillg",0,-8.0],["hat2",3,3.0,0.333,"hat2",0,-20.0],["hat2",4,3.0,0.333,"hat2",0,-20.0],["hat2",4,4.0,0.333,"hat2",0,-20.0],["hat2",5,3.0,0.333,"hat2",0,-20.0],["hat2",6,3.0,0.333,"hat2",0,-20.0],["hat2",6,4.0,0.333,"hat2",0,-20.0],["hat2",7,3.0,0.333,"hat2",0,-20.0],["hat2",8,3.0,0.333,"hat2",0,-20.0],["hat2",8,4.0,0.333,"hat2",0,-20.0],["hat2",9,3.0,0.333,"hat2",0,-20.0],["hat2",10,3.0,0.333,"hat2",0,-20.0],["hat2",10,4.0,0.333,"hat2",0,-20.0],["impact",83,1,16,"impact",0,0]]};
+</script>
+<script>
+// ================================================================== picks (saved to disk)
+// Every save goes out one at a time and retries until the server takes it, so a failed POST
+// can't drop a pick. Nothing saves until the earlier picks have loaded.
+const NAME = "app_shell2";
+let picks = {};
+let wanted = 0, stored = 0, sending = false, loaded = false;
+const savedEl = document.getElementById("saved");
+function showSaved(t, bad) { savedEl.textContent = t; savedEl.className = bad ? "bad" : ""; }
+function save() { wanted++; showSaved("Saving"); flush(); }
+async function flush() {
+  if (sending || !loaded) return;
+  sending = true;
+  while (stored < wanted) {
+    const n = wanted;
+    try {
+      const r = await fetch("/picks/" + NAME, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(picks) });
+      if (!r.ok) throw new Error(r.status);
+      stored = n;
+    } catch (e) {
+      showSaved("Not saved, retrying", true);
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+  sending = false;
+  showSaved("Saved");
+}
+addEventListener("beforeunload", e => { if (stored < wanted) { e.preventDefault(); e.returnValue = ""; } });
+function loadPicks() {
+  fetch("/picks/" + NAME).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(p => {
+    picks = Object.assign(p || {}, picks);
+    loaded = true;
+    document.getElementById("pnotes").value = picks.notes || "";
+    drawCards();
+    setVariant();
+    if (stored < wanted) flush(); else showSaved("");
+  }).catch(() => { showSaved("Not connected, retrying", true); setTimeout(loadPicks, 1500); });
+}
+let nt = 0;
+document.getElementById("pnotes").addEventListener("input", e => {
+  picks.notes = e.target.value;
+  clearTimeout(nt);
+  nt = setTimeout(save, 400);
+});
+
+// ================================================================== the open choice
+const CHOICES = {
+  a: { name: "A. Chat replaces the notes column", text: "Select bars, tracks or clips and they attach to your next chat message. Sound options get the whole right column." },
+  b: { name: "B. Keep both", text: "Chat for talk. The notes column stays above Sound options, with notes that fade once the agent reads them and a History tab." },
+};
+function miniA() {
+  return `<div style="left:6px;top:6px;right:96px;height:120px">Timeline</div>
+    <div style="left:6px;top:132px;width:28%;bottom:6px">Piano roll</div>
+    <div style="left:calc(28% + 10px);top:132px;width:20%;bottom:6px">Changes</div>
+    <div class="hl" style="left:calc(48% + 14px);top:132px;right:96px;bottom:6px">Claude<br><span style="color:#f1dc8a">drop2a</span> Screams are too loud here.</div>
+    <div style="right:6px;top:6px;width:84px;bottom:6px">Sound options</div>`;
+}
+function miniB() {
+  return `<div style="left:6px;top:6px;right:96px;height:120px">Timeline</div>
+    <div style="left:6px;top:132px;width:28%;bottom:6px">Piano roll</div>
+    <div style="left:calc(28% + 10px);top:132px;width:20%;bottom:6px">Changes</div>
+    <div class="hl" style="left:calc(48% + 14px);top:132px;right:96px;bottom:6px">Claude<br>Make it heavier.</div>
+    <div class="hl" style="right:6px;top:6px;width:84px;height:96px">Notes<br><span style="color:#f1dc8a">drop2a</span> Screams too loud</div>
+    <div style="right:6px;top:108px;width:84px;bottom:6px">Sound options</div>`;
+}
+function drawCards() {
+  const root = document.getElementById("cards");
+  root.innerHTML = "";
+  for (const [k, c] of Object.entries(CHOICES)) {
+    const on = picks.talk === k;
+    const el = document.createElement("div");
+    el.className = "card" + (on ? " on" : "");
+    el.dataset.k = k;
+    el.innerHTML = `<h3>${c.name}</h3><p>${c.text}</p><div class="mini">${k === "a" ? miniA() : miniB()}</div><div class="state">${on ? "Picked" : "Pick"}</div>`;
+    el.onclick = () => {
+      if (picks.talk === k) delete picks.talk; else picks.talk = k;
+      save();
+      drawCards();
+      setVariant();
+    };
+    root.appendChild(el);
+  }
+}
+
+// ================================================================== song data -> rows and clips
+const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
+const SCREAMS = [[34, 4], [38, 4], [62, 4], [66, 4]];
+const CLIPS = SONG.clips.map(c => ({ track: c[0], a: c[1] + (c[2] - 1) / 4, b: c[1] + (c[2] - 1) / 4 + c[3] / 4, sample: c[4], agent: false }));
+for (const [bar, beat] of SCREAMS) CLIPS.push({ track: "vox", a: bar + (beat - 1) / 4, b: bar + beat / 4, sample: "scream1", agent: true });
+for (const c of CLIPS) if (c.track === "bass_a" && c.a >= 31 && c.a < 39) c.agent = true;
+const closed = new Set(["music", "beds", "bdesign"]);
+let ROWS = [];
+(function build() {
+  const T = SONG.tracks.map(t => ({ name: t[0], kind: t[1], group: t[2], mute: t[4] }));
+  const idx = new Map(T.map((t, i) => [t.name, i]));
+  const kids = new Map();
+  for (const t of T) if (t.group && idx.has(t.group)) kids.set(t.group, [...(kids.get(t.group) || []), t]);
+  const first = new Map();
+  const firstOf = n => { if (first.has(n)) return first.get(n); const v = Math.min(idx.get(n), ...(kids.get(n) || []).map(k => firstOf(k.name))); first.set(n, v); return v; };
+  const below = n => [n, ...(kids.get(n) || []).flatMap(k => below(k.name))];
+  const add = (t, depth, color) => {
+    const g = t.kind === "group", open = !closed.has(t.name);
+    ROWS.push({ name: t.name, depth, group: g, open, kind: t.kind, color, mute: t.mute, tracks: new Set(g && !open ? below(t.name) : [t.name]) });
+    if (g && open) for (const k of (kids.get(t.name) || []).sort((a, b) => firstOf(a.name) - firstOf(b.name))) add(k, depth + 1, color);
+  };
+  T.filter(t => !t.group || !idx.has(t.group)).sort((a, b) => firstOf(a.name) - firstOf(b.name)).forEach((t, i) => add(t, 0, PALETTE[i % PALETTE.length]));
+  for (const r of ROWS) r.clips = CLIPS.filter(c => r.tracks.has(c.track));
+})();
+
+// ================================================================== panels
+const PANELS = {
+  timeline: { title: "Timeline" },
+  chat: { title: "Claude" },
+  changes: { title: "Changes" },
+  piano: { title: "Piano roll" },
+  options: { title: "Sound options" },
+  notes: { title: "Notes" },
+};
+const area = document.getElementById("area");
+const dropEl = document.getElementById("drop");
+const ghost = document.getElementById("ghost");
+const pel = {};
+let selection = null; // { label, a, b } bars selected on the timeline
+
+function makePanel(id) {
+  const el = document.createElement("div");
+  el.className = "pn";
+  el.dataset.id = id;
+  if (id === "timeline") {
+    el.innerHTML = `<div class="pb"><canvas class="full"></canvas><div class="grip" title="Drag to move">&#8942;&#8942;</div></div>`;
+  } else {
+    el.innerHTML = `<div class="ph"><span>${PANELS[id].title}</span><span class="r"></span></div><div class="pb"></div>`;
+  }
+  area.appendChild(el);
+  pel[id] = el;
+  const handle = el.querySelector(id === "timeline" ? ".grip" : ".ph");
+  handle.addEventListener("pointerdown", e => startPanelDrag(e, id));
+  FILL[id](el);
+}
+
+// ------------------------------------------------------------------ timeline (canvas)
+const TL = { x0: 1, ppb: 0, y: 0, fit: true };
+const HEAD = 190, RULER = 20, SECT = 22, ROWH = 24, TOPH = RULER + SECT;
+function drawTimeline() {
+  const el = pel.timeline; if (!el) return;
+  const cv = el.querySelector("canvas"), ctx = cv.getContext("2d");
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const head = Math.min(HEAD, Math.max(90, w * 0.3));
+  el.querySelector(".grip").style.width = head + "px";
+  const end = SONG.song.bars + 1;
+  if (TL.fit || !TL.ppb) { TL.ppb = (w - head) / (end - 1); TL.x0 = 1; }
+  TL.ppb = Math.max((w - head) / (end - 1), TL.ppb);
+  TL.x0 = Math.max(1, Math.min(TL.x0, end - (w - head) / TL.ppb));
+  TL.y = Math.max(0, Math.min(TL.y, ROWS.length * ROWH - (h - TOPH)));
+  const X = bar => head + (bar - TL.x0) * TL.ppb;
+  ctx.fillStyle = "#1b1d22"; ctx.fillRect(0, 0, w, h);
+  // lanes
+  ctx.save(); ctx.beginPath(); ctx.rect(head, TOPH, w - head, h - TOPH); ctx.clip();
+  ROWS.forEach((r, i) => {
+    const y = TOPH + i * ROWH - TL.y;
+    if (y > h || y + ROWH < TOPH) return;
+    ctx.fillStyle = i % 2 ? "#1d1f24" : "#1b1d22"; ctx.fillRect(head, y, w - head, ROWH);
+    ctx.fillStyle = "#262930"; ctx.fillRect(head, y + ROWH - 1, w - head, 1);
+    for (const c of r.clips) {
+      const x1 = X(c.a), x2 = Math.max(X(c.b), x1 + 1.5);
+      if (x2 < head || x1 > w) continue;
+      ctx.globalAlpha = r.mute ? 0.35 : (r.group && !r.open ? 0.55 : 0.85);
+      ctx.fillStyle = r.color; ctx.fillRect(x1, y + 3, x2 - x1 - 0.5, ROWH - 7);
+      ctx.globalAlpha = 1;
+      if (c.agent) { ctx.strokeStyle = "#e58a3a"; ctx.lineWidth = 1; ctx.strokeRect(x1 + 0.5, y + 3.5, Math.max(1, x2 - x1 - 1.5), ROWH - 8); }
+    }
+  });
+  // bar grid
+  for (let b = Math.ceil(TL.x0); b <= end; b++) {
+    if (TL.ppb < 8 && (b - 1) % 4) continue;
+    ctx.fillStyle = (b - 1) % 4 ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.07)";
+    ctx.fillRect(Math.round(X(b)), TOPH, 1, h - TOPH);
+  }
+  if (selection) { ctx.fillStyle = "rgba(230,196,70,0.10)"; ctx.fillRect(X(selection.a), TOPH, (selection.b - selection.a) * TL.ppb, h - TOPH); }
+  ctx.fillStyle = "#f0f0f0"; ctx.fillRect(Math.round(X(34)), TOPH, 2, h - TOPH);
+  ctx.restore();
+  // ruler + sections
+  ctx.fillStyle = "#23262d"; ctx.fillRect(head, 0, w - head, TOPH);
+  ctx.fillStyle = "#30343c"; ctx.fillRect(head, TOPH - 1, w - head, 1);
+  ctx.save(); ctx.beginPath(); ctx.rect(head, 0, w - head, TOPH); ctx.clip();
+  ctx.font = "10px Segoe UI, system-ui, sans-serif"; ctx.textBaseline = "middle";
+  const step = TL.ppb < 10 ? 8 : TL.ppb < 22 ? 4 : 1;
+  for (let b = 1; b <= end; b += step) { ctx.fillStyle = "#7f8690"; ctx.fillText(String(b), X(b) + 3, 10); ctx.fillStyle = "#3a3f48"; ctx.fillRect(Math.round(X(b)), 14, 1, 6); }
+  for (const [name, a, b] of SONG.sections) {
+    const x1 = X(a) + 1, x2 = X(b + 1) - 1, on = selection && selection.label === name;
+    ctx.fillStyle = on ? "#c9a227" : "#343944"; roundRect(ctx, x1, RULER + 2, x2 - x1, 16, 3); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.rect(x1, RULER, x2 - x1 - 2, 20); ctx.clip();
+    ctx.fillStyle = on ? "#17191d" : "#c9ced6"; ctx.fillText(name, x1 + 4, RULER + 10); ctx.restore();
+  }
+  ctx.restore();
+  // heads
+  ctx.fillStyle = "#23262d"; ctx.fillRect(0, 0, head, TOPH);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, TOPH, head, h - TOPH); ctx.clip();
+  ctx.font = "12px Segoe UI, system-ui, sans-serif"; ctx.textBaseline = "middle";
+  ROWS.forEach((r, i) => {
+    const y = TOPH + i * ROWH - TL.y;
+    if (y > h || y + ROWH < TOPH) return;
+    ctx.fillStyle = r.group ? "#282b33" : "#23262d"; ctx.fillRect(0, y, head, ROWH);
+    ctx.fillStyle = "#2a2d34"; ctx.fillRect(0, y + ROWH - 1, head, 1);
+    ctx.fillStyle = r.color; ctx.fillRect(0, y, 3, ROWH - 1);
+    const x = 8 + r.depth * 12;
+    ctx.fillStyle = "#8b929c"; if (r.group) ctx.fillText(r.open ? "\u25BE" : "\u25B8", x, y + ROWH / 2);
+    ctx.fillStyle = r.mute ? "#6a707a" : "#d6d9de"; ctx.font = (r.group ? "600 " : "") + "12px Segoe UI, system-ui, sans-serif";
+    ctx.fillText(r.name, x + 12, y + ROWH / 2);
+    ctx.font = "12px Segoe UI, system-ui, sans-serif";
+  });
+  ctx.restore();
+  ctx.fillStyle = "#30343c"; ctx.fillRect(head - 1, 0, 1, h);
+}
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+// ------------------------------------------------------------------ piano roll (canvas)
+const PR_CLIPS = CLIPS.filter(c => c.track === "bass_a" && c.a >= 31 && c.a < 39);
+const PR_ROWS = [...new Set(PR_CLIPS.map(c => c.sample))].sort((a, b) => (+b.split(".")[1]) - (+a.split(".")[1]));
+function drawPiano() {
+  const el = pel.piano; if (!el) return;
+  const cv = el.querySelector("canvas"), ctx = cv.getContext("2d");
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const head = 64, top = 18, lane = Math.min(44, Math.max(0, h - top - 14 * PR_ROWS.length - 4)), rh = Math.max(14, Math.min(30, (h - top - lane - 4) / PR_ROWS.length));
+  const bw = (w - head) / 8, X = bar => head + (bar - 31) * bw;
+  ctx.fillStyle = "#1b1d22"; ctx.fillRect(0, 0, w, h);
+  ctx.font = "10px Segoe UI, system-ui, sans-serif"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#23262d"; ctx.fillRect(0, 0, w, top);
+  const gb = Math.min(h, top + PR_ROWS.length * rh + 4 + lane);
+  for (let b = 31; b <= 39; b++) { ctx.fillStyle = "#3a3f48"; ctx.fillRect(Math.round(X(b)), 0, 1, gb); if (b < 39) { ctx.fillStyle = "#7f8690"; ctx.fillText(String(b), X(b) + 3, 9); } }
+  for (let q = 31; q < 39; q += 0.25) if ((q * 4) % 4) { ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(Math.round(X(q)), top, 1, gb - top); }
+  PR_ROWS.forEach((s, i) => {
+    const y = top + i * rh;
+    ctx.fillStyle = i % 2 ? "#1d1f24" : "#1b1d22"; ctx.fillRect(head, y, w - head, rh);
+    ctx.fillStyle = "#23262d"; ctx.fillRect(0, y, head, rh);
+    ctx.fillStyle = "#c9ced6"; ctx.fillText(s, 8, y + rh / 2);
+    for (const c of PR_CLIPS) if (c.sample === s) { ctx.fillStyle = "#e0864a"; ctx.fillRect(X(c.a) + 1, y + 2, Math.max(3, (c.b - c.a) * bw - 2), rh - 4); }
+  });
+  const gy = top + PR_ROWS.length * rh + 4;
+  if (lane > 12) {
+    ctx.fillStyle = "#17191d"; ctx.fillRect(head, gy, w - head, lane);
+    for (const c of PR_CLIPS) { const v = 0.6 + 0.4 * ((c.a * 7) % 1); ctx.fillStyle = "#8a919b"; ctx.fillRect(X(c.a) + 1, gy + lane - (lane - 4) * v, 3, (lane - 4) * v); }
+  }
+}
+
+// ------------------------------------------------------------------ panel contents
+const LOG = [
+  ["22:38", "user", "ok", "track set hat vol=-6dB"],
+  ["22:41", "claude", "ok", "changes"],
+  ["22:41", "claude", "ok", "sample scream1 C:/Users/Sam/Music/Samples/Screams/scream_03.wav fade out 30ms"],
+  ["22:41", "claude", "ok", "sample rscream scream1 reverse"],
+  ["22:41", "claude", "ok", "fx bass_a set ott depth=70%"],
+  ["22:41", "claude", "ok", "fx bass_b set ott depth=70%"],
+  ["22:42", "claude", "ok", "sample bass + drive 4dB"],
+  ["22:42", "claude", "ok", "pattern vox 34 scream1 \"- - - - - - x .\" add"],
+  ["22:42", "claude", "ok", "clip copy vox 34 to 38"],
+  ["22:42", "claude", "ok", "clip copy vox 34 to 62"],
+  ["22:42", "claude", "ok", "clip copy vox 34 to 66"],
+  ["22:42", "claude", "ok", "clip fxbed 30 rscream"],
+  ["22:42", "claude", "ok", "clip fxbed 58 rscream"],
+  ["22:43", "claude", "ok", "offer bass \"Bass\" drop1a"],
+  ["22:44", "claude", "ok", "measure drop1a"],
+  ["22:44", "claude", "ok", "done \"grunge growls, screams in both drops\""],
+  ["22:46", "claude", "ok", "clip set vox 62:4 gain=-3"],
+  ["22:46", "claude", "ok", "clip set vox 66:4 gain=-3"],
+  ["22:46", "claude", "ok", "done \"screams down 3 dB in drop2a\""],
+];
+const WHO = { user: "#d6d9de", claude: "#d97757" };
+const FILL = {
+  timeline(el) {
+    const cv = el.querySelector("canvas");
+    cv.addEventListener("wheel", e => {
+      e.preventDefault();
+      if (e.ctrlKey) { const f = e.deltaY < 0 ? 1.2 : 1 / 1.2; TL.fit = false; TL.ppb *= f; }
+      else if (e.shiftKey) { TL.fit = false; TL.x0 += e.deltaY / TL.ppb; }
+      else TL.y += e.deltaY * 0.5;
+      drawTimeline();
+    }, { passive: false });
+    cv.addEventListener("click", e => {
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      const head = Math.min(HEAD, Math.max(90, r.width * 0.3));
+      if (y < RULER || y > TOPH || x < head) return;
+      const bar = TL.x0 + (x - head) / TL.ppb;
+      const s = SONG.sections.find(([, a, b]) => bar >= a && bar < b + 1);
+      selection = s && !(selection && selection.label === s[0]) ? { label: s[0], a: s[1], b: s[2] + 1 } : null;
+      drawTimeline(); drawChip();
+    });
+  },
+  piano(el) { el.querySelector(".r").innerHTML = `<span>bass_a · drop1a</span>`; el.querySelector(".pb").innerHTML = `<canvas class="full"></canvas>`; },
+  changes(el) {
+    el.querySelector(".pb").innerHTML = `<div class="log">${LOG.slice().reverse().map(([t, w, r, c]) =>
+      `<div class="e"><span class="t">${t}</span><span class="who" style="color:${WHO[w]}">${w}</span><span class="rr">${r}</span><code>${c.replace(/</g, "&lt;")}</code></div>`).join("")}</div>`;
+  },
+  chat(el) {
+    el.querySelector(".r").innerHTML = `<button id="newchat">New chat</button>`;
+    el.querySelector(".pb").innerHTML = `<div class="chat"><div class="msgs" id="msgs">
+      <div class="m you">Make this heavy grunge dubstep. I've got some screams in my Screams folder and I want them in the drops.</div>
+      <div class="m ag">Done. Here's what I changed:
+        <ul>
+          <li>Kept 140 BPM and D# minor from the top bar.</li>
+          <li>Made the growls dirtier: more drive on the bass, and OTT up on <code>bass_a</code> and <code>bass_b</code>.</li>
+          <li>Put <code>scream_03</code> on <code>vox</code>, on the last beat of bars 34, 38, 62 and 66.</li>
+          <li>Added a reversed scream going into each drop, bars 30 and 58.</li>
+          <li>Made 3 versions of the bass in drop1a. They're in Sound options.</li>
+        </ul>
+        <span class="cmds">14 commands</span></div>
+      <div class="m you"><div class="chip">drop2a · bars 59-66</div><br>The screams are too loud here.</div>
+      <div class="m ag">Turned the screams in drop2a down 3 dB. The ones in drop1a stay as they were.
+        <br><span class="cmds">3 commands</span></div>
+    </div>
+    <div class="cin"><div id="chipbox"></div><div class="row"><textarea id="cin" placeholder="Message Claude"></textarea><button class="p" id="send">Send</button></div></div></div>`;
+    const send = () => {
+      const t = el.querySelector("#cin").value.trim();
+      if (!t) return;
+      const m = document.createElement("div");
+      m.className = "m you";
+      m.innerHTML = (selection ? `<div class="chip">${selection.label} · bars ${selection.a}-${selection.b - 1}</div><br>` : "") + t.replace(/</g, "&lt;");
+      el.querySelector("#msgs").appendChild(m);
+      el.querySelector("#cin").value = "";
+      selection = null; drawChip(); drawTimeline();
+      el.querySelector("#msgs").scrollTop = 1e6;
+      document.getElementById("agstate").textContent = "Claude: working";
+    };
+    el.querySelector("#send").onclick = send;
+    el.querySelector("#cin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+    el.querySelector("#newchat").addEventListener("pointerdown", e => e.stopPropagation());
+    el.querySelectorAll(".cmds").forEach(c => c.onclick = () => { const p = pel.changes; p.style.outline = "2px solid #3d6fd8"; setTimeout(() => p.style.outline = "", 900); });
+  },
+  options(el) {
+    const opts = [["1", "FM growl"], ["2", "Square formant"], ["3", "Both layered"]];
+    el.querySelector(".pb").innerHTML = `<div class="opts"><div class="offer"><div class="oh">Bass <span class="muted" style="font-weight:400">drop1a</span></div>
+      ${opts.map(([n, l]) => `<div class="orow"><span class="muted">${n}</span><span class="n">${l}</span><button data-play>Play</button><button data-pick>Pick</button></div>`).join("")}
+      <div class="orow" style="justify-content:flex-end"><button data-none>None</button></div></div></div>`;
+    el.querySelectorAll("[data-play]").forEach(b => b.onclick = () => {
+      const was = b.classList.contains("on");
+      el.querySelectorAll("[data-play]").forEach(x => { x.classList.remove("on"); x.textContent = "Play"; });
+      if (!was) { b.classList.add("on"); b.textContent = "Stop"; }
+    });
+    el.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
+      const was = b.classList.contains("on");
+      el.querySelectorAll("[data-pick]").forEach(x => { x.classList.remove("on"); x.textContent = "Pick"; });
+      if (!was) { b.classList.add("on"); b.textContent = "Picked"; }
+    });
+  },
+  notes(el) {
+    el.querySelector(".ph").innerHTML = `<span class="tab on" style="padding:0;box-shadow:none">Notes</span><span class="muted" style="font-weight:600">History</span>`;
+    el.querySelector(".pb").innerHTML = `<div class="note"><div class="chip">drop2a · bars 59-66</div><br>Screams too loud here.</div>
+      <div style="position:absolute;left:8px;right:8px;bottom:8px"><input type="text" placeholder="New note" style="width:100%"></div>`;
+  },
+};
+function drawChip() {
+  const box = document.getElementById("chipbox"); if (!box) return;
+  box.innerHTML = selection ? `<span class="chip">${selection.label} · bars ${selection.a}-${selection.b - 1} <b title="Remove">&#10005;</b></span>` : "";
+  const x = box.querySelector("b"); if (x) x.onclick = () => { selection = null; drawChip(); drawTimeline(); };
+}
+
+// ================================================================== layout: slots, swap, resize
+const MIN_W = 200, MIN_H = 110, MAIN_MIN_W = 320, MAIN_MIN_H = 150, DIV = 4;
+let variant = "a";
+function defLayout(v) {
+  return { main: "timeline", bottom: ["piano", "changes", "chat"], bw: [0.26, 0.3, 0.44],
+    right: v === "b" ? ["notes", "options"] : ["options"], rh: v === "b" ? [0.42, 0.58] : [1], bottomH: 290, rightW: 330 };
+}
+let L = null;
+const LKEY = () => "app_shell2.layout." + variant;
+function loadLayout() {
+  try { const s = JSON.parse(localStorage.getItem(LKEY())); if (s && s.main && s.bottom && s.right) return s; } catch (e) {}
+  return defLayout(variant);
+}
+function storeLayout() { localStorage.setItem(LKEY(), JSON.stringify(L)); }
+function setVariant() {
+  const v = picks.talk === "b" ? "b" : "a";
+  if (L && v === variant) return;
+  variant = v;
+  L = loadLayout();
+  for (const id of Object.keys(pel)) { pel[id].remove(); delete pel[id]; }
+  for (const id of allIds()) makePanel(id);
+  applyLayout();
+}
+const allIds = () => [L.main, ...L.bottom, ...L.right];
+
+// sizes that add up to total, follow the fractions, and keep each at least min where possible
+function split(total, fr, min) {
+  const n = fr.length, sum = fr.reduce((a, b) => a + b, 0) || 1;
+  let s = fr.map(f => f / sum * total);
+  if (min * n <= total) {
+    for (let k = 0; k < n; k++) {
+      const low = s.map(v => v < min);
+      if (!low.some(Boolean)) break;
+      const fixed = low.reduce((a, l) => a + (l ? min : 0), 0);
+      const freeSum = s.reduce((a, v, i) => a + (low[i] ? 0 : v), 0);
+      s = s.map((v, i) => low[i] ? min : v / freeSum * (total - fixed));
+    }
+  } else s = s.map(() => total / n);
+  const r = s.map(Math.floor);
+  r[n - 1] += total - r.reduce((a, b) => a + b, 0);
+  return r;
+}
+let geo = null; // last computed rects, for dividers
+function applyLayout() {
+  const W = area.clientWidth, H = area.clientHeight;
+  const nb = L.bottom.length, nr = L.right.length;
+  const leftMin = Math.max(MAIN_MIN_W, nb * MIN_W + (nb - 1) * DIV);
+  L.rightW = Math.max(MIN_W, Math.min(L.rightW, W - DIV - leftMin));
+  const leftW = W - L.rightW - DIV;
+  L.bottomH = Math.max(MIN_H, Math.min(L.bottomH, H - DIV - MAIN_MIN_H));
+  const mainH = H - L.bottomH - DIV;
+  const rects = {};
+  rects[L.main] = [0, 0, leftW, mainH];
+  const bws = split(leftW - (nb - 1) * DIV, L.bw, MIN_W);
+  let x = 0;
+  L.bottom.forEach((id, i) => { rects[id] = [x, mainH + DIV, bws[i], L.bottomH]; x += bws[i] + DIV; });
+  const rhs = split(H - (nr - 1) * DIV, L.rh, MIN_H);
+  let y = 0;
+  L.right.forEach((id, i) => { rects[id] = [leftW + DIV, y, L.rightW, rhs[i]]; y += rhs[i] + DIV; });
+  for (const [id, [rx, ry, rw, rh]] of Object.entries(rects)) Object.assign(pel[id].style, { left: rx + "px", top: ry + "px", width: rw + "px", height: rh + "px" });
+  geo = { W, H, leftW, mainH, bws, rhs };
+  // dividers: kept between layouts (a divider being dragged holds the pointer)
+  const keep = new Set();
+  const addDiv = (dir, x, y, w, h, info) => {
+    const key = info.kind + (info.i != null ? info.i : "");
+    keep.add(key);
+    let d = area.querySelector(`.div[data-key="${key}"]`);
+    if (!d) {
+      d = document.createElement("div");
+      d.className = "div " + dir;
+      d.dataset.key = key; d.dataset.kind = info.kind; if (info.i != null) d.dataset.i = info.i;
+      d.addEventListener("pointerdown", e => startResize(e, d, dir, info));
+      area.appendChild(d);
+    }
+    Object.assign(d.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+  };
+  addDiv("v", leftW, 0, DIV, H, { kind: "rightW" });
+  addDiv("h", 0, mainH, leftW, DIV, { kind: "bottomH" });
+  x = 0;
+  for (let i = 0; i < nb - 1; i++) { x += bws[i]; addDiv("v", x, mainH + DIV, DIV, L.bottomH, { kind: "bw", i }); x += DIV; }
+  y = 0;
+  for (let i = 0; i < nr - 1; i++) { y += rhs[i]; addDiv("h", leftW + DIV, y, L.rightW, DIV, { kind: "rh", i }); y += DIV; }
+  area.querySelectorAll(".div").forEach(d => { if (!keep.has(d.dataset.key)) d.remove(); });
+  requestAnimationFrame(() => { drawTimeline(); drawPiano(); });
+}
+function startResize(e, d, dir, info) {
+  e.preventDefault();
+  d.setPointerCapture(e.pointerId);
+  d.classList.add("on");
+  document.body.classList.add(dir === "v" ? "sizing-v" : "sizing-h");
+  const sx = e.clientX, sy = e.clientY;
+  const start = { rightW: L.rightW, bottomH: L.bottomH, bws: geo.bws.slice(), rhs: geo.rhs.slice() };
+  const move = ev => {
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if (info.kind === "rightW") L.rightW = start.rightW - dx;
+    else if (info.kind === "bottomH") L.bottomH = start.bottomH - dy;
+    else if (info.kind === "bw" || info.kind === "rh") {
+      const s = (info.kind === "bw" ? start.bws : start.rhs).slice(), min = info.kind === "bw" ? MIN_W : MIN_H;
+      const pair = s[info.i] + s[info.i + 1];
+      let a = s[info.i] + (info.kind === "bw" ? dx : dy);
+      a = Math.max(min, Math.min(pair - min, a));
+      s[info.i] = a; s[info.i + 1] = pair - a;
+      const tot = s.reduce((p, q) => p + q, 0);
+      L[info.kind === "bw" ? "bw" : "rh"] = s.map(v => v / tot);
+    }
+    applyLayout();
+  };
+  const up = () => {
+    d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+    document.body.classList.remove("sizing-v", "sizing-h");
+    area.querySelectorAll(".div.on").forEach(q => q.classList.remove("on"));
+    storeLayout();
+  };
+  d.addEventListener("pointermove", move); d.addEventListener("pointerup", up); d.addEventListener("pointercancel", up);
+}
+function slotOf(id) {
+  if (L.main === id) return ["main"];
+  let i = L.bottom.indexOf(id); if (i >= 0) return ["bottom", i];
+  i = L.right.indexOf(id); return ["right", i];
+}
+function setSlot([row, i], id) { if (row === "main") L.main = id; else L[row][i] = id; }
+function swap(a, b) {
+  const sa = slotOf(a), sb = slotOf(b);
+  setSlot(sa, b); setSlot(sb, a);
+  applyLayout(); storeLayout();
+}
+function panelAt(x, y) {
+  for (const [id, el] of Object.entries(pel)) {
+    const r = el.getBoundingClientRect();
+    if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return id;
+  }
+  return null;
+}
+function startPanelDrag(e, id) {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  const h = e.currentTarget;
+  h.setPointerCapture(e.pointerId);
+  const sx = e.clientX, sy = e.clientY;
+  let on = false, target = null;
+  const move = ev => {
+    if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+    if (!on) { on = true; document.body.classList.add("dragging"); ghost.textContent = PANELS[id].title; ghost.style.display = "block"; }
+    ghost.style.left = ev.clientX + 12 + "px"; ghost.style.top = ev.clientY + 10 + "px";
+    target = panelAt(ev.clientX, ev.clientY);
+    if (target && target !== id) {
+      const r = pel[target].getBoundingClientRect(), ar = area.getBoundingClientRect();
+      Object.assign(dropEl.style, { display: "block", left: r.left - ar.left + "px", top: r.top - ar.top + "px", width: r.width + "px", height: r.height + "px" });
+    } else dropEl.style.display = "none";
+  };
+  const up = () => {
+    h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+    document.body.classList.remove("dragging");
+    ghost.style.display = "none"; dropEl.style.display = "none";
+    if (on && target && target !== id) swap(id, target);
+  };
+  h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+}
+function resetLayout() { L = defLayout(variant); storeLayout(); applyLayout(); }
+document.getElementById("reset").onclick = resetLayout;
+
+// window size: as tall as the browser allows, within limits
+function sizeWin() {
+  const win = document.getElementById("win");
+  win.style.height = Math.max(560, Math.min(860, innerHeight - 80)) + "px";
+  if (L) applyLayout();
+}
+let rt = 0;
+addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(sizeWin, 80); });
+new ResizeObserver(() => { if (L) applyLayout(); }).observe(area);
+
+// ------------------------------------------------------------------ menus
+const MENUS = {
+  File: [["New project...", "Ctrl+N"], ["Open project...", "Ctrl+O"], ["Open recent", ""], "-", ["Save version", "Ctrl+S"], ["Save as...", "Ctrl+Shift+S"], ["Rename...", ""], ["Show in Explorer", ""], "-", ["Import audio...", "Ctrl+I"], ["Export audio...", "Ctrl+Shift+R"], ["Render and check", "Ctrl+R"], "-", ["Project settings...", ""], ["Versions...", ""], ["Close project", "Ctrl+W"], ["Exit", "Alt+F4"]],
+  Edit: [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Y"], "-", ["Cut", "Ctrl+X"], ["Copy", "Ctrl+C"], ["Paste", "Ctrl+V"], ["Duplicate", "Ctrl+D"], ["Delete", "Del"], ["Split at playhead", "Ctrl+E"], ["Select all", "Ctrl+A"], "-", ["Settings...", "Ctrl+,"]],
+  View: [["Reset layout", ""], "-", ["Zoom in", "Ctrl+="], ["Zoom out", "Ctrl+-"], ["Whole song", "Ctrl+0"], ["Follow playhead", ""], ["Full screen", "F11"]],
+  Play: [["Play or stop", "Space"], ["Go to start", "Home"], ["Loop", "Ctrl+L"], ["Loop selection", "Ctrl+Shift+L"], ["Previous section", "Ctrl+Left"], ["Next section", "Ctrl+Right"]],
+  Agent: [["Claude: waiting", ""], "-", ["New chat", ""], ["Stop turn", "Ctrl+."], ["Connect agent...", ""], ["Disconnect", ""]],
+  Help: [["Demo song", ""], ["Keyboard shortcuts", "Ctrl+/"], ["Agent command guide", ""], ["Open log folder", ""], ["Check for updates", ""], ["Licences", ""], ["About", ""]],
+};
+let openMenu = null;
+function closeMenu() { document.querySelectorAll(".dd").forEach(d => d.remove()); document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); openMenu = null; }
+document.querySelectorAll(".menu").forEach(m => m.addEventListener("click", e => {
+  e.stopPropagation();
+  const name = m.dataset.m, was = openMenu === name;
+  closeMenu();
+  if (was) return;
+  openMenu = name; m.classList.add("open");
+  const dd = document.createElement("div");
+  dd.className = "dd"; dd.style.left = m.offsetLeft + "px";
+  dd.innerHTML = MENUS[name].map(it => it === "-" ? "<hr>" : `<div data-item="${it[0]}">${it[0]}<span>${it[1]}</span></div>`).join("");
+  dd.addEventListener("click", ev => { const it = ev.target.closest("[data-item]"); if (it && it.dataset.item === "Reset layout") resetLayout(); closeMenu(); ev.stopPropagation(); });
+  document.getElementById("tbar").appendChild(dd);
+}));
+document.addEventListener("click", closeMenu);
+
+// ================================================================== new project dialog
+function newProjectHtml() {
+  return `<div class="dh">New project</div>
+    <div class="db"><div class="lb">Name</div><input type="text" value="untitled_1" style="width:100%" data-name></div>
+    <div class="df"><button data-cancel>Cancel</button><button class="p" data-create>Create</button></div>`;
+}
+function wireNewProject(box, done) {
+  box.innerHTML = newProjectHtml();
+  const inp = box.querySelector("[data-name]"), cr = box.querySelector("[data-create]");
+  inp.addEventListener("input", () => { cr.disabled = !inp.value.trim(); });
+  box.querySelector("[data-cancel]").onclick = () => done && done();
+  cr.onclick = () => done && done();
+}
+wireNewProject(document.getElementById("np1"));
+
+// ================================================================== first-launch wizard
+const LOGOS = { "Claude": ["#d97757", "C"], "Codex": ["#10a37f", "X"], "OpenRouter": ["#6467f2", "R"], "Ollama": ["#444a55", "L"], "LM Studio": ["#5a4bd6", "M"] };
+// Agent step: one list, Codex and Claude first (subscription or API key each), then the models the
+// app runs itself. Checks per docs/research/agent_subscriptions.md: installed, recent enough,
+// signed in (and which login), connected. One short line and one button per failing state.
+// Mock states: Codex is ready; Claude needs an update, then a sign-in.
+const AGENTS = {
+  Codex: { cli: true, mode: "sub", state: "ready", ver: "0.84.0", login: "ChatGPT plan" },
+  Claude: { cli: true, mode: "sub", state: "old", ver: "2.3.1", login: "Claude plan" },
+  OpenRouter: { cli: false }, Ollama: { cli: false, running: true }, "LM Studio": { cli: false, running: false },
+};
+const STEPS = ["Agent", "Sounds", "Sound device", "Projects", "First song"];
+const W8 = { step: 0, sel: "Codex", used: null, connecting: false, vc: null, gh: true, setup: null, ready: false, copied: false, first: "Demo song", np: false };
+const logo = n => { const [c, t] = LOGOS[n]; return `<span class="logo" style="background:${c}">${t}</span>`; };
+const PROJ = "C:\\Users\\Sam\\Documents\\Music editor";
+const FAIL = {
+  missing: [n => `${n} is not installed.`, "Install"],
+  old: [n => `Update ${n}.`, "Update"],
+  signedout: [n => `Sign in to ${n}.`, "Sign in"],
+  signing: [() => "Finish signing in in your browser.", "Cancel"],
+  crashed: [n => `${n} stopped.`, "Restart"],
+};
+const NEXT_STATE = { old: "signedout", signedout: "signing", signing: "signedout", crashed: "ready" };
+function listState(n) {
+  const a = AGENTS[n];
+  if (W8.used === n) return ["&#10003; In use", true];
+  if (!a.cli) return [n === "Ollama" ? "Running" : n === "LM Studio" ? "Not running" : "", false];
+  if (a.mode === "key") return ["API key", false];
+  return [{ ready: "Ready", old: "Update", missing: "Not installed", signedout: "Sign in", signing: "Signing in", crashed: "Stopped" }[a.state], a.state === "ready"];
+}
+function agentDetail(n) {
+  const a = AGENTS[n], used = W8.used === n;
+  const head = `<div class="h4" style="font-size:15px">${n}</div>`;
+  const useBtn = ok => W8.connecting && W8.sel === n ? `<span class="spin"></span> <span style="margin-left:6px">Connecting</span>`
+    : `<button class="p" data-use="${n}" ${used || !ok ? "disabled" : ""}>${used ? "In use" : "Use " + n}</button>`;
+  const keyForm = (limit) => `<div class="lb">API key</div><input type="text" style="width:100%;margin-bottom:12px">
+    ${limit ? `<div style="display:flex;gap:12px;margin-bottom:16px"><div><div class="lb">Model</div><div class="in" style="width:160px">Default &#9662;</div></div>
+    <div><div class="lb">Spending limit per day</div><div class="in" style="width:110px">$5.00</div></div></div>` : ""}`;
+  if (!a.cli) {
+    if (n === "LM Studio") return head + `<div class="muted">Not running</div>`;
+    if (n === "Ollama") return head + `<div class="lb">Model</div><div class="in" style="width:220px;margin-bottom:16px">qwen3:14b &#9662;</div>${useBtn(true)}`;
+    return head + keyForm(true) + useBtn(true);
+  }
+  const seg = `<div style="display:flex;gap:6px;margin-bottom:16px"><button class="${a.mode === "sub" ? "p" : ""}" data-mode="sub">Subscription</button><button class="${a.mode === "key" ? "p" : ""}" data-mode="key">API key</button></div>`;
+  if (a.mode === "key") return head + seg + keyForm(false) + useBtn(true);
+  const ok = s => `<div class="fl"><span class="ok" style="width:16px">&#10003;</span><span>${s}</span></div>`;
+  let rows = "";
+  if (a.state === "missing") rows = "";
+  else {
+    rows += ok(`Installed, version ${a.ver}`);
+    if (a.state !== "old") {
+      if (a.state === "ready" || a.state === "crashed") rows += ok(`Signed in with your ${a.login}`);
+      if (used) rows += ok("Connected");
+    }
+  }
+  const fail = FAIL[a.state];
+  const failRow = fail ? `<div class="fl" style="border:none"><span style="flex:1">${fail[0](n)}</span><button data-fix="${n}">${fail[1]}</button></div>` : "";
+  return head + seg + rows + failRow + `<div style="margin-top:16px;display:flex;gap:8px">${useBtn(a.state === "ready")}${fail ? `<button data-check>Check again</button>` : ""}</div>`;
+}
+function wizBody() {
+  const s = W8.step;
+  if (s === 0) {
+    const li = n => { const [st, good] = listState(n); return `<div class="li ${W8.sel === n ? "on" : ""}" data-sel="${n}">${logo(n)}${n}<span class="st ${good ? "ok" : ""}">${st}</span></div>`; };
+    return `<div style="display:flex;gap:18px;height:100%"><div class="alist">
+      ${["Codex", "Claude"].map(li).join("")}<div style="height:14px"></div>${["OpenRouter", "Ollama", "LM Studio"].map(li).join("")}</div>
+      <div style="flex:1;min-width:0">${agentDetail(W8.sel)}</div></div>`;
+  }
+  if (s === 1) return `<div class="h4">Sample folders</div>
+    <div class="fl"><span style="flex:1" class="mono">C:\\Users\\Sam\\Music\\Samples</span><span class="muted">1,204 samples</span><button>Remove</button></div>
+    <div style="margin:10px 0 22px"><button>Add folder</button></div>
+    <div class="h4">Plugin folders</div>
+    <div class="fl"><span style="flex:1" class="mono">C:\\Program Files\\Common Files\\VST3</span><span class="muted">34 of 112</span><button>Remove</button></div>
+    <div class="prog" style="margin:10px 0 18px"><i style="width:30%"></i></div>
+    <div style="margin-bottom:22px"><button>Add folder</button></div>
+    <div class="fl" style="border:none">${'<span class="logo" style="background:#2f7d4f">S</span>'}<span style="flex:1">Surge XT</span><span class="muted">Not found</span><button>Get Surge XT</button></div>`;
+  if (s === 2) return `<div class="lb">Output</div><div class="in" style="width:360px;margin-bottom:14px">Speakers (Realtek(R) Audio) &#9662;</div><button>Test sound</button>`;
+  if (s === 3) {
+    let git = "";
+    if (W8.vc === "git") {
+      if (W8.ready) git = `<div style="margin-top:16px" class="ok">&#10003; Repository ready${W8.gh ? `<span class="muted" style="margin-left:10px">github.com/sam-beats/music-projects</span>` : ""}</div>`;
+      else if (W8.gh) git = `<div style="margin-top:16px"><span class="spin"></span> <span style="margin-left:6px">Setting up</span></div>`;
+      else if (W8.setup === "agent") git = `<div style="margin-top:16px"><span class="spin"></span> <span style="margin-left:6px">${W8.used || "The agent"} is setting it up</span></div>`;
+      else {
+        git = `<div style="margin-top:16px;display:flex;gap:8px"><button class="p" data-agentsetup>Have the agent set it up</button><button data-copycmd>Copy command</button></div>`;
+        if (W8.setup === "copy") git += `<div class="code" style="margin-top:12px;max-width:560px"><span>git init "${PROJ}"</span><div class="cp" data-cp title="Copy">${W8.copied ? "&#10003;" : COPY_ICON}</div></div>
+          ${W8.copied ? `<div style="margin-top:10px" class="muted"><span class="spin"></span> <span style="margin-left:6px">Waiting for the repository</span></div>` : ""}`;
+      }
+    }
+    return `<div class="lb">Projects folder</div>
+      <div style="display:flex;gap:8px;margin-bottom:22px"><div class="in mono" style="flex:1">${PROJ}</div><button>Change</button></div>
+      <div style="display:flex;gap:12px;max-width:560px">
+        <div class="tile ${W8.vc === "git" ? "on" : ""}" data-vc="git"><div class="tt">Git repository</div></div>
+        <div class="tile ${W8.vc === "plain" ? "on" : ""}" data-vc="plain"><div class="tt">Plain folder, no version control</div></div></div>${git}`;
+  }
+  const t = n => `<div class="tile ${W8.first === n ? "on" : ""}" data-first="${n}" style="height:130px;display:flex;align-items:flex-end"><div class="tt">${n}</div></div>`;
+  return `<div style="display:flex;gap:12px;margin-top:6px">${t("Demo song")}${t("New project")}${t("Open project")}</div>`;
+}
+const COPY_ICON = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>`;
+function canNext() {
+  if (W8.step === 0) return !!W8.used;
+  if (W8.step === 3) return W8.vc === "plain" || (W8.vc === "git" && W8.ready);
+  return true;
+}
+let wizTimer = 0;
+function wizLater(ms) { clearTimeout(wizTimer); wizTimer = setTimeout(() => { W8.ready = true; drawWiz(); }, ms); }
+function drawWiz() {
+  const box = document.getElementById("wiz");
+  if (W8.np) { box.style.width = "400px"; box.style.height = "auto"; box.className = "dlg"; wireNewProject(box, () => { W8.np = false; drawWiz(); }); return; }
+  box.className = "dlg wiz"; box.style.width = ""; box.style.height = "";
+  const s = W8.step, skip = s === 1 || s === 2;
+  const side = STEPS.map((n, i) => `<div class="${i === s ? "on" : i < s ? "done" : ""}" data-step="${i}"><i>${i < s ? "&#10003;" : ""}</i>${n}</div>`).join("");
+  const last = s === STEPS.length - 1;
+  box.innerHTML = `<div class="wside">${side}</div><div class="wmain"><div class="dh">${STEPS[s]}</div><div class="db">${wizBody()}</div>
+    <div class="df"><button data-back ${s === 0 ? "disabled" : ""} style="margin-right:auto">Back</button>${skip ? "<button data-skip>Skip</button>" : ""}
+    <button class="p" data-next ${canNext() ? "" : "disabled"}>${last ? "Open" : "Next"}</button></div></div>`;
+  box.querySelectorAll("[data-step]").forEach(d => d.onclick = () => { W8.step = +d.dataset.step; drawWiz(); });
+  box.querySelectorAll("[data-sel]").forEach(d => d.onclick = () => { W8.sel = d.dataset.sel; drawWiz(); });
+  box.querySelectorAll("[data-use]").forEach(d => d.onclick = () => {
+    const n = d.dataset.use;
+    W8.connecting = true; drawWiz();
+    setTimeout(() => { W8.connecting = false; W8.used = n; drawWiz(); }, 1200);
+  });
+  box.querySelectorAll("[data-mode]").forEach(d => d.onclick = () => { AGENTS[W8.sel].mode = d.dataset.mode; if (W8.used === W8.sel) W8.used = null; drawWiz(); });
+  box.querySelectorAll("[data-fix]").forEach(d => d.onclick = () => {
+    const a = AGENTS[d.dataset.fix], from = a.state;
+    if (from === "old") { d.disabled = true; d.innerHTML = `<span class="spin"></span>`; setTimeout(() => { a.state = "signedout"; a.ver = "2.4.0"; drawWiz(); }, 1500); return; }
+    a.state = NEXT_STATE[from];
+    if (a.state === "signing") setTimeout(() => { if (a.state === "signing") { a.state = "ready"; drawWiz(); } }, 3000);
+    drawWiz();
+  });
+  const chk = box.querySelector("[data-check]"); if (chk) chk.onclick = () => drawWiz();
+  box.querySelectorAll("[data-vc]").forEach(d => d.onclick = () => {
+    W8.vc = d.dataset.vc; W8.setup = null; W8.copied = false; W8.ready = false; clearTimeout(wizTimer);
+    if (W8.vc === "git" && W8.gh) wizLater(1500);
+    drawWiz();
+  });
+  const ag = box.querySelector("[data-agentsetup]"); if (ag) ag.onclick = () => { W8.setup = "agent"; wizLater(2500); drawWiz(); };
+  const cc = box.querySelector("[data-copycmd]"); if (cc) cc.onclick = () => { W8.setup = W8.setup === "copy" ? null : "copy"; W8.copied = false; clearTimeout(wizTimer); drawWiz(); };
+  const cp = box.querySelector("[data-cp]"); if (cp) cp.onclick = () => {
+    const text = `git init "${PROJ}"`;
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(() => {});
+    W8.copied = true; wizLater(4000); drawWiz();
+  };
+  box.querySelectorAll("[data-first]").forEach(d => d.onclick = () => { W8.first = d.dataset.first; drawWiz(); });
+  box.querySelector("[data-back]").onclick = () => { if (W8.step > 0) { W8.step--; drawWiz(); } };
+  const sk = box.querySelector("[data-skip]"); if (sk) sk.onclick = () => { W8.step++; drawWiz(); };
+  box.querySelector("[data-next]").onclick = () => {
+    if (!canNext()) return;
+    if (last) { if (W8.first === "New project") { W8.np = true; drawWiz(); } return; }
+    W8.step++; drawWiz();
+  };
+}
+function setGh(on) {
+  W8.gh = on; W8.setup = null; W8.copied = false; W8.ready = false; clearTimeout(wizTimer);
+  if (W8.vc === "git" && on) wizLater(1500);
+  document.getElementById("gh1").classList.toggle("on", on);
+  document.getElementById("gh0").classList.toggle("on", !on);
+  drawWiz();
+}
+document.getElementById("gh1").onclick = () => setGh(true);
+document.getElementById("gh0").onclick = () => setGh(false);
+
+// ================================================================== start
+sizeWin();
+drawCards();
+setVariant();
+drawWiz();
+loadPicks();
+</script>
+</body>
+</html>
