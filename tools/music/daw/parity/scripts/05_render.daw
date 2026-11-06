@@ -1,6 +1,6 @@
 # render, measure, show sound, show sections, resample track (needs the renderer)
 #song rend
-new key="D# minor" bpm=140 bars=4
+new key="D# minor" bpm=140 bars=4 genre=riddim
 section a 1-2 b 3-4
 sample kick kick_56
 sample hat casiotone_mt_70/hats

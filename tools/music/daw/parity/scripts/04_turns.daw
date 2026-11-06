@@ -5,7 +5,7 @@ changes
 notes
 picks
 offer
-new key="D# minor" bpm=140 bars=16
+new key="D# minor" bpm=140 bars=16 genre=riddim
 section intro 1-4 drop 5-12 outro 13-16
 group drums
 track add kick group=drums vol=-4

@@ -4,10 +4,22 @@
                                               [--log <commands.log> [--log-name riddim_01]]
 
 Each script in parity/scripts/*.daw runs twice, on two scratch folders that start identical: a
-`songs/` git repository, a `reports/` folder and a settings file (MUSIC_SETTINGS) that points at
-them and at the real tools folder. Lines run as stdin batches (`<song> -`); when a line fails, the
-batch stops there (as it should) and the runner starts a new batch at the next line, so every line
-runs on both sides. `#who <name>` lines switch who runs the following lines.
+`songs/` git repository, a `projects/` folder, a `reports/` folder and a settings file
+(MUSIC_SETTINGS) that points at them and at the real tools folder. Lines run as stdin batches
+(`<song> -`); when a line fails, the batch stops there (as it should) and the runner starts a new
+batch at the next line, so every line runs on both sides. In a script:
+
+    #song <name or path>        the song the following lines run on
+    #who <name>                 who runs the following lines
+    #argv <args>                a one-command run, after the lines (daw.py <args>)
+    #tone <file> <s> <midi>     write a test WAV (a decaying tone)
+    #write <file> "<text>"      write a text file (\n for new lines)
+    #sub <file> "<old>" "<new>" replace text in a file (a hand edit)
+    #move <from> <to>           move a file or folder
+    #git <folder>               make a git repository there (with one empty commit)
+
+`{root}` stands for the scratch folder, and file names are relative to it. The # actions run on
+both sides at their place among the lines.
 
 --log replays the command column of a commands.log on a fresh song of that name; render and
 measure lines are left out (they only read the song, and a full render takes minutes per side).
@@ -66,17 +78,24 @@ def make_root(root: Path, real: dict):
     if root.exists():
         shutil.rmtree(root, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
     (root / "songs").mkdir(parents=True)
+    (root / "projects").mkdir()
     (root / "reports").mkdir()
     (root / "settings.toml").write_text(
         f"tools = {q(real['tools'])}\n"
         f"sample_folders = [{', '.join(q(p) for p in real['sample_folders'])}]\n"
         f"plugin_folders = [{', '.join(q(p) for p in real['plugin_folders'])}]\n"
+        f"projects = {q(root / 'projects')}\n"
         f"song_folders = [{q(root / 'songs')}]\n"
         f"reports = {q(root / 'reports')}\n", encoding="utf-8")
+    git_init(root / "songs")
+
+
+def git_init(folder: Path):
     env = {**os.environ, **GIT_ENV}
+    folder.mkdir(parents=True, exist_ok=True)
     for args in (["init", "-q"], ["config", "user.name", "parity"], ["config", "user.email", "parity@example.invalid"],
                  ["config", "core.autocrlf", "false"], ["commit", "-q", "--allow-empty", "-m", "start"]):
-        subprocess.run(["git", *args], cwd=root / "songs", env=env, check=True, capture_output=True)
+        subprocess.run(["git", *args], cwd=folder, env=env, check=True, capture_output=True)
 
 
 def side_env(root: Path) -> dict:
@@ -86,19 +105,60 @@ def side_env(root: Path) -> dict:
     return env
 
 
-def run_lines(cmd_base: list, root: Path, song: str, lines: list[tuple[str, str]]) -> list[str]:
-    """Run (who, line) pairs as batches; a failing line ends its batch and the next batch starts after it."""
+def tone(path: Path, seconds: float, midi: float, sr=48000):
+    import numpy as np
+    import soundfile as sf
+    t = np.arange(int(seconds * sr)) / sr
+    x = 0.5 * np.sin(2 * np.pi * 440.0 * 2 ** ((midi - 69) / 12) * t) * np.exp(-t * 4)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(path), np.stack([x, x]).T, sr, subtype="PCM_24")
+
+
+def act(root: Path, line: str) -> str:
+    """Run one # action of a script on one side."""
+    import shlex
+    w = shlex.split(line.replace("{root}", root.as_posix()))
+    text = lambda v: v.encode("utf-8").decode("unicode_escape")  # noqa: E731
+    f = root / w[1]
+    if w[0] == "tone":
+        tone(f, float(w[2]), float(w[3]))
+    elif w[0] == "write":
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(text(w[2]).encode("utf-8"))
+    elif w[0] == "sub":
+        old = f.read_bytes().decode("utf-8")
+        if text(w[2]) not in old:
+            return f"[{line}: text not found]"
+        f.write_bytes(old.replace(text(w[2]), text(w[3])).encode("utf-8"))
+    elif w[0] == "git":
+        git_init(f)
+    elif w[0] == "move":
+        (root / w[2]).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(f), str(root / w[2]))
+    else:
+        return f"[{line}: unknown action]"
+    return f"[{line}]"
+
+
+def run_lines(cmd_base: list, root: Path, lines: list[tuple[str, str, str]]) -> list[str]:
+    """Run (who, song, line) rows as batches; a failing line ends its batch and the next batch starts
+    after it. Rows with who "!" are # actions."""
     outs = []
     i = 0
     while i < len(lines):
-        who = lines[i][0]
+        who, song = lines[i][0], lines[i][1]
+        if who == "!":
+            outs.append(act(root, lines[i][2]))
+            i += 1
+            continue
         j = i
-        while j < len(lines) and lines[j][0] == who:
+        while j < len(lines) and lines[j][:2] == (who, song):
             j += 1
-        chunk = [ln for _, ln in lines[i:j]]
-        r = subprocess.run([*cmd_base, "--who", who, song, "-"], input="\n".join(chunk) + "\n", cwd=REPO,
+        chunk = [ln.replace("{root}", root.as_posix()) for _, _, ln in lines[i:j]]
+        r = subprocess.run([*cmd_base, "--who", who, song.replace("{root}", root.as_posix()), "-"],
+                           input="\n".join(chunk) + "\n", cwd=REPO,
                            env=side_env(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
-        outs.append(f"[batch --who {who} from line {i + 1}, exit {r.returncode}]")
+        outs.append(f"[batch --who {who} {song} from line {i + 1}, exit {r.returncode}]")
         outs.extend(r.stdout.splitlines())
         if r.stderr.strip():
             outs.append("[stderr] " + r.stderr.strip().splitlines()[-1])
@@ -108,6 +168,7 @@ def run_lines(cmd_base: list, root: Path, song: str, lines: list[tuple[str, str]
 
 
 def run_argv(cmd_base: list, root: Path, argv: list[str]) -> list[str]:
+    argv = [x.replace("{root}", root.as_posix()) for x in argv]
     r = subprocess.run([*cmd_base, *argv], cwd=REPO, env=side_env(root), capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     return [f"[argv {' '.join(argv)}, exit {r.returncode}]"] + r.stdout.splitlines()
@@ -135,7 +196,7 @@ def snapshot(root: Path) -> dict[str, str]:
     out = {}
     for f in sorted(root.rglob("*")):
         rel = f.relative_to(root).as_posix()
-        if f.is_dir() or rel.startswith("songs/.git/") or rel == "settings.toml":
+        if f.is_dir() or ".git" in f.relative_to(root).parts or rel == "settings.toml":
             continue
         data = f.read_bytes()
         if f.suffix in TEXT:
@@ -143,38 +204,44 @@ def snapshot(root: Path) -> dict[str, str]:
             out[rel] = crlf + norm(data.decode("utf-8", errors="replace"), root)
         else:
             out[rel] = "sha256 " + hashlib.sha256(data).hexdigest()
-    log = subprocess.run(["git", "log", "--format=%s", "--name-only"], cwd=root / "songs", capture_output=True,
-                         text=True, encoding="utf-8")
-    out["<git log>"] = norm(log.stdout, root)
+    for g in sorted(root.rglob(".git")):
+        log = subprocess.run(["git", "log", "--format=%s", "--name-only"], cwd=g.parent, capture_output=True,
+                             text=True, encoding="utf-8")
+        out[f"<git log {g.parent.relative_to(root).as_posix()}>"] = norm(log.stdout, root)
     return out
 
 
 # ---------------------------------------------------------------- scripts
-def read_script(path: Path) -> tuple[str, list[tuple[str, str]], list[list[str]]]:
-    """-> song name, (who, line) pairs, argv cases (#argv lines)."""
+ACTIONS = ("#tone ", "#write ", "#sub ", "#move ", "#git ")
+
+
+def read_script(path: Path) -> tuple[list[tuple[str, str, str]], list[list[str]]]:
+    """-> (who, song, line) rows (who "!" for # actions), argv cases (#argv lines)."""
     song, who, lines, argvs = "parity", "claude", [], []
     import shlex
     for raw in path.read_text(encoding="utf-8").splitlines():
         s = raw.strip()
         if s.startswith("#song "):
-            song = s.split()[1]
+            song = s.split(None, 1)[1]
         elif s.startswith("#who "):
             who = s.split()[1]
         elif s.startswith("#argv "):
             argvs.append(shlex.split(s[6:]))
+        elif s.startswith(ACTIONS):
+            lines.append(("!", song, s[1:]))
         elif s and not s.startswith("#"):
-            lines.append((who, raw))
-    return song, lines, argvs
+            lines.append((who, song, raw))
+    return lines, argvs
 
 
-def log_script(log: Path) -> list[tuple[str, str]]:
+def log_script(log: Path, song: str) -> list[tuple[str, str, str]]:
     lines = []
     for row in log.read_text(encoding="utf-8").splitlines():
         cmd = row.split("\t")[-1]
         word = cmd.split()[0] if cmd.split() else ""
         if word in ("render", "measure"):
             continue
-        lines.append(("claude", cmd))
+        lines.append(("claude", song, cmd))
     return lines
 
 
@@ -214,30 +281,31 @@ def main():
     real = real_settings()
     jobs = []
     if a.log:
-        jobs.append((f"log:{Path(a.log).parent.name}", a.log_name, log_script(Path(a.log)), []))
+        jobs.append((f"log:{Path(a.log).parent.name}", log_script(Path(a.log), a.log_name), []))
     else:
         for f in sorted(SCRIPTS.glob("*.daw")):
             if a.only and a.only not in f.name:
                 continue
-            song, lines, argvs = read_script(f)
-            jobs.append((f.stem, song, lines, argvs))
+            lines, argvs = read_script(f)
+            jobs.append((f.stem, lines, argvs))
     total_bad, ran = [], 0
     py_cmd = [str(PYTHON), "-I", str(DAW_PY)]
-    for name, song, lines, argvs in jobs:
+    for name, lines, argvs in jobs:
         t0 = time.time()
         roots = SCRATCH / name.replace(":", "_")
         py_root, rs_root = roots / "py", roots / "rs"
         make_root(py_root, real)
         make_root(rs_root, real)
-        py_out = run_lines(py_cmd, py_root, song, lines)
-        rs_out = run_lines([a.rs], rs_root, song, lines)
+        py_out = run_lines(py_cmd, py_root, lines)
+        rs_out = run_lines([a.rs], rs_root, lines)
         for argv in argvs:
             py_out += run_argv(py_cmd, py_root, argv)
             rs_out += run_argv([a.rs], rs_root, argv)
         bad, nfiles = compare(name, py_out, rs_out, py_root, rs_root)
         ran += 1
-        words = sorted({ln.split()[0] for _, ln in lines if ln.split()})
-        print(f"{name}: {len(lines)} lines, {len(argvs)} argv cases, {nfiles} files compared, "
+        words = sorted({ln.split()[0] for w, _, ln in lines if w != "!" and ln.split()})
+        nacts = sum(1 for w, _, _ in lines if w == "!")
+        print(f"{name}: {len(lines) - nacts} lines, {nacts} actions, {len(argvs)} argv cases, {nfiles} files compared, "
               f"{'match' if not bad else f'{len(bad)} differences'} ({time.time() - t0:.0f} s); commands: {' '.join(words)}")
         for b in bad:
             print("  " + b.replace("\n", "\n  "))

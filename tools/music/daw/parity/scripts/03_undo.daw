@@ -2,7 +2,7 @@
 #song hist
 undo
 redo
-new key="F minor" bpm=128 bars=8
+new key="F minor" bpm=128 bars=8 genre=riddim
 track add a
 track add b vol=-3
 track set a pan=0.5

@@ -2,12 +2,12 @@
 #song mix
 show
 song
-new bpm=140
+new bpm=140 genre=nosuchgenre
 new key="D# minor" bpm=140 bars=24 genre=nosuchgenre
 new key="D# minor" bpm=500
-new key="D# minor" bpm=140 bars=24
+new key="D# minor" bpm=140 bars=24 genre=riddim
 new key="F minor"
-new key="F minor" bars=16 force
+new key="F minor" bars=16 genre=riddim force
 song
 song bpm=150 bars=32
 song key="D# minor" name=mix
