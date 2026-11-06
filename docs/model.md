@@ -92,8 +92,9 @@ bridge. `rust` runs `daw-rs-rust` (build it with `cargo build --release -p music
 which `daw-rs` finds next to itself, or at the path in `DAW_RS_RUST`. It gets the same arguments
 and the same stdin. `daw-rs-rust` takes the same commands and options and defaults to `rust`;
 `daw-rs-rust --engine python` is `daw-rs`. With `rust`, `render`, `measure`, `show ... sound`
-and `show sections` run in `editor/songrender`. Building samples, analysing them and the sample
-library still go through the Python bridge (see `docs/songrender.md`). The model crate does not
+and `show sections` run in `editor/songrender`, and samples are built and analysed by its sample
+editor (`edits::Editor`). Only the sample library still goes through the Python bridge, which
+starts on the first library call (see `docs/songrender.md`). The model crate does not
 depend on `songrender`; the second binary exists so it doesn't have to.
 
 ## The seams
@@ -112,8 +113,7 @@ A seam error is `User` (shown with the command's usage, like a bad edit or a sli
 or `Internal` (shown as an internal error; the song is unchanged). `NoAudio` implements all three
 and fails every audio call, for tools that only edit the song.
 
-`daw-rs` backs all three with one Python process (`daw-rs-rust` only the sample builder and the
-library),
+`daw-rs` backs all three with one Python process (`daw-rs-rust` only the library),
 `tools/music/daw/rs_bridge.py`, which runs the same Python code `commands.py` calls and shares one
 memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the music venv, else
 `python`.
