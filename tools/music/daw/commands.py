@@ -1,39 +1,55 @@
 """The command layer of the music creator app (docs/daw.md, docs/daw_commands.md).
 
-    python tools/music/daw/daw.py <song> <command ...>      one command
-    python tools/music/daw/daw.py <song> -                  many commands from stdin, one per line
+    python tools/music/daw/daw.py [--who <name>] <song> <command ...>   one command
+    python tools/music/daw/daw.py [--who <name>] <song> -              many commands from stdin, one per line
 
-<song> is a song file path, or a name: `riddim_01` means tools/music/songs/riddim_01.song.toml.
+<song> is a song file path, or a name: `riddim_01` means <song folder>/riddim_01.song.toml, looked
+up in the song folders from the settings (settings.py; default tools/music/songs).
 Each command edits the song file (through song.py, which checks every value) and prints what
 changed in a line or two. A command that fails leaves the song as it was and says why and how to
 fix it. In a batch, the first failing line stops the run; the lines before it are kept.
 
 Every change saves the old file in a hidden folder beside the song (`songs/.history/<name>/`,
-the last 50 versions), so `undo` steps back one change at a time.
+the last 500 versions), so `undo` steps back one change at a time and `redo` steps forward again
+until the next new change.
 
-Python API: Session(path).run(tokens) -> list of output lines (raises CommandError);
+The editor and an agent can work on one song at once (docs/editor.md, part 1): each command takes
+the song lock (`<song>.song.toml.lock`), reads the song again if the file changed, and lands in
+reports/daw/<song>/commands.log as `time <tab> who <tab> result <tab> command`. who is `user` for
+the editor, or the agent's name (--who, else DAW_WHO, else claude or codex when run from their
+shells, else agent).
+
+Python API: Session(path, who=).run(tokens) -> list of output lines (raises CommandError);
 run_batch(session, text) -> (lines, ok); tokenize(line) -> tokens.
 """
 from __future__ import annotations
 
 import copy
 import difflib
+import os
 import shlex
 import math
 import re
 import time
+import tomllib
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import MUSIC
-from .song import Clip, Section, Song, SongError, SongInfo, key_root_mode
+from .changes import ChangesLog, diff as song_diff
+from .notes import NotesFile, Offer, Option, OptionsFile, now as time_now
+from .song import NAME_RE, Clip, Section, Song, SongError, SongInfo, key_root_mode
+from .songlock import LockBusy, SongLock
+import paths as _paths  # noqa: E402  (tools/music is on sys.path through daw/__init__)
 
 REPO = MUSIC.parents[1]
-SONGS = MUSIC / "songs"
-REPORTS = REPO / "reports" / "daw"
+SONG_FOLDERS = list(_paths.SETTINGS.song_folders)
+SONGS = SONG_FOLDERS[0]
+REPORTS = _paths.SETTINGS.reports
 GENRES = REPO / "docs" / "music_research" / "genres"
-HISTORY_KEEP = 50
+HISTORY_KEEP = 500
+USER = "user"                  # who the editor's commands run as
 DRUM_WORDS = ("kick", "clap", "snare", "hat", "perc", "drum", "cymbal", "crash", "ride", "shaker", "tom",
               "fx", "noise", "riser", "impact", "sweep", "zap", "fill")
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -202,10 +218,43 @@ def song_name_of(path: Path) -> str:
 
 
 def song_path(arg: str) -> Path:
+    """A song name is looked up in each song folder (settings), first match wins; a new song goes
+    in the first folder. A path is used as it is."""
     p = Path(arg)
     if p.suffix == ".toml" or "/" in arg or "\\" in arg or p.exists():
         return p if p.is_absolute() else (Path.cwd() / p).resolve()
+    for d in SONG_FOLDERS:
+        if (Path(d) / f"{arg}.song.toml").exists():
+            return Path(d) / f"{arg}.song.toml"
     return SONGS / f"{arg}.song.toml"
+
+
+def join_tokens(toks) -> str:
+    """Tokens back to one command line that tokenize() reads the same way (quotes where needed)."""
+    out = []
+    for t in toks:
+        if t and not re.search(r"[\s\"']", t) and not t.startswith("#"):
+            out.append(t)
+            continue
+        m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", t, re.S)
+        if '"' not in t:
+            out.append(f'{m.group(1)}="{m.group(2)}"' if m else f'"{t}"')
+        elif "'" not in t:
+            out.append(f"{m.group(1)}='{m.group(2)}'" if m else f"'{t}'")
+        else:
+            out.append(shlex.quote(t))                  # both quote kinds: '..'"'"'..' reads back the same
+    return " ".join(out)
+
+
+def default_who() -> str:
+    w = os.environ.get("DAW_WHO", "").strip()
+    if w:
+        return w
+    if os.environ.get("CLAUDECODE"):
+        return "claude"
+    if any(k.startswith("CODEX_") for k in os.environ):
+        return "codex"
+    return "agent"
 
 
 # ---------------------------------------------------------------- commands table
@@ -217,6 +266,7 @@ class Cmd:
     examples: list
     about: str
     mutates: bool
+    writes: bool = False          # writes files beside the song (undo, notes, offers): takes the lock too
 
 
 COMMANDS: dict[str, Cmd] = {}
@@ -225,25 +275,95 @@ ALIASES = {"tracks": "track", "clips": "clip", "samples": "sample", "sections": 
            "pat": "pattern"}
 
 
-def command(name, usage, examples, about, mutates=True):
+def command(name, usage, examples, about, mutates=True, writes=False):
     def deco(fn):
         COMMANDS[name] = Cmd(name, fn, [usage] if isinstance(usage, str) else list(usage),
-                             [examples] if isinstance(examples, str) else list(examples), about, mutates)
+                             [examples] if isinstance(examples, str) else list(examples), about, mutates, writes)
         return fn
     return deco
 
 
+def lookup(word: str) -> Cmd | None:
+    w = word.lower()
+    return COMMANDS.get(ALIASES.get(w, w))
+
+
+def _parse_song(text: str, path) -> Song:
+    try:
+        return Song.loads(text, path)
+    except tomllib.TOMLDecodeError as e:
+        raise SongError(f"{Path(path).name}: not valid TOML: {e}") from None
+
+
 # ---------------------------------------------------------------- the session
 class Session:
-    """One song file and the commands run on it. run(tokens) -> output lines."""
-    DISK_CACHE = True             # renderer track cache on disk (tests turn it off)
+    """One song file and the commands run on it. run(tokens) -> output lines.
 
-    def __init__(self, path):
+    who: `user` for the editor, else the agent's name. dry: a scratch copy that never writes
+    (offer checks); it shares the renderer's memory cache with the session it came from."""
+    DISK_CACHE = True             # renderer track cache on disk (tests turn it off)
+    LOCK_TIMEOUT = 600.0          # seconds to wait for the song lock
+
+    def __init__(self, path, who: str | None = None, dry: bool = False, _song=None):
         self.path = Path(path)
         self.name = song_name_of(self.path)
-        self.song: Song | None = Song.load(self.path) if self.path.exists() else None
+        self.who = who or default_who()
+        if not NAME_RE.fullmatch(self.who):
+            raise SongError(f"who '{self.who}': use letters, digits, '_' and '-' only")
+        self.dry = dry
+        if _song is not None or dry:
+            self.song, self._text = _song, (_song.dumps() if _song is not None else None)
+        else:
+            self._text = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+            self.song: Song | None = _parse_song(self._text, self.path) if self._text is not None else None
         self._mem, self._emem = None, None
         self.disk_cache = Session.DISK_CACHE
+        self.lock = SongLock(self.path, self.who, timeout=Session.LOCK_TIMEOUT)
+        self.offer: Offer | None = None          # an offer block being written (offer ... offer end)
+        self._offer_current: set = set()
+        self._offer_lines: dict = {}
+        self.batch_line: int | None = None       # the batch line being run (offer errors name it)
+        self._post: list = []                    # run after a successful save (pick)
+
+    # ------------------------------------------------ files beside the song
+    @property
+    def notes_path(self) -> Path:
+        return self.path.with_name(f"{self.name}.notes.toml")
+
+    @property
+    def options_path(self) -> Path:
+        return self.path.with_name(f"{self.name}.options.toml")
+
+    @property
+    def changes_log(self) -> ChangesLog:
+        return ChangesLog(REPORTS / self.name)
+
+    def song_files(self) -> list[Path]:
+        """The song's own files: what a song commit holds."""
+        return [self.path, self.notes_path, self.options_path]
+
+    def scratch(self) -> "Session":
+        """A dry copy of this session's song (nothing it runs is saved or logged)."""
+        sc = Session(self.path, who=self.who, dry=True, _song=copy.deepcopy(self.song) if self.song else None)
+        if self.song is not None:
+            sc.song.path = self.path
+        sc.disk_cache = self.disk_cache
+        if self._mem is None and self.song is not None:
+            self.renderer()
+        sc._mem, sc._emem = self._mem, self._emem
+        return sc
+
+    def refresh(self):
+        """Read the song again if its file changed since this session last read or wrote it."""
+        if self.dry:
+            return
+        text = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+        if text != self._text:
+            try:
+                self.song = _parse_song(text, self.path) if text is not None else None
+            except SongError as e:
+                raise CommandError(f"{self.path.name} was changed outside the commands and does not read: {e}") from None
+            self._text = text
 
     # ------------------------------------------------ helpers for commands
     def need(self) -> Song:
@@ -264,30 +384,78 @@ class Session:
     def history_dir(self) -> Path:
         return self.path.parent / ".history" / self.name
 
-    def snapshot(self, text: str | None):
-        d = self.history_dir
-        new_dir = not d.parent.exists()
+    def _numbered(self, d: Path, text: str | None, keep: int):
         d.mkdir(parents=True, exist_ok=True)
-        if new_dir:
-            _hide(d.parent)
         have = sorted(d.glob("*.*"))
         n = int(have[-1].stem) + 1 if have else 1
         f = d / (f"{n:06d}.toml" if text is not None else f"{n:06d}.none")
         f.write_text(text or "", encoding="utf-8", newline="\n")
-        have = sorted(d.glob("*.*"))
-        for old in have[:-HISTORY_KEEP]:
+        for old in sorted(d.glob("*.*"))[:-keep]:
             old.unlink()
+
+    def snapshot(self, text: str | None):
+        """Keep the song as it was before a change (None: there was no file), for undo."""
+        new_dir = not self.history_dir.parent.exists()
+        self._numbered(self.history_dir, text, HISTORY_KEEP)
+        if new_dir:
+            _hide(self.history_dir.parent)
 
     def history(self) -> list[Path]:
         return sorted(self.history_dir.glob("*.*")) if self.history_dir.exists() else []
 
+    @property
+    def redo_dir(self) -> Path:
+        return self.history_dir / "redo"
+
+    def redo_list(self) -> list[Path]:
+        return sorted(self.redo_dir.glob("*.*")) if self.redo_dir.exists() else []
+
+    def clear_redo(self):
+        for f in self.redo_list():
+            f.unlink()
+
+    def restore(self, text: str | None):
+        """Make the song file `text` (None: no file) and read it."""
+        if text is None:
+            if self.path.exists():
+                self.path.unlink()
+            self.song = None
+        else:
+            song = _parse_song(text, self.path)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(text, encoding="utf-8", newline="\n")
+            tmp.replace(self.path)
+            self.song = song
+        self._text = text
+
     # ------------------------------------------------ run
     def run(self, toks: list[str]) -> list[str]:
-        """Run one command and append it to reports/daw/<song>/commands.log with ok or error."""
+        """Run one command under the song lock and append it to reports/daw/<song>/commands.log as
+        `time <tab> who <tab> result <tab> command`."""
         if not toks:
             return []
+        cmd = lookup(toks[0])
+        locked = False
         try:
-            out = self._run(toks)
+            if not self.dry:
+                self.lock.what = join_tokens(toks)
+                try:
+                    self.lock.acquire()
+                except LockBusy as e:
+                    raise CommandError(str(e)) from None
+                locked = True
+            try:
+                self.refresh()
+                if locked and not (cmd is not None and (cmd.mutates or cmd.writes)):
+                    self.lock.release()                   # reading commands (render, measure) run unlocked
+                    locked = False
+                old_text, old_song = self._text, self.song
+                out = self._run(toks)
+                if not self.dry and self._text != old_text:
+                    out += self._record(toks, old_song)
+            finally:
+                if locked:
+                    self.lock.release()
         except CommandError as e:
             self._log(toks, "error: " + str(e).splitlines()[0])
             raise
@@ -295,24 +463,48 @@ class Session:
         return out
 
     def _log(self, toks, result):
+        if self.dry:
+            return
         try:
             d = REPORTS / self.name
             d.mkdir(parents=True, exist_ok=True)
             with open(d / "commands.log", "a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{result}\t{shlex.join(toks)}\n")
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t{self.who}\t{result}\t{join_tokens(toks)}\n")
         except OSError:
             pass
 
+    def _record(self, toks, old_song) -> list[str]:
+        """Log what the command changed, and tell an agent when it touched what someone else changed
+        since the agent's last turn (`done`)."""
+        items = song_diff(old_song, self.song)
+        if not items:
+            return []
+        log = self.changes_log
+        rows = log.entries()
+        log.add(self.who, join_tokens(toks), items)
+        if self.who == USER:
+            return []
+        touched = {t for c in items for t in c.touched}
+        lines = []
+        for r in log.since_mark(self.who, "done", rows):
+            for c in r.get("changed", []):
+                if touched & set(c.get("touched", [])):
+                    who = "you" if r["who"] == USER else r["who"]
+                    ln = f"{who} changed {c['subject']} at {r['time'][11:16]} ({c['detail']})"
+                    if ln not in lines:
+                        lines.append(ln)
+        return lines
+
     def _run(self, toks: list[str]) -> list[str]:
-        name = toks[0].lower()
-        name = ALIASES.get(name, name)
-        cmd = COMMANDS.get(name)
+        cmd = lookup(toks[0])
         if cmd is None:
+            name = toks[0].lower()
             close = difflib.get_close_matches(name, list(COMMANDS) + list(ALIASES), n=3)
             hint = f"; did you mean {' or '.join(close)}?" if close else ""
             raise CommandError(f"unknown command '{toks[0]}'{hint} (help lists the commands)")
-        before_text = self.path.read_text(encoding="utf-8") if self.path.exists() else None
+        before_text = self._text
         old = self.song
+        self._post = []
         if cmd.mutates and old is not None:
             self.song = copy.deepcopy(old)
             self.song.path = self.path
@@ -332,13 +524,25 @@ class Session:
                                "the song is unchanged") from None
         if cmd.mutates and self.song is not None:
             changed = old is None or before_text is None or self.song.dumps() != old.dumps()
-            if changed:
+            if changed and self.dry:
+                try:
+                    self.song.validate()
+                    Song.loads(self.song.dumps())
+                except SongError as e:
+                    self.song = old
+                    raise CommandError(f"{e}\n  usage: {cmd.usage[0]}") from None
+            elif changed:
                 try:
                     self.song.save(self.path)
                 except SongError as e:
                     self.song = old
                     raise CommandError(f"{e}\n  usage: {cmd.usage[0]}") from None
+                self._text = self.path.read_text(encoding="utf-8")
                 self.snapshot(before_text)
+                self.clear_redo()
+        for fn in self._post:
+            out += fn()
+        self._post = []
         return out
 
 
@@ -351,7 +555,19 @@ def _hide(p: Path):
 
 
 def run_batch(session: Session, text: str):
-    """Run many command lines. Stops at the first failing line. -> (output lines, ok)."""
+    """Run many command lines. Stops at the first failing line. -> (output lines, ok).
+    For an agent, the last line says when notes, picks or changes by others wait."""
+    out, ok = _batch(session, text)
+    if session.offer is not None:
+        out.append(f"offer {session.offer.name} was not saved: an offer block ends with offer end")
+        session.offer = None
+    w = waiting_line(session)
+    if w:
+        out.append(w)
+    return out, ok
+
+
+def _batch(session: Session, text: str):
     out = []
     lines = text.splitlines()
     done = 0
@@ -363,16 +579,45 @@ def run_batch(session: Session, text: str):
             return out, False
         if not toks:
             continue
+        session.batch_line = i
         try:
             res = session.run(toks)
         except CommandError as e:
             msg = str(e).split("\n")
             out += [f"line {i} failed: {line.strip()}", f"  error: {msg[0]}"] + msg[1:] + [_stop_line(done, i)]
             return out, False
+        finally:
+            session.batch_line = None
         done += 1
         out += [f"{i}: {r}" for r in res]
     out.append(f"ok: {done} command{'s' if done != 1 else ''}")
     return out, True
+
+
+def waiting_line(s: Session) -> str | None:
+    """'2 new notes, 1 pick: run notes, picks' when something new waits for an agent; None for the
+    editor or when nothing waits."""
+    if s.who == USER or s.dry:
+        return None
+    parts, cmds = [], []
+    try:
+        n = len(NotesFile(s.notes_path).unread()) if s.notes_path.exists() else 0
+        p = len(OptionsFile(s.options_path).unread_picks()) if s.options_path.exists() else 0
+    except SongError as e:
+        return f"the notes or options file does not read: {e}"
+    rows = s.changes_log.since_mark(s.who, "changes")
+    if n:
+        parts.append(f"{n} new note{'s' if n != 1 else ''}")
+        cmds.append("notes")
+    if p:
+        parts.append(f"{p} pick{'s' if p != 1 else ''}")
+        cmds.append("picks")
+    if rows:
+        k = len(rows)
+        users = all(r.get("who") == USER for r in rows)
+        parts.append(f"{k} hand edit{'s' if k != 1 else ''}" if users else f"{k} change{'s' if k != 1 else ''} by others")
+        cmds.append("changes")
+    return f"{', '.join(parts)}: run {', '.join(cmds)}" if parts else None
 
 
 def _stop_line(done, i):
@@ -1082,17 +1327,34 @@ def _place(first, last, beat, beats):
 
 @command("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
-                  "clip remove <track> [<bars>] [<sample>]", "clip <track> [<bars>]"],
+                  "clip remove <track> [<bars>] [<sample>]", "clip <track> [<bars>]",
+                  "clip move <track> <bars> to <bar[:beat]> [track=]", "clip copy <track> <bars> to <bar[:beat]> [track=]",
+                  "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] "
+                  "[octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [clip=<index>]",
+                  "clip split <track> <bar:beat>"],
          ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5",
-          "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16"],
+          "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
+          "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2",
+          "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip split pad 13:3"],
          "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds "
          "in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip "
          "plays the sample as an instrument: note text is scale degrees of the song key, one bar per |, '.' "
-         "holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern.")
+         "holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. "
+         "move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar "
+         "or bar:beat lands on the target and the clips keep their places around it; track= puts them on "
+         "another track. set changes one clip: the one that starts at bar:beat (or the only one in the bar; "
+         "clip=<index> from the clip list picks one when several start there). split cuts every clip on the track "
+         "that plays across the point into two that play the same.")
 def c_clip(s: Session, a):
     song = s.need()
     if not a:
         raise CommandError("clip <track> <bars> <sample> ...")
+    if a[0] in ("move", "copy"):
+        return _clip_move(s, a[1:], keep=a[0] == "copy")
+    if a[0] == "set":
+        return _clip_set(s, a[1:])
+    if a[0] == "split":
+        return _clip_split(s, a[1:])
     if a[0] == "remove":
         if len(a) < 2:
             raise CommandError("clip remove <track> [<bars>] [<sample>]")
@@ -1172,6 +1434,279 @@ def _clip_text(c: Clip) -> str:
     if c.gain_db:
         bits.append(f"gain {c.gain_db:+g} dB")
     return ", ".join(bits)
+
+
+# ------------------------------------------------ clip move, copy, set, split
+def _beat_pos(bar: int, beat: float) -> float:
+    """Bar and beat -> beats from the song start (bar 1 beat 1 = 0)."""
+    return (bar - 1) * 4.0 + (beat - 1.0)
+
+
+def _clip_start(c: Clip) -> float:
+    return _beat_pos(c.bars[0], c.beat)
+
+
+def _clip_len(c: Clip) -> float:
+    """Clip length in beats (beats=, or to the end of its last bar)."""
+    return c.beats if c.beats is not None else (c.bars[1] - c.bars[0] + 1) * 4.0 - (c.beat - 1.0)
+
+
+def _at(p: float) -> tuple[int, float]:
+    """Beats from the song start -> (bar, beat), rounded to a millionth of a beat."""
+    p = round(p, 6)
+    bar = int(math.floor(p / 4.0 + 1e-9)) + 1
+    return bar, round(p - (bar - 1) * 4.0 + 1.0, 6)
+
+
+def _point(text: str, what: str) -> tuple[int, float]:
+    m = re.fullmatch(r"(\d+)(?::(\d+(?:\.\d+)?))?", text.strip())
+    if not m:
+        raise CommandError(f"{what} '{text}': write a bar (37) or bar:beat (37:2.5)")
+    bar, beat = int(m.group(1)), float(m.group(2)) if m.group(2) else 1.0
+    if bar < 1 or not 1.0 <= beat < 5.0:
+        raise CommandError(f"{what} '{text}': bars start at 1 and beats run 1 to 4.99")
+    return bar, beat
+
+
+def _set_place(c: Clip, p: float, length: float, keep_to_bar_end: bool):
+    """Put clip c at beat position p with the given length in beats."""
+    if p < -1e-9:
+        raise CommandError(f"a {c.track} clip would start before bar 1")
+    bar, beat = _at(p)
+    if keep_to_bar_end and abs(beat - 1.0) < 1e-9 and c.beats is None and abs(length / 4.0 - round(length / 4.0)) < 1e-9:
+        nb = int(round(length / 4.0))
+        c.bars, c.beat = [bar, bar + nb - 1], 1.0
+        return
+    c.beat, c.beats = beat, round(length, 6)
+    c.bars = _place(bar, bar, beat, c.beats)
+
+
+def _clip_move(s: Session, a, keep: bool):
+    song = s.need()
+    kv, _, pos = split_args(a, keys={"track"})
+    if len(pos) != 4 or pos[2] != "to":
+        raise CommandError(f"clip {'copy' if keep else 'move'} <track> <bars> to <bar[:beat]> [track=]")
+    track, where, target = pos[0], pos[1], pos[3]
+    song.track(track)
+    first, last, beat = parse_where(where, song)
+    from_beat = bool(re.fullmatch(r"\d+:\d+(?:\.\d+)?(?:-\d+)?", where.strip()))
+    tbar, tbeat = _point(target, "target")
+    dest = kv.get("track", track)
+    t = song.track(dest)
+    if t.kind != "track":
+        raise CommandError(f"'{dest}' is a {t.kind} track; clips go on plain tracks")
+    origin = _beat_pos(first, beat)
+    off = _beat_pos(tbar, tbeat) - origin
+    sel = [i for i, c in enumerate(song.clips)
+           if c.track == track and first <= c.bars[0] <= last and (not from_beat or _clip_start(c) >= origin - 1e-6)]
+    if not sel:
+        raise CommandError(f"no clips on {track} start in bars {first}-{last}" + (f" from beat {beat:g}" if from_beat else ""))
+    if abs(off) < 1e-9 and dest == track:
+        raise CommandError(f"the clips are already at {target}" + ("; a copy there would double them" if keep else ""))
+    whole_bars = abs(off / 4.0 - round(off / 4.0)) < 1e-9
+    moved = []
+    for i in sel:
+        c = copy.deepcopy(song.clips[i])
+        c.track = dest
+        if whole_bars and c.beats is None:
+            k = int(round(off / 4.0))
+            c.bars = [c.bars[0] + k, c.bars[1] + k]
+            if c.bars[0] < 1:
+                raise CommandError(f"a {track} clip would start before bar 1")
+        else:
+            _set_place(c, _clip_start(c) + off, _clip_len(c), keep_to_bar_end=False)
+        moved.append(c)
+    if keep:
+        song.clips += moved
+    else:
+        for i, c in zip(sel, moved):
+            song.clips[i] = c
+    song.validate()
+    n = len(moved)
+    b0, b1 = min(c.bars[0] for c in moved), max(c.bars[1] for c in moved)
+    span = f"bar {b0}" if b0 == b1 else f"bars {b0}-{b1}"
+    head = f"{'copied' if keep else 'moved'} {n} {track} clip{'s' if n != 1 else ''}" + (f" to {dest}" if dest != track else "")
+    return [f"{head}: {'the copies play' if keep else 'now'} {span}"]
+
+
+def _clip_set(s: Session, a):
+    song = s.need()
+    keys = {"beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "octave", "glide", "vel",
+            "velocity", "release", "clip"}
+    kv, fl, pos = split_args(a, flags={"loop", "noloop", "reverse", "noreverse"}, keys=keys)
+    if len(pos) != 2:
+        raise CommandError("clip set <track> <bar[:beat]> <option>=<value> ...")
+    track = pos[0]
+    song.track(track)
+    bar, beat = _point(pos[1], "where")
+    has_beat = ":" in pos[1]
+    on = [(i, c) for i, c in song.clips_on(track) if c.bars[0] == bar and (not has_beat or abs(c.beat - beat) < 1e-6)]
+    if "clip" in kv:
+        k = int(num(kv.pop("clip"), "clip", units=()))
+        hit = [(i, c) for i, c in on if i == k]
+        if not hit:
+            raise CommandError(f"clip [{k}] is not a {track} clip that starts at {pos[1]} (clip {track} {bar} lists them)")
+        on = hit
+    if not on:
+        here = [c for _, c in song.clips_on(track) if c.bars[0] == bar]
+        extra = f"; clips there start at beats {', '.join(f'{c.beat:g}' for c in here)}" if here else ""
+        raise CommandError(f"no {track} clip starts at {'bar ' + str(bar) + (' beat ' + f'{beat:g}' if has_beat else '')}{extra}")
+    if len(on) > 1:
+        rows = ", ".join(f"[{i}] beat {c.beat:g} {c.sample}" for i, c in on)
+        raise CommandError(f"{len(on)} {track} clips start there ({rows}); give bar:beat or clip=<index>")
+    idx, c = on[0]
+    if not kv and not fl:
+        raise CommandError("nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, "
+                           "octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse")
+    sample = kv.pop("sample", None)
+    kw = _clip_kw(kv, fl & {"loop", "reverse"})
+    if "noloop" in fl:
+        kw["loop"] = False
+    if "noreverse" in fl:
+        kw["reverse"] = False
+    if sample is not None:
+        song.sample(sample)
+        kw["sample"] = sample
+    audio_only = ("start", "loop", "reverse", "fade_in_ms", "fade_out_ms")
+    note_only = ("notes", "octave", "glide_ms", "velocity", "release_ms")
+    for k in kw:
+        if c.is_note and k in audio_only:
+            raise CommandError(f"{k.split('_')[0]} is for audio clips; this is a note clip")
+        if not c.is_note and k in note_only:
+            raise CommandError(f"{k.split('_')[0]} is for note clips; this is an audio clip")
+    if "beats" in kw:
+        kw["bars"] = _place(c.bars[0], c.bars[0], c.beat, kw["beats"])
+    song.set_clip(idx, **kw)
+    lines = [f"clip [{idx}] on {track}: {_clip_text(song.clips[idx])}"]
+    if sample is not None and "." in sample:
+        sample_info(s, sample)                    # a slice past the end fails here, not at render
+    return lines
+
+
+def _note_steps(text: str) -> list[str]:
+    """Note text -> one token per 1/12 beat (48 per bar): each written step plus '.' holds."""
+    from framework.plan import TOKENS_PER_BAR
+    bars = text.split("|")
+    if bars and not bars[-1].strip():
+        bars = bars[:-1]
+    out = []
+    for b in bars:
+        tk = b.split()
+        if len(tk) not in TOKENS_PER_BAR:
+            raise CommandError(f"note text bar '{b.strip()}' has {len(tk)} steps")
+        k = 48 // len(tk)
+        for t in tk:
+            out += [t] + ["."] * (k - 1)
+    return out
+
+
+def _note_text(steps: list[str]) -> str:
+    """48 steps per bar -> note text with the fewest steps per bar that keep every note in place."""
+    from framework.plan import TOKENS_PER_BAR
+    bars = []
+    for i in range(0, len(steps), 48):
+        bar = steps[i:i + 48]
+        for k in TOKENS_PER_BAR:
+            g = 48 // k
+            if all(bar[j] == "." for j in range(48) if j % g):
+                bars.append(" ".join(bar[::g]))
+                break
+    return " | ".join(bars)
+
+
+def _clip_split(s: Session, a):
+    song = s.need()
+    if len(a) != 2:
+        raise CommandError("clip split <track> <bar:beat>")
+    track = a[0]
+    song.track(track)
+    bar, beat = _point(a[1], "split point")
+    p = _beat_pos(bar, beat)
+    hits = [i for i, c in song.clips_on(track) if _clip_start(c) < p - 1e-6 and _clip_start(c) + _clip_len(c) > p + 1e-6]
+    if not hits:
+        raise CommandError(f"no {track} clip plays across bar {bar} beat {beat:g}")
+    new_clips = {}
+    for i in hits:
+        c = song.clips[i]
+        d = p - _clip_start(c)
+        rest = _clip_len(c) - d
+        one = copy.deepcopy(c)
+        _set_place(one, _clip_start(c), d, keep_to_bar_end=c.beats is None)
+        two = copy.deepcopy(c)
+        pieces = [one]
+        if c.is_note:
+            steps = _note_steps(c.notes)
+            if steps[0] == ".":                     # a hold at the very start of the text holds nothing: a rest
+                steps[0] = "-"
+            j = d * 12.0
+            if abs(j - round(j)) > 1e-6:
+                raise CommandError(f"a note clip splits on its 1/12-beat grid; bar {bar} beat {beat:g} is between steps")
+            j = int(round(j)) % len(steps)
+            held = next((steps[k] for k in range(j - 1, -1, -1) if steps[k] != "."), "-") if steps[j] == "." else "-"
+            if held != "-":
+                # the point is inside a held note: a clip of that note for the rest of its hold, then the
+                # pattern from the next step (holds never cross the end of the note text, so this is exact)
+                h = next((k for k in range(j + 1, len(steps)) if steps[k] != "."), len(steps)) - j
+                hold = min(h / 12.0, rest)
+                two.notes = " | ".join([held] + ["."] * (int(math.ceil(h / 48.0)) - 1))
+                _set_place(two, p, hold, keep_to_bar_end=False)
+                pieces.append(two)
+                if rest - hold > 1e-6:
+                    three = copy.deepcopy(c)
+                    k = (j + h) % len(steps)
+                    three.notes = _note_text(steps[k:] + steps[:k])
+                    _set_place(three, p + hold, rest - hold, keep_to_bar_end=c.beats is None)
+                    pieces.append(three)
+            else:
+                two.notes = _note_text(steps[j:] + steps[:j])
+                _set_place(two, p, rest, keep_to_bar_end=c.beats is None)
+                pieces.append(two)
+        else:
+            one.fade_out_ms = 0.0                  # the halves join without a gap
+            two.fade_in_ms = 0.0
+            if not c.loop:
+                two.start = round(c.start + d * song.beat_s, 9)
+                _set_place(two, p, rest, keep_to_bar_end=c.beats is None)
+                pieces.append(two)
+            else:
+                # a loop restarts at start=: play the rest of the current pass, then loop again from start=
+                r = s.renderer()
+                sr = r.sr
+                m = r.editor.get(c.sample).x.shape[1]
+                st = int(round(c.start * sr))
+                span = m - st
+                if span <= 0:
+                    raise CommandError(f"the clip's start {c.start} s is past the end of {c.sample}")
+                c0 = int(round(song.clip_span(c)[0] * sr))
+                k = int(round((song.bar_time(1) + p * song.beat_s) * sr)) - c0
+                phase = k % span
+                if phase == 0:
+                    _set_place(two, p, rest, keep_to_bar_end=c.beats is None)
+                    pieces.append(two)
+                else:
+                    left = (span - phase) / sr / song.beat_s          # beats until the loop wraps
+                    two.loop = False
+                    two.start = (st + phase) / sr
+                    if left >= rest - 1e-6:
+                        two.fade_out_ms = c.fade_out_ms
+                        _set_place(two, p, rest, keep_to_bar_end=False)
+                        pieces.append(two)
+                    else:
+                        two.fade_out_ms = 0.0
+                        _set_place(two, p, left, keep_to_bar_end=False)
+                        three = copy.deepcopy(c)
+                        three.fade_in_ms = 0.0
+                        _set_place(three, p + left, rest - left, keep_to_bar_end=False)
+                        pieces += [two, three]
+        new_clips[i] = pieces
+    out = []
+    for i, c in enumerate(song.clips):
+        out += new_clips.get(i, [c])
+    song.clips = out
+    song.validate()
+    n = len(hits)
+    return [f"split {n} {track} clip{'s' if n != 1 else ''} at bar {bar} beat {beat:g}" +
+            (f" ({sum(len(v) for v in new_clips.values())} clips now)" if any(len(v) > 2 for v in new_clips.values()) else "")]
 
 
 @command("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]"],
@@ -1473,9 +2008,21 @@ def sounding(s: Session, first, last, floor_db=-60.0):
 
 
 # ---------------------------------------------------------------- undo and help
+def _version_text(f: Path) -> str | None:
+    return None if f.suffix == ".none" else f.read_text(encoding="utf-8")
+
+
+def _state_line(s: Session) -> str:
+    if s.song is None:
+        return "the song file did not exist then; removed it"
+    i = s.song.info
+    return f"{len(s.song.tracks)} tracks, {len(s.song.samples)} samples, {len(s.song.clips)} clips, {i.bars} bars"
+
+
 @command("undo", "undo [<n>]", ["undo", "undo 3"],
-         "Step back n changes (default 1). The last 50 versions are kept in songs/.history/<song>/.",
-         mutates=False)
+         f"Step back n changes (default 1), yours or the agent's. The last {HISTORY_KEEP} versions are kept in "
+         "songs/.history/<song>/; redo steps forward again until the next new change.",
+         mutates=False, writes=True)
 def c_undo(s: Session, a):
     n = int(num(a[0], "undo count", units=(), lo=1, hi=HISTORY_KEEP)) if a else 1
     hist = s.history()
@@ -1483,23 +2030,333 @@ def c_undo(s: Session, a):
         raise CommandError("nothing to undo")
     if n > len(hist):
         raise CommandError(f"only {len(hist)} change{'s' if len(hist) != 1 else ''} can be undone")
-    target = hist[-n]
-    if target.suffix == ".none":
-        if s.path.exists():
-            s.path.unlink()
-        s.song = None
-        msg = "the song file did not exist then; removed it"
-    else:
-        text = target.read_text(encoding="utf-8")
-        tmp = s.path.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8", newline="\n")
-        tmp.replace(s.path)
-        s.song = Song.load(s.path)
-        i = s.song.info
-        msg = f"{len(s.song.tracks)} tracks, {len(s.song.samples)} samples, {len(s.song.clips)} clips, {i.bars} bars"
-    for f in hist[-n:]:
+    for f in reversed(hist[-n:]):
+        text = _version_text(f)
+        if text is not None:
+            _parse_song(text, s.path)            # a version that does not read stops before anything changes
+    for f in reversed(hist[-n:]):
+        s._numbered(s.redo_dir, s._text, HISTORY_KEEP)
+        s.restore(_version_text(f))
         f.unlink()
-    return [f"undid {n} change{'s' if n != 1 else ''}: {msg} ({len(hist) - n} more can be undone)"]
+    return [f"undid {n} change{'s' if n != 1 else ''}: {_state_line(s)} ({len(hist) - n} more can be undone, "
+            f"{len(s.redo_list())} can be redone)"]
+
+
+@command("redo", "redo [<n>]", ["redo", "redo 2"],
+         "Step forward again n undone changes (default 1). A new change after an undo ends redo.",
+         mutates=False, writes=True)
+def c_redo(s: Session, a):
+    n = int(num(a[0], "redo count", units=(), lo=1, hi=HISTORY_KEEP)) if a else 1
+    red = s.redo_list()
+    if not red:
+        raise CommandError("nothing to redo (redo works after undo, until the next new change)")
+    if n > len(red):
+        raise CommandError(f"only {len(red)} change{'s' if len(red) != 1 else ''} can be redone")
+    for f in reversed(red[-n:]):
+        s.snapshot(s._text)
+        s.restore(_version_text(f))
+        f.unlink()
+    return [f"redid {n} change{'s' if n != 1 else ''}: {_state_line(s)} ({len(s.redo_list())} more can be redone)"]
+
+
+# ---------------------------------------------------------------- the agent's turn: changes, notes, offers, done
+@command("changes", "changes", ["changes"],
+         "What others (you in the editor, or another agent) changed since your last changes: time, who, the "
+         "command and what it changed. Run it at the start of each turn. Treat hand edits as direction: keep "
+         "them and carry the same intent to similar places.", mutates=False, writes=True)
+def c_changes(s: Session, a):
+    if a:
+        raise CommandError(f"unexpected '{a[0]}'")
+    log = s.changes_log
+    rows = log.since_mark(s.who, "changes")
+    log.mark(s.who, "changes")
+    if not rows:
+        return ["no changes by others since your last changes"]
+    today = time.strftime("%Y-%m-%d")
+    w = min(40, max(len(r["command"]) for r in rows))
+    ww = max(len(r["who"]) for r in rows)
+    out = []
+    for r in rows:
+        t = r["time"][11:16] if r["time"][:10] == today else r["time"][5:16]
+        texts = "; ".join(c["text"] for c in r.get("changed", []))
+        out.append(f"{t} {r['who']:<{ww}}  {r['command']:<{w}}  {texts}")
+    return out
+
+
+def _note_where(n) -> str:
+    bits = []
+    if n.bars:
+        bits.append(f"bar {n.bars[0]}" if n.bars[0] == n.bars[1] else f"bars {n.bars[0]}-{n.bars[1]}")
+    if n.tracks:
+        bits.append(", ".join(n.tracks))
+    return f" ({'; '.join(bits)})" if bits else ""
+
+
+@command("notes", "notes [all]", ["notes", "notes all"],
+         "Read the new notes from the editor; reading marks them read (the editor fades them into its History). "
+         "notes all lists every note with when it was read and its answer.", mutates=False, writes=True)
+def c_notes(s: Session, a):
+    nf = NotesFile(s.notes_path)
+    if a and a[0] == "all":
+        if not nf.notes:
+            return ["no notes yet"]
+        out = []
+        for n in sorted(nf.notes, key=lambda x: x.id, reverse=True):
+            out.append(f"[{n.id}]{_note_where(n)} {n.text}  (written {n.written}, " +
+                       (f"read {n.read})" if n.read else "not read)"))
+            if n.answer:
+                out.append(f"    answer: {n.answer}")
+        return out
+    if a:
+        raise CommandError(f"unexpected '{a[0]}'; notes or notes all")
+    new = nf.unread()
+    if not new:
+        return ["no new notes"]
+    t = time_now()
+    for n in new:
+        n.read = t
+    nf.save()
+    return [f"{len(new)} new note{'s' if len(new) != 1 else ''}:"] + [f"  [{n.id}]{_note_where(n)} {n.text}" for n in new]
+
+
+@command("note", ['note answer <id> "<text>"', 'note add "<text>" [bars=<bars|section>] [tracks=a,b]',
+                  'note edit <id> "<text>"', "note remove <id>"],
+         ['note answer 3 "took the hats down 3 dB in both drops"', 'note add "more growl here" bars=33-40 tracks=bass_a'],
+         "answer: the agent's answer to a note (the editor shows it under the note in History). add, edit and "
+         "remove are the editor's: a note can be edited or removed until the agent reads it.",
+         mutates=False, writes=True)
+def c_note(s: Session, a):
+    if not a or a[0] not in ("answer", "add", "edit", "remove"):
+        raise CommandError("note answer <id> \"<text>\" (or add, edit, remove)")
+    nf = NotesFile(s.notes_path)
+    sub = a[0]
+    if sub == "add":
+        kv, _, pos = split_args(a[1:], keys={"bars", "tracks"})
+        if len(pos) != 1:
+            raise CommandError('note add "<text>": put the note in quotes')
+        bars = tracks = None
+        if "bars" in kv:
+            bars = list(parse_range([kv["bars"]], s.need()))
+        if "tracks" in kv:
+            tracks = [t for t in re.split(r"[,\s]+", kv["tracks"]) if t]
+            for t in tracks:
+                s.need().track(t)
+        n = nf.add(pos[0], bars, tracks)
+        nf.save()
+        return [f"note [{n.id}]{_note_where(n)}: {n.text}"]
+    if len(a) < 2:
+        raise CommandError(f"note {sub} <id>")
+    nid = int(num(a[1], "note id", units=(), lo=1))
+    n = nf.get(nid)
+    if sub == "answer":
+        text = " ".join(a[2:]).strip()
+        if not text:
+            raise CommandError('note answer <id> "<text>"')
+        n.answer = text
+        if not n.read:
+            n.read = time_now()
+        nf.save()
+        return [f"answered note [{n.id}]: {text}"]
+    if n.read:
+        raise CommandError(f"note {nid} was read at {n.read}; write a new note to add to it")
+    if sub == "edit":
+        text = " ".join(a[2:]).strip()
+        if not text:
+            raise CommandError('note edit <id> "<text>"')
+        n.text = text
+        nf.save()
+        return [f"note [{n.id}]{_note_where(n)}: {n.text}"]
+    nf.notes.remove(n)
+    nf.save()
+    return [f"removed note [{nid}]"]
+
+
+OFFER_BANNED = {"new", "pick", "undo", "redo"}
+
+
+@command("offer", ['offer <name> "<title>" <bars|section>', "offer end", "offer remove <name>", "offer"],
+         ['offer bass "Bass" drop1a', "offer end", "offer remove bass"],
+         "Offer 2 to 6 versions of a sound for the editor's sound options panel. Start the block with offer, add "
+         "options with option, close it with offer end: each option is checked on a copy of the song (the song "
+         "itself does not change until a pick) and the offer is saved to <song>.options.toml. The bars are where "
+         "the options play. offer alone lists the open offers.", mutates=False, writes=True)
+def c_offer(s: Session, a):
+    if not a:
+        of = OptionsFile(s.options_path)
+        rows = [o for o in of.offers if o.state == "open"]
+        return [f"{o.name} \"{o.title}\" ({o.place}): {len(o.options)} options, open since {o.offered}" for o in rows] \
+            or ["no open offers"]
+    if a[0] == "end":
+        return _offer_end(s)
+    if a[0] == "remove":
+        if len(a) != 2:
+            raise CommandError("offer remove <name>")
+        of = OptionsFile(s.options_path)
+        o = of.remove(a[1])
+        of.save()
+        return [f"removed offer {o.name} ({o.place})"]
+    song = s.need()
+    if s.offer is not None:
+        raise CommandError(f"offer {s.offer.name} is still being written; close it with offer end first")
+    if len(a) != 3:
+        raise CommandError('offer <name> "<title>" <bars or section>')
+    name, title, where = a
+    if not NAME_RE.fullmatch(name):
+        raise CommandError(f"offer name '{name}': use letters, digits, '_' and '-' only")
+    first, last = parse_range([where], song)
+    is_section = any(x.name == where for x in song.info.sections)
+    s.offer = Offer(name, title, where if is_section else "", [first, last], s.who, "", [])
+    s._offer_current, s._offer_lines = set(), {}
+    return [f"offer {name} \"{title}\" at {s.offer.place}: add options (option <n> \"<label>\" <command>), then offer end"]
+
+
+@command("option", ['option <n> "<label>" <command ...>', 'option <n> "<label>" current'],
+         ['option 1 "FM growl" sample bass resample track bsrc_fm 1-4 normalize -3 chop beats 1',
+          'option 3 "Both layered" current'],
+         "One command of an option in the offer being written. Repeat the line (the label may be left out) for "
+         "more commands in the same option. current means the song as it is.", mutates=False)
+def c_option(s: Session, a):
+    o = s.offer
+    if o is None:
+        raise CommandError('start the offer first: offer <name> "<title>" <bars or section>')
+    if len(a) < 2:
+        raise CommandError('option <n> "<label>" <command>')
+    n = int(num(a[0], "option number", units=(), lo=1, hi=6))
+    have = next((x for x in o.options if x.n == n), None)
+    rest = a[1:]
+    if have is None:
+        if len(rest) < 2:
+            raise CommandError(f'option {n} needs a label and a command: option {n} "<label>" <command>')
+        have = Option(n, rest[0], [])
+        rest = rest[1:]
+        o.options.append(have)
+    elif rest[0] == have.label:
+        rest = rest[1:]
+    if not rest:
+        raise CommandError(f"option {n}: no command after the label")
+    if rest == ["current"]:
+        if have.commands:
+            raise CommandError(f"option {n} has commands; current means the song as it is, with no commands")
+        s._offer_current.add(n)
+        return [f"option {n} \"{have.label}\": the song as it is"]
+    if n in s._offer_current:
+        raise CommandError(f"option {n} is current (the song as it is); it takes no commands")
+    cmd = lookup(rest[0])
+    if cmd is None:
+        raise CommandError(f"option {n}: unknown command '{rest[0]}' (help lists the commands)")
+    if not cmd.mutates or cmd.name in OFFER_BANNED:
+        raise CommandError(f"option {n}: {cmd.name} can't be part of an option; options hold commands that change the song")
+    have.commands.append(join_tokens(rest))
+    s._offer_lines[(n, len(have.commands))] = s.batch_line
+    return [f"option {n} \"{have.label}\": {len(have.commands)} command{'s' if len(have.commands) != 1 else ''}"]
+
+
+def _offer_end(s: Session):
+    o = s.offer
+    if o is None:
+        raise CommandError("no offer is being written; start one with offer <name> \"<title>\" <bars or section>")
+    s.offer = None                                  # the block ends here, saved or not
+    nums = sorted(x.n for x in o.options)
+    if not 2 <= len(nums) <= 6:
+        raise CommandError(f"an offer has 2 to 6 options; offer {o.name} has {len(nums)}; offer {o.name} was not saved")
+    if nums != list(range(1, len(nums) + 1)):
+        raise CommandError(f"number the options 1 to {len(nums)} (offer {o.name} has {', '.join(map(str, nums))}); not saved")
+    o.options.sort(key=lambda x: x.n)
+    s.need()
+    for opt in o.options:
+        sc = s.scratch()
+        for k, line in enumerate(opt.commands, 1):
+            try:
+                sc._run(tokenize(line))
+            except CommandError as e:
+                ln = s._offer_lines.get((opt.n, k))
+                where = f", line {ln}" if ln else ""
+                raise CommandError(f"option {opt.n} \"{opt.label}\"{where} ({line}): {str(e).splitlines()[0]}; "
+                                   f"offer {o.name} was not saved") from None
+    o.offered = time_now()
+    of = OptionsFile(s.options_path)
+    of.put(o)
+    of.save()
+    labels = ", ".join(f"{x.n} {x.label}" for x in o.options)
+    return [f"offered {o.name} \"{o.title}\" at {o.place}: {len(o.options)} options ({labels}); each option checked "
+            "on a copy of the song; the editor plays them for a pick"]
+
+
+@command("pick", ["pick <offer> <n>", "pick <offer> none"], ["pick bass 2", "pick hats none"],
+         "The editor's pick in the sound options panel: runs that option's commands on the song as one change "
+         "(undo takes it back), or none when no option fits. Then commits the song's files.")
+def c_pick(s: Session, a):
+    if len(a) != 2:
+        raise CommandError("pick <offer> <n|none>")
+    of = OptionsFile(s.options_path)
+    o = of.open_offer(a[0])
+    if o is None:
+        have = ", ".join(x.name for x in of.offers if x.state == "open") or "none"
+        raise CommandError(f"no open offer '{a[0]}'; open offers: {have}")
+    if a[1] == "none":
+        o.state, o.picked, o.pick_time = "none", 0, time_now()
+        msg, line = f'pick {o.name} none', f"{o.name} ({o.place}): none of the options"
+    else:
+        n = int(num(a[1], "option", units=(), lo=1, hi=6))
+        opt = o.option(n)
+        s.need()
+        for line in opt.commands:
+            toks = tokenize(line)
+            cmd = lookup(toks[0])
+            try:
+                cmd.fn(s, toks[1:])
+            except (CommandError, SongError, ValueError, KeyError, FileNotFoundError) as e:
+                raise CommandError(f"option {n} no longer works on the song ({line}): {str(e).splitlines()[0]}") from None
+        o.state, o.picked, o.pick_time = "picked", n, time_now()
+        msg = f'pick {o.name} {n} "{opt.label}"'
+        line = f"{o.name} ({o.place}): picked {n} \"{opt.label}\"" + \
+            (f", ran {len(opt.commands)} command{'s' if len(opt.commands) != 1 else ''}" if opt.commands else ", the song as it is")
+
+    def post():
+        of.save()
+        from .songgit import commit
+        _, what = commit(s.song_files(), msg)
+        return [what]
+    s._post.append(post)
+    return [line]
+
+
+@command("picks", "picks", ["picks"],
+         "Read the editor's picks from the sound options panel since your last picks: which option was picked, "
+         "or none. Then lists the offers still open.", mutates=False, writes=True)
+def c_picks(s: Session, a):
+    of = OptionsFile(s.options_path)
+    new = of.unread_picks()
+    out = []
+    t = time_now()
+    for o in new:
+        if o.state == "picked":
+            out.append(f"{o.name} ({o.place}): picked {o.picked} \"{o.option(o.picked).label}\"")
+        else:
+            out.append(f"{o.name} ({o.place}): none")
+        o.read = t
+    if new:
+        of.save()
+    else:
+        out.append("no new picks")
+    still = [o for o in of.offers if o.state == "open"]
+    if still:
+        out.append("still open: " + ", ".join(f"{o.name} ({o.place})" for o in still))
+    return out
+
+
+@command("done", 'done "<summary>"', ['done "drop 1: hats down 3 dB, new fill in bar 32"'],
+         "End your turn. The summary is the commit message: the song's own files (song, notes, options) are "
+         "committed to the git repository that holds the song folder. Say there why you changed anything the "
+         "user edited.", mutates=False, writes=True)
+def c_done(s: Session, a):
+    summary = " ".join(a).strip()
+    if not summary:
+        raise CommandError('done needs a summary in quotes: done "<what changed and why>"')
+    from .songgit import commit
+    s.changes_log.mark(s.who, "done")
+    _, what = commit(s.song_files(), summary)
+    return [f"turn done: {what}"]
 
 
 @command("help", "help [<command>]", ["help", "help pattern"], "List the commands, or show one in full.", mutates=False)
@@ -1524,6 +2381,17 @@ def main(argv) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+    argv = list(argv)
+    who = None
+    if argv and argv[0].startswith("--who"):
+        if argv[0].startswith("--who="):
+            who = argv.pop(0)[6:]
+        elif len(argv) > 1:
+            argv.pop(0)
+            who = argv.pop(0)
+        else:
+            print("--who needs a name, like --who claude")
+            return 2
     if not argv or argv[0] in ("-h", "--help", "help"):
         print("\n".join(c_help(None, argv[1:] if argv and argv[0] == "help" else [])))
         return 0
@@ -1531,7 +2399,7 @@ def main(argv) -> int:
         print("give a command after the song, or - to read commands from stdin (help lists them)")
         return 2
     try:
-        s = Session(song_path(argv[0]))
+        s = Session(song_path(argv[0]), who=who)
     except SongError as e:
         print(f"error: {e}")
         return 1
@@ -1551,4 +2419,8 @@ def main(argv) -> int:
     except CommandError as e:
         print(f"error: {e}")
         return 1
+    finally:
+        w = waiting_line(s)
+        if w:
+            print(w)
     return 0
