@@ -14,11 +14,29 @@ select { padding: 0 6px; font-weight: 600; }
 .grow { flex: 1; }
 #status { color: #c4c9d0; }
 #status.bad { color: #e5745f; }
-#tl { flex: 1; width: 100%; min-height: 0; display: block; }
-#bottom { height: 260px; flex: none; display: flex; border-top: 1px solid #30343c; }
-.panel { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #1f2126; }
+/* The panels (src/layout.ts): placed by the layout, the gaps between them are the dividers. */
+#workspace { position: relative; flex: 1; min-height: 0; background: #16181c; visibility: hidden; }
+#workspace.ready { visibility: visible; }
+.panel { position: absolute; display: flex; flex-direction: column; overflow: hidden; background: #1f2126; }
 .ptitle { height: 28px; flex: none; line-height: 28px; padding: 0 10px; font-weight: 600; color: #c9ced6;
-  background: #25282f; border-bottom: 1px solid #30343c; }
+  background: #25282f; border-bottom: 1px solid #30343c; cursor: grab; white-space: nowrap; overflow: hidden; }
+.pbody { flex: 1; min-height: 0; }
+#tl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.grip { position: absolute; left: 0; top: 0; width: 190px; height: 42px; z-index: 2; display: flex; align-items: center;
+  padding-left: 10px; box-sizing: border-box; color: #5c626c; font-size: 14px; letter-spacing: -2px; cursor: grab; }
+.grip:hover { color: #aeb4bd; }
+.divider { position: absolute; z-index: 5; }
+.divider::before { content: ""; position: absolute; inset: -3px; }
+.divider.v { cursor: col-resize; }
+.divider.h { cursor: row-resize; }
+.divider:hover, .divider.on { background: #3d6fd8; }
+#drop { position: absolute; z-index: 8; display: none; pointer-events: none; border: 2px solid #3d6fd8; border-radius: 3px;
+  box-sizing: border-box; background: rgba(61, 111, 216, 0.16); }
+#ghost { position: fixed; z-index: 60; display: none; pointer-events: none; padding: 5px 12px; border-radius: 4px;
+  background: #3d6fd8; color: #fff; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+body.sizing-v, body.sizing-v * { cursor: col-resize !important; }
+body.sizing-h, body.sizing-h * { cursor: row-resize !important; }
 #log { flex: 1; overflow-y: auto; }
 #log .e { padding: 4px 10px; border-bottom: 1px solid #2a2d34; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; cursor: pointer; }

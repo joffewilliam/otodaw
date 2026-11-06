@@ -51,7 +51,7 @@ Agents and subscriptions (decided 2026-11-06):
   stores or forwards the code or the tokens. Codex can also sign in with a device code
   (`codex login --device-auth`): the app shows the code and link that `codex` prints.
 
-Decided here, for you to check: the details marked **Check** in parts 1, 5, 6 and 7.
+Decided here, for you to check: the details marked **Check** in parts 1, 5 and 7.
 
 ## 1. Window and menu bar
 
@@ -363,22 +363,45 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
 ## 6. Panels and layout
 
 The timeline is the main area. Around it: the bottom row (piano roll, **Changes**, chat by default)
-and the right column (**Sound options**, and the notes column if it stays).
+and the right column (**Sound options**). The chat replaced the notes column (decisions), so the
+right column holds one panel.
 
 - **Swap.** Drag a panel by its title onto another panel. They swap places. This works with the
   main area too: drag the chat onto the timeline and the chat becomes the big panel while the
-  timeline takes the chat's place. The timeline moves by the grip at its top left, above the track
-  names. **Check**: the grip is the empty corner, so the timeline gets no title bar.
+  timeline takes the chat's place. The timeline has no title bar: it moves by the grip in the empty
+  corner at its top left, above the track names. A blue frame shows where the panel lands; letting
+  go on the panel itself, or outside the panels, does nothing. Sizes stay with the places.
 - **Resize.** One divider between the main area and the bottom row sets the row's height. One
-  divider between the left side and the right column sets the column's width. Inside a row or
-  column, a divider between each pair of panels moves only those two. No panel has its own
-  separate edge, so there's no dead space.
-- **Minimum sizes.** **Check**: any panel 200 px wide and 110 px tall; the main area 320 px wide and
-  150 px tall. A divider stops at the limit.
-- **Saved.** The layout is saved per user in `%APPDATA%\music-editor\layout.toml` and comes back on
-  the next start. **View > Reset layout** puts it back.
+  divider between the left side and the right column sets the column's width; the right column runs
+  the full height. Inside a row or column, a divider between each pair of panels moves only those
+  two. No panel has its own separate edge, so there's no dead space. Dividers are 4 px and turn
+  blue under the mouse.
+- **Minimum sizes.** Any panel 200 px wide and 110 px tall; the main area 320 px wide and 150 px
+  tall. A divider stops at the limit. With three bottom panels, the left side is at least 608 px
+  wide. The window's own minimum (900 x 480) leaves room for all of them. A smaller window shows
+  panels smaller but keeps the sizes you set for when it grows again.
+- **Fit.** The timeline, the chat and its sign-in terminal fit their panel after every resize and
+  swap. A timeline that showed the whole song keeps showing it. At 110 px tall the chat has room
+  for its box and about one terminal line.
+- **Saved.** The layout is saved per user in `%APPDATA%\music-editor\layout.toml` (next to
+  `settings.toml`) after each swap and each divider drag, and comes back on the next start. A
+  file that isn't TOML, has another `version`, or doesn't hold each panel once in the default's
+  places falls back to the default. **View > Reset layout** puts it back and saves.
 
-The page `docs/pages/app_shell2/index.html` has a working version of all of this.
+```toml
+version = 1
+main = "timeline"
+bottom = ["piano", "changes", "chat"]
+right = ["options"]
+bottom_widths = [0.26, 0.3, 0.44]   # shares of the row
+right_heights = [1.0]               # shares of the column
+bottom_height = 290.0               # px
+right_width = 330.0                 # px
+```
+
+Code: `editor/src/layout_model.ts` (the layout logic, tested by `npm test` in `editor`),
+`editor/src/layout.ts` (the panels on screen, `resetLayout()`), and
+`editor/src-tauri/src/layout.rs` (`layout_load`, `layout_save`).
 
 ## 7. Onboarding
 

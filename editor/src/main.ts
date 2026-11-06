@@ -2,6 +2,7 @@
 // runs in Rust; this file draws the song file and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
+import { layoutReady } from "./layout";
 
 type Section = { name: string; bars: [number, number] };
 type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
@@ -39,6 +40,9 @@ let barFrames = 1;
 // view: first visible bar position (1 = song start), pixels per bar, vertical scroll in px
 let x0 = 1, ppb = 24, yScroll = 0;
 let fitted = false;
+// the lanes' width at the last draw: a view that showed the whole song keeps showing it when the
+// panel is resized or moved (src/layout.ts)
+let lastLanesW = 0;
 // the change log: entries shown, outlines and stripes, and the entry clicked
 const logEl = el("log");
 let liveVersion = -1, lastN = 0;
@@ -110,6 +114,11 @@ function draw() {
   ctx.fillStyle = "#1b1d22";
   ctx.fillRect(0, 0, w, h);
   if (!song) return;
+  const lw = lanesW();
+  if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= song.song.bars) {
+    ppb = lw / (song.song.bars + 1);
+  }
+  if (lw > 0) lastLanesW = lw;
   clampView();
   const last = barAt(w);
   const loop = st.loop ? [barOfFrame(st.loop[0]), barOfFrame(st.loop[1])] : [1, songEnd()];
@@ -402,6 +411,11 @@ function showPicked(p: Picked) {
   }
 }
 
+// the log stays at its end when its panel is resized or moved
+let logAtEnd = true;
+logEl.addEventListener("scroll", () => (logAtEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4));
+new ResizeObserver(() => logAtEnd && (logEl.scrollTop = logEl.scrollHeight)).observe(logEl);
+
 logEl.addEventListener("click", (ev) => {
   const row = (ev.target as HTMLElement).closest(".e") as HTMLElement | null;
   if (!row) return;
@@ -571,4 +585,5 @@ async function tick() {
   requestAnimationFrame(tick);
 }
 
-loadSongs().then(() => requestAnimationFrame(tick));
+// the timeline fits the whole song to its width: wait for the saved layout first
+Promise.all([loadSongs(), layoutReady]).then(() => requestAnimationFrame(tick));

@@ -17,10 +17,11 @@
     <span id="agentstate"></span>
     <span id="status"></span>
   </div>
-  <canvas id="tl"></canvas>
-  <div id="bottom">
-    <div class="panel"><div class="ptitle">Changes</div><div id="log"></div></div>
-    <div class="panel" id="chat">
+  <div id="workspace">
+    <div class="panel" data-panel="timeline"><canvas id="tl"></canvas><div class="grip" title="Drag to move">&#8942;&#8942;</div></div>
+    <div class="panel" data-panel="piano"><div class="ptitle">Piano roll</div><div class="pbody"></div></div>
+    <div class="panel" data-panel="changes"><div class="ptitle">Changes</div><div id="log"></div></div>
+    <div class="panel" id="chat" data-panel="chat">
       <div class="ptitle chathead">
         <select id="chatagent"><option value="claude">Claude</option><option value="codex">Codex</option></select>
         <span id="chatstatus"></span>
@@ -34,6 +35,7 @@
       <div id="term" hidden><div id="termbox"></div><div class="termbar"><button id="termclose">Close</button></div></div>
       <textarea id="chatbox" rows="2"></textarea>
     </div>
+    <div class="panel" data-panel="options"><div class="ptitle">Sound options</div><div class="pbody"></div></div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
