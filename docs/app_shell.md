@@ -1,7 +1,6 @@
 # Music editor: app shell
 
-Status: proposal, updated 2026-11-06 with your decisions. Not approved as a whole. Nothing here is
-built.
+Status: approved 2026-11-06. Nothing here is built yet.
 
 This proposal covers what sits around the editor (`docs/editor.md`): the window and menu bar,
 projects on disk, the start screen, new projects, the agent and its chat, movable panels,
@@ -44,6 +43,13 @@ Agents and subscriptions (decided 2026-11-06):
   the same on October 30, 2026 and other apps followed. Before launch: accept Anthropic's
   Commercial Terms, ask Anthropic sales in writing about the Agent SDK route, and keep a switch we
   can turn off remotely. Details: `docs/research/agent_subscriptions.md`.
+- Sign-in: each agent signs in through its own flow, never through a field in our app. ACP lets an
+  agent ask the app to run its login in a terminal (a "terminal" auth method); for Claude that is
+  `claude /login`. The onboarding agent step opens that login in a small terminal inside the
+  step: the browser opens Anthropic's or OpenAI's sign-in page, and if the page shows a code, the
+  user pastes it into that terminal, where the agent's own program reads it. Our code never reads,
+  stores or forwards the code or the tokens. Codex can also sign in with a device code
+  (`codex login --device-auth`): the app shows the code and link that `codex` prints.
 
 Decided here, for you to check: the details marked **Check** in parts 1, 5, 6 and 7.
 
