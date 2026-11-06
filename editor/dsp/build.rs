@@ -14,5 +14,8 @@ fn main() {
     } else {
         b.flag("-std=c++14").flag("-O2");
     }
+    if std::env::var("CARGO_FEATURE_RT_CHECK").is_ok() {
+        b.define("DSP_COUNT_ALLOCS", None);
+    }
     b.compile("dsp_pitch_wrapper");
 }

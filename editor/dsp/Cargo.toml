@@ -17,6 +17,12 @@ music-engine = { path = "../engine" }
 # compiles the streaming pitch shifter wrapper around the engine's vendored Signalsmith Stretch
 cc = "1"
 
+[features]
+# test builds: count the pitch shifter's C++ heap use as well (used by tests/rt_alloc.rs)
+rt-check = []
+
 [dev-dependencies]
+# the tests build this crate with the C++ allocation counter on
+music-dsp = { path = ".", features = ["rt-check"] }
 # the allocation test marks audio code with the engine's counter
 music-engine = { path = "../engine", features = ["rt-check"] }

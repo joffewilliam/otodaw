@@ -407,13 +407,14 @@ impl<C: Core> Device for Fx<C> {
     fn process(&mut self, ctx: ProcessCtx<'_>) {
         let _g = FtzGuard::new();
         let n = ctx.frames;
-        let bad = |x: &[f32]| x[..n].iter().any(|v| !v.is_finite());
+        // NaN and infinity become 0; a finite value beyond +-10000 (80 dB over full scale) is clamped
+        let bad = |x: &[f32]| x[..n].iter().any(|v| !(v.abs() <= 1.0e4));
         let sc_bad = ctx.sidechain.map_or(false, |s| bad(s[0]) || bad(s[1]));
         if n <= self.clean[0].len() && (bad(ctx.input[0]) || bad(ctx.input[1]) || sc_bad) {
             let [a, b, c, d] = &mut self.clean;
             let fix = |dst: &mut Vec<f32>, src: &[f32]| {
                 for (o, &v) in dst[..n].iter_mut().zip(src) {
-                    *o = if v.is_finite() { v } else { 0.0 };
+                    *o = if v.is_finite() { v.clamp(-1.0e4, 1.0e4) } else { 0.0 };
                 }
             };
             fix(a, ctx.input[0]);
