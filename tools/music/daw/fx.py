@@ -152,7 +152,8 @@ def filt_tv(x, make, params, blk=256):
     """Filter x with sos from make(*params) where params are per-sample curves; constant params in
     one pass, changing ones per block with the filter state carried over."""
     if all(np.ptp(p) < 1e-6 for p in params):
-        return sosfilt(make(*[float(p[0]) for p in params]), x, axis=1).astype(np.float32)
+        sos = make(*[float(p[0]) for p in params])
+        return rows(lambda r: sosfilt(sos, r), x).astype(np.float32)
     n = x.shape[1]
     out = np.empty_like(x)
     zi, last, sos = None, None, None
@@ -178,19 +179,30 @@ def expand(g, n, blk):
     return np.repeat(g, blk)[:n].astype(np.float32)
 
 
+def gain_of_db(g_db, n, blk):
+    """Per-block gains in dB -> per-sample linear float32 gains. The same numbers as
+    db2a(expand(g_db, n, blk)).astype(float32), with the power worked out once per block."""
+    return np.repeat(db2a(np.asarray(g_db).astype(np.float32)).astype(np.float32), blk)[:n]
+
+
 def smooth_ar(target, attack_ms, release_ms, blk, sr, down_is_attack=True):
     """Attack/release smoothing of a per-block array. down_is_attack: the attack applies when the
     value falls (gain reduction); else when it rises (level follower)."""
     aa = math.exp(-blk / (sr * max(attack_ms, 0.01) / 1000))
     ar = math.exp(-blk / (sr * max(release_ms, 0.1) / 1000))
-    out = np.empty(len(target), np.float64)
+    ba, br = 1 - aa, 1 - ar
+    out = []
+    put = out.append
     g = float(target[0]) if len(target) else 0.0
-    for i, t in enumerate(target.tolist()):
-        att = (t < g) if down_is_attack else (t > g)
-        c = aa if att else ar
-        g = c * g + (1 - c) * t
-        out[i] = g
-    return out
+    if down_is_attack:
+        for t in target.tolist():
+            g = aa * g + ba * t if t < g else ar * g + br * t
+            put(g)
+    else:
+        for t in target.tolist():
+            g = aa * g + ba * t if t > g else ar * g + br * t
+            put(g)
+    return np.array(out, np.float64)
 
 
 def env_rms(x, ms, sr):
@@ -203,7 +215,7 @@ def env_rms(x, ms, sr):
 def level_match(x, y, sr, ms=300.0):
     """Scale y so its slow RMS follows x's (both causal one-pole envelopes). The gain is held while
     the input is near silent, so quiet tails don't get pumped up."""
-    ex, ey = env_rms(x, ms, sr), env_rms(y, ms, sr)
+    ex, ey = run_parallel([lambda: env_rms(x, ms, sr), lambda: env_rms(y, ms, sr)])
     g = np.where(ey > 1e-7, ex / np.maximum(ey, 1e-12), 1.0)
     g = np.clip(g, 0.0, 8.0)
     quiet = ex < 1e-5
@@ -215,9 +227,10 @@ def level_match(x, y, sr, ms=300.0):
 
 
 def split3(x, f1, f2, sr):
-    lo = sosfiltfilt(butter(4, f1, "lowpass", fs=sr, output="sos"), x, axis=1)
+    s1, s2 = butter(4, f1, "lowpass", fs=sr, output="sos"), butter(4, f2, "lowpass", fs=sr, output="sos")
+    lo = rows(lambda r: sosfiltfilt(s1, r), x)
     rest = x - lo
-    mid = sosfiltfilt(butter(4, f2, "lowpass", fs=sr, output="sos"), rest, axis=1)
+    mid = rows(lambda r: sosfiltfilt(s2, r), rest)
     return [lo.astype(np.float32), mid.astype(np.float32), (rest - mid).astype(np.float32)]
 
 
@@ -345,22 +358,69 @@ class Comp(Effect):
         gdb = np.where(2 * over < -knee, 0.0,
                        np.where(2 * np.abs(over) <= knee, slope * (over + knee / 2) ** 2 / (2 * k), slope * over))
         sm = smooth_ar(gdb, self.v["attack"], self.v["release"], blk, ctx.sr)
-        y = x * db2a(expand(sm, x.shape[1], blk))[None].astype(np.float32) * float(db2a(self.v["makeup"]))
+        y = x * gain_of_db(sm, x.shape[1], blk)[None] * float(db2a(self.v["makeup"]))
         w = self.v["mix"]
         return (w * y + (1 - w) * x).astype(np.float32)
 
 
+_POOL = None
+_POOL_NAME = "fx-oversample"
+
+
+def _pool():
+    global _POOL
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(max_workers=min(32, os_cpu_count()), thread_name_prefix=_POOL_NAME)
+    return _POOL
+
+
+def os_cpu_count():
+    import os
+    return os.cpu_count() or 4
+
+
+def run_parallel(fns):
+    """Call each function on the shared threads (for numpy and scipy work that runs without the GIL)
+    and return their results in order."""
+    import threading
+    if len(fns) == 1 or threading.current_thread().name.startswith(_POOL_NAME):
+        return [f() for f in fns]
+    futs = [_pool().submit(f) for f in fns]
+    return [f.result() for f in futs]
+
+
+def rows(fn, x):
+    """fn on each channel of a (2, n) array, on threads; the same numbers as fn along axis 1."""
+    if x.ndim == 1:
+        return fn(x)
+    return np.stack(run_parallel([(lambda r=r: fn(r)) for r in x]))
+
+
 def oversampled(fn, x, os=4, parts=8, pad=1024):
-    """Run a memoryless shaper fn at os x the rate, in overlapping time slices."""
+    """Run a memoryless shaper fn at os x the rate, in overlapping time slices, on threads (scipy's
+    resampling runs without the GIL). The 1024-sample overlap is far past the resampling filter, so
+    every output sample is the same whatever the number of slices; slices are at least `parts`
+    and at most one per CPU thread (up to 32)."""
     n = x.shape[1]
     out = np.empty_like(x, dtype=np.float32)
-    step = max(1, -(-n // parts))
-    for s0 in range(0, n, step):
+    parts = max(parts, min(32, os_cpu_count()))
+    step = max(1, -(-n // parts), 4 * pad)
+
+    def one(s0):
         s1 = min(n, s0 + step)
         p0, p1 = max(0, s0 - pad), min(n, s1 + pad)
         up = fn(resample_poly(x[:, p0:p1], os, 1, axis=1))
         dn = resample_poly(up, 1, os, axis=1)[:, :p1 - p0]
         out[:, s0:s1] = dn[:, s0 - p0:s0 - p0 + (s1 - s0)]
+    starts = range(0, n, step)
+    import threading
+    if len(starts) == 1 or threading.current_thread().name.startswith(_POOL_NAME):
+        for s0 in starts:
+            one(s0)
+    else:
+        for f in [_pool().submit(one, s0) for s0 in starts]:
+            f.result()
     return out
 
 
@@ -439,7 +499,7 @@ class OTT(Effect):
             g *= d
             t = self.v["time"]
             sm = smooth_ar(g, att * t, rel * t, blk, ctx.sr)
-            y += b * db2a(expand(sm, b.shape[1], blk))[None].astype(np.float32)
+            y += b * gain_of_db(sm, b.shape[1], blk)[None]
         return level_match(x, y, ctx.sr, ms=400.0)
 
 
@@ -631,7 +691,7 @@ class Transient(Effect):
         g = self.v["attack"] * np.clip(diff / 6.0, 0, 1) + self.v["sustain"] * np.clip(-diff / 6.0, 0, 1)
         g = np.where(lv > 1e-6, g, 0.0)
         g = smooth_ar(g, 1.0, 5.0, blk, ctx.sr)
-        return (x * db2a(expand(g, x.shape[1], blk))[None].astype(np.float32)).astype(np.float32)
+        return (x * gain_of_db(g, x.shape[1], blk)[None]).astype(np.float32)
 
 
 class Gain(Effect):
@@ -678,7 +738,10 @@ def run_chain(specs, x, ctx_for):
     """Run a list of effect strings in order. ctx_for(i, effect) -> Ctx for the i-th (0-based)."""
     for i, s in enumerate(specs):
         e = parse(s)
-        x = np.nan_to_num(e.process(x, ctx_for(i, e)), nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
+        y = e.process(x, ctx_for(i, e))
+        if not np.isfinite(y).all():
+            y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
+        x = y.astype(np.float32, copy=False)
     return x
 
 

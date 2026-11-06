@@ -22,6 +22,16 @@ _T = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
 _TI = {c: i for i, c in enumerate(_T)}
 BUFFER = 512  # sfizz refuses blocks larger than its internal buffer (1024)
 
+# A long-running process (daw/worker.py) sets this to keep plugins loaded between renders: an object
+# with load(path, **kw) -> plugin. Loading a VST3 in Pedalboard on Windows waits 10-40 s.
+POOL = None
+
+
+def load_plugin(path, **kw):
+    if POOL is not None:
+        return POOL.load(str(path), **kw)
+    return pedalboard.load_plugin(str(path), **kw)
+
 
 def juce_b64_decode(s: str) -> bytes:
     n, _, body = s.partition(".")
@@ -61,7 +71,7 @@ def surge_patch_path(patch: str) -> Path:
 
 
 def load_surge(patch: str | None = None, params: dict | None = None):
-    plug = pedalboard.load_plugin(str(SURGE_VST3))
+    plug = load_plugin(SURGE_VST3)
     if patch:
         fxp = surge_patch_path(patch).read_bytes()
         if fxp[:4] != b"CcnK" or fxp[8:12] != b"FPCh":
@@ -97,7 +107,7 @@ def resolve_sfz(sfz: str) -> Path:
 
 def load_sfizz(sfz: str | Path, params: dict | None = None, resolved: bool = False):
     """resolved=True: sfz is a finished file (a library .sfz or a sfzwrap wrapper), loaded as it is."""
-    plug = pedalboard.load_plugin(str(SFIZZ_VST3), plugin_name="sfizz")
+    plug = load_plugin(SFIZZ_VST3, plugin_name="sfizz")
     comp = get_component(plug.raw_state)
     (ln,) = struct.unpack_from("<i", comp, 8)
     rest = comp[12 + ln:]
