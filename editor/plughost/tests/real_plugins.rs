@@ -61,7 +61,10 @@ fn db(a: f64, b: f64) -> f64 {
 }
 
 fn surge_note_renders_with_the_right_pitch(format: Format) {
+    let t = Instant::now();
     let mut p = launch(surge(format), true);
+    let loaded = t.elapsed();
+    println!("surge {}: host start, load and prepare {loaded:?}, {} parameters", tag(format), p.params().unwrap().len());
     assert_eq!(p.info().name, "Surge XT");
     assert_eq!(p.info().kind, Kind::Instrument);
     assert_eq!(p.channels(), Some((0, 2)));

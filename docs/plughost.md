@@ -1,0 +1,200 @@
+# Plugin host
+
+The plugin host runs third-party VST3 and CLAP plugins in a separate process, so a plugin that
+crashes or hangs can't take the app down. The crate is `editor/plughost`. It builds the
+`music-plughost.exe` host and the `plughost` client library the engine uses.
+
+## Processes
+
+- By default, each plugin gets its own host process (`Plugin::launch`). To save memory, several
+  plugins can share one process (`HostProcess::spawn` plus `Plugin::load`). If one of them
+  crashes, all of them stop.
+- The client finds the host next to its own exe, or at the path in `MUSIC_PLUGHOST_EXE`.
+- The host's main thread is the plugins' UI thread. It runs a Win32 message loop, handles every
+  control request, and calls each plugin's idle work every 15 ms.
+- Each prepared plugin gets its own audio thread in the host, at MMCSS Pro Audio priority.
+- The host is in a job object that is closed with the client, and it watches the client's process
+  ID. If the client exits or crashes, the host exits too. A host that no client connects to within
+  20 s exits. Windows crash dialogs are off in the host.
+- The host's stdout and stderr (plugins print) go to `HostProcess::log_tail`. Set
+  `MUSIC_PLUGHOST_LOG=1` to echo them.
+
+## Protocol
+
+Control and audio use separate channels.
+
+**Control** goes through two one-way named pipes (`<base>-in`, `<base>-out`). Each frame is
+`u32 json length, u32 binary length, JSON, binary`. Requests carry an ID, and replies echo it.
+The host also sends notices without an ID: latency changed, parameters changed, editor resized,
+restart requested. Each call has a time limit (load 120 s, other calls 20 s). If a call runs out of
+time, the client kills the host and returns `Error::Timeout`.
+
+**Audio** uses one shared-memory block for each prepared plugin, created by the client:
+
+- A header with atomics: request and done sequence numbers, frame count, event count, transport,
+  the time the plugin took, error flag, latency, tail, and the parameter-change ring indexes.
+- Up to 2048 events for each block (note on, note off, parameter, reset), sorted by sample offset.
+- A ring of 4096 plugin-side parameter changes (begin, value, end), from host to client.
+- Planar `f32` input and output channels.
+
+For each block, the client writes inputs and events, bumps the request sequence number, and
+signals an auto-reset event. The host's audio thread runs the plugin and signals back. The client
+spins for 20 µs, then waits on the done event, the host process handle, and a high-resolution
+timer set to the deadline.
+
+The client side of `process` doesn't allocate or take locks. If a block misses its deadline:
+
+- The block outputs silence, and `Stats::missed` goes up.
+- The block's events are kept and sent with the next block, at offset 0.
+- Until the host finishes the late block, new blocks return `Status::Missed` at once.
+
+`Deadline::Offline` waits up to 30 s (`Plugin::offline_limit`) for each block.
+
+## Formats
+
+**VST3** uses the `vst3` crate (SDK 3.8 bindings, MIT or Apache-2.0). The host supports a single
+or separate controller, connection points, `IComponentHandler` edits, and restart flags. It also
+supports `IPlugFrame` resizing, units as parameter groups, and zero-sample process calls that
+pass queued parameter changes to the plugin before a state save. The saved state is
+`MPV3` + component state + controller state.
+
+Some plugins built with JUCE, like Surge XT, apply a loaded state on the audio thread and then
+report new values. For these, the host hands the component state to the controller once more, so
+the controller shows the loaded values.
+
+**CLAP** uses `clack-host` and `clack-extensions` 0.2 (MIT or Apache-2.0). The host supports these
+extensions: audio ports, note ports (CLAP or MIDI dialect), parameters, state, latency, tail,
+render mode (offline when prepared offline), GUI (embedded Win32), log, and thread check. The
+plugin's main-thread callback requests run in the 15 ms idle. The saved state is the plugin's own
+bytes.
+
+**Parameter values** are normalized 0..1 in the client API for both formats. For CLAP, the host
+converts them: `plain = min + v * (max - min)`, rounded for stepped parameters. `ParamInfo`
+gives `min` and `max` as plain values.
+
+**Reset.** `Plugin::reset` calls the plugin's own reset (VST3 `setProcessing` off and on, CLAP
+`reset`). It also sends a note-off for each note still held, because Surge XT keeps its voices
+through its own reset.
+
+## Scanner
+
+`scan::scan(cache, folders, extra, options)` finds `.vst3` bundles or files and `.clap` files.
+The default folders are `Common Files\VST3`, `Common Files\CLAP`, and
+`%LOCALAPPDATA%\Programs\Common\VST3` and `CLAP`.
+
+- Each file is scanned in a throwaway `music-plughost --scan` process, four at a time. Each scan
+  has a time limit (60 s by default).
+- A scan loads the file and creates each plugin in it to read its ports. A scan reports these
+  for each plugin: ID, name, vendor, version, kind, category, inputs, outputs, and SDK or CLAP
+  version.
+- The result is `Ok`, `Failed` (with the error), `Crashed` (with the exit code), or `TimedOut`.
+- The cache is JSON, saved by writing a temporary file and renaming it. Each entry stores the
+  path, format, binary modified time, and size. Unchanged files are reused, and removed files are
+  dropped. Failed files aren't tried again until they change, or until you scan with
+  `retry_failed`.
+
+## Crash handling
+
+- `process` checks whether the host process has exited before each block, and while it waits.
+  After a crash, `process` returns `Status::Dead` and silence at once. In tests, a crash shows up
+  within 50 ms.
+- `Plugin::exit_code` gives the reason, for example `0xC0000005` for an access violation.
+- `Plugin::restart(state)` starts a new host, loads the plugin again, and loads the given state
+  or the last saved one. It prepares the plugin again and reopens the editor. Plugins that share a
+  host start one new host between them.
+- If a plugin hangs on the audio thread, each block misses its deadline and returns silence. If a
+  control call hangs, the client kills the host after the call's time limit.
+
+## Client API
+
+```rust
+let host = HostProcess::spawn(HostOptions::default())?;   // or Plugin::launch(opts, r)
+let mut p = Plugin::load(&host, PluginRef::vst3(path))?;  // PluginRef::clap(path)
+p.info(); p.channels();                                   // name, kind, buses; flat channel counts
+p.prepare(ProcessSetup { sample_rate, max_block, offline, sidechain })?;
+p.process(&inputs, &mut outputs, &events, &transport, Deadline::Within(d)) -> Status  // RT-safe
+p.reset();                                                // RT-safe
+p.param_changes(|c| ...);                                 // RT-safe: Begin / Value / End
+p.latency(); p.tail(); p.stats();                         // RT-safe
+p.params()?; p.get_param(id)?; p.set_param(id, v)?; p.param_text(id, v)?;
+p.save_state()?; p.load_state(&bytes)?;
+p.open_editor(parent_hwnd)? -> (w, h); p.close_editor()?;
+p.is_alive(); p.exit_code(); p.restart(None)?;
+host.poll_notice();                                       // latency, params, editor size, restart
+```
+
+Calls not marked RT-safe go through the pipe. Don't make them on the audio thread. While
+`open_editor` or `close_editor` runs, the client pumps window messages on the calling thread,
+because the plugin's child window sends messages to its parent. Call these two methods on the
+app's UI thread.
+
+## The engine's `Device` trait
+
+The adapter is wave 2 work. This table shows how `editor/engine/src/device.rs` maps onto this
+API:
+
+| `Device` | Plugin host |
+| --- | --- |
+| `info`, `params` | `info()`, `params()`. The adapter caches both at load. |
+| `prepare(sr, max_block)` | `prepare(ProcessSetup { .. })`. On an error, the adapter outputs silence and reports it. |
+| `process(ctx)` | `process(..)`. Stereo slices map onto flat channels. `ctx.sidechain` follows the main input when `sidechain: true`. |
+| `Event::NoteOn` / `NoteOff` | `Event::note_on` / `note_off` (or `EventKind` with channel and note ID). |
+| `Event::Param`, automation lanes | `Event::param(offset, id, normalized)`. Lanes become points, for example on change or every 32 frames. |
+| `Event::AllNotesOff` | `reset()`, or note-offs for the notes the adapter knows about. |
+| `reset` | `reset()` |
+| `latency`, `tail` | `latency()`, `tail()` (`u32::MAX` means infinite). Watch `LatencyChanged` notices. |
+| `param(id)` (audio thread) | A value cache in the adapter, filled from `set_param`, events, and `param_changes`. `get_param` goes through the pipe. |
+| `set_param` | `set_param(id, normalized)` |
+| `save_state`, `load_state` | `save_state()`, `load_state()` |
+
+The engine uses plain values. Plugin values are normalized. The adapter can expose each plugin
+parameter as 0..1 and show text from `param_text`, or convert by using `ParamInfo::min` and `max`.
+`Plugin` is `Send`.
+
+## Measured
+
+Measured on this PC on 2026-11-06, with tests built by the workspace test profile
+(`opt-level 2`).
+
+**Real plugins:**
+
+| Plugin | Start, load, prepare | Parameters | Note A4 | Other checks |
+| --- | --- | --- | --- | --- |
+| Surge XT 1.3.4 VST3 | 0.26 s (3.5 s the first time after boot) | 2855 | 440.08 Hz, rms 0.080 | Octave +1 gives 879.83 Hz. Global Volume automation to 0 gives −46 dB. The restored state sounds like the saved one and saves the same bytes again. Reset silences a held note. |
+| Surge XT 1.3.4 CLAP | 0.28 s | 775 | 440.08 Hz, rms 0.080 | Same checks as VST3, all pass. |
+| sfizz 1.2.3 VST3 | 0.5 s | 543 | 440.07 Hz | A test SFZ loads through the state. Volume 0 gives −60 dB. The state restores in a fresh instance. |
+
+Surge XT's VST3 has more parameters because its JUCE wrapper adds a MIDI CC parameter for each
+channel and controller.
+
+Both Surge XT editors open at 1597 × 995 in about 0.3 s, as a child of an app window on the left
+monitor. Neither process takes focus. The tests save a screenshot to `reports/plughost/`.
+
+**Latency and CPU** at 96 kHz with 256-sample blocks (2667 µs budget), 4000 blocks paced at the
+block rate:
+
+| Plugin | Missed | Round trip median | p99 | Max | In plugin | Host overhead | Client CPU | Host CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Test sine | 0 | 45.8 µs | 77.3 µs | 2210 µs | 20.1 µs | 25.8 µs | 29.0 µs | 39.6 µs |
+| Surge XT VST3 | 0 | 109.6 µs | 190.5 µs | 402 µs | 85.1 µs | 24.6 µs | 29.0 µs | 107.9 µs |
+| Surge XT CLAP | 0 | 126.9 µs | 208.4 µs | 367 µs | 98.6 µs | 27.6 µs | 29.6 µs | 122.2 µs |
+| sfizz VST3 | 0 | 84.1 µs | 197.2 µs | 2290 µs | 61.4 µs | 22.9 µs | 29.3 µs | 93.1 µs |
+
+All values are per block. Host overhead is the round trip minus the time spent in the plugin.
+Client CPU includes the 20 µs spin. Set `Plugin::spin` to zero to save CPU and add wake-up time.
+Rare maximums near 2.2 ms come from Windows scheduling and still fit the budget.
+
+**Scan** of this PC: seven files, all `Ok`. They are BBC Symphony Orchestra and Splice
+INSTRUMENT (VST3), plus Surge XT and Surge XT Effects (VST3 and CLAP) and sfizz (VST3, two
+plugins). A first scan takes 1.8–2.8 s. A rescan with nothing changed takes 0.1 s. The scanner
+tests also check a broken DLL (`Failed`), a crash (`Crashed`, `0xc0000005`), and a hang
+(`TimedOut` at the 2 s limit).
+
+## Tests
+
+| Test file | Covers | Run |
+| --- | --- | --- |
+| Unit tests in `src/protocol.rs` and `src/shm.rs` | Frames, buses, shared-memory layout, ring | `cargo test -p music-plughost --lib` |
+| `tests/internal.rs` | Client, protocol, crash, hang, restart, reset, shared host (built-in test plugins) | `cargo test -p music-plughost --test internal` |
+| `tests/scanner.rs` | Scanner, cache, crash and time limit; `scan_this_pc` is ignored | `cargo test -p music-plughost --test scanner` |
+| `tests/real_plugins.rs` | Surge XT VST3 and CLAP, sfizz VST3, editors, latency bench (all ignored) | `cargo test -p music-plughost --test real_plugins -- --ignored --test-threads 1` |
