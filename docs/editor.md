@@ -448,6 +448,41 @@ New commands:
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
 
+### Channel rack
+
+A step sequencer in its own panel (`editor/src/rack/`; View > Channel rack, F6). The logic is in
+`rack_model.ts` (no DOM, tested with Node); `rack.ts` draws it and sends edits.
+
+What the rack maps to in the song file:
+
+| Rack | Song file |
+|---|---|
+| Pattern | A `[[patterns]]` entry: `name`, `bars` (1 to 64), `step` (`1/4` to `1/32`, triplets `1/8T`), `swing` (50 to 80), `placed` (bars), `rows` |
+| Row | A track plus the sample it plays, in every pattern (a pattern's row has a `steps` line). The UI adds and removes a row in all patterns together |
+| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest |
+| Hit | An audio clip, not a note clip: it plays the sample at its own pitch, so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
+| Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
+| Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
+| Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
+| Volume, pan, mute, output | The row's track (`track set`) |
+
+How it works:
+
+- Click a cell to toggle it. Drag to paint (a drag that starts on a set cell erases). Right-click
+  and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
+  it.
+- A gesture is one batch of commands sent with `edit`, on mouse-up: one undo step. The grid
+  draws the change at once; the batch replaces it when the song comes back.
+- Solo shows only when the app gives the rack a solo hook; it is for listening and is not saved
+  (part 11 above).
+- `addRowFromSample(sampleRef)` adds a track and a row for a song sample, a library id or a file.
+  The sample browser calls it for a drop on the rack.
+- Rows play audio clips only. Note clips and instruments stay in the piano roll.
+
+Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
+`set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
+works.
+
 ## 12. General from the start
 
 The editor has no Paperwing paths or sounds built in.
