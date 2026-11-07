@@ -12,6 +12,7 @@ import { exportOpen, openExport } from "./export/dialog";
 import type { ExportInfo } from "./export/model";
 import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
+import { LICENCES_COMMAND } from "./licences/model";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
@@ -357,7 +358,7 @@ const MENUS: Menu[] = [
       { label: "Open &log folder", run: () => quiet(run("open_logs")) },
       "-",
       { label: "Check for &updates", can: NEVER },
-      { label: "L&icences", can: NEVER },
+      { label: "L&icences", run: licencesDialog },
       { label: "A&bout", run: aboutDialog },
     ],
   },
@@ -917,6 +918,15 @@ function versionsDialog() {
   openVersions({ dialog, showNote }).catch((err) => showError(String(err)));
 }
 el("versionsbtn").addEventListener("click", versionsDialog);
+
+async function licencesDialog() {
+  try {
+    const text = await invoke<string>(LICENCES_COMMAND);
+    dialog("Licences", `<pre class="licences">${esc(text)}</pre>`, null, null);
+  } catch (err) {
+    showError(String(err));
+  }
+}
 
 async function aboutDialog() {
   const v = await getVersion().catch(() => "");

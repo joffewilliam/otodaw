@@ -89,3 +89,6 @@ input.text:focus, #startsearch:focus { border-color: #3d6fd8; }
 .dlg td { padding: 3px 18px 3px 0; color: #c9ced6; }
 .dlg td.k { color: #8b929c; }
 .dlg p { margin: 0 0 8px; color: #c9ced6; }
+.dlg:has(.licences) { max-width: min(900px, 90vw); }
+.dlg .licences { width: min(860px, 80vw); height: 60vh; margin: 0 0 8px; padding: 8px 10px; overflow: auto; white-space: pre-wrap;
+  background: #1c1e23; border: 1px solid #3a3f48; color: #c9cdd3; font: 12px/1.4 Consolas, monospace; user-select: text; }

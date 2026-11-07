@@ -284,7 +284,7 @@ fn main() {
             projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
             projects::project_import_files, projects::project_render, projects::song_set, projects::edit,
-            projects::project_close, projects::open_guide, projects::open_logs,
+            projects::project_close, projects::open_guide, projects::licences_text, projects::open_logs,
             projects::snap_layouts,
             recovery::recovery_offer, recovery::recovery_clear,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
