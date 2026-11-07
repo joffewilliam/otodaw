@@ -101,6 +101,21 @@ fn song(app: State<App>) -> Value {
     }
 }
 
+/// A built-in instrument's parameters, presets and the values under `preset` ("" = the defaults),
+/// for the instrument panel (src/rack/instrument.ts).
+#[tauri::command]
+fn builtin_instrument(kind: String, preset: String) -> Value {
+    use music_model::builtin;
+    if builtin::by_word(&kind).is_none() {
+        return json!({ "params": [], "presets": [], "values": [] });
+    }
+    let params: Vec<Value> = builtin::params(&kind)
+        .iter()
+        .map(|q| json!({ "id": q.id, "name": q.name, "unit": q.unit, "min": q.min, "max": q.max, "default": q.default, "steps": q.steps, "group": q.group }))
+        .collect();
+    json!({ "params": params, "presets": builtin::presets(&kind), "values": builtin::preset_values(&kind, &preset) })
+}
+
 #[tauri::command]
 fn state(app: State<App>) -> Value {
     let problem = app.problem.lock().unwrap().clone();
@@ -260,7 +275,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_preview, browser::browser_stop,
             browser::browser_preview_state, browser::browser_plugins,
-            song, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
+            song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,

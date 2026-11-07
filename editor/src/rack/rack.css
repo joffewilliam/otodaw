@@ -44,6 +44,23 @@
 .rk-pop { position: fixed; z-index: 1000; min-width: 140px; max-height: 320px; overflow: auto; padding: 4px; background: #262930; border: 1px solid #3a3f48; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); color: #d7dae0; font-size: 12px; }
 .rk-item { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 4px; padding: 4px 8px; color: inherit; font: inherit; cursor: pointer; }
 .rk-item:hover { background: #3a3f4a; }
+/* the instrument panel (instrument.ts) */
+.in-panel { width: 372px; max-height: 440px; padding: 8px; }
+.in-kinds { display: flex; gap: 4px; margin-bottom: 8px; }
+.in-kind { flex: 1; background: #31353d; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 4px 0; cursor: pointer; }
+.in-kind.on { background: #4a5f8f; border-color: #5b8def; }
+.in-head, .in-groups { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.in-label { color: #9aa0aa; min-width: 18px; }
+.in-select { background: #1e2026; color: inherit; border: 1px solid #3a3f48; border-radius: 4px; font: inherit; padding: 2px 4px; max-width: 200px; }
+.in-pads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; margin-bottom: 8px; }
+.in-pad { display: flex; align-items: center; gap: 6px; }
+.in-pad .in-select { flex: 1; }
+.in-row { display: grid; grid-template-columns: 130px 1fr 72px; align-items: center; gap: 6px; height: 22px; }
+.in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-slider { width: 100%; }
+.in-value { text-align: right; color: #9aa0aa; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+.in-value.set { color: #d7dae0; }
+.in-note { color: #9aa0aa; }
 .rk-rule { height: 1px; margin: 4px 0; background: #3a3f48; }
 .rk-ask { width: 180px; background: #1b1d22; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 6px; }
 .rk-err { color: #e8788a; font-size: 11px; padding-top: 2px; }

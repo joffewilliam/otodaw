@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown } from "../layout";
 import "./rack.css";
+import { openInstrument } from "./instrument";
 import {
   GRIDS, MAX_BARS, PAN, SWING_MAX, SWING_MIN, VOLUME, addRowFromSample as rowFromSample, barAtFrame, cellAt, cloneRow,
   clonePattern, dragKnob, deletePattern, deleteRow, fmtSteps, fromJson, hitsOf, knobAngle, lineKind, modeFor, nameOk, newPattern,
@@ -486,6 +487,7 @@ function rowMenu(anchor: HTMLElement, song: RackSong, track: string) {
       box.append(b);
     };
     item("Rename", () => askName(anchor, track, (n) => void renameRow(track, n)));
+    item("Instrument", () => void openInstrument(anchor, track, edit));
     item("Clone", () => void edit(cloneRow(song, track).lines));
     item("Delete", async () => {
       const d = deleteRow(song, track);
