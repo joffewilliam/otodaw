@@ -28,7 +28,8 @@ use editor_core::engine::{MixerPort, SR};
 use editor_core::resample::Resampler;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::cell::UnsafeCell;
 use std::time::Instant;
 use serde::Serialize;
 use std::sync::mpsc::{channel, Sender};
@@ -39,6 +40,30 @@ use std::time::Duration;
 struct Side {
     port: MixerPort,
     preview: PreviewMixer,
+}
+
+// Only one stream may use the side at a time. Restart drops the old stream first;
+// the atomic also prevents access if a platform lets its final callback overlap.
+struct SharedSide {
+    busy: AtomicBool,
+    side: UnsafeCell<Side>,
+}
+unsafe impl Sync for SharedSide {}
+struct SideGuard<'a>(&'a SharedSide);
+impl std::ops::Deref for SideGuard<'_> {
+    type Target = Side;
+    fn deref(&self) -> &Side { unsafe { &*self.0.side.get() } }
+}
+impl std::ops::DerefMut for SideGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Side { unsafe { &mut *self.0.side.get() } }
+}
+impl Drop for SideGuard<'_> {
+    fn drop(&mut self) { self.0.busy.store(false, Ordering::Release); }
+}
+impl SharedSide {
+    fn try_acquire(&self) -> Option<SideGuard<'_>> {
+        self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| SideGuard(self))
+    }
 }
 
 /// Which device and buffer to open. `None` is the Windows default device, and the device's own
@@ -99,7 +124,7 @@ pub fn info() -> Option<Info> {
 /// `preview` (the browser's sample preview) is added to the output after the song's player, so a
 /// preview is not limited or changed by the song's master.
 pub fn start(port: MixerPort, preview: PreviewMixer) -> Result<(String, u32), String> {
-    let side = Arc::new(Mutex::new(Side { port, preview }));
+    let side = Arc::new(SharedSide { busy: AtomicBool::new(false), side: UnsafeCell::new(Side { port, preview }) });
     let (tx, rx) = channel();
     let (req_tx, req_rx) = channel::<Req>();
     let first = Options::from_settings();
@@ -201,7 +226,7 @@ pub fn devices() -> Vec<Device> {
     out
 }
 
-fn open(side: &Arc<Mutex<Side>>, opts: &Options) -> Result<(cpal::Stream, Info), String> {
+fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), String> {
     let host = cpal::default_host();
     let dev = match &opts.device {
         None => host.default_output_device().ok_or("No sound output")?,
@@ -241,8 +266,8 @@ fn open(side: &Arc<Mutex<Side>>, opts: &Options) -> Result<(cpal::Stream, Info),
             &cfg,
             move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
                 // The only other owner of the mixer is a restart, which drops the old stream first,
-                // so this lock is free; if it is ever not, this buffer is silence.
-                let Ok(mut guard) = shared.try_lock() else {
+                // so the atomic guard is free; if callbacks overlap, this buffer is silence.
+                let Some(mut guard) = shared.try_acquire() else {
                     data.fill(0.0);
                     return;
                 };

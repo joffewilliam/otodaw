@@ -308,7 +308,7 @@ impl Player {
         }
         let complete = silent == 0 && ready.complete >= s.version;
         let solo: Vec<String> = s.solo.iter().filter(|n| play.has_track(n)).cloned().collect();
-        let opts = MapOptions { sample_rate: SR, max_block: BLOCK, origin: 0, solo };
+        let opts = MapOptions { sample_rate: SR, max_block: BLOCK, origin: 0, solo, offline: false };
         let Inner { engine, ids, .. } = s;
         let keep = |id: DeviceId| engine.has_device(id);
         let mapped = map_song(&play, ids, &mut ReadySource { ready }, &opts, &keep);
@@ -374,6 +374,10 @@ impl Player {
     pub fn tick(&self) -> Vec<String> {
         let mut s = self.lock();
         s.engine.poll();
+        for note in songrender::plugins::take_notes() {
+            s.error = note.clone();
+            s.events.push(format!("live: {note}"));
+        }
         while let Ok(n) = self.notes.try_recv() {
             match n {
                 Note::Samples => s.needs_map = true,
