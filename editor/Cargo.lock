@@ -2574,6 +2574,7 @@ dependencies = [
  "music-plugdev",
  "music-plughost",
  "music-recording",
+ "music-songrender",
  "portable-pty",
  "serde",
  "serde_json",

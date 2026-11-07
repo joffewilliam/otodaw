@@ -1,12 +1,11 @@
 // Hear a note clip's sample from the piano roll's keyboard (src/pianoroll/audition.ts). The
 // sample is built after its edits by the model's audition seam (music_model SampleBuilder: the
-// Python bridge until the Rust engine has one), once per sample definition; the page pitches it.
-//
-// The bridge is not Send (one Python process behind Rc/RefCell), so it lives on its own thread.
+// Rust sample editor), once per sample definition; the page pitches it.
+// The editor and its cache live on a dedicated worker thread.
 
 use crate::App;
-use music_model::pybridge;
-use music_model::seams::{Backends, SeamError};
+use music_model::seams::{SampleBuilder, SeamError};
+use songrender::edits::{EditConfig, Editor};
 use music_model::song::Song;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -24,21 +23,16 @@ struct Job {
 
 static JOBS: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
 
-fn jobs(music: PathBuf, python: PathBuf) -> Sender<Job> {
+fn jobs(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>) -> Sender<Job> {
     JOBS.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
         std::thread::Builder::new()
             .name("audition".into())
             .spawn(move || {
-                // the bridge takes the same Python as the render worker
-                if std::env::var_os("DAW_RS_PYTHON").is_none() && python.is_file() {
-                    std::env::set_var("DAW_RS_PYTHON", &python);
-                }
-                let mut b: Option<Backends> = None;
+                let mut editor = Editor::new(EditConfig::with_tools(&repo, &tools, &plugins));
                 let mut cache: HashMap<u64, Vec<u8>> = HashMap::new();
                 for j in rx {
-                    let b = b.get_or_insert_with(|| pybridge::backends(&music));
-                    let _ = j.reply.send(build(b, &mut cache, &j.song, &j.sample));
+                    let _ = j.reply.send(build(&mut editor, &mut cache, &j.song, &j.sample));
                 }
             })
             .expect("the audition thread failed to start");
@@ -84,15 +78,15 @@ fn seam(e: SeamError) -> String {
 }
 
 /// The sample's root note (8 bytes, little-endian f64; NaN: no pitch) and then its WAV.
-fn build(b: &mut Backends, cache: &mut HashMap<u64, Vec<u8>>, path: &Path, name: &str) -> Result<Vec<u8>, String> {
+fn build(b: &mut dyn SampleBuilder, cache: &mut HashMap<u64, Vec<u8>>, path: &Path, name: &str) -> Result<Vec<u8>, String> {
     let song = Song::load(path)?;
     let key = key_of(&song, path, name);
     if let Some(v) = cache.get(&key) {
         return Ok(v.clone());
     }
-    let root = b.samples.root_midi(&song, name).map_err(seam)?;
+    let root = b.root_midi(&song, name).map_err(seam)?;
     let wav = std::env::temp_dir().join(format!("music_editor_audition_{}_{key:016x}.wav", std::process::id()));
-    b.samples.write_wav(&song, name, &wav).map_err(seam)?;
+    b.write_wav(&song, name, &wav).map_err(seam)?;
     let bytes = std::fs::read(&wav).map_err(|e| format!("{}: {e}", wav.display()));
     let _ = std::fs::remove_file(&wav);
     let mut out = root.unwrap_or(f64::NAN).to_le_bytes().to_vec();
@@ -110,7 +104,7 @@ pub async fn audition_sample(app: State<'_, App>, sample: String) -> Result<taur
     let s = app.settings.clone().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let song = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
     let (tx, rx) = channel();
-    jobs(s.code.join("tools").join("music"), s.python())
+    jobs(s.code.clone(), s.tools.clone(), s.plugin_folders.clone())
         .send(Job { song, sample, reply: tx })
         .map_err(|_| "The audition thread stopped".to_string())?;
     let r = tauri::async_runtime::spawn_blocking(move || rx.recv()).await.map_err(|e| e.to_string())?;
