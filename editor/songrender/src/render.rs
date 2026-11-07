@@ -1,4 +1,4 @@
-﻿//! Render a song, or a bar range of it (render.py's `Renderer.render`): map it, run the engine
+//! Render a song, or a bar range of it (render.py's `Renderer.render`): map it, run the engine
 //! offline over the window (4 bars of pre-roll, 4 s of tail after the song's last bar), cut out the
 //! range, and master it.
 
@@ -6,7 +6,8 @@ use crate::mapping::{clip_frames, map_song, Ids, MapOptions, SR};
 use crate::master::{a2db, lufs, master_stage_params, peak, MasterInfo, MasterParams};
 use crate::resample::true_peak_db;
 use crate::samples::SampleSource;
-use engine::render::{render, RenderOptions};
+use crate::cache::RenderCache;
+use engine::render::{render_graph, RenderOptions};
 use indexmap::IndexMap;
 use music_model::song::Song;
 use std::path::{Path, PathBuf};
@@ -48,6 +49,8 @@ pub struct Rendered {
     pub map_s: f64,
     pub engine_s: f64,
     pub master_s: f64,
+    /// Tracks that played their kept signal from the render cache (none without the cache).
+    pub cached: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -145,6 +148,17 @@ pub struct RenderRequest {
 
 /// Render bars first..=last of the song.
 pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest) -> Result<Rendered, String> {
+    render_with(song, samples, cfg, req, None)
+}
+
+/// `render_song` with the per-track cache (`cache`): tracks whose key is unchanged play their
+/// kept pre-fader signal instead of running their clips and effects. The output is the same,
+/// bit for bit, as `render_song`'s.
+pub fn render_song_cached(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: &mut RenderCache) -> Result<Rendered, String> {
+    render_with(song, samples, cfg, req, Some(cache))
+}
+
+fn render_with(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: Option<&mut RenderCache>) -> Result<Rendered, String> {
     let t_start = Instant::now();
     let (first, last) = (req.first, req.last);
     if !(1 <= first && first <= last && last <= song.info.bars) {
@@ -154,20 +168,37 @@ pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConf
     let mut ids = Ids::new();
     let opts = MapOptions { origin: a0, ..MapOptions::default() };
     let mapped = map_song(song, &mut ids, samples, &opts, &|_| false)?;
-    let map_s = t_start.elapsed().as_secs_f64();
     let stem_names: Vec<String> = song.tracks.iter().filter(|t| req.stems || t.kind == "return" || t.group.is_empty()).map(|t| t.name.clone()).collect();
+    let hist = history_start(song, a0);
     let ro = RenderOptions {
         start: aout,
         end: a1,
-        preroll: (aout - history_start(song, a0)) as u64,
+        preroll: (aout - hist) as u64,
         tail: 0,
         stems: stem_names.iter().map(|n| mapped.nodes[n]).collect(),
         threads: cfg.threads,
     };
+    let mut cached = vec![];
+    let (graph, taps) = match cache {
+        Some(c) => {
+            let w = crate::cache::Window { first, last, a0, aout, a1, start: hist, sample_rate: opts.sample_rate, max_block: opts.max_block, solo: opts.solo.clone() };
+            let keys = crate::cache::keys(song, &w, &mut |s| samples.content_key(song, s))?;
+            let p = c.prepare(mapped, &keys)?;
+            let (g, taps, used) = p.into_parts();
+            cached = used.replayed;
+            (g, Some((c, taps)))
+        }
+        None => (engine::graph::build_fresh(mapped.spec).map_err(|e| format!("render: {e}"))?, None),
+    };
+    let map_s = t_start.elapsed().as_secs_f64();
     let t_eng = Instant::now();
-    let r = render(mapped.spec, &ro).map_err(|e| format!("render: {e}"))?;
+    let r = render_graph(graph, &ro).map_err(|e| format!("render: {e}"))?;
+    if let Some((c, taps)) = taps {
+        c.collect(taps)?;
+        c.retain(&song.tracks.iter().map(|t| t.name.clone()).collect());
+    }
     let engine_s = t_eng.elapsed().as_secs_f64();
-    let mut out = Rendered { first, last, map_s, engine_s, ..Rendered::default() };
+    let mut out = Rendered { first, last, map_s, engine_s, cached, ..Rendered::default() };
     out.premaster = r.audio;
     for s in r.stems {
         out.stems.insert(s.name, s.audio);

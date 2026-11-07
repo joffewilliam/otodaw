@@ -4,6 +4,7 @@
 //! - `mapping`: the song as an engine graph, with stable node and device ids.
 //! - `notes`, `duck`: the song's note-clip instrument and sidechain duck as engine devices.
 //! - `render`, `master`: an offline render of a bar range and the master stage of render.py.
+//! - `cache`: the per-track render cache (a one-track change renders only what it feeds).
 //! - `samples`: built samples as the mapping reads them.
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
@@ -13,6 +14,7 @@
 //!   `SampleBuilder` seam) and the measurements it needs.
 
 pub mod analysis;
+pub mod cache;
 pub mod compare;
 pub mod edits;
 pub mod duck;
@@ -26,6 +28,7 @@ pub mod samples;
 pub mod seam;
 
 pub use mapping::{map_song, Ids, MapOptions, Mapped};
-pub use render::{render_song, RenderConfig, RenderRequest, Rendered};
+pub use cache::RenderCache;
+pub use render::{render_song, render_song_cached, RenderConfig, RenderRequest, Rendered};
 pub use edits::{EditConfig, Editor};
 pub use samples::{Built, DumpSamples, SampleSource};
