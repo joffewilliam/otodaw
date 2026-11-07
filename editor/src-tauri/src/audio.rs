@@ -259,6 +259,7 @@ fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), 
     let mut rs = (rate != SR).then(|| Resampler::new(SR, rate));
     let shared = side.clone();
     let gain = output_gain();
+    let mute = muted();
     let mut tap = Tap::from_env(rate);
 
     let stream = dev
@@ -273,7 +274,7 @@ fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), 
                 };
                 let Side { port, preview } = &mut *guard;
                 let t0 = Instant::now();
-                let mut out = Out { port, preview, gain, tap: &mut tap };
+                let mut out = Out { port, preview, gain, mute, tap: &mut tap };
 
                 // the delay between this callback and the sound, for the preview timing
                 let ts = info.timestamp();
@@ -344,6 +345,7 @@ struct Out<'a> {
     port: &'a mut MixerPort,
     preview: &'a mut PreviewMixer,
     gain: f32,
+    mute: bool,
     tap: &'a mut Option<TapSide>,
 }
 
@@ -358,7 +360,16 @@ impl Out<'_> {
         if let Some(t) = self.tap.as_mut() {
             t.push(buf);
         }
+        if self.mute {
+            buf.fill(0.0);
+        }
     }
+}
+
+/// True when MUSIC_EDITOR_MUTE is set to anything but "" or "0": the window plays nothing to the
+/// speakers (agents and tests running the app). The test tap still gets the audio.
+pub fn muted() -> bool {
+    std::env::var("MUSIC_EDITOR_MUTE").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
 }
 
 /// MUSIC_EDITOR_OUTPUT_DB as a gain (1.0 when unset or not a number).
