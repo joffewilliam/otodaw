@@ -1,0 +1,32 @@
+[
+  {
+    "sr": 48000,
+    "frames": 48000,
+    "channels": 1,
+    "peak_db": -10.46,
+    "rms_db": -13.47,
+    "loudness": -14.15,
+    "stereo": "mono",
+    "width": 0.0
+  },
+  {
+    "sr": 44100,
+    "frames": 176400,
+    "channels": 2,
+    "peak_db": -10.46,
+    "rms_db": -15.57,
+    "loudness": -12.55,
+    "stereo": "stereo",
+    "width": 0.293
+  },
+  {
+    "sr": 48000,
+    "frames": 24000,
+    "channels": 2,
+    "peak_db": -10.46,
+    "rms_db": -15.57,
+    "loudness": -12.55,
+    "stereo": "stereo",
+    "width": 0.293
+  }
+]
