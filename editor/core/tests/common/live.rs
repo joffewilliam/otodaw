@@ -110,6 +110,13 @@ pub fn folder(tag: &str) -> PathBuf {
     d
 }
 
+/// The tools folder the player and the offline editor use: the test folder's own, or
+/// `LIVE_TOOLS` when set (a song whose samples come from the library needs a tools folder with
+/// its index, `cache/library_index.json`; the edit caches are written there).
+pub fn tools(dir: &Path) -> PathBuf {
+    std::env::var("LIVE_TOOLS").map(PathBuf::from).unwrap_or_else(|_| dir.join("tools"))
+}
+
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
@@ -120,6 +127,9 @@ pub struct Rig {
     pub player: Player,
     pub port: Port,
     pub version: u64,
+    /// Frames the port has filled. The engine renders 256-frame blocks and takes the transport
+    /// commands between blocks, so a play starts at the next multiple of 256 (`align`).
+    pub fed: usize,
 }
 
 impl Rig {
@@ -127,8 +137,8 @@ impl Rig {
         let dir = folder(tag);
         let path = dir.join("live.song.toml");
         std::fs::write(&path, text).unwrap();
-        let (player, port) = Player::start(&repo(), &dir.join("tools"), &[], &dir.join("cache"), 2).unwrap();
-        let r = Rig { dir, path, player, port, version: 1 };
+        let (player, port) = Player::start(&repo(), &tools(&dir), &[], &dir.join("cache"), 2).unwrap();
+        let r = Rig { dir, path, player, port, version: 1, fed: 0 };
         let song = r.song(text);
         r.player.open(&r.path.clone(), 1, song);
         r
@@ -154,6 +164,7 @@ impl Rig {
         loop {
             let _ = self.player.tick();
             self.port.process(&mut buf);
+            self.fed += 256;
             if cond(&self.player) {
                 return;
             }
@@ -182,12 +193,22 @@ impl Rig {
             let n = sizes[k % sizes.len()].min(frames - done);
             k += 1;
             self.port.process(&mut out[2 * done..2 * (done + n)]);
+            self.fed += n;
             done += n;
             if k % 4 == 0 {
                 let _ = self.player.tick();
             }
         }
         out
+    }
+
+    /// Run the audio side to the end of the block it is in, then `blocks` blocks more (stopped,
+    /// unless playing), so a transport command sent next takes effect at the next frame filled.
+    pub fn align(&mut self, blocks: usize) {
+        let n = (256 - self.fed % 256) % 256 + 256 * blocks;
+        let mut buf = vec![0f32; 2 * n];
+        self.port.process(&mut buf);
+        self.fed += n;
     }
 
     /// The timeline frame the engine has processed up to (audible position plus the latency).
@@ -200,7 +221,7 @@ impl Rig {
     }
 
     pub fn editor(&self) -> Editor {
-        Editor::new(EditConfig::with_tools(&repo(), &self.dir.join("tools"), &[]))
+        Editor::new(EditConfig::with_tools(&repo(), &tools(&self.dir), &[]))
     }
 }
 

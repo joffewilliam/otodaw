@@ -64,6 +64,38 @@ fn live_output_nulls_against_the_offline_render() {
 }
 
 #[test]
+fn every_play_starts_as_the_offline_render_whatever_ran_before() {
+    // the lead through a sample-and-hold at a third of the rate (its count runs on while
+    // stopped) and a delay and the reverb (their tails ring on after a stop)
+    let text = song_text(2, "", 0.0).replace(
+        r#"fx = ["eq lowcut 80Hz"]"#,
+        r#"fx = ["eq lowcut 80Hz", "crush 10 rate=16kHz mix=50%", "delay 1/8 feedback=25% wet=15%"]
+sends = { verb = -6.0 }"#,
+    );
+    let mut rig = Rig::new("replay", &text);
+    rig.ready(1);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    let lat = rig.latency();
+    // bars 1 to 3: the lead in bar 2 and its tails; stopped for 1, 2 and 3 blocks before the
+    // plays, so the sample-and-hold's count of three can't line up by chance every time
+    for (k, stopped) in [1, 2, 3].into_iter().enumerate() {
+        // stopped: the devices run on (tails ring out, counters count)
+        rig.align(stopped);
+        rig.player.seek(0);
+        rig.player.play();
+        let out = rig.run(6 * 48000 + lat, SIZES);
+        rig.player.stop();
+        let (worst, first, n) = compare(&out, lat, &r.audio);
+        assert!(n >= 6 * 48000, "{n}");
+        assert!(rms(&out[2 * (lat + 2 * 48000)..2 * (lat + 4 * 48000)]) > 1e-3, "play {}: the lead is silent", k + 1);
+        assert_eq!(worst, 0.0, "play {} (after {stopped} blocks stopped) differs from offline from frame {first:?}", k + 1);
+    }
+}
+
+#[test]
 fn note_pan_and_fine_pitch_play_live_as_offline() {
     // a note clip with pan and fine-pitch marks, a slide among them; played 30 dB down
     let text = format!(
