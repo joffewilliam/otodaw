@@ -549,9 +549,7 @@ fn recent_save(file: &Path, items: &[PathBuf]) -> Result<(), String> {
         let _ = std::fs::create_dir_all(d);
     }
     let text = format!("# Recent projects of the music editor, newest first\n{}", toml::to_string(&t).map_err(|e| e.to_string())?);
-    let tmp = file.with_extension("toml.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", file.display()))?;
-    std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))
+    music_model::durable::write(file, &file.with_extension("toml.tmp"), text.as_bytes())
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

@@ -14,6 +14,7 @@ pub mod changes;
 pub mod cli;
 pub mod commands;
 pub mod difflib;
+pub mod durable;
 pub mod edit;
 pub mod export;
 pub mod fx;

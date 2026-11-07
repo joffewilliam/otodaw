@@ -181,7 +181,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     if song_folders.is_empty() {
         song_folders = vec![here.join("songs")];
     }
-    let reports = if d.contains_key("reports") { one("reports")? } else { code.join("reports").join("daw") };
+    let reports = if d.contains_key("reports") { one("reports")? } else { paths::default_reports(&code) };
     Ok(Settings {
         tools,
         projects,
@@ -212,10 +212,10 @@ impl Settings {
         } else {
             lines.push(format!("# song_folders = [{}]", q(&here.join("songs"))));
         }
-        if self.reports != self.code.join("reports").join("daw") {
+        if self.reports != paths::default_reports(&self.code) {
             lines.push(format!("reports = {}", q(&self.reports)));
         } else {
-            lines.push(format!("# reports = {}", q(&self.code.join("reports").join("daw"))));
+            lines.push(format!("# reports = {}", q(&paths::default_reports(&self.code))));
         }
         lines.push(if self.mcp_port != MCP_PORT { format!("mcp_port = {}", self.mcp_port) } else { format!("# mcp_port = {MCP_PORT}") });
         lines.join("\n") + "\n"

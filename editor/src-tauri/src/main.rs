@@ -15,6 +15,7 @@ mod export;
 mod layout;
 mod mixer;
 mod projects;
+mod recovery;
 mod versions;
 mod record;
 
@@ -251,9 +252,11 @@ fn main() {
         renders: Default::default(),
         sessions: sessions.clone(),
     };
+    let recovery = recovery::Recovery::start(&settings_file());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
+        .manage(recovery)
         .manage(chat)
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
@@ -267,6 +270,7 @@ fn main() {
             projects::project_import_files, projects::project_render, projects::song_set, projects::edit,
             projects::project_close, projects::open_guide, projects::open_logs,
             projects::snap_layouts,
+            recovery::recovery_offer, recovery::recovery_clear,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,
@@ -354,6 +358,12 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the music editor failed to start");
+        .build(tauri::generate_context!())
+        .expect("the music editor failed to start")
+        .run(|app, event| {
+            // a clean exit: nothing to offer at the next start (recovery.rs)
+            if let tauri::RunEvent::Exit = event {
+                app.state::<recovery::Recovery>().exit();
+            }
+        });
 }

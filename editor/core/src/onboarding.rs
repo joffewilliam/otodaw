@@ -21,9 +21,7 @@ pub fn set_done(file: &Path, done: bool) -> Result<(), String> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let tmp = file.with_extension("toml.tmp");
-    std::fs::write(&tmp, format!("done = {done}\n")).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))
+    music_model::durable::write(file, &file.with_extension("toml.tmp"), format!("done = {done}\n").as_bytes())
 }
 
 #[cfg(test)]

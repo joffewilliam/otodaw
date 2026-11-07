@@ -1,0 +1,164 @@
+"""Write docs/licences.md: every third-party part the installer ships, with its licence.
+
+Run from the repository: python editor/tools/licences.py
+Reads `cargo tree` (normal dependencies of the app and the plugin host, Windows target), the
+npm packages the page bundles (package.json dependencies and what they pull in), and the
+vendored C++ headers. Flags every licence that isn't MIT, Apache 2.0, BSD, zlib, ISC, MPL 2.0,
+Unicode, Unlicense, CC0, 0BSD or BSL-1.0 (Boost).
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+EDITOR = os.path.join(ROOT, "editor")
+OK = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "ISC", "MPL-2.0", "Unicode-3.0",
+      "Unicode-DFS-2016", "Unlicense", "CC0-1.0", "0BSD", "BSL-1.0", "Apache-2.0 WITH LLVM-exception",
+      "MIT-0"}
+
+
+C_LIBS = [
+    ("libgit2-sys", "1.9", "GPL-2.0 WITH GCC-exception-2.0",
+     "libgit2: the linking exception allows a closed app; ship its COPYING file and say so in Licences"),
+    ("libz-sys", "", "Zlib", "zlib: bundled by libz-sys for libgit2"),
+]
+
+
+def acceptable(expr: str) -> bool:
+    """An SPDX expression is fine when one OR choice has only acceptable parts."""
+    expr = expr.replace("/", " OR ").strip()
+    if not expr:
+        return False
+    for choice in re.split(r"\s+OR\s+", expr.strip("()")):
+        parts = [p.strip("() ") for p in re.split(r"\s+AND\s+", choice)]
+        if all(p in OK for p in parts):
+            return True
+    return False
+
+
+def crates():
+    out = subprocess.run(
+        ["cargo", "tree", "-p", "music-editor", "-p", "music-plughost", "-e", "normal,no-proc-macro",
+         "--target", "x86_64-pc-windows-msvc", "--prefix", "none", "-f", "{p}\t{l}"],
+        cwd=EDITOR, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--offline"],
+                                     cwd=EDITOR, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    local = {p["name"] for p in meta["packages"] if p["source"] is None}
+    seen = {}
+    for line in out.splitlines():
+        if "\t" not in line:
+            continue
+        p, lic = line.split("\t", 1)
+        p = p.replace(" (*)", "").replace(" (proc-macro)", "").strip()
+        bits = p.split(" ")
+        name, ver = bits[0], bits[1].lstrip("v") if len(bits) > 1 else ""
+        if name in local:
+            continue
+        seen[(name, ver)] = lic.replace(" (*)", "").strip()
+    return sorted(seen.items())
+
+
+def npm():
+    pkg = json.load(open(os.path.join(EDITOR, "package.json"), encoding="utf-8"))
+    todo = list(pkg.get("dependencies", {}))
+    seen = {}
+    while todo:
+        n = todo.pop()
+        if n in seen:
+            continue
+        f = os.path.join(EDITOR, "node_modules", *n.split("/"), "package.json")
+        if not os.path.isfile(f):
+            seen[n] = ("?", "not installed")
+            continue
+        j = json.load(open(f, encoding="utf-8"))
+        lic = j.get("license") or ""
+        if isinstance(lic, dict):
+            lic = lic.get("type", "")
+        seen[n] = (j.get("version", "?"), lic)
+        todo.extend(j.get("dependencies", {}))
+    return sorted(seen.items())
+
+
+def row(name, ver, lic):
+    flag = "" if acceptable(lic) else " **check**"
+    return f"| {name} | {ver} | {lic or 'none given'}{flag} |"
+
+
+def main():
+    cr = crates()
+    nm = npm()
+    flagged = [(n, v, l) for (n, v), l in cr if not acceptable(l)] + [(n, v, l) for n, (v, l) in nm if not acceptable(l)]
+    lines = [
+        "# Licences",
+        "",
+        "Every third-party part the Windows installer ships, from `python editor/tools/licences.py`.",
+        "Run it again after a dependency change. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,",
+        "MPL 2.0, Unicode, Unlicense, CC0, 0BSD or Boost is marked **check**.",
+        "",
+        "## Needs a decision before sale",
+        "",
+    ]
+    # C libraries that -sys crates compile into the app: the crate's own licence is not theirs
+    clibs = [(n, v, l, why) for n, v, l, why in C_LIBS if any(c == n for (c, _), _ in cr)]
+    lines += ["| Part | Version | Licence |", "|---|---|---|"]
+    lines += [row(n, v, l) for n, v, l in flagged]
+    lines += [f"| {why.split(':')[0]} (C library in `{n}`) | {v} | {l} **check**: {why.split(': ', 1)[1]} |" for n, v, l, why in clibs if not acceptable(l)]
+    lines += [
+        "",
+        "C libraries compiled in by `-sys` crates (the crate licence above covers only the Rust side):",
+        "",
+        "| Crate | C library | Licence |",
+        "|---|---|---|",
+    ] + [f"| {n} | {why.split(':')[0]} | {l} |" for n, v, l, why in clibs]
+    lines += [
+        "",
+        "Outside the code, also before sale:",
+        "",
+        "- **Surge XT** (GPL 3) and **sfizz** (BSD 2-Clause) are not shipped. The app finds Surge XT in",
+        "  the plugin folders or `<tools>\\surge-xt`, and sfizz in the plugin folders. Rendering",
+        "  their output is fine; shipping Surge XT inside the installer would bring GPL 3 terms.",
+        "- **Sample libraries** are not shipped. Several forbid redistribution; their terms are in",
+        "  `tools/music/CREDITS.md` and `tools/music/assets.lock.json` (both shipped, for the",
+        "  browser's licence column).",
+        "- **WebView2** is Microsoft's runtime, already part of Windows 11; the installer downloads",
+        "  its bootstrapper only when it's missing.",
+        "- The **Visual C++ runtime** (Microsoft, redistributable under the Visual Studio licence) is",
+        "  not shipped: `music-editor.exe` loads `msvcp140.dll` and `music-plughost.exe` loads",
+        "  `vcruntime140.dll`. A PC without the VC++ 2015-2022 redistributable can't start the app.",
+        "  Linking it in (`+crt-static`) or shipping the redistributable is still to do.",
+        "",
+        "## Plugin host and vendored code",
+        "",
+        "| Part | Where | Licence |",
+        "|---|---|---|",
+        "| music-plughost.exe | `editor/plughost` (this project) | ours |",
+        "| Signalsmith Stretch | `editor/engine/vendor/signalsmith/signalsmith-stretch` | MIT |",
+        "| Signalsmith Linear | `editor/engine/vendor/signalsmith/signalsmith-linear` | MIT |",
+        "",
+        f"## npm packages bundled into the page ({len(nm)})",
+        "",
+        "| Package | Version | Licence |",
+        "|---|---|---|",
+    ] + [row(n, v, l) for n, (v, l) in nm] + [
+        "",
+        f"## Rust crates ({len(cr)})",
+        "",
+        "Normal dependencies of `music-editor` and `music-plughost` for `x86_64-pc-windows-msvc`;",
+        "build tools and dev dependencies aren't shipped and aren't listed.",
+        "",
+        "| Crate | Version | Licence |",
+        "|---|---|---|",
+    ] + [row(n, v, l) for (n, v), l in cr] + [""]
+    out = os.path.join(ROOT, "docs", "licences.md")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    print(f"{out}: {len(cr)} crates, {len(nm)} npm packages, {len(flagged) + sum(1 for c in C_LIBS if not acceptable(c[2]))} to check")
+    for n, v, l in flagged:
+        print(f"  check: {n} {v} {l}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

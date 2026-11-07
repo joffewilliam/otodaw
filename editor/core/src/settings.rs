@@ -129,7 +129,7 @@ pub fn code_folder() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    let has = |d: &Path| d.join("tools/music/daw/worker.py").exists();
+    let has = |d: &Path| d.join("tools/music/daw/worker.py").exists() || music_model::paths::installed_code(d);
     let mut starts = vec![];
     if let Ok(e) = std::env::current_exe() {
         starts.push(e);
@@ -300,7 +300,7 @@ impl Settings {
         if song_folders.is_empty() {
             song_folders.push(code.join("tools").join("music").join("songs"));
         }
-        let reports = d.get("reports").and_then(|v| path_of(v, &base)).unwrap_or_else(|| code.join("reports").join("daw"));
+        let reports = d.get("reports").and_then(|v| path_of(v, &base)).unwrap_or_else(|| music_model::paths::default_reports(code));
         let mcp_port = match d.get("mcp_port") {
             None => MCP_PORT,
             Some(v) => match v.as_integer() {
@@ -501,9 +501,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let tmp = file.with_extension("toml.tmp");
-    std::fs::write(&tmp, out).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, file).map_err(|e| format!("{name}: {e}"))
+    music_model::durable::write(file, &file.with_extension("toml.tmp"), out.as_bytes()).map_err(|e| format!("{name}: {e}"))
 }
 
 fn sub<'a>(key: &str, v: &'a serde_json::Value, allowed: &[&str]) -> Result<&'a serde_json::Map<String, serde_json::Value>, String> {

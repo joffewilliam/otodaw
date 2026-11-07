@@ -925,7 +925,21 @@ async function aboutDialog() {
 
 // ------------------------------------------------------------------ start
 
+/// After a run that ended without exiting (killed, crashed, power cut), offer its song once.
+/// Every finished edit is already in the song file (src-tauri/src/recovery.rs).
+async function offerRecovery() {
+  const o = await invoke<{ path: string; name: string } | null>("recovery_offer");
+  if (!o || proj.open || wizardOpen()) return;
+  await invoke("recovery_clear");
+  dialog("Music editor didn't close properly", `<p>Your finished edits to ${esc(o.name)} are saved.</p>`, `Reopen ${o.name}`, async () => {
+    await invoke("project_open", { path: o.path });
+  });
+}
+
 listen<ProjectState>("project", (e) => setProject(e.payload));
-invoke<ProjectState>("project_state").then(setProject, (err) => console.error(err));
+invoke<ProjectState>("project_state").then((s) => {
+  setProject(s);
+  offerRecovery().catch((err) => console.error(err));
+}, (err) => console.error(err));
 // the first launch opens the wizard over the start screen
 openWizard(wizardActions, false).catch((err) => console.error(err));

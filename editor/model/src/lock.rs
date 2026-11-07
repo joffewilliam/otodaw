@@ -97,7 +97,9 @@ impl SongLock {
                             Ok(m) => SystemTime::now().duration_since(m).map(|d| d.as_secs_f64()).unwrap_or(0.0),
                             Err(_) => continue,
                         };
-                        if age > 30.0 {
+                        // a live process fills its lock as soon as it makes it: an empty or
+                        // unreadable lock this old was left by a process killed in between
+                        if age > 2.0 {
                             let _ = std::fs::remove_file(&self.path);
                             continue;
                         }
