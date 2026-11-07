@@ -439,6 +439,8 @@ impl<C: Core> Device for Fx<C> {
     }
     fn reset(&mut self) {
         self.core.reset();
+        // parameters at their set values, not part way through a glide, as after `prepare`
+        self.bank.snap_all();
     }
     fn param(&self, id: u32) -> f64 {
         if (id as usize) < self.bank.defs().len() {

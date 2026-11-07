@@ -288,6 +288,13 @@ impl DelayLine {
         }
         self.w = old.w;
     }
+    /// Empty the line (audio thread).
+    pub fn clear(&mut self) {
+        for ch in 0..2 {
+            self.buf[ch].fill(0.0);
+        }
+        self.w = 0;
+    }
     /// dst = delayed(src).
     #[inline]
     pub fn copy(&mut self, src: [&[f32]; 2], dst: [&mut [f32]; 2]) {

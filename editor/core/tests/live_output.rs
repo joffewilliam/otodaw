@@ -7,7 +7,7 @@
 //!
 //! The real-song test is ignored by default: it needs a song whose samples are on this PC.
 //!
-//!     LIVE_SONG=<song.toml> LIVE_DUMP=<folder> cargo test -p music-editor-core --test live_output -- --ignored --nocapture
+//!     LIVE_SONG=<song.toml> [LIVE_TOOLS=<tools folder>] LIVE_DUMP=<folder> cargo test -p music-editor-core --test live_output -- --ignored --nocapture
 //!
 //! It prints how long each callback took against its buffer's real time; run it with
 //! `--profile dev` to see what the app gets under `tauri dev`.
@@ -49,6 +49,8 @@ struct Played {
 /// side every fourth callback (outside the timed part), as the app's control thread does.
 fn play(rig: &mut Rig, d: &Device, frames: usize) -> Played {
     rig.player.set_loop(0, 0);
+    // the play starts at the next frame the device pulls
+    rig.align(1);
     rig.player.seek(0);
     rig.player.play();
     let (_previewer, mut pv) = preview::new(|_| {});
@@ -71,6 +73,7 @@ fn play(rig: &mut Rig, d: &Device, frames: usize) -> Played {
         }
     }
     rig.player.stop();
+    rig.fed += tap.len() / 2;
     Played { device, tap, calls }
 }
 
@@ -151,13 +154,9 @@ fn the_device_gets_the_song_converted_whatever_its_callback_sizes() {
     let lat = rig.latency();
     // 6 s each: kick, hat, reverb, the group's compressor and the lead in bar 3
     let frames48 = 6 * 48000 + lat;
+    // one player for every device: each play starts from the top as the offline render does
     for d in DEVICES {
         let frames = device_frames(d, frames48);
-        // a player of its own: a second play of the same player after a seek does not start as
-        // the offline render does (a separate question from the device output)
-        let mut rig = Rig::new(&format!("output_{}_{}", d.rate, d.ch), &text);
-        rig.ready(1);
-        assert_eq!(rig.latency(), lat);
         let p = play(&mut rig, d, frames);
         check_device(&p, d, frames);
         let (worst, first, n) = compare(&p.tap, lat, &r.audio);
@@ -188,10 +187,6 @@ fn a_real_song_through_the_device_output() {
     let mut failed = vec![];
     for d in DEVICES.iter().filter(|d| d.ch == 2 && only.as_ref().map_or(true, |o| o.contains(&d.rate))) {
         let frames = device_frames(d, frames48);
-        // a player of its own, as in the test above
-        let mut rig = Rig::new(&format!("song_output_{}", d.rate), &text);
-        rig.ready(1);
-        assert_eq!(rig.latency(), lat);
         let p = play(&mut rig, d, frames);
         println!("{}", timing(&p, d));
         check_device(&p, d, frames);

@@ -130,6 +130,32 @@ impl Limiter {
         lim
     }
 
+    /// Start again as `new` leaves it, without allocating (audio thread).
+    pub fn reset(&mut self) {
+        let w = 2 * self.l + 1;
+        let lat = self.latency();
+        for h in self.hist.iter_mut() {
+            h.fill(0.0);
+        }
+        self.hi = 0;
+        self.win_max.clear();
+        self.prev_between = 0.0;
+        self.v = 1.0;
+        self.n = 0;
+        self.mins.clear();
+        self.avg.clear();
+        for _ in 0..w {
+            self.avg.push_back(1.0);
+        }
+        self.sum = w as f64;
+        self.since_resum = 0;
+        self.delay.clear();
+        for _ in 0..lat {
+            self.delay.push_back((0.0, 0.0));
+        }
+        self.min_gain = 1.0;
+    }
+
     /// Frames from input to output.
     pub fn latency(&self) -> usize {
         (self.taps - 1 - self.back) + 2 * self.l

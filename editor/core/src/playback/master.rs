@@ -345,8 +345,10 @@ impl Device for LiveMaster {
         }
     }
     fn reset(&mut self) {
-        let (g, c) = (self.gain_db, self.ceiling_db);
-        *self = LiveMaster::new(g, c);
+        // as `new` leaves it, without allocating (the engine resets devices on the audio thread)
+        self.gf_to = db2a(self.gain_db) as f32;
+        self.restart();
+        self.heard = false;
     }
     fn param(&self, id: u32) -> f64 {
         match id {

@@ -66,7 +66,7 @@ impl R {
         let path = dir.join("live.song.toml");
         std::fs::write(&path, SONG).unwrap();
         let (player, port) = editor_core::playback::Player::start(&repo(), &dir.join("tools"), &[], &dir.join("cache"), 2).unwrap();
-        let rig = Rig { dir, path, player, port, version: 1 };
+        let rig = Rig { dir, path, player, port, version: 1, fed: 0 };
         rig.player.open(&rig.path.clone(), 1, rig.song(SONG));
         let (cap_p, cap_c, _) = frame_ring(48000 * 20);
         let (mon_p, mon_c, _) = frame_ring(48000);

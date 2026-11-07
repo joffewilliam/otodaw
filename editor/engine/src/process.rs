@@ -10,6 +10,10 @@
 //! replaced fades out over 5 ms beside its replacement; a node's changed clips crossfade over the
 //! same 5 ms; a removed node (a ghost the engine adds) fades out. Nothing here allocates or
 //! frees: graphs and devices that are done with go back to the control thread.
+//!
+//! Devices run on while the transport is stopped, so tails ring out. A play from stopped clears
+//! every device and delay line first (`reset_sound`), so it gives the numbers an offline render
+//! from the same frame gives, whatever played or how long the transport stood still before.
 
 
 use crate::device::{Device, Event, ParamLane, ProcessCtx};
@@ -302,8 +306,50 @@ impl Processor {
         if !self.playing {
             self.playing = true;
             self.jump_next = true;
+            self.reset_sound();
             self.schedule_pending();
         }
+    }
+
+    /// Clear everything that carries sound or a running count from block to block: device
+    /// state (voices, tails, envelopes, phases), delay lines, held notes, the limiter, and any
+    /// crossfade. Playback then starts as an offline render of the same graph does, whatever
+    /// ran before: devices keep running while stopped (tails ring out, a sample-and-hold or an
+    /// LFO keeps counting), so without this a play would depend on how long the transport
+    /// stood still and on what played last.
+    fn reset_sound(&mut self) {
+        if self.xf.is_some() {
+            self.end_xfade();
+        }
+        let Some(g) = self.graph.as_mut() else { return };
+        for i in 0..g.nodes.len() {
+            let n = unsafe { g.node_mut(i) };
+            for s in n.slots.iter_mut() {
+                if let Some(d) = s.dev.as_mut() {
+                    d.reset();
+                }
+                if let Some(sc) = s.sc.as_mut() {
+                    sc.delay.clear();
+                }
+            }
+            for e in n.inputs.iter_mut() {
+                e.delay.clear();
+            }
+            n.sounding.clear();
+            for r in [&mut n.gain_l, &mut n.gain_r, &mut n.mute] {
+                let t = r.target;
+                r.jump(t);
+            }
+            for s in n.sends.iter_mut() {
+                let t = s.level.target;
+                s.level.jump(t);
+            }
+        }
+        if let Some(l) = g.limiter.as_mut() {
+            l.reset();
+        }
+        let t = self.master_gain.target;
+        self.master_gain.jump(t);
     }
 
     pub fn stop(&mut self) {
