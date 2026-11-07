@@ -10,18 +10,31 @@ Coordinator since 2026-11-07: Claude (took over from GPT Terra). Codex's unsaved
 committed on their branches before the handover (`ac8e292`, `b212c64`, and the main-checkout
 edits merged as `b747ff9`).
 
-| Task | Branch / checkout | Worker |
-|---|---|---|
-| T05 shared Rust library: indexing, analysis, incremental rescan | `codex/terra-library` in `../music-terra-library` | Claude agent (Sonnet) |
-| T06 drum and sfizz catalogue parts | `codex/terra-catalogue` in `../music-terra-catalogue` | Claude agent (Sonnet) |
-| T09 slice: `chorus` and `delay` match Python | `feat/fx-chorus-delay` | Claude agent (Sonnet) |
-| Pad and Choir lead synth CPU under 35% | `perf/synth-pad-choir` | Claude agent (Opus) |
-| T11 slice: per-note pan and fine-pitch, piano roll lanes | `feat/note-pan-pitch` | Claude agent (Opus) |
-| T12.1 hand-edited automation lanes | `feat/automation-edit` | Claude agent (Opus) |
+Merged to main on 2026-11-07, each after its tests passed on main:
 
-T07 (Rust audio in the app) is on main as `b747ff9`: the app and `daw::run` build the Rust
-sample builder, renderer and library; no Python bridge starts. Core 139 tests pass (1 ignored),
-songrender plugin tests 9/9. Still open for T07: the UI and MCP acceptance run without Python.
+| Task | Merge | Result |
+|---|---|---|
+| T07 Rust audio in the app | `b747ff9` | No Python bridge; UI and MCP acceptance without Python still open |
+| T09 slice: `chorus`, `delay` | `9f88a7b` | Match Pedalboard (0.00 dB level, null -117 dB or lower) |
+| Synth CPU, two passes | `ef95498`, `9586045` | Bit-identical; Pad 37.3%, Choir lead 40.6% under full load (target 35%, open) |
+| T06 catalogue parts | `696732c` | Drum and sfizz build in Rust; sfizz bit-identical to Python |
+| T05 shared library | `67a4e31` | Rust index build and rescan; 441-file comparison within tolerance |
+| T11 slice: note pan and fine pitch | `ff0515f` | Marks, render, live, piano roll lanes; not tried in the app |
+| T16 versions | `1a2dea1` | Auto versions, Versions list, restore; app-checked |
+| T16 export | `f7c1e22` | Export audio dialog; app-checked |
+| T12.1 automation editing | `b423409` | Lanes and gestures; not tried in the app |
+| T02 Surge proof test | `6777c7b` | Opt-in real Surge render passes |
+| Mute switch | `2bbd205` | `MUSIC_EDITOR_MUTE=1` for agent and test windows |
+
+Tests on main after the last merge: Rust (model, songrender, core, engine) 379 passed, 0 failed,
+6 ignored; frontend 203 passed; type check clean.
+
+Active:
+
+| Task | Branch |
+|---|---|
+| T14 audio recording in the app | `feat/recording-app` |
+| Wrong-sounding render of the test riddim (user report) | `fix/render-wrong` |
 
 ## Evidence so far
 
