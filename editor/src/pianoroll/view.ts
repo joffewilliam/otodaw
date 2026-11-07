@@ -9,9 +9,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
 import { altUsedByMouse, showError } from "../shell";
-import { forgetSamples, playNote, prepare } from "./audition";
+import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
-  CHORDS, LANES, SNAPS, TPB, TPBAR, atText, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
+  CHORDS, LANES, SNAPS, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
   laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
@@ -21,7 +21,7 @@ type SongClip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   octave?: number; velocity?: number;
 };
-type Song = { song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string }[]; clips: SongClip[] };
+type Song = { song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[] };
 type State = { sr: number; pos?: number; playing?: boolean; song_version?: number };
 
 /** A note clip: its track and where it starts. A number is an index in the song's clips. */
@@ -155,7 +155,7 @@ function readClip() {
     const k = notes.findIndex((m, j) => !sel.has(j) && m.start === n.start && m.midi === n.midi);
     if (k >= 0) sel.add(k);
   }
-  if (!prev || prev.c.sample !== c.sample || prev.at.track !== at.track) prepareSample(c.sample);
+  if ((!prev || prev.c.sample !== c.sample || prev.at.track !== at.track) && auditionWay(song, at.track) === "sample") prepareSample(c.sample);
   if (document.activeElement !== barsIn) barsIn.value = String(bars);
   fillClipList();
   dirty = true;
@@ -537,7 +537,9 @@ let stopKey: (() => void) | null = null;
 
 function audition(midi: number, vel = 127) {
   stopKey?.();
-  stopKey = clip ? playNote(clip.c.sample, midi, vel) : null;
+  if (!clip) stopKey = null;
+  else if (auditionWay(song, clip.at.track) === "instrument") stopKey = playKey(clip.at.track, midi, vel);
+  else stopKey = playNote(clip.c.sample, midi, vel);
 }
 function releaseKey() {
   stopKey?.();
@@ -795,6 +797,8 @@ window.addEventListener("mousemove", (e) => {
 
 window.addEventListener("mouseup", () => {
   if (!drag || !clip) {
+    // a drag the song dropped (an edit came in) still lets go of its key: an instrument holds it
+    if (stopKey) releaseKey();
     drag = null;
     return;
   }

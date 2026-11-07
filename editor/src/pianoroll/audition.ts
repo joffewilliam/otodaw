@@ -52,6 +52,23 @@ function built(sample: string): Promise<Built | null> {
   return p;
 }
 
+/** Play `midi` on the instrument of `track` in the live engine (a built-in instrument or a
+ *  plugin) at a velocity (1-127); call the result to let go. It plays through the track's
+ *  fader, as the song does. */
+export function playKey(track: string, midi: number, vel = 127): () => void {
+  const send = (on: boolean) =>
+    invoke<boolean>("audition_key", { track, key: midi, velocity: Math.round(vel), on }).then((ok) => {
+      if (!ok && on) console.info(`piano roll: ${track} has no instrument playing yet`);
+    });
+  const started = send(true).catch((err) => console.error(err));
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    started.then(() => send(false)).catch((err) => console.error(err));
+  };
+}
+
 /** Play `midi` on the clip's sample at a velocity (1-127); call the result to let go. */
 export function playNote(sample: string, midi: number, vel = 127): () => void {
   let stop: (() => void) | null = null;

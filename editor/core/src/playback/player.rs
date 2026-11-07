@@ -36,6 +36,8 @@ pub const MASTER_DEV: DeviceId = DeviceId(u64::MAX - 1);
 pub const CEILING_DB: f64 = -1.25;
 /// While samples build, map again at most this often.
 const REMAP_EVERY: Duration = Duration::from_millis(250);
+/// Note ids of the keys the piano roll plays (`play_key`): above every clip note id.
+const KEY_NOTE_ID: u32 = 0xFFFF_FF00;
 
 /// The audio side: the engine's graph, then the output meters. Owned by the device callback.
 pub struct Port {
@@ -127,6 +129,10 @@ struct Inner {
     read_at: Instant,
     /// Track name -> node, from the last mapping.
     nodes: IndexMap<String, NodeId>,
+    /// Track name -> its instrument device (a built-in or hosted plugin), from the last mapping.
+    instruments: HashMap<String, DeviceId>,
+    /// Keys the piano roll holds down: (device, key).
+    keys_down: Vec<(DeviceId, u8)>,
     sent: VecDeque<Sent>,
     /// The newest version playing, and the newest playing with all its samples.
     live_version: u64,
@@ -209,6 +215,8 @@ impl Player {
             version: 0,
             read_at: Instant::now(),
             nodes: IndexMap::new(),
+            instruments: HashMap::new(),
+            keys_down: vec![],
             sent: VecDeque::new(),
             live_version: 0,
             complete_version: 0,
@@ -255,6 +263,8 @@ impl Player {
         s.version = version;
         s.read_at = Instant::now();
         s.nodes.clear();
+        s.instruments.clear();
+        s.keys_down.clear();
         s.sent.clear();
         s.live_version = 0;
         s.complete_version = 0;
@@ -299,6 +309,8 @@ impl Player {
         s.song = None;
         s.path = None;
         s.nodes.clear();
+        s.instruments.clear();
+        s.keys_down.clear();
         s.sent.clear();
         s.needs_map = false;
         let mut empty = engine::GraphSpec::new(SR, BLOCK, engine::TempoMap::constant(SR, 120.0));
@@ -475,6 +487,15 @@ impl Player {
             rec.add_nodes(&mut mapped.spec, song.tempo(), &|id| engine.has_device(id));
         }
         let map_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let instruments: HashMap<String, DeviceId> = mapped
+            .nodes
+            .iter()
+            .filter(|(name, _)| play.instrument(name).is_some())
+            .filter_map(|(name, id)| {
+                let n = mapped.spec.nodes.iter().find(|n| n.id == *id)?;
+                n.instrument.as_ref().map(|i| (name.clone(), i.id))
+            })
+            .collect();
         if let Err(e) = s.engine.submit(mapped.spec) {
             s.error = e.0.clone();
             s.events.push(format!("live: the graph doesn't build: {}", e.0));
@@ -486,6 +507,7 @@ impl Player {
         }
         s.error.clear();
         s.nodes = mapped.nodes;
+        s.instruments = instruments;
         let generation = s.engine.generation();
         let sent = Sent { generation, version: s.version, complete, read_at: s.read_at, sent_at: Instant::now(), map_ms };
         s.events.push(format!(
@@ -652,6 +674,29 @@ impl Player {
             s.rec.has_monitor = false;
         }
         let _ = self.map_now(&mut s);
+    }
+
+    /// Play (or let go of) `key` on a track's instrument, as the piano roll's keyboard does:
+    /// at the next block, stopped or playing. False when the track has no instrument device.
+    pub fn play_key(&self, track: &str, key: u8, velocity: f32, on: bool) -> bool {
+        use engine::device::Event;
+        let mut s = self.lock();
+        let Some(dev) = s.instruments.get(track).copied() else { return false };
+        let key = key.min(127);
+        // ids above the clip notes' range, one per key
+        let id = KEY_NOTE_ID + key as u32;
+        if on {
+            if s.keys_down.contains(&(dev, key)) {
+                s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id });
+            } else {
+                s.keys_down.push((dev, key));
+            }
+            s.engine.send_event(dev, Event::NoteOn { offset: 0, key, velocity: velocity.clamp(0.0, 1.0), channel: 0, id });
+        } else {
+            s.keys_down.retain(|k| *k != (dev, key));
+            s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id });
+        }
+        true
     }
 
     /// Set a metronome or monitor parameter.

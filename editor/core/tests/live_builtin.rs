@@ -174,3 +174,28 @@ fn a_held_note_goes_on_through_a_value_change() {
     let ratio = after / before;
     assert!((0.4..0.6).contains(&ratio), "the gain change reaches the playing note: after/before = {ratio:.3}");
 }
+
+#[test]
+fn a_piano_roll_key_plays_on_the_instrument_while_stopped() {
+    let text = held(-6.0);
+    let mut rig = Rig::new("bi_key", &text);
+    rig.ready(1);
+    rig.player.set_output_gain(-30.0);
+    assert!(!rig.player.play_key("nobody", 60, 1.0, true), "a track that isn't there plays nothing");
+    let quiet = rig.run(4800, &[480]);
+    assert!(rms(&quiet) < 1e-6, "stopped and no key down: silence");
+    assert!(rig.player.play_key("keys", 67, 0.8, true), "the synth track takes keys");
+    // the 400 ms attack, then the held key
+    let on = rig.run(48000, SIZES);
+    let peak = on.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let level = rms(&on[2 * 38400..]);
+    println!("key down: rms {level:.5}, peak {peak:.5}");
+    assert!(level > 1e-3, "the key sounds through the instrument (rms {level})");
+    assert!(peak <= 0.1, "test audio stays at -20 dBFS or below: peak {peak}");
+    let meter = rig.player.levels()["outputs"]["keys"].as_f64().unwrap_or(0.0);
+    assert!(meter > 1e-3, "the track's meter shows the key ({meter})");
+    assert!(rig.player.play_key("keys", 67, 0.0, false));
+    // the release (50 ms by default), then nothing
+    let off = rig.run(24000, SIZES);
+    assert!(rms(&off[2 * 12000..]) < 1e-5, "the key stops when it is let go");
+}
