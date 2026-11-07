@@ -9,6 +9,7 @@ publish = false
 name = "editor_core"
 
 [dependencies]
+music-library = { path = "../library" }
 memmap2 = "0.9"
 # the song model and commands (editor/model), run in this process (src/session.rs)
 music-model = { path = "../model" }

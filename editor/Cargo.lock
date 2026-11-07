@@ -2601,6 +2601,7 @@ dependencies = [
  "keyring",
  "memmap2",
  "music-engine",
+ "music-library",
  "music-model",
  "music-songrender",
  "notify",
@@ -2634,6 +2635,17 @@ version = "0.1.0"
 dependencies = [
  "hound",
  "music-engine",
+]
+
+[[package]]
+name = "music-library"
+version = "0.1.0"
+dependencies = [
+ "indexmap 2.14.2",
+ "music-model",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
