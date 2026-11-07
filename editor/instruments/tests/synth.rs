@@ -394,3 +394,43 @@ fn params_have_names_and_ranges() {
     assert_eq!(s.param_id("B FM amount"), Some(p::osc(1, p::FM)));
     assert_eq!(s.latency(), DELAY as u32);
 }
+
+/// The AVX2 unison code gives the same samples as the plain code, bit for bit: every preset,
+/// unison counts changed while notes sound (voices turned off keep their phases), and strong
+/// FM (the frame-by-frame path). On a CPU without AVX2 both renders use the plain code.
+#[test]
+fn simd_matches_the_plain_code_bit_for_bit() {
+    let script = Script::new()
+        .on(0, 40, 0.8, 1)
+        .on(100, 52, 0.7, 2)
+        .on(333, 64, 0.9, 3)
+        .param(6000, p::osc(0, p::UNISON), 3.0)
+        .param(6000, p::osc(1, p::UNISON), 2.0)
+        .param(12000, p::osc(0, p::UNISON), 8.0)
+        .param(12000, p::osc(1, p::UNISON), 8.0)
+        .bend(15000, 0, 0.5)
+        .off(20000, 52, 2)
+        .on(21000, 47, 0.6, 4);
+    let make = |name: &str, fm: bool, simd: bool| {
+        let mut s = Synth::preset(name).unwrap();
+        s.set_param(p::MONO, 0.0);
+        if fm {
+            s.set_param(p::osc(1, p::FM_FROM), 1.0);
+            s.set_param(p::osc(1, p::FM), 1.0);
+        }
+        s.set_simd(simd);
+        s
+    };
+    let cases = presets::NAMES.iter().map(|&n| (n, false)).chain([("Pad", true), ("Choir lead", true)]);
+    for (name, fm) in cases {
+        for sr in [44100.0, 96000.0] {
+            let x = render(&mut make(name, fm, true), sr, 333, 30000, &script);
+            let y = render(&mut make(name, fm, false), sr, 333, 30000, &script);
+            for c in 0..2 {
+                assert!(peak(&x[c]) > 0.0, "{name}: silent");
+                let same = x[c].iter().zip(&y[c]).all(|(u, v)| u.to_bits() == v.to_bits());
+                assert!(same, "{name} (FM {fm}) at {sr} Hz, channel {c}: AVX2 and plain renders differ");
+            }
+        }
+    }
+}

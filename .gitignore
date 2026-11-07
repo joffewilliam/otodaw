@@ -50,3 +50,7 @@ editor/target-cpu*/
 editor/node_modules/
 editor/dist/
 editor/src-tauri/gen/
+
+# build output of worktree checkouts
+/target/
+/target-asm/
