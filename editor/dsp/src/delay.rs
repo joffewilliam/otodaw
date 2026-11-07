@@ -1,14 +1,19 @@
 //! Delay: tempo-synced (the time is in beats, from the transport tempo), with feedback, a
-//! ping-pong blend, and low-cut and high-cut filters inside the feedback loop (each repeat is
-//! filtered once more, so repeats get thinner and darker like a tape or analogue echo). The wet
-//! and dry mix is a cross-fade, as in the Python `delay`: `out = (1 - wet) * in + wet * echo`.
+//! ping-pong blend, and low-cut and high-cut filters on the wet signal. As in the Python `delay`
+//! the loop itself is unfiltered (every repeat is the previous one times `feedback`) and the
+//! echo is filtered once, outside the loop, by a 6 dB/oct high-pass and a 6 dB/oct low-pass
+//! (the same first-order filters as Pedalboard's). So all repeats get the same filter, and a
+//! repeat is not darker than the first. The wet and dry mix is a cross-fade, as in the Python
+//! `delay`: `out = (1 - wet) * in + wet * echo`.
 //!
-//! A jump in the delay time (a new note value, a tempo change) cross-fades from the old delay to
-//! the new one over 30 ms, so it neither clicks nor bends pitch. Small moves (a tempo ramp, an
-//! automated time) glide at up to 5% pitch change. The longest delay is 12 s; at a tempo too
-//! slow for the time, the delay stops at 12 s.
+//! The delay is a whole number of frames, cut down from the exact time as Pedalboard's delay
+//! does (the time is first rounded to f32, which matters for times such as 0.45 s that are not
+//! exact in f32). A jump in the delay time (a new note value, a tempo change) cross-fades from
+//! the old delay to the new one over 30 ms, so it neither clicks nor bends pitch. Small moves
+//! (a tempo ramp, an automated time) glide at up to 5% pitch change. The longest delay is 12 s;
+//! at a tempo too slow for the time, the delay stops at 12 s.
 
-use crate::biquad::{rbj, Coef, Kind, State};
+use crate::biquad::OnePole;
 use crate::common::{beats_to_s, flush, Bank, Core, Fx, PDef, Ring};
 use engine::device::{ProcessCtx, Tail};
 
@@ -40,10 +45,8 @@ pub struct DelayCore {
     fading: bool,
     fade_step: f32,
     d_init: bool,
-    hp: Coef,
-    lp: Coef,
-    hp_s: [State; 2],
-    lp_s: [State; 2],
+    hp: [OnePole; 2],
+    lp: [OnePole; 2],
 }
 
 impl Core for DelayCore {
@@ -63,10 +66,8 @@ impl Core for DelayCore {
             fading: false,
             fade_step: 0.0,
             d_init: false,
-            hp: Coef::THRU,
-            lp: Coef::THRU,
-            hp_s: [State::default(); 2],
-            lp_s: [State::default(); 2],
+            hp: [OnePole::default(); 2],
+            lp: [OnePole::default(); 2],
         }
     }
     fn prepare(&mut self, sr: f64, _max_block: usize, _bank: &Bank) {
@@ -85,8 +86,9 @@ impl Core for DelayCore {
     fn reset(&mut self) {
         self.ring[0].clear();
         self.ring[1].clear();
-        self.hp_s = [State::default(); 2];
-        self.lp_s = [State::default(); 2];
+        for f in self.hp.iter_mut().chain(self.lp.iter_mut()) {
+            f.clear();
+        }
         self.d_init = false;
         self.fading = false;
     }
@@ -98,15 +100,22 @@ impl Core for DelayCore {
         for i in 0..ctx.frames {
             bank.frame(i, &mut blk);
             if bank.is_dirty(LOWCUT) {
-                self.hp = rbj(Kind::HighPass, bank.get(LOWCUT) as f64, 0.0, 0.7071, self.sr);
+                let fc = bank.get(LOWCUT) as f64;
+                for f in self.hp.iter_mut() {
+                    f.design(true, fc, self.sr);
+                }
             }
             if bank.is_dirty(HIGHCUT) {
-                self.lp = rbj(Kind::LowPass, bank.get(HIGHCUT) as f64, 0.0, 0.7071, self.sr);
+                let fc = bank.get(HIGHCUT) as f64;
+                for f in self.lp.iter_mut() {
+                    f.design(false, fc, self.sr);
+                }
             }
             bank.clean();
-            // delay in frames: small moves glide, jumps cross-fade
-            let want = (beats_to_s(bank.get(TIME) as f64, self.bpm).min(MAX_S) * self.sr) as f32;
-            let want = want.max(2.0);
+            // delay in whole frames (as Pedalboard's: the time as f32, times the rate, cut down):
+            // small moves glide, jumps cross-fade
+            let sec = beats_to_s(bank.get(TIME) as f64, self.bpm).min(MAX_S) as f32;
+            let want = ((sec as f64 * self.sr).floor() as f32).max(2.0);
             if !self.d_init {
                 self.d = want;
                 self.d_init = true;
@@ -116,6 +125,8 @@ impl Core for DelayCore {
                     self.fading = true;
                     self.fade = 0.0;
                     self.d_new = want;
+                } else if diff.abs() <= 0.05 {
+                    self.d = want;
                 } else {
                     self.d += diff.clamp(-0.05, 0.05);
                 }
@@ -134,17 +145,17 @@ impl Core for DelayCore {
                     self.fading = false;
                 }
             }
-            // the echo, filtered
-            let mut f = [0f32; 2];
-            for ch in 0..2 {
-                let h = self.hp_s[ch].run(&self.hp, e[ch] as f64);
-                f[ch] = self.lp_s[ch].run(&self.lp, h) as f32;
-            }
+            // the loop takes the echo as it is; only the wet output is filtered
             let fb = bank.get(FEEDBACK);
             let p = bank.get(PINGPONG);
             let xm = 0.5 * (xl + xr);
-            let wl = (1.0 - p) * xl + p * xm + fb * ((1.0 - p) * f[0] + p * f[1]);
-            let wr = (1.0 - p) * xr + fb * ((1.0 - p) * f[1] + p * f[0]);
+            let wl = (1.0 - p) * xl + p * xm + fb * ((1.0 - p) * e[0] + p * e[1]);
+            let wr = (1.0 - p) * xr + fb * ((1.0 - p) * e[1] + p * e[0]);
+            let mut f = [0f32; 2];
+            for ch in 0..2 {
+                let h = self.hp[ch].run(e[ch] as f64);
+                f[ch] = self.lp[ch].run(h) as f32;
+            }
             self.ring[0].push(flush(wl));
             self.ring[1].push(flush(wr));
             let w = bank.get(WET);

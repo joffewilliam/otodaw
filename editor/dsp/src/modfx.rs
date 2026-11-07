@@ -1,9 +1,10 @@
-//! Modulation effects: chorus, flanger and phaser. Each runs a sine LFO per channel, with the
-//! right channel a quarter turn behind the left, for a wide image. The mix is a cross-fade
+//! Modulation effects: chorus, flanger and phaser. The flanger and phaser run a sine LFO per
+//! channel, with the right channel a quarter turn behind the left, for a wide image. The chorus
+//! follows Pedalboard's (see `ChorusCore`): one LFO for both channels. The mix is a cross-fade
 //! (`out = (1 - mix) * in + mix * wet`), as in the Python `chorus`.
 //!
 //! Chorus: `rate`, `depth`, `delay` (centre delay, ms), `feedback`, `mix`: the Python chorus
-//! parameters. The delay swings by `depth * 80%` of the centre delay.
+//! parameters. The delay swings by `depth * 10 ms` either side of the centre delay.
 //! Flanger: `rate`, `depth`, `delay` (centre, 0.1 to 10 ms), `feedback` (negative values give the
 //! hollow, metallic sound), `mix`. The delay swings up to two octaves up and down with depth.
 //! Phaser: `rate`, `depth`, `center` (Hz), `feedback`, `stages` (2 to 12 allpass sections), `mix`.
@@ -45,10 +46,30 @@ static CHORUS_DEFS: [PDef; 5] = [
     PDef::new("mix", "frac", 0.0, 0.5, 0.3),
 ];
 
+/// How far the LFO swings the delay at depth 1, in ms (measured on Pedalboard's Chorus: the
+/// delay swings by `depth * 10 ms` either side of the centre delay, not by a share of the centre).
+const CHORUS_SWING_MS: f32 = 10.0;
+/// The shortest delay Pedalboard's Chorus lets the LFO reach, in ms (it clamps there).
+const CHORUS_MIN_MS: f32 = 1.0;
+
+/// The Python chorus is Pedalboard's `Chorus`, and this follows what that does, as measured from
+/// impulses and noise (nothing of its code is used):
+///   - one LFO for both channels, a sine that starts at phase 0 and first moves the delay
+///     *shorter*: `delay(n) = centre - depth * 10 ms * sin(2 pi rate n / sr)`, at least 1 ms,
+///     with the phase added up in f32 (see `phase`);
+///   - the delay line is read with linear interpolation;
+///   - feedback goes back into the line with the sign flipped and one frame late:
+///     `line(n) = in(n) - feedback * wet(n - 1)`.
+/// The wet is the delayed signal alone; the cross-fade with the dry is `mix`.
 pub struct ChorusCore {
     sr: f64,
     ring: [Ring; 2],
+    /// LFO phase in radians, accumulated in f32 on purpose: Pedalboard's LFO does that, and its
+    /// rounding makes the LFO run about 0.005% slow at 2 Hz. Doing the same keeps the two in step
+    /// over a whole song (an exact LFO drifts by a tenth of a cycle in 3 minutes).
     phase: f32,
+    /// The previous wet output of each channel, for the feedback.
+    last: [f32; 2],
 }
 
 impl Core for ChorusCore {
@@ -58,21 +79,24 @@ impl Core for ChorusCore {
         &CHORUS_DEFS
     }
     fn create() -> Self {
-        ChorusCore { sr: 48000.0, ring: [Ring::new(16), Ring::new(16)], phase: 0.0 }
+        ChorusCore { sr: 48000.0, ring: [Ring::new(16), Ring::new(16)], phase: 0.0, last: [0.0; 2] }
     }
     fn prepare(&mut self, sr: f64, _max_block: usize, _bank: &Bank) {
         self.sr = sr;
         let n = (sr * 0.056) as usize + 16;
         self.ring = [Ring::new(n), Ring::new(n)];
+        self.last = [0.0; 2];
     }
     fn tail(&self, bank: &Bank) -> Tail {
         let fb = bank.target(chorus::FEEDBACK);
         let reps = if fb < 1e-3 { 1.0 } else { ((1e-3f64).ln() / fb.ln()).ceil() + 1.0 };
-        Tail::Frames((bank.target(chorus::DELAY) * 1.8 * 0.001 * reps * self.sr) as u64 + 64)
+        let longest_ms = (bank.target(chorus::DELAY) + CHORUS_SWING_MS as f64 * bank.target(chorus::DEPTH)).min(50.0);
+        Tail::Frames((longest_ms * 0.001 * reps * self.sr) as u64 + 64)
     }
     fn reset(&mut self) {
         self.ring[0].clear();
         self.ring[1].clear();
+        self.last = [0.0; 2];
         self.phase = 0.0;
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
@@ -80,21 +104,27 @@ impl Core for ChorusCore {
         let [il, ir] = ctx.input;
         let [ol, or] = ctx.output;
         let ms = (self.sr * 0.001) as f32;
+        let longest = (self.sr * 0.05) as f32;
         for i in 0..ctx.frames {
             bank.frame(i, &mut blk);
             bank.clean();
-            self.phase = wrap(self.phase + bank.get(chorus::RATE) / self.sr as f32);
             let centre = bank.get(chorus::DELAY);
-            let swing = 0.8 * bank.get(chorus::DEPTH);
+            let swing = CHORUS_SWING_MS * bank.get(chorus::DEPTH);
             let fb = bank.get(chorus::FEEDBACK);
             let mix = bank.get(chorus::MIX);
+            // the LFO at this frame, then one step on
+            let lfo_now = self.phase.sin();
+            self.phase += (TAU as f64 * bank.get(chorus::RATE) as f64 / self.sr) as f32;
+            if self.phase >= TAU {
+                self.phase -= TAU;
+            }
+            let d = ((centre - swing * lfo_now).max(CHORUS_MIN_MS) * ms).clamp(2.0, longest);
             let x = [il[i], ir[i]];
             let mut y = [0f32; 2];
             for ch in 0..2 {
-                let ph = wrap(self.phase + 0.25 * ch as f32);
-                let d = (centre * (1.0 + swing * lfo(ph)) * ms).max(2.0);
-                let wet = self.ring[ch].read_cubic(d - 1.0);
-                self.ring[ch].push(flush(x[ch] + fb * wet));
+                let wet = self.ring[ch].read_lin(d - 1.0);
+                self.ring[ch].push(flush(x[ch] - fb * self.last[ch]));
+                self.last[ch] = wet;
                 y[ch] = x[ch] + (wet - x[ch]) * mix;
             }
             ol[i] = y[0];

@@ -107,6 +107,45 @@ impl State {
     }
 }
 
+/// First-order filter by the bilinear transform with frequency pre-warping, 6 dB per octave
+/// (what Pedalboard's `HighpassFilter` and `LowpassFilter` are). Used by the reverb input and the
+/// delay wet filters.
+#[derive(Clone, Copy, Default)]
+pub struct OnePole {
+    b0: f64,
+    b1: f64,
+    a1: f64,
+    z: f64,
+}
+
+impl OnePole {
+    pub fn design(&mut self, high_pass: bool, fc: f64, sr: f64) {
+        let k = (PI * fc.min(sr * 0.49) / sr).tan();
+        let n = 1.0 / (1.0 + k);
+        self.a1 = (k - 1.0) * n;
+        if high_pass {
+            self.b0 = n;
+            self.b1 = -n;
+        } else {
+            self.b0 = k * n;
+            self.b1 = k * n;
+        }
+    }
+    #[inline(always)]
+    pub fn run(&mut self, x: f64) -> f64 {
+        // transposed direct form II
+        let y = self.b0 * x + self.z;
+        self.z = self.b1 * x - self.a1 * y;
+        if self.z.abs() < 1e-200 {
+            self.z = 0.0;
+        }
+        y
+    }
+    pub fn clear(&mut self) {
+        self.z = 0.0;
+    }
+}
+
 /// A one-pole high-pass for DC blocking and side-chain filters: y = x - lowpass(x).
 #[derive(Clone, Copy, Default)]
 pub struct OnePoleHp {
