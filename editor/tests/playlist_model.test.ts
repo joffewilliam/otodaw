@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as M from "../src/playlist/model.ts";
+import * as A from "../src/playlist/automation.ts";
 import type { Clip, Song } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -203,4 +204,55 @@ test("track move, sections", () => {
   assert.doesNotMatch(text, /name = "end"/);
   s.run([M.sectionLine("the_end", 84, 86)]);
   assert.match(fs.readFileSync(s.file, "utf8"), /\{ name = "the_end", bars = \[84, 86\] \}/);
+});
+
+/// The song file's automation lanes: track, param, fx and points.
+function lanes(file: string): { track: string; param: string; fx: string | null; points: number[][] }[] {
+  const out: { track: string; param: string; fx: string | null; points: number[][] }[] = [];
+  for (const block of fs.readFileSync(file, "utf8").split("[[automation]]").slice(1)) {
+    const get = (k: string) => block.match(new RegExp(`^${k} = (.*)$`, "m"))?.[1] ?? null;
+    out.push({ track: JSON.parse(get("track")!), param: JSON.parse(get("param")!), fx: get("fx"), points: JSON.parse(get("points")!) });
+  }
+  return out;
+}
+
+test("automation lanes: draw, move and delete points, through automate, with undo", () => {
+  const s = scratch();
+  const a = s.song();
+  const effects: A.EffectInfo[] = [{ name: "filter", params: [{ name: "cutoff", lo: 20, hi: 20000, unit: "Hz" }] }];
+  const before = lanes(s.file);
+  // a new volume lane on a track with none: two points
+  const track = a.tracks.find((t) => t.kind === "track" && !before.some((l) => l.track === t.name))!.name;
+  const vol = A.targets(a, track, effects)[0];
+  let pts = A.addPoint([], 9, 0).points;
+  pts = A.addPoint(pts, 13, A.fromPos(vol, 0.5)).points;
+  s.run([A.automateLine(vol, pts)]);
+  assert.deepEqual(lanes(s.file).find((l) => l.track === track), { track, param: "volume_db", fx: null, points: [[9, 0], [13, A.fromPos(vol, 0.5)]] });
+  // move the second point to bar 12.5 at -6 dB, then delete the first
+  pts = A.movePoint(pts, 1, 12.5, -6);
+  s.run([A.automateLine(vol, pts)]);
+  assert.deepEqual(lanes(s.file).find((l) => l.track === track)!.points, [[9, 0], [12.5, -6]]);
+  pts = A.removePoint(pts, 0);
+  s.run([A.automateLine(vol, pts)]);
+  assert.deepEqual(lanes(s.file).find((l) => l.track === track)!.points, [[12.5, -6]]);
+  // the last point goes: the lane goes
+  s.run([A.automateLine(vol, [])]);
+  assert.equal(lanes(s.file).find((l) => l.track === track), undefined);
+  // undo brings the one point back, redo takes it away again
+  s.run(["undo"]);
+  assert.deepEqual(lanes(s.file).find((l) => l.track === track)!.points, [[12.5, -6]]);
+  s.run(["redo"]);
+  assert.equal(lanes(s.file).find((l) => l.track === track), undefined);
+  // an effect lane already in the song: move a point; the lane keeps its place and its fx
+  const fxLane = before.find((l) => l.fx === "1" && l.param === "cutoff")!;
+  const cut = A.targetOf(a, { track: fxLane.track, param: "cutoff", fx: 1, points: fxLane.points as [number, number][] }, effects);
+  assert.equal(cut.editable, false, "readSong leaves out the chain, so the lane is shown-only here");
+  const target: A.Target = { ...cut, kind: "fx", fx: 1, lo: 20, hi: 20000, unit: "Hz", editable: true };
+  const moved = A.movePoint(fxLane.points as A.Point[], 1, fxLane.points[1][0], 1200);
+  s.run([A.automateLine(target, moved)]);
+  const after = lanes(s.file);
+  assert.equal(after.length, before.length, "no lane added or lost");
+  const got = after.find((l) => l.track === fxLane.track && l.param === "cutoff")!;
+  assert.equal(got.fx, "1");
+  assert.deepEqual(got.points[1], [fxLane.points[1][0], 1200]);
 });

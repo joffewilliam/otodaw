@@ -463,7 +463,8 @@ Every hand edit is a command (part 4). Some commands exist today; the editor nee
   listening only and isn't saved.
 - Piano roll: see "The piano roll" below.
 - Effects: the track's chain from `fx.py`, with each value limited to its range (`fx set`).
-- Automation: draw points on a lane over the track (`automate`).
+- Automation: draw points on a lane under the track (`automate`); see "Automation lanes" in
+  [Playlist](#playlist).
 - Sections: rename, move or resize the section bars (`section`).
 - Samples: the track's samples with their edits; **Play** runs `audition`. A library list runs
   `find`; drag a result onto a track to place a clip.
@@ -665,9 +666,32 @@ double-click it to rename it and double-click an empty spot to add one. Right-cl
 section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`. The tempo shows
 in the top bar and the time signature (4/4) in the corner.
 
-**Drawing:** note clips show their notes; automation shows as a line over its track; fades show
-as slopes in the clip's corners; a clip with gain shows it after its name; a muted clip is grey and faded
-(`clip set ... mute`, which both renderers leave out).
+**Drawing:** note clips show their notes; automation shows in lanes under its track (a hidden
+lane shows as a line over the track); fades show as slopes in the clip's corners; a clip with gain
+shows it after its name; a muted clip is grey and faded (`clip set ... mute`, which both renderers
+leave out).
+
+**Automation lanes:** every lane in the song shows as a row under its track, named by what it
+moves (`Volume`, `Pan`, `2 eq gain` for effect 2's gain). Right-click a track name for **Add
+lane**: volume, pan and each automatable parameter of the track's built-in effects (the
+`effect_params` command lists them from `fx.rs`). **Show lanes** brings hidden ones back.
+In a lane:
+
+- Click to add a point there; drag a point to move it. Points snap to the grid in time (Alt for
+  free) and stay between their neighbours, so the order holds.
+- Right-click a point, or click it and press Delete, to remove it.
+- Right-click the lane's name for **Hide lane** and **Delete lane**.
+- Volume uses the mixer fader's scale (0 dB at three quarters, -inf at the bottom); pan is
+  linear; Hz parameters are on a log scale; others are linear over their range.
+
+Each edit sends one `automate <track> <param> <bar:value> ... [fx=<n>]` line with the lane's whole
+new point list (`automate ... off` when the last point goes), so it is one Undo step, saves to the
+song file, and plays live from the next bar and in renders like the agent's edits. Opened and
+hidden lanes are kept per song on this PC, not in the song. The logic is in
+`src/playlist/automation.ts`.
+
+Lanes the editor shows but can't edit (grey name): plugin parameters (the UI has no list of a
+plugin's parameters and ranges yet) and lanes whose `fx` names the effect instead of numbering it.
 
 **For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
 `timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
@@ -679,6 +703,10 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 **Not done:**
 
 - Markers apart from sections: the song file has no field for them.
+- Curved automation segments: the engine has curve shapes (`engine/src/automation.rs`), but the
+  song file has no field for them and `song.py` refuses unknown automation keys, so lanes are
+  straight lines between points.
+- Editing plugin parameter lanes, recording knob moves (T12.2) and LFOs (T12.3).
 
 **Tests:**
 
@@ -688,6 +716,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
 | `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
 | `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
+| `tests/automation.test.ts` | `npm test` | Lane parameters, values in a lane's height, point edits and the `automate` line of each |
+| `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
+| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar |
 
 ### The mixer view
 
