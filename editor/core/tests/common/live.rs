@@ -146,7 +146,8 @@ impl Rig {
         self.player.song_changed(self.version, s);
     }
 
-    /// Run the control side and a stopped audio side until `cond`, or fail after a minute.
+    /// Run the control side and a stopped audio side until `cond`, or fail after a minute
+    /// (`LIVE_WAIT_S` seconds when set).
     pub fn wait(&mut self, what: &str, cond: impl Fn(&Player) -> bool) {
         let t0 = Instant::now();
         let mut buf = vec![0f32; 2 * 256];
@@ -156,7 +157,9 @@ impl Rig {
             if cond(&self.player) {
                 return;
             }
-            assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}: {:?}", self.player.status());
+            // LIVE_WAIT_S: longer for unoptimized builds (`--profile dev`)
+            let limit = std::env::var("LIVE_WAIT_S").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+            assert!(t0.elapsed() < Duration::from_secs(limit), "timed out waiting for {what}: {:?}", self.player.status());
             std::thread::sleep(Duration::from_millis(5));
         }
     }
