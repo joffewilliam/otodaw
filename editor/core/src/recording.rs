@@ -284,6 +284,7 @@ struct Input {
     stats: Arc<InputStats>,
     device: String,
     device_rate: u32,
+    mono: bool,
     _stream: Option<InputStream>,
     last_rx: u64,
     last_rx_at: Instant,
@@ -329,6 +330,7 @@ impl Controller {
             stats: p.stats,
             device: p.device,
             device_rate: p.device_rate,
+            mono: p.channels.is_mono(),
             _stream: p.stream,
             last_rx,
             last_rx_at: Instant::now(),
@@ -376,7 +378,8 @@ impl Controller {
         std::fs::create_dir_all(&req.folder).map_err(|e| format!("{}: {e}", req.folder.display()))?;
         let prefix = free_prefix(&req.folder, &req.track);
         let mut plan = RecordPlan::from_frames(&req.tempo, req.play_from, req.punch, req.loop_range, req.count_in_bars, &req.folder, &prefix).format(WavFormat::Int24);
-        plan.mono = false;
+        // one input channel makes a mono file
+        plan.mono = inp.mono;
         inp.rec.start(eng, plan, req.metronome);
         self.session = Some(Session { track: req.track, folder: req.folder, prefix, pending: BTreeSet::new(), takes: vec![], cancel: false, failed: None, ended_at: None });
         Ok(())

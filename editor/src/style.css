@@ -13,11 +13,11 @@ button:hover, select:hover { background: #3a3f48; }
 #rec span { width: 10px; height: 10px; border-radius: 50%; background: #d8534a; }
 #rec.on { background: #b8362d; border-color: #b8362d; }
 #rec.on span { background: #fff; }
-#recpanel { position: absolute; top: 72px; left: 12px; z-index: 20; width: 300px; display: grid; gap: 8px; padding: 12px;
+#recpanel { position: absolute; top: 72px; left: 12px; z-index: 20; width: 320px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px;
   background: #25282f; border: 1px solid #3a3f48; border-radius: 6px; box-shadow: 0 6px 20px #0008; }
 #recpanel[hidden] { display: none; }
 #recpanel label { display: flex; align-items: center; gap: 8px; }
-#recpanel label select { flex: 1; min-width: 0; }
+#recpanel label select { flex: 1; min-width: 0; width: 0; }
 #recpanel .recbars { width: 60px; height: 22px; padding: 0 6px; border-radius: 4px; border: 1px solid #3a3f48; background: #17191d; color: #e3e6ea; font: inherit; }
 #reclevel { height: 6px; border-radius: 3px; background: #17191d; overflow: hidden; }
 #recmeter { height: 100%; width: 0; background: #5fb86a; }

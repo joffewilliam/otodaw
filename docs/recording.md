@@ -198,7 +198,7 @@ has the window's commands; docs/editor.md, part 11 "Recording", has the panel.
   (`GraphParts::add_nodes`): the metronome (`METRO_DEV`, made again when the BPM changes) and
   the input monitor (`MONITOR_DEV`, made again for each new input). Both go to the master.
 - **Sessions.** `Controller` runs one session at a time. `start` calls `Recorder::start` on the
-  player's engine (`Player::with_engine`); the files are `<track>_rec<n>_take001.wav`, 24-bit,
+  player's engine (`Player::with_engine`); the files are `<track>_rec<n>_take001.wav`, 24-bit (mono for one input channel, stereo for two),
   in the project's `samples` folder, with `n` the first number no file there uses. `poll` (every
   20 ms on the `recording` thread) collects the takes; when the session is over and every file
   is complete it returns `Event::Finished`. The window's loop goes back on the engine
@@ -284,7 +284,7 @@ cargo test -p music-recording --test hardware -- --ignored --nocapture
 | `tests/midi.rs` | Parsing and time stamps, placing events on the timeline (stop, seek, loop), recording note clips, quantize, pedal, bend and controllers, note text against `songrender`, thru, MIDI learn and its TOML file. |
 | `tests/rt_alloc.rs` | No allocation on the real-time paths (needs `--features rt-check`). |
 | `tests/hardware.rs` | The ignored hardware smoke test. |
-| `editor/core/tests/recording.rs` | The app's path: the live player's port and hook, the controller, a deterministic simulated input. Take at its bar, into the song through the command layer, reopened, rendered offline and undone; punch; loop passes (muted earlier passes, consecutive input); cancel (no song change, files deleted); latency offset per pass (exactly the offset); input that stops (take failed, files deleted, playback goes on). |
+| `editor/core/tests/recording.rs` | The app's path: the live player's port and hook, the controller, a deterministic simulated input. Take at its bar, into the song through the command layer, reopened, rendered offline and undone; a one-channel input writes a mono file that plays on both sides; punch; loop passes (muted earlier passes, consecutive input); cancel (no song change, files deleted); latency offset per pass (exactly the offset); input that stops (take failed, files deleted, playback goes on). |
 
 The simulated sound card (`sim::SimDevice`) runs the real `Engine`, `OutputSync` and
 `InputProcessor` with chosen block sizes, latencies and callback order, and feeds the output
@@ -294,6 +294,12 @@ sample, with unaligned callbacks to a fraction of a buffer.
 The hardware test plays nothing: it opens no output device. It lists the inputs and the MIDI
 ports, opens the default input, records 1 s through the real `Recorder` into a temp folder and
 checks the file's length and that the input lost no frames.
+
+Last run on 2026-11-07: the default input was "SteelSeries Sonar - Microphone (SteelSeries Sonar
+Virtual Audio Device)" at 48000 Hz, 2 channels, reported input latency 480 frames (10 ms). The
+hardware test recorded 48000 frames with no lost frames (the input was digital silence). In the
+app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channel 1 landed as
+`samples/vox_rec1_take001.wav` and a clip at bar 1, peak −61 dBFS.
 
 ## Known limits
 

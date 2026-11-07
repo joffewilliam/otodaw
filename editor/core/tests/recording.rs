@@ -56,6 +56,10 @@ struct R {
 
 impl R {
     fn new(tag: &str) -> R {
+        R::with(tag, ChannelMap::Stereo { left: 0, right: 1 })
+    }
+
+    fn with(tag: &str, map: ChannelMap) -> R {
         // a project folder (`live/live.song.toml`), so `samples/<file>` resolves as in the app
         let dir = folder(tag).join("live");
         std::fs::create_dir_all(&dir).unwrap();
@@ -66,14 +70,14 @@ impl R {
         rig.player.open(&rig.path.clone(), 1, rig.song(SONG));
         let (cap_p, cap_c, _) = frame_ring(48000 * 20);
         let (mon_p, mon_c, _) = frame_ring(48000);
-        let proc = InputProcessor::new(48000, 48000, 2, ChannelMap::Stereo { left: 0, right: 1 }, cap_p, mon_p).unwrap();
+        let proc = InputProcessor::new(48000, 48000, 2, map, cap_p, mon_p).unwrap();
         let received = proc.received();
         let (sync, reader) = sync_channel(received.clone(), 1 << 16, BLOCK);
         let lat = LatencyState::new(48000.0);
         rig.player.rec_hook.set(Some(HookItem { sync, latency: lat.clone() }));
         rig.player.set_record_parts(true, Some(mon_c));
         let mut ctl = Controller::new(48000);
-        ctl.attach(InputParts { capture: cap_c, reader, latency: lat.clone(), received, stats: proc.stats(), device: "sim".into(), device_rate: 48000, channels: ChannelMap::Stereo { left: 0, right: 1 }, stream: None }).unwrap();
+        ctl.attach(InputParts { capture: cap_c, reader, latency: lat.clone(), received, stats: proc.stats(), device: "sim".into(), device_rate: 48000, channels: map, stream: None }).unwrap();
         let samples = rig.dir.join("samples");
         std::fs::create_dir_all(&samples).unwrap();
         let mut r = R { rig, ctl, proc, out: 0, inp: 0, feed: true, events: vec![], lat, samples, tempo: editor_core::recording::Tempo::constant(48000.0, 120.0) };
@@ -177,6 +181,56 @@ fn input_start(t: &Take) -> i64 {
     panic!("the take does not hold the input signal");
 }
 
+/// Settings for running commands on the rig's song, with an empty sample library of its own (the
+/// command layer reads its index).
+fn command_settings(r: &R) -> editor_core::settings::Settings {
+    let settings_file = r.rig.dir.join("settings.toml");
+    let tools = r.rig.dir.join("tools");
+    std::fs::create_dir_all(tools.join("cache")).unwrap();
+    std::fs::write(tools.join("cache").join("library_index.json"), r#"{"version": 1, "built": "", "samples": {}}"#).unwrap();
+    std::fs::write(&settings_file, format!("reports = {:?}\nprojects = {:?}\ntools = {:?}\n", r.rig.dir.join("reports").to_string_lossy(), r.rig.dir.to_string_lossy(), tools.to_string_lossy())).unwrap();
+    editor_core::settings::Settings::load_from(&settings_file, &repo()).unwrap()
+}
+
+/// The channel count in a WAV file's format chunk.
+fn wav_channels(path: &std::path::Path) -> u16 {
+    let b = std::fs::read(path).unwrap();
+    let mut i = 12;
+    while i + 8 <= b.len() {
+        let size = u32::from_le_bytes(b[i + 4..i + 8].try_into().unwrap()) as usize;
+        if &b[i..i + 4] == b"fmt " {
+            return u16::from_le_bytes(b[i + 10..i + 12].try_into().unwrap());
+        }
+        i += 8 + size + (size & 1);
+    }
+    panic!("no format chunk in {}", path.display());
+}
+
+#[test]
+fn a_one_channel_input_writes_a_mono_take_that_plays_on_both_sides() {
+    let mut r = R::with("rec_mono", ChannelMap::Mono(0));
+    r.start(r.req(1, None, None, 0));
+    r.run(BAR as u64 * 2);
+    r.stop();
+    r.settle();
+    let done = r.finished();
+    assert_eq!(done.len(), 1, "{:?}", r.events);
+    let t = &done[0][0];
+    assert_eq!(t.channels, 1);
+    assert_eq!(wav_channels(&t.path), 1, "the file is not mono");
+    assert!(t.frames > 2 * BAR as u64 - 2048, "frames {}", t.frames);
+    input_start(t); // it holds the input signal
+    let settings = command_settings(&r);
+    let lines = take_lines("vox", true, 120.0, 48000, &done[0], &|_| false);
+    let out = editor_core::daw::run(&settings, &r.rig.path, "user", &lines.join("\n")).unwrap();
+    assert!(out.ok, "{}", out.text);
+    let song = music_model::song::Song::load(&r.rig.path).unwrap();
+    let mut ed = r.rig.editor();
+    let mix = render(&song, &mut ed, false).premaster;
+    let (left, right) = (rms(&mix[0][2000..46000]), rms(&mix[1][2000..46000]));
+    assert!(left > 0.05 && (left - right).abs() < 1e-3 * left, "left {left}, right {right}");
+}
+
 #[test]
 fn a_take_starts_at_its_bar_lands_in_the_song_reopens_renders_and_undoes() {
     let mut r = R::new("rec_take");
@@ -199,13 +253,7 @@ fn a_take_starts_at_its_bar_lands_in_the_song_reopens_renders_and_undoes() {
     assert_eq!(before, SONG);
 
     // into the song through the command layer, as the app does it
-    let settings_file = r.rig.dir.join("settings.toml");
-    // an empty sample library of its own (the command layer reads its index)
-    let tools = r.rig.dir.join("tools");
-    std::fs::create_dir_all(tools.join("cache")).unwrap();
-    std::fs::write(tools.join("cache").join("library_index.json"), r#"{"version": 1, "built": "", "samples": {}}"#).unwrap();
-    std::fs::write(&settings_file, format!("reports = {:?}\nprojects = {:?}\ntools = {:?}\n", r.rig.dir.join("reports").to_string_lossy(), r.rig.dir.to_string_lossy(), tools.to_string_lossy())).unwrap();
-    let settings = editor_core::settings::Settings::load_from(&settings_file, &repo()).unwrap();
+    let settings = command_settings(&r);
     let lines = take_lines("vox", true, 120.0, 48000, takes, &|_| false);
     let out = editor_core::daw::run(&settings, &r.rig.path, "user", &lines.join("\n")).unwrap();
     assert!(out.ok, "{}", out.text);
