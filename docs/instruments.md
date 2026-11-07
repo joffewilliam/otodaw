@@ -177,6 +177,29 @@ What changed:
   and Choir lead (55.4%) miss the 35% target. Getting there needs the oscillators of all
   unison voices processed together with SIMD, which is a rewrite of the synth's inner loop.
 
+Pad and Choir lead again on 2026-11-07, with the output unchanged bit for bit. "Before" is
+commit 33c5a82. The two builds ran in turn, 4 times each, at high process priority, with the
+machine at 100% load from other work; each cell is the fastest of the 4.
+
+| Instrument | Before, 1 voice | After, 1 voice | Before, 32 voices | After, 32 voices |
+| --- | --- | --- | --- | --- |
+| Synth Pad (12 oscillator voices) | 2.01% | 1.50% | 64.5% | 46.5% |
+| Synth Choir lead | 1.51% | 1.40% | 50.4% | 42.4% |
+
+- **What changed.** Wavetable reads use 32-bit conversions; phases wrap with compares
+  (`wrap`); the saw has its own unison loop; the slow math of each control point (pitch to Hz,
+  copy choice, cutoff, gain, drive, pan, LFO rate) is stored per voice and worked out again only
+  when its input bits change; the state variable filter works out its coefficients once for
+  both channels. Each change gives the same values as the code it replaces.
+- **Sound.** `null_check` renders Pad and Choir lead at 96 kHz (32 notes held, then released),
+  48 kHz (the presets as shipped) and 44.1 kHz in 333-frame blocks (stealing, pitch bend, mod
+  wheel). Every sample of every file is the same before and after: null depth and band
+  differences are zero, peaks -32.3 to -48.8 dBFS. Render with
+  `cargo run -p music-instruments --release --example null_check -- <folder>` and compare two
+  folders with `python tools/music/null_compare.py <folder a> <folder b>`.
+- **Target.** Pad is 28% cheaper and Choir lead 16%, but both still miss 35% at 32 voices on a
+  loaded machine. The rest needs the unison voices processed together with SIMD, as above.
+
 ## Tests
 
 From `editor/`:
@@ -204,6 +227,7 @@ The sampler and drum tests read real samples from the sample library
 - Velocity layers switch hard; there is no crossfade between layers.
 - Loop points stored in a WAV file's `smpl` chunk are not read.
 - Synth LFOs that are not retriggered ignore the LFO rate targets of the mod matrix.
-- 32 voices of Pad or Choir lead take more than half a core at 96 kHz. See "Measured".
+- 32 voices of Pad or Choir lead take more than the 35% target of a core at 96 kHz. See
+  "Measured".
 - The sampler's pressure and brightness move the filter; with the filter off they only move
   the level (`Aftertouch to level`).

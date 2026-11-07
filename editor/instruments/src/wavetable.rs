@@ -114,12 +114,16 @@ impl Wavetable {
     #[inline]
     pub fn frames_at(&self, level: usize, pos: f32) -> FramePair<'_> {
         let lv = &self.levels[level];
-        let fp = pos.clamp(0.0, 1.0) * (self.frames - 1) as f32;
-        let f0 = (fp as usize).min(self.frames - 1);
-        let f1 = (f0 + 1).min(self.frames - 1);
+        let last = self.frames - 1;
+        let fp = pos.clamp(0.0, 1.0) * last as f32;
+        // 32-bit conversions: the same values as through usize (fp is 0..frames or NaN, which
+        // both turn into 0), without the slower 64-bit unsigned conversions
+        let f0 = (fp as i32).min(last as i32);
         let ff = fp - f0 as f32;
+        let f0 = f0 as usize;
+        let f1 = (f0 + 1).min(last);
         let stride = lv.len + 1;
-        FramePair { a: &lv.data[f0 * stride..(f0 + 1) * stride], b: &lv.data[f1 * stride..(f1 + 1) * stride], ff, len: lv.len, one: ff <= 0.0 || f0 == f1 }
+        FramePair { a: &lv.data[f0 * stride..(f0 + 1) * stride], b: &lv.data[f1 * stride..(f1 + 1) * stride], ff, one: ff <= 0.0 || f0 == f1 }
     }
 
     /// Value at `phase` (0..1) and table position `pos` (0..1) in copy `level`.
@@ -147,10 +151,10 @@ impl Wavetable {
 
 /// Two neighbouring frames of one copy (from `Wavetable::frames_at`).
 pub struct FramePair<'a> {
+    /// Each frame is the copy's length plus one wrap-around sample.
     a: &'a [f32],
     b: &'a [f32],
     ff: f32,
-    len: usize,
     /// Only frame `a` counts.
     one: bool,
 }
@@ -159,16 +163,19 @@ impl FramePair<'_> {
     /// Value at `phase` (0..1).
     #[inline]
     pub fn read(&self, phase: f64) -> f32 {
-        let x = phase * self.len as f64;
-        let i = (x as usize).min(self.len - 1);
-        let t = (x - i as f64) as f32;
-        let a = &self.a[i..i + 2];
-        let va = a[0] + (a[1] - a[0]) * t;
+        let a = self.a;
+        let len = a.len() - 1;
+        let x = phase * len as f64;
+        // the same index as `(x as usize).min(len - 1)` for every x (negative and NaN give 0),
+        // through a 32-bit conversion
+        let i = ((x as i32).max(0) as usize).min(len - 1);
+        let t = (x - i as i32 as f64) as f32;
+        let va = a[i] + (a[i + 1] - a[i]) * t;
         if self.one {
             return va;
         }
-        let b = &self.b[i..i + 2];
-        let vb = b[0] + (b[1] - b[0]) * t;
+        let b = &self.b[..a.len()];
+        let vb = b[i] + (b[i + 1] - b[i]) * t;
         va + (vb - va) * self.ff
     }
 }
