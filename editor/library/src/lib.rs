@@ -14,6 +14,13 @@ use std::sync::OnceLock;
 
 mod model;
 pub use model::ModelLibrary;
+pub mod index;
+pub mod analysis;
+pub mod dsp;
+pub mod decode;
+pub mod names;
+pub mod discover;
+pub mod catalogue;
 
 /// The sample types, in `library.py`'s order.
 pub const TYPES: &[&str] = &[

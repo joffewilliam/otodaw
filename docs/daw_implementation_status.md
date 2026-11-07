@@ -42,6 +42,9 @@ songrender plugin tests 9/9. Still open for T07: the UI and MCP acceptance run w
   live plugin catalogue and continued off-thread crash diagnostics. Standalone debug build
   passed; subsequent Rust audition/session wiring is in progress, not yet accepted.
 - T05 first slice `5bd7042`: shared records/query module and `ModelLibrary` seam, seven tests
+- T05 second slice (`codex/terra-library`): Rust decode, analysis, name rules, discovery and incremental
+  index build, checked against Python fixtures and a 441-file real-library sample; `music-library`
+  48 passed, 0 failed, 0 ignored. Details: `docs/library.md`. Runtime wiring is T07.
   passed including full-record/query/table Python fixture comparisons. Index building and
   analysis remain in progress; integration owner notified to consume this seam.
 
