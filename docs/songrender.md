@@ -808,3 +808,16 @@ that same thread after rendering.
 Songs containing plugins currently bypass the per-track render cache: plugin availability, state,
 and failure can change independently of the song, so cached audio could hide a failure. This is a
 correctness tradeoff until the cache can track those changes and diagnostics.
+
+An opt-in Windows integration test scans an installed Surge XT VST3, saves its state, creates a
+one-bar plugin-instrument song, and runs the Rust command-line render with an empty `PATH`. It
+checks the exported WAV is audible and fails on plugin diagnostics. It leaves the fixture and
+render under the temporary directory printed by the test. It does not exercise the app UI or live
+playback. Build the host and run from `editor` (set `SURGE_VST3` if installed elsewhere):
+
+```powershell
+$env:CARGO_TARGET_DIR = 'D:\New folder\music-terra-target'
+cargo build -p music-plughost
+$env:MUSIC_PLUGHOST_EXE = "$env:CARGO_TARGET_DIR\debug\music-plughost.exe"
+cargo test -p music-songrender --test real_song_plugin -- --ignored --nocapture
+```
