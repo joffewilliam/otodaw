@@ -158,6 +158,35 @@ fn undo_and_redo_step_through_the_same_history() {
     assert!(who.iter().filter(|(_, c)| c == "undo" || c == "redo").all(|(w, _)| w == "user"), "{who:?}");
 }
 
+/// A gesture from the window is one undo step however many commands it holds; an agent's batch
+/// keeps one step per command.
+#[test]
+fn a_user_batch_is_one_undo_step_and_an_agent_batch_is_not() {
+    let s = Scratch::new("onestep", "daw_test_riddim", "sess_onestep");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let original = s.text();
+    let (out, ok) = ss.batch(&s.song, USER, "track add hand_g\ntrack add hand_h\ntrack set hand_g vol=-6").wait();
+    assert!(ok, "{out:?}");
+    let three = s.text();
+    assert_ne!(three, original);
+    // one undo takes the whole gesture back, one redo brings it back
+    let (out, ok) = ss.batch(&s.song, USER, "undo").wait();
+    assert!(ok && out.iter().any(|l| l.contains("undid 1 change")), "{out:?}");
+    assert_eq!(s.text(), original);
+    assert!(ss.batch(&s.song, USER, "redo").wait().1);
+    assert_eq!(s.text(), three);
+    // a second gesture on top is its own step
+    assert!(ss.batch(&s.song, USER, "track add hand_i\ntrack add hand_j").wait().1);
+    assert!(ss.batch(&s.song, USER, "undo").wait().1);
+    assert_eq!(s.text(), three);
+    // every command is still in the log; only the undo steps were joined
+    assert_eq!(s.log("sess_onestep").iter().filter(|r| r[3].starts_with("track")).count(), 5);
+    // an agent's batch of two commands takes two undos
+    assert!(ss.batch(&s.song, "agent:claude", "track add agent_k\ntrack add agent_l").wait().1);
+    assert!(ss.batch(&s.song, USER, "undo").wait().1);
+    assert!(s.text().contains("agent_k") && !s.text().contains("agent_l"));
+}
+
 /// The agent sees the window's edits as the user's, between its own batches and inside them.
 #[test]
 fn the_who_column_and_the_agent_sees_hand_edits() {

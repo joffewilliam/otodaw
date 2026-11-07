@@ -73,10 +73,8 @@ and VS Code do the same.
 - Every item's shortcut works with the menus closed. In text fields, the text keys (Ctrl+Z, Ctrl+C,
   Ctrl+A and so on) stay with the field. Browser keys (F5, Ctrl+R reload, Ctrl+P, Ctrl+F,
   Alt+Left) and the browser's right-click menu are blocked, except the menu in text fields.
-- Items for later build steps show greyed out:
-  **Cut**, **Copy**, **Paste**, **Duplicate**, **Delete**, **Split at playhead**, **Select all**
-  and **Settings...** in **Edit**; **Loop selection** in **Play**; **Connect agent...** and
-  **Disconnect** in **Agent**; **Demo song**, **Check for updates** and **Licences** in **Help**.
+- Items for later build steps show greyed out: **Disconnect** in **Agent**; **Demo song**,
+  **Check for updates** and **Licences** in **Help**.
 - Code: `editor/src/shell.ts` (title bar, menus, shortcuts, start screen, dialogs) and
   `editor/src/shell.css`.
 
@@ -224,6 +222,14 @@ runs. The folder starts at the default each time.
 | **Select all** | Ctrl+A |
 | **Settings...** | Ctrl+, |
 
+Cut, Copy, Paste, Duplicate, Delete, Split at playhead and Select all work on the playlist's
+clips (`docs/editor.md`, "Playlist"). They are greyed out while they have nothing to do: no clip
+is selected, nothing was copied, or no selected clip plays across the playhead. Each is one Undo
+step and saves to the song file. Their shortcuts belong to the playlist unless your last click was
+in another panel (the channel rack, mixer or piano roll); the menu items always work. In a text
+field, Ctrl+X, C, V, A and Del stay with the field. The clipboard lives in the app and is empty
+again at the next start.
+
 ### View
 
 | Item | Shortcut |
@@ -242,7 +248,7 @@ runs. The folder starts at the default each time.
 | **Play or stop** | Space |
 | **Go to start** | Home |
 | **Loop** | Ctrl+L |
-| **Loop selection** | Ctrl+Shift+L |
+| **Loop selection** | Ctrl+Shift+L. Loops the bars of the selected playlist clips: from the bar the first one starts in through the bar the last one ends in, inside the song. Greyed out with no clip selected. |
 | **Previous section**, **Next section** | Ctrl+Left, Ctrl+Right |
 
 The player always loops. **Loop** switches between the whole song and the last part loop (the

@@ -531,9 +531,17 @@ impl Worker {
     fn whole(&mut self, j: Job) {
         match j {
             Job::Batch { song, who, text, run, done } => {
+                // the window's edits run start to end, so a gesture is one undo step; an agent's
+                // batch keeps one step per command (a hand edit may land between its lines)
+                let key = (song.clone(), who.clone());
+                let gesture = who == USER;
                 if let Some(mut c) = self.begin(song, who, &text, run, done) {
+                    let mark = if gesture { self.sessions.get(&key).map(|s| s.history_mark()) } else { None };
                     while self.step(&mut c) {}
                     self.end(c);
+                    if let (Some(mark), Some(s)) = (mark, self.sessions.get(&key)) {
+                        let _ = s.merge_history_since(mark);
+                    }
                 }
             }
             Job::One { song, who, toks, reply } => {

@@ -3,8 +3,13 @@
 // the Rust model (daw-rs) to check they do what they say.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as M from "../src/playlist/model.ts";
 import type { Clip, Song } from "../src/playlist/model.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 const clip = (track: string, bar: number, beat: number, beats: number | null, extra: Partial<Clip> = {}): Clip => ({
   track, bars: [bar, beats == null ? bar : bar + Math.floor((beat - 1 + beats - 1e-9) / 4)], sample: "hit", beat, beats, notes: null,
@@ -168,6 +173,64 @@ test("add, paste and duplicate lines", () => {
   // duplicate: right after the clips, on the grid (5 beats -> 2 bars with bar snap)
   assert.deepEqual(M.duplicateLines(s, [0, 2], "bar"), ["clip copy kick 1-2 to 3 clip=0,2"]);
   assert.deepEqual(M.duplicateLines(s, [0, 1, 2], "beat"), ["clip copy kick 1-2 to 2:2 clip=0,2", "clip copy bass 1:3 to 2:4 clip=1"]);
+});
+
+test("paste goes on the selected track, clips from several tracks keep theirs", () => {
+  const s = songOf([clip("kick", 1, 1, 1), clip("bass", 1, 3, 1), clip("kick", 2, 1, 1), clip("pad", 3, 1, 4)]);
+  // the selected track: every selected clip on one plain track
+  assert.equal(M.selectedTrack(s, [0, 2]), "kick");
+  assert.equal(M.selectedTrack(s, [0, 1]), null);
+  assert.equal(M.selectedTrack(s, []), null);
+  assert.equal(M.selectedTrack({ ...s, tracks: s.tracks.map((t) => (t.name === "kick" ? { ...t, kind: "group" } : t)) }, [0]), null);
+  // clips copied from one track land on the selected one, keeping their places around the playhead
+  const one = M.copyOf(s, [0, 2])!;
+  assert.deepEqual(M.pasteLines(s, one, 16, "pad"), ["clip pad 5 hit beats=1", "clip pad 6 hit beats=1"]);
+  assert.deepEqual(M.pasteLines(s, one, 16, null), ["clip kick 5 hit beats=1", "clip kick 6 hit beats=1"]);
+  // a selected track that is not a plain track is ignored
+  assert.deepEqual(M.pasteLines(s, one, 16, "nope"), ["clip kick 5 hit beats=1", "clip kick 6 hit beats=1"]);
+  // clips from two tracks keep their own tracks
+  const two = M.copyOf(s, [0, 1])!;
+  assert.deepEqual(M.pasteLines(s, two, 16, "pad"), ["clip kick 5 hit beats=1", "clip bass 5:3 hit beats=1"]);
+});
+
+test("cut, split and delete lines for the Edit menu", () => {
+  const s = songOf([clip("kick", 1, 1, 4), clip("bass", 1, 3, 4), clip("pad", 3, 1, 8)]);
+  // cut = copy, then remove the same clips
+  assert.equal(M.copyOf(s, [0, 2])!.clips.length, 2);
+  assert.deepEqual(M.removeLines(s, [0, 2]), ["clip remove kick 1 clip=0", "clip remove pad 3 clip=1"]);
+  // split at the playhead: only the selected clips that play across it, the highest index first
+  assert.deepEqual(M.splitLines(s, [0, 1, 2], 2), ["clip split kick 1:3 clip=0"]);
+  assert.deepEqual(M.splitLines(s, [0, 1, 2], 3), ["clip split bass 1:4 clip=1", "clip split kick 1:4 clip=0"]);
+  assert.deepEqual(M.splitLines(s, [0, 1, 2], 5), ["clip split bass 2:2 clip=1"]);
+  assert.deepEqual(M.splitLines(s, [0, 1, 2], 0), []);
+  assert.deepEqual(M.splitLines(s, [0], 4), []);
+  assert.deepEqual(M.splitLines(s, [], 4), []);
+});
+
+test("loop selection: the bars of the selected clips", () => {
+  const s = songOf([clip("kick", 1, 1, 4), clip("bass", 2, 3, 4), clip("pad", 3, 1, 8), clip("kick", 16, 1, 40)]);
+  // one bar-long clip: that bar
+  assert.deepEqual(M.selectionLoop(s, [0]), [1, 2]);
+  // a clip from beat 3 of bar 2 for 4 beats ends in bar 3: both bars
+  assert.deepEqual(M.selectionLoop(s, [1]), [2, 4]);
+  // several clips: first bar to the bar after the last one
+  assert.deepEqual(M.selectionLoop(s, [0, 1, 2]), [1, 5]);
+  assert.deepEqual(M.selectionLoop(s, [2, 0]), [1, 5]);
+  // never past the song's end (16 bars)
+  assert.deepEqual(M.selectionLoop(s, [3]), [16, 17]);
+  assert.equal(M.selectionLoop(s, []), null);
+  assert.equal(M.selectionLoop(s, [9]), null);
+});
+
+test("no Edit or Play menu item is left switched off", () => {
+  // shell.ts needs Tauri, so read its source: the items that were greyed out until the playlist
+  // edits existed must not go back to `can: NEVER`
+  const src = fs.readFileSync(path.join(here, "../src/shell.ts"), "utf8");
+  for (const label of ["Cu&t", "&Copy", "&Paste", "&Duplicate", "De&lete", "&Split at playhead", "Select &all", "Loop &selection"]) {
+    const line = src.split("\n").find((l) => l.includes(`label: "${label}"`));
+    assert.ok(line, `no menu item ${label}`);
+    assert.ok(line.includes("run:") && !line.includes("can: NEVER"), `${label} is switched off`);
+  }
 });
 
 test("clip mute and track color lines", () => {

@@ -1,7 +1,8 @@
 // The playlist's edit logic (docs/editor.md part 11): clip places in beats, snapping, hit-testing
 // and the command lines each gesture sends. No drawing, no DOM and no Tauri here, so the tests run
 // in node (tests/playlist.test.ts). Every edit is a list of command lines from docs/daw_commands.md;
-// the timeline sends them as one batch (`edit`), so one gesture is one undo step.
+// the timeline sends them as one batch (`edit`), and the command layer makes a batch from the
+// window one undo step.
 
 export type Section = { name: string; bars: [number, number] };
 export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[] };
@@ -360,10 +361,21 @@ export function copyOf(song: Song, ids: number[]): Copied | null {
   const end = Math.max(...list.map((i) => clipEnd(song.clips[i])));
   return { clips: list.map((i) => ({ clip: { ...song.clips[i] }, track: song.clips[i].track, at: clipStart(song.clips[i]) - origin })), len: end - origin };
 }
-/// Paste at place p, each clip on its own track (tracks that are gone or no longer plain are left out).
-export function pasteLines(song: Song, cp: Copied, p: number): string[] {
+/// The selected track: the plain track every selected clip is on, else null (nothing selected, or
+/// clips on several tracks).
+export function selectedTrack(song: Song, ids: number[]): string | null {
+  const tracks = new Set(ids.filter((i) => song.clips[i]).map((i) => song.clips[i].track));
+  const only = tracks.size === 1 ? [...tracks][0] : null;
+  return only != null && song.tracks.some((t) => t.name === only && t.kind === "track") ? only : null;
+}
+/// Paste at place p. Clips copied from one track go on `onto` (the selected track) when it is a
+/// plain track; clips from several tracks keep their own tracks. A track that is gone or no longer
+/// plain is left out.
+export function pasteLines(song: Song, cp: Copied, p: number, onto: string | null = null): string[] {
   const plain = new Set(song.tracks.filter((t) => t.kind === "track").map((t) => t.name));
-  return cp.clips.filter((x) => plain.has(x.track)).map((x) => addLine(x.clip, x.track, p + x.at));
+  const one = new Set(cp.clips.map((x) => x.track)).size === 1;
+  const to = (t: string) => (onto != null && one && plain.has(onto) ? onto : t);
+  return cp.clips.filter((x) => plain.has(to(x.track))).map((x) => addLine(x.clip, to(x.track), p + x.at));
 }
 /// Duplicate: copies of the clips right after them, on the grid (whole bars when the clips span bars).
 export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
@@ -372,6 +384,21 @@ export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
   const g = snapStep(s) || 0;
   const step = g ? Math.max(g, Math.ceil(cp.len / g - 1e-9) * g) : cp.len;
   return moveLines(song, ids, step, (t) => t, true);
+}
+
+/// The bars Loop selection plays: from the bar the first selected clip starts in through the bar the
+/// last one ends in, as `[first bar, bar after the last]` (the loop's own form), kept inside the
+/// song. Null with no clips selected.
+export function selectionLoop(song: Song, ids: number[]): [number, number] | null {
+  const list = [...new Set(ids)].filter((i) => song.clips[i]);
+  if (!list.length) return null;
+  const a = Math.min(...list.map((i) => clipStart(song.clips[i])));
+  const b = Math.max(...list.map((i) => clipEnd(song.clips[i])));
+  const first = Math.floor(a / 4 + 1e-9) + 1;
+  const after = Math.ceil(b / 4 - 1e-9) + 1;
+  const end = song.song.bars + 1;
+  if (first >= end) return null;
+  return [first, Math.max(first + 1, Math.min(after, end))];
 }
 
 // ------------------------------------------------------------------ tracks and sections
