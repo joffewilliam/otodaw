@@ -460,7 +460,7 @@ mod imp {
                 let notices = h.poll();
                 let st = h.stats();
                 let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
-                if (crashed && *dead == 0) || st.dead > *dead {
+                if *dead == 0 && (crashed || st.dead > 0) {
                     note(format!("{w} crashed; it played silence from then on ({} blocks)", st.dead));
                     *dead = st.dead.max(1);
                 }
@@ -501,3 +501,4 @@ mod imp {
 
 #[cfg(windows)]
 pub use imp::{add_plugins, registry};
+
