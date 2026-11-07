@@ -78,7 +78,7 @@ class SongLock:
                     except OSError:
                         pass
                     continue
-                if info is None:                          # being written right now, or unreadable
+                if not (info or {}).get("pid"):           # empty, being written, or unreadable
                     try:
                         age = time.time() - self.path.stat().st_mtime
                     except OSError:

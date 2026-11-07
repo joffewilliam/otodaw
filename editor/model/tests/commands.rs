@@ -988,6 +988,14 @@ fn reload_and_lock() {
     s2.lock.timeout = 5.0;
     u(&mut s2, "track add z");
     assert!(e.song().has_track("z") && !lock.exists());
+    // an empty lock (a process killed between making and filling it) is taken over once it is old
+    let f = std::fs::File::create(&lock).unwrap();
+    f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(10)).unwrap();
+    drop(f);
+    s2.lock.timeout = 1.0;
+    u(&mut s2, "track add empty_lock");
+    assert!(e.song().has_track("empty_lock") && !lock.exists());
+    s2.lock.timeout = 5.0;
     // a lock released while waiting: the command runs after it
     let mut held = music_model::lock::SongLock::new(&e.path, "user", 600.0);
     held.acquire().unwrap();

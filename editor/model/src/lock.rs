@@ -84,15 +84,14 @@ impl SongLock {
                 Err(e) => {
                     let exists = e.kind() == ErrorKind::AlreadyExists;
                     let info = if exists { self.read() } else { Some(serde_json::json!({})) };
-                    if let Some(i) = &info {
-                        if let Some(pid) = i.get("pid").and_then(|p| p.as_i64()) {
-                            if !pid_alive(pid) {
-                                let _ = std::fs::remove_file(&self.path);
-                                continue;
-                            }
+                    let pid = info.as_ref().and_then(|i| i.get("pid")).and_then(|p| p.as_i64());
+                    if let Some(pid) = pid {
+                        if !pid_alive(pid) {
+                            let _ = std::fs::remove_file(&self.path);
+                            continue;
                         }
-                    }
-                    if info.is_none() {
+                    } else {
+                        // no owner in it: empty (killed between making and filling it) or unreadable
                         let age = match std::fs::metadata(&self.path).and_then(|m| m.modified()) {
                             Ok(m) => SystemTime::now().duration_since(m).map(|d| d.as_secs_f64()).unwrap_or(0.0),
                             Err(_) => continue,

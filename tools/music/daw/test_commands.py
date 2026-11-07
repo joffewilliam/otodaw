@@ -443,8 +443,9 @@ def test_measure_test_song():
     rep = M.measure(s.song, (1, 24), renderer=s.renderer())
     codes = {c for c, _ in rep.flags}
     text = "\n".join(rep.lines())
-    assert rep.data["premaster_peak"] > 0.5 and rep.data["clipped_pct"] > 10, (rep.data["premaster_peak"], rep.data["clipped_pct"])
-    assert "hot_premaster" in codes and "master_clipper" in codes, text
+    # the bus is hot, but at the -14 LUFS cap the master clipper never has to work
+    assert rep.data["premaster_peak"] > 0.5 and rep.data["clipped_pct"] == 0, (rep.data["premaster_peak"], rep.data["clipped_pct"])
+    assert "hot_premaster" in codes and "master_clipper" not in codes, text
     assert rep.data["loudest"][0] == "bass", rep.data["loudest"]
     assert "loudest is bass (group)" in text and "in bass: sub" in text, text
 
@@ -589,6 +590,14 @@ def test_reload_and_lock():
     s2.lock.timeout = 5.0
     u(s2, "track add z")
     assert Song.load(e.path).has_track("z") and not lock.exists()
+    # an empty lock (a process killed between making and filling it) is taken over once it is old
+    lock.write_text("")
+    old = time.time() - 60
+    os.utime(lock, (old, old))
+    s2.lock.timeout = 1.0
+    u(s2, "track add empty_lock")
+    assert Song.load(e.path).has_track("empty_lock") and not lock.exists()
+    s2.lock.timeout = 5.0
     # a lock released while waiting: the command runs after it
     from daw.songlock import SongLock
     held = SongLock(e.path, "user").acquire()
