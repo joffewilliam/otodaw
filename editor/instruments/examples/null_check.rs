@@ -4,6 +4,7 @@
 //! peaks stay at -20 dBFS or below and both builds' files line up.
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example null_check -- <dir>
+//! Add `--plain` to render without the AVX2 unison code (it must give the same files).
 //! Then compare two folders with `python tools/music/null_compare.py <dir a> <dir b>` (from the repo root).
 
 use engine::{Device, Event, ProcessCtx, Transport};
@@ -68,6 +69,7 @@ fn write(dir: &Path, name: &str, sr: f64, (l, r): (Vec<f32>, Vec<f32>)) {
 
 fn preset(name: &str, poly: Option<f64>) -> Synth {
     let mut s = Synth::preset(name).unwrap();
+    s.set_simd(!std::env::args().any(|a| a == "--plain"));
     if let Some(v) = poly {
         s.set_param(p::MONO, 0.0);
         s.set_param(p::VOICES, v);
@@ -78,6 +80,7 @@ fn preset(name: &str, poly: Option<f64>) -> Synth {
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("output folder"));
     std::fs::create_dir_all(&dir).unwrap();
+    println!("AVX2 unison code: {}", if preset("Pad", None).set_simd(!std::env::args().any(|a| a == "--plain")) { "on" } else { "off" });
     let v = 0.9;
     // the CPU table's setting: 96 kHz, 256-frame blocks, 32 notes held from key 40, then released
     let held: Vec<(f64, f64, u8, f32)> = (0..32).map(|i| (0.0, 1.5, 40 + i as u8, 0.8)).collect();

@@ -178,6 +178,46 @@ impl FramePair<'_> {
         let vb = b[i] + (b[i + 1] - b[i]) * t;
         va + (vb - va) * self.ff
     }
+
+    /// `read` at four phases at once, with the same operations lane by lane. Phases in 0..1
+    /// give the values `read` gives; any other lane reads somewhere inside the frame.
+    ///
+    /// # Safety
+    /// Call only from code compiled with AVX2 enabled, on a CPU that has it.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub unsafe fn read4(&self, phase: std::arch::x86_64::__m256d) -> std::arch::x86_64::__m128 {
+        use std::arch::x86_64::*;
+        let len = self.a.len() - 1;
+        let x = _mm256_mul_pd(phase, _mm256_set1_pd(len as f64));
+        let i = _mm_min_epi32(_mm_max_epi32(_mm256_cvttpd_epi32(x), _mm_setzero_si128()), _mm_set1_epi32(len as i32 - 1));
+        let t = _mm256_cvtpd_ps(_mm256_sub_pd(x, _mm256_cvtepi32_pd(i)));
+        let mut ix = [0i32; 4];
+        _mm_storeu_si128(ix.as_mut_ptr() as *mut __m128i, i);
+        let (a0, a1) = pairs(self.a, &ix);
+        let va = _mm_add_ps(a0, _mm_mul_ps(_mm_sub_ps(a1, a0), t));
+        if self.one {
+            return va;
+        }
+        let (b0, b1) = pairs(&self.b[..self.a.len()], &ix);
+        let vb = _mm_add_ps(b0, _mm_mul_ps(_mm_sub_ps(b1, b0), t));
+        _mm_add_ps(va, _mm_mul_ps(_mm_sub_ps(vb, va), _mm_set1_ps(self.ff)))
+    }
+}
+
+/// Samples `f[i]` and `f[i + 1]` for four indices, each pair in one 64-bit load.
+///
+/// # Safety
+/// AVX2 code only (see `FramePair::read4`); every `i + 1` must be inside `f`.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn pairs(f: &[f32], ix: &[i32; 4]) -> (std::arch::x86_64::__m128, std::arch::x86_64::__m128) {
+    use std::arch::x86_64::*;
+    let p = f.as_ptr();
+    let lo = _mm_loadh_pd(_mm_load_sd(p.add(ix[0] as usize) as *const f64), p.add(ix[1] as usize) as *const f64);
+    let hi = _mm_loadh_pd(_mm_load_sd(p.add(ix[2] as usize) as *const f64), p.add(ix[3] as usize) as *const f64);
+    let (lo, hi) = (_mm_castpd_ps(lo), _mm_castpd_ps(hi));
+    (_mm_shuffle_ps::<0b10_00_10_00>(lo, hi), _mm_shuffle_ps::<0b11_01_11_01>(lo, hi))
 }
 
 /// Factory table names, in index order.

@@ -200,6 +200,36 @@ machine at 100% load from other work; each cell is the fastest of the 4.
 - **Target.** Pad is 28% cheaper and Choir lead 16%, but both still miss 35% at 32 voices on a
   loaded machine. The rest needs the unison voices processed together with SIMD, as above.
 
+Pad and Choir lead again later on 2026-11-07, with the output unchanged bit for bit. "Before" is
+commit ef95498. Measured the same way: the two builds in turn, 4 times each, at high process
+priority, with the machine at 100% load from other work; each cell is the fastest of the 4.
+
+| Instrument | Before, 1 voice | After, 1 voice | Before, 32 voices | After, 32 voices |
+| --- | --- | --- | --- | --- |
+| Synth Pad (12 oscillator voices) | 1.52% | 1.26% | 46.0% | 37.3% |
+| Synth Choir lead | 1.40% | 1.36% | 42.0% | 40.6% |
+
+- **What changed.** Wavetable and saw unison voices run four at a time with AVX2 when the CPU
+  has it (`synth/unison.rs`): phases in 64-bit lanes, table reads in 32-bit lanes, with the
+  plain code's operations in the same order and no fused multiply-adds. Each voice adds (value
+  times left gain, value times right gain, value) to one 4-lane sum, so the voices are still
+  summed one after another. Without FM between oscillators, each oscillator runs over the whole
+  control stretch (up to 16 frames) before the rest of the voice; its band-limited steps are
+  kept and played into the ring in the original order. Phases of unison voices that are off are
+  kept aside (`OscV::parked`) and come back when they are turned on. The filter and envelope
+  steps are always inlined. Without AVX2 the plain code runs, with the same samples.
+- **Sound.** The same 6 `null_check` files as above are identical to ef95498, with AVX2 and
+  with `--plain` (the plain code). `simd_matches_the_plain_code_bit_for_bit` in
+  `tests/synth.rs` compares the two paths for every preset, unison counts changed while notes
+  sound, and FM.
+- **Target.** Pad is 19% cheaper and Choir lead 3%; both still miss 35% at 32 voices on a
+  loaded machine. With the frame loop removed, the oscillators of Choir lead cost about 21
+  points and those of Pad about 20, so Choir lead's 5 wavetable voices cost more than Pad's 12
+  voices (7 saw, 5 wavetable). In one build, `cpu --plain` (no AVX2) against AVX2 is 48.0% to
+  38.1% for Pad but only 43.6% to 42.2% for Choir lead, so Choir lead's table reads wait on
+  something other than the instruction count. Prefetching the table reads did not help. The
+  cause is not found yet; finding it needs a sampling profiler.
+
 ## Tests
 
 From `editor/`:
@@ -214,7 +244,7 @@ cargo test -p music-instruments --release --features rt-check --test rt_alloc
 | `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT |
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
 | `tests/drums.rs` | `drums.rs` |
-| `tests/synth.rs` | `synth/`, `blep.rs`, `wavetable.rs`, `lfo.rs` |
+| `tests/synth.rs` | `synth/` (including the AVX2 unison code against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
 | `tests/expression.rs` | `expr.rs`, and expression in `sampler.rs` and `synth/` |
 | `tests/rt_alloc.rs` | all instruments, alone and in an engine graph, with expression events |
 

@@ -130,7 +130,7 @@ impl Adsr {
     }
 
     /// The level for this frame, then advance one frame.
-    #[inline]
+    #[inline(always)]
     pub fn next(&mut self, t: &AdsrTimes) -> f32 {
         let out = self.level;
         match self.stage {
