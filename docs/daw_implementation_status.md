@@ -25,16 +25,40 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T12.1 automation editing | `b423409` | Lanes and gestures; not tried in the app |
 | T02 Surge proof test | `6777c7b` | Opt-in real Surge render passes |
 | Mute switch | `2bbd205` | `MUSIC_EDITOR_MUTE=1` for agent and test windows |
+| T14 audio recording | `92909b1` | Record, monitor, metronome in the editor |
+| Live vs offline test | `d99afd5` | `live_song` plays any song live and nulls it against the render |
+| T10 playlist editing | `7079448` | One undo step per window edit, paste on the selected track, Loop selection |
+| App check without Python | `ed6b757` | Opt-in MCP test runs commands with no Python |
+| Live output | `57e243b` | Optimized audio crates in dev builds (was 0.54x real time), mono devices, device-rate tap |
+| T18 recovery and installer | `71520f8` | Durable writes, reopen after a crash, per-user NSIS installer |
+| Master loudness cap | `28904ef` | -14 LUFS at most (user report: riddim crackled at -7, 21% clipped; now 0%) |
+| Parity help rules | `43baa55` | Plugin help text in the Rust-only list |
+| Parity scratch folders | `aa092cb` | One scratch folder per process, so runs can overlap |
+| T17 sound options | `2d89038` | Panel plays each offer in place; a pick is one undo step |
+| T08 built-in instruments | `e60f1cc` | Synth, drums and sampler as track instruments |
+| Live mismatch | `b1a8701` | Play from stopped clears effect state, so live starts as the render |
+| Ctrl+S while hidden | `77d5d90` | Ctrl+S does nothing while Save version is hidden |
+| Stale empty song lock | `7144dcf` | A killed command's empty lock is taken over (it hung `crash_kill` for 9 h) |
+| Master level never found | `f48e684` | The live player reports why and tries again on the next edit |
 
-Tests on main after the last merge: Rust (model, songrender, core, engine) 379 passed, 0 failed,
-6 ignored; frontend 203 passed; type check clean.
+Tests on main after `7144dcf`: Rust workspace without the app 798 passed, 0 failed; frontend 227
+passed; type check and `cargo check -p music-editor` clean. Python `test_commands.py` 30 passed.
+Timing tests `a_hand_edit_on_riddim_01_is_quick` and `a_long_batch_goes_on_in_the_background`
+fail under heavy load and pass alone.
 
-Active:
+Active: none.
 
-| Task | Branch |
-|---|---|
-| T14 audio recording in the app | `feat/recording-app` |
-| Wrong-sounding render of the test riddim (user report) | `fix/render-wrong` |
+Open items reported with the merges:
+
+- T18: the installer needs the VC++ runtime (`+crt-static` or the redistributable); libgit2's
+  licence text must ship; Help > Licences is disabled; no update mechanism or code signing; demo
+  songs are not bundled.
+- T17: sound options are not prebuilt in the background.
+- T08: a held note cuts when a parameter changes live; the piano roll does not preview through
+  built-ins; sampler slices can't be edited in the UI; not app-checked.
+- T10: no markers, tempo or time-signature changes, groups from the playlist, curved
+  automation, plugin parameter lanes, time selection, clip stretch or drop import.
+- Synth CPU: Pad and Choir lead are above the 35% target.
 
 ## Evidence so far
 
@@ -61,13 +85,14 @@ Active:
   passed including full-record/query/table Python fixture comparisons. Index building and
   analysis remain in progress; integration owner notified to consume this seam.
 
-## Dispatch order after active batch
+## Dispatch order
 
-1. Complete T07 using T05/T06 contracts; rerun integrated command and audio acceptance.
-2. Parallel slices: T08 built-in instrument workflow, T10 playlist, T14 recording integration.
-3. Continue T09 DSP, T11 rack/piano roll, T12 mixer/automation, T13 audio edits, T15 MIDI,
-   T16 export/history and T17 agent/browser by file ownership and dependencies.
-4. Finish T04 missing provider features and T18 release/recovery, then T19 full-song acceptance.
+1. T15 MIDI recording; T12.2 knob recording and T12.3 LFOs; plugin parameter lanes and curved
+   automation.
+2. Tempo and time-signature changes, markers, time selection, clip stretch.
+3. The rest of T09 DSP; synth CPU to 35%.
+4. T18 release: static CRT, licences, updates, signing. T04 missing provider features.
+5. App checks for T08, T11, T12.1 and T17; then T19 full-song acceptance.
 
 T01 baseline still needs a full run with the now-correct tools configuration; earlier failures
 were missing adapters/venv in default configuration. Feature-gated, ignored, real-plugin,
