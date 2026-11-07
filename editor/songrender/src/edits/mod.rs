@@ -240,7 +240,7 @@ impl Editor {
                         let genre: toml::Value = toml::from_str(&text).map_err(|e| format!("{}: {e}", genre_file.display()))?;
                         let gid = genre.get("meta").and_then(|v| v.get("id")).and_then(|v| v.as_str()).ok_or_else(|| format!("{}: no [meta] id", genre_file.display()))?;
                         let seed_text = kw.get("seed").map(String::as_str).unwrap_or("1");
-                        let seed = seed_text.parse::<i64>().map_err(|_| format!("invalid seed '{seed_text}'"))?;
+                        let seed = seed_text.trim().parse::<i64>().map_err(|_| format!("invalid literal for int() with base 10: '{}'", seed_text))?;
                         parts.push(PyVal::Str(catalogue::dependency_key(&self.cfg.recipe, gid, part, seed)?));
                     }
                 }

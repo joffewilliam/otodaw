@@ -56,6 +56,8 @@ pub fn is_catalogue(part: &str) -> bool {
     !matches!(part, "growl" | "bass" | "mid_bass" | "sub" | "lead" | "melody" | "hook" | "pad" | "fx" | "riser" | "impact")
 }
 
+static PLUGIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Render a selected catalogue instrument, applying its measured gain and transpose.
 pub fn render(cfg: &super::recipe::RecipeConfig, selection: &Selection, note: i64, hold: f64) -> Result<[Vec<f32>; 2], String> {
     let engine = selection.spec["engine"].as_str().ok_or_else(|| format!("{}: catalogue engine is missing", selection.name))?;
@@ -65,6 +67,9 @@ pub fn render(cfg: &super::recipe::RecipeConfig, selection: &Selection, note: i6
     if !(0..=127).contains(&key) { return Err(format!("{}: MIDI note {key} after transpose is outside 0-127", selection.name)); }
     if !hold.is_finite() || hold <= 0.0 { return Err("resample synth beats must be positive and finite".into()); }
     let events = super::surge::notes_events(&[key], hold);
+    // one plugin render at a time in this process, as Python's plugin_lock does: two hosts loading
+    // big sample sets at once make each other miss the host's time limits
+    let _one_at_a_time = PLUGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut audio = match engine {
         "surge" => {
             let patch = cfg.surge.patches.join(format!("{source}.fxp"));
@@ -88,9 +93,9 @@ fn render_sfizz(cfg: &super::recipe::RecipeConfig, spec: &Value, source: &str, e
     use plugdev::{DeviceOptions, PluginDevice};
     use plughost::{HostOptions, PluginRef};
     let sfz = resolve_sfz(cfg, spec, source)?;
-    if !cfg.sfizz.exists() { return Err(format!("sfizz plugin not found: {}", cfg.sfizz.display())); }
+    require_plugin(&cfg.sfizz, "sfizz")?;
     if !cfg.surge.host_exe.is_file() { return Err(format!("plugin host not found: {} (build music-plughost or set MUSIC_PLUGHOST_EXE)", cfg.surge.host_exe.display())); }
-    let (mut dev, handle) = PluginDevice::launch(HostOptions { exe: cfg.surge.host_exe.clone(), ..Default::default() }, PluginRef::vst3(cfg.sfizz.to_string_lossy().to_string()), DeviceOptions::offline()).map_err(|e| format!("sfizz: {e}"))?;
+    let (mut dev, handle) = PluginDevice::launch(HostOptions { exe: cfg.surge.host_exe.clone(), call_timeout: std::time::Duration::from_secs(120), ..Default::default() }, PluginRef::vst3(cfg.sfizz.to_string_lossy().to_string()), DeviceOptions::offline()).map_err(|e| format!("sfizz: {e}"))?;
     let state = handle.save_state().map_err(|e| format!("sfizz state: {e}"))?;
     if state.len() < 20 || &state[..4] != b"MPV3" { return Err("sfizz returned an invalid VST3 state".into()); }
     let len = u32::from_le_bytes(state[4..8].try_into().unwrap()) as usize;
@@ -118,66 +123,97 @@ fn render_sfizz(_: &super::recipe::RecipeConfig, _: &Value, _: &str, _: &[super:
     Err("sfizz rendering requires the Windows plugin host".into())
 }
 
+/// The repo SFZ template for `source` with `$VSCO` and `$VCSL` filled in, and its path.
+fn template_text(cfg: &super::recipe::RecipeConfig, source: &str) -> Result<(PathBuf, String), String> {
+    let file = if source.ends_with(".sfz") { source.to_string() } else { format!("{source}.sfz") };
+    let path = cfg.repo.join("tools/music/sfz").join(&file);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("SFZ template {} cannot be read ({e}); check the catalogue source '{source}' in instruments.json", path.display()))?;
+    for (token, dir) in [("$VSCO", cfg.tools.join("VSCO-2-CE")), ("$VCSL", cfg.tools.join("VCSL"))] {
+        if text.contains(token) && !dir.is_dir() { return Err(format!("sample library {} is missing; install it with setup.py before rendering {source}", dir.display())); }
+    }
+    let posix = |p: PathBuf| p.to_string_lossy().replace('\\', "/");
+    let text = text.replace("$VSCO", &posix(cfg.tools.join("VSCO-2-CE"))).replace("$VCSL", &posix(cfg.tools.join("VCSL")));
+    Ok((path, text))
+}
+
+fn library_file(cfg: &super::recipe::RecipeConfig, rel: &str) -> Result<PathBuf, String> {
+    let path = cfg.tools.join("libs").join(rel);
+    if !path.is_file() { return Err(format!("{} is missing; install library '{}' using setup.py --libs", path.display(), rel.split('/').next().unwrap_or(rel))); }
+    Ok(path)
+}
+
 fn resolve_sfz(cfg: &super::recipe::RecipeConfig, spec: &Value, source: &str) -> Result<PathBuf, String> {
     if let Some(rel) = source.strip_prefix("libs:") {
-        let path = cfg.tools.join("libs").join(rel);
-        if !path.is_file() { return Err(format!("{} is missing; install library '{}' using setup.py --libs", path.display(), rel.split('/').next().unwrap_or(rel))); }
+        let path = library_file(cfg, rel)?;
         if ["trim_db", "sfz_overrides", "keep_keys"].iter().any(|k| spec.get(*k).is_some_and(|v| !v.is_null())) {
             return super::sfz::build(&path, spec, &cfg.cache);
         }
         return Ok(path);
     }
-    let file = if source.ends_with(".sfz") { source.to_string() } else { format!("{source}.sfz") };
-    let path = cfg.repo.join("tools/music/sfz").join(&file);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("SFZ template {}: {e}", path.display()))?;
-    for (token, dir) in [("$VSCO", cfg.tools.join("VSCO-2-CE")), ("$VCSL", cfg.tools.join("VCSL"))] {
-        if text.contains(token) && !dir.is_dir() { return Err(format!("sample library {} is missing; install it before rendering {source}", dir.display())); }
-    }
-    let text = text.replace("$VSCO", &cfg.tools.join("VSCO-2-CE").to_string_lossy().replace('\\', "/")).replace("$VCSL", &cfg.tools.join("VCSL").to_string_lossy().replace('\\', "/"));
+    let (path, text) = template_text(cfg, source)?;
     let dir = cfg.cache.join("sfz"); std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let out = dir.join(format!("{}_{}.sfz", Path::new(&file).file_stem().unwrap_or_default().to_string_lossy(), super::key::sha24(&text)));
+    let out = dir.join(format!("{}_{}.sfz", path.file_stem().unwrap_or_default().to_string_lossy(), super::key::sha24(&text)));
     if !out.exists() { std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?; }
     Ok(out)
 }
 
-/// Include catalogue configuration and all sample-library file metadata in the edit cache key.
+fn require_plugin(path: &Path, what: &str) -> Result<(), String> {
+    if path.exists() { Ok(()) } else { Err(format!("{what} plugin not found: {}; install it (setup.py) or add its VST3 folder to plugin_folders in the settings", path.display())) }
+}
+
+/// Include the catalogue entry, the recipe, the plugin and every file the sound is made from in the
+/// edit cache key: the SFZ template or library file with its includes, each sample file it names
+/// (size and modified time), the Surge patch. Unrelated files in a sample library do not count.
 pub fn dependency_key(cfg: &super::recipe::RecipeConfig, genre: &str, part: &str, seed: i64) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let selected = select(&cfg.repo, genre, part, &mut PyRandom::new(seed))?;
     let mut h = Sha256::new();
     h.update(selected.name.as_bytes()); h.update(selected.spec.to_string().as_bytes()); h.update(format!("{:?}", selected.drum_note).as_bytes());
     let recipe = cfg.recipes.join(format!("{genre}.toml"));
-    h.update(std::fs::read(&recipe).map_err(|e| format!("{}: {e}",recipe.display()))?);
+    h.update(std::fs::read(&recipe).map_err(|e| format!("{}: {e}", recipe.display()))?);
     let source = selected.spec["source"].as_str().ok_or("catalogue source is missing")?;
     let engine = selected.spec["engine"].as_str().ok_or("catalogue engine is missing")?;
-    let mut todo = vec![cfg.surge.host_exe.clone()];
+    let mut todo = vec![];
     match engine {
-        "surge" => { todo.push(cfg.surge.patches.join(format!("{source}.fxp"))); todo.push(cfg.surge.vst3.clone()); }
+        "surge" => {
+            require_plugin(&cfg.surge.vst3, "Surge XT")?;
+            let patch = cfg.surge.patches.join(format!("{source}.fxp"));
+            if !patch.is_file() { return Err(format!("Surge patch {} is missing; check the catalogue source '{source}' and the Surge XT factory patches folder", patch.display())); }
+            todo.push(patch); todo.push(cfg.surge.vst3.clone());
+        }
         "sfizz" => {
+            require_plugin(&cfg.sfizz, "sfizz")?;
             todo.push(cfg.sfizz.clone());
             if let Some(rel) = source.strip_prefix("libs:") {
-                let lib = rel.split('/').next().unwrap_or(rel); let src = cfg.tools.join("libs").join(rel);
-                if !src.is_file() { return Err(format!("{} is missing; install library '{}' using setup.py --libs",src.display(),lib)); }
-                todo.push(cfg.tools.join("libs").join(lib));
+                let src = library_file(cfg, rel)?;
+                let (text, files) = super::sfz::flatten_files(&src)?;
+                todo.extend(files);
+                todo.extend(super::sfz::referenced_samples(&text, src.parent().unwrap_or(Path::new(""))));
             } else {
-                let name = if source.ends_with(".sfz") { source.to_owned() } else { format!("{source}.sfz") };
-                let path = cfg.repo.join("tools/music/sfz").join(name);
-                let text = std::fs::read_to_string(&path).map_err(|e| format!("SFZ template {}: {e}",path.display()))?;
+                let (path, text) = template_text(cfg, source)?;
                 todo.push(path);
-                if text.contains("$VSCO") { todo.push(cfg.tools.join("VSCO-2-CE")); }
-                if text.contains("$VCSL") { todo.push(cfg.tools.join("VCSL")); }
+                todo.extend(super::sfz::referenced_samples(&text, &cfg.repo.join("tools/music/sfz")));
             }
         }
         other => return Err(format!("unsupported catalogue engine '{other}'")),
     }
+    // a sample file the SFZ names but the library lacks plays nothing; hash it as absent
+    todo.sort(); todo.dedup();
     while let Some(path) = todo.pop() {
-        let m = std::fs::symlink_metadata(&path).map_err(|e| format!("catalogue dependency {}: {e}",path.display()))?;
-        if m.file_type().is_symlink() { return Err(format!("catalogue dependency {} is a symbolic link",path.display())); }
-        h.update(path.to_string_lossy().as_bytes()); h.update(m.len().to_le_bytes());
-        h.update(m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0).to_le_bytes());
-        if m.is_dir() {
-            let mut children: Vec<_> = std::fs::read_dir(&path).map_err(|e| format!("{}: {e}",path.display()))?.map(|e| e.map(|e| e.path()).map_err(|e| e.to_string())).collect::<Result<_,_>>()?;
-            children.sort(); todo.extend(children.into_iter().rev());
+        h.update(path.to_string_lossy().as_bytes());
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) => {
+                if m.file_type().is_symlink() { return Err(format!("catalogue dependency {} is a symbolic link; replace it with the file", path.display())); }
+                h.update(m.len().to_le_bytes());
+                h.update(m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0).to_le_bytes());
+                if m.is_dir() {
+                    // a plugin bundle: a few files
+                    let mut children: Vec<_> = std::fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?.map(|e| e.map(|e| e.path()).map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
+                    children.sort();
+                    todo.extend(children.into_iter().rev());
+                }
+            }
+            Err(_) => h.update(b"absent"),
         }
     }
     Ok(h.finalize().iter().map(|x| format!("{x:02x}")).collect())

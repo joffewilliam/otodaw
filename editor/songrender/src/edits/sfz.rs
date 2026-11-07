@@ -4,8 +4,10 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-fn flatten(root: &Path) -> Result<String, String> {
-    fn walk(root: &Path, file: &Path, depth: usize, defs: &mut HashMap<String, String>, out: &mut String) -> Result<(), String> {
+/// The SFZ text with `#include` and `#define` resolved, and every file that was read, root first.
+pub fn flatten_files(root: &Path) -> Result<(String, Vec<PathBuf>), String> {
+    fn walk(root: &Path, file: &Path, depth: usize, defs: &mut HashMap<String, String>, out: &mut String, files: &mut Vec<PathBuf>) -> Result<(), String> {
+        files.push(file.to_path_buf());
         if depth > 32 { return Err(format!("SFZ include nesting too deep: {}", file.display())); }
         let raw = std::fs::read_to_string(file).map_err(|e| format!("SFZ {}: {e}", file.display()))?;
         let comments = Regex::new(r"(?s)/\*.*?\*/").unwrap();
@@ -24,12 +26,29 @@ fn flatten(root: &Path) -> Result<String, String> {
                 let name = rest.trim().trim_matches('"').replace('\\', "/");
                 let top = root.parent().unwrap_or(Path::new("")).join(&name);
                 let next = if top.is_file() { top } else { file.parent().unwrap_or(Path::new("")).join(name) };
-                walk(root, &next, depth + 1, defs, out)?;
+                walk(root, &next, depth + 1, defs, out, files)?;
             } else { out.push_str(&line); out.push('\n'); }
         }
         Ok(())
     }
-    let mut out = String::new(); walk(root, root, 0, &mut HashMap::new(), &mut out)?; Ok(out)
+    let mut out = String::new(); let mut files = vec![];
+    walk(root, root, 0, &mut HashMap::new(), &mut out, &mut files)?;
+    Ok((out, files))
+}
+
+fn flatten(root: &Path) -> Result<String, String> { flatten_files(root).map(|(text, _)| text) }
+
+/// Every sample file the SFZ text names (`sample=` under the `default_path`), once, in name order.
+/// `dir` is the folder a relative `default_path` starts from.
+pub fn referenced_samples(text: &str, dir: &Path) -> Vec<PathBuf> {
+    let blocks = parse(text);
+    let base = blocks.iter().flat_map(|b| &b.ops).find(|(k, _)| k == "default_path").map(|(_, v)| v.replace('\\', "/")).unwrap_or_default();
+    let base = if base.is_empty() || Path::new(&base).is_absolute() { if base.is_empty() { dir.to_path_buf() } else { PathBuf::from(&base) } } else { dir.join(&base) };
+    let mut set = std::collections::BTreeSet::new();
+    for (k, v) in blocks.iter().flat_map(|b| &b.ops) {
+        if k == "sample" && !v.starts_with('*') { set.insert(base.join(v.replace('\\', "/"))); }
+    }
+    set.into_iter().collect()
 }
 
 #[derive(Clone)]

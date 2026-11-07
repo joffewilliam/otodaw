@@ -135,7 +135,7 @@ pub fn render_surge(paths: &SurgePaths, fxp: &Path, events: &[Midi], dur_s: f64)
         return Err(format!("not a Surge chunk patch: {}", fxp.display()));
     }
     if !paths.vst3.exists() {
-        return Err(format!("Surge XT not found: {}", paths.vst3.display()));
+        return Err(format!("Surge XT plugin not found: {}; install it (setup.py) or add its VST3 folder to plugin_folders in the settings", paths.vst3.display()));
     }
     if !paths.host_exe.is_file() {
         return Err(format!("the plug-in host is missing: {} (build music-plughost, or set MUSIC_PLUGHOST_EXE)", paths.host_exe.display()));
