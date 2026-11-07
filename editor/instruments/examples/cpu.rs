@@ -5,6 +5,7 @@
 //!
 //! Run from `editor/`: cargo run -p music-instruments --release --example cpu
 //! Add words to time only the rows that contain one of them: ... --example cpu -- Pad sampler
+//! Add `--plain` to time the synth without its AVX2 unison code.
 
 use engine::{Device, Event, ProcessCtx, Transport};
 use instruments::sampler::p as sp;
@@ -47,8 +48,13 @@ fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
     (0..RUNS).map(|_| run(&[], chunks)).fold(f64::INFINITY, f64::min)
 }
 
+/// `--plain`: time the synth without its AVX2 unison code.
+fn no_simd() -> bool {
+    std::env::args().any(|a| a == "--plain")
+}
+
 fn row(name: &str, mk: &dyn Fn() -> Box<dyn Device>, key: u8) {
-    let only: Vec<String> = std::env::args().skip(1).collect();
+    let only: Vec<String> = std::env::args().skip(1).filter(|a| a != "--plain").collect();
     if !only.is_empty() && !only.iter().any(|w| name.contains(w.as_str())) {
         return;
     }
@@ -62,6 +68,7 @@ fn main() {
     let plain = || {
         let mut s = Synth::new();
         s.set_param(p::VOICES, 32.0);
+        s.set_simd(!no_simd());
         Box::new(s) as Box<dyn Device>
     };
     row("synth one saw, no unison", &plain, 40);
@@ -71,6 +78,7 @@ fn main() {
             let mut s = Synth::preset(&n).unwrap();
             s.set_param(p::MONO, 0.0);
             s.set_param(p::VOICES, 32.0);
+            s.set_simd(!no_simd());
             Box::new(s) as Box<dyn Device>
         };
         let voices = |s: &Synth| -> usize { (0..3).filter(|&o| s.param(p::osc(o, p::ON)) > 0.5).map(|o| s.param(p::osc(o, p::UNISON)) as usize).sum() };

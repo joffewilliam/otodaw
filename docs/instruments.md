@@ -225,8 +225,10 @@ priority, with the machine at 100% load from other work; each cell is the fastes
 - **Target.** Pad is 19% cheaper and Choir lead 3%; both still miss 35% at 32 voices on a
   loaded machine. With the frame loop removed, the oscillators of Choir lead cost about 21
   points and those of Pad about 20, so Choir lead's 5 wavetable voices cost more than Pad's 12
-  voices (7 saw, 5 wavetable). Prefetching the table reads did not help, so the cause is not
-  found yet. Choir lead plays its low notes from the largest table copies.
+  voices (7 saw, 5 wavetable). In one build, `cpu --plain` (no AVX2) against AVX2 is 48.0% to
+  38.1% for Pad but only 43.6% to 42.2% for Choir lead, so Choir lead's table reads wait on
+  something other than the instruction count. Prefetching the table reads did not help. The
+  cause is not found yet; finding it needs a sampling profiler.
 
 ## Tests
 
