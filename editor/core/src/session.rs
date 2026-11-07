@@ -70,6 +70,20 @@ impl Audio {
         (Box::new(make), None)
     }
 
+    /// Construct the Rust sample builder and renderer together on the session thread. The
+    /// library factory is also run there because model seams are intentionally not Send.
+    pub fn rust(settings: &Settings, library: Box<dyn FnOnce() -> Box<dyn Library> + Send>) -> MakeAudio {
+        let repo = settings.code.clone();
+        let tools = settings.tools.clone();
+        let plugins = settings.plugin_folders.clone();
+        Box::new(move || {
+            let cfg = songrender::edits::EditConfig::with_tools(&repo, &tools, &plugins);
+            let editor = songrender::seam::editor::SharedEditor::new(songrender::edits::Editor::new(cfg));
+            let renderer = songrender::seam::RustRenderer::new(&repo, Box::new(editor.clone()));
+            Audio::of(Backends { samples: Box::new(editor), render: Box::new(renderer), library: library() })
+        })
+    }
+
     /// No audio side: every audio command fails with `why`.
     pub fn no_python(why: &str) -> Audio {
         let n = || Box::new(NoSound(why.to_string()));
