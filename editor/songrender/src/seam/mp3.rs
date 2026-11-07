@@ -23,6 +23,15 @@ fn scrub_env() {
 
 /// Encode planar float stereo (`[-1, 1]`) as CBR MP3 bytes, Info tag included.
 pub fn encode(left: &[f32], right: &[f32], sample_rate: u32, kbps: u32) -> Result<Vec<u8>, String> {
+    encode_with(left, right, sample_rate, kbps, &|| false)
+}
+
+/// The error text of an encode stopped by its `stop` hook.
+pub const CANCELLED: &str = "cancelled";
+
+/// `encode` that asks `stop` between chunks of about 0.8 s of audio; when it says true the
+/// encode ends with the error `CANCELLED`.
+pub fn encode_with(left: &[f32], right: &[f32], sample_rate: u32, kbps: u32, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
     use rusty_mp3::{Mp3Encoder, Mp3EncoderConfig};
     if left.len() != right.len() {
         return Err(format!("mp3: channel length mismatch: {} vs {}", left.len(), right.len()));
@@ -38,6 +47,9 @@ pub fn encode(left: &[f32], right: &[f32], sample_rate: u32, kbps: u32) -> Resul
     const CHUNK: usize = 1152 * 32;
     let mut il: Vec<f32> = Vec::with_capacity(2 * CHUNK);
     for (l, r) in left.chunks(CHUNK).zip(right.chunks(CHUNK)) {
+        if stop() {
+            return Err(CANCELLED.into());
+        }
         il.clear();
         for (a, b) in l.iter().zip(r) {
             il.push(*a);

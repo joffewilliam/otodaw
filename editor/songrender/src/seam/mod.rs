@@ -9,6 +9,7 @@
 
 pub mod bridge;
 pub mod editor;
+pub mod export;
 pub mod mp3;
 
 use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
@@ -130,6 +131,10 @@ impl Renderer for RustRenderer {
     fn measure(&mut self, song: &Song, first: i64, last: i64) -> SeamResult<Vec<String>> {
         let r = self.run(song, first, last, true, true)?;
         measure_lines(song, first, last, &r, self.samples.as_mut(), &self.mcfg).map_err(user)
+    }
+
+    fn export(&mut self, song: &Song, spec: &music_model::export::ExportSpec, ctl: &mut dyn music_model::export::ExportCtl) -> Result<music_model::export::ExportReport, music_model::export::ExportError> {
+        self.export_audio(song, spec, ctl)
     }
 }
 
