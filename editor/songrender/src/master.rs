@@ -165,11 +165,25 @@ pub struct MasterInfo {
     pub steps: usize,
 }
 
+/// The gain and limiter ceiling the master's last step used, unrounded: what a live master
+/// needs to sound the same (the clipper sits `BUS_CLIP_DB` over the ceiling).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MasterParams {
+    pub gain_db: f64,
+    pub ceiling_db: f64,
+}
+
 /// render.master_stage: (mastered audio, info).
 pub fn master_stage(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo) {
+    let (y, info, _) = master_stage_params(mix, target);
+    (y, info)
+}
+
+/// `master_stage`, with the gain and ceiling of its last step (None for a silent mix).
+pub fn master_stage_params(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo, Option<MasterParams>) {
     let loud = lufs(mix);
     if !loud.is_finite() {
-        return ([mix[0].to_vec(), mix[1].to_vec()], MasterInfo { target_lufs: target, ..MasterInfo::default() });
+        return ([mix[0].to_vec(), mix[1].to_vec()], MasterInfo { target_lufs: target, ..MasterInfo::default() }, None);
     }
     let mut gain_db = target - loud;
     let mut ceiling = CEILING_DBTP - 0.25;
@@ -177,6 +191,7 @@ pub fn master_stage(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo
     let mut lim = [mix[0].to_vec(), mix[1].to_vec()];
     // (gain_db, max_gr_db, bus_clip_dbfs), rounded as engine.py logs them
     let mut last = (0.0, 0.0, 0.0);
+    let mut used = MasterParams { gain_db, ceiling_db: ceiling };
     let mut steps = 0;
     for _ in 0..20 {
         let gf = db2a(gain_db) as f32;
@@ -188,6 +203,7 @@ pub fn master_stage(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo
         let tp = true_peak_db([&l[0], &l[1]]);
         steps += 1;
         last = (round2(gain_db), round2(gr), round2(clip_db));
+        used = MasterParams { gain_db, ceiling_db: ceiling };
         lim = l;
         if tp > CEILING_DBTP {
             ceiling -= tp - CEILING_DBTP + 0.05;
@@ -221,7 +237,7 @@ pub fn master_stage(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo
         clip_dbfs: last.2,
         steps,
     };
-    (lim, info)
+    (lim, info, Some(used))
 }
 
 #[cfg(test)]

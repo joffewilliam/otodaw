@@ -66,7 +66,7 @@ fn batch_shows_in_the_log_stripes_and_outlines() {
     std::fs::write(
         &sfile,
         format!(
-            "tools = \"{}\"\nsong_folders = [\"{}\"]\nreports = \"{}\"\nsample_folders = []\nplugin_folders = []\n",
+            "tools = \"{}\"\nsong_folders = [\"{}\"]\nreports = \"{}\"\nsample_folders = []\nplugin_folders = []\nplayback = \"python\"\n",
             fwd(&user.tools), fwd(&dir.join("songs")), fwd(&dir.join("reports"))
         ),
     )

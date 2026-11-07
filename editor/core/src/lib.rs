@@ -11,6 +11,7 @@ pub mod master;
 pub mod mcp;
 pub mod mixer;
 pub mod peaks;
+pub mod playback;
 pub mod project;
 pub mod session;
 pub mod settings;

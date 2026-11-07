@@ -1,0 +1,345 @@
+//! The song's samples for the live engine, built on a thread of their own by the Rust sample
+//! editor (`songrender::edits::Editor`), so playback never waits for a build. The mapping takes
+//! only samples that are ready (`Ready`); a clip whose sample isn't built yet is left silent, and
+//! a sample whose edits changed plays its last build until the new one is ready.
+//!
+//! Each song version gets one pass: every sample a clip plays is keyed by its edit chain
+//! (`Editor::chain_key`), and only a sample whose key changed is built again. A newer version
+//! that arrives during a pass starts a new pass at once; what was built stays built.
+//!
+//! After the first complete pass of a song, the thread renders the whole song offline once
+//! (`render_song` with the master) to find the master's gain and ceiling, which the live master
+//! then uses (playback/master.rs).
+
+use crossbeam_channel::{Receiver, Sender, TryRecvError};
+use music_model::song::Song;
+use songrender::edits::{EditConfig, Editor};
+use songrender::render::{render_song, RenderConfig, RenderRequest};
+use songrender::samples::Built;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+/// One sample or slice as the mapping uses it.
+#[derive(Clone)]
+pub struct ReadySample {
+    /// The chain key it was built with (with `.<slice>` for a slice).
+    pub key: String,
+    pub built: Arc<Built>,
+    /// The measured root, for note clips (None: not asked, or no clear pitch).
+    pub root: Option<Option<f64>>,
+}
+
+/// What the builder has, shared with the mapping.
+#[derive(Default)]
+pub struct Ready {
+    /// Which song (opened count) these samples belong to.
+    pub song: u64,
+    pub samples: HashMap<String, ReadySample>,
+    /// The built file of each whole sample (`daw_edits/<name>_<key>.npz`), for the waveforms,
+    /// and a count that goes up when it changes.
+    pub files: HashMap<String, (PathBuf, usize)>,
+    pub files_n: u64,
+    /// Samples that failed, with why (the clip stays silent).
+    pub failed: HashMap<String, (String, String)>,
+    /// The newest song version whose every sample is ready with its current key.
+    pub complete: u64,
+    /// The pass going on: samples done and the total, and the sample being built.
+    pub done: usize,
+    pub total: usize,
+    pub building: String,
+    /// Seconds the last pass took, and how many it built (not from a cache).
+    pub last_pass_s: f64,
+    pub last_built: usize,
+}
+
+impl Ready {
+    /// The sample `name` for the mapping. For a note clip the root must be known too.
+    pub fn get(&self, name: &str, need_root: bool) -> Option<&ReadySample> {
+        self.samples.get(name).filter(|s| !need_root || s.root.is_some())
+    }
+}
+
+/// The master's settings from an offline render of the whole song.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MasterFound {
+    pub song: u64,
+    pub version: u64,
+    pub gain_db: f64,
+    pub ceiling_db: f64,
+    pub seconds: f64,
+}
+
+pub enum Job {
+    /// A song opened (a new song count): forget what was built for the last one.
+    Open { song: u64, version: u64, data: Arc<Song> },
+    /// A newer version of the open song.
+    Song { song: u64, version: u64, data: Arc<Song> },
+    Quit,
+}
+
+/// What the builder tells the player.
+#[derive(Debug, Clone)]
+pub enum Note {
+    /// New samples are ready (map again).
+    Samples,
+    Master(MasterFound),
+    Error(String),
+}
+
+pub struct Builder {
+    pub tx: Sender<Job>,
+    pub ready: Arc<Mutex<Ready>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Builder {
+    /// `repo`: the code folder (genre files, recipes); `tools`, `plugins`: as the song model's
+    /// settings have them. `render_threads`: engine workers for the master's render.
+    pub fn start(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>, render_threads: usize, notes: Sender<Note>) -> Result<Builder, String> {
+        let (tx, rx) = crossbeam_channel::unbounded::<Job>();
+        let ready = Arc::new(Mutex::new(Ready::default()));
+        let r = ready.clone();
+        let thread = std::thread::Builder::new()
+            .name("live-samples".into())
+            .spawn(move || {
+                lower_priority();
+                let cfg = EditConfig::with_tools(&repo, &tools, &plugins);
+                let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0 };
+                w.run();
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Builder { tx, ready, thread: Some(thread) })
+    }
+}
+
+impl Drop for Builder {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Job::Quit);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// The builds share the machine with the audio thread and the UI.
+fn lower_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+/// The samples a song plays: (name, needs a root), in song order, each once.
+pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = vec![];
+    for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty()) {
+        let note = c.is_note();
+        match out.iter_mut().find(|(n, _)| *n == c.sample) {
+            Some(e) => e.1 |= note,
+            None => out.push((c.sample.clone(), note)),
+        }
+    }
+    out
+}
+
+struct Work {
+    ed: Editor,
+    ready: Arc<Mutex<Ready>>,
+    notes: Sender<Note>,
+    rx: Receiver<Job>,
+    render: RenderConfig,
+    song: u64,
+    /// The song count the master was found for.
+    master_for: u64,
+}
+
+enum Next {
+    Job(Job),
+    Idle,
+    Quit,
+}
+
+impl Work {
+    fn run(&mut self) {
+        let mut job = match self.rx.recv() {
+            Ok(j) => j,
+            Err(_) => return,
+        };
+        loop {
+            let (song, version, data) = match job {
+                Job::Quit => return,
+                Job::Open { song, version, data } => {
+                    self.song = song;
+                    let mut r = self.ready.lock().unwrap();
+                    *r = Ready { song, ..Ready::default() };
+                    (song, version, data)
+                }
+                Job::Song { song, version, data } => (song, version, data),
+            };
+            if song != self.song {
+                job = match self.wait() {
+                    Some(j) => j,
+                    None => return,
+                };
+                continue;
+            }
+            match self.pass(version, &data) {
+                Next::Job(j) => {
+                    job = j;
+                    continue;
+                }
+                Next::Quit => return,
+                Next::Idle => {}
+            }
+            if self.master_for != song {
+                self.master_for = song;
+                self.find_master(song, version, &data);
+            }
+            job = match self.wait() {
+                Some(j) => j,
+                None => return,
+            };
+        }
+    }
+
+    /// The newest job waiting, or wait for one.
+    fn wait(&self) -> Option<Job> {
+        let mut j = self.rx.recv().ok()?;
+        while let Ok(k) = self.rx.try_recv() {
+            j = newer(j, k);
+        }
+        Some(j)
+    }
+
+    /// A newer job, if one came in (keeps the newest; an Open wins over Songs before it).
+    fn interrupted(&self) -> Option<Job> {
+        let mut out: Option<Job> = None;
+        loop {
+            match self.rx.try_recv() {
+                Ok(k) => out = Some(match out.take() { Some(j) => newer(j, k), None => k }),
+                Err(TryRecvError::Empty) => return out,
+                Err(TryRecvError::Disconnected) => return Some(Job::Quit),
+            }
+        }
+    }
+
+    fn pass(&mut self, version: u64, song: &Song) -> Next {
+        let t0 = Instant::now();
+        let used = used_samples(song);
+        {
+            let mut r = self.ready.lock().unwrap();
+            r.done = 0;
+            r.total = used.len();
+        }
+        let mut built = 0;
+        let mut changed = false;
+        for (k, (name, need_root)) in used.iter().enumerate() {
+            if let Some(j) = self.interrupted() {
+                return match j {
+                    Job::Quit => Next::Quit,
+                    j => Next::Job(j),
+                };
+            }
+            self.ed.new_request();
+            let base = name.split_once('.').map(|(b, _)| b).unwrap_or(name);
+            let key = match self.ed.chain_key(song, base) {
+                Ok(k) => format!("{k}{}", name.split_once('.').map(|(_, s)| format!(".{s}")).unwrap_or_default()),
+                Err(e) => {
+                    self.fail(name, "", e.text());
+                    continue;
+                }
+            };
+            let have = {
+                let r = self.ready.lock().unwrap();
+                r.samples.get(name).map(|s| s.key == key && (!need_root || s.root.is_some())).unwrap_or(false) || r.failed.get(name).map(|f| f.0 == key).unwrap_or(false)
+            };
+            if !have {
+                self.ready.lock().unwrap().building = name.clone();
+                let res = self.ed.sample(song, name).and_then(|b| {
+                    let root = if *need_root { Some(self.ed.root_of(song, name)?) } else { None };
+                    Ok((b, root))
+                });
+                built += self.ed.take_built().len();
+                match res {
+                    Ok((b, root)) => {
+                        let file = self.ed.cache_file(song, base).ok();
+                        let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
+                        let mut r = self.ready.lock().unwrap();
+                        if let Some(f) = file {
+                            if r.files.get(base).map(|x| x.0 != f).unwrap_or(true) {
+                                r.files.insert(base.to_string(), (f, edits));
+                                r.files_n += 1;
+                            }
+                        }
+                        r.failed.remove(name);
+                        r.samples.insert(name.clone(), ReadySample { key, built: b, root });
+                        changed = true;
+                    }
+                    Err(e) => self.fail(name, &key, e.text()),
+                }
+                // the mapping can use it now
+                if changed {
+                    let _ = self.notes.send(Note::Samples);
+                    changed = false;
+                }
+            }
+            let mut r = self.ready.lock().unwrap();
+            r.done = k + 1;
+            r.building.clear();
+        }
+        let mut r = self.ready.lock().unwrap();
+        let all_ok = used.iter().all(|(n, root)| r.get(n, *root).is_some());
+        if all_ok {
+            r.complete = r.complete.max(version);
+        }
+        r.last_pass_s = t0.elapsed().as_secs_f64();
+        r.last_built = built;
+        drop(r);
+        let _ = self.notes.send(Note::Samples);
+        Next::Idle
+    }
+
+    fn fail(&mut self, name: &str, key: &str, why: &str) {
+        let mut r = self.ready.lock().unwrap();
+        let again = r.failed.get(name).map(|f| f.0 == key).unwrap_or(false);
+        r.failed.insert(name.to_string(), (key.to_string(), why.to_string()));
+        drop(r);
+        if !again {
+            let _ = self.notes.send(Note::Error(format!("sample {name}: {why}")));
+        }
+    }
+
+    /// Render the whole song with the master to find its gain and ceiling.
+    fn find_master(&mut self, song: u64, version: u64, data: &Song) {
+        if data.info.bars < 1 || data.need_tempo().is_err() {
+            return;
+        }
+        let t0 = Instant::now();
+        let req = RenderRequest { first: 1, last: data.info.bars, stems: false, master: true };
+        match render_song(data, &mut self.ed, &self.render, &req) {
+            Ok(r) => {
+                if let Some(p) = r.master_params {
+                    let _ = self.notes.send(Note::Master(MasterFound { song, version, gain_db: p.gain_db, ceiling_db: p.ceiling_db, seconds: t0.elapsed().as_secs_f64() }));
+                }
+            }
+            Err(e) => {
+                let _ = self.notes.send(Note::Error(format!("master level: {e}")));
+            }
+        }
+    }
+}
+
+fn newer(a: Job, b: Job) -> Job {
+    match (&a, &b) {
+        (_, Job::Quit) | (Job::Quit, _) => Job::Quit,
+        (Job::Open { song: sa, .. }, Job::Song { song: sb, .. }) if sa == sb => match b {
+            // a newer version of the song that just opened: still an open
+            Job::Song { song, version, data } => Job::Open { song, version, data },
+            _ => unreachable!(),
+        },
+        _ => b,
+    }
+}

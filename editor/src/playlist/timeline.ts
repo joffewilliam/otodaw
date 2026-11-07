@@ -4,7 +4,7 @@
 // changes; the song changes once, on mouse-up.
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
-import { soloed, toggleSolo } from "../solo";
+import { everyTrack, soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
@@ -517,11 +517,12 @@ function tag(text: string, x: number, y: number) {
   ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
 }
 
-/// The mute and solo buttons' boxes in a track header row. Solo is on outputs only: tracks
-/// outside a group, groups and returns (the rows at the top level).
+/// The mute and solo buttons' boxes in a track header row. With the live engine every row has
+/// solo; with playback = "python" only outputs do: tracks outside a group, groups and returns
+/// (the rows at the top level).
 const muteBox = (y: number, h: number) => ({ x: HEAD - 48, y: y + Math.min(h / 2, 15) - 8, w: 18, h: 16 });
 const soloBox = (y: number, h: number) => ({ x: HEAD - 26, y: y + Math.min(h / 2, 15) - 8, w: 18, h: 16 });
-const canSolo = (r: Row) => r.depth === 0;
+const canSolo = (r: Row) => r.depth === 0 || everyTrack();
 
 function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d: Drag | null) {
   ctx.fillStyle = "#23262d";

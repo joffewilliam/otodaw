@@ -1,0 +1,239 @@
+//! A small song on generated samples, played by the live player with the test driving its port
+//! (no sound device), and the same song rendered offline for comparison.
+
+#![allow(dead_code)]
+
+use editor_core::playback::master::LATENCY;
+use editor_core::playback::{Player, Port};
+use music_model::song::Song;
+use songrender::edits::{EditConfig, Editor};
+use songrender::master::{bus_clip, db2a, tp_limit, BUS_CLIP_DB};
+use songrender::render::{render_song, RenderConfig, RenderRequest, Rendered};
+use songrender::samples::write_wav;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+pub const SR: f64 = 48000.0;
+
+/// 8 bars at 120 bpm (2 s a bar): a kick and a hat in a compressed group, the hat sending to a
+/// reverb return, and a lead tone on its own track in bar `lead_bar`.
+pub fn song_text(lead_bar: i64, lead_edits: &str, kick_db: f64) -> String {
+    format!(
+        r#"[song]
+name = "live"
+bpm = 120.0
+key = "C minor"
+bars = 8
+
+[samples.k]
+from = "kick.wav"
+
+[samples.h]
+from = "hat.wav"
+
+[samples.l]
+from = "lead.wav"
+edits = [{lead_edits}]
+
+[[tracks]]
+name = "kick"
+group = "drums"
+volume_db = {kick_db}
+
+[[tracks]]
+name = "hat"
+group = "drums"
+pan = 0.25
+sends = {{ verb = -8.0 }}
+
+[[tracks]]
+name = "lead"
+volume_db = -4.0
+fx = ["eq lowcut 80Hz"]
+
+[[tracks]]
+name = "drums"
+kind = "group"
+fx = ["comp threshold=-12dB ratio=3 attack=10ms release=80ms"]
+
+[[tracks]]
+name = "verb"
+kind = "return"
+fx = ["reverb size=60% wet=100%"]
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "k"
+loop = true
+
+[[clips]]
+track = "hat"
+bars = [1, 8]
+sample = "h"
+loop = true
+
+[[clips]]
+track = "lead"
+bars = [{lead_bar}, {lead_bar}]
+sample = "l"
+"#
+    )
+}
+
+/// A folder of its own with the three samples.
+pub fn folder(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("editor_live_{tag}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let n = 48000usize;
+    let wave = |f: &dyn Fn(f64) -> f64| -> Vec<f32> { (0..n).map(|i| f(i as f64 / SR) as f32).collect() };
+    let pi2 = 2.0 * std::f64::consts::PI;
+    // a kick each half second: a falling sine
+    let kick = wave(&|t| {
+        let u = t % 0.5;
+        0.8 * (pi2 * (50.0 + 120.0 * (-u * 30.0).exp()) * u).sin() * (-u * 9.0).exp()
+    });
+    // a hat each quarter second, offbeat: noise from a fixed hash
+    let hat = wave(&|t| {
+        let u = (t + 0.125) % 0.25;
+        let k = (t * SR) as u64;
+        let r = ((k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) as f64 / (1u64 << 31) as f64) - 1.0;
+        0.3 * r * (-u * 60.0).exp()
+    });
+    let lead = wave(&|t| 0.35 * ((pi2 * 440.0 * t).sin() + 0.3 * (pi2 * 880.0 * t).sin()) * (1.0 - t).max(0.0));
+    write_wav(&d.join("kick.wav"), [&kick, &kick], 32).unwrap();
+    let hat_r: Vec<f32> = hat.iter().map(|v| v * 0.9).collect();
+    write_wav(&d.join("hat.wav"), [&hat, &hat_r], 32).unwrap();
+    write_wav(&d.join("lead.wav"), [&lead, &lead], 32).unwrap();
+    d
+}
+
+pub fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+}
+
+pub struct Rig {
+    pub dir: PathBuf,
+    pub path: PathBuf,
+    pub player: Player,
+    pub port: Port,
+    pub version: u64,
+}
+
+impl Rig {
+    pub fn new(tag: &str, text: &str) -> Rig {
+        let dir = folder(tag);
+        let path = dir.join("live.song.toml");
+        std::fs::write(&path, text).unwrap();
+        let (player, port) = Player::start(&repo(), &dir.join("tools"), &[], &dir.join("cache"), 2).unwrap();
+        let r = Rig { dir, path, player, port, version: 1 };
+        let song = r.song(text);
+        r.player.open(&r.path.clone(), 1, song);
+        r
+    }
+
+    pub fn song(&self, text: &str) -> Song {
+        Song::loads(text, Some(&self.path)).unwrap()
+    }
+
+    /// A new version of the song, as the control thread hands it over.
+    pub fn change(&mut self, text: &str) {
+        std::fs::write(&self.path, text).unwrap();
+        self.version += 1;
+        let s = self.song(text);
+        self.player.song_changed(self.version, s);
+    }
+
+    /// Run the control side and a stopped audio side until `cond`, or fail after a minute.
+    pub fn wait(&mut self, what: &str, cond: impl Fn(&Player) -> bool) {
+        let t0 = Instant::now();
+        let mut buf = vec![0f32; 2 * 256];
+        loop {
+            let _ = self.player.tick();
+            self.port.process(&mut buf);
+            if cond(&self.player) {
+                return;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(60), "timed out waiting for {what}: {:?}", self.player.status());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Every sample of version `v` built and its graph playing, and the master's level found.
+    pub fn ready(&mut self, v: u64) {
+        self.wait("the samples and the master level", |p| {
+            let s = p.status();
+            s.complete_version >= v && s.master_db.is_some() && s.settled
+        });
+    }
+
+    /// Play `frames` of output in callbacks of the given sizes (interleaved), running the control
+    /// side between callbacks as the editor does.
+    pub fn run(&mut self, frames: usize, sizes: &[usize]) -> Vec<f32> {
+        let mut out = vec![0f32; 2 * frames];
+        let mut done = 0;
+        let mut k = 0;
+        while done < frames {
+            let n = sizes[k % sizes.len()].min(frames - done);
+            k += 1;
+            self.port.process(&mut out[2 * done..2 * (done + n)]);
+            done += n;
+            if k % 4 == 0 {
+                let _ = self.player.tick();
+            }
+        }
+        out
+    }
+
+    /// The timeline frame the engine has processed up to (audible position plus the latency).
+    pub fn timeline(&self) -> i64 {
+        self.player.eng.position.load(Ordering::Relaxed) + self.player.eng.live_latency.load(Ordering::Relaxed) as i64
+    }
+
+    pub fn latency(&self) -> usize {
+        self.player.eng.live_latency.load(Ordering::Relaxed) as usize
+    }
+
+    pub fn editor(&self) -> Editor {
+        Editor::new(EditConfig::with_tools(&repo(), &self.dir.join("tools"), &[]))
+    }
+}
+
+/// The whole song rendered offline with the master, as the builder's level render does it.
+pub fn render(song: &Song, ed: &mut Editor, master: bool) -> Rendered {
+    let cfg = RenderConfig { threads: 2, ..RenderConfig::new(&repo()) };
+    render_song(song, ed, &cfg, &RenderRequest { first: 1, last: song.info.bars, stems: false, master }).unwrap()
+}
+
+/// One step of the master stage at a fixed gain and ceiling (the step `master_stage` ends on).
+pub fn master_fixed(mix: &[Vec<f32>; 2], gain_db: f64, ceiling_db: f64) -> [Vec<f32>; 2] {
+    let gf = db2a(gain_db) as f32;
+    let g: [Vec<f32>; 2] = [mix[0].iter().map(|v| v * gf).collect(), mix[1].iter().map(|v| v * gf).collect()];
+    let c = bus_clip([&g[0], &g[1]], ceiling_db + BUS_CLIP_DB);
+    tp_limit([&c[0], &c[1]], ceiling_db).0
+}
+
+/// Compare interleaved live output (after `lat` frames of latency) with planar offline audio,
+/// over the offline frames that don't depend on the end of the offline buffer. Returns the
+/// largest difference and the first frame that differs.
+pub fn compare(live: &[f32], lat: usize, offline: &[Vec<f32>; 2]) -> (f32, Option<usize>, usize) {
+    let n = (live.len() / 2).saturating_sub(lat).min(offline[0].len().saturating_sub(LATENCY));
+    let mut worst = 0f32;
+    let mut first = None;
+    for i in 0..n {
+        for c in 0..2 {
+            let d = (live[2 * (lat + i) + c] - offline[c][i]).abs();
+            if d > 0.0 && first.is_none() {
+                first = Some(i);
+            }
+            worst = worst.max(d);
+        }
+    }
+    (worst, first, n)
+}
+
+pub fn rms(x: &[f32]) -> f64 {
+    (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt()
+}

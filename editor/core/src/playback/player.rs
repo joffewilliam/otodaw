@@ -1,0 +1,592 @@
+//! The live player's control side and the port the sound device's callback runs.
+//!
+//! `Player` owns the engine's control side. It maps the song onto a graph whenever the song or
+//! its ready samples change and submits it; the engine switches to it at the next bar line at
+//! least 100 ms ahead (at once while stopped), keeping every device whose settings didn't change
+//! (`DeviceSlot::keep`). Faders, pans, mutes and solo change at once through `set_fader`, so they
+//! don't wait for the bar. `Port` is the audio side: the engine's graph with the master stage on
+//! the master node, plus the output meters.
+//!
+//! Everything the audio thread touches is lock-free: the engine's queues and relaxed atomics.
+
+use super::master::{LiveMaster, CEILING, GAIN};
+use super::samples::{Builder, MasterFound, Note, Ready};
+use crate::loudness::Momentary;
+use crate::mixer::Shared as UiShared;
+use crossbeam_channel::Receiver;
+use engine::graph::{DeviceId, DeviceSlot, NodeId};
+use engine::{AudioSide, EngineConfig};
+use indexmap::IndexMap;
+use music_model::song::Song;
+use serde_json::{json, Value};
+use songrender::mapping::{map_song, solo_mutes, Ids, MapOptions};
+use songrender::samples::{Built, SampleSource};
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const SR: f64 = 48000.0;
+/// The engine's internal block: 5.3 ms at 48 kHz.
+pub const BLOCK: usize = 256;
+/// The master stage's device on the master node. Song devices count up from 1.
+pub const MASTER_DEV: DeviceId = DeviceId(u64::MAX - 1);
+/// `master_stage` starts at this ceiling.
+pub const CEILING_DB: f64 = -1.25;
+/// While samples build, map again at most this often.
+const REMAP_EVERY: Duration = Duration::from_millis(250);
+
+/// The audio side: the engine's graph, then the output meters. Owned by the device callback.
+pub struct Port {
+    side: AudioSide,
+    eng: Arc<engine::Shared>,
+    ui: Arc<UiShared>,
+    momentary: Momentary,
+}
+
+impl Port {
+    /// Fill interleaved stereo at 48 kHz. Never allocates, locks or waits.
+    pub fn process(&mut self, out: &mut [f32]) {
+        self.side.process_interleaved(out, 2);
+        let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+        if peak.is_finite() && peak > 0.0 {
+            self.ui.meters.master.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        }
+        if let Some(l) = self.momentary.push(out) {
+            self.ui.meters.lufs.store((l as f32).to_bits(), Ordering::Relaxed);
+        }
+        let pos = self.eng.position.load(Ordering::Relaxed).max(0) as u64;
+        self.ui.pos.store(pos, Ordering::Relaxed);
+        self.ui.playing.store(self.eng.playing.load(Ordering::Relaxed), Ordering::Relaxed);
+        let p = self.eng.pending_at.load(Ordering::Relaxed);
+        self.ui.pending_at.store(if p < 0 { u64::MAX } else { p as u64 }, Ordering::Relaxed);
+        self.ui.played.fetch_add((out.len() / 2) as u64, Ordering::Relaxed);
+    }
+
+    /// Planar version for tests and offline captures.
+    pub fn process_planar(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.side.process(l, r);
+    }
+}
+
+/// A submitted graph: its engine generation, the song version it plays, and whether every
+/// sample it needs was in it.
+#[derive(Clone, Debug)]
+struct Sent {
+    generation: u64,
+    version: u64,
+    complete: bool,
+    /// When the song version was read, and when the graph went to the engine.
+    read_at: Instant,
+    sent_at: Instant,
+    map_ms: f64,
+}
+
+/// What the mapping takes from the builder: only what is ready.
+struct ReadySource<'a> {
+    ready: &'a Ready,
+}
+
+impl SampleSource for ReadySource<'_> {
+    fn get(&mut self, _: &Song, name: &str) -> Result<Arc<Built>, String> {
+        self.ready.samples.get(name).map(|s| s.built.clone()).ok_or_else(|| format!("sample {name} is not built yet"))
+    }
+    fn root(&mut self, _: &Song, name: &str) -> Result<Option<f64>, String> {
+        self.ready.samples.get(name).and_then(|s| s.root).ok_or_else(|| format!("sample {name} is not built yet"))
+    }
+}
+
+struct Inner {
+    engine: engine::Engine,
+    ids: Ids,
+    /// Opened songs, counted (a sample build belongs to one).
+    song_n: u64,
+    path: Option<PathBuf>,
+    song: Option<Arc<Song>>,
+    version: u64,
+    read_at: Instant,
+    /// Track name -> node, from the last mapping.
+    nodes: IndexMap<String, NodeId>,
+    sent: VecDeque<Sent>,
+    /// The newest version playing, and the newest playing with all its samples.
+    live_version: u64,
+    complete_version: u64,
+    needs_map: bool,
+    last_map: Instant,
+    solo: Vec<String>,
+    /// Fader or pan values that replace the song's while a fader is dragged.
+    over: HashMap<String, (Option<f64>, Option<f64>)>,
+    /// A released drag holds until the song has the new value (or this time passes).
+    over_until: Option<Instant>,
+    over_song_version: u64,
+    master_gain_db: f64,
+    master_ceiling_db: f64,
+    master_known: bool,
+    loop_range: Option<(i64, i64)>,
+    error: String,
+    events: Vec<String>,
+}
+
+/// The control side. Every method takes `&self`; it is shared by the editor's control thread
+/// and the window's commands.
+pub struct Player {
+    inner: Mutex<Inner>,
+    pub eng: Arc<engine::Shared>,
+    pub ui: Arc<UiShared>,
+    builder: Builder,
+    notes: Receiver<Note>,
+    /// Where the master levels found by renders are kept, per song file.
+    cache: PathBuf,
+}
+
+/// What the window's status line shows about the live engine.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Status {
+    pub live_version: u64,
+    pub complete_version: u64,
+    pub settled: bool,
+    pub samples_done: usize,
+    pub samples_total: usize,
+    pub building: String,
+    /// The last finished pass: samples it built (not read from the cache), and its seconds.
+    pub last_built: usize,
+    pub last_pass_s: f64,
+    pub master_db: Option<f64>,
+    pub latency: u64,
+    pub error: String,
+}
+
+impl Player {
+    /// Start the engine and the sample builder. `repo` is the code folder, `tools` and
+    /// `plugins` the song model's tools folder and plug-in folders; `cache` a folder for the
+    /// master levels. The engine runs `threads` workers besides the audio thread.
+    pub fn start(repo: &Path, tools: &Path, plugins: &[PathBuf], cache: &Path, threads: usize) -> Result<(Player, Port), String> {
+        let (engine, side) = engine::Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads });
+        let eng = engine.shared.clone();
+        let ui = Arc::new(UiShared::default());
+        ui.pending_at.store(u64::MAX, Ordering::Relaxed);
+        let (ntx, nrx) = crossbeam_channel::unbounded();
+        let render_threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(2).clamp(1, 4);
+        let builder = Builder::start(repo.to_path_buf(), tools.to_path_buf(), plugins.to_vec(), render_threads, ntx)?;
+        let inner = Inner {
+            engine,
+            ids: Ids::new(),
+            song_n: 0,
+            path: None,
+            song: None,
+            version: 0,
+            read_at: Instant::now(),
+            nodes: IndexMap::new(),
+            sent: VecDeque::new(),
+            live_version: 0,
+            complete_version: 0,
+            needs_map: false,
+            last_map: Instant::now() - REMAP_EVERY,
+            solo: vec![],
+            over: HashMap::new(),
+            over_until: None,
+            over_song_version: 0,
+            master_gain_db: 0.0,
+            master_ceiling_db: CEILING_DB,
+            master_known: false,
+            loop_range: None,
+            error: String::new(),
+            events: vec![],
+        };
+        let port = Port { side, eng: eng.clone(), ui: ui.clone(), momentary: Momentary::new(SR as u32) };
+        let _ = std::fs::create_dir_all(cache);
+        Ok((Player { inner: Mutex::new(inner), eng, ui, builder, notes: nrx, cache: cache.to_path_buf() }, port))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap()
+    }
+
+    // ------------------------------------------------------------------ songs
+
+    /// A song opened (or another one): stop, forget the last song's graph and samples, and start
+    /// building this one's.
+    pub fn open(&self, path: &Path, version: u64, song: Song) {
+        let song = Arc::new(song);
+        let mut s = self.lock();
+        s.engine.stop();
+        s.song_n += 1;
+        s.ids = Ids::new();
+        s.path = Some(path.to_path_buf());
+        s.song = Some(song.clone());
+        s.version = version;
+        s.read_at = Instant::now();
+        s.nodes.clear();
+        s.sent.clear();
+        s.live_version = 0;
+        s.complete_version = 0;
+        s.solo.clear();
+        s.over.clear();
+        s.over_until = None;
+        s.error.clear();
+        s.needs_map = true;
+        // the level the last render found, until this song's render finds it again
+        let (g, c, known) = match self.cached_master(path) {
+            Some((g, c)) => (g, c, true),
+            None => (0.0, CEILING_DB, false),
+        };
+        s.master_gain_db = g;
+        s.master_ceiling_db = c;
+        s.master_known = known;
+        let end = song_end(&song);
+        s.loop_range = Some((0, end));
+        s.engine.set_loop(Some((0, end)));
+        s.engine.seek(0);
+        self.ui.loop_a.store(0, Ordering::Relaxed);
+        self.ui.loop_b.store(end as u64, Ordering::Relaxed);
+        let n = s.song_n;
+        // a graph with the song's tracks right away (no samples yet: silent clips), so meters,
+        // faders and the transport work while samples build
+        let _ = self.map_now(&mut s);
+        drop(s);
+        let _ = self.builder.tx.send(super::samples::Job::Open { song: n, version, data: song });
+    }
+
+    /// The song is closed: stop and play nothing.
+    pub fn close(&self) {
+        let mut s = self.lock();
+        s.engine.stop();
+        s.song_n += 1;
+        s.song = None;
+        s.path = None;
+        s.nodes.clear();
+        s.sent.clear();
+        s.needs_map = false;
+        let mut empty = engine::GraphSpec::new(SR, BLOCK, engine::TempoMap::constant(SR, 120.0));
+        empty.nodes.push(engine::NodeSpec::master());
+        let _ = s.engine.submit(empty);
+    }
+
+    /// A new version of the open song (an edit, an agent's batch, a shell command). Faders,
+    /// pans and mutes change at once; the rest plays from the next bar.
+    pub fn song_changed(&self, version: u64, song: Song) {
+        let song = Arc::new(song);
+        let mut s = self.lock();
+        if s.song.is_none() {
+            return;
+        }
+        s.song = Some(song.clone());
+        s.version = version;
+        s.read_at = Instant::now();
+        // a released fader drag has reached the song
+        if s.over_until.is_some() {
+            s.over.clear();
+            s.over_until = None;
+        }
+        s.over_song_version = version;
+        s.solo.retain(|n| song.has_track(n));
+        self.apply_faders(&mut s);
+        let _ = self.map_now(&mut s);
+        let n = s.song_n;
+        drop(s);
+        let _ = self.builder.tx.send(super::samples::Job::Song { song: n, version, data: song });
+    }
+
+    /// Map the song and submit the graph. Errors leave the playing graph as it is.
+    fn map_now(&self, s: &mut Inner) -> Result<(), String> {
+        let Some(song) = s.song.clone() else { return Ok(()) };
+        let t0 = Instant::now();
+        s.needs_map = false;
+        s.last_map = t0;
+        let guard = self.builder.ready.lock().unwrap();
+        let empty = Ready::default();
+        let ready: &Ready = if guard.song == s.song_n { &guard } else { &empty };
+        // clips whose sample isn't built yet stay silent
+        let mut play = (*song).clone();
+        let mut silent = 0;
+        for c in play.clips.iter_mut() {
+            if !c.mute && !c.sample.is_empty() && ready.get(&c.sample, c.is_note()).is_none() {
+                c.mute = true;
+                silent += 1;
+            }
+        }
+        let complete = silent == 0 && ready.complete >= s.version;
+        let solo: Vec<String> = s.solo.iter().filter(|n| play.has_track(n)).cloned().collect();
+        let opts = MapOptions { sample_rate: SR, max_block: BLOCK, origin: 0, solo };
+        let Inner { engine, ids, .. } = s;
+        let keep = |id: DeviceId| engine.has_device(id);
+        let mapped = map_song(&play, ids, &mut ReadySource { ready }, &opts, &keep);
+        drop(guard);
+        let mut mapped = match mapped {
+            Ok(m) => m,
+            Err(e) => {
+                s.error = e.clone();
+                s.events.push(format!("live: the song doesn't map: {e}"));
+                return Err(e);
+            }
+        };
+        // the master stage on the master node, kept from graph to graph
+        let master = if s.engine.has_device(MASTER_DEV) {
+            DeviceSlot::keep(MASTER_DEV.0)
+        } else {
+            DeviceSlot::new(MASTER_DEV.0, LiveMaster::new(s.master_gain_db, s.master_ceiling_db))
+        };
+        if let Some(m) = mapped.spec.nodes.iter_mut().find(|n| n.id == NodeId::MASTER) {
+            m.inserts.push(master);
+        }
+        let map_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        if let Err(e) = s.engine.submit(mapped.spec) {
+            s.error = e.0.clone();
+            s.events.push(format!("live: the graph doesn't build: {}", e.0));
+            return Err(e.0);
+        }
+        s.error.clear();
+        s.nodes = mapped.nodes;
+        let generation = s.engine.generation();
+        let sent = Sent { generation, version: s.version, complete, read_at: s.read_at, sent_at: Instant::now(), map_ms };
+        s.events.push(format!(
+            "live: v{} to the engine ({map_ms:.1} ms mapping, {:.1} ms building, {silent} clips wait for samples)",
+            s.version,
+            sent.sent_at.duration_since(t0).as_secs_f64() * 1000.0 - map_ms
+        ));
+        s.sent.push_back(sent);
+        while s.sent.len() > 64 {
+            s.sent.pop_front();
+        }
+        Ok(())
+    }
+
+    /// Set every node's fader from the song, the drag previews and solo, at once.
+    fn apply_faders(&self, s: &mut Inner) {
+        let Some(song) = s.song.clone() else { return };
+        let solo: Vec<String> = s.solo.iter().filter(|n| song.has_track(n)).cloned().collect();
+        let out = solo_mutes(&song, &solo).unwrap_or_default();
+        for t in &song.tracks {
+            let Some(&id) = s.nodes.get(&t.name) else { continue };
+            let (v, p) = s.over.get(&t.name).copied().unwrap_or((None, None));
+            let vol = v.unwrap_or(t.volume_db.v) as f32;
+            let pan = p.unwrap_or(t.pan.v) as f32;
+            s.engine.set_fader(id, vol, pan, t.mute || out.contains(&t.name));
+        }
+    }
+
+    // ------------------------------------------------------------------ the control loop
+
+    /// Call often (the editor's control loop does, every 25 ms at most): frees what the audio
+    /// side is done with, takes new samples and the master level, and maps again when needed.
+    /// Returns what happened, for the event log.
+    pub fn tick(&self) -> Vec<String> {
+        let mut s = self.lock();
+        s.engine.poll();
+        while let Ok(n) = self.notes.try_recv() {
+            match n {
+                Note::Samples => s.needs_map = true,
+                Note::Master(m) => self.take_master(&mut s, m),
+                Note::Error(e) => {
+                    s.events.push(format!("live: {e}"));
+                    s.error = e;
+                }
+            }
+        }
+        if s.needs_map && s.last_map.elapsed() >= REMAP_EVERY {
+            let _ = self.map_now(&mut s);
+        }
+        // which version plays now
+        let live = self.eng.live_generation.load(Ordering::Relaxed);
+        let mut switched = vec![];
+        while let Some(f) = s.sent.front() {
+            if f.generation > live {
+                break;
+            }
+            let f = s.sent.pop_front().unwrap();
+            switched.push(f);
+        }
+        for f in switched {
+            s.live_version = s.live_version.max(f.version);
+            if f.complete {
+                s.complete_version = s.complete_version.max(f.version);
+                self.ui.set_version.store(s.complete_version, Ordering::Relaxed);
+            }
+            let now = Instant::now();
+            s.events.push(format!(
+                "live: v{} plays{} ({:.0} ms after the song was read: {:.1} ms mapping, then {:.0} ms to the bar line)",
+                f.version,
+                if f.complete { "" } else { " (some samples still building)" },
+                now.duration_since(f.read_at).as_secs_f64() * 1000.0,
+                f.map_ms,
+                now.duration_since(f.sent_at).as_secs_f64() * 1000.0
+            ));
+        }
+        if let Some(t) = s.over_until {
+            if Instant::now() >= t {
+                s.over.clear();
+                s.over_until = None;
+                self.apply_faders(&mut s);
+            }
+        }
+        std::mem::take(&mut s.events)
+    }
+
+    fn take_master(&self, s: &mut Inner, m: MasterFound) {
+        if m.song != s.song_n {
+            return;
+        }
+        s.events.push(format!("live: master {:+.2} dB, ceiling {:.2} dBTP (render of the whole song, {:.1} s)", m.gain_db, m.ceiling_db, m.seconds));
+        s.master_gain_db = m.gain_db;
+        s.master_ceiling_db = m.ceiling_db;
+        s.master_known = true;
+        s.engine.set_param(MASTER_DEV, CEILING, m.ceiling_db);
+        s.engine.set_param(MASTER_DEV, GAIN, m.gain_db);
+        if let Some(p) = s.path.clone() {
+            self.store_master(&p, m.gain_db, m.ceiling_db);
+        }
+    }
+
+    fn cache_file(&self) -> PathBuf {
+        self.cache.join("master_levels.json")
+    }
+
+    fn cached_master(&self, song: &Path) -> Option<(f64, f64)> {
+        let t = std::fs::read_to_string(self.cache_file()).ok()?;
+        let v: Value = serde_json::from_str(&t).ok()?;
+        let e = &v[song.to_string_lossy().as_ref()];
+        Some((e["gain_db"].as_f64()?, e["ceiling_db"].as_f64()?))
+    }
+
+    fn store_master(&self, song: &Path, gain_db: f64, ceiling_db: f64) {
+        let f = self.cache_file();
+        let mut v: Value = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+        v[song.to_string_lossy().as_ref()] = json!({ "gain_db": gain_db, "ceiling_db": ceiling_db });
+        let tmp = f.with_extension("json.tmp");
+        if std::fs::write(&tmp, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, &f);
+        }
+    }
+
+    // ------------------------------------------------------------------ transport
+
+    pub fn toggle(&self) {
+        let mut s = self.lock();
+        if self.eng.playing.load(Ordering::Relaxed) {
+            s.engine.stop();
+        } else {
+            s.engine.play();
+        }
+    }
+
+    pub fn play(&self) {
+        self.lock().engine.play();
+    }
+
+    pub fn stop(&self) {
+        self.lock().engine.stop();
+    }
+
+    pub fn seek(&self, frame: u64) {
+        let mut s = self.lock();
+        s.engine.seek(frame as i64);
+        self.ui.pos.store(frame, Ordering::Relaxed);
+    }
+
+    /// Loop frames a..b (b exclusive); an empty range plays on without a loop.
+    pub fn set_loop(&self, a: u64, b: u64) {
+        let mut s = self.lock();
+        let r = (b > a).then_some((a as i64, b as i64));
+        s.loop_range = r;
+        s.engine.set_loop(r);
+        self.ui.loop_a.store(a, Ordering::Relaxed);
+        self.ui.loop_b.store(b, Ordering::Relaxed);
+    }
+
+    /// Output gain after the master stage, for listening tests (−30 dB keeps a test quiet).
+    pub fn set_output_gain(&self, db: f32) {
+        self.lock().engine.set_master_gain(db);
+    }
+
+    // ------------------------------------------------------------------ the mixer view
+
+    /// Solo these tracks (any track, group or return; empty: no solo). Heard at once.
+    pub fn set_solo(&self, names: Vec<String>) {
+        let mut s = self.lock();
+        s.solo = names;
+        self.apply_faders(&mut s);
+        // the next graph carries the same mutes
+        s.needs_map = true;
+    }
+
+    /// Hear a fader or pan drag before it is in the song.
+    pub fn set_preview(&self, name: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        let mut s = self.lock();
+        s.over.insert(name.to_string(), (volume_db, pan));
+        s.over_until = None;
+        self.apply_faders(&mut s);
+    }
+
+    /// The drag ended: its value holds until the song has it (the window sends the command
+    /// first), or for a second if no command comes.
+    pub fn clear_preview(&self) {
+        let mut s = self.lock();
+        if s.over.is_empty() {
+            return;
+        }
+        s.over_until = Some(Instant::now() + Duration::from_secs(1));
+    }
+
+    /// Peaks since the last call: every track, group and return after its fader, the master
+    /// after the master stage, and the master's momentary loudness (null while silent).
+    pub fn levels(&self) -> Value {
+        let s = self.lock();
+        let peaks: HashMap<NodeId, f32> = s.engine.take_peaks().into_iter().collect();
+        let outs: serde_json::Map<String, Value> = s.nodes.iter().map(|(n, id)| (n.clone(), json!(peaks.get(id).copied().unwrap_or(0.0)))).collect();
+        let m = self.ui.meters.take();
+        json!({ "set": s.live_version, "outputs": outs, "master": m.master, "lufs": m.lufs })
+    }
+
+    pub fn status(&self) -> Status {
+        let s = self.lock();
+        let r = self.builder.ready.lock().unwrap();
+        let mine = r.song == s.song_n;
+        Status {
+            live_version: s.live_version,
+            complete_version: s.complete_version,
+            settled: s.engine.settled() && !s.needs_map,
+            samples_done: if mine { r.done } else { 0 },
+            samples_total: if mine { r.total } else { 0 },
+            building: if mine { r.building.clone() } else { String::new() },
+            last_built: if mine { r.last_built } else { 0 },
+            last_pass_s: if mine { r.last_pass_s } else { 0.0 },
+            master_db: s.master_known.then_some(s.master_gain_db),
+            latency: self.eng.live_latency.load(Ordering::Relaxed),
+            error: s.error.clone(),
+        }
+    }
+
+    /// The song version the newest graph was mapped from, and whether a graph waits to switch in.
+    pub fn version(&self) -> u64 {
+        self.lock().version
+    }
+
+    pub fn node_ids(&self) -> IndexMap<String, NodeId> {
+        self.lock().nodes.clone()
+    }
+
+    /// The built sample files for the waveforms, when they changed since the last call.
+    pub fn take_files(&self, seen: &mut u64) -> Option<Vec<crate::peaks::SampleFile>> {
+        let s = self.lock();
+        let r = self.builder.ready.lock().unwrap();
+        if r.song != s.song_n || r.files_n == *seen {
+            return None;
+        }
+        *seen = r.files_n;
+        Some(r.files.iter().map(|(n, (f, e))| crate::peaks::SampleFile { name: n.clone(), file: Some(f.clone()), source: None, edits: *e }).collect())
+    }
+
+    pub fn master_settings(&self) -> (f64, f64, bool) {
+        let s = self.lock();
+        (s.master_gain_db, s.master_ceiling_db, s.master_known)
+    }
+}
+
+/// The frame after the song's last bar.
+pub fn song_end(song: &Song) -> i64 {
+    if song.need_tempo().is_err() {
+        return (SR * 60.0) as i64;
+    }
+    (song.bar_time((song.info.bars + 1) as f64) * SR).round() as i64
+}

@@ -3,7 +3,7 @@
 // or pan drag is heard at once through `preview` and sent when the mouse is released. The logic
 // that needs no page is in model.ts.
 import { invoke } from "@tauri-apps/api/core";
-import { keepSolo, onSolo, soloed, toggleSolo } from "../solo";
+import { everyTrack, keepSolo, onSolo, setPlayback, soloed, toggleSolo } from "../solo";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
 import {
@@ -199,8 +199,11 @@ function render() {
     const el = s.kind === "master" ? masterStrip(s) : strip(s);
     (s.kind === "master" ? masterSlot : scroller).append(el);
   }
-  keepSolo((n) => list.some((s) => s.name === n && !!s.output));
+  keepSolo((n) => list.some((s) => s.name === n && metered(s)));
 }
+
+/// Whether a strip has a meter and solo: every strip with the live engine, else outputs only.
+const metered = (s: Strip) => !!s.output || everyTrack();
 
 function strip(s: Strip): HTMLElement {
   const el = div(`mx-strip ${s.kind}${s.depth ? " nested" : ""}${s.mute ? " muted" : ""}`);
@@ -434,7 +437,7 @@ function faderRow(s: Strip): HTMLElement {
     reset: () => void commit(s.volume_db === 0 ? [] : [cmd.volume(s.name, 0)]),
   });
   row.append(fader);
-  if (s.output) {
+  if (metered(s)) {
     const cv = document.createElement("canvas");
     cv.className = "mx-meter";
     cv.title = "Peak";
@@ -451,8 +454,8 @@ function buttons(s: Strip): HTMLElement {
   const box = div("mx-btns");
   const m = btn(`mx-m${s.mute ? " on" : ""}`, "M", "Mute");
   m.addEventListener("click", () => void edit([cmd.mute(s.name, !s.mute)]));
-  const so = btn(`mx-s${soloed(s.name) ? " on" : ""}`, "S", s.output ? "Solo" : "Solo works on groups, returns and tracks outside a group");
-  so.disabled = !s.output;
+  const so = btn(`mx-s${soloed(s.name) ? " on" : ""}`, "S", metered(s) ? "Solo" : "Solo works on groups, returns and tracks outside a group");
+  so.disabled = !metered(s);
   so.dataset.solo = s.name;
   so.addEventListener("click", () => toggleSolo(s.name));
   box.append(m, so);
@@ -537,7 +540,8 @@ function paintMeters() {
 
 async function refresh() {
   try {
-    const st = await invoke<{ song_version?: number }>("state");
+    const st = await invoke<{ song_version?: number; playback?: string }>("state");
+    if (setPlayback(st.playback)) songVersion = -1;
     if (st.song_version != null && st.song_version !== songVersion) {
       const r = await invoke<{ version: number; song: SongFile | null }>("song");
       songVersion = r.version;
@@ -559,7 +563,7 @@ async function tick() {
     const dt = last ? Math.min(0.5, (now - last) / 1000) : POLL_MS / 1000;
     last = now;
     for (const s of list) {
-      if (!s.output) continue;
+      if (!metered(s)) continue;
       let m = meters.get(s.name);
       if (!m) meters.set(s.name, (m = new Meter()));
       m.update(s.kind === "master" ? lv.master : lv.outputs[s.name] ?? 0, dt);

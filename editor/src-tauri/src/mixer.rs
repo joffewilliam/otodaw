@@ -4,9 +4,10 @@ use crate::App;
 use serde_json::{json, Value};
 use tauri::State;
 
-/// Peaks since the last call: one per output the player mixes (a group, a return, a track outside
-/// a group), the master's peak after the limiter, and its momentary loudness in LUFS (null while
-/// silent). A track inside a group has no entry.
+/// Peaks since the last call, the master's peak after the limiter, and its momentary loudness in
+/// LUFS (null while silent). With the live engine (playback = "rust") every track, group and
+/// return has a peak; with playback = "python" only the outputs the file mixer plays do (a group,
+/// a return, a track outside a group).
 #[tauri::command]
 pub fn levels(app: State<App>) -> Value {
     match &app.engine {
@@ -15,7 +16,8 @@ pub fn levels(app: State<App>) -> Value {
     }
 }
 
-/// Solo these outputs, or none with an empty list. For listening only; the song file doesn't hold it.
+/// Solo these tracks, or none with an empty list (playback = "python": top-level outputs only).
+/// For listening only; the song file doesn't hold it.
 #[tauri::command]
 pub fn solo(app: State<App>, names: Vec<String>) {
     if let Some(e) = &app.engine {

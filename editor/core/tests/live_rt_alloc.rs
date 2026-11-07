@@ -1,0 +1,124 @@
+//! Proof that the live player's audio side never allocates or frees: the port (engine graph,
+//! live master, output meters, loudness) runs inside `engine::rt` marks while a counting
+//! allocator counts heap use there. The control side does everything the editor does meanwhile:
+//! edits that switch graphs at bar lines (with delay compensation carried across), fader drags,
+//! solo inside a group, seeks, loops, stop and play, and meter reads.
+//!
+//! Run: cargo test -p music-editor-core --features rt-check --test live_rt_alloc
+
+mod common;
+use common::live::*;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct Counting;
+
+static RT_ALLOCS: AtomicU64 = AtomicU64::new(0);
+static RT_FREES: AtomicU64 = AtomicU64::new(0);
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if engine::rt::in_audio_code() {
+            RT_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.alloc(l)
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if engine::rt::in_audio_code() {
+            RT_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.alloc_zeroed(l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        if engine::rt::in_audio_code() {
+            RT_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.realloc(p, l, n)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        if engine::rt::in_audio_code() {
+            RT_FREES.fetch_add(1, Ordering::Relaxed);
+        }
+        System.dealloc(p, l)
+    }
+}
+
+#[global_allocator]
+static A: Counting = Counting;
+
+/// Play `frames` with the whole port call marked as audio code.
+fn run(rig: &mut Rig, frames: usize) {
+    let sizes = [480, 17, 1024, 333, 1, 256, 960];
+    let mut buf = vec![0f32; 2 * 1024];
+    let mut done = 0;
+    let mut k = 0;
+    while done < frames {
+        let n = sizes[k % sizes.len()].min(frames - done);
+        k += 1;
+        engine::rt::enter();
+        rig.port.process(&mut buf[..2 * n]);
+        engine::rt::leave();
+        done += n;
+        if k % 4 == 0 {
+            let _ = rig.player.tick();
+        }
+    }
+}
+
+#[test]
+fn the_live_audio_side_never_touches_the_heap() {
+    let mut rig = Rig::new("rt", &song_text(7, "", 0.0));
+    rig.ready(1);
+    let base = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    run(&mut rig, 3 * 48000);
+    // an edit: the graph switches at the next bar, the comp's delay compensation carried
+    rig.change(&song_text(6, "", 0.0));
+    run(&mut rig, 3 * 48000);
+    assert!(rig.player.status().live_version >= 2);
+    // a fader drag, then the fader in the song
+    for k in 0..40 {
+        rig.player.set_preview("hat", Some(-(k as f64) * 0.5), Some(0.1));
+        run(&mut rig, 480);
+    }
+    rig.player.clear_preview();
+    rig.change(&song_text(6, "", -3.0));
+    run(&mut rig, 48000);
+    // solo inside the drums group, and meters read while it plays
+    rig.player.set_solo(vec!["kick".into()]);
+    run(&mut rig, 48000);
+    let _ = rig.player.levels();
+    rig.player.set_solo(vec![]);
+    run(&mut rig, 48000);
+    let _ = rig.player.levels();
+    // loop, seek, stop, play
+    rig.player.set_loop(4 * 96000, 5 * 96000);
+    rig.player.seek(4 * 96000);
+    run(&mut rig, 3 * 48000);
+    rig.player.stop();
+    run(&mut rig, 9600);
+    rig.player.seek(48000);
+    rig.player.play();
+    run(&mut rig, 48000);
+    // a sample edit: a new build switches in
+    rig.change(&song_text(6, "\"normalize -9\"", -3.0));
+    rig.wait("the rebuilt sample", |p| p.status().complete_version >= rig_version(p));
+    rig.player.play();
+    run(&mut rig, 3 * 48000);
+    let after = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    assert_eq!(rig.player.eng.devices_missing.load(Ordering::Relaxed), 0);
+    assert_eq!(rig.player.eng.garbage_leaked.load(Ordering::Relaxed), 0);
+    let (allocs, frees) = (after.0 - base.0, after.1 - base.1);
+    assert!(allocs == 0 && frees == 0, "the live audio side allocated {allocs} times and freed {frees} times");
+    // and the counter does see heap use in marked code
+    engine::rt::enter();
+    drop(std::hint::black_box(vec![1u8; 64]));
+    engine::rt::leave();
+    assert!(RT_ALLOCS.load(Ordering::Relaxed) > after.0 && RT_FREES.load(Ordering::Relaxed) > after.1);
+}
+
+fn rig_version(p: &editor_core::playback::Player) -> u64 {
+    p.version()
+}

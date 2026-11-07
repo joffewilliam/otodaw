@@ -35,7 +35,17 @@ hound = "3.5"
 # the browser preview (stretch and tune) and the limiter, loudness meter and resampler, re-exported
 # from lib.rs
 music-engine = { path = "../engine" }
+# live playback (src/playback): the song-to-graph mapping, the sample editor and the master stage
+music-songrender = { path = "../songrender" }
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aiff", "pcm", "flac", "ogg", "vorbis"] }
+
+[features]
+# Count heap use on the audio thread in tests (the engine marks it): tests/live_rt_alloc.rs
+rt-check = ["music-engine/rt-check"]
+
+[[test]]
+name = "live_rt_alloc"
+required-features = ["rt-check"]
 
 [dev-dependencies]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
