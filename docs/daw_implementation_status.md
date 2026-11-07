@@ -6,15 +6,22 @@ unblocked slice. Never report the roadmap complete while any required acceptance
 
 ## Active implementation
 
-| Worker | Assignment | Checkout / branch | Next gate |
-|---|---|---|---|
-| GPT Terra live | Combined app integration; prepare T07 Rust audio seams | main, integration owner | Native embedded-frontend build; integrated playback/plugin behavior |
-| GPT Terra settings | T05 shared Rust library | `../music-terra-library`, `codex/terra-library` | Shared record/query parity, Rust indexing/analysis, browser seam |
-| GPT Terra plugins | T06 catalogue sample building | `../music-terra-catalogue`, `codex/terra-catalogue` | Drum/sfizz build and cache/reference fixtures |
+Coordinator since 2026-11-07: Claude (took over from GPT Terra). Codex's unsaved edits were
+committed on their branches before the handover (`ac8e292`, `b212c64`, and the main-checkout
+edits merged as `b747ff9`).
 
-Main contains the preserved plugin/live/settings branches as of `365571b`. Original Claude
-worktrees remain untouched. Root owns this ledger; main code and shared integration files belong
-to the live integration worker while these assignments run.
+| Task | Branch / checkout | Worker |
+|---|---|---|
+| T05 shared Rust library: indexing, analysis, incremental rescan | `codex/terra-library` in `../music-terra-library` | Claude agent (Sonnet) |
+| T06 drum and sfizz catalogue parts | `codex/terra-catalogue` in `../music-terra-catalogue` | Claude agent (Sonnet) |
+| T09 slice: `chorus` and `delay` match Python | `feat/fx-chorus-delay` | Claude agent (Sonnet) |
+| Pad and Choir lead synth CPU under 35% | `perf/synth-pad-choir` | Claude agent (Opus) |
+| T11 slice: per-note pan and fine-pitch, piano roll lanes | `feat/note-pan-pitch` | Claude agent (Opus) |
+| T12.1 hand-edited automation lanes | `feat/automation-edit` | Claude agent (Opus) |
+
+T07 (Rust audio in the app) is on main as `b747ff9`: the app and `daw::run` build the Rust
+sample builder, renderer and library; no Python bridge starts. Core 139 tests pass (1 ignored),
+songrender plugin tests 9/9. Still open for T07: the UI and MCP acceptance run without Python.
 
 ## Evidence so far
 
