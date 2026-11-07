@@ -14,6 +14,7 @@ mod browser;
 mod layout;
 mod mixer;
 mod projects;
+mod record;
 
 use editor_core::engine::{Engine, SR};
 use editor_core::mcp;
@@ -273,10 +274,14 @@ fn main() {
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names,
-            audition::audition_sample
+            audition::audition_sample,
+            record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,
+            record::rec_start, record::rec_stop, record::rec_cancel
         ])
+        .manage(record::Rec::new())
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
+            record::start_poll(app.handle().clone());
             browser::set_app(app.handle().clone());
             // the page draws the title bar and its menus (docs/app_shell.md part 1)
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))

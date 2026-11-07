@@ -15,6 +15,7 @@ pub mod onboarding;
 pub mod peaks;
 pub mod playback;
 pub mod project;
+pub mod recording;
 pub mod repo;
 pub mod session;
 pub mod settings;

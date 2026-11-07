@@ -50,3 +50,6 @@ editor/target-cpu*/
 editor/node_modules/
 editor/dist/
 editor/src-tauri/gen/
+
+# A cargo target folder at the checkout root (worktrees build there)
+/target/

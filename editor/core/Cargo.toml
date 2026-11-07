@@ -40,11 +40,14 @@ hound = "3.5"
 music-engine = { path = "../engine" }
 # live playback (src/playback): the song-to-graph mapping, the sample editor and the master stage
 music-songrender = { path = "../songrender" }
+# audio recording (src/recording.rs): input, takes, metronome, monitor; lock-free queue to the port
+music-recording = { path = "../recording" }
+rtrb = "0.3"
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aiff", "pcm", "flac", "ogg", "vorbis"] }
 
 [features]
 # Count heap use on the audio thread in tests (the engine marks it): tests/live_rt_alloc.rs
-rt-check = ["music-engine/rt-check"]
+rt-check = ["music-engine/rt-check", "music-recording/rt-check"]
 
 [[test]]
 name = "live_rt_alloc"

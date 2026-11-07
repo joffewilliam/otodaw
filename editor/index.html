@@ -18,6 +18,8 @@
   </div>
   <div id="top" hidden>
     <button id="play" title="Play (Space)">&#9654;</button>
+    <button id="rec" title="Record (R)"><span></span></button>
+    <button id="recopen" title="Recording">Input</button>
     <span id="pos" class="field">1 : 1</span>
     <label id="bpmfield" class="field"><input id="bpm" spellcheck="false" autocomplete="off"><span>BPM</span></label>
     <select id="key" class="field"></select>
@@ -25,6 +27,21 @@
     <span class="grow"></span>
     <span id="agentstate"></span>
     <span id="status"></span>
+  </div>
+  <div id="recpanel" hidden>
+    <label>Track <select id="rectrack"></select></label>
+    <label>Input <select id="recinput"></select></label>
+    <label>Channels <select id="recchan"></select></label>
+    <label><input type="checkbox" id="recmon"> Monitor</label>
+    <label><input type="checkbox" id="recmet"> Metronome</label>
+    <label>Count-in <select id="reccount"><option value="0">Off</option><option value="1" selected>1 bar</option><option value="2">2 bars</option></select></label>
+    <label><input type="checkbox" id="recloop"> Loop <input id="recloopbars" class="recbars" placeholder="5-8" spellcheck="false" autocomplete="off"></label>
+    <label><input type="checkbox" id="recpunch"> Punch <input id="recpunchbars" class="recbars" placeholder="5-8" spellcheck="false" autocomplete="off"></label>
+    <label>Offset <input id="recoffset" class="recbars" value="0" spellcheck="false" autocomplete="off"> ms</label>
+    <div id="reclevel"><div id="recmeter"></div></div>
+    <div id="reclat"></div>
+    <div id="recmsg" hidden></div>
+    <button id="reccancel" disabled>Cancel take</button>
   </div>
   <div id="workspace" hidden>
     <div class="panel" data-panel="timeline"><canvas id="tl"></canvas><div class="grip" title="Drag to move">&#8942;&#8942;</div></div>

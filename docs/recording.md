@@ -2,11 +2,12 @@
 
 Recording is the `editor/recording` crate (`music-recording`, library name `recording`). It
 records audio and MIDI against the engine's timeline and adds the devices a recording session
-needs: a metronome, input monitoring and live MIDI thru. It has no user interface and is not yet
-wired into the app.
+needs: a metronome, input monitoring and live MIDI thru. Audio recording is wired into the app
+([In the app](#in-the-app)); MIDI recording is not yet (task T15).
 
-Status: branch `feat/recording`, 2026-11-06. Everything that does not need hardware has
-automated tests. One ignored test uses the real default input (see [Tests](#tests)).
+Status: crate on `main` since 2026-11-06; app wiring on branch `feat/recording-app`,
+2026-11-07. Everything that does not need hardware has automated tests. One ignored test uses
+the real default input (see [Tests](#tests)).
 
 ## What the crate does
 
@@ -183,6 +184,46 @@ Create everything on the control thread, then move the audio-thread parts into t
    binding then follows the knob. The file has a `version` and one `[[binding]]` table per
    mapping.
 
+## In the app
+
+`editor/core/src/recording.rs` ties the crate to the live player; `editor/src-tauri/src/record.rs`
+has the window's commands; docs/editor.md, part 11 "Recording", has the panel.
+
+- **Output callback.** `playback::Port` owns an `AudioHook`. After the engine fills a block it
+  ticks the open input's `OutputSync`; the device callback (`src-tauri/src/audio.rs`) passes the
+  time from the callback to the speakers to `MixerPort::note_output`, which sets the output
+  latency. `Player::rec_hook` (`HookControl`) hands the hook a new input's clock through a
+  lock-free queue; the old one goes back to the control thread to be freed there.
+- **Graph.** With an input open, `Player::map_now` adds two nodes after the song's
+  (`GraphParts::add_nodes`): the metronome (`METRO_DEV`, made again when the BPM changes) and
+  the input monitor (`MONITOR_DEV`, made again for each new input). Both go to the master.
+- **Sessions.** `Controller` runs one session at a time. `start` calls `Recorder::start` on the
+  player's engine (`Player::with_engine`); the files are `<track>_rec<n>_take001.wav`, 24-bit,
+  in the project's `samples` folder, with `n` the first number no file there uses. `poll` (every
+  20 ms on the `recording` thread) collects the takes; when the session is over and every file
+  is complete it returns `Event::Finished`. The window's loop goes back on the engine
+  (`Player::restore_loop`).
+- **Into the song.** `take_lines` writes one batch: `sample <name> "samples/<file>"` and
+  `clip <track> <bar:beat> <name> beats=<n> fade_in=0ms fade_out=0ms` for each take, earlier
+  loop passes `mute`, and `track add` first when the track is new. `record.rs` runs it through
+  `projects::edit_lines`, the hand-edit session, and the command layer
+  saves the song. If the batch fails, the files are deleted and the panel shows the error.
+- **Cancel.** `Controller::cancel` stops the transport, discards every take of the session and
+  deletes its files once the writer has closed them. The song is not touched.
+- **Failures.** `open_input` turns a blocked device into a message that names Windows privacy
+  settings. An input that sends nothing for 1 s (`STALL`) during a session ends it:
+  the recorder and its writer are dropped (that closes the files), the session's files are
+  deleted, and `Event::Failed` says the device stopped. The transport is not touched, so
+  playback goes on. A session whose files are not complete 10 s after it ended fails the same
+  way.
+- **Latency.** A take uses the device's reported input latency (from the input callback's time
+  stamps), the output latency (from the output callback's) and the panel's offset. A loopback
+  measurement (`LoopbackRun`) is in the crate and its sim tests, but the app has no button for
+  it yet: it plays a chirp through the speakers and needs a cable from an output to the input.
+
+The output callback's part does not allocate or lock: `editor/core/tests/live_rt_alloc.rs`
+runs the port with an input clock in the hook inside the allocation counter.
+
 ## Latency and timing
 
 The engine's audible position is the position of the frame the speakers play now. The input
@@ -243,6 +284,7 @@ cargo test -p music-recording --test hardware -- --ignored --nocapture
 | `tests/midi.rs` | Parsing and time stamps, placing events on the timeline (stop, seek, loop), recording note clips, quantize, pedal, bend and controllers, note text against `songrender`, thru, MIDI learn and its TOML file. |
 | `tests/rt_alloc.rs` | No allocation on the real-time paths (needs `--features rt-check`). |
 | `tests/hardware.rs` | The ignored hardware smoke test. |
+| `editor/core/tests/recording.rs` | The app's path: the live player's port and hook, the controller, a deterministic simulated input. Take at its bar, into the song through the command layer, reopened, rendered offline and undone; punch; loop passes (muted earlier passes, consecutive input); cancel (no song change, files deleted); latency offset per pass (exactly the offset); input that stops (take failed, files deleted, playback goes on). |
 
 The simulated sound card (`sim::SimDevice`) runs the real `Engine`, `OutputSync` and
 `InputProcessor` with chosen block sizes, latencies and callback order, and feeds the output
@@ -273,10 +315,9 @@ checks the file's length and that the input lost no frames.
 
 ## What is left
 
-- Wire the crate into `src-tauri`: device and port pickers, the record button, the take list,
-  a level meter from `InputStats::take_peak`, and loopback calibration.
-- Turn `Take` and `MidiTake` into audio and note clips on a track, and save the take files with
-  the project.
+- MIDI recording in the app (T15): port picker, `MidiTake` into note clips, thru and learn.
+- A loopback calibration button (the crate's `LoopbackRun`), with a warning that it plays a
+  sound; and a take list to pick a loop pass (now: unmute the clip you want).
 - Record parameter moves (automation) from MIDI learn.
 - Input channels beyond a stereo pair, and several inputs recorded at once.
 - Test on a real interface with a loopback cable and on a real MIDI keyboard. Neither was

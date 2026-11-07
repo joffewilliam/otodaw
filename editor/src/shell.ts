@@ -36,6 +36,8 @@ export const editor = {
   looping: () => false,
   following: () => true,
   setFollow: (_on: boolean) => {},
+  /// Start or stop a take (src/recording/record.ts).
+  record: () => {},
   /// Resolves when the BPM and key changes sent from the top bar have finished.
   settled: (): Promise<void> => Promise.resolve(),
   /// The timeline's clip edits for the Edit menu (playlist/timeline.ts).
@@ -313,6 +315,7 @@ const MENUS: Menu[] = [
     items: () => [
       { label: "&Play or stop", key: "Space", run: () => quiet(invoke("toggle")), can: hasOpen },
       { label: "&Go to start", key: "Home", run: () => editor.goStart(), can: hasOpen },
+      { label: "&Record", key: "R", run: () => editor.record(), can: hasOpen },
       "-",
       { label: "&Loop", key: "Ctrl+L", run: () => editor.loop(), on: () => editor.looping(), can: hasOpen },
       { label: "Loop &selection", key: "Ctrl+Shift+L", can: NEVER },
@@ -621,7 +624,8 @@ window.addEventListener("keydown", (e) => {
   if (t.closest?.("#term")) return; // the sign-in terminal gets every key
   const inText = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
   const item = shortcuts().get(combo);
-  if (item && !(inText && TEXT_KEYS.has(combo))) {
+  // a plain letter (R: Record) is typing in a text field
+  if (item && !(inText && (TEXT_KEYS.has(combo) || combo.length === 1))) {
     if (combo === "Ctrl+.") return; // chat.ts stops the turn
     e.preventDefault();
     if (enabled(item)) runAfterFields(item);

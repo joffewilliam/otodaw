@@ -31,8 +31,9 @@
 //! "count-in only") clicks. Recording starts at `play_from`.
 //!
 //! The engine wraps its playhead at the loop end, and the audible position trails the playhead
-//! by the graph latency, so the audible loop is the loop range minus that latency. The recorder
-//! splits passes there.
+//! by the graph latency: after a wrap the position reads the loop start minus that latency while
+//! the speakers still play the last frames of the pass. The recorder ends a pass when the
+//! position reaches the loop start, so every pass covers the loop range on the timeline.
 
 use crate::clock::{SyncEntry, SyncReader};
 use crate::latency::LatencyState;
@@ -161,6 +162,9 @@ struct State {
     window: VecDeque<(i64, u32)>,
     /// Frames the ticks in `window` cover.
     window_frames: i64,
+    /// After a wrap, the reported position where the new pass begins: the loop start. Until
+    /// then the speakers still play the end of the last pass (the graph latency).
+    defer: Option<i64>,
 }
 
 impl State {
@@ -198,7 +202,7 @@ impl Recorder {
     pub fn arm(&mut self, plan: RecordPlan) {
         self.sync.clear();
         self.sync.set_loop(plan.loop_range);
-        self.state = Some(State { plan, prev_end: None, pass: 0, pass_done: false, active: None, over: false, woff: 0, window: VecDeque::new(), window_frames: 0 });
+        self.state = Some(State { plan, prev_end: None, pass: 0, pass_done: false, active: None, over: false, woff: 0, window: VecDeque::new(), window_frames: 0, defer: None });
     }
 
     /// Arm, then play from the count-in. `metronome` is the metronome device in the graph, if
@@ -396,26 +400,20 @@ impl Recorder {
         match shape {
             Shape::One => {
                 push(st, p1 + st.woff);
-                self.segment(st, p0, p1);
+                self.stretch(st, p0, p1);
             }
             Shape::WrapInside(la, lb) => {
                 let pe = st.prev_end.unwrap();
                 push(st, p1 + st.woff + (lb - la));
-                self.segment(st, pe, lb);
-                self.end_active(st, lb);
-                st.woff += lb - la;
-                st.pass += 1;
-                st.pass_done = false;
-                self.segment(st, la, p1);
+                self.stretch(st, pe, lb);
+                self.wrap(st, la, lb, e.graph_latency as i64);
+                self.stretch(st, la, p1);
             }
             Shape::WrapAtEnd(la, lb) => {
                 let pe = st.prev_end.unwrap();
                 push(st, lb + st.woff);
-                self.segment(st, pe, lb);
-                self.end_active(st, lb);
-                st.woff += lb - la;
-                st.pass += 1;
-                st.pass_done = false;
+                self.stretch(st, pe, lb);
+                self.wrap(st, la, lb, e.graph_latency as i64);
             }
             Shape::Jump => {
                 // a seek: a running take ends where the stream was, and the session is over
@@ -430,8 +428,9 @@ impl Recorder {
                 st.window.clear();
                 st.window_frames = 0;
                 st.woff = 0;
+                st.defer = None;
                 push(st, p1);
-                self.segment(st, p0, p1);
+                self.segment(st, p0, p1, 0);
             }
         }
         if st.window_frames as f64 >= MIN_S * rate {
@@ -440,11 +439,56 @@ impl Recorder {
         st.prev_end = Some(p1);
     }
 
-    /// One continuous stretch of audible timeline [p0, p1).
-    fn segment(&mut self, st: &mut State, p0: i64, p1: i64) {
+    /// The engine wrapped its playhead from the loop end back to the start. The reported
+    /// position jumps to `la` (the loop start minus the graph latency) at once, but the speakers
+    /// play the last `latency` frames of the pass first, so the next pass begins at reported
+    /// `la + latency`: the loop start.
+    fn wrap(&mut self, st: &mut State, la: i64, lb: i64, latency: i64) {
+        st.woff += lb - la;
+        if latency <= 0 {
+            self.cross(st, la);
+        } else {
+            st.defer = Some(la + latency);
+        }
+    }
+
+    /// The next pass begins at reported position `x`.
+    fn cross(&mut self, st: &mut State, x: i64) {
+        self.end_active(st, x);
+        st.pass += 1;
+        st.pass_done = false;
+        st.defer = None;
+    }
+
+    /// Reported positions [p0, p1): before a pending pass start they are the end of the last
+    /// pass (one loop length later on the timeline), after it the new pass.
+    fn stretch(&mut self, st: &mut State, p0: i64, p1: i64) {
+        let period = st.plan.loop_range.map(|(a, b)| b - a).unwrap_or(0);
+        match st.defer {
+            Some(a) if p0 < a => {
+                self.segment(st, p0, p1.min(a), period);
+                if p1 >= a {
+                    self.cross(st, a);
+                    if p1 > a {
+                        self.segment(st, a, p1, 0);
+                    }
+                }
+            }
+            Some(a) => {
+                self.cross(st, a);
+                self.segment(st, p0, p1, 0);
+            }
+            None => self.segment(st, p0, p1, 0),
+        }
+    }
+
+    /// One continuous stretch of reported positions [p0, p1); `shift` turns them into timeline
+    /// frames (the plan's frames).
+    fn segment(&mut self, st: &mut State, p0: i64, p1: i64, shift: i64) {
         if st.pass_done || st.over {
             return;
         }
+        let (t0, t1) = (p0 + shift, p1 + shift);
         let lower = match st.plan.punch {
             Some((i, _)) => i,
             None if st.pass == 0 => st.plan.play_from,
@@ -452,8 +496,8 @@ impl Recorder {
         };
         let upper = st.plan.punch.map(|(_, o)| o).unwrap_or(i64::MAX);
         if st.active.is_none() {
-            let lo = p0.max(lower);
-            let hi = p1.min(upper);
+            let lo = t0.max(lower);
+            let hi = t1.min(upper);
             if lo >= hi {
                 return;
             }
@@ -462,11 +506,12 @@ impl Recorder {
             self.next_id += 1;
             let path = Self::unique_path(&st.plan, id);
             self.metas.push((id, Meta { start_timeline: lo, latency: lat, pass: st.pass, mono: st.plan.mono, path }));
-            st.active = Some(ActiveRec { id, latency: lat, start_timeline: lo, start_woff: st.woff, started: false });
+            // the input index is reported position + woff; lo is shift frames past the reported one
+            st.active = Some(ActiveRec { id, latency: lat, start_timeline: lo, start_woff: st.woff - shift, started: false });
             self.events.push(RecorderEvent::TakeStarted { id, timeline_frame: lo });
         }
-        if upper <= p1 && upper != i64::MAX {
-            self.end_active(st, upper);
+        if upper <= t1 && upper != i64::MAX {
+            self.end_active(st, upper - shift);
             self.events.push(RecorderEvent::PunchedOut);
             st.pass_done = true;
             if st.plan.loop_range.is_none() {

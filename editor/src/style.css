@@ -8,6 +8,21 @@ button, select { height: 26px; padding: 0 10px; border-radius: 4px; border: 1px 
 button:hover, select:hover { background: #3a3f48; }
 #play { min-width: 34px; font-size: 13px; }
 #play.on { background: #3d6fd8; border-color: #3d6fd8; }
+/* recording (src/recording/record.ts) */
+#rec { min-width: 34px; display: flex; align-items: center; justify-content: center; }
+#rec span { width: 10px; height: 10px; border-radius: 50%; background: #d8534a; }
+#rec.on { background: #b8362d; border-color: #b8362d; }
+#rec.on span { background: #fff; }
+#recpanel { position: absolute; top: 72px; left: 12px; z-index: 20; width: 300px; display: grid; gap: 8px; padding: 12px;
+  background: #25282f; border: 1px solid #3a3f48; border-radius: 6px; box-shadow: 0 6px 20px #0008; }
+#recpanel[hidden] { display: none; }
+#recpanel label { display: flex; align-items: center; gap: 8px; }
+#recpanel label select { flex: 1; min-width: 0; }
+#recpanel .recbars { width: 60px; height: 22px; padding: 0 6px; border-radius: 4px; border: 1px solid #3a3f48; background: #17191d; color: #e3e6ea; font: inherit; }
+#reclevel { height: 6px; border-radius: 3px; background: #17191d; overflow: hidden; }
+#recmeter { height: 100%; width: 0; background: #5fb86a; }
+#reclat { color: #aeb4bd; }
+#recmsg { color: #e5745f; }
 select { padding: 0 6px; font-weight: 600; }
 .field { padding: 4px 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
 #pos { min-width: 54px; text-align: center; }

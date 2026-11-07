@@ -1,0 +1,660 @@
+//! Audio recording in the app (docs/recording.md, "In the app"): the input, the take session and
+//! the song commands that place a take. The `recording` crate does the work on the audio and
+//! writer threads; this module ties it to the live player.
+//!
+//! - `AudioHook` runs in the output callback, after the engine fills a block (`Port::process`):
+//!   it ticks the input's `OutputSync` and notes the output latency. No allocation, no lock.
+//! - `HookControl` hands the hook a new input's `OutputSync` (or takes it away) through a
+//!   lock-free queue; the old one comes back to the control side to be dropped there.
+//! - `GraphParts` puts the metronome and the input monitor on nodes of their own in the live
+//!   graph (`Player::map_now` calls `add_nodes`).
+//! - `Controller` runs one take session at a time on the control side: start, stop, cancel and
+//!   `poll`. A session changes nothing in the song until it ends; then `Event::Finished` carries
+//!   the takes, and `take_lines` makes the commands that add them as clips in one batch (one
+//!   undo step per command). A cancelled or failed session deletes its files.
+
+use ::engine::{DeviceId, DeviceSlot, Engine, GraphSpec, NodeSpec, Shared, TempoMap};
+use recording::input::InputStats;
+use recording::ring::FrameConsumer;
+use recording::stream::{InputOptions, InputStream};
+use recording::{ChannelMap, InputMonitor, LatencyState, Metronome, OutputSync, RecordPlan, Recorder, RecorderEvent, SyncReader, Take, WavFormat};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub use recording::metronome::{PARAM_COUNT_IN_ONLY, PARAM_LEVEL as METRO_LEVEL, PARAM_ON as METRO_ON};
+pub use recording::monitor::{PARAM_LEVEL as MONITOR_LEVEL, PARAM_MONITOR};
+pub use ::engine::TempoMap as Tempo;
+
+/// The metronome and the input monitor in the live graph (song devices count up from 1, the
+/// master stage is `u64::MAX - 1`).
+pub const METRO_DEV: DeviceId = DeviceId(u64::MAX - 2);
+pub const MONITOR_DEV: DeviceId = DeviceId(u64::MAX - 3);
+const METRO_NODE: u64 = u64::MAX - 20;
+const MONITOR_NODE: u64 = u64::MAX - 21;
+
+/// The input has sent nothing for this long: it is gone.
+pub const STALL: Duration = Duration::from_millis(1000);
+/// A session that has ended waits this long for its files.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
+/// The monitor's delay and drift window, in frames (docs/recording.md, step 3).
+const MONITOR_PRIME: usize = 512;
+const MONITOR_WINDOW: usize = 2048;
+
+// ------------------------------------------------------------------ the output callback's part
+
+/// What the output callback ticks: the input's clock pair and its latency state.
+pub struct HookItem {
+    pub sync: OutputSync,
+    pub latency: Arc<LatencyState>,
+}
+
+/// The output callback's side. Owned by `Port`.
+pub struct AudioHook {
+    rx: rtrb::Consumer<Option<HookItem>>,
+    back: rtrb::Producer<HookItem>,
+    cur: Option<HookItem>,
+}
+
+/// The control side of the hook.
+pub struct HookControl {
+    tx: Mutex<rtrb::Producer<Option<HookItem>>>,
+    back: Mutex<rtrb::Consumer<HookItem>>,
+}
+
+pub fn hook_pair() -> (HookControl, AudioHook) {
+    let (tx, rx) = rtrb::RingBuffer::new(8);
+    let (btx, brx) = rtrb::RingBuffer::new(16);
+    (HookControl { tx: Mutex::new(tx), back: Mutex::new(brx) }, AudioHook { rx, back: btx, cur: None })
+}
+
+impl AudioHook {
+    /// After the engine filled `frames` frames. Never allocates, frees, locks or waits.
+    pub fn after_block(&mut self, shared: &Shared, frames: usize) {
+        while let Ok(m) = self.rx.pop() {
+            if let Some(old) = self.cur.take() {
+                if let Err(rtrb::PushError::Full(old)) = self.back.push(old) {
+                    // the control side drains the queue before each change, so this does not
+                    // happen; if it did, leaking beats freeing on the audio thread
+                    std::mem::forget(old);
+                }
+            }
+            self.cur = m;
+        }
+        if let Some(c) = self.cur.as_mut() {
+            c.sync.tick(shared, frames);
+        }
+    }
+
+    /// The device's time from this callback to the speakers, and the buffer in engine frames.
+    pub fn note_output(&self, callback_to_playback: Option<Duration>, frames: usize) {
+        if let Some(c) = self.cur.as_ref() {
+            c.latency.note_output_callback(callback_to_playback, frames);
+        }
+    }
+}
+
+impl HookControl {
+    /// Give the callback a new input's clock pair (None: no input).
+    pub fn set(&self, item: Option<HookItem>) {
+        {
+            let mut b = self.back.lock().unwrap();
+            while b.pop().is_ok() {}
+        }
+        let _ = self.tx.lock().unwrap().push(item);
+    }
+
+    /// Drop what the callback handed back.
+    pub fn collect(&self) {
+        let mut b = self.back.lock().unwrap();
+        while b.pop().is_ok() {}
+    }
+}
+
+// ------------------------------------------------------------------ the graph's part
+
+/// The metronome and the monitor in the live graph. Off: the graph has neither.
+#[derive(Default)]
+pub struct GraphParts {
+    pub on: bool,
+    /// A new input's monitor ring, put on a new monitor device at the next mapping.
+    pub monitor_ring: Option<FrameConsumer>,
+    pub has_monitor: bool,
+    /// The tempo the metronome device was made with.
+    metro_bpm: f64,
+}
+
+impl GraphParts {
+    /// Add the nodes to a mapped graph. `has` says which devices the engine has now.
+    pub fn add_nodes(&mut self, spec: &mut GraphSpec, bpm: f64, has: &dyn Fn(DeviceId) -> bool) {
+        if !self.on {
+            return;
+        }
+        let mut c = NodeSpec::new(METRO_NODE, "metronome");
+        let keep = has(METRO_DEV) && self.metro_bpm == bpm;
+        c.instrument = Some(if keep {
+            DeviceSlot::keep(METRO_DEV.0)
+        } else {
+            self.metro_bpm = bpm;
+            DeviceSlot::new(METRO_DEV.0, Metronome::new(spec.tempo.clone()))
+        });
+        spec.nodes.push(c);
+        if let Some(ring) = self.monitor_ring.take() {
+            let mut m = NodeSpec::new(MONITOR_NODE, "input monitor");
+            m.instrument = Some(DeviceSlot::new(MONITOR_DEV.0, InputMonitor::new(ring, MONITOR_PRIME, MONITOR_WINDOW)));
+            spec.nodes.push(m);
+            self.has_monitor = true;
+        } else if self.has_monitor && has(MONITOR_DEV) {
+            let mut m = NodeSpec::new(MONITOR_NODE, "input monitor");
+            m.instrument = Some(DeviceSlot::keep(MONITOR_DEV.0));
+            spec.nodes.push(m);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the input
+
+/// One input device the panel offers.
+#[derive(Clone, Debug, serde::Serialize, PartialEq)]
+pub struct InputDevice {
+    pub name: String,
+    pub default: bool,
+    pub channels: u16,
+    pub rate: u32,
+}
+
+pub fn input_devices() -> Result<Vec<InputDevice>, String> {
+    let mut v: Vec<InputDevice> = recording::stream::list_input_devices()?
+        .into_iter()
+        .map(|d| InputDevice { name: d.name, default: d.is_default, channels: d.max_channels, rate: d.default_rate })
+        .collect();
+    v.sort_by(|a, b| b.default.cmp(&a.default).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v.dedup_by(|a, b| a.name == b.name);
+    Ok(v)
+}
+
+/// What the controller needs from an open input: the real device (`open_input`) or the
+/// simulated one in tests.
+pub struct InputParts {
+    pub capture: FrameConsumer,
+    pub reader: SyncReader,
+    pub latency: Arc<LatencyState>,
+    pub received: Arc<AtomicU64>,
+    pub stats: Arc<InputStats>,
+    pub device: String,
+    pub device_rate: u32,
+    pub channels: ChannelMap,
+    /// Keeps the device open. None for a simulated input.
+    pub stream: Option<InputStream>,
+}
+
+/// Open an input device. Returns the parts for the controller, the monitor ring for the graph
+/// and the clock pair for the output callback.
+pub fn open_input(device: Option<String>, channels: ChannelMap, engine_rate: u32, engine_block: usize) -> Result<(InputParts, FrameConsumer, HookItem), String> {
+    let latency = LatencyState::new(engine_rate as f64);
+    let mut opts = InputOptions::new(engine_rate);
+    opts.device = device;
+    opts.channels = channels;
+    let mut s = InputStream::open(&opts, latency.clone()).map_err(input_error)?;
+    let (sync, reader) = s.sync(engine_block);
+    let capture = s.capture.take().ok_or("The input has no capture ring.")?;
+    let monitor = s.monitor.take().ok_or("The input has no monitor ring.")?;
+    let parts = InputParts {
+        capture,
+        reader,
+        latency: latency.clone(),
+        received: s.received.clone(),
+        stats: s.stats.clone(),
+        device: s.info.device.clone(),
+        device_rate: s.info.device_rate,
+        channels,
+        stream: Some(s),
+    };
+    Ok((parts, monitor, HookItem { sync, latency }))
+}
+
+/// A device error in words the panel shows.
+fn input_error(e: String) -> String {
+    let l = e.to_lowercase();
+    if l.contains("access") || l.contains("denied") || l.contains("0x80070005") {
+        format!("Windows blocked the input ({e}). Allow microphone access in Windows privacy settings.")
+    } else if l.contains("no sound input") {
+        "There is no sound input.".to_string()
+    } else {
+        format!("The input didn't open: {e}")
+    }
+}
+
+// ------------------------------------------------------------------ the controller
+
+/// What to record. Frames are on the audible timeline (bar 1 starts at 0).
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub track: String,
+    /// Where the take files go (the project's samples folder).
+    pub folder: PathBuf,
+    pub tempo: TempoMap,
+    pub play_from: i64,
+    pub punch: Option<(i64, i64)>,
+    pub loop_range: Option<(i64, i64)>,
+    pub count_in_bars: u32,
+    /// The metronome device, for the count-in end.
+    pub metronome: Option<DeviceId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    TakeStarted { frame: i64 },
+    /// A take's file is complete (one per loop pass).
+    TakeDone(Take),
+    /// The session ended; add these takes to the song.
+    Finished { track: String, takes: Vec<Take> },
+    /// The session was cancelled; its files are deleted.
+    Canceled,
+    /// The session failed; its files are deleted.
+    Failed(String),
+    /// The input stopped sending sound while nothing recorded.
+    InputLost(String),
+}
+
+/// What the panel shows.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Status {
+    pub input: Option<String>,
+    pub input_rate: u32,
+    pub recording: bool,
+    pub track: String,
+    pub takes: usize,
+    /// The latency the next take uses, in frames and its parts.
+    pub latency_frames: i64,
+    pub input_latency: u32,
+    pub output_latency: u32,
+    pub round_trip: Option<i64>,
+    pub manual: i64,
+    pub peak: f32,
+    pub lost: bool,
+}
+
+struct Input {
+    rec: Recorder,
+    latency: Arc<LatencyState>,
+    received: Arc<AtomicU64>,
+    stats: Arc<InputStats>,
+    device: String,
+    device_rate: u32,
+    _stream: Option<InputStream>,
+    last_rx: u64,
+    last_rx_at: Instant,
+    lost: bool,
+}
+
+struct Session {
+    track: String,
+    folder: PathBuf,
+    prefix: String,
+    pending: BTreeSet<u32>,
+    takes: Vec<Take>,
+    cancel: bool,
+    failed: Option<String>,
+    ended_at: Option<Instant>,
+}
+
+pub struct Controller {
+    rate: u32,
+    input: Option<Input>,
+    session: Option<Session>,
+    /// Set by a simulated clock in tests; else the wall clock.
+    pub stall: Duration,
+    peak: f32,
+}
+
+impl Controller {
+    pub fn new(rate: u32) -> Controller {
+        Controller { rate, input: None, session: None, stall: STALL, peak: 0.0 }
+    }
+
+    /// Use this input from now on. Refused while recording.
+    pub fn attach(&mut self, p: InputParts) -> Result<(), String> {
+        if self.session.is_some() {
+            return Err("Stop recording first.".into());
+        }
+        let rec = Recorder::new(self.rate, p.capture, p.reader, p.latency.clone());
+        let last_rx = p.received.load(Ordering::Acquire);
+        self.input = Some(Input {
+            rec,
+            latency: p.latency,
+            received: p.received,
+            stats: p.stats,
+            device: p.device,
+            device_rate: p.device_rate,
+            _stream: p.stream,
+            last_rx,
+            last_rx_at: Instant::now(),
+            lost: false,
+        });
+        Ok(())
+    }
+
+    /// Close the input. Refused while recording.
+    pub fn detach(&mut self) -> Result<(), String> {
+        if self.session.is_some() {
+            return Err("Stop recording first.".into());
+        }
+        self.input = None;
+        Ok(())
+    }
+
+    pub fn has_input(&self) -> bool {
+        self.input.is_some()
+    }
+
+    pub fn recording(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// Input frames the writer has not read yet (tests wait on it, as hardware would give the
+    /// writer the time between callbacks).
+    pub fn writer_behind(&self) -> i64 {
+        self.input.as_ref().map(|i| i.received.load(Ordering::Acquire) as i64 - i.rec.writer_fed()).unwrap_or(0)
+    }
+
+    pub fn latency(&self) -> Option<Arc<LatencyState>> {
+        self.input.as_ref().map(|i| i.latency.clone())
+    }
+
+    /// Seek to the count-in, arm and play.
+    pub fn start(&mut self, eng: &mut Engine, req: Request) -> Result<(), String> {
+        if self.session.is_some() {
+            return Err("Already recording.".into());
+        }
+        let inp = self.input.as_mut().ok_or("Pick an input first.")?;
+        if inp.lost {
+            return Err(format!("{} is not sending sound.", inp.device));
+        }
+        std::fs::create_dir_all(&req.folder).map_err(|e| format!("{}: {e}", req.folder.display()))?;
+        let prefix = free_prefix(&req.folder, &req.track);
+        let mut plan = RecordPlan::from_frames(&req.tempo, req.play_from, req.punch, req.loop_range, req.count_in_bars, &req.folder, &prefix).format(WavFormat::Int24);
+        plan.mono = false;
+        inp.rec.start(eng, plan, req.metronome);
+        self.session = Some(Session { track: req.track, folder: req.folder, prefix, pending: BTreeSet::new(), takes: vec![], cancel: false, failed: None, ended_at: None });
+        Ok(())
+    }
+
+    /// Stop the transport; the takes so far go to the song when their files are complete.
+    pub fn stop(&mut self, eng: &mut Engine) {
+        if let (Some(inp), Some(_)) = (self.input.as_mut(), self.session.as_ref()) {
+            inp.rec.stop(eng);
+        }
+    }
+
+    /// Stop the transport and throw the session away: the song stays as it was and the files
+    /// are deleted.
+    pub fn cancel(&mut self, eng: &mut Engine) {
+        let (Some(inp), Some(s)) = (self.input.as_mut(), self.session.as_mut()) else { return };
+        s.cancel = true;
+        inp.rec.stop(eng);
+        for t in s.takes.drain(..) {
+            inp.rec.discard_take(t.id);
+        }
+    }
+
+    /// Call on a timer (about every 20 ms). `now` is the wall clock (a test passes its own).
+    pub fn poll(&mut self, now: Instant) -> Vec<Event> {
+        let mut out = vec![];
+        let Some(inp) = self.input.as_mut() else { return out };
+        self.peak = self.peak.max(inp.stats.take_peak());
+        // the input stopped sending: a recording can't finish its files
+        let rx = inp.received.load(Ordering::Acquire);
+        if rx != inp.last_rx {
+            inp.last_rx = rx;
+            inp.last_rx_at = now;
+            inp.lost = false;
+        } else if !inp.lost && now.duration_since(inp.last_rx_at) >= self.stall {
+            inp.lost = true;
+            let why = format!("{} stopped sending sound.", inp.device);
+            if let Some(s) = self.session.take() {
+                // dropping the recorder ends its writer and closes the files
+                self.input = None;
+                remove_session_files(&s.folder, &s.prefix);
+                out.push(Event::Failed(format!("{why} The take was not kept.")));
+            } else {
+                out.push(Event::InputLost(why));
+            }
+            return out;
+        }
+        let events = inp.rec.poll();
+        let Some(s) = self.session.as_mut() else { return out };
+        for e in events {
+            match e {
+                RecorderEvent::TakeStarted { id, timeline_frame } => {
+                    s.pending.insert(id);
+                    out.push(Event::TakeStarted { frame: timeline_frame });
+                }
+                RecorderEvent::TakeFinished(t) => {
+                    s.pending.remove(&t.id);
+                    if s.cancel || s.failed.is_some() {
+                        inp.rec.discard_take(t.id);
+                    } else {
+                        out.push(Event::TakeDone(t.clone()));
+                        s.takes.push(t);
+                    }
+                }
+                RecorderEvent::Failed(m) => {
+                    s.failed.get_or_insert(m);
+                    // the takes recorded so far go too: the song gets all of a session or none
+                    for t in s.takes.drain(..) {
+                        inp.rec.discard_take(t.id);
+                    }
+                    s.pending.clear();
+                }
+                RecorderEvent::PunchedOut | RecorderEvent::Interrupted => {}
+            }
+        }
+        if inp.rec.recording() {
+            return out;
+        }
+        let ended = *s.ended_at.get_or_insert(now);
+        let timed_out = now.duration_since(ended) >= WRITE_WAIT;
+        if !s.pending.is_empty() && !timed_out {
+            return out;
+        }
+        let s = self.session.take().unwrap();
+        if s.cancel {
+            remove_session_files(&s.folder, &s.prefix);
+            out.push(Event::Canceled);
+        } else if let Some(m) = s.failed {
+            remove_session_files(&s.folder, &s.prefix);
+            out.push(Event::Failed(format!("The take was not saved: {m}")));
+        } else if timed_out {
+            for t in &s.takes {
+                inp.rec.discard_take(t.id);
+            }
+            remove_session_files(&s.folder, &s.prefix);
+            out.push(Event::Failed("The take did not finish writing. It was not kept.".into()));
+        } else {
+            let mut takes = s.takes;
+            takes.sort_by_key(|t| (t.pass, t.id));
+            out.push(Event::Finished { track: s.track, takes });
+        }
+        out
+    }
+
+    /// The panel's view. The peak is the largest since the last call.
+    pub fn status(&mut self) -> Status {
+        let peak = std::mem::take(&mut self.peak);
+        let mut st = Status { peak, ..Status::default() };
+        if let Some(i) = self.input.as_ref() {
+            let l = i.latency.get();
+            st.input = Some(i.device.clone());
+            st.input_rate = i.device_rate;
+            st.latency_frames = l.total_frames();
+            st.input_latency = l.input_frames;
+            st.output_latency = l.output_frames;
+            st.round_trip = l.round_trip_frames;
+            st.manual = l.manual_frames;
+            st.lost = i.lost;
+            st.peak = st.peak.max(i.stats.take_peak());
+        }
+        if let Some(s) = self.session.as_ref() {
+            st.recording = true;
+            st.track = s.track.clone();
+            st.takes = s.takes.len();
+        }
+        st
+    }
+}
+
+/// `<track>_rec<n>`, with n the first number no file in `folder` uses.
+fn free_prefix(folder: &Path, track: &str) -> String {
+    let base: String = track.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c.to_ascii_lowercase() } else { '_' }).collect();
+    let base = if base.is_empty() { "take".to_string() } else { base };
+    let names: Vec<String> = std::fs::read_dir(folder).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect()).unwrap_or_default();
+    let mut n = 1;
+    loop {
+        let p = format!("{base}_rec{n}");
+        let dash = format!("{p}_");
+        if !names.iter().any(|f| f.starts_with(&dash)) {
+            return p;
+        }
+        n += 1;
+    }
+}
+
+/// Delete `<prefix>_take*.wav` in `folder` (a cancelled or failed session's files).
+fn remove_session_files(folder: &Path, prefix: &str) {
+    let start = format!("{prefix}_take");
+    for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with(&start) && n.ends_with(".wav") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the song commands
+
+/// A beat count as the command line writes it: up to 6 decimals, no trailing zeros.
+fn num(x: f64) -> String {
+    let s = format!("{:.6}", (x * 1e6).round() / 1e6);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
+/// A place in beats as `bar` or `bar:beat` (4 beats a bar, as the playlist writes it).
+pub fn point_text(p: f64) -> String {
+    let p = ((p.max(0.0)) * 1e6).round() / 1e6;
+    let mut bar = (p / 4.0 + 1e-9).floor() as i64 + 1;
+    let mut beat = ((p - (bar - 1) as f64 * 4.0 + 1.0) * 1e6).round() / 1e6;
+    if beat >= 5.0 - 1e-9 {
+        bar += 1;
+        beat = 1.0;
+    }
+    if beat == 1.0 { bar.to_string() } else { format!("{bar}:{}", num(beat)) }
+}
+
+/// The commands that add finished takes to the song, for one batch: a song sample per file
+/// (`samples/<file>`), and a clip per take on `track` where the take starts. With several loop
+/// passes, the last one plays and the others are muted clips under it. `track_exists`: false
+/// adds the track first. `taken`: song sample names already in use.
+pub fn take_lines(track: &str, track_exists: bool, bpm: f64, rate: u32, takes: &[Take], taken: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut lines = vec![];
+    if takes.is_empty() {
+        return lines;
+    }
+    if !track_exists {
+        lines.push(format!("track add {}", crate::daw::quote(track)));
+    }
+    let beats_of = |frames: f64| frames / rate as f64 * bpm / 60.0;
+    let last = takes.len() - 1;
+    let mut names: Vec<String> = vec![];
+    for (k, t) in takes.iter().enumerate() {
+        let file = t.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+        let base = crate::project::sample_name(&t.path);
+        let mut name = base.clone();
+        let mut n = 2;
+        while taken(&name) || names.contains(&name) {
+            name = format!("{base}_{n}");
+            n += 1;
+        }
+        names.push(name.clone());
+        lines.push(format!("sample {name} {}", crate::daw::quote(&format!("samples/{file}"))));
+        let mut clip = format!(
+            "clip {} {} {name} beats={} fade_in=0ms fade_out=0ms",
+            crate::daw::quote(track),
+            point_text(beats_of(t.timeline_start as f64)),
+            num(beats_of(t.frames as f64))
+        );
+        if k != last {
+            clip.push_str(" mute");
+        }
+        lines.push(clip);
+    }
+    lines
+}
+
+/// The bars of a 1-based bar range as frames [a, b) on a tempo map.
+pub fn bar_range(tempo: &TempoMap, first: i64, last: i64) -> (i64, i64) {
+    (tempo.frame_of_bar(first - 1), tempo.frame_of_bar(last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_read_as_the_playlist_writes_them() {
+        assert_eq!(point_text(0.0), "1");
+        assert_eq!(point_text(4.0), "2");
+        assert_eq!(point_text(5.5), "2:2.5");
+        assert_eq!(point_text(3.9999999), "2");
+        assert_eq!(point_text(1.0 / 3.0), "1:1.333333");
+        assert_eq!(num(8.0), "8");
+        assert_eq!(num(0.1234567), "0.123457");
+    }
+
+    #[test]
+    fn take_lines_add_a_sample_and_a_clip_per_take_and_mute_all_but_the_last_pass() {
+        let take = |id: u32, pass: u32, start: i64, frames: u64| Take {
+            id,
+            path: PathBuf::from(format!("C:/p/samples/vox_rec1_take{id:03}.wav")),
+            timeline_start: start,
+            frames,
+            sample_rate: 48000,
+            channels: 2,
+            pass,
+            latency_frames: 0,
+            damaged: false,
+            padded_frames: 0,
+        };
+        // 120 BPM: a beat is 24000 frames
+        let t = [take(1, 0, 96000, 192000), take(2, 1, 96000, 192000)];
+        let l = take_lines("vox", true, 120.0, 48000, &t, &|n| n == "vox_rec1_take001");
+        assert_eq!(
+            l,
+            [
+                "sample vox_rec1_take001_2 \"samples/vox_rec1_take001.wav\"",
+                "clip \"vox\" 2 vox_rec1_take001_2 beats=8 fade_in=0ms fade_out=0ms mute",
+                "sample vox_rec1_take002 \"samples/vox_rec1_take002.wav\"",
+                "clip \"vox\" 2 vox_rec1_take002 beats=8 fade_in=0ms fade_out=0ms",
+            ]
+        );
+        let l = take_lines("new one", false, 120.0, 48000, &t[..1], &|_| false);
+        assert_eq!(l[0], "track add \"new one\"");
+        assert!(take_lines("vox", true, 120.0, 48000, &[], &|_| false).is_empty());
+    }
+
+    #[test]
+    fn the_session_prefix_skips_used_numbers() {
+        let d = std::env::temp_dir().join(format!("rec_prefix_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(free_prefix(&d, "Lead Vox"), "lead_vox_rec1");
+        std::fs::write(d.join("lead_vox_rec1_take001.wav"), b"x").unwrap();
+        assert_eq!(free_prefix(&d, "Lead Vox"), "lead_vox_rec2");
+        remove_session_files(&d, "lead_vox_rec1");
+        assert_eq!(free_prefix(&d, "Lead Vox"), "lead_vox_rec1");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
