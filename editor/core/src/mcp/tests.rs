@@ -34,6 +34,12 @@ struct Scratch {
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
+        let s = Scratch::without_python_check(tag);
+        assert!(s.settings.python().exists(), "no Python at {}", s.settings.python().display());
+        s
+    }
+
+    fn without_python_check(tag: &str) -> Scratch {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("music_mcp_{}_{tag}_{n}", std::process::id()));
@@ -57,7 +63,6 @@ impl Scratch {
         let text = std::fs::read_to_string(src).unwrap().replacen("name = \"daw_test_riddim\"", &format!("name = \"{SONG}\""), 1);
         std::fs::write(dir.join("songs").join(format!("{SONG}.song.toml")), text).unwrap();
         let settings = Settings::load_from(&file, &code).unwrap();
-        assert!(settings.python().exists(), "no Python at {}", settings.python().display());
         Scratch { dir, settings, file }
     }
 
@@ -519,6 +524,40 @@ async fn a_long_batch_goes_on_in_the_background() {
             "agent:codex track add after_e"
         ]
     );
+    c.cancel().await.unwrap();
+}
+
+/// The app's own audio (the Rust renderer, no Python bridge) behind the real server, with no
+/// Python on PATH: `status`, then `run` with `render 1 nomp3` and `measure 1`. Renders with the
+/// real plugins and samples of the tools folder, so it is opt-in:
+/// `cargo test --release -p music-editor-core mcp::tests::renders_without_python -- --ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "renders the test riddim with the real plugins"]
+async fn renders_without_python() {
+    // no folder with a python on PATH; the Rust audio side never looks for one
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let keep: Vec<PathBuf> = std::env::split_paths(&path)
+        .filter(|d| !d.join("python.exe").exists() && !d.join("python3.exe").exists() && !d.join("python").exists())
+        .collect();
+    std::env::set_var("PATH", std::env::join_paths(keep).unwrap());
+    assert!(std::process::Command::new("python").arg("--version").output().is_err(), "python is still on PATH");
+
+    let s = Scratch::without_python_check("rust");
+    let ss = Arc::new(Sessions::start(crate::session::model_settings(&s.settings, &s.file), crate::session::Audio::rust(&s.settings), None).unwrap());
+    let (srv, _) = start_with(&s, ss, RUN_WAIT);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    let (t, err) = call(&c, "open_song", json!({"name": SONG})).await;
+    assert!(!err, "{t}");
+    let (t, err) = call(&c, "status", json!({})).await;
+    assert!(!err && t.contains(&format!("song: {SONG}")) && t.contains("140"), "{t}");
+    let (t, err) = call(&c, "run", json!({"commands": "render 1 nomp3
+measure 1"})).await;
+    assert!(!err, "{t}");
+    assert!(t.contains("ok: 2 commands"), "{t}");
+    let renders = s.dir.join("reports").join(SONG);
+    let wav = std::fs::read_dir(&renders).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).any(|p| p.to_string_lossy().ends_with(".wav"));
+    let all = std::fs::read_dir(renders.join("renders")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    assert!(wav || all.iter().any(|p| p.extension().is_some_and(|x| x == "wav")), "no render in {}: {all:?}", renders.display());
     c.cancel().await.unwrap();
 }
 
