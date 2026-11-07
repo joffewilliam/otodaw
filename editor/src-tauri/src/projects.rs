@@ -91,6 +91,10 @@ pub fn open_path(handle: &AppHandle, path: &Path) -> Result<PathBuf, String> {
         ss.warm(&song); // the first hand edit or agent run is then quick
     }
     *app.open.lock().unwrap() = Some(song.clone());
+    if let Some(r) = handle.try_state::<crate::recovery::Recovery>() {
+        r.set_song(Some(&song));
+        r.clear();
+    }
     let lay = Layout::of(&song, &s);
     if lay.project {
         crate::acp_chat::chats_in_project(&lay.name, &lay.folder);
@@ -109,6 +113,9 @@ fn close_open(handle: &AppHandle) {
         e.close();
     }
     *app.open.lock().unwrap() = None;
+    if let Some(r) = handle.try_state::<crate::recovery::Recovery>() {
+        r.set_song(None);
+    }
     push(handle);
 }
 
