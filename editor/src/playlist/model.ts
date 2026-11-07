@@ -4,7 +4,7 @@
 // the timeline sends them as one batch (`edit`), so one gesture is one undo step.
 
 export type Section = { name: string; bars: [number, number] };
-export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[] };
 export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
@@ -94,7 +94,12 @@ export function snapDelta(anchor: number, raw: number, s: Snap, off = false): nu
 
 // ------------------------------------------------------------------ rows
 /// One row of the timeline: a track, or a group (closed: it stands for every track under it).
-export type Row = { name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[] };
+/// A row of the timeline: a track, a group, or an automation lane under its track (`lane`, with
+/// no `tracks`).
+export type Row = {
+  name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[];
+  lane?: { key: string; target: import("./automation.ts").Target; points: [number, number][] };
+};
 export type RowBox = { top: number; h: number };
 
 /// The rows' tops and heights (px from the first row's top) from each row's height.

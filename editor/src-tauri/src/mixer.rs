@@ -42,6 +42,25 @@ pub fn preview_clear(app: State<App>) {
     }
 }
 
+/// The effect parameters an automation lane can draw, per effect the song model knows:
+/// `[{ name, params: [{ name, lo, hi, unit }] }]`, only the ones `automate` takes.
+#[tauri::command]
+pub fn effect_params() -> Value {
+    let list: Vec<Value> = music_model::fx::EFFECTS
+        .iter()
+        .map(|k| {
+            let ps: Vec<Value> = k
+                .params
+                .iter()
+                .filter(|p| p.auto)
+                .map(|p| json!({ "name": p.name, "lo": p.lo_f(), "hi": p.hi_f(), "unit": p.unit }))
+                .collect();
+            json!({ "name": k.name, "params": ps })
+        })
+        .collect();
+    Value::Array(list)
+}
+
 /// The effects the song model knows, in its order.
 #[tauri::command]
 pub fn effect_names() -> Vec<&'static str> {

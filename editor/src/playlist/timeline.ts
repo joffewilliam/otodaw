@@ -8,6 +8,7 @@ import { everyTrack, soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
+import * as A from "./automation";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
 
@@ -17,7 +18,7 @@ const TOP = RULER + SECT;
 const CLIP_OFF = "#575c64";
 const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 /// Row heights: a track starts at this, a drag sets it per track (kept per song on this PC).
-export const ROW_H = 72, GROUP_H = 30, MIN_H = 20, MAX_H = 240;
+export const ROW_H = 72, GROUP_H = 30, LANE_H = 48, MIN_H = 20, MAX_H = 240;
 /// Bar lines are whole frames (mixer.rs BarGrid rounds), so bar positions match to about this.
 const BAR_EPS = 1e-4;
 
@@ -64,6 +65,20 @@ let active = false;
 let hover: { i: number; part: Part } | null = null;
 let stripe: CanvasPattern | null = null;
 let shown: Box[] = [];
+// automation lanes: the effects' parameters (from the model), and per song on this PC the lanes
+// opened by hand (no points yet) and the hidden ones, by lane key
+let effects: A.EffectInfo[] = [];
+let lanesOpen: string[] = [];
+let lanesHidden = new Set<string>();
+/// The automation point last clicked: Delete removes it.
+let pointSel: { key: string; i: number } | null = null;
+invoke<A.EffectInfo[]>("effect_params").then(
+  (e) => {
+    effects = e;
+    if (song) build();
+  },
+  () => {},
+);
 
 // ------------------------------------------------------------------ song -> rows
 function viewKey(kind: string) {
@@ -78,9 +93,13 @@ function loadView() {
     }
   };
   heights = read("heights");
+  const lanes = read("lanes");
+  lanesOpen = Array.isArray(lanes.get("open")) ? lanes.get("open") : [];
+  lanesHidden = new Set(Array.isArray(lanes.get("hidden")) ? lanes.get("hidden") : []);
 }
 function saveView() {
   localStorage.setItem(viewKey("heights"), JSON.stringify(Object.fromEntries(heights)));
+  localStorage.setItem(viewKey("lanes"), JSON.stringify({ open: lanesOpen, hidden: [...lanesHidden] }));
 }
 
 function build() {
@@ -104,6 +123,12 @@ function build() {
     const open = !closed.has(t.name);
     const c = t.color || color;
     rows.push({ name: t.name, depth, group, kind: t.kind, color: c, mute: t.mute, tracks: group && !open ? below(t.name) : [t.name] });
+    if (!group || open) {
+      for (const l of A.lanesOf(s, t.name, effects, lanesOpen, lanesHidden)) {
+        const key = A.laneKey(l.target);
+        rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points } });
+      }
+    }
     if (group && open) for (const k of (kids.get(t.name) || []).sort(byFirst)) add(k, depth + 1, c);
   };
   s.tracks.filter((t) => !t.group || !idx.has(t.group)).sort(byFirst).forEach((t, i) => add(t, 0, PALETTE[i % PALETTE.length]));
@@ -117,7 +142,7 @@ function build() {
   });
   barFrames = (240 / M.tempo(s)) * st.sr;
 }
-const heightOf = (r: Row) => heights.get(r.name) ?? (r.group ? GROUP_H : ROW_H);
+const heightOf = (r: Row) => heights.get(r.name) ?? (r.lane ? LANE_H : r.group ? GROUP_H : ROW_H);
 const totalH = () => (boxes.length ? boxes[boxes.length - 1].top + boxes[boxes.length - 1].h : 0);
 const rowY = (i: number) => TOP + boxes[i].top - yScroll;
 const rowOfTrack = (t: string) => rows.findIndex((r) => r.tracks.includes(t));
@@ -157,7 +182,8 @@ type Drag =
   | { kind: "height"; name: string; y: number; h: number }
   | { kind: "reorder"; name: string; row: number; y: number; target: number; moved: boolean }
   | { kind: "section"; name: string; mode: "move" | "left" | "right"; x: number; a: number; b: number; da: number; db: number; moved: boolean }
-  | { kind: "pan"; x: number; y: number; x0: number; ys: number };
+  | { kind: "pan"; x: number; y: number; x0: number; ys: number }
+  | { kind: "apoint"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; i: number; x: number; y: number; moved: boolean; added: boolean };
 let drag: Drag | null = null;
 /// A gesture sent and not yet back as a new song: its preview stays up so nothing jumps back.
 let pending: { drag: Drag; version: number; until: number } | null = null;
@@ -245,9 +271,11 @@ function drawNotes(c: Clip, x: number, w: number, y: number, h: number, len: num
   }
 }
 
+/// The lanes hidden from under the track show as a line over it.
 function drawAutomation(track: string, y: number, h: number, last: number) {
   for (const a of song!.automation || []) {
     if (a.track !== track || a.points.length < 1) continue;
+    if (!lanesHidden.has(A.laneKey(A.targetOf(song!, a, effects)))) continue;
     const vs = a.points.map((p) => p[1]);
     const lo = Math.min(...vs), hi = Math.max(...vs);
     const yv = (v: number) => (hi > lo ? y + h - 3 - ((v - lo) / (hi - lo)) * (h - 6) : y + h / 2);
@@ -272,6 +300,47 @@ function drawAutomation(track: string, y: number, h: number, last: number) {
       if (lastV[0] <= last) ctx.lineTo(HEAD + lanesW(), yv(lastV[1]));
       ctx.stroke();
     }
+  }
+}
+
+/// A lane's point in px: x by bar, y by the value's place in the lane's height.
+const laneY = (t: A.Target, v: number, y: number, h: number) => y + h - 4 - A.toPos(t, v) * (h - 8);
+const lanePos = (y: number, top: number, h: number) => (top + h - 4 - y) / Math.max(1, h - 8);
+/// The points a lane shows now: a drag's, or the song's.
+function lanePoints(row: number, d: Drag | null): A.Point[] {
+  const l = rows[row].lane!;
+  return d?.kind === "apoint" && d.key === l.key ? d.pts : l.points;
+}
+
+function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) {
+  const l = rows[row].lane!;
+  const t = l.target, pts = lanePoints(row, d);
+  if (!pts.length) return;
+  const xs = pts.map((p) => xOf(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
+  const right = HEAD + lanesW();
+  // the line and a faint fill under it: the first value before the first point, the last after
+  ctx.beginPath();
+  ctx.moveTo(HEAD, ys[0]);
+  for (let k = 0; k < pts.length; k++) ctx.lineTo(Math.max(HEAD, xs[k]), ys[k]);
+  ctx.lineTo(right, ys[ys.length - 1]);
+  ctx.strokeStyle = t.editable ? "rgba(255, 214, 110, 0.9)" : "rgba(255, 214, 110, 0.5)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(right, y + h - 1);
+  ctx.lineTo(HEAD, y + h - 1);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
+  ctx.fill();
+  if (!t.editable) return;
+  for (let k = 0; k < pts.length; k++) {
+    if (xs[k] < HEAD - 4 || xs[k] > w + 4) continue;
+    const on = (pointSel?.key === l.key && pointSel.i === k) || (d?.kind === "apoint" && d.key === l.key && d.i === k);
+    ctx.fillStyle = on ? "#ffffff" : "#ffd66e";
+    ctx.fillRect(xs[k] - 3, ys[k] - 3, 6, 6);
+  }
+  if (d?.kind === "apoint" && d.key === l.key && d.moved && pts[d.i]) {
+    const [b, v] = pts[d.i];
+    tag(`${A.valueText(t, v)}  ${M.pointText((b - 1) * 4)}`, Math.max(HEAD + 60, xs[d.i]), Math.max(y + 10, ys[d.i] - 14));
   }
 }
 
@@ -403,7 +472,7 @@ export function draw() {
   let r0 = Math.max(0, M.rowAt(boxes, yScroll)), r1 = M.rowAt(boxes, yScroll + h - TOP);
   if (r1 < 0) r1 = rows.length - 1;
   for (let i = r0; i <= r1; i++) {
-    ctx.fillStyle = rows[i].group ? "#202228" : i % 2 ? "#1d1f24" : "#1b1d22";
+    ctx.fillStyle = rows[i].lane ? "#17191d" : rows[i].group ? "#202228" : i % 2 ? "#1d1f24" : "#1b1d22";
     ctx.fillRect(HEAD, rowY(i), w - HEAD, boxes[i].h);
     ctx.fillStyle = "#24272d";
     ctx.fillRect(HEAD, rowY(i) + boxes[i].h - 1, w - HEAD, 1);
@@ -437,6 +506,10 @@ export function draw() {
     if (r.tracks.some((t) => pickTracks.has(t))) {
       ctx.fillStyle = "rgba(120, 160, 230, 0.10)";
       ctx.fillRect(HEAD, y, w - HEAD, boxes[i].h);
+    }
+    if (r.lane) {
+      drawLane(i, y, boxes[i].h, w, d);
+      continue;
     }
     if (r.tracks.length === 1 && boxes[i].h >= 20) drawAutomation(r.name, y + 2, boxes[i].h - 4, last);
     for (const tn of r.tracks) {
@@ -534,6 +607,23 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
   for (let i = r0; i <= r1; i++) {
     const r = rows[i];
     const y = rowY(i), rh = boxes[i].h;
+    if (r.lane) {
+      ctx.fillStyle = "#1f2126";
+      ctx.fillRect(0, y, HEAD, rh);
+      ctx.fillStyle = r.color;
+      ctx.fillRect(0, y + 1, 2, rh - 2);
+      ctx.fillStyle = r.lane.target.editable ? "#c9ced6" : "#8b929c";
+      ctx.font = "11px 'Segoe UI', system-ui, sans-serif";
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, y, HEAD - 4, rh);
+      ctx.clip();
+      ctx.fillText(r.lane.target.label, 10 + r.depth * 12, y + Math.min(rh / 2, 12));
+      ctx.restore();
+      ctx.fillStyle = "#2a2d34";
+      ctx.fillRect(0, y + rh - 1, HEAD, 1);
+      continue;
+    }
     if (r.group) {
       ctx.fillStyle = "#282b33";
       ctx.fillRect(0, y, HEAD, rh);
@@ -722,6 +812,7 @@ export function errorLine(out: string[] | string): string {
 type Hit =
   | { at: "clip"; i: number; part: Part; row: number }
   | { at: "lane"; row: number; p: number }
+  | { at: "auto"; row: number; i: number }
   | { at: "below"; p: number }
   | { at: "head"; row: number; zone: "mute" | "solo" | "fold" | "name" | "edge" }
   | { at: "ruler" }
@@ -752,6 +843,7 @@ function hitAt(x: number, y: number): Hit {
     }
     const ry = rowY(row), rh = boxes[row].h;
     if (y >= ry + rh - 3) return { at: "head", row, zone: "edge" };
+    if (rows[row].lane) return { at: "head", row, zone: "name" };
     const m = muteBox(ry, rh);
     if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) return { at: "head", row, zone: "mute" };
     const so = soloBox(ry, rh);
@@ -761,6 +853,10 @@ function hitAt(x: number, y: number): Hit {
     return { at: "head", row, zone: "name" };
   }
   if (row < 0) return { at: "below", p: beatAt(x) };
+  if (rows[row].lane) {
+    const t = rows[row].lane!.target, ry = rowY(row), rh = boxes[row].h;
+    return { at: "auto", row, i: A.pointAt(lanePoints(row, null), (p) => [xOf(p[0]), laneY(t, p[1], ry, rh)], x, y) };
+  }
   // the topmost drawn clip under the mouse
   for (let k = shown.length - 1; k >= 0; k--) {
     const b = shown[k];
@@ -810,7 +906,10 @@ cv.addEventListener("mousedown", (e) => {
       return;
     case "corner":
       return;
+    case "auto":
+      return autoDown(h.row, h.i, x, y, e.altKey);
   }
+  pointSel = null;
   if (tool === "delete") {
     drag = { kind: "erase", ids: new Set(h.at === "clip" ? [h.i] : []) };
     return;
@@ -872,6 +971,7 @@ function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge",
     drag = { kind: "height", name: r.name, y, h: boxes[row].h };
     return;
   }
+  if (r.lane) return;
   if (zone === "solo") {
     toggleSolo(r.name);
     return;
@@ -892,6 +992,50 @@ function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge",
   if (!e.ctrlKey) sel.clear();
   for (const t of r.tracks) for (const c of spans.get(t) || []) sel.add(c.i);
   drag = { kind: "reorder", name: r.name, row, y, target: row, moved: false };
+}
+
+/// Snapped bar and value under the mouse in a lane row.
+function laneAt(row: number, x: number, y: number, free: boolean): [number, number] {
+  const t = rows[row].lane!.target;
+  const bar = A.clampBar(song!, 1 + M.snapTo(beatAt(x), snap, free) / 4);
+  return [Math.round(bar * 1e6) / 1e6, A.fromPos(t, lanePos(y, rowY(row), boxes[row].h))];
+}
+
+/// A click in a lane: on a point it grabs it, elsewhere it adds one there (and grabs that).
+function autoDown(row: number, i: number, x: number, y: number, free: boolean) {
+  const l = rows[row].lane!;
+  sel.clear();
+  if (!l.target.editable) {
+    showError("This lane can't be edited here.");
+    return;
+  }
+  if (i >= 0) {
+    pointSel = { key: l.key, i };
+    drag = { kind: "apoint", row, key: l.key, target: l.target, base: l.points, pts: l.points, i, x, y, moved: false, added: false };
+    return;
+  }
+  const [bar, v] = laneAt(row, x, y, free);
+  const add = A.addPoint(l.points, bar, v);
+  pointSel = { key: l.key, i: add.i };
+  drag = { kind: "apoint", row, key: l.key, target: l.target, base: add.points, pts: add.points, i: add.i, x, y, moved: false, added: true };
+}
+
+/// Send a lane's new points: one `automate` line, one undo step. A lane left with no points
+/// stays open, empty.
+function sendLane(t: A.Target, pts: A.Point[], d: Drag | null) {
+  const key = A.laneKey(t);
+  if (!pts.length && !lanesOpen.includes(key)) {
+    lanesOpen.push(key);
+    saveView();
+  }
+  return send([A.automateLine(t, pts)], d);
+}
+
+function removePointAt(row: number, i: number) {
+  const l = rows[row].lane!;
+  if (!l.target.editable || i < 0) return;
+  if (pointSel?.key === l.key) pointSel = null;
+  sendLane(l.target, A.removePoint(l.points, i), null);
 }
 
 function paintDown(row: number, x: number, alt: boolean) {
@@ -916,7 +1060,8 @@ function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
     drag = { kind: "erase", ids: new Set([h.i]) };
     return;
   }
-  if (h.at === "head") return headMenu(h.row, e.clientX, e.clientY);
+  if (h.at === "auto") return removePointAt(h.row, h.i);
+  if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
   if (h.at === "lane" || h.at === "below") {
     drag = { kind: "erase", ids: new Set() };
@@ -999,6 +1144,13 @@ window.addEventListener("mousemove", (e) => {
       if (!d.places.length) d.places = [d.at];
       break;
     }
+    case "apoint": {
+      if (!d.moved && Math.abs(x - d.x) < 3 && Math.abs(y - d.y) < 3) return;
+      d.moved = true;
+      const [bar, v] = laneAt(d.row, x, y, alt);
+      d.pts = A.movePoint(d.base, d.i, bar, v);
+      break;
+    }
     case "erase":
     case "mute": {
       const h = hitAt(x, y);
@@ -1067,6 +1219,7 @@ function hoverAt(x: number, y: number, over: boolean) {
   } else if (h.at === "head" && h.zone === "edge") cur = "row-resize";
   else if (h.at === "section" && h.zone && h.zone !== "body") cur = "ew-resize";
   else if (h.at === "lane" && tool === "draw") cur = "copy";
+  else if (h.at === "auto") cur = h.i >= 0 ? "move" : "crosshair";
   cv.style.cursor = cur;
 }
 
@@ -1151,11 +1304,16 @@ window.addEventListener("mouseup", (e) => {
     case "height":
       saveView();
       return;
+    case "apoint":
+      if (d.moved || d.added) sendLane(d.target, d.pts, d);
+      return;
     case "reorder": {
       if (!d.moved || d.target === d.row) return;
       const target = rows[d.target];
       if (!target) return;
-      send([`track move ${M.quote(d.name)} ${d.target > d.row ? "after" : "before"} ${M.quote(target.name)}`]);
+      // over a lane: its track
+      const to = target.lane ? target.lane.target.track : target.name;
+      if (to !== d.name) send([`track move ${M.quote(d.name)} ${d.target > d.row ? "after" : "before"} ${M.quote(to)}`]);
       return;
     }
     case "section": {
@@ -1375,6 +1533,9 @@ function headMenu(row: number, x: number, y: number) {
       { label: "Rename", run: () => renameTrack(r.name, row) },
       { label: r.mute ? "Unmute" : "Mute", run: () => send([`track set ${M.quote(r.name)} ${r.mute ? "unmute" : "mute"}`]) },
       "-",
+      { label: "Add lane", off: r.tracks.length !== 1, run: () => addLaneMenu(r.name, x, y) },
+      { label: "Show lanes", off: !hiddenOn(r.name).length, run: () => showLanes(r.name) },
+      "-",
       { swatches: PALETTE, pick: (c) => send([M.colorLine(r.name, c)]) },
       { label: "Default color", off: !t.color, run: () => send([M.colorLine(r.name, "")]) },
       "-",
@@ -1387,11 +1548,64 @@ function headMenu(row: number, x: number, y: number) {
     y,
   );
 }
+/// The hidden lanes of a track.
+const hiddenOn = (track: string) => [...lanesHidden].filter((k) => k.startsWith(`${track}|`));
+function showLanes(track: string) {
+  for (const k of hiddenOn(track)) lanesHidden.delete(k);
+  saveView();
+  build();
+}
+/// The track's parameters to open a lane for: volume, pan and its effects' parameters.
+function addLaneMenu(track: string, x: number, y: number) {
+  if (!song) return;
+  const shownKeys = new Set(rows.filter((r) => r.lane && r.lane.target.track === track).map((r) => r.lane!.key));
+  const list = A.targets(song, track, effects);
+  menu(
+    list.map((t) => {
+      const k = A.laneKey(t);
+      return {
+        label: t.label,
+        off: shownKeys.has(k),
+        run: () => {
+          lanesHidden.delete(k);
+          if (!lanesOpen.includes(k)) lanesOpen.push(k);
+          saveView();
+          build();
+        },
+      };
+    }),
+    x,
+    y,
+  );
+}
+function laneMenu(row: number, x: number, y: number) {
+  const l = rows[row]?.lane;
+  if (!l) return;
+  menu(
+    [
+      { label: "Hide lane", run: () => {
+        lanesHidden.add(l.key);
+        saveView();
+        build();
+      } },
+      { label: "Delete lane", off: !l.target.editable, run: () => {
+        lanesOpen = lanesOpen.filter((k) => k !== l.key);
+        saveView();
+        if (l.points.length) send([A.automateLine(l.target, [])]);
+        else build();
+      } },
+    ],
+    x,
+    y,
+  );
+}
+
 /// Move a track one place among the tracks it shares a group (or the top level) with.
 function moveTrack(name: string, dir: number) {
   const row = rows.findIndex((r) => r.name === name);
   const depth = rows[row].depth;
   for (let k = row + dir; k >= 0 && k < rows.length; k += dir) {
+    if (rows[k].lane) continue;
     if (rows[k].depth < depth) return;
     if (rows[k].depth === depth) {
       send([`track move ${M.quote(name)} ${dir > 0 ? "after" : "before"} ${M.quote(rows[k].name)}`]);
@@ -1537,10 +1751,12 @@ export function showPicked(p: Picked) {
 }
 
 const selIds = () => (song ? [...sel].filter((i) => song!.clips[i]) : []);
+/// The lane row of the picked automation point, or -1.
+const pointRow = () => (pointSel ? rows.findIndex((r) => r.lane?.key === pointSel!.key && pointSel!.i < r.lane.points.length) : -1);
 
 /// The Edit menu.
 export const edits = {
-  hasSelection: () => selIds().length > 0,
+  hasSelection: () => selIds().length > 0 || pointRow() >= 0,
   canPaste: () => !!clipboard && !!song,
   canSplit: () => !!song && selIds().some((i) => M.clipStart(song!.clips[i]) < playBeat() - 1e-6 && M.clipEnd(song!.clips[i]) > playBeat() + 1e-6),
   hasClips: () => !!song && song.clips.length > 0,
@@ -1548,7 +1764,7 @@ export const edits = {
     if (song) clipboard = M.copyOf(song, selIds());
   },
   cut() {
-    if (!song) return;
+    if (!song || !selIds().length) return;
     clipboard = M.copyOf(song, selIds());
     edits.del();
   },
@@ -1563,6 +1779,8 @@ export const edits = {
   },
   del() {
     if (!song) return;
+    const pr = pointRow();
+    if (pr >= 0 && !selIds().length) return removePointAt(pr, pointSel!.i);
     const ids = selIds();
     sel.clear();
     send(M.removeLines(song, ids));
@@ -1639,6 +1857,7 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
   clips: () => shown.map((b) => ({ ...b, track: song?.clips[b.i]?.track })),
   rows: () => rows.map((r, k) => ({ name: r.name, group: r.group, plain: plainRow(k), depth: r.depth, color: r.color, solo: soloed(r.name), y: rowY(k), h: boxes[k].h })),
   selected: () => [...sel].sort((a, b) => a - b),
+  lanes: () => rows.flatMap((r, k) => (r.lane ? [{ key: r.lane.key, label: r.lane.target.label, editable: r.lane.target.editable, points: r.lane.points, y: rowY(k), h: boxes[k].h }] : [])),
   song: () => song,
   version: () => songVersion,
   snap: () => snap,
