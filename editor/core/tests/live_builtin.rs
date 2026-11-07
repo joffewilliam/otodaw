@@ -92,3 +92,85 @@ fn drum_sampler_plays_live_as_offline() {
 fn sampler_plays_live_as_offline() {
     check("bi_sampler", &song("Sampler", "id = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"l\"]\n"));
 }
+
+/// A synth note held over bars 1-3 (slow attack, so a restarted note shows as a dip), its gain
+/// at `gain_db`.
+fn held(gain_db: f64) -> String {
+    let id = |n: &str| music_model::builtin::params("synth").into_iter().find(|q| q.name == n).unwrap().id;
+    format!(
+        r#"[song]
+name = "live"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[plugins.i1]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+params = [
+  {{ id = {}, name = "A shape", value = 0.0 }},
+  {{ id = {}, name = "Amp attack", value = 400.0 }},
+  {{ id = {}, name = "Gain", value = {gain_db} }},
+]
+
+[[tracks]]
+name = "keys"
+instrument = "i1"
+
+[[clips]]
+track = "keys"
+bars = [1, 3]
+sample = ""
+notes = "1 . . . | . . . . | . . . ."
+octave = 4
+"#,
+        id("A shape"),
+        id("Amp attack"),
+        id("Gain")
+    )
+}
+
+#[test]
+fn a_held_note_goes_on_through_a_value_change() {
+    let v1 = held(-6.0);
+    let mut rig = Rig::new("bi_held", &v1);
+    rig.ready(1);
+    rig.player.set_output_gain(-30.0);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    // play into bar 2 (2.6 s), then turn the gain down 6 dB, as `fx keys set instrument` does
+    let mut out = vec![];
+    while rig.timeline() < (2.6 * SR) as i64 {
+        out.extend(rig.run(480, &[480]));
+    }
+    let at = out.len() / 2;
+    rig.change(&held(-12.0));
+    // on to 5.5 s, past the bar line at 4 s where the new graph switches in
+    out.extend(rig.run((5.5 * SR) as usize + lat - at, SIZES));
+    assert_eq!(rig.player.status().live_version, 2, "the new version plays");
+    let peak = out.iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(peak <= 0.1, "test audio stays at -20 dBFS or below: peak {peak}");
+    // level in 20 ms windows of the left channel, on the timeline
+    let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+    let win = (0.02 * SR) as usize;
+    let level = |t: f64| {
+        let a = (t * SR) as usize + lat;
+        rms(&left[a..a + win])
+    };
+    let before = level(2.5);
+    assert!(before > 1e-3, "the note sounds before the change (rms {before})");
+    let mut low = f64::MAX;
+    let mut t = 1.0;
+    while t < 5.4 {
+        low = low.min(level(t));
+        t += 0.01;
+    }
+    let after = level(5.0);
+    println!("level before {before:.5}, after {after:.5}, lowest from 1.0 s to 5.4 s {low:.5}");
+    assert!(low > 0.35 * before, "the note cut or started again: lowest level {low:.5} against {before:.5} before the change");
+    let ratio = after / before;
+    assert!((0.4..0.6).contains(&ratio), "the gain change reaches the playing note: after/before = {ratio:.3}");
+}

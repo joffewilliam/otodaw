@@ -480,6 +480,10 @@ impl Player {
             s.events.push(format!("live: the graph doesn't build: {}", e.0));
             return Err(e.0);
         }
+        // changed values of kept built-in instruments, set on the playing device
+        for (dev, id, v) in mapped.params {
+            s.engine.set_param(dev, id, v);
+        }
         s.error.clear();
         s.nodes = mapped.nodes;
         let generation = s.engine.generation();

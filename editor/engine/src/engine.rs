@@ -291,8 +291,22 @@ impl Engine {
     pub fn set_loop(&mut self, range: Option<(i64, i64)>) {
         self.push(Msg::Loop(range));
     }
+    /// A set value for a playing device, smoothed by the device. A device that is new in a
+    /// graph not sent yet takes the value there.
     pub fn set_param(&mut self, device: DeviceId, param: u32, value: f64) {
         self.params.insert((device, param), value);
+        if let Some((g, _, _, _)) = &self.queued {
+            if let Some((n, s)) = g.device_at(device) {
+                // the graph isn't on the audio side yet
+                let slot = unsafe { &mut g.node_mut(n).slots[s] };
+                if slot.dev.is_some() {
+                    if slot.ui.len() < slot.ui.capacity() {
+                        slot.ui.push(crate::device::Event::Param { offset: 0, id: param, value });
+                    }
+                    return;
+                }
+            }
+        }
         self.push(Msg::Param { device, param, value });
     }
     /// A live event for a device that is playing: notes, pitch bend, CC, pressure, note
