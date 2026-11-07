@@ -178,14 +178,17 @@ TRACK_DESC = (
     ("to a group track. remove",
      "to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays "
      "the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips "
-     "drop their samples; instrument=none goes back to samples (the note clips need a sample first). remove"),
+     "drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a "
+     "synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set "
+     "instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample "
+     "first). remove"),
     ("also removes its clips.",
      "also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the "
      "order among its tracks)."),
 )
 TRACK_USAGES_REWRITE = (
-    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=plugin:\"<name or id>\"|none] "
-     "[format=vst3|clap] [mute|unmute]",
+    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] "
+     "[preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]",
      "  track set <name> [vol=] [pan=] [group=|none] [mute|unmute]"),
 )
 TRACK_USAGES_DROP = (
@@ -197,6 +200,9 @@ TRACK_EXAMPLES = (
     "  track move hat before clap",
     # plugins (fc1b9cc)
     "  track set lead instrument=plugin:\"Surge XT\"",
+    # built-in instruments (feat/builtin-instruments)
+    "  track set pad instrument=synth preset=Pad",
+    "  track set beat instrument=drums pads=kick,snare,hat",
 )
 
 
@@ -246,7 +252,7 @@ RULES: list[Rule] = [
     Rule("help-clip-examples", "clip", "help:clip", "drop",
          "`help clip`: the example for mute.", lines=CLIP_EXAMPLES),
     Rule("help-track-text", "track", "help:track", "desc",
-         "`help track`: the description has passages on color=, instrument=plugin: and move.", edits=TRACK_DESC),
+         "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",
          "`help track`: the usage of `track set` has color=.", lines=TRACK_USAGES_REWRITE),
     Rule("help-track-usage-move", "track", "help:track", "drop",
@@ -281,6 +287,14 @@ RULES += [
                 ("clip split <track> <bar:beat> [clip=]", "clip split <track> <bar:beat>", "error: clip split <track>"))),
 ]
 RULE_IDS = [r.id for r in RULES]
+
+# Files only daw-rs writes, matched on the snapshot path (posix): (id, regex). A file listed here
+# that only the Rust side has is left out of the compare; on the Python side, or on both, it is
+# compared as usual.
+RUST_ONLY_FILES = [
+    # a pick is one undo step that keeps the options file as it was (commit d43ae6b)
+    ("pick-undo-options", re.compile(r"(^|/)\.history/[^/]+/(redo/)?picks/\d+\.toml$")),
+]
 
 
 # ---------------------------------------------------------------- applying
@@ -369,8 +383,20 @@ def fix_file_text(text: str) -> str:
     return "\n".join(rows)
 
 
+def rust_only_file(path: str) -> bool:
+    """Whether a file only daw-rs has is a known Rust-only file (counted per rule)."""
+    for rid, rx in RUST_ONLY_FILES:
+        if rx.search(path):
+            COUNTS[rid] += 1
+            return True
+    return False
+
+
 def summary() -> list[str]:
     rows = ["Rust-only additions skipped (lines):"]
     for r in RULES:
         rows.append(f"  {r.id:<26} {r.command:<8} {COUNTS[r.id]}")
+    rows.append("Rust-only files skipped:")
+    for rid, _ in RUST_ONLY_FILES:
+        rows.append(f"  {rid:<26} {COUNTS[rid]}")
     return rows

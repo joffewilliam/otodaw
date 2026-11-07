@@ -78,8 +78,19 @@ def q(p) -> str:
 
 
 def remove(root: Path):
-    """Remove a scratch folder, read-only git objects too."""
-    shutil.rmtree(root, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+    """Remove a scratch folder, read-only git objects too. Windows can hold a file for a moment
+    after the process that used it ends (git, a virus scan), so it tries a few times."""
+    for _ in range(20):
+        try:
+            shutil.rmtree(root, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            time.sleep(0.25)
+        if not root.exists():
+            return
+        time.sleep(0.25)
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def make_root(root: Path, real: dict):
@@ -268,7 +279,8 @@ def compare(name: str, py: list[str], rs: list[str], py_root: Path, rs_root: Pat
         if k not in fb:
             bad.append(f"{name}: {k} only on the Python side")
         elif k not in fa:
-            bad.append(f"{name}: {k} only on the Rust side")
+            if not additions.rust_only_file(k):
+                bad.append(f"{name}: {k} only on the Rust side")
         elif fa[k] != fb[k]:
             if fa[k].startswith("sha256 "):
                 bad.append(f"{name}: {k} differs (binary)")
