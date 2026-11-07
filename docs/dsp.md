@@ -23,10 +23,10 @@ same. Ranges can be wider only where the table below says so.
 | `filter` | Two types. `ladder` (default): four-pole Moog-style ladder (zero-delay feedback, saturating) that follows the Pedalboard `LadderFilter` that fx.py uses. `svf`: state variable filter (zero-delay feedback), Butterworth 12 or 24 dB/oct. | `mode` (lp), `cutoff` (1 kHz), `res` (0.1), `type` (ladder) | 0 |
 | `transient` | Attack and sustain shaping, as in fx.py. | `attack` (0 dB), `sustain` (0 dB) | 0 |
 | `gate` | Gate with hold, hysteresis, look-ahead and sidechain input. | `threshold` (-40 dB), `attack` (0.5 ms), `hold` (10 ms), `release` (50 ms), `floor` (-80 dB), `hysteresis` (3 dB), `lookahead` (1 ms), `sc_hp` | `lookahead` |
-| `chorus` | Modulated delay. | `rate`, `depth`, `delay`, `feedback`, `mix` | 0 |
+| `chorus` | Modulated delay that follows Pedalboard's Chorus: one sine LFO for both channels starting at phase 0, delay swing of `depth` x 10 ms around the centre (at least 1 ms), linear interpolation, negative feedback one frame late. | `rate`, `depth`, `delay`, `feedback`, `mix` | 0 |
 | `flanger` | Short modulated delay with feedback. | `rate`, `depth`, `delay`, `feedback` (-0.9 to 0.9), `mix` | 0 |
 | `phaser` | 2 to 12 all-pass stages. | `rate`, `depth`, `center`, `feedback`, `stages`, `mix` | 0 |
-| `delay` | Tempo-synced delay with ping-pong and low and high cut in the feedback loop. | `time` (beats), `feedback`, `wet`, `lowcut`, `highcut`, `pingpong` | 0 |
+| `delay` | Tempo-synced delay with ping-pong. The loop is unfiltered; the wet gets a 6 dB/oct low cut and high cut once, as in the Python effect. The delay is a whole number of frames, cut down as Pedalboard does. | `time` (beats), `feedback`, `wet`, `lowcut`, `highcut`, `pingpong` | 0 |
 | `reverb` | Freeverb (8 combs, 4 allpasses per channel), as in the Python effect, with its 6 dB/oct input filters, pre-delay and wet gain. | `size`, `wet`, `damping`, `predelay`, `lowcut`, `highcut`, `width` | 0 |
 | `width` | Stereo width with a mono-low crossover. | `amount`, `above`, `mono_low` | 0 |
 | `crush` | Bit depth and sample rate reduction. | `bits`, `rate`, `mix` | 0 |
@@ -117,16 +117,16 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 
 ## Tests
 
-`cargo test -p music-dsp` runs 91 tests. All pass.
+`cargo test -p music-dsp` runs 97 tests. All pass.
 
 | File | Tests | What they check |
 | --- | --- | --- |
 | `tests/eq.rs` | 10 | Response within 0.5 dB of the analog design (bell, shelves, cuts at each slope, notch), summing of bands, no click on gain and frequency moves, state. |
 | `tests/dynamics.rs` | 20 | Compressor static curve against the formula (4 knees and ratios, 7 levels; 0.6 dB), attack and release at the time constant (10%), RMS detector, sidechain, look-ahead, gate timing, limiter true peak at -6, -1 and -0.3 dB on noise, a sine and an inter-sample test signal, clipper ceiling and aliasing, saturation level match and DC. Clip `true_peak`: 72 cases (3 ceilings, 3 drives, hard and soft, 4 signals) stay under the ceiling in true peak, the level and latency match the plain mode, no click when it is switched on or off. |
-| `tests/time_fx.rs` | 16 | Ladder filter against the Pedalboard measurements (1 dB), high-pass passband, saturation, default type, state, old states; `svf` modes against Butterworth, resonance, sweeps (both types); delay grid, feedback, loop filters, ping-pong, tail; reverb damping, pre-delay, width, stability. |
+| `tests/time_fx.rs` | 18 | Ladder filter against the Pedalboard measurements (1 dB), high-pass passband, saturation, default type, state, old states; `svf` modes against Butterworth, resonance, sweeps (both types); delay grid, feedback, wet filters are first order (0.1 dB, 6 dB/oct), filtered once and not in the loop (repeats keep the 0.5 ratio), whole-frame delay times (133 bpm: 10827 frames; 100 bpm, 3/4 beat: 21599), ping-pong, tail; reverb damping, pre-delay, width, stability. |
 | `tests/reverb.rs` | 3 | The reverb against numbers printed from the Python effect by `tools/reverb_golden.py`: impulse response samples (1%) and energy per window (0.1 dB), decay time at 5 sizes (3%), wet level for white noise at 4 settings (0.3 dB). |
 | `tests/transient.rs` | 5 | Unity at rest, attack moves the start of a note and not the decay, sustain moves the decay and not the start, gain stays inside the range, state. |
-| `tests/misc_fx.rs` | 14 | Modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
+| `tests/misc_fx.rs` | 18 | Chorus delay against 11 delays measured on Pedalboard's Chorus (0.35 frames, up to 8 s in), the 1 ms floor, negative feedback one frame late, one LFO for both channels; modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
 | `tests/fx_measure.rs` | 3 | The measurements of `tools/music/daw/test_fx.py` at its settings and with its limits, on the same kinds of signals. Run it with `--release`. |
@@ -162,9 +162,9 @@ as expected for filters and modulation with different phase).
 | `ott` 50% and 100% | +0.07 to +0.62 | +0.01 to +0.34 | +2.1 to +5.8 | 0.9 to 5.1 | +3 to +4 | Causal crossovers and a per-sample follower against the Python zero-phase split in 32-sample blocks. Levels per band agree; the waveform does not. |
 | `filter` (14 settings, ladder type) | -0.48 to +0.34 | -0.45 to +0.35 | -0.81 to +0.38 | 0.08 to 2.61 | -14 to -41 | Same ladder behaviour. The target was 1 dB per band; 7 of the 28 runs are over it, see the filter table below. |
 | `transient` (4 settings) | -0.02 to +0.01 | -0.02 to +0.01 | 0.00 to +0.50 | 0.03 to 0.32 | -34 to -49 | Same shaping. The difference is in the first milliseconds of a hit. |
-| `chorus` (2 settings) | -2.0 to +2.9 | -2.2 to +0.8 | -0.4 to +4.0 | 1.4 to 3.9 | -8 to +2 | Different LFO shape and start phase. On a single note the level depends on where the LFO is. |
+| `chorus` (2 settings) | 0.00 | 0.00 | 0.00 | 0.00 | -117 to -142 | Same LFO (shape, start phase, depth, f32 phase), same delay line, same feedback. Before (LFO shape and start phase differed): level -2.0 to +2.9, loudness -2.2 to +0.8, peak -0.4 to +4.0, band 1.4 to 3.9, null -8 to +2. |
 | `width` 1.3 and 0 | 0.00 | 0.00 to 0.06 | up to +2.0 | 0.03 to 1.0 | -1 to +1.4 | Ours puts the whole signal through the crossover allpass pair; Python uses zero-phase filters. Same levels, shifted phase. |
-| `delay` (2 settings) | -0.64 to -0.09 | -0.70 to +1.29 | -0.7 to +0.1 | 0.3 to 1.3 | -10 to -19 | Python filters the wet once outside the loop (6 dB/oct); ours filters each repeat (12 dB/oct), so later repeats are darker. |
+| `delay` (2 settings) | 0.00 | 0.00 | 0.00 | 0.00 | -135 to -143 | Same structure: unfiltered loop, wet filtered once (6 dB/oct), whole-frame delay. Before (ours filtered each repeat inside the loop, 12 dB/oct): level -0.64 to -0.09, loudness -0.70 to +1.29, peak -0.7 to +0.1, band 0.3 to 1.3, null -10 to -19. |
 | `reverb` (2 settings) | 0.00 | 0.00 | 0.00 | 0.00 | -77 to -129 | Same design (Freeverb) and the same wet gain. `tools/compare_reverb.py` has the impulse and noise burst numbers. |
 | `gate` | 0.00 | 0.00 | 0.00 | 0.02 | -49 to -52 | Per sample against per 32-sample block. |
 | `crush` 8 bits | 0.00 | 0.00 | 0.00 | 0.00 | -178 | Identical. |
@@ -245,6 +245,17 @@ Heavy `clip` has `true_peak` on (the limiter is most of its cost). The `filter` 
   effect scales the input and output to make `gain` and `ceiling`, and resets by pushing silence
   through. A ceiling setter, release and reset in the engine would remove this.
 - `reverb` wet gain is a table measured from the Python effect at 48 kHz (`size` in steps of 0.025, `width` in steps of 0.125, interpolated). It has no `damping` axis (damping moves the Python gain by under 0.05 dB), and at other sample rates the table is the 48 kHz one; Python only runs at 48 kHz. The wet carries the energy of the input only for noise below 40 Hz; white noise comes out 3 to 6.5 dB lower, as in Python.
+- `chorus` follows Pedalboard's Chorus, measured and not copied from its code. That includes two
+  things you may not expect: both channels share one LFO (no stereo offset, so the chorus does not
+  widen a mono signal), and the LFO phase is added up in f32, which makes it run about 0.005% slow
+  at 2 Hz, the same as Pedalboard's. On 8 s of white noise the Rust and Python outputs null to -82 to
+  -101 dB, steady from the first second to the last, at 4 settings with a moving delay (rate 0.8
+  to 5 Hz, depth 25% to 100%, feedback 0 to 50%). `flanger`
+  and `phaser` keep the quarter-turn offset between channels.
+- `delay` time is a whole number of frames, cut down from the time as an f32 times the sample
+  rate (what Pedalboard does), so the repeats sit on the same frames as in the Python render. The
+  wet low cut and high cut are 6 dB/oct and apply to the wet only; the loop (and so each later
+  repeat) is not filtered.
 - `flanger` and `phaser` can add up to 1/(1 - |feedback|) of level at high feedback.
 - `pitch` can smear up to -40 dB ahead of a sharp onset (the stretcher's window).
 - `ott` tail test allows -20 dB residual (relaxed from a tighter limit) because the causal

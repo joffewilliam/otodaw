@@ -220,22 +220,74 @@ fn delay_repeats_on_the_tempo_grid_with_the_set_feedback() {
     assert!(window_peak(&y[0], centre + 12000, 1000) < 0.01);
 }
 
+/// Gain of a first-order filter (bilinear, as Pedalboard's) at `f` for the corner `fc`.
+fn one_pole_db(f: f64, fc: f64, high_pass: bool) -> f64 {
+    let r = wn(f, fc);
+    let g = if high_pass { r / (1.0 + r * r).sqrt() } else { 1.0 / (1.0 + r * r).sqrt() };
+    db(g)
+}
+
 #[test]
-fn delay_filters_sit_in_the_loop() {
-    // highcut at 2 kHz: a 8 kHz burst gets quieter with every repeat; a 500 Hz one doesn't
+fn delay_wet_filters_are_first_order() {
+    // Python filters the wet once with a 6 dB/oct high-pass and low-pass (Pedalboard's
+    // HighpassFilter and LowpassFilter); the delay without feedback shows just that
+    let mk = |lowcut: f64, highcut: f64| DelayFx::new().with(&[("time", 0.0625), ("feedback", 0.0), ("wet", 1.0), ("lowcut", lowcut), ("highcut", highcut)]);
+    for f in [50.0, 200.0, 800.0] {
+        let got = gain_at(&mut mk(200.0, 20000.0), f);
+        let want = one_pole_db(f, 200.0, true) + one_pole_db(f, 20000.0, false);
+        assert!((got - want).abs() < 0.1, "lowcut 200 Hz at {f} Hz: {got:.2} dB, want {want:.2}");
+    }
+    for f in [2000.0, 8000.0, 16000.0] {
+        let got = gain_at(&mut mk(20.0, 8000.0), f);
+        let want = one_pole_db(f, 20.0, true) + one_pole_db(f, 8000.0, false);
+        assert!((got - want).abs() < 0.1, "highcut 8 kHz at {f} Hz: {got:.2} dB, want {want:.2}");
+    }
+    // the slope is 6 dB per octave well above the corner: an octave up from 8 kHz-ish, 2 kHz cut
+    let a = gain_at(&mut mk(20.0, 1000.0), 4000.0);
+    let b = gain_at(&mut mk(20.0, 1000.0), 8000.0);
+    assert!((a - b - 6.0).abs() < 1.0, "slope {:.2} dB per octave", a - b);
+}
+
+#[test]
+fn delay_filters_the_wet_once_and_not_in_the_loop() {
+    // highcut at 2 kHz, feedback 0.5: every repeat is the previous one times 0.5, and all of them
+    // get the same filter once, so an 8 kHz burst is lower than a 500 Hz one by the filter's
+    // gain (about 13 dB) in every repeat, not more with each repeat
     let mk = |hz: f64| {
         let mut d = DelayFx::new().with(&[("time", 0.5), ("feedback", 0.5), ("wet", 1.0), ("lowcut", 20.0), ("highcut", 2000.0)]);
         d.prepare(SR, 4096);
         let x = burst(hz, 0.5, 960, 60000);
         let y = run_with(&mut d, &x, SR, &Run::default());
         let a1 = window_peak(&y[0], 480 + 12000, 500);
+        let a2 = window_peak(&y[0], 480 + 24000, 500);
         let a3 = window_peak(&y[0], 480 + 36000, 500);
-        a3 / a1
+        (a1, a2 / a1, a3 / a1)
     };
-    let lo = mk(500.0);
-    let hi = mk(8000.0);
-    assert!((lo - 0.25).abs() < 0.03, "500 Hz third/first {lo}");
-    assert!(hi < 0.25 * 0.2, "8 kHz third/first {hi}");
+    let (lo1, lo2, lo3) = mk(500.0);
+    let (hi1, hi2, hi3) = mk(8000.0);
+    assert!((lo2 - 0.5).abs() < 0.03 && (lo3 - 0.25).abs() < 0.03, "500 Hz repeats {lo2} {lo3}");
+    assert!((hi2 - 0.5).abs() < 0.03 && (hi3 - 0.25).abs() < 0.03, "8 kHz repeats {hi2} {hi3}");
+    let want = one_pole_db(8000.0, 2000.0, false) - one_pole_db(500.0, 2000.0, false);
+    let got = db((hi1 / lo1) as f64);
+    assert!((got - want).abs() < 1.0, "8 kHz against 500 Hz in the first repeat: {got:.1} dB, want {want:.1}");
+}
+
+#[test]
+fn delay_repeats_are_whole_frames_cut_down_like_pedalboard() {
+    // Pedalboard's delay: floor(seconds as f32 * rate). 133 bpm, half a beat: 10827.07 frames.
+    // 100 bpm, three quarters of a beat: 0.45 s, which is 21599.9994 as f32, so 21599 and not 21600.
+    for (bpm, beats, frames) in [(133.0, 0.5, 10827usize), (100.0, 0.75, 21599)] {
+        let mut d = DelayFx::new().with(&[("time", beats), ("feedback", 0.5), ("wet", 1.0), ("lowcut", 20.0), ("highcut", 20000.0)]);
+        d.prepare(SR, 4096);
+        let x = impulse(frames * 2 + 400, 100, 0.5);
+        let y = run_with(&mut d, &x, SR, &Run { bpm, ..Run::default() });
+        let at = |lo: usize, hi: usize| (lo..hi).max_by(|&a, &b| y[0][a].abs().total_cmp(&y[0][b].abs())).unwrap();
+        assert_eq!(at(101, 100 + frames + 200), 100 + frames, "first repeat at {bpm} bpm");
+        // the loop is exactly one delay long: the second repeat at twice the time, half the size
+        assert_eq!(at(101 + frames + 200, 100 + 2 * frames + 200), 100 + 2 * frames, "second repeat at {bpm} bpm");
+        let r = y[0][100 + 2 * frames] / y[0][100 + frames];
+        assert!((r - 0.5).abs() < 0.01, "second / first {r}");
+    }
 }
 
 #[test]

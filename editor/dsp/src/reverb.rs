@@ -20,6 +20,7 @@
 //! The decay time is Freeverb's, and `damping` shortens it for the highs. With `damping` 0.2, the
 //! decay (60 dB from the Schroeder integral) is 0.6 s at `size` 0.05, 1.1 s at 0.5 and 2.9 s at 0.85.
 
+use crate::biquad::OnePole;
 use crate::common::{Bank, Core, Fx, PDef, Ring};
 use crate::reverb_gain::{GAIN_DB, SIZES, SIZE_MIN, SIZE_STEP, WIDTHS, WIDTH_STEP};
 use engine::device::{ProcessCtx, Tail};
@@ -117,44 +118,6 @@ impl Allpass {
     fn clear(&mut self) {
         self.buf.iter_mut().for_each(|v| *v = 0.0);
         self.pos = 0;
-    }
-}
-
-/// First-order filter by the bilinear transform with frequency pre-warping, 6 dB per octave
-/// (what Pedalboard's `HighpassFilter` and `LowpassFilter` are).
-#[derive(Clone, Copy, Default)]
-struct OnePole {
-    b0: f64,
-    b1: f64,
-    a1: f64,
-    z: f64,
-}
-
-impl OnePole {
-    fn design(&mut self, high_pass: bool, fc: f64, sr: f64) {
-        let k = (std::f64::consts::PI * fc.min(sr * 0.49) / sr).tan();
-        let n = 1.0 / (1.0 + k);
-        self.a1 = (k - 1.0) * n;
-        if high_pass {
-            self.b0 = n;
-            self.b1 = -n;
-        } else {
-            self.b0 = k * n;
-            self.b1 = k * n;
-        }
-    }
-    #[inline(always)]
-    fn run(&mut self, x: f64) -> f64 {
-        // transposed direct form II
-        let y = self.b0 * x + self.z;
-        self.z = self.b1 * x - self.a1 * y;
-        if self.z.abs() < 1e-200 {
-            self.z = 0.0;
-        }
-        y
-    }
-    fn clear(&mut self) {
-        self.z = 0.0;
     }
 }
 

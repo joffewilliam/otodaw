@@ -63,6 +63,91 @@ fn chorus_delays_the_wet_signal_by_the_set_time() {
     assert!((y[0][100] - 0.5).abs() < 1e-3, "dry half {}", y[0][100]);
 }
 
+/// Delay in frames of the wet impulse for an impulse at `at` (centroid of 7 frames round the peak,
+/// searched from 10 frames after the dry impulse). The same measurement was made on Pedalboard's
+/// Chorus to get the numbers in the tests below.
+fn wet_delay(params: &[(&str, f64)], at: usize, len: usize) -> f64 {
+    let mut c = ChorusFx::new().with(params);
+    let y = run_fresh(&mut c, &impulse(len, at, 1.0));
+    let seg = &y[0][at + 10..at + 3000];
+    let k = (0..seg.len()).max_by(|&a, &b| seg[a].abs().total_cmp(&seg[b].abs())).unwrap();
+    let w = &seg[k - 3..k + 4];
+    let sum: f64 = w.iter().map(|&v| v as f64).sum();
+    let cen: f64 = w.iter().enumerate().map(|(i, &v)| (k - 3 + i) as f64 * v as f64).sum::<f64>() / sum;
+    cen + 10.0
+}
+
+#[test]
+fn chorus_delay_follows_pedalboards_lfo() {
+    // Delays measured on pedalboard.Chorus (mix 1, feedback 0), in frames at 48 kHz: a sine that
+    // starts at phase 0 and first makes the delay shorter, swinging depth * 10 ms either side of
+    // the centre. The late points (7.25 s to 8 s at 2 Hz) are where Pedalboard's f32 phase has
+    // fallen about 1.4 frames behind an exact sine.
+    let a = [("rate", 0.8), ("depth", 0.25), ("delay", 7.0), ("feedback", 0.0), ("mix", 0.5)];
+    let b = [("rate", 2.0), ("depth", 0.6), ("delay", 12.0), ("feedback", 0.0), ("mix", 0.5)];
+    let cases: [(&[(&str, f64)], usize, f64); 11] = [
+        (&a, 1000, 319.47),
+        (&a, 15400, 216.25),
+        (&a, 25000, 278.97),
+        (&a, 32200, 367.74),
+        (&b, 1000, 468.00),
+        (&b, 13000, 699.89),
+        (&b, 22600, 633.50),
+        (&b, 348000, 621.29),
+        (&b, 360000, 537.01),
+        (&b, 384000, 537.11),
+        (&b, 5800, 288.08),
+    ];
+    for (p, at, want) in cases {
+        let got = wet_delay(p, at, at + 3500);
+        assert!((got - want).abs() < 0.35, "impulse at {at}: delay {got:.2}, Pedalboard {want:.2}");
+    }
+}
+
+#[test]
+fn chorus_delay_stops_at_one_millisecond() {
+    // centre 1 ms and full depth: the LFO asks for less than 1 ms for the first half cycle, and
+    // Pedalboard holds the delay at 1 ms (48 frames) there
+    let p = [("rate", 1.0), ("depth", 1.0), ("delay", 1.0), ("feedback", 0.0), ("mix", 0.5)];
+    for at in [2400usize, 12000] {
+        let got = wet_delay(&p, at, at + 3500);
+        assert!((got - 48.0).abs() < 0.05, "impulse at {at}: delay {got:.2}");
+    }
+    // and past the half cycle it swings out again (Pedalboard: 404.82 frames at 30000)
+    let got = wet_delay(&p, 30000, 33500);
+    assert!((got - 404.82).abs() < 0.35, "{got}");
+}
+
+#[test]
+fn chorus_feedback_has_the_opposite_sign_and_comes_back_one_frame_late() {
+    // Pedalboard: line(n) = in(n) - feedback * wet(n - 1). With a fixed 7 ms (336 frames) delay an
+    // impulse comes back at 336, 673, 1010 with gains 1, -fb, fb^2.
+    let mut c = ChorusFx::new().with(&[("depth", 0.0), ("delay", 7.0), ("feedback", 0.5), ("mix", 0.5)]);
+    let y = run_fresh(&mut c, &impulse(2000, 100, 1.0));
+    for (frames, gain) in [(336usize, 1.0f32), (673, -0.5), (1010, 0.25)] {
+        let v = y[0][100 + frames];
+        assert!((v - 0.5 * gain).abs() < 1e-4, "frame {frames}: {v}, want {}", 0.5 * gain);
+    }
+    // nothing in between
+    assert!(y[0][100 + 337..100 + 672].iter().all(|v| v.abs() < 1e-6));
+}
+
+#[test]
+fn chorus_uses_one_lfo_for_both_channels() {
+    // identical input gives identical output; a signal on one side only stays on that side
+    let n = noise(0.2, 11, 20000);
+    let x = [n[0].clone(), n[0].clone()];
+    let mut c = ChorusFx::new().with(&[("rate", 2.0), ("depth", 0.6), ("feedback", 0.3), ("mix", 0.5)]);
+    let y = run_fresh(&mut c, &x);
+    assert!(y[0] == y[1], "left and right differ");
+    let mut one = [n[0].clone(), n[0].clone()];
+    one[1].iter_mut().for_each(|v| *v = 0.0);
+    let mut c = ChorusFx::new().with(&[("rate", 2.0), ("depth", 0.6), ("feedback", 0.3), ("mix", 0.5)]);
+    let z = run_fresh(&mut c, &one);
+    assert!(z[1].iter().all(|&v| v == 0.0));
+    assert!(z[0] == y[0], "the left side changed when the right went silent");
+}
+
 #[test]
 fn modulation_makes_sidebands_at_the_lfo_rate() {
     // a steady sine through the chorus gets side tones; with depth 0 it does not
