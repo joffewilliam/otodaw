@@ -13,6 +13,7 @@ pub mod master;
 pub mod mcp;
 pub mod mixer;
 pub mod onboarding;
+pub mod options;
 pub mod peaks;
 pub mod playback;
 pub mod project;

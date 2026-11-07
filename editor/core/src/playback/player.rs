@@ -109,6 +109,15 @@ impl SampleSource for ReadySource<'_> {
 
 struct Inner {
     engine: engine::Engine,
+    /// Jobs sent to the sample builder, counted (`Ready::passed`).
+    seq: u64,
+    /// A sound option playing in place of the song (docs/editor.md part 6, "Play"), and one
+    /// waiting for its samples: until they are all built the graph plays on as it is, so a
+    /// switch between options has no gap and never mixes two options.
+    aud_on: Option<Arc<Song>>,
+    aud_wait: Option<(Arc<Song>, u64)>,
+    /// The window's loop from before the first option played, put back when it stops.
+    aud_loop: Option<Option<(i64, i64)>>,
     ids: Ids,
     /// Opened songs, counted (a sample build belongs to one).
     song_n: u64,
@@ -185,6 +194,10 @@ impl Player {
         let builder = Builder::start(repo.to_path_buf(), tools.to_path_buf(), plugins.to_vec(), render_threads, ntx)?;
         let inner = Inner {
             engine,
+            seq: 0,
+            aud_on: None,
+            aud_wait: None,
+            aud_loop: None,
             ids: Ids::new(),
             song_n: 0,
             path: None,
@@ -228,6 +241,9 @@ impl Player {
         let mut s = self.lock();
         s.engine.stop();
         s.song_n += 1;
+        s.aud_on = None;
+        s.aud_wait = None;
+        s.aud_loop = None;
         s.ids = Ids::new();
         s.path = Some(path.to_path_buf());
         s.song = Some(song.clone());
@@ -260,8 +276,10 @@ impl Player {
         // a graph with the song's tracks right away (no samples yet: silent clips), so meters,
         // faders and the transport work while samples build
         let _ = self.map_now(&mut s);
+        s.seq += 1;
+        let seq = s.seq;
         drop(s);
-        let _ = self.builder.tx.send(super::samples::Job::Open { song: n, version, data: song });
+        let _ = self.builder.tx.send(super::samples::Job::Open { song: n, version, seq, data: song });
     }
 
     /// The song is closed: stop and play nothing.
@@ -269,6 +287,9 @@ impl Player {
         let mut s = self.lock();
         s.engine.stop();
         s.song_n += 1;
+        s.aud_on = None;
+        s.aud_wait = None;
+        s.aud_loop = None;
         s.song = None;
         s.path = None;
         s.nodes.clear();
@@ -297,16 +318,100 @@ impl Player {
         }
         s.over_song_version = version;
         s.solo.retain(|n| song.has_track(n));
+        if s.aud_on.is_some() || s.aud_wait.is_some() {
+            // a sound option plays: the window asks for it again on the new song
+            return;
+        }
         self.apply_faders(&mut s);
         let _ = self.map_now(&mut s);
-        let n = s.song_n;
+        self.build(s, song);
+    }
+
+    /// Hand `song` to the sample builder as the next job.
+    fn build(&self, mut s: std::sync::MutexGuard<'_, Inner>, song: Arc<Song>) -> u64 {
+        s.seq += 1;
+        let (n, version, seq) = (s.song_n, s.version, s.seq);
         drop(s);
-        let _ = self.builder.tx.send(super::samples::Job::Song { song: n, version, data: song });
+        let _ = self.builder.tx.send(super::samples::Job::Song { song: n, version, seq, data: song });
+        seq
+    }
+
+    // ------------------------------------------------------------------ sound options
+
+    /// Play `song` (the open song with a sound option in it) in place of the song, looping
+    /// frames a..b. It starts once its samples are built; until then what plays goes on, so a
+    /// switch from another option is at a bar line with no gap. Starts the transport, at `a`
+    /// when the playhead is outside the loop.
+    pub fn audition(&self, song: Song, a: i64, b: i64) {
+        let song = Arc::new(song);
+        let mut s = self.lock();
+        if s.song.is_none() {
+            return;
+        }
+        if s.aud_loop.is_none() {
+            s.aud_loop = Some(s.loop_range);
+        }
+        let r = (b > a).then_some((a, b));
+        s.loop_range = r;
+        s.engine.set_loop(r);
+        self.ui.loop_a.store(a.max(0) as u64, Ordering::Relaxed);
+        self.ui.loop_b.store(b.max(0) as u64, Ordering::Relaxed);
+        let pos = self.ui.pos.load(Ordering::Relaxed) as i64;
+        if pos < a || pos >= b {
+            s.engine.seek(a);
+            self.ui.pos.store(a.max(0) as u64, Ordering::Relaxed);
+        }
+        if !self.eng.playing.load(Ordering::Relaxed) {
+            s.engine.play();
+        }
+        s.aud_wait = Some((song.clone(), s.seq + 1));
+        self.build(s, song);
+    }
+
+    /// Stop the sound option: stop the transport, put the window's loop back and play the song
+    /// as it is again.
+    pub fn audition_stop(&self) {
+        let mut s = self.lock();
+        if s.aud_on.is_none() && s.aud_wait.is_none() {
+            return;
+        }
+        s.engine.stop();
+        s.aud_on = None;
+        s.aud_wait = None;
+        if let Some(r) = s.aud_loop.take() {
+            s.loop_range = r;
+            s.engine.set_loop(r);
+            let (a, b) = r.unwrap_or((0, 0));
+            self.ui.loop_a.store(a.max(0) as u64, Ordering::Relaxed);
+            self.ui.loop_b.store(b.max(0) as u64, Ordering::Relaxed);
+        }
+        let Some(song) = s.song.clone() else { return };
+        self.apply_faders(&mut s);
+        let _ = self.map_now(&mut s);
+        self.build(s, song);
+    }
+
+    /// The sound option's state: None (the song plays), "waiting" (its samples build) or
+    /// "playing".
+    pub fn audition_state(&self) -> Option<&'static str> {
+        let s = self.lock();
+        if s.aud_wait.is_some() {
+            Some("waiting")
+        } else if s.aud_on.is_some() {
+            Some("playing")
+        } else {
+            None
+        }
+    }
+
+    /// What the graph plays: the sound option, else the song.
+    fn playing(s: &Inner) -> Option<Arc<Song>> {
+        s.aud_on.clone().or_else(|| s.song.clone())
     }
 
     /// Map the song and submit the graph. Errors leave the playing graph as it is.
     fn map_now(&self, s: &mut Inner) -> Result<(), String> {
-        let Some(song) = s.song.clone() else { return Ok(()) };
+        let Some(song) = Self::playing(s) else { return Ok(()) };
         let t0 = Instant::now();
         s.needs_map = false;
         s.last_map = t0;
@@ -374,7 +479,7 @@ impl Player {
 
     /// Set every node's fader from the song, the drag previews and solo, at once.
     fn apply_faders(&self, s: &mut Inner) {
-        let Some(song) = s.song.clone() else { return };
+        let Some(song) = Self::playing(s) else { return };
         let solo: Vec<String> = s.solo.iter().filter(|n| song.has_track(n)).cloned().collect();
         let out = solo_mutes(&song, &solo).unwrap_or_default();
         for t in &song.tracks {
@@ -408,7 +513,22 @@ impl Player {
                 }
             }
         }
-        if s.needs_map && s.last_map.elapsed() >= REMAP_EVERY {
+        // a sound option whose samples are all built now plays (from the next bar line)
+        if let Some((song, seq)) = s.aud_wait.clone() {
+            let done = {
+                let r = self.builder.ready.lock().unwrap();
+                r.song == s.song_n && r.passed >= seq
+            };
+            if done {
+                s.aud_on = Some(song);
+                s.aud_wait = None;
+                s.events.push("live: the sound option plays".into());
+                self.apply_faders(&mut s);
+                let _ = self.map_now(&mut s);
+            }
+        }
+        // while an option waits, the graph keeps the samples it has: no remap
+        if s.needs_map && s.aud_wait.is_none() && s.last_map.elapsed() >= REMAP_EVERY {
             let _ = self.map_now(&mut s);
         }
         // which version plays now

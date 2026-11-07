@@ -1,0 +1,18 @@
+/* Sound options panel (src/options/panel.ts). Colours follow style.css. */
+.sopts { position: absolute; inset: 0; overflow: auto; padding: 6px 8px; box-sizing: border-box; color: #d7dae0; }
+.sopts button { height: 22px; padding: 0 8px; }
+.so-offer { padding: 4px 0 8px; border-bottom: 1px solid #2c3037; }
+.so-offer:last-child { border-bottom: 0; }
+.so-head { display: flex; align-items: center; gap: 8px; height: 28px; }
+.so-title { font-weight: 600; }
+.so-place { color: #9aa1ad; }
+.so-grow { flex: 1; }
+.so-row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px; border-radius: 4px; }
+.so-row.playing, .so-row.waiting { background: #263452; }
+.so-row.waiting .so-label { color: #9aa1ad; }
+.so-play { min-width: 48px; }
+.so-play.on { background: #3d6fd8; border-color: #3d6fd8; color: #fff; }
+.so-n { width: 14px; color: #8a909c; text-align: right; font-variant-numeric: tabular-nums; }
+.so-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-cant { color: #e5745f; }
+.so-error { color: #e5745f; padding: 4px 0; }

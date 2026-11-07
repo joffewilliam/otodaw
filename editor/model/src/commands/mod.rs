@@ -11,7 +11,7 @@ mod plugins;
 mod patterns;
 mod roll;
 
-pub use cmds::{lookup, split_edits, Cmd, ALIASES, COMMANDS};
+pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 
 use crate::changes::{self, ChangesLog};
 use crate::layout::{self, Layout};

@@ -44,7 +44,7 @@ fn settings(app: &App) -> Result<Settings, String> {
     app.settings_now().ok_or_else(|| app.problem.lock().unwrap().clone())
 }
 
-fn open_song_path(app: &App) -> Result<PathBuf, String> {
+pub(crate) fn open_song_path(app: &App) -> Result<PathBuf, String> {
     app.open.lock().unwrap().clone().ok_or_else(|| "No project is open.".into())
 }
 

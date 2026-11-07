@@ -281,8 +281,8 @@ offer end
 
 `offer end` tries each option on a copy of the song; if one fails, the offer is not saved and the
 error names the option and the command. Offers live in `<song>.options.toml`. `picks` shows the
-user's picks; the picked option is already applied to the song. `offer remove <name>` takes an open
-offer back.
+user's picks; the picked option is already applied to the song. Undo of a pick puts the song back
+and opens the offer again. `offer remove <name>` takes an open offer back.
 
 ## Worked example: an 8-bar riddim drop
 

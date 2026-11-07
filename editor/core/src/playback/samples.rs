@@ -16,7 +16,7 @@ use music_model::song::Song;
 use songrender::edits::{EditConfig, Editor};
 use songrender::render::{render_song, RenderConfig, RenderRequest};
 use songrender::samples::Built;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -45,6 +45,12 @@ pub struct Ready {
     pub failed: HashMap<String, (String, String)>,
     /// The newest song version whose every sample is ready with its current key.
     pub complete: u64,
+    /// The newest job (`Job::Open`/`Job::Song` `seq`) whose pass ran to its end: every sample of
+    /// that song is built, or failed.
+    pub passed: u64,
+    /// Samples a later version replaced, by key, newest last (at most `KEPT`): going back to one
+    /// (A/B between sound options, undo) takes it from here instead of building it again.
+    pub kept: VecDeque<ReadySample>,
     /// The pass going on: samples done and the total, and the sample being built.
     pub done: usize,
     pub total: usize,
@@ -71,11 +77,15 @@ pub struct MasterFound {
     pub seconds: f64,
 }
 
+/// How many replaced samples `Ready::kept` holds.
+pub const KEPT: usize = 48;
+
 pub enum Job {
-    /// A song opened (a new song count): forget what was built for the last one.
-    Open { song: u64, version: u64, data: Arc<Song> },
-    /// A newer version of the open song.
-    Song { song: u64, version: u64, data: Arc<Song> },
+    /// A song opened (a new song count): forget what was built for the last one. `seq` counts the
+    /// jobs sent (`Ready::passed`).
+    Open { song: u64, version: u64, seq: u64, data: Arc<Song> },
+    /// A newer version of the open song, or a sound option played in its place.
+    Song { song: u64, version: u64, seq: u64, data: Arc<Song> },
     Quit,
 }
 
@@ -169,15 +179,15 @@ impl Work {
             Err(_) => return,
         };
         loop {
-            let (song, version, data) = match job {
+            let (song, version, seq, data) = match job {
                 Job::Quit => return,
-                Job::Open { song, version, data } => {
+                Job::Open { song, version, seq, data } => {
                     self.song = song;
                     let mut r = self.ready.lock().unwrap();
                     *r = Ready { song, ..Ready::default() };
-                    (song, version, data)
+                    (song, version, seq, data)
                 }
-                Job::Song { song, version, data } => (song, version, data),
+                Job::Song { song, version, seq, data } => (song, version, seq, data),
             };
             if song != self.song {
                 job = match self.wait() {
@@ -186,7 +196,7 @@ impl Work {
                 };
                 continue;
             }
-            match self.pass(version, &data) {
+            match self.pass(version, seq, &data) {
                 Next::Job(j) => {
                     job = j;
                     continue;
@@ -226,7 +236,7 @@ impl Work {
         }
     }
 
-    fn pass(&mut self, version: u64, song: &Song) -> Next {
+    fn pass(&mut self, version: u64, seq: u64, song: &Song) -> Next {
         let t0 = Instant::now();
         let used = used_samples(song);
         {
@@ -256,6 +266,10 @@ impl Work {
                 let r = self.ready.lock().unwrap();
                 r.samples.get(name).map(|s| s.key == key && (!need_root || s.root.is_some())).unwrap_or(false) || r.failed.get(name).map(|f| f.0 == key).unwrap_or(false)
             };
+            if !have && self.take_kept(song, name, base, &key) {
+                let _ = self.notes.send(Note::Samples);
+                continue;
+            }
             if !have {
                 self.ready.lock().unwrap().building = name.clone();
                 let res = self.ed.sample(song, name).and_then(|b| {
@@ -275,7 +289,9 @@ impl Work {
                             }
                         }
                         r.failed.remove(name);
-                        r.samples.insert(name.clone(), ReadySample { key, built: b, root });
+                        if let Some(old) = r.samples.insert(name.clone(), ReadySample { key, built: b, root }) {
+                            keep(&mut r, old);
+                        }
                         changed = true;
                     }
                     Err(e) => self.fail(name, &key, e.text()),
@@ -295,11 +311,33 @@ impl Work {
         if all_ok {
             r.complete = r.complete.max(version);
         }
+        r.passed = r.passed.max(seq);
         r.last_pass_s = t0.elapsed().as_secs_f64();
         r.last_built = built;
         drop(r);
         let _ = self.notes.send(Note::Samples);
         Next::Idle
+    }
+
+    /// Put the kept sample with `key` back under `name` (the one there goes to the kept ones).
+    /// -> whether there was one.
+    fn take_kept(&mut self, song: &Song, name: &str, base: &str, key: &str) -> bool {
+        let file = self.ed.cache_file(song, base).ok();
+        let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
+        let mut r = self.ready.lock().unwrap();
+        let Some(i) = r.kept.iter().position(|k| k.key == key) else { return false };
+        let back = r.kept.remove(i).unwrap();
+        if let Some(old) = r.samples.insert(name.to_string(), back) {
+            keep(&mut r, old);
+        }
+        r.failed.remove(name);
+        if let Some(f) = file {
+            if r.files.get(base).map(|x| x.0 != f).unwrap_or(true) {
+                r.files.insert(base.to_string(), (f, edits));
+                r.files_n += 1;
+            }
+        }
+        true
     }
 
     fn fail(&mut self, name: &str, key: &str, why: &str) {
@@ -332,12 +370,21 @@ impl Work {
     }
 }
 
+/// Keep a replaced sample, so going back to its key needs no build.
+fn keep(r: &mut Ready, old: ReadySample) {
+    r.kept.retain(|k| k.key != old.key);
+    r.kept.push_back(old);
+    while r.kept.len() > KEPT {
+        r.kept.pop_front();
+    }
+}
+
 fn newer(a: Job, b: Job) -> Job {
     match (&a, &b) {
         (_, Job::Quit) | (Job::Quit, _) => Job::Quit,
         (Job::Open { song: sa, .. }, Job::Song { song: sb, .. }) if sa == sb => match b {
             // a newer version of the song that just opened: still an open
-            Job::Song { song, version, data } => Job::Open { song, version, data },
+            Job::Song { song, version, seq, data } => Job::Open { song, version, seq, data },
             _ => unreachable!(),
         },
         _ => b,

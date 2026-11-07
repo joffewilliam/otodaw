@@ -14,6 +14,7 @@ mod browser;
 mod export;
 mod layout;
 mod mixer;
+mod options;
 mod projects;
 mod versions;
 mod record;
@@ -283,7 +284,9 @@ fn main() {
             versions::versions_list, versions::versions_changes, versions::versions_restore,
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
             record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,
-            record::rec_start, record::rec_stop, record::rec_cancel
+            record::rec_start, record::rec_stop, record::rec_cancel,
+            // sound options (docs/editor.md part 6)
+            options::options_state, options::options_play, options::options_stop, options::options_pick
         ])
         .manage(record::Rec::new())
         .setup(move |app| {
