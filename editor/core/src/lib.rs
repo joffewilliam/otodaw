@@ -4,15 +4,18 @@
 
 pub mod browser;
 pub mod changelog;
+pub mod credentials;
 pub mod daw;
 pub mod engine;
 pub mod live;
 pub mod master;
 pub mod mcp;
 pub mod mixer;
+pub mod onboarding;
 pub mod peaks;
 pub mod playback;
 pub mod project;
+pub mod repo;
 pub mod session;
 pub mod settings;
 pub mod song;

@@ -5,8 +5,10 @@
 use crate::acp::{self, Cmd, Conn, Event, Kind, PermOption};
 use crate::acp_mcp;
 use crate::acp_term::{Term, TermEvent};
+use crate::agents;
+use editor_core::credentials::Store;
 use editor_core::mcp::Grant;
-use editor_core::settings::Settings;
+use editor_core::settings::{Auth, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -228,9 +230,10 @@ pub fn apply(items: &mut Vec<Item>, e: &Event) -> Option<usize> {
 
 impl Chat {
     pub fn new(settings: Option<Settings>) -> Chat {
+        let agent = settings.as_ref().and_then(|s| s.agent.use_.as_deref()).and_then(Kind::parse).unwrap_or(Kind::Claude);
         Chat(Arc::new(Mutex::new(Inner {
             settings,
-            agent: Kind::Claude,
+            agent,
             conn: None,
             gen: 0,
             status: Status { state: "stopped".into(), line: String::new() },
@@ -303,10 +306,15 @@ impl Chat {
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
-            let launch = match launch_for(kind, &agents) {
+            let mut launch = match launch_for(kind, &agents) {
                 Ok(l) => l,
                 Err(m) => return me.set_status("missing", m.line(kind)),
             };
+            // an agent set to use an API key gets it in its environment, here and only here
+            match me.key_env(kind) {
+                Ok(env) => launch.env.extend(env),
+                Err(line) => return me.set_status("signin", line),
+            }
             let sink_me = Chat(me.0.clone());
             let sink: acp::Sink = Arc::new(move |e| sink_me.on_event(gen, e));
             match Conn::start(launch, &cwd, sink) {
@@ -327,7 +335,29 @@ impl Chat {
         });
     }
 
+    /// How `kind` signs in now, from the settings file as it is at this moment.
+    fn auth(&self, kind: Kind) -> Auth {
+        let i = self.0.lock().unwrap();
+        i.settings.as_ref().map(|s| s.refreshed().agent.auth(kind.id())).unwrap_or_default()
+    }
+
+    /// The API key of `kind` as environment variables, when it is set to use one. The error is
+    /// the line the chat shows when there is none.
+    fn key_env(&self, kind: Kind) -> Result<Vec<(String, String)>, String> {
+        agents::key_env(kind, self.auth(kind), &Store::app())
+    }
+
     fn check_signin(&self, c: &Conn, gen: u64) {
+        // with a key there is no sign-in: the key is in the environment the adapter started with
+        if self.auth(c.launch.kind) == Auth::Key {
+            if self.0.lock().unwrap().gen == gen {
+                match self.key_env(c.launch.kind) {
+                    Ok(_) => self.set_status("connected", "Connected".into()),
+                    Err(line) => self.set_status("signin", line),
+                }
+            }
+            return;
+        }
         let r = acp::signed_in(&c.launch);
         if self.0.lock().unwrap().gen != gen {
             return;
@@ -476,7 +506,7 @@ impl Chat {
             }
         }
         let mut blocks = vec![];
-        if first && !song.is_empty() {
+        if first && !song.is_empty() && song != SETUP {
             blocks.push(match song_path {
                 Some(p) => format!("The song open in the music editor is {song} ({}).", p.display()),
                 None => format!("The song open in the music editor is {song}."),
@@ -513,10 +543,18 @@ pub fn chat_state(chat: State<Chat>, song: String) -> Value {
     Chat::state_json(&chat.0.lock().unwrap())
 }
 
+/// The thread of the setup screens (Settings > Agent, the first-run wizard) is not a song's. It
+/// has this name, and the first prompt does not name an open song.
+pub const SETUP: &str = "Setup";
+
 /// Pick the agent. A thread belongs to one agent, so this starts a new thread.
 #[tauri::command]
 pub fn chat_use(chat: State<Chat>, agent: String) -> Result<(), String> {
-    let k = Kind::parse(&agent).ok_or("No such agent")?;
+    use_agent(&chat, &agent)
+}
+
+fn use_agent(chat: &Chat, agent: &str) -> Result<(), String> {
+    let k = Kind::parse(agent).ok_or("No such agent")?;
     {
         let mut i = chat.0.lock().unwrap();
         if i.agent == k && (i.conn.is_some() || i.status.state == "connecting") {
@@ -641,11 +679,91 @@ pub fn chat_permission(chat: State<Chat>, id: u64, option: Option<String>) {
 /// **Sign in**: the agent's own login in the small terminal.
 #[tauri::command]
 pub fn chat_signin(chat: State<Chat>, cols: u16, rows: u16) -> Result<(), String> {
+    start_signin(&chat, cols, rows)
+}
+
+/// **Sign in** from the setup screens: picks `agent`, starts it when it isn't running, waits for
+/// it, then opens the same terminal. The wait is why this is not a plain command.
+#[tauri::command]
+pub async fn agent_signin(chat: State<'_, Chat>, agent: String, cols: u16, rows: u16) -> Result<(), String> {
+    let me = Chat(chat.0.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        use_agent(&me, &agent)?;
+        let t0 = std::time::Instant::now();
+        loop {
+            let (state, line, has_conn) = {
+                let i = me.0.lock().unwrap();
+                (i.status.state.clone(), i.status.line.clone(), i.conn.is_some())
+            };
+            match state.as_str() {
+                // "signin" and "connected" both have a connection to run the login on
+                "signin" | "connected" if has_conn => break,
+                "missing" | "stopped" => return Err(if line.is_empty() { "The agent didn't start.".to_string() } else { line }),
+                _ if t0.elapsed().as_secs() > 60 => return Err("The agent didn't start in time.".into()),
+                _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        start_signin(&me, cols, rows)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Start the agent again, so a changed way of signing in or a new key takes effect. Ends its
+/// sessions and their tokens.
+#[tauri::command]
+pub fn agent_reconnect(chat: State<Chat>) -> Result<(), String> {
+    {
+        let mut i = chat.0.lock().unwrap();
+        if i.working {
+            return Err("Stop the turn first.".into());
+        }
+        i.end_sessions();
+        i.gen += 1;
+        i.term = None;
+        i.status = Status::default();
+    }
+    chat.connect();
+    chat.push_state();
+    Ok(())
+}
+
+/// A message to the agent from a setup screen, with no song open ("Have the agent set it up").
+/// The agent's answers and permission questions arrive on the `chat` event like any thread's.
+#[tauri::command]
+pub fn agent_prompt(chat: State<Chat>, text: String) -> Result<(), String> {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Ok(());
+    }
+    let need_connect = {
+        let mut i = chat.0.lock().unwrap();
+        if i.working {
+            return Err("The agent is working.".into());
+        }
+        let agent = i.agent;
+        i.song = SETUP.into();
+        i.thread = Some(new_thread(SETUP, agent));
+        i.conn.is_none() && i.status.state != "connecting"
+    };
+    if need_connect {
+        chat.connect();
+    }
+    chat.push_state();
+    chat.edit(|t| { t.items.push(Item::User { text: text.clone() }); vec![t.items.len() - 1] }, true);
+    chat.turn(vec![text]);
+    Ok(())
+}
+
+fn start_signin(chat: &Chat, cols: u16, rows: u16) -> Result<(), String> {
     let (conn, cwd, gen) = {
         let i = chat.0.lock().unwrap();
         let c = i.conn.clone().ok_or_else(|| format!("{} is not running.", i.agent.name()))?;
         (c, i.settings.as_ref().map(|s| s.code.clone()).unwrap_or_else(std::env::temp_dir), i.gen)
     };
+    if chat.auth(conn.launch.kind) == Auth::Key {
+        return Err(format!("{} uses an API key.", conn.launch.kind.name()));
+    }
     let (program, args, env) = acp::login_command(&conn.launch, &conn.info.auth_methods);
     let me = Chat(chat.0.clone());
     let t = Term::start(

@@ -16,7 +16,7 @@ type Item =
   | { role: "error"; text: string }
   | { role: "stopped" };
 type Thread = { id: string; song: string; agent: string; items: Item[] };
-type ChatState = {
+export type ChatState = {
   agent: string; name: string; working: boolean; term: boolean;
   status: { state: string; line: string }; thread: Thread | null;
 };
@@ -117,8 +117,12 @@ function drawState(s: ChatState) {
   stopBtn.hidden = !s.working;
   topState.textContent = s.working ? `${s.name}: working` : "";
   if (threadChanged) drawThread();
-  showTerm(s.term);
+  showTerm(s.term || pendingTerm);
+  for (const w of watchers) w(s);
 }
+
+// a setup screen's Sign in is starting: keep the terminal up until the login's own state arrives
+let pendingTerm = false;
 
 function showTerm(on: boolean) {
   termWrap.hidden = !on;
@@ -219,4 +223,59 @@ export async function chatSong(name: string) {
   song = name;
   cs = null;
   drawState(await invoke<ChatState>("chat_state", { song: name }));
+}
+
+// ------------------------------------------------------------------ for the setup screens
+
+const watchers = new Set<(s: ChatState) => void>();
+
+/// Call `cb` with the chat state each time it changes (and now, when there is one). Returns the
+/// function that stops it.
+export function watchChat(cb: (s: ChatState) => void): () => void {
+  watchers.add(cb);
+  if (cs) cb(cs);
+  return () => watchers.delete(cb);
+}
+
+/// The thread and the sign-in terminal are one set of elements. A setup screen (Settings > Agent,
+/// the first-run wizard) borrows them: they move into `host`, and `lend(null)` puts them back in
+/// the chat panel. The agent's answers, its permission buttons and its sign-in all keep working.
+export function lend(host: HTMLElement | null) {
+  const panel = el("chat");
+  if (host) host.append(threadEl, termWrap);
+  else {
+    panel.insertBefore(threadEl, box);
+    panel.insertBefore(termWrap, box);
+  }
+  requestAnimationFrame(() => !termWrap.hidden && fit?.fit());
+}
+
+/// **Sign in** from a setup screen: starts `agent` if it isn't running, and runs its own login in
+/// the terminal. Returns the error to show, or null.
+export async function signIn(agent: string): Promise<string | null> {
+  pendingTerm = true;
+  showTerm(true);
+  term!.reset();
+  await new Promise((r) => requestAnimationFrame(r));
+  fit?.fit();
+  try {
+    await invoke("agent_signin", { agent, cols: term!.cols, rows: term!.rows });
+    pendingTerm = false;
+    return null;
+  } catch (err) {
+    pendingTerm = false;
+    showTerm(cs?.term ?? false);
+    return String(err);
+  }
+}
+
+/// Ask for the chat state now (a setup screen opens before any song has): this also starts the
+/// agent when it isn't running.
+export async function refreshChat() {
+  drawState(await invoke<ChatState>("chat_state", { song }));
+}
+
+/// Send the agent a message from a setup screen, with no song open.
+export function setupPrompt(text: string): Promise<void> {
+  return invoke("agent_prompt", { text });
 }

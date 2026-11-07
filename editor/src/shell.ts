@@ -8,6 +8,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
+import { openWizard, wizardOpen } from "./onboarding/wizard";
+import { openSettings, settingsOpen } from "./settings/window";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
 
@@ -281,7 +283,7 @@ const MENUS: Menu[] = [
       { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit() },
       { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips() },
       "-",
-      { label: "Se&ttings...", key: "Ctrl+,", can: NEVER },
+      { label: "Se&ttings...", key: "Ctrl+,", run: () => openSettings() },
     ],
   },
   {
@@ -327,7 +329,7 @@ const MENUS: Menu[] = [
       { label: "&New chat", run: () => quiet(run("chat_new")), can: hasOpen },
       { label: "&Stop turn", key: "Ctrl+.", run: () => quiet(run("chat_stop")), can: hasOpen },
       "-",
-      { label: "&Connect agent...", can: NEVER },
+      { label: "&Connect agent...", run: () => openSettings("agent") },
       { label: "&Disconnect", can: NEVER },
     ],
   },
@@ -337,6 +339,7 @@ const MENUS: Menu[] = [
       { label: "&Demo song", can: NEVER },
       { label: "&Keyboard shortcuts", key: "Ctrl+/", run: shortcutsDialog },
       { label: "&Agent command guide", run: () => quiet(run("open_guide")) },
+      { label: "Run &setup again...", run: () => openWizard(wizardActions, true) },
       { label: "Open &log folder", run: () => quiet(run("open_logs")) },
       "-",
       { label: "Check for &updates", can: NEVER },
@@ -594,7 +597,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (altDown) altUsed = true;
-  if (!el("dialog").hidden) return; // the dialog has the keys (dialogKeys)
+  if (!el("dialog").hidden || overlayOpen()) return; // the dialog has the keys (dialogKeys); the settings window and the wizard have theirs
   if (menuKey(e)) {
     e.preventDefault();
     return;
@@ -633,7 +636,7 @@ window.addEventListener("keyup", (e) => {
   document.body.classList.remove("alt");
   const tap = altDown && !altUsed;
   altDown = false;
-  if (!tap || !el("dialog").hidden) return;
+  if (!tap || !el("dialog").hidden || overlayOpen()) return;
   if (openM >= 0 || kbTitle >= 0) closeMenus();
   else lightTitle(0);
 });
@@ -747,6 +750,13 @@ el("startlist").addEventListener("click", (e) => {
 });
 el("startnew").addEventListener("click", newDialog);
 el("startopen").addEventListener("click", pickProject);
+el("startagentchange").addEventListener("click", () => openSettings("agent"));
+
+// ------------------------------------------------------------------ settings and the first-run wizard
+
+/// The settings window or the wizard is on screen: they take the keys, not the menus and shortcuts.
+const overlayOpen = () => settingsOpen() || wizardOpen();
+const wizardActions = { newProject: newDialog, openProject: pickProject };
 
 // ------------------------------------------------------------------ dialogs
 
@@ -890,3 +900,5 @@ async function aboutDialog() {
 
 listen<ProjectState>("project", (e) => setProject(e.payload));
 invoke<ProjectState>("project_state").then(setProject, (err) => console.error(err));
+// the first launch opens the wizard over the start screen
+openWizard(wizardActions, false).catch((err) => console.error(err));

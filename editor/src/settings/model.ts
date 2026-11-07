@@ -1,0 +1,272 @@
+// The rules of the settings window and the agent setup screen, kept apart from the page so
+// `npm test` can check them (tests/settings.test.ts). The page is window.ts, agents.ts and the
+// other files next to this one; the file the settings are kept in is editor/core/src/settings.rs.
+
+export type SectionId = "general" | "audio" | "midi" | "sounds" | "plugins" | "agent" | "versions";
+
+export const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: "general", label: "General" },
+  { id: "audio", label: "Audio" },
+  { id: "midi", label: "MIDI" },
+  { id: "sounds", label: "Sounds" },
+  { id: "plugins", label: "Plugins" },
+  { id: "agent", label: "Agent" },
+  { id: "versions", label: "Versions" },
+];
+
+/** What `settings_get` returns: every setting in settings.toml, paths with forward slashes. */
+export type Settings = {
+  file: string;
+  tools: string;
+  projects: string;
+  reports: string;
+  song_folders: string[];
+  sample_folders: string[];
+  plugin_folders: string[];
+  mcp_port: number;
+  audio: { output: string | null; buffer: number | null };
+  agent: { use: string; claude: { auth: string }; codex: { auth: string } };
+  versions: { git: boolean | null; idle_minutes: number };
+};
+
+// ------------------------------------------------------------------ folders
+
+/** A folder as settings.toml keeps it: forward slashes, no trailing slash (but `C:/` stays). */
+export function normalizeFolder(p: string): string {
+  let s = p.trim().replace(/\\/g, "/");
+  while (s.length > 1 && s.endsWith("/") && !/^[A-Za-z]:\/$/.test(s)) s = s.slice(0, -1);
+  return s;
+}
+
+export const sameFolder = (a: string, b: string) => normalizeFolder(a).toLowerCase() === normalizeFolder(b).toLowerCase();
+
+/** The list with `p` added at the end; unchanged when it is empty or already there. */
+export function addFolder(list: string[], p: string): string[] {
+  const n = normalizeFolder(p);
+  if (!n || list.some((x) => sameFolder(x, n))) return list;
+  return [...list, n];
+}
+
+export function removeFolder(list: string[], p: string): string[] {
+  return list.filter((x) => !sameFolder(x, p));
+}
+
+/** The last part of a path, for a list row. */
+export function folderName(p: string): string {
+  const s = normalizeFolder(p);
+  return s.slice(s.lastIndexOf("/") + 1) || s;
+}
+
+// ------------------------------------------------------------------ audio
+
+export type Device = { name: string; default: boolean; buffer_min: number | null; buffer_max: number | null };
+export type OpenOutput = { device: string; rate: number; channels: number; buffer: number | null };
+export type AudioState = { devices: Device[]; open: OpenOutput | null; engine_rate: number; problem: string };
+
+/** The buffer sizes (in samples) the picker offers for a device: powers of two the device takes. */
+export function bufferChoices(d: Device | undefined): number[] {
+  const all = [32, 64, 128, 256, 512, 1024, 2048, 4096];
+  if (!d || d.buffer_min == null || d.buffer_max == null) return all.filter((n) => n >= 64 && n <= 2048);
+  const lo = d.buffer_min, hi = d.buffer_max;
+  return all.filter((n) => n >= lo && n <= hi);
+}
+
+/** `256 samples, 5.3 ms` */
+export function bufferText(frames: number, rate: number): string {
+  const ms = (frames / rate) * 1000;
+  return `${frames} samples, ${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+}
+
+/** `48 kHz`, `44.1 kHz` */
+export function rateText(hz: number): string {
+  const k = hz / 1000;
+  return `${Number.isInteger(k) ? k : k.toFixed(1)} kHz`;
+}
+
+/** The settings change for the output: null removes the setting (the Windows default / automatic). */
+export function audioPatch(output: string | null, buffer: number | null) {
+  return { audio: { output, buffer } };
+}
+
+/** The name the output picker shows for the saved device: it may be unplugged. */
+export function deviceChoices(devices: Device[], saved: string | null): { value: string; label: string; missing: boolean }[] {
+  const rows = devices.map((d) => ({ value: d.name, label: d.name, missing: false }));
+  if (saved && !devices.some((d) => d.name === saved)) rows.push({ value: saved, label: `${saved} (not connected)`, missing: true });
+  return rows;
+}
+
+/** The first option of the output picker: follows whatever Windows has as its default output. */
+export function defaultDeviceLabel(devices: Device[]): string {
+  const d = devices.find((x) => x.default);
+  return d ? `Windows default (${d.name})` : "Windows default";
+}
+
+/** What the sample rate line says: the device's rate, and that the player's own rate is converted. */
+export function rateLine(open: OpenOutput | null, engineRate: number): string {
+  if (!open) return "No sound output";
+  return open.rate === engineRate ? rateText(open.rate) : `${rateText(open.rate)}, converted from ${rateText(engineRate)}`;
+}
+
+// ------------------------------------------------------------------ numbers
+
+/** A whole number from a text box, between `min` and `max`. */
+export function wholeNumber(text: string, min: number, max: number): { value: number } | { error: string } {
+  const t = text.trim();
+  if (!/^\d+$/.test(t)) return { error: "Type a whole number." };
+  const n = Number(t);
+  if (n < min || n > max) return { error: `Use a number from ${min} to ${max}.` };
+  return { value: n };
+}
+
+// ------------------------------------------------------------------ agents
+
+export type AgentId = "claude" | "codex";
+/** The order of the list on the setup screen (docs/app_shell.md, Agent setup screen). */
+export const AGENTS: { id: AgentId; name: string }[] = [
+  { id: "codex", name: "Codex" },
+  { id: "claude", name: "Claude" },
+];
+
+export type AgentFacts = {
+  kind: AgentId;
+  name: string;
+  node: { version: string | null; ok: boolean; need: number };
+  npm: boolean;
+  cli: { path: string | null; version: string | null };
+  adapter: { package: string; version: string | null; range: string; folder: string };
+  auth: "subscription" | "key";
+  has_key: boolean;
+  signed_in: boolean | null;
+};
+export type Latest = { latest: string | null; update: boolean; error: string | null };
+
+export type Action = "get-node" | "get-cli" | "install" | "sign-in" | "add-key";
+
+export type Check = {
+  id: "node" | "cli" | "adapter" | "signin";
+  ok: boolean;
+  /** What a passed check shows: `Signed in with your Claude plan` */
+  pass: string;
+  /** What a failing check shows: `Sign in to Claude.` */
+  fail: string;
+  /** The one button of a failing check. */
+  action: Action;
+};
+
+const ACTION_LABEL: Record<Action, string> = {
+  "get-node": "Get Node.js",
+  "get-cli": "Get {name}",
+  install: "Install",
+  "sign-in": "Sign in",
+  "add-key": "Save key",
+};
+
+export const actionLabel = (a: Action, name: string) => ACTION_LABEL[a].replace("{name}", name);
+
+/** The checks, in the order they have to pass. */
+export function checks(f: AgentFacts): Check[] {
+  const node: Check = {
+    id: "node",
+    ok: f.node.ok,
+    pass: `Node.js ${f.node.version?.replace(/^v/, "") ?? ""}`.trim(),
+    fail: f.node.version ? `Node.js ${f.node.need} or later is needed.` : "Node.js is not installed.",
+    action: "get-node",
+  };
+  const cli: Check = {
+    id: "cli",
+    ok: !!f.cli.path,
+    pass: f.cli.version ? `${f.name} ${f.cli.version}` : `${f.name} is installed`,
+    fail: `${f.name} is not installed.`,
+    action: "get-cli",
+  };
+  const adapter: Check = {
+    id: "adapter",
+    ok: !!f.adapter.version,
+    pass: `Adapter ${f.adapter.version ?? ""}`.trim(),
+    fail: `The ${f.name} adapter is not installed.`,
+    action: "install",
+  };
+  const signin: Check =
+    f.auth === "key"
+      ? { id: "signin", ok: f.has_key, pass: "API key saved", fail: "Add an API key.", action: "add-key" }
+      : {
+          id: "signin",
+          ok: f.signed_in === true,
+          pass: `Signed in with your ${f.name} plan`,
+          fail: `Sign in to ${f.name}.`,
+          action: "sign-in",
+        };
+  return [node, cli, adapter, signin];
+}
+
+/** The first check that fails, or null when the agent can run. */
+export function firstFailing(f: AgentFacts): Check | null {
+  return checks(f).find((c) => !c.ok) ?? null;
+}
+
+/** `Update to 0.101.3` when the adapter has a newer version inside its range. */
+export function updateOffer(f: AgentFacts, latest: Latest | null): string | null {
+  if (!f.adapter.version || !latest?.update || !latest.latest) return null;
+  return `Update to ${latest.latest}`;
+}
+
+export type Tone = "ok" | "warn" | "bad" | "dim";
+
+/** The line under an agent's name in the list. */
+export function rowStatus(f: AgentFacts | null, inUse: boolean, connected: boolean): { text: string; tone: Tone } {
+  if (!f) return { text: "Checking", tone: "dim" };
+  const bad = firstFailing(f);
+  if (bad) {
+    const text = { node: "Needs Node.js", cli: "Not installed", adapter: "Needs install", signin: f.auth === "key" ? "Needs a key" : "Not signed in" }[bad.id];
+    return { text, tone: "warn" };
+  }
+  if (inUse && connected) return { text: "In use", tone: "ok" };
+  return { text: "Ready", tone: "ok" };
+}
+
+// ------------------------------------------------------------------ npm and scan lines
+
+/** One plain line from what npm prints while it installs. */
+export function installText(line: string): string {
+  const t = line.trim();
+  if (/^(npm )?http fetch/i.test(t)) return "Downloading";
+  if (/^(npm )?(http )?(cache|reify|idealTree|timing|sill)/i.test(t)) return "Installing";
+  if (/^added \d+/.test(t)) return t;
+  if (/^up to date/.test(t)) return "Already up to date";
+  return t.length > 90 ? t.slice(0, 89) + "…" : t;
+}
+
+/** The newest of the lines, as the progress line of the sample scan. */
+export function scanLine(line: string): string {
+  const t = line.trim();
+  return t.length > 100 ? t.slice(0, 99) + "…" : t;
+}
+
+// ------------------------------------------------------------------ plugin list
+
+export type PluginRow = { name: string; vendor: string; format: string; state: "works" | "failed"; detail: string };
+export type PluginsInfo = {
+  plugins: { id: string; name: string; vendor: string; version: string; kind: string; format: string }[];
+  failed: number;
+  failed_list: { name: string; path: string; format: string; error: string }[];
+  scanning: boolean;
+  error?: string | null;
+};
+
+/** The plugin list, working plugins by name, then the failed files. */
+export function pluginRows(info: PluginsInfo): PluginRow[] {
+  const ok: PluginRow[] = info.plugins
+    .map((p) => ({ name: p.name, vendor: p.vendor, format: p.format.toUpperCase(), state: "works" as const, detail: p.kind === "instrument" ? "Instrument" : "Effect" }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.format.localeCompare(b.format));
+  const bad: PluginRow[] = info.failed_list.map((f) => ({ name: f.name, vendor: "", format: f.format.toUpperCase(), state: "failed" as const, detail: f.error }));
+  return [...ok, ...bad];
+}
+
+export function pluginSummary(info: PluginsInfo): string {
+  const n = info.plugins.length;
+  const word = n === 1 ? "plugin" : "plugins";
+  return info.failed > 0 ? `${n} ${word}, ${info.failed} failed` : `${n} ${word}`;
+}
+
+/** Surge XT is the synth the app's own sounds use; the Plugins and wizard steps say when it is missing. */
+export const hasSurge = (info: PluginsInfo) => info.plugins.some((p) => p.name.trim().toLowerCase() === "surge xt");

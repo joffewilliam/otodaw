@@ -1381,6 +1381,9 @@ fn settings_and_song_folders() {
         std::fs::write(&f, format!("mcp_port = {bad}\n")).unwrap();
         assert!(settings::load(Some(&f)).err().unwrap().contains("mcp_port"), "mcp_port = {bad} must fail");
     }
+    // the tables the editor's settings window writes (docs/app_shell.md, part 8) are not unknown
+    std::fs::write(&f, "[audio]\noutput = \"Speakers\"\n[agent]\nuse = \"claude\"\n[agent.claude]\nauth = \"key\"\n[versions]\ngit = true\n").unwrap();
+    settings::load(Some(&f)).unwrap();
     std::fs::write(&f, "tools = \"x\"\nsongs = \"y\"\n").unwrap();
     assert!(settings::load(Some(&f)).err().unwrap().contains("unknown setting songs"));
     let none = settings::load(Some(&d.join("missing.toml"))).unwrap();

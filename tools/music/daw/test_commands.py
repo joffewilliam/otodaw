@@ -916,6 +916,9 @@ def test_settings_and_song_folders():
     assert st.mcp_port == 7391 and "# mcp_port = 7391" in st.dumps()
     f.write_text('mcp_port = 7400\n', encoding="utf-8")
     assert S.load(f).mcp_port == 7400 and "\nmcp_port = 7400" in S.load(f).dumps()
+    # the tables the editor's settings window writes (docs/app_shell.md, part 8) are not unknown
+    f.write_text('[audio]\noutput = "Speakers"\n[agent]\nuse = "claude"\n[agent.claude]\nauth = "key"\n[versions]\ngit = true\n', encoding="utf-8")
+    assert S.load(f).mcp_port == 7391
     for bad in ("0", "70000", '"7391"', "true"):
         f.write_text(f"mcp_port = {bad}\n", encoding="utf-8")
         try:
