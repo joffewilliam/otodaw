@@ -46,6 +46,9 @@ passed; type check and `cargo check -p music-editor` clean. Python `test_command
 Timing tests `a_hand_edit_on_riddim_01_is_quick` and `a_long_batch_goes_on_in_the_background`
 fail under heavy load and pass alone.
 
+`live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
+live and offline are identical (largest difference 0, also on a second play after seek 0).
+
 Active: none.
 
 Open items reported with the merges:
