@@ -1,0 +1,248 @@
+=== output
+[batch --who claude marks from line 1, exit 1]
+1: new song marks: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\marks.song.toml
+2: sample lead = sparky_808_eb | tune D#2
+2: lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+3: added lead: vol +0 dB, -> master, 0 clips
+4: clip [0] on lead: bar 1, to the end of bar 2, lead, notes "1 3 5 3 | 5 . . -"
+4:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+5: clip [1] on lead: bar 3, to the end of bar 4, lead, notes "1p-60 . 3c25 . | 5v90p40c-15m . . -"
+5:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+6: clip [1] on lead: 3 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+6:     1 1:1      2 beats    1     D#1  pan -60
+6:     2 1:3      2 beats    3     F#1  fine +25 cents
+6:     3 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents muted
+7: clip [0] on lead: set pan on 2 notes; 5 notes
+8: clip [0] on lead: set fine on 1 note; 5 notes
+9: clip [0] on lead: set pan, fine on 1 note; 5 notes
+10: clip [0] on lead: set pan on 1 note; 5 notes
+11: clip [0] on lead: 5 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+11:     1 1:1      1 beat     1     D#1
+11:     2 1:2      1 beat     3     F#1  pan 25
+11:     3 1:3      1 beat     5     A#1  fine +15 cents
+11:     4 1:4      1 beat     3     F#1  pan 100 fine -100 cents
+11:     5 2:1      3 beats    5     A#1
+12: clip [0] on lead: added D#2 at 2:3 (1 beat); 6 notes
+13: clip [0] on lead: 6 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+13:     1 1:1      1 beat     1     D#1
+13:     2 1:2      1 beat     3     F#1  pan 25
+13:     3 1:3      1 beat     5     A#1  fine +15 cents
+13:     4 1:4      1 beat     3     F#1  pan 100 fine -100 cents
+13:     5 2:1      3 beats    5     A#1
+13:     6 2:3      1 beat     1'    D#2  pan -25 fine +30 cents
+line 14 failed: roll lead 1 set 1 pan=101
+  error: pan '101': pan runs -100 (left) to 100 (right)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 13 commands before line 14 are saved; line 14 and after were not run (the song is as it was before line 14)
+(<T> s)
+[batch --who claude marks from line 15, exit 1]
+line 1 failed: roll lead 1 set 1 pan=-101
+  error: pan '-101': pan runs -100 (left) to 100 (right)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 16, exit 1]
+line 1 failed: roll lead 1 set 1 pan=left
+  error: pan 'left': pan runs -100 (left) to 100 (right)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 17, exit 1]
+line 1 failed: roll lead 1 set 1 fine=101
+  error: fine '101': fine pitch runs -100 to 100 cents
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 18, exit 1]
+line 1 failed: roll lead 1 set 1 fine=x
+  error: fine 'x': fine pitch runs -100 to 100 cents
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 19, exit 1]
+line 1 failed: roll lead 1 set 1,2 pan=10,20,30
+  error: pan= has 3 values for 2 notes; give one, or one per note
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 20, exit 1]
+line 1 failed: roll lead 1 quantize all fine=5
+  error: quantize takes no fine=
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 21, exit 1]
+line 1 failed: roll lead 1 add 1:1 D#2 pan=200
+  error: pan '200': pan runs -100 (left) to 100 (right)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 22, exit 1]
+line 1 failed: clip lead 5 lead notes "1p101"
+  error: clips[2]: notes: bad note token '1p101': pan runs -100 to 100 (p-100 left to p100 right)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 23, exit 1]
+line 1 failed: clip lead 5 lead notes "1c-200"
+  error: clips[2]: notes: bad note token '1c-200': fine pitch runs -100 to 100 cents (c-100 to c100)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 24, exit 1]
+line 1 failed: clip lead 5 lead notes "1c5p5"
+  error: clips[2]: notes: bad note token '1c5p5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks from line 25, exit 0]
+1: clip [1] on lead: moved 1 note +0.5 beats; 3 notes
+2: clip [1] on lead: sliced 1 note at 1:4; 4 notes
+3: clip [1] on lead: 4 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+3:     1 1:1.5    2 beats    1     D#1  pan -60
+3:     2 1:3      1 beat     3     F#1  fine +25 cents
+3:     3 1:4      1 beat     3     F#1  fine +25 cents
+3:     4 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents muted
+4: undid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (11 more can be undone, 1 can be redone)
+5: redid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (0 more can be redone)
+6: clip [1] on lead: 4 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+6:     1 1:1.5    2 beats    1     D#1  pan -60
+6:     2 1:3      1 beat     3     F#1  fine +25 cents
+6:     3 1:4      1 beat     3     F#1  fine +25 cents
+6:     4 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents muted
+7: split 1 lead clip at bar 4 beat 1
+8: clip [2] on lead: 1 note, 1 bar of note text repeated over 4 beats, key D# minor, octave 1
+8:     1 1:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents muted
+9: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), mutes (5m), slides (~5) and voices (;) where the notes need them.
+9:   roll <track> <bar[:beat]> [clip=<index>]
+9:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [mute] [slide]
+9:   roll <track> <bar[:beat]> remove <notes>
+9:   roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]
+9:   roll <track> <bar[:beat]> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [note=] [mute|unmute] [slide|noslide]
+9:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
+9:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
+9:   roll <track> <bar[:beat]> bars <n>
+9: examples:
+9:   roll sub 25
+9:   roll sub 25 add 1:3 D#1 len=1 vel=100
+9:   roll lead 9 add 2:1 1,3,5 len=2
+9:   roll sub 25 move 2,3 by=0.5 pitch=12
+9:   roll sub 25 set 1-4 vel=110,90,100,80
+9:   roll lead 9 set 2 pan=-40 fine=15
+9:   roll lead 9 quantize all grid=1/16 strength=50%
+9:   roll lead 9 bars 4
+ok: 9 commands
+(<T> s)
+=== file reports/marks/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample lead sparky_808_eb tune D#2", "changed": [{"subject": "sample lead", "detail": "added", "text": "sample lead added: sparky_808_eb | tune D#2", "touched": ["sample:lead"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip lead 1-2 lead notes \"1 3 5 3 | 5 . . -\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 1", "text": "added 1 lead clip in bar 1", "touched": ["track:lead"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip lead 3-4 lead notes \"1p-60 . 3c25 . | 5v90p40c-15m . . -\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 3", "text": "added 1 lead clip in bar 3", "touched": ["track:lead"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 1,2 pan=-40,25", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1 3 5 3 | 5 . . - -> 1p-40 3p25 5 3 | 5 . . -", "text": "lead clip in bar 1: notes 1 3 5 3 | 5 . . - -> 1p-40 3p25 5 3 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 3 fine=15", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1p-40 3p25 5 3 | 5 . . - -> 1p-40 3p25 5c15 3 | 5 . . -", "text": "lead clip in bar 1: notes 1p-40 3p25 5 3 | 5 . . - -> 1p-40 3p25 5c15 3 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 4 pan=100% fine=-100c", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1p-40 3p25 5c15 3 | 5 . . - -> 1p-40 3p25 5c15 3p100c-100 | 5 . . -", "text": "lead clip in bar 1: notes 1p-40 3p25 5c15 3 | 5 . . - -> 1p-40 3p25 5c15 3p100c-100 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 1 pan=0", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1p-40 3p25 5c15 3p100c-100 | 5 . . - -> 1 3p25 5c15 3p100c-100 | 5 . . -", "text": "lead clip in bar 1: notes 1p-40 3p25 5c15 3p100c-100 | 5 . . - -> 1 3p25 5c15 3p100c-100 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "roll lead 1 add 2:3 D#2 len=1 pan=-25 fine=+30", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1 3p25 5c15 3p100c-100 | 5 . . - -> 1 3p25 5c15 3p100c-100 | 5 . . - ; - | - . 1'p-25c30 -", "text": "lead clip in bar 1: notes 1 3p25 5c15 3p100c-100 | 5 . . - -> 1 3p25 5c15 3p100c-100 | 5 . . - ; - | - . 1'p-25c30 -", "touched": ["track:lead"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "roll lead 3 move 1 by=0.5", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1p-60 . 3c25 . | 5v90p40c-15m . . - -> - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | -", "text": "lead clip in bar 3: notes 1p-60 . 3c25 . | 5v90p40c-15m . . - -> - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | -", "touched": ["track:lead"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "roll lead 3 slice 2 1:4", "changed": [{"subject": "lead clip in bar 3", "detail": "notes - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | - -> - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | -", "text": "lead clip in bar 3: notes - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | - -> - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | -", "touched": ["track:lead"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead clip in bar 3", "detail": "notes - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | - -> - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | -", "text": "lead clip in bar 3: notes - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | - -> - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | -", "touched": ["track:lead"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "lead clip in bar 3", "detail": "notes - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | - -> - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | -", "text": "lead clip in bar 3: notes - 1p-60 . . . - . . | 5v90p40c-15m . . - ; - 3c25 | - -> - 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | -", "touched": ["track:lead"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip split lead 4:1", "changed": [{"subject": "lead clips", "detail": "removed 1 in bar 3", "text": "removed 1 lead clip in bar 3", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 2 in bars 3-4", "text": "added 2 lead clips in bars 3-4", "touched": ["track:lead"]}]}
+=== file reports/marks/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample lead sparky_808_eb tune D#2
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	clip lead 1-2 lead notes "1 3 5 3 | 5 . . -"
+<TIME>	claude	ok	clip lead 3-4 lead notes "1p-60 . 3c25 . | 5v90p40c-15m . . -"
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	roll lead 1 set 1,2 pan=-40,25
+<TIME>	claude	ok	roll lead 1 set 3 fine=15
+<TIME>	claude	ok	roll lead 1 set 4 pan=100% fine=-100c
+<TIME>	claude	ok	roll lead 1 set 1 pan=0
+<TIME>	claude	ok	roll lead 1
+<TIME>	claude	ok	roll lead 1 add 2:3 D#2 len=1 pan=-25 fine=+30
+<TIME>	claude	ok	roll lead 1
+<TIME>	claude	error: pan '101': pan runs -100 (left) to 100 (right)	roll lead 1 set 1 pan=101
+<TIME>	claude	error: pan '-101': pan runs -100 (left) to 100 (right)	roll lead 1 set 1 pan=-101
+<TIME>	claude	error: pan 'left': pan runs -100 (left) to 100 (right)	roll lead 1 set 1 pan=left
+<TIME>	claude	error: fine '101': fine pitch runs -100 to 100 cents	roll lead 1 set 1 fine=101
+<TIME>	claude	error: fine 'x': fine pitch runs -100 to 100 cents	roll lead 1 set 1 fine=x
+<TIME>	claude	error: pan= has 3 values for 2 notes; give one, or one per note	roll lead 1 set 1,2 pan=10,20,30
+<TIME>	claude	error: quantize takes no fine=	roll lead 1 quantize all fine=5
+<TIME>	claude	error: pan '200': pan runs -100 (left) to 100 (right)	roll lead 1 add 1:1 D#2 pan=200
+<TIME>	claude	error: clips[2]: notes: bad note token '1p101': pan runs -100 to 100 (p-100 left to p100 right)	clip lead 5 lead notes 1p101
+<TIME>	claude	error: clips[2]: notes: bad note token '1c-200': fine pitch runs -100 to 100 cents (c-100 to c100)	clip lead 5 lead notes 1c-200
+<TIME>	claude	error: clips[2]: notes: bad note token '1c5p5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'	clip lead 5 lead notes 1c5p5
+<TIME>	claude	ok	roll lead 3 move 1 by=0.5
+<TIME>	claude	ok	roll lead 3 slice 2 1:4
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	clip split lead 4:1
+<TIME>	claude	ok	roll lead 4
+<TIME>	claude	ok	help roll
+=== file songs/.history/marks/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/marks/000002.toml
+sha256 267bcd1c1ce959e7dcf7c172e4afcd6b029e0653db51826ce58eec1880e35cb8
+=== file songs/.history/marks/000003.toml
+sha256 bc0b6ebc7f1703941c541e80d92d3efab76dc62c1005739f7bd9611bbd16b0ee
+=== file songs/.history/marks/000004.toml
+sha256 32d8f192300454a49fde90f874b36cb338842648fc8e3ca7069edac9e2a1a838
+=== file songs/.history/marks/000005.toml
+sha256 e117c9c47ac0c0da659f949836f69b1d185c99922b5b509081c7b07bfe2ccf58
+=== file songs/.history/marks/000006.toml
+sha256 30eb7d1aa6f99759bf0d37514d6c99779a2974a072adee5b9d00955d1d4e4163
+=== file songs/.history/marks/000007.toml
+sha256 45ed6f455aa9c8d429dade341890fc80be81a7e4680b0d32f795ca5e200e1ea1
+=== file songs/.history/marks/000008.toml
+sha256 56e28ed827dbec77ad22332aed843ca4f5250d825afb28f91736f248746c107e
+=== file songs/.history/marks/000009.toml
+sha256 3b6c0db430480fa4a97fd64d711a7b4b0803e358b45cb2a3e03ad82e1e1d9c80
+=== file songs/.history/marks/000010.toml
+sha256 23b508ba3fb57a2e61495a9e07919a956dc6ec841d16cdc00d7ae249f938d07b
+=== file songs/.history/marks/000011.toml
+sha256 cae4509621d6c77751c33a5a3cc61ccebc43da732cf34971642e0f523073ab43
+=== file songs/.history/marks/000012.toml
+sha256 379df12dfb9889d5ab6a5b890a399171993c2680777bd3da20f644dedea0148e
+=== file songs/.history/marks/000013.toml
+sha256 2453cbb9280775c3936e6ad7f498371e86496be931038d4de28aef8d65517db8
+=== file songs/marks.song.toml
+[song]
+name = "marks"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "lead"
+bars = [1, 2]
+sample = "lead"
+notes = "1 3p25 5c15 3p100c-100 | 5 . . - ; - | - . 1'p-25c30 -"
+
+[[clips]]
+track = "lead"
+bars = [3, 3]
+sample = "lead"
+notes = "- 1p-60 . . . - 3c25 . | 5v90p40c-15m . . - ; - . 3c25 - | -"
+
+[[clips]]
+track = "lead"
+bars = [4, 4]
+sample = "lead"
+notes = "5v90p40c-15m . . -"
+=== file <git log songs>
+start

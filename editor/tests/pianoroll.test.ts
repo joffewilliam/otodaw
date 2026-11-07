@@ -4,13 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CHORDS, SCALES, TPB, TPBAR, atText, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, midiAt,
-  midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick, snapToScale,
-  sortNotes, tickAt, xOf, yOf, type Note, type View,
+  CHORDS, LANES, SCALES, TPB, TPBAR, atText, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
+  laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
+  snapToScale, sortNotes, tickAt, xOf, yOf, type Note, type View,
 } from "../src/pianoroll/model.ts";
 
 const CMIN = parseKey("C minor")!;
-const note = (start: number, len: number, midi: number, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, mute: false, slide: false, ...more });
+const note = (start: number, len: number, midi: number, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, pan: 0, fine: 0, mute: false, slide: false, ...more });
 const pitch = (tok: string, octave = 1) => midiOf(CMIN, parseToken(tok).pitch, octave);
 
 test("keys: root and scale from the song key", () => {
@@ -38,12 +38,39 @@ test("pitches: scale degrees, octave marks, alterations from the major scale", (
 });
 
 test("tokens: velocity, mute and slide marks", () => {
-  assert.deepEqual(parseToken("~5,v90m"), { pitch: { degree: 5, alter: 0, octave: -1, explicit: false }, vel: 90, mute: true, slide: true });
+  assert.deepEqual(parseToken("~5,v90m"), { pitch: { degree: 5, alter: 0, octave: -1, explicit: false }, vel: 90, pan: 0, fine: 0, mute: true, slide: true });
   assert.equal(parseToken("3").vel, 127);
   assert.throws(() => parseToken("3v0"), /velocity runs 1 to 127/);
   assert.throws(() => parseToken("3v128"), /velocity runs 1 to 127/);
   assert.throws(() => parseToken("0"), /scale degrees start at 1/);
   assert.throws(() => parseToken("x"), /bad note token 'x'/);
+});
+
+test("tokens: pan and fine-pitch marks, in the order v, p, c, m", () => {
+  const t = parseToken("~b3'v90p-40c15m");
+  assert.deepEqual([t.vel, t.pan, t.fine, t.mute, t.slide], [90, -40, 15, true, true]);
+  assert.deepEqual([parseToken("5p100").pan, parseToken("5p+20").pan, parseToken("5c-100").fine], [100, 20, -100]);
+  assert.deepEqual([parseToken("5").pan, parseToken("5").fine], [0, 0]);
+  assert.throws(() => parseToken("5p101"), /pan runs -100 to 100/);
+  assert.throws(() => parseToken("5c-101"), /fine pitch runs -100 to 100 cents/);
+  assert.throws(() => parseToken("5c5p5"), /bad note token/);
+  const r = parseNotes("1p-50 . 3c25 .", CMIN, 1);
+  assert.deepEqual(r.notes, [note(0, 96, 24, { pan: -50 }), note(96, 96, 27, { fine: 25 })]);
+});
+
+test("lane: heights and values for velocity, pan and fine pitch", () => {
+  assert.deepEqual(LANES.map((l) => [l.id, l.label, l.def]), [["vel", "Velocity", 127], ["pan", "Pan", 0], ["fine", "Fine pitch", 0]]);
+  // velocity from the bottom; pan and fine pitch with 0 in the middle
+  assert.equal(laneFrac("vel", 127), 1);
+  assert.equal(laneFrac("pan", 0), 0.5);
+  assert.equal(laneFrac("fine", -100), 0);
+  assert.equal(laneValue("vel", 0.5), 64);
+  assert.equal(laneValue("vel", -1), 1);
+  assert.equal(laneValue("pan", 0.75), 50);
+  assert.equal(laneValue("pan", 2), 100);
+  assert.equal(laneValue("fine", 0.25), -50);
+  assert.equal(laneValue("fine", -0.5), -100);
+  for (const id of ["vel", "pan", "fine"] as const) for (const v of [1, 30, 100]) assert.equal(laneValue(id, laneFrac(id, v)), v);
 });
 
 test("note text: holds, rests, bars with their own step counts, voices", () => {
@@ -189,6 +216,10 @@ test("gestures: one roll line each", () => {
   assert.equal(gestureLine(c, { kind: "copy", ids: [0], by: 0, pitch: 0 }), "roll pad 25 copy 1 by=0");
   assert.equal(gestureLine(c, { kind: "vel", ids: [2, 0], vels: [90, 100] }), "roll pad 25 set 1,3 vel=100,90");
   assert.equal(gestureLine(c, { kind: "vel", ids: [0, 1, 2], vels: [80, 80, 80] }), "roll pad 25 set 1-3 vel=80");
+  assert.equal(gestureLine(c, { kind: "pan", ids: [2, 0], vals: [-40, 25] }), "roll pad 25 set 1,3 pan=25,-40");
+  assert.equal(gestureLine(c, { kind: "pan", ids: [0, 1], vals: [0, 0] }), "roll pad 25 set 1,2 pan=0");
+  assert.equal(gestureLine(c, { kind: "fine", ids: [3], vals: [-15] }), "roll pad 25 set 4 fine=-15");
+  assert.equal(gestureLine(c, { kind: "fine", ids: [], vals: [] }), null);
   assert.equal(gestureLine(c, { kind: "len", ids: [3], lens: [36] }), "roll pad 25 set 4 len=0.75");
   assert.equal(gestureLine(c, { kind: "notes", ids: [0, 1], midis: [26, 27] }), "roll pad 25 set 1,2 note=D1,D#1");
   assert.equal(gestureLine(c, { kind: "remove", ids: [3, 1] }), "roll pad 25 remove 2,4");

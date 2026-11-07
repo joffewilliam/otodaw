@@ -95,13 +95,31 @@ fn vel_of(t: &str) -> CR<u8> {
     }
 }
 
+/// `pan=-50` (left) to `pan=50` (right), -100 to 100; `%` may follow.
+fn pan_of(t: &str) -> CR<i8> {
+    let v = py::strip(t).trim_end_matches('%');
+    match v.trim_start_matches('+').parse::<i64>() {
+        Ok(x) if (-roll::PAN_MAX..=roll::PAN_MAX).contains(&x) => Ok(x as i8),
+        _ => bad(format!("pan '{t}': pan runs -100 (left) to 100 (right)")),
+    }
+}
+
+/// `fine=25` or `fine=-25c`: cents, -100 to 100.
+fn fine_of(t: &str) -> CR<i8> {
+    let v = py::strip(t).trim_end_matches('c');
+    match v.trim_start_matches('+').parse::<i64>() {
+        Ok(x) if (-roll::FINE_MAX..=roll::FINE_MAX).contains(&x) => Ok(x as i8),
+        _ => bad(format!("fine '{t}': fine pitch runs -100 to 100 cents")),
+    }
+}
+
 /// A note as `D#2` or as a scale degree token (`5'`, `b3`) -> MIDI number.
 fn pitch_of(t: &str, key: &Key, octave: i64) -> CR<i64> {
     if let Some(m) = roll::parse_name(t) {
         return Ok(m);
     }
     match roll::parse_token(t) {
-        Ok((p, 127, false, false)) => Ok(key.midi(&p, octave)),
+        Ok((p, k)) if k == roll::Marks::PLAIN => Ok(key.midi(&p, octave)),
         _ => bad(format!("note '{t}': write a note name like D#2 or a scale degree like 5' or b3")),
     }
 }
@@ -200,7 +218,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(
         a,
         &["mute", "unmute", "slide", "noslide", "len"],
-        Some(&["clip", "len", "vel", "by", "pitch", "at", "note", "grid", "strength"]),
+        Some(&["clip", "len", "vel", "pan", "fine", "by", "pitch", "at", "note", "grid", "strength"]),
     )?;
     if x.pos.len() < 2 {
         return bad(USAGE);
@@ -262,11 +280,17 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 format!("{:>3}", i + 1),
                 format!("{:<8}", at_text(n.start)),
                 format!("{:<10}", beats_text(n.len)),
-                format!("{:<5}", roll::token(&Note { vel: 127, mute: false, slide: false, ..*n })),
+                format!("{:<5}", roll::token(&Note::plain(n.start, n.len, n.pitch))),
                 format!("{:<4}", roll::midi_name(key.midi(&n.pitch, oct))),
             ];
             if n.vel != 127 {
                 bits.push(format!("vel {}", n.vel));
+            }
+            if n.pan != 0 {
+                bits.push(format!("pan {}", n.pan));
+            }
+            if n.fine != 0 {
+                bits.push(format!("fine {}{} cents", if n.fine > 0 { "+" } else { "" }, n.fine));
             }
             if n.mute {
                 bits.push("muted".into());
@@ -284,9 +308,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let what: String;
     match action.as_str() {
         "add" => {
-            only(&["len", "vel"], &["mute", "slide"])?;
+            only(&["len", "vel", "pan", "fine"], &["mute", "slide"])?;
             if pos.len() != 2 {
-                return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [mute] [slide]");
+                return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [pan=] [fine=] [mute] [slide]");
             }
             let start = clip_at(&pos[0], "at")?;
             let len = match x.kv.get("len") {
@@ -297,10 +321,12 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad("len must be longer than 0");
             }
             let vel = x.kv.get("vel").map(|v| vel_of(v)).transpose()?.unwrap_or(127);
+            let pan = x.kv.get("pan").map(|v| pan_of(v)).transpose()?.unwrap_or(0);
+            let fine = x.kv.get("fine").map(|v| fine_of(v)).transpose()?.unwrap_or(0);
             let mut added = vec![];
             for p in pos[1].split(',') {
                 let m = pitch_of(p, &key, oct)?;
-                let n = Note { start, len, pitch: key.spell(m, oct), vel, mute: x.fl.contains("mute"), slide: x.fl.contains("slide") };
+                let n = Note { start, len, pitch: key.spell(m, oct), vel, pan, fine, mute: x.fl.contains("mute"), slide: x.fl.contains("slide") };
                 check_place(&n)?;
                 added.push(n);
             }
@@ -358,15 +384,17 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             what = format!("{} {} note{} {}", if action == "move" { "moved" } else { "copied" }, w.len(), if w.len() == 1 { "" } else { "s" }, how.join(" and "));
         }
         "set" => {
-            only(&["at", "len", "vel", "note"], &["mute", "unmute", "slide", "noslide"])?;
+            only(&["at", "len", "vel", "pan", "fine", "note"], &["mute", "unmute", "slide", "noslide"])?;
             if pos.len() != 1 || (x.kv.keys().all(|k| k == "clip") && x.fl.is_empty()) {
-                return bad("roll <track> <bar> set <notes> [at=] [len=] [vel=] [note=] [mute|unmute] [slide|noslide]");
+                return bad("roll <track> <bar> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [note=] [mute|unmute] [slide|noslide]");
             }
             let w = which(&pos[0], notes.len())?;
             let k = w.len();
             let ats = x.kv.get("at").map(|v| per_note(v, k, "at", |t| clip_at(t, "at"))).transpose()?;
             let lens = x.kv.get("len").map(|v| per_note(v, k, "len", |t| ticks(t, "len"))).transpose()?;
             let vels = x.kv.get("vel").map(|v| per_note(v, k, "vel", vel_of)).transpose()?;
+            let pans = x.kv.get("pan").map(|v| per_note(v, k, "pan", pan_of)).transpose()?;
+            let fines = x.kv.get("fine").map(|v| per_note(v, k, "fine", fine_of)).transpose()?;
             let pitches = x.kv.get("note").map(|v| per_note(v, k, "note", |t| pitch_of(t, &key, oct))).transpose()?;
             for (j, &i) in w.iter().enumerate() {
                 let n = &mut notes[i];
@@ -381,6 +409,12 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 }
                 if let Some(v) = &vels {
                     n.vel = v[j];
+                }
+                if let Some(v) = &pans {
+                    n.pan = v[j];
+                }
+                if let Some(v) = &fines {
+                    n.fine = v[j];
                 }
                 if let Some(v) = &pitches {
                     n.pitch = key.spell(v[j], oct);

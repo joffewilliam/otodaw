@@ -17,6 +17,7 @@ use crate::notes::{NotePlayer, Program, SLIDE_CC};
 use crate::samples::SampleSource;
 use engine::automation::{Curve, Point, Shape};
 use engine::clip::{AudioClip, ClipSet, Control, ControlKind, Note, NoteClip};
+use engine::device::Expression;
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
 use engine::time::TempoMap;
 use indexmap::IndexMap;
@@ -164,6 +165,29 @@ pub struct ClipNote {
     pub voice: usize,
     /// Slides from the note before it in its voice (`~`). That note is lengthened to reach it.
     pub slide: bool,
+    /// The note's pan (`p`), -1 (left) to 1 (right).
+    pub pan: f32,
+    /// The note's fine pitch (`c`), in semitones (-1 to 1).
+    pub tune: f32,
+}
+
+/// A note clip's notes for the engine, sorted as `NoteClip::new` sorts them, with a pan and a
+/// tuning note expression at the start of each note that has one (`p` and `c` marks). The
+/// instrument applies them from the note on, so they hold for the whole note.
+fn engine_notes(notes: Vec<ClipNote>, channel: impl Fn(&ClipNote) -> u8) -> (Vec<Note>, Vec<Control>) {
+    let mut pairs: Vec<(Note, f32, f32)> =
+        notes.iter().map(|n| (Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: channel(n) }, n.pan, n.tune)).collect();
+    pairs.sort_by(|a, b| a.0.start.cmp(&b.0.start).then(a.0.key.cmp(&b.0.key)));
+    let mut controls = vec![];
+    for (j, (n, pan, tune)) in pairs.iter().enumerate() {
+        if *pan != 0.0 {
+            controls.push(Control { at: n.start, kind: ControlKind::NoteExpression { note: j as u32, kind: Expression::Pan, value: *pan } });
+        }
+        if *tune != 0.0 {
+            controls.push(Control { at: n.start, kind: ControlKind::NoteExpression { note: j as u32, kind: Expression::Tuning, value: *tune } });
+        }
+    }
+    (pairs.into_iter().map(|p| p.0).collect(), controls)
 }
 
 /// The notes of a note clip as render._note_clip works them out: each voice of the note text
@@ -214,7 +238,8 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                     }
                 }
                 let vel = (vel_c * e.vel as f64 / 127.0).clamp(0.0, 1.0) as f32;
-                line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide });
+                let (pan, tune) = (e.pan as f32 / 100.0, e.fine as f32 / 100.0);
+                line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide, pan, tune });
             }
             rep += 1;
         }
@@ -286,7 +311,8 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: 
                 controls.push(Control { at: n.start + 1, kind: ControlKind::Cc { channel, cc: SLIDE_CC, value: 0.0 } });
             }
         }
-        let ns = notes.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: vch[n.voice] }).collect();
+        let (ns, marks) = engine_notes(notes, |n| vch[n.voice]);
+        controls.extend(marks);
         out.push(NoteClip::new(c0, len, ns).with_controls(controls));
     }
     let chan_prog = chans.iter().map(|(p, _)| *p).collect();
@@ -294,7 +320,8 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: 
 }
 
 /// Note clips of a track with a plugin instrument, for the plugin: the notes of each clip on
-/// channel 0, with the clip's velocity times each note's. A slide note joins the note before it
+/// channel 0, with the clip's velocity times each note's, and their pan and fine pitch as note
+/// expressions (a plugin that takes note expressions applies them). A slide note joins the note before it
 /// (that note is held to it), so a plugin set to legato or portamento glides. The clip's glide,
 /// release and gain are the sampler's; a plugin plays its own envelope and level.
 fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteClip>, String> {
@@ -305,8 +332,8 @@ fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteCl
             continue;
         }
         let len = (c1 - c0) as u64;
-        let ns = clip_notes(song, c, len, sr)?.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: 0 }).collect();
-        out.push(NoteClip::new(c0, len, ns));
+        let (ns, marks) = engine_notes(clip_notes(song, c, len, sr)?, |_| 0);
+        out.push(NoteClip::new(c0, len, ns).with_controls(marks));
     }
     Ok(out)
 }

@@ -1,5 +1,6 @@
 // The piano roll panel (docs/editor.md part 11): the note clip picked in the playlist, drawn as
-// notes on a keyboard grid, with a velocity lane under it. Every gesture is one `roll` command
+// notes on a keyboard grid, with a lane under it for velocity, pan or fine pitch (the switch is
+// on the lane's left). Every gesture is one `roll` command
 // line sent on mouse-up through `edit` (one undo step); while dragging, the notes on screen are a
 // preview. The logic is in model.ts.
 //
@@ -10,9 +11,9 @@ import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
 import { altUsedByMouse, showError } from "../shell";
 import { forgetSamples, playNote, prepare } from "./audition";
 import {
-  CHORDS, SNAPS, TPB, TPBAR, atText, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, midiAt, noteName,
-  notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes, tickAt, xOf, yOf,
-  type ClipAt, type Gesture, type Key, type Note, type View,
+  CHORDS, LANES, SNAPS, TPB, TPBAR, atText, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
+  laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
+  tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
 import "./pianoroll.css";
 
@@ -79,6 +80,11 @@ let sel = new Set<number>();
 let tool: Tool = "Draw";
 let keySnap = false, ghosts = true, follow = true, ends = false;
 let lastLen = 12, lastVel = 127;
+/** What the lane under the notes edits. */
+let laneId: LaneId = "vel";
+/** A click in the lane waits this long before it is sent, so a double-click (reset) is one edit. */
+const DBL_MS = 280;
+let laneClick: { timer: number; ids: number[]; vals: number[] } | null = null;
 let view: View = { left: KEYS_W, x0: 0, ppt: 1.2, top: 72, rowH: 11, gridTop: RULER_H };
 let dirty = true;
 const drawMs: number[] = ((window as unknown as { __rollMs: number[] }).__rollMs = []);
@@ -88,6 +94,11 @@ const shown = (): Note[] => preview ?? clip?.notes ?? [];
 const W = () => cv.clientWidth, H = () => cv.clientHeight;
 const gridBottom = () => H() - VEL_H - SPLIT;
 const velTop = () => H() - VEL_H;
+/** The switch rows on the lane's left: one per lane. */
+const SWITCH_H = (VEL_H - 4) / LANES.length;
+const laneY = (frac: number) => velTop() + VEL_H - 3 - frac * (VEL_H - 6);
+const laneOf = (n: Note) => (laneId === "vel" ? n.vel : laneId === "pan" ? n.pan : n.fine);
+const withLane = (n: Note, v: number): Note => ({ ...n, [laneId]: v });
 
 // ------------------------------------------------------------------ the clip
 function clipStartBeats(c: SongClip) {
@@ -421,7 +432,7 @@ function draw() {
   }
   g.restore();
 
-  // velocity lane
+  // the lane: velocity, pan or fine pitch, picked on its left
   const vt = velTop();
   g.fillStyle = "#30343c";
   g.fillRect(0, vt - SPLIT, w, SPLIT);
@@ -429,20 +440,34 @@ function draw() {
   g.fillRect(KEYS_W, vt, w - KEYS_W, VEL_H);
   g.fillStyle = "#23262d";
   g.fillRect(0, vt, KEYS_W, VEL_H);
-  g.fillStyle = "#8b929c";
-  g.fillText("Velocity", 6, vt + 12);
+  g.textBaseline = "middle";
+  LANES.forEach((l, k) => {
+    const y = vt + 2 + k * SWITCH_H;
+    if (l.id === laneId) {
+      g.fillStyle = "#353a44";
+      g.fillRect(2, y, KEYS_W - 4, SWITCH_H);
+    }
+    g.fillStyle = l.id === laneId ? "#e6e9ee" : "#8b929c";
+    g.fillText(l.label, 6, y + SWITCH_H / 2);
+  });
   g.save();
   g.beginPath();
   g.rect(KEYS_W, vt, w - KEYS_W, VEL_H);
   g.clip();
+  const zero = laneY(laneFrac(laneId, 0));
+  if (laneId !== "vel") {
+    g.fillStyle = "#2a2e35";
+    g.fillRect(KEYS_W, Math.round(zero), w - KEYS_W, 1);
+  }
   notes.forEach((n, i) => {
     const x = xOf(v, n.start);
     if (x < KEYS_W - 4 || x > w) return;
-    const hgt = (n.vel / 127) * (VEL_H - 6);
     const on = sel.has(i);
     g.fillStyle = n.mute ? "#4a5059" : on ? "#ffc478" : "#66aaff";
-    g.fillRect(Math.round(x), vt + VEL_H - hgt, 2, hgt);
-    g.fillRect(Math.round(x) - 2, vt + VEL_H - hgt, 6, 2);
+    const y = laneY(laneFrac(laneId, laneOf(n)));
+    const base = laneId === "vel" ? vt + VEL_H : zero;
+    g.fillRect(Math.round(x), Math.min(y, base), 2, Math.abs(base - y));
+    g.fillRect(Math.round(x) - 2, Math.round(y) - 1, 6, 2);
   });
   g.restore();
 
@@ -503,7 +528,7 @@ type Drag =
   | { kind: "resize"; ids: number[]; anchor: number; t0: number; d: number; base: Note[] }
   | { kind: "box"; x1: number; y1: number; x2: number; y2: number; add: boolean; before: Set<number> }
   | { kind: "erase"; ids: Set<number> }
-  | { kind: "vel"; vels: Map<number, number>; px: number }
+  | { kind: "lane"; vals: Map<number, number>; px: number; sx: number; sy: number; moved: boolean }
   | { kind: "slice"; t: number; y1: number; y2: number }
   | { kind: "keys" };
 let drag: Drag | null = null;
@@ -536,6 +561,8 @@ cv.addEventListener("mousedown", (e) => {
   const notes = clip.notes;
   const grid = e.shiftKey ? 1 : snap();
   if (y < RULER_H) return;
+  // a lane click still waiting goes out before any other gesture (not before its double-click)
+  if (!(y >= velTop() && e.detail >= 2)) flushLaneClick();
   // the keyboard: hear the note
   if (x < KEYS_W && y < gridBottom()) {
     heldKey = midiAt(view, y);
@@ -544,12 +571,38 @@ cv.addEventListener("mousedown", (e) => {
     dirty = true;
     return;
   }
-  // the velocity lane
+  // the lane under the notes
   if (y >= velTop()) {
-    // a note at the clip start has its bar on the lane's left edge: let it be grabbed there
-    if (x < KEYS_W - 6) return;
-    drag = { kind: "vel", vels: new Map(), px: x };
-    velAt(x, y);
+    if (x < KEYS_W - 6) {
+      // the switch: which value the lane edits
+      const k = Math.floor((y - velTop() - 2) / SWITCH_H);
+      if (k >= 0 && k < LANES.length && LANES[k].id !== laneId) {
+        flushLaneClick();
+        laneId = LANES[k].id;
+        dirty = true;
+      }
+      return;
+    }
+    // (a note at the clip start has its bar on the lane's left edge: it can be grabbed there)
+    if (e.detail >= 2) {
+      // double-click: the notes under the pointer go back to the default, as one edit
+      if (laneClick) {
+        clearTimeout(laneClick.timer);
+        laneClick = null;
+      }
+      const ids = laneNotesAt(x, x);
+      if (!ids.length) {
+        preview = null;
+        dirty = true;
+        return;
+      }
+      const def = lane(laneId).def;
+      sendLane(ids, ids.map(() => def), clip.notes.map((n, i) => (ids.includes(i) ? withLane(n, def) : n)));
+      return;
+    }
+    flushLaneClick();
+    drag = { kind: "lane", vals: new Map(), px: x, sx: x, sy: y, moved: false };
+    laneAt(x, y);
     return;
   }
   if (y >= gridBottom()) return;
@@ -617,24 +670,48 @@ cv.addEventListener("mousedown", (e) => {
 function drawPreview() {
   if (!clip || drag?.kind !== "draw") return;
   const d = drag;
-  preview = [...clip.notes, ...d.midis.map((midi) => ({ start: d.start, len: d.len, midi, vel: lastVel, mute: false, slide: d.slide }))];
+  preview = [...clip.notes, ...d.midis.map((midi) => ({ start: d.start, len: d.len, midi, vel: lastVel, pan: 0, fine: 0, mute: false, slide: d.slide }))];
   dirty = true;
 }
 
-/** Velocity lane: the notes the pointer passes over get the height it is at. */
-function velAt(x: number, y: number) {
-  if (!clip || drag?.kind !== "vel") return;
-  const vel = Math.max(1, Math.min(127, Math.round(((velTop() + VEL_H - y) / (VEL_H - 6)) * 127)));
-  const [a, b] = [Math.min(drag.px, x) - 3, Math.max(drag.px, x) + 3];
+/** The notes whose lane bar is between x1 and x2 (3 px either side); only the selected notes
+ * when some are selected. */
+function laneNotesAt(x1: number, x2: number): number[] {
+  if (!clip) return [];
+  const [a, b] = [Math.min(x1, x2) - 3, Math.max(x1, x2) + 3];
   const onlySel = sel.size > 0;
-  const vels = drag.vels;
+  const out: number[] = [];
   clip.notes.forEach((n, i) => {
     const nx = xOf(view, n.start);
-    if (nx >= a && nx <= b && (!onlySel || sel.has(i))) vels.set(i, vel);
+    if (nx >= a && nx <= b && (!onlySel || sel.has(i))) out.push(i);
   });
+  return out;
+}
+
+/** The lane: the notes the pointer passes over get the value at its height. */
+function laneAt(x: number, y: number) {
+  if (!clip || drag?.kind !== "lane") return;
+  const val = laneValue(laneId, (velTop() + VEL_H - 3 - y) / (VEL_H - 6));
+  const vals = drag.vals;
+  for (const i of laneNotesAt(drag.px, x)) vals.set(i, val);
   drag.px = x;
-  preview = clip.notes.map((n, i) => (vels.has(i) ? { ...n, vel: vels.get(i)! } : n));
+  preview = clip.notes.map((n, i) => (vals.has(i) ? withLane(n, vals.get(i)!) : n));
   dirty = true;
+}
+
+/** One lane edit: velocities, pans or fine pitches of notes, sent as one `roll set` line. */
+function sendLane(ids: number[], vals: number[], next: Note[]) {
+  if (laneId === "vel") send({ kind: "vel", ids, vels: vals }, next);
+  else send({ kind: laneId, ids, vals }, next);
+}
+
+/** Send a waiting lane click now (another gesture starts, or the lane changes). */
+function flushLaneClick() {
+  if (!laneClick) return;
+  const c = laneClick;
+  laneClick = null;
+  clearTimeout(c.timer);
+  sendLane(c.ids, c.vals, preview ?? clip?.notes ?? []);
 }
 
 window.addEventListener("mousemove", (e) => {
@@ -704,8 +781,10 @@ window.addEventListener("mousemove", (e) => {
       }
       break;
     }
-    case "vel":
-      velAt(x, y);
+    case "lane":
+      // past 2 px it is a drag, sent at once; less is a click that may be half a double-click
+      if (Math.abs(x - drag.sx) > 2 || Math.abs(y - drag.sy) > 2) drag.moved = true;
+      laneAt(x, y);
       break;
     case "slice":
       drag.y2 = y;
@@ -760,14 +839,24 @@ window.addEventListener("mouseup", () => {
       sel.clear();
       send({ kind: "remove", ids: [...d.ids] }, preview);
       break;
-    case "vel": {
-      if (!d.vels.size) {
+    case "lane": {
+      if (!d.vals.size) {
         preview = null;
         break;
       }
-      const ids = [...d.vels.keys()];
-      lastVel = d.vels.get(ids[ids.length - 1])!;
-      send({ kind: "vel", ids, vels: ids.map((i) => d.vels.get(i)!) }, preview);
+      const ids = [...d.vals.keys()];
+      const vals = ids.map((i) => d.vals.get(i)!);
+      if (laneId === "vel") lastVel = vals[vals.length - 1];
+      if (d.moved) {
+        sendLane(ids, vals, preview ?? clip.notes);
+        break;
+      }
+      // a click: wait to see whether it is the first half of a double-click
+      const id = laneId;
+      const timer = window.setTimeout(() => {
+        if (laneClick?.timer === timer && laneId === id) flushLaneClick();
+      }, DBL_MS);
+      laneClick = { timer, ids, vals };
       break;
     }
     case "slice": {
@@ -947,6 +1036,11 @@ async function poll() {
       // the song changed under a drag (the agent, or an undo): its note numbers are stale
       if (drag && drag.kind !== "keys") {
         drag = null;
+        preview = null;
+      }
+      if (laneClick) {
+        clearTimeout(laneClick.timer);
+        laneClick = null;
         preview = null;
       }
       if (pendingVersion >= 0 && songVersion !== pendingVersion) {

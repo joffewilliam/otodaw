@@ -55,6 +55,8 @@ class NoteEvent:
     octave: int = 0
     explicit: bool = False      # written with b, # or n: measured from the major scale (b3 = minor third)
     vel: int = 127              # v<1-127>
+    pan: int = 0                # p<-100..100>: -100 left, 100 right
+    fine: int = 0               # c<-100..100>: fine pitch in cents
     mute: bool = False          # m: kept in the text, not played
     slide: bool = False         # ~: slides into this note from the one before it in its voice
     voice: int = 0              # 0-based; voices are separated by ';'
@@ -77,7 +79,7 @@ def degree_pitch(scale: Scale, degree: int, alter: int, explicit: bool, octave: 
 
 
 _TOKEN = re.compile(r"([b#]*)(\d+)(['’,]*)")
-_NOTE_TOKEN = re.compile(r"(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)")
+_NOTE_TOKEN = re.compile(r"(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(m?)")
 
 
 def parse_token(tok: str):
@@ -95,8 +97,9 @@ def parse_token(tok: str):
 
 
 def parse_note_token(tok: str):
-    """A note token with its marks -> (degree, alter, octave, explicit, vel, mute, slide).
-    "~b3'v90m" slides in, flat 3rd an octave up, velocity 90, muted; 'n3' is the major scale's 3rd."""
+    """A note token with its marks -> (degree, alter, octave, explicit, vel, mute, slide, pan, fine).
+    "~b3'v90p-40c15m" slides in, flat 3rd an octave up, velocity 90, pan 40% left, 15 cents sharp,
+    muted; 'n3' is the major scale's 3rd. The marks come in the order v, p, c, m."""
     m = _NOTE_TOKEN.fullmatch(tok)
     if not m:
         raise PlanError(f"bad note token '{tok}': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'")
@@ -111,7 +114,13 @@ def parse_note_token(tok: str):
         vel = int(m.group(5))
         if not 1 <= vel <= 127:
             raise PlanError(f"bad note token '{tok}': velocity runs 1 to 127 (v1 to v127)")
-    return deg, alter, octave, bool(acc), vel, bool(m.group(6)), bool(m.group(1))
+    pan = int(m.group(6)) if m.group(6) is not None else 0
+    if not -100 <= pan <= 100:
+        raise PlanError(f"bad note token '{tok}': pan runs -100 to 100 (p-100 left to p100 right)")
+    fine = int(m.group(7)) if m.group(7) is not None else 0
+    if not -100 <= fine <= 100:
+        raise PlanError(f"bad note token '{tok}': fine pitch runs -100 to 100 cents (c-100 to c100)")
+    return deg, alter, octave, bool(acc), vel, bool(m.group(8)), bool(m.group(1)), pan, fine
 
 
 def parse_note_text(text: str, beats_per_bar: float = 4.0) -> tuple[list[NoteEvent], int]:
@@ -149,10 +158,11 @@ def parse_note_text(text: str, beats_per_bar: float = 4.0) -> tuple[list[NoteEve
                     cur = None
                     continue
                 try:
-                    deg, alter, octave, explicit, vel, mute, slide = parse_note_token(tok)
+                    deg, alter, octave, explicit, vel, mute, slide, pan, fine = parse_note_token(tok)
                 except PlanError as e:
                     raise PlanError(f"{pre}{e}") from None
-                cur = NoteEvent(t, step, deg, alter, octave, explicit=explicit, vel=vel, mute=mute, slide=slide, voice=vi)
+                cur = NoteEvent(t, step, deg, alter, octave, explicit=explicit, vel=vel, pan=pan, fine=fine, mute=mute,
+                                slide=slide, voice=vi)
                 events.append(cur)
         if vi == 0:
             bars0 = len(bars)

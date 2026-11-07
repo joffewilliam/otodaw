@@ -1626,3 +1626,46 @@ fn new_note_marks_round_trip_in_the_song_file() {
     assert_eq!(e.text().unwrap(), before);
     e.fails("clip pad 3 bass notes \"1 ; 1 | 2\"", "voice 2 has 2 bars; voice 1 has 1");
 }
+
+#[test]
+fn roll_pan_and_fine_pitch() {
+    let mut e = T::new("roll_pan").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . 3 . | 5 . . .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    // set: one value for all or one per note; 0 writes no mark
+    let out = e.run("roll pad 1 set 1,2 pan=-40,25");
+    assert_eq!(out, ["clip [0] on pad: set pan on 2 notes; 3 notes"]);
+    assert_eq!(notes(&e), "1p-40 3p25 | 5");
+    e.run("roll pad 1 set 2,3 fine=15c");
+    assert_eq!(notes(&e), "1p-40 3p25c15 | 5c15");
+    e.run("roll pad 1 set 1 vel=90 pan=0 fine=-100");
+    assert_eq!(notes(&e), "1v90c-100 3p25c15 | 5c15");
+    // the list shows them
+    let out = e.run("roll pad 1");
+    assert!(out[1].ends_with("vel 90 fine -100 cents"), "{out:?}");
+    assert!(out[2].ends_with("pan 25 fine +15 cents"), "{out:?}");
+    // add takes them; move, copy and slice keep them
+    e.run("roll pad 1 add 2:1 C1 len=1 pan=100% fine=+50 mute");
+    assert!(notes(&e).contains("1p100c50m"), "{}", notes(&e));
+    e.run("roll pad 1 remove 3");
+    assert_eq!(notes(&e), "1v90c-100 3p25c15 | 5c15");
+    e.run("roll pad 1 slice 1 1:1.5");
+    assert_eq!(notes(&e), "1v90c-100 1v90c-100 . . 3p25c15 . . . | 5c15");
+    // undo takes one edit back
+    e.run("undo");
+    assert_eq!(notes(&e), "1v90c-100 3p25c15 | 5c15");
+    // errors leave the song as it was
+    e.fails("roll pad 1 set 1 pan=101", "pan runs -100 (left) to 100 (right)");
+    e.fails("roll pad 1 set 1 fine=-101", "fine pitch runs -100 to 100 cents");
+    e.fails("roll pad 1 set 1 pan=left", "pan 'left'");
+    e.fails("roll pad 1 set 1,2 pan=1,2,3", "pan= has 3 values for 2 notes");
+    e.fails("roll pad 1 quantize all pan=4", "quantize takes no pan=");
+    e.fails("clip pad 3 bass notes \"1p200\"", "pan runs -100 to 100");
+    assert_eq!(notes(&e), "1v90c-100 3p25c15 | 5c15");
+    // the song file reads back byte for byte, and a split writes the marks out
+    let s = e.song();
+    assert_eq!(s.dumps(), e.text().unwrap());
+    e.run("clip split pad 2:1");
+    let c = e.clips("pad");
+    assert_eq!(c[1].notes.as_deref(), Some("5c15"), "{:?}", c[1]);
+}

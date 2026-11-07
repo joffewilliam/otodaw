@@ -483,14 +483,16 @@ SLIDE_MS = 60.0   # the slide time of a slide note (~ in note text) in a clip wi
 
 
 def play_notes(s: Sample, root: float, events, sr=SR, glide_ms=0.0, release_ms=30.0, length=None):
-    """Play a one-shot as a mono instrument. events: [(start_s, dur_s, midi, gain[, slide])] sorted
+    """Play a one-shot as a mono instrument. events: [(start_s, dur_s, midi, gain[, slide[, pan]])] sorted
     by start. Each note re-pitches the sample from its measured root (resampling, like a sampler). A
     note that starts at or before the previous note's end, with glide_ms > 0, slides the pitch from
     the old note to the new over glide_ms without restarting the sample (a real pitch slide); a
     slide note (slide true) always does, over glide_ms or SLIDE_MS, and holds the sound across a gap
     before it. Otherwise the new note restarts the sample and chokes the last one (3 ms fade). A
-    note-off fades the voice over release_ms. length: output samples (default: last note end +
-    release)."""
+    note-off fades the voice over release_ms. midi may have a fraction (fine pitch). pan (-1 left
+    to 1 right, default 0) is a balance like a track's: the far side keeps its level, the near
+    side drops to 1 - |pan|; a slide or glide note sets it from its start. length: output samples
+    (default: last note end + release)."""
     if not events:
         return np.zeros((2, length or 0), np.float32)
     chains, cur = [], [events[0]]
@@ -527,6 +529,15 @@ def play_notes(s: Sample, root: float, events, sr=SR, glide_ms=0.0, release_ms=3
             k1 = min(L, k0 + gl)
             pitch[k0:k1] = prev[2] + (e[2] - prev[2]) * (np.arange(k1 - k0) + 1) / gl
             pitch[k1:] = e[2]
+        pans = [e[5] if len(e) > 5 else 0.0 for e in ch]
+        pan = None
+        if any(pans):
+            pan = np.full(L, float(pans[0]), np.float32)
+            for e, pv in zip(ch[1:], pans[1:]):
+                k0 = int(round(e[0] * sr)) - a
+                if k0 >= L:
+                    break
+                pan[max(k0, 0):] = pv
         rate = 2.0 ** ((pitch - root) / 12.0)
         pos = np.concatenate([[0.0], np.cumsum(rate[:-1])])
         ok = pos < src.shape[1] - 1
@@ -546,5 +557,9 @@ def play_notes(s: Sample, root: float, events, sr=SR, glide_ms=0.0, release_ms=3
                 env[c0:] *= np.linspace(1, 0, L - c0, dtype=np.float32)
         att = min(L, int(0.0005 * sr))
         env[:att] *= np.linspace(0, 1, att, endpoint=False, dtype=np.float32)
-        out[:, a:b] += y * env[None] * np.float32(ch[0][3])
+        y = y * env[None] * np.float32(ch[0][3])
+        if pan is not None:
+            y[0] *= np.minimum(1.0, 1.0 - pan)
+            y[1] *= np.minimum(1.0, 1.0 + pan)
+        out[:, a:b] += y
     return out

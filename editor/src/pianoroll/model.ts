@@ -4,8 +4,9 @@
 // (tests/pianoroll.test.ts). view.ts puts it on screen.
 //
 // The note text format is editor/model/src/roll.rs: a note's place and length are ticks of
-// 1/48 beat (192 a bar); tokens are scale degrees with marks (v90 velocity, m muted, ~ slide,
-// n natural) and ';' separates voices. This file only reads it; the model writes it.
+// 1/48 beat (192 a bar); tokens are scale degrees with marks (v90 velocity, p-40 pan, c15 fine
+// pitch in cents, m muted, ~ slide, n natural) and ';' separates voices. This file only reads
+// it; the model writes it.
 
 export const TPB = 48;
 export const TPBAR = 192;
@@ -14,7 +15,8 @@ const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 export type Pitch = { degree: number; alter: number; octave: number; explicit: boolean };
-export type Note = { start: number; len: number; midi: number; vel: number; mute: boolean; slide: boolean };
+/** pan: -100 (left) to 100 (right); fine: cents, -100 to 100. */
+export type Note = { start: number; len: number; midi: number; vel: number; pan: number; fine: number; mute: boolean; slide: boolean };
 export type Roll = { bars: number; notes: Note[] };
 export type Key = { root: number; steps: number[] };
 
@@ -72,10 +74,10 @@ export const noteName = (m: number) => `${NAMES[((m % 12) + 12) % 12]}${Math.flo
 export const isBlack = (m: number) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 
 // ------------------------------------------------------------------ the note text
-const TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)$/;
+const TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(m?)$/;
 
 /** One note token -> its pitch and marks. Throws with roll.rs's message. */
-export function parseToken(tok: string): { pitch: Pitch; vel: number; mute: boolean; slide: boolean } {
+export function parseToken(tok: string): { pitch: Pitch; vel: number; pan: number; fine: number; mute: boolean; slide: boolean } {
   const m = TOKEN.exec(tok);
   if (!m) throw new Error(`bad note token '${tok}'`);
   const degree = Number(m[3]);
@@ -85,7 +87,11 @@ export function parseToken(tok: string): { pitch: Pitch; vel: number; mute: bool
   const octave = [...m[4]].reduce((a, c) => a + (c === "," ? -1 : 1), 0);
   const vel = m[5] == null ? 127 : Number(m[5]);
   if (!(vel >= 1 && vel <= 127)) throw new Error(`bad note token '${tok}': velocity runs 1 to 127`);
-  return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, mute: m[6] === "m", slide: m[1] === "~" };
+  const pan = m[6] == null ? 0 : Number(m[6]);
+  if (!(pan >= -100 && pan <= 100)) throw new Error(`bad note token '${tok}': pan runs -100 to 100`);
+  const fine = m[7] == null ? 0 : Number(m[7]);
+  if (!(fine >= -100 && fine <= 100)) throw new Error(`bad note token '${tok}': fine pitch runs -100 to 100 cents`);
+  return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, pan, fine, mute: m[8] === "m", slide: m[1] === "~" };
 }
 
 /** Note text -> notes with MIDI pitches, in the order roll.rs reads them (voice by voice). */
@@ -109,7 +115,7 @@ export function parseNotes(text: string, key: Key, octave: number): Roll {
           cur = null;
         } else {
           const p = parseToken(tok);
-          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, mute: p.mute, slide: p.slide };
+          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, pan: p.pan, fine: p.fine, mute: p.mute, slide: p.slide };
           notes.push(cur);
         }
       });
@@ -233,6 +239,29 @@ export function chordNotes(c: { steps: number[] | null }, midi: number, key: Key
   return c.steps.length ? c.steps.map((s) => midi + s) : [midi];
 }
 
+// ------------------------------------------------------------------ the lane under the notes
+/** The lane under the notes edits one of these per note. A double-click sets the default. */
+export type LaneId = "vel" | "pan" | "fine";
+export const LANES: { id: LaneId; label: string; min: number; max: number; def: number }[] = [
+  { id: "vel", label: "Velocity", min: 1, max: 127, def: 127 },
+  { id: "pan", label: "Pan", min: -100, max: 100, def: 0 },
+  { id: "fine", label: "Fine pitch", min: -100, max: 100, def: 0 },
+];
+export const lane = (id: LaneId) => LANES.find((l) => l.id === id)!;
+
+/** A lane value as a height in the lane, 0 (bottom) to 1 (top). Velocity starts at the bottom;
+ * pan and fine pitch have 0 in the middle. */
+export function laneFrac(id: LaneId, v: number): number {
+  return id === "vel" ? v / 127 : (v + 100) / 200;
+}
+
+/** The value at height `frac` (0 bottom, 1 top), whole and inside the lane's range. */
+export function laneValue(id: LaneId, frac: number): number {
+  const l = lane(id);
+  const v = id === "vel" ? frac * 127 : frac * 200 - 100;
+  return Math.max(l.min, Math.min(l.max, Math.round(v)));
+}
+
 // ------------------------------------------------------------------ command lines
 /** Ticks as beats for a command: 0.25, 1, 0.020833. */
 export function beats(t: number): string {
@@ -272,6 +301,7 @@ export type Gesture =
   | { kind: "notes"; ids: number[]; midis: number[] }
   | { kind: "len"; ids: number[]; lens: number[] }
   | { kind: "vel"; ids: number[]; vels: number[] }
+  | { kind: "pan" | "fine"; ids: number[]; vals: number[] }
   | { kind: "remove"; ids: number[] }
   | { kind: "slice"; ids: number[]; at: number }
   | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
@@ -298,6 +328,9 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.lens.map(beats), "len")}`) : null;
     case "vel":
       return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vels.map(String), "vel")}`) : null;
+    case "pan":
+    case "fine":
+      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vals.map(String), g.kind)}`) : null;
     case "remove":
       return g.ids.length ? rollLine(c, `remove ${idsText(g.ids)}`) : null;
     case "slice":

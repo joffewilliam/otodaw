@@ -247,7 +247,8 @@ class Renderer:
         n = L + int(c.release_ms / 1000 * sr)
         y = None
         # each voice (';' in the note text) is its own mono line; a note's gain is the clip's
-        # velocity times its own (v<1-127>, 127 without a mark); muted notes don't play
+        # velocity times its own (v<1-127>, 127 without a mark); muted notes don't play. A note's
+        # fine pitch (c<cents>) adds to its MIDI pitch and its pan (p<-100..100>) is a balance
         for v in sorted({e.voice for e in evs}):
             events, rep = [], 0
             line = [e for e in evs if e.voice == v]
@@ -259,7 +260,8 @@ class Renderer:
                     if e.mute:
                         continue
                     d = min(e.dur, clip_beats - b0)
-                    events.append((b0 * s.beat_s, d * s.beat_s, e.pitch(scale, c.octave), c.velocity / 127.0 * e.vel / 127.0, e.slide))
+                    events.append((b0 * s.beat_s, d * s.beat_s, e.pitch(scale, c.octave) + e.fine / 100.0,
+                                   c.velocity / 127.0 * e.vel / 127.0, e.slide, e.pan / 100.0))
                 rep += 1
             yv = ed.play_notes(smp, root, events, sr, c.glide_ms, c.release_ms, length=n)
             y = yv if y is None else y + yv

@@ -486,8 +486,8 @@ New commands:
 
 ### The piano roll
 
-The **Piano roll** panel shows one note clip: its notes on a keyboard grid, with a velocity lane
-under them. Code: `editor/src/pianoroll/` (`model.ts` the logic, `view.ts` the panel,
+The **Piano roll** panel shows one note clip: its notes on a keyboard grid, with a lane under them
+for velocity, pan or fine pitch. Code: `editor/src/pianoroll/` (`model.ts` the logic, `view.ts` the panel,
 `audition.ts` the keyboard sound) and `editor/src-tauri/src/audition.rs`. Tests:
 `editor/tests/pianoroll.test.ts`; the note model's are in `editor/model` (`src/roll.rs`,
 `tests/commands.rs`).
@@ -550,8 +550,15 @@ Minor, 7, Major 7, Minor 7, Sus2, Sus4, In key: stacked thirds of the scale), **
 strength (100%, 75%, 50%, 25%) and **Ends** (the ends move to the grid too), **Bars**,
 **Ghosts** and **Follow**.
 
-**Velocity lane.** One bar per note. Drag across the lane to set the velocity of the notes
-under the pointer to its height (only the selected notes, when some are selected).
+**The lane under the notes.** The switch on its left picks what it edits: **Velocity** (1 to
+127, from the bottom), **Pan** (-100 left to 100 right) or **Fine pitch** (-100 to 100 cents);
+pan and fine pitch have 0 in the middle. One bar per note. Drag across the lane to set the
+value of the notes under the pointer to its height (only the selected notes, when some are
+selected). Double-click a bar to set it back to the default (127, centred, in tune). Each drag or
+double-click is one `roll ... set <notes> vel=|pan=|fine=` line, so it is one undo step. A click
+without a drag waits 280 ms before it is sent, so a double-click makes one edit, not two. The
+values are the note text's `v`, `p` and `c` marks (`docs/daw_commands.md`, "Note text"); the
+offline render and live playback both play them (`editor/songrender/src/notes.rs`).
 
 **Keyboard sound.** `audition_sample` builds the clip's sample after its edits once, through the
 model's audition seam (the Python bridge until the Rust engine has one), and sends it with its
@@ -561,10 +568,8 @@ changes. Every sample plays with its peak at -27 dBFS at full velocity (`AUDITIO
 keys sound about as loud for any sample, and a key with the fade of the key before it stays under
 -20 dBFS.
 
-**Not done:** pan and fine-pitch lanes. Note text has no pan or fine-pitch marks yet; they need
-new marks in `roll.rs`, both renderers (Python `play_notes`, and the note player reading the
-engine's note expressions) and two lanes. Also not done: the scale-aware arpeggio, and pattern
-hits (the piano roll is for note clips).
+**Not done:** the scale-aware arpeggio, and pattern hits (the piano roll is for note clips).
+The keyboard sound (`audition_sample`) plays a clicked note without its pan or fine pitch.
 
 ### Channel rack
 

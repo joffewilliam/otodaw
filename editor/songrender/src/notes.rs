@@ -13,6 +13,12 @@
 //! `SLIDE_MS` when glide is off. The mapping lengthens the note before a slide note to reach it,
 //! so the sound holds across a gap.
 //!
+//! Pan and fine pitch: a note's `Pan` note expression is a balance like a track's pan (the far
+//! side keeps its level, the near side drops to 1 - |pan|), and its `Tuning` expression adds
+//! semitones to its pitch (the `p` and `c` marks of note text; the mapping sends them at the note
+//! on). A legato note starts centred and in tune unless its own expressions follow, as each note
+//! of a slide chain in `play_notes` has its own pan and pitch.
+//!
 //! Channels: the mapping gives each note clip a channel (`Program`: its sample, root, glide,
 //! release and gain), so clips on one track play apart from each other, as `render.py` renders
 //! each clip on its own.
@@ -24,7 +30,7 @@
 //! notes is shorter than the release minus 3 ms; notes that touch or overlap match exactly.
 
 use engine::clip::AudioData;
-use engine::device::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx, Tail};
+use engine::device::{Device, DeviceInfo, DeviceKind, Event, Expression, ParamInfo, ProcessCtx, Tail};
 use std::sync::Arc;
 
 pub const CHOKE_S: f64 = 0.003;
@@ -63,6 +69,8 @@ struct Voice {
     glide_m: u32,
     note_id: u32,
     vel: f32,
+    /// Balance, -1 (left) to 1 (right).
+    pan: f32,
     age: u32,
     /// The voice's note is off: release (k frames into m).
     released: bool,
@@ -148,6 +156,7 @@ impl NotePlayer {
                 v.glide_k = 0;
                 v.glide_m = gl;
                 v.note_id = id;
+                v.pan = 0.0;
                 v.off_pending = false;
                 return;
             }
@@ -216,7 +225,19 @@ impl NotePlayer {
                 self.slide_next = [false; 256];
             }
             Event::Cc { channel, cc: SLIDE_CC, value, .. } => self.slide_next[channel as usize] = value >= 0.5,
-            // song note clips carry no bend, other CCs or expression events
+            Event::NoteExpression { channel, key, id, kind, value, .. } if matches!(kind, Expression::Pan | Expression::Tuning) => {
+                let value = if value.is_finite() { value } else { 0.0 };
+                for v in self.voices.iter_mut() {
+                    if v.live && v.chan == channel && v.note_id == id {
+                        match kind {
+                            Expression::Pan => v.pan = value.clamp(-1.0, 1.0),
+                            // the note's pitch, and so the target of a glide into it
+                            _ => v.pitch = key as f64 + value.clamp(-120.0, 120.0) as f64,
+                        }
+                    }
+                }
+            }
+            // song note clips carry no bend, other CCs or other expressions
             _ => {}
         }
     }
@@ -307,8 +328,13 @@ impl Device for NotePlayer {
                     env *= (v.age as f64 / self.attack as f64) as f32;
                 }
                 let g = env * v.vel;
-                l += yl * g * p.gain;
-                r += yr * g * p.gain;
+                if v.pan == 0.0 {
+                    l += yl * g * p.gain;
+                    r += yr * g * p.gain;
+                } else {
+                    l += yl * g * p.gain * (1.0 - v.pan).min(1.0);
+                    r += yr * g * p.gain * (1.0 + v.pan).min(1.0);
+                }
                 let w = &mut self.voices[k];
                 w.pos += rate;
                 w.age = w.age.saturating_add(1);

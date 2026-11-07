@@ -121,24 +121,30 @@ A note clip's `notes` are scale degrees of the song key, one token a step, `|` b
 | `.` | hold the note one more step |
 | `-` | rest |
 | `5v90` | velocity 90 (1 to 127; no `v` is 127). The clip's `vel=` scales it |
+| `5p-40` | pan: -100 (left) to 100 (right); no `p` is centred. A balance like a track's: the far side keeps its level, the near side drops to 1 - \|pan\| |
+| `5c15` | fine pitch in cents: -100 to 100; no `c` is in tune |
 | `5m` | muted: kept in the text, not played |
 | `~5` | slide: the note before glides into it without a new attack, even with gaps or no `glide=` (60 ms then) |
 | `;` | starts another voice: the voices play at once and have the same number of bars (chords) |
 
 A bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps, so a note can start and end
-on a 1/48 beat. Marks combine in this order: `~b3'v90m`. Text written before the marks existed
-reads and plays as it always did.
+on a 1/48 beat. Marks combine in this order: `~b3'v90p-40c15m`. A `+` may come before a pan or
+fine pitch (`p+40`); 0 is the same as no mark and is written without it. Text written before the
+marks existed reads and plays as it always did. Pan and fine pitch play in both renderers and live;
+a plugin instrument gets them as note expressions (pan and tuning).
+
 
 `roll` changes the notes one by one and writes the text back. `daw.py` renders every mark; to
 `clip split` text with voices or with 32, 64, 96 or 192 steps in a bar, use `daw-rs`.
 
 ```
-roll sub 25                                    list:   1 1:1  3 beats  1  C1  vel 90
-roll sub 25 add 1:3 D#1 len=1 vel=100          a note by name (D#1) or degree (3, b2')
+roll sub 25                                    list:   1 1:1  3 beats  1  C1  vel 90 pan -40 fine +15 cents
+roll sub 25 add 1:3 D#1 len=1 vel=100          a note by name (D#1) or degree (3, b2'); also pan=, fine=
 roll lead 9 add 2:1 1,3,5 len=2                a chord: one note each, voices as needed
 roll sub 25 move 2,3 by=0.5 pitch=12           later by half a beat and an octave up
 roll sub 25 copy 1-4 by=4                      copies, one bar later
 roll sub 25 set 1-4 vel=110,90,100,80          one value for all or one per note
+roll sub 25 set 2,3 pan=-40,40 fine=15         pan -100 to 100 (% may follow), fine in cents (c may follow)
 roll sub 25 set 2 len=0.75 note=G1 mute        also at=, unmute, slide, noslide
 roll sub 25 slice 1 1:2.5                      cuts note 1 in two at 1:2.5
 roll sub 25 remove 3                           (or delete)
