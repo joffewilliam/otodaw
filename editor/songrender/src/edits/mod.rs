@@ -13,6 +13,7 @@
 //! on). A changed source file gets a new key, so it is built again; both editors read each
 //! other's files.
 
+pub mod catalogue;
 pub mod decode;
 pub mod key;
 pub mod library;
@@ -20,6 +21,7 @@ pub mod npz;
 pub mod ops;
 pub mod pyrandom;
 pub mod recipe;
+pub mod sfz;
 pub mod surge;
 pub mod track;
 
@@ -77,6 +79,9 @@ impl EditConfig {
             genres: repo.join("docs").join("music_research").join("genres"),
             recipe: recipe::RecipeConfig {
                 recipes: repo.join("tools").join("music").join("framework").join("recipes"),
+                repo: repo.to_path_buf(),
+                tools: tools.clone(),
+                sfizz: surge::find_bundle("sfizz.vst3", &[plugin_folders.to_vec(), vec![tools.join("sfizz_x/commoncf/VST3")]].concat()).unwrap_or_else(|| tools.join("sfizz_x/commoncf/VST3/sfizz.vst3")),
                 cache: cache.clone(),
                 surge: surge::SurgePaths::find(&tools, plugin_folders),
                 no_cache: std::env::var("MUSIC_NO_CACHE").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
@@ -226,9 +231,18 @@ impl Editor {
                     let k = self.chain_key(song, other)?;
                     parts.push(PyVal::Str(k));
                 }
-                Edit::ResampleSynth(..) => {
+                Edit::ResampleSynth(part, kw) => {
                     parts.push(PyVal::Str(song.info.genre.clone()));
                     parts.push(PyVal::Str(song.info.key.clone()));
+                    if catalogue::is_catalogue(part) && part != "drums" {
+                        let genre_file = self.cfg.genres.join(format!("{}.toml", song.info.genre));
+                        let text = std::fs::read_to_string(&genre_file).map_err(|e| format!("{}: {e}", genre_file.display()))?;
+                        let genre: toml::Value = toml::from_str(&text).map_err(|e| format!("{}: {e}", genre_file.display()))?;
+                        let gid = genre.get("meta").and_then(|v| v.get("id")).and_then(|v| v.as_str()).ok_or_else(|| format!("{}: no [meta] id", genre_file.display()))?;
+                        let seed_text = kw.get("seed").map(String::as_str).unwrap_or("1");
+                        let seed = seed_text.trim().parse::<i64>().map_err(|_| format!("invalid literal for int() with base 10: '{}'", seed_text))?;
+                        parts.push(PyVal::Str(catalogue::dependency_key(&self.cfg.recipe, gid, part, seed)?));
+                    }
                 }
                 Edit::ResampleTrack(kind, tname, first, last) => {
                     let k = self.resample_key(song, kind, tname, *first, *last)?;
@@ -395,7 +409,7 @@ impl Editor {
             Some(b) if b.v != 0.0 => b.v,
             _ => return Err(BuildError::User("the song has no BPM yet; set it first: song bpm=140".into())),
         };
-        if song.info.key.is_empty() && !kw.contains_key("note") {
+        if song.info.key.is_empty() && !kw.contains_key("note") && !part.starts_with("drums.") {
             return Err(BuildError::User("the song has no key yet; set it (song key=\"F minor\") or give note=".into()));
         }
         let gpath = self.cfg.genres.join(format!("{}.toml", song.info.genre));
@@ -405,6 +419,20 @@ impl Editor {
         let seed_text = kw.get("seed").map(|s| s.as_str()).unwrap_or("1");
         let seed: i64 = seed_text.trim().parse().map_err(|_| format!("invalid literal for int() with base 10: '{seed_text}'"))?;
         let mut rng = pyrandom::PyRandom::new(seed);
+        if catalogue::is_catalogue(part) {
+            if part == "drums" { return Err(BuildError::User("drums selects several instruments; use drums.kick, drums.snare, drums.hat_closed, drums.hat_open or drums.perc".into())); }
+            if kw.contains_key("recipe") { return Err(BuildError::User("recipe= applies to Surge recipes, not catalogue instruments".into())); }
+            let selected = catalogue::select(&self.cfg.repo, gid, part, &mut rng)?;
+            let note = match kw.get("note") {
+                Some(n) => note_number(n)?,
+                None if selected.drum_note.is_some() => selected.drum_note.unwrap(),
+                None => { let (root, _) = music_model::song::key_root_mode(&song.info.key)?; note_number(&format!("{root}2"))? }
+            };
+            let beats_text = kw.get("beats").map(|s| s.as_str()).unwrap_or("4");
+            let beats = music_model::py::parse_float(beats_text).ok_or_else(|| format!("could not convert string to float: '{beats_text}'"))?;
+            let [l, r] = catalogue::render(&self.cfg.recipe, &selected, note, beats * 60.0 / bpm)?;
+            return Ok(Smp::new(l, r));
+        }
         let words = kw.get("words").map(|w| w.replace(',', " ")).unwrap_or_default();
         let spec = recipe::build(&self.cfg.recipe, gid, part, &words, &mut rng, bpm, kw.get("recipe").map(|s| s.as_str())).map_err(|e| {
             // Surge XT, the host or the patch files failing is the audio side's fault

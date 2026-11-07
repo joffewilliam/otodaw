@@ -367,6 +367,9 @@ pub struct SynthSpec {
 pub struct RecipeConfig {
     /// framework/recipes.
     pub recipes: PathBuf,
+    pub repo: PathBuf,
+    pub tools: PathBuf,
+    pub sfizz: PathBuf,
     /// `<tools>/cache` (framework_patches, stems).
     pub cache: PathBuf,
     pub surge: SurgePaths,
