@@ -8,6 +8,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
+import { exportOpen, openExport } from "./export/dialog";
+import type { ExportInfo } from "./export/model";
 import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
@@ -27,6 +29,8 @@ export const editor = {
   songName: (): string | null => null,
   isEmpty: () => false,
   songInfo: (): { bpm: number; key: string; bars: number } | null => null,
+  /// The song's length, sections and part loop, for Export audio.
+  exportInfo: (): ExportInfo | null => null,
   zoom: (_f: number) => {},
   whole: () => {},
   zoomToSelection: () => {},
@@ -259,7 +263,7 @@ const MENUS: Menu[] = [
       { label: "Show in &Explorer", run: () => quiet(run("project_show")), can: hasOpen },
       "-",
       { label: "&Import audio...", key: "Ctrl+I", run: importAudio, can: isProject },
-      { label: "Ex&port audio...", key: "Ctrl+Shift+R", can: NEVER },
+      { label: "Ex&port audio...", key: "Ctrl+Shift+R", run: exportAudio, can: hasOpen },
       { label: "Render and &check", key: "Ctrl+R", run: renderAndCheck, can: () => hasOpen() && !rendering },
       "-",
       { label: "Project se&ttings...", run: settingsDialog, can: hasOpen },
@@ -352,7 +356,7 @@ const MENUS: Menu[] = [
 const labelOf = (i: Item) => (typeof i.label === "function" ? i.label() : i.label);
 const mnemonic = (label: string) => (label.match(/&(\w)/)?.[1] ?? "").toLowerCase();
 const labelHtml = (label: string) => esc(label).replace(/&amp;(\w)/, "<u>$1</u>");
-const enabled = (i: Item) => !i.text && (i.run != null || i.sub != null) && (i.can ? i.can() : true);
+const enabled = (i: Item) => !i.text && !exportOpen() && (i.run != null || i.sub != null) && (i.can ? i.can() : true);
 const visible = (e: Entry) => e === "-" || !e.show || e.show();
 
 const menusEl = el("menus");
@@ -855,6 +859,11 @@ function renameDialog() {
     const name = val(d, "dname");
     if (name !== o.name) await invoke("project_rename", { name });
   });
+}
+
+function exportAudio() {
+  const info = editor.exportInfo();
+  if (info) void openExport(info, showError);
 }
 
 function settingsDialog() {

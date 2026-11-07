@@ -67,6 +67,9 @@ pub struct ExportReport {
     pub problems: usize,
     /// Why the measure report could not be made (the audio files are written anyway).
     pub measure_error: Option<String>,
+    /// What the plugins said about the render (a plugin that is missing, or lost blocks). The
+    /// caller that owns the plugins fills it in.
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

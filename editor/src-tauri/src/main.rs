@@ -11,6 +11,7 @@ mod appsettings;
 mod audio;
 mod audition;
 mod browser;
+mod export;
 mod layout;
 mod mixer;
 mod projects;
@@ -250,6 +251,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .manage(chat)
+        .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_preview, browser::browser_stop,
@@ -273,7 +275,8 @@ fn main() {
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names,
-            audition::audition_sample
+            audition::audition_sample,
+            export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());

@@ -265,6 +265,14 @@ Object.assign(editor, {
   songName: () => song?.song.name ?? null,
   isEmpty: () => !!song && !song.tracks.length && !song.clips.length,
   songInfo: () => (song ? { bpm: song.song.bpm || 0, key: song.song.key || "", bars: song.song.bars } : null),
+  exportInfo: () =>
+    song
+      ? {
+          bars: song.song.bars,
+          sections: song.song.sections.map((s) => ({ name: s.name, first: s.bars[0], last: s.bars[1] })),
+          loop: isWholeLoop() || !st.loop ? null : ([tl.view.barOfFrame(st.loop[0]), tl.view.barOfFrame(st.loop[1])] as [number, number]),
+        }
+      : null,
   zoom: (f: number) => tl.zoom(f),
   whole: () => tl.fitView(true),
   zoomToSelection: () => tl.zoomToSelection(),

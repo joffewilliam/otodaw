@@ -164,6 +164,32 @@ out of the compare):
 The genre check on its own (`examples/genre_check`) gave the same text as Python on five audio
 inputs.
 
+## Export audio
+
+`seam::export` implements `Renderer::export` (`editor/model/src/export.rs` has `ExportSpec`,
+`ExportReport`, `ExportCtl` and `ExportError`) for File > Export audio... (`docs/app_shell.md`). One
+render of the bars with every stem kept (the measure report needs them), then the mix, the stems and
+`<name>_report.txt` (the `render` figures and `measure_lines`).
+
+- Formats: 24-bit PCM WAV (`write_wav`), 32-bit float WAV and MP3 320 kbps (`mp3::encode_with`).
+  The float WAV has the plain header libsndfile writes (format tag 3, a `fact` chunk); `write_wav`'s
+  float file has the extensible header, which some programs don't read. Stems use the format of the
+  mix.
+- Stems: `Outputs` are the tracks with kind `return` or no group (groups included), `Tracks` are all.
+  They are the post-fader signal before the master and as long as the mix.
+- Progress and cancel: `engine::render::render_graph_with` calls a hook after every block, and
+  `render::render_song_ctl` passes it on; the MP3 encoder asks every 0.8 s of audio. The master,
+  measure and file writes are checked between steps. A cancelled render leaves the render cache as it
+  was.
+- Files are written into `.export-<id>` in the destination and renamed to their names after
+  everything was written, so a cancel or an error leaves no file under a final name.
+- Tests: `tests/export.rs` renders the same range directly (`render_song`) and compares sample by
+  sample (exact for float WAV, within one 24-bit step for 24-bit WAV, the length of the render within
+  one MP3 frame for MP3) for the whole song, a section and other bars, stems per output and per track
+  (aligned with the mix), the report, replacing files, progress, cancel in the render and in the
+  writes (all three formats), an unwritable folder, a file that can't be replaced, bars outside the
+  song, no BPM and a missing sample.
+
 ## MP3 export
 
 `seam::mp3` encodes with `rusty_mp3` 1.0.5 (Apache-2.0, pure Rust, no dependencies, no C code),

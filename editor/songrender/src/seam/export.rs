@@ -298,6 +298,7 @@ impl RustRenderer {
             lines,
             problems,
             measure_error,
+            notes: vec![],
         })
     }
 }
