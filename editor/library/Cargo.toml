@@ -19,3 +19,4 @@ rustfft = "6"
 sha1 = "0.10"
 blake2 = "0.10"
 unicode-normalization = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

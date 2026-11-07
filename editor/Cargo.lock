@@ -2670,6 +2670,7 @@ name = "music-library"
 version = "0.1.0"
 dependencies = [
  "blake2",
+ "chrono",
  "claxon",
  "fancy-regex",
  "hound",
