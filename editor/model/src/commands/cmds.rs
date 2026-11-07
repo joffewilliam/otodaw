@@ -2764,7 +2764,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         o.state = s_("none");
         o.picked = 0;
         o.pick_time = crate::sidefiles::now();
-        msg = format!("pick {} none", o.name);
+        msg = format!("Picked none of the options for {}", o.name);
         line = format!("{} ({}): none of the options", o.name, o.place());
     } else {
         let n = num(&a[1], "option", &[], Some(1.0), Some(6.0))? as i64;
@@ -2787,7 +2787,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         o.state = s_("picked");
         o.picked = n;
         o.pick_time = crate::sidefiles::now();
-        msg = format!("pick {} {n} \"{}\"", o.name, opt.label);
+        msg = format!("Picked option {n} \"{}\" for {}", opt.label, o.name);
         line = format!(
             "{} ({}): picked {n} \"{}\"{}",
             o.name,

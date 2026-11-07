@@ -10,6 +10,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
 import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
+import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import "./shell.css";
 
@@ -117,6 +118,7 @@ function setProject(s: ProjectState) {
   el("workspace").hidden = !open;
   if (s.open?.path !== was) editor.closed();
   el("tbname").textContent = s.open?.name ?? "";
+  el("versionsbtn").hidden = !s.open?.versions;
   quiet(win.setTitle(s.open ? `${s.open.name} - Music editor` : "Music editor"));
   el("startagentname").textContent = agentName();
   refreshList();
@@ -263,7 +265,7 @@ const MENUS: Menu[] = [
       { label: "Render and &check", key: "Ctrl+R", run: renderAndCheck, can: () => hasOpen() && !rendering },
       "-",
       { label: "Project se&ttings...", run: settingsDialog, can: hasOpen },
-      { label: "&Versions...", can: NEVER, show: () => !proj.open || hasVersions() },
+      { label: "&Versions...", run: versionsDialog, can: hasVersions, show: () => !proj.open || hasVersions() },
       "-",
       { label: "C&lose project", key: "Ctrl+W", run: () => quiet(run("project_close")), can: hasOpen },
       { label: "E&xit", key: "Alt+F4", run: () => quiet(win.close()) },
@@ -890,6 +892,13 @@ function shortcutsDialog() {
   rows.push(`<tr><td class="k">Ctrl+Shift+Z</td><td>Redo</td></tr>`, `<tr><td class="k">Alt, F10</td><td>Menus</td></tr>`);
   dialog("Keyboard shortcuts", `<table>${rows.join("")}</table>`, null, null);
 }
+
+/// File > Versions... and the top bar's Versions button (src/versions/dialog.ts).
+function versionsDialog() {
+  if (!hasVersions()) return;
+  openVersions({ dialog, showNote }).catch((err) => showError(String(err)));
+}
+el("versionsbtn").addEventListener("click", versionsDialog);
 
 async function aboutDialog() {
   const v = await getVersion().catch(() => "");

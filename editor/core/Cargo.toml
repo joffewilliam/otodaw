@@ -32,6 +32,8 @@ getrandom = "0.3"
 # a closed app; the Licences screen must list it), no network features; the Documents folder
 dirs = "7"
 git2 = { version = "0.20", default-features = false }
+# version times in the Versions list and restore messages (MIT or Apache 2.0), as in editor/model
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # the browser (src/browser): the query syntax, WAV preview files, stretch and tune of a preview
 regex = "1"
 hound = "3.5"

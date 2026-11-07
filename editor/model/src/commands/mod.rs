@@ -675,6 +675,43 @@ impl Session {
         Ok(())
     }
 
+    /// Make the song file `text` as one change, the way a command makes one: under the song lock,
+    /// with an undo step (so undo takes it back), the redo list cleared, and the change in
+    /// commands.log and the changes log as `what` (`restore version 1a2b3c4`). The editor's
+    /// version restore runs this. -> Ok(false) when the song already is `text`.
+    pub fn replace_text(&mut self, text: &str, what: &[String]) -> Result<bool, String> {
+        if self.dry {
+            return Err("a dry session can't change the song".into());
+        }
+        let msg = |e: CmdError| match e {
+            CmdError::Bad(m) | CmdError::Internal(m) => m,
+        };
+        self.lock.what = join_tokens(what);
+        self.lock.acquire()?;
+        let r = (|| -> Result<bool, String> {
+            self.refresh().map_err(msg)?;
+            Song::loads(text, Some(&self.path)).map_err(|e| format!("the version does not read: {e}"))?;
+            if self.text.as_deref() == Some(text) {
+                return Ok(false);
+            }
+            let before = self.text.clone();
+            let old_song = self.song.clone();
+            self.restore(Some(text.to_string())).map_err(msg)?;
+            self.stamp = file_stamp(&self.path);
+            self.last_dump = None;
+            self.snapshot(before.as_deref()).map_err(msg)?;
+            self.clear_redo();
+            let _ = self.record(what, old_song.as_ref());
+            Ok(true)
+        })();
+        let _ = self.lock.release();
+        match &r {
+            Ok(_) => self.log(what, "ok"),
+            Err(e) => self.log(what, &format!("error: {}", py::splitlines(e).first().copied().unwrap_or(""))),
+        }
+        r
+    }
+
     // ------------------------------------------------ run
     /// Run one command under the song lock and append it to reports/daw/<song>/commands.log as
     /// `time <tab> who <tab> result <tab> command`. Err is the full error text.

@@ -2378,7 +2378,7 @@ def c_pick(s: Session, a):
         raise CommandError(f"no open offer '{a[0]}'; open offers: {have}")
     if a[1] == "none":
         o.state, o.picked, o.pick_time = "none", 0, time_now()
-        msg, line = f'pick {o.name} none', f"{o.name} ({o.place}): none of the options"
+        msg, line = f'Picked none of the options for {o.name}', f"{o.name} ({o.place}): none of the options"
     else:
         n = int(num(a[1], "option", units=(), lo=1, hi=6))
         opt = o.option(n)
@@ -2391,7 +2391,7 @@ def c_pick(s: Session, a):
             except (CommandError, SongError, ValueError, KeyError, FileNotFoundError) as e:
                 raise CommandError(f"option {n} no longer works on the song ({line}): {str(e).splitlines()[0]}") from None
         o.state, o.picked, o.pick_time = "picked", n, time_now()
-        msg = f'pick {o.name} {n} "{opt.label}"'
+        msg = f'Picked option {n} "{opt.label}" for {o.name}'
         line = f"{o.name} ({o.place}): picked {n} \"{opt.label}\"" + \
             (f", ran {len(opt.commands)} command{'s' if len(opt.commands) != 1 else ''}" if opt.commands else ", the song as it is")
 

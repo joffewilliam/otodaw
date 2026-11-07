@@ -73,7 +73,7 @@ and VS Code do the same.
 - Every item's shortcut works with the menus closed. In text fields, the text keys (Ctrl+Z, Ctrl+C,
   Ctrl+A and so on) stay with the field. Browser keys (F5, Ctrl+R reload, Ctrl+P, Ctrl+F,
   Alt+Left) and the browser's right-click menu are blocked, except the menu in text fields.
-- Items for later build steps show greyed out: **Export audio...** and **Versions...** in **File**;
+- Items for later build steps show greyed out: **Export audio...** in **File**;
   **Cut**, **Copy**, **Paste**, **Duplicate**, **Delete**, **Split at playhead**, **Select all**
   and **Settings...** in **Edit**; **Loop selection** in **Play**; **Connect agent...** and
   **Disconnect** in **Agent**; **Demo song**, **Check for updates** and **Licences** in **Help**.
@@ -88,9 +88,65 @@ title bar has no unsaved marker.
 
 **Save version** (Ctrl+S) makes a version now: a Git commit of the song's files with the message
 `Saved`. If nothing changed since the last version, it says `No changes since the last version`.
-Versions still happen on their own as the spec says (part 7): at the agent's `done`, at each pick,
-and after 2 minutes with no commands. Those automatic versions aren't built yet. In a plain folder
-(part 2) there are no versions: **Save version** and **Versions...** don't show. Undo still works.
+Versions also happen on their own (part 7 of the spec):
+
+| When | Message |
+|---|---|
+| The agent ends a turn with `done "<summary>"` | The summary |
+| You pick a sound option | `Picked option 2 "Rolling" for bass`, or `Picked none of the options for bass` |
+| The idle time in `[versions]` passes (default 2 minutes) with no commands, and something changed | `Saved automatically` |
+
+- The `done` and pick versions go through the same built-in Git library as **Save version**, so
+  they need no Git installed and run no hooks.
+- The idle timer looks at the song, notes and options files and `commands.log` once a second.
+  Every command writes `commands.log`, so any command, yours or the agent's, starts the idle time
+  again. A project just opened counts as changed, so edits left from a run that closed before its
+  idle version get one. If nothing changed since the last version, no version is made.
+- The idle timer skips while **Save version**, **Save as**, **Rename** or a restore runs. It reads
+  the idle minutes again every 30 seconds, so a change in the settings window applies.
+
+In a plain folder (part 2) there are no versions: **Save version**, **Versions...** and the top
+bar's **Versions** button don't show, and the idle timer makes nothing. Undo still works.
+
+### Versions
+
+**Versions...** in **File** and the **Versions** button in the top bar open the same dialog.
+
+- The left side lists the song's versions, newest first: the time (`Today 14:02`,
+  `Yesterday 09:15`, or `5 Nov 2026 18:40`) and the message. A version is any commit that changed
+  the song, notes or options file. The list shows the newest 500.
+- The newest version is picked when the dialog opens. Click a version, or use the Up and Down keys,
+  to pick another.
+- The right side shows what the picked version changed against the version before it: the
+  message, the time and who made it, then the song's changes in the words of the **Changes** panel
+  (`track kick: vol -3 -> -6`). A change to only the notes or options file says
+  `The notes changed.` or `The sound options changed.` This is a summary of changed parts, not a
+  side-by-side view of the file.
+- While the dialog is open, the list reads again every 5 seconds and after each idle version, so
+  the agent's versions show up. The picked version stays picked.
+- **Restore** (or Enter) makes the picked version the song:
+  1. The song as it is now becomes a version first: `Saved before restoring the version from
+     5 Nov 2026, 18:40`. So edits not in any version yet are never lost. If nothing changed since
+     the last version, this step makes nothing.
+  2. The picked version's song file goes into the open song through the song session, as one
+     change by `user`. **Undo** (Ctrl+Z) takes it back and **Redo** brings it again. The
+     `commands.log` row reads `restore version 1a2b3c4`, and the **Changes** panel and the agent's
+     `changes` show what it changed. The player hears the change, as with any edit. The window
+     doesn't reload.
+  3. The restored song becomes a version: `Restored the version from 5 Nov 2026, 18:40`.
+- Restore changes only the song file. The notes and options files stay as they are now; the
+  version made in step 1 holds them.
+- The status line then says `Restored the version from Today 14:02`. Restoring the version the
+  song already is says `The song already is that version` and makes no version.
+- Restore waits for the window's own song changes, as **Save version** does. An agent batch
+  running at the time goes on: the restore runs between two of its lines.
+- Versions are commits in the repository, so the list is the same after the app restarts.
+- Clicking a version to hear it (the spec, part 7) isn't built yet.
+- Code: `editor/core/src/versions.rs` (list, changes, restore, the idle timer, the `done` and pick
+  commits), `editor/src-tauri/src/versions.rs` (the `versions_list`, `versions_changes` and
+  `versions_restore` commands and the idle thread), `editor/src/versions/` (the dialog), and
+  `Session::replace_text` in `editor/model/src/commands/mod.rs`. Tests:
+  `editor/core/src/versions/tests.rs` and `editor/tests/versions.test.ts`.
 
 ### File
 
@@ -107,7 +163,7 @@ and after 2 minutes with no commands. Those automatic versions aren't built yet.
 | **Export audio...** | Ctrl+Shift+R | Format (WAV 24-bit, WAV 32-bit float, or MP3 320 kbps), range (whole song, loop, or a section), and stems (none, one file per top-level output, or one per track). Runs `render` and `measure` and writes to the project's `renders\export` folder. |
 | **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. The status line shows `Checked. Problems: ...` from the measure. |
 | **Project settings...** | | Name, BPM, key and length. A new name renames the project. |
-| **Versions...** | | The **Versions** list from the top bar. |
+| **Versions...** | | The **Versions** dialog, also the **Versions** button in the top bar. Lists the song's versions, shows what each one changed, and restores one. |
 | **Close project** | Ctrl+W | Goes back to the start screen. |
 | **Exit** | Alt+F4 | Closes the app. |
 

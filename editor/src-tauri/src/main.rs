@@ -14,6 +14,7 @@ mod browser;
 mod layout;
 mod mixer;
 mod projects;
+mod versions;
 
 use editor_core::engine::{Engine, SR};
 use editor_core::mcp;
@@ -225,6 +226,8 @@ fn main() {
             }
             Err(e) => problem = e,
         }
+        // done and pick commit through libgit2, as Save version does (versions.rs)
+        editor_core::versions::install();
         // the song commands: in this process, one warm session per open song (session.rs)
         let file = settings_file();
         let make = session::Audio::rust(s);
@@ -273,11 +276,14 @@ fn main() {
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names,
-            audition::audition_sample
+            audition::audition_sample,
+            versions::versions_list, versions::versions_changes, versions::versions_restore
         ])
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
             browser::set_app(app.handle().clone());
+            // a version after the [versions] idle minutes with no commands
+            versions::start_idle(app.handle().clone());
             // the page draws the title bar and its menus (docs/app_shell.md part 1)
             let mut b = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("Music editor")

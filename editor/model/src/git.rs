@@ -21,8 +21,23 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).to_string()
 }
 
+/// A program's own way to commit (the editor commits with libgit2, no Git installed and no
+/// hooks): same arguments and result as `commit`.
+pub type Committer = fn(&[PathBuf], &str) -> (Option<String>, String);
+
+static COMMITTER: std::sync::OnceLock<Committer> = std::sync::OnceLock::new();
+
+/// Set once at start by a program that commits its own way (the editor). `done` and `pick` then
+/// commit through it; without it they run `git`.
+pub fn set_committer(f: Committer) {
+    let _ = COMMITTER.set(f);
+}
+
 /// commit(files, message) -> (short hash or None, what happened).
 pub fn commit(files: &[PathBuf], message: &str) -> (Option<String>, String) {
+    if let Some(f) = COMMITTER.get() {
+        return f(files, message);
+    }
     let files: Vec<PathBuf> = files.iter().map(|f| crate::paths::resolve(f)).collect();
     let folder = files[0].parent().unwrap().to_path_buf();
     let top = match git(&["rev-parse", "--show-toplevel"], &folder) {
