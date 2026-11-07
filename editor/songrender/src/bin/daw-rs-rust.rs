@@ -11,6 +11,8 @@
 use music_model::cli::{run, Engine};
 
 fn main() {
+    // plugin effects and instruments in songs (fx add plugin, track set instrument=plugin:, plugins)
+    music_model::seams::set_plugins(songrender::plugins::catalog);
     let code = run(std::env::args().skip(1).collect(), Engine::Rust, &|engine, env| Ok(songrender::seam::backends(env, engine)));
     std::process::exit(code);
 }

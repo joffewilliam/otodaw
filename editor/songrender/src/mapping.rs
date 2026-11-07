@@ -1,4 +1,4 @@
-﻿//! The song as an engine graph (docs/songrender.md, "The mapping").
+//! The song as an engine graph (docs/songrender.md, "The mapping").
 //!
 //! Every track, group and return is a node. A plain track plays its audio clips and, through the
 //! note-clip instrument (`notes::NotePlayer`), its note clips. Its effects come from `editor/dsp`
@@ -20,7 +20,7 @@ use engine::clip::{AudioClip, ClipSet, Control, ControlKind, Note, NoteClip};
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
 use engine::time::TempoMap;
 use indexmap::IndexMap;
-use music_model::song::{fx_index, Clip, Song};
+use music_model::song::{fx_index, plugin_key_of, Clip, FxRef, Song, INSTRUMENT_FX};
 use music_model::roll;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -98,11 +98,14 @@ pub struct MapOptions {
     pub origin: i64,
     /// Soloed tracks (empty: no solo). See `solo_mutes`.
     pub solo: Vec<String>,
+    /// Plugin devices run in their offline mode: each block waits for the plugin, so none is
+    /// lost (renders). False for live playback: a late plugin block is silent.
+    pub offline: bool,
 }
 
 impl Default for MapOptions {
     fn default() -> MapOptions {
-        MapOptions { sample_rate: SR, max_block: 512, origin: 0, solo: vec![] }
+        MapOptions { sample_rate: SR, max_block: 512, origin: 0, solo: vec![], offline: true }
     }
 }
 
@@ -289,6 +292,24 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: 
     Ok((progs, chan_prog, out, key))
 }
 
+/// Note clips of a track with a plugin instrument, for the plugin: the notes of each clip on
+/// channel 0, with the clip's velocity times each note's. A slide note joins the note before it
+/// (that note is held to it), so a plugin set to legato or portamento glides. The clip's glide,
+/// release and gain are the sampler's; a plugin plays its own envelope and level.
+fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteClip>, String> {
+    let mut out = vec![];
+    for c in clips {
+        let (c0, c1) = clip_frames(song, c, sr);
+        if c1 <= c0 {
+            continue;
+        }
+        let len = (c1 - c0) as u64;
+        let ns = clip_notes(song, c, len, sr)?.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: 0 }).collect();
+        out.push(NoteClip::new(c0, len, ns));
+    }
+    Ok(out)
+}
+
 /// Solo as mutes: the tracks that solo leaves silent. A soloed track sounds with what is in it
 /// (a soloed group's children) and the groups it plays through; a return sounds while a sounding
 /// track sends to it, so a soloed track keeps its reverb. Everything else is muted. A muted key
@@ -399,18 +420,27 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     set.audio.push(a);
                 }
             }
-            if !notes.is_empty() {
+            if !t.instrument.is_empty() {
+                set.notes = plugin_note_clips(song, &notes, sr)?;
+            } else if !notes.is_empty() {
                 let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, sr)?;
                 set.notes = ncl;
                 instrument = Some((NotePlayer::new(progs, &chan_prog), format!("notes:{key}")));
             }
             n.clips = Arc::new(set);
         }
+        // a plugin instrument (the song checks it is on a plain track)
+        let plug_inst = if t.kind == "track" { song.instrument(&t.name) } else { None };
         if let Some((_, k)) = &instrument {
             keys.push(k.clone());
+        } else if let Some(p) = plug_inst {
+            keys.push(crate::plugins::slot_key(p, opts.offline));
         }
         for f in &t.fx {
-            keys.push(format!("fx:{f}"));
+            match plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
+                Some(p) => keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass"))),
+                None => keys.push(format!("fx:{f}")),
+            }
         }
         let duck = if !t.sidechain.is_empty() {
             let from = t.sc_from().unwrap_or_default();
@@ -432,15 +462,51 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 DeviceSlot::boxed(did.0, dev)
             }
         };
+        // the plugin instrument: (device id, its parameter ids)
+        let mut inst_dev: Option<(DeviceId, Vec<u32>)> = None;
         if let Some((np, _)) = instrument {
             n.instrument = Some(slot(Box::new(np), &mut slot_i));
+        } else if let Some(p) = plug_inst {
+            let (did, kept) = dev_ids[slot_i];
+            let s = if kept && keep(did) {
+                slot_i += 1;
+                // the playing device has the same plugin, state and values
+                inst_dev = Some((did, crate::plugins::device_params(did.0)));
+                DeviceSlot::keep(did.0)
+            } else {
+                let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline);
+                crate::plugins::remember_params(did.0, &pids);
+                inst_dev = Some((did, pids));
+                slot(dev, &mut slot_i)
+            };
+            n.instrument = Some(s);
         }
         let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
+        // per chain place: the plugin parameter ids (None for a built-in effect)
+        let mut fx_plug: Vec<Option<Vec<u32>>> = vec![];
         for f in &t.fx {
+            if let Some(p) = plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
+                let (did, kept) = dev_ids[slot_i];
+                let mut s = if kept && keep(did) {
+                    slot_i += 1;
+                    fx_plug.push(Some(crate::plugins::device_params(did.0)));
+                    DeviceSlot::keep(did.0)
+                } else {
+                    let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
+                    crate::plugins::remember_params(did.0, &pids);
+                    fx_plug.push(Some(pids));
+                    slot(dev, &mut slot_i)
+                };
+                s.bypass = f.ends_with(" bypass");
+                fx_dev.push((s.id, vec![]));
+                n.inserts.push(s);
+                continue;
+            }
             let dev = dsp::spec::parse(f).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
             let s = slot(dev, &mut slot_i);
             fx_dev.push((s.id, params));
+            fx_plug.push(None);
             n.inserts.push(s);
         }
         if let Some((d, key_id)) = duck {
@@ -458,8 +524,30 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     };
                     n.automation.push(Lane { target, curve: c });
                 }
+                Some(FxRef::Name(w)) if w == INSTRUMENT_FX => {
+                    // a lane on the plugin instrument: the param is the parameter id
+                    let Some((did, pids)) = &inst_dev else {
+                        return Err(format!("automation {}.{}: the track has no plugin instrument", t.name, a.param));
+                    };
+                    let id: u32 = a.param.parse().map_err(|_| format!("automation {}.{}: a plugin lane names a parameter id", t.name, a.param))?;
+                    // a plugin that is missing (silent) has no parameters: the lane has nothing to move
+                    if pids.contains(&id) {
+                        n.automation.push(Lane { target: Target::Param { device: *did, param: id }, curve: c });
+                    } else if !pids.is_empty() {
+                        crate::plugins::note(format!("track {}: the instrument plugin has no parameter {id}; its automation is left out", t.name));
+                    }
+                }
                 Some(w) => {
                     let j = fx_index(&t.fx, w, &format!("automation {}.{}", t.name, a.param))?;
+                    if let Some(pids) = &fx_plug[j] {
+                        let id: u32 = a.param.parse().map_err(|_| format!("automation {}.{}: a plugin lane names a parameter id", t.name, a.param))?;
+                        if pids.contains(&id) {
+                            n.automation.push(Lane { target: Target::Param { device: fx_dev[j].0, param: id }, curve: c });
+                        } else if !pids.is_empty() {
+                            crate::plugins::note(format!("track {} fx {}: the plugin has no parameter {id}; its automation is left out", t.name, j + 1));
+                        }
+                        continue;
+                    }
                     let (did, params) = &fx_dev[j];
                     let p = params.iter().find(|p| p.name == a.param).ok_or_else(|| format!("track {} fx {}: no parameter '{}' to automate", t.name, j + 1, a.param))?;
                     n.automation.push(Lane { target: Target::Param { device: *did, param: p.id }, curve: c });

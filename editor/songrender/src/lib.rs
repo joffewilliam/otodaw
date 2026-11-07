@@ -4,6 +4,8 @@
 //! - `mapping`: the song as an engine graph, with stable node and device ids.
 //! - `notes`, `duck`: the song's note-clip instrument and sidechain duck as engine devices.
 //! - `render`, `master`: an offline render of a bar range and the master stage of render.py.
+//! - `plugins`: hosted VST3 and CLAP plugins in songs: the model's `Plugins` seam, plugin devices for
+//!   the mapping, and the render's plugin warnings.
 //! - `samples`: built samples as the mapping reads them.
 //! - `resample`: scipy's resample_poly, for oversampled peaks, the bus clipper and rate changes.
 //! - `compare`: figures for comparing two renders.
@@ -20,6 +22,7 @@ pub mod mapping;
 pub mod measure;
 pub mod master;
 pub mod notes;
+pub mod plugins;
 pub mod render;
 pub mod resample;
 pub mod samples;

@@ -1,0 +1,154 @@
+//! Plugins in song renders, with the plugin host's built-in test plugins (no installed plugins
+//! needed; build `music-plughost` first: `cargo build -p music-plughost`). Covers
+//! src/plugins.rs and the plugin parts of src/mapping.rs: plugin instruments playing note clips,
+//! plugin effects, repeat renders, latency compensation, plugin automation, a missing plugin and
+//! a plugin that crashes mid-render. Surge XT renders are in plugins_surge.rs.
+
+#![cfg(windows)]
+
+use music_model::song::Song;
+use plughost::{Format, Kind};
+use songrender::plugins::{add_plugins, take_notes};
+use songrender::samples::{Built, SampleSource};
+use songrender::{render_song, RenderConfig, RenderRequest, Rendered};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+/// The notes are process-wide: tests that read them run one at a time.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+struct NoSamples;
+
+impl SampleSource for NoSamples {
+    fn get(&mut self, _: &Song, name: &str) -> Result<Arc<Built>, String> {
+        Err(format!("no sample {name} in this test"))
+    }
+    fn root(&mut self, _: &Song, _: &str) -> Result<Option<f64>, String> {
+        Ok(None)
+    }
+}
+
+fn internal(name: &str, kind: Kind) -> plugdev::PluginEntry {
+    plugdev::PluginEntry {
+        id: format!("internal:{name}"),
+        name: format!("Test {name}"),
+        vendor: "music-plughost".into(),
+        version: "1".into(),
+        kind,
+        category: String::new(),
+        format: Format::Internal,
+        path: format!("internal:{name}"),
+        class_id: format!("internal.{name}"),
+        inputs: if kind == Kind::Instrument { 0 } else { 2 },
+        outputs: 2,
+        aux_input: false,
+    }
+}
+
+fn setup() {
+    add_plugins(vec![internal("sine", Kind::Instrument), internal("delay", Kind::Effect), internal("crash", Kind::Effect)]).unwrap();
+}
+
+fn render(text: &str) -> Rendered {
+    setup();
+    let song = Song::loads(text, None).unwrap();
+    let cfg = RenderConfig::new(Path::new("."));
+    render_song(&song, &mut NoSamples, &cfg, &RenderRequest { first: 1, last: song.info.bars, stems: true, master: false }).unwrap()
+}
+
+fn rms(x: &[f32]) -> f64 {
+    if x.is_empty() {
+        return 0.0;
+    }
+    (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+}
+
+const HEAD: &str = "[song]\nname = \"t\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n";
+
+fn sine_track(key: &str, track: &str, fx: &str) -> String {
+    format!(
+        "[[tracks]]\nname = \"{track}\"\ninstrument = \"{key}\"\n{fx}\n[[clips]]\ntrack = \"{track}\"\nbars = [1, 4]\nsample = \"\"\nnotes = \"1 . 3 . | 5 . . . | 1' . 5 . | 3 . 1 .\"\n\n"
+    )
+}
+
+fn table(key: &str, id: &str, name: &str) -> String {
+    format!("[plugins.{key}]\nname = \"{name}\"\nid = \"{id}\"\nformat = \"vst3\"\n\n")
+}
+
+fn sine_song(with_delay: bool) -> String {
+    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine");
+    let fx = if with_delay {
+        s += &table("d1", "internal:delay", "Test delay");
+        "fx = [\"plugin d1\"]\n"
+    } else {
+        ""
+    };
+    s += &sine_track("s1", "lead", fx);
+    s
+}
+
+#[test]
+fn plugin_instrument_plays_note_clips_the_same_each_time() {
+    let _g = SERIAL.lock().unwrap();
+    let a = render(&sine_song(false));
+    let b = render(&sine_song(false));
+    let notes = take_notes();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(rms(&a.premaster[0]) > 0.05, "the sine plays: rms {}", rms(&a.premaster[0]));
+    assert_eq!(a.premaster, b.premaster, "a repeat render must be bit-exact");
+}
+
+#[test]
+fn plugin_latency_is_compensated() {
+    let _g = SERIAL.lock().unwrap();
+    let dry = render(&sine_song(false));
+    let delayed = render(&sine_song(true));
+    let notes = take_notes();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(dry.premaster[0].len(), delayed.premaster[0].len());
+    // the test delay delays by 64 frames and reports it as its latency: compensated, the render
+    // lines up with the dry one to the frame
+    let diff = dry.premaster[0].iter().zip(&delayed.premaster[0]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    assert_eq!(diff, 0.0, "compensated render differs from the dry one by up to {diff}");
+}
+
+#[test]
+fn plugin_automation_moves_a_parameter() {
+    let _g = SERIAL.lock().unwrap();
+    // the sine's gain (parameter 0) from 0 at bar 1 to 1 at bar 4.9
+    let text = sine_song(false) + "[[automation]]\ntrack = \"lead\"\nparam = \"0\"\nfx = \"instrument\"\npoints = [[1.0, 0.0], [4.9, 1.0]]\n";
+    let r = render(&text);
+    let _ = take_notes();
+    let bar = r.premaster[0].len() / 4;
+    let levels: Vec<f64> = (0..4).map(|k| rms(&r.premaster[0][k * bar..(k + 1) * bar])).collect();
+    assert!(levels[0] < levels[1] && levels[1] < levels[2] && levels[2] < levels[3], "the level rises with the lane: {levels:?}");
+    assert!(levels[0] < 0.5 * levels[3], "{levels:?}");
+}
+
+#[test]
+fn missing_plugin_plays_silence_and_says_so() {
+    let _g = SERIAL.lock().unwrap();
+    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine") + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth");
+    s += &sine_track("s1", "lead", "");
+    s += &sine_track("gone", "pad", "");
+    let r = render(&s);
+    let notes = take_notes();
+    assert!(notes.iter().any(|n| n == "track pad: plugin \"Gone Synth\" (vst3): is not installed; it plays silence"), "{notes:?}");
+    assert!(r.stems["pad"][0].iter().all(|v| *v == 0.0), "the missing plugin's track is silent");
+    assert!(rms(&r.stems["lead"][0]) > 0.05, "the rest plays");
+}
+
+#[test]
+fn plugin_crash_mid_render_leaves_the_rest() {
+    let _g = SERIAL.lock().unwrap();
+    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine") + &table("s2", "internal:sine", "Test sine") + &table("c1", "internal:crash", "Test crash");
+    s += &sine_track("s1", "lead", "fx = [\"plugin c1\"]\n");
+    s += &sine_track("s2", "pad", "");
+    let r = render(&s);
+    let notes = take_notes();
+    assert!(notes.iter().any(|n| n.starts_with("track lead: plugin \"Test crash\" (vst3) crashed; it played silence from then on")), "{notes:?}");
+    let lead = &r.stems["lead"][0];
+    let tail = &lead[lead.len() / 2..];
+    assert!(tail.iter().all(|v| *v == 0.0), "after the crash the track is silent");
+    assert!(rms(&r.stems["pad"][0][lead.len() / 2..]) > 0.05, "the other track plays on");
+}

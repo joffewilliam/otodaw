@@ -6,6 +6,9 @@
 //! - `internal:delay`: a stereo effect that delays its input and reports the delay as its
 //!   latency (64 samples by default). Parameter 0 sets the delay, 0..1024 samples; set from the
 //!   control side, it reports the new latency the way a real plugin does (tests latency changes).
+//! - `internal:crash`: a stereo effect that passes its input through and ends its host process
+//!   on its 20th processed block (`CRASH_AFTER`), the way a crashing plugin does (tests that a
+//!   crash mid-render leaves the rest of the render alone).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -19,11 +22,18 @@ pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
     match path.strip_prefix("internal:") {
         Some("sine") => Ok(Box::new(Internal::new(false, shared))),
         Some("delay") => Ok(Box::new(Internal::new(true, shared))),
+        Some("crash") => {
+            let mut p = Internal::new(false, shared);
+            p.crash = true;
+            Ok(Box::new(p))
+        }
         _ => Err(format!("no internal plugin {path}")),
     }
 }
 
 pub const DELAY: usize = 64;
+/// `internal:crash` ends its host on this processed block.
+pub const CRASH_AFTER: u32 = 20;
 /// Longest delay the test delay can be set to.
 pub const MAX_DELAY: usize = 1024;
 
@@ -46,6 +56,7 @@ impl Values {
 
 struct Internal {
     delay: bool,
+    crash: bool,
     values: Arc<Values>,
     shared: Arc<Shared>,
 }
@@ -54,10 +65,13 @@ impl Internal {
     fn new(delay: bool, shared: Arc<Shared>) -> Internal {
         let d = DELAY as f64 / MAX_DELAY as f64;
         let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0), delay: AtomicU64::new(d.to_bits()) });
-        Internal { delay, values, shared }
+        Internal { delay, crash: false, values, shared }
     }
 
     fn slot(&self, id: u32) -> HResult<&AtomicU64> {
+        if self.crash {
+            return Err(format!("no parameter {id}"));
+        }
         if self.delay {
             return match id {
                 0 => Ok(&self.values.delay),
@@ -90,6 +104,18 @@ fn text(delay: bool, id: u32, v: f64) -> String {
 impl Backend for Internal {
     fn info(&self) -> PluginInfo {
         let stereo = |name: &str| BusInfo { name: name.into(), channels: 2, main: true };
+        if self.crash {
+            return PluginInfo {
+                name: "Test Crash".into(),
+                vendor: "music-plughost".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                kind: Kind::Effect,
+                class_id: "internal.crash".into(),
+                inputs: vec![stereo("Input")],
+                outputs: vec![stereo("Output")],
+                has_editor: false,
+            };
+        }
         PluginInfo {
             name: if self.delay { "Test Delay".into() } else { "Test Sine".into() },
             vendor: "music-plughost".into(),
@@ -103,6 +129,9 @@ impl Backend for Internal {
     }
 
     fn params(&mut self) -> Vec<ParamInfo> {
+        if self.crash {
+            return vec![];
+        }
         if self.delay {
             let d = DELAY as f64 / MAX_DELAY as f64;
             return vec![ParamInfo {
@@ -188,6 +217,8 @@ impl Backend for Internal {
     fn activate(&mut self, setup: &Setup) -> HResult<Box<dyn Processor>> {
         Ok(Box::new(InternalProc {
             delay: self.delay,
+            crash: self.crash,
+            blocks: 0,
             values: self.values.clone(),
             shared: self.shared.clone(),
             sr: setup.sample_rate,
@@ -233,6 +264,8 @@ const BEND_RANGE: f64 = 2.0;
 
 struct InternalProc {
     delay: bool,
+    crash: bool,
+    blocks: u32,
     values: Arc<Values>,
     shared: Arc<Shared>,
     sr: f64,
@@ -254,6 +287,17 @@ impl Processor for InternalProc {
         }
         let out_l = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(0), frames) };
         let out_r = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(1), frames) };
+        if self.crash {
+            self.blocks += 1;
+            if self.blocks >= CRASH_AFTER {
+                std::process::exit(3);
+            }
+            let in_l = unsafe { std::slice::from_raw_parts(shm.input_ptr(0), frames) };
+            let in_r = unsafe { std::slice::from_raw_parts(shm.input_ptr(1), frames) };
+            out_l.copy_from_slice(in_l);
+            out_r.copy_from_slice(in_r);
+            return true;
+        }
         if self.delay {
             let in_l = unsafe { std::slice::from_raw_parts(shm.input_ptr(0), frames) };
             let in_r = unsafe { std::slice::from_raw_parts(shm.input_ptr(1), frames) };
