@@ -1,16 +1,24 @@
-//! The editor's control thread: opens a song, keeps the render worker busy with the newest
-//! version of the song file, and hands each finished render to the mixer, which switches to it
-//! at the next bar line. Volume, pan and mute of a top-level output change in the mixer at once.
+//! The editor's control thread: opens a song, watches the song file and its logs, and keeps the
+//! player on the newest version of the song.
 //!
-//! The mixer itself runs wherever the sound goes: the device callback in the app, or a paced
-//! thread writing a buffer in the offline check. `Engine::start` returns it as a `MixerPort`.
+//! Two players (`playback` in the settings):
+//!
+//! - `rust` (the default): the Rust engine plays the song live (`playback::Player`). Each new
+//!   version is mapped onto the engine's graph and plays from the next bar line.
+//! - `python` (kept for one release): the render worker renders the song's top-level outputs to
+//!   files and the mixer (`mixer.rs`) plays them, switching to new files at the next bar line.
+//!   Volume, pan and mute of a top-level output change in the mixer at once.
+//!
+//! The player runs wherever the sound goes: the device callback in the app, or a paced thread
+//! writing a buffer in the offline check. `Engine::start` returns it as a `MixerPort`.
 
 use crate::changelog::{split, ChangeLog, Marks};
 use crate::live::{chain, diff, lock_owner, parse_change_row, parse_log_line, pid_alive, read_history, ChangeRow, Debounce, ReadLock, SongDoc, Tail};
 use crate::master;
 use crate::peaks::{PeakStore, SampleFile};
 use crate::mixer::{live_gain, BarGrid, FileSet, Garbage, Gains, Mixer, Msg, Output, Shared};
-use crate::settings::Settings;
+use crate::playback::{Player, Port};
+use crate::settings::{Playback, Settings};
 use crate::song::Song;
 use crate::wav::WavFile;
 use crossbeam_channel::{bounded, select, unbounded, Receiver, Sender};
@@ -25,15 +33,20 @@ use std::time::{Duration, Instant, SystemTime};
 pub const SR: u32 = 48000;
 const CEILING_DBTP: f32 = -1.0;
 
-/// The mixer and its message queue, for the thread that makes the sound.
+/// The player's audio side, for the thread that makes the sound: the live engine's port, or the
+/// file mixer and its message queue.
 pub struct MixerPort {
     pub mixer: Mixer,
     rx: Receiver<Msg>,
+    pub live: Option<Port>,
 }
 
 impl MixerPort {
     /// Take waiting messages, then fill `out` (interleaved stereo at 48 kHz).
     pub fn process(&mut self, out: &mut [f32]) {
+        if let Some(p) = self.live.as_mut() {
+            return p.process(out);
+        }
         while let Ok(m) = self.rx.try_recv() {
             self.mixer.handle(m);
         }
@@ -50,6 +63,10 @@ pub struct View {
     /// Version of the files the player has (0: none yet).
     pub ready_version: u64,
     pub rendering: bool,
+    /// The live engine: samples built of the song's total, and the one building now.
+    pub samples_done: usize,
+    pub samples_total: usize,
+    pub building: String,
     pub error: String,
     pub master_db: Option<f32>,
     pub target_lufs: f64,
@@ -78,6 +95,8 @@ pub struct Engine {
     pub peaks: Arc<PeakStore>,
     /// What the mixer view changes for listening only (not in the song file).
     pub listen: Arc<Mutex<Listen>>,
+    /// The live engine (playback = "rust"); None: the render worker and the file mixer play.
+    pub player_live: Option<Arc<Player>>,
     no_sound: Option<String>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -96,7 +115,20 @@ impl Engine {
         let (ptx, prx) = bounded::<Msg>(256);
         let (gtx, grx) = bounded::<Garbage>(256);
         let mixer = Mixer::new(SR, CEILING_DBTP, BarGrid::new(120.0, 1, SR), Some(gtx));
-        let shared = mixer.shared.clone();
+        let (player, live_port) = match settings.playback {
+            Playback::Rust => {
+                let ms = crate::session::model_settings(&settings, &crate::settings::settings_file());
+                let threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(2).clamp(1, 4);
+                let cache = settings.reports.join("editor").join("live");
+                let (p, port) = Player::start(&settings.code, &ms.tools, &ms.plugin_folders, &cache, threads)?;
+                (Some(Arc::new(p)), Some(port))
+            }
+            Playback::Python => (None, None),
+        };
+        let shared = match &player {
+            Some(p) => p.ui.clone(),
+            None => mixer.shared.clone(),
+        };
         let (ctx, crx) = bounded::<Cmd>(16);
         let view = Arc::new(Mutex::new(View::default()));
         let song = Arc::new(Mutex::new(None));
@@ -106,11 +138,12 @@ impl Engine {
         let peaks = Arc::new(PeakStore::new(crate::peaks::default_cache_dir()));
         let listen = Arc::new(Mutex::new(Listen::default()));
         let log = settings.reports.join("editor").join("worker.log");
-        // no Python: no render worker; the song, the change log and the song commands still work
-        let no_sound = (!settings.python().exists()).then(|| crate::session::no_python_text(&settings.python()));
-        let worker = match no_sound {
-            None => Some(crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?),
-            Some(_) => None,
+        // no Python: no render worker; the song, the change log and the song commands still work.
+        // The live engine needs no Python.
+        let no_sound = (player.is_none() && !settings.python().exists()).then(|| crate::session::no_python_text(&settings.python()));
+        let worker = match (no_sound.is_none(), player.is_none()) {
+            (true, true) => Some(crate::worker::Worker::start(&settings.python(), &settings.worker_script(), &settings.code, out_dir.as_deref(), &log)?),
+            _ => None,
         };
         let no_sound_c = no_sound.clone();
         let mut ctl = Control {
@@ -150,12 +183,14 @@ impl Engine {
             master_db: None,
             open_waiting: false,
             loaded: loaded.clone(),
+            play: player.clone(),
+            files_seen: 0,
         };
         let thread = std::thread::Builder::new()
             .name("editor-control".into())
             .spawn(move || ctl.run(crx))
             .map_err(|e| e.to_string())?;
-        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, no_sound: no_sound_c, thread: Some(thread) }, MixerPort { mixer, rx: prx }))
+        Ok((Engine { cmd: ctx, player: ptx, shared, view, song, loaded, live, peaks, listen, player_live: player, no_sound: no_sound_c, thread: Some(thread) }, MixerPort { mixer, rx: prx, live: live_port }))
     }
 
     /// Why the song can't play (no Python for the render worker), or None.
@@ -179,8 +214,29 @@ impl Engine {
         }
     }
 
+    /// A transport message. The live engine takes play, stop, toggle, seek and loop.
     pub fn send(&self, m: Msg) {
+        if let Some(p) = &self.player_live {
+            match m {
+                Msg::Play => p.play(),
+                Msg::Stop => p.stop(),
+                Msg::Toggle => p.toggle(),
+                Msg::Seek(f) => p.seek(f),
+                Msg::Loop(a, b) => p.set_loop(a, b),
+                _ => {}
+            }
+            return;
+        }
         let _ = self.player.send(m);
+    }
+
+    /// "rust" when the live engine plays the song, "python" when the render worker's files do.
+    pub fn playback(&self) -> &'static str {
+        if self.player_live.is_some() {
+            "rust"
+        } else {
+            "python"
+        }
     }
 
     pub fn view(&self) -> View {
@@ -190,6 +246,9 @@ impl Engine {
     /// Solo these outputs (empty: no solo). The sets the player has get their new gains at once.
     /// Names that are not outputs of the set (a track inside a group) solo nothing.
     pub fn set_solo(&self, names: Vec<String>) {
+        if let Some(p) = &self.player_live {
+            return p.set_solo(names);
+        }
         self.listen.lock().unwrap().solo = names;
         self.regain();
     }
@@ -197,11 +256,17 @@ impl Engine {
     /// Hear a fader or pan move before it is in the song: these values replace the song's for the
     /// outputs named, until `clear_preview`. `(name, volume_db, pan)`.
     pub fn set_preview(&self, name: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        if let Some(p) = &self.player_live {
+            return p.set_preview(name, volume_db, pan);
+        }
         self.listen.lock().unwrap().over.insert(name.to_string(), (volume_db, pan));
         self.regain();
     }
 
     pub fn clear_preview(&self) {
+        if let Some(p) = &self.player_live {
+            return p.clear_preview();
+        }
         self.listen.lock().unwrap().over.clear();
         self.regain();
     }
@@ -219,6 +284,9 @@ impl Engine {
     /// silent). `outputs` holds only the outputs the player mixes: groups, returns and tracks
     /// outside a group.
     pub fn levels(&self) -> Value {
+        if let Some(p) = &self.player_live {
+            return p.levels();
+        }
         let m = self.shared.meters.take();
         let outs = self.loaded.lock().unwrap().iter().find(|s| s.id == m.set).map(|s| {
             s.outputs
@@ -287,6 +355,10 @@ struct Control {
     open_waiting: bool,
     loaded: Arc<Mutex<Vec<Arc<FileSet>>>>,
     listen: Arc<Mutex<Listen>>,
+    /// The live engine, when it plays the song.
+    play: Option<Arc<Player>>,
+    /// The sample files the waveforms have, as the live engine counts them.
+    files_seen: u64,
 }
 
 /// The files of one song the editor watches.
@@ -361,6 +433,7 @@ impl Control {
                 self.on_file(p);
             }
             self.look();
+            self.tick_live();
             self.check_switch();
             while self.garbage.try_recv().is_ok() {}
             self.prefetch();
@@ -461,6 +534,44 @@ impl Control {
         }
     }
 
+    /// The live engine's turn in the loop: its events, the waveforms of new samples, and the
+    /// status line.
+    fn tick_live(&mut self) {
+        let Some(p) = self.play.clone() else { return };
+        for e in p.tick() {
+            self.note(e);
+        }
+        if let Some(files) = p.take_files(&mut self.files_seen) {
+            self.peaks.set_samples(&files);
+        }
+        let st = p.status();
+        let mut v = self.view.lock().unwrap();
+        if self.path.is_some() {
+            v.ready_version = st.complete_version;
+            v.rendering = st.samples_done < st.samples_total || !st.settled;
+            v.samples_done = st.samples_done;
+            v.samples_total = st.samples_total;
+            v.building = st.building;
+            v.master_db = st.master_db.map(|d| d as f32);
+            if !st.error.is_empty() {
+                v.error = format!("live: {}", st.error);
+            } else if v.error.starts_with("live: ") {
+                v.error.clear();
+            }
+        }
+    }
+
+    /// The song file as the song model reads it, for the live engine.
+    fn model_song(&self, p: &Path, text: &str) -> Option<music_model::song::Song> {
+        match music_model::song::Song::loads(text, Some(p)) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                self.view.lock().unwrap().error = format!("live: {}: {e}", p.display());
+                None
+            }
+        }
+    }
+
     fn restart_worker(&mut self) {
         self.error("The render worker stopped. Starting it again.".into());
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -496,11 +607,13 @@ impl Control {
             (Ok(s), Ok(d)) => (s, d),
             (Err(e), _) | (_, Err(e)) => return self.error(format!("{}: {e}", p.display())),
         };
-        let _ = self.player.send(Msg::Stop);
-        std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
-        let _ = self.player.send(Msg::Reset);
-        let _ = self.player.send(Msg::Grid(song.grid(SR)));
-        let _ = self.player.send(Msg::Loop(0, song.grid(SR).end()));
+        if self.play.is_none() {
+            let _ = self.player.send(Msg::Stop);
+            std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
+            let _ = self.player.send(Msg::Reset);
+            let _ = self.player.send(Msg::Grid(song.grid(SR)));
+            let _ = self.player.send(Msg::Loop(0, song.grid(SR).end()));
+        }
         self.sets.clear();
         self.peaks.clear(); // the last song's samples are not this song's
         self.master_db = None;
@@ -527,14 +640,26 @@ impl Control {
         self.start_log(doc.clone());
         self.doc = Some(doc);
         self.note(format!("open {}", p.display()));
+        if let Some(pl) = self.play.clone() {
+            // the live engine: map the song now, build its samples on the builder's thread
+            self.files_seen = 0;
+            if let Some(ms) = self.model_song(&p, self.text.as_deref().unwrap_or("")) {
+                pl.open(&p, self.version, ms);
+            }
+            return;
+        }
         self.send_open(&p);
         self.ask_render();
     }
 
     fn close(&mut self) {
-        let _ = self.player.send(Msg::Stop);
-        std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
-        let _ = self.player.send(Msg::Reset);
+        if let Some(p) = &self.play {
+            p.close();
+        } else {
+            let _ = self.player.send(Msg::Stop);
+            std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
+            let _ = self.player.send(Msg::Reset);
+        }
         self.watcher = None;
         self.path = None;
         self.text = None;
@@ -703,7 +828,9 @@ impl Control {
                 }
             }
             self.version += 1;
-            let _ = self.player.send(Msg::Grid(song.grid(SR)));
+            if self.play.is_none() {
+                let _ = self.player.send(Msg::Grid(song.grid(SR)));
+            }
             for s in &self.sets {
                 let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &self.listen.lock().unwrap()) });
             }
@@ -724,8 +851,18 @@ impl Control {
                 if texts.is_some() { "by command" } else { "by track" }
             ));
             self.doc = Some(doc);
-            self.text = Some(text);
-            self.ask_render();
+            match self.play.clone() {
+                Some(pl) => {
+                    if let Some(ms) = self.model_song(&f.song, &text) {
+                        pl.song_changed(self.version, ms);
+                    }
+                    self.text = Some(text);
+                }
+                None => {
+                    self.text = Some(text);
+                    self.ask_render();
+                }
+            }
         }
         if !held_marks.is_empty() {
             let mut live = self.live.lock().unwrap();

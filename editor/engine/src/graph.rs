@@ -277,6 +277,17 @@ impl DelayLine {
             dr[i] += yr * gain;
         }
     }
+    /// Take what is in flight in `old` (the same edge in the graph before a switch), when the
+    /// delays match. Copies into this line's own buffers: no allocation.
+    pub fn carry(&mut self, old: &DelayLine) {
+        if self.d != old.d || self.d == 0 {
+            return;
+        }
+        for ch in 0..2 {
+            self.buf[ch].copy_from_slice(&old.buf[ch]);
+        }
+        self.w = old.w;
+    }
     /// dst = delayed(src).
     #[inline]
     pub fn copy(&mut self, src: [&[f32]; 2], dst: [&mut [f32]; 2]) {

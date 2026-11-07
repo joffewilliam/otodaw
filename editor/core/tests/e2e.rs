@@ -54,7 +54,9 @@ fn voice(set: &FileSet, gains: &Gains, pos: u64) -> (f32, f32) {
 #[ignore]
 fn switch_after_a_daw_command() {
     let code = code();
-    let settings = Settings::load_from(&settings_file(), &code).unwrap();
+    // the render worker and the file mixer (playback = "python")
+    let mut settings = Settings::load_from(&settings_file(), &code).unwrap();
+    settings.playback = editor_core::settings::Playback::Python;
     let dir = std::env::temp_dir().join(format!("music_editor_e2e_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("songs")).unwrap();

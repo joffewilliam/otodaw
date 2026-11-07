@@ -439,6 +439,23 @@ impl Processor {
                 match old.index_of(nn.id) {
                     Some(oi) => {
                         let on = old.node(oi);
+                        // what is in flight on the delay-compensated edges goes on playing
+                        for e in nn.inputs.iter_mut() {
+                            let src = new.node(e.src).id;
+                            let send = matches!(e.from, From::Send(_));
+                            if let Some(oe) = on.inputs.iter().find(|o| old.node(o.src).id == src && matches!(o.from, From::Send(_)) == send) {
+                                e.delay.carry(&oe.delay);
+                            }
+                        }
+                        for slot in nn.slots.iter_mut() {
+                            let Some(sc) = slot.sc.as_mut() else { continue };
+                            let src = new.node(sc.src).id;
+                            if let Some(osc) = on.slots.iter().filter(|o| o.id == slot.id).find_map(|o| o.sc.as_ref()) {
+                                if old.node(osc.src).id == src && osc.tap == sc.tap {
+                                    sc.delay.carry(&osc.delay);
+                                }
+                            }
+                        }
                         nn.sounding.clear();
                         for s in on.sounding.iter().take(nn.sounding.capacity()) {
                             nn.sounding.push(*s);

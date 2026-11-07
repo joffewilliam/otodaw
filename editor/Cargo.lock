@@ -2588,6 +2588,7 @@ dependencies = [
  "memmap2",
  "music-engine",
  "music-model",
+ "music-songrender",
  "notify",
  "regex",
  "reqwest",

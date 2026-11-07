@@ -1,12 +1,14 @@
 // The editor window: the top bar, the change log and the loop that keeps them and the timeline
-// (playlist/timeline.ts) up to date. The player runs in Rust; this file reads the song and the
-// player's state and sends play, jump and loop requests.
+// (playlist/timeline.ts) up to date. The player runs in Rust (the live engine, or the Python
+// render worker's files with playback = "python"); this file reads the song and the player's
+// state and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
 import { chatSong } from "./chat";
 import { initBrowser } from "./browser";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
 import { initWaveforms } from "./waveform";
+import { setPlayback } from "./solo";
 import * as tl from "./playlist/timeline";
 import { quote, type Song } from "./playlist/model";
 import "./mixer/mixer";
@@ -14,6 +16,7 @@ import "./rack/rack";
 
 type State = tl.State & {
   pending?: number | null; song_version?: number; ready_version?: number; live_version?: number; rendering?: boolean; error?: string; problem?: string;
+  playback?: string; samples_done?: number; samples_total?: number;
 };
 type Entry = { n: number; time: string; who: string; result: string; command: string; changed: boolean };
 type Marks = { tracks: Record<string, string>; sections: Record<string, string>; clips: [number, string][]; striped: number[] };
@@ -132,7 +135,11 @@ function showState() {
   }
   let bad = st.problem || st.error || "";
   let text = bad;
-  if (!bad) text = !st.ready_version ? (song ? "Rendering" : "") : st.rendering ? "Rendering" : "";
+  if (!bad && st.playback === "rust") {
+    // the live engine plays at once; only sample builds take a while
+    const done = st.samples_done ?? 0, total = st.samples_total ?? 0;
+    text = song && done < total ? `Loading samples ${done} of ${total}` : "";
+  } else if (!bad) text = !st.ready_version ? (song ? "Rendering" : "") : st.rendering ? "Rendering" : "";
   // a menu command's result (Save version, Render and check, an error) shows for a while
   const n = note();
   if (n) {
@@ -307,6 +314,7 @@ async function tick() {
     busy = true;
     try {
       st = await invoke<State>("state");
+      setPlayback(st.playback);
       tl.setState(st);
       if (st.song_version != null && st.song_version !== songVersion) await refreshSong();
       if (st.live_version != null && st.live_version !== liveVersion) await refreshLive();

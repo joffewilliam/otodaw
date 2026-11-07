@@ -14,6 +14,17 @@ pub struct Settings {
     pub code: PathBuf,
     /// Port of the editor's MCP server on 127.0.0.1 (`mcp_port`, default 7391).
     pub mcp_port: u16,
+    /// What plays the song (`playback`, default `rust`).
+    pub playback: Playback,
+}
+
+/// What plays the song: the Rust engine live (`rust`), or the Python render worker's files
+/// (`python`, kept for one release).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Playback {
+    #[default]
+    Rust,
+    Python,
 }
 
 pub const MCP_PORT: u16 = 7391;
@@ -118,7 +129,15 @@ impl Settings {
                 _ => return Err(format!("{}: mcp_port must be a port number from 1 to 65535", file.display())),
             },
         };
-        Ok(Settings { tools, projects, song_folders, reports, code: code.to_path_buf(), mcp_port })
+        let playback = match d.get("playback") {
+            None => Playback::Rust,
+            Some(v) => match v.as_str() {
+                Some("rust") => Playback::Rust,
+                Some("python") => Playback::Python,
+                _ => return Err(format!("{}: playback must be \"rust\" or \"python\"", file.display())),
+            },
+        };
+        Ok(Settings { tools, projects, song_folders, reports, code: code.to_path_buf(), mcp_port, playback })
     }
 
     /// The Python of the tools folder's venv (setup.py makes it).

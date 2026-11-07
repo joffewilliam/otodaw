@@ -1,0 +1,214 @@
+//! The live player (core/src/playback) on a small generated song, driven without a sound device:
+//! samples build in the background, the output nulls against the offline render, an edit plays
+//! from the next bar with device state kept, faders change at once, only changed samples
+//! rebuild, and meters and solo work for tracks inside groups.
+//!
+//! Run: cargo test -p music-editor-core --test live_player
+
+mod common;
+use common::live::*;
+use std::sync::atomic::Ordering;
+
+const SIZES: &[usize] = &[480, 17, 1024, 333, 1, 256, 960];
+
+fn v1() -> String {
+    song_text(7, "", 0.0)
+}
+
+#[test]
+fn clips_wait_for_their_samples_then_play() {
+    let mut rig = Rig::new("wait", &v1());
+    // the graph is there at once: every track has a node (and a meter) before any sample is built
+    let nodes = rig.player.node_ids();
+    for t in ["kick", "hat", "lead", "drums", "verb"] {
+        assert!(nodes.contains_key(t), "no node for {t}: {nodes:?}");
+    }
+    rig.ready(1);
+    let st = rig.player.status();
+    assert_eq!((st.samples_done, st.samples_total), (3, 3));
+    assert!(st.error.is_empty(), "{}", st.error);
+    rig.player.play();
+    let out = rig.run(48000, SIZES);
+    assert!(rms(&out) > 1e-3, "the song plays once its samples are built");
+}
+
+#[test]
+fn live_output_nulls_against_the_offline_render() {
+    let text = v1();
+    let mut rig = Rig::new("null", &text);
+    rig.ready(1);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    let p = r.master_params.unwrap();
+    let (g, c, known) = rig.player.master_settings();
+    assert!(known);
+    assert_eq!((g, c), (p.gain_db, p.ceiling_db), "the live master takes the render's gain and ceiling");
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    // LIVE_DUMP=<folder>: write both, for a look when they differ
+    if let Ok(dump) = std::env::var("LIVE_DUMP") {
+        let l: Vec<f32> = out.iter().step_by(2).copied().collect();
+        let rr: Vec<f32> = out.iter().skip(1).step_by(2).copied().collect();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("live.wav"), [&l, &rr], 32).unwrap();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("offline.wav"), [&r.audio[0], &r.audio[1]], 32).unwrap();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("premaster.wav"), [&r.premaster[0], &r.premaster[1]], 32).unwrap();
+    }
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+}
+
+#[test]
+fn an_edit_plays_from_the_next_bar_with_state_kept() {
+    let mut rig = Rig::new("bar", &v1());
+    rig.ready(1);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    // play to 3.4 bars (6.8 s), then move the lead from bar 7 to bar 6
+    let lat = rig.latency();
+    let mut out = vec![];
+    while rig.timeline() < (6.8 * SR) as i64 {
+        out.extend(rig.run(480, &[480]));
+    }
+    let at = rig.timeline();
+    let v2 = song_text(6, "", 0.0);
+    rig.change(&v2);
+    out.extend(rig.run(480, &[480]));
+    let pending = rig.player.eng.pending_at.load(Ordering::Relaxed);
+    let bar4 = (6.0 * SR) as i64; // bar 4 starts at 6 s
+    let bar5 = (8.0 * SR) as i64;
+    println!("edit at frame {at}, switch at {pending} ({:.0} ms later)", (pending - at) as f64 / SR * 1000.0);
+    assert_eq!(pending, bar5, "the switch waits for the next bar line at least 100 ms ahead (bar 4 was at {bar4})");
+    assert!(pending - at >= (0.1 * SR) as i64);
+    let song2 = rig.song(&v2);
+    let mut ed = rig.editor();
+    let r2 = render(&song2, &mut ed, false);
+    let r1 = render(&rig.song(&v1()), &mut ed, false);
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, SIZES));
+    assert_eq!(rig.player.status().live_version, 2);
+    // the lead is in bar 6 in v2 and bar 7 in v1, both after the switch: the whole output is
+    // v2's render, and the devices that were kept carried their state across the switch
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    if let Ok(dump) = std::env::var("LIVE_DUMP") {
+        let l: Vec<f32> = out.iter().step_by(2).copied().collect();
+        let rr: Vec<f32> = out.iter().skip(1).step_by(2).copied().collect();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("edit_live.wav"), [&l, &rr], 32).unwrap();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("edit_want.wav"), [&want[0], &want[1]], 32).unwrap();
+        songrender::samples::write_wav(&std::path::Path::new(&dump).join("edit_pre2.wav"), [&r2.premaster[0], &r2.premaster[1]], 32).unwrap();
+    }
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("after the switch: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "differs from v2's render from frame {first:?}");
+    // and the edit made a difference
+    let old = master_fixed(&r1.premaster, gain, ceiling);
+    let (d, _, _) = compare(&out, lat, &old);
+    assert!(d > 0.01, "v1 and v2 should differ in bars 6 and 7");
+}
+
+#[test]
+fn faders_change_at_once() {
+    let mut rig = Rig::new("fader", &v1());
+    rig.ready(1);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let a = rig.run(48000, SIZES);
+    let at = rig.timeline();
+    rig.change(&song_text(7, "", -60.0));
+    // peaks from before the change
+    let _ = rig.run(480, &[480]);
+    let _ = rig.player.levels();
+    let b = rig.run(4800, &[480]);
+    // the graph waits for the bar; the fader doesn't
+    let pending = rig.player.eng.pending_at.load(Ordering::Relaxed);
+    assert!(pending > at + 4800, "this test needs the switch after the window it measures");
+    let kick = rig.player.levels()["outputs"]["kick"].as_f64().unwrap();
+    assert!(kick < 0.01, "kick at -60 dB still peaks {kick}");
+    assert!(rms(&b[2 * 2400..]) < rms(&a) * 0.9, "the mix should drop with the kick down");
+}
+
+#[test]
+fn only_changed_samples_build_again() {
+    let mut rig = Rig::new("rebuild", &v1());
+    rig.ready(1);
+    // a clip move builds nothing
+    rig.change(&song_text(6, "", 0.0));
+    rig.ready(2);
+    assert_eq!(rig.player.status().last_built, 0);
+    // an edit on the lead's sample builds that sample only
+    rig.change(&song_text(6, "\"normalize -9\"", 0.0));
+    rig.ready(3);
+    let st = rig.player.status();
+    assert_eq!(st.last_built, 1, "{st:?}");
+}
+
+#[test]
+fn meters_and_solo_inside_groups() {
+    let mut rig = Rig::new("solo", &v1());
+    rig.ready(1);
+    rig.player.play();
+    let _ = rig.run(24000, SIZES);
+    let lv = rig.player.levels();
+    for t in ["kick", "hat", "drums", "verb"] {
+        assert!(lv["outputs"][t].as_f64().unwrap() > 1e-3, "{t} has no level: {lv}");
+    }
+    assert!(lv["master"].as_f64().unwrap() > 1e-3);
+    // solo the hat, inside the drums group: the kick goes quiet, the group and the hat's return play
+    rig.player.set_solo(vec!["hat".into()]);
+    let _ = rig.run(4800, SIZES);
+    let _ = rig.player.levels();
+    let _ = rig.run(24000, SIZES);
+    let lv = rig.player.levels();
+    assert_eq!(lv["outputs"]["kick"].as_f64().unwrap(), 0.0, "{lv}");
+    assert_eq!(lv["outputs"]["lead"].as_f64().unwrap(), 0.0, "{lv}");
+    for t in ["hat", "drums", "verb"] {
+        assert!(lv["outputs"][t].as_f64().unwrap() > 1e-3, "{t} quiet under the hat's solo: {lv}");
+    }
+    // the solo holds across a graph switch
+    rig.change(&song_text(6, "", 0.0));
+    rig.wait("v2", |p| p.status().live_version >= 2);
+    rig.player.play();
+    let _ = rig.run(24000, SIZES);
+    let lv = rig.player.levels();
+    assert_eq!(lv["outputs"]["kick"].as_f64().unwrap(), 0.0, "{lv}");
+    rig.player.set_solo(vec![]);
+    let _ = rig.run(4800, SIZES);
+    let _ = rig.player.levels();
+    let _ = rig.run(24000, SIZES);
+    assert!(rig.player.levels()["outputs"]["kick"].as_f64().unwrap() > 1e-3);
+}
+
+#[test]
+fn transport_seek_and_loop() {
+    let mut rig = Rig::new("transport", &v1());
+    rig.ready(1);
+    let bar = (2.0 * SR) as u64;
+    rig.player.set_loop(2 * bar, 3 * bar);
+    rig.player.seek(2 * bar);
+    rig.player.play();
+    let mut lo = i64::MAX;
+    let mut hi = 0;
+    for _ in 0..400 {
+        let _ = rig.run(480, &[480]);
+        let p = rig.player.eng.position.load(Ordering::Relaxed);
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    // 4 s of playing in a 2 s loop: the position stays in bar 3
+    assert!(lo >= 2 * bar as i64 - 480 && hi < 3 * bar as i64, "{lo}..{hi}");
+    assert_eq!(rig.player.ui.loop_a.load(Ordering::Relaxed), 2 * bar);
+    rig.player.stop();
+    let _ = rig.run(4800, SIZES);
+    assert!(!rig.player.ui.playing.load(Ordering::Relaxed));
+    rig.player.seek(5 * bar);
+    let _ = rig.run(480, &[480]);
+    assert_eq!(rig.player.ui.pos.load(Ordering::Relaxed), 5 * bar);
+}

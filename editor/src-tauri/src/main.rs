@@ -106,6 +106,11 @@ fn state(app: State<App>) -> Value {
         "ready_version": v.ready_version,
         "live_version": e.live.lock().unwrap().log.version,
         "rendering": v.rendering,
+        // "rust": the live engine plays the song; "python": the render worker's files
+        "playback": e.playback(),
+        "samples_done": v.samples_done,
+        "samples_total": v.samples_total,
+        "building": v.building,
         "error": v.error,
         "problem": problem,
     })
