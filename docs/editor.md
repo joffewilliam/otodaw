@@ -272,11 +272,11 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
   the built-in `git2` library to whichever Git repository holds the song's folder; a song outside
   any repository has no versions. Built so far: the first version at **New project** (`New
   project`), **Save as** (`Copied from <song>`), **Rename** (`Renamed from <song>`), and **Save
-  version** (Ctrl+S, `Saved`). Still to build, it commits:
+  version** (Ctrl+S, `Saved`). It also commits (`docs/app_shell.md`, "What Save means"):
   - when the agent ends a turn with `done "<summary>"`; the summary is the commit message,
-  - when you pick an option,
+  - when you pick an option (`Picked option 2 "Rolling" for bass`),
   - after 2 minutes with no commands, if anything changed (a hand edit, or an agent that didn't
-    run `done`).
+    run `done`): `Saved automatically`.
 - After each commit the editor pushes to GitHub when the repository has a remote. Git's own
   credential manager signs in; the editor stores no tokens.
 - **Undo** (Ctrl+Z) steps back one change, yours or the agent's, from the `.history` snapshots.
@@ -285,7 +285,9 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 - The editor keeps 500 snapshots per song instead of today's 50, so undo covers a long session.
 - **Versions** in the top bar lists the commits of the song: message, time and who. Click one to
   hear it (the worker renders it in the background), then click **Restore** to make it the
-  current song. Restore is one change, so undo takes it back.
+  current song. Restore is one change, so undo takes it back. Built: the list, what each version
+  changed, and Restore, which first makes a version of the song as it is (`docs/app_shell.md`,
+  "Versions"). Hearing a version before restoring it isn't built yet.
 
 ## 8. Agent hookup
 

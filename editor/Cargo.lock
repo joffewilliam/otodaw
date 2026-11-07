@@ -2592,6 +2592,7 @@ name = "music-editor-core"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chrono",
  "crossbeam-channel",
  "dirs",
  "getrandom 0.3.4",

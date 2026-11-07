@@ -232,7 +232,7 @@ fn ensure_gitignore(repo: &git2::Repository, projects: &Path) -> Option<PathBuf>
     std::fs::write(&f, text).ok().map(|_| f)
 }
 
-fn rel_path(repo: &git2::Repository, p: &Path) -> Result<String, String> {
+pub(crate) fn rel_path(repo: &git2::Repository, p: &Path) -> Result<String, String> {
     let top = repo.workdir().ok_or("The repository has no working folder.")?;
     // Compare plain, canonical paths: no \\?\ prefix, any case (Windows paths ignore case).
     let plain = |p: &Path| -> String {

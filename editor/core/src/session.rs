@@ -303,6 +303,8 @@ enum Job {
     One { song: PathBuf, who: String, toks: Vec<String>, reply: tokio::sync::oneshot::Sender<(Vec<String>, bool)> },
     /// A song opened: read it and start the audio side.
     Warm { song: PathBuf },
+    /// The song file made `text` as one change (a restored version, versions.rs).
+    Replace { song: PathBuf, text: String, what: Vec<String>, reply: tokio::sync::oneshot::Sender<Result<bool, String>> },
 }
 
 /// The sessions' thread and its two queues. Dropping it stops a running batch before its next
@@ -387,6 +389,17 @@ impl Sessions {
     pub async fn edit(&self, song: &Path, lines: &[String]) -> Edit {
         let (output, ok) = self.batch(song, USER, &lines.join("\n")).finish().await;
         Edit { ok, output }
+    }
+
+    /// Make the song `text` as one change by the user, with an undo step (`Session::replace_text`).
+    /// Runs in the window's queue, between two lines of an agent batch. -> whether it changed.
+    pub async fn replace(&self, song: &Path, text: &str, what: &[String]) -> Result<bool, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let job = Job::Replace { song: song.to_path_buf(), text: text.to_string(), what: what.to_vec(), reply: tx };
+        if self.user.as_ref().map(|q| q.send(job).is_err()).unwrap_or(true) {
+            return Err("the song commands stopped; restart the editor".into());
+        }
+        rx.await.unwrap_or_else(|_| Err("the song commands stopped".into()))
     }
 
     /// The agent batch that went on in the background, while it runs and after it ended.
@@ -519,6 +532,10 @@ impl Worker {
                         (out, ok)
                     }
                 };
+                let _ = reply.send(r);
+            }
+            Job::Replace { song, text, what, reply } => {
+                let r = self.session(&(song, USER.to_string())).and_then(|s| s.replace_text(&text, &what));
                 let _ = reply.send(r);
             }
             Job::Warm { song } => {
