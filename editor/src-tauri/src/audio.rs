@@ -278,10 +278,13 @@ fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), 
 
                 // the delay between this callback and the sound, for the preview timing
                 let ts = info.timestamp();
-                if let Some(d) = ts.playback.duration_since(&ts.callback) {
+                let to_speakers = ts.playback.duration_since(&ts.callback);
+                if let Some(d) = to_speakers {
                     out.preview.set_latency(d);
                 }
                 let frames = data.len() / ch;
+                // the recording latency: this callback's time to the speakers, in 48 kHz frames
+                out.port.note_output(to_speakers, (frames as u64 * SR as u64 / rate as u64) as usize);
                 if let Some(rs) = rs.as_mut() {
                     rs.process(data, ch, |buf| out.fill(buf));
                 } else if ch == 2 {

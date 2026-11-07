@@ -43,12 +43,15 @@ pub struct Port {
     eng: Arc<engine::Shared>,
     ui: Arc<UiShared>,
     momentary: Momentary,
+    /// The recording input's clock (crate::recording).
+    rec: crate::recording::AudioHook,
 }
 
 impl Port {
     /// Fill interleaved stereo at 48 kHz. Never allocates, locks or waits.
     pub fn process(&mut self, out: &mut [f32]) {
         self.side.process_interleaved(out, 2);
+        self.rec.after_block(&self.eng, out.len() / 2);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         if peak.is_finite() && peak > 0.0 {
             self.ui.meters.master.fetch_max(peak.to_bits(), Ordering::Relaxed);
@@ -67,6 +70,13 @@ impl Port {
     /// Planar version for tests and offline captures.
     pub fn process_planar(&mut self, l: &mut [f32], r: &mut [f32]) {
         self.side.process(l, r);
+        self.rec.after_block(&self.eng, l.len());
+    }
+
+    /// The device's time from this callback to the speakers and its buffer in engine frames,
+    /// for the recording latency.
+    pub fn note_output(&self, callback_to_playback: Option<Duration>, frames: usize) {
+        self.rec.note_output(callback_to_playback, frames);
     }
 }
 
@@ -126,6 +136,8 @@ struct Inner {
     loop_range: Option<(i64, i64)>,
     error: String,
     events: Vec<String>,
+    /// The metronome and the input monitor (crate::recording).
+    rec: crate::recording::GraphParts,
 }
 
 /// The control side. Every method takes `&self`; it is shared by the editor's control thread
@@ -138,6 +150,8 @@ pub struct Player {
     notes: Receiver<Note>,
     /// Where the master levels found by renders are kept, per song file.
     cache: PathBuf,
+    /// Hands the recording input's clock to the port.
+    pub rec_hook: crate::recording::HookControl,
 }
 
 /// What the window's status line shows about the live engine.
@@ -193,10 +207,12 @@ impl Player {
             loop_range: None,
             error: String::new(),
             events: vec![],
+            rec: Default::default(),
         };
-        let port = Port { side, eng: eng.clone(), ui: ui.clone(), momentary: Momentary::new(SR as u32) };
+        let (rec_hook, rec) = crate::recording::hook_pair();
+        let port = Port { side, eng: eng.clone(), ui: ui.clone(), momentary: Momentary::new(SR as u32), rec };
         let _ = std::fs::create_dir_all(cache);
-        Ok((Player { inner: Mutex::new(inner), eng, ui, builder, notes: nrx, cache: cache.to_path_buf() }, port))
+        Ok((Player { inner: Mutex::new(inner), eng, ui, builder, notes: nrx, cache: cache.to_path_buf(), rec_hook }, port))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -330,6 +346,10 @@ impl Player {
         if let Some(m) = mapped.spec.nodes.iter_mut().find(|n| n.id == NodeId::MASTER) {
             m.inserts.push(master);
         }
+        {
+            let Inner { engine, rec, .. } = &mut *s;
+            rec.add_nodes(&mut mapped.spec, song.tempo(), &|id| engine.has_device(id));
+        }
         let map_ms = t0.elapsed().as_secs_f64() * 1000.0;
         if let Err(e) = s.engine.submit(mapped.spec) {
             s.error = e.0.clone();
@@ -461,6 +481,45 @@ impl Player {
         if std::fs::write(&tmp, serde_json::to_string_pretty(&v).unwrap_or_default()).is_ok() {
             let _ = std::fs::rename(&tmp, &f);
         }
+    }
+
+    // ------------------------------------------------------------------ recording
+
+    /// Run `f` on the engine's control side (the recorder seeks, loops, plays and stops it).
+    pub fn with_engine<R>(&self, f: impl FnOnce(&mut engine::Engine) -> R) -> R {
+        f(&mut self.lock().engine)
+    }
+
+    /// Put the metronome and the input monitor in the graph (`on`), with a new input's monitor
+    /// ring when one opened. Maps again at once.
+    pub fn set_record_parts(&self, on: bool, monitor_ring: Option<recording::ring::FrameConsumer>) {
+        let mut s = self.lock();
+        s.rec.on = on;
+        if monitor_ring.is_some() {
+            s.rec.monitor_ring = monitor_ring;
+        }
+        if !on {
+            s.rec.monitor_ring = None;
+            s.rec.has_monitor = false;
+        }
+        let _ = self.map_now(&mut s);
+    }
+
+    /// Set a metronome or monitor parameter.
+    pub fn set_device_param(&self, device: DeviceId, param: u32, value: f64) {
+        self.lock().engine.set_param(device, param, value);
+    }
+
+    /// The song's loop as the window set it (the recorder changes the engine's for a take).
+    pub fn song_loop(&self) -> Option<(i64, i64)> {
+        self.lock().loop_range
+    }
+
+    /// Give the engine the window's loop again after a take.
+    pub fn restore_loop(&self) {
+        let mut s = self.lock();
+        let r = s.loop_range;
+        s.engine.set_loop(r);
     }
 
     // ------------------------------------------------------------------ transport

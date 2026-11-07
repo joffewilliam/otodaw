@@ -785,6 +785,47 @@ tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.
 and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
 (solo and preview in `gains_for`).
 
+### Recording
+
+The top bar has a Record button (red dot) and an **Input** button that opens the recording
+panel. Recording needs the live engine (`playback = "rust"`) and a project folder (the takes go
+in its `samples` folder).
+
+The panel:
+
+- **Track**: the plain track to record on (arming). Groups and returns are not listed.
+- **Input** and **Channels**: the input device (the Windows default first) and one channel or a
+  stereo pair (`1`, `2`, `1-2`). The panel remembers the pick for each track of the song and
+  opens it when you pick the track.
+- **Monitor**: hear the input through the app, after the device's latency.
+- **Metronome**: a click on every beat while the song plays. **Count-in**: off, 1 or 2 bars
+  before the take; the count-in clicks even with the metronome off.
+- **Loop** with bars (`5-8`): the transport loops over those bars and every pass is a take.
+- **Punch** with bars: only those bars are recorded; the music starts a bar earlier.
+- **Offset**: a manual latency offset in milliseconds, added to what the device reports.
+- A level meter, the input's name, rate and the latency the next take uses, and the last error.
+- **Cancel take**.
+
+Record (button, R, or Play > Record) starts a take from the bar the playhead is in (from the
+loop's first bar with Loop on). Record again, or Space, stops it. Esc or Cancel take stops and
+keeps nothing: the song stays as it was and the partial file is deleted.
+
+When a take session ends, its files are complete and the app adds them to the song in one batch
+through the same command path as every hand edit (`edit`): a song sample for each file (`samples/<track>_rec<n>_take001.wav`) and a clip on the track where
+the take starts, with no fades. With loop passes the last pass plays and the earlier ones are
+muted clips under it. The song changes only then; nothing is written to it while recording.
+The command layer keeps one undo step per command, so Undo removes a take in two steps: the clip,
+then its sample.
+
+An input that can't open (Windows privacy settings block it, or it's gone) shows why in the
+panel. An input that stops sending sound during a take (unplugged) ends the session: the take is
+not kept, the panel says so, and the song keeps playing.
+
+Code: `editor/src/recording/record.ts` (the panel), `editor/src/recording/model.ts` (channel
+choices, bar ranges, start arguments; tested by `editor/tests/recording.test.ts`),
+`editor/src-tauri/src/record.rs` (the `rec_*` commands and the thread that adds finished takes)
+and `editor/core/src/recording.rs` (see docs/recording.md, "In the app").
+
 ## 12. General from the start
 
 The editor has no Paperwing paths or sounds built in.

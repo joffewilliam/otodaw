@@ -13,6 +13,7 @@ import * as tl from "./playlist/timeline";
 import { quote, type Song } from "./playlist/model";
 import "./mixer/mixer";
 import "./rack/rack";
+import "./recording/record";
 
 type State = tl.State & {
   pending?: number | null; song_version?: number; ready_version?: number; live_version?: number; rendering?: boolean; error?: string; problem?: string;

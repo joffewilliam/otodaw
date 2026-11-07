@@ -52,6 +52,14 @@ impl MixerPort {
         }
         self.mixer.process(out);
     }
+
+    /// The device's time from this callback to the speakers and its buffer in 48 kHz frames,
+    /// for the recording latency (the live engine only).
+    pub fn note_output(&self, callback_to_playback: Option<Duration>, frames: usize) {
+        if let Some(p) = self.live.as_ref() {
+            p.note_output(callback_to_playback, frames);
+        }
+    }
 }
 
 /// What the UI shows besides the song: state of the song and the renders.

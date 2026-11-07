@@ -65,6 +65,42 @@ fn run(rig: &mut Rig, frames: usize) {
     }
 }
 
+/// A recording input's clock for the port's hook, and its monitor ring (no device: the test
+/// only needs the audio side's part).
+fn rec_input() -> (editor_core::recording::HookItem, recording::SyncReader, recording::ring::FrameConsumer, recording::ring::FrameProducer) {
+    let received = std::sync::Arc::new(AtomicU64::new(0));
+    let (sync, reader) = recording::sync_channel(received, 1 << 16, 256);
+    let (mon_p, mon_c, _) = recording::ring::frame_ring(48000);
+    (editor_core::recording::HookItem { sync, latency: recording::LatencyState::new(48000.0) }, reader, mon_c, mon_p)
+}
+
+#[test]
+fn the_recording_parts_never_touch_the_heap() {
+    // the hook ticks an input's clock, a second input replaces it (the old one goes back to the
+    // control side), and the metronome and the input monitor play in the graph
+    let mut rig = Rig::new("rt_rec", &song_text(7, "", 0.0));
+    rig.ready(1);
+    let (item, _reader, mon, _mon_p) = rec_input();
+    rig.player.rec_hook.set(Some(item));
+    rig.player.set_record_parts(true, Some(mon));
+    rig.player.set_device_param(editor_core::recording::METRO_DEV, editor_core::recording::METRO_ON, 1.0);
+    rig.player.set_device_param(editor_core::recording::MONITOR_DEV, editor_core::recording::PARAM_MONITOR, 1.0);
+    rig.wait("the recording nodes", |p| p.status().settled);
+    let base = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    rig.player.seek(0);
+    rig.player.play();
+    run(&mut rig, 2 * 48000);
+    let (item2, _reader2, _mon2, _mon_p2) = rec_input();
+    rig.player.rec_hook.set(Some(item2));
+    run(&mut rig, 48000);
+    rig.player.rec_hook.set(None);
+    run(&mut rig, 48000);
+    rig.player.rec_hook.collect();
+    let after = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    let (allocs, frees) = (after.0 - base.0, after.1 - base.1);
+    assert!(allocs == 0 && frees == 0, "the recording parts allocated {allocs} times and freed {frees} times");
+}
+
 #[test]
 fn the_live_audio_side_never_touches_the_heap() {
     let mut rig = Rig::new("rt", &song_text(7, "", 0.0));

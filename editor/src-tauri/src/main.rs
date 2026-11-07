@@ -16,6 +16,7 @@ mod layout;
 mod mixer;
 mod projects;
 mod versions;
+mod record;
 
 use editor_core::engine::{Engine, SR};
 use editor_core::mcp;
@@ -280,10 +281,14 @@ fn main() {
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params,
             audition::audition_sample,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
-            export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show
+            export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
+            record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,
+            record::rec_start, record::rec_stop, record::rec_cancel
         ])
+        .manage(record::Rec::new())
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
+            record::start_poll(app.handle().clone());
             browser::set_app(app.handle().clone());
             // a version after the [versions] idle minutes with no commands
             versions::start_idle(app.handle().clone());
