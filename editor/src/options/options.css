@@ -1,4 +1,5 @@
 /* Sound options panel (src/options/panel.ts). Colours follow style.css. */
+.panel[data-panel="options"] > .pbody { position: relative; }
 .sopts { position: absolute; inset: 0; overflow: auto; padding: 6px 8px; box-sizing: border-box; color: #d7dae0; }
 .sopts button { height: 22px; padding: 0 8px; }
 .so-offer { padding: 4px 0 8px; border-bottom: 1px solid #2c3037; }
