@@ -153,9 +153,7 @@ fn save_in(root: &std::path::Path, t: &Thread) {
     }
     let tmp = dir.join(format!("{}.json.tmp", t.id));
     if let Ok(s) = serde_json::to_string_pretty(t) {
-        if std::fs::write(&tmp, s).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join(format!("{}.json", t.id)));
-        }
+        let _ = music_model::durable::write(&dir.join(format!("{}.json", t.id)), &tmp, s.as_bytes());
     }
 }
 

@@ -404,7 +404,8 @@ fn dotted(d: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| {
             let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            !n.starts_with('.') && n.contains('.')
+            // `<n>.toml.tmp`: a step whose write was cut off, not a step
+            !n.starts_with('.') && n.contains('.') && !n.ends_with(".tmp")
         })
         .collect();
     v.sort();
@@ -619,7 +620,9 @@ impl Session {
             None => 1,
         };
         let f = d.join(if text.is_some() { format!("{n:06}.toml") } else { format!("{n:06}.none") });
-        std::fs::write(&f, text.unwrap_or("")).map_err(|e| CmdError::Bad(e.to_string()))?;
+        // an undo step is whole or absent: a kill mid-write leaves only `<n>.<ext>.tmp`, which
+        // `dotted` doesn't list
+        crate::durable::write_beside(&f, text.unwrap_or("").as_bytes()).map_err(CmdError::Bad)?;
         let all = dotted(d);
         if all.len() > keep {
             for old in &all[..all.len() - keep] {
@@ -665,9 +668,7 @@ impl Session {
             }
             Some(t) => {
                 let song = Song::loads(t, Some(&self.path))?;
-                let tmp = with_suffix_tmp(&self.path);
-                std::fs::write(&tmp, t).map_err(|e| CmdError::Bad(e.to_string()))?;
-                std::fs::rename(&tmp, &self.path).map_err(|e| CmdError::Bad(e.to_string()))?;
+                crate::durable::write(&self.path, &with_suffix_tmp(&self.path), t.as_bytes()).map_err(CmdError::Bad)?;
                 self.song = Some(song);
             }
         }

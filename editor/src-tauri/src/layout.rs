@@ -69,9 +69,7 @@ pub fn write(path: &Path, f: &LayoutFile) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("layout: {e}"))?;
     }
     let text = toml::to_string(f).map_err(|e| format!("layout: {e}"))?;
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("layout: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("layout: {e}"))
+    music_model::durable::write(path, &path.with_extension("toml.tmp"), text.as_bytes()).map_err(|e| format!("layout: {e}"))
 }
 
 #[tauri::command]

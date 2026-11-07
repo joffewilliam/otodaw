@@ -253,9 +253,7 @@ pub fn write_state(song_path: &Path, key: &str, bytes: &[u8]) -> R<String> {
         return Ok(name);
     }
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let tmp = dir.join(format!("{name}.tmp"));
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &f).map_err(|e| format!("{}: {e}", f.display()))?;
+    crate::durable::write(&f, &dir.join(format!("{name}.tmp")), bytes)?;
     Ok(name)
 }
 
@@ -1764,9 +1762,7 @@ impl Song {
     pub fn save_text(&mut self, path: &Path, text: String) -> R<String> {
         self.validate()?;
         Song::loads(&text, None)?;
-        let tmp = with_suffix_tmp(path);
-        std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        crate::durable::write(path, &with_suffix_tmp(path), text.as_bytes())?;
         self.path = Some(path.to_path_buf());
         Ok(text)
     }

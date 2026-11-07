@@ -14,9 +14,7 @@ pub fn now() -> String {
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
-    let tmp = path.with_file_name(format!("{}.tmp", file_name(path)));
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {}", path.display(), e))
+    crate::durable::write_beside(path, text.as_bytes())
 }
 
 fn load(path: &Path) -> Result<PyVal, String> {
