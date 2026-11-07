@@ -11,6 +11,8 @@
 //!   the callback timings: callbacks, the device buffer, the longest callback, and callbacks that
 //!   took longer than their buffer lasts or came late (likely dropouts). Written on a thread of
 //!   its own; the callback only copies into a preallocated queue.
+//! - `MUSIC_EDITOR_TAP_DEVICE`: the same, after the conversion to the device's rate and
+//!   channels: exactly what the device gets (with `MUSIC_EDITOR_MUTE`, what it would get).
 //! The sound device: the chosen output (the Windows default unless `[audio] output` names one),
 //! fed by the mixer in its callback. The player runs at 48 kHz; a device Windows runs at another
 //! rate gets converted audio.
@@ -25,7 +27,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_channel::{Receiver, Sender as TapSender, TrySendError};
 use editor_core::browser::preview::PreviewMixer;
 use editor_core::engine::{MixerPort, SR};
-use editor_core::resample::Resampler;
+use editor_core::output::Output;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -255,12 +257,10 @@ fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), 
     }
     let ch = cfg.channels as usize;
     let rate = cfg.sample_rate.0;
-    let mut tmp = vec![0f32; 2 * 4096];
-    let mut rs = (rate != SR).then(|| Resampler::new(SR, rate));
+    let mut output = Output::new(rate, ch, output_gain());
     let shared = side.clone();
-    let gain = output_gain();
     let mute = muted();
-    let mut tap = Tap::from_env(rate);
+    let mut tap = Taps::from_env(rate, ch);
 
     let stream = dev
         .build_output_stream(
@@ -274,37 +274,26 @@ fn open(side: &Arc<SharedSide>, opts: &Options) -> Result<(cpal::Stream, Info), 
                 };
                 let Side { port, preview } = &mut *guard;
                 let t0 = Instant::now();
-                let mut out = Out { port, preview, gain, mute, tap: &mut tap };
 
                 // the delay between this callback and the sound, for the preview timing
                 let ts = info.timestamp();
                 let to_speakers = ts.playback.duration_since(&ts.callback);
                 if let Some(d) = to_speakers {
-                    out.preview.set_latency(d);
+                    preview.set_latency(d);
                 }
                 let frames = data.len() / ch;
                 // the recording latency: this callback's time to the speakers, in 48 kHz frames
-                out.port.note_output(to_speakers, (frames as u64 * SR as u64 / rate as u64) as usize);
-                if let Some(rs) = rs.as_mut() {
-                    rs.process(data, ch, |buf| out.fill(buf));
-                } else if ch == 2 {
-                    out.fill(data);
-                } else {
-                    let mut done = 0;
-                    while done < frames {
-                        let n = (frames - done).min(4096);
-                        out.fill(&mut tmp[..2 * n]);
-                        for i in 0..n {
-                            let f = &mut data[(done + i) * ch..(done + i + 1) * ch];
-                            f.fill(0.0);
-                            f[0] = tmp[2 * i];
-                            f[1] = tmp[2 * i + 1];
-                        }
-                        done += n;
+                port.note_output(to_speakers, (frames as u64 * SR as u64 / rate as u64) as usize);
+                match tap.as_mut() {
+                    Some(t) => {
+                        output.fill(data, &mut |b: &mut [f32]| port.process(b), preview, &mut |b: &[f32]| t.before(b));
+                        t.after(data);
+                        t.timing(t0, frames);
                     }
+                    None => output.fill(data, &mut |b: &mut [f32]| port.process(b), preview, &mut |_: &[f32]| {}),
                 }
-                if let Some(t) = out.tap.as_mut() {
-                    t.timing(t0, frames);
+                if mute {
+                    data.fill(0.0);
                 }
             },
             |e| eprintln!("sound output: {e}"),
@@ -342,35 +331,8 @@ mod tests {
     }
 }
 
-/// What the callback plays: the song, then the preview, then the test gain and the tap, as
-/// interleaved stereo at 48 kHz.
-struct Out<'a> {
-    port: &'a mut MixerPort,
-    preview: &'a mut PreviewMixer,
-    gain: f32,
-    mute: bool,
-    tap: &'a mut Option<TapSide>,
-}
-
-impl Out<'_> {
-    fn fill(&mut self, buf: &mut [f32]) {
-        self.port.process(buf);
-        self.preview.mix(buf);
-        if self.gain != 1.0 {
-            let g = self.gain;
-            buf.iter_mut().for_each(|x| *x *= g);
-        }
-        if let Some(t) = self.tap.as_mut() {
-            t.push(buf);
-        }
-        if self.mute {
-            buf.fill(0.0);
-        }
-    }
-}
-
 /// True when MUSIC_EDITOR_MUTE is set to anything but "" or "0": the window plays nothing to the
-/// speakers (agents and tests running the app). The test tap still gets the audio.
+/// speakers (agents and tests running the app). The test taps still get the audio.
 pub fn muted() -> bool {
     std::env::var("MUSIC_EDITOR_MUTE").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
 }
@@ -383,17 +345,26 @@ fn output_gain() -> f32 {
     }
 }
 
-// ---------------------------------------------------------------------- the test tap
 
-/// Frames per chunk the callback hands to the writer.
-const CHUNK: usize = 1024;
+// ---------------------------------------------------------------------- the test taps
+
+/// Room in a chunk the callback hands to a writer, in floats. A tap fills 1024 frames of its
+/// channels, or as many whole frames as fit.
+const CHUNK: usize = 8192;
 
 struct Chunk {
+    /// Floats filled.
     n: usize,
-    data: [f32; 2 * CHUNK],
+    data: [f32; CHUNK],
 }
 
-/// Callback timings, written by the callback, read by the writer.
+impl Chunk {
+    fn empty() -> Chunk {
+        Chunk { n: 0, data: [0.0; CHUNK] }
+    }
+}
+
+/// Callback timings, written by the callback, read by the writers.
 #[derive(Default)]
 struct Timings {
     callbacks: AtomicU64,
@@ -406,31 +377,28 @@ struct Timings {
     over: AtomicU64,
     /// Callbacks that came more than 1.5 buffers after the one before (the device likely ran dry).
     late: AtomicU64,
-    /// Chunks the writer couldn't keep up with (missing from the WAV).
-    dropped: AtomicU64,
 }
 
-/// The callback's side of the tap.
+/// One WAV the callback copies into.
 struct TapSide {
     tx: TapSender<Chunk>,
     cur: Chunk,
-    t: Arc<Timings>,
-    rate: u32,
-    last: Option<Instant>,
+    /// Floats in a full chunk: whole frames, so a dropped chunk can't shift the channels.
+    cap: usize,
+    /// Chunks the writer couldn't keep up with (missing from the WAV).
+    dropped: Arc<AtomicU64>,
 }
 
-struct Tap;
-
-impl Tap {
-    fn from_env(rate: u32) -> Option<TapSide> {
-        let path = PathBuf::from(std::env::var("MUSIC_EDITOR_TAP").ok().filter(|v| !v.is_empty())?);
-        // 64 chunks of 21 ms: over a second of slack for the writer
+impl TapSide {
+    /// A writer thread for `path`: interleaved float at `rate` with `ch` channels.
+    fn start(path: PathBuf, rate: u32, ch: usize, t: Arc<Timings>, device_rate: u32) -> Option<TapSide> {
+        // 64 chunks of 1024 stereo frames: over a second of slack for the writer
         let (tx, rx) = crossbeam_channel::bounded::<Chunk>(64);
-        let t = Arc::new(Timings { min_buffer: AtomicU64::new(u64::MAX), ..Timings::default() });
-        let t2 = t.clone();
+        let dropped = Arc::new(AtomicU64::new(0));
+        let d2 = dropped.clone();
         let p2 = path.clone();
         let started = std::thread::Builder::new().name("audio-tap".into()).spawn(move || {
-            if let Err(e) = write_tap(&p2, rx, &t2, rate) {
+            if let Err(e) = write_tap(&p2, rx, &t, &d2, rate, ch, device_rate) {
                 eprintln!("sound tap {}: {e}", p2.display());
             }
         });
@@ -438,25 +406,62 @@ impl Tap {
             return None;
         }
         eprintln!("sound: tap to {}", path.display());
-        Some(TapSide { tx, cur: Chunk { n: 0, data: [0.0; 2 * CHUNK] }, t, rate, last: None })
+        let cap = (1024 * ch).min(CHUNK) / ch * ch;
+        Some(TapSide { tx, cur: Chunk::empty(), cap, dropped })
+    }
+
+    /// Copy interleaved floats into chunks; a full chunk goes to the writer (never waits).
+    fn push(&mut self, buf: &[f32]) {
+        let mut i = 0;
+        while i < buf.len() {
+            let n = (self.cap - self.cur.n).min(buf.len() - i);
+            self.cur.data[self.cur.n..self.cur.n + n].copy_from_slice(&buf[i..i + n]);
+            self.cur.n += n;
+            i += n;
+            if self.cur.n == self.cap {
+                let full = std::mem::replace(&mut self.cur, Chunk::empty());
+                if let Err(TrySendError::Full(_)) = self.tx.try_send(full) {
+                    self.dropped.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
     }
 }
 
-impl TapSide {
-    /// Copy interleaved stereo into chunks; a full chunk goes to the writer (never waits).
-    fn push(&mut self, buf: &[f32]) {
-        let mut i = 0;
-        while i < buf.len() / 2 {
-            let n = (CHUNK - self.cur.n).min(buf.len() / 2 - i);
-            self.cur.data[2 * self.cur.n..2 * (self.cur.n + n)].copy_from_slice(&buf[2 * i..2 * (i + n)]);
-            self.cur.n += n;
-            i += n;
-            if self.cur.n == CHUNK {
-                let full = std::mem::replace(&mut self.cur, Chunk { n: 0, data: [0.0; 2 * CHUNK] });
-                if let Err(TrySendError::Full(_)) = self.tx.try_send(full) {
-                    self.t.dropped.fetch_add(1, Ordering::Relaxed);
-                }
-            }
+/// The callback's side of the taps: before the conversion (`MUSIC_EDITOR_TAP`), after it
+/// (`MUSIC_EDITOR_TAP_DEVICE`), and the timings.
+struct Taps {
+    before: Option<TapSide>,
+    after: Option<TapSide>,
+    t: Arc<Timings>,
+    rate: u32,
+    last: Option<Instant>,
+}
+
+impl Taps {
+    fn from_env(rate: u32, ch: usize) -> Option<Taps> {
+        let path = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).map(PathBuf::from);
+        let (b, a) = (path("MUSIC_EDITOR_TAP"), path("MUSIC_EDITOR_TAP_DEVICE"));
+        if b.is_none() && a.is_none() {
+            return None;
+        }
+        let t = Arc::new(Timings { min_buffer: AtomicU64::new(u64::MAX), ..Timings::default() });
+        let before = b.and_then(|p| TapSide::start(p, SR, 2, t.clone(), rate));
+        let after = a.and_then(|p| TapSide::start(p, rate, ch, t.clone(), rate));
+        Some(Taps { before, after, t, rate, last: None })
+    }
+
+    /// 48 kHz stereo, before the conversion.
+    fn before(&mut self, buf: &[f32]) {
+        if let Some(s) = self.before.as_mut() {
+            s.push(buf);
+        }
+    }
+
+    /// The device buffer.
+    fn after(&mut self, buf: &[f32]) {
+        if let Some(s) = self.after.as_mut() {
+            s.push(buf);
         }
     }
 
@@ -483,40 +488,43 @@ impl TapSide {
 }
 
 /// The writer: a 32-bit float WAV with its sizes kept current, and the timings once a second.
-fn write_tap(path: &std::path::Path, rx: Receiver<Chunk>, t: &Timings, rate: u32) -> std::io::Result<()> {
+fn write_tap(path: &std::path::Path, rx: Receiver<Chunk>, t: &Timings, dropped: &AtomicU64, rate: u32, ch: usize, device_rate: u32) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
     let mut f = std::fs::File::create(path)?;
-    f.write_all(&wav_header(0))?;
-    let mut frames: u64 = 0;
+    f.write_all(&wav_header(0, rate, ch))?;
+    let mut floats: u64 = 0;
     let mut last = Instant::now();
-    let mut bytes = Vec::with_capacity(8 * CHUNK);
+    let mut bytes = Vec::with_capacity(4 * CHUNK);
     loop {
-        match rx.recv_timeout(Duration::from_millis(250)) {
+        let done = match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(c) => {
                 bytes.clear();
-                for x in &c.data[..2 * c.n] {
+                for x in &c.data[..c.n] {
                     bytes.extend_from_slice(&x.to_le_bytes());
                 }
                 f.write_all(&bytes)?;
-                frames += c.n as u64;
+                floats += c.n as u64;
+                false
             }
-            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-        }
-        if last.elapsed() >= Duration::from_secs(1) {
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => false,
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => true,
+        };
+        if done || last.elapsed() >= Duration::from_secs(1) {
             last = Instant::now();
+            let frames = floats / ch as u64;
             let pos = f.stream_position()?;
             f.seek(SeekFrom::Start(0))?;
-            f.write_all(&wav_header(frames))?;
+            f.write_all(&wav_header(frames, rate, ch))?;
             f.seek(SeekFrom::Start(pos))?;
             f.flush()?;
             let calls = t.callbacks.load(Ordering::Relaxed);
             let min_b = t.min_buffer.load(Ordering::Relaxed);
             let stats = serde_json::json!({
-                "device_rate": rate,
-                "tap_rate": SR,
+                "device_rate": device_rate,
+                "tap_rate": rate,
+                "tap_channels": ch,
                 "tap_frames": frames,
                 "callbacks": calls,
                 "device_frames": t.frames.load(Ordering::Relaxed),
@@ -524,18 +532,22 @@ fn write_tap(path: &std::path::Path, rx: Receiver<Chunk>, t: &Timings, rate: u32
                 "max_callback_ms": t.max_ns.load(Ordering::Relaxed) as f64 / 1e6,
                 "over_budget": t.over.load(Ordering::Relaxed),
                 "late": t.late.load(Ordering::Relaxed),
-                "dropped_chunks": t.dropped.load(Ordering::Relaxed),
+                "dropped_chunks": dropped.load(Ordering::Relaxed),
             });
             let mut js = path.as_os_str().to_owned();
             js.push(".json");
             let _ = std::fs::write(PathBuf::from(js), serde_json::to_string_pretty(&stats).unwrap_or_default());
         }
+        if done {
+            break;
+        }
     }
     Ok(())
 }
 
-fn wav_header(frames: u64) -> [u8; 44] {
-    let data = (frames * 8).min(u32::MAX as u64 - 36) as u32;
+fn wav_header(frames: u64, rate: u32, ch: usize) -> [u8; 44] {
+    let block = 4 * ch as u32;
+    let data = (frames * block as u64).min(u32::MAX as u64 - 36) as u32;
     let mut h = [0u8; 44];
     h[0..4].copy_from_slice(b"RIFF");
     h[4..8].copy_from_slice(&(36 + data).to_le_bytes());
@@ -543,13 +555,12 @@ fn wav_header(frames: u64) -> [u8; 44] {
     h[12..16].copy_from_slice(b"fmt ");
     h[16..20].copy_from_slice(&16u32.to_le_bytes());
     h[20..22].copy_from_slice(&3u16.to_le_bytes()); // IEEE float
-    h[22..24].copy_from_slice(&2u16.to_le_bytes());
-    h[24..28].copy_from_slice(&SR.to_le_bytes());
-    h[28..32].copy_from_slice(&(SR * 8).to_le_bytes());
-    h[32..34].copy_from_slice(&8u16.to_le_bytes());
+    h[22..24].copy_from_slice(&(ch as u16).to_le_bytes());
+    h[24..28].copy_from_slice(&rate.to_le_bytes());
+    h[28..32].copy_from_slice(&(rate * block).to_le_bytes());
+    h[32..34].copy_from_slice(&(block as u16).to_le_bytes());
     h[34..36].copy_from_slice(&32u16.to_le_bytes());
     h[36..40].copy_from_slice(b"data");
     h[40..44].copy_from_slice(&data.to_le_bytes());
     h
 }
-

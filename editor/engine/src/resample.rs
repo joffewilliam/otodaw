@@ -88,7 +88,8 @@ impl Resampler {
     }
 
     /// Fill `out` (interleaved, `ch` channels) with converted audio. `pull` fills interleaved
-    /// stereo input at the source rate. Channels past the second get silence.
+    /// stereo input at the source rate. A mono device gets the mean of left and right; channels
+    /// past the second get silence.
     pub fn process(&mut self, out: &mut [f32], ch: usize, mut pull: impl FnMut(&mut [f32])) {
         for f in out.chunks_exact_mut(ch) {
             while self.w - self.r < self.taps {
@@ -101,9 +102,13 @@ impl Resampler {
                 a += hj * xj[0];
                 b += hj * xj[1];
             }
-            f[0] = a;
-            f[1] = b;
-            f[2..].fill(0.0);
+            if ch == 1 {
+                f[0] = 0.5 * (a + b);
+            } else {
+                f[0] = a;
+                f[1] = b;
+                f[2..].fill(0.0);
+            }
             self.phase += self.m;
             while self.phase >= self.l {
                 self.phase -= self.l;
@@ -176,6 +181,44 @@ mod tests {
         let out = run(48000, 44100, 22050, 512, sine(23000.0, 48000.0));
         let peak = out[400..].iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(peak < 0.5 * 1e-3, "23 kHz leaks at {peak} (input 0.5)");
+    }
+
+    #[test]
+    fn a_mono_device_gets_the_mean_of_left_and_right() {
+        // left = right: the mono output is the same tone as the stereo left
+        let stereo = run(48000, 44100, 4410, 333, sine(1000.0, 48000.0));
+        let mut rs = Resampler::new(48000, 44100);
+        let mut n = 0usize;
+        let s = sine(1000.0, 48000.0);
+        let mut src = |buf: &mut [f32]| {
+            for fr in buf.chunks_exact_mut(2) {
+                fr[0] = s(n);
+                fr[1] = 0.5 * s(n);
+                n += 1;
+            }
+        };
+        let mut mono = vec![0f32; 4410];
+        for c in mono.chunks_mut(333) {
+            rs.process(c, 1, &mut src);
+        }
+        for i in 0..4410 {
+            assert!((mono[i] - 0.75 * stereo[2 * i]).abs() < 1e-6, "frame {i}: {} vs {}", mono[i], 0.75 * stereo[2 * i]);
+        }
+    }
+
+    #[test]
+    fn channels_past_the_second_are_silent() {
+        let stereo = run(48000, 96000, 2000, 480, sine(1000.0, 48000.0));
+        let mut rs = Resampler::new(48000, 96000);
+        let mut src = source(sine(1000.0, 48000.0));
+        let mut out = vec![1f32; 6 * 2000];
+        for c in out.chunks_mut(6 * 441) {
+            rs.process(c, 6, &mut src);
+        }
+        for i in 0..2000 {
+            assert_eq!(&out[6 * i..6 * i + 2], &stereo[2 * i..2 * i + 2]);
+            assert_eq!(&out[6 * i + 2..6 * i + 6], &[0.0; 4]);
+        }
     }
 
     #[test]
