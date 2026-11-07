@@ -39,9 +39,13 @@ impl Store {
         Store { service: service.to_string() }
     }
 
-    /// The app's own store.
+    /// The app's own store. `MUSIC_EDITOR_CREDENTIAL_SERVICE` names another service, so a test run
+    /// of the app never touches the keys of the real one.
     pub fn app() -> Store {
-        Store::new(SERVICE)
+        match std::env::var("MUSIC_EDITOR_CREDENTIAL_SERVICE") {
+            Ok(s) if !s.trim().is_empty() => Store::new(s.trim()),
+            _ => Store::new(SERVICE),
+        }
     }
 
     /// Keep `secret` under `name`, replacing what was there.
