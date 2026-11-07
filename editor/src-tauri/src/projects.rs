@@ -452,6 +452,14 @@ pub fn open_guide(app: State<App>) -> Result<(), String> {
     explorer(&f)
 }
 
+/// Help > Licences: the text of docs/licences.txt (shipped with the app, made by tools/licences.py).
+#[tauri::command]
+pub fn licences_text(app: State<App>) -> Result<String, String> {
+    let s = settings(&app)?;
+    let f = s.code.join("docs").join("licences.txt");
+    std::fs::read_to_string(&f).map_err(|_| format!("No licences file at {}.", f.display()))
+}
+
 /// Help > Open log folder: the open song's commands.log folder, or the app's own folder (settings,
 /// recent list, chats of loose songs) when no project is open.
 #[tauri::command]

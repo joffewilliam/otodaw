@@ -1,14 +1,15 @@
 # Licences
 
 Every third-party part the Windows installer ships, from `python editor/tools/licences.py`.
-Run it again after a dependency change. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,
+Run it again after a dependency change; it also writes `docs/licences.txt`, the full texts
+that the installer bundles and Help > Licences shows. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,
 MPL 2.0, Unicode, Unlicense, CC0, 0BSD or Boost is marked **check**.
 
 ## Needs a decision before sale
 
 | Part | Version | Licence |
 |---|---|---|
-| libgit2 (C library in `libgit2-sys`) | 1.9 | GPL-2.0 WITH GCC-exception-2.0 **check**: the linking exception allows a closed app; ship its COPYING file and say so in Licences |
+| libgit2 (C library in `libgit2-sys`) | 1.9 | GPL-2.0 WITH GCC-exception-2.0 **check**: the linking exception allows a closed app; its COPYING file ships in docs/licences.txt |
 
 C libraries compiled in by `-sys` crates (the crate licence above covers only the Rust side):
 
@@ -27,10 +28,8 @@ Outside the code, also before sale:
   browser's licence column).
 - **WebView2** is Microsoft's runtime, already part of Windows 11; the installer downloads
   its bootstrapper only when it's missing.
-- The **Visual C++ runtime** (Microsoft, redistributable under the Visual Studio licence) is
-  not shipped: `music-editor.exe` loads `msvcp140.dll` and `music-plughost.exe` loads
-  `vcruntime140.dll`. A PC without the VC++ 2015-2022 redistributable can't start the app.
-  Linking it in (`+crt-static`) or shipping the redistributable is still to do.
+- The **Visual C++ runtime** is linked into both exes (`editor/.cargo/config.toml`,
+  `+crt-static`), so a clean PC needs no redistributable.
 
 ## Plugin host and vendored code
 

@@ -22,7 +22,7 @@ OK = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "ISC", "MPL-2
 
 C_LIBS = [
     ("libgit2-sys", "1.9", "GPL-2.0 WITH GCC-exception-2.0",
-     "libgit2: the linking exception allows a closed app; ship its COPYING file and say so in Licences"),
+     "libgit2: the linking exception allows a closed app; its COPYING file ships in docs/licences.txt"),
     ("libz-sys", "", "Zlib", "zlib: bundled by libz-sys for libgit2"),
 ]
 
@@ -39,6 +39,95 @@ def acceptable(expr: str) -> bool:
     return False
 
 
+CRATE_DIRS = {}
+CRATE_INFO = {}
+LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|unlicense|notice)([-_.].*)?$", re.I)
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as h:
+        return h.read().replace("\r\n", "\n").strip()
+
+
+def licence_texts(folder):
+    """The licence files in a package folder, as (file name, text)."""
+    out = []
+    if folder and os.path.isdir(folder):
+        for f in sorted(os.listdir(folder)):
+            full = os.path.join(folder, f)
+            if os.path.isfile(full) and LICENCE_FILE.match(f) and not f.lower().endswith((".spdx", ".py", ".rs")):
+                out.append((f, read_text(full)))
+    return out
+
+
+def registry_dir(name):
+    """The folder of a package in the cargo registry, by crate name (any version)."""
+    for (n, _), d in CRATE_DIRS.items():
+        if n == name:
+            return d
+    return None
+
+
+def write_texts(cr, nm):
+    """docs/licences.txt: the licence text of every part the installer ships. The installer
+    bundles it and Help > Licences shows it. Identical texts are printed once."""
+    groups = {}
+    order = []
+    missing = []
+
+    def add(part, texts):
+        if not texts:
+            missing.append(part)
+        for _, t in texts:
+            if t not in groups:
+                groups[t] = []
+                order.append(t)
+            if part not in groups[t]:
+                groups[t].append(part)
+
+    # C libraries first: their text is required and is not in the Rust crate's own files
+    extra = []
+    for label, path, note in [
+        ("libgit2 1.9 (C library, linked into music-editor)",
+         os.path.join(registry_dir("libgit2-sys") or "", "libgit2", "COPYING"),
+         "libgit2 is GPL 2.0 with the GCC linking exception, which allows linking it into a closed app.\n"
+         "Its COPYING file below also holds the notices of the libraries libgit2 bundles."),
+        ("zlib (C library, linked into music-editor by libz-sys)",
+         os.path.join(registry_dir("libz-sys") or "", "src", "zlib", "LICENSE"), "zlib licence."),
+    ]:
+        extra.append((label, note, read_text(path)))
+    for label, folder in [("Signalsmith Stretch (vendored C++)", "signalsmith-stretch"),
+                          ("Signalsmith Linear (vendored C++)", "signalsmith-linear")]:
+        add(label, licence_texts(os.path.join(EDITOR, "engine", "vendor", "signalsmith", folder)))
+    for (n, v), _ in cr:
+        add(f"{n} {v}", licence_texts(CRATE_DIRS.get((n, v))))
+    for n, (v, _) in nm:
+        add(f"{n} {v} (npm)", licence_texts(os.path.join(EDITOR, "node_modules", *n.split("/"))))
+
+    lic_of = dict(cr)
+    bar = "=" * 78
+    lines = ["Music editor: third-party licences", "",
+             "Music editor includes the parts below. Each licence text is printed once, followed by",
+             "the parts it covers.", ""]
+    for label, note, text in extra:
+        lines += [bar, label, note, bar, "", text, ""]
+    for t in order:
+        lines += [bar, "Used by:"] + ["  " + p for p in groups[t]] + [bar, "", t, ""]
+    if missing:
+        lines += [bar, "Parts whose package has no licence file. They are used under the licence named",
+                  "here; the text of the Apache 2.0, MIT and BSD licences is printed above.", bar, ""]
+        for p in missing:
+            name, ver = p.split(" ")[:2]
+            authors, repo = CRATE_INFO.get((name, ver), ("", ""))
+            lines += [f"  {p}: {lic_of.get((name, ver), '')}", f"    authors: {authors or 'not given'}",
+                      f"    source: {repo or 'not given'}"]
+        lines += [""]
+    out = os.path.join(ROOT, "docs", "licences.txt")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    print(f"{out}: {os.path.getsize(out)} bytes, {len(order)} distinct texts, {len(missing)} parts without a licence file")
+
+
 def crates():
     out = subprocess.run(
         ["cargo", "tree", "-p", "music-editor", "-p", "music-plughost", "-e", "normal,no-proc-macro",
@@ -47,6 +136,10 @@ def crates():
     meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--offline"],
                                      cwd=EDITOR, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     local = {p["name"] for p in meta["packages"] if p["source"] is None}
+    global CRATE_DIRS
+    CRATE_DIRS = {(p["name"], p["version"]): os.path.dirname(p["manifest_path"]) for p in meta["packages"]}
+    for p in meta["packages"]:
+        CRATE_INFO[(p["name"], p["version"])] = (", ".join(p.get("authors") or []), p.get("repository") or "")
     seen = {}
     for line in out.splitlines():
         if "\t" not in line:
@@ -95,7 +188,8 @@ def main():
         "# Licences",
         "",
         "Every third-party part the Windows installer ships, from `python editor/tools/licences.py`.",
-        "Run it again after a dependency change. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,",
+        "Run it again after a dependency change; it also writes `docs/licences.txt`, the full texts",
+        "that the installer bundles and Help > Licences shows. A licence that isn't MIT, Apache 2.0, BSD, zlib, ISC,",
         "MPL 2.0, Unicode, Unlicense, CC0, 0BSD or Boost is marked **check**.",
         "",
         "## Needs a decision before sale",
@@ -125,10 +219,8 @@ def main():
         "  browser's licence column).",
         "- **WebView2** is Microsoft's runtime, already part of Windows 11; the installer downloads",
         "  its bootstrapper only when it's missing.",
-        "- The **Visual C++ runtime** (Microsoft, redistributable under the Visual Studio licence) is",
-        "  not shipped: `music-editor.exe` loads `msvcp140.dll` and `music-plughost.exe` loads",
-        "  `vcruntime140.dll`. A PC without the VC++ 2015-2022 redistributable can't start the app.",
-        "  Linking it in (`+crt-static`) or shipping the redistributable is still to do.",
+        "- The **Visual C++ runtime** is linked into both exes (`editor/.cargo/config.toml`,",
+        "  `+crt-static`), so a clean PC needs no redistributable.",
         "",
         "## Plugin host and vendored code",
         "",
@@ -158,6 +250,7 @@ def main():
     print(f"{out}: {len(cr)} crates, {len(nm)} npm packages, {len(flagged) + sum(1 for c in C_LIBS if not acceptable(c[2]))} to check")
     for n, v, l in flagged:
         print(f"  check: {n} {v} {l}")
+    write_texts(cr, nm)
 
 
 if __name__ == "__main__":
