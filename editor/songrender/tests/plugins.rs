@@ -14,7 +14,7 @@ use songrender::{render_song, RenderConfig, RenderRequest, Rendered};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-/// The notes are process-wide: tests that read them run one at a time.
+/// Registry setup is process-wide; tests that alter it run one at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
 
 struct NoSamples;
@@ -30,7 +30,7 @@ impl SampleSource for NoSamples {
 
 fn internal(name: &str, kind: Kind) -> plugdev::PluginEntry {
     plugdev::PluginEntry {
-        id: format!("internal:{name}"),
+        id: format!("vst3:internal:{name}"),
         name: format!("Test {name}"),
         vendor: "music-plughost".into(),
         version: "1".into(),
@@ -76,9 +76,9 @@ fn table(key: &str, id: &str, name: &str) -> String {
 }
 
 fn sine_song(with_delay: bool) -> String {
-    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine");
+    let mut s = HEAD.to_string() + &table("s1", "vst3:internal:sine", "Test sine");
     let fx = if with_delay {
-        s += &table("d1", "internal:delay", "Test delay");
+        s += &table("d1", "vst3:internal:delay", "Test delay");
         "fx = [\"plugin d1\"]\n"
     } else {
         ""
@@ -119,7 +119,8 @@ fn plugin_automation_moves_a_parameter() {
     let text = sine_song(false) + "[[automation]]\ntrack = \"lead\"\nparam = \"0\"\nfx = \"instrument\"\npoints = [[1.0, 0.0], [4.9, 1.0]]\n";
     let r = render(&text);
     let _ = take_notes();
-    let bar = r.premaster[0].len() / 4;
+    // Four seconds of render tail follow the four bars; measure the bars only.
+    let bar = (48_000.0 * 60.0 / 120.0 * 4.0) as usize;
     let levels: Vec<f64> = (0..4).map(|k| rms(&r.premaster[0][k * bar..(k + 1) * bar])).collect();
     assert!(levels[0] < levels[1] && levels[1] < levels[2] && levels[2] < levels[3], "the level rises with the lane: {levels:?}");
     assert!(levels[0] < 0.5 * levels[3], "{levels:?}");
@@ -128,7 +129,7 @@ fn plugin_automation_moves_a_parameter() {
 #[test]
 fn missing_plugin_plays_silence_and_says_so() {
     let _g = SERIAL.lock().unwrap();
-    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine") + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth");
+    let mut s = HEAD.to_string() + &table("s1", "vst3:internal:sine", "Test sine") + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth");
     s += &sine_track("s1", "lead", "");
     s += &sine_track("gone", "pad", "");
     let r = render(&s);
@@ -141,7 +142,7 @@ fn missing_plugin_plays_silence_and_says_so() {
 #[test]
 fn plugin_crash_mid_render_leaves_the_rest() {
     let _g = SERIAL.lock().unwrap();
-    let mut s = HEAD.to_string() + &table("s1", "internal:sine", "Test sine") + &table("s2", "internal:sine", "Test sine") + &table("c1", "internal:crash", "Test crash");
+    let mut s = HEAD.to_string() + &table("s1", "vst3:internal:sine", "Test sine") + &table("s2", "vst3:internal:sine", "Test sine") + &table("c1", "vst3:internal:crash", "Test crash");
     s += &sine_track("s1", "lead", "fx = [\"plugin c1\"]\n");
     s += &sine_track("s2", "pad", "");
     let r = render(&s);
@@ -151,4 +152,43 @@ fn plugin_crash_mid_render_leaves_the_rest() {
     let tail = &lead[lead.len() / 2..];
     assert!(tail.iter().all(|v| *v == 0.0), "after the crash the track is silent");
     assert!(rms(&r.stems["pad"][0][lead.len() / 2..]) > 0.05, "the other track plays on");
+}
+
+#[test]
+fn plugin_diagnostics_are_isolated_between_threads() {
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let workers: Vec<_> = ["first", "second"].into_iter().map(|label| {
+        let barrier = barrier.clone();
+        std::thread::spawn(move || {
+            songrender::plugins::note(label.to_string());
+            barrier.wait();
+            assert_eq!(take_notes(), vec![label.to_string()]);
+        })
+    }).collect();
+    for worker in workers { worker.join().unwrap(); }
+}
+
+#[test]
+fn cached_render_does_not_hide_a_missing_plugin() {
+    let _g = SERIAL.lock().unwrap();
+    setup();
+    let text = HEAD.to_string() + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth") + &sine_track("gone", "pad", "");
+    let song = Song::loads(&text, None).unwrap();
+    let cfg = RenderConfig::new(Path::new("."));
+    let req = RenderRequest { first: 1, last: 4, stems: true, master: false };
+    let mut cache = songrender::cache::RenderCache::new();
+    for _ in 0..2 {
+        let r = songrender::render_song_cached(&song, &mut NoSamples, &cfg, &req, &mut cache).unwrap();
+        assert!(r.cached.is_empty());
+        assert!(take_notes().iter().any(|n| n.contains("Gone Synth") && n.contains("not installed")));
+    }
+}
+
+#[test]
+fn unresolved_state_is_reported_instead_of_using_defaults() {
+    let _g = SERIAL.lock().unwrap();
+    let text = sine_song(false).replace("format = \"vst3\"", "format = \"vst3\"\nstate = \"s1.0123456789abcdef.state\"");
+    let r = render(&text);
+    assert!(r.premaster[0].iter().all(|v| *v == 0.0));
+    assert!(take_notes().iter().any(|n| n.contains("state file cannot be resolved")));
 }

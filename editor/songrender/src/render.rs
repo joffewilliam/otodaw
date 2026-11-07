@@ -153,7 +153,13 @@ pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConf
 /// kept pre-fader signal instead of running their clips and effects. The output is the same,
 /// bit for bit, as `render_song`'s.
 pub fn render_song_cached(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: &mut RenderCache) -> Result<Rendered, String> {
-    render_with(song, samples, cfg, req, Some(cache))
+    // Plugin availability, state and failures can change outside the song. Never replay a
+    // cached plugin signal: doing so could hide a missing or crashed plugin.
+    if song.plugins.is_empty() {
+        render_with(song, samples, cfg, req, Some(cache))
+    } else {
+        render_with(song, samples, cfg, req, None)
+    }
 }
 
 fn render_with(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: Option<&mut RenderCache>) -> Result<Rendered, String> {

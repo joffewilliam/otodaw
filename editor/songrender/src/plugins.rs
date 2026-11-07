@@ -16,35 +16,14 @@ use music_model::song::{PluginInst, Song};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Warnings since the last `render_notes`, in order, without repeats.
-static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// The parameter ids of each plugin device the mappings made, by device id (a kept device is
-/// automated with them).
-static DEVICE_PARAMS: Mutex<Vec<(u64, Vec<u32>)>> = Mutex::new(Vec::new());
-
-/// Most devices remembered (the oldest go first).
-const KEEP_DEVICES: usize = 4096;
-
-pub fn remember_params(device: u64, ids: &[u32]) {
-    let mut m = DEVICE_PARAMS.lock().unwrap();
-    m.retain(|(d, _)| *d != device);
-    if m.len() >= KEEP_DEVICES {
-        m.remove(0);
-    }
-    m.push((device, ids.to_vec()));
-}
-
-/// The parameter ids of a device made by an earlier mapping (empty: not known).
-pub fn device_params(device: u64) -> Vec<u32> {
-    DEVICE_PARAMS.lock().unwrap().iter().find(|(d, _)| *d == device).map(|(_, v)| v.clone()).unwrap_or_default()
-}
-
+// Warnings since the last `render_notes`, in order, without repeats.
+thread_local! { static NOTES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) }; }
 /// Add a warning for the render output.
 pub fn note(text: String) {
-    let mut n = NOTES.lock().unwrap();
-    if !n.contains(&text) {
-        n.push(text);
-    }
+    NOTES.with(|notes| {
+        let mut n = notes.borrow_mut();
+        if !n.contains(&text) { n.push(text); }
+    });
 }
 
 /// The warnings so far, and the problems of the plugin devices made since the last call (crashes,
@@ -52,7 +31,7 @@ pub fn note(text: String) {
 pub fn take_notes() -> Vec<String> {
     #[cfg(windows)]
     imp::check_devices();
-    std::mem::take(&mut *NOTES.lock().unwrap())
+    NOTES.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
 
 /// `%LOCALAPPDATA%\music-editor\plugin-scan.json`, or `MUSIC_PLUGIN_SCAN`.
@@ -246,8 +225,8 @@ mod imp {
 
     static REGISTRY: Mutex<Option<Arc<PluginRegistry>>> = Mutex::new(None);
     static PARAMS: OnceLock<Mutex<HashMap<String, Vec<PluginParamDesc>>>> = OnceLock::new();
-    /// Handles of the plugin devices made since the last check, with where they sit.
-    static DEVICES: Mutex<Vec<(String, PluginHandle)>> = Mutex::new(Vec::new());
+    // Handles of the plugin devices made since the last check, with where they sit.
+    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, PluginHandle)>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
@@ -448,6 +427,9 @@ mod imp {
         }
         let opts = if offline { DeviceOptions::offline() } else { DeviceOptions::default() };
         let (mut dev, handle) = PluginDevice::launch(host(), e.plugin_ref(), opts).map_err(|x| format!("failed to load: {x}"))?;
+        if !p.state.is_empty() && song.state_path(p).is_none() {
+            return Err("its state file cannot be resolved without a song path".into());
+        }
         if let Some(path) = song.state_path(p) {
             let data = std::fs::read(&path).map_err(|x| format!("its state file {}: {x}", path.display()))?;
             engine::Device::load_state(&mut dev, &data).map_err(|x| format!("its state didn't load: {x}"))?;
@@ -467,13 +449,13 @@ mod imp {
         if !p.version.is_empty() && p.version != e.version {
             note(format!("{}: the song was made with version {}, the installed one is {}", where_text(track, p), p.version, e.version));
         }
-        DEVICES.lock().unwrap().push((where_text(track, p), handle));
+        DEVICES.with(|devices| devices.borrow_mut().push((where_text(track, p), handle)));
         Ok(Box::new(dev))
     }
 
     /// Problems of the devices made since the last call, as notes. Forgets them.
     pub fn check_devices() {
-        let list = std::mem::take(&mut *DEVICES.lock().unwrap());
+        let list = DEVICES.with(|devices| std::mem::take(&mut *devices.borrow_mut()));
         for (w, mut h) in list {
             let notices = h.poll();
             let st = h.stats();

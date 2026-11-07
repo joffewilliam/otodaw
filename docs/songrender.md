@@ -681,3 +681,16 @@ The parity checks above and the engine comparison below need the Python tools an
   range renders every track. The mapping still fetches every track's samples and builds its
   devices before the cache drops the tracks it replays.
 - The level gaps from Rubber Band (`pitch`, `tune`), `ott` and the reverb, above.
+
+### Song plugins and the render cache
+
+Song plugin instruments and effects are hosted in separate processes. A failed or missing plugin
+is replaced with silence and reported through the render diagnostics; other tracks continue.
+Plugin state files are resolved beside the song. A referenced state that cannot be resolved or
+loaded is reported rather than silently replaced with defaults. Plugin parameter automation uses
+stable parameter IDs. Render diagnostics are collected on the calling thread and must be read on
+that same thread after rendering.
+
+Songs containing plugins currently bypass the per-track render cache: plugin availability, state,
+and failure can change independently of the song, so cached audio could hide a failure. This is a
+correctness tradeoff until the cache can track those changes and diagnostics.

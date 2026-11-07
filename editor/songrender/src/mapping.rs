@@ -33,6 +33,7 @@ pub struct Ids {
     nodes: IndexMap<String, u64>,
     /// Per node: (slot key, device id) of the last mapping, in chain order.
     slots: HashMap<u64, Vec<(String, u64)>>,
+    plugin_params: HashMap<u64, Vec<u32>>,
     next_node: u64,
     next_dev: u64,
 }
@@ -471,11 +472,11 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             let s = if kept && keep(did) {
                 slot_i += 1;
                 // the playing device has the same plugin, state and values
-                inst_dev = Some((did, crate::plugins::device_params(did.0)));
+                inst_dev = Some((did, ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
                 DeviceSlot::keep(did.0)
             } else {
                 let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline);
-                crate::plugins::remember_params(did.0, &pids);
+                ids.plugin_params.insert(did.0, pids.clone());
                 inst_dev = Some((did, pids));
                 slot(dev, &mut slot_i)
             };
@@ -489,11 +490,11 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 let (did, kept) = dev_ids[slot_i];
                 let mut s = if kept && keep(did) {
                     slot_i += 1;
-                    fx_plug.push(Some(crate::plugins::device_params(did.0)));
+                    fx_plug.push(Some(ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
                     DeviceSlot::keep(did.0)
                 } else {
                     let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
-                    crate::plugins::remember_params(did.0, &pids);
+                    ids.plugin_params.insert(did.0, pids.clone());
                     fx_plug.push(Some(pids));
                     slot(dev, &mut slot_i)
                 };
