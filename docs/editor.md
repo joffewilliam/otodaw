@@ -264,6 +264,43 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
   hats (drop1a): none
   ```
 
+### Built: the sound options panel
+
+Built 2026-11-07 (branch `feat/sound-options`). Code: `editor/src/options/` (`model.ts` the
+logic, `panel.ts` the panel), `editor/src-tauri/src/options.rs` (the window's commands),
+`editor/core/src/options.rs` (the offers as the panel reads them), `Session::option_song` in
+`editor/model/src/commands/cmds.rs`, and the player's sound option in
+`editor/core/src/playback/player.rs`. Tests: `editor/tests/options.test.ts`; the session side in
+`editor/core/src/session/tests.rs` (`an_option_song_...`, `a_pick_...`); the live player in
+`editor/core/tests/live_options.rs`; pick undo in `editor/model/tests/commands.rs`.
+
+- The panel lists each open offer: its title, its place (the section or `bars 9-16`) and
+  **None**, then one row per option: **Play**, the number, the label and **Pick**. Picked offers
+  leave the list. The panel reads the options file every 0.4 seconds while it shows, so an offer
+  the agent makes, changes or takes back in a batch shows at once.
+- **Play** makes the song with that option in it on a copy of the song as it is now. This runs in
+  the window's command queue, so it runs between two lines of an agent batch and never writes the
+  song. The live engine then plays that song in place of the song, looping the offer's bars (the
+  section's bars as the song has them now). The transport starts, at the offer's first bar when
+  the playhead is outside them.
+- An option starts only once all its samples are built. Until then, what played goes on, so
+  **Play** on another option switches at a bar line with no gap, and two options never mix. The
+  builder keeps the last 48 samples a newer version replaced, so going back to an option heard
+  before builds nothing.
+- While an option plays, the row shows **Stop**. **Stop** stops the transport and puts the song
+  and the window's loop back.
+- If the song changes while an option plays (a hand edit or an agent line), the option keeps
+  playing and the panel makes it again on the new song. An option whose commands no longer work
+  shows **Can't play** until the song or the offers change.
+- **Pick** and **None** stop the option, then run `pick <offer> <n>` or `pick <offer> none` as
+  `user` through the window's edit path, the same command the agent's tools run. The pick is one
+  undo step, also for an option that is the current song and for **None**. The step keeps the
+  options file as it was, so **Undo** puts the song back and opens the offer again, and **Redo**
+  picks it again. This is an intended change from `daw.py`, which left the offer picked.
+- Not built: rendering every option in the background as soon as an offer lands. Each option's
+  samples build the first time it plays. The notes **History** doesn't exist since the chat
+  replaced the notes column, so picked offers just leave the list.
+
 ## 7. Version history and undo
 
 - Songs are project folders in the projects folder (`docs/app_shell.md`, part 2); the flat songs
@@ -927,7 +964,9 @@ engine, which the editor doesn't need: the Python worker renders.
    the start screen and **New project**. Not yet: onboarding, the settings window and the agent
    setup screen.
 7. Chat context: drag notes or clips into the chat.
-8. Sound options panel: offers, option renders, **Play**, **Pick**, **None**.
+8. Sound options panel: offers, option renders, **Play**, **Pick**, **None**. Built: the panel,
+   **Play** in the live engine, **Stop**, **Pick**, **None** and pick undo (part 6). Not yet:
+   rendering the options in the background when an offer lands.
 9. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.
 10. Version history: commits, pushes, **Versions**, **Restore**.
 11. **Render** with checks, settings (sample folders, plugin folders, paths), the Pedalboard

@@ -402,7 +402,8 @@ works to them. If you leave them empty, the agent sets them (`song bpm=`, `song 
 The empty project is the normal editor with nothing in it:
 
 - The ruler shows 64 bars. No section bars, no tracks.
-- **Piano roll**, **Changes** and **Sound options** are empty panels with their titles.
+- **Piano roll**, **Changes** and **Sound options** are empty panels with their titles. The
+  **Sound options** panel lists the agent's offers once there are any (`docs/editor.md`, part 6).
 - The chat box has the focus.
 
 Built:

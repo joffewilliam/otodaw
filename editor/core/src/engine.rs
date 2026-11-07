@@ -239,6 +239,35 @@ impl Engine {
         let _ = self.player.send(m);
     }
 
+    /// Sound options (docs/editor.md part 6): play `song` (the open song with an option in it)
+    /// in place of the song, looping bars first..=last. It starts once its samples are built and
+    /// switches at a bar line, so moving between options has no gap.
+    pub fn audition(&self, song: music_model::song::Song, first: i64, last: i64) -> Result<(), String> {
+        let Some(p) = &self.player_live else {
+            return Err("Sound options play with the live engine only.".into());
+        };
+        if song.need_tempo().is_err() {
+            return Err("Set the BPM first.".into());
+        }
+        let sr = SR as f64;
+        let a = (song.bar_time(first as f64) * sr).round() as i64;
+        let b = (song.bar_time((last + 1) as f64) * sr).round() as i64;
+        p.audition(song, a, b);
+        Ok(())
+    }
+
+    /// Stop the sound option and go back to the song as it is.
+    pub fn audition_stop(&self) {
+        if let Some(p) = &self.player_live {
+            p.audition_stop();
+        }
+    }
+
+    /// None (the song plays), "waiting" (the option's samples build) or "playing".
+    pub fn audition_state(&self) -> Option<&'static str> {
+        self.player_live.as_ref().and_then(|p| p.audition_state())
+    }
+
     /// "rust" when the live engine plays the song, "python" when the render worker's files do.
     pub fn playback(&self) -> &'static str {
         if self.player_live.is_some() {

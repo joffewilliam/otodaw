@@ -15,7 +15,7 @@
 use crate::export::{Ctl, ExportRun};
 use crate::settings::Settings;
 use crossbeam_channel::{select, unbounded, Receiver, Sender};
-use music_model::commands::{waiting_line, Batch, CmdError, Env, Session};
+use music_model::commands::{waiting_line, Batch, CmdError, Env, OptionSong, Session};
 use music_model::export::{ExportError, ExportReport, ExportSpec};
 use music_model::py::PyVal;
 use music_model::pybridge::{self, PyBridge};
@@ -307,6 +307,9 @@ enum Job {
     Warm { song: PathBuf },
     /// The song file made `text` as one change (a restored version, versions.rs).
     Replace { song: PathBuf, text: String, what: Vec<String>, reply: tokio::sync::oneshot::Sender<Result<bool, String>> },
+    /// The song with a sound option in it, made on a dry copy of the song as it is now
+    /// (`options.rs`). Runs in the window's queue, between two lines of an agent batch.
+    OptionSong { song: PathBuf, offer: String, n: i64, reply: tokio::sync::oneshot::Sender<Result<OptionSong, String>> },
     /// Export audio (`export.rs`): runs between two lines of an agent's batch, on the song as it
     /// is then.
     Export { song: PathBuf, spec: ExportSpec, run: Arc<ExportRun>, reply: tokio::sync::oneshot::Sender<Result<ExportReport, ExportError>> },
@@ -418,6 +421,18 @@ impl Sessions {
             return Err(stopped());
         }
         rx.await.unwrap_or_else(|_| Err(stopped()))
+    }
+
+    /// Sound options (docs/editor.md part 6): the song as option `n` of the open offer `offer`
+    /// makes it, without changing the song file. Runs in the window's queue, so it sees the song
+    /// between two lines of an agent batch.
+    pub async fn option_song(&self, song: &Path, offer: &str, n: i64) -> Result<OptionSong, String> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        let job = Job::OptionSong { song: song.to_path_buf(), offer: offer.to_string(), n, reply };
+        if self.user.as_ref().map(|q| q.send(job).is_err()).unwrap_or(true) {
+            return Err("the song commands stopped; restart the editor".into());
+        }
+        rx.await.unwrap_or_else(|_| Err("the song commands stopped".into()))
     }
 
     /// The agent batch that went on in the background, while it runs and after it ended.
@@ -566,6 +581,10 @@ impl Worker {
             }
             Job::Export { song, spec, run, reply } => {
                 let _ = reply.send(self.export(&song, spec, &run));
+            }
+            Job::OptionSong { song, offer, n, reply } => {
+                let r = self.session(&(song, USER.to_string())).and_then(|s| s.option_song(&offer, n));
+                let _ = reply.send(r);
             }
             Job::Warm { song } => {
                 // sessions of other songs go; a batch still running keeps its own

@@ -2398,6 +2398,11 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in take.iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.numbered(&s.redo_dir(), cur.as_deref(), HISTORY_KEEP)?;
+        // a pick's step: the offer opens again, and redo picks it again
+        let side = pick_side(f);
+        if side.exists() {
+            swap_options(s, &side, &s.redo_dir())?;
+        }
         s.restore(io(version_text(f))?)?;
         io(std::fs::remove_file(f))?;
     }
@@ -2408,6 +2413,21 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         hist.len() - n,
         s.redo_list().len()
     )])
+}
+
+/// Undo or redo across a pick: keep the options file as it is now with the step just made in
+/// `to` (the redo list for undo, the history for redo), then make it the one kept in `side`.
+fn swap_options(s: &Session, side: &Path, to: &Path) -> CR<()> {
+    let now = std::fs::read_to_string(s.options_path()).unwrap_or_default();
+    if let Some(step) = dotted(to).last() {
+        io(keep_options(to, step, &now))?;
+    }
+    let was = io(std::fs::read_to_string(side))?;
+    let p = s.options_path();
+    let tmp = p.with_file_name(format!("{}.tmp", p.file_name().unwrap().to_string_lossy()));
+    io(std::fs::write(&tmp, was))?;
+    io(std::fs::rename(&tmp, &p))?;
+    io(std::fs::remove_file(side))
 }
 
 fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -2425,6 +2445,10 @@ fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in red[red.len() - n..].iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.snapshot(cur.as_deref())?;
+        let side = pick_side(f);
+        if side.exists() {
+            swap_options(s, &side, &s.history_dir())?;
+        }
         s.restore(io(version_text(f))?)?;
         io(std::fs::remove_file(f))?;
     }
@@ -2753,6 +2777,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.len() != 2 {
         return bad("pick <offer> <n|none>");
     }
+    let before = std::fs::read_to_string(s.options_path()).unwrap_or_default();
     let mut of = OptionsFile::open(&s.options_path())?;
     let Some(oi) = of.open_offer(&a[0]) else {
         let have: Vec<&str> = of.offers.iter().filter(|x| x.state == "open").map(|x| x.name.as_str()).collect();
@@ -2800,8 +2825,57 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
         );
     }
-    s.post.push(Post::Pick { of, msg });
+    s.post.push(Post::Pick { of, msg, before });
     Ok(vec![line])
+}
+
+/// What the sound options panel plays for one option (docs/editor.md part 6, "Play").
+pub struct OptionSong {
+    /// The song with the option's commands run on a copy (the song file stays as it is).
+    pub song: Song,
+    /// The offer's bars, first and last: its section's bars as the song has them now, else the
+    /// bars it was offered at.
+    pub first: i64,
+    pub last: i64,
+}
+
+impl Session {
+    /// The song as option `n` of the open offer `offer` makes it, run on a dry copy of the song
+    /// as it is now. Err when there is no such offer or option, or when a command of the option
+    /// no longer works on the song.
+    pub fn option_song(&mut self, offer: &str, n: i64) -> Result<OptionSong, String> {
+        let msg = |e: CmdError| match e {
+            CmdError::Bad(m) | CmdError::Internal(m) => m,
+        };
+        self.refresh().map_err(msg)?;
+        let of = OptionsFile::open(&self.options_path())?;
+        let Some(oi) = of.open_offer(offer) else {
+            return Err(format!("no open offer '{offer}'"));
+        };
+        let o = &of.offers[oi];
+        let opt = o.option(n)?.clone();
+        let song = self.need().map_err(msg)?;
+        let bar = |i: usize| match o.bars.get(i) {
+            Some(PyVal::Int(b)) => *b,
+            Some(PyVal::Float(b)) => *b as i64,
+            _ => 1,
+        };
+        let (mut first, mut last) = (bar(0), bar(1));
+        if let Some(sec) = song.info.sections.iter().find(|x| !o.where_.is_empty() && x.name == o.where_) {
+            first = sec.bars[0];
+            last = sec.bars[1];
+        }
+        if !opt.commands.is_empty() && !self.rendered.get() {
+            self.renderer().map_err(msg)?;
+        }
+        let mut sc = self.scratch();
+        for line in &opt.commands {
+            let toks = tokenize(line).map_err(msg)?;
+            sc.run_inner(&toks).map_err(|e| format!("option {n} no longer works on the song ({line}): {}", py::splitlines(&e).first().copied().unwrap_or("")))?;
+        }
+        let song = sc.song.take().ok_or_else(|| "the option leaves no song".to_string())?;
+        Ok(OptionSong { song, first, last })
+    }
 }
 
 fn c_picks(s: &mut Session, _a: &[String]) -> CR<Vec<String>> {

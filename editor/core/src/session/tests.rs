@@ -311,3 +311,97 @@ fn a_hand_edit_on_riddim_01_is_quick() {
     // median is printed, not asserted, so a busy machine can't fail the test.
     assert!(best < 50.0, "fastest {best:.1} ms, median {median:.1} ms");
 }
+
+// ---------------------------------------------------------------- sound options (docs/editor.md part 6)
+
+const OFFER: &str = "offer kick \"Kick\" drop\noption 1 \"Quiet\" track set kick vol=-12\noption 2 \"Gone\" track set clap vol=-30\noption 3 \"As is\" current\noffer end";
+
+fn kick_db(song: &Song) -> f64 {
+    song.tracks.iter().find(|t| t.name == "kick").unwrap().volume_db.v
+}
+
+fn offer_state(s: &Scratch, name: &str) -> (String, i64) {
+    let o = crate::options::offers(&s.song).unwrap().into_iter().find(|o| o.name == name).unwrap();
+    (o.state, o.picked)
+}
+
+#[test]
+fn an_option_song_is_made_on_a_copy_through_the_window_queue() {
+    let s = Scratch::new("optsong", "daw_test_riddim", "sess_optsong");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let (out, ok) = ss.batch(&s.song, "agent:claude", OFFER).wait();
+    assert!(ok, "{out:?}");
+    let before = s.text();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let o = rt.block_on(ss.option_song(&s.song, "kick", 1)).unwrap();
+    assert_eq!(kick_db(&o.song), -12.0);
+    assert_eq!((o.first, o.last), (9, 24), "the offer's section, as the song has it now");
+    let o3 = rt.block_on(ss.option_song(&s.song, "kick", 3)).unwrap();
+    assert_eq!(kick_db(&o3.song), -4.0, "current is the song as it is");
+    assert_eq!(s.text(), before, "playing an option never writes the song");
+    // the section moved: the option plays where the section is now
+    assert!(ss.batch(&s.song, USER, "section drop 13-24").wait().1);
+    assert_eq!(rt.block_on(ss.option_song(&s.song, "kick", 2)).map(|o| (o.first, o.last)), Ok((13, 24)));
+    // a hand edit under the offer: the option is made on the new song
+    assert!(ss.batch(&s.song, USER, "track set kick pan=0.5").wait().1);
+    let o = rt.block_on(ss.option_song(&s.song, "kick", 1)).unwrap();
+    let k = o.song.tracks.iter().find(|t| t.name == "kick").unwrap();
+    assert_eq!((k.volume_db.v, k.pan.v), (-12.0, 0.5));
+    // an option whose commands no longer work, a missing option and a missing offer
+    assert!(ss.batch(&s.song, USER, "track remove clap clips").wait().1);
+    let e = rt.block_on(ss.option_song(&s.song, "kick", 2)).err().unwrap();
+    assert!(e.contains("option 2 no longer works on the song") && e.contains("clap"), "{e}");
+    let e = rt.block_on(ss.option_song(&s.song, "kick", 5)).err().unwrap();
+    assert!(e.contains("has options 1, 2, 3, not 5"), "{e}");
+    let e = rt.block_on(ss.option_song(&s.song, "hats", 1)).err().unwrap();
+    assert!(e.contains("no open offer 'hats'"), "{e}");
+}
+
+#[test]
+fn a_pick_and_its_undo_go_through_the_shared_queue() {
+    let s = Scratch::new("optpick", "daw_test_riddim", "sess_optpick");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    assert!(ss.batch(&s.song, "agent:claude", OFFER).wait().1);
+    let original = s.text();
+    let song = || Song::loads(&s.text(), Some(&s.song)).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let e = rt.block_on(ss.edit(&s.song, &["pick kick 1".to_string()]));
+    assert!(e.ok, "{e:?}");
+    assert_eq!((offer_state(&s, "kick"), kick_db(&song())), (("picked".into(), 1), -12.0));
+    // the agent reads the pick at its next turn
+    let (out, _) = ss.batch(&s.song, "agent:claude", "picks").wait();
+    assert!(out.iter().any(|l| l.contains("kick (drop): picked 1 \"Quiet\"")), "{out:?}");
+    // undo in the window: the song and the offer are as before the pick
+    assert!(rt.block_on(ss.edit(&s.song, &["undo".to_string()])).ok);
+    assert_eq!(s.text(), original);
+    assert_eq!(offer_state(&s, "kick"), ("open".into(), 0));
+    assert!(rt.block_on(ss.edit(&s.song, &["redo".to_string()])).ok);
+    assert_eq!((offer_state(&s, "kick"), kick_db(&song())), (("picked".into(), 1), -12.0));
+    assert!(rt.block_on(ss.edit(&s.song, &["undo".to_string()])).ok);
+    // None is one undo step too
+    assert!(rt.block_on(ss.edit(&s.song, &["pick kick none".to_string()])).ok);
+    assert_eq!(offer_state(&s, "kick").0, "none");
+    assert!(rt.block_on(ss.edit(&s.song, &["undo".to_string()])).ok);
+    assert_eq!((offer_state(&s, "kick").0, s.text()), ("open".to_string(), original));
+    let log = s.log("sess_optpick");
+    let user: Vec<_> = log.iter().filter(|r| r[1] == "user").map(|r| r[3].clone()).collect();
+    assert_eq!(user, ["pick kick 1", "undo", "redo", "undo", "pick kick none", "undo"]);
+}
+
+#[test]
+fn a_pick_from_the_window_runs_between_two_lines_of_an_agent_batch() {
+    let s = Scratch::new("optbatch", "daw_test_riddim", "sess_optbatch");
+    let ss = slow_sessions(&s, Duration::from_millis(150));
+    assert!(ss.batch(&s.song, "agent:claude", OFFER).wait().1);
+    // the agent measures (slow lines), offers again and measures; the pick lands in between
+    let agent = ss.batch(&s.song, "agent:claude", "measure 1-2\nmeasure 1-2\noffer hats \"Hats\" 1-2\noption 1 \"A\" track set hats vol=-6\noption 2 \"B\" current\noffer end\nmeasure 1-2");
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let e = rt.block_on(ss.edit(&s.song, &["pick kick 1".to_string()]));
+    assert!(e.ok, "{e:?}");
+    assert!(!agent.run.over(), "the pick did not wait for the agent's batch");
+    let (out, ok) = agent.wait();
+    assert!(ok, "{out:?}");
+    let offers = crate::options::offers(&s.song).unwrap();
+    let st: Vec<_> = offers.iter().map(|o| (o.name.as_str(), o.state.as_str())).collect();
+    assert_eq!(st, [("kick", "picked"), ("hats", "open")], "the agent's new offer and the user's pick are both kept");
+}
