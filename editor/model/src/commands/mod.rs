@@ -397,6 +397,34 @@ fn hide(p: &Path) {
 }
 
 /// Files in a folder whose names hold a dot (`glob("*.*")`), sorted.
+/// The options files kept with pick undo steps: `<history>/picks/<step>.toml` holds the options
+/// file as it was before the pick that made step `<step>` (`<history>/redo/picks` for redo steps).
+pub(crate) fn picks_dir(d: &Path) -> PathBuf {
+    d.join("picks")
+}
+
+/// The options file kept with the undo (or redo) step `step`, in `picks_dir`.
+pub(crate) fn pick_side(step: &Path) -> PathBuf {
+    let stem = step.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    picks_dir(step.parent().unwrap_or(Path::new("."))).join(format!("{stem}.toml"))
+}
+
+/// Keep `text` (an options file) with the step `step` in `dir`, and drop kept files whose steps
+/// are gone (the history keeps only the newest steps).
+pub(crate) fn keep_options(dir: &Path, step: &Path, text: &str) -> std::io::Result<()> {
+    let pd = picks_dir(dir);
+    std::fs::create_dir_all(&pd)?;
+    std::fs::write(pick_side(step), text)?;
+    let steps: BTreeSet<String> = dotted(dir).iter().filter_map(|f| f.file_stem().map(|s| s.to_string_lossy().to_string())).collect();
+    for f in dotted(&pd) {
+        let stem = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        if !steps.contains(&stem) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    Ok(())
+}
+
 fn dotted(d: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(d) else { return vec![] };
     let mut v: Vec<PathBuf> = rd
@@ -422,7 +450,9 @@ fn version_text(f: &Path) -> std::io::Result<Option<String>> {
 // ---------------------------------------------------------------- the session
 /// Run after a successful save (pick commits the song's files).
 pub(crate) enum Post {
-    Pick { of: OptionsFile, msg: String },
+    /// `before`: the options file before the pick, kept with the pick's undo step so undo
+    /// opens the offer again.
+    Pick { of: OptionsFile, msg: String, before: String },
 }
 
 /// One song file and the commands run on it.
@@ -653,6 +683,7 @@ impl Session {
         for f in self.redo_list() {
             let _ = std::fs::remove_file(f);
         }
+        let _ = std::fs::remove_dir_all(picks_dir(&self.redo_dir()));
     }
     /// Make the song file `text` (None: no file) and read it.
     pub(crate) fn restore(&mut self, text: Option<String>) -> CR<()> {
@@ -845,6 +876,7 @@ impl Session {
                 return Err(format!("internal error {m}; the song is unchanged"));
             }
         };
+        let mut snapped = false;
         if cmd.mutates && self.song.is_some() {
             // one dumps of the new song; the old one is the text this session last wrote when
             // the file still holds it (a song reads back to the same text: tests/song_files.rs)
@@ -885,11 +917,26 @@ impl Session {
                     CmdError::Bad(m) | CmdError::Internal(m) => m,
                 })?;
                 self.clear_redo();
+                snapped = true;
             }
         }
         for p in std::mem::take(&mut self.post) {
             match p {
-                Post::Pick { of, msg } => {
+                Post::Pick { of, msg, before } => {
+                    if !self.dry {
+                        // a pick is one undo step even when the song stays as it is (an option
+                        // that is the current song, or none); the step keeps the options file
+                        if !snapped {
+                            let cur = self.text.clone();
+                            self.snapshot(cur.as_deref()).map_err(|e| match e {
+                                CmdError::Bad(m) | CmdError::Internal(m) => m,
+                            })?;
+                            self.clear_redo();
+                        }
+                        if let Some(last) = self.history().last() {
+                            keep_options(&self.history_dir(), last, &before).map_err(|e| e.to_string())?;
+                        }
+                    }
                     of.save()?;
                     let (_, what) = crate::git::commit(&self.song_files(), &msg);
                     out.push(what);

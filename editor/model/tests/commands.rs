@@ -1323,12 +1323,59 @@ fn offer_and_pick() {
     let (lines, ok) = run_batch(&mut e.s, "offer hats \"Hats\" 1-2\noption 1 \"A\" track set kick vol=-3\noption 2 \"B\" current\noffer end");
     assert!(ok, "{lines:?}");
     u(&mut user, "pick hats none");
-    assert_eq!(e.run("picks"), v(&["hats (bars 1-2): none"]));
+    // undo of the bass pick opened that offer again (an intended change from daw.py,
+    // docs/editor.md part 6)
+    assert_eq!(e.run("picks"), v(&["hats (bars 1-2): none", "still open: bass (drop)"]));
     run_batch(&mut e.s, "offer pads \"Pads\" 3-4\noption 1 \"A\" track set pad vol=-3\noption 2 \"B\" current\noffer end");
     let offered = opts()["offers"].as_array().unwrap().last().unwrap()["offered"].as_str().unwrap().to_string();
+    e.run("offer remove bass");
     assert_eq!(e.run("offer"), vec![format!("pads \"Pads\" (bars 3-4): 2 options, open since {offered}")]);
     e.run("offer remove pads");
     assert_eq!(e.run("offer"), v(&["no open offers"]));
+}
+
+#[test]
+fn undo_and_redo_of_a_pick_take_the_offer_with_them() {
+    let mut e = T::new("offer_undo").basic(8);
+    e.run("section drop 1-4");
+    let (lines, ok) = run_batch(
+        &mut e.s,
+        "offer kick \"Kick\" drop\noption 1 \"Quiet\" track set kick vol=-9\noption 2 \"As is\" current\noffer end",
+    );
+    assert!(ok, "{lines:?}");
+    let odir = e.dir.clone();
+    let state = || -> (String, i64) {
+        let d: toml::Table = std::fs::read_to_string(odir.join("t.options.toml")).unwrap().parse().unwrap();
+        let o = d["offers"][0].as_table().unwrap();
+        (o["state"].as_str().unwrap().to_string(), o.get("picked").and_then(|x| x.as_integer()).unwrap_or(0))
+    };
+    let vol = |e: &T| e.song().tracks.iter().find(|t| t.name == "kick").unwrap().volume_db.v;
+    let v0 = vol(&e);
+    let mut user = e.other("user");
+    let steps = e.s.history().len();
+    u(&mut user, "pick kick 1");
+    assert_eq!((state(), vol(&e)), (("picked".into(), 1), -9.0));
+    assert_eq!(e.s.history().len(), steps + 1, "a pick is one undo step");
+    u(&mut user, "undo");
+    assert_eq!((state(), vol(&e)), (("open".into(), 0), v0), "undo opens the offer again and puts the song back");
+    u(&mut user, "redo");
+    assert_eq!((state(), vol(&e)), (("picked".into(), 1), -9.0), "redo picks it again");
+    u(&mut user, "undo");
+    assert_eq!(state(), ("open".into(), 0));
+    // an option that is the song as it is, and none, change no song but are still one undo step each
+    let steps = e.s.history().len();
+    u(&mut user, "pick kick 2");
+    assert_eq!((state(), e.s.history().len()), (("picked".into(), 2), steps + 1));
+    u(&mut user, "undo");
+    assert_eq!(state(), ("open".into(), 0));
+    u(&mut user, "pick kick none");
+    assert_eq!(state().0, "none");
+    u(&mut user, "undo");
+    assert_eq!(state().0, "open");
+    // a new change clears the redo steps and their options files
+    u(&mut user, "track set kick vol=-2");
+    e.fails("redo", "nothing to redo");
+    assert_eq!(state().0, "open");
 }
 
 #[test]

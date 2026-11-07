@@ -2398,6 +2398,11 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in take.iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.numbered(&s.redo_dir(), cur.as_deref(), HISTORY_KEEP)?;
+        // a pick's step: the offer opens again, and redo picks it again
+        let side = pick_side(f);
+        if side.exists() {
+            swap_options(s, &side, &s.redo_dir())?;
+        }
         s.restore(io(version_text(f))?)?;
         io(std::fs::remove_file(f))?;
     }
@@ -2408,6 +2413,21 @@ fn c_undo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         hist.len() - n,
         s.redo_list().len()
     )])
+}
+
+/// Undo or redo across a pick: keep the options file as it is now with the step just made in
+/// `to` (the redo list for undo, the history for redo), then make it the one kept in `side`.
+fn swap_options(s: &Session, side: &Path, to: &Path) -> CR<()> {
+    let now = std::fs::read_to_string(s.options_path()).unwrap_or_default();
+    if let Some(step) = dotted(to).last() {
+        io(keep_options(to, step, &now))?;
+    }
+    let was = io(std::fs::read_to_string(side))?;
+    let p = s.options_path();
+    let tmp = p.with_file_name(format!("{}.tmp", p.file_name().unwrap().to_string_lossy()));
+    io(std::fs::write(&tmp, was))?;
+    io(std::fs::rename(&tmp, &p))?;
+    io(std::fs::remove_file(side))
 }
 
 fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -2425,6 +2445,10 @@ fn c_redo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     for f in red[red.len() - n..].iter().rev() {
         let cur = s.text().map(|t| t.to_string());
         s.snapshot(cur.as_deref())?;
+        let side = pick_side(f);
+        if side.exists() {
+            swap_options(s, &side, &s.history_dir())?;
+        }
         s.restore(io(version_text(f))?)?;
         io(std::fs::remove_file(f))?;
     }
@@ -2753,6 +2777,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.len() != 2 {
         return bad("pick <offer> <n|none>");
     }
+    let before = std::fs::read_to_string(s.options_path()).unwrap_or_default();
     let mut of = OptionsFile::open(&s.options_path())?;
     let Some(oi) = of.open_offer(&a[0]) else {
         let have: Vec<&str> = of.offers.iter().filter(|x| x.state == "open").map(|x| x.name.as_str()).collect();
@@ -2800,7 +2825,7 @@ fn c_pick(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
         );
     }
-    s.post.push(Post::Pick { of, msg });
+    s.post.push(Post::Pick { of, msg, before });
     Ok(vec![line])
 }
 
