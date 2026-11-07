@@ -16,6 +16,8 @@ mod model;
 pub use model::ModelLibrary;
 pub mod index;
 pub mod analysis;
+pub mod decode;
+pub mod names;
 
 /// The sample types, in `library.py`'s order.
 pub const TYPES: &[&str] = &[
