@@ -4,7 +4,8 @@ The `editor/instruments` crate (`music-instruments`, library name `instruments`)
 instruments: a sampler with slice mode, a 16-pad drum sampler and a synth. Each one is an
 `engine::Device`, so the engine plays it on a track like any other instrument.
 
-Status: wave 3, 2026-11-06, branch `feat/instruments`. The instruments are not yet in the app.
+Status: wave 3, 2026-11-06, branch `feat/instruments`. In songs and the app since T08,
+2026-11-07, branch `feat/builtin-instruments` (see "In songs").
 
 All the code is our own. The only dependency is the engine. Tests use `hound` (Apache-2.0).
 
@@ -111,6 +112,46 @@ group g fades out every voice of group g over 4 ms, the same pad included. Up to
 Render examples of each preset with
 `cargo run -p music-instruments --release --example render_presets` (from `editor/`). The files
 go to `reports/instruments/`.
+
+## In songs
+
+A track plays its note clips on a built-in instrument through a `[plugins.<key>]` table with
+`format = "builtin"`, the same table a hosted plugin uses. The track's `instrument` names the key.
+
+```toml
+[plugins.a1b2c3d4]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pad"
+params = [
+  { id = 60, name = "Filter 1 cutoff", value = 1800.0 },
+]
+```
+
+| Key | Means |
+| --- | --- |
+| `id` | `builtin:synth`, `builtin:drums` or `builtin:sampler`. |
+| `preset` | The synth's factory preset. Empty: the synth's defaults. |
+| `samples` | The sampler's sample (one song sample name, a slice like `loop.3` allowed), or the drum pads in order (up to 16, `""` = empty pad). |
+| `params` | The values that differ from the preset, by the instrument's parameter id. |
+
+- A built-in instrument goes only on a plain track's instrument, never in an effect chain.
+- Its parameters, ranges and presets come from this crate (`music_model::builtin`), so the song
+  checks and the commands can't drift from what plays.
+- The sampler slices its sample at the sample's `chop` edit when it has one, else at its
+  transients (`detect_slices`). A sample with no clear pitch plays at its own speed on key 60.
+- The offline render and the live player build the same device (`songrender::builtins`). It is
+  rebuilt only when its preset, values or samples change.
+- `fx <track> set instrument ...` changes it, `automate ... fx=instrument` draws a lane on a
+  parameter, and undo works as for every edit (see `docs/daw_commands.md`, "Built-in instruments").
+- Python's `song.py` reads, checks and writes these tables back; the Python renderer refuses a
+  song that uses one, as it does for hosted plugins.
+
+Wavetable mode. Each synth oscillator has a wavetable mode with five factory tables (Analog,
+Vowel, Talk, FM, Sync) and a position that the mod matrix and automation can move, read from
+band-limited copies (see "Synth"). That meets the roadmap's "subtractive and wavetable" synth.
+Not yet there: loading your own wavetable from a sample, and drawing or editing tables.
 
 ## Measured
 

@@ -1,0 +1,285 @@
+=== output
+[batch --who claude insto from line 1, exit 1]
+1: new song insto: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\insto.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample hat = hats
+3: hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+4: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+4: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+5: added keys: vol +0 dB, -> master, 0 clips
+6: added beat: vol +0 dB, -> master, 0 clips
+7: added chop: vol +0 dB, -> master, 0 clips
+8: clip [0] on keys: bar 1, to the end of bar 2, sub, notes "1 3 5 - | 1 . 4 7"
+8:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+9: keys: vol +0 dB, -> master, instrument Synth (built-in, preset Pluck), 1 clip
+9: keys instrument: Synth (built-in, preset Pluck)
+9:   preset Pluck
+9:   plugin synth_keys: Synth (built-in, preset Pluck)
+9:   1 note clip now play it (their samples are off)
+10: keys instrument: Synth (built-in, preset Pluck)
+10:   plugin synth_keys: Synth (built-in, preset Pluck), set: 60 Filter 1 cutoff=2500
+11: keys instrument: Synth (built-in, preset Reese)
+11:   preset Reese
+11:   plugin synth_keys: Synth (built-in, preset Reese)
+12: keys instrument: Synth (built-in, preset Reese)
+12:   plugin synth_keys: Synth (built-in, preset Reese), set: 9 A level=0.5, 60 Filter 1 cutoff=1800
+13: keys: vol +0 dB, -> master, instrument Synth (built-in, preset Reese), 1 clip
+14: undid 1 change: 3 tracks, 3 samples, 1 clips, 8 bars (11 more can be undone, 1 can be redone)
+15: redid 1 change: 3 tracks, 3 samples, 1 clips, 8 bars (0 more can be redone)
+16: beat: vol +0 dB, -> master, instrument Drum sampler (built-in), 0 clips
+16: beat instrument: Drum sampler (built-in)
+16:   plugin drums_beat: Drum sampler (built-in), pad1=kick pad2=hat
+17: beat instrument: Drum sampler (built-in)
+17:   plugin drums_beat: Drum sampler (built-in), pad1=kick pad2=hat pad4=hat, set: 0 Pad 1 tune=-2
+18: chop: vol +0 dB, -> master, instrument Sampler (built-in), 0 clips
+18: chop instrument: Sampler (built-in)
+18:   plugin sampler_chop: Sampler (built-in), sample sub
+19: chop instrument: Sampler (built-in)
+19:   plugin sampler_chop: Sampler (built-in), sample sub, set: 35 Slice mode=1
+20: clip [1] on beat: bar 1, to the end of bar 2, , notes "1 . 2 ."
+20:   plays Drum sampler (built-in)
+21: clip [2] on chop: bar 1, to the end of bar 2, , notes "1 3 . ."
+21:   plays Sampler (built-in)
+22: automated keys 60 "Filter 1 cutoff" (instrument: Synth): 1:4016, 3:2000
+line 23 failed: fx keys set instrument preset=Nope
+  error: preset=Nope: use one of Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 22 commands before line 23 are saved; line 23 and after were not run (the song is as it was before line 23)
+(<T> s)
+[batch --who claude insto from line 24, exit 1]
+line 1 failed: fx beat set instrument pad17=kick
+  error: pad17=: the pads are pad1 to pad16
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 25, exit 1]
+line 1 failed: fx beat set instrument preset=Pad
+  error: preset=: the drum sampler has no presets
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 26, exit 1]
+line 1 failed: fx keys set instrument sample=kick
+  error: sample=: the synth has no single sample
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 27, exit 1]
+line 1 failed: track set keys preset=Pad
+  error: 'preset=Pad' goes with instrument=synth, drums or sampler
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 28, exit 1]
+line 1 failed: track set keys instrument=organ
+  error: instrument=organ: use instrument=plugin:"<name or id>", instrument=synth, drums or sampler, or instrument=none
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 29, exit 1]
+line 1 failed: sample remove hat
+  error: samples.hat: still used by the instrument on beat; change it first
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude insto from line 30, exit 0]
+1: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
+1:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
+1:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
+1:   track remove <name> [clips]
+1:   track rename <old> <new>
+1:   track move <name> before|after <track>
+1:   track move <name> first|last
+1:   track [<name>]
+1: examples:
+1:   track add kick group=drums vol=-4
+1:   track set bass_b vol=-6
+1:   track set kick color=#e0703a
+1:   track set lead instrument=plugin:"Surge XT"
+1:   track set pad instrument=synth preset=Pad
+1:   track set beat instrument=drums pads=kick,snare,hat
+1:   track remove fx2 clips
+1:   track move hat before clap
+ok: 1 command
+(<T> s)
+=== file reports/insto/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample hat casiotone_mt_70/hats", "changed": [{"subject": "sample hat", "detail": "added", "text": "sample hat added: hats", "touched": ["sample:hat"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add keys", "changed": [{"subject": "track keys", "detail": "added", "text": "track keys added", "touched": ["track:keys"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add beat", "changed": [{"subject": "track beat", "detail": "added", "text": "track beat added", "touched": ["track:beat"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "track add chop", "changed": [{"subject": "track chop", "detail": "added", "text": "track chop added", "touched": ["track:chop"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip keys 1-2 sub notes \"1 3 5 - | 1 . 4 7\"", "changed": [{"subject": "keys clips", "detail": "added 1 in bar 1", "text": "added 1 keys clip in bar 1", "touched": ["track:keys"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "track set keys instrument=synth preset=pluck", "changed": [{"subject": "keys instrument", "detail": "samples -> Synth", "text": "keys instrument samples -> Synth", "touched": ["track:keys"]}, {"subject": "keys clip in bar 1", "detail": "sample sub -> ", "text": "keys clip in bar 1: sample sub -> ", "touched": ["track:keys"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx keys set instrument \"Filter 1 cutoff=2500\"", "changed": [{"subject": "keys Synth", "detail": "Filter 1 cutoff 2500", "text": "keys Synth: Filter 1 cutoff 2500", "touched": ["track:keys"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx keys set instrument preset=Reese", "changed": [{"subject": "keys Synth", "detail": "Filter 1 cutoff back to the state's value", "text": "keys Synth: Filter 1 cutoff back to the state's value", "touched": ["track:keys"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx keys set instrument \"Filter 1 cutoff=1800\" \"A level=50%\"", "changed": [{"subject": "keys Synth", "detail": "A level 0.5, Filter 1 cutoff 1800", "text": "keys Synth: A level 0.5, Filter 1 cutoff 1800", "touched": ["track:keys"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "keys Synth", "detail": "A level back to the state's value, Filter 1 cutoff back to the state's value", "text": "keys Synth: A level back to the state's value, Filter 1 cutoff back to the state's value", "touched": ["track:keys"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "keys Synth", "detail": "A level 0.5, Filter 1 cutoff 1800", "text": "keys Synth: A level 0.5, Filter 1 cutoff 1800", "touched": ["track:keys"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "track set beat instrument=drums pads=kick,hat", "changed": [{"subject": "beat instrument", "detail": "samples -> Drum sampler", "text": "beat instrument samples -> Drum sampler", "touched": ["track:beat"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "fx beat set instrument pad4=hat \"Pad 1 tune=-2\"", "changed": [{"subject": "beat Drum sampler", "detail": "Pad 1 tune -2", "text": "beat Drum sampler: Pad 1 tune -2", "touched": ["track:beat"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "track set chop instrument=sampler sample=sub", "changed": [{"subject": "chop instrument", "detail": "samples -> Sampler", "text": "chop instrument samples -> Sampler", "touched": ["track:chop"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "fx chop set instrument \"Slice mode=1\"", "changed": [{"subject": "chop Sampler", "detail": "Slice mode 1", "text": "chop Sampler: Slice mode 1", "touched": ["track:chop"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "clip beat 1-2 notes \"1 . 2 .\"", "changed": [{"subject": "beat clips", "detail": "added 1 in bar 1", "text": "added 1 beat clip in bar 1", "touched": ["track:beat"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "clip chop 1-2 notes \"1 3 . .\"", "changed": [{"subject": "chop clips", "detail": "added 1 in bar 1", "text": "added 1 chop clip in bar 1", "touched": ["track:chop"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "automate keys \"Filter 1 cutoff\" 1:20% 3:2000 fx=instrument", "changed": [{"subject": "keys 60 automation", "detail": "added", "text": "keys 60 automation added", "touched": ["track:keys"]}]}
+=== file reports/insto/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample hat casiotone_mt_70/hats
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add keys
+<TIME>	claude	ok	track add beat
+<TIME>	claude	ok	track add chop
+<TIME>	claude	ok	clip keys 1-2 sub notes "1 3 5 - | 1 . 4 7"
+<TIME>	claude	ok	track set keys instrument=synth preset=pluck
+<TIME>	claude	ok	fx keys set instrument "Filter 1 cutoff=2500"
+<TIME>	claude	ok	fx keys set instrument preset=Reese
+<TIME>	claude	ok	fx keys set instrument "Filter 1 cutoff=1800" "A level=50%"
+<TIME>	claude	ok	track keys
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	track set beat instrument=drums pads=kick,hat
+<TIME>	claude	ok	fx beat set instrument pad4=hat "Pad 1 tune=-2"
+<TIME>	claude	ok	track set chop instrument=sampler sample=sub
+<TIME>	claude	ok	fx chop set instrument "Slice mode=1"
+<TIME>	claude	ok	clip beat 1-2 notes "1 . 2 ."
+<TIME>	claude	ok	clip chop 1-2 notes "1 3 . ."
+<TIME>	claude	ok	automate keys "Filter 1 cutoff" 1:20% 3:2000 fx=instrument
+<TIME>	claude	error: preset=Nope: use one of Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser	fx keys set instrument preset=Nope
+<TIME>	claude	error: pad17=: the pads are pad1 to pad16	fx beat set instrument pad17=kick
+<TIME>	claude	error: preset=: the drum sampler has no presets	fx beat set instrument preset=Pad
+<TIME>	claude	error: sample=: the synth has no single sample	fx keys set instrument sample=kick
+<TIME>	claude	error: 'preset=Pad' goes with instrument=synth, drums or sampler	track set keys preset=Pad
+<TIME>	claude	error: instrument=organ: use instrument=plugin:"<name or id>", instrument=synth, drums or sampler, or instrument=none	track set keys instrument=organ
+<TIME>	claude	error: samples.hat: still used by the instrument on beat; change it first	sample remove hat
+<TIME>	claude	ok	help track
+=== file songs/.history/insto/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/insto/000002.toml
+sha256 1c0ab3b22708102c70926af21c04cc803f9ce88154a9279603481be928e39572
+=== file songs/.history/insto/000003.toml
+sha256 35915a004a2a20e93134cdcf7822dcceb6bdbfdc081a5881dfe8a7e2b193f745
+=== file songs/.history/insto/000004.toml
+sha256 2e214ff91cbe2dc87330ac92896c29f4359a518dbc534ebc9553d38eacf90c91
+=== file songs/.history/insto/000005.toml
+sha256 504588ed65503aa3ca62ba1f682bbe19deef7b603f3bb0a9f6dc21d74f859d0e
+=== file songs/.history/insto/000006.toml
+sha256 41e1c282be1bbf1639bca7c072035f72b2cac879e0b562dcf686f4e3195017b5
+=== file songs/.history/insto/000007.toml
+sha256 e34e7c409b46e23932889c60e5257d2060bdb201f4e25d75a939533c9439b304
+=== file songs/.history/insto/000008.toml
+sha256 aed2cbc1678a0b1760ac8b6f67c42e5477d187ea4c0c01b6a2170dd2edefd5d7
+=== file songs/.history/insto/000009.toml
+sha256 29ceda6f7895e838a6c32b73a4e06020f5101dba712b6e9332199b9edcc6e95b
+=== file songs/.history/insto/000010.toml
+sha256 ccf76372859e7d6d09a4e05a52c8d7674b0593bbccf963835f9397ba736e0e03
+=== file songs/.history/insto/000011.toml
+sha256 a72bcf59c1a141f29c6831ab42dbd4ee8cd5aa3c3bb4a56ee409d497af63e651
+=== file songs/.history/insto/000012.toml
+sha256 b55189962e6bc0049de6ac938c82d4e539f01f67ffb2de6bee2938bb162ec5b6
+=== file songs/.history/insto/000013.toml
+sha256 ace00cc7c160734559246acff9af0a49cff4dfbc8742eaa23e0b08a8f4d8e6cf
+=== file songs/.history/insto/000014.toml
+sha256 87c2b2b57ce586db0e445f151a7252e509e0eb1441ce410c052ce24f8065943c
+=== file songs/.history/insto/000015.toml
+sha256 2983c65febfda2f0a0328f0052cb4115831db71e48f085c8ad21a1557233fbb4
+=== file songs/.history/insto/000016.toml
+sha256 3d3e23cfa941323d021f86c119000ce069b765efeea1e2c8062fcb4ba375b6be
+=== file songs/.history/insto/000017.toml
+sha256 e96823bcc89b280b90abb80ce23b0032a12b767c7599c097c53626f6d6ea3575
+=== file songs/.history/insto/000018.toml
+sha256 ef0c107c021bb97a641d3af08f605bf1f30e07e9a6ac0177468e883f722f235c
+=== file songs/.history/insto/000019.toml
+sha256 17fae3fb16b1fef24589fd7d7ed5eac96e4082b831f6c02c403e240882dcc83a
+=== file songs/insto.song.toml
+[song]
+name = "insto"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.hat]
+from = "edmprod_analog/casiotone_mt_70/hats"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[plugins.synth_keys]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Reese"
+params = [
+  { id = 9, name = "A level", value = 0.5 },
+  { id = 60, name = "Filter 1 cutoff", value = 1800.0 },
+]
+
+[plugins.drums_beat]
+name = "Drum sampler"
+id = "builtin:drums"
+format = "builtin"
+samples = ["kick", "hat", "", "hat"]
+params = [
+  { id = 0, name = "Pad 1 tune", value = -2.0 },
+]
+
+[plugins.sampler_chop]
+name = "Sampler"
+id = "builtin:sampler"
+format = "builtin"
+samples = ["sub"]
+params = [
+  { id = 35, name = "Slice mode", value = 1.0 },
+]
+
+[[tracks]]
+name = "keys"
+instrument = "synth_keys"
+
+[[tracks]]
+name = "beat"
+instrument = "drums_beat"
+
+[[tracks]]
+name = "chop"
+instrument = "sampler_chop"
+
+[[clips]]
+track = "keys"
+bars = [1, 2]
+sample = ""
+notes = "1 3 5 - | 1 . 4 7"
+
+[[clips]]
+track = "beat"
+bars = [1, 2]
+sample = ""
+notes = "1 . 2 ."
+
+[[clips]]
+track = "chop"
+bars = [1, 2]
+sample = ""
+notes = "1 3 . ."
+
+[[automation]]
+track = "keys"
+param = "60"
+fx = "instrument"
+points = [[1.0, 4016.0], [3.0, 2000.0]]
+=== file <git log songs>
+start

@@ -152,6 +152,17 @@ pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
             None => out.push((c.sample.clone(), note)),
         }
     }
+    // the samples of built-in instruments: the sampler's needs its root, drum pads don't
+    for t in &song.tracks {
+        let Some(p) = song.instrument(&t.name).filter(|p| p.is_builtin()) else { continue };
+        let root = p.id == "builtin:sampler";
+        for n in p.samples.iter().filter(|n| !n.is_empty()) {
+            match out.iter_mut().find(|(x, _)| x == n) {
+                Some(e) => e.1 |= root,
+                None => out.push((n.clone(), root)),
+            }
+        }
+    }
     out
 }
 

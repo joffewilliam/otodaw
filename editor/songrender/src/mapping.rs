@@ -461,6 +461,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         let plug_inst = if t.kind == "track" { song.instrument(&t.name) } else { None };
         if let Some((_, k)) = &instrument {
             keys.push(k.clone());
+        } else if let Some(p) = plug_inst.filter(|p| p.is_builtin()) {
+            keys.push(crate::builtins::slot_key(song, p, samples));
         } else if let Some(p) = plug_inst {
             keys.push(crate::plugins::slot_key(p, opts.offline));
         }
@@ -502,7 +504,20 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 inst_dev = Some((did, ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
                 DeviceSlot::keep(did.0)
             } else {
-                let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline);
+                let (dev, pids) = if p.is_builtin() {
+                    match crate::builtins::device(song, p, samples, sr) {
+                        Ok(d) => {
+                            let pids = d.params().iter().map(|q| q.id).collect();
+                            (d, pids)
+                        }
+                        Err(e) => {
+                            crate::plugins::note(format!("track {}: {} {e}; it plays silence", t.name, p.name));
+                            (Box::new(crate::plugins::Silent { name: p.name.clone(), kind: engine::DeviceKind::Instrument }) as Box<dyn engine::device::Device>, vec![])
+                        }
+                    }
+                } else {
+                    crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline)
+                };
                 ids.plugin_params.insert(did.0, pids.clone());
                 inst_dev = Some((did, pids));
                 slot(dev, &mut slot_i)

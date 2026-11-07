@@ -24,10 +24,14 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  fx        list of effect strings (daw/fx.py), in chain order; "plugin <key>" (and
                            "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table
 [plugins.<key>]  a hosted VST3 or CLAP plugin, used once: as one effect in a chain or as one track's
-                 instrument. The Rust editor and daw-rs-rust host them; this Python code reads, checks
-                 and writes them as the Rust model does and refuses to render a song that uses one.
-                 name, id ("vst3:<id>" or "clap:<id>"), format ("vst3" or "clap"), vendor, version,
-                 state (a file name ending .state in the song's .plugins folder), and
+                 instrument; or a built-in instrument of the Rust editor (format "builtin", id
+                 "builtin:synth", "builtin:drums" or "builtin:sampler"), only as a track's instrument.
+                 The Rust editor and daw-rs-rust play them; this Python code reads, checks and writes
+                 them as the Rust model does and refuses to render a song that uses one.
+                 name, id ("vst3:<id>", "clap:<id>" or "builtin:<kind>"), format ("vst3", "clap" or
+                 "builtin"), vendor, version, state (a file name ending .state in the song's .plugins
+                 folder), preset (a built-in synth's factory preset), samples (a built-in sampler's
+                 sample, or a drum sampler's pads in order, "" = empty pad), and
                  params = [ { id = <number>, name = "<text>", value = <number> }, ... ]
 [[clips]]        audio clip: track, bars, sample, beat (1-based start beat in the first bar,
                  default 1), beats (length in beats; default: to the end of the last bar),
@@ -65,8 +69,9 @@ KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
 INSTRUMENT_FX = "instrument"   # what fx = "instrument" on an automation lane means
-PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "params")
-PLUGIN_FORMATS = ("vst3", "clap")
+PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "preset", "samples", "params")
+PLUGIN_FORMATS = ("vst3", "clap", "builtin")
+BUILTIN_IDS = ("builtin:synth", "builtin:drums", "builtin:sampler")   # the Rust editor's instruments
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -129,6 +134,8 @@ class PluginInst:
     version: str = ""
     state: str = ""                # state file in the song's .plugins folder; "" = the plugin's defaults
     params: list = field(default_factory=list)
+    preset: str = ""               # a built-in synth's preset; "" = its defaults
+    samples: list = field(default_factory=list)   # a built-in sampler's sample or drum pads
 
 
 def plugin_key_of(spec) -> str | None:
@@ -810,7 +817,10 @@ class Song:
             out.append(_list_lines("edits", s["edits"]))
         for k, p in self.plugins.items():
             out += ["", f"[plugins.{k}]", f"name = {_val(p.name)}", f"id = {_val(p.id)}", f"format = {_val(p.format)}"]
-            out += [f"{n} = {_val(v)}" for n, v in (("vendor", p.vendor), ("version", p.version), ("state", p.state)) if v]
+            out += [f"{n} = {_val(v)}" for n, v in (("vendor", p.vendor), ("version", p.version), ("state", p.state),
+                                                   ("preset", p.preset)) if v]
+            if p.samples:
+                out.append(f"samples = {_val(list(p.samples))}")
             if p.params:
                 out.append("params = [")
                 out += [f"  {_val({'id': q.id, 'name': q.name, 'value': float(q.value)})}," for q in p.params]
@@ -891,8 +901,11 @@ def _read_plugin(key, p) -> PluginInst:
             if isinstance(v, bool) or not isinstance(v, (int, float)):
                 _fail(f"{w} params id {pid}", f"must be a number, got {v!r}")
             params.append(PluginParam(pid, name, float(v)))
+    samples = p.get("samples", [])
+    if not isinstance(samples, list) or not all(isinstance(x, str) for x in samples):
+        _fail(f"{w} samples", f"must be a list of sample names, got {samples!r}")
     return PluginInst(key, text("name", True), text("id", True), text("format", True), text("vendor", False),
-                      text("version", False), text("state", False), params)
+                      text("version", False), text("state", False), params, text("preset", False), list(samples))
 
 
 def _check_plugin(p: PluginInst):
@@ -907,6 +920,12 @@ def _check_plugin(p: PluginInst):
         _fail(f"{w} id", f"'{p.id}': a {p.format} plugin id is {p.format}:<id>")
     if p.state and not state_name_ok(p.state):
         _fail(f"{w} state", f"'{p.state}': a state file name in the song's .plugins folder, like {p.key}.0123abcd.state")
+    if p.format == "builtin":
+        # the Rust model checks presets, samples and values against the instruments themselves
+        if p.id not in BUILTIN_IDS:
+            _fail(f"{w} id", f"'{p.id}': a built-in instrument is {', '.join(BUILTIN_IDS)}")
+    elif p.preset or p.samples:
+        _fail(w, "preset and samples are for built-in instruments; a hosted plugin keeps them in its state")
     seen = set()
     for q in p.params:
         if q.id in seen:

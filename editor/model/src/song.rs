@@ -21,8 +21,12 @@ pub const AUDIO_CLIP_KEYS: [&str; 12] =
 pub const NOTE_CLIP_KEYS: [&str; 12] =
     ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
 const TRACK_KEYS: [&str; 11] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "sends", "sidechain", "fx"];
-const PLUGIN_KEYS: [&str; 7] = ["name", "id", "format", "vendor", "version", "state", "params"];
-pub const PLUGIN_FORMATS: [&str; 2] = ["vst3", "clap"];
+const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
+/// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
+/// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
+pub const PLUGIN_FORMATS: [&str; 3] = ["vst3", "clap", "builtin"];
+/// The formats of hosted plugins.
+pub const HOSTED_FORMATS: [&str; 2] = ["vst3", "clap"];
 /// What `fx = "instrument"` on an automation lane means: the track's plugin instrument.
 pub const INSTRUMENT_FX: &str = "instrument";
 
@@ -208,11 +212,21 @@ pub struct PluginInst {
     /// plugin's whole state, as it saves it; the file name holds a hash of the bytes, so every
     /// saved state is its own file and undo returns to the old one.
     pub state: String,
+    /// A built-in synth's factory preset ("" = the synth's defaults); the values in `params` are
+    /// applied after it. Hosted plugins keep presets in their state instead.
+    pub preset: String,
+    /// A built-in sampler's sample (one name), or a drum sampler's pads in order (up to 16, ""
+    /// = an empty pad). Song sample names; a name may carry a slice (`bass.3`).
+    pub samples: Vec<String>,
     /// Values set by commands, applied after the state.
     pub params: Vec<PluginParam>,
 }
 
 impl PluginInst {
+    /// A built-in instrument (format `builtin`), not a hosted plugin.
+    pub fn is_builtin(&self) -> bool {
+        self.format == "builtin"
+    }
     pub fn param(&self, id: u32) -> Option<&PluginParam> {
         self.params.iter().find(|p| p.id == id)
     }
@@ -583,6 +597,11 @@ fn check_plugin(p: &PluginInst) -> R<()> {
     if !p.state.is_empty() && !state_name_ok(&p.state) {
         return fail(&format!("{w} state"), &format!("'{}': a state file name in the song's .plugins folder, like {}.0123abcd.state", p.state, p.key));
     }
+    if p.is_builtin() {
+        crate::builtin::check(p).map_err(|e| format!("{w} {e}"))?;
+    } else if !p.preset.is_empty() || !p.samples.is_empty() {
+        return fail(&w, "preset and samples are for built-in instruments; a hosted plugin keeps them in its state");
+    }
     let mut seen = std::collections::HashSet::new();
     for q in &p.params {
         if !seen.insert(q.id) {
@@ -855,6 +874,15 @@ impl Song {
         let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.sample == name)).map(|p| p.name.as_str()).collect();
         if !rows.is_empty() {
             return fail(&format!("samples.{name}"), &format!("still used by pattern {}; change or remove the row first", rows.join(", ")));
+        }
+        let inst: Vec<String> = self
+            .plugin_uses()
+            .into_iter()
+            .filter(|(k, _, _)| self.plugins[k].samples.iter().any(|n| n.split('.').next() == Some(name)))
+            .map(|(_, t, _)| t)
+            .collect();
+        if !inst.is_empty() {
+            return fail(&format!("samples.{name}"), &format!("still used by the instrument on {}; change it first", inst.join(", ")));
         }
         self.samples.shift_remove(name);
         Ok(())
@@ -1216,6 +1244,21 @@ impl Song {
                             vendor: s("vendor", false)?,
                             version: s("version", false)?,
                             state: s("state", false)?,
+                            preset: s("preset", false)?,
+                            samples: match p.get("samples") {
+                                None => vec![],
+                                Some(PyVal::List(l)) => {
+                                    let mut v = vec![];
+                                    for x in l {
+                                        match x {
+                                            PyVal::Str(t) => v.push(t.clone()),
+                                            o => return fail(&format!("{w} samples"), &format!("must be sample names, got {}", o.repr())),
+                                        }
+                                    }
+                                    v
+                                }
+                                Some(o) => return fail(&format!("{w} samples"), &format!("must be a list of sample names, got {}", o.repr())),
+                            },
                             params,
                         },
                     );
@@ -1479,6 +1522,22 @@ impl Song {
                 _ => return fail(&format!("plugins.{k}"), "is used in more than one place; each plugin is one instance, in one chain or as one instrument"),
             }
         }
+        // built-in instruments: on a track's instrument only, and their samples are the song's
+        for (k, _, at) in self.plugin_uses() {
+            let p = &self.plugins[&k];
+            if !p.is_builtin() {
+                continue;
+            }
+            if at.is_some() {
+                return fail(&format!("plugins.{k}"), &format!("{} is an instrument; it goes on a track's instrument, not in an effect chain", p.name));
+            }
+            for n in p.samples.iter().filter(|n| !n.is_empty()) {
+                let base = n.split('.').next().unwrap_or("");
+                if !self.samples.contains_key(base) {
+                    return fail(&format!("plugins.{k} samples"), &format!("'{n}': no sample '{base}' in the song"));
+                }
+            }
+        }
         let kind_of = |n: &str| self.tracks.iter().find(|t| t.name == n).map(|t| t.kind.as_str());
         for t in &self.tracks {
             let w = format!("track {}", t.name);
@@ -1666,10 +1725,13 @@ impl Song {
             out.push(format!("name = {}", py::json_str(&p.name, false)));
             out.push(format!("id = {}", py::json_str(&p.id, false)));
             out.push(format!("format = {}", py::json_str(&p.format, false)));
-            for (n, v) in [("vendor", &p.vendor), ("version", &p.version), ("state", &p.state)] {
+            for (n, v) in [("vendor", &p.vendor), ("version", &p.version), ("state", &p.state), ("preset", &p.preset)] {
                 if !v.is_empty() {
                     out.push(format!("{n} = {}", py::json_str(v, false)));
                 }
+            }
+            if !p.samples.is_empty() {
+                out.push(format!("samples = {}", val(&PyVal::List(p.samples.iter().map(|x| PyVal::Str(x.clone())).collect()))));
             }
             if !p.params.is_empty() {
                 out.push("params = [".into());

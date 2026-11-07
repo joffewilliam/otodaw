@@ -1,0 +1,139 @@
+// The instrument panel of a rack row (docs/editor.md, "Channel rack"): choose what the track plays
+// (samples, the synth, the drum sampler or the sampler), its preset, sample or pads, and its
+// values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
+// instrument_model.ts.
+import { invoke } from "@tauri-apps/api/core";
+import {
+  KINDS, PADS, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
+  valueOf, type Info, type InstSong, type Kind,
+} from "./instrument_model";
+
+type Edit = (lines: string[]) => Promise<boolean>;
+
+const infoCache = new Map<string, Info>();
+
+async function info(kind: Kind, preset: string): Promise<Info> {
+  const k = `${kind}|${preset}`;
+  let i = infoCache.get(k);
+  if (!i) {
+    i = await invoke<Info>("builtin_instrument", { kind, preset });
+    infoCache.set(k, i);
+  }
+  return i;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function select(options: string[], value: string, empty: string | null, change: (v: string) => void): HTMLSelectElement {
+  const s = el("select", "in-select");
+  const all = empty != null ? [["", empty], ...options.map((o) => [o, o])] : options.map((o) => [o, o]);
+  for (const [v, label] of all) {
+    const o = el("option", "", label);
+    o.value = v;
+    if (v === value) o.selected = true;
+    s.append(o);
+  }
+  s.addEventListener("change", () => change(s.value));
+  return s;
+}
+
+let open: { box: HTMLElement; track: string; group: string; close: () => void } | null = null;
+
+/** Open the panel for `track` under `anchor`. */
+export async function openInstrument(anchor: HTMLElement, track: string, edit: Edit) {
+  open?.close();
+  const box = el("div", "rk-pop in-panel");
+  const away = (e: Event) => {
+    if (!box.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("select")) close();
+  };
+  const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const close = () => {
+    box.remove();
+    window.removeEventListener("pointerdown", away, true);
+    window.removeEventListener("keydown", key, true);
+    open = null;
+  };
+  open = { box, track, group: "", close };
+  document.body.append(box);
+  const r = anchor.getBoundingClientRect();
+  box.style.left = `${Math.max(4, Math.min(window.innerWidth - 380, r.left))}px`;
+  box.style.top = `${Math.max(4, Math.min(window.innerHeight - 440, r.bottom + 2))}px`;
+  window.addEventListener("pointerdown", away, true);
+  window.addEventListener("keydown", key, true);
+  const run = async (lines: string[]) => {
+    await edit(lines);
+    await fill();
+  };
+  const fill = async () => {
+    if (!open || open.box !== box) return;
+    const song = (await invoke<{ song: InstSong | null }>("song")).song;
+    const cur = current(song, track);
+    box.replaceChildren();
+    // what the track plays
+    const kinds = el("div", "in-kinds");
+    const pick = (label: string, kind: Kind | "samples", on: boolean) => {
+      const b = el("button", `in-kind${on ? " on" : ""}`, label);
+      b.addEventListener("click", () => !on && void run([chooseLine(track, kind)]));
+      kinds.append(b);
+    };
+    pick("Samples", "samples", cur.kind === "samples");
+    for (const k of KINDS) pick(k.label, k.kind, cur.kind === k.kind);
+    box.append(kinds);
+    if (cur.kind === "samples") return;
+    if (cur.kind === "plugin") {
+      box.append(el("div", "in-note", cur.name));
+      return;
+    }
+    const i = await info(cur.kind, cur.preset);
+    const names = sampleNames(song);
+    const head = el("div", "in-head");
+    if (cur.kind === "synth") {
+      head.append(el("span", "in-label", "Preset"), select(i.presets, cur.preset, "Default", (v) => void run([presetLine(track, v)])));
+    } else if (cur.kind === "sampler") {
+      head.append(el("span", "in-label", "Sample"), select(names, cur.samples[0] ?? "", "None", (v) => void run([sampleLine(track, v)])));
+    }
+    box.append(head);
+    if (cur.kind === "drums") {
+      const pads = el("div", "in-pads");
+      for (let p = 0; p < PADS; p++) {
+        const cell = el("label", "in-pad");
+        cell.append(el("span", "in-label", String(p + 1)), select(names, cur.samples[p] ?? "", "None", (v) => void run([padLine(track, p, v)])));
+        pads.append(cell);
+      }
+      box.append(pads);
+    }
+    // the values of one group at a time
+    const gs = groups(i);
+    if (!open.group || !gs.includes(open.group)) open.group = gs[0];
+    const tabs = el("div", "in-groups");
+    tabs.append(select(gs, open.group, null, (v) => {
+      if (open) open.group = v;
+      void fill();
+    }));
+    box.append(tabs);
+    const list = el("div", "in-params");
+    for (const p of i.params.filter((q) => q.group === open!.group)) {
+      const row = el("div", "in-row");
+      const name = el("span", "in-name", p.name);
+      const v = valueOf(cur, i, p);
+      const text = el("span", `in-value${cur.set.has(p.id) ? " set" : ""}`, show(p, v));
+      const slider = el("input", "in-slider");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = "1000";
+      slider.value = String(Math.round(toPos(p, v) * 1000));
+      slider.addEventListener("input", () => (text.textContent = show(p, fromPos(p, Number(slider.value) / 1000))));
+      slider.addEventListener("change", () => void run([valueLine(track, p, fromPos(p, Number(slider.value) / 1000))]));
+      slider.addEventListener("dblclick", () => void run([valueLine(track, p, null)]));
+      row.append(name, slider, text);
+      list.append(row);
+    }
+    box.append(list);
+  };
+  await fill();
+}

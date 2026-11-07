@@ -1,0 +1,35 @@
+# built-in instruments: track set instrument=synth|drums|sampler with preset=, sample=, pads=;
+# fx set instrument values, presets and pads; their errors; undo; help track. Python reads and
+# writes the song back and refuses to render it.
+#song insto
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add keys
+track add beat
+track add chop
+clip keys 1-2 sub notes "1 3 5 - | 1 . 4 7"
+track set keys instrument=synth preset=pluck
+fx keys set instrument "Filter 1 cutoff"=2500
+fx keys set instrument preset=Reese
+fx keys set instrument "Filter 1 cutoff"=1800 "A level"=50%
+track keys
+undo
+redo
+track set beat instrument=drums pads=kick,hat
+fx beat set instrument pad4=hat "Pad 1 tune"=-2
+track set chop instrument=sampler sample=sub
+fx chop set instrument "Slice mode"=1
+clip beat 1-2 notes "1 . 2 ."
+clip chop 1-2 notes "1 3 . ."
+automate keys "Filter 1 cutoff" 1:20% 3:2000 fx=instrument
+fx keys set instrument preset=Nope
+fx beat set instrument pad17=kick
+fx beat set instrument preset=Pad
+fx keys set instrument sample=kick
+track set keys preset=Pad
+track set keys instrument=organ
+sample remove hat
+help track

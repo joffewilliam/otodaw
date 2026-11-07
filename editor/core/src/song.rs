@@ -59,6 +59,9 @@ pub struct Track {
     /// The effect chain as the song file holds it (`eq lowcut 120Hz`, `ott 35% bypass`).
     #[serde(default)]
     pub fx: Vec<String>,
+    /// The key of the `[plugins]` table that plays the note clips ("" = their samples).
+    #[serde(default)]
+    pub instrument: String,
 }
 
 fn one() -> f64 {
@@ -182,6 +185,10 @@ pub struct Song {
     /// player does not read the definitions.
     #[serde(default)]
     pub samples: std::collections::BTreeMap<String, toml::Value>,
+    /// Hosted plugins and built-in instruments by key, as the file has them; the instrument
+    /// panel reads a track's instrument here.
+    #[serde(default)]
+    pub plugins: std::collections::BTreeMap<String, toml::Value>,
 }
 
 impl Song {

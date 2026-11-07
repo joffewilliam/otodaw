@@ -1,0 +1,123 @@
+// The instrument panel's logic with no page in it (so node can test it): which instrument a track
+// plays, the command lines that choose one, set a preset, a sample, a pad or a value, and how
+// values show. The panel is instrument.ts; the commands are in docs/daw_commands.md
+// ("Built-in instruments").
+
+export type Kind = "synth" | "drums" | "sampler";
+export const KINDS: { kind: Kind; label: string }[] = [
+  { kind: "synth", label: "Synth" },
+  { kind: "drums", label: "Drums" },
+  { kind: "sampler", label: "Sampler" },
+];
+export const PADS = 16;
+
+export type Param = { id: number; name: string; unit: string; min: number; max: number; default: number; steps: number; group: string };
+export type Info = { params: Param[]; presets: string[]; values: number[] };
+
+type PluginTable = { name?: string; id?: string; format?: string; preset?: string; samples?: string[]; params?: { id: number; name?: string; value: number }[] };
+export type InstSong = {
+  tracks: { name: string; kind?: string; instrument?: string }[];
+  plugins?: Record<string, PluginTable>;
+  samples?: Record<string, unknown> | string[];
+};
+
+/** What a track plays its note clips with. */
+export type Current =
+  | { kind: "samples" }
+  | { kind: "plugin"; name: string }
+  | { kind: Kind; preset: string; samples: string[]; set: Map<number, number> };
+
+export function current(song: InstSong | null, track: string): Current {
+  const t = song?.tracks.find((x) => x.name === track);
+  const p = t?.instrument ? song?.plugins?.[t.instrument] : undefined;
+  if (!p) return { kind: "samples" };
+  if (p.format !== "builtin") return { kind: "plugin", name: p.name ?? "" };
+  const kind = (p.id ?? "").replace(/^builtin:/, "") as Kind;
+  return { kind, preset: p.preset ?? "", samples: [...(p.samples ?? [])], set: new Map((p.params ?? []).map((q) => [q.id, q.value])) };
+}
+
+/** The song's sample names. */
+export function sampleNames(song: InstSong | null): string[] {
+  const s = song?.samples;
+  if (!s) return [];
+  return Array.isArray(s) ? s : Object.keys(s);
+}
+
+/** A command word: quoted when it has a space. */
+export function word(s: string): string {
+  return /[\s"=]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
+}
+
+/** Choose what the track plays: samples, or a built-in instrument (a new one starts clean). */
+export function chooseLine(track: string, kind: Kind | "samples"): string {
+  return `track set ${word(track)} instrument=${kind === "samples" ? "none" : kind}`;
+}
+
+export function presetLine(track: string, preset: string): string {
+  return `fx ${word(track)} set instrument preset=${word(preset || "none")}`;
+}
+
+export function sampleLine(track: string, sample: string): string {
+  return `fx ${word(track)} set instrument sample=${word(sample || "none")}`;
+}
+
+/** Pad `i` (0-based) gets `sample` ("" = empty). */
+export function padLine(track: string, i: number, sample: string): string {
+  return `fx ${word(track)} set instrument pad${i + 1}=${word(sample || "none")}`;
+}
+
+/** Set a value, or back to the preset's with `null`. */
+export function valueLine(track: string, p: Param, v: number | null): string {
+  return `fx ${word(track)} set instrument ${word(p.name)}=${v == null ? "default" : num(v)}`;
+}
+
+/** A number as the command takes it: up to 6 significant digits. */
+export function num(v: number): string {
+  return String(Number(v.toPrecision(6)));
+}
+
+/** The value a parameter has now: set on the track, else the preset's, else its default. */
+export function valueOf(cur: Current, info: Info, p: Param): number {
+  if (cur.kind === "samples" || cur.kind === "plugin") return p.default;
+  return cur.set.get(p.id) ?? info.values[p.id] ?? p.default;
+}
+
+/** Clamp to the range and snap to whole steps. */
+export function snap(p: Param, v: number): number {
+  const c = Math.min(p.max, Math.max(p.min, v));
+  if (p.steps > 0) {
+    const step = (p.max - p.min) / p.steps;
+    return p.min + Math.round((c - p.min) / step) * step;
+  }
+  return c;
+}
+
+/** Slider position 0..1 <-> value. Frequencies and times over a wide range move on a log scale. */
+function logScale(p: Param): boolean {
+  return p.steps === 0 && p.min > 0 && p.max / p.min >= 100;
+}
+export function toPos(p: Param, v: number): number {
+  if (p.max === p.min) return 0;
+  if (logScale(p)) return Math.log(v / p.min) / Math.log(p.max / p.min);
+  return (v - p.min) / (p.max - p.min);
+}
+export function fromPos(p: Param, pos: number): number {
+  const x = Math.min(1, Math.max(0, pos));
+  return snap(p, logScale(p) ? p.min * Math.pow(p.max / p.min, x) : p.min + x * (p.max - p.min));
+}
+
+/** How a value shows: a choice's label for a stepped parameter whose unit lists them. */
+export function show(p: Param, v: number): string {
+  const labels = p.unit.includes(",") ? p.unit.split(",").map((s) => s.trim()) : null;
+  if (p.steps > 0 && labels && labels.length === p.steps + 1) return labels[Math.round(v - p.min)] ?? num(v);
+  if (p.steps === 1 && p.min === 0 && p.max === 1 && !p.unit) return v >= 0.5 ? "On" : "Off";
+  const r = Math.abs(v) >= 100 ? Math.round(v) : Math.abs(v) >= 10 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100;
+  return p.unit && !labels ? `${r} ${p.unit}` : String(r);
+}
+
+/** The parameter groups in the order the instrument lists them. */
+export function groups(info: Info): string[] {
+  const out: string[] = [];
+  for (const p of info.params) if (!out.includes(p.group)) out.push(p.group);
+  return out;
+}
