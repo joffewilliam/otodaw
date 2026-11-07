@@ -64,6 +64,44 @@ fn live_output_nulls_against_the_offline_render() {
 }
 
 #[test]
+fn note_pan_and_fine_pitch_play_live_as_offline() {
+    // a note clip with pan and fine-pitch marks, a slide among them; played 30 dB down
+    let text = format!(
+        "{}\n[[clips]]\ntrack = \"lead\"\nbars = [2, 3]\nsample = \"l\"\nnotes = \"1p50 . 3c50 . | ~5p-100c-30 . 1v90p25 .\"\noctave = 4\n",
+        v1()
+    );
+    let mut rig = Rig::new("marks", &text);
+    rig.ready(1);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    // offline, the marks are heard on the lead's stem: the p50 note is 6 dB down on the left
+    let cfg = songrender::render::RenderConfig { threads: 2, ..songrender::render::RenderConfig::new(&repo()) };
+    let req = songrender::render::RenderRequest { first: 2, last: 2, stems: true, master: false };
+    let stem = songrender::render::render_song(&song, &mut ed, &cfg, &req).unwrap().stems["lead"].clone();
+    let side = |c: usize, a: f64, b: f64| -> f64 {
+        let (a, b) = ((a * SR) as usize, (b * SR) as usize);
+        (stem[c][a..b].iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / (b - a) as f64).sqrt()
+    };
+    let (l, rr) = (side(0, 0.1, 0.9), side(1, 0.1, 0.9));
+    assert!((l / rr - 0.5).abs() < 0.01, "p50: left {l:.4}, right {rr:.4}");
+    rig.player.set_output_gain(-30.0);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let peak = out.iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(peak <= 0.1, "test audio stays at -20 dBFS or below: peak {peak}");
+    let g = 10f32.powf(-30.0 / 20.0);
+    let want = [r.audio[0].iter().map(|v| v * g).collect::<Vec<f32>>(), r.audio[1].iter().map(|v| v * g).collect::<Vec<f32>>()];
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("marks: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert!(worst < 1e-6, "live and offline differ by {worst:e} from frame {first:?}");
+}
+
+#[test]
 fn an_edit_plays_from_the_next_bar_with_state_kept() {
     let mut rig = Rig::new("bar", &v1());
     rig.ready(1);

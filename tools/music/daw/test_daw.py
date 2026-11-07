@@ -485,6 +485,14 @@ def test_note_marks():
     assert abs(pitch_of(sl, 3 * beat, 4 * beat - 2000) - 67) < 0.3
     # old text renders the same as before: one voice, no marks
     assert np.array_equal(play("1 . 5 ."), play("1 . 5v127 ."))
+    # pan (p) is a balance: p50 keeps the right side and halves the left; p-100 leaves only the left
+    pan = play("1 1p50 1p-100 1p0c0")
+    lr = lambda k: np.abs(pan[0, k * beat + 2000:(k + 1) * beat - 2000]).max() / np.abs(pan[1, k * beat + 2000:(k + 1) * beat - 2000]).max()
+    assert abs(lr(1) / lr(0) - 0.5) < 0.01, f"p50 plays L/R {lr(1) / lr(0):.3f} of centre"
+    assert np.abs(pan[1, 2 * beat + 2000:3 * beat - 2000]).max() < 1e-6, "p-100 leaves the right side silent"
+    assert np.array_equal(pan[:, 3 * beat:], play("1 1p50 1p-100 1")[:, 3 * beat:])
+    # fine pitch (c) in cents: c50 is half a semitone up
+    assert abs(pitch_of(play("1c50 . . ."), 2000, 4 * beat - 2000) - 60.5) < 0.05
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
