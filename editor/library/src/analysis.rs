@@ -50,3 +50,14 @@ pub fn measure_levels(samples:&[f32], channels:usize, sr:u32)->Result<Levels,Str
     };
     Ok(Levels{frames,channels,sample_rate:sr,analysed_frames:analysed,peak_db:round(db(peak),2),rms_db:round(db((mono_sum/analysed as f64).sqrt()),2),loudness,stereo,width})
 }
+
+/// Measures one file and returns the `m` object of an index entry, or `{"error": "..."}`.
+/// (Interim version: levels only; the other measurements are added by the analysis port.)
+pub fn measure_file(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let d = match crate::decode::read_audio(path, 30 * 192_000) { Ok(d) => d, Err(e) => return json!({"error": e}) };
+    let cap = d.sample_rate as u64 * 30;
+    let keep = (cap.min(d.total_frames) as usize) * d.channels;
+    let l = match measure_levels(&d.samples[..keep.min(d.samples.len())], d.channels, d.sample_rate) { Ok(l) => l, Err(e) => return json!({"error": e}) };
+    json!({"sr": d.sample_rate, "ch": d.channels, "frames": d.total_frames, "peak_db": l.peak_db, "rms_db": l.rms_db})
+}
