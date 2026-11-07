@@ -30,6 +30,13 @@ to the live integration worker while these assignments run.
 - Normal profile tools directory configured to existing `D:/New folder/tools/music`; both user
   CLIs report signed in, both adapters initialize, Python venv dependencies import successfully.
   The intentionally isolated QA window was closed. No authentication secrets recorded.
+- Combined frontend on main: 172/172 pass (`reports/integrated_frontend_tests.log`).
+- Integration fixes committed `f174234`: audio callback atomic guard, output switching/tap,
+  live plugin catalogue and continued off-thread crash diagnostics. Standalone debug build
+  passed; subsequent Rust audition/session wiring is in progress, not yet accepted.
+- T05 first slice `5bd7042`: shared records/query module and `ModelLibrary` seam, seven tests
+  passed including full-record/query/table Python fixture comparisons. Index building and
+  analysis remain in progress; integration owner notified to consume this seam.
 
 ## Dispatch order after active batch
 
