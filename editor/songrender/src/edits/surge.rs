@@ -126,7 +126,7 @@ pub fn read_npy(path: &Path) -> Result<[Vec<f32>; 2], String> {
 /// Render `events` through Surge XT with the patch `fxp`, `dur_s` seconds (no cache).
 #[cfg(windows)]
 pub fn render_surge(paths: &SurgePaths, fxp: &Path, events: &[Midi], dur_s: f64) -> Result<[Vec<f32>; 2], String> {
-    use engine::{Device, Event, ProcessCtx, Transport};
+    use engine::Device;
     use plugdev::{DeviceOptions, PluginDevice};
     use plughost::{HostOptions, PluginRef};
 
@@ -156,13 +156,19 @@ pub fn render_surge(paths: &SurgePaths, fxp: &Path, events: &[Midi], dur_s: f64)
             dev.set_param(p.id, p.max);
         }
     }
+    render_device(dev, handle, events, dur_s, "Surge XT")
+}
+
+#[cfg(windows)]
+pub(super) fn render_device(mut dev: plugdev::PluginDevice, handle: plugdev::PluginHandle, events: &[Midi], dur_s: f64, label: &str) -> Result<[Vec<f32>; 2], String> {
+    use engine::{Device, Event, ProcessCtx, Transport};
     dev.prepare(SR, BLOCK);
     if let Some(e) = handle.last_error() {
-        return Err(format!("Surge XT: {e}"));
+        return Err(format!("{label}: {e}"));
     }
     let zero = vec![0f32; BLOCK];
     let mut tr = Transport { playing: false, frame: 0, sample_rate: SR, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
-    let mut run = |n: usize, evs: &[(usize, Event)], dev: &mut PluginDevice, out: Option<&mut [Vec<f32>; 2]>| {
+    let mut run = |n: usize, evs: &[(usize, Event)], dev: &mut plugdev::PluginDevice, out: Option<&mut [Vec<f32>; 2]>| {
         let mut out = out;
         let mut done = 0;
         let mut l = vec![0f32; BLOCK];
@@ -219,7 +225,7 @@ pub fn render_surge(paths: &SurgePaths, fxp: &Path, events: &[Midi], dur_s: f64)
     run(n, &evs, &mut dev, Some(&mut out));
     let st = handle.stats();
     if st.missed > 0 || st.dead > 0 {
-        return Err(format!("Surge XT render lost blocks (missed {}, dead {})", st.missed, st.dead));
+        return Err(format!("{label} render lost blocks (missed {}, dead {})", st.missed, st.dead));
     }
     Ok(out)
 }
