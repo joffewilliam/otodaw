@@ -90,6 +90,47 @@ agreement with the Python index is:
 IDs depend only on the pack, the folders and the file name, plus a short path hash when two files
 share an ID. They must match for every file. This keeps saved sample IDs in old projects valid.
 
+## Build the index
+
+`music_library::index::build_index(&BuildConfig, index_path, &cancel, progress)` builds
+`<tools>/cache/library_index.json` in Rust. `BuildConfig` holds the `libs` folder, the extra sample
+folders, the `assets.lock.json` path, the catalogue paths (`instruments.json`, `instruments.d`),
+the number of worker threads, and `full` to ignore stored measurements.
+
+- A cold build measures every file. A rescan measures only files whose size or modified time
+  changed, plus new files. Removed files leave the index.
+- A file that cannot be read goes into `errors` and into `BuildReport.unreadable`. The build
+  continues. A missing pack root or sample folder goes into `skipped_libs`.
+- The new index replaces the old one only after a complete, uncancelled build (temporary file,
+  then rename). Fields the builder does not write survive a rescan.
+- Sample IDs come from the pack, the folders and the file name, with a four-character path hash
+  only when two files share an ID. They do not depend on the audio. Old projects keep resolving.
+- `Library::load` (used by the browser and by `ModelLibrary`) reads the Rust-written index
+  unchanged. No Python process runs.
+
+## Tests
+
+Run from `editor/`: `cargo test -p music-library` and `cargo test -p music-editor-core`.
+
+| Test file | What it checks | Reference |
+|---|---|---|
+| `tests/names.rs` | Records, slugs, keys, BPM, tags (716 record cases, 569 text cases) | Python `make_record` output |
+| `tests/decode.rs` | WAV, AIFF, FLAC, MP3 decoding and damaged files | `soundfile` output |
+| `tests/analysis.rs` | 13 synthetic files, every measurement key | `sample_analysis.measure_file` |
+| `tests/levels.rs` | Loudness, peak, RMS, width | `sample_analysis` |
+| `tests/index_build.rs`, `tests/incremental.rs` | Cold build, rescan, changes, removals, unreadable files, cancel, saved IDs | Python `build_index` output |
+| `tests/model_parity.rs` | `ModelLibrary` records, queries, tables | Python seam output |
+| `tests/real_library.rs` | 441 real files (every 20th, all MP3 and AIFF) measured in Rust against the Python index | Python index |
+
+Fixtures are written by the `tests/make_*_fixture.py` scripts with the reference interpreter. All
+fixture audio peaks at -20 dBFS or lower and is never played. `real_library.rs` and the real-index
+part of `index_build.rs` print `SKIPPED` and pass when the tools folder is missing.
+
+Result on 2026-11-07: `music-library` 48 passed, 0 failed, 0 ignored. `music-editor-core` 137
+passed, 1 failed, 4 ignored (see "Known differences"). The real-library run agreed on every
+measurement key within tolerance for all 441 sampled files, and on 100 percent of ids, types,
+kinds, keys and tempos.
+
 ## Known differences
 
 - **MP3 loop tempo (found at the first real-library comparison, 2026-11-07).** The WAV table
@@ -98,3 +139,12 @@ share an ID. They must match for every file. This keeps saved sample IDs in old 
   Four hardstyle MP3 loops differ by 0.10 to 0.12 BPM (about 0.1 percent, roughly 350 samples of
   length difference between `libsndfile` and `nanomp3`). The MP3 `bpm` tolerance above now follows
   from the frame tolerance. No tolerance for WAV, AIFF or FLAC was changed.
+- **`mcp::tests::open_song_lists_and_opens` (core) fails on this machine.** The test lists songs
+  from the real projects folder (`Documents/Music editor`), which holds an `untitled_1` project.
+  The failure does not involve the library crate.
+- **Not ported.** Measuring threads do not lower their priority (Python does). The index file is
+  UTF-8, where Python escapes non-ASCII characters; the structure is identical.
+- **Not covered.** A cold Rust build of the whole real library was not timed or compared file by
+  file: the comparison used a 441-file sample. A WAV with a zero-size data chunk and the RF64
+  `ds64` path are untested against `libsndfile`. WAV A-law, mu-law and ADPCM, AIFC compressed
+  formats, FLAC above 24 bits and MP3 layers I and II are not supported.
