@@ -274,6 +274,9 @@ struct OscV {
     inc: [f64; MAX_UNISON],
     inc_step: [f64; MAX_UNISON],
     g: [[f32; 4]; MAX_UNISON],
+    /// Phases of the unison voices at and above `n`, kept while they are off: the AVX2 code
+    /// moves all four phases of a group, so it may change `e` there.
+    parked: [f64; MAX_UNISON],
     n: usize,
     active: bool,
     wavetable: bool,
@@ -539,6 +542,16 @@ pub struct Synth {
     ex_k: f32,
     /// Unison voices four at a time with AVX2 (same samples as without).
     simd: bool,
+    /// Oscillator values and steps of the stretch being rendered.
+    blk: Stretch,
+}
+
+/// One voice's oscillators over a stretch of at most `CONTROL` frames (see `Synth::render_with`).
+#[derive(Clone, Copy, Default)]
+struct Stretch {
+    /// what each oscillator adds to the ring at each frame
+    add: [[[f32; 2]; CONTROL]; 3],
+    steps: [unison::Steps; 3],
 }
 
 impl Default for Synth {
@@ -571,6 +584,7 @@ impl Synth {
             ch: Channels::default(),
             ex_k: expr::coef(CONTROL, sr),
             simd: simd_ok(),
+            blk: Stretch::default(),
         }
     }
 
@@ -700,6 +714,7 @@ impl Synth {
             for u in 0..MAX_UNISON {
                 v.osc[o as usize].e[u] = if random { rng.unit() as f64 } else { ph };
             }
+            v.osc[o as usize].parked = v.osc[o as usize].e;
         }
         v.sub.e = 0.0;
         for l in 0..2u32 {
@@ -852,6 +867,14 @@ impl Synth {
                 os.cache_pan = (pan, spread);
             }
             os.cache_n = n;
+            // voices turned off keep their phases in `parked` and get them back when turned on
+            for u in n..os.n {
+                os.parked[u] = os.e[u];
+                os.inc_step[u] = 0.0;
+            }
+            for u in os.n..n {
+                os.e[u] = os.parked[u];
+            }
             let mut top = base;
             for u in 0..n {
                 let inc = base * os.detune_ratio[u];
@@ -950,69 +973,60 @@ impl Synth {
         let tables = self.tables;
         let steal = (alloc::STEAL_MS as f64 / 1000.0 * self.sr) as f32;
         let v = &mut self.voices[i];
-        for k in from..to {
-            // oscillators, in naive time
+        // Without FM between oscillators, each wavetable or saw oscillator runs over the whole
+        // stretch first (its values and steps kept in `blk`), which is quicker; the frame loop
+        // then puts them into the ring in the same order as running them frame by frame.
+        let stretch = v.osc.iter().all(|os| !os.active || (os.fm_from == 0 && (os.wavetable || os.shape == 2)));
+        let blk = &mut self.blk;
+        if stretch {
             let mut outs = [0f32; 3];
-            for o in 0..3 {
-                let src = v.osc[o].fm_from;
-                let os = &mut v.osc[o];
+            for (o, os) in v.osc.iter_mut().enumerate() {
                 if !os.active {
                     continue;
                 }
-                let pm = if src > 0 { os.fm as f64 * v.last[src as usize - 1] as f64 } else { 0.0 };
-                let dpm = pm - os.pm_prev;
-                os.pm_prev = pm;
-                let lev = os.level;
-                let (mut al, mut ar, mut mono);
-                if os.wavetable {
-                    // one table position for every unison voice
-                    let fr = tables[os.table].frames_at(os.mip, os.pos);
-                    (al, ar, mono) = if SIMD {
-                        // SAFETY: SIMD is true only inside `render_avx2`
-                        #[cfg(target_arch = "x86_64")]
-                        unsafe {
-                            unison::avx2::wavetable(os, &fr, dpm)
-                        }
-                        #[cfg(not(target_arch = "x86_64"))]
-                        unison::wavetable(os, &fr, dpm)
+                let steps = &mut blk.steps[o];
+                steps.count = 0;
+                for k in 0..to - from {
+                    let pm = 0.0;
+                    let dpm = pm - os.pm_prev;
+                    os.pm_prev = pm;
+                    let lev = os.level;
+                    // SAFETY: SIMD is true only inside `render_avx2`
+                    let (al, ar, mono) = if os.wavetable {
+                        let fr = tables[os.table].frames_at(os.mip, os.pos);
+                        unsafe { unison::wavetable_with::<SIMD>(os, &fr, dpm) }
                     } else {
-                        unison::wavetable(os, &fr, dpm)
+                        steps.k = k as u32;
+                        unsafe { unison::saw_with::<SIMD>(os, steps, dpm, lev) }
                     };
-                } else if os.shape == 2 {
-                    (al, ar, mono) = if SIMD {
-                        // SAFETY: as above
-                        #[cfg(target_arch = "x86_64")]
-                        unsafe {
-                            unison::avx2::saw(os, &mut v.ring, dpm, lev)
-                        }
-                        #[cfg(not(target_arch = "x86_64"))]
-                        unison::saw(os, &mut v.ring, dpm, lev)
-                    } else {
-                        unison::saw(os, &mut v.ring, dpm, lev)
-                    };
-                } else {
-                    let (shape, pw) = (os.shape, os.pw);
-                    (al, ar, mono) = (0f32, 0f32, 0f32);
-                    for u in 0..os.n {
-                        let d = os.inc[u] + dpm;
-                        let e1 = os.e[u] + d;
-                        let q = wrap(e1);
-                        classic_fix(&mut v.ring, shape, pw, os.e[u], d, os.g[u][0] * lev, os.g[u][1] * lev);
-                        let val = classic(shape, pw, q);
-                        os.e[u] = q;
-                        os.inc[u] += os.inc_step[u];
-                        al += val * os.g[u][0];
-                        ar += val * os.g[u][1];
-                        mono += val;
-                    }
+                    blk.add[o][k] = [al * lev, ar * lev];
+                    outs[o] = mono / os.n as u32 as f32;
+                    os.level += os.level_step;
+                    os.pos += os.pos_step;
+                    os.fm += os.fm_step;
                 }
-                v.ring.add(al * lev, ar * lev);
-                outs[o] = mono / os.n as u32 as f32;
-                os.level += os.level_step;
-                os.pos += os.pos_step;
-                os.fm += os.fm_step;
             }
             v.last = outs;
+        }
+        let mut next = [0usize; 3];
+        for k in from..to {
+            if stretch {
+                let j = k - from;
+                for o in 0..3 {
+                    if !v.osc[o].active {
+                        continue;
+                    }
+                    let steps = &blk.steps[o];
+                    while next[o] < steps.count && steps.list[next[o]].k == j as u32 {
+                        let s = steps.list[next[o]];
+                        v.ring.step(s.ago, s.height, s.gl, s.gr);
+                        next[o] += 1;
+                    }
+                    v.ring.add(blk.add[o][j][0], blk.add[o][j][1]);
+                }
+            } else {
+                oscillators::<SIMD>(v, tables);
+            }
             // sub
             if v.sub_level > 0.0 || v.sub_step != 0.0 {
                 let d = v.sub.inc;
@@ -1111,6 +1125,54 @@ impl Synth {
             }
         }
     }
+}
+
+/// One frame of the three oscillators, one after another (needed when one modulates another).
+#[inline(always)]
+fn oscillators<const SIMD: bool>(v: &mut Voice, tables: &[Wavetable]) {
+    let mut outs = [0f32; 3];
+    for o in 0..3 {
+        let src = v.osc[o].fm_from;
+        let os = &mut v.osc[o];
+        if !os.active {
+            continue;
+        }
+        let pm = if src > 0 { os.fm as f64 * v.last[src as usize - 1] as f64 } else { 0.0 };
+        let dpm = pm - os.pm_prev;
+        os.pm_prev = pm;
+        let lev = os.level;
+        let (mut al, mut ar, mut mono);
+        if os.wavetable {
+            // one table position for every unison voice
+            let fr = tables[os.table].frames_at(os.mip, os.pos);
+            // SAFETY: SIMD is true only inside `render_avx2`
+            (al, ar, mono) = unsafe { unison::wavetable_with::<SIMD>(os, &fr, dpm) };
+        } else if os.shape == 2 {
+            // SAFETY: as above
+            (al, ar, mono) = unsafe { unison::saw_with::<SIMD>(os, &mut v.ring, dpm, lev) };
+        } else {
+            let (shape, pw) = (os.shape, os.pw);
+            (al, ar, mono) = (0f32, 0f32, 0f32);
+            for u in 0..os.n {
+                let d = os.inc[u] + dpm;
+                let e1 = os.e[u] + d;
+                let q = wrap(e1);
+                classic_fix(&mut v.ring, shape, pw, os.e[u], d, os.g[u][0] * lev, os.g[u][1] * lev);
+                let val = classic(shape, pw, q);
+                os.e[u] = q;
+                os.inc[u] += os.inc_step[u];
+                al += val * os.g[u][0];
+                ar += val * os.g[u][1];
+                mono += val;
+            }
+        }
+        v.ring.add(al * lev, ar * lev);
+        outs[o] = mono / os.n as u32 as f32;
+        os.level += os.level_step;
+        os.pos += os.pos_step;
+        os.fm += os.fm_step;
+    }
+    v.last = outs;
 }
 
 #[inline]

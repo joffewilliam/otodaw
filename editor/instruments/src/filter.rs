@@ -131,7 +131,7 @@ impl StereoFilter {
         *self = StereoFilter::default();
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn tick(&mut self, mode: Mode, x: [f32; 2], g: f32, res: f32, drive: f32) -> [f32; 2] {
         let mut y = x;
         match mode {
