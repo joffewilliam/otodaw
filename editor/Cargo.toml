@@ -5,5 +5,28 @@ resolver = "2"
 [profile.dev.package."*"]
 opt-level = 2
 
+# The crates that run on the audio thread, optimized in dev builds too ("*" above covers only
+# dependencies, not these). Unoptimized, `tauri dev` can't play a song in real time:
+# daw_test_riddim ran at 0.54x real time, most callbacks over their buffer. Same level as the
+# tests use.
+[profile.dev.package.music-editor-core]
+opt-level = 2
+[profile.dev.package.music-engine]
+opt-level = 2
+[profile.dev.package.music-dsp]
+opt-level = 2
+[profile.dev.package.music-instruments]
+opt-level = 2
+[profile.dev.package.music-songrender]
+opt-level = 2
+[profile.dev.package.music-recording]
+opt-level = 2
+[profile.dev.package.music-plughost]
+opt-level = 2
+[profile.dev.package.music-library]
+opt-level = 2
+[profile.dev.package.music-model]
+opt-level = 2
+
 [profile.test]
 opt-level = 2
