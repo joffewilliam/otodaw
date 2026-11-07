@@ -515,7 +515,8 @@ Samples, plugins and projects in one panel (roadmap wave 2).
   the maker or the folder. The list shows 1,000 lines at most; the footer says "1,000 of 8,538".
   Unlike the agent's `find`, the panel also lists libraries marked `ai_ok = false`.
 - **Preview.** A click plays the sample through the app's sound output at -6 dB
-  (`MUSIC_EDITOR_PREVIEW_DB` sets another level, for testing quietly); a click on the
+  (`MUSIC_EDITOR_PREVIEW_DB` sets another level, for testing quietly; `MUSIC_EDITOR_MUTE=1` silences
+  everything the window plays, song and preview, while the test tap still records it); a click on the
   playing sample, Esc, or starting a drag stops it. Up and Down move through the list and play each
   line. With **Follow song** on, a loop plays at the song's BPM and in the song's key, and a
   one-shot is tuned to the key; the footer says what changed ("140 to 120 BPM, +2 st"). A file
