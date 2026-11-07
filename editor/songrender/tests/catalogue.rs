@@ -41,3 +41,31 @@ fn real_catalogue_cold_and_warm_builds() {
     assert_eq!(ed.take_built().len(),6);
     let mut warm=Editor::new(cfg); for name in ["a","b","c","d","e","f"] { warm.get(&song,name).unwrap(); } assert!(warm.take_built().is_empty());
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires local sfizz, Surge and VCSL/VSCO libraries"]
+fn real_catalogue_invalidates_when_a_source_changes() {
+    fn copy(from: &Path, to: &Path) { std::fs::create_dir_all(to).unwrap(); for e in std::fs::read_dir(from).unwrap() { let e = e.unwrap(); let t = to.join(e.file_name()); if e.path().is_dir() { copy(&e.path(), &t) } else { std::fs::copy(e.path(), t).unwrap(); } } }
+    let tools = Path::new(r"D:\New folder\tools\music");
+    let root = std::env::temp_dir().join(format!("music-catalogue-invalidate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (src, repo) = (repo().join("tools/music"), root.join("repo"));
+    for d in ["instruments.d", "sfz", "framework/recipes"] { copy(&src.join(d), &repo.join("tools/music").join(d)); }
+    std::fs::copy(src.join("instruments.json"), { std::fs::create_dir_all(repo.join("tools/music")).unwrap(); repo.join("tools/music/instruments.json") }).unwrap();
+    copy(&repo_genres(), &repo.join("docs/music_research/genres"));
+    let mut cfg = EditConfig::with_tools(&repo, tools, &[]).cache_root(&root.join("cache"));
+    cfg.recipe.surge.host_exe = std::env::var_os("MUSIC_PLUGHOST_EXE").expect("set MUSIC_PLUGHOST_EXE").into();
+    // seed 5 picks grand_piano (vcsl_grand_piano.sfz)
+    let song = Song::loads("[song]\nname=\"t\"\ngenre=\"riddim\"\nbpm=120.0\nkey=\"C minor\"\nbars=1\n\n[samples.p]\nfrom=\"resample\"\nedits=[\"resample synth piano note=C4 beats=1 seed=5\"]\n", None).unwrap();
+    let first = { let mut ed = Editor::new(cfg.clone()); let a = ed.get(&song, "p").unwrap(); assert_eq!(ed.take_built(), ["p"]); a.data.left().to_vec() };
+    let mut warm = Editor::new(cfg.clone()); warm.get(&song, "p").unwrap(); assert!(warm.take_built().is_empty(), "warm build must read the cache");
+    let tmpl = repo.join("tools/music/sfz/vcsl_grand_piano.sfz");
+    std::fs::write(&tmpl, std::fs::read_to_string(&tmpl).unwrap() + "\n// edited\n").unwrap();
+    let mut ed = Editor::new(cfg.clone()); let again = ed.get(&song, "p").unwrap();
+    assert_eq!(ed.take_built(), ["p"], "a changed SFZ template builds the sample again");
+    assert_eq!(first, again.data.left(), "a comment does not change the sound");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn repo_genres() -> std::path::PathBuf { repo().join("docs/music_research/genres") }
