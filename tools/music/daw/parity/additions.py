@@ -88,18 +88,56 @@ PATTERN_ONE_USAGE = "  usage: pattern <track> <bars> <sample> \"<steps>\" [loop]
 HELP_SUFFIX = "  (help pattern)"
 
 # fx: bypass, enable, move
-FX_DESC = ("in chain order. Effects:",
-           "in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
-           "`... bypass`); enable undoes that. move puts an effect at another place; automation follows the "
-           "effect. Effects:")
+FX_DESC = (
+    ("in chain order. Effects:",
+     "in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
+     "`... bypass`); enable undoes that. move puts an effect at another place; automation follows the "
+     "effect. Effects:"),
+    # plugins (fc1b9cc): add plugin, set on a plugin
+    ("replaces the effect.",
+     "replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; "
+     "format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the "
+     "track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% "
+     "of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved "
+     "state file."),
+)
 FX_USAGES = (
     "  fx <track> bypass <n|effect>",
     "  fx <track> enable <n|effect>",
     "  fx <track> move <n|effect> to <n>",
+    # plugins (fc1b9cc)
+    "  fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]",
+    "  fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>",
 )
 FX_EXAMPLES = (
     "  fx bass_a bypass 2",
     "  fx bass_a move ott to 1",
+    # plugins (fc1b9cc)
+    "  fx lead add plugin \"Surge XT Effects\"",
+    "  fx lead set 2 Mix=50%",
+    "  fx lead set instrument \"Filter 1 Cutoff\"=0.4",
+)
+
+# plugins (fc1b9cc, "Song model: plugin effects, plugin instruments and plugin automation"):
+# the `plugins` command, `find plugin`, automate on plugin parameters, instrument=plugin: on a track
+OVERVIEW_PLUGINS = "  plugins [<words>]"
+AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
+                  "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
+AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
+                        "  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]  (help automate)")
+AUTOMATE_DESC = (
+    ("(fx= picks the effect when two have it). Values take",
+     "(fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the "
+     "instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take"),
+)
+AUTOMATE_EXAMPLES = (
+    "  automate lead Mix 1:0 9:1 fx=2",
+    "  automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument",
+)
+FIND_DESC = (
+    ("The tune column is the semitones to the key.",
+     "The tune column is the semitones to the key. find plugin <words> lists installed plugins instead "
+     "(as plugins <words>)."),
 )
 FX_SUBS_PY = "use add, set, remove or clear"
 FX_SUBS_RS = "use add, set, remove, bypass, enable, move or clear"
@@ -111,6 +149,10 @@ CLIP_DESC = (
     ("into two that play the same.",
      "into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, "
      "remove and split to those clips; each must be one the command would take without it."),
+    # plugins (fc1b9cc): a note clip on a track with an instrument plugin
+    ("plays the sample as an instrument: note text",
+     "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "
+     "sample: clip <track> <bars> notes \"<note text>\"): note text"),
 )
 CLIP_USAGES = (
     ("  clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
@@ -134,13 +176,16 @@ CLIP_EXAMPLES = ("  clip set pad 13 mute",)
 TRACK_DESC = (
     ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
     ("to a group track. remove",
-     "to a group track. color= is the color the editor draws the track in. remove"),
+     "to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays "
+     "the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips "
+     "drop their samples; instrument=none goes back to samples (the note clips need a sample first). remove"),
     ("also removes its clips.",
      "also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the "
      "order among its tracks)."),
 )
 TRACK_USAGES_REWRITE = (
-    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [mute|unmute]",
+    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=plugin:\"<name or id>\"|none] "
+     "[format=vst3|clap] [mute|unmute]",
      "  track set <name> [vol=] [pan=] [group=|none] [mute|unmute]"),
 )
 TRACK_USAGES_DROP = (
@@ -150,6 +195,8 @@ TRACK_USAGES_DROP = (
 TRACK_EXAMPLES = (
     "  track set kick color=#e0703a",
     "  track move hat before clap",
+    # plugins (fc1b9cc)
+    "  track set lead instrument=plugin:\"Surge XT\"",
 )
 
 
@@ -157,6 +204,12 @@ RULES: list[Rule] = [
     Rule("help-list-roll", "roll", "overview", "drop",
          "The `help` list has `roll`, a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_ROLL,)),
+    Rule("help-list-plugins", "plugins", "overview", "drop",
+         "The `help` list has `plugins`, a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_PLUGINS,)),
+    Rule("help-list-automate", "automate", "overview", "rewrite",
+         "The `help` list shows the usage of automate with fx=<n>|instrument.",
+         lines=(AUTOMATE_USAGE,)),
     Rule("help-list-clip", "clip", "overview", "rewrite",
          "The `help` list shows the first usage of clip, which has the mute option.",
          lines=(CLIP_USAGES[0],)),
@@ -168,20 +221,32 @@ RULES: list[Rule] = [
     Rule("help-pattern-examples", "pattern", "help:pattern", "drop",
          "`help pattern`: example lines for named patterns.", lines=PATTERN_EXAMPLES),
     Rule("help-fx-text", "fx", "help:fx", "desc",
-         "`help fx`: the description has a passage on bypass, enable and move.", edits=(FX_DESC,)),
+         "`help fx`: the description has a passage on bypass, enable and move, and one on plugins "
+         "(add plugin, set on a plugin).", edits=FX_DESC),
+    Rule("help-automate-text", "automate", "help:automate", "desc",
+         "`help automate`: the description has a passage on plugin parameters.", edits=AUTOMATE_DESC),
+    Rule("help-automate-usage", "automate", "help:automate", "rewrite",
+         "`help automate`: the usage has fx=<n>|instrument.", lines=(AUTOMATE_USAGE,)),
+    Rule("help-automate-examples", "automate", "help:automate", "drop",
+         "`help automate`: examples for plugin parameters.", lines=AUTOMATE_EXAMPLES),
+    Rule("help-find-text", "find", "help:find", "desc",
+         "`help find`: the description has a sentence on `find plugin`.", edits=FIND_DESC),
+    Rule("error-automate-usage", "automate", "any", "rewrite",
+         "An error that quotes the usage of automate: Rust's has fx=<n>|instrument.",
+         lines=(AUTOMATE_ERROR_USAGE,)),
     Rule("help-fx-usage", "fx", "help:fx", "drop",
          "`help fx`: usage lines of bypass, enable and move.", lines=FX_USAGES),
     Rule("help-fx-examples", "fx", "help:fx", "drop",
          "`help fx`: example lines for bypass and move.", lines=FX_EXAMPLES),
     Rule("help-clip-text", "clip", "help:clip", "desc",
-         "`help clip`: the description has a passage on mute and one on clip=<index,...>.", edits=CLIP_DESC),
+         "`help clip`: the description has passages on mute, on clip=<index,...> and on note clips of a plugin track.", edits=CLIP_DESC),
     Rule("help-clip-usage", "clip", "help:clip", "rewrite",
          "`help clip`: usage lines with the mute option or clip=<index,...> (add, remove, move, copy, set, split).",
          lines=CLIP_USAGES),
     Rule("help-clip-examples", "clip", "help:clip", "drop",
          "`help clip`: the example for mute.", lines=CLIP_EXAMPLES),
     Rule("help-track-text", "track", "help:track", "desc",
-         "`help track`: the description has passages on color= and move.", edits=TRACK_DESC),
+         "`help track`: the description has passages on color=, instrument=plugin: and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",
          "`help track`: the usage of `track set` has color=.", lines=TRACK_USAGES_REWRITE),
     Rule("help-track-usage-move", "track", "help:track", "drop",
