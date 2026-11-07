@@ -108,6 +108,34 @@ Versions also happen on their own (part 7 of the spec):
 In a plain folder (part 2) there are no versions: **Save version**, **Versions...** and the top
 bar's **Versions** button don't show, and the idle timer makes nothing. Undo still works.
 
+### After a crash
+
+A command is on disk when it finishes. The song file, each undo step, the notes and options files,
+plugin state files, chat threads, settings, the recent list and the panel layout are written whole:
+the bytes go to a temp file beside the target, are flushed to the disk, and then replace the target
+by a rename (`editor/model/src/durable.rs`). A forced kill or a power cut leaves the old file or
+the new one, never a part of one. A temp file a kill leaves behind is overwritten by the next
+write, and the undo list skips it.
+
+- A command killed before its write leaves the song as it was; killed after its write, the change
+  stays. A song lock left by a killed process is taken over at once (its process is gone), or after
+  2 seconds when the kill came between making the lock and filling it.
+- While the app runs it keeps `%APPDATA%\music-editor\running\<process id>.toml` with the open
+  song. A clean exit removes it. At the next start, a file whose process is gone means that run
+  didn't exit: the start screen shows **Music editor didn't close properly** with
+  **Reopen riddim_01**, once. Another open window of the app doesn't count. Code:
+  `editor/src-tauri/src/recovery.rs`, `offerRecovery` in `editor/src/shell.ts`.
+- Kept, because it's on disk already: every finished edit, undo and redo, versions, notes, sound
+  options, chat threads up to their last saved message, settings, recent projects and the panel
+  layout (saved on each change).
+- Lost: the playhead, zoom, scroll and selection; text typed in the chat box and not sent; an agent
+  reply still arriving (the thread keeps what was saved); a render, export or **Render and check**
+  that was running (start it again); a recording that was running (its take isn't added to the
+  song, and the part-written WAV in the project's `samples` folder has no valid length).
+- Test: `editor/model/tests/crash_kill.rs` runs the real `daw-rs` 200 times on one project song
+  and kills most runs at a random moment. After each, the song must read, hold every command that
+  finished, and every undo step must read. `CRASH_SEED=<n>` repeats a run.
+
 ### Versions
 
 **Versions...** in **File** and the **Versions** button in the top bar open the same dialog.
@@ -743,13 +771,50 @@ measure each in the background, or the first time a song uses it.
 The recent projects list goes in `%APPDATA%\music-editor\recent.toml`, and the panel layout in
 `%APPDATA%\music-editor\layout.toml`, not in the settings file.
 
-## 9. Not in this proposal
+## 9. Installer
+
+`npm run installer` in `editor` makes `editor\target\release\bundle\nsis\Music editor_<version>_x64-setup.exe`
+(NSIS, per-user: no admin prompt, default folder `%LOCALAPPDATA%\Music editor`). It builds the page,
+`music-plughost.exe` and the app, then packs `editor/src-tauri/tauri.installer.conf.json`'s
+resources beside the app. The extra config keeps the resources out of `tauri dev` and debug builds,
+which would otherwise copy them beside the debug exe.
+
+The install folder:
+
+```
+music-editor.exe
+music-plughost.exe            found beside the app (songrender, plughost client)
+uninstall.exe
+docs\daw_commands.md          Help > Agent command guide, the agent's guide tool
+docs\licences.md
+docs\music_research\genres\   loudness targets and measure ranges
+docs\music_research\projects\ reference projects for measure
+tools\music\framework\recipes\, tools\music\sfz\, tools\music\instruments.json,
+tools\music\instruments.d\, tools\music\assets.lock.json, tools\music\CREDITS.md
+```
+
+- The app takes the install folder as its code folder when it holds the recipes and the command
+  guide (`installed_code` in `editor/model/src/paths.rs`), so nothing resolves to the repository.
+  With the program in the code folder, reports go to `%LOCALAPPDATA%\music-editor\reports`, not the
+  install folder. Settings, the recent list, the layout and `running\` stay in
+  `%APPDATA%\music-editor`; the tools folder stays `%LOCALAPPDATA%\music-editor\tools`.
+- Uninstalling removes the install folder and its registry entry. Projects, settings, tools and
+  reports stay.
+- Not in the installer yet: sample libraries (several forbid redistribution), Surge XT (GPL 3) and
+  sfizz (both found in the plugin folders or `<tools>\surge-xt`), the Python tools (library rescan,
+  `playback = "python"`), demo songs (the default song folder `<install>\tools\music\songs` is
+  empty), and the Visual C++ runtime the two exes load (`docs/licences.md`).
+- Not built: updates (needs a signing key pair, `tauri-plugin-updater`, a versioned and signed
+  artifact on a host, and a **Check for updates** action) and code signing (needs a code signing
+  certificate and `bundle.windows.certificateThumbprint` or a sign command). Unsigned, SmartScreen
+  warns on first run.
+
+## 10. Not in this proposal
 
 - The product name. "Music editor" stands in for it in folder names and titles.
-- The installer, and how it ships Python and the render worker.
 - Updates, licence keys and payment.
 
-## 10. Pick pages
+## 11. Pick pages
 
 To serve the round 2 page and save picks, run:
 
@@ -767,7 +832,7 @@ Both pages save each click one at a time and retry until the save lands. The sta
 right: **Saving**, **Saved**, or **Not saved, retrying**. A pick made before the earlier picks load
 is kept and saved after.
 
-## 11. Conflicts with the approved spec
+## 12. Conflicts with the approved spec
 
 1. **File locations (part 1).** The spec puts renders and `commands.log` in `reports/daw/<song>/`
    and the song files side by side in `tools/music/songs`. This proposal puts them in a folder per

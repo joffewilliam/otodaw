@@ -1,0 +1,25 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run build && cargo build --release -p music-plughost"
+  },
+  "bundle": {
+    "resources": {
+      "../target/release/music-plughost.exe": "music-plughost.exe",
+      "../../docs/daw_commands.md": "docs/daw_commands.md",
+      "../../docs/licences.md": "docs/licences.md",
+      "../../docs/music_research/genres/": "docs/music_research/genres/",
+      "../../docs/music_research/projects/": "docs/music_research/projects/",
+      "../../tools/music/framework/recipes/": "tools/music/framework/recipes/",
+      "../../tools/music/sfz/": "tools/music/sfz/",
+      "../../tools/music/instruments.json": "tools/music/instruments.json",
+      "../../tools/music/instruments.d/": "tools/music/instruments.d/",
+      "../../tools/music/assets.lock.json": "tools/music/assets.lock.json",
+      "../../tools/music/CREDITS.md": "tools/music/CREDITS.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

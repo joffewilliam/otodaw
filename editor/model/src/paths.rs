@@ -106,7 +106,7 @@ pub fn code_dir() -> PathBuf {
             return pyp(c.trim());
         }
     }
-    let has = |d: &Path| d.join("tools").join("music").join("daw").join("commands.py").is_file();
+    let has = |d: &Path| d.join("tools").join("music").join("daw").join("commands.py").is_file() || installed_code(d);
     let mut starts: Vec<PathBuf> = vec![];
     if let Ok(e) = std::env::current_exe() {
         starts.push(e);
@@ -125,6 +125,35 @@ pub fn code_dir() -> PathBuf {
     }
     let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     plain(&std::fs::canonicalize(&built).unwrap_or(built))
+}
+
+/// An installed app's code folder: the install folder, which holds the recipes and the command
+/// guide but none of the Python tools.
+pub fn installed_code(d: &Path) -> bool {
+    d.join("tools").join("music").join("framework").join("recipes").is_dir() && d.join("docs").join("daw_commands.md").is_file()
+}
+
+/// Is `code` the folder of the running program (an installed app) rather than a checkout?
+pub fn is_install(code: &Path) -> bool {
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    match exe_dir {
+        Some(d) => {
+            let c = |p: &Path| plain(&std::fs::canonicalize(p).unwrap_or(p.to_path_buf()));
+            c(&d) == c(code)
+        }
+        None => false,
+    }
+}
+
+/// The reports folder when the settings name none: `<code>/reports/daw` in a checkout;
+/// `%LOCALAPPDATA%/music-editor/reports` in an installed app, so nothing is written into the
+/// install folder and uninstalling keeps it.
+pub fn default_reports(code: &Path) -> PathBuf {
+    if is_install(code) {
+        let base = std::env::var("LOCALAPPDATA").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        return base.join("music-editor").join("reports");
+    }
+    code.join("reports").join("daw")
 }
 
 #[cfg(test)]

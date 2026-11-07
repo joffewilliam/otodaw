@@ -54,3 +54,6 @@ editor/src-tauri/gen/
 # build output of worktree checkouts
 /target/
 /target-asm/
+
+# scratch output of local runs
+/.scratch/
