@@ -292,6 +292,59 @@ fn floor(x: f64) -> f64 {
     }
 }
 
+/// `x - floor(x)`, bit for bit, with compares instead of conversions for the usual case of a
+/// phase that moved less than one cycle past 0..1.
+#[inline(always)]
+fn wrap(x: f64) -> f64 {
+    if (0.0..1.0).contains(&x) {
+        x
+    } else if (1.0..2.0).contains(&x) {
+        x - 1.0
+    } else {
+        x - floor(x)
+    }
+}
+
+/// The last result of a slow function (exp2, tan, powf, sin, log2) and the exact input bits it
+/// was worked out for. Most inputs hold still between control points, so most calls return the
+/// stored value, which is the very value the function would give.
+#[derive(Clone, Copy, Default)]
+struct Memo<T> {
+    key: Option<[u64; 3]>,
+    val: T,
+}
+
+impl<T: Copy> Memo<T> {
+    #[inline]
+    fn get(&mut self, key: [u64; 3], f: impl FnOnce() -> T) -> T {
+        if self.key != Some(key) {
+            self.val = f();
+            self.key = Some(key);
+        }
+        self.val
+    }
+}
+
+#[inline]
+fn bits(x: f32) -> u64 {
+    x.to_bits() as u64
+}
+
+/// Memos of one voice's control-point math.
+#[derive(Clone, Copy, Default)]
+struct Memos {
+    lfo_rate: [Memo<f64>; 2],
+    osc_hz: [Memo<f64>; 3],
+    mip: [Memo<usize>; 3],
+    sub_hz: Memo<f64>,
+    g1: Memo<f32>,
+    g2: Memo<f32>,
+    drive1: Memo<f32>,
+    sh: Memo<f32>,
+    gain: Memo<f32>,
+    pan: Memo<(f32, f32)>,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Voice {
     on: bool,
@@ -343,6 +396,7 @@ struct Voice {
     lfo_rate_mod: [f32; 2],
     dc: [f32; 4],
     ex: VoiceExpr,
+    memo: Memos,
 }
 
 impl VoiceSlot for Voice {
@@ -719,7 +773,8 @@ impl Synth {
         }
         // LFOs move on (per voice when retriggered)
         for l in 0..2 {
-            let r = hz[l] * (m[dst::LFO1_RATE + l] as f64 * 4.0).exp2();
+            let x = m[dst::LFO1_RATE + l] as f64 * 4.0;
+            let r = hz[l] * v.memo.lfo_rate[l].get([x.to_bits(), 0, 0], || x.exp2());
             v.lfo[l].advance(r * CONTROL as f64 / sr);
             v.lfo_rate_mod[l] = m[dst::LFO1_RATE + l];
         }
@@ -735,6 +790,7 @@ impl Synth {
         };
         for o in 0..3usize {
             let ou = o as u32;
+            let memo = &mut v.memo;
             let os = &mut v.osc[o];
             os.active = ps.on(p::osc(ou, p::ON));
             if !os.active {
@@ -745,7 +801,7 @@ impl Synth {
             os.table = ps.int(p::osc(ou, p::TABLE)).clamp(0, tables.len() as i32 - 1) as usize;
             os.fm_from = ps.int(p::osc(ou, p::FM_FROM)).clamp(0, 3) as u8;
             let pitch = v.key_now + tune + 12.0 * ps.cur(p::osc(ou, p::OCT)) as f64 + ps.cur(p::osc(ou, p::SEMI)) as f64 + ps.cur(p::osc(ou, p::FINE)) as f64 / 100.0 + m[dst::OSC_PITCH + o] as f64 * 24.0;
-            let base = key_hz(pitch) / sr;
+            let base = memo.osc_hz[o].get([pitch.to_bits(), 0, 0], || key_hz(pitch)) / sr;
             let n = (ps.int(p::osc(ou, p::UNISON)).clamp(1, MAX_UNISON as i32)) as usize;
             let detune = (ps.cur(p::osc(ou, p::DETUNE)) + m[dst::DETUNE] * 100.0).clamp(0.0, 100.0) as f64;
             let spread = ps.cur(p::osc(ou, p::SPREAD));
@@ -783,7 +839,8 @@ impl Synth {
                 }
             }
             os.n = n;
-            os.mip = tables[os.table].level_for(top, limit);
+            let table = &tables[os.table];
+            os.mip = memo.mip[o].get([top.to_bits(), limit.to_bits(), os.table as u64], || table.level_for(top, limit));
             ramp(&mut os.level, &mut os.level_step, (ps.cur(p::osc(ou, p::LEVEL)) + m[dst::OSC_LEVEL + o]).clamp(0.0, 1.0));
             ramp(&mut os.pos, &mut os.pos_step, (ps.cur(p::osc(ou, p::POS)) + m[dst::OSC_POS + o]).clamp(0.0, 1.0));
             ramp(&mut os.fm, &mut os.fm_step, (ps.cur(p::osc(ou, p::FM)) + m[dst::OSC_FM + o]).clamp(0.0, 1.0) * FM_MAX);
@@ -791,7 +848,7 @@ impl Synth {
         }
         // sub and noise
         let sub_pitch = v.key_now + tune + 12.0 * ps.cur(p::SUB_OCT) as f64;
-        let sinc = key_hz(sub_pitch) / sr;
+        let sinc = v.memo.sub_hz.get([sub_pitch.to_bits(), 0, 0], || key_hz(sub_pitch)) / sr;
         if jump {
             v.sub.inc = sinc;
             v.sub.inc_step = 0.0;
@@ -805,21 +862,29 @@ impl Synth {
         // filters
         let kk = v.key_now as f32 - 60.0;
         let st1 = ps.cur(p::F1_ENV) * v.env[1].level + ps.cur(p::F1_KEY) * kk + ps.cur(p::VEL_FILTER) * (v.vel - 1.0) + m[dst::F1_CUT] * 60.0;
-        let g1 = g_of(ps.cur(p::F1_CUT) * (st1 / 12.0).exp2(), sr as f32);
+        let cut1 = ps.cur(p::F1_CUT);
+        let g1 = v.memo.g1.get([bits(cut1), bits(st1), sr.to_bits()], || g_of(cut1 * (st1 / 12.0).exp2(), sr as f32));
         ramp(&mut v.g1, &mut v.g1s, g1);
         let st2 = ps.cur(p::F2_KEY) * kk + m[dst::F2_CUT] * 60.0;
-        let g2 = g_of(ps.cur(p::F2_CUT) * (st2 / 12.0).exp2(), sr as f32);
+        let cut2 = ps.cur(p::F2_CUT);
+        let g2 = v.memo.g2.get([bits(cut2), bits(st2), sr.to_bits()], || g_of(cut2 * (st2 / 12.0).exp2(), sr as f32));
         ramp(&mut v.g2, &mut v.g2s, g2);
         v.res1 = (ps.cur(p::F1_RES) + m[dst::F1_RES]).clamp(0.0, 1.0);
         v.res2 = (ps.cur(p::F2_RES) + m[dst::F2_RES]).clamp(0.0, 1.0);
-        v.drive1 = db2a((ps.cur(p::F1_DRIVE) + m[dst::F1_DRIVE] * 36.0).clamp(0.0, 48.0));
-        ramp(&mut v.sh, &mut v.sh_s, db2a((ps.cur(p::SHAPER_DRIVE) + m[dst::SHAPER_DRIVE] * 36.0).clamp(0.0, 48.0)));
+        let d1 = (ps.cur(p::F1_DRIVE) + m[dst::F1_DRIVE] * 36.0).clamp(0.0, 48.0);
+        v.drive1 = v.memo.drive1.get([bits(d1), 0, 0], || db2a(d1));
+        let shd = (ps.cur(p::SHAPER_DRIVE) + m[dst::SHAPER_DRIVE] * 36.0).clamp(0.0, 48.0);
+        let sh = v.memo.sh.get([bits(shd), 0, 0], || db2a(shd));
+        ramp(&mut v.sh, &mut v.sh_s, sh);
         v.sh_mix = ps.cur(p::SHAPER_MIX);
         // amp
         let va = ps.cur(p::VEL_AMP);
         let vg = 1.0 - va + va * v.vel * v.vel;
-        ramp(&mut v.amp, &mut v.amp_s, db2a(ps.cur(p::GAIN)) * vg * (1.0 + m[dst::AMP]).max(0.0) * ex.gain);
-        let (pl, pr) = pan_gains((ps.cur(p::AMP_PAN) + m[dst::PAN] + ex.pan).clamp(-1.0, 1.0));
+        let gain_db = ps.cur(p::GAIN);
+        let gain = v.memo.gain.get([bits(gain_db), 0, 0], || db2a(gain_db));
+        ramp(&mut v.amp, &mut v.amp_s, gain * vg * (1.0 + m[dst::AMP]).max(0.0) * ex.gain);
+        let pan = (ps.cur(p::AMP_PAN) + m[dst::PAN] + ex.pan).clamp(-1.0, 1.0);
+        let (pl, pr) = v.memo.pan.get([bits(pan), 0, 0], || pan_gains(pan));
         v.pl = pl;
         v.pr = pr;
         v.f1.flush();
@@ -859,8 +924,27 @@ impl Synth {
                     let fr = tables[os.table].frames_at(os.mip, os.pos);
                     for un in os.u[..os.n].iter_mut() {
                         let e1 = un.e + un.inc + dpm;
-                        let q = e1 - floor(e1);
+                        let q = wrap(e1);
                         let val = fr.read(q);
+                        un.e = q;
+                        un.inc += un.inc_step;
+                        al += val * un.gl;
+                        ar += val * un.gr;
+                        mono += val;
+                    }
+                } else if os.shape == 2 {
+                    // the saw: `classic_fix` and `classic` for shape 2, written out
+                    for un in os.u[..os.n].iter_mut() {
+                        let d = un.inc + dpm;
+                        let e1 = un.e + d;
+                        let q = wrap(e1);
+                        if d.abs() < 0.5 && d != 0.0 {
+                            if let Some(a) = cross(un.e, e1, d, 0.0) {
+                                let sgn = if d > 0.0 { 1.0 } else { -1.0 };
+                                v.ring.step(a, -2.0 * sgn, un.gl * lev, un.gr * lev);
+                            }
+                        }
+                        let val = 2.0 * q as f32 - 1.0;
                         un.e = q;
                         un.inc += un.inc_step;
                         al += val * un.gl;
@@ -872,7 +956,7 @@ impl Synth {
                     for un in os.u[..os.n].iter_mut() {
                         let d = un.inc + dpm;
                         let e1 = un.e + d;
-                        let q = e1 - floor(e1);
+                        let q = wrap(e1);
                         classic_fix(&mut v.ring, shape, pw, un.e, d, un.gl * lev, un.gr * lev);
                         let val = classic(shape, pw, q);
                         un.e = q;
@@ -883,7 +967,7 @@ impl Synth {
                     }
                 }
                 v.ring.add(al * lev, ar * lev);
-                outs[o] = mono / os.n as f32;
+                outs[o] = mono / os.n as u32 as f32;
                 os.level += os.level_step;
                 os.pos += os.pos_step;
                 os.fm += os.fm_step;
@@ -893,7 +977,7 @@ impl Synth {
             if v.sub_level > 0.0 || v.sub_step != 0.0 {
                 let d = v.sub.inc;
                 let e1 = v.sub.e + d;
-                let q = e1 - floor(e1);
+                let q = wrap(e1);
                 let g = v.sub_level * std::f32::consts::FRAC_1_SQRT_2;
                 let val = if v.sub_square {
                     classic_fix(&mut v.ring, 3, 0.5, v.sub.e, d, g, g);

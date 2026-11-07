@@ -49,9 +49,18 @@ impl Svf {
     /// Returns (low, band, high).
     #[inline]
     pub fn tick(&mut self, x: f32, g: f32, k: f32) -> (f32, f32, f32) {
+        self.tick_with(x, k, Svf::coefs(g, k))
+    }
+    /// The coefficients `tick` works out from g and k, for sharing between channels.
+    #[inline]
+    pub fn coefs(g: f32, k: f32) -> (f32, f32, f32) {
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
-        let a3 = g * a2;
+        (a1, a2, g * a2)
+    }
+    /// `tick` with coefficients from `coefs`.
+    #[inline]
+    pub fn tick_with(&mut self, x: f32, k: f32, (a1, a2, a3): (f32, f32, f32)) -> (f32, f32, f32) {
         let v3 = x - self.ic2;
         let v1 = a1 * self.ic1 + a2 * v3;
         let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
@@ -146,9 +155,10 @@ impl StereoFilter {
             }
             _ => {
                 let k = Svf::k_of(res);
+                let a = Svf::coefs(g, k);
                 for c in 0..2 {
                     let xi = if drive > 1.0 { fast_tanh(x[c] * drive) } else { x[c] };
-                    let (l, b, h) = self.svf[c].tick(xi, g, k);
+                    let (l, b, h) = self.svf[c].tick_with(xi, k, a);
                     y[c] = match mode {
                         Mode::Low12 => l,
                         // band pass with unity peak gain
