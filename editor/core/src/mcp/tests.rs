@@ -45,8 +45,9 @@ impl Scratch {
         std::fs::write(
             &file,
             format!(
-                "tools = {}\nsong_folders = [{}]\nreports = {}\n",
+                "tools = {}\nprojects = {}\nsong_folders = [{}]\nreports = {}\n",
                 toml_path(&real.tools),
+                toml_path(&dir.join("projects")),
                 toml_path(&dir.join("songs")),
                 toml_path(&dir.join("reports"))
             ),

@@ -89,7 +89,7 @@ fn sine_song(with_delay: bool) -> String {
 
 #[test]
 fn plugin_instrument_plays_note_clips_the_same_each_time() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let a = render(&sine_song(false));
     let b = render(&sine_song(false));
     let notes = take_notes();
@@ -100,7 +100,7 @@ fn plugin_instrument_plays_note_clips_the_same_each_time() {
 
 #[test]
 fn plugin_latency_is_compensated() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let dry = render(&sine_song(false));
     let delayed = render(&sine_song(true));
     let notes = take_notes();
@@ -114,7 +114,7 @@ fn plugin_latency_is_compensated() {
 
 #[test]
 fn plugin_automation_moves_a_parameter() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     // the sine's gain (parameter 0) from 0 at bar 1 to 1 at bar 4.9
     let text = sine_song(false) + "[[automation]]\ntrack = \"lead\"\nparam = \"0\"\nfx = \"instrument\"\npoints = [[1.0, 0.0], [4.9, 1.0]]\n";
     let r = render(&text);
@@ -128,7 +128,7 @@ fn plugin_automation_moves_a_parameter() {
 
 #[test]
 fn missing_plugin_plays_silence_and_says_so() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = HEAD.to_string() + &table("s1", "vst3:internal:sine", "Test sine") + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth");
     s += &sine_track("s1", "lead", "");
     s += &sine_track("gone", "pad", "");
@@ -141,7 +141,7 @@ fn missing_plugin_plays_silence_and_says_so() {
 
 #[test]
 fn plugin_crash_mid_render_leaves_the_rest() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = HEAD.to_string() + &table("s1", "vst3:internal:sine", "Test sine") + &table("s2", "vst3:internal:sine", "Test sine") + &table("c1", "vst3:internal:crash", "Test crash");
     s += &sine_track("s1", "lead", "fx = [\"plugin c1\"]\n");
     s += &sine_track("s2", "pad", "");
@@ -170,7 +170,7 @@ fn plugin_diagnostics_are_isolated_between_threads() {
 
 #[test]
 fn cached_render_does_not_hide_a_missing_plugin() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     setup();
     let text = HEAD.to_string() + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth") + &sine_track("gone", "pad", "");
     let song = Song::loads(&text, None).unwrap();
@@ -186,7 +186,7 @@ fn cached_render_does_not_hide_a_missing_plugin() {
 
 #[test]
 fn unresolved_state_is_reported_instead_of_using_defaults() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let text = sine_song(false).replace("format = \"vst3\"", "format = \"vst3\"\nstate = \"s1.0123456789abcdef.state\"");
     let r = render(&text);
     assert!(r.premaster[0].iter().all(|v| *v == 0.0));
@@ -195,10 +195,11 @@ fn unresolved_state_is_reported_instead_of_using_defaults() {
 
 #[test]
 fn live_poll_retains_device_until_late_crash_and_reports_once() {
-    let _g = SERIAL.lock().unwrap();
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     setup();
     let text = HEAD.to_string() + &table("c", "vst3:internal:crash", "Test crash") + "[[tracks]]\nname = \"lead\"\nfx = [\"plugin c\"]\n";
     let song = Song::loads(&text, None).unwrap();
+    take_notes();
     let (mut device, _) = songrender::plugins::device(&song, "lead", &song.plugins["c"], engine::DeviceKind::Effect, true);
     device.prepare(48000.0, 256);
     assert!(take_notes().is_empty());
