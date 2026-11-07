@@ -112,6 +112,7 @@ impl Engine {
     /// Start the worker and the control thread. out_dir: where the worker writes output files
     /// (None: its default, reports/daw/<song>/outputs).
     pub fn start(settings: Settings, out_dir: Option<PathBuf>) -> Result<(Engine, MixerPort), String> {
+        music_model::seams::set_plugins(songrender::plugins::catalog);
         let (ptx, prx) = bounded::<Msg>(256);
         let (gtx, grx) = bounded::<Garbage>(256);
         let mixer = Mixer::new(SR, CEILING_DBTP, BarGrid::new(120.0, 1, SR), Some(gtx));

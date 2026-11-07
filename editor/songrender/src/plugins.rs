@@ -226,7 +226,7 @@ mod imp {
     static REGISTRY: Mutex<Option<Arc<PluginRegistry>>> = Mutex::new(None);
     static PARAMS: OnceLock<Mutex<HashMap<String, Vec<PluginParamDesc>>>> = OnceLock::new();
     // Handles of the plugin devices made since the last check, with where they sit.
-    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, PluginHandle)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, PluginHandle, u64, u64, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
@@ -449,27 +449,32 @@ mod imp {
         if !p.version.is_empty() && p.version != e.version {
             note(format!("{}: the song was made with version {}, the installed one is {}", where_text(track, p), p.version, e.version));
         }
-        DEVICES.with(|devices| devices.borrow_mut().push((where_text(track, p), handle)));
+        DEVICES.with(|devices| devices.borrow_mut().push((where_text(track, p), handle, 0, 0, false)));
         Ok(Box::new(dev))
     }
 
     /// Problems of the devices made since the last call, as notes. Forgets them.
     pub fn check_devices() {
-        let list = DEVICES.with(|devices| std::mem::take(&mut *devices.borrow_mut()));
-        for (w, mut h) in list {
-            let notices = h.poll();
-            let st = h.stats();
-            let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
-            if crashed || st.dead > 0 {
-                note(format!("{w} crashed; it played silence from then on ({} blocks)", st.dead));
-            }
-            if st.missed > 0 {
-                note(format!("{w} missed {} blocks (silent)", st.missed));
-            }
-            if st.not_prepared > 0 {
-                note(format!("{w} couldn't start: {}", h.last_error().unwrap_or_else(|| "no reason given".into())));
-            }
-        }
+        DEVICES.with(|devices| {
+            devices.borrow_mut().retain_mut(|(w, h, dead, missed, reported_start)| {
+                let notices = h.poll();
+                let st = h.stats();
+                let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
+                if (crashed && *dead == 0) || st.dead > *dead {
+                    note(format!("{w} crashed; it played silence from then on ({} blocks)", st.dead));
+                    *dead = st.dead.max(1);
+                }
+                if st.missed > *missed {
+                    note(format!("{w} missed {} blocks (silent)", st.missed));
+                    *missed = st.missed;
+                }
+                if st.not_prepared > 0 && !*reported_start {
+                    note(format!("{w} couldn't start: {}", h.last_error().unwrap_or_else(|| "no reason given".into())));
+                    *reported_start = true;
+                }
+                h.device_alive()
+            });
+        });
     }
 }
 
