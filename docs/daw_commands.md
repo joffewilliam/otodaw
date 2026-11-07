@@ -54,7 +54,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `sample <name> resample track\|group <name> <bars>` | `sample bassbus resample group bass 25-26 chop beats 1` | Renders a track or group (after its effects, before its fader) to a new sample. |
 | `synth <name> <part> [recipe=] [note=] [seed=] [words]` | `synth growl1 growl seed=3 chop beats 1` | Builds a Surge sound from the genre recipes and keeps it as a sample. `synth` lists parts and recipes. The first build of a sound takes about 2 minutes; then it is cached. |
 | `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. |
-| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`). |
+| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (see "Built-in instruments"). |
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
 | `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
 | `group <name> <tracks...> [vol=]` | `group bass bass_a bass_b sub` | Makes a group bus and routes tracks into it. |
@@ -236,6 +236,26 @@ rows = [
   { track = "kick", sample = "kick", steps = "x - - - x - - - x - - - x - - -" },
 ]
 ```
+
+### Built-in instruments
+
+Rust only (`daw-rs`, `daw-rs-rust`, the editor). A track's note clips play on a built-in
+instrument instead of their samples (`docs/instruments.md`, "In songs").
+
+| Command | Does |
+|---|---|
+| `track set <t> instrument=synth [preset=<name>]` | The synth. Presets: Sub, Reese, Growl, Pad, Pluck, Lead, Choir lead, Noise riser (any case). |
+| `track set <t> instrument=drums [pads=<a>,<b>,...] [pad<n>=<sample>]` | The 16-pad drum sampler on keys 36 to 51 (`Base key` moves them). |
+| `track set <t> instrument=sampler [sample=<name>]` | The sampler with one song sample; slices from its `chop` edit or its transients. |
+| `fx <t> set instrument <param>=<value> ...` | A value by name or id, a number in range or `n%`; `<param>=default` goes back to the preset's value. |
+| `fx <t> set instrument preset=<name>\|none` | A new preset; the values set before it go. |
+| `fx <t> set instrument sample=<name>\|none`, `pad<n>=<name>\|none` | The sampler's sample, a drum pad's sample. |
+| `automate <t> "<param>" <bar:value> ... fx=instrument` | A lane on a parameter. |
+| `track set <t> instrument=none` | Back to samples; the note clips need a sample first. |
+
+Setting the same kind again keeps its preset, samples and values. Note clips on the track lose
+their samples. A sample a pad or the sampler uses can't be removed. Every change is one undo
+step.
 
 ## Working with the user in the editor
 

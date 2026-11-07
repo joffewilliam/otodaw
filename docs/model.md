@@ -29,6 +29,15 @@ Added in wave 2:
 - `PyBridge` takes the Python path, extra environment variables and a log file for the bridge's
   errors, and `warm()` starts the process before the first sound command.
 
+## Built-in instruments
+
+`builtin` (in `editor/model/src/builtin.rs`) describes the built-in instruments for the song checks
+and the commands: their ids, parameters (with panel groups), presets and the values under a
+preset. It reads them from `editor/instruments`, so the model depends on `music-instruments` and
+`music-engine`. A built-in instrument is a `[plugins.<key>]` table with `format = "builtin"` and
+the new keys `preset` and `samples`; `PluginInst::is_builtin` tells them apart. `HOSTED_FORMATS`
+is the VST3 and CLAP list the plugin commands take.
+
 ## The crate
 
 | Module | Holds |
@@ -120,7 +129,7 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 79 tests (count of 2026-11-07):
+`cargo test -p music-model` runs 83 tests (count of 2026-11-07):
 
 - `tests/commands.rs` (43): the command tests of `test_commands.py` and the song tests of
   `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
@@ -133,6 +142,8 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
   marks writing back byte for byte, and `pan=` / `fine=` (set, add, the list, errors, undo,
   split).
 - `tests/plugins.rs` (9): the plugin commands and the plugin parts of the song file.
+- `tests/builtin.rs` (4): the built-in instruments: `track set ... instrument=synth|drums|sampler`,
+  presets, values, pads, samples, automation, undo and redo, errors, and the song file checks.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
 - Unit tests (26): Python number formats, path rules, keys and notes, effect specs, edit names,
@@ -239,6 +250,7 @@ with Python:
 | `patterns.txt` | named patterns: `new` (and `from=`), `clone`, `rename`, `set` (swing, step, bars, with placements), `row` (new, change, remove, velocities), `place`, `unplace`, `remove` (with `clips`), `list`; a hand-moved clip; `track rename|remove` and `sample remove` with rows; undo and redo; `help pattern` |
 | `fx.txt` | `fx bypass`, `enable`, `move` by number and by name, the errors, automation that follows a moved effect, undo and redo; `help fx` |
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
+| `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 
 ### Results

@@ -608,7 +608,13 @@ How it works:
   sample and a row in every pattern; the song takes the library id. The panel accepts a sample
   from the browser's pointer drag: it calls `preventDefault()` on `browser-dragover` for a
   `sample` payload and adds the row on `browser-drop`.
-- Rows play audio clips only. Note clips and instruments stay in the piano roll.
+- Rows play audio clips only. Note clips stay in the piano roll.
+- **Instrument** in a row's menu opens the instrument panel (`instrument.ts`, logic in
+  `instrument_model.ts`): Samples, Synth, Drums or Sampler for the row's track, then the
+  synth's preset, the sampler's sample or the 16 drum pads, and a slider per value of one group
+  at a time. A slider sends `fx <track> set instrument <param>=<value>` on release; a double
+  click sends `=default`. Each change is one undo step. The panel reads the parameters from the
+  `builtin_instrument` command (`src-tauri/src/main.rs`).
 
 Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
 `set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
