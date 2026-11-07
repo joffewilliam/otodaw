@@ -95,6 +95,9 @@ pub enum Note {
     /// New samples are ready (map again).
     Samples,
     Master(MasterFound),
+    /// The whole-song render found no master level (song count, why): the live player keeps its
+    /// last level and the next edit tries again.
+    MasterFailed(u64, String),
     Error(String),
 }
 
@@ -116,7 +119,7 @@ impl Builder {
             .spawn(move || {
                 lower_priority();
                 let cfg = EditConfig::with_tools(&repo, &tools, &plugins);
-                let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0 };
+                let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0, master_failed: None };
                 w.run();
             })
             .map_err(|e| e.to_string())?;
@@ -173,8 +176,10 @@ struct Work {
     rx: Receiver<Job>,
     render: RenderConfig,
     song: u64,
-    /// The song count the master was found for.
+    /// The song count the master was looked for.
     master_for: u64,
+    /// The song version whose master render failed, so a newer version tries again.
+    master_failed: Option<u64>,
 }
 
 enum Next {
@@ -215,9 +220,15 @@ impl Work {
                 Next::Quit => return,
                 Next::Idle => {}
             }
-            if self.master_for != song {
+            if self.master_for != song || self.master_failed.is_some_and(|v| version > v) {
                 self.master_for = song;
-                self.find_master(song, version, &data);
+                self.master_failed = match self.find_master(song, version, &data) {
+                    Ok(()) => None,
+                    Err(why) => {
+                        let _ = self.notes.send(Note::MasterFailed(song, why));
+                        Some(version)
+                    }
+                };
             }
             job = match self.wait() {
                 Some(j) => j,
@@ -362,21 +373,23 @@ impl Work {
     }
 
     /// Render the whole song with the master to find its gain and ceiling.
-    fn find_master(&mut self, song: u64, version: u64, data: &Song) {
-        if data.info.bars < 1 || data.need_tempo().is_err() {
-            return;
+    /// -> why when it finds none, so the player never waits for a level that won't come.
+    fn find_master(&mut self, song: u64, version: u64, data: &Song) -> Result<(), String> {
+        if data.info.bars < 1 {
+            return Err("the song has no bars".into());
         }
+        data.need_tempo().map_err(|e| e.to_string())?;
         let t0 = Instant::now();
         let req = RenderRequest { first: 1, last: data.info.bars, stems: false, master: true };
         match render_song(data, &mut self.ed, &self.render, &req) {
-            Ok(r) => {
-                if let Some(p) = r.master_params {
+            Ok(r) => match r.master_params {
+                Some(p) => {
                     let _ = self.notes.send(Note::Master(MasterFound { song, version, gain_db: p.gain_db, ceiling_db: p.ceiling_db, seconds: t0.elapsed().as_secs_f64() }));
+                    Ok(())
                 }
-            }
-            Err(e) => {
-                let _ = self.notes.send(Note::Error(format!("master level: {e}")));
-            }
+                None => Err("the render gave no master level".into()),
+            },
+            Err(e) => Err(e.to_string()),
         }
     }
 }

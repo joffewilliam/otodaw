@@ -282,3 +282,17 @@ fn transport_seek_and_loop() {
     let _ = rig.run(480, &[480]);
     assert_eq!(rig.player.ui.pos.load(Ordering::Relaxed), 5 * bar);
 }
+
+#[test]
+fn a_song_with_no_master_level_says_why_and_tries_again_after_an_edit() {
+    // no tempo: the whole-song render can't run, so no master level comes
+    let no_tempo = v1().replacen("bpm = 120.0\n", "", 1);
+    assert_ne!(no_tempo, v1());
+    let mut rig = Rig::new("no_master", &no_tempo);
+    rig.wait("the master level or why there is none", |p| p.status().master_error.is_some());
+    assert!(rig.player.status().master_db.is_none());
+    // the next edit gives it a tempo: the render runs again and finds the level
+    rig.change(&v1());
+    rig.ready(2);
+    assert!(rig.player.status().master_db.is_some());
+}

@@ -142,6 +142,8 @@ struct Inner {
     master_gain_db: f64,
     master_ceiling_db: f64,
     master_known: bool,
+    /// Why the song's whole-song render found no master level (cleared when one is found).
+    master_error: Option<String>,
     loop_range: Option<(i64, i64)>,
     error: String,
     events: Vec<String>,
@@ -176,6 +178,8 @@ pub struct Status {
     pub last_built: usize,
     pub last_pass_s: f64,
     pub master_db: Option<f64>,
+    /// Why no master level was found for this song (the last found level, or none, plays).
+    pub master_error: Option<String>,
     pub latency: u64,
     pub error: String,
 }
@@ -217,6 +221,7 @@ impl Player {
             master_gain_db: 0.0,
             master_ceiling_db: CEILING_DB,
             master_known: false,
+            master_error: None,
             loop_range: None,
             error: String::new(),
             events: vec![],
@@ -266,6 +271,7 @@ impl Player {
         s.master_gain_db = g;
         s.master_ceiling_db = c;
         s.master_known = known;
+        s.master_error = None;
         let end = song_end(&song);
         s.loop_range = Some((0, end));
         s.engine.set_loop(Some((0, end)));
@@ -311,6 +317,8 @@ impl Player {
         s.song = Some(song.clone());
         s.version = version;
         s.read_at = Instant::now();
+        // a failed master render tries again on this version
+        s.master_error = None;
         // a released fader drag has reached the song
         if s.over_until.is_some() {
             s.over.clear();
@@ -518,6 +526,11 @@ impl Player {
             match n {
                 Note::Samples => s.needs_map = true,
                 Note::Master(m) => self.take_master(&mut s, m),
+                Note::MasterFailed(song, why) if song == s.song_n => {
+                    s.events.push(format!("live: master level: {why}"));
+                    s.master_error = Some(why);
+                }
+                Note::MasterFailed(..) => {}
                 Note::Error(e) => {
                     s.events.push(format!("live: {e}"));
                     s.error = e;
@@ -586,6 +599,7 @@ impl Player {
         s.master_gain_db = m.gain_db;
         s.master_ceiling_db = m.ceiling_db;
         s.master_known = true;
+        s.master_error = None;
         s.engine.set_param(MASTER_DEV, CEILING, m.ceiling_db);
         s.engine.set_param(MASTER_DEV, GAIN, m.gain_db);
         if let Some(p) = s.path.clone() {
@@ -746,6 +760,7 @@ impl Player {
             last_built: if mine { r.last_built } else { 0 },
             last_pass_s: if mine { r.last_pass_s } else { 0.0 },
             master_db: s.master_known.then_some(s.master_gain_db),
+            master_error: s.master_error.clone(),
             latency: self.eng.live_latency.load(Ordering::Relaxed),
             error: s.error.clone(),
         }

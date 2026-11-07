@@ -179,8 +179,10 @@ impl Rig {
     pub fn ready(&mut self, v: u64) {
         self.wait("the samples and the master level", |p| {
             let s = p.status();
-            s.complete_version >= v && s.master_db.is_some() && s.settled
+            s.master_error.is_some() || (s.complete_version >= v && s.master_db.is_some() && s.settled)
         });
+        let s = self.player.status();
+        assert!(s.master_error.is_none(), "no master level: {:?}", s.master_error);
     }
 
     /// Play `frames` of output in callbacks of the given sizes (interleaved), running the control
