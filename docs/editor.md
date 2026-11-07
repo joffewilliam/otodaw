@@ -773,10 +773,11 @@ loop's first bar with Loop on). Record again, or Space, stops it. Esc or Cancel 
 keeps nothing: the song stays as it was and the partial file is deleted.
 
 When a take session ends, its files are complete and the app adds them to the song in one batch
-through the same command path as every hand edit (`edit`): a
-song sample for each file (`samples/<track>_rec<n>_take001.wav`) and a clip on the track where
+through the same command path as every hand edit (`edit`): a song sample for each file (`samples/<track>_rec<n>_take001.wav`) and a clip on the track where
 the take starts, with no fades. With loop passes the last pass plays and the earlier ones are
 muted clips under it. The song changes only then; nothing is written to it while recording.
+The command layer keeps one undo step per command, so Undo removes a take in two steps: the clip,
+then its sample.
 
 An input that can't open (Windows privacy settings block it, or it's gone) shows why in the
 panel. An input that stops sending sound during a take (unplugged) ends the session: the take is
