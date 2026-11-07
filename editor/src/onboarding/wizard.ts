@@ -132,7 +132,7 @@ function build() {
 /// Open the wizard. `asked` is true when the user asked for it (Help > Run setup again).
 export async function openWizard(a: WizardActions, asked: boolean): Promise<void> {
   actions = a;
-  const done = await invoke<boolean>("onboarding_done").catch(() => true);
+  const done = await invoke<boolean>("onboarding_done").catch(() => false);
   if (!shouldOpen(done, asked)) return;
   rerun = done;
   if (!root) build();
