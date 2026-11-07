@@ -69,7 +69,9 @@ MP3 decoders differ in output rounding and in how they trim encoder delay.
 | `sr`, `ch` | exact |
 | `frames` | 2304 samples |
 | `peak_db`, `rms_db`, `loudness` | 0.1 dB |
-| all other keys | same as WAV, except `attack_s`, `tail_s` which get 0.02 s |
+| `attack_s`, `tail_s` | 0.02 s |
+| `bpm` when `bpm_how` is `bars+onset` | 0.01 BPM plus the length tolerance: `bpm * 2304 / frames` (added after the first real-library run; see "Known differences") |
+| all other keys | same as WAV |
 
 ### Real library sample (rates, not exact)
 
@@ -90,4 +92,9 @@ share an ID. They must match for every file. This keeps saved sample IDs in old 
 
 ## Known differences
 
-None recorded yet.
+- **MP3 loop tempo (found at the first real-library comparison, 2026-11-07).** The WAV table
+  gave `bpm` 0.01 BPM for tempos fitted to whole bars, and the MP3 table said "same as WAV". That
+  was inconsistent with the 2304-sample frame tolerance, because this tempo is 240 x bars / length.
+  Four hardstyle MP3 loops differ by 0.10 to 0.12 BPM (about 0.1 percent, roughly 350 samples of
+  length difference between `libsndfile` and `nanomp3`). The MP3 `bpm` tolerance above now follows
+  from the frame tolerance. No tolerance for WAV, AIFF or FLAC was changed.
