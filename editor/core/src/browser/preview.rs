@@ -1109,18 +1109,28 @@ mod tests {
         assert!(matches!(rig.wait(), Event::Started(s) if s.id == "a"));
         rig.pv.play(req("b", &b, Fit::none(), false));
         assert!(matches!(rig.wait(), Event::Started(s) if s.id == "b"));
-        std::thread::sleep(Duration::from_millis(60));
-        {
-            let out = rig.sink.lock().unwrap();
-            let n = out.len();
-            let tail = &out[n - 400..];
-            // after the crossfade only b is left: 0.25 at -6 dB
-            assert!((tail[tail.len() - 2] - 0.25 * 0.5012).abs() < 0.005, "tail {}", tail[tail.len() - 2]);
+        // after the crossfade only b is left: 0.25 at -6 dB (wait for the output, not a fixed time)
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let last = {
+                let out = rig.sink.lock().unwrap();
+                out[out.len() - 2]
+            };
+            if (last - 0.25 * 0.5012).abs() < 0.005 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "tail {last}");
+            std::thread::sleep(Duration::from_millis(5));
         }
         // play then stop at once: nothing starts
         rig.pv.play(req("c", &a, Fit::none(), false));
         rig.pv.stop();
-        std::thread::sleep(Duration::from_millis(200));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while rig.pv.playing() {
+            assert!(std::time::Instant::now() < deadline, "still playing after stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
         assert!(rig.events.try_recv().is_err());
         assert!(!rig.pv.playing());
     }
