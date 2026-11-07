@@ -5,9 +5,10 @@
 //! texts never use, so every old text reads as before:
 //!
 //! - a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps;
-//! - a note token can end in `v<1-127>` (velocity) and `m` (muted), start with `~` (slide into it
-//!   from the note before it), and take `n` for a natural degree of the major scale (`n3` is the
-//!   major third in any mode, as `b3` is the minor third);
+//! - a note token can end in `v<1-127>` (velocity), `p<-100..100>` (pan, -100 left to 100
+//!   right), `c<-100..100>` (fine pitch in cents) and `m` (muted), in that order; start with `~`
+//!   (slide into it from the note before it); and take `n` for a natural degree of the major
+//!   scale (`n3` is the major third in any mode, as `b3` is the minor third);
 //! - `;` separates voices: lines of notes that play at the same time, each with the same bars.
 //!
 //! Inside the model a note's place and length are ticks of 1/48 beat (192 per bar), the finest
@@ -25,6 +26,9 @@ pub const NOTE_STEPS: [usize; 14] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 9
 /// Semitones of the major scale, for degrees written with b, # or n.
 pub const MAJOR_STEPS: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
 pub const VEL_MAX: u8 = 127;
+/// Pan runs -100 (left) to 100 (right), fine pitch -100 to 100 cents. 0 is written as no mark.
+pub const PAN_MAX: i64 = 100;
+pub const FINE_MAX: i64 = 100;
 
 /// A note's pitch as the text writes it: a scale degree with its marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +48,33 @@ pub struct Note {
     pub pitch: Pitch,
     /// 1-127. 127 is written as no mark.
     pub vel: u8,
+    /// -100 (left) to 100 (right). 0 is written as no mark.
+    pub pan: i8,
+    /// Cents, -100 to 100. 0 is written as no mark.
+    pub fine: i8,
     pub mute: bool,
     pub slide: bool,
+}
+
+impl Note {
+    /// A note with no marks (velocity 127, centred, in tune, not muted, no slide).
+    pub fn plain(start: i64, len: i64, pitch: Pitch) -> Note {
+        Note { start, len, pitch, vel: VEL_MAX, pan: 0, fine: 0, mute: false, slide: false }
+    }
+}
+
+/// The marks of one note token besides its pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marks {
+    pub vel: u8,
+    pub pan: i8,
+    pub fine: i8,
+    pub mute: bool,
+    pub slide: bool,
+}
+
+impl Marks {
+    pub const PLAIN: Marks = Marks { vel: VEL_MAX, pan: 0, fine: 0, mute: false, slide: false };
 }
 
 /// A note clip's text as notes. `bars` is the length of the text; the clip repeats it.
@@ -63,10 +92,10 @@ fn bad_token(tok: &str) -> String {
     format!("bad note token '{tok}': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'")
 }
 
-/// One note token -> (pitch, velocity, muted, slide).
-pub fn parse_token(tok: &str) -> Result<(Pitch, u8, bool, bool), String> {
+/// One note token -> its pitch and marks.
+pub fn parse_token(tok: &str) -> Result<(Pitch, Marks), String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(&R, r"^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(m?)$");
+    let r = re(&R, r"^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(m?)$");
     let Some(m) = r.captures(tok) else { return Err(bad_token(tok)) };
     let degree: i64 = m[3].parse().map_err(|_| bad_token(tok))?;
     if degree < 1 {
@@ -82,8 +111,19 @@ pub fn parse_token(tok: &str) -> Result<(Pitch, u8, bool, bool), String> {
             _ => return Err(format!("bad note token '{tok}': velocity runs 1 to 127 (v1 to v127)")),
         },
     };
+    let signed = |i: usize, max: i64, what: &str| -> Result<i8, String> {
+        match m.get(i) {
+            None => Ok(0),
+            Some(v) => match v.as_str().trim_start_matches('+').parse::<i64>() {
+                Ok(x) if (-max..=max).contains(&x) => Ok(x as i8),
+                _ => Err(format!("bad note token '{tok}': {what}")),
+            },
+        }
+    };
+    let pan = signed(6, PAN_MAX, "pan runs -100 to 100 (p-100 left to p100 right)")?;
+    let fine = signed(7, FINE_MAX, "fine pitch runs -100 to 100 cents (c-100 to c100)")?;
     let pitch = Pitch { degree, alter, octave, explicit: !acc.is_empty() };
-    Ok((pitch, vel, !m[6].is_empty(), !m[1].is_empty()))
+    Ok((pitch, Marks { vel, pan, fine, mute: !m[8].is_empty(), slide: !m[1].is_empty() }))
 }
 
 /// The note text -> notes. The errors are plan.parse_note_text's for the old forms.
@@ -132,8 +172,8 @@ pub fn parse(text: &str) -> Result<Roll, String> {
                     cur = None;
                     continue;
                 }
-                let (pitch, vel, mute, slide) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
-                notes.push(Note { start: t, len: step, pitch, vel, mute, slide });
+                let (pitch, k) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
+                notes.push(Note { start: t, len: step, pitch, vel: k.vel, pan: k.pan, fine: k.fine, mute: k.mute, slide: k.slide });
                 cur = Some(notes.len() - 1);
             }
         }
@@ -245,6 +285,12 @@ pub fn token(n: &Note) -> String {
     s.push_str(&m.repeat(p.octave.unsigned_abs() as usize));
     if n.vel != VEL_MAX {
         s.push_str(&format!("v{}", n.vel));
+    }
+    if n.pan != 0 {
+        s.push_str(&format!("p{}", n.pan));
+    }
+    if n.fine != 0 {
+        s.push_str(&format!("c{}", n.fine));
     }
     if n.mute {
         s.push('m');
@@ -385,7 +431,7 @@ mod tests {
         assert_eq!(r.notes.len(), 3);
         assert_eq!((r.notes[0].start, r.notes[0].len), (0, 144));
         assert_eq!((r.notes[2].start, r.notes[2].len, r.notes[2].pitch.octave), (192 + 96, 96, -1));
-        assert!(r.notes.iter().all(|n| n.vel == 127 && !n.mute && !n.slide));
+        assert!(r.notes.iter().all(|n| n.vel == 127 && n.pan == 0 && n.fine == 0 && !n.mute && !n.slide));
         assert!(parse("1 2 3").is_ok());
         assert!(parse("1 2 3 4 5").unwrap_err().contains("bar 1 has 5 steps"));
         assert_eq!(parse("1 x").unwrap_err(), bad_token("x"));
@@ -407,6 +453,19 @@ mod tests {
         assert!(parse("1 ; ").unwrap_err().contains("voice 2 of the note text is empty"));
         assert!(parse("1 ; 1 2 3 4 5").unwrap_err().starts_with("voice 2: bar 1 has 5 steps"));
         assert_eq!(parse("n3").unwrap().notes[0].pitch, Pitch { degree: 3, alter: 0, octave: 0, explicit: true });
+        let pf = parse("~3v90p-30c25m 5p+100 1c-100 2p0c0").unwrap().notes;
+        assert_eq!((pf[0].vel, pf[0].pan, pf[0].fine, pf[0].mute, pf[0].slide), (90, -30, 25, true, true));
+        assert_eq!((pf[1].pan, pf[1].fine), (100, 0));
+        assert_eq!((pf[2].pan, pf[2].fine), (0, -100));
+        assert_eq!((pf[3].pan, pf[3].fine), (0, 0));
+        assert_eq!(token(&pf[0]), "~3v90p-30c25m");
+        assert_eq!(token(&pf[1]), "5p100");
+        assert_eq!(token(&pf[3]), "2");
+        assert!(parse("1p101").unwrap_err().contains("pan runs -100 to 100"));
+        assert!(parse("1c-101").unwrap_err().contains("fine pitch runs -100 to 100 cents"));
+        // the marks go in one order: v, p, c, m
+        assert_eq!(parse("1c5p5").unwrap_err(), bad_token("1c5p5"));
+        assert_eq!(parse("1mv90").unwrap_err(), bad_token("1mv90"));
         let fine = format!("1 {}", vec!["."; 31].join(" "));
         assert_eq!(parse(&fine).unwrap().notes[0].len, 192);
     }
@@ -437,7 +496,7 @@ mod tests {
 
     #[test]
     fn write_round_trips() {
-        for t in ["1 . . - | 1 . 5, .", "1 2 3 4", "- - 1 .", "1v90 . ~5'm - ; 3 . . .", "-", "- | 1"] {
+        for t in ["1 . . - | 1 . 5, .", "1 2 3 4", "- - 1 .", "1v90 . ~5'm - ; 3 . . .", "-", "- | 1", "1v90p-30c25 . 5p100m 1c-100 ; 3c7 . . ."] {
             let r = parse(t).unwrap();
             let w = write(r.bars, &r.notes);
             let back = parse(&w).unwrap();
@@ -454,7 +513,7 @@ mod tests {
         assert_eq!(write(2, &[]), "- | -");
         // overlapping notes take two voices; a note at 1/32 takes 32 steps
         let k = key("C major");
-        let n = |start, len, m| Note { start, len, pitch: k.spell(m, 1), vel: 127, mute: false, slide: false };
+        let n = |start, len, m| Note::plain(start, len, k.spell(m, 1));
         assert_eq!(write(1, &[n(0, 192, 24), n(48, 48, 28)]), "1 ; - 3 - .");
         assert_eq!(write(1, &[n(6, 6, 24)]).split(' ').count(), 32);
         assert_eq!(write(1, &[n(1, 1, 24)]).split(' ').count(), 192);

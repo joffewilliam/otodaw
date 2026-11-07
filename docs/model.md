@@ -35,7 +35,7 @@ Added in wave 2:
 |---|---|
 | `song` | The song file types, their checks (unknown keys are errors) and the TOML reader and writer. The writer keeps `song.py`'s key order and number format, so a save gives the same bytes as Python. |
 | `fx`, `edit`, `theory` | The effect list and value ranges, the edit names, keys and note names. |
-| `roll` | Note text as notes: reading it (velocity, mute and slide marks, voices, steps down to 1/48 beat), pitches in the song key, and writing notes back as the shortest text that keeps them. The `roll` command (`commands/roll.rs`) and the piano roll use it. |
+| `roll` | Note text as notes: reading it (velocity, pan, fine-pitch, mute and slide marks, voices, steps down to 1/48 beat), pitches in the song key, and writing notes back as the shortest text that keeps them. The `roll` command (`commands/roll.rs`) and the piano roll use it. |
 | `commands` | `Session` (one song and the commands run on it), the tokenizer, the parsers, batches, and the 30 commands in `commands/cmds.rs`. |
 | `changes`, `sidefiles` | `changes.jsonl` (what each command changed), the notes file and the options file. |
 | `layout` | Where a song's undo steps, logs, renders and player output go: in a project folder or beside a flat song. |
@@ -120,23 +120,25 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 68 tests:
+`cargo test -p music-model` runs 79 tests (count of 2026-11-07):
 
-- `tests/commands.rs` (42): the command tests of `test_commands.py` and the song tests of
+- `tests/commands.rs` (43): the command tests of `test_commands.py` and the song tests of
   `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
   `docs/daw_commands.md`), and `clip_index_picks`, `track_move` and `clip_mute_and_track_color`
   for the playlist's commands. Audio goes through a fake `SampleBuilder` and `Renderer` that know four generated
   sources by length and root note and follow the edits that change them. What only a real engine
   can check (measure flags, rendered levels, a split playing the same, a resample following its
-  track, Surge builds) stays with the Python tests and the parity check. Three are for `roll`:
-  every action and its errors, the text growing and `clip split` on edited text, and the new
-  marks writing back byte for byte.
+  track, Surge builds) stays with the Python tests and the parity check. Four are for `roll`:
+  every action and its errors, the text growing and `clip split` on edited text, the new
+  marks writing back byte for byte, and `pan=` / `fine=` (set, add, the list, errors, undo,
+  split).
+- `tests/plugins.rs` (9): the plugin commands and the plugin parts of the song file.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
-- Unit tests (25): Python number formats, path rules, keys and notes, effect specs, edit names,
+- Unit tests (26): Python number formats, path rules, keys and notes, effect specs, edit names,
   song checks and round trips, close-match hints, project layouts and cache folder names, the
   step lines, swing, velocity and restamping of named patterns, five for `roll` (old text
-  reads as before, the new marks and voices, pitches and spelling, write round trips, plain
+  reads as before, the new marks (velocity, pan, fine pitch, mute, slide) and voices, pitches and spelling, write round trips, plain
   text and unrolling), and the `--who` / `--engine` options.
 
 ## Parity check
@@ -237,6 +239,7 @@ with Python:
 | `patterns.txt` | named patterns: `new` (and `from=`), `clone`, `rename`, `set` (swing, step, bars, with placements), `row` (new, change, remove, velocities), `place`, `unplace`, `remove` (with `clips`), `list`; a hand-moved clip; `track rename|remove` and `sample remove` with rows; undo and redo; `help pattern` |
 | `fx.txt` | `fx bypass`, `enable`, `move` by number and by name, the errors, automation that follows a moved effect, undo and redo; `help fx` |
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
+| `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 
 ### Results
 
@@ -293,7 +296,8 @@ Python writes it, and the timing in `measure`'s first line is now left out of th
 These are left as they are on purpose. None of them changes a song file.
 
 - `roll` is in `daw-rs` only, and `daw.py roll` is an unknown command. `daw.py` reads and renders
-  the note marks `roll` writes; its `clip split` refuses text with voices (`;`) or with 32, 64, 96
+  the note marks `roll` writes (velocity, pan, fine pitch, mute, slide; `framework/plan.py` reads
+  them and `daw/edit.py play_notes` plays pan as a balance and fine pitch in cents); its `clip split` refuses text with voices (`;`) or with 32, 64, 96
   or 192 steps in a bar, and says to use the editor or `daw-rs`. The shared scripts don't use
   `roll` or the new marks; `rust_only/roll.txt` does.
 - `daw.py help <unknown>` crashes with a Python traceback. `daw-rs` prints
