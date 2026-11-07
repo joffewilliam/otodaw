@@ -9,9 +9,8 @@
 //! - Two queues. The window's edits come first: they run between two lines of an agent's batch,
 //!   the same as they did between two `daw.py` commands. An agent's batches run one after the
 //!   other, in the order they came.
-//! - The audio seams are one Python bridge (`tools/music/daw/rs_bridge.py`), started when a song
-//!   opens and kept running. With no Python, the song commands still work and the audio commands
-//!   fail with a plain message (`Audio::no_python`).
+//! - The app uses the Rust sample builder, renderer and library. The Python bridge remains
+//!   available for reference tests and legacy callers.
 
 use crate::settings::Settings;
 use crossbeam_channel::{select, unbounded, Receiver, Sender};
@@ -70,9 +69,9 @@ impl Audio {
         (Box::new(make), None)
     }
 
-    /// Construct the Rust sample builder and renderer together on the session thread. The
-    /// library factory is also run there because model seams are intentionally not Send.
-    pub fn rust(settings: &Settings, library: Box<dyn FnOnce() -> Box<dyn Library> + Send>) -> MakeAudio {
+    /// Construct the Rust sample builder, renderer and library on the session thread.
+    pub fn rust(settings: &Settings) -> MakeAudio {
+        music_model::seams::set_plugins(songrender::plugins::catalog);
         let repo = settings.code.clone();
         let tools = settings.tools.clone();
         let plugins = settings.plugin_folders.clone();
@@ -80,7 +79,12 @@ impl Audio {
             let cfg = songrender::edits::EditConfig::with_tools(&repo, &tools, &plugins);
             let editor = songrender::seam::editor::SharedEditor::new(songrender::edits::Editor::new(cfg));
             let renderer = songrender::seam::RustRenderer::new(&repo, Box::new(editor.clone()));
-            Audio::of(Backends { samples: Box::new(editor), render: Box::new(renderer), library: library() })
+            let index = music_library::Library::index_path(&tools);
+            let library: Box<dyn Library> = match music_library::ModelLibrary::load(&index) {
+                Ok(library) => Box::new(library),
+                Err(error) => Box::new(UnavailableLibrary(error)),
+            };
+            Audio::of(Backends { samples: Box::new(editor), render: Box::new(renderer), library })
         })
     }
 
@@ -154,6 +158,16 @@ impl Library for NoSound {
     fn ids(&mut self) -> SR<Vec<String>> {
         Ok(vec![])
     }
+}
+
+/// Retain index errors so library operations report the actual problem without blocking editing.
+struct UnavailableLibrary(String);
+impl Library for UnavailableLibrary {
+    fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> { Err(SeamError::User(self.0.clone())) }
+    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> { Err(SeamError::User(self.0.clone())) }
+    fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> { Err(SeamError::User(self.0.clone())) }
+    fn get(&mut self, _: &str) -> SR<Option<PyVal>> { Err(SeamError::User(self.0.clone())) }
+    fn ids(&mut self) -> SR<Vec<String>> { Err(SeamError::User(self.0.clone())) }
 }
 
 /// The model's settings for the app: read from the settings file as `daw.py` reads it, with the

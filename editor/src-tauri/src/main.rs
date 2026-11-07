@@ -227,9 +227,8 @@ fn main() {
         }
         // the song commands: in this process, one warm session per open song (session.rs)
         let file = settings_file();
-        let log = s.reports.join("editor").join("commands_audio.log");
-        let (make, no_sound) = session::Audio::python(s, &file, &log);
-        match Sessions::start(session::model_settings(s, &file), make, no_sound) {
+        let make = session::Audio::rust(s);
+        match Sessions::start(session::model_settings(s, &file), make, None) {
             Ok(ss) => sessions = Some(Arc::new(ss)),
             Err(e) => problem = e,
         }

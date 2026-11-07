@@ -33,11 +33,10 @@ pub fn error_line<S: AsRef<str>>(lines: &[S]) -> String {
 }
 
 /// Run `commands` (one per line) on `song` as `who`, as `daw.py --who <who> <song> -` does. The
-/// audio side (a Python bridge) starts only if a command needs it and ends with the call.
+/// Rust audio and library seams live for the duration of the call.
 pub fn run(settings: &Settings, song: &Path, who: &str, commands: &str) -> Result<Output, String> {
     let file = crate::settings::settings_file();
-    let log = settings.reports.join("editor").join("commands_audio.log");
-    let (make, _) = Audio::python(settings, &file, &log);
+    let make = Audio::rust(settings);
     let audio = make();
     let env = Rc::new(Env::new(model_settings(settings, &file)));
     let mut s = Session::new(song, Some(who), env, Rc::new(RefCell::new(audio.backends)))?;

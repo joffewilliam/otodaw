@@ -192,3 +192,26 @@ fn unresolved_state_is_reported_instead_of_using_defaults() {
     assert!(r.premaster[0].iter().all(|v| *v == 0.0));
     assert!(take_notes().iter().any(|n| n.contains("state file cannot be resolved")));
 }
+
+#[test]
+fn live_poll_retains_device_until_late_crash_and_reports_once() {
+    let _g = SERIAL.lock().unwrap();
+    setup();
+    let text = HEAD.to_string() + &table("c", "vst3:internal:crash", "Test crash") + "[[tracks]]\nname = \"lead\"\nfx = [\"plugin c\"]\n";
+    let song = Song::loads(&text, None).unwrap();
+    let (mut device, _) = songrender::plugins::device(&song, "lead", &song.plugins["c"], engine::DeviceKind::Effect, true);
+    device.prepare(48000.0, 256);
+    assert!(take_notes().is_empty());
+    let transport = engine::Transport { playing: true, frame: 0, sample_rate: 48000.0, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let input = [0.1f32; 256];
+    let (mut left, mut right) = ([0.0; 256], [0.0; 256]);
+    for _ in 0..30 {
+        device.process(engine::ProcessCtx { frames: 256, input: [&input, &input], output: [&mut left, &mut right], sidechain: None, events: &[], automation: &[], transport: &transport });
+    }
+    let notes = take_notes();
+    assert_eq!(notes.iter().filter(|n| n.contains("crashed")).count(), 1, "{notes:?}");
+    for _ in 0..10 {
+        device.process(engine::ProcessCtx { frames: 256, input: [&input, &input], output: [&mut left, &mut right], sidechain: None, events: &[], automation: &[], transport: &transport });
+    }
+    assert!(!take_notes().iter().any(|n| n.contains("crashed")));
+}
