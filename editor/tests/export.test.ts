@@ -1,0 +1,246 @@
+// Tests for src/export/model.ts and controller.ts: the Export audio dialog's choices, text and
+// behaviour with a fake backend. Run: npm test (node --experimental-strip-types --test).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Export, forgetChoices, POLL_MS, type Deps } from "../src/export/controller.ts";
+import { FORMATS, STEMS, initial, leaf, loopBars, percent, problem, progressText, rangeChoices, resultLines, view, type ExportInfo, type Result } from "../src/export/model.ts";
+
+const info: ExportInfo = {
+  bars: 86,
+  sections: [{ name: "intro", first: 1, last: 8 }, { name: "drop", first: 33, last: 48 }],
+  loop: null,
+};
+const FOLDER = "D:/Music/riddim_01/renders/export";
+
+test("the formats and stems are the spec's", () => {
+  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps"]);
+  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3"]);
+  assert.deepEqual(STEMS.map((s) => s.label), ["None", "Per output", "Per track"]);
+  assert.deepEqual(STEMS.map((s) => s.id), ["none", "outputs", "tracks"]);
+});
+
+test("a loop covers the whole bars it touches", () => {
+  assert.deepEqual(loopBars([9, 17], 86), { first: 9, last: 16 });
+  assert.deepEqual(loopBars([9.5, 12.25], 86), { first: 9, last: 12 });
+  assert.deepEqual(loopBars([1, 87], 86), { first: 1, last: 86 });
+  assert.deepEqual(loopBars([85, 95], 86), { first: 85, last: 86 });
+  assert.equal(loopBars([90, 95], 86), null);
+});
+
+test("the range list is the whole song, the loop only when part of the song loops, then each section", () => {
+  assert.deepEqual(rangeChoices(info).map((r) => [r.id, r.label, r.first, r.last]), [
+    ["song", "Whole song", 1, 86],
+    ["section:0", "intro", 1, 8],
+    ["section:1", "drop", 33, 48],
+  ]);
+  const looped = rangeChoices({ ...info, loop: [17, 25] });
+  assert.deepEqual(looped.map((r) => r.label), ["Whole song", "Loop", "intro", "drop"]);
+  assert.deepEqual([looped[1].first, looped[1].last], [17, 24]);
+  assert.deepEqual(rangeChoices({ bars: 4, sections: [], loop: null }).map((r) => r.label), ["Whole song"]);
+});
+
+test("the form has the four labels and no helper text", () => {
+  const html = view(initial(info, FOLDER));
+  const labels = [...html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["Format", "Range", "Stems", "Folder"]);
+  assert.ok(html.includes(`value="${FOLDER}"`));
+  assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ["Change", "Cancel", "Export"]);
+  assert.ok(!html.includes("<p"), "nothing but the fields and the buttons");
+  assert.ok(html.includes('<option value="wav24" selected>WAV 24-bit</option>'));
+  assert.ok(html.includes('<option value="none" selected>None</option>'));
+});
+
+test("the form shows an error in its error line, with the text escaped", () => {
+  const s = initial(info, FOLDER);
+  s.error = "Can't write to <D:/x>";
+  assert.ok(view(s).includes("<div class=\"err\">Can't write to &lt;D:/x&gt;</div>"));
+});
+
+test("choices from an earlier opening come back, unless the section is gone", () => {
+  const s = initial(info, FOLDER, { format: "mp3", range: "section:1", stems: "tracks" });
+  assert.deepEqual(s.choices, { format: "mp3", range: "section:1", stems: "tracks", folder: FOLDER });
+  assert.equal(initial({ ...info, sections: [] }, FOLDER, { range: "section:1" }).choices.range, "song");
+});
+
+test("an empty folder is a problem", () => {
+  const s = initial(info, "  ");
+  assert.equal(problem(s), "Choose a folder.");
+  assert.equal(problem(initial(info, FOLDER)), "");
+});
+
+test("progress text names the stage and the percent", () => {
+  const s = initial(info, FOLDER);
+  s.progress = { stage: "Rendering", done: 0.424 };
+  assert.equal(progressText(s), "Rendering 42%");
+  assert.equal(percent({ stage: "x", done: 2 }), 100);
+  assert.equal(percent({ stage: "x", done: -1 }), 0);
+  s.progress = { stage: "Waiting", done: 0 };
+  assert.equal(progressText(s), "Waiting");
+  s.cancelling = true;
+  assert.equal(progressText(s), "Cancelling");
+});
+
+test("the result says how many files, the problems and the plugin notes", () => {
+  assert.deepEqual(resultLines({ cancelled: false, files: ["a"] }), ["Exported 1 file."]);
+  assert.deepEqual(resultLines({ cancelled: false, files: ["a", "b", "c"], problems: 2, notes: ["plugin x is missing"] }), [
+    "Exported 3 files.",
+    "The report lists 2 problems.",
+    "plugin x is missing",
+  ]);
+  assert.deepEqual(resultLines({ cancelled: false, files: ["a"], problems: 1, measureError: "no genre file" }), [
+    "Exported 1 file.",
+    "The report lists 1 problem.",
+    "The report could not be made: no genre file",
+  ]);
+  assert.equal(leaf("D:\\Music\\riddim_01\\"), "riddim_01");
+});
+
+// ---------------------------------------------------------------- the controller
+
+type Call = { cmd: string; args?: Record<string, unknown> };
+
+/// A backend whose export ends when the test says so.
+function rig() {
+  const calls: Call[] = [];
+  const changes: string[] = [];
+  let tick: () => void = () => {};
+  let stopped = 0;
+  let finish: (r: Result) => void = () => {};
+  let fail: (e: string) => void = () => {};
+  let progress: unknown = null;
+  const deps: Deps = {
+    call: (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === "export_audio") return new Promise((ok, no) => { finish = (r) => ok(r); fail = (e) => no(e); });
+      if (cmd === "export_progress") return Promise.resolve(progress);
+      return Promise.resolve(null);
+    },
+    every: (f, ms) => {
+      assert.equal(ms, POLL_MS);
+      tick = f;
+      return () => { stopped++; };
+    },
+    changed: (what) => { changes.push(what); },
+  };
+  return {
+    deps, calls, changes,
+    tick: async () => { tick(); await new Promise((r) => setImmediate(r)); },
+    stopped: () => stopped,
+    finish: (r: Result) => finish(r),
+    fail: (e: string) => fail(e),
+    setProgress: (p: unknown) => { progress = p; },
+  };
+}
+
+test("start sends the choices and the bars of the range to the export command", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  x.set({ format: "wav32f", range: "section:1", stems: "outputs" });
+  const done = x.start();
+  assert.equal(x.state.phase, "running");
+  assert.deepEqual(t.calls[0], { cmd: "export_audio", args: { format: "wav32f", first: 33, last: 48, stems: "outputs", folder: FOLDER } });
+  t.finish({ cancelled: false, folder: FOLDER, files: ["a", "b"], problems: 0 });
+  await done;
+  assert.equal(x.state.phase, "done");
+  assert.deepEqual(resultLines(x.state.result!), ["Exported 2 files."]);
+  assert.equal(t.stopped(), 1, "the progress poll stopped");
+  assert.deepEqual(t.changes, ["phase", "phase"]);
+  assert.ok(view(x.state).includes('data-b="show"') && view(x.state).includes("Exported 2 files."));
+});
+
+test("the progress poll moves the bar while the export runs", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  const done = x.start();
+  assert.equal(progressText(x.state), "Waiting");
+  t.setProgress({ stage: "Rendering", done: 0.5 });
+  await t.tick();
+  assert.equal(progressText(x.state), "Rendering 50%");
+  assert.equal(t.changes.at(-1), "progress");
+  t.setProgress({ stage: "Writing", done: 0.8 });
+  await t.tick();
+  assert.equal(progressText(x.state), "Writing 80%");
+  assert.ok(view(x.state).includes('style="width:80%"'));
+  t.finish({ cancelled: false, files: [] });
+  await done;
+  // a poll after the end changes nothing
+  t.setProgress({ stage: "Rendering", done: 0.1 });
+  await t.tick();
+  assert.equal(x.state.progress.stage, "Writing");
+});
+
+test("cancel asks the backend to stop and the dialog goes back to the form when it has", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  const done = x.start();
+  await x.cancel();
+  assert.deepEqual(t.calls.at(-1), { cmd: "export_cancel", args: undefined });
+  assert.equal(x.state.cancelling, true);
+  assert.equal(progressText(x.state), "Cancelling");
+  assert.ok(view(x.state).includes("disabled"), "Cancel can't be pressed twice");
+  assert.equal(x.state.phase, "running", "it waits for the export to stop");
+  t.finish({ cancelled: true });
+  await done;
+  assert.equal(x.state.phase, "form");
+  assert.equal(x.state.error, "");
+  assert.equal(x.state.result, null);
+  assert.equal(t.calls.filter((c) => c.cmd === "export_cancel").length, 1);
+  await x.cancel();
+  assert.equal(t.calls.filter((c) => c.cmd === "export_cancel").length, 1, "nothing to cancel any more");
+});
+
+test("an error from the export shows in the form and the choices stay", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  x.set({ format: "mp3", stems: "tracks" });
+  const done = x.start();
+  t.fail("Can't write to D:/locked: Access is denied. (os error 5)");
+  await done;
+  assert.equal(x.state.phase, "form");
+  assert.equal(x.state.error, "Can't write to D:/locked: Access is denied. (os error 5)");
+  assert.deepEqual([x.state.choices.format, x.state.choices.stems], ["mp3", "tracks"]);
+  assert.ok(view(x.state).includes("Access is denied"));
+  assert.equal(t.stopped(), 1);
+  // changing a choice clears the error, and a second try runs
+  x.set({ folder: "D:/other" });
+  assert.equal(x.state.error, "");
+  const again = x.start();
+  assert.equal(t.calls.filter((c) => c.cmd === "export_audio").length, 2);
+  t.finish({ cancelled: false, files: ["a"] });
+  await again;
+  assert.equal(x.state.phase, "done");
+});
+
+test("an empty folder is refused without calling the backend", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, "");
+  await x.start();
+  assert.equal(x.state.phase, "form");
+  assert.equal(x.state.error, "Choose a folder.");
+  assert.deepEqual(t.calls, []);
+});
+
+test("start while running does nothing", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  const done = x.start();
+  await x.start();
+  assert.equal(t.calls.filter((c) => c.cmd === "export_audio").length, 1);
+  t.finish({ cancelled: false, files: [] });
+  await done;
+});
+
+test("the choices are kept for the next opening, the folder is not", async () => {
+  forgetChoices();
+  const t = rig();
+  const a = new Export(t.deps, info, FOLDER);
+  a.set({ format: "mp3", range: "section:0", stems: "outputs", folder: "D:/elsewhere" });
+  const b = new Export(t.deps, info, FOLDER);
+  assert.deepEqual(b.state.choices, { format: "mp3", range: "section:0", stems: "outputs", folder: FOLDER });
+});

@@ -7,7 +7,7 @@ use crate::master::{a2db, lufs, master_stage_params, peak, MasterInfo, MasterPar
 use crate::resample::true_peak_db;
 use crate::samples::SampleSource;
 use crate::cache::RenderCache;
-use engine::render::{render_graph, RenderOptions};
+use engine::render::RenderOptions;
 use indexmap::IndexMap;
 use music_model::song::Song;
 use std::path::{Path, PathBuf};
@@ -148,7 +148,7 @@ pub struct RenderRequest {
 
 /// Render bars first..=last of the song.
 pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest) -> Result<Rendered, String> {
-    render_with(song, samples, cfg, req, None)
+    render_with(song, samples, cfg, req, None, &mut |_| true)
 }
 
 /// `render_song` with the per-track cache (`cache`): tracks whose key is unchanged play their
@@ -157,14 +157,35 @@ pub fn render_song(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConf
 pub fn render_song_cached(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: &mut RenderCache) -> Result<Rendered, String> {
     // Plugin availability, state and failures can change outside the song. Never replay a
     // cached plugin signal: doing so could hide a missing or crashed plugin.
-    if song.plugins.is_empty() {
-        render_with(song, samples, cfg, req, Some(cache))
-    } else {
-        render_with(song, samples, cfg, req, None)
-    }
+    render_song_ctl(song, samples, cfg, req, Some(cache), &mut |_| true)
 }
 
-fn render_with(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, req: &RenderRequest, cache: Option<&mut RenderCache>) -> Result<Rendered, String> {
+/// The error text of a render stopped by its hook.
+pub const CANCELLED: &str = engine::render::CANCELLED;
+
+/// `render_song_cached` (or `render_song` when `cache` is None) with a hook called as the engine
+/// runs, with the share of the engine's frames done (0 to 1). When it returns false the render
+/// stops and the error is `CANCELLED`; the cache keeps what it had.
+pub fn render_song_ctl(
+    song: &Song,
+    samples: &mut dyn SampleSource,
+    cfg: &RenderConfig,
+    req: &RenderRequest,
+    cache: Option<&mut RenderCache>,
+    go_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Rendered, String> {
+    let cache = if song.plugins.is_empty() { cache } else { None };
+    render_with(song, samples, cfg, req, cache, go_on)
+}
+
+fn render_with(
+    song: &Song,
+    samples: &mut dyn SampleSource,
+    cfg: &RenderConfig,
+    req: &RenderRequest,
+    cache: Option<&mut RenderCache>,
+    go_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Rendered, String> {
     let t_start = Instant::now();
     let (first, last) = (req.first, req.last);
     if !(1 <= first && first <= last && last <= song.info.bars) {
@@ -198,7 +219,8 @@ fn render_with(song: &Song, samples: &mut dyn SampleSource, cfg: &RenderConfig, 
     };
     let map_s = t_start.elapsed().as_secs_f64();
     let t_eng = Instant::now();
-    let r = render_graph(graph, &ro).map_err(|e| format!("render: {e}"))?;
+    let r = engine::render::render_graph_with(graph, &ro, &mut |done, total| go_on(done as f64 / total.max(1) as f64))
+        .map_err(|e| if e.0 == engine::render::CANCELLED { CANCELLED.to_string() } else { format!("render: {e}") })?;
     if let Some((c, taps)) = taps {
         c.collect(taps)?;
         c.retain(&song.tracks.iter().map(|t| t.name.clone()).collect());

@@ -92,6 +92,15 @@ pub fn render(spec: GraphSpec, opts: &RenderOptions) -> Result<RenderResult, Gra
 
 /// Render a built graph (all its devices new).
 pub fn render_graph(g: Graph, opts: &RenderOptions) -> Result<RenderResult, GraphError> {
+    render_graph_with(g, opts, &mut |_, _| true)
+}
+
+/// The error `render_graph_with` returns when its `go_on` hook said stop.
+pub const CANCELLED: &str = "cancelled";
+
+/// `render_graph` with a hook called after every block with (frames done, frames in all). When
+/// it returns false the render stops with `GraphError(CANCELLED)`.
+pub fn render_graph_with(g: Graph, opts: &RenderOptions, go_on: &mut dyn FnMut(usize, usize) -> bool) -> Result<RenderResult, GraphError> {
     if opts.end <= opts.start {
         return Err(GraphError("the render range is empty".into()));
     }
@@ -132,6 +141,9 @@ pub fn render_graph(g: Graph, opts: &RenderOptions) -> Result<RenderResult, Grap
             stems[k][1].extend_from_slice(&s[1][..n]);
         }
         done += n;
+        if !go_on(done, total) {
+            return Err(GraphError(CANCELLED.into()));
+        }
     }
     let cut = |v: &[Vec<f32>; 2], skip: usize| -> [Vec<f32>; 2] { [v[0][skip..skip + want].to_vec(), v[1][skip..skip + want].to_vec()] };
     let audio = cut(&out, pre + lat);

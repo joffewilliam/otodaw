@@ -95,6 +95,12 @@ pub trait Renderer {
     fn sounding(&mut self, song: &Song, first: i64, last: i64, floor_db: f64) -> SR<IndexMap<String, Vec<bool>>>;
     /// The measure report's lines (measure.py: layers, levels, key, clipping, gain staging).
     fn measure(&mut self, song: &Song, first: i64, last: i64) -> SR<Vec<String>>;
+    /// Export audio (`export.rs`): render the range once and write the mix, the stems and the
+    /// measure report to `spec.dir`. Files appear under their final names only when the whole
+    /// export worked; a cancel or an error leaves none.
+    fn export(&mut self, _song: &Song, _spec: &crate::export::ExportSpec, _ctl: &mut dyn crate::export::ExportCtl) -> Result<crate::export::ExportReport, crate::export::ExportError> {
+        Err(crate::export::ExportError::Failed(NO_AUDIO.into()))
+    }
 }
 
 /// The sample library. Queries and records are the library's own fields (`library.py`), held

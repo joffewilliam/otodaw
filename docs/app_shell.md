@@ -73,7 +73,7 @@ and VS Code do the same.
 - Every item's shortcut works with the menus closed. In text fields, the text keys (Ctrl+Z, Ctrl+C,
   Ctrl+A and so on) stay with the field. Browser keys (F5, Ctrl+R reload, Ctrl+P, Ctrl+F,
   Alt+Left) and the browser's right-click menu are blocked, except the menu in text fields.
-- Items for later build steps show greyed out: **Export audio...** in **File**;
+- Items for later build steps show greyed out:
   **Cut**, **Copy**, **Paste**, **Duplicate**, **Delete**, **Split at playhead**, **Select all**
   and **Settings...** in **Edit**; **Loop selection** in **Play**; **Connect agent...** and
   **Disconnect** in **Agent**; **Demo song**, **Check for updates** and **Licences** in **Help**.
@@ -160,12 +160,57 @@ bar's **Versions** button don't show, and the idle timer makes nothing. Undo sti
 | **Rename...** | | Renames the project folder and its song, notes and options files. Waits for the song lock, so no command runs during the rename. The version is `Renamed from riddim_01`. Only for project folders: greyed out for a flat song file. Save version, Save as and Rename run after any BPM or key change asked for before them; Rename says `Wait for Render and check to finish.` while one runs. |
 | **Show in Explorer** | | Opens the project folder. |
 | **Import audio...** | Ctrl+I | Copies audio files into the project's `samples` folder and adds each as a song sample (`sample <name> samples/<file>`), so the song still plays if the original file moves. A name that's taken gets `_2`. Dropping only audio files on the window does the same. Only for project folders. |
-| **Export audio...** | Ctrl+Shift+R | Format (WAV 24-bit, WAV 32-bit float, or MP3 320 kbps), range (whole song, loop, or a section), and stems (none, one file per top-level output, or one per track). Runs `render` and `measure` and writes to the project's `renders\export` folder. |
+| **Export audio...** | Ctrl+Shift+R | Opens the export dialog ([Export audio](#export-audio)). Writes to the project's `renders\export` folder unless you pick another. |
 | **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. The status line shows `Checked. Problems: ...` from the measure. |
 | **Project settings...** | | Name, BPM, key and length. A new name renames the project. |
 | **Versions...** | | The **Versions** dialog, also the **Versions** button in the top bar. Lists the song's versions, shows what each one changed, and restores one. |
 | **Close project** | Ctrl+W | Goes back to the start screen. |
 | **Exit** | Alt+F4 | Closes the app. |
+
+### Export audio
+
+**File > Export audio...** (Ctrl+Shift+R) opens a small dialog. It has four fields and no helper
+text: **Format**, **Range**, **Stems** and **Folder**, then **Cancel** and **Export**.
+
+| Field | Choices |
+|---|---|
+| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps. The stems use the same format. |
+| **Range** | Whole song; **Loop**, only while part of the song loops (the bars the loop touches); then one entry per section. |
+| **Stems** | None; **Per output** (each track in no group, each group and each return); **Per track** (every track, group and return). Stems are the post-fader signal before the master, as `render ... stems`. |
+| **Folder** | The project's `renders\export` folder, or a flat song file's reports folder. **Change** opens a folder picker. The folder is made if it isn't there. |
+
+Your choices for format, range and stems stay for the next time you open the dialog while the app
+runs. The folder starts at the default each time.
+
+- **Files.** The mix is `<song>.wav` (or `.mp3`) for the whole song, `<song>_<section>` when the
+  bars are exactly a section, and `<song>_bars_<a>-<b>` for other ranges. Stems go in
+  `<name>_stems\<track>.wav`. `<name>_report.txt` has the render figures (before master, master,
+  final loudness and true peak) and the `measure` report for the range. A range that ends at the
+  song's last bar includes the 4 s tail, as `render` does. A new export replaces files with the same
+  names. A stems folder from an earlier export of ours (only WAV and MP3 files) is replaced whole,
+  so stems of tracks the song no longer has don't stay.
+- **While it runs.** The dialog shows the stage (`Rendering`, `Checking`, `Writing`) and a bar.
+  **Cancel** (or Esc) stops it: nothing stays under a final name, and a file from an earlier export
+  is not touched. The files are written into a `.export-<id>` work folder inside the destination
+  and moved to their names at the end; the work folder is removed however the export ends.
+- **Queue.** The export runs on the song commands' thread (`Sessions::export`), the same queue as
+  the window's edits and the agent's batches. It waits for the command running, then reads the song
+  as it is, and runs between two lines of an agent's batch. Edits you make wait for it; **Cancel**
+  frees the queue. The menus are off while the dialog is open.
+- **Errors** show in the dialog, in plain words, and the choices stay: a folder that can't be
+  written (`Can't write to ...`), a file that is open in another program (`Can't replace ...`), a
+  missing sample or plugin, bars outside the song. If the report can't be made, the audio is
+  still written, and the dialog and the report file say so. Notes from plugins (missing, crashed
+  or lost blocks) show in the dialog and go at the end of the report file.
+- **Done** shows how many files were written and how many problems the report lists, with **Show
+  folder** and **Close**.
+- Code: `editor/src/export/` (`model.ts` the choices and text, `controller.ts` the behaviour,
+  `dialog.ts` the page), `editor/src-tauri/src/export.rs` (`export_audio`, `export_progress`,
+  `export_cancel`, `export_folder`, `export_show`), `editor/core/src/export.rs` and
+  `session.rs` (the queue), `editor/songrender/src/seam/export.rs` (the export itself, through
+  `Renderer::export`, `docs/songrender.md`). Tests: `editor/songrender/tests/export.rs` (formats,
+  headers, ranges, stems against a direct render, cancel, unwritable folder),
+  `editor/core/src/session/export_tests.rs` (the queue), `editor/tests/export.test.ts` (the dialog).
 
 ### Edit
 

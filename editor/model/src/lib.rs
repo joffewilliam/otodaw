@@ -15,6 +15,7 @@ pub mod cli;
 pub mod commands;
 pub mod difflib;
 pub mod edit;
+pub mod export;
 pub mod fx;
 pub mod git;
 pub mod layout;

@@ -12,9 +12,11 @@
 //! - The app uses the Rust sample builder, renderer and library. The Python bridge remains
 //!   available for reference tests and legacy callers.
 
+use crate::export::{Ctl, ExportRun};
 use crate::settings::Settings;
 use crossbeam_channel::{select, unbounded, Receiver, Sender};
-use music_model::commands::{waiting_line, Batch, Env, Session};
+use music_model::commands::{waiting_line, Batch, CmdError, Env, Session};
+use music_model::export::{ExportError, ExportReport, ExportSpec};
 use music_model::py::PyVal;
 use music_model::pybridge::{self, PyBridge};
 use music_model::seams::{Backends, BuiltSample, KeyRead, Library, RenderReport, Renderer, SampleBuilder, SeamError, SR};
@@ -305,6 +307,9 @@ enum Job {
     Warm { song: PathBuf },
     /// The song file made `text` as one change (a restored version, versions.rs).
     Replace { song: PathBuf, text: String, what: Vec<String>, reply: tokio::sync::oneshot::Sender<Result<bool, String>> },
+    /// Export audio (`export.rs`): runs between two lines of an agent's batch, on the song as it
+    /// is then.
+    Export { song: PathBuf, spec: ExportSpec, run: Arc<ExportRun>, reply: tokio::sync::oneshot::Sender<Result<ExportReport, ExportError>> },
 }
 
 /// The sessions' thread and its two queues. Dropping it stops a running batch before its next
@@ -400,6 +405,19 @@ impl Sessions {
             return Err("the song commands stopped; restart the editor".into());
         }
         rx.await.unwrap_or_else(|_| Err("the song commands stopped".into()))
+    }
+
+    /// Export audio of `song` as `spec` says, on the commands' thread: it waits for the batch
+    /// line running and for the window's edits before it, and the song doesn't change while it
+    /// runs. `run` carries the progress and the cancel. `spec.name` is filled in from the song.
+    pub async fn export(&self, song: &Path, spec: ExportSpec, run: Arc<ExportRun>) -> Result<ExportReport, ExportError> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        let stopped = || ExportError::Failed("The song commands stopped. Restart the editor.".into());
+        let job = Job::Export { song: song.to_path_buf(), spec, run, reply };
+        if self.user.as_ref().map(|q| q.send(job).is_err()).unwrap_or(true) {
+            return Err(stopped());
+        }
+        rx.await.unwrap_or_else(|_| Err(stopped()))
     }
 
     /// The agent batch that went on in the background, while it runs and after it ended.
@@ -538,6 +556,9 @@ impl Worker {
                 let r = self.session(&(song, USER.to_string())).and_then(|s| s.replace_text(&text, &what));
                 let _ = reply.send(r);
             }
+            Job::Export { song, spec, run, reply } => {
+                let _ = reply.send(self.export(&song, spec, &run));
+            }
             Job::Warm { song } => {
                 // sessions of other songs go; a batch still running keeps its own
                 let busy = self.busy.clone();
@@ -546,6 +567,37 @@ impl Worker {
                 (self.warm)();
             }
         }
+    }
+
+    /// An export, start to end: the song is read again if its file changed, then rendered once.
+    fn export(&mut self, song: &Path, mut spec: ExportSpec, run: &ExportRun) -> Result<ExportReport, ExportError> {
+        let failed = |e: CmdError| ExportError::Failed(match e {
+            CmdError::Bad(m) | CmdError::Internal(m) => m,
+        });
+        if run.cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        let s = self.session(&(song.to_path_buf(), USER.to_string())).map_err(ExportError::Failed)?;
+        s.refresh().map_err(failed)?;
+        spec.name = s.name.clone();
+        let (backends, plugins) = (s.backends.clone(), s.plugins.clone());
+        let song = s.need().map_err(failed)?;
+        // notes from an earlier render are not this export's
+        let _ = plugins.borrow_mut().render_notes();
+        let mut report = backends.borrow_mut().render.export(song, &spec, &mut Ctl(run))?;
+        if !song.plugins.is_empty() {
+            report.notes = plugins.borrow_mut().render_notes();
+            if let (false, Some(f)) = (report.notes.is_empty(), report.files.last()) {
+                // the notes belong in the report file too
+                let text = format!("
+plugins:
+{}
+", report.notes.join("
+"));
+                let _ = std::fs::OpenOptions::new().append(true).open(f).and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
+            }
+        }
+        Ok(report)
     }
 
     fn begin(&mut self, song: PathBuf, who: String, text: &str, run: Arc<Run>, done: tokio::sync::oneshot::Sender<()>) -> Option<Current> {
@@ -600,3 +652,5 @@ impl Worker {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod export_tests;
