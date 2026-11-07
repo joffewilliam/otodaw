@@ -51,6 +51,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import additions  # noqa: E402  (what Rust has and Python does not; the compare goes around it)
 MUSIC = HERE.parents[1]                       # tools/music
 REPO = MUSIC.parents[1]
 DAW_PY = MUSIC / "daw" / "daw.py"
@@ -248,11 +250,14 @@ def log_script(log: Path, song: str) -> list[tuple[str, str, str]]:
 def compare(name: str, py: list[str], rs: list[str], py_root: Path, rs_root: Path) -> tuple[list[str], int]:
     bad = []
     a = norm("\n".join(py), py_root).splitlines()
-    b = norm("\n".join(rs), rs_root).splitlines()
+    b = additions.fix_output(norm("\n".join(rs), rs_root).splitlines())   # Rust-only additions: additions.py
     if a != b:
         d = list(difflib.unified_diff(a, b, "daw.py", "daw-rs", lineterm="", n=1))
-        bad.append(f"{name}: output differs ({sum(1 for x in d if x[:1] in '+-') - 2} lines)\n  " + "\n  ".join(d[:40]))
+        bad.append(f"{name}: output differs ({sum(1 for x in d if x[:1] in '+-') - 2} lines)\n  " + "\n  ".join(d[:80]))
     fa, fb = snapshot(py_root), snapshot(rs_root)
+    for k in fb:
+        if k.endswith("commands.log"):
+            fb[k] = additions.fix_file_text(fb[k])
     for k in sorted(set(fa) | set(fb)):
         if k not in fb:
             bad.append(f"{name}: {k} only on the Python side")
@@ -274,7 +279,12 @@ def main():
     ap.add_argument("--log")
     ap.add_argument("--log-name", default="riddim_01")
     ap.add_argument("--keep", action="store_true", help="keep the scratch folders")
+    ap.add_argument("--bless", action="store_true",
+                    help="write the saved results of the Rust-only scripts (rust_only/expected); read the diff in git")
+    ap.add_argument("--rust-only", action="store_true", help="run only the Rust-only scripts (rust_only/*.txt)")
+    ap.add_argument("--no-rust-only", action="store_true", help="skip the Rust-only scripts")
     a = ap.parse_args()
+    a.rust_only = a.rust_only or a.bless
     if not Path(a.rs).exists():
         print(f"no daw-rs at {a.rs}; build it with cargo build --release -p music-model")
         return 2
@@ -282,7 +292,7 @@ def main():
     jobs = []
     if a.log:
         jobs.append((f"log:{Path(a.log).parent.name}", log_script(Path(a.log), a.log_name), []))
-    else:
+    elif not a.rust_only:
         for f in sorted(SCRIPTS.glob("*.daw")):
             if a.only and a.only not in f.name:
                 continue
@@ -312,8 +322,15 @@ def main():
         total_bad += bad
         if not a.keep and not bad:
             shutil.rmtree(roots, ignore_errors=True)
-    print(f"{ran} scripts, {len(total_bad)} differences")
-    return 0 if not total_bad else 1
+    if jobs:
+        print(f"{ran} scripts, {len(total_bad)} differences")
+        print(*additions.summary(), sep=chr(10))
+    only_failed = 0
+    if not a.log and not a.no_rust_only:
+        import rustonly
+        n, only_failed = rustonly.run_all(sys.modules[__name__], a.rs, a.only, a.bless, a.keep, real)
+        print(f"{n} Rust-only scripts, {only_failed} failures")
+    return 0 if not total_bad and not only_failed else 1
 
 
 if __name__ == "__main__":

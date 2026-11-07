@@ -32,6 +32,29 @@ pub trait SampleSource {
     fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String>;
     /// Its measured root (MIDI with cents), or None when it has no clear pitch.
     fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String>;
+    /// A text that changes whenever the built audio or slices of `name` change, for the render
+    /// cache (`render_cache`). The default hashes the audio; the editor gives its chain key.
+    fn content_key(&mut self, song: &Song, name: &str) -> Result<String, String> {
+        let b = self.get(song, name)?;
+        Ok(audio_hash(&b))
+    }
+}
+
+/// sha256 of a built sample's frames and slices, as hex.
+pub fn audio_hash(b: &Built) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for ch in [b.data.left(), b.data.right()] {
+        h.update((ch.len() as u64).to_le_bytes());
+        for v in ch {
+            h.update(v.to_bits().to_le_bytes());
+        }
+    }
+    for (a, e) in &b.slices {
+        h.update((*a as u64).to_le_bytes());
+        h.update((*e as u64).to_le_bytes());
+    }
+    format!("{:x}", h.finalize())
 }
 
 /// A slice of a built sample: its frames, no slices of its own.
@@ -111,32 +134,54 @@ fn to_rate(l: Vec<f32>, r: Vec<f32>, rate: u32) -> AudioData {
 }
 
 /// Write planar stereo as a WAV: 24-bit PCM (`bits` 24) or 32-bit float (`bits` 32).
+///
+/// PCM is written as libsndfile (soundfile) writes it, byte for byte: a plain 44-byte header
+/// (`WAVE_FORMAT_PCM`, 16-byte `fmt `), and each sample rounded to a 32-bit integer (x * 2^31,
+/// ties to even, clipped), then shifted right to the bit depth, which rounds toward minus
+/// infinity.
 pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
-    let float = bits == 32;
-    let spec = hound::WavSpec {
-        channels: 2,
-        sample_rate: SR,
-        bits_per_sample: bits,
-        sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
-    };
-    let mut w = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
-    for (l, r) in ch[0].iter().zip(ch[1]) {
-        for v in [*l, *r] {
-            if float {
-                w.write_sample(v).map_err(|e| e.to_string())?;
-            } else {
-                // libsndfile (what soundfile writes): round to a 32-bit integer (x * 2^31, ties to
-                // even, clipped), then shift right to the bit depth, which rounds toward minus infinity
-                let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
-                let s = (s32 >> (32 - bits)) as i32;
-                w.write_sample(s).map_err(|e| e.to_string())?;
-            }
+    if bits == 32 {
+        let spec = hound::WavSpec { channels: 2, sample_rate: SR, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut w = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
+        for (l, r) in ch[0].iter().zip(ch[1]) {
+            w.write_sample(*l).map_err(|e| e.to_string())?;
+            w.write_sample(*r).map_err(|e| e.to_string())?;
+        }
+        return w.finalize().map_err(|e| e.to_string());
+    }
+    if bits != 16 && bits != 24 {
+        return Err(format!("write_wav: {bits}-bit PCM is not written"));
+    }
+    let n = ch[0].len().min(ch[1].len());
+    let width = (bits / 8) as usize;
+    let data = n * 2 * width;
+    if data + 36 > u32::MAX as usize {
+        return Err(format!("{}: too long for a WAV file", path.display()));
+    }
+    let mut out = Vec::with_capacity(44 + data);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&((36 + data) as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&SR.to_le_bytes());
+    out.extend_from_slice(&(SR * 2 * width as u32).to_le_bytes());
+    out.extend_from_slice(&((2 * width) as u16).to_le_bytes());
+    out.extend_from_slice(&bits.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data as u32).to_le_bytes());
+    for i in 0..n {
+        for v in [ch[0][i], ch[1][i]] {
+            let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
+            let s = (s32 >> (32 - bits)) as i32;
+            out.extend_from_slice(&s.to_le_bytes()[..width]);
         }
     }
-    w.finalize().map_err(|e| e.to_string())
+    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Samples the Python editor built, from `py_dump.py`'s folder (`samples/<name>.wav`,

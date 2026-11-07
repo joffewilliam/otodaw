@@ -331,6 +331,9 @@ pub fn dump(p: &Pattern) -> Vec<String> {
 
 /// Move the hits of a row to a new grid or length. Hits that don't land on a step of the new grid
 /// are an error (the caller says which pattern).
+/// Steps per bar of a grid that every grid divides.
+const UNIT: usize = 96;
+
 pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
     let from = steps_per_bar(&p.step).ok_or("bad step")?;
     let to = steps_per_bar(step).ok_or_else(|| format!("step '{step}': use one of {}", GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")))?;
@@ -342,16 +345,16 @@ pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
             if v == 0 {
                 continue;
             }
-            // position in 1/48 bar units: both grids divide 48
+            // position in 1/96 bar units: every grid in GRIDS divides 96 (32 and 48 both do)
             let bar = i / from;
-            let pos = (i % from) * (48 / from);
+            let pos = (i % from) * (UNIT / from);
             if bar as i64 >= bars {
                 continue;
             }
-            if pos % (48 / to) != 0 {
+            if pos % (UNIT / to) != 0 {
                 return Err(format!("row {} has hits that don't land on the {step} grid; clear them or choose a finer step", r.track));
             }
-            new[bar * to + pos / (48 / to)] = v;
+            new[bar * to + pos / (UNIT / to)] = v;
         }
         out.push((r.track.clone(), fmt_steps(&new, to)));
     }
@@ -361,6 +364,27 @@ pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn convert_between_every_pair_of_grids() {
+        assert!(GRIDS.iter().all(|g| UNIT % g.1 == 0));
+        // a hit on every downbeat lands on every grid; 1/8 to 1/32 was out of bounds before
+        for (from, n) in GRIDS {
+            let mut steps = vec!["-"; n];
+            steps[0] = "x";
+            let p = pat(from, 1, 50.0, vec![("kick", &steps.join(" "))]);
+            for (to, m) in GRIDS {
+                let rows = convert(&p, to, 1).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
+                let mut want = vec![0u8; m];
+                want[0] = 127;
+                assert_eq!(rows[0].1, fmt_steps(&want, m), "{from} to {to}");
+            }
+        }
+        // a hit on the 3rd eighth is beat 2: fine on 1/32, not on 1/4T
+        let p = pat("1/8", 1, 50.0, vec![("hat", "- - x - - - - -")]);
+        assert!(convert(&p, "1/32", 1).is_ok());
+        assert!(convert(&p, "1/4T", 1).is_err());
+    }
 
     fn pat(step: &str, bars: i64, swing: f64, rows: Vec<(&str, &str)>) -> Pattern {
         Pattern {

@@ -1,0 +1,72 @@
+# fx bypass, enable and move (Rust-only subcommands of fx); help fx
+#song fxo
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-4 kick loop
+clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+fx kick add eq lowcut 40Hz
+fx kick add sat 3dB
+fx kick add clip 4dB trim=-2dB
+fx kick
+fx kick bypass 2
+fx kick
+fx kick bypass sat
+fx kick bypass 2
+fx kick enable 2
+fx kick enable sat
+fx kick bypass clip
+fx kick set 3 6dB
+fx kick
+fx kick move 3 to 1
+fx kick
+fx kick move eq to 3
+fx kick move 2 to 2
+fx kick move sat to 9
+fx kick move 9 to 1
+fx kick move eq
+fx kick move eq to
+fx kick bypass
+fx kick bypass 9
+fx kick bypass nosuch
+fx kick enable
+fx kick enable nosuch
+fx nosuch bypass 1
+fx kick add eq highcut 12kHz
+fx kick bypass eq
+fx kick move eq to 1
+fx kick enable eq
+fx kick bypass 3
+fx kick add filter lp 2kHz
+automate kick cutoff 1:500Hz 4:4kHz fx=5
+fx kick move filter to 1
+automate kick cutoff 1:500Hz 4:4kHz
+fx kick bypass filter
+automate kick cutoff 5:1kHz
+fx kick
+fx kick remove 1
+fx kick
+fx sub add sat 2dB
+fx sub bypass sat
+fx sub
+fx sub bypass sat
+fx sub move sat to 1
+show tracks
+undo
+fx kick
+undo 3
+fx kick
+redo 2
+fx kick
+# the saved song ends with bypassed effects, a moved effect and automation that followed it
+fx sub add sat 2dB
+fx sub bypass sat
+fx kick add filter lp 2kHz
+automate kick cutoff 1:500Hz 4:4kHz fx=5
+fx kick move filter to 1
+fx kick bypass 5
+fx kick
+fx sub
+help fx

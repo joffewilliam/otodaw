@@ -1,0 +1,106 @@
+# clip mute, track color, track move, and clip=<index,...> on clip move, copy, remove and split
+#song plo
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add hat
+track add sub
+track add lead
+clip kick 1-4 kick loop
+clip hat 1 hat beats=1
+clip hat 1:2 hat beats=1
+clip hat 1:3 hat beats=1 mute
+clip hat 1:4 hat beats=1
+clip hat 2 hat beats=1 mute gain=-3
+clip sub 1-2 sub notes "1 . . - | 1 . 5, ."
+clip sub 3-4 sub notes "1 . . - | 1 . 5, ." mute
+clip kick
+clip hat 1-2
+clip sub 1-4
+show 1-4
+clip set kick 1 mute
+clip set kick 1
+clip set kick 1 unmute
+clip set kick 1 mute unmute
+clip set kick 1 mute
+clip set hat 1:2 mute gain=-2
+clip set hat 1:3 unmute
+clip set nosuch 1 mute
+clip set hat 5 mute
+clip hat 1-2
+clip set sub 3 unmute
+clip sub 1-4
+track set kick color=#e0703a
+track set hat color=#E0F03A
+track set sub color=#abc
+track set sub color=red
+track set sub color=#12345
+track set sub color=#gggggg
+track set sub color=
+track set sub color=none
+track set lead color=default
+track set kick color=none
+track set kick color=#e0703a
+track set lead color=#3a70e0 vol=-4
+track
+track set nosuch color=#e0703a
+track move hat before kick
+track
+track move hat after lead
+track move lead first
+track move kick last
+track
+track move kick before kick
+track move kick before nosuch
+track move nosuch first
+track move kick
+track move kick sideways hat
+track move kick first hat
+track
+show tracks
+clip lead 9 hat beats=1
+clip lead 9:2 hat beats=1
+clip lead 9:3 hat beats=2 mute
+clip lead 10 hat beats=1
+clip lead 11 hat beats=4
+clip lead 9-11
+clip move lead 9 to 13 clip=9,10
+clip lead 9-14
+clip move lead 9 to 13 clip=11
+clip move lead 9 to 13 clip=x
+clip move lead 9 to 13 clip=99
+clip move lead 9 to 13 clip=
+clip copy lead 9 to 15 clip=8
+clip copy lead 9 to 15 clip=10,8
+clip lead 9-16
+clip remove lead 9 clip=8
+clip remove lead 10 clip=8
+clip remove lead 9-16 hat clip=11,99
+clip lead 9-16
+clip split lead 11:2 clip=12
+clip split lead 11:2 clip=11
+clip split lead 11:2 clip=12,12
+clip split lead 11:2 clip=0
+clip split lead 11:2
+clip lead 9-16
+clip move hat 9 to 11 mute
+clip kick 1-4 kick loop mute
+clip kick 5-6 kick
+clip kick
+undo
+clip kick
+undo 6
+track
+redo 3
+track
+# the saved song ends with muted clips, colors and a track order that Python has to read
+clip set hat 9 mute
+clip set kick 5 mute
+track set kick color=#e0703a
+track move sub before kick
+track
+clip hat 1-12
+help clip
+help track
