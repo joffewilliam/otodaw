@@ -15,6 +15,7 @@
 //!   `SampleBuilder` seam) and the measurements it needs.
 
 pub mod analysis;
+pub mod builtins;
 pub mod cache;
 pub mod compare;
 pub mod edits;

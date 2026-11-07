@@ -322,6 +322,17 @@ impl Player {
                 silent += 1;
             }
         }
+        // a built-in instrument plays without the samples that aren't built yet; its device is
+        // made again once they are (its slot key has the samples)
+        for p in play.plugins.values_mut().filter(|p| p.is_builtin()) {
+            let root = p.id == "builtin:sampler";
+            for n in p.samples.iter_mut().filter(|n| !n.is_empty()) {
+                if ready.get(n, root).is_none() {
+                    n.clear();
+                    silent += 1;
+                }
+            }
+        }
         let complete = silent == 0 && ready.complete >= s.version;
         let solo: Vec<String> = s.solo.iter().filter(|n| play.has_track(n)).cloned().collect();
         let opts = MapOptions { sample_rate: SR, max_block: BLOCK, origin: 0, solo, offline: false };
