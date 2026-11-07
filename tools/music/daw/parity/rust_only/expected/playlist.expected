@@ -341,7 +341,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 4:   [3] bar 1 beat 3, 1 beats, hat
 4:   [4] bar 1 beat 4, 1 beats, hat
 4:   [5] bar 2, 1 beats, hat, gain -3 dB, muted
-5: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument: note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.
+5: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes "<note text>"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.
 5:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
 5:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
 5:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
@@ -362,9 +362,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 5:   clip set bass_a 9:1.5 sample=bass.4
 5:   clip set pad 13 mute
 5:   clip split pad 13:3
-6: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
+6: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
 6:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
-6:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [mute|unmute]
+6:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=plugin:"<name or id>"|none] [format=vst3|clap] [mute|unmute]
 6:   track remove <name> [clips]
 6:   track rename <old> <new>
 6:   track move <name> before|after <track>
@@ -374,6 +374,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 6:   track add kick group=drums vol=-4
 6:   track set bass_b vol=-6
 6:   track set kick color=#e0703a
+6:   track set lead instrument=plugin:"Surge XT"
 6:   track remove fx2 clips
 6:   track move hat before clap
 ok: 6 commands

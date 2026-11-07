@@ -209,9 +209,21 @@ until `additions.py` says so; that is the point of the list.
 |---|---|---|
 | `roll` | the whole command | `help-list-roll` |
 | `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
-| `fx` | `bypass`, `enable`, `move` | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
-| `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split` | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
-| `track` | `color=`, `track move` | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
+| `fx` | `bypass`, `enable`, `move`; `add plugin` and `set` on a plugin (commit `fc1b9cc`) | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
+| `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split`; note clips on a plugin track take no sample (`fc1b9cc`) | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
+| `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
+| `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
+| `find` | `find plugin <words>` (`fc1b9cc`) | `help-find-text` |
+| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`) | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
+
+Each plugin rule covers the new help text only. One rule can hold several passages when they
+sit in the same line (`help-fx-text` has the bypass/enable/move passage and the plugin passage);
+a rule matches nothing but the passages written in it.
+
+Run the check with `PARITY_SCRATCH=<folder>` set to a folder of your own. The default scratch
+folder is `daw_parity` in the system temp folder and is shared by every run on the machine: two
+runs at once (two worktrees, or an agent and an editor) wipe each other's scratch folders and
+fail with "no song file" or "already exists" errors that are not real differences.
 
 `error-usage-help-suffix`: an error's usage line ends in `  (help <command>)` when the command has
 more than one usage. Rust has several for `pattern`, Python one, so that one line loses the
@@ -243,27 +255,30 @@ with Python:
 
 ### Results
 
-Run on 2026-11-06 with the Rust-only additions list (the table below has the older counts of
-files and lines; the new script is `07_help`: 33 lines, `help` for the overview and 30
-commands, 2 files). All seven shared scripts matched, 0 differences. The skip counts, summed
-over the seven runs:
+Run on 2026-11-07 with the Rust-only additions list (the table below has the older counts of
+files and lines; `07_help` is 33 lines, `help` for the overview and 30 commands, 2 files).
+All seven shared scripts matched, 0 differences. The skip counts, summed over the seven runs:
 
 | Rule | Lines skipped |
 |---|---|
-| `help-list-roll` | 3 |
-| `help-list-clip` | 3 |
+| `help-list-roll`, `help-list-plugins`, `help-list-automate`, `help-list-clip` | 3, 3, 3, 3 |
 | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples` | 4, 36, 20 |
-| `help-fx-text`, `help-fx-usage`, `help-fx-examples` | 1, 3, 2 |
+| `help-fx-text`, `help-fx-usage`, `help-fx-examples` | 1, 5, 5 |
+| `help-automate-text`, `help-automate-usage`, `help-automate-examples` | 1, 1, 2 |
+| `help-find-text` | 1 |
 | `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
-| `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 2 |
+| `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 3 |
+| `error-automate-usage` | 9 |
 | `error-fx-subcommands` (output and `commands.log`) | 2 |
 | `error-usage-help-suffix` | 9 |
 | `error-track-options` | 4 |
 | `error-clip-options` | 2 |
 | `error-clip-usage` | 44 |
 
-The four Rust-only scripts pass: output and files equal the saved results, Python reads each
-song and writes it back byte for byte, and renders bars 1-2.
+The five Rust-only scripts pass: output and files equal the saved results, Python reads each
+song and writes it back byte for byte, and renders bars 1-2. `fx.expected` and
+`playlist.expected` were saved again on 2026-11-07: the only changes in them are the
+`help fx`, `help clip` and `help track` lines that the plugin commit added.
 
 The older run, after the project folders and songs without genre, BPM or key came to
 `commands.py`: every script matched.
