@@ -151,5 +151,5 @@ def run_all(P, rs: str, only: str | None, bless: bool, keep: bool, real: dict) -
         failures += len(bad)
         ran += 1
         if not keep and not bad:
-            shutil.rmtree(root, ignore_errors=True)
+            P.remove(root)
     return ran, failures

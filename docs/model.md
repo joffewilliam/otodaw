@@ -220,10 +220,10 @@ Each plugin rule covers the new help text only. One rule can hold several passag
 sit in the same line (`help-fx-text` has the bypass/enable/move passage and the plugin passage);
 a rule matches nothing but the passages written in it.
 
-Run the check with `PARITY_SCRATCH=<folder>` set to a folder of your own. The default scratch
-folder is `daw_parity` in the system temp folder and is shared by every run on the machine: two
-runs at once (two worktrees, or an agent and an editor) wipe each other's scratch folders and
-fail with "no song file" or "already exists" errors that are not real differences.
+Each run keeps its scratch folders in `daw_parity/<process id>` in the system temp folder (or under
+`PARITY_SCRATCH` when set), so runs at once never share them. Before this, two runs at once wiped
+each other's folders and failed with "no song file" or "already exists" errors that were not real
+differences. Matching scripts' folders are removed at the end; a failing script's folder stays.
 
 `error-usage-help-suffix`: an error's usage line ends in `  (help <command>)` when the command has
 more than one usage. Rust has several for `pattern`, Python one, so that one line loses the

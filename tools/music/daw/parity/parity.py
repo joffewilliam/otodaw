@@ -58,7 +58,8 @@ REPO = MUSIC.parents[1]
 DAW_PY = MUSIC / "daw" / "daw.py"
 SCRIPTS = HERE / "scripts"
 PYTHON = Path(sys.executable)
-SCRATCH = Path(os.environ.get("PARITY_SCRATCH", tempfile.gettempdir())) / "daw_parity"
+# one folder per run, so two runs at once (two worktrees, two agents) never share scratch folders
+SCRATCH = Path(os.environ.get("PARITY_SCRATCH", tempfile.gettempdir())) / "daw_parity" / str(os.getpid())
 GIT_ENV = {"GIT_AUTHOR_NAME": "parity", "GIT_AUTHOR_EMAIL": "parity@example.invalid",
            "GIT_COMMITTER_NAME": "parity", "GIT_COMMITTER_EMAIL": "parity@example.invalid",
            "GIT_AUTHOR_DATE": "2026-01-01T00:00:00", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00"}
@@ -76,9 +77,14 @@ def q(p) -> str:
     return '"' + Path(p).as_posix().replace('"', '\\"') + '"'
 
 
+def remove(root: Path):
+    """Remove a scratch folder, read-only git objects too."""
+    shutil.rmtree(root, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+
+
 def make_root(root: Path, real: dict):
     if root.exists():
-        shutil.rmtree(root, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
+        remove(root)
     (root / "songs").mkdir(parents=True)
     (root / "projects").mkdir()
     (root / "reports").mkdir()
@@ -321,7 +327,7 @@ def main():
             print("  " + b.replace("\n", "\n  "))
         total_bad += bad
         if not a.keep and not bad:
-            shutil.rmtree(roots, ignore_errors=True)
+            remove(roots)
     if jobs:
         print(f"{ran} scripts, {len(total_bad)} differences")
         print(*additions.summary(), sep=chr(10))
@@ -330,6 +336,10 @@ def main():
         import rustonly
         n, only_failed = rustonly.run_all(sys.modules[__name__], a.rs, a.only, a.bless, a.keep, real)
         print(f"{n} Rust-only scripts, {only_failed} failures")
+    try:
+        SCRATCH.rmdir()  # only when every script's folder went
+    except OSError:
+        pass
     return 0 if not total_bad and not only_failed else 1
 
 
