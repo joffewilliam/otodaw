@@ -10,6 +10,7 @@
 //!
 //! See docs/model.md.
 
+pub mod builtin;
 pub mod changes;
 pub mod cli;
 pub mod commands;

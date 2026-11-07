@@ -11,7 +11,9 @@ as parity.py makes it. Then:
 2. every song the script left is opened with Python's song reader (daw/song.py): it must read, pass
    its checks and write back byte for byte, and the Python renderer (daw/render.py) renders a short
    range of it (#pyrender <bars> in the script, default 1-2; `#pyrender 1-2 silent` when that range
-   must be silent) and the result must be finite and sound, or silent, as the script says. So
+   must be silent) and the result must be finite and sound, or silent, as the script says. With
+   `#pyrender 1-2 refused` the song plays a plugin or a built-in instrument: the Python renderer
+   must refuse it (Song.plugin_refusal) instead. So
    what Rust writes is read and played by Python as well.
 
 Nothing is played aloud: the renders stay in memory.
@@ -51,6 +53,10 @@ out["clips"] = len(song.clips)
 out["patterns"] = len(song.patterns)
 out["roundtrip"] = song.dumps() == text
 last = min(last, song.info.bars)
+if want == "refused":
+    out.update(refused=song.plugin_refusal(), finite=True, peak=0.0, seconds=0.0, bars=[first, last])
+    print(json.dumps(out))
+    sys.exit(0)
 r = Renderer(song, disk_cache=False).render((first, last))
 a = np.asarray(r.audio)
 out["finite"] = bool(np.isfinite(a).all())
@@ -99,6 +105,14 @@ def python_checks(P, root: Path, first: int, last: int, want: str) -> list[str]:
                        + "\n".join(r.stderr.strip().splitlines()[-8:]))
             continue
         d = json.loads(r.stdout.strip().splitlines()[-1])
+        if want == "refused":
+            print(f"    python {d['song']}: {d['tracks']} tracks, {d['clips']} clips, write-back "
+                  f"{'identical' if d['roundtrip'] else 'DIFFERENT'}, render refused: {d['refused']}")
+            if not d["roundtrip"]:
+                bad.append(f"{f.name}: song.py writes it back different from what Rust wrote")
+            if not d["refused"]:
+                bad.append(f"{f.name}: the Python renderer did not refuse a song with a built-in instrument")
+            continue
         print(f"    python {d['song']}: {d['tracks']} tracks, {d['clips']} clips, {d['patterns']} patterns, "
               f"write-back {'identical' if d['roundtrip'] else 'DIFFERENT'}, bars {d['bars'][0]}-{d['bars'][1]} "
               f"rendered ({d['seconds']} s, peak {d['peak']:.3f})")

@@ -13,7 +13,7 @@ fn lower(s: &str) -> String {
 /// A plugin by id, or by name (any case). With both formats installed and no `format`, VST3.
 pub(super) fn resolve(s: &Session, what: &str, format: Option<&str>) -> CR<PluginDesc> {
     if let Some(f) = format {
-        if !crate::song::PLUGIN_FORMATS.contains(&f) {
+        if !crate::song::HOSTED_FORMATS.contains(&f) {
             return bad(format!("format={f}: use vst3 or clap"));
         }
     }
@@ -49,6 +49,9 @@ pub(super) fn resolve(s: &Session, what: &str, format: Option<&str>) -> CR<Plugi
 }
 
 pub(super) fn params_of(s: &Session, id: &str) -> CR<Vec<PluginParamDesc>> {
+    if let Some(k) = crate::builtin::kind_of(id) {
+        return Ok(crate::builtin::params(k));
+    }
     Ok(s.plugins.borrow_mut().params(id)?)
 }
 
@@ -104,8 +107,11 @@ fn kind_word(d: &PluginDesc) -> &str {
     d.kind.as_str()
 }
 
-/// `name version (format)`.
+/// `name version (format)`; a built-in instrument: `Synth (built-in)`, with its preset.
 pub(super) fn desc_text(p: &PluginInst) -> String {
+    if p.is_builtin() {
+        return format!("{} (built-in{})", p.name, if p.preset.is_empty() { String::new() } else { format!(", preset {}", p.preset) });
+    }
     let v = if p.version.is_empty() { String::new() } else { format!(" {}", p.version) };
     format!("{}{v} ({})", p.name, p.format)
 }
@@ -113,7 +119,18 @@ pub(super) fn desc_text(p: &PluginInst) -> String {
 /// One line about a plugin in the song.
 pub(super) fn inst_line(p: &PluginInst) -> String {
     let mut bits = vec![format!("plugin {}: {}", p.key, desc_text(p))];
-    bits.push(if p.state.is_empty() { "default state".to_string() } else { format!("state {}", p.state) });
+    if p.is_builtin() {
+        match crate::builtin::kind_of(&p.id) {
+            Some("sampler") => bits.push(format!("sample {}", p.samples.first().filter(|x| !x.is_empty()).map(|x| x.as_str()).unwrap_or("none"))),
+            Some("drums") => {
+                let pads: Vec<String> = p.samples.iter().enumerate().filter(|(_, n)| !n.is_empty()).map(|(i, n)| format!("pad{}={n}", i + 1)).collect();
+                bits.push(if pads.is_empty() { "no pads".to_string() } else { pads.join(" ") });
+            }
+            _ => {}
+        }
+    } else {
+        bits.push(if p.state.is_empty() { "default state".to_string() } else { format!("state {}", p.state) });
+    }
     if !p.params.is_empty() {
         bits.push(format!(
             "set: {}",
@@ -140,6 +157,8 @@ fn new_inst(song: &Song, d: &PluginDesc) -> PluginInst {
         vendor: d.vendor.clone(),
         version: d.version.clone(),
         state: String::new(),
+        preset: String::new(),
+        samples: vec![],
         params: vec![],
     }
 }
@@ -192,6 +211,9 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
         None => song.track(track)?.instrument.clone(),
     };
     let p = song.plugins[&key].clone();
+    if p.is_builtin() {
+        return builtin_set(s, track, &key, vals);
+    }
     let mut sets: Vec<(String, String)> = vec![];
     for v in vals {
         let Some((k, val)) = v.rsplit_once('=') else {
@@ -261,8 +283,17 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
 
 /// `track set <t> instrument=plugin:"<name or id>" [format=]` / `instrument=none`. Note clips of
 /// the track lose their samples when it gets an instrument (they play the plugin).
-pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: Option<&str>) -> CR<Vec<String>> {
+pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: Option<&str>, extra: &[String]) -> CR<Vec<String>> {
     let v = py::strip(value);
+    if let Some((_, id, name)) = crate::builtin::by_word(v) {
+        if format.is_some() {
+            return bad("format= goes with instrument=plugin:\"<name>\"");
+        }
+        return set_builtin(s, track, id, name, extra);
+    }
+    if let Some(x) = extra.first() {
+        return bad(format!("'{x}' goes with instrument=synth, drums or sampler"));
+    }
     if ["", "none", "samples"].contains(&v) {
         let song = s.need_mut()?;
         let t = song.track(track)?;
@@ -281,7 +312,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
         return Ok(vec![format!("{track}: note clips play their samples")]);
     }
     let Some(what) = v.strip_prefix("plugin:") else {
-        return bad(format!("instrument={v}: use instrument=plugin:\"<name or id>\", or instrument=none"));
+        return bad(format!("instrument={v}: use instrument=plugin:\"<name or id>\", instrument=synth, drums or sampler, or instrument=none"));
     };
     let d = resolve(s, what, format)?;
     if d.kind != "instrument" {
@@ -492,5 +523,199 @@ pub(super) fn c_plugins(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         format!("{} of {} parameters have {}: id \"name\" min..max (default)", shown.len(), ps.len(), rest.join(" "))
     });
     out.extend(shown.into_iter().map(param_line));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- built-in instruments
+
+/// Apply built-in options (`preset=`, `sample=`, `pads=`, `pad<n>=`, `<param>=<value>|default`)
+/// to `p`, in the order given; a preset goes first and clears the values set before it.
+fn builtin_apply(song: &Song, p: &mut PluginInst, sets: &[(String, String)], notes: &mut Vec<String>) -> CR<()> {
+    let kind = crate::builtin::kind_of(&p.id).unwrap_or("synth");
+    let ps = crate::builtin::params(kind);
+    let sample_ok = |n: &str| -> CR<String> {
+        let n = py::strip(n).to_string();
+        if ["", "none"].contains(&n.as_str()) {
+            return Ok(String::new());
+        }
+        let base = n.split('.').next().unwrap_or("");
+        if !song.samples.contains_key(base) {
+            return bad(format!("no sample '{base}'; add it with: sample {base} <library id | file>"));
+        }
+        Ok(n)
+    };
+    let what = p.name.to_lowercase();
+    for (_, v) in sets.iter().filter(|(k, _)| k.eq_ignore_ascii_case("preset")) {
+        if kind != "synth" {
+            return bad(format!("preset=: the {what} has no presets"));
+        }
+        let v = py::strip(v);
+        if ["", "none", "default"].contains(&v) {
+            p.preset.clear();
+        } else {
+            let Some(n) = crate::builtin::preset_name(kind, v) else {
+                return bad(format!("preset={v}: use one of {}", crate::builtin::presets(kind).join(", ")));
+            };
+            p.preset = n.to_string();
+        }
+        p.params.clear();
+        notes.push(format!("  preset {}", if p.preset.is_empty() { "cleared (the synth's defaults)" } else { &p.preset }));
+    }
+    for (k, v) in sets.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("preset")) {
+        let lk = k.to_lowercase();
+        if lk == "sample" {
+            if kind != "sampler" {
+                return bad(format!("sample=: the {what} has no single sample{}", if kind == "drums" { "; set its pads with pad1=<sample> ..." } else { "" }));
+            }
+            let n = sample_ok(v)?;
+            p.samples = if n.is_empty() { vec![] } else { vec![n] };
+            continue;
+        }
+        if lk == "pads" {
+            if kind != "drums" {
+                return bad("pads=: only the drum sampler has pads");
+            }
+            let mut out = vec![];
+            for n in v.split(',') {
+                out.push(sample_ok(n)?);
+            }
+            if out.len() > crate::builtin::PADS {
+                return bad(format!("pads=: the drum sampler has {} pads, got {}", crate::builtin::PADS, out.len()));
+            }
+            while out.last().map(|x| x.is_empty()).unwrap_or(false) {
+                out.pop();
+            }
+            p.samples = out;
+            continue;
+        }
+        if let Some(n) = lk.strip_prefix("pad").filter(|n| !n.is_empty() && py::is_digits(n)) {
+            if kind != "drums" {
+                return bad(format!("{k}=: only the drum sampler has pads"));
+            }
+            let i: usize = n.parse().unwrap_or(0);
+            if !(1..=crate::builtin::PADS).contains(&i) {
+                return bad(format!("{k}=: the pads are pad1 to pad{}", crate::builtin::PADS));
+            }
+            let n = sample_ok(v)?;
+            if p.samples.len() < i {
+                p.samples.resize(i, String::new());
+            }
+            p.samples[i - 1] = n;
+            while p.samples.last().map(|x| x.is_empty()).unwrap_or(false) {
+                p.samples.pop();
+            }
+            continue;
+        }
+        let lk = lk.as_str();
+        if !ps.iter().any(|q| q.id.to_string() == lk || lower(&q.name).contains(lk)) {
+            return bad(format!("{} has no parameter '{k}'; the instrument panel lists them", p.name));
+        }
+        let q = find_param(&ps, k, &p.name)?;
+        if v == "default" {
+            p.params.retain(|x| x.id != q.id);
+            continue;
+        }
+        let val = param_value(q, v, &p.name)?;
+        p.set_param(q.id, &q.name, val);
+    }
+    // values equal to the preset's are left out, so the file says only what differs
+    let base = crate::builtin::preset_values(kind, &p.preset);
+    p.params.retain(|x| base.get(x.id as usize).map(|b| *b != x.value.v).unwrap_or(true));
+    p.params.sort_by_key(|x| x.id);
+    Ok(())
+}
+
+fn pairs(vals: &[String]) -> CR<Vec<(String, String)>> {
+    let mut out = vec![];
+    for v in vals {
+        let Some((k, val)) = v.rsplit_once('=') else {
+            return bad(format!("'{v}': name it like <parameter>=<value> (quote names with spaces: \"Filter 1 cutoff\"=800)"));
+        };
+        out.push((py::strip(k).to_string(), val.to_string()));
+    }
+    Ok(out)
+}
+
+/// The key of a new built-in instrument: `<kind>_<track>` (`synth_keys`), with `_2`, `_3`, ...
+/// when that is taken. The same commands give the same file.
+fn builtin_key(song: &Song, id: &str, track: &str) -> String {
+    let base = format!("{}_{track}", crate::builtin::kind_of(id).unwrap_or("inst"));
+    let mut k = base.clone();
+    let mut n = 2;
+    while song.plugins.contains_key(&k) {
+        k = format!("{base}_{n}");
+        n += 1;
+    }
+    k
+}
+
+/// `track set <t> instrument=synth|drums|sampler [preset=] [sample=] [pads=] [pad<n>=] [<param>=]`.
+/// The same kind again keeps its sound and applies the options on top.
+fn set_builtin(s: &mut Session, track: &str, id: &str, name: &str, extra: &[String]) -> CR<Vec<String>> {
+    let sets = pairs(extra)?;
+    let song = s.need()?;
+    let t = song.track(track)?;
+    if t.kind != "track" {
+        return bad(format!("'{track}' is a {} track; instruments go on plain tracks", t.kind));
+    }
+    let old = t.instrument.clone();
+    let same = song.instrument(track).map(|o| o.id == id).unwrap_or(false);
+    let mut inst = match song.instrument(track).filter(|_| same) {
+        Some(o) => o.clone(),
+        None => PluginInst {
+            key: builtin_key(song, id, track),
+            name: name.to_string(),
+            id: id.to_string(),
+            format: "builtin".into(),
+            vendor: String::new(),
+            version: String::new(),
+            state: String::new(),
+            preset: String::new(),
+            samples: vec![],
+            params: vec![],
+        },
+    };
+    let mut notes = vec![];
+    builtin_apply(song, &mut inst, &sets, &mut notes)?;
+    let song = s.need_mut()?;
+    let key = inst.key.clone();
+    let backup = song.clone();
+    song.plugins.insert(key.clone(), inst);
+    let mut cleared = 0;
+    for c in song.clips.iter_mut().filter(|c| c.track == track && c.is_note()) {
+        if !c.sample.is_empty() {
+            c.sample.clear();
+            cleared += 1;
+        }
+    }
+    if !old.is_empty() && !same {
+        song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+    }
+    if let Err(e) = song.set_track(track, |t| t.instrument = key.clone()).and_then(|_| song.validate()) {
+        *song = backup;
+        return Err(CmdError::Bad(e));
+    }
+    let mut out = vec![format!("{track} instrument: {}", desc_text(&song.plugins[&key]))];
+    out.extend(notes);
+    out.push(format!("  {}", inst_line(&song.plugins[&key])));
+    if cleared > 0 {
+        out.push(format!("  {cleared} note clip{} now play it (their samples are off)", if cleared == 1 { "" } else { "s" }));
+    }
+    Ok(out)
+}
+
+/// `fx <t> set instrument ...` on a built-in instrument.
+fn builtin_set(s: &mut Session, track: &str, key: &str, vals: &[String]) -> CR<Vec<String>> {
+    let sets = pairs(vals)?;
+    let song = s.need()?;
+    let mut p = song.plugins[key].clone();
+    let mut notes = vec![];
+    builtin_apply(song, &mut p, &sets, &mut notes)?;
+    let song = s.need_mut()?;
+    song.plugins.insert(key.to_string(), p);
+    song.validate()?;
+    let mut out = vec![format!("{track} instrument: {}", desc_text(&song.plugins[key]))];
+    out.extend(notes);
+    out.push(format!("  {}", inst_line(&song.plugins[key])));
     Ok(out)
 }

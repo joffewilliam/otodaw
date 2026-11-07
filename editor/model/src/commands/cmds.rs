@@ -747,23 +747,31 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("track {sub} needs a track name"));
     }
     let name = a[1].clone();
-    // instrument=plugin:"<name>" [format=]: the plugin seam, after the track's other options
+    // instrument=plugin:"<name>" [format=], or instrument=synth|drums|sampler [preset=] [sample=]
+    // [pads=] [pad<n>=]: after the track's other options
     let mut inst: Option<String> = None;
     let mut inst_fmt: Option<String> = None;
+    let mut inst_opts: Vec<String> = vec![];
     if sub == "add" || sub == "set" {
         let mut keep = a[..2].to_vec();
         for w in &a[2..] {
             let lw = py::lower(w);
+            let pad = lw.split_once('=').map(|(k, _)| k.len() > 3 && k.starts_with("pad") && k[3..].chars().all(|c| c.is_ascii_digit())).unwrap_or(false);
             if lw.starts_with("instrument=") {
                 inst = Some(w["instrument=".len()..].to_string());
             } else if lw.starts_with("format=") {
                 inst_fmt = Some(w["format=".len()..].to_string());
+            } else if lw.starts_with("preset=") || lw.starts_with("sample=") || lw.starts_with("pads=") || pad {
+                inst_opts.push(w.clone());
             } else {
                 keep.push(w.clone());
             }
         }
         if inst_fmt.is_some() && inst.is_none() {
             return bad("format= goes with instrument=plugin:\"<name>\"");
+        }
+        if let (Some(o), None) = (inst_opts.first(), &inst) {
+            return bad(format!("'{o}' goes with instrument=synth, drums or sampler"));
         }
         a = keep;
     }
@@ -787,7 +795,7 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let kw = track_kw(&x.kv, &x.fl)?;
             s.need_mut()?.set_track(&name, |t| apply_track(t, &kw))?;
         }
-        out.extend(super::plugins::set_instrument(s, &name, &v, inst_fmt.as_deref())?);
+        out.extend(super::plugins::set_instrument(s, &name, &v, inst_fmt.as_deref(), &inst_opts)?);
         let song = s.need()?;
         out.insert(0, format!("{}{}", if sub == "add" { "added " } else { "" }, track_line(song, song.track(&name)?)));
         return Ok(out);
@@ -2888,9 +2896,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=plugin:\"<name or id>\"|none] [format=vst3|clap] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
-        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track remove fx2 clips", "track move hat before clap"],
-        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap"],
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
