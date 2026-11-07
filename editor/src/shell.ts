@@ -58,6 +58,9 @@ export const editor = {
     del: () => {},
     split: () => {},
     selectAll: () => {},
+    hasClipSelection: () => false,
+    loopSelection: () => {},
+    live: () => true,
   },
 };
 
@@ -221,6 +224,8 @@ type Item = {
   run?: () => void;
   /// disabled when this returns false
   can?: () => boolean;
+  /// the shortcut (not the menu click) works only while this returns true
+  kb?: () => boolean;
   /// a check mark when this returns true
   on?: () => boolean;
   /// left out when this returns false
@@ -283,13 +288,13 @@ const MENUS: Menu[] = [
       { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("undo"), can: hasOpen },
       { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("redo"), can: hasOpen },
       "-",
-      { label: "Cu&t", key: "Ctrl+X", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection() },
-      { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection() },
-      { label: "&Paste", key: "Ctrl+V", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste() },
-      { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection() },
-      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection() },
-      { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit() },
-      { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips() },
+      { label: "Cu&t", key: "Ctrl+X", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Paste", key: "Ctrl+V", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste(), kb: () => editor.edits.live() },
+      { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
+      { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },
       "-",
       { label: "Se&ttings...", key: "Ctrl+,", run: () => openSettings() },
     ],
@@ -324,7 +329,7 @@ const MENUS: Menu[] = [
       { label: "&Record", key: "R", run: () => editor.record(), can: hasOpen },
       "-",
       { label: "&Loop", key: "Ctrl+L", run: () => editor.loop(), on: () => editor.looping(), can: hasOpen },
-      { label: "Loop &selection", key: "Ctrl+Shift+L", can: NEVER },
+      { label: "Loop &selection", key: "Ctrl+Shift+L", run: () => editor.edits.loopSelection(), can: () => hasOpen() && editor.edits.hasClipSelection() },
       "-",
       { label: "P&revious section", key: "Ctrl+Left", run: () => editor.section(-1), can: hasOpen },
       { label: "&Next section", key: "Ctrl+Right", run: () => editor.section(1), can: hasOpen },
@@ -634,7 +639,7 @@ window.addEventListener("keydown", (e) => {
   if (item && !(inText && (TEXT_KEYS.has(combo) || combo.length === 1))) {
     if (combo === "Ctrl+.") return; // chat.ts stops the turn
     e.preventDefault();
-    if (enabled(item)) runAfterFields(item);
+    if (enabled(item) && (!item.kb || item.kb())) runAfterFields(item);
     return;
   }
   if (BROWSER_KEYS.has(combo)) e.preventDefault();

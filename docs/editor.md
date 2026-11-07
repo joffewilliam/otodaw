@@ -280,6 +280,11 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 - After each commit the editor pushes to GitHub when the repository has a remote. Git's own
   credential manager signs in; the editor stores no tokens.
 - **Undo** (Ctrl+Z) steps back one change, yours or the agent's, from the `.history` snapshots.
+  A change from the window is one `edit` batch (a playlist gesture, a paste, a drop, a recorded
+  take): the command layer makes the whole batch one undo step, so one Ctrl+Z takes back all of
+  it (`editor/core/src/session.rs`, `Session::merge_history_since` in `editor/model`). The commands
+  still each have a row in `commands.log` and **Changes**. An agent's batch keeps one undo step
+  per command, and `undo 3` in a command line steps back three.
   **Redo** (Ctrl+Y) steps forward again until the next new change. Undo runs as the `undo`
   command, so the agent sees it in `changes`.
 - The editor keeps 500 snapshots per song instead of today's 50, so undo covers a long session.
@@ -658,8 +663,27 @@ the view follows the playhead. The bottom edge of a track name sets that track's
 (20 to 240 px, 72 by default); waveforms and note previews grow with it. Heights are saved per
 song in the window, not in the song file.
 
-**Edit menu:** Cut, Copy, Paste (at the playhead, snapped), Duplicate (right after the
-selection), Delete, Split at playhead and Select all work on the selected clips.
+**Edit menu:** Cut, Copy, Paste, Duplicate, Delete, Split at playhead and Select all work on
+the selected clips; **Play > Loop selection** loops their bars. Each goes through the `clip`
+commands (`clip` to add, `clip copy`, `clip remove` and `clip split`, with `clip=<index>` naming the clips), so it
+saves to the song file and is one Undo step.
+
+- Paste puts the copied clips at the playhead, snapped (Snap in the corner), keeping their places
+  around the first one. Clips copied from one track go on the selected track: the plain track all
+  selected clips are on, else the track they came from. Clips copied from several tracks keep
+  their tracks. A track that is gone is left out. The clipboard stays in the app.
+- Cut is Copy, then Delete. Delete with an automation point picked removes the point.
+- Duplicate copies the clips right after the selection: one grid step past the end of the
+  selection, or whole bars when the clips are longer than the step.
+- Split at playhead splits the selected clips that play across the playhead, at the playhead
+  exactly (note clips on quarter beats). Clips the playhead doesn't cross stay as they are.
+- Loop selection sets the loop to the first bar the selected clips start in through the last bar
+  they end in (never past the song's end). The playlist has no separate time selection; a drag in
+  the ruler sets the loop directly.
+- The shortcuts (Ctrl+X, C, V, D, E, A and Del) work unless the last click was in another panel.
+
+The Edit menu's code is `edits` in `timeline.ts`; the lines come from `src/playlist/model.ts`
+(`copyOf`, `pasteLines`, `duplicateLines`, `removeLines`, `splitLines`, `selectionLoop`).
 
 **Track names:** M mutes. S solos, on the rows of outputs (tracks outside a group, groups and
 returns); it is the mixer's solo, so both show the same. Double-click renames. The arrow folds a group. Drag a name up or down
@@ -710,6 +734,11 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 **Not done:**
 
 - Markers apart from sections: the song file has no field for them.
+- Tempo and time signature changes: the song has one BPM and plays in 4/4 (the grid, seek, notes
+  and export all assume it), so the ruler has no tempo or signature track.
+- Making groups from the playlist: it shows, folds and reorders groups, and **Add track** on a
+  member joins its group, but there is no gesture to group tracks or move a track into or out of
+  a group (`group` and `track set <t> group=` do it).
 - Curved automation segments: the engine has curve shapes (`engine/src/automation.rs`), but the
   song file has no field for them and `song.py` refuses unknown automation keys, so lanes are
   straight lines between points.
@@ -723,6 +752,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
 | `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
 | `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
+| `core/src/session/tests.rs` (`a_user_batch_is_one_undo_step...`) | `cargo test -p music-editor-core` | A batch from the window is one undo step and one redo step; an agent's batch is not |
+| `tests/playlist.test.ts` (paste, cut/split, loop selection, menu items) | `npm test` | The Edit menu's lines, the selected track, the bars of Loop selection, and that no Edit or Play item is switched off |
+| `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
 | `tests/automation.test.ts` | `npm test` | Lane parameters, values in a lane's height, point edits and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
 | `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar |
@@ -814,8 +846,7 @@ When a take session ends, its files are complete and the app adds them to the so
 through the same command path as every hand edit (`edit`): a song sample for each file (`samples/<track>_rec<n>_take001.wav`) and a clip on the track where
 the take starts, with no fades. With loop passes the last pass plays and the earlier ones are
 muted clips under it. The song changes only then; nothing is written to it while recording.
-The command layer keeps one undo step per command, so Undo removes a take in two steps: the clip,
-then its sample.
+The window's edit batch is one undo step, so one Undo removes the take: the clip and its sample.
 
 An input that can't open (Windows privacy settings block it, or it's gone) shows why in the
 panel. An input that stops sending sound during a take (unplugged) ends the session: the take is

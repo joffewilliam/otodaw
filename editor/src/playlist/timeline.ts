@@ -62,6 +62,8 @@ let brush: Clip | null = null;
 let clipboard: Copied | null = null;
 /// The last click was in the timeline: its keys (tools, Delete, arrows) are live.
 let active = false;
+/// The last click was in a panel other than the timeline.
+let elsewhere = false;
 let hover: { i: number; part: Part } | null = null;
 let stripe: CanvasPattern | null = null;
 let shown: Box[] = [];
@@ -1358,7 +1360,11 @@ cv.addEventListener("wheel", (e) => {
 
 // the timeline's keys, when it was clicked last and no text field has the keyboard
 window.addEventListener("mousedown", (e) => {
-  if (!(e.target as HTMLElement).closest?.('[data-panel="timeline"]') && !(e.target as HTMLElement).closest?.(".menu")) active = false;
+  const t = e.target as HTMLElement;
+  if (!t.closest?.('[data-panel="timeline"]') && !t.closest?.(".menu")) active = false;
+  // the last click in another panel (rack, mixer, piano roll...) keeps the clip keys from the timeline
+  const panel = t.closest?.("[data-panel]") as HTMLElement | null;
+  if (!t.closest?.(".menu")) elsewhere = !!panel && panel.dataset.panel !== "timeline";
 }, true);
 window.addEventListener("keydown", (e) => {
   if (!active || !song || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1772,7 +1778,7 @@ export const edits = {
     if (!song || !clipboard) return;
     // at the playhead, on the grid
     const p = M.snapDown(playBeat(), snap);
-    send(M.pasteLines(song, clipboard, p), null, { from: song.clips.length });
+    send(M.pasteLines(song, clipboard, p, M.selectedTrack(song, selIds())), null, { from: song.clips.length });
   },
   duplicate() {
     if (song) send(M.duplicateLines(song, selIds(), snap), null, { from: song.clips.length });
@@ -1791,6 +1797,16 @@ export const edits = {
   selectAll() {
     if (song) sel = new Set(song.clips.map((_, i) => i));
   },
+  /// A clip is selected (Loop selection needs clips; an automation point is not enough).
+  hasClipSelection: () => selIds().length > 0,
+  /// Loop the bars of the selected clips (Play > Loop selection).
+  loopSelection() {
+    const r = song && M.selectionLoop(song, selIds());
+    if (r) invoke("set_loop", { a: frameOf(r[0]), b: frameOf(r[1]) });
+  },
+  /// The clip keys (Ctrl+X, C, V, D, E, A and Del) belong to the timeline unless the last click
+  /// was in another panel.
+  live: () => !elsewhere,
 };
 
 export const view = {

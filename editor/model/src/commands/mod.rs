@@ -411,6 +411,11 @@ fn dotted(d: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// The number in a history file's name (`000123.toml` is 123).
+fn snapshot_number(f: &PathBuf) -> u64 {
+    f.file_stem().and_then(|n| n.to_string_lossy().parse::<u64>().ok()).unwrap_or(0)
+}
+
 fn version_text(f: &Path) -> std::io::Result<Option<String>> {
     if f.extension().map(|e| e == "none").unwrap_or(false) {
         Ok(None)
@@ -642,6 +647,21 @@ impl Session {
     }
     pub fn history(&self) -> Vec<PathBuf> {
         dotted(&self.history_dir())
+    }
+    /// The number of the newest undo snapshot (0 when there is none). Pass it to
+    /// `merge_history_since` after a group of changes.
+    pub fn history_mark(&self) -> u64 {
+        self.history().last().map(snapshot_number).unwrap_or(0)
+    }
+    /// Make every change since `mark` (from `history_mark`) one undo step: the first snapshot made
+    /// since then holds the song as it was before the group, so it stays and the later ones go.
+    /// -> how many steps the group had.
+    pub fn merge_history_since(&self, mark: u64) -> CR<usize> {
+        let newer: Vec<PathBuf> = self.history().into_iter().filter(|f| snapshot_number(f) > mark).collect();
+        for f in newer.iter().skip(1) {
+            std::fs::remove_file(f).map_err(|e| CmdError::Bad(e.to_string()))?;
+        }
+        Ok(newer.len())
     }
     pub fn redo_dir(&self) -> PathBuf {
         self.history_dir().join("redo")

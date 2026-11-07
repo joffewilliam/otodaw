@@ -131,6 +131,85 @@ test("copy, duplicate and remove across tracks", () => {
   assert.deepEqual(b.clips.map(strip), before.clips.filter((_, i) => !gone.includes(i)).map(strip));
 });
 
+/// Each Edit menu action, as the timeline sends it: the lines do what the menu item says, and
+/// `undo <lines>` brings the song back (the app joins a gesture's steps into one; the command
+/// line tool keeps one step per line).
+test("Edit menu actions: copy and paste, duplicate, cut, delete, split, each undone", () => {
+  const s = scratch();
+  const a = s.song();
+  const plain = a.tracks.filter((t) => t.kind === "track").map((t) => t.name);
+  const count = (t: string) => a.clips.filter((c) => c.track === t).length;
+  const from = plain.find((t) => count(t) >= 2)!;
+  const ids = a.clips.map((c, i) => (c.track === from ? i : -1)).filter((i) => i >= 0).slice(0, 2);
+  const onto = plain.find((t) => t !== from)!;
+  const back = (lines: string[]) => {
+    s.run([`undo ${lines.length}`]);
+    assert.deepEqual(s.song().clips.map(strip), a.clips.map(strip), "undo brings the song back");
+  };
+
+  // copy, then paste at a place on another selected track
+  const cp = M.copyOf(a, ids)!;
+  const at = M.snapDown(8 * 4 + 1, "beat");
+  const paste = M.pasteLines(a, cp, at, onto);
+  assert.equal(paste.length, 2);
+  s.run(paste);
+  let b = s.song();
+  assert.equal(b.clips.length, a.clips.length + 2);
+  const added = b.clips.slice(a.clips.length);
+  ids.forEach((i, k) => {
+    assert.equal(added[k].track, onto);
+    assert.ok(Math.abs(M.clipStart(added[k]) - (at + M.clipStart(a.clips[i]) - M.clipStart(a.clips[ids[0]]))) < 1e-6);
+    assert.equal(added[k].sample, a.clips[i].sample);
+    assert.ok(Math.abs(M.clipLen(added[k]) - M.clipLen(a.clips[i])) < 1e-6);
+  });
+  back(paste);
+
+  // duplicate: copies right after the clips, on the same track
+  const dup = M.duplicateLines(a, ids, "beat");
+  s.run(dup);
+  b = s.song();
+  assert.equal(b.clips.length, a.clips.length + 2);
+  const span = Math.max(...ids.map((i) => M.clipEnd(a.clips[i]))) - Math.min(...ids.map((i) => M.clipStart(a.clips[i])));
+  for (const c of b.clips.slice(a.clips.length)) {
+    assert.equal(c.track, from);
+    assert.ok(a.clips.some((o, i) => ids.includes(i) && o.sample === c.sample && M.clipStart(c) - M.clipStart(o) >= span - 1e-6 && M.clipStart(c) - M.clipStart(o) < span + 1.01));
+  }
+  back(dup);
+
+  // cut: the clips go and the clipboard still pastes them
+  const cut = M.removeLines(a, ids);
+  s.run(cut);
+  b = s.song();
+  assert.equal(b.clips.length, a.clips.length - 2);
+  const pasteBack = M.pasteLines(b, cp, M.clipStart(a.clips[ids[0]]), null);
+  s.run(pasteBack);
+  b = s.song();
+  assert.equal(b.clips.length, a.clips.length);
+  const key = (c: Clip) => `${c.track}|${M.clipStart(c)}|${M.clipLen(c)}|${c.sample}`;
+  assert.deepEqual(b.clips.map(key).sort(), a.clips.map(key).sort(), "cut then paste in place gives the same clips");
+  s.run([`undo ${cut.length + pasteBack.length}`]);
+  assert.deepEqual(s.song().clips.map(strip), a.clips.map(strip));
+
+  // delete one clip alone (the Delete key)
+  const del = M.removeLines(a, [ids[0]]);
+  s.run(del);
+  assert.equal(s.song().clips.length, a.clips.length - 1);
+  back(del);
+
+  // split at the playhead: the clip becomes two that meet at it
+  const si = a.clips.findIndex((c) => c.notes == null && M.clipLen(c) >= 2 && M.clipStart(c) >= 1);
+  const p = M.clipStart(a.clips[si]) + 1;
+  const split = M.splitLines(a, [si], p);
+  assert.equal(split.length, 1);
+  s.run(split);
+  b = s.song();
+  assert.equal(b.clips.length, a.clips.length + 1);
+  assert.ok(Math.abs(M.clipEnd(b.clips[si]) - p) < 1e-6, "the first part ends at the playhead");
+  assert.ok(Math.abs(M.clipStart(b.clips[si + 1]) - p) < 1e-6, "the second part starts at it");
+  assert.ok(Math.abs(M.clipEnd(b.clips[si + 1]) - M.clipEnd(a.clips[si])) < 1e-6, "and ends where the clip did");
+  back(split);
+});
+
 test("trim both edges, split, fade, gain and slip", () => {
   const s = scratch();
   const a = s.song();
