@@ -2,10 +2,15 @@
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STEPS, back, canNext, canSkip, choiceOf, initial, next, planReady, repoPlan, shouldOpen, skip, type Facts } from "../src/onboarding/model.ts";
+import { STEPS, back, canNext, canSkip, choiceOf, initial, next, planReady, readDone, repoPlan, shouldOpen, skip, type Facts } from "../src/onboarding/model.ts";
 
 const none: Facts = { agentConnected: false, projectsReady: false };
 const all: Facts = { agentConnected: true, projectsReady: true };
+
+test("a failed onboarding status read keeps setup required", async () => {
+  assert.equal(await readDone(async () => { throw new Error("unavailable"); }), false);
+  assert.equal(await readDone(async () => true), true);
+});
 
 test("the steps run in the spec's order, agent first", () => {
   assert.deepEqual(STEPS, ["agent", "sounds", "device", "projects", "song"]);

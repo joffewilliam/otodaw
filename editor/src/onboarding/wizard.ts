@@ -8,7 +8,7 @@ import { mountPluginFolders, mountSampleFolders } from "../settings/folders";
 import { mountGit, mountProjectFolder } from "../settings/projects";
 import { loadSettings } from "../settings/store";
 import { errText, esc, none, type Mounted } from "../settings/ui";
-import { STEPS, STEP_TITLE, back, canNext, canSkip, initial, next, shouldOpen, skip, type Facts, type State } from "./model";
+import { STEPS, STEP_TITLE, back, canNext, canSkip, initial, next, readDone, shouldOpen, skip, type Facts, type State } from "./model";
 import "../settings/settings.css";
 import "./wizard.css";
 
@@ -132,7 +132,7 @@ function build() {
 /// Open the wizard. `asked` is true when the user asked for it (Help > Run setup again).
 export async function openWizard(a: WizardActions, asked: boolean): Promise<void> {
   actions = a;
-  const done = await invoke<boolean>("onboarding_done").catch(() => false);
+  const done = await readDone(() => invoke<boolean>("onboarding_done"));
   if (!shouldOpen(done, asked)) return;
   rerun = done;
   if (!root) build();

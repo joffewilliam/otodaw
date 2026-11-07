@@ -66,6 +66,11 @@ export function shouldOpen(done: boolean, asked: boolean): boolean {
   return asked || !done;
 }
 
+/** A failed status read must not bypass first-run setup. */
+export async function readDone(read: () => Promise<boolean>): Promise<boolean> {
+  try { return await read(); } catch { return false; }
+}
+
 // ------------------------------------------------------------------ the Projects step
 
 export type Choice = "git" | "plain" | null;
