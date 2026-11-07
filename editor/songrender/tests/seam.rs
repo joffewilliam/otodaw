@@ -139,7 +139,7 @@ fn render_writes_the_wav_mp3_and_stems() {
     assert_eq!(rep.bars.len(), 6);
     assert_eq!(rep.bars[0].0, 1);
     // the bars include the 4 s tail after the last bar; the command layer cuts the list at the last bar
-    assert!(rep.target_lufs == -7.0 || rep.target_lufs < 0.0);
+    assert!(rep.target_lufs == -14.0 || rep.target_lufs < 0.0);
     assert!((rep.lufs - rep.target_lufs).abs() < 0.3, "final {} target {}", rep.lufs, rep.target_lufs);
     assert!(rep.true_peak <= -1.0, "{}", rep.true_peak);
     let a = load_audio(&out).unwrap();

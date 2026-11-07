@@ -79,13 +79,14 @@ def write_mp3(wav, mp3, kbps=320):
 
 
 DEFAULT_LUFS = -14.0     # master target of a song with no genre yet (the usual streaming level)
+MAX_LUFS = -14.0         # loudest master target: YouTube plays uploads at -14, and louder masters clip audibly
 
 
 def genre_target_lufs(genre_id: str) -> float:
     if not genre_id:
         return DEFAULT_LUFS
     g = tomllib.loads((GENRES / f"{genre_id}.toml").read_text(encoding="utf-8"))
-    return float(g["mix"]["loudness_lufs"]["common"])
+    return min(float(g["mix"]["loudness_lufs"]["common"]), MAX_LUFS)
 
 
 def _hash(obj) -> str:

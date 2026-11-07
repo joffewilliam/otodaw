@@ -38,9 +38,14 @@ It returns the mix, the master, every track's post-fader stem, LUFS, true peak a
 each bar.
 
 The master stage (`master.rs`) is a port of `engine._master_clipped`: gain to the genre's
-`[mix] loudness_lufs`, the bus clipper (4x oversampled hard clip 0.5 dB over the ceiling) and the
+`[mix] loudness_lufs` common value, but never louder than -14 LUFS (`MAX_LUFS`), the bus clipper (4x oversampled hard clip 0.5 dB over the ceiling) and the
 true-peak limiter at -1.25 dBTP, repeated until the loudness is within 0.2 LU of the target.
 On the Python mix it gives the Python master to -142 dB.
+
+The -14 LUFS cap is a product rule (2026-11-07). YouTube plays uploads at -14 LUFS, so a louder
+master gains nothing there, and pushing a mix to a louder genre level made the bus clipper crackle:
+`daw_test_riddim` at riddim's -7 LUFS clipped 21% of its samples, and at -14 none. Genres quieter
+than -14 keep their own level.
 
 ## The render cache
 

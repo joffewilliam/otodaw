@@ -16,6 +16,8 @@ use std::time::Instant;
 pub const PREROLL_BARS: f64 = 4.0;
 pub const TAIL_S: f64 = 4.0;
 pub const DEFAULT_LUFS: f64 = -14.0;
+/// The loudest master target: YouTube plays uploads at -14 LUFS, and louder masters clip audibly.
+pub const MAX_LUFS: f64 = -14.0;
 
 pub type Stereo = [Vec<f32>; 2];
 
@@ -68,7 +70,7 @@ impl RenderConfig {
     }
 }
 
-/// render.genre_target_lufs.
+/// render.genre_target_lufs: the genre's common loudness, never louder than MAX_LUFS.
 pub fn genre_target_lufs(cfg: &RenderConfig, genre: &str) -> Result<f64, String> {
     if genre.is_empty() {
         return Ok(DEFAULT_LUFS);
@@ -80,6 +82,7 @@ pub fn genre_target_lufs(cfg: &RenderConfig, genre: &str) -> Result<f64, String>
         .and_then(|m| m.get("loudness_lufs"))
         .and_then(|l| l.get("common"))
         .and_then(|c| c.as_float().or_else(|| c.as_integer().map(|i| i as f64)))
+        .map(|c| c.min(MAX_LUFS))
         .ok_or_else(|| format!("{}: no [mix] loudness_lufs common", p.display()))
 }
 
