@@ -1,8 +1,11 @@
 // Tests for src/versions/model.ts: the Versions list's order, row times, the picked row after the
-// list reads again, arrow keys, and the status line after a restore.
+// list reads again, arrow keys, the status line after a restore, and the Ctrl+S rule in shell.ts.
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { keepPicked, restoredNote, rows, step, timeLabel, type Version } from "../src/versions/model.ts";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).getTime() / 1000;
@@ -45,4 +48,14 @@ test("the status line after a restore", () => {
   assert.equal(restoredNote({ before: "1a2b3c4", restored: "5d6e7f8", changed: true }, "Today 14:02"), "Restored the version from Today 14:02");
   assert.equal(restoredNote({ before: null, restored: "5d6e7f8", changed: true }, "5 Nov 2026 09:05"), "Restored the version from 5 Nov 2026 09:05");
   assert.equal(restoredNote({ before: null, restored: null, changed: false }, "Today 14:02"), "The song already is that version");
+});
+
+test("Ctrl+S does nothing while Save version is hidden", () => {
+  // shell.ts needs Tauri, so read its source: the shortcut runs an item only when its menu shows it
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/shell.ts"), "utf8");
+  const lines = src.split("\n");
+  const save = lines.find((l) => l.includes('label: "&Save version"'));
+  assert.ok(save?.includes('key: "Ctrl+S"') && save.includes("show:"), "Save version has no Ctrl+S or no show rule");
+  const run = lines.find((l) => l.includes("runAfterFields(item)") && l.includes("enabled(item)"));
+  assert.ok(run?.includes("visible(item)"), "the shortcut path ignores the menu's show rule");
 });

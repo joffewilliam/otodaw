@@ -639,7 +639,7 @@ window.addEventListener("keydown", (e) => {
   if (item && !(inText && (TEXT_KEYS.has(combo) || combo.length === 1))) {
     if (combo === "Ctrl+.") return; // chat.ts stops the turn
     e.preventDefault();
-    if (enabled(item) && (!item.kb || item.kb())) runAfterFields(item);
+    if (enabled(item) && visible(item) && (!item.kb || item.kb())) runAfterFields(item);
     return;
   }
   if (BROWSER_KEYS.has(combo)) e.preventDefault();
