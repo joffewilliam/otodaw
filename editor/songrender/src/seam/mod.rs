@@ -2,16 +2,18 @@
 //! master figures), `sounding` (which tracks are audible in which bar) and `measure` (the report
 //! lines). The files and figures are what `daw/render.py` and the bridge's `render` give.
 //!
-//! - `RustRenderer`: the seam. It gets built samples from a `SongSamples` (the Rust sample editor,
-//!   or `bridge::BridgeSamples` while the Python editor still builds them).
+//! - `RustRenderer`: the seam. It gets built samples from a `SongSamples`: the Rust sample editor
+//!   (`editor::SharedEditor`), or the Python editor through `bridge::BridgeSamples`.
 //! - `mp3`: the MP3 encoder.
 //! - `report_lines`: the lines `python -m daw.render` prints.
 
 pub mod bridge;
+pub mod editor;
 pub mod mp3;
 
 use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
-use crate::render::{render_song, RenderConfig, RenderRequest, Rendered};
+use crate::cache::RenderCache;
+use crate::render::{render_song, render_song_cached, RenderConfig, RenderRequest, Rendered};
 use crate::samples::{write_wav, SR};
 use indexmap::IndexMap;
 use music_model::py;
@@ -28,17 +30,30 @@ pub struct RustRenderer {
     samples: Box<dyn SongSamples>,
     cfg: RenderConfig,
     mcfg: MeasureCfg,
+    /// The per-track render cache, kept from one render to the next (None: every render is full).
+    cache: Option<RenderCache>,
 }
 
 impl RustRenderer {
     /// `repo` is the repository folder (`docs/music_research` holds the genre files and maps).
+    /// Renders keep the per-track cache.
     pub fn new(repo: &Path, samples: Box<dyn SongSamples>) -> RustRenderer {
-        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo) }
+        RustRenderer { samples, cfg: RenderConfig::new(repo), mcfg: MeasureCfg::new(repo), cache: Some(RenderCache::new()) }
+    }
+
+    /// Render without the cache: every render runs every track, and no track's signal is kept.
+    pub fn without_cache(mut self) -> RustRenderer {
+        self.cache = None;
+        self
     }
 
     fn run(&mut self, song: &Song, first: i64, last: i64, stems: bool, master: bool) -> Result<Rendered, SeamError> {
         song.need_tempo().map_err(user)?;
-        render_song(song, self.samples.as_mut(), &self.cfg, &RenderRequest { first, last, stems, master }).map_err(user)
+        let req = RenderRequest { first, last, stems, master };
+        match &mut self.cache {
+            Some(c) => render_song_cached(song, self.samples.as_mut(), &self.cfg, &req, c).map_err(user),
+            None => render_song(song, self.samples.as_mut(), &self.cfg, &req).map_err(user),
+        }
     }
 }
 
@@ -153,18 +168,24 @@ pub fn report_lines(song: &Song, r: &Rendered, mcfg: &MeasureCfg, genre_check: b
     Ok(out)
 }
 
-/// The seams for `daw-rs`: sample building and the library through the Python bridge (until the
-/// Rust sample editor is wired in), and rendering and measuring by the Rust renderer
-/// (`Engine::Rust`) or the bridge too (`Engine::Python`).
-pub fn backends(env: &music_model::commands::Env, engine: music_model::cli::Engine) -> music_model::seams::Backends {
+/// The seams for `daw-rs-rust`. `Engine::Rust`: samples built by the Rust editor
+/// (`edits::Editor`, shared with the renderer through `editor::SharedEditor`), rendering and
+/// measuring by the Rust renderer; only the library (`find`, `audition <id>`, `sample <name> <id>`)
+/// goes through the Python bridge, which starts on the first library call. `Engine::Python`: all
+/// three through the bridge, as `daw-rs`.
+pub fn backends(env: &music_model::commands::Env, engine: music_model::cli::Engine) -> Result<music_model::seams::Backends, String> {
     use music_model::cli::Engine;
     use music_model::pybridge::{Py, PyBridge};
     use std::cell::RefCell;
     use std::rc::Rc;
     let py = Py(Rc::new(RefCell::new(PyBridge::new(&env.music()))));
-    let render: Box<dyn Renderer> = match engine {
-        Engine::Python => Box::new(py.clone()),
-        Engine::Rust => Box::new(RustRenderer::new(&env.repo, Box::new(bridge::BridgeSamples::new(py.clone())))),
-    };
-    music_model::seams::Backends { samples: Box::new(py.clone()), render, library: Box::new(py) }
+    Ok(match engine {
+        Engine::Python => music_model::pybridge::backends_on(py),
+        Engine::Rust => {
+            let cfg = crate::edits::EditConfig::with_tools(&env.repo, &env.settings.tools, &env.settings.plugin_folders);
+            let ed = editor::SharedEditor::new(crate::edits::Editor::new(cfg));
+            let render = RustRenderer::new(&env.repo, Box::new(ed.clone()));
+            music_model::seams::Backends { samples: Box::new(ed), render: Box::new(render), library: Box::new(py) }
+        }
+    })
 }

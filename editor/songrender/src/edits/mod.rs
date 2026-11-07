@@ -131,6 +131,8 @@ pub struct Editor {
     pub cfg: EditConfig,
     mem: HashMap<String, Arc<Built>>,
     roots: HashMap<String, Option<f64>>,
+    /// Chroma keys of `measure`, per chain key (and slice).
+    chroma: HashMap<String, crate::measure::ChromaKey>,
     /// Chain keys while one request runs (the song stays as it is).
     keys: HashMap<String, String>,
     keying: HashSet<String>,
@@ -159,7 +161,7 @@ fn mtime_s(m: &std::fs::Metadata) -> i64 {
 
 impl Editor {
     pub fn new(cfg: EditConfig) -> Editor {
-        Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
+        Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), chroma: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
     }
 
     /// Forget the chain keys (call when the song may have changed). Every public call does it.
@@ -506,6 +508,35 @@ impl SampleSource for Editor {
     fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String> {
         self.new_request();
         self.root_of(song, name).map_err(|e| e.text().to_string())
+    }
+    /// The chain key (and the slice): it changes whenever the built sample can.
+    fn content_key(&mut self, song: &Song, name: &str) -> Result<String, String> {
+        self.new_request();
+        let (base, sl) = match name.split_once('.') {
+            Some((b, s)) => (b, Some(s)),
+            None => (name, None),
+        };
+        let k = self.chain_key(song, base).map_err(|e| e.text().to_string())?;
+        Ok(match sl {
+            Some(s) => format!("{k}.{s}"),
+            None => k,
+        })
+    }
+}
+
+/// The chroma key of `measure` (sample_analysis.chroma_key on the mono mix), kept per chain key.
+impl crate::measure::KeySource for Editor {
+    fn chroma_key(&mut self, song: &Song, name: &str) -> Result<crate::measure::ChromaKey, String> {
+        let k = SampleSource::content_key(self, song, name)?;
+        if let Some(c) = self.chroma.get(&k) {
+            return Ok(c.clone());
+        }
+        let r = SampleBuilder::chroma_key(self, song, name).map_err(|e| match e {
+            SeamError::User(s) | SeamError::Internal(s) => s,
+        })?;
+        let c = crate::measure::ChromaKey { pc: r.pc, mode: r.mode, corr: r.corr };
+        self.chroma.insert(k, c.clone());
+        Ok(c)
     }
 }
 

@@ -1,0 +1,745 @@
+=== output
+[batch --who claude plo from line 1, exit 1]
+1: new song plo: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\plo.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample hat = hats
+3: hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+4: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+4: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+5: added kick: vol +0 dB, -> master, 0 clips
+6: added hat: vol +0 dB, -> master, 0 clips
+7: added sub: vol +0 dB, -> master, 0 clips
+8: added lead: vol +0 dB, -> master, 0 clips
+9: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+9:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+10: clip [1] on hat: bar 1, 1 beats, hat
+10:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+11: clip [2] on hat: bar 1 beat 2, 1 beats, hat
+11:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+12: clip [3] on hat: bar 1 beat 3, 1 beats, hat, muted
+12:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+13: clip [4] on hat: bar 1 beat 4, 1 beats, hat
+13:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+14: clip [5] on hat: bar 2, 1 beats, hat, gain -3 dB, muted
+14:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+15: clip [6] on sub: bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+15:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+16: clip [7] on sub: bar 3, to the end of bar 4, sub, notes "1 . . - | 1 . 5, .", muted
+16:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+17: kick: 1 clips in bars 1-16
+17:   [0] bar 1, to the end of bar 4, kick, loop
+18: hat: 5 clips in bars 1-2
+18:   [1] bar 1, 1 beats, hat
+18:   [2] bar 1 beat 2, 1 beats, hat
+18:   [3] bar 1 beat 3, 1 beats, hat, muted
+18:   [4] bar 1 beat 4, 1 beats, hat
+18:   [5] bar 2, 1 beats, hat, gain -3 dB, muted
+19: sub: 2 clips in bars 1-4
+19:   [6] bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+19:   [7] bar 3, to the end of bar 4, sub, notes "1 . . - | 1 . 5, .", muted
+20: bar 1     |234   ('|' = bars 1, 5, ...)
+20: kick      1===
+20: hat       41..
+20: sub       1=1=
+20: lead      ....
+20: layers    3322
+20: (from clips; add sound to check what is audible; M = muted)
+21: clip [0] on kick: bar 1, to the end of bar 4, kick, loop, muted
+line 22 failed: clip set kick 1
+  error: nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse, mute, unmute
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 21 commands before line 22 are saved; line 22 and after were not run (the song is as it was before line 22)
+(<T> s)
+[batch --who claude plo from line 23, exit 1]
+1: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+2: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+3: clip [0] on kick: bar 1, to the end of bar 4, kick, loop, muted
+4: clip [2] on hat: bar 1 beat 2, 1 beats, hat, gain -2 dB, muted
+5: clip [3] on hat: bar 1 beat 3, 1 beats, hat
+line 6 failed: clip set nosuch 1 mute
+  error: no track 'nosuch'; tracks: kick, hat, sub, lead
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
+(<T> s)
+[batch --who claude plo from line 29, exit 1]
+line 1 failed: clip set hat 5 mute
+  error: no hat clip starts at bar 5
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 30, exit 1]
+1: hat: 5 clips in bars 1-2
+1:   [1] bar 1, 1 beats, hat
+1:   [2] bar 1 beat 2, 1 beats, hat, gain -2 dB, muted
+1:   [3] bar 1 beat 3, 1 beats, hat
+1:   [4] bar 1 beat 4, 1 beats, hat
+1:   [5] bar 2, 1 beats, hat, gain -3 dB, muted
+2: clip [7] on sub: bar 3, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+3: sub: 2 clips in bars 1-4
+3:   [6] bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+3:   [7] bar 3, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+4: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+5: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+line 6 failed: track set sub color=#abc
+  error: color '#abc': use #rrggbb, or color=none
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
+(<T> s)
+[batch --who claude plo from line 36, exit 1]
+line 1 failed: track set sub color=red
+  error: color 'red': use #rrggbb, or color=none
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 37, exit 1]
+line 1 failed: track set sub color=#12345
+  error: color '#12345': use #rrggbb, or color=none
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 38, exit 1]
+line 1 failed: track set sub color=#gggggg
+  error: color '#gggggg': use #rrggbb, or color=none
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 39, exit 1]
+1: sub: vol +0 dB, -> master, 2 clips
+2: sub: vol +0 dB, -> master, 2 clips
+3: lead: vol +0 dB, -> master, 0 clips
+4: kick: vol +0 dB, -> master, 1 clip
+5: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+6: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+7: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+7: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+7: sub: vol +0 dB, -> master, 2 clips
+7: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+line 8 failed: track set nosuch color=#e0703a
+  error: no track 'nosuch'; tracks: kick, hat, sub, lead
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude plo from line 47, exit 1]
+1: moved track hat: now first
+2: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+2: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+2: sub: vol +0 dB, -> master, 2 clips
+2: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+3: moved track hat: now last, after lead
+4: moved track lead: now first
+5: moved track kick: now last, after hat
+6: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+6: sub: vol +0 dB, -> master, 2 clips
+6: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+6: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+line 7 failed: track move kick before kick
+  error: kick can't move before itself
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 6 commands before line 7 are saved; line 7 and after were not run (the song is as it was before line 7)
+(<T> s)
+[batch --who claude plo from line 54, exit 1]
+line 1 failed: track move kick before nosuch
+  error: no track 'nosuch'
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 55, exit 1]
+line 1 failed: track move nosuch first
+  error: no track 'nosuch'
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 56, exit 1]
+line 1 failed: track move kick
+  error: track move <name> before|after <track>, or track move <name> first|last
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 57, exit 1]
+line 1 failed: track move kick sideways hat
+  error: track move <name> before|after <track>, or track move <name> first|last
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 58, exit 1]
+line 1 failed: track move kick first hat
+  error: track move <name> before|after <track>, or track move <name> first|last
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 59, exit 1]
+1: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+1: sub: vol +0 dB, -> master, 2 clips
+1: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+1: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+2: lead: vol -4 dB, color #3a70e0, -> master, 0 clips
+2: sub: vol +0 dB, -> master, 2 clips
+2: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+2: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+3: clip [8] on lead: bar 9, 1 beats, hat
+3:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+4: clip [9] on lead: bar 9 beat 2, 1 beats, hat
+4:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+5: clip [10] on lead: bar 9 beat 3, 2 beats, hat, muted
+5:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+6: clip [11] on lead: bar 10, 1 beats, hat
+6:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+7: clip [12] on lead: bar 11, 4 beats, hat
+7:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+8: lead: 5 clips in bars 9-11
+8:   [8] bar 9, 1 beats, hat
+8:   [9] bar 9 beat 2, 1 beats, hat
+8:   [10] bar 9 beat 3, 2 beats, hat, muted
+8:   [11] bar 10, 1 beats, hat
+8:   [12] bar 11, 4 beats, hat
+9: moved 2 lead clips: now bar 13
+10: lead: 5 clips in bars 9-14
+10:   [8] bar 9, 1 beats, hat
+10:   [9] bar 13 beat 2, 1 beats, hat
+10:   [10] bar 13 beat 3, 2 beats, hat, muted
+10:   [11] bar 10, 1 beats, hat
+10:   [12] bar 11, 4 beats, hat
+line 11 failed: clip move lead 9 to 13 clip=11
+  error: clip [11] is not a lead clip at 9 (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude plo from line 70, exit 1]
+line 1 failed: clip move lead 9 to 13 clip=x
+  error: clip: 'x' is not a clip index or a list of them (clip=3 or clip=3,7,12)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 71, exit 1]
+line 1 failed: clip move lead 9 to 13 clip=99
+  error: clip [99] is not a lead clip at 9 (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 72, exit 1]
+line 1 failed: clip move lead 9 to 13 clip=
+  error: clip: '' is not a clip index or a list of them (clip=3 or clip=3,7,12)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 73, exit 1]
+1: copied 1 lead clip: the copies play bar 15
+line 2 failed: clip copy lead 9 to 15 clip=10,8
+  error: clip [10] is not a lead clip at 9 (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude plo from line 75, exit 1]
+1: lead: 6 clips in bars 9-16
+1:   [8] bar 9, 1 beats, hat
+1:   [9] bar 13 beat 2, 1 beats, hat
+1:   [10] bar 13 beat 3, 2 beats, hat, muted
+1:   [11] bar 10, 1 beats, hat
+1:   [12] bar 11, 4 beats, hat
+1:   [13] bar 15, 1 beats, hat
+2: removed 1 clip from lead in bars 9-9
+line 3 failed: clip remove lead 10 clip=8
+  error: clip [8] is not a lead clip that starts in bars 10-10 (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude plo from line 78, exit 1]
+line 1 failed: clip remove lead 9-16 hat clip=11,99
+  error: clip [99] is not a lead clip that starts in bars 9-16 (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 79, exit 1]
+1: lead: 5 clips in bars 9-16
+1:   [8] bar 13 beat 2, 1 beats, hat
+1:   [9] bar 13 beat 3, 2 beats, hat, muted
+1:   [10] bar 10, 1 beats, hat
+1:   [11] bar 11, 4 beats, hat
+1:   [12] bar 15, 1 beats, hat
+line 2 failed: clip split lead 11:2 clip=12
+  error: clip [12] is not a lead clip at bar 11 beat 2 (it must play across the point) (clip lead lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude plo from line 81, exit 1]
+1: split 1 lead clip at bar 11 beat 2
+line 2 failed: clip split lead 11:2 clip=12,12
+  error: no lead clip plays across bar 11 beat 2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude plo from line 83, exit 1]
+line 1 failed: clip split lead 11:2 clip=0
+  error: no lead clip plays across bar 11 beat 2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 84, exit 1]
+line 1 failed: clip split lead 11:2
+  error: no lead clip plays across bar 11 beat 2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 85, exit 1]
+1: lead: 6 clips in bars 9-16
+1:   [8] bar 13 beat 2, 1 beats, hat
+1:   [9] bar 13 beat 3, 2 beats, hat, muted
+1:   [10] bar 10, 1 beats, hat
+1:   [11] bar 11, 1 beats, hat
+1:   [12] bar 11 beat 2, 3 beats, hat, start 0.428571 s
+1:   [13] bar 15, 1 beats, hat
+line 2 failed: clip move hat 9 to 11 mute
+  error: clip move <track> <bars> to <bar[:beat]> [track=] [clip=]
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude plo from line 87, exit 1]
+1: clip [14] on kick: bar 1, to the end of bar 4, kick, loop, muted
+1:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+2: clip [15] on kick: bar 5, to the end of bar 6, kick
+2:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: kick: 3 clips in bars 1-16
+3:   [0] bar 1, to the end of bar 4, kick, loop, muted
+3:   [14] bar 1, to the end of bar 4, kick, loop, muted
+3:   [15] bar 5, to the end of bar 6, kick
+4: undid 1 change: 4 tracks, 3 samples, 15 clips, 16 bars (41 more can be undone, 1 can be redone)
+5: kick: 2 clips in bars 1-16
+5:   [0] bar 1, to the end of bar 4, kick, loop, muted
+5:   [14] bar 1, to the end of bar 4, kick, loop, muted
+6: undid 6 changes: 4 tracks, 3 samples, 12 clips, 16 bars (35 more can be undone, 7 can be redone)
+7: lead: vol -4 dB, color #3a70e0, -> master, 4 clips
+7: sub: vol +0 dB, -> master, 2 clips
+7: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+7: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+8: redid 3 changes: 4 tracks, 3 samples, 14 clips, 16 bars (4 more can be redone)
+9: lead: vol -4 dB, color #3a70e0, -> master, 6 clips
+9: sub: vol +0 dB, -> master, 2 clips
+9: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+9: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+line 10 failed: clip set hat 9 mute
+  error: no hat clip starts at bar 9
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 9 commands before line 10 are saved; line 10 and after were not run (the song is as it was before line 10)
+(<T> s)
+[batch --who claude plo from line 97, exit 1]
+line 1 failed: clip set kick 5 mute
+  error: no kick clip starts at bar 5
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude plo from line 98, exit 0]
+1: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+2: moved track sub: now between hat and kick
+3: lead: vol -4 dB, color #3a70e0, -> master, 6 clips
+3: hat: vol +0 dB, color #e0f03a, -> master, 5 clips
+3: sub: vol +0 dB, -> master, 2 clips
+3: kick: vol +0 dB, color #e0703a, -> master, 1 clip
+4: hat: 5 clips in bars 1-12
+4:   [1] bar 1, 1 beats, hat
+4:   [2] bar 1 beat 2, 1 beats, hat, gain -2 dB, muted
+4:   [3] bar 1 beat 3, 1 beats, hat
+4:   [4] bar 1 beat 4, 1 beats, hat
+4:   [5] bar 2, 1 beats, hat, gain -3 dB, muted
+5: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument: note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.
+5:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
+5:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
+5:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
+5:   clip <track> [<bars>]
+5:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+5:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+5:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
+5:   clip split <track> <bar:beat> [clip=<index,...>]
+5: examples:
+5:   clip kick 9-16 kick_bar loop
+5:   clip bass_a 9:1.5 bass.1 beats=0.5
+5:   clip sub 9-16 sub notes "1 . . - | 1 . 5, ." glide=80ms
+5:   clip remove bass_a 9-16
+5:   clip move growlhold 36 to 37
+5:   clip copy hat 33-40 to 9
+5:   clip move zap 34:3 to 35:1 track=zap2
+5:   clip set hat 9:2.5 gain=-3
+5:   clip set bass_a 9:1.5 sample=bass.4
+5:   clip set pad 13 mute
+5:   clip split pad 13:3
+6: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
+6:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
+6:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [mute|unmute]
+6:   track remove <name> [clips]
+6:   track rename <old> <new>
+6:   track move <name> before|after <track>
+6:   track move <name> first|last
+6:   track [<name>]
+6: examples:
+6:   track add kick group=drums vol=-4
+6:   track set bass_b vol=-6
+6:   track set kick color=#e0703a
+6:   track remove fx2 clips
+6:   track move hat before clap
+ok: 6 commands
+(<T> s)
+=== file reports/plo/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample hat casiotone_mt_70/hats", "changed": [{"subject": "sample hat", "detail": "added", "text": "sample hat added: hats", "touched": ["sample:hat"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add hat", "changed": [{"subject": "track hat", "detail": "added", "text": "track hat added", "touched": ["track:hat"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "clip hat 1 hat beats=1", "changed": [{"subject": "hat clips", "detail": "added 1 in bar 1", "text": "added 1 hat clip in bar 1", "touched": ["track:hat"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip hat 1:2 hat beats=1", "changed": [{"subject": "hat clips", "detail": "added 1 in bar 1", "text": "added 1 hat clip in bar 1", "touched": ["track:hat"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip hat 1:3 hat beats=1 mute", "changed": [{"subject": "hat clips", "detail": "added 1 in bar 1", "text": "added 1 hat clip in bar 1", "touched": ["track:hat"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip hat 1:4 hat beats=1", "changed": [{"subject": "hat clips", "detail": "added 1 in bar 1", "text": "added 1 hat clip in bar 1", "touched": ["track:hat"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "clip hat 2 hat beats=1 mute gain=-3", "changed": [{"subject": "hat clips", "detail": "added 1 in bar 2", "text": "added 1 hat clip in bar 2", "touched": ["track:hat"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "clip sub 3-4 sub notes \"1 . . - | 1 . 5, .\" mute", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "clip set kick 1 mute", "changed": [{"subject": "kick clip in bar 1", "detail": "muted", "text": "kick clip in bar 1: muted", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "clip set kick 1 unmute", "changed": [{"subject": "kick clip in bar 1", "detail": "unmuted", "text": "kick clip in bar 1: unmuted", "touched": ["track:kick"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "clip set kick 1 mute", "changed": [{"subject": "kick clip in bar 1", "detail": "muted", "text": "kick clip in bar 1: muted", "touched": ["track:kick"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "clip set hat 1:2 mute gain=-2", "changed": [{"subject": "hat clip in bar 1", "detail": "gain 0 -> -2, muted", "text": "hat clip in bar 1: gain 0 -> -2, muted", "touched": ["track:hat"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "clip set hat 1:3 unmute", "changed": [{"subject": "hat clip in bar 1", "detail": "unmuted", "text": "hat clip in bar 1: unmuted", "touched": ["track:hat"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "clip set sub 3 unmute", "changed": [{"subject": "sub clip in bar 3", "detail": "unmuted", "text": "sub clip in bar 3: unmuted", "touched": ["track:sub"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "track set kick color=#e0703a", "changed": [{"subject": "kick color", "detail": "default -> #e0703a", "text": "kick color default -> #e0703a", "touched": ["track:kick"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "track set hat color=#E0F03A", "changed": [{"subject": "hat color", "detail": "default -> #e0f03a", "text": "hat color default -> #e0f03a", "touched": ["track:hat"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "track set kick color=none", "changed": [{"subject": "kick color", "detail": "#e0703a -> default", "text": "kick color #e0703a -> default", "touched": ["track:kick"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "track set kick color=#e0703a", "changed": [{"subject": "kick color", "detail": "default -> #e0703a", "text": "kick color default -> #e0703a", "touched": ["track:kick"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "track set lead color=#3a70e0 vol=-4", "changed": [{"subject": "lead volume", "detail": "0 dB -> -4 dB", "text": "lead volume 0 dB -> -4 dB", "touched": ["track:lead"]}, {"subject": "lead color", "detail": "default -> #3a70e0", "text": "lead color default -> #3a70e0", "touched": ["track:lead"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "track move hat before kick", "changed": [{"subject": "track order", "detail": "hat, kick, sub, lead", "text": "track order now hat, kick, sub, lead", "touched": ["track:hat", "track:kick"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "track move hat after lead", "changed": [{"subject": "track order", "detail": "kick, sub, lead, hat", "text": "track order now kick, sub, lead, hat", "touched": ["track:kick", "track:sub", "track:lead", "track:hat"]}]}
+{"n": 30, "time": "<TIME>", "who": "claude", "command": "track move lead first", "changed": [{"subject": "track order", "detail": "lead, kick, sub, hat", "text": "track order now lead, kick, sub, hat", "touched": ["track:lead", "track:kick", "track:sub"]}]}
+{"n": 31, "time": "<TIME>", "who": "claude", "command": "track move kick last", "changed": [{"subject": "track order", "detail": "lead, sub, hat, kick", "text": "track order now lead, sub, hat, kick", "touched": ["track:sub", "track:hat", "track:kick"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "clip lead 9 hat beats=1", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 9", "text": "added 1 lead clip in bar 9", "touched": ["track:lead"]}]}
+{"n": 33, "time": "<TIME>", "who": "claude", "command": "clip lead 9:2 hat beats=1", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 9", "text": "added 1 lead clip in bar 9", "touched": ["track:lead"]}]}
+{"n": 34, "time": "<TIME>", "who": "claude", "command": "clip lead 9:3 hat beats=2 mute", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 9", "text": "added 1 lead clip in bar 9", "touched": ["track:lead"]}]}
+{"n": 35, "time": "<TIME>", "who": "claude", "command": "clip lead 10 hat beats=1", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 10", "text": "added 1 lead clip in bar 10", "touched": ["track:lead"]}]}
+{"n": 36, "time": "<TIME>", "who": "claude", "command": "clip lead 11 hat beats=4", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 11", "text": "added 1 lead clip in bar 11", "touched": ["track:lead"]}]}
+{"n": 37, "time": "<TIME>", "who": "claude", "command": "clip move lead 9 to 13 clip=9,10", "changed": [{"subject": "lead clips", "detail": "moved to bar 13", "text": "lead 2 clips now bar 13", "touched": ["track:lead"]}]}
+{"n": 38, "time": "<TIME>", "who": "claude", "command": "clip copy lead 9 to 15 clip=8", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 15", "text": "added 1 lead clip in bar 15", "touched": ["track:lead"]}]}
+{"n": 39, "time": "<TIME>", "who": "claude", "command": "clip remove lead 9 clip=8", "changed": [{"subject": "lead clips", "detail": "removed 1 in bar 9", "text": "removed 1 lead clip in bar 9", "touched": ["track:lead"]}]}
+{"n": 40, "time": "<TIME>", "who": "claude", "command": "clip split lead 11:2 clip=11", "changed": [{"subject": "lead clips", "detail": "removed 1 in bar 11", "text": "removed 1 lead clip in bar 11", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 2 in bar 11", "text": "added 2 lead clips in bar 11", "touched": ["track:lead"]}]}
+{"n": 41, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop mute", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 42, "time": "<TIME>", "who": "claude", "command": "clip kick 5-6 kick", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 5", "text": "added 1 kick clip in bar 5", "touched": ["track:kick"]}]}
+{"n": 43, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick clips", "detail": "removed 1 in bar 5", "text": "removed 1 kick clip in bar 5", "touched": ["track:kick"]}]}
+{"n": 44, "time": "<TIME>", "who": "claude", "command": "undo 6", "changed": [{"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "lead clips", "detail": "removed 5 in bars 11-15", "text": "removed 5 lead clips in bars 11-15", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 3 in bar 9", "text": "added 3 lead clips in bar 9", "touched": ["track:lead"]}]}
+{"n": 45, "time": "<TIME>", "who": "claude", "command": "redo 3", "changed": [{"subject": "lead clips", "detail": "removed 2 in bar 9", "text": "removed 2 lead clips in bar 9", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 4 in bars 11-15", "text": "added 4 lead clips in bars 11-15", "touched": ["track:lead"]}]}
+{"n": 46, "time": "<TIME>", "who": "claude", "command": "track move sub before kick", "changed": [{"subject": "track order", "detail": "lead, hat, sub, kick", "text": "track order now lead, hat, sub, kick", "touched": ["track:hat", "track:sub"]}]}
+=== file reports/plo/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample hat casiotone_mt_70/hats
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add hat
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	clip hat 1 hat beats=1
+<TIME>	claude	ok	clip hat 1:2 hat beats=1
+<TIME>	claude	ok	clip hat 1:3 hat beats=1 mute
+<TIME>	claude	ok	clip hat 1:4 hat beats=1
+<TIME>	claude	ok	clip hat 2 hat beats=1 mute gain=-3
+<TIME>	claude	ok	clip sub 1-2 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip sub 3-4 sub notes "1 . . - | 1 . 5, ." mute
+<TIME>	claude	ok	clip kick
+<TIME>	claude	ok	clip hat 1-2
+<TIME>	claude	ok	clip sub 1-4
+<TIME>	claude	ok	show 1-4
+<TIME>	claude	ok	clip set kick 1 mute
+<TIME>	claude	error: nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse, mute, unmute	clip set kick 1
+<TIME>	claude	ok	clip set kick 1 unmute
+<TIME>	claude	ok	clip set kick 1 mute unmute
+<TIME>	claude	ok	clip set kick 1 mute
+<TIME>	claude	ok	clip set hat 1:2 mute gain=-2
+<TIME>	claude	ok	clip set hat 1:3 unmute
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, hat, sub, lead	clip set nosuch 1 mute
+<TIME>	claude	error: no hat clip starts at bar 5	clip set hat 5 mute
+<TIME>	claude	ok	clip hat 1-2
+<TIME>	claude	ok	clip set sub 3 unmute
+<TIME>	claude	ok	clip sub 1-4
+<TIME>	claude	ok	track set kick color=#e0703a
+<TIME>	claude	ok	track set hat color=#E0F03A
+<TIME>	claude	error: color '#abc': use #rrggbb, or color=none	track set sub color=#abc
+<TIME>	claude	error: color 'red': use #rrggbb, or color=none	track set sub color=red
+<TIME>	claude	error: color '#12345': use #rrggbb, or color=none	track set sub color=#12345
+<TIME>	claude	error: color '#gggggg': use #rrggbb, or color=none	track set sub color=#gggggg
+<TIME>	claude	ok	track set sub color=
+<TIME>	claude	ok	track set sub color=none
+<TIME>	claude	ok	track set lead color=default
+<TIME>	claude	ok	track set kick color=none
+<TIME>	claude	ok	track set kick color=#e0703a
+<TIME>	claude	ok	track set lead color=#3a70e0 vol=-4
+<TIME>	claude	ok	track
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, hat, sub, lead	track set nosuch color=#e0703a
+<TIME>	claude	ok	track move hat before kick
+<TIME>	claude	ok	track
+<TIME>	claude	ok	track move hat after lead
+<TIME>	claude	ok	track move lead first
+<TIME>	claude	ok	track move kick last
+<TIME>	claude	ok	track
+<TIME>	claude	error: kick can't move before itself	track move kick before kick
+<TIME>	claude	error: no track 'nosuch'	track move kick before nosuch
+<TIME>	claude	error: no track 'nosuch'	track move nosuch first
+<TIME>	claude	error: track move <name> before|after <track>, or track move <name> first|last	track move kick
+<TIME>	claude	error: track move <name> before|after <track>, or track move <name> first|last	track move kick sideways hat
+<TIME>	claude	error: track move <name> before|after <track>, or track move <name> first|last	track move kick first hat
+<TIME>	claude	ok	track
+<TIME>	claude	ok	show tracks
+<TIME>	claude	ok	clip lead 9 hat beats=1
+<TIME>	claude	ok	clip lead 9:2 hat beats=1
+<TIME>	claude	ok	clip lead 9:3 hat beats=2 mute
+<TIME>	claude	ok	clip lead 10 hat beats=1
+<TIME>	claude	ok	clip lead 11 hat beats=4
+<TIME>	claude	ok	clip lead 9-11
+<TIME>	claude	ok	clip move lead 9 to 13 clip=9,10
+<TIME>	claude	ok	clip lead 9-14
+<TIME>	claude	error: clip [11] is not a lead clip at 9 (clip lead lists them)	clip move lead 9 to 13 clip=11
+<TIME>	claude	error: clip: 'x' is not a clip index or a list of them (clip=3 or clip=3,7,12)	clip move lead 9 to 13 clip=x
+<TIME>	claude	error: clip [99] is not a lead clip at 9 (clip lead lists them)	clip move lead 9 to 13 clip=99
+<TIME>	claude	error: clip: '' is not a clip index or a list of them (clip=3 or clip=3,7,12)	clip move lead 9 to 13 clip=
+<TIME>	claude	ok	clip copy lead 9 to 15 clip=8
+<TIME>	claude	error: clip [10] is not a lead clip at 9 (clip lead lists them)	clip copy lead 9 to 15 clip=10,8
+<TIME>	claude	ok	clip lead 9-16
+<TIME>	claude	ok	clip remove lead 9 clip=8
+<TIME>	claude	error: clip [8] is not a lead clip that starts in bars 10-10 (clip lead lists them)	clip remove lead 10 clip=8
+<TIME>	claude	error: clip [99] is not a lead clip that starts in bars 9-16 (clip lead lists them)	clip remove lead 9-16 hat clip=11,99
+<TIME>	claude	ok	clip lead 9-16
+<TIME>	claude	error: clip [12] is not a lead clip at bar 11 beat 2 (it must play across the point) (clip lead lists them)	clip split lead 11:2 clip=12
+<TIME>	claude	ok	clip split lead 11:2 clip=11
+<TIME>	claude	error: no lead clip plays across bar 11 beat 2	clip split lead 11:2 clip=12,12
+<TIME>	claude	error: no lead clip plays across bar 11 beat 2	clip split lead 11:2 clip=0
+<TIME>	claude	error: no lead clip plays across bar 11 beat 2	clip split lead 11:2
+<TIME>	claude	ok	clip lead 9-16
+<TIME>	claude	error: clip move <track> <bars> to <bar[:beat]> [track=] [clip=]	clip move hat 9 to 11 mute
+<TIME>	claude	ok	clip kick 1-4 kick loop mute
+<TIME>	claude	ok	clip kick 5-6 kick
+<TIME>	claude	ok	clip kick
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip kick
+<TIME>	claude	ok	undo 6
+<TIME>	claude	ok	track
+<TIME>	claude	ok	redo 3
+<TIME>	claude	ok	track
+<TIME>	claude	error: no hat clip starts at bar 9	clip set hat 9 mute
+<TIME>	claude	error: no kick clip starts at bar 5	clip set kick 5 mute
+<TIME>	claude	ok	track set kick color=#e0703a
+<TIME>	claude	ok	track move sub before kick
+<TIME>	claude	ok	track
+<TIME>	claude	ok	clip hat 1-12
+<TIME>	claude	ok	help clip
+<TIME>	claude	ok	help track
+=== file songs/.history/plo/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/plo/000002.toml
+sha256 1197e7fb19a467676604bb71bba8d89bf5a5b5e06989d270c9231f055b3f610c
+=== file songs/.history/plo/000003.toml
+sha256 1504aee1123256062f791598fd6b5d3b059102e1b396addea59c74d7fcb53457
+=== file songs/.history/plo/000004.toml
+sha256 f22dbe9dcdaf137eb6c0f3919959e74c9e58aca4e2f0354ae14023a845600114
+=== file songs/.history/plo/000005.toml
+sha256 6118dddc1c6151c5a572c057085c20c8fdfe5eb54855f8a28052b68fa43a8c1b
+=== file songs/.history/plo/000006.toml
+sha256 5a40b6692592655c3c4fdc02799bfdf2bca26b5851f6b164c4d77bd0ebedcbae
+=== file songs/.history/plo/000007.toml
+sha256 2e18a1fb1401b04ef25082eccf434b7190c1bd9a4760de639d9ce347be591186
+=== file songs/.history/plo/000008.toml
+sha256 4f47817508d9bb925d44b0f2a81d981b9fd091473820a767db896e218861de0c
+=== file songs/.history/plo/000009.toml
+sha256 c84367148708932c7a138ed244cf2105fa21516b2ba20f3d864e12ee091259ac
+=== file songs/.history/plo/000010.toml
+sha256 473d577d976f8ae3626c09ff33d3561f26033647cc778166d1b57cf40a5e43f8
+=== file songs/.history/plo/000011.toml
+sha256 e0e343797bb4aa437dcaec1e1f9d4c9369c1e6c8ebd65940f45e4fe9ad95c47c
+=== file songs/.history/plo/000012.toml
+sha256 6edd28709b112aa8a8a2404e85223ff018406737e565fdb2e37ba893a23c81db
+=== file songs/.history/plo/000013.toml
+sha256 cc64c7ffcdd59114f32b341fd3c64f637688a7df937cf7032d7a4836679a3341
+=== file songs/.history/plo/000014.toml
+sha256 bb9f31954351a1947b14202d4243dfe2878f8898abfc5e95b3628280f2423c74
+=== file songs/.history/plo/000015.toml
+sha256 0816e0d6833fd9fee61f3a6e05f18425c3e5b25621f3e0a43e95a790b770ac43
+=== file songs/.history/plo/000016.toml
+sha256 37265dc3ed29fd00a4991d26b5505f1c9401092aefc32dde97eab29d563524bc
+=== file songs/.history/plo/000017.toml
+sha256 96d4b37d2e76aee76d70a86486b1f46c151a880ce08e42be051cbdc56e67ae0c
+=== file songs/.history/plo/000018.toml
+sha256 52334c9513c003c4595d37e1d096f691ee0031fcdc6839f3282af491917dc572
+=== file songs/.history/plo/000019.toml
+sha256 96d4b37d2e76aee76d70a86486b1f46c151a880ce08e42be051cbdc56e67ae0c
+=== file songs/.history/plo/000020.toml
+sha256 52334c9513c003c4595d37e1d096f691ee0031fcdc6839f3282af491917dc572
+=== file songs/.history/plo/000021.toml
+sha256 4b42155c320a27eb5a00fff8c6253f9e8523bdedfc3a2242557ad2f60670b201
+=== file songs/.history/plo/000022.toml
+sha256 0ef8e285fd4a8d516aa7677b2d91dee1a880d8d0f25ca69e57d7e84ee58c119e
+=== file songs/.history/plo/000023.toml
+sha256 e86d2d19de3582eecb1a14ae5afec4f288b75c0ae409cc66a52e969abdc0267c
+=== file songs/.history/plo/000024.toml
+sha256 1d045e5305baabd3cf91b7c1aff3d4ac4709b26d14e188950e041875edf42d51
+=== file songs/.history/plo/000025.toml
+sha256 d3a7fc0ffea5df57c11d19466eb054ed35b2681a5a8f2738583fb6e3ed4a94ad
+=== file songs/.history/plo/000026.toml
+sha256 05bb9f0dc9a3b3a0a0cbd5eff1d58294da43f3031a9db738d05c9dd8616d606d
+=== file songs/.history/plo/000027.toml
+sha256 d3a7fc0ffea5df57c11d19466eb054ed35b2681a5a8f2738583fb6e3ed4a94ad
+=== file songs/.history/plo/000028.toml
+sha256 393b4811f727a2839f32e554e4d4578537cc52cfae0fbf16d477e18884291e0d
+=== file songs/.history/plo/000029.toml
+sha256 373dd7c9daf0e32fd4584665f8418a7add5c3456d87ff2ade29b73010b3bec12
+=== file songs/.history/plo/000030.toml
+sha256 b2f398d97a106b00a0f665935705c48a81613997e0e0eab3fa25dbe3cf300383
+=== file songs/.history/plo/000031.toml
+sha256 794fdc78203ad608072d183f747035a1e92f864e5294026546efe0b4e12c7f2a
+=== file songs/.history/plo/000032.toml
+sha256 8b2460c6d6fc07e86a6684e98d8fbfdb1ec86fe92997eade4cbbcff83c16f8e4
+=== file songs/.history/plo/000033.toml
+sha256 bc21b43e7160ef71ca95e2dec84777f7e2f5553def98a61c107348d292920e80
+=== file songs/.history/plo/000034.toml
+sha256 3e84d52152a206e9e96ac7eac139933c20c10cdd4a86634229a7523725aebfb2
+=== file songs/.history/plo/000035.toml
+sha256 94b515f6d5df1909ad9b00b33cd905ee7fe36014068b3c7621849665b29c1b75
+=== file songs/.history/plo/000036.toml
+sha256 f1f1c205e2ba55a77e4db353c565d1ffafb95adafcae581275ed89899c2d5fc6
+=== file songs/.history/plo/000037.toml
+sha256 537a3f2828127e24fdce20fd15f8e0f243535925b561f723ff3aaa320fddf7a6
+=== file songs/.history/plo/000038.toml
+sha256 28bbcea5c49712475b33978903afb647b29957dd616e51ea0ca59308b088776f
+=== file songs/.history/plo/000039.toml
+sha256 f0e1480b7a701833cfad79745090f10a58db7f901d52098403a012df50174e3e
+=== file songs/plo.song.toml
+[song]
+name = "plo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.hat]
+from = "edmprod_analog/casiotone_mt_70/hats"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "lead"
+volume_db = -4.0
+color = "#3a70e0"
+
+[[tracks]]
+name = "hat"
+color = "#e0f03a"
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "kick"
+color = "#e0703a"
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+mute = true
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beats = 1.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 2.0
+beats = 1.0
+gain_db = -2.0
+mute = true
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 4.0
+beats = 1.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beats = 1.0
+gain_db = -3.0
+mute = true
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "sub"
+bars = [3, 4]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "lead"
+bars = [9, 9]
+sample = "hat"
+beats = 1.0
+
+[[clips]]
+track = "lead"
+bars = [13, 13]
+sample = "hat"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "lead"
+bars = [13, 13]
+sample = "hat"
+beat = 3.0
+beats = 2.0
+mute = true
+
+[[clips]]
+track = "lead"
+bars = [10, 10]
+sample = "hat"
+beats = 1.0
+
+[[clips]]
+track = "lead"
+bars = [11, 11]
+sample = "hat"
+beats = 4.0
+
+[[clips]]
+track = "lead"
+bars = [15, 15]
+sample = "hat"
+beats = 1.0
+=== file <git log songs>
+start

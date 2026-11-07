@@ -1,0 +1,311 @@
+"""What the Rust model has that daw.py does not, and how parity.py compares around it.
+
+The Rust model (editor/model, run as daw-rs) is the reference. New commands are added there only;
+the Python command code (daw/commands.py) is frozen and will retire, but song.py and the renderer
+still read every song field. So the two sides differ in a known list of places. This file is that
+list. parity.py applies it to the daw-rs output (and, for commands.log, to the daw-rs file text)
+before the line-for-line compare. Every other line still has to match exactly.
+
+Each rule names the command it covers, says where it applies and does one thing to a Rust line:
+
+  drop      the line belongs to a Rust-only command, subcommand or example: it is left out
+            (matched as a whole line, exact text);
+  rewrite   the Rust line is Python's line plus a Rust-only option: it becomes Python's line
+            (matched as a whole line, exact text, both sides written out below);
+  desc      a help description is Python's description with Rust-only passages added: the
+            passages are written out below; Python's description with them put in must equal
+            the Rust line exactly, and then the line becomes Python's.
+  replace   a Rust-only part inside a line (an error's list of subcommands or options) is swapped
+            for Python's: (Rust text, Python text, text the line must also contain). The Rust text
+            must be in the line once; the rest of the line is not touched.
+
+Where: "overview" (the `help` list), "help:<command>" (the block of `help <command>`) or "any".
+
+Lines a rule changes or drops are counted, and parity.py prints the count of every rule at the end.
+When Rust-only text changes (a new example, a new option, a reworded passage), the compare fails
+until this list says so. That is on purpose: edit the lists below, nothing else.
+
+Rust-only commands are not compared with Python at all. They run in parity/rust_only/*.txt
+(see rustonly.py).
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    command: str
+    where: str
+    kind: str                                    # drop | rewrite | desc | replace
+    what: str
+    lines: tuple = ()                            # drop: lines; rewrite: (rust, python); replace: (rust, python, needs)
+    edits: tuple = ()                            # desc: (python passage, rust passage) pairs
+
+
+def _p(*pairs):
+    return tuple(pairs)
+
+
+# ---------------------------------------------------------------- Rust-only text
+# roll: a command only the Rust model has
+OVERVIEW_ROLL = "  roll <track> <bar[:beat]> [clip=<index>]"
+
+# pattern: named patterns (the channel rack)
+PATTERN_DESC = (
+    "Place a repeated pattern over bars from one line. Steps:",
+    "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid "
+    "(1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one "
+    "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a "
+    "rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every "
+    "second step. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
+    "changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you "
+    "moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes "
+    "the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> "
+    "<sample> \"<steps>\". Steps:")
+PATTERN_USAGES = (
+    "  pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]",
+    "  pattern clone <name> <new name>",
+    "  pattern rename <old> <new>",
+    "  pattern set <name> [bars=] [step=] [swing=]",
+    "  pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
+    "  pattern place <name> <bar> [times=1]",
+    "  pattern unplace <name> <bar>",
+    "  pattern remove <name> [clips]",
+    "  pattern [list]",
+)
+PATTERN_EXAMPLES = (
+    "  pattern new beat bars=1 swing=58",
+    "  pattern row beat kick sample=kick \"x - - - x - - - x - - - x - - -\"",
+    "  pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"",
+    "  pattern place beat 1 times=8",
+    "  pattern set beat swing=62",
+)
+PATTERN_ONE_USAGE = "  usage: pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]"
+HELP_SUFFIX = "  (help pattern)"
+
+# fx: bypass, enable, move
+FX_DESC = ("in chain order. Effects:",
+           "in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
+           "`... bypass`); enable undoes that. move puts an effect at another place; automation follows the "
+           "effect. Effects:")
+FX_USAGES = (
+    "  fx <track> bypass <n|effect>",
+    "  fx <track> enable <n|effect>",
+    "  fx <track> move <n|effect> to <n>",
+)
+FX_EXAMPLES = (
+    "  fx bass_a bypass 2",
+    "  fx bass_a move ott to 1",
+)
+FX_SUBS_PY = "use add, set, remove or clear"
+FX_SUBS_RS = "use add, set, remove, bypass, enable, move or clear"
+
+# clip: mute, unmute, clip=<index,...>
+CLIP_DESC = (
+    ("track= puts them on another track. set changes",
+     "track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes"),
+    ("into two that play the same.",
+     "into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, "
+     "remove and split to those clips; each must be one the command would take without it."),
+)
+CLIP_USAGES = (
+    ("  clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
+     "  clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse]"),
+    ("  clip remove <track> [<bars>] [<sample>] [clip=<index,...>]",
+     "  clip remove <track> [<bars>] [<sample>]"),
+    ("  clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
+     "  clip move <track> <bars> to <bar[:beat]> [track=]"),
+    ("  clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
+     "  clip copy <track> <bars> to <bar[:beat]> [track=]"),
+    ("  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
+     "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
+     "  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
+     "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [clip=<index>]"),
+    ("  clip split <track> <bar:beat> [clip=<index,...>]",
+     "  clip split <track> <bar:beat>"),
+)
+CLIP_EXAMPLES = ("  clip set pad 13 mute",)
+
+# track: color=, move
+TRACK_DESC = (
+    ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
+    ("to a group track. remove",
+     "to a group track. color= is the color the editor draws the track in. remove"),
+    ("also removes its clips.",
+     "also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the "
+     "order among its tracks)."),
+)
+TRACK_USAGES_REWRITE = (
+    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [mute|unmute]",
+     "  track set <name> [vol=] [pan=] [group=|none] [mute|unmute]"),
+)
+TRACK_USAGES_DROP = (
+    "  track move <name> before|after <track>",
+    "  track move <name> first|last",
+)
+TRACK_EXAMPLES = (
+    "  track set kick color=#e0703a",
+    "  track move hat before clap",
+)
+
+
+RULES: list[Rule] = [
+    Rule("help-list-roll", "roll", "overview", "drop",
+         "The `help` list has `roll`, a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_ROLL,)),
+    Rule("help-list-clip", "clip", "overview", "rewrite",
+         "The `help` list shows the first usage of clip, which has the mute option.",
+         lines=(CLIP_USAGES[0],)),
+    Rule("help-pattern-text", "pattern", "help:pattern", "desc",
+         "`help pattern`: the description is about named patterns first and rewords the one-shot part.",
+         edits=(PATTERN_DESC,)),
+    Rule("help-pattern-usage", "pattern", "help:pattern", "drop",
+         "`help pattern`: usage lines of the named-pattern subcommands.", lines=PATTERN_USAGES),
+    Rule("help-pattern-examples", "pattern", "help:pattern", "drop",
+         "`help pattern`: example lines for named patterns.", lines=PATTERN_EXAMPLES),
+    Rule("help-fx-text", "fx", "help:fx", "desc",
+         "`help fx`: the description has a passage on bypass, enable and move.", edits=(FX_DESC,)),
+    Rule("help-fx-usage", "fx", "help:fx", "drop",
+         "`help fx`: usage lines of bypass, enable and move.", lines=FX_USAGES),
+    Rule("help-fx-examples", "fx", "help:fx", "drop",
+         "`help fx`: example lines for bypass and move.", lines=FX_EXAMPLES),
+    Rule("help-clip-text", "clip", "help:clip", "desc",
+         "`help clip`: the description has a passage on mute and one on clip=<index,...>.", edits=CLIP_DESC),
+    Rule("help-clip-usage", "clip", "help:clip", "rewrite",
+         "`help clip`: usage lines with the mute option or clip=<index,...> (add, remove, move, copy, set, split).",
+         lines=CLIP_USAGES),
+    Rule("help-clip-examples", "clip", "help:clip", "drop",
+         "`help clip`: the example for mute.", lines=CLIP_EXAMPLES),
+    Rule("help-track-text", "track", "help:track", "desc",
+         "`help track`: the description has passages on color= and move.", edits=TRACK_DESC),
+    Rule("help-track-usage", "track", "help:track", "rewrite",
+         "`help track`: the usage of `track set` has color=.", lines=TRACK_USAGES_REWRITE),
+    Rule("help-track-usage-move", "track", "help:track", "drop",
+         "`help track`: usage lines of `track move`.", lines=TRACK_USAGES_DROP),
+    Rule("help-track-examples", "track", "help:track", "drop",
+         "`help track`: examples for color= and move.", lines=TRACK_EXAMPLES),
+    Rule("error-fx-subcommands", "fx", "any", "replace",
+         "A bad `fx <track> <sub>` lists the subcommands: Python's list plus bypass, enable, move.",
+         lines=((FX_SUBS_RS, FX_SUBS_PY, "error: fx "),)),
+    Rule("error-usage-help-suffix", "pattern", "any", "rewrite",
+         "An error's usage line ends in `(help <command>)` when the command has several usages. Rust has "
+         "several for pattern, Python one. (fx and the others have several on both sides.)",
+         lines=((PATTERN_ONE_USAGE + HELP_SUFFIX, PATTERN_ONE_USAGE),)),
+]
+RULES += [
+    Rule("error-track-options", "track", "any", "replace",
+         "`track add|set` errors list the options: Rust's list has color=.",
+         lines=(("use vol=, pan=, group=, color=, mute or unmute", "use vol=, pan=, group=, mute or unmute",
+                 "error: unknown track option '"),
+                ("use vol=, pan=, group=, color=, mute or unmute", "use vol=, pan=, group=, mute or unmute",
+                 "error: nothing to set; use vol="))),
+    Rule("error-clip-options", "clip", "any", "replace",
+         "`clip` errors list the options: Rust's lists have mute (and unmute for `clip set`).",
+         lines=((", loop, reverse, mute", ", loop, reverse", "error: unknown clip option '"),
+                (", noreverse, mute, unmute", ", noreverse", "error: nothing to set; options: beats="))),
+    Rule("error-clip-usage", "clip", "any", "replace",
+         "An error that quotes a clip usage: Rust's has clip= (remove, move, copy, split) or mute.",
+         lines=((" [reverse] [mute]  (help clip)", " [reverse]  (help clip)", "  usage: clip <track> "),
+                ("clip remove <track> [<bars>] [<sample>] [clip=]", "clip remove <track> [<bars>] [<sample>]", "error: clip remove <track>"),
+                ("clip move <track> <bars> to <bar[:beat]> [track=] [clip=]", "clip move <track> <bars> to <bar[:beat]> [track=]", "error: clip move <track>"),
+                ("clip copy <track> <bars> to <bar[:beat]> [track=] [clip=]", "clip copy <track> <bars> to <bar[:beat]> [track=]", "error: clip copy <track>"),
+                ("clip split <track> <bar:beat> [clip=]", "clip split <track> <bar:beat>", "error: clip split <track>"))),
+]
+RULE_IDS = [r.id for r in RULES]
+
+
+# ---------------------------------------------------------------- applying
+COUNTS: Counter = Counter()
+
+
+def reset():
+    COUNTS.clear()
+
+
+_PREFIX = re.compile(r"^(\d+): (.*)$")
+
+
+def _apply(where: str | None, text: str) -> str | None:
+    """-> the line to compare, or None to drop it. where: "overview", "help:<command>", or None for
+    a line outside a help block ("any" rules only)."""
+    for r in RULES:
+        if r.where != "any" and r.where != where:
+            continue
+        if r.kind == "drop":
+            if text in r.lines:
+                COUNTS[r.id] += 1
+                return None
+        elif r.kind == "rewrite":
+            for rs, py in r.lines:
+                if text == rs:
+                    COUNTS[r.id] += 1
+                    return py
+        elif r.kind == "replace":
+            for rs, py, needs in r.lines:
+                if text.count(rs) == 1 and needs in text:
+                    COUNTS[r.id] += 1
+                    return text.replace(rs, py)
+        elif r.kind == "desc":
+            # the first line of a help block: "<command>: <description>"
+            head = r.command + ": "
+            if text.startswith(head):
+                made = text
+                ok = True
+                # undo each Rust passage (it must be there exactly once); what is left is Python's line
+                for py_passage, rs_passage in r.edits:
+                    if made.count(rs_passage) != 1:
+                        ok = False
+                        break
+                    made = made.replace(rs_passage, py_passage)
+                if ok:
+                    COUNTS[r.id] += 1
+                    return made
+    return text
+
+
+def fix_output(lines: list[str]) -> list[str]:
+    """The daw-rs output lines as Python would print them, as far as the rules go. Output lines of a
+    command carry `<n>: `; the lines of a help block share one n."""
+    out: list[str] = []
+    section: tuple[str, str] | None = None            # (n, "overview" | "help:<command>")
+    for i, line in enumerate(lines):
+        m = _PREFIX.match(line)
+        n, text = (m.group(1), m.group(2)) if m else ("", line)       # one-command runs print no `<n>: `
+        if section and (section[0] != n or (not m and not (text.startswith("  ") or text == "examples:"))):
+            section = None
+        if text.startswith("daw.py <song> <command>"):
+            section = (n, "overview")
+        else:
+            h = re.match(r"^(\w+): ", text)
+            if i + 1 < len(lines):
+                nm = _PREFIX.match(lines[i + 1])
+                nxt = (nm.group(1), nm.group(2)) if nm else ("", lines[i + 1])
+                if h and nxt[0] == n and nxt[1].startswith(f"  {h.group(1)} "):
+                    section = (n, "help:" + h.group(1))
+        where = section[1] if section and section[0] == n else None
+        new = _apply(where, text)
+        if new is None:
+            continue
+        out.append(line if new == text else (f"{n}: {new}" if m else new))
+    return out
+
+
+def fix_file_text(text: str) -> str:
+    """The text of a song-side file (commands.log) from daw-rs, as Python would write it."""
+    rows = []
+    for x in text.split("\n"):
+        new = _apply(None, x)
+        if new is not None:
+            rows.append(new)
+    return "\n".join(rows)
+
+
+def summary() -> list[str]:
+    rows = ["Rust-only additions skipped (lines):"]
+    for r in RULES:
+        rows.append(f"  {r.id:<26} {r.command:<8} {COUNTS[r.id]}")
+    return rows

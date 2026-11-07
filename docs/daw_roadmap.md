@@ -1,5 +1,18 @@
 # Full DAW roadmap
 
+## Restart checkpoint (2026-11-06)
+
+Read [the audited implementation tasks](daw_implementation_tasks.md) before assigning work.
+That file records main versus unfinished worktrees, verification limits, dependencies, file
+ownership, and passing conditions for GPT Terra sub-agents. The original waves below remain
+the product scope; their starting-state descriptions are historical, not current completion status.
+
+Main already contains the Rust model, engine, plugin host, DSP, instruments, recording and
+song renderer. The running app still uses Python audio seams and rendered-WAV playback.
+Existing unfinished plugin, live-playback and settings/onboarding work must be recovered and
+integrated before implementing those features again. A crate existing does not mean its app
+workflow is complete.
+
 Status: working plan, 2026-11-06. Goal set by the user: a full DAW with AI agents, on par with
 FL Studio, built in Rust, with third-party plugin support. This file lists what that takes, in
 the order it gets built. Each wave is built by agents in parallel, then tested and merged before
