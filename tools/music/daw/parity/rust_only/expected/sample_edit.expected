@@ -1,0 +1,182 @@
+=== output
+[batch --who claude sedit from line 1, exit 1]
+1: new song sedit: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\sedit.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added pad: vol +0 dB, -> master, 0 clips
+4: clip [0] on pad: bar 1, to the end of bar 2, kick, loop
+4:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+5: sample kick = kick_56 | gain -6
+5: kick: 0.50 s (1.17 beats), root D2 -43c, peak -6.0 dBFS
+6: sample kick = kick_56 | gain -6, silence 0.1s 0.2s
+6: kick: 0.50 s (1.17 beats), root D2 -36c, peak -6.0 dBFS
+7: sample kick = kick_56 | gain -6, silence 0.1s 0.2s, part 0 0.25s reverse
+7: kick: 0.50 s (1.17 beats), root F2 -20c, peak -6.0 dBFS
+8: sample kick = kick_56 | gain -6, silence 0.1s 0.2s, part 0 0.25s reverse, part 0.25s end fade out
+8: kick: 0.50 s (1.17 beats), root F2 -22c, peak -6.0 dBFS
+9: sample kick = kick_56 | gain -6, silence 0.1s 0.2s, part 0 0.25s reverse, part 0.25s end fade out, part 0 end normalize -3
+9: kick: 0.50 s (1.17 beats), root F2 -22c, peak -3.0 dBFS
+10: sample kick = kick_56 | gain -6, silence 0.1s 0.2s, part 0 0.25s reverse, part 0.25s end fade out, part 0 end normalize -3, part 0 0.2s gain -12
+10: kick: 0.50 s (1.17 beats), no clear pitch, peak -3.0 dBFS
+11: kick: 0.50 s (1.17 beats), no clear pitch, peak -3.0 dBFS
+12: undid 1 change: 1 tracks, 1 samples, 1 clips, 16 bars (9 more can be undone, 1 can be redone)
+13: kick: 0.50 s (1.17 beats), root F2 -22c, peak -3.0 dBFS
+line 14 failed: sample kick + gain 40
+  error: samples.kick edits[6]: gain is -96..24 dB
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 13 commands before line 14 are saved; line 14 and after were not run (the song is as it was before line 14)
+(<T> s)
+[batch --who claude sedit from line 15, exit 1]
+line 1 failed: sample kick + silence 2s 3s
+  error: samples.kick: 'silence 2s 3s' covers nothing (sample is 0.50 s)
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sedit from line 16, exit 1]
+line 1 failed: sample kick + part 0 1s wobble
+  error: samples.kick edits[6]: part <from> <to> reverse | gain <dB> | normalize [<dB>] | fade in|out
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sedit from line 17, exit 1]
+line 1 failed: sample kick + part 0 1s gain
+  error: samples.kick edits[6]: 'part 0 1s gain': part gain needs a dB value
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sedit from line 18, exit 1]
+1: applied kick into kick_final: kick_1.wav
+line 2 failed: apply kick kick_final
+  error: There is already a sample named kick_final. Apply never replaces a sample: pick another name.
+  usage: apply <sample> [<new name>]
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude sedit from line 20, exit 1]
+line 1 failed: apply kick_final
+  error: kick_final has no edits to apply.
+  usage: apply <sample> [<new name>]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sedit from line 21, exit 1]
+line 1 failed: apply kick.1
+  error: Apply works on a whole sample, not a slice: apply kick
+  usage: apply <sample> [<new name>]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sedit from line 22, exit 0]
+1: kick_final: 0.50 s (1.17 beats), root F2 -22c, peak -3.0 dBFS
+2: clip [0] on pad: bar 1, to the end of bar 2, kick_final, loop
+3: apply: Write a song sample's edits into a new audio file and add a song sample that plays it (<new name>, or <sample>_applied). The file is a 32-bit float WAV in samples/applied (beside a loose song: <song>.applied), the sound as it plays now. The original sample and its source file are not changed, and a name that is taken is refused. A chop edit at the end stays on the new sample, so its slices and their settings carry over. Refused for a slice (apply the whole sample) and a sample with no edits. Needs the audio engine. One undo step. Point a clip at the new sample with clip set <track> <bar> sample=<new name>.
+3:   apply <sample> [<new name>]
+3: examples:
+3:   apply bass bass_final
+4: sample: Add or change a song sample: a library id (or a unique end of one), a file, or another song sample name (copies its source and edits). Edits run in order at render time: tune <note>, pitch <semis>, stretch <from bpm> [<to>], trim <a> <b>, fade in|out <t>, reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample> [dB], drive <dB>, normalize [dB], gain <dB>, silence <a> <b>, part <a> <b> reverse|gain <dB>|normalize [dB]|fade in|fade out, resample synth|track|group ... Times: 0.5s, 200ms, 2b (beats), end. + adds edits to the end; edits replaces them.
+4:   sample <name> <library id | file> [edit ...]
+4:   sample <name> + <edit ...>
+4:   sample <name> edits <edit ...>
+4:   sample remove <name>
+4:   sample [<name>]
+4: examples:
+4:   sample 808 sparky_808_eb tune D#1 trim 0 2b fade out 30ms
+4:   sample bass chorus_saw_bass_150_b stretch 150 140 chop beats 0.5
+4:   sample 808 + drive 6dB
+4:   sample bass_lo bass pitch -12
+ok: 4 commands
+(<T> s)
+=== file reports/sedit/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip pad 1-2 kick loop", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 1", "text": "added 1 pad clip in bar 1", "touched": ["track:pad"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "sample kick + gain -6", "changed": [{"subject": "sample kick edits", "detail": "added gain -6", "text": "sample kick edits: added gain -6", "touched": ["sample:kick"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "sample kick + silence 0.1s 0.2s", "changed": [{"subject": "sample kick edits", "detail": "added silence 0.1s 0.2s", "text": "sample kick edits: added silence 0.1s 0.2s", "touched": ["sample:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "sample kick + part 0 0.25s reverse", "changed": [{"subject": "sample kick edits", "detail": "added part 0 0.25s reverse", "text": "sample kick edits: added part 0 0.25s reverse", "touched": ["sample:kick"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "sample kick + part 0.25s end fade out", "changed": [{"subject": "sample kick edits", "detail": "added part 0.25s end fade out", "text": "sample kick edits: added part 0.25s end fade out", "touched": ["sample:kick"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "sample kick + part 0 end normalize -3", "changed": [{"subject": "sample kick edits", "detail": "added part 0 end normalize -3", "text": "sample kick edits: added part 0 end normalize -3", "touched": ["sample:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "sample kick + part 0 0.2s gain -12", "changed": [{"subject": "sample kick edits", "detail": "added part 0 0.2s gain -12", "text": "sample kick edits: added part 0 0.2s gain -12", "touched": ["sample:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sample kick edits", "detail": "removed part 0 0.2s gain -12", "text": "sample kick edits: removed part 0 0.2s gain -12", "touched": ["sample:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "apply kick kick_final", "changed": [{"subject": "sample kick_final", "detail": "added", "text": "sample kick_final added: kick_1.wav", "touched": ["sample:kick_final"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip set pad 1 sample=kick_final", "changed": [{"subject": "pad clip in bar 1", "detail": "sample kick -> kick_final", "text": "pad clip in bar 1: sample kick -> kick_final", "touched": ["track:pad"]}]}
+=== file reports/sedit/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	clip pad 1-2 kick loop
+<TIME>	claude	ok	sample kick + gain -6
+<TIME>	claude	ok	sample kick + silence 0.1s 0.2s
+<TIME>	claude	ok	sample kick + part 0 0.25s reverse
+<TIME>	claude	ok	sample kick + part 0.25s end fade out
+<TIME>	claude	ok	sample kick + part 0 end normalize -3
+<TIME>	claude	ok	sample kick + part 0 0.2s gain -12
+<TIME>	claude	ok	sample kick
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	sample kick
+<TIME>	claude	error: samples.kick edits[6]: gain is -96..24 dB	sample kick + gain 40
+<TIME>	claude	error: samples.kick: 'silence 2s 3s' covers nothing (sample is 0.50 s)	sample kick + silence 2s 3s
+<TIME>	claude	error: samples.kick edits[6]: part <from> <to> reverse | gain <dB> | normalize [<dB>] | fade in|out	sample kick + part 0 1s wobble
+<TIME>	claude	error: samples.kick edits[6]: 'part 0 1s gain': part gain needs a dB value	sample kick + part 0 1s gain
+<TIME>	claude	ok	apply kick kick_final
+<TIME>	claude	error: There is already a sample named kick_final. Apply never replaces a sample: pick another name.	apply kick kick_final
+<TIME>	claude	error: kick_final has no edits to apply.	apply kick_final
+<TIME>	claude	error: Apply works on a whole sample, not a slice: apply kick	apply kick.1
+<TIME>	claude	ok	sample kick_final
+<TIME>	claude	ok	clip set pad 1 sample=kick_final
+<TIME>	claude	ok	help apply
+<TIME>	claude	ok	help sample
+=== file songs/.history/sedit/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/sedit/000002.toml
+sha256 4723e566a9f5bc73abba4ac2305640cb66e07264d4b0b5d5d2259e629d733fa7
+=== file songs/.history/sedit/000003.toml
+sha256 3f366dba533e967a042f39c1fd436460c121fca19555b1fc6f52801bdb8c8904
+=== file songs/.history/sedit/000004.toml
+sha256 97e50289852ba50615cfffee3ee0b8e3cd6e1f4c84af719850f844b212f399fb
+=== file songs/.history/sedit/000005.toml
+sha256 2759d07cfacb3f42079d2247647f357c88abec4371a265e396cf0685f18255a7
+=== file songs/.history/sedit/000006.toml
+sha256 f6344c80f7ca69b201c4f8bb867671e4b46eb4ca6f6ef4b157ea944daf15c941
+=== file songs/.history/sedit/000007.toml
+sha256 5a0354244765c42d110dd7452a4dbee6ae8c3cbbb9ac14b66d6ac753a19ce30d
+=== file songs/.history/sedit/000008.toml
+sha256 da41b778263f4f2b5f938a514566961c12cb98a09b2a21580e7ef1798dadb590
+=== file songs/.history/sedit/000009.toml
+sha256 6cbc024e97ddbccb1dcff71d0f76b42941cf73e5be0644c1469910c582c6bccd
+=== file songs/.history/sedit/000010.toml
+sha256 832bc8649573d60d8ff2d9e8e849a4bb9809f629f251f3273dbb2e5816dc4556
+=== file songs/.history/sedit/000011.toml
+sha256 14fc5080ee60e007580cf29295e37888e9bf1126292b23570c55ed4f4ba2c78b
+=== file songs/sedit.applied/kick_1.wav
+sha256 b3d2a168deecaf9fe7fd9d0d75d441d32fe12d6716e6d57ecd3c7e777a93d966
+=== file songs/sedit.song.toml
+[song]
+name = "sedit"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = [
+  "gain -6",
+  "silence 0.1s 0.2s",
+  "part 0 0.25s reverse",
+  "part 0.25s end fade out",
+  "part 0 end normalize -3",
+]
+
+[samples.kick_final]
+from = "<ROOT>/songs/sedit.applied/kick_1.wav"
+edits = []
+
+[[tracks]]
+name = "pad"
+
+[[clips]]
+track = "pad"
+bars = [1, 2]
+sample = "kick_final"
+loop = true
+=== file <git log songs>
+start

@@ -29,7 +29,7 @@ use crate::analysis;
 use crate::samples::{load_audio, slice_of, Built, SampleSource, SR};
 use engine::clip::AudioData;
 use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
-use music_model::edit::{note_number, parse_edit, Edit, Time};
+use music_model::edit::{note_number, parse_edit, Edit, PartOp, Time};
 use music_model::py::PyVal;
 use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
 use music_model::song::{pitch_parts, stretch_parts, transpose_parts, Song};
@@ -251,7 +251,7 @@ impl Editor {
             let e = parse_edit(t)?;
             let uses_bpm = match &e {
                 Edit::Stretch(_) | Edit::ChopBeats(_) | Edit::ChopOnsets(_) | Edit::ChopAt(_) | Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => true,
-                Edit::Trim(a, b) => matches!(a, Time::B(_)) || matches!(b, Time::B(_)),
+                Edit::Trim(a, b) | Edit::Silence(a, b) | Edit::Part(a, b, _) => matches!(a, Time::B(_)) || matches!(b, Time::B(_)),
                 _ => false,
             };
             if uses_bpm {
@@ -570,6 +570,27 @@ impl Editor {
                 }
                 Edit::Drive(d) => *cur = ops::drive(cur, *d),
                 Edit::Normalize(p) => ops::normalize(cur, *p),
+                Edit::Gain(d) => {
+                    let n = cur.frames();
+                    ops::gain(cur, 0, n, *d);
+                }
+                Edit::Silence(a, b) | Edit::Part(a, b, _) => {
+                    let n = cur.frames();
+                    let Some((f, t)) = ops::span(n, a, b, bpm) else {
+                        return Err(BuildError::User(format!("samples.{name}: '{text}' covers nothing (sample is {:.2} s)", n as f64 / SR as f64)));
+                    };
+                    match e {
+                        Edit::Part(_, _, PartOp::Reverse) => {
+                            ops::reverse_part(cur, f, t);
+                            slices.clear();
+                        }
+                        Edit::Part(_, _, PartOp::Gain(d)) => ops::gain(cur, f, t, *d),
+                        Edit::Part(_, _, PartOp::Normalize(p)) => ops::normalize_part(cur, f, t, *p),
+                        Edit::Part(_, _, PartOp::FadeIn) => ops::fade_part(cur, f, t, false),
+                        Edit::Part(_, _, PartOp::FadeOut) => ops::fade_part(cur, f, t, true),
+                        _ => ops::silence(cur, f, t),
+                    }
+                }
                 Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => unreachable!(),
             }
         }

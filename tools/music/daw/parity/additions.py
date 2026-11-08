@@ -143,11 +143,16 @@ OVERVIEW_UNGROUP = "  ungroup <group>"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 # consolidate: audio clips of one track rendered into one sample and one clip
 OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
+# apply: a sample's edits written into a new file and a new song sample
+OVERVIEW_APPLY = "  apply <sample> [<new name>]"
 # template: songs kept as starting points
 OVERVIEW_TEMPLATE = "  template save <name> [force]"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
+    # gain, silence and part (feat/sample-editor-clip-menu): edits only the Rust engine builds
+    ("normalize [dB], resample synth",
+     "normalize [dB], gain <dB>, silence <a> <b>, part <a> <b> reverse|gain <dB>|normalize [dB]|fade in|fade out, resample synth"),
 )
 AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
@@ -371,6 +376,9 @@ RULES: list[Rule] = [
     Rule("help-list-consolidate", "consolidate", "overview", "drop",
          "The `help` list has `consolidate` (audio clips of one track rendered into one sample and one clip), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_CONSOLIDATE,)),
+    Rule("help-list-apply", "apply", "overview", "drop",
+         "The `help` list has `apply` (a sample's edits written into a new audio file and a new song sample), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_APPLY,)),
     Rule("help-list-template", "template", "overview", "drop",
          "The `help` list has `template` (save the song as a template, start a song from one), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_TEMPLATE,)),

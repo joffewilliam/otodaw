@@ -585,6 +585,12 @@ class Song:
         if self.tempos or self.signatures:
             return ("the song has tempo changes or time signatures; the Python renderer plays one tempo in 4/4: "
                     "render with --engine rust (daw-rs-rust) or the editor")
+        from .edit import RUST_ONLY_OPS
+        for sname, sd in self.samples.items():
+            for etext in sd.edits:
+                if isinstance(etext, str) and etext.split()[:1] and etext.split()[0] in RUST_ONLY_OPS:
+                    return (f"sample {sname} has the edit '{etext}'; the Python renderer doesn't build it: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
         from . import fx
         kinds = {t.name: t.kind for t in self.tracks}
         for t in self.tracks:

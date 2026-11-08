@@ -880,7 +880,7 @@ def split_edits(tokens) -> list[str]:
             continue
         end = t.endswith(",") and "=" not in t
         t = t.rstrip(",") if end else t
-        if t in OPS and cur:
+        if t in OPS and cur and not (len(cur) == 3 and cur[0] == "part"):
             edits.append(" ".join(cur)); cur = []
         cur.append(t)
         if end:

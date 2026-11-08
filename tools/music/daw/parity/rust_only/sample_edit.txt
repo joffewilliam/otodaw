@@ -1,0 +1,29 @@
+# sample edits gain, silence, part and the apply command: the edits read back, undo, errors, help
+#song sedit
+#pyrender 1-2 refused
+#engine rust
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+track add pad
+clip pad 1-2 kick loop
+sample kick + gain -6
+sample kick + silence 0.1s 0.2s
+sample kick + part 0 0.25s reverse
+sample kick + part 0.25s end fade out
+sample kick + part 0 end normalize -3
+sample kick + part 0 0.2s gain -12
+sample kick
+undo
+sample kick
+sample kick + gain 40
+sample kick + silence 2s 3s
+sample kick + part 0 1s wobble
+sample kick + part 0 1s gain
+apply kick kick_final
+apply kick kick_final
+apply kick_final
+apply kick.1
+sample kick_final
+clip set pad 1 sample=kick_final
+help apply
+help sample
