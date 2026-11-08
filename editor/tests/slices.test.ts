@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, GRAB_PX, addLine, autoLine, canAdd, clampMove, frameToX, isRepeatPress, lineAt, moveLine, removeLine, secText, sliceAt, startsOf, xToFrame,
+  DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, GRAB_PX, GAIN_RANGE, PITCH_RANGE, addLine, autoLine, canAdd, clampMove, fieldValue, frameToX, isRepeatPress, lineAt, moveLine, removeLine, secText, setLine, sliceAt, startsOf, valuesOf, xToFrame,
 } from "../src/rack/slices_model.ts";
 
 const SR = 48000;
@@ -87,4 +87,28 @@ test("the second press of a double-click is not a new preview", () => {
   assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1000 + DOUBLE_CLICK_MS + 1, 50), false);
   assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1100, 50 + DOUBLE_CLICK_PX + 1), false);
   assert.equal(isRepeatPress({ t: 1000, x: 50 }, 900, 50), false);
+});
+
+test("a slice's settings come from the song, the defaults when it has none", () => {
+  const list = [{ slice: 2, pitch: 3, gain_db: -2.5, reverse: true }, { slice: 4, pitch: -5 }];
+  assert.deepEqual(valuesOf(list, 2), { pitch: 3, gain: -2.5, reverse: true });
+  assert.deepEqual(valuesOf(list, 4), { pitch: -5, gain: 0, reverse: false });
+  assert.deepEqual(valuesOf(list, 0), { pitch: 0, gain: 0, reverse: false });
+  assert.deepEqual(valuesOf(undefined, 1), { pitch: 0, gain: 0, reverse: false });
+});
+
+test("the slice settings are saved through the slice set command", () => {
+  assert.equal(setLine("loop", 2, { pitch: 3, gain: -2, reverse: true }), "slice loop set 2 pitch=3 gain=-2 reverse");
+  assert.equal(setLine("loop", 0, { pitch: 0, gain: 0, reverse: false }), "slice loop set 0 pitch=0 gain=0 forward");
+  assert.equal(setLine("my loop", 5, { pitch: -0.5, gain: 1.25, reverse: false }), 'slice "my loop" set 5 pitch=-0.5 gain=1.25 forward');
+});
+
+test("a typed pitch or gain is kept only inside its range", () => {
+  assert.equal(fieldValue("3", PITCH_RANGE), 3);
+  assert.equal(fieldValue(" -24 ", PITCH_RANGE), -24);
+  assert.equal(fieldValue("25", PITCH_RANGE), null);
+  assert.equal(fieldValue("", GAIN_RANGE), null);
+  assert.equal(fieldValue("abc", GAIN_RANGE), null);
+  assert.equal(fieldValue("12", GAIN_RANGE), 12);
+  assert.equal(fieldValue("-60.5", GAIN_RANGE), null);
 });

@@ -124,6 +124,35 @@ fn stored_slices_play_live_as_offline() {
     assert!(d > 1e-3, "stored slices change what the keys play ({d})");
 }
 
+/// Per-slice pitch, gain and reverse (`slices` on the sample): an audio clip on slice `l.2` and
+/// the sampler in slice mode play them, and live nulls against offline. The settings are heard:
+/// the slice clip and the keys differ from the same song without them.
+#[test]
+fn slice_settings_play_live_as_offline() {
+    let pts: Vec<String> = (1..12).map(|k| format!("{}", k as f64 / 12.0)).collect();
+    let chop = format!("chop at {}", pts.join(" "));
+    let ps = music_model::builtin::params("sampler");
+    let mode = ps.iter().find(|q| q.name == "Slice mode").unwrap().id;
+    let key = ps.iter().find(|q| q.name == "First slice key").unwrap().id;
+    let inst = format!(
+        "id = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"l\"]\nparams = [\n  {{ id = {mode}, name = \"Slice mode\", value = 1.0 }},\n  {{ id = {key}, name = \"First slice key\", value = 48.0 }},\n]\n"
+    );
+    let base = song("Sampler", &inst);
+    let lead = "[samples.l]\nfrom = \"lead.wav\"\n";
+    let plain = base.replace(lead, &format!("{lead}edits = [\"{chop}\"]\n"));
+    let set = base.replace(lead, &format!("{lead}edits = [\"{chop}\"]\nslices = [\n  {{ slice = 2, pitch = 3.0, gain_db = -6.0, reverse = true }},\n  {{ slice = 5, pitch = -5 }},\n]\n"));
+    let cut = "\n[[tracks]]\nname = \"cut\"\nvolume_db = -6.0\n\n[[clips]]\ntrack = \"cut\"\nbars = [4, 4]\nsample = \"l.2\"\n";
+    let a = check("bi_slice_set_off", &format!("{plain}{cut}"));
+    let b = check("bi_slice_set_on", &format!("{set}{cut}"));
+    let bar = (2.0 * SR) as usize;
+    let len = (SR / 12.0).round() as usize;
+    let d = |x: std::ops::Range<usize>| a[x.clone()].iter().zip(&b[x]).fold(0f32, |m, (p, q)| m.max((p - q).abs()));
+    assert!(d(3 * bar..3 * bar + len) > 1e-3, "the slice clip plays its settings");
+    assert!(d(0..2 * bar) > 1e-3, "the sampler plays the slice settings");
+    // slice 2 at -6 dB: the clip's level drops (reversed and pitched audio keeps its energy)
+    assert!(rms(&b[3 * bar..3 * bar + len]) < rms(&a[3 * bar..3 * bar + len]) * 0.8, "gain lowers the slice");
+}
+
 /// The clip's pitch bend curve (a line, a curve and a hold) on the built-in synth: the live
 /// player plays it as the offline render, and the bend is heard (the render differs from the
 /// clip without it).

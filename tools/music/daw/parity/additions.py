@@ -133,7 +133,7 @@ OVERVIEW_MARKER = "  marker <bar> <name>"
 OVERVIEW_TIME = "  time delete <bar> to <bar>"
 # slice: the sampler's slice editor; its points are a `chop at` sample edit, which daw.py's help
 # for `sample` does not list (edit.py reads and plays it)
-OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]"
+OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]"
 # ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
 OVERVIEW_UNGROUP = "  ungroup <group>"
 SAMPLE_DESC = (

@@ -173,7 +173,7 @@ Open items reported with the merges:
   command, Move to group) not tried in the app. (Fixed 2026-11-08: the track menu's Move to group
   and No group, one `track set <t> group=` line.)
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
-- T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
+- T08: slice editor: not tried in the app (per-slice pitch, gain and reverse are stored on the sample as `slices`, set with `slice <sample> set`; live = offline test `slice_settings_play_live_as_offline`).
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
   (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when

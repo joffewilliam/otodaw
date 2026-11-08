@@ -432,6 +432,60 @@ fn slice_points() {
     assert!(h.iter().any(|l| l.contains("slice <sample> [onsets")), "{h:?}");
 }
 
+/// `slice <sample> set <n> ...`: pitch, gain and reverse per slice, stored on the sample.
+#[test]
+fn slice_settings() {
+    let mut e = T::new("slice_set").basic(8);
+    e.run("slice bass equal 6");
+    let out = e.run("slice bass set 2 pitch=3 gain=-2.5 reverse");
+    assert_eq!(out, v(&["bass.2: pitch 3 st, gain -2.5 dB, reverse"]));
+    e.run("slice bass set 4 pitch=-5");
+    let set = |e: &T| e.song().samples["bass"].slices.iter().map(|x| (x.slice, x.pitch.v, x.gain_db.v, x.reverse)).collect::<Vec<_>>();
+    assert_eq!(set(&e), vec![(2, 3.0, -2.5, true), (4, -5.0, 0.0, false)]);
+    // the file keeps them, defaults left out, and reads back byte for byte
+    let text = e.text().unwrap();
+    assert!(text.contains("slices = [\n  { slice = 2, pitch = 3, gain_db = -2.5, reverse = true },\n  { slice = 4, pitch = -5 },\n]"), "{text}");
+    let back = Song::loads(&text, Some(&e.path)).unwrap();
+    assert_eq!(back.dumps(), text);
+    assert_eq!(back.samples["bass"].slices, e.song().samples["bass"].slices);
+    // all values back to the default drops the entry; a song without settings has no key
+    e.run("slice bass set 4 pitch=0");
+    assert_eq!(set(&e), vec![(2, 3.0, -2.5, true)]);
+    e.run("slice bass set 2 forward gain=0 pitch=0");
+    assert!(set(&e).is_empty());
+    assert!(!e.text().unwrap().contains("slices ="));
+    e.run("slice bass set 2 pitch=3 reverse");
+    e.run("slice bass set 4 gain=6");
+    // add and remove move the settings of the slices after them
+    e.run("slice bass add 0.1s");
+    assert_eq!(set(&e).iter().map(|x| x.0).collect::<Vec<_>>(), vec![3, 5]);
+    e.run("slice bass remove 3");
+    assert_eq!(set(&e).iter().map(|x| x.0).collect::<Vec<_>>(), vec![5 - 1]);
+    // move keeps them; a new cut drops them; one undo step each
+    e.run("slice bass move 4 3.1s");
+    assert_eq!(set(&e).len(), 1);
+    e.run("slice bass equal 3");
+    assert!(set(&e).is_empty());
+    e.run("undo");
+    assert_eq!(set(&e).len(), 1);
+    e.run("redo");
+    assert!(set(&e).is_empty());
+    // errors
+    e.fails("slice bass set 9 pitch=1", "the sample has 3 slices (0-2)");
+    e.fails("slice bass set 1 pitch=25", "pitch '25' should be a number from -24 to 24");
+    e.fails("slice bass set 1 gain=13", "gain '13' should be a number from -60 to 12");
+    e.fails("slice bass set 1 pitch=x", "pitch 'x'");
+    e.fails("slice bass set 1 loud", "'loud' is not pitch=");
+    e.fails("slice bass set 1", "give pitch=");
+    e.fails("slice bass set", "use: slice <sample>");
+    // a sample edit that keeps the source keeps the settings
+    e.run("slice bass set 1 pitch=2");
+    e.run("sample bass + drive 3dB");
+    assert_eq!(set(&e).len(), 1);
+    let h = e.run("help slice");
+    assert!(h.iter().any(|l| l.contains("set <n>")), "{h:?}");
+}
+
 #[test]
 fn tracks_groups_returns() {
     let mut e = T::new("tracks").basic(8);

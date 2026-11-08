@@ -22,6 +22,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
 [samples.<name>] from   a file path (absolute, or relative to the song file or the repo) or a
                         library id (resolved through daw.library when it can be imported)
                  edits  list of edit strings, applied in order at render time (daw/edit.py)
+                 slices list of { slice = <n>, pitch = <semitones, -24..24>, gain_db = <-60..12>, reverse = true }
+                        per-slice settings, sorted by slice, default values left out (Rust only: the
+                        Python renderer refuses a song that plays them)
 [[tracks]]       name, kind ("track", "group" or "return"; default "track"),
                  group     the group track this one feeds (default: the master),
                  volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
@@ -129,6 +132,7 @@ class SampleDef:
     name: str
     from_: str
     edits: list = field(default_factory=list)
+    slices: list = field(default_factory=list)   # [{ slice, pitch?, gain_db?, reverse? }], Rust plays them
 
 
 @dataclass
@@ -538,6 +542,13 @@ class Song:
             if c.bend and not c.mute:
                 return (f"a note clip on {c.track} has pitch bend; the Python renderer doesn't play it: "
                         f"render with --engine rust (daw-rs-rust) or the editor")
+        played = {c.sample.split(".")[0] for c in self.clips if c.sample}
+        for p in self.plugins.values():
+            played.update(n.split(".")[0] for n in p.samples if n)
+        for n, sd in self.samples.items():
+            if sd.slices and n in played:
+                return (f"sample {n} has slice settings (pitch, gain or reverse); the Python renderer doesn't play them: "
+                        f"render with --engine rust (daw-rs-rust) or the editor")
         for key, track, _ in self.plugin_uses():
             p = self.plugins.get(key)
             if p is None:
@@ -575,7 +586,8 @@ class Song:
     def set_sample(self, name: str, from_: str, edits=()):
         """Add or replace a song sample."""
         _str(name, "sample name", name=True)
-        sd = SampleDef(name, from_, list(edits))
+        old = self.samples.get(name)
+        sd = SampleDef(name, from_, list(edits), list(old.slices) if old and old.from_ == from_ else [])
         _check_sample(sd, f"samples.{name}")
         self.samples[name] = sd
 
@@ -771,10 +783,10 @@ class Song:
         info = SongInfo(sd["name"], sd.get("genre", ""), sd.get("bpm"), sd.get("key", ""), sd["bars"], secs)
         samples = {}
         for name, s in (d.get("samples") or {}).items():
-            _keys(s, ("from", "edits"), f"samples.{name}")
+            _keys(s, ("from", "edits", "slices"), f"samples.{name}")
             if "from" not in s:
                 _fail(f"samples.{name}", "missing from")
-            samples[name] = SampleDef(name, s["from"], list(s.get("edits", [])))
+            samples[name] = SampleDef(name, s["from"], list(s.get("edits", [])), _read_slices(s.get("slices", []), f"samples.{name}"))
         plugins = {}
         pl = d.get("plugins")
         if pl is not None and not isinstance(pl, dict):
@@ -1106,7 +1118,8 @@ class Song:
         i = self.info
         d = {"song": {"name": i.name, "genre": i.genre, "bpm": i.bpm, "key": i.key, "bars": i.bars,
                       "sections": [{"name": s.name, "bars": s.bars} for s in i.sections]}}
-        d["samples"] = {n: {"from": s.from_, "edits": list(s.edits)} for n, s in self.samples.items()}
+        d["samples"] = {n: {"from": s.from_, "edits": list(s.edits), **({"slices": [dict(x) for x in s.slices]} if s.slices else {})}
+                        for n, s in self.samples.items()}
         d["tracks"] = [_nondefault(t, Track) for t in self.tracks]
         d["clips"] = [_nondefault(c, Clip, NOTE_CLIP_KEYS if c.is_note else AUDIO_CLIP_KEYS) for c in self.clips]
         d["automation"] = [{k: v for k, v in (("track", a.track), ("param", a.param), ("fx", a.fx),
@@ -1133,6 +1146,8 @@ class Song:
         for n, s in d["samples"].items():
             out += ["", f"[samples.{n}]", f"from = {_val(s['from'])}"]
             out.append(_list_lines("edits", s["edits"]))
+            if s.get("slices"):
+                out += ["slices = ["] + [f"  {_val(x)}," for x in s["slices"]] + ["]"]
         for k, p in self.plugins.items():
             out += ["", f"[plugins.{k}]", f"name = {_val(p.name)}", f"id = {_val(p.id)}", f"format = {_val(p.format)}"]
             out += [f"{n} = {_val(v)}" for n, v in (("vendor", p.vendor), ("version", p.version), ("state", p.state),
@@ -1253,6 +1268,53 @@ def _check_plugin(p: PluginInst):
             _fail(f"{w} params", f"id {q.id}: value {q.value!r} is not a number")
 
 
+MAX_SLICES = 128
+SLICE_PITCH = (-24, 24)
+SLICE_GAIN = (-60, 12)
+
+
+def _read_slices(v, where) -> list:
+    """A sample's `slices` list: checked, all-default entries dropped, sorted by slice. Values keep
+    their int or float form, so the file reads and writes back as it was."""
+    if not isinstance(v, list):
+        _fail(where, "slices must be a list of tables")
+    out = []
+    for j, e in enumerate(v):
+        w = f"{where} slices[{j + 1}]"
+        if not isinstance(e, dict):
+            _fail(w, "must be a table")
+        _keys(e, ("slice", "pitch", "gain_db", "reverse"), w)
+        if "slice" not in e:
+            _fail(w, "missing slice")
+        x = {"slice": _num(e["slice"], f"{w} slice", integer=True)}
+        for k, (lo, hi) in (("pitch", SLICE_PITCH), ("gain_db", SLICE_GAIN)):
+            if k in e:
+                _num(e[k], f"{w} {k}", lo, hi)
+                if e[k] != 0:
+                    x[k] = e[k]
+        if "reverse" in e:
+            if _bool(e["reverse"], f"{w} reverse"):
+                x["reverse"] = True
+        if len(x) > 1:
+            out.append(x)
+    out.sort(key=lambda x: x["slice"])
+    _check_slices(out, where)
+    return out
+
+
+def _check_slices(slices, where):
+    last = -1
+    for x in slices:
+        w = f"{where} slices[{x['slice']}]"
+        if not 0 <= x["slice"] < MAX_SLICES:
+            _fail(w, f"slice {x['slice']} is outside 0 .. {MAX_SLICES - 1}")
+        if x["slice"] <= last:
+            _fail(where, f"slice {x['slice']} appears twice or out of order")
+        last = x["slice"]
+        if len(x) == 1:
+            _fail(w, "all default: leave the entry out")
+
+
 def _check_sample(sd: SampleDef, where):
     from . import edit
     _str(sd.from_, f"{where} from")
@@ -1263,6 +1325,7 @@ def _check_sample(sd: SampleDef, where):
             edit.parse_edit(e)
         except edit.EditError as err:
             _fail(f"{where} edits[{j + 1}]", str(err))
+    _check_slices(sd.slices, where)
 
 
 def _fx_index(chain, which, where) -> int:

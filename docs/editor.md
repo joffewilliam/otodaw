@@ -679,7 +679,10 @@ waveform and the slices come from the peak cache (`waveform.ts`), so the lines a
 - **Transients**, **8 slices** and **16 slices** send `slice <sample> onsets` and
   `slice <sample> equal 8|16`.
 - Click a slice to hear it once at its own speed, through the piano roll's audition path
-  (`playSample` in `pianoroll/audition.ts`, peak at -27 dBFS).
+  (`playSample` in `pianoroll/audition.ts`, peak at -27 dBFS). The clicked slice stays picked and
+  its **Pitch**, **Gain** and **Reverse** show under the waveform. Each change sends
+  `slice <sample> set <n> pitch= gain= reverse|forward`, and the values come back from the song
+  when the panel opens again.
 
 Each change is one command, so one undo step. Until the new peaks come in, the panel shows the
 starts it sent. A slice of a sample (`loop.3`) as the sampler's sample has no editor.

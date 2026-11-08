@@ -68,6 +68,11 @@
 .sl-buttons { display: flex; gap: 4px; margin-top: 4px; }
 .sl-btn { flex: 1; background: #31353d; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 0; cursor: pointer; }
 .sl-btn:hover { border-color: #5b8def; }
+.sl-set { display: flex; gap: 4px; margin-top: 4px; align-items: center; }
+.sl-set .sl-btn { flex: 0 0 auto; padding: 3px 8px; }
+.sl-set .sl-btn[aria-pressed="true"] { border-color: #ffd166; }
+.sl-field { display: flex; gap: 4px; align-items: center; }
+.sl-num { width: 52px; background: #1b1d22; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 2px 4px; }
 .rk-rule { height: 1px; margin: 4px 0; background: #3a3f48; }
 .rk-ask { width: 180px; background: #1b1d22; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 6px; }
 .rk-err { color: #e8788a; font-size: 11px; padding-top: 2px; }

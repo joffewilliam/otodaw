@@ -6,7 +6,8 @@ import { assetOf, onPeaks, peaksFor } from "../waveform";
 import { forgetSamples, playSample } from "../pianoroll/audition";
 import { waveColumns } from "../waveform_model";
 import {
-  MIN_GAP_S, addLine, autoLine, canAdd, clampMove, frameToX, isRepeatPress, lineAt, moveLine, removeLine, sliceAt, startsOf,
+  GAIN_RANGE, MIN_GAP_S, PITCH_RANGE, addLine, autoLine, canAdd, clampMove, fieldValue, frameToX, isRepeatPress, lineAt, moveLine, removeLine, setLine, sliceAt,
+  startsOf, valuesOf, type SliceSetting, type SliceValues,
 } from "./slices_model";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -14,6 +15,8 @@ type Edit = (lines: string[]) => Promise<boolean>;
 const W = 356, H = 96;
 /** Starts shown after a change until the new peaks (with the new slices) come in. */
 const shown = new Map<string, { id: string; starts: number[] }>();
+/** The slice whose pitch, gain and reverse show, per sample (the panel is built again after a change). */
+const selected = new Map<string, number>();
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -24,7 +27,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
 
 /** The slice editor for song sample `sample`: `edit` runs a command batch, `refresh` redraws the
  *  panel after it. Call `close` when the panel closes or redraws. */
-export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<void>): { box: HTMLElement; close: () => void } {
+export function sliceEditor(
+  sample: string, edit: Edit, refresh: () => Promise<void>, settings: () => SliceSetting[] | undefined = () => undefined,
+): { box: HTMLElement; close: () => void } {
   const box = el("div", "sl-box");
   const cv = el("canvas", "sl-wave");
   cv.tabIndex = 0;
@@ -42,7 +47,40 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
   btn("Transients", () => autoLine(sample, "onsets"));
   btn("8 slices", () => autoLine(sample, 8));
   btn("16 slices", () => autoLine(sample, 16));
-  box.append(cv, bar);
+  const row = el("div", "sl-set");
+  box.append(cv, bar, row);
+  const field = (label: string, range: [number, number], value: number, step: string, send: (v: number) => void) => {
+    const l = el("label", "sl-field");
+    const input = el("input", "sl-num");
+    input.type = "number";
+    input.min = String(range[0]);
+    input.max = String(range[1]);
+    input.step = step;
+    input.value = String(value);
+    input.addEventListener("change", () => {
+      const v = fieldValue(input.value, range);
+      if (v === null) input.value = String(value);
+      else if (v !== value) send(v);
+    });
+    l.append(el("span", "sl-label", label), input);
+    return l;
+  };
+  /** The controls of the picked slice (none while no slice is picked or the sample has no slices). */
+  const fillRow = () => {
+    row.replaceChildren();
+    const i = selected.get(sample);
+    if (i === undefined || i >= starts().length) return;
+    const v = valuesOf(settings(), i);
+    const save = (n: Partial<SliceValues>) => void change([setLine(sample, i, { ...v, ...n })]);
+    const rev = el("button", "sl-btn", "Reverse");
+    rev.setAttribute("aria-pressed", String(v.reverse));
+    rev.addEventListener("click", () => save({ reverse: !v.reverse }));
+    row.append(
+      field("Pitch", PITCH_RANGE, v.pitch, "1", (x) => save({ pitch: x })),
+      field("Gain", GAIN_RANGE, v.gain, "0.5", (x) => save({ gain: x })),
+      rev,
+    );
+  };
 
   let picked = -1;
   let drag: { i: number; f: number; moved: boolean } | null = null;
@@ -92,6 +130,12 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
       }
     }
     const s = drag ? s0(drag) : starts();
+    const sel = selected.get(sample);
+    if (sel !== undefined && sel < s.length) {
+      ctx.fillStyle = "rgba(255, 209, 102, 0.18)";
+      const x0 = frameToX(s[sel], a.frames, W);
+      ctx.fillRect(x0, 0, (sel + 1 < s.length ? frameToX(s[sel + 1], a.frames, W) : W) - x0, H);
+    }
     for (let i = 1; i < s.length; i++) {
       const x = Math.round(frameToX(s[i], a.frames, W)) + 0.5;
       ctx.fillStyle = i === picked ? "#ffd166" : "#f0f0f0";
@@ -128,6 +172,8 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
       if (!repeat) {
         stopSound?.();
         const n = sliceAt(s, a.frames, W, xOf(e));
+        selected.set(sample, n);
+        fillRow();
         stopSound = playSample(s.length > 1 ? `${sample}.${n}` : sample);
       }
     }
@@ -185,6 +231,7 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
   });
   const unwatch = onPeaks(draw);
   draw();
+  fillRow();
   return {
     box,
     close: () => {

@@ -19,61 +19,61 @@
 14:   drum.0: 3.81 s (8.89 beats), root G1 +12c, peak -4.9 dBFS
 line 15 failed: slice drum remove 3
   error: slice: drum.3 would be past the last slice (0-2); change it first
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 14 commands before line 15 are saved; line 15 and after were not run (the song is as it was before line 15)
 (<T> s)
 [batch --who claude slic from line 16, exit 1]
 line 1 failed: slice drum clear
   error: slice: drum.0, drum.3 would be past the last slice (no slices); change them first
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 17, exit 1]
 line 1 failed: slice drum move 0 1s
   error: slice move: slice 0 starts the sample and can't move
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 18, exit 1]
 line 1 failed: slice drum remove 9
   error: slice '9': the sample has 4 slices (0-3)
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 19, exit 1]
 line 1 failed: slice drum add 99s
   error: slice: 99s is outside the sample (0 to 15.238 s)
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 20, exit 1]
 line 1 failed: slice drum add 0
   error: slice: 0 is outside the sample (0 to 15.238 s)
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 21, exit 1]
 line 1 failed: slice drum equal 0
   error: slice equal: '0' should be a number of slices from 1 to 128
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 22, exit 1]
 line 1 failed: slice drum frob
-  error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n> or slice <sample> clear
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n>, slice <sample> clear or slice <sample> set <n> pitch=<semitones> gain=<dB> reverse
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 23, exit 1]
 line 1 failed: slice drum.2
   error: slice: give the sample ('drum'), not a slice
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 24, exit 1]
 line 1 failed: slice nosuch
   error: no sample 'nosuch'; samples: drum
-  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude slic from line 25, exit 0]
@@ -81,14 +81,15 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 2: drum: 4 slices (0-3) at 0.000, 3.810, 7.619, 11.429 s
 3: redid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (0 more can be redone)
 4: drum: 4 slices (0-3) at 0.000, 3.810, 7.619, 11.429 s
-5: slice: Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start; clear takes the slices out. A clip plays slice n as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).
-5:   slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+5: slice: Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start (the settings of the slices after an added or removed one move with them); clear takes the slices out (onsets, equal and clear also drop the slice settings). set n sets what slice n plays with: pitch= (-24 to 24 semitones), gain= (-60 to 12 dB), reverse or forward; 0, 0 and forward are the defaults and aren't stored. A clip plays slice n (with its settings) as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).
+5:   slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
 5: examples:
 5:   slice loop onsets
 5:   slice loop equal 16
 5:   slice loop add 1.25s
 5:   slice loop move 3 0.8s
 5:   slice loop remove 3
+5:   slice loop set 3 pitch=3 gain=-2 reverse
 ok: 5 commands
 (<T> s)
 === file reports/slic/changes.jsonl
@@ -129,7 +130,7 @@ ok: 5 commands
 <TIME>	claude	error: slice: 99s is outside the sample (0 to 15.238 s)	slice drum add 99s
 <TIME>	claude	error: slice: 0 is outside the sample (0 to 15.238 s)	slice drum add 0
 <TIME>	claude	error: slice equal: '0' should be a number of slices from 1 to 128	slice drum equal 0
-<TIME>	claude	error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n> or slice <sample> clear	slice drum frob
+<TIME>	claude	error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n>, slice <sample> clear or slice <sample> set <n> pitch=<semitones> gain=<dB> reverse	slice drum frob
 <TIME>	claude	error: slice: give the sample ('drum'), not a slice	slice drum.2
 <TIME>	claude	error: no sample 'nosuch'; samples: drum	slice nosuch
 <TIME>	claude	ok	undo
