@@ -746,26 +746,35 @@ shows it after its name; a muted clip is grey and faded (`clip set ... mute`, wh
 leave out).
 
 **Automation lanes:** every lane in the song shows as a row under its track, named by what it
-moves (`Volume`, `Pan`, `2 eq gain` for effect 2's gain). Right-click a track name for **Add
-lane**: volume, pan and each automatable parameter of the track's built-in effects (the
-`effect_params` command lists them from `fx.rs`). **Show lanes** brings hidden ones back.
+moves (`Volume`, `Pan`, `2 eq gain` for effect 2's gain, `3 Surge XT Effects Mix` for a plugin
+parameter). Right-click a track name for **Add lane**: a list with a search box of volume, pan,
+each automatable parameter of the track's built-in effects (the `effect_params` command lists
+them from `fx.rs`), then the parameters of its insert plugins and its instrument, hosted or
+built-in (the `lane_params` command, from `music_model::commands::lane_params`; read-only
+parameters are left out). **Show lanes** brings hidden ones back.
 In a lane:
 
 - Click to add a point there; drag a point to move it. Points snap to the grid in time (Alt for
   free) and stay between their neighbours, so the order holds.
 - Right-click a point, or click it and press Delete, to remove it.
+- Each segment between two different values has a small circle at its middle. Drag it up or
+  down to bend the segment (a curve from -1 to 1; the middle follows the mouse). Alt-click it to
+  switch hold on or off (the value stays until the next point, then jumps); right-click it for
+  **Straight** and **Hold**. A filled circle is a bent or held segment. A point added inside a
+  bent segment takes its curve.
 - Right-click the lane's name for **Hide lane** and **Delete lane**.
 - Volume uses the mixer fader's scale (0 dB at three quarters, -inf at the bottom); pan is
-  linear; Hz parameters are on a log scale; others are linear over their range.
+  linear; Hz parameters are on a log scale; others are linear over their range (a plugin
+  parameter over the plugin's range, in whole steps for a stepped one).
 
-Each edit sends one `automate <track> <param> <bar:value> ... [fx=<n>]` line with the lane's whole
+Each edit sends one `automate <track> <param> <bar:value[~curve|~hold]> ... [fx=<n>|instrument]` line with the lane's whole
 new point list (`automate ... off` when the last point goes), so it is one Undo step, saves to the
 song file, and plays live from the next bar and in renders like the agent's edits. Opened and
 hidden lanes are kept per song on this PC, not in the song. The logic is in
 `src/playlist/automation.ts`.
 
-Lanes the editor shows but can't edit (grey name): plugin parameters (the UI has no list of a
-plugin's parameters and ranges yet) and lanes whose `fx` names the effect instead of numbering it.
+Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
+(not installed) and lanes whose `fx` names the effect instead of numbering it.
 
 **For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
 `timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
@@ -782,10 +791,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 - Making groups from the playlist: it shows, folds and reorders groups, and **Add track** on a
   member joins its group, but there is no gesture to group tracks or move a track into or out of
   a group (`group` and `track set <t> group=` do it).
-- Curved automation segments: the engine has curve shapes (`engine/src/automation.rs`), but the
-  song file has no field for them and `song.py` refuses unknown automation keys, so lanes are
-  straight lines between points.
-- Editing plugin parameter lanes, recording knob moves (T12.2) and LFOs (T12.3).
+- Recording knob moves (T12.2) and LFOs (T12.3).
+- The engine's smooth (half-cosine) shape: the song file has curve and hold only.
 
 **Tests:**
 
@@ -798,9 +805,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/src/session/tests.rs` (`a_user_batch_is_one_undo_step...`) | `cargo test -p music-editor-core` | A batch from the window is one undo step and one redo step; an agent's batch is not |
 | `tests/playlist.test.ts` (paste, cut/split, loop selection, menu items) | `npm test` | The Edit menu's lines, the selected track, the bars of Loop selection, and that no Edit or Play item is switched off |
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
-| `tests/automation.test.ts` | `npm test` | Lane parameters, values in a lane's height, point edits and the `automate` line of each |
+| `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
-| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar |
+| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes |
 
 ### The mixer view
 

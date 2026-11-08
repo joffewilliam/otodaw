@@ -112,3 +112,124 @@ test("each edit is one automate line with the lane's whole point list", () => {
   const odd = { ...vol, track: "my track" };
   assert.equal(A.automateLine(odd, [[1, -120]]), 'automate "my track" volume 1:-120');
 });
+
+// ------------------------------------------------------------------ curves and holds
+test("points from the song keep their curve or hold", () => {
+  const s = song();
+  s.automation = [{ track: "bass", param: "volume_db", points: [[1, 0, 0.5], [3, -6, "hold"], [5, -12], [7, 0, 0]] }];
+  const [l] = A.lanesOf(s, "bass", EFFECTS, [], new Set());
+  assert.deepEqual(l.points, [[1, 0, 0.5], [3, -6, "hold"], [5, -12], [7, 0]], "a 0 curve is a plain point");
+  assert.deepEqual(l.points.map(A.bendOf), [0.5, "hold", 0, 0]);
+});
+
+test("a curve's value at the segment's ends and middle is the engine's x ** (8 ** t)", () => {
+  const pts: A.Point[] = [[1, 0, 0.5], [3, -12, "hold"], [5, -6], [7, 0, -1], [9, 8]];
+  assert.equal(A.valueAt(pts, 1), 0);
+  assert.equal(A.valueAt(pts, 2), -12 * Math.pow(0.5, Math.pow(8, 0.5)));
+  assert.equal(A.valueAt(pts, 3), -12);
+  // hold: the start value until the next point, then the next point's
+  assert.equal(A.valueAt(pts, 4.99), -12);
+  assert.equal(A.valueAt(pts, 5), -6);
+  // straight
+  assert.equal(A.valueAt(pts, 6), -3);
+  // a curve below 0 starts fast
+  assert.ok(Math.abs((A.valueAt(pts, 8) as number) - 8 * Math.pow(0.5, 1 / 8)) < 1e-12);
+  assert.equal(A.valueAt(pts, 9), 8);
+  assert.equal(A.curveK(0, 0.7), 0);
+  assert.equal(A.curveK(1, -0.7), 1);
+  assert.equal(A.curveK(0.25, 0), 0.25);
+  assert.equal(A.curveK(0.9, "hold"), 0);
+});
+
+test("a segment draws through its curve: two ends straight, a corner for a hold", () => {
+  const pts: A.Point[] = [[1, 0], [2, 10, "hold"], [3, 0, 0.5], [5, 10]];
+  assert.deepEqual(A.segmentPath(pts, 0), [[1, 0], [2, 10]]);
+  assert.deepEqual(A.segmentPath(pts, 1), [[2, 10], [3, 10], [3, 0]]);
+  const c = A.segmentPath(pts, 2, 4);
+  assert.equal(c.length, 5);
+  assert.deepEqual(c[0], [3, 0]);
+  assert.deepEqual(c[4], [5, 10]);
+  assert.equal(c[2][1], A.valueAt(pts, 4));
+  assert.deepEqual(A.segmentMid(pts, 2), [4, A.valueAt(pts, 4)]);
+});
+
+test("dragging a segment's middle bends it so the middle follows the mouse", () => {
+  const pts: A.Point[] = [[1, 0], [5, -12], [9, -12]];
+  // the middle pulled down to -9 (straight would be -6): a fast start, below 0
+  const t = A.bendFor(pts, 0, -9);
+  assert.ok(t < 0 && t >= -1, `${t}`);
+  const bent = A.bendSegment(pts, 0, t);
+  assert.ok(Math.abs((A.valueAt(bent, 3) as number) - -9) < 0.1, `${A.valueAt(bent, 3)}`);
+  // up toward the start value: a slow start
+  assert.ok(A.bendFor(pts, 0, -2) > 0);
+  // near straight snaps to 0; far past the ends stops at -1 and 1
+  assert.equal(A.bendFor(pts, 0, -6.05), 0);
+  assert.equal(A.bendFor(pts, 0, -12), -1);
+  assert.equal(A.bendFor(pts, 0, 4), 1);
+  // a flat segment has nothing to bend
+  assert.equal(A.bendFor(pts, 1, -3), 0);
+  // the drag gives one automate line with the curve after its point
+  const [vol] = A.targets(song(), "bass", EFFECTS);
+  assert.equal(A.automateLine(vol, A.bendSegment(pts, 0, -0.5)), "automate bass volume 1:0~-0.5 5:-12 9:-12");
+  assert.equal(A.automateLine(vol, A.bendSegment(pts, 0, "hold")), "automate bass volume 1:0~hold 5:-12 9:-12");
+  assert.equal(A.automateLine(vol, A.bendSegment(A.bendSegment(pts, 0, "hold"), 0, 0)), "automate bass volume 1:0 5:-12 9:-12");
+  assert.deepEqual(pts, [[1, 0], [5, -12], [9, -12]], "the edits copy");
+});
+
+test("a segment's middle handle is hit only on segments wide enough and not flat", () => {
+  const pts: A.Point[] = [[1, 0], [3, 10], [3.1, 0], [5, 0]];
+  const xy = (p: A.Point | [number, number]): [number, number] => [p[0] * 100, 100 - p[1] * 5];
+  // segment 0's middle: bar 2, value 5
+  assert.equal(A.segmentAt(pts, xy, 202, 74), 0);
+  assert.equal(A.segmentAt(pts, xy, 202, 90), -1);
+  // segment 1 is 10 px wide: no handle; segment 2 is flat: no handle
+  assert.equal(A.segmentAt(pts, xy, 305, 75), -1);
+  assert.equal(A.segmentAt(pts, xy, 405, 100), -1);
+  // a bent segment's handle sits on the curve
+  const b = A.bendSegment(pts, 0, 0.8);
+  const [, my] = xy(A.segmentMid(b, 0));
+  assert.equal(A.segmentAt(b, xy, 200, my), 0);
+  assert.equal(A.segmentAt(b, xy, 200, 75), -1);
+});
+
+test("point edits keep the curves", () => {
+  const pts: A.Point[] = [[1, 0, 0.5], [5, -12, "hold"], [9, 0]];
+  // a point added inside a curved segment takes its curve, so both halves keep its kind
+  assert.deepEqual(A.addPoint(pts, 3, -6).points, [[1, 0, 0.5], [3, -6, 0.5], [5, -12, "hold"], [9, 0]]);
+  assert.deepEqual(A.addPoint(pts, 10, 1).points, [[1, 0, 0.5], [5, -12, "hold"], [9, 0], [10, 1]]);
+  assert.deepEqual(A.movePoint(pts, 1, 6, -10), [[1, 0, 0.5], [6, -10, "hold"], [9, 0]]);
+  assert.deepEqual(A.removePoint(pts, 0), [[5, -12, "hold"], [9, 0]]);
+});
+
+// ------------------------------------------------------------------ plugin parameter lanes
+const PLUGS: A.PluginParam[] = [
+  { fx: 3, plugin: "Fake Delay", id: 1, name: "Mix", min: 0, max: 1, unit: "", steps: 0 },
+  { fx: 3, plugin: "Fake Delay", id: 3, name: "Mode", min: 0, max: 3, unit: "", steps: 3 },
+  { fx: "instrument", plugin: "Fake Synth", id: 10, name: "Filter 1 Cutoff", min: 0, max: 1, unit: "", steps: 0 },
+];
+
+test("a track offers its plugins' parameters after its effects', and their lanes can be edited", () => {
+  const t = A.targets(song(), "bass", EFFECTS, PLUGS);
+  assert.deepEqual(t.slice(6).map((x) => x.label), ["3 Fake Delay Mix", "3 Fake Delay Mode", "Fake Synth Filter 1 Cutoff"]);
+  const mix = t[6], mode = t[7], cut = t[8];
+  assert.deepEqual([mix.param, mix.fx, mix.kind, mix.editable], ["1", 3, "plugin", true]);
+  assert.deepEqual([cut.param, cut.fx], ["10", "instrument"]);
+  // the song's plugin lane (param 123 on effect 3) is not one of them: shown, not editable
+  const lanes = A.lanesOf(song(), "bass", EFFECTS, [A.laneKey(mix)], new Set(), PLUGS);
+  assert.deepEqual(lanes.map((l) => [l.target.label, l.target.editable]), [["1 filter cutoff", true], ["Volume", true], ["3 123", false], ["3 Fake Delay Mix", true]]);
+  // values: plain over the plugin's range, whole steps for a stepped parameter
+  assert.equal(A.fromPos(mix, 0.25), 0.25);
+  assert.equal(A.fromPos(mode, 0.4), 1);
+  assert.equal(A.fromPos(mode, 0.9), 3);
+  // the lane is made through the same command: the param id and fx=<n> or fx=instrument
+  assert.equal(A.automateLine(mix, [[1, 0, 0.3], [5, 1]]), "automate bass 1 1:0~0.3 5:1 fx=3");
+  assert.equal(A.automateLine(cut, [[1, 0.2]]), "automate bass 10 1:0.2 fx=instrument");
+  assert.equal(A.automateLine(cut, []), "automate bass 10 off fx=instrument");
+});
+
+test("the lane picker's search keeps the labels with every word", () => {
+  const t = A.targets(song(), "bass", EFFECTS, PLUGS);
+  assert.deepEqual(A.filterTargets(t, "cut").map((x) => x.label), ["1 filter cutoff", "Fake Synth Filter 1 Cutoff"]);
+  assert.deepEqual(A.filterTargets(t, "FAKE mix").map((x) => x.label), ["3 Fake Delay Mix"]);
+  assert.equal(A.filterTargets(t, "  ").length, t.length);
+});

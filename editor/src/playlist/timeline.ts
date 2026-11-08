@@ -81,6 +81,33 @@ invoke<A.EffectInfo[]>("effect_params").then(
   },
   () => {},
 );
+/// The plugin parameters each track's lanes can draw (`lane_params`), kept while the track's
+/// plugins (its chain and instrument) stay the same.
+const laneParams = new Map<string, { sig: string; params: A.PluginParam[] }>();
+const paramsOf = (track: string) => laneParams.get(track)?.params ?? [];
+function loadLaneParams(s: Song) {
+  for (const t of s.tracks) {
+    const has = (t.fx || []).some((f) => f.trim().startsWith("plugin ")) || !!t.instrument;
+    if (!has) {
+      laneParams.delete(t.name);
+      continue;
+    }
+    const sig = JSON.stringify([t.fx || [], t.instrument || ""]);
+    const have = laneParams.get(t.name);
+    if (have?.sig === sig) continue;
+    // keep the old list until the new one comes (the places in the chain may have moved)
+    laneParams.set(t.name, { sig, params: have?.params ?? [] });
+    invoke<{ params: A.PluginParam[]; errors: string[] }>("lane_params", { track: t.name }).then(
+      (r) => {
+        const cur = laneParams.get(t.name);
+        if (cur?.sig !== sig) return;
+        cur.params = r.params;
+        if (song) build();
+      },
+      () => {},
+    );
+  }
+}
 
 // ------------------------------------------------------------------ song -> rows
 function viewKey(kind: string) {
@@ -126,7 +153,7 @@ function build() {
     const c = t.color || color;
     rows.push({ name: t.name, depth, group, kind: t.kind, color: c, mute: t.mute, tracks: group && !open ? below(t.name) : [t.name] });
     if (!group || open) {
-      for (const l of A.lanesOf(s, t.name, effects, lanesOpen, lanesHidden)) {
+      for (const l of A.lanesOf(s, t.name, effects, lanesOpen, lanesHidden, paramsOf(t.name))) {
         const key = A.laneKey(l.target);
         rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points } });
       }
@@ -185,7 +212,8 @@ type Drag =
   | { kind: "reorder"; name: string; row: number; y: number; target: number; moved: boolean }
   | { kind: "section"; name: string; mode: "move" | "left" | "right"; x: number; a: number; b: number; da: number; db: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; x0: number; ys: number }
-  | { kind: "apoint"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; i: number; x: number; y: number; moved: boolean; added: boolean };
+  | { kind: "apoint"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; i: number; x: number; y: number; moved: boolean; added: boolean }
+  | { kind: "abend"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; k: number; x: number; y: number; moved: boolean };
 let drag: Drag | null = null;
 /// A gesture sent and not yet back as a new song: its preview stays up so nothing jumps back.
 let pending: { drag: Drag; version: number; until: number } | null = null;
@@ -278,14 +306,14 @@ function drawAutomation(track: string, y: number, h: number, last: number) {
   for (const a of song!.automation || []) {
     if (a.track !== track || a.points.length < 1) continue;
     if (!lanesHidden.has(A.laneKey(A.targetOf(song!, a, effects)))) continue;
-    const vs = a.points.map((p) => p[1]);
+    const pts = A.pointsOf(a);
+    const vs = pts.map((p) => p[1]);
     const lo = Math.min(...vs), hi = Math.max(...vs);
     const yv = (v: number) => (hi > lo ? y + h - 3 - ((v - lo) / (hi - lo)) * (h - 6) : y + h / 2);
     ctx.strokeStyle = "rgba(255, 214, 110, 0.75)";
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     let started = false;
-    const pts = a.points;
     for (let k = 0; k < pts.length; k++) {
       const [bar, v] = pts[k];
       if (k < pts.length - 1 && pts[k + 1][0] < x0) continue;
@@ -294,8 +322,9 @@ function drawAutomation(track: string, y: number, h: number, last: number) {
         ctx.moveTo(Math.max(HEAD, xOf(Math.max(1, x0))), py);
         ctx.lineTo(px, py);
         started = true;
-      } else ctx.lineTo(px, py);
+      }
       if (bar > last) break;
+      if (k + 1 < pts.length) for (const [b, w] of A.segmentPath(pts, k).slice(1)) ctx.lineTo(xOf(b), yv(w));
     }
     if (started) {
       const lastV = pts[pts.length - 1];
@@ -311,8 +340,10 @@ const lanePos = (y: number, top: number, h: number) => (top + h - 4 - y) / Math.
 /// The points a lane shows now: a drag's, or the song's.
 function lanePoints(row: number, d: Drag | null): A.Point[] {
   const l = rows[row].lane!;
-  return d?.kind === "apoint" && d.key === l.key ? d.pts : l.points;
+  return (d?.kind === "apoint" || d?.kind === "abend") && d.key === l.key ? d.pts : l.points;
 }
+/// A lane's bar and value to px.
+const laneXY = (t: A.Target, y: number, h: number) => (p: A.Point | [number, number]): [number, number] => [xOf(p[0]), laneY(t, p[1], y, h)];
 
 function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) {
   const l = rows[row].lane!;
@@ -321,9 +352,20 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
   const xs = pts.map((p) => xOf(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
   const right = HEAD + lanesW();
   // the line and a faint fill under it: the first value before the first point, the last after
+  const xy = laneXY(t, y, h);
   ctx.beginPath();
   ctx.moveTo(HEAD, ys[0]);
-  for (let k = 0; k < pts.length; k++) ctx.lineTo(Math.max(HEAD, xs[k]), ys[k]);
+  ctx.lineTo(Math.max(HEAD, xs[0]), ys[0]);
+  for (let k = 0; k + 1 < pts.length; k++) {
+    if (xs[k + 1] < HEAD || xs[k] > right) {
+      ctx.lineTo(Math.min(right, Math.max(HEAD, xs[k + 1])), ys[k + 1]);
+      continue;
+    }
+    for (const q of A.segmentPath(pts, k).slice(1)) {
+      const [px, py] = xy(q);
+      ctx.lineTo(Math.max(HEAD, px), py);
+    }
+  }
   ctx.lineTo(right, ys[ys.length - 1]);
   ctx.strokeStyle = t.editable ? "rgba(255, 214, 110, 0.9)" : "rgba(255, 214, 110, 0.5)";
   ctx.lineWidth = 1.5;
@@ -334,6 +376,22 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
   ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
   ctx.fill();
   if (!t.editable) return;
+  // each segment's middle: drag it to bend the segment (hollow; filled while bent or held)
+  for (let k = 0; k + 1 < pts.length; k++) {
+    if (pts[k][1] === pts[k + 1][1] || Math.abs(xs[k + 1] - xs[k]) < 16) continue;
+    const [hx, hy] = xy(A.segmentMid(pts, k));
+    if (hx < HEAD || hx > w) continue;
+    const on = d?.kind === "abend" && d.key === l.key && d.k === k;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 3, 0, Math.PI * 2);
+    ctx.strokeStyle = on ? "#ffffff" : "#ffd66e";
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    if (A.bendOf(pts[k]) !== 0) {
+      ctx.fillStyle = on ? "#ffffff" : "#ffd66e";
+      ctx.fill();
+    }
+  }
   for (let k = 0; k < pts.length; k++) {
     if (xs[k] < HEAD - 4 || xs[k] > w + 4) continue;
     const on = (pointSel?.key === l.key && pointSel.i === k) || (d?.kind === "apoint" && d.key === l.key && d.i === k);
@@ -814,7 +872,7 @@ export function errorLine(out: string[] | string): string {
 type Hit =
   | { at: "clip"; i: number; part: Part; row: number }
   | { at: "lane"; row: number; p: number }
-  | { at: "auto"; row: number; i: number }
+  | { at: "auto"; row: number; i: number; seg: number }
   | { at: "below"; p: number }
   | { at: "head"; row: number; zone: "mute" | "solo" | "fold" | "name" | "edge" }
   | { at: "ruler" }
@@ -857,7 +915,9 @@ function hitAt(x: number, y: number): Hit {
   if (row < 0) return { at: "below", p: beatAt(x) };
   if (rows[row].lane) {
     const t = rows[row].lane!.target, ry = rowY(row), rh = boxes[row].h;
-    return { at: "auto", row, i: A.pointAt(lanePoints(row, null), (p) => [xOf(p[0]), laneY(t, p[1], ry, rh)], x, y) };
+    const pts = lanePoints(row, null), xy = laneXY(t, ry, rh);
+    const i = A.pointAt(pts, xy, x, y);
+    return { at: "auto", row, i, seg: i < 0 && t.editable ? A.segmentAt(pts, xy, x, y) : -1 };
   }
   // the topmost drawn clip under the mouse
   for (let k = shown.length - 1; k >= 0; k--) {
@@ -909,6 +969,7 @@ cv.addEventListener("mousedown", (e) => {
     case "corner":
       return;
     case "auto":
+      if (h.seg >= 0) return bendDown(h.row, h.seg, x, y, e.altKey);
       return autoDown(h.row, h.i, x, y, e.altKey);
   }
   pointSel = null;
@@ -1022,6 +1083,49 @@ function autoDown(row: number, i: number, x: number, y: number, free: boolean) {
   drag = { kind: "apoint", row, key: l.key, target: l.target, base: add.points, pts: add.points, i: add.i, x, y, moved: false, added: true };
 }
 
+/// A click on a segment's middle: a drag bends it; Alt-click switches hold on or off.
+function bendDown(row: number, k: number, x: number, y: number, alt: boolean) {
+  const l = rows[row].lane!;
+  sel.clear();
+  pointSel = null;
+  if (alt) {
+    setBend(row, k, A.bendOf(l.points[k]) === "hold" ? 0 : "hold");
+    return;
+  }
+  drag = { kind: "abend", row, key: l.key, target: l.target, base: l.points, pts: l.points, k, x, y, moved: false };
+}
+
+/// Give segment k of a lane this shape: one `automate` line, one undo step.
+function setBend(row: number, k: number, b: A.Bend) {
+  const l = rows[row].lane!;
+  if (!l.target.editable || !l.points[k + 1] || A.bendOf(l.points[k]) === b) return;
+  sendLane(l.target, A.bendSegment(l.points, k, b), null);
+}
+
+/// The right-click menu of a segment's middle.
+function segMenu(row: number, k: number, x: number, y: number) {
+  const l = rows[row]?.lane;
+  if (!l || !l.target.editable) return;
+  const b = A.bendOf(l.points[k]);
+  menu(
+    [
+      { label: "Straight", off: b === 0, run: () => setBend(row, k, 0) },
+      { label: "Hold", off: b === "hold", run: () => setBend(row, k, "hold") },
+    ],
+    x,
+    y,
+  );
+}
+
+/// The value at height y of a lane row, not rounded (a bend follows the mouse smoothly).
+function laneValueAt(row: number, y: number): number {
+  const t = rows[row].lane!.target;
+  const pos = Math.min(1, Math.max(0, lanePos(y, rowY(row), boxes[row].h)));
+  if (t.kind === "volume") return A.fromPos(t, pos);
+  if (t.unit === "Hz" && t.lo > 0) return t.lo * Math.pow(t.hi / t.lo, pos);
+  return t.lo + pos * (t.hi - t.lo);
+}
+
 /// Send a lane's new points: one `automate` line, one undo step. A lane left with no points
 /// stays open, empty.
 function sendLane(t: A.Target, pts: A.Point[], d: Drag | null) {
@@ -1062,6 +1166,7 @@ function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
     drag = { kind: "erase", ids: new Set([h.i]) };
     return;
   }
+  if (h.at === "auto" && h.seg >= 0) return segMenu(h.row, h.seg, e.clientX, e.clientY);
   if (h.at === "auto") return removePointAt(h.row, h.i);
   if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
@@ -1153,6 +1258,12 @@ window.addEventListener("mousemove", (e) => {
       d.pts = A.movePoint(d.base, d.i, bar, v);
       break;
     }
+    case "abend": {
+      if (!d.moved && Math.abs(y - d.y) < 3) return;
+      d.moved = true;
+      d.pts = A.bendSegment(d.base, d.k, A.bendFor(d.base, d.k, laneValueAt(d.row, y)));
+      break;
+    }
     case "erase":
     case "mute": {
       const h = hitAt(x, y);
@@ -1221,7 +1332,7 @@ function hoverAt(x: number, y: number, over: boolean) {
   } else if (h.at === "head" && h.zone === "edge") cur = "row-resize";
   else if (h.at === "section" && h.zone && h.zone !== "body") cur = "ew-resize";
   else if (h.at === "lane" && tool === "draw") cur = "copy";
-  else if (h.at === "auto") cur = h.i >= 0 ? "move" : "crosshair";
+  else if (h.at === "auto") cur = h.i >= 0 ? "move" : h.seg >= 0 ? "ns-resize" : "crosshair";
   cv.style.cursor = cur;
 }
 
@@ -1308,6 +1419,9 @@ window.addEventListener("mouseup", (e) => {
       return;
     case "apoint":
       if (d.moved || d.added) sendLane(d.target, d.pts, d);
+      return;
+    case "abend":
+      if (d.moved && A.bendOf(d.pts[d.k]) !== A.bendOf(d.base[d.k])) sendLane(d.target, d.pts, d);
       return;
     case "reorder": {
       if (!d.moved || d.target === d.row) return;
@@ -1561,28 +1675,70 @@ function showLanes(track: string) {
   saveView();
   build();
 }
-/// The track's parameters to open a lane for: volume, pan and its effects' parameters.
+/// The track's parameters to open a lane for: volume, pan, its effects' parameters and its plugins'
+/// (insert plugins and the instrument), in a list with a search box.
 function addLaneMenu(track: string, x: number, y: number) {
   if (!song) return;
+  closeMenu();
   const shownKeys = new Set(rows.filter((r) => r.lane && r.lane.target.track === track).map((r) => r.lane!.key));
-  const list = A.targets(song, track, effects);
-  menu(
-    list.map((t) => {
-      const k = A.laneKey(t);
-      return {
-        label: t.label,
-        off: shownKeys.has(k),
-        run: () => {
-          lanesHidden.delete(k);
-          if (!lanesOpen.includes(k)) lanesOpen.push(k);
-          saveView();
-          build();
-        },
-      };
-    }),
-    x,
-    y,
-  );
+  const all = A.targets(song, track, effects, paramsOf(track));
+  const m = document.createElement("div");
+  m.className = "menu plmenu pllanes";
+  const box = document.createElement("input");
+  box.type = "search";
+  box.placeholder = "Search";
+  const list = document.createElement("div");
+  list.className = "pllanelist";
+  m.append(box, list);
+  let shown: A.Target[] = [];
+  const fill = () => {
+    shown = A.filterTargets(all, box.value);
+    list.replaceChildren(
+      ...shown.map((t, k) => {
+        const it = document.createElement("div");
+        it.className = `mitem${shownKeys.has(A.laneKey(t)) ? " off" : ""}`;
+        it.dataset.k = String(k);
+        const sp = document.createElement("span");
+        sp.textContent = t.label;
+        it.append(sp);
+        return it;
+      }),
+    );
+  };
+  fill();
+  box.addEventListener("input", fill);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+    else if (e.key === "Enter") {
+      const t = shown.find((x) => !shownKeys.has(A.laneKey(x)));
+      if (t) open(t);
+    }
+    e.stopPropagation();
+  });
+  const open = (t: A.Target) => {
+    const k = A.laneKey(t);
+    closeMenu();
+    lanesHidden.delete(k);
+    if (!lanesOpen.includes(k)) lanesOpen.push(k);
+    saveView();
+    build();
+  };
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("mousemove", (e) => {
+    list.querySelectorAll(".hot").forEach((x) => x.classList.remove("hot"));
+    (e.target as HTMLElement).closest(".mitem:not(.off)")?.classList.add("hot");
+  });
+  list.addEventListener("click", (e) => {
+    const it = (e.target as HTMLElement).closest(".mitem:not(.off)") as HTMLElement | null;
+    const t = it ? shown[Number(it.dataset.k)] : undefined;
+    if (t) open(t);
+  });
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
+  m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
+  menuEl = m;
+  box.focus();
 }
 function laneMenu(row: number, x: number, y: number) {
   const l = rows[row]?.lane;
@@ -1655,6 +1811,7 @@ export function setSong(s: Song | null, version: number) {
   songVersion = version;
   if (pending && pending.version !== version) pending = null;
   if (!s) return clear();
+  loadLaneParams(s);
   if (s.song.name !== was) {
     sel.clear();
     loadView();

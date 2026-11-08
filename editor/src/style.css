@@ -55,6 +55,13 @@ select { padding: 0 6px; font-weight: 600; }
 .plswatches { display: flex; gap: 4px; padding: 5px 14px 5px 26px; }
 .plswatches i { width: 14px; height: 14px; border-radius: 3px; cursor: pointer; }
 .plswatches i:hover { outline: 2px solid #fff; }
+/* the Add lane list: a search box over the track's parameters */
+.pllanes { width: 300px; }
+.pllanes input { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 2px 6px 4px; height: 24px; padding: 0 8px;
+  border: 1px solid #3a3f48; border-radius: 3px; background: #1b1d22; color: #e3e6ea; font: inherit; outline: none; }
+.pllanes input:focus { border-color: #3d6fd8; }
+.pllanelist { max-height: 360px; overflow-y: auto; }
+.pllanelist .mitem span { overflow: hidden; text-overflow: ellipsis; }
 .divider { position: absolute; z-index: 5; }
 .divider::before { content: ""; position: absolute; inset: -3px; }
 .divider.v { cursor: col-resize; }
