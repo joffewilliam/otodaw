@@ -557,6 +557,7 @@ pub fn shape(b: Bend) -> Shape {
         Bend::Curve(t) if t.v == 0.0 => Shape::Linear,
         Bend::Curve(t) => Shape::Curve(t.v as f32),
         Bend::Hold => Shape::Hold,
+        Bend::Smooth => Shape::Smooth,
     }
 }
 

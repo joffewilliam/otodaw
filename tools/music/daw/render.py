@@ -42,10 +42,13 @@ GENRES = MUSIC.parents[1] / "docs" / "music_research" / "genres"
 
 def curve_k(x, shape):
     """How far along a segment the value is at x (0..1 of the way through it). shape is the point's
-    third element: 0 (a straight line), a tension -1..1 or "hold". The same shapes as the Rust
+    third element: 0 (a straight line), a tension -1..1, "hold" or "smooth" (half a cosine; only an
+    LFO's points have it). The same shapes as the Rust
     engine (editor/engine/src/automation.rs Shape): a tension t is x ** (8 ** t)."""
     if shape == "hold":
         return np.zeros_like(x)
+    if shape == "smooth":
+        return 0.5 - 0.5 * np.cos(np.pi * x)
     if shape == 0:
         return x
     return np.power(x, 8.0 ** float(shape))

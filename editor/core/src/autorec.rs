@@ -166,12 +166,31 @@ pub fn value_at(pts: &[AutoPoint], bar: f64) -> Option<f64> {
         Bend::Line => x,
         Bend::Hold => 0.0,
         Bend::Curve(t) => x.powf(8f64.powf(t.v)),
+        Bend::Smooth => music_model::song::smooth(x),
     };
     Some(a.value.v + (b.value.v - a.value.v) * k)
 }
 
 fn pt(bar: f64, value: f64) -> AutoPoint {
     AutoPoint::line(music_model::song::Num::f(bar), music_model::song::Num::f(value))
+}
+
+/// Points with each smooth segment (a smooth LFO's) as 16 straight pieces, since an `automate`
+/// line has no smooth segment.
+pub fn unsmooth(pts: &[AutoPoint]) -> Vec<AutoPoint> {
+    let mut out = Vec::with_capacity(pts.len());
+    for (i, p) in pts.iter().enumerate() {
+        let Some(n) = pts.get(i + 1).filter(|_| p.bend == Bend::Smooth) else {
+            out.push(if p.bend == Bend::Smooth { pt(p.bar.v, p.value.v) } else { *p });
+            continue;
+        };
+        for j in 0..16 {
+            let x = j as f64 / 16.0;
+            let v = p.value.v + (n.value.v - p.value.v) * music_model::song::smooth(x);
+            out.push(pt(p.bar.v + (n.bar.v - p.bar.v) * x, v));
+        }
+    }
+    out
 }
 
 /// The lane's new points: the old ones outside each segment, the thinned segment inside it, and
@@ -216,7 +235,7 @@ fn bar_text(b: f64) -> String {
 /// The `automate` line that writes a pass into the song.
 pub fn pass_line(song: &Song, lane: &Lane, segments: &[Segment], tol: f64) -> Result<String, String> {
     let (param, fx) = lane.stored();
-    let old = song.automation.iter().find(|a| a.track == lane.track && a.param == param && a.fx == fx).map(|a| song.lane_points(a)).unwrap_or_default();
+    let old = song.automation.iter().find(|a| a.track == lane.track && a.param == param && a.fx == fx).map(|a| unsmooth(&song.lane_points(a))).unwrap_or_default();
     // bars rounded as the line writes them, so the merge sees the same points the song gets
     let segs: Vec<Segment> = segments.iter().map(|s| s.iter().map(|&(b, v)| (bar_text(b).parse().unwrap_or(b), v)).collect()).collect();
     let pts = merge(&old, &segs, tol, song.info.bars);

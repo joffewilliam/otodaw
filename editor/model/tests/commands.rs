@@ -554,7 +554,7 @@ fn automate_lfo_lanes() {
     e.run("automate kick volume lfo random 1/8 depth=6 center=-10 seed=7");
     assert!(e.text().unwrap().contains("lfo = { shape = \"random\", rate = \"1/8\", depth = 6.0, center = -10.0, seed = 7 }"));
     // errors leave the song as it was
-    e.fails("automate pad volume lfo wobble 1/4 depth=3", "shape 'wobble': use sine, triangle, saw, square, random");
+    e.fails("automate pad volume lfo wobble 1/4 depth=3", "shape 'wobble': use sine, triangle, saw, square, random, smooth");
     e.fails("automate pad volume lfo sine 1/5 depth=3", "rate '1/5': use 1/16");
     e.fails("automate pad volume lfo sine 40Hz depth=3", "a speed from 0.01Hz to 20Hz");
     e.fails("automate pad volume lfo sine 1/4", "give depth=");
@@ -626,6 +626,18 @@ fn lfo_values_and_points() {
     assert!(near(r.value_at(1.1, bar_s), a[0]) && near(r.value_at(1.3, bar_s), a[1]));
     r.seed = Some(Num::i(3));
     assert_ne!(a, r.points(2, bar_s).iter().map(|p| p.value.v).collect::<Vec<_>>());
+    // smooth: the random values at each cycle start, half a cosine between them; one point a
+    // cycle, each a smooth segment
+    let m = l("smooth", Some("1/2"), None, 0.0);
+    let mp = m.points(2, bar_s);
+    assert_eq!(mp.len(), 6);
+    assert!(mp.iter().all(|p| p.bend == Bend::Smooth));
+    let rv: Vec<f64> = (0..6).map(|k| -6.0 + 6.0 * music_model::song::lfo_random(0, k)).collect();
+    assert_eq!(mp.iter().map(|p| (p.bar.v, p.value.v)).collect::<Vec<_>>(), (0..6).map(|k| (1.0 + k as f64 * 0.5, rv[k])).collect::<Vec<_>>());
+    assert!(near(m.value_at(1.0, bar_s), rv[0]) && near(m.value_at(1.25, bar_s), (rv[0] + rv[1]) / 2.0));
+    let q1 = rv[0] + (rv[1] - rv[0]) * (0.5 - 0.5 * (std::f64::consts::PI * 0.25).cos());
+    assert!(near(m.value_at(1.125, bar_s), q1));
+    assert!(near(m.value_at(1.5, bar_s), rv[1]));
     // the numbers song.py's test checks too (test_daw.py test_lfo_lanes)
     assert_eq!(music_model::song::lfo_random(0, 0), 0.7666216164272852);
     assert_eq!(music_model::song::lfo_random(7, 3), 0.9780946116157556);

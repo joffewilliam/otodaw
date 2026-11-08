@@ -86,6 +86,7 @@ fn value_at(pts: &[AutoPoint], bar: f64) -> f64 {
         Bend::Line => x,
         Bend::Hold => 0.0,
         Bend::Curve(t) => x.powf(8f64.powf(t.v)),
+        Bend::Smooth => crate::song::smooth(x),
     };
     a.value.v + (b.value.v - a.value.v) * k
 }

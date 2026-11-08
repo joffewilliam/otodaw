@@ -66,8 +66,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  ([9.0, -10.0, 0.5]; above 0 starts slow, below 0 fast; render.py curve_k) or
                  "hold" (the value stays until the next point, then jumps);
                  or, instead of points, lfo = { shape, rate or hz, depth, center, phase, seed }:
-                 the value is center + depth * a wave -1..1 (shape sine, triangle, saw, square or
-                 random: held, a new value each cycle from seed), rate = bars a cycle ("1/16" ..
+                 the value is center + depth * a wave -1..1 (shape sine, triangle, saw, square,
+                 random: held, a new value each cycle from seed, or smooth: half a cosine from each
+                 cycle's random value to the next), rate = bars a cycle ("1/16" ..
                  "4") or hz = cycles a second, phase = where in its cycle the wave is at bar 1
                  (degrees 0..360, default 0), seed a whole number (default 0); lfo_points
 A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
@@ -91,7 +92,7 @@ KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
 INSTRUMENT_FX = "instrument"   # what fx = "instrument" on an automation lane means
-LFO_SHAPES = ("sine", "triangle", "saw", "square", "random")
+LFO_SHAPES = ("sine", "triangle", "saw", "square", "random", "smooth")
 LFO_RATES = ("1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4")   # bars a cycle
 LFO_KEYS = ("shape", "rate", "hz", "depth", "center", "phase", "seed")
 PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "preset", "samples", "params")
@@ -274,6 +275,9 @@ def lfo_wave(lfo, k: int, x: float) -> float:
         return 2.0 * x - 1.0
     if sh == "square":
         return 1.0 if x < 0.5 else -1.0
+    if sh == "smooth":
+        a = lfo_random(int(lfo.get("seed", 0)), k)
+        return a + (lfo_random(int(lfo.get("seed", 0)), k + 1) - a) * (0.5 - 0.5 * math.cos(math.pi * x))
     return lfo_random(int(lfo.get("seed", 0)), k)
 
 
@@ -287,7 +291,8 @@ def lfo_value(lfo, bar: float, bar_s: float) -> float:
 def lfo_points(lfo, bars: int, bar_s: float) -> list:
     """An LFO lane as points [bar, value, shape] from bar 1 to past the end of bar `bars`, the
     same as the Rust model's Lfo::points: exact corners for triangle, saw (a jump is two points at
-    one bar), square and random (held), 32 straight pieces a cycle for sine (fewer when that
+    one bar), square and random (held), smooth (a random value each cycle, "smooth" to the next:
+    half a cosine), 32 straight pieces a cycle for sine (fewer when that
     would pass 65536 points)."""
     ln = _lfo_cycle_bars(lfo, bar_s)
     p = lfo.get("phase", 0) / 360.0
@@ -305,6 +310,8 @@ def lfo_points(lfo, bars: int, bar_s: float) -> list:
         marks = [(0.0, -1.0, 0), (1.0, 1.0, 0)]
     elif sh == "square":
         marks = [(0.0, 1.0, "hold"), (0.5, -1.0, "hold")]
+    elif sh == "smooth":
+        marks = [(0.0, 0.0, "smooth")]
     else:
         marks = [(0.0, 0.0, "hold")]
     c, d, seed = float(lfo["center"]), float(lfo["depth"]), int(lfo.get("seed", 0))
@@ -313,7 +320,7 @@ def lfo_points(lfo, bars: int, bar_s: float) -> list:
         for x, w, b in marks:
             if k == k1 and x > 0.0:
                 break
-            if sh == "random":
+            if sh in ("random", "smooth"):
                 w = lfo_random(seed, k)
             out.append([1.0 + (k + x - p) * ln, c + d * w, b])
     return out

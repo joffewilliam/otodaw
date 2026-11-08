@@ -123,7 +123,6 @@ Open items reported with the merges:
   the piano roll audition); a double-click to add a slice line previews twice.
 - T15: no metronome on MIDI-only takes; real keyboard untested. (Pitch bend is saved since
   2026-11-08: note clips have `bend` and `bend_range`, see docs/recording.md.)
-- T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far
 

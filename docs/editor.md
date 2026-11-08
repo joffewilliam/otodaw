@@ -854,7 +854,10 @@ the track's effect values and its plugins' values. Same learn, same soft takeove
 
 **LFO lanes:** `automate <track> <param> lfo <shape> <rate> ...` makes a lane that moves by
 itself (song format in `tools/music/daw/song.py`). Both renderers and the live player turn it
-into points from bar 1 to the end (`Lfo::points`), so they play the same values.
+into points from bar 1 to the end (`Lfo::points`), so they play the same values. Shapes: sine,
+triangle, saw, square, random (a new value each cycle, held) and smooth (a new value each cycle,
+reached by half a cosine: the engine's `Shape::Smooth`; only an LFO's points have that segment,
+so a recorded pass over a smooth lane writes it as 16 straight pieces a cycle).
 
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
@@ -894,7 +897,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
   MIDI-learned controls call it so far).
 - Switching a lane between points and an LFO in the playlist, with the LFO's controls: an LFO
   lane is set with `automate ... lfo` and plays, but the lane row does not draw or edit it yet.
-- The engine's smooth (half-cosine) shape: the song file has curve and hold only.
+- Smooth (half-cosine) segments on drawn points: the song file's points have curve and hold
+  only; the smooth LFO shape uses it.
 
 **Tests:**
 
@@ -909,9 +913,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
-| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane and a recorded fader pass play live as the offline render |
+| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane (square and smooth) and a recorded fader pass play live as the offline render |
 | `core/src/autorec.rs` (tests) | `cargo test -p music-editor-core --lib autorec` | Thinning a move to a few points within the tolerance, a pass keeping the lane outside it (new lane, loop jump), the recorder's `automate` line |
-| `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random |
+| `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random, smooth |
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
 | `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |

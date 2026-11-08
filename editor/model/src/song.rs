@@ -384,6 +384,7 @@ pub fn bend_at(points: &[BendPoint], beat: f64) -> f64 {
         Bend::Line => x,
         Bend::Hold => 0.0,
         Bend::Curve(t) => curve(x, t.v),
+        Bend::Smooth => smooth(x),
     };
     a.semis.v + (b.semis.v - a.semis.v) * f
 }
@@ -392,6 +393,11 @@ pub fn bend_at(points: &[BendPoint], beat: f64) -> f64 {
 /// below 0 fast; `x` 0..1 -> x^(8^t).
 pub fn curve(x: f64, t: f64) -> f64 {
     x.powf(8f64.powf(t))
+}
+
+/// The smooth segment (the engine's `Shape::Smooth`): `x` 0..1 -> half a cosine, 0..1.
+pub fn smooth(x: f64) -> f64 {
+    0.5 - 0.5 * (std::f64::consts::PI * x).cos()
 }
 
 impl Clip {
@@ -539,6 +545,9 @@ pub enum Bend {
     /// Tension -1..1: above 0 starts slow, below 0 starts fast (the engine's `Shape::Curve`).
     Curve(Num),
     Hold,
+    /// Half a cosine to the next point (the engine's `Shape::Smooth`). Only an LFO's points have
+    /// it; the file's points don't.
+    Smooth,
 }
 
 impl Bend {
@@ -548,6 +557,7 @@ impl Bend {
             Bend::Line => None,
             Bend::Curve(t) => Some(t.pyval()),
             Bend::Hold => Some(PyVal::Str("hold".into())),
+            Bend::Smooth => Some(PyVal::Str("smooth".into())),
         }
     }
 }
@@ -585,7 +595,7 @@ pub struct Automation {
 }
 
 /// LFO shapes, synced rates (bars per cycle) and keys an automation lane's `lfo` table takes.
-pub const LFO_SHAPES: [&str; 5] = ["sine", "triangle", "saw", "square", "random"];
+pub const LFO_SHAPES: [&str; 6] = ["sine", "triangle", "saw", "square", "random", "smooth"];
 pub const LFO_RATES: [&str; 10] = ["1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4"];
 pub const LFO_KEYS: [&str; 7] = ["shape", "rate", "hz", "depth", "center", "phase", "seed"];
 
@@ -679,6 +689,10 @@ impl Lfo {
                     -1.0
                 }
             }
+            "smooth" => {
+                let a = lfo_random(self.seed_v(), k);
+                a + (lfo_random(self.seed_v(), k + 1) - a) * smooth(x)
+            }
             _ => lfo_random(self.seed_v(), k),
         }
     }
@@ -691,8 +705,9 @@ impl Lfo {
     }
 
     /// The lane as points from bar 1 to past the end of bar `bars`: exact corners for triangle,
-    /// saw (a jump is two points at one bar), square and random (held), 32 straight pieces a
-    /// cycle for sine (fewer when that would pass 65536 points).
+    /// saw (a jump is two points at one bar), square and random (held), smooth (a random value
+    /// each cycle, half a cosine to the next), 32 straight pieces a cycle for sine (fewer when
+    /// that would pass 65536 points).
     pub fn points(&self, bars: i64, bar_s: f64) -> Vec<AutoPoint> {
         let l = self.cycle_bars(bar_s);
         let p = self.phase0();
@@ -710,9 +725,10 @@ impl Lfo {
             "triangle" => vec![(0.0, 0.0, line), (0.25, 1.0, line), (0.75, -1.0, line)],
             "saw" => vec![(0.0, -1.0, line), (1.0, 1.0, line)],
             "square" => vec![(0.0, 1.0, hold), (0.5, -1.0, hold)],
+            "smooth" => vec![(0.0, 0.0, Bend::Smooth)],
             _ => vec![(0.0, 0.0, hold)],
         };
-        let random = self.shape == "random";
+        let random = self.shape == "random" || self.shape == "smooth";
         let mut out = Vec::new();
         for k in k0..=k1 {
             for &(x, w, b) in &marks {
@@ -2788,7 +2804,7 @@ foo = 1")).contains("unknown key foo"));
 
     /// The same tables and messages as test_daw.py `test_lfo_lanes`.
     pub const LFO_ERRORS: [(&str, &str); 10] = [
-        ("lfo = { shape = \"wobble\", rate = \"1/4\", depth = 3, center = -6 }", " lfo: shape 'wobble': use sine, triangle, saw, square, random"),
+        ("lfo = { shape = \"wobble\", rate = \"1/4\", depth = 3, center = -6 }", " lfo: shape 'wobble': use sine, triangle, saw, square, random, smooth"),
         ("lfo = { shape = \"sine\", depth = 3, center = -6 }", " lfo: give rate (bars a cycle, like \"1/4\") or hz, one of them"),
         ("lfo = { shape = \"sine\", rate = \"1/5\", depth = 3, center = -6 }", " lfo: rate '1/5': use 1/16, 1/12, 1/8, 1/6, 1/4, 1/3, 1/2, 1, 2, 4"),
         ("lfo = { shape = \"sine\", hz = 30, depth = 3, center = -6 }", " lfo hz: 30 is outside 0.01 .. 20"),

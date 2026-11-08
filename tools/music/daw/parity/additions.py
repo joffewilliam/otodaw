@@ -150,8 +150,8 @@ AUTOMATE_DESC = (
     # LFO lanes (feat/knob-record-lfo): automate ... lfo
     ("Values take units (dB, Hz, kHz, %).",
      "Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way "
-     "around center (default: the value it has now) in a sine, triangle, saw, square or random wave (random "
-     "holds a new value each cycle; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
+     "around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave "
+     "(random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
      "like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its "
      "cycle, in degrees."),
 )
