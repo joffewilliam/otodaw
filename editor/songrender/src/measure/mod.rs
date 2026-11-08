@@ -691,8 +691,8 @@ den = 8
                 assert!(g.abs_diff(want) <= 1, "first {first} bar {i}: {g} vs {want}");
             }
         }
-        // the genre check's bar lines from bar 2: 0, 1.75, 5.25 s
-        assert_eq!(bar_lines_s(&s, 2, 3), Some(vec![0.0, 1.75, 5.25, 8.75]));
+        // the genre check bar lines of bars 2-3 and the close of bar 3: 0, 1.75, 5.25 s
+        assert_eq!(bar_lines_s(&s, 2, 3), Some(vec![0.0, 1.75, 5.25]));
         // quarter-beat cells of bars 2-3: 3.5 + 3.5 beats
         assert_eq!(grid_cells(&t, 2, 3), 28);
         assert_eq!(grid_cell(&t, 2, 2.0), 0);
