@@ -290,6 +290,12 @@ pub struct PluginDevice {
     events: Vec<plughost::Event>,
     lanes: Vec<LaneState>,
     held: [u128; 16],
+    /// Velocity and note id of each held note (channel * 128 + key), to start it again after a
+    /// restart.
+    held_info: Vec<(f32, i32)>,
+    /// A restart happened and the plugin has not yet been given the held notes and the pedal.
+    /// Cleared by the first block that reaches the plugin.
+    replay: bool,
     /// Channels whose sustain pedal (CC 64) is down, as sent to the plugin.
     pedal: u16,
     routing: Routing,
@@ -358,6 +364,8 @@ impl PluginDevice {
             events: Vec::with_capacity(MAX_EVENTS),
             lanes: vec![LaneState::NEW; n],
             held: [0; 16],
+            held_info: vec![(0.0, -1); 16 * 128],
+            replay: false,
             pedal: 0,
             routing: Routing::default(),
             scratch: vec![],
@@ -424,16 +432,39 @@ impl PluginDevice {
         keyed.clear();
         // at one frame: note offs, parameters, channel controls (bend, CC, pressure), note ons,
         // then per-note values (they name a note that has started)
-        const OFF: u64 = 0;
-        const PARAM: u64 = 1;
-        const CHANNEL: u64 = 2;
-        const ON: u64 = 3;
-        const NOTE: u64 = 4;
+        // (before them all, at frame 0 of the first block after a restart: the pedal and the
+        // notes still held, so a note off in this block still ends them)
+        const REPLAY: u64 = 0;
+        const OFF: u64 = 1;
+        const PARAM: u64 = 2;
+        const CHANNEL: u64 = 3;
+        const ON: u64 = 4;
+        const NOTE: u64 = 5;
+        if self.replay {
+            let mut p = self.pedal;
+            while p != 0 {
+                let ch = p.trailing_zeros() as u8;
+                p &= p - 1;
+                let k = EventKind::Cc { channel: ch, cc: engine::cc::SUSTAIN, value: 1.0 };
+                Self::push_event(keyed, dropped, 0, REPLAY, plughost::Event { offset: 0, kind: k });
+            }
+            for (ch, bits) in self.held.iter().enumerate() {
+                let mut b = *bits;
+                while b != 0 {
+                    let key = b.trailing_zeros() as u8;
+                    b &= b - 1;
+                    let (velocity, id) = self.held_info[ch * 128 + key as usize];
+                    let k = EventKind::NoteOn { channel: ch as u8, key, velocity, note_id: id };
+                    Self::push_event(keyed, dropped, 0, REPLAY, plughost::Event { offset: 0, kind: k });
+                }
+            }
+        }
         for e in events {
             match *e {
                 Event::NoteOn { offset, key, velocity, channel, id } => {
                     if key < 128 {
                         self.held[channel as usize & 15] |= 1u128 << key;
+                        self.held_info[(channel as usize & 15) * 128 + key as usize] = (velocity, id as i32);
                     }
                     let k = EventKind::NoteOn { channel, key, velocity, note_id: id as i32 };
                     Self::push_event(keyed, dropped, offset, ON, plughost::Event { offset, kind: k });
@@ -629,8 +660,9 @@ impl Device for PluginDevice {
             for l in self.lanes.iter_mut() {
                 *l = LaneState::NEW;
             }
-            self.held = [0; 16];
-            self.pedal = 0;
+            // the restarted plugin has no notes: it gets the held ones again with the first block
+            // that reaches it (a note off in between has already left `held`)
+            self.replay = true;
             self.seen_dead = false;
             self.missed_run = 0;
         }
@@ -640,6 +672,7 @@ impl Device for PluginDevice {
             silence(&mut output);
             return;
         };
+        self.replay = false;
         let tr = plughost::Transport {
             playing: transport.playing as u32,
             ts_num: transport.sig_num,

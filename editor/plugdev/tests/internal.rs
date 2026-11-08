@@ -478,3 +478,109 @@ fn live_expression_events_reach_the_plugin() {
     let f = pitch(&out[0][14000..], SR).unwrap();
     assert!(cents(f, 440.0 * 2f64.powf(-2.0 / 12.0)).abs() < 2.0, "{f} Hz after a live bend of -1");
 }
+
+/// Waits for the crash notice, then plays a little so the engine has run blocks with the dead
+/// plugin.
+fn crash_and_wait(h: &mut PluginHandle, eng: &mut Engine, audio: &mut engine::AudioSide) {
+    h.remote().test_crash();
+    let n = wait_notice(h, |n| matches!(n, Notice::Crashed { .. }), Duration::from_secs(10));
+    let _ = play(eng, audio, 4800, &[BLOCK], |_, _| {});
+    let n = n.or_else(|| h.poll().into_iter().find(|n| matches!(n, Notice::Crashed { .. })));
+    assert!(n.is_some() && h.crashed(), "no crash notice");
+}
+
+#[test]
+fn a_song_note_held_through_a_crash_sounds_again_after_the_restart_until_its_note_off() {
+    let (dev, mut h) = sine(patient());
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    let mut s = spec();
+    // the note starts at 0 and ends at frame 96000; the crash and restart happen inside it
+    s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 96000, 69, 0.8)], 192000));
+    eng.submit(s).unwrap();
+    eng.play();
+    let a = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert!(peak(&a[0][4800..]) > 0.3, "the note sounds before the crash");
+    crash_and_wait(&mut h, &mut eng, &mut audio);
+    h.restart(None).unwrap();
+    // 9600 + 4800 played so far; the note is still on for 81600 frames
+    let b = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert!(peak(&b[0][BLOCK * 4..]) > 0.3, "the held note sounds again after the restart");
+    assert!((pitch(&b[0][2400..], SR).unwrap() - 440.0).abs() < 2.0);
+    // its note-off ends it: nothing after frame 96000
+    let _ = play(&mut eng, &mut audio, 96000 - 9600 - 4800 - 9600 + 2 * BLOCK, &[BLOCK], |_, _| {});
+    let c = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert_eq!(peak(&c[0][BLOCK * 4..]), 0.0, "the note stopped at its note-off");
+    assert_eq!(h.stats().restarts, 1);
+}
+
+#[test]
+fn a_note_off_while_the_plugin_is_down_leaves_no_note_after_the_restart() {
+    let (dev, mut h) = sine(patient());
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    let mut s = spec();
+    // ends at 14400, after the crash at about 9600 and before the restart
+    s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![note(0, 14400, 69, 0.8)], 192000));
+    eng.submit(s).unwrap();
+    eng.play();
+    let _ = play(&mut eng, &mut audio, 8000, &[BLOCK], |_, _| {});
+    h.remote().test_crash();
+    let n = wait_notice(&mut h, |n| matches!(n, Notice::Crashed { .. }), Duration::from_secs(10));
+    assert!(n.is_some() || h.crashed());
+    let _ = play(&mut eng, &mut audio, 12000, &[BLOCK], |_, _| {});
+    h.restart(None).unwrap();
+    let d = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert_eq!(peak(&d[0]), 0.0, "a note that ended during the crash is not started again");
+}
+
+#[test]
+fn a_live_key_held_through_a_crash_sounds_again_after_the_restart_until_released() {
+    let (dev, mut h) = sine(patient());
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 0 });
+    let mut s = spec();
+    s.nodes.push(synth_node(1, DeviceSlot::boxed(SINE, Box::new(dev)), vec![], 192000));
+    eng.submit(s).unwrap();
+    eng.play();
+    let mut sent = false;
+    let a = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, e| {
+        if !sent {
+            sent = true;
+            e.send_event(DeviceId(SINE), engine::Event::NoteOn { offset: 0, key: 69, velocity: 0.8, channel: 0, id: 7 });
+        }
+    });
+    assert!(peak(&a[0][4800..]) > 0.3, "the key sounds before the crash");
+    crash_and_wait(&mut h, &mut eng, &mut audio);
+    h.restart(None).unwrap();
+    let b = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert!(peak(&b[0][BLOCK * 4..]) > 0.3, "the held key sounds again after the restart");
+    let mut off = false;
+    let c = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, e| {
+        if !off {
+            off = true;
+            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 69, channel: 0, id: 7 });
+        }
+    });
+    assert_eq!(peak(&c[0][BLOCK * 4..]), 0.0, "released: silent");
+    // a key released while the plugin is down is not started again either
+    let mut on = false;
+    let _ = play(&mut eng, &mut audio, 4800, &[BLOCK], |_, e| {
+        if !on {
+            on = true;
+            e.send_event(DeviceId(SINE), engine::Event::NoteOn { offset: 0, key: 70, velocity: 0.8, channel: 0, id: 8 });
+        }
+    });
+    crash_and_wait(&mut h, &mut eng, &mut audio);
+    e_off(&mut eng, &mut audio);
+    h.restart(None).unwrap();
+    let d = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, _| {});
+    assert_eq!(peak(&d[0]), 0.0, "a key released during the crash is not started again");
+}
+
+fn e_off(eng: &mut Engine, audio: &mut engine::AudioSide) {
+    let mut off = false;
+    let _ = play(eng, audio, 4800, &[BLOCK], |_, e| {
+        if !off {
+            off = true;
+            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 70, channel: 0, id: 8 });
+        }
+    });
+}

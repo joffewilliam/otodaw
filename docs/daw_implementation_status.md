@@ -61,6 +61,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T10 tempo map, last four places | `5b34311` | Measure report, genre check, file mixer bar grid, MCP status and take lines follow tempo and signatures |
 | MCP long-batch test | `cb1e2b7` | Counts output lines, not status lines that name the current command |
 | T12 plugin hosting fixes | `ee3a74d` | Plugin kept when a value is added or removed (live = offline, 0 difference); crashed plugin restarts with state and values, gives up after 3 in a minute; Surge XT editor opened through the live window path |
+| T12 held notes after a plugin crash | (this branch) | Notes and the pedal held at a restart start again in the plugin with the first block that reaches it; a note-off during the restart leaves none stuck (3 tests in plugdev/tests/internal.rs) |
 | T10 time selection, drop import | `9e407f4` | Ruler drag selects whole bars; delete/insert time, split, copy/cut/paste; `time` command (Rust only); audio and .mid files dropped from Explorer (not tried in the app) |
 | Clip beats follow the bar | `6f777f2` | Clip start and length limits follow each bar's length in Rust and Python; 4/4 messages unchanged |
 | Signature fits clips | `8257394` | A signature that shortens a bar moves clips past its end on to the next bar |
@@ -159,7 +160,6 @@ Open items reported with the merges:
 - T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
   command, Move to group) not tried in the app. (Fixed 2026-11-08: the track menu's Move to group
   and No group, one `track set <t> group=` line.)
-- T12: a note held during a plugin crash doesn't come back after the restart.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
