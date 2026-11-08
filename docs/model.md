@@ -349,7 +349,7 @@ until `additions.py` says so; that is the point of the list.
 |---|---|---|
 | `roll` | the whole command | `help-list-roll` |
 | `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
-| `fx` | `bypass`, `enable`, `move`; `add plugin` and `set` on a plugin (commit `fc1b9cc`) | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
+| `fx` | `bypass`, `enable`, `move`; `add plugin` and `set` on a plugin (commit `fc1b9cc`); `limiter`, `flanger`, `phaser` and `pitch` in the effect list of `help fx` (Python reads and writes them and refuses to render them) | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
 | `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split`; note clips on a plugin track take no sample (`fc1b9cc`) | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
 | `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
 | `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
@@ -357,7 +357,8 @@ until `additions.py` says so; that is the point of the list.
 | `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
 
 Each plugin rule covers the new help text only. One rule can hold several passages when they
-sit in the same line (`help-fx-text` has the bypass/enable/move passage and the plugin passage);
+sit in the same line (`help-fx-text` has the bypass/enable/move passage, the four engine effects
+in the effect list and the plugin passage);
 a rule matches nothing but the passages written in it.
 
 Each run keeps its scratch folders in `daw_parity/<process id>` in the system temp folder (or under
@@ -395,6 +396,7 @@ with Python:
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
 | `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
+| `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results
