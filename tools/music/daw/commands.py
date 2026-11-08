@@ -1364,7 +1364,7 @@ def c_automate(s: Session, a):
 
 # ---------------------------------------------------------------- clips
 CLIP_KEYS = {"beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity",
-             "release"}
+             "release", "stretch"}
 
 
 def _clip_kw(kv, fl):
@@ -1390,6 +1390,8 @@ def _clip_kw(kv, fl):
             kw["velocity"] = int(num(v, "velocity", units=()))
         elif k == "release":
             kw["release_ms"] = num(v, "release", units=("ms", "s"))
+        elif k == "stretch":                     # the Rust editor plays it; the Python renderer refuses
+            kw["stretch"] = num(v, "stretch", units=("x",))
     if "loop" in fl:
         kw["loop"] = True
     if "reverse" in fl:
@@ -1483,7 +1485,7 @@ def c_clip(s: Session, a):
     kw["beat"] = beat
     bars = _place(first, last, beat, kw.get("beats"))
     if "notes" in kw:
-        for k in ("loop", "reverse", "start", "fade_in_ms", "fade_out_ms"):
+        for k in ("loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch"):
             if k in kw:
                 raise CommandError(f"{k.split('_')[0]} is for audio clips, not note clips")
     idx = song.add_clip(track, bars, sample, **kw)
@@ -1511,6 +1513,8 @@ def _clip_text(c: Clip) -> str:
             bits.append(f"start {c.start:g} s")
         if c.reverse:
             bits.append("reversed")
+        if c.stretch != 1.0:
+            bits.append(f"stretched {c.stretch:g}x")
     if c.gain_db:
         bits.append(f"gain {c.gain_db:+g} dB")
     return ", ".join(bits)

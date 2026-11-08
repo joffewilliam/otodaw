@@ -78,6 +78,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Credential store lock | `c1d338e` | Parallel CredWrite/CredDelete in one process lost deletes (keys left behind); every Store call now runs under one lock; 10/10 runs; 460 leftover test entries removed |
 | Smoke-test fixes | `1969622` | Chat shows the failed line and its error; `track mute|unmute <t>`; eq names its one-mode rule; Effort per agent from the adapter's levels (shown after the first chat) |
 | App-check fixes | `0c504b9` | Ctrl shortcuts close an open menu and run (Ctrl+N not confirmed in the app); instrument panel follows the song; sample count finishes and names missing samples |
+| Playlist and piano roll leftovers | `19052b2` | Place at playhead and waveforms follow the tempo map; `time` refits curves; Move to group; paste keeps bend; piano roll bend range and curves (not tried in the app) |
+| Paste keeps stretch | (this commit) | `clip ... stretch=<times>` on a new audio clip (Python writes it, refuses to render it); playlist paste and drawn copies keep a clip's stretch; `crash_kill` test times from after the spawn and follows the load (was 53 kills under load, now about 100 of 200) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -140,8 +142,10 @@ the chat didn't say which line failed; effort can't be set.
 Tests on main after the smoke-test fixes: 738 Rust, app 52, frontend 325 passed; Python and parity
 clean. After the app-check fixes: songrender and core 348, app 52, frontend 333 passed; type check clean.
 
-Active: playlist and piano roll leftovers (place at playhead, waveform across tempo, curve refit,
-move into group, bend copy, bend range and curve); rest of T09; T18 installed copy, demo songs, updates.
+Tests on main after the leftovers merge and paste stretch: model and core 359, app 52, frontend 343
+passed; type check clean; Python clean; parity 7 scripts 0 differences, 14 Rust-only 0 failures.
+
+Active: pitch, limiter, flanger and phaser in songs (rest of T09); T18 installed copy, demo songs, updates.
 
 Open items reported with the merges:
 

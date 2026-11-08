@@ -489,6 +489,7 @@ export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, le
     if (c.start) parts.push(`start=${num(c.start)}`);
     if (c.fade_in_ms !== 2) parts.push(`fade_in=${num(c.fade_in_ms)}ms`);
     if (c.fade_out_ms !== 2) parts.push(`fade_out=${num(c.fade_out_ms)}ms`);
+    if (stretchOf(c) !== 1) parts.push(`stretch=${num(stretchOf(c))}`);
   }
   parts.push(`beats=${num(len)}`);
   if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);

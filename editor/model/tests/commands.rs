@@ -2592,6 +2592,20 @@ fn clip_stretch_counts_seconds_across_tempo_changes() {
 }
 
 #[test]
+fn a_new_clip_takes_a_stretch() {
+    let mut e = T::new("stretch_add").basic(4);
+    let out = e.run("clip pad 1 pad beats=6 start=0.75 stretch=1.5");
+    let c = e.clips("pad")[0].clone();
+    assert!((c.stretch.v - 1.5).abs() < 1e-9 && (c.start.v - 0.75).abs() < 1e-9 && place(&c) == ([1, 2], 1.0, Some(6.0)), "{c:?}");
+    assert!(out[0].contains("stretched 1.5x"), "{out:?}");
+    assert!(e.text().unwrap().contains("stretch = 1.5"));
+    e.run("clip kick 3 hit stretch=2x");
+    assert!((e.clips("kick")[0].stretch.v - 2.0).abs() < 1e-9);
+    e.fails("clip kick 4 hit stretch=5", "stretch");
+    e.fails("clip bass_a 4 bass notes \"1 . . .\" stretch=2", "stretch is for audio clips");
+}
+
+#[test]
 fn clip_stretch_reads_and_checks_the_song_file() {
     let mut e = T::new("stretch_file").basic(4);
     e.run("clip pad 1 pad beats=4");

@@ -214,6 +214,11 @@ test("paste keeps a note clip's bend and bend range", () => {
   assert.ok(M.pasteLines(s, M.copyOf(s, [0])!, 16, "pad")[1].startsWith("roll pad 5 clip=4 bend points"));
 });
 
+test("paste keeps an audio clip's stretch", () => {
+  const s = songOf([clip("pad", 1, 1, 6, { stretch: 1.5, start: 0.75 }), clip("kick", 2, 1, 1)]);
+  assert.deepEqual(M.pasteLines(s, M.copyOf(s, [0, 1])!, 16), ["clip pad 5 hit start=0.75 stretch=1.5 beats=6", "clip kick 6 hit beats=1"]);
+});
+
 test("cut, split and delete lines for the Edit menu", () => {
   const s = songOf([clip("kick", 1, 1, 4), clip("bass", 1, 3, 4), clip("pad", 3, 1, 8)]);
   // cut = copy, then remove the same clips
