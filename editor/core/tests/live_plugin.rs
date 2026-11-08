@@ -29,6 +29,17 @@ fn sine_entry() -> plugdev::PluginEntry {
     }
 }
 
+/// Offer the test plugins, and let the plugins launched from now on wait for a busy machine: a
+/// live block waits up to 5 s for the plugin host in place of half a block, and a host process
+/// may take a minute to start. The tests run the audio side as fast as they can, maybe beside
+/// other builds, and a block that missed its deadline is silent and fails the comparisons. The
+/// app keeps its real-time waits (`set_test_waits` is a test-only feature).
+fn add_plugins(entries: Vec<plugdev::PluginEntry>) {
+    use std::time::Duration;
+    songrender::plugins::set_test_waits(Some(songrender::plugins::TestWaits { block: Duration::from_secs(5), host_start: Duration::from_secs(60) }));
+    songrender::plugins::add_plugins(entries).unwrap();
+}
+
 /// One held note on the test sine, its gain (parameter 0, amplitude = value) set by the song.
 fn held(gain: f64) -> String {
     format!(
@@ -62,7 +73,7 @@ octave = 4
 
 #[test]
 fn a_held_note_goes_on_through_a_plugin_value_change() {
-    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    add_plugins(vec![sine_entry()]);
     let v1 = held(0.05);
     let mut rig = Rig::new("plug_held", &v1);
     rig.ready(1);
@@ -175,7 +186,7 @@ fn plays_as_offline(rig: &mut Rig, text: &str, tag: &str) {
 /// launches the plugin fresh (taken out: the plugin's own value after its load).
 #[test]
 fn a_plugin_value_added_or_taken_out_keeps_the_plugin_and_plays_as_offline() {
-    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    add_plugins(vec![sine_entry()]);
     let v1 = sine_song(GAIN, TUNE);
     let mut rig = Rig::new("plug_add_remove", &v1);
     rig.ready(1);
@@ -201,7 +212,7 @@ fn a_plugin_value_added_or_taken_out_keeps_the_plugin_and_plays_as_offline() {
 /// (bend range 2), live as offline, and the bent render differs from the plain one.
 #[test]
 fn a_plugin_clip_bend_reaches_the_plugin_and_plays_as_offline() {
-    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    add_plugins(vec![sine_entry()]);
     let plain = sine_song(GAIN, TUNE);
     let bent = format!("{plain}bend = [[0.0, 0.0], [2.0, 2.0, 0.5], [4.0, -2.0, \"hold\"], [8.0, 0.0]]\n");
     let mut rig = Rig::new("plug_bend", &bent);
@@ -230,7 +241,7 @@ fn a_plugin_clip_bend_reaches_the_plugin_and_plays_as_offline() {
 /// three times within a minute stays silent and the status line says that.
 #[test]
 fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
-    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    add_plugins(vec![sine_entry()]);
     // gain 0.03, not the plugin's own 0.5: the level after a restart shows the value came back
     let gain = "  { id = 0, name = \"Gain\", value = 0.03 },";
     // its own plugin key: the live device list is process-wide and the other tests run beside it
@@ -303,10 +314,12 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     let a = rig.run((1.0 * SR) as usize, SIZES);
     assert!(level(&a) < 1e-7, "the track stays silent");
     assert!(songrender::plugins::live("c1").is_none(), "the given-up plugin has no window");
-    // the player plays on: its position moves
+    // the player plays on: its position moves (in the 4 s loop, so it may wrap to the start)
     let p0 = rig.timeline();
     rig.run(4800, SIZES);
-    assert!(rig.timeline() > p0, "the player plays on");
+    let p1 = rig.timeline();
+    let moved = (p1 - p0).rem_euclid((4.0 * SR) as i64);
+    assert!(moved > 0, "the player plays on: from {p0} to {p1}");
     assert!(out.iter().chain(&a).all(|v| v.is_finite() && v.abs() <= 0.1));
 }
 
@@ -349,7 +362,7 @@ fn clicks_line_up(rig: &Rig, text: &str, tag: &str) {
 /// delay.
 #[test]
 fn a_plugin_latency_change_while_playing_is_compensated_as_offline() {
-    songrender::plugins::add_plugins(vec![sine_entry(), delay_entry()]).unwrap();
+    add_plugins(vec![sine_entry(), delay_entry()]);
     let v1 = clicks_through_delay(None);
     let mut rig = Rig::new("plug_latency", &v1);
     rig.ready(1);

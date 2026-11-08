@@ -34,6 +34,11 @@ regex = "1"
 # MP3 sample sources, gapless (MIT OR Apache-2.0)
 nanomp3 = "0.2"
 
+[features]
+# Tests only, never in the app: `plugins::set_test_waits`, so tests of the live player wait for
+# a plugin host on a busy machine (editor/core turns it on in its dev-dependencies)
+test-deadline = []
+
 [dev-dependencies]
 
 # Surge XT for `resample synth`, through the plug-in host (Windows)

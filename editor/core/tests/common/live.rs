@@ -236,7 +236,11 @@ impl Rig {
 /// The whole song rendered offline with the master, as the builder's level render does it.
 pub fn render(song: &Song, ed: &mut Editor, master: bool) -> Rendered {
     let cfg = RenderConfig { threads: 2, ..RenderConfig::new(&repo()) };
-    render_song(song, ed, &cfg, &RenderRequest { first: 1, last: song.info.bars, stems: false, master }).unwrap()
+    let r = render_song(song, ed, &cfg, &RenderRequest { first: 1, last: song.info.bars, stems: false, master }).unwrap();
+    // a plugin that failed or lost blocks makes the render silent there: no reference to compare with
+    let notes = songrender::plugins::take_notes();
+    assert!(notes.is_empty(), "the offline render had plugin problems: {notes:?}");
+    r
 }
 
 /// One step of the master stage at a fixed gain and ceiling (the step `master_stage` ends on).

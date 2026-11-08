@@ -46,6 +46,30 @@ pub fn take_latency_changes() -> Vec<(engine::DeviceId, u32)> {
     LATENCY.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
+/// Tests only (feature `test-deadline`, never in the app): longer waits for the plugins launched
+/// from now on, so tests that run on a busy machine wait for the plugin host instead of failing.
+#[cfg(feature = "test-deadline")]
+#[derive(Debug, Clone, Copy)]
+pub struct TestWaits {
+    /// How long each block of a live plugin waits for the plugin before it is silent, in place
+    /// of half the block. A test runs the live player's audio side as fast as it can, so the
+    /// host process can miss the real-time deadline a sound card would give it. A crash still
+    /// ends the wait at once.
+    pub block: std::time::Duration,
+    /// How long a new plugin host process may take to start, in place of 10 s.
+    pub host_start: std::time::Duration,
+}
+
+#[cfg(feature = "test-deadline")]
+static TEST_WAITS: Mutex<Option<TestWaits>> = Mutex::new(None);
+
+/// Tests only (feature `test-deadline`): the waits for the plugins launched from now on. None:
+/// the app's waits again.
+#[cfg(feature = "test-deadline")]
+pub fn set_test_waits(w: Option<TestWaits>) {
+    *TEST_WAITS.lock().unwrap() = w;
+}
+
 /// `%LOCALAPPDATA%\music-editor\plugin-scan.json`, or `MUSIC_PLUGIN_SCAN`.
 pub fn scan_cache_path() -> PathBuf {
     if let Some(p) = std::env::var_os("MUSIC_PLUGIN_SCAN") {
@@ -328,7 +352,13 @@ mod imp {
     }
 
     fn host() -> HostOptions {
-        HostOptions { exe: crate::edits::surge::host_exe(), ..HostOptions::default() }
+        #[allow(unused_mut)]
+        let mut o = HostOptions { exe: crate::edits::surge::host_exe(), ..HostOptions::default() };
+        #[cfg(feature = "test-deadline")]
+        if let Some(w) = *TEST_WAITS.lock().unwrap() {
+            o.start_timeout = w.host_start;
+        }
+        o
     }
 
     /// The plugin list: the scanner's cache, or a scan when the cache has none.
@@ -522,7 +552,12 @@ mod imp {
         if ek != kind {
             return Err(format!("is an {} here but the installed one is an {}", if kind == engine::DeviceKind::Instrument { "instrument" } else { "effect" }, if ek == engine::DeviceKind::Instrument { "instrument" } else { "effect" }));
         }
-        let opts = if offline { DeviceOptions::offline() } else { DeviceOptions::default() };
+        #[allow(unused_mut)]
+        let mut opts = if offline { DeviceOptions::offline() } else { DeviceOptions::default() };
+        #[cfg(feature = "test-deadline")]
+        if !offline {
+            opts.deadline = TEST_WAITS.lock().unwrap().map(|w| w.block);
+        }
         let (mut dev, handle) = PluginDevice::launch(host(), e.plugin_ref(), opts).map_err(|x| format!("failed to load: {x}"))?;
         if !p.state.is_empty() && song.state_path(p).is_none() {
             return Err("its state file cannot be resolved without a song path".into());
