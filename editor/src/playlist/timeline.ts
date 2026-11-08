@@ -13,12 +13,13 @@ import * as K from "./marks";
 import { PLAIN, type Timing } from "./timing";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
+import { C, alpha } from "../theme";
+import { commandFor, onKeys, tipOf } from "../shortcuts";
 
 /// The tempo, signature and marker row, the ruler and the sections row, top down.
 export const HEAD = 190, MARKS = 18, RULER = 20, SECT = 22;
 const TOP = MARKS + RULER + SECT;
 /// A muted clip's fill.
-const CLIP_OFF = "#575c64";
 const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 /// Row heights: a track starts at this, a drag sets it per track (kept per song on this PC).
 export const ROW_H = 72, GROUP_H = 30, LANE_H = 48, MIN_H = 20, MAX_H = 240;
@@ -34,7 +35,7 @@ export const marks = {
   clips: new Map<number, string>(),
   striped: new Set<number>(),
   picked: null as Picked | null,
-  whoColor: (_who: string) => "#aeb4bd",
+  whoColor: (_who: string) => C.fg3,
 };
 
 type Span = { a: number; b: number; i: number };
@@ -315,7 +316,7 @@ function drawNotes(c: Clip, x: number, w: number, y: number, h: number, len: num
   const range = n.hi - n.lo + 1;
   const nh = Math.max(1.5, Math.min(4, (h - 6) / range));
   const total = len * 12; // steps the clip plays
-  ctx.fillStyle = "rgba(255,255,255,0.82)";
+  ctx.fillStyle = alpha(C.onClip, 0.82);
   for (let rep = 0; rep * n.steps < total; rep++) {
     const off = rep * n.steps;
     if (x + off * per > HEAD + lanesW()) break;
@@ -355,7 +356,7 @@ function drawClips(row: number, y: number, h: number, d: Drag | null) {
   }
   if (d?.kind === "aclipnew" && d.row === row && Math.abs(d.to - d.from) > 0) {
     const x0 = xOfBar(Math.min(d.from, d.to)), x1 = xOfBar(Math.max(d.from, d.to));
-    ctx.fillStyle = "rgba(255, 214, 110, 0.18)";
+    ctx.fillStyle = alpha(C.hl, 0.18);
     ctx.fillRect(x0, y + 1, Math.max(1, x1 - x0), h - 2);
   }
 }
@@ -364,9 +365,9 @@ function drawClips(row: number, y: number, h: number, d: Drag | null) {
 function drawAutoClip(c: M.AutomationClip, t: A.Target, y: number, h: number, on: boolean) {
   const x0 = Math.max(HEAD, xOfBar(c.start)), x1 = Math.min(HEAD + lanesW(), xOfBar(A.clipEnd(c)));
   if (x1 <= x0) return;
-  ctx.fillStyle = "rgba(255, 214, 110, 0.14)";
+  ctx.fillStyle = alpha(C.hl, 0.14);
   ctx.fillRect(x0, y + 1, x1 - x0, h - 2);
-  ctx.strokeStyle = on ? "#ffffff" : "rgba(255, 214, 110, 0.75)";
+  ctx.strokeStyle = on ? C.onClip : alpha(C.hl, 0.75);
   ctx.lineWidth = on ? 1.5 : 1;
   ctx.strokeRect(x0 + 0.5, y + 1.5, x1 - x0 - 1, h - 3);
   const xy = laneXY(t, y, h);
@@ -380,7 +381,7 @@ function drawAutoClip(c: M.AutomationClip, t: A.Target, y: number, h: number, on
     if (k === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
-  ctx.strokeStyle = "rgba(255, 214, 110, 0.95)";
+  ctx.strokeStyle = alpha(C.hl, 0.95);
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
@@ -402,7 +403,7 @@ function drawAutomation(track: string, y: number, h: number, last: number) {
     const vs = pts.map((p) => p[1]);
     const lo = Math.min(...vs), hi = Math.max(...vs);
     const yv = (v: number) => (hi > lo ? y + h - 3 - ((v - lo) / (hi - lo)) * (h - 6) : y + h / 2);
-    ctx.strokeStyle = "rgba(255, 214, 110, 0.75)";
+    ctx.strokeStyle = alpha(C.hl, 0.75);
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     let started = false;
@@ -444,13 +445,13 @@ function drawLfo(lfo: A.Lfo, t: A.Target, y: number, h: number) {
   ctx.beginPath();
   ctx.moveTo(HEAD, at(HEAD));
   for (let x = HEAD + 2; x <= right; x += 2) ctx.lineTo(x, at(x));
-  ctx.strokeStyle = "rgba(255, 214, 110, 0.9)";
+  ctx.strokeStyle = alpha(C.hl, 0.9);
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.lineTo(right, y + h - 1);
   ctx.lineTo(HEAD, y + h - 1);
   ctx.closePath();
-  ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
+  ctx.fillStyle = alpha(C.hl, 0.08);
   ctx.fill();
 }
 
@@ -477,13 +478,13 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
     }
   }
   ctx.lineTo(right, ys[ys.length - 1]);
-  ctx.strokeStyle = t.editable ? "rgba(255, 214, 110, 0.9)" : "rgba(255, 214, 110, 0.5)";
+  ctx.strokeStyle = t.editable ? alpha(C.hl, 0.9) : alpha(C.hl, 0.5);
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.lineTo(right, y + h - 1);
   ctx.lineTo(HEAD, y + h - 1);
   ctx.closePath();
-  ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
+  ctx.fillStyle = alpha(C.hl, 0.08);
   ctx.fill();
   if (t.editable) drawPointMarks(pts, xy, t, y, w, l.key, d);
 }
@@ -500,18 +501,18 @@ function drawPointMarks(pts: A.Point[], xy: (p: A.Point) => [number, number], t:
     const on = d?.kind === "abend" && d.key === key && d.k === k;
     ctx.beginPath();
     ctx.arc(hx, hy, 3, 0, Math.PI * 2);
-    ctx.strokeStyle = on ? "#ffffff" : "#ffd66e";
+    ctx.strokeStyle = on ? C.onClip : C.hl;
     ctx.lineWidth = 1.25;
     ctx.stroke();
     if (A.bendOf(pts[k]) !== 0) {
-      ctx.fillStyle = on ? "#ffffff" : "#ffd66e";
+      ctx.fillStyle = on ? C.onClip : C.hl;
       ctx.fill();
     }
   }
   for (let k = 0; k < pts.length; k++) {
     if (!Number.isFinite(xs[k]) || xs[k] < HEAD - 4 || xs[k] > w + 4) continue;
     const on = (pointSel?.key === key && pointSel.i === k) || (d?.kind === "apoint" && d.key === key && d.i === k);
-    ctx.fillStyle = on ? "#ffffff" : "#ffd66e";
+    ctx.fillStyle = on ? C.onClip : C.hl;
     ctx.fillRect(xs[k] - 3, ys[k] - 3, 6, 6);
   }
   if (d?.kind === "apoint" && d.key === key && d.moved && pts[d.i] && Number.isFinite(xs[d.i])) {
@@ -533,12 +534,12 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const on = sel.has(i);
   const owner = song!.tracks.find((t) => t.name === c.track);
   const muted = r.mute || (owner?.mute ?? false) || !!owner?.frozen;
-  const fill = c.mute ? CLIP_OFF : r.color;
+  const fill = c.mute ? C.clipOff : r.color;
   ctx.globalAlpha = ghost ? 0.55 : muted || c.mute ? 0.45 : 1;
   ctx.fillStyle = fill;
   ctx.fillRect(cx, cy, cw, ch);
   if (on) {
-    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fillStyle = alpha(C.onClip, 0.16);
     ctx.fillRect(cx, cy, cw, ch);
   }
   // a sample plays at its own speed: across tempo changes the waveform is drawn in pieces
@@ -567,8 +568,8 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     const pxMs = ppb / (secBar * 1000);
     const fi = T.steady ? Math.min(cw, c.fade_in_ms * pxMs) : Math.min(cw, xOfBeat(M.beatAfter(T, pl.p, c.fade_in_ms / 1000)) - cx);
     const fo = T.steady ? Math.min(cw, c.fade_out_ms * pxMs) : Math.min(cw, cx + cw - xOfBeat(M.beatAfter(T, pl.p, Math.max(0, clipSec - c.fade_out_ms / 1000))));
-    ctx.strokeStyle = "rgba(255,255,255,0.7)";
-    ctx.fillStyle = "rgba(15,17,20,0.35)";
+    ctx.strokeStyle = alpha(C.onClip, 0.7);
+    ctx.fillStyle = alpha(C.deep, 0.35);
     ctx.lineWidth = 1;
     // a straight fade is a line; an equal-power one (a crossfade) follows its curve
     const steps = c.fade_curve === "equal_power" ? 16 : 1;
@@ -611,10 +612,10 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     const ty = cy + Math.min(ch / 2, 9);
     if (waved || c.notes != null) {
       ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(20,22,26,0.7)";
+      ctx.strokeStyle = alpha(C.deep, 0.7);
       ctx.strokeText(label, cx + 4, ty);
     }
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fillStyle = alpha(C.onClip, 0.9);
     ctx.fillText(label, cx + 4, ty);
     ctx.restore();
   }
@@ -626,13 +627,13 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.strokeRect(cx - 0.5, cy - 0.5, cw + 1, ch + 1);
   }
   if (on || marks.picked?.clips.includes(i)) {
-    ctx.strokeStyle = on ? "#ffffff" : "#ffffffcc";
+    ctx.strokeStyle = on ? C.onClip : alpha(C.onClip, 0.8);
     ctx.lineWidth = on ? 1.5 : 2;
     ctx.strokeRect(cx - 0.75, cy - 0.75, cw + 1.5, ch + 1.5);
   }
   // the fade and gain handles of the clip under the mouse
   if (hover?.i === i && !ghost && c.notes == null && ch >= 24 && cw >= 4 * M.HANDLE) {
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = C.onClip;
     const pxMs = ppb / (secBar * 1000);
     const fi = Math.min(cw - M.HANDLE, c.fade_in_ms * pxMs), fo = Math.min(cw - M.HANDLE, c.fade_out_ms * pxMs);
     ctx.fillRect(cx + Math.max(0, fi - 3), cy, 6, 6);
@@ -650,7 +651,7 @@ export function draw() {
     cv.height = Math.round(h * dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#1b1d22";
+  ctx.fillStyle = C.page;
   ctx.fillRect(0, 0, w, h);
   shown = [];
   if (!song) return;
@@ -671,9 +672,9 @@ export function draw() {
   let r0 = Math.max(0, M.rowAt(boxes, yScroll)), r1 = M.rowAt(boxes, yScroll + h - TOP);
   if (r1 < 0) r1 = rows.length - 1;
   for (let i = r0; i <= r1; i++) {
-    ctx.fillStyle = rows[i].lane ? "#17191d" : rows[i].group ? "#202228" : i % 2 ? "#1d1f24" : "#1b1d22";
+    ctx.fillStyle = rows[i].lane ? C.well : rows[i].group ? C.panel : i % 2 ? C.page : C.page;
     ctx.fillRect(HEAD, rowY(i), w - HEAD, boxes[i].h);
-    ctx.fillStyle = "#24272d";
+    ctx.fillStyle = C.raised;
     ctx.fillRect(HEAD, rowY(i) + boxes[i].h - 1, w - HEAD, 1);
   }
   // grid: beats when there is room, bars, section starts brighter
@@ -681,21 +682,21 @@ export function draw() {
   const g = M.snapStep(snap);
   if (T.steady) {
     if (g && g < 4 && ppb * (g / 4) >= 10) {
-      ctx.fillStyle = "#202329";
+      ctx.fillStyle = C.panel;
       for (let p = Math.max(0, Math.floor((x0 - 1) * 4 / g) * g); 1 + p / 4 <= Math.min(last, songEnd()); p += g) {
         if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), TOP, 1, h - TOP);
       }
     }
     for (let b = Math.max(1, Math.floor(x0)); b <= Math.min(last, songEnd()); b++) {
       if (ppb < 6 && !sectStarts.has(b)) continue;
-      ctx.fillStyle = sectStarts.has(b) ? "#353a44" : "#2a2d34";
+      ctx.fillStyle = sectStarts.has(b) ? C.edge : C.hover;
       ctx.fillRect(Math.round(xOf(b)), TOP, 1, h - TOP);
     }
   } else {
     // the grid starts again at each bar line
     const b0 = Math.max(1, Math.floor(barOfU(x0))), b1 = song.song.bars + 1;
     if (g && g < 4 && ppb * (g / 4) >= 10) {
-      ctx.fillStyle = "#202329";
+      ctx.fillStyle = C.panel;
       for (let b = b0; b < b1 && uOf(b) <= last; b++) {
         const p0 = T.beatAt(b), len = T.barBeats(b);
         for (let k = 1; k * g < len - 1e-9; k++) ctx.fillRect(Math.round(xOfBeat(p0 + k * g)), TOP, 1, h - TOP);
@@ -703,21 +704,21 @@ export function draw() {
     }
     for (let b = b0; b <= b1 && uOf(b) <= last; b++) {
       if (ppb < 6 && !sectStarts.has(b)) continue;
-      ctx.fillStyle = sectStarts.has(b) ? "#353a44" : "#2a2d34";
+      ctx.fillStyle = sectStarts.has(b) ? C.edge : C.hover;
       ctx.fillRect(Math.round(xOfBar(b)), TOP, 1, h - TOP);
     }
   }
   if (!wholeLoop) {
-    ctx.fillStyle = "rgba(61, 111, 216, 0.08)";
+    ctx.fillStyle = alpha(C.accent, 0.08);
     ctx.fillRect(xOf(loop[0]), TOP, (loop[1] - loop[0]) * ppb, h - TOP);
   }
   // the time selection: a shaded band across every track
   const ts = d?.kind === "ruler" && d.moved ? rulerSel(d) : tsel;
   if (ts) {
     const xa = xOfBar(ts.a), xb = xOfBar(ts.b);
-    ctx.fillStyle = "rgba(225, 232, 245, 0.09)";
+    ctx.fillStyle = alpha(C.onClip, 0.09);
     ctx.fillRect(xa, TOP, xb - xa, h - TOP);
-    ctx.fillStyle = "rgba(225, 232, 245, 0.45)";
+    ctx.fillStyle = alpha(C.onClip, 0.45);
     ctx.fillRect(Math.round(xa), TOP, 1, h - TOP);
     ctx.fillRect(Math.round(xb) - 1, TOP, 1, h - TOP);
   }
@@ -730,7 +731,7 @@ export function draw() {
     const r = rows[i];
     const y = rowY(i);
     if (r.tracks.some((t) => pickTracks.has(t))) {
-      ctx.fillStyle = "rgba(120, 160, 230, 0.10)";
+      ctx.fillStyle = alpha(C.accentHi, 0.1);
       ctx.fillRect(HEAD, y, w - HEAD, boxes[i].h);
     }
     if (r.lane) {
@@ -752,7 +753,7 @@ export function draw() {
     }
     for (const gone of marks.picked?.removed || []) {
       if (!r.tracks.includes(gone.track) || gone.b < x0 || gone.a > last) continue;
-      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.strokeStyle = alpha(C.onClip, 0.8);
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.strokeRect(xOf(gone.a) + 0.5, y + 3.5, Math.max(1.5, (gone.b - gone.a) * ppb - 1), boxes[i].h - 7);
@@ -774,8 +775,8 @@ export function draw() {
     for (const p of d.places) drawClip(-1, { p, len: M.clipLen(d.clip, T), row: d.row, clip: d.clip }, w, last, true);
   }
   if (d?.kind === "band") {
-    ctx.fillStyle = "rgba(61, 111, 216, 0.15)";
-    ctx.strokeStyle = "#5b8def";
+    ctx.fillStyle = alpha(C.accent, 0.15);
+    ctx.strokeStyle = C.accentHi;
     ctx.lineWidth = 1;
     const bx = Math.min(d.x, d.cx), by = Math.min(d.y, d.cy);
     ctx.fillRect(bx, by, Math.abs(d.cx - d.x), Math.abs(d.cy - d.y));
@@ -795,7 +796,7 @@ export function draw() {
   }
   if (fileMark) {
     // where files dragged in from Explorer will land
-    ctx.fillStyle = "#f0f0f0";
+    ctx.fillStyle = C.onClip;
     ctx.fillRect(Math.round(fileMark.x) - 1, fileMark.y, 2, fileMark.h);
   }
   if (d?.kind === "fade") {
@@ -811,7 +812,7 @@ export function draw() {
   if (st.pos != null) {
     const x = xOf(barOfFrame(st.pos));
     if (x >= HEAD && x <= w) {
-      ctx.fillStyle = "#f0f0f0";
+      ctx.fillStyle = C.onClip;
       ctx.fillRect(Math.round(x) - 1, 0, 2, h);
     }
   }
@@ -820,9 +821,9 @@ export function draw() {
 function tag(text: string, x: number, y: number) {
   ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
   const tw = ctx.measureText(text).width + 10;
-  ctx.fillStyle = "rgba(20,22,26,0.9)";
+  ctx.fillStyle = alpha(C.deep, 0.9);
   ctx.fillRect(x - tw / 2, y - 9, tw, 18);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = C.onClip;
   ctx.fillText(text, x - tw / 2 + 5, y);
   ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
 }
@@ -835,7 +836,7 @@ const soloBox = (y: number, h: number) => ({ x: HEAD - 26, y: y + Math.min(h / 2
 const canSolo = (r: Row) => r.depth === 0 || everyTrack();
 
 function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d: Drag | null) {
-  ctx.fillStyle = "#23262d";
+  ctx.fillStyle = C.raised;
   ctx.fillRect(0, TOP, HEAD, h - TOP);
   ctx.save();
   ctx.beginPath();
@@ -845,11 +846,11 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
     const r = rows[i];
     const y = rowY(i), rh = boxes[i].h;
     if (r.lane) {
-      ctx.fillStyle = "#1f2126";
+      ctx.fillStyle = C.panel;
       ctx.fillRect(0, y, HEAD, rh);
       ctx.fillStyle = r.color;
       ctx.fillRect(0, y + 1, 2, rh - 2);
-      ctx.fillStyle = r.lane.target.editable ? "#c9ced6" : "#8b929c";
+      ctx.fillStyle = r.lane.target.editable ? C.fg2 : C.fg4;
       ctx.font = "11px 'Segoe UI', system-ui, sans-serif";
       ctx.save();
       ctx.beginPath();
@@ -857,22 +858,22 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
       ctx.clip();
       ctx.fillText(r.lane.target.label, 10 + r.depth * 12, y + Math.min(rh / 2, 12));
       ctx.restore();
-      ctx.fillStyle = "#2a2d34";
+      ctx.fillStyle = C.hover;
       ctx.fillRect(0, y + rh - 1, HEAD, 1);
       continue;
     }
     if (r.group || trackSel.has(r.name)) {
-      ctx.fillStyle = trackSel.has(r.name) ? "#2c3546" : "#282b33";
+      ctx.fillStyle = trackSel.has(r.name) ? C.accentDim : C.hover;
       ctx.fillRect(0, y, HEAD, rh);
     }
     ctx.fillStyle = r.color;
     ctx.fillRect(0, y + 1, 4, rh - 2);
     const x = 10 + r.depth * 12;
     const ty = y + Math.min(rh / 2, 15);
-    ctx.fillStyle = "#8b929c";
+    ctx.fillStyle = C.fg4;
     ctx.font = "9px 'Segoe UI', system-ui, sans-serif";
     if (r.group) ctx.fillText(closed.has(r.name) ? "▸" : "▾", x, ty);
-    ctx.fillStyle = r.mute ? "#7f8690" : "#d6d9de";
+    ctx.fillStyle = r.mute ? C.fg4 : C.fg1;
     ctx.font = `${r.group ? 600 : 400} 12px 'Segoe UI', system-ui, sans-serif`;
     ctx.save();
     ctx.beginPath();
@@ -881,19 +882,19 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
     ctx.fillText(r.name, x + 12, ty);
     ctx.restore();
     const m = muteBox(y, rh);
-    ctx.fillStyle = r.mute ? "#c9a227" : "#2f333b";
+    ctx.fillStyle = r.mute ? C.warn : C.line;
     ctx.fillRect(m.x, m.y, m.w, m.h);
-    ctx.fillStyle = r.mute ? "#17191d" : "#8b929c";
+    ctx.fillStyle = r.mute ? C.well : C.fg4;
     ctx.font = "600 9px 'Segoe UI', system-ui, sans-serif";
     ctx.fillText("M", m.x + 5, m.y + m.h / 2);
     if (canSolo(r)) {
       const so = soloBox(y, rh), on = soloed(r.name);
-      ctx.fillStyle = on ? "#d4b13f" : "#2f333b";
+      ctx.fillStyle = on ? C.warn : C.line;
       ctx.fillRect(so.x, so.y, so.w, so.h);
-      ctx.fillStyle = on ? "#17191d" : "#8b929c";
+      ctx.fillStyle = on ? C.well : C.fg4;
       ctx.fillText("S", so.x + 6, so.y + so.h / 2);
     }
-    ctx.fillStyle = "#2a2d34";
+    ctx.fillStyle = C.hover;
     ctx.fillRect(0, y + rh - 1, HEAD, 1);
     const who = r.tracks.map((t) => marks.tracks.get(t)).find((x) => x != null);
     if (who != null) {
@@ -902,27 +903,27 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
       ctx.strokeRect(4.5, y + 1.5, HEAD - 7, rh - 3);
     }
     if (r.tracks.some((t) => pickTracks.has(t))) {
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = C.onClip;
       ctx.lineWidth = 2;
       ctx.strokeRect(4, y + 1, HEAD - 6, rh - 2);
     }
   }
   if (d?.kind === "reorder" && d.moved && rows[d.target]) {
     const yy = d.target > d.row ? rowY(d.target) + boxes[d.target].h : rowY(d.target);
-    ctx.fillStyle = "#5b8def";
+    ctx.fillStyle = C.accentHi;
     ctx.fillRect(0, yy - 1, HEAD, 2);
   }
   ctx.restore();
-  ctx.fillStyle = "#30343c";
+  ctx.fillStyle = C.line;
   ctx.fillRect(HEAD - 1, TOP, 1, h - TOP);
 }
 
 function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, d: Drag | null) {
-  ctx.fillStyle = "#23262d";
+  ctx.fillStyle = C.raised;
   ctx.fillRect(0, 0, w, TOP);
-  ctx.fillStyle = "#30343c";
+  ctx.fillStyle = C.line;
   ctx.fillRect(0, TOP - 1, w, 1);
-  ctx.fillStyle = "#1f2227";
+  ctx.fillStyle = C.panel;
   ctx.fillRect(HEAD, 0, w - HEAD, MARKS);
   drawMarks(w, d);
   ctx.save();
@@ -936,7 +937,7 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
     showLoop = true;
   }
   if (showLoop) {
-    ctx.fillStyle = "rgba(61, 111, 216, 0.55)";
+    ctx.fillStyle = alpha(C.accent, 0.55);
     ctx.fillRect(xOf(la), 0, (lb - la) * ppb, RULER);
   }
   const step = [1, 2, 4, 8, 16, 32].find((s) => s * ppb >= 34) || 64;
@@ -944,13 +945,13 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
   for (let b = 1; b <= song!.song.bars && uOf(b) <= last; b++) {
     if ((b - 1) % step) continue;
     const x = xOfBar(b);
-    ctx.fillStyle = "#4a505b";
+    ctx.fillStyle = C.lineHi;
     ctx.fillRect(Math.round(x), RULER - 6, 1, 6);
-    ctx.fillStyle = "#9aa1ab";
+    ctx.fillStyle = C.fg4;
     ctx.fillText(String(b), x + 3, RULER / 2);
   }
   if (ppb >= 60) {
-    ctx.fillStyle = "#3a3f48";
+    ctx.fillStyle = C.edge;
     if (T.steady) for (let p = Math.floor((x0 - 1) * 4); 1 + p / 4 <= Math.min(last, songEnd()); p++) if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), RULER - 3, 1, 3);
     else {
       for (let b = Math.max(1, Math.floor(barOfU(x0))); b <= song!.song.bars && uOf(b) <= last; b++) {
@@ -969,12 +970,12 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
     if (ub < x0 || ua > last) continue;
     const on = !wholeLoop && Math.abs(loop[0] - ua) < BAR_EPS && Math.abs(loop[1] - ub) < BAR_EPS;
     const x = xOf(ua) + 1, sw = (ub - ua) * ppb - 2;
-    ctx.fillStyle = on ? "#3d6fd8" : "#343944";
+    ctx.fillStyle = on ? C.accent : C.button;
     roundRect(x, RULER + 3, sw, SECT - 6, 3);
     const who = marks.sections.get(s.name);
     const pick = marks.picked?.sections.includes(s.name);
     if (who != null || pick) {
-      ctx.strokeStyle = pick ? "#ffffff" : marks.whoColor(who!);
+      ctx.strokeStyle = pick ? C.onClip : marks.whoColor(who!);
       ctx.lineWidth = pick ? 2 : 1;
       ctx.strokeRect(x + 0.5, RULER + 3.5, sw - 1, SECT - 7);
     }
@@ -982,7 +983,7 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
     ctx.beginPath();
     ctx.rect(x, RULER, sw - 3, SECT);
     ctx.clip();
-    ctx.fillStyle = on ? "#ffffff" : "#c9ced6";
+    ctx.fillStyle = on ? C.onClip : C.fg2;
     ctx.fillText(s.name, x + 5, RULER + SECT / 2);
     ctx.restore();
   }
@@ -994,7 +995,7 @@ function makeStripe(): CanvasPattern | null {
   const c = document.createElement("canvas");
   c.width = c.height = 8;
   const g = c.getContext("2d")!;
-  g.strokeStyle = "rgba(255,255,255,0.32)";
+  g.strokeStyle = alpha(C.onClip, 0.32);
   g.lineWidth = 2.5;
   for (const o of [-8, 0, 8]) {
     g.beginPath();
@@ -1826,15 +1827,13 @@ window.addEventListener("mousedown", (e) => {
   if (!t.closest?.(".menu")) elsewhere = !!panel && panel.dataset.panel !== "timeline";
 }, true);
 window.addEventListener("keydown", (e) => {
-  if (!active || !song || e.ctrlKey || e.altKey || e.metaKey) return;
-  const t = e.target as HTMLElement;
-  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || !document.getElementById("dialog")!.hidden) return;
-  const tools: Record<string, Tool> = { e: "select", p: "draw", c: "slice", d: "delete", t: "mute" };
-  const k = e.key.toLowerCase();
-  if (tools[k]) {
-    setTool(tools[k]);
+  if (!active || !song || e.metaKey) return;
+  const id = commandFor(e, "timeline");
+  const tools: Record<string, Tool> = { "timeline.select": "select", "timeline.draw": "draw", "timeline.slice": "slice", "timeline.delete": "delete", "timeline.mute": "mute" };
+  if (id && tools[id]) {
+    setTool(tools[id]);
     e.preventDefault();
-  } else if (e.key === "Escape") {
+  } else if (id === "timeline.clear") {
     if (drag) {
       drag = null;
     } else {
@@ -1850,14 +1849,15 @@ window.addEventListener("keydown", (e) => {
 const bar = document.createElement("div");
 bar.id = "pltools";
 bar.innerHTML = [
-  ["select", "Select (E)", '<path d="M3 2l9 5-4 1 2.5 4.5-1.6.9L6.4 9 3 12z"/>'],
-  ["draw", "Draw (P)", '<path d="M2 12l1-3 6.5-6.5 2 2L5 11zM10.5 1.5l2 2"/>'],
-  ["slice", "Slice (C)", '<path d="M7 1v12M4 4l3-3 3 3"/>'],
-  ["delete", "Delete (D)", '<path d="M3 4h8M5.5 4V2.5h3V4M4 4l.6 8h4.8L10 4"/>'],
-  ["mute", "Mute (T)", '<path d="M2 5h2.5L8 2v10L4.5 9H2zM10 5l3 4M13 5l-3 4"/>'],
-].map(([id, title, svg]) => `<button data-tool="${id}" title="${title}"><svg viewBox="0 0 14 14">${svg}</svg></button>`).join("")
+  ["select", "Select", '<path d="M3 2l9 5-4 1 2.5 4.5-1.6.9L6.4 9 3 12z"/>'],
+  ["draw", "Draw", '<path d="M2 12l1-3 6.5-6.5 2 2L5 11zM10.5 1.5l2 2"/>'],
+  ["slice", "Slice", '<path d="M7 1v12M4 4l3-3 3 3"/>'],
+  ["delete", "Delete", '<path d="M3 4h8M5.5 4V2.5h3V4M4 4l.6 8h4.8L10 4"/>'],
+  ["mute", "Mute", '<path d="M2 5h2.5L8 2v10L4.5 9H2zM10 5l3 4M13 5l-3 4"/>'],
+].map(([id, title, svg]) => `<button data-tool="${id}" title="${tipOf(title, `timeline.${id}`)}"><svg viewBox="0 0 14 14">${svg}</svg></button>`).join("")
   + `<select id="plsnap" title="Snap">${M.SNAPS.map((s) => `<option value="${s.id}">${s.label}</option>`).join("")}</select><span id="plsig">4/4</span>`;
 panel.append(bar);
+onKeys(() => bar.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => (b.title = tipOf(b.title.replace(/ \(.*\)$/, ""), `timeline.${b.dataset.tool}`))));
 const snapSel = bar.querySelector("#plsnap") as HTMLSelectElement;
 snapSel.value = snap;
 snapSel.addEventListener("change", () => {
@@ -2313,7 +2313,7 @@ function drawMarks(w: number, d: Drag | null) {
     ctx.beginPath();
     ctx.rect(b.x, 0, b.w, MARKS);
     ctx.clip();
-    ctx.fillStyle = "#e4e7ec";
+    ctx.fillStyle = C.onClip;
     ctx.fillText(b.text, b.x + 5, MARKS / 2);
     ctx.restore();
   }

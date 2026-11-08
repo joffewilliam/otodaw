@@ -9,6 +9,8 @@ import {
   GAIN_RANGE, MIN_GAP_S, PITCH_RANGE, addLine, autoLine, canAdd, clampMove, fieldValue, frameToX, isRepeatPress, lineAt, moveLine, removeLine, setLine, sliceAt,
   startsOf, valuesOf, type SliceSetting, type SliceValues,
 } from "./slices_model";
+import { C, alpha } from "../theme";
+import { commandFor } from "../shortcuts";
 
 type Edit = (lines: string[]) => Promise<boolean>;
 
@@ -122,7 +124,7 @@ export function sliceEditor(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const st = getComputedStyle(cv);
-    ctx.fillStyle = st.getPropertyValue("--sl-bg").trim() || "#1b1d22";
+    ctx.fillStyle = st.getPropertyValue("--sl-bg").trim() || C.page;
     ctx.fillRect(0, 0, W, H);
     const a = assetOf(sample);
     if (!a) return;
@@ -131,7 +133,7 @@ export function sliceEditor(
     if (pk) {
       const cols = new Float32Array(W * 2);
       waveColumns(pk, { start: 0, loop: false, reverse: false, gainDb: 0, fadeInMs: 0, fadeOutMs: 0 }, sec, 0, sec / W, W, cols);
-      ctx.fillStyle = st.getPropertyValue("--sl-wave").trim() || "#7fa7d9";
+      ctx.fillStyle = st.getPropertyValue("--sl-wave").trim() || C.accentHi;
       const mid = H / 2, half = H / 2 - 1;
       for (let x = 0; x < W; x++) {
         const lo = cols[2 * x], hi = cols[2 * x + 1];
@@ -142,16 +144,16 @@ export function sliceEditor(
     const s = drag ? s0(drag) : starts();
     const sel = selected.get(sample);
     if (sel !== undefined && sel < s.length) {
-      ctx.fillStyle = "rgba(255, 209, 102, 0.18)";
+      ctx.fillStyle = alpha(C.hl, 0.18);
       const x0 = frameToX(s[sel], a.frames, W);
       ctx.fillRect(x0, 0, (sel + 1 < s.length ? frameToX(s[sel + 1], a.frames, W) : W) - x0, H);
     }
     for (let i = 1; i < s.length; i++) {
       const x = Math.round(frameToX(s[i], a.frames, W)) + 0.5;
-      ctx.fillStyle = i === picked ? "#ffd166" : "#f0f0f0";
+      ctx.fillStyle = i === picked ? C.hl : C.onClip;
       ctx.fillRect(x - 0.5, 0, 1, H);
     }
-    ctx.fillStyle = "#f0f0f0";
+    ctx.fillStyle = C.onClip;
     ctx.font = "10px sans-serif";
     for (let i = 0; i < s.length; i++) ctx.fillText(String(i), frameToX(s[i], a.frames, W) + 3, 11);
   };
@@ -233,7 +235,8 @@ export function sliceEditor(
     if (a) remove(lineAt(starts(), a.frames, W, xOf(e)));
   });
   cv.addEventListener("keydown", (e) => {
-    if ((e.key === "Delete" || e.key === "Backspace") && picked > 0) {
+    const id = commandFor(e, "slices");
+    if ((id === "edit.delete" || id === "slices.delete") && picked > 0) {
       e.preventDefault();
       e.stopPropagation();
       remove(picked);

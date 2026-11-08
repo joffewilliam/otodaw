@@ -1,6 +1,6 @@
 /* The Export audio dialog (src/export/dialog.ts). The rest comes from the dialog styles in shell.css. */
 .xdlg { min-width: 420px; }
-.xdlg .xtext { margin-bottom: 8px; color: #c9ced6; }
-.xdlg .xbar { height: 8px; margin-bottom: 12px; background: #1b1e24; border: 1px solid #3a3f48; border-radius: 4px; overflow: hidden; }
-.xdlg .xfill { height: 100%; background: #3d6fd8; }
-.xdlg .xfolder { color: #8b929c; word-break: break-all; }
+.xdlg .xtext { margin-bottom: 8px; color: var(--fg-2); }
+.xdlg .xbar { height: 8px; margin-bottom: 12px; background: var(--page); border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.xdlg .xfill { height: 100%; background: var(--accent); }
+.xdlg .xfolder { color: var(--fg-4); word-break: break-all; }

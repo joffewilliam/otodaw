@@ -3,7 +3,10 @@
 // render worker's files with playback = "python"); this file reads the song and the player's
 // state and sends play, jump and loop requests.
 import { invoke } from "@tauri-apps/api/core";
+import { C } from "./theme";
 import { chatSong } from "./chat";
+import { POP } from "./popmode";
+import { onKeys, tipOf } from "./shortcuts";
 import { initBrowser } from "./browser";
 import { layoutReady } from "./layout";
 import { editor, KEYS, note, showError } from "./shell";
@@ -43,9 +46,9 @@ const WHO_COLORS = ["#e58a3a", "#4fb6c4", "#c46fd1", "#9bc25a"];
 /// The log's who column: `user`, `agent:<name>` from the MCP server, or a plain agent name.
 const agentOf = (who: string) => who.replace(/^agent:/, "");
 function whoColor(who: string): string {
-  if (who === "user") return "#aeb4bd";
+  if (who === "user") return C.fg3;
   const a = agentOf(who);
-  if (!a) return "#8b929c";
+  if (!a) return C.fg4;
   if (a === "claude") return WHO_COLORS[0];
   if (a === "codex") return WHO_COLORS[1];
   let h = 0;
@@ -53,6 +56,8 @@ function whoColor(who: string): string {
   return WHO_COLORS[h % WHO_COLORS.length];
 }
 tl.marks.whoColor = whoColor;
+/// The same colour for a style attribute: the greys follow the theme.
+const whoCss = (who: string) => (who === "user" ? "var(--fg-3)" : !agentOf(who) ? "var(--fg-4)" : whoColor(who));
 const AGENT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
 const whoName = (who: string) => (who === "user" ? "You" : AGENT_NAMES[agentOf(who)] ?? agentOf(who));
 
@@ -64,7 +69,7 @@ function entryHtml(e: Entry): string {
   const err = ok ? "" : e.result.replace(/^error:?\s*/, "");
   const cls = ["e", ok && !e.changed ? "dim" : "", ok ? "" : "bad", e.n === pickedN ? "sel" : ""].join(" ");
   return `<div class="${cls}" data-n="${e.n}" title="${esc(e.time)}"><span class="t">${esc(e.time.slice(11, 16))}</span>`
-    + `<span class="who" style="color:${whoColor(e.who)}">${esc(whoName(e.who))}</span>`
+    + `<span class="who" style="color:${whoCss(e.who)}">${esc(whoName(e.who))}</span>`
     + `<span class="r">${ok ? "ok" : "error"}</span><code>${esc(e.command)}</code>`
     + (err ? `<span class="err">${esc(err)}</span>` : "") + `</div>`;
 }
@@ -165,7 +170,7 @@ async function refreshSong() {
     resetLog();
   }
   tl.setSong(song, songVersion);
-  chatSong(song.song.name);
+  if (!POP) chatSong(song.song.name);
   showFields();
 }
 
@@ -248,6 +253,10 @@ keySel.addEventListener("change", () => {
   keySel.blur();
 });
 
+onKeys(() => {
+  playBtn.title = tipOf("Play", "play.toggle");
+  el("rec").title = tipOf("Record", "play.record");
+});
 playBtn.addEventListener("click", () => invoke("toggle"));
 playBtn.addEventListener("keydown", (e) => e.code === "Space" && e.preventDefault());
 el("whole").addEventListener("click", () => song && invoke("set_loop", { a: 0, b: tl.view.frameOf(song.song.bars + 1) }));
@@ -327,7 +336,7 @@ async function tick() {
       setPlayback(st.playback);
       tl.setState(st);
       if (st.song_version != null && st.song_version !== songVersion) await refreshSong();
-      if (st.live_version != null && st.live_version !== liveVersion) await refreshLive();
+      if (!POP && st.live_version != null && st.live_version !== liveVersion) await refreshLive();
       if (pickedN && pickedVersion !== songVersion) await refreshPicked(false);
       showState();
     } catch (err) {
@@ -336,7 +345,7 @@ async function tick() {
     busy = false;
   }
   const t0 = performance.now();
-  tl.draw();
+  if (!POP) tl.draw();
   // the last 600 draw times, for frame time checks (read from the page's console)
   drawMs.push(performance.now() - t0);
   if (drawMs.length > 600) drawMs.shift();
@@ -344,6 +353,6 @@ async function tick() {
 }
 
 // the timeline fits the whole song to its width: wait for the saved layout first
-layoutReady.then(initBrowser);
+if (!POP) layoutReady.then(initBrowser);
 layoutReady.then(() => requestAnimationFrame(tick));
-initWaveforms().catch((err) => console.error(err));
+if (!POP) initWaveforms().catch((err) => console.error(err));

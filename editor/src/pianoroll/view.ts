@@ -20,6 +20,10 @@ import {
 } from "./model";
 import "./pianoroll.css";
 import { timingOf, type SigMark, type TempoMark } from "../playlist/timing";
+import { C, alpha } from "../theme";
+import { commandFor, onKeys, tipOf } from "../shortcuts";
+import { emit, listen } from "@tauri-apps/api/event";
+import { POP, popped } from "../popout";
 
 type SongClip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
@@ -38,7 +42,8 @@ const KEYS_W = 56, RULER_H = 18, VEL_H = 72, SPLIT = 4;
 const MIN_MIDI = 0, MAX_MIDI = 127;
 const TOOLS = ["Draw", "Select", "Delete", "Slice", "Mute", "Slide"] as const;
 type Tool = (typeof TOOLS)[number];
-const TOOL_KEYS: Record<string, Tool> = { p: "Draw", e: "Select", d: "Delete", c: "Slice", t: "Mute", s: "Slide" };
+const TOOL_COMMANDS: Record<string, Tool> = { "piano.draw": "Draw", "piano.select": "Select", "piano.delete": "Delete", "piano.slice": "Slice", "piano.mute": "Mute", "piano.slide": "Slide" };
+const toolCommand = (t: Tool) => Object.keys(TOOL_COMMANDS).find((k) => TOOL_COMMANDS[k] === t)!;
 
 // ------------------------------------------------------------------ DOM
 const body = document.createElement("div");
@@ -46,11 +51,11 @@ body.className = "pr";
 body.innerHTML = `
   <div class="prbar">
     <select class="prclip" title="Clip"></select>
-    <span class="prtools">${TOOLS.map((t) => `<button data-tool="${t}" title="${t} (${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()})">${t}</button>`).join("")}</span>
+    <span class="prtools">${TOOLS.map((t) => `<button data-tool="${t}" title="${tipOf(t, toolCommand(t))}">${t}</button>`).join("")}</span>
     <select class="prsnap" title="Snap">${SNAPS.map((s, i) => `<option value="${i}">${s.label}</option>`).join("")}</select>
     <button class="prkey" title="Snap to key">Key</button>
     <select class="prchord" title="Chord">${CHORDS.map((c, i) => `<option value="${i}">${c.label}</option>`).join("")}</select>
-    <button class="prq" title="Quantize (Q)">Quantize</button>
+    <button class="prq" title="Quantize">Quantize</button>
     <select class="prstr" title="Strength"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
     <button class="prends" title="Quantize ends too">Ends</button>
     <select class="prfx" title="Tools"><option value="">Tools</option>${NOTE_TOOLS.map((n, i) => `<option value="${i}">${n.label}</option>`).join("")}</select>
@@ -247,6 +252,11 @@ export function openPianoRoll(r: ClipRef | string, index?: number) {
   } else {
     ref = { track: r.track, bar: r.bar, beat: r.beat ?? 1 };
   }
+  if (!POP && popped("piano")) {
+    // the piano roll is in its own window: that window opens the clip
+    void emit("piano-ref", ref);
+    return;
+  }
   preview = null;
   sel.clear();
   if (!panelShown("piano")) togglePanel("piano");
@@ -258,6 +268,15 @@ export function openPianoRoll(r: ClipRef | string, index?: number) {
   }
 }
 let fitOnShow = false;
+window.addEventListener("themechange", () => (dirty = true));
+
+// the piano roll in its own window: the main window says which clip to show, and answers when the
+// window opens and asks
+void listen<ClipRef>("piano-ref", (e) => {
+  if (POP === "piano") openPianoRoll(e.payload);
+});
+if (POP === "piano") void emit("pop-ready", "piano");
+else void listen<string>("pop-ready", (e) => e.payload === "piano" && ref && void emit("piano-ref", ref));
 (window as unknown as { openPianoRoll: typeof openPianoRoll }).openPianoRoll = openPianoRoll;
 
 /** The view to the clip: its first bars across the width, its notes in the middle. */
@@ -336,7 +355,7 @@ function draw() {
     cv.height = Math.round(h * dpr);
   }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = "#1b1d22";
+  g.fillStyle = C.page;
   g.fillRect(0, 0, w, h);
   placeRange();
   if (!clip || w <= KEYS_W) return;
@@ -352,19 +371,19 @@ function draw() {
   const mTop = v.top, mBot = midiAt(v, gb - 1);
   for (let m = mTop; m >= Math.max(0, mBot); m--) {
     const y = yOf(v, m);
-    let c = isBlack(m) ? "#1a1c20" : "#202227";
-    if (key && inScale(key, m)) c = (m - key.root) % 12 === 0 ? "#2b3140" : "#252a33";
+    let c = isBlack(m) ? C.page : C.panel;
+    if (key && inScale(key, m)) c = (m - key.root) % 12 === 0 ? C.line : C.bar;
     g.fillStyle = c;
     g.fillRect(KEYS_W, y, w - KEYS_W, v.rowH);
     if (m % 12 === 0) {
-      g.fillStyle = "#353a44";
+      g.fillStyle = C.edge;
       g.fillRect(KEYS_W, y + v.rowH - 1, w - KEYS_W, 1);
     }
   }
   // past the clip end
   const endX = xOf(v, clip.len);
   if (endX < w) {
-    g.fillStyle = "rgba(10,11,13,0.6)";
+    g.fillStyle = alpha(C.deep, 0.6);
     g.fillRect(endX, RULER_H, w - endX, gb - RULER_H);
   }
   // grid lines
@@ -372,7 +391,7 @@ function draw() {
   if (songTiming().steady) {
     for (let t = Math.floor(v.x0 / step) * step; t <= lastTick; t += step) {
       const x = Math.round(xOf(v, t));
-      g.fillStyle = t % TPBAR === 0 ? "#3d434e" : t % TPB === 0 ? "#2c3038" : "#24272d";
+      g.fillStyle = t % TPBAR === 0 ? C.edge : t % TPB === 0 ? C.hover : C.raised;
       g.fillRect(x, RULER_H, 1, gb - RULER_H);
     }
   } else {
@@ -382,7 +401,7 @@ function draw() {
       const a = bars[k].t, b = k + 1 < bars.length ? bars[k + 1].t : lastTick + 1;
       for (let t = a; t < b; t += step) {
         if (t < v.x0 - step) continue;
-        g.fillStyle = t === a ? "#3d434e" : (t - a) % TPB === 0 ? "#2c3038" : "#24272d";
+        g.fillStyle = t === a ? C.edge : (t - a) % TPB === 0 ? C.hover : C.raised;
         g.fillRect(Math.round(xOf(v, t)), RULER_H, 1, gb - RULER_H);
       }
     }
@@ -390,15 +409,15 @@ function draw() {
   // where the note text repeats
   const period = clip.bars * TPBAR;
   if (period < clip.len) {
-    g.fillStyle = "rgba(255,255,255,0.03)";
+    g.fillStyle = alpha(C.onClip, 0.03);
     const x = xOf(v, period);
     g.fillRect(x, RULER_H, Math.min(endX, w) - x, gb - RULER_H);
-    g.fillStyle = "#5b6472";
+    g.fillStyle = C.fg5;
     g.fillRect(Math.round(x), RULER_H, 1, gb - RULER_H);
   }
   // ghost notes: other note clips that play at the same time
   if (ghosts && song) {
-    g.strokeStyle = "rgba(170,180,195,0.35)";
+    g.strokeStyle = alpha(C.fg3, 0.35);
     g.lineWidth = 1;
     for (const gn of ghostNotes()) {
       const x = xOf(v, gn.start), y = yOf(v, gn.midi);
@@ -410,9 +429,9 @@ function draw() {
   const notes = shown();
   const reps = repeats({ bars: clip.bars, notes }, clip.len);
   const color = (n: Note, on: boolean) => {
-    if (n.mute) return on ? "#7d8592" : "#4a5059";
+    if (n.mute) return on ? C.fg4 : C.lineHi;
     const a = 0.45 + 0.55 * (n.vel / 127);
-    return on ? `rgba(255, 196, 120, ${a})` : `rgba(102, 170, 255, ${a})`;
+    return on ? alpha(C.noteHi, a) : alpha(C.note, a);
   };
   g.font = "9px 'Segoe UI', system-ui, sans-serif";
   g.textBaseline = "middle";
@@ -424,10 +443,10 @@ function draw() {
     g.globalAlpha = rep === 0 ? 1 : 0.35;
     g.fillStyle = color(n, on);
     g.fillRect(x, y + 1, nw, v.rowH - 2);
-    g.fillStyle = on ? "#ffe2b8" : "#cfe2ff";
+    g.fillStyle = on ? C.noteHi : C.onAccent;
     g.fillRect(x, y + 1, 1, v.rowH - 2);
     if (n.slide) {
-      g.fillStyle = "#ffffff";
+      g.fillStyle = C.onClip;
       g.beginPath();
       g.moveTo(x + 1, y + v.rowH - 1);
       g.lineTo(x + Math.min(8, nw), y + 1);
@@ -435,20 +454,20 @@ function draw() {
       g.fill();
     }
     if (nw > 26 && v.rowH >= 9 && rep === 0) {
-      g.fillStyle = "rgba(10,12,16,0.85)";
+      g.fillStyle = alpha(C.deep, 0.85);
       g.fillText(noteName(n.midi), x + 3, y + v.rowH / 2);
     }
   });
   g.globalAlpha = 1;
   // box select and slice line
   if (drag?.kind === "box") {
-    g.strokeStyle = "#e3e6ea";
+    g.strokeStyle = C.onClip;
     g.setLineDash([3, 3]);
     g.strokeRect(Math.min(drag.x1, drag.x2) + 0.5, Math.min(drag.y1, drag.y2) + 0.5, Math.abs(drag.x2 - drag.x1), Math.abs(drag.y2 - drag.y1));
     g.setLineDash([]);
   }
   if (drag?.kind === "slice") {
-    g.fillStyle = "#ff6b6b";
+    g.fillStyle = C.bad;
     g.fillRect(Math.round(xOf(v, drag.t)), Math.min(drag.y1, drag.y2) - 4, 1, Math.abs(drag.y2 - drag.y1) + 8);
   }
   g.restore();
@@ -461,14 +480,14 @@ function draw() {
   for (let m = mTop; m >= Math.max(0, mBot); m--) {
     const y = yOf(v, m);
     const black = isBlack(m);
-    g.fillStyle = heldKey === m ? "#6aa0ff" : black ? "#2a2d33" : "#d9dce1";
+    g.fillStyle = heldKey === m ? C.accentHi : black ? C.keyBlack : C.keyWhite;
     g.fillRect(0, y, KEYS_W - 1, v.rowH - (black ? 0 : 1));
     if (key && inScale(key, m)) {
-      g.fillStyle = "#3d6fd8";
+      g.fillStyle = C.accent;
       g.fillRect(KEYS_W - 5, y + 1, 4, v.rowH - 2);
     }
     if (m % 12 === 0 && v.rowH >= 8) {
-      g.fillStyle = "#30343c";
+      g.fillStyle = C.line;
       g.font = "9px 'Segoe UI', system-ui, sans-serif";
       g.fillText(noteName(m), 4, y + v.rowH / 2);
     }
@@ -476,13 +495,13 @@ function draw() {
   g.restore();
 
   // ruler
-  g.fillStyle = "#23262d";
+  g.fillStyle = C.raised;
   g.fillRect(0, 0, w, RULER_H);
   g.save();
   g.beginPath();
   g.rect(KEYS_W, 0, w - KEYS_W, RULER_H);
   g.clip();
-  g.fillStyle = "#9aa1ab";
+  g.fillStyle = C.fg4;
   g.font = "10px 'Segoe UI', system-ui, sans-serif";
   const barStep = [1, 2, 4, 8, 16].find((b) => b * TPBAR * v.ppt >= 30) ?? 32;
   if (songTiming().steady) {
@@ -503,20 +522,20 @@ function draw() {
 
   // the lane: velocity, pan, fine pitch or release velocity, picked on its left
   const vt = velTop();
-  g.fillStyle = "#30343c";
+  g.fillStyle = C.line;
   g.fillRect(0, vt - SPLIT, w, SPLIT);
-  g.fillStyle = "#17191d";
+  g.fillStyle = C.well;
   g.fillRect(KEYS_W, vt, w - KEYS_W, VEL_H);
-  g.fillStyle = "#23262d";
+  g.fillStyle = C.raised;
   g.fillRect(0, vt, KEYS_W, VEL_H);
   g.textBaseline = "middle";
   LANES.forEach((l, k) => {
     const y = vt + 2 + k * SWITCH_H;
     if (l.id === laneId) {
-      g.fillStyle = "#353a44";
+      g.fillStyle = C.edge;
       g.fillRect(2, y, KEYS_W - 4, SWITCH_H);
     }
-    g.fillStyle = l.id === laneId ? "#e6e9ee" : "#8b929c";
+    g.fillStyle = l.id === laneId ? C.onClip : C.fg4;
     g.fillText(l.label, 6, y + SWITCH_H / 2);
   });
   g.save();
@@ -525,7 +544,7 @@ function draw() {
   g.clip();
   const zero = laneY(laneFrac(laneId, 0));
   if (laneId !== "vel" && laneId !== "rel") {
-    g.fillStyle = "#2a2e35";
+    g.fillStyle = C.hover;
     g.fillRect(KEYS_W, Math.round(zero), w - KEYS_W, 1);
   }
   if (laneId === "bend") drawBend(w);
@@ -533,7 +552,7 @@ function draw() {
     const x = xOf(v, n.start);
     if (x < KEYS_W - 4 || x > w) return;
     const on = sel.has(i);
-    g.fillStyle = n.mute ? "#4a5059" : on ? "#ffc478" : "#66aaff";
+    g.fillStyle = n.mute ? C.lineHi : on ? C.noteHi : C.note;
     const y = laneY(laneFrac(laneId, laneOf(n)));
     const base = laneId === "vel" || laneId === "rel" ? vt + VEL_H : zero;
     g.fillRect(Math.round(x), Math.min(y, base), 2, Math.abs(base - y));
@@ -546,12 +565,12 @@ function draw() {
   if (ph != null) {
     const x = xOf(v, ph);
     if (x >= KEYS_W && x <= w) {
-      g.fillStyle = "#f0f0f0";
+      g.fillStyle = C.onClip;
       g.fillRect(Math.round(x) - 1, 0, 2, h);
     }
   }
   if (clip.error) {
-    g.fillStyle = "#e5745f";
+    g.fillStyle = C.bad;
     g.font = "12px 'Segoe UI', system-ui, sans-serif";
     g.fillText(clip.error, KEYS_W + 10, RULER_H + 14);
   }
@@ -564,7 +583,7 @@ function drawBend(w: number) {
   const l = bendLane();
   const x0 = Math.max(KEYS_W, xOf(view, 0)), x1 = Math.min(w, xOf(view, clip.len));
   if (x1 <= x0) return;
-  g.strokeStyle = "#66aaff";
+  g.strokeStyle = C.note;
   g.lineWidth = 1.5;
   g.beginPath();
   for (let x = x0; x <= x1; x += 1) {
@@ -573,15 +592,15 @@ function drawBend(w: number) {
     else g.lineTo(x, y);
   }
   g.stroke();
-  g.fillStyle = "#ffc478";
+  g.fillStyle = C.noteHi;
   for (const p of pts) {
     const x = bendX(view, p.beat), y = bendY(l, p.semis);
     if (x < KEYS_W - 4 || x > w + 4) continue;
     g.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
   }
   // each segment's middle: drag it to curve the segment (hollow; filled while curved or held)
-  g.strokeStyle = "#66aaff";
-  g.fillStyle = "#66aaff";
+  g.strokeStyle = C.note;
+  g.fillStyle = C.note;
   g.lineWidth = 1;
   for (let k = 0; k + 1 < pts.length; k++) {
     const m = bendMid(pts, k);
@@ -1100,51 +1119,54 @@ cv.addEventListener("wheel", (e) => {
 // keys while the piano roll has focus; the rest go on to the menus (Ctrl+Z is Undo there)
 cv.addEventListener("keydown", (e) => {
   if (!clip || clip.error) return;
+  const id = commandFor(e, "piano");
+  if (!id) return;
   const notes = clip.notes;
   const ids = [...sel].sort((a, b) => a - b);
-  const k = e.key.toLowerCase();
   const stop = () => {
     e.preventDefault();
     e.stopPropagation();
   };
-  if (!e.ctrlKey && !e.altKey && TOOL_KEYS[k]) {
+  const tool = TOOL_COMMANDS[id];
+  if (tool) {
     stop();
-    setTool(TOOL_KEYS[k]);
-  } else if (e.key === "Delete" || e.key === "Backspace") {
+    setTool(tool);
+  } else if (id === "edit.delete" || id === "piano.delete2") {
     stop();
     if (!ids.length) return;
     sel.clear();
     send({ kind: "remove", ids }, notes.filter((_, i) => !ids.includes(i)));
-  } else if (e.ctrlKey && k === "a") {
+  } else if (id === "edit.selectall") {
     stop();
     sel = new Set(notes.map((_, i) => i));
     dirty = true;
-  } else if (e.key === "Escape") {
+  } else if (id === "piano.clear") {
     stop();
     sel.clear();
     dirty = true;
-  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.ctrlKey) {
+  } else if (id === "piano.up" || id === "piano.down" || id === "piano.octaveup" || id === "piano.octavedown") {
     stop();
     if (!ids.length) return;
-    const dir = e.key === "ArrowUp" ? 1 : -1;
-    if (keySnap && clip.key && !e.shiftKey) {
+    const dir = id === "piano.up" || id === "piano.octaveup" ? 1 : -1;
+    const octave = id === "piano.octaveup" || id === "piano.octavedown";
+    if (keySnap && clip.key && !octave) {
       const midis = ids.map((i) => clampMidi(scaleStep(clip!.key!, notes[i].midi, dir)));
       pendingSelect = ids.map((i, j) => ({ start: notes[i].start, midi: midis[j] }));
       send({ kind: "notes", ids, midis }, notes.map((n, i) => (ids.includes(i) ? { ...n, midi: midis[ids.indexOf(i)] } : n)));
     } else {
-      const p = dir * (e.shiftKey ? 12 : 1);
+      const p = dir * (octave ? 12 : 1);
       if (ids.some((i) => notes[i].midi + p < MIN_MIDI || notes[i].midi + p > MAX_MIDI)) return;
       pendingSelect = ids.map((i) => ({ start: notes[i].start, midi: notes[i].midi + p }));
       send({ kind: "move", ids, by: 0, pitch: p }, notes.map((n, i) => (ids.includes(i) ? { ...n, midi: n.midi + p } : n)));
     }
-  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey) {
+  } else if (id === "piano.left" || id === "piano.right" || id === "piano.barleft" || id === "piano.barright") {
     stop();
     if (!ids.length) return;
-    const by = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? TPBAR : snap());
+    const by = (id === "piano.right" || id === "piano.barright" ? 1 : -1) * (id === "piano.barleft" || id === "piano.barright" ? TPBAR : snap());
     if (ids.some((i) => notes[i].start + by < 0 || notes[i].start + notes[i].len + by > clip!.len)) return;
     pendingSelect = ids.map((i) => ({ start: notes[i].start + by, midi: notes[i].midi }));
     send({ kind: "move", ids, by, pitch: 0 }, notes.map((n, i) => (ids.includes(i) ? { ...n, start: n.start + by } : n)));
-  } else if (e.ctrlKey && k === "b") {
+  } else if (id === "piano.copy") {
     // duplicate the selection after itself
     stop();
     if (!ids.length) return;
@@ -1153,7 +1175,7 @@ cv.addEventListener("keydown", (e) => {
     if (b + by > clip.len) return;
     pendingSelect = ids.map((i) => ({ start: notes[i].start + by, midi: notes[i].midi }));
     send({ kind: "copy", ids, by, pitch: 0 }, [...notes, ...ids.map((i) => ({ ...notes[i], start: notes[i].start + by }))]);
-  } else if (k === "q" && !e.ctrlKey) {
+  } else if (id === "piano.quantize") {
     stop();
     doQuantize();
   }
@@ -1187,6 +1209,8 @@ function setTool(t: Tool) {
   cv.dataset.tool = t;
 }
 setTool("Draw");
+onKeys(() => (body.querySelector<HTMLElement>(".prq")!.title = tipOf("Quantize", "piano.quantize")));
+onKeys(() => body.querySelectorAll<HTMLButtonElement>(".prtools button").forEach((b) => (b.title = tipOf(b.dataset.tool!, toolCommand(b.dataset.tool as Tool)))));
 body.querySelector(".prtools")!.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
   if (b?.dataset.tool) setTool(b.dataset.tool as Tool);

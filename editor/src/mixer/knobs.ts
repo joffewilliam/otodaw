@@ -14,6 +14,7 @@ import {
 } from "./knobs_model";
 import { presetBar } from "./presets";
 import "./knobs.css";
+import { C } from "../theme";
 
 type Edit = (lines: string[]) => Promise<boolean>;
 
@@ -127,7 +128,7 @@ function spectrumView(track: string, place: number, floor: () => number): HTMLCa
       for (const [x, y] of pts) g.lineTo(x, y);
       g.lineTo(canvas.width, canvas.height);
       g.closePath();
-      g.fillStyle = "#5b8def";
+      g.fillStyle = C.accentHi;
       g.fill();
     } catch {
       // no sound engine: the display stays empty
