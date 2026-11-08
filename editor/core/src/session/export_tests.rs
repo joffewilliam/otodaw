@@ -129,12 +129,12 @@ fn an_export_goes_through_the_queue_between_two_lines_of_an_agent_batch() {
         std::thread::sleep(Duration::from_millis(5));
     }
     std::thread::sleep(Duration::from_millis(50));
-    let t1 = Instant::now();
     start(&r, &s.song, &s.dir.join("out"), &Arc::new(ExportRun::new())).join().unwrap().unwrap();
-    assert!(t1.elapsed() < Duration::from_millis(250 * 2), "the export waited {:?} for the whole batch", t1.elapsed());
     let (out, ok) = agent.wait();
     assert!(ok, "{out:?}");
-    // the first line was running when the export came; the export ran before the rest
+    // the first line was running when the export came; the export ran before the rest (the order
+    // proves the export didn't wait for the whole batch, without a wall-clock limit that fails
+    // under load)
     let order = r.order.lock().unwrap().clone();
     assert_eq!(order[0], "measure 1-4");
     assert_eq!(order[1], "export", "{order:?}");
