@@ -129,6 +129,7 @@ Open items reported with the merges:
   the piano roll audition); a double-click to add a slice line previews twice.
   (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when
   muted; the second press of a double-click no longer previews.)
+- T15: no metronome on MIDI-only takes; real keyboard untested; the piano roll can't set the bend
   range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
