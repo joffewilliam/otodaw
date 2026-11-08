@@ -319,7 +319,7 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let d = format!("{} -> {}", m(&o.group), m(&t.group));
             out.push(ch(format!("{n} output"), d.clone(), format!("{n} output {d}"), tt.clone()));
         }
-        let sends_eq = o.sends.len() == t.sends.len() && o.sends.iter().all(|(k, v)| t.sends.get(k) == Some(v));
+        let sends_eq = o.sends.len() == t.sends.len() && o.sends.iter().all(|(k, v)| t.sends.get(k) == Some(v) && o.pre_sends.contains(k) == t.pre_sends.contains(k));
         if !sends_eq {
             let mut keys: Vec<&String> = o.sends.keys().chain(t.sends.keys()).collect();
             keys.sort();
@@ -327,9 +327,11 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let mut parts = vec![];
             for r in keys {
                 let (a, b) = (o.sends.get(r), t.sends.get(r));
-                if a != b {
-                    let s = |x: Option<&Num>| x.map(|v| format!("{} dB", py::g(v.v))).unwrap_or("off".into());
-                    parts.push(format!("{r} {} -> {}", s(a), s(b)));
+                if a != b || o.pre_sends.contains(r) != t.pre_sends.contains(r) {
+                    let s = |x: Option<&Num>, tr: &crate::song::Track| {
+                        x.map(|v| format!("{} dB{}", py::g(v.v), if tr.pre_sends.contains(r) { " pre" } else { "" })).unwrap_or("off".into())
+                    };
+                    parts.push(format!("{r} {} -> {}", s(a, o), s(b, t)));
                 }
             }
             let d = parts.join(", ");

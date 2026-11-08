@@ -1,0 +1,53 @@
+# sends: pre-fader sends, sends to groups, the loop refusal, and a look-ahead on comp and gate; errors; undo; help
+#song sends
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-8 kick loop
+group drums kick
+return verb reverb size=60% wet=100%
+send kick verb -12
+send kick verb -12 pre
+send kick verb -6
+send kick verb post
+send kick verb pre
+send sub verb -3 pre
+send sub verb off
+send sub verb pre
+send sub verb -3 early
+send sub verb pre post
+send sub verb
+send kick verb -9 post
+send kick verb -9 pre
+track rename verb room
+send kick room off
+send kick room -9 pre
+undo
+undo
+show
+group top drums
+send drums top -3
+send top drums -6
+send top top -6
+send sub drums -6 pre
+send sub kick -6
+send sub nowhere -6 pre
+send top room -2
+send drums top off
+send top drums -3
+fx sub add comp threshold=-20dB lookahead=4ms
+fx sub add gate -50dB lookahead=0ms
+fx sub set comp lookahead=2.5ms
+fx sub set comp lookahead=11ms
+fx sub set comp lookahead=1ms
+fx sub
+fx sub set gate lookahead=7
+fx sub
+undo
+fx sub
+show
+help send
+help fx
+#pyrender 1-2 refused

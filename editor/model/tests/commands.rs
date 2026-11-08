@@ -466,6 +466,73 @@ fn tracks_groups_returns() {
 }
 
 #[test]
+fn pre_fader_sends_and_sends_to_groups() {
+    let mut e = T::new("presend").basic(8);
+    e.run("group drums kick");
+    e.run("return verb reverb size=60% wet=100%");
+    e.run("send pad verb -12");
+    let post = e.text().unwrap();
+    assert!(post.contains("sends = { verb = -12.0 }"), "{post}");
+    // pre: written as a table, read back, written the same
+    e.run("send pad verb -12 pre");
+    assert!(e.song().track("pad").unwrap().pre_sends.contains("verb"));
+    let pre = e.text().unwrap();
+    assert!(pre.contains("sends = { verb = { db = -12.0, pre = true } }"), "{pre}");
+    assert_eq!(Song::loads(&pre, None).unwrap().dumps(), pre);
+    // a level alone keeps the mode; pre or post alone changes only the mode
+    e.run("send pad verb -6");
+    assert!(e.song().track("pad").unwrap().pre_sends.contains("verb"));
+    e.run("send pad verb post");
+    assert!(e.song().track("pad").unwrap().pre_sends.is_empty());
+    assert_eq!(e.song().track("pad").unwrap().sends["verb"].v, -6.0);
+    e.run("send pad verb -12");
+    assert_eq!(e.text().unwrap(), post, "post is the default and is not written");
+    e.fails("send pad drums pre", "no send to drums");
+    e.fails("send pad verb -12 early", "use pre or post");
+    e.fails("send pad verb pre post", "send <track>");
+    // the mode is one undo step
+    e.run("send pad verb pre");
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), post);
+    // a rename follows the mode; off drops it
+    e.run("send pad verb pre");
+    e.run("track rename verb room");
+    assert!(e.song().track("pad").unwrap().pre_sends.contains("room"));
+    e.run("send pad room off");
+    assert!(e.song().track("pad").unwrap().pre_sends.is_empty());
+    // sends to a group
+    e.run("send pad drums -6");
+    assert_eq!(e.song().track("pad").unwrap().sends["drums"].v, -6.0);
+    e.fails("send pad bass_a -6", "not a return or group");
+    // loops: a group sent into its own child, and a group into itself
+    e.run("group outer drums");
+    e.fails("send outer drums -6", "would make a loop (outer -> drums -> outer)");
+    e.fails("send outer outer -6", "would make a loop");
+    e.run("send drums outer -6");
+    e.fails("send outer drums -3", "loop");
+    e.run("send drums outer off");
+    // a track's send to the group it is in is no loop
+    e.run("send kick drums -6");
+}
+
+#[test]
+fn comp_and_gate_look_ahead() {
+    let mut e = T::new("lookahead").basic(8);
+    e.run("fx bass_a add comp threshold=-20dB lookahead=4ms");
+    e.run("fx bass_a add gate -50dB lookahead=0ms");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["comp threshold=-20dB lookahead=4ms", "gate -50dB lookahead=0ms"]));
+    // the default (1 ms) is not written, so old songs are the same bytes
+    e.run("fx bass_a set comp lookahead=1ms");
+    e.run("fx bass_a set gate lookahead=1");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["comp threshold=-20dB", "gate -50dB"]));
+    e.fails("fx bass_a set comp lookahead=11ms", "outside");
+    e.fails("fx bass_a set comp lookahead=2.5ms", "whole milliseconds");
+    e.run("fx bass_a set 1 lookahead=10ms");
+    e.run("undo");
+    assert_eq!(e.song().track("bass_a").unwrap().fx, v(&["comp threshold=-20dB", "gate -50dB"]));
+}
+
+#[test]
 fn fx_and_automate() {
     let mut e = T::new("fx").basic(8);
     e.run("fx bass_a add eq lowcut 120Hz");

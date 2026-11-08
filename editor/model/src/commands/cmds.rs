@@ -822,7 +822,7 @@ fn track_line(song: &Song, t: &Track) -> String {
     }
     bits.push(format!("-> {}", if t.group.is_empty() { "master" } else { &t.group }));
     if !t.sends.is_empty() {
-        bits.push(format!("sends {}", t.sends.iter().map(|(r, d)| format!("{r} {} dB", py::pg(d.v))).collect::<Vec<_>>().join(", ")));
+        bits.push(format!("sends {}", t.sends.iter().map(|(r, d)| format!("{r} {} dB{}", py::pg(d.v), if t.pre_sends.contains(r) { " pre" } else { "" })).collect::<Vec<_>>().join(", ")));
     }
     if !t.sidechain.is_empty() {
         let depth = t.sidechain.get("depth_db").and_then(|v| v.as_num()).unwrap_or(6.0);
@@ -1116,20 +1116,58 @@ fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 
 fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    if a.len() != 3 {
-        return bad("send <track> <return> <dB or off>");
+    if a.len() < 3 || a.len() > 4 {
+        return bad("send <track> <return or group> <dB or off> [pre|post]");
     }
-    let mut sends = song.track(&a[0])?.sends.clone();
+    let (me, to) = (&a[0], &a[1]);
+    let mut sends = song.track(me)?.sends.clone();
+    let mut pre = song.track(me)?.pre_sends.clone();
+    let mode = |w: &str| w == "pre" || w == "post";
     if a[2] == "off" {
-        if !sends.contains_key(&a[1]) {
-            return bad(format!("{} has no send to {}", a[0], a[1]));
+        if a.len() != 3 {
+            return bad("send <track> <return or group> off takes nothing after it");
         }
-        sends.shift_remove(&a[1]);
+        if !sends.contains_key(to) {
+            return bad(format!("{me} has no send to {to}"));
+        }
+        sends.shift_remove(to);
+        pre.shift_remove(to);
     } else {
-        sends.insert(a[1].clone(), Num::f(num(&a[2], "send level", &["db"], Some(-120.0), Some(6.0))?));
+        // `pre` or `post` alone changes the mode of the send there is; a level sets (or adds) it
+        let (db, word) = if mode(&a[2]) {
+            if a.len() != 3 {
+                return bad("send <track> <return or group> <dB or off> [pre|post]");
+            }
+            if !sends.contains_key(to) {
+                return bad(format!("{me} has no send to {to}; give a level: send {me} {to} <dB> {}", a[2]));
+            }
+            (sends[to], Some(a[2].as_str()))
+        } else {
+            let db = Num::f(num(&a[2], "send level", &["db"], Some(-120.0), Some(6.0))?);
+            let word = a.get(3).map(|w| w.as_str());
+            if let Some(w) = word {
+                if !mode(w) {
+                    return bad(format!("send mode: {w}; use pre or post"));
+                }
+            }
+            (db, word)
+        };
+        sends.insert(to.clone(), db);
+        match word {
+            Some("pre") => {
+                pre.insert(to.clone());
+            }
+            Some(_) => {
+                pre.shift_remove(to);
+            }
+            None => {}
+        }
     }
-    song.set_track(&a[0], |t| t.sends = sends)?;
-    Ok(vec![track_line(song, song.track(&a[0])?)])
+    song.set_track(me, |t| {
+        t.sends = sends;
+        t.pre_sends = pre;
+    })?;
+    Ok(vec![track_line(song, song.track(me)?)])
 }
 
 fn c_sidechain(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -3409,8 +3447,8 @@ pub static COMMANDS: &[Cmd] = &[
         "Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.", true, false, c_ungroup),
     cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
         "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
-    cmd!("send", ["send <track> <return> <dB | off>"], ["send clap verb -14", "send clap verb off"],
-        "Send a track (post-fader) to a return track.", true, false, c_send),
+    cmd!("send", ["send <track> <return or group> <dB | off | pre | post> [pre|post]"], ["send clap verb -14", "send clap verb off", "send clap verb -14 pre", "send clap verb post"],
+        "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can also go to a group track, as long as that group does not feed back into the sending track (a loop is refused).", true, false, c_send),
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
         "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),

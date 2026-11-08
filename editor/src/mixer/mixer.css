@@ -27,9 +27,12 @@
 .mx-add { height: 18px; padding: 0; color: #7f8690; background: transparent; border: 1px dashed #3a3f48; }
 .mx-add:hover { color: #e3e6ea; background: #2a2d34; }
 
-.mx-send { display: grid; grid-template-columns: 1fr 34px; grid-template-areas: "n v" "r r"; align-items: center;
+.mx-send { display: grid; grid-template-columns: 1fr auto 34px; grid-template-areas: "n p v" "r r r"; align-items: center;
   column-gap: 4px; padding: 1px 2px; cursor: ew-resize; }
 .mx-send-name { grid-area: n; color: #aeb4bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-send-pre { grid-area: p; height: 14px; padding: 0 4px; font-size: 10px; font-weight: 400; color: #7f8690; background: transparent; border: 1px solid #3a3f48; }
+.mx-send-pre:hover { color: #e3e6ea; }
+.mx-send-pre.on { color: #e3e6ea; background: #3d6fd8; border-color: #3d6fd8; }
 .mx-send-val { grid-area: v; text-align: right; color: #aeb4bd; font-variant-numeric: tabular-nums; }
 .mx-send-rail { grid-area: r; position: relative; height: 10px; margin: 2px 4px 0 4px; }
 .mx-send-rail::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: #3a3f48; }

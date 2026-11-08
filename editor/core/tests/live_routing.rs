@@ -218,3 +218,106 @@ fn a_sidechain_key_behind_a_latency_ducks_on_time() {
         rig.align(4);
     }
 }
+
+#[test]
+fn pre_fader_sends_from_latent_and_plain_tracks_line_up_in_the_return() {
+    let tracks = r#"
+[[tracks]]
+name = "a"
+fx = ["sat 6dB mix=0"]
+sends = { r = { db = 0.0, pre = true } }
+
+[[tracks]]
+name = "b"
+sends = { r = { db = 0.0, pre = true } }
+
+[[tracks]]
+name = "r"
+kind = "return"
+"#;
+    check("route_pre_send", tracks, &["a", "b"]);
+}
+
+#[test]
+fn sends_into_a_group_line_up_with_the_dry_tracks() {
+    // a (latent) and b send into the group g, which has a latency of its own; c is dry
+    let tracks = r#"
+[[tracks]]
+name = "a"
+fx = ["sat 6dB mix=0"]
+sends = { g = -6.0 }
+
+[[tracks]]
+name = "b"
+sends = { g = { db = -6.0, pre = true } }
+
+[[tracks]]
+name = "c"
+
+[[tracks]]
+name = "g"
+kind = "group"
+fx = ["sat 6dB mix=0"]
+"#;
+    check("route_group_send", tracks, &["a", "b", "c"]);
+}
+
+#[test]
+fn a_look_ahead_comp_or_gate_lines_up_with_a_dry_track() {
+    // ratio 1 and a gate floor of 0 dB pass the click unchanged: all that is left is the delay
+    // of the look-ahead, which the graph takes out of every other path
+    for (tag, fx) in [
+        ("la_comp0", "comp ratio=1 lookahead=0ms"),
+        ("la_comp1", "comp ratio=1"),
+        ("la_comp5", "comp ratio=1 lookahead=5ms"),
+        ("la_comp10", "comp ratio=1 lookahead=10ms"),
+        ("la_gate7", "gate -80dB floor=0dB lookahead=7ms"),
+    ] {
+        let tracks = format!("\n[[tracks]]\nname = \"a\"\nfx = [\"{fx}\"]\n\n[[tracks]]\nname = \"b\"\n");
+        check(tag, &tracks, &["a", "b"]);
+    }
+}
+
+/// The return's stem (what the sends brought in) with `a`'s fader at `db`.
+fn return_with_fader(rig: &mut Rig, mode: &str, db: f64) -> Vec<Vec<f32>> {
+    let text = song(
+        &format!(
+            "\n[[tracks]]\nname = \"a\"\nvolume_db = {db:?}\nsends = {{ r = {mode} }}\n\n[[tracks]]\nname = \"r\"\nkind = \"return\"\n"
+        ),
+        &click_on("a"),
+    );
+    rig.change(&text);
+    rig.ready(rig.version);
+    let r = premaster(rig, &text);
+    r.stems["r"].iter().map(|c| c.to_vec()).collect()
+}
+
+#[test]
+fn a_pre_fader_send_ignores_the_fader_and_a_post_send_follows_it() {
+    let first = song("\n[[tracks]]\nname = \"a\"\n\n[[tracks]]\nname = \"r\"\nkind = \"return\"\n", &click_on("a"));
+    let mut rig = Rig::new("route_pre_fader", &first);
+    rig.ready(1);
+    let pre = "{ db = -6.0, pre = true }";
+    let (loud, quiet, off) = (return_with_fader(&mut rig, pre, 0.0), return_with_fader(&mut rig, pre, -20.0), return_with_fader(&mut rig, pre, -60.0));
+    assert!(loud[0].iter().any(|v| v.abs() > 1e-6), "the return hears the pre-fader send");
+    assert!(loud == quiet && loud == off, "a pre-fader send follows the fader");
+    let (post_loud, post_quiet) = (return_with_fader(&mut rig, "-6.0", 0.0), return_with_fader(&mut rig, "-6.0", -20.0));
+    let peak = |x: &Vec<Vec<f32>>| x[0].iter().fold(0f32, |m, v| m.max(v.abs()));
+    let ratio = peak(&post_quiet) / peak(&post_loud);
+    assert!((ratio - 0.1).abs() < 0.001, "a post-fader send is 20 dB down with the fader (ratio {ratio})");
+    // the pre-fader send at -6 dB equals the post-fader send at -6 dB with the fader at 0
+    assert!(loud == post_loud, "pre and post agree with the fader at 0 dB");
+}
+
+#[test]
+fn a_muted_track_is_silent_on_its_pre_fader_send() {
+    // the tone on bed gives the master a level; a's click goes only through its send
+    let text = song(
+        "\n[[tracks]]\nname = \"a\"\nmute = true\nsends = { r = { db = 0.0, pre = true } }\n\n[[tracks]]\nname = \"r\"\nkind = \"return\"\n\n[[tracks]]\nname = \"bed\"\n",
+        &(click_on("a") + "\n[[clips]]\ntrack = \"bed\"\nbars = [4, 4]\nsample = \"t\"\n"),
+    );
+    let mut rig = Rig::new("route_pre_mute", &text);
+    rig.ready(1);
+    let r = premaster(&rig, &text);
+    assert!(r.stems["r"].iter().all(|c| c.iter().all(|v| *v == 0.0)), "the muted track's pre-fader send is silent");
+}

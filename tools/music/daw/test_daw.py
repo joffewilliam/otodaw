@@ -734,9 +734,45 @@ def test_clip_stretch():
 
 
 
+def test_pre_fader_sends_and_look_ahead():
+    """The keys of pre-fader sends, sends to groups and a look-ahead on comp and gate (all Rust
+    only) read, check and write back byte for byte, and the renderer refuses the song."""
+    s = make_song()
+    plain = s.dumps()
+    assert s.plugin_refusal() is None
+    # a pre-fader send is a table
+    text = plain.replace("sends = { verb = -6.0 }", "sends = { verb = { db = -6.0, pre = true } }")
+    assert text != plain
+    t = Song.loads(text)
+    assert t.dumps() == text
+    assert "before the fader" in t.plugin_refusal()
+    # pre = false is the same send, written the short way only by the Rust model; it still reads
+    u = Song.loads(plain.replace("sends = { verb = -6.0 }", "sends = { verb = { db = -6.0 } }"))
+    assert u.plugin_refusal() is None
+    raises(lambda: Song.loads(text.replace("pre = true", "pre = 1")), "pre")
+    raises(lambda: Song.loads(text.replace("db = -6.0, ", "")), "missing db")
+    raises(lambda: Song.loads(text.replace("pre = true", "pre = true, x = 1")), "unknown key x")
+    raises(lambda: Song.loads(text.replace("{ db = -6.0, pre = true }", "{ db = 9.0, pre = true }")), "outside")
+    # a send to a group
+    g = plain.replace('name = "pad"\n', 'name = "pad"\nsends = { drums = -3.0 }\n')
+    t = Song.loads(g)
+    assert t.dumps() == g and "sends to the group drums" in t.plugin_refusal()
+    raises(lambda: Song.loads(g.replace("sends = { drums = -3.0 }", "sends = { pad = -3.0 }")), "not a return or group")
+    # a look-ahead on comp and gate: the default (1 ms) is not written, anything else is
+    fxs = plain.replace('name = "pad"\n', 'name = "pad"\nfx = ["comp threshold=-20dB lookahead=4ms", "gate -50dB lookahead=0ms"]\n')
+    fxs = Song.loads(fxs).dumps()          # the writer puts the chain one effect to a line
+    t = Song.loads(fxs)
+    assert t.dumps() == fxs and "look-ahead of 4 ms" in t.plugin_refusal()
+    only_gate = Song.loads(fxs.replace("lookahead=4ms", "lookahead=0ms"))
+    assert "with a look-ahead of 0 ms" in only_gate.plugin_refusal()
+    default = Song.loads(fxs.replace("lookahead=4ms", "lookahead=1ms").replace("lookahead=0ms", "lookahead=1ms"))
+    assert default.plugin_refusal() is None          # 1 ms is what the Python renderer plays
+    raises(lambda: Song.loads(fxs.replace("lookahead=4ms", "lookahead=2.5ms")), "whole milliseconds")
+    raises(lambda: Song.loads(fxs.replace("lookahead=4ms", "lookahead=11ms")), "outside")
+
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_pre_fader_sends_and_look_ahead]
 
 if __name__ == "__main__":
     bad = 0

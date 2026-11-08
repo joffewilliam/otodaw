@@ -351,7 +351,9 @@ fn key_of(
         let send = s.sends.get(&t.name);
         if main || send.is_some() {
             let o = out_of(song, &s.name, global, muted, contents, content, ks, busy)?;
-            h.update(format!("in {} main {main} send {send:?} {o}\n", s.name).as_bytes());
+            // a pre-fader send is marked; the keys of post-fader sends stay as they were
+            let pre = if send.is_some() && s.pre_sends.contains(&t.name) { " pre" } else { "" };
+            h.update(format!("in {} main {main} send {send:?}{pre} {o}\n", s.name).as_bytes());
         }
     }
     let k = hex(h);

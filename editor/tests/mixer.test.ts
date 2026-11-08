@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, insert, keys,
+  DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, feeds, freeReturns, freeTargets, insert, keys,
   lufsText, meterPos, moveTarget, panText, posToDb, routes, strips, word, type SongFile, type SongTrack,
 } from "../src/mixer/model.ts";
 
@@ -51,7 +51,7 @@ test("a strip carries its inserts, sends and sidechain", () => {
   const s = strips(song);
   const kick = s.find((x) => x.name === "kick")!;
   assert.deepEqual(kick.inserts.map((i) => [i.name, i.bypass]), [["eq", false], ["ott", true]]);
-  assert.deepEqual(kick.sends, [{ to: "verb", db: -12 }]);
+  assert.deepEqual(kick.sends, [{ to: "verb", db: -12, pre: false }]);
   assert.deepEqual(s.find((x) => x.name === "bass")!.sidechain, { from: "kick", depth_db: 8, attack_ms: undefined, release_ms: 200 });
   assert.equal(s.find((x) => x.name === "kick")!.sidechain, null);
   assert.equal(strips({ tracks: [t("a", { sidechain: {} })] })[0].sidechain, null);
@@ -94,6 +94,46 @@ test("a send can go to any return the track does not send to yet", () => {
   assert.deepEqual(freeReturns(s, "kick"), ["delay"]);
   assert.deepEqual(freeReturns(s, "clap"), []);
   assert.deepEqual(freeReturns(s, "verb"), []);
+});
+
+test("a send reads as a plain level or as a table with pre", () => {
+  const s = strips({
+    tracks: [
+      t("a", { sends: { r: -6, q: { db: -3.5, pre: true }, p: { db: -9 } } }),
+      t("r", { kind: "return" }), t("q", { kind: "return" }), t("p", { kind: "return" }),
+    ],
+  });
+  assert.deepEqual(s[0].sends, [{ to: "r", db: -6, pre: false }, { to: "q", db: -3.5, pre: true }, { to: "p", db: -9, pre: false }]);
+});
+
+test("a send can go to a group unless the group feeds back into the sender", () => {
+  const s = strips({
+    tracks: [
+      t("kick", { group: "drums" }), t("snare", { group: "drums" }), t("bass"),
+      t("drums", { kind: "group", group: "all" }), t("all", { kind: "group" }), t("side", { kind: "group", sends: { all: -6 } }),
+      t("verb", { kind: "return" }),
+    ],
+  });
+  // a track can send into its own group; no group sends into a group below it or into itself
+  assert.deepEqual(freeTargets(s, "kick"), ["all", "drums", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "bass"), ["all", "drums", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "all"), ["verb"]);
+  assert.deepEqual(freeTargets(s, "drums"), ["all", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "side"), ["drums", "verb"]);
+  assert.deepEqual(freeTargets(s, "verb"), []);
+  assert.equal(feeds(s, "drums", "kick"), false);
+  assert.equal(feeds(s, "kick", "all"), true);
+  assert.equal(feeds(s, "side", "all"), true);
+  assert.equal(feeds(s, "all", "all"), true);
+});
+
+test("a group that feeds another through a send can't be sent to by it", () => {
+  // g2 sends into g1: g1 can't send into g2, and g2 has no send left to add
+  const s = strips({
+    tracks: [t("a", { sends: { g2: -6 } }), t("g1", { kind: "group" }), t("g2", { kind: "group", sends: { g1: -6 } })],
+  });
+  assert.deepEqual(freeTargets(s, "g1"), []);
+  assert.deepEqual(freeTargets(s, "g2"), []);
 });
 
 test("inserts read the name and the bypass word", () => {
@@ -214,6 +254,9 @@ test("each gesture is one command line", () => {
   assert.equal(cmd.send("clap", "verb", -14), "send clap verb -14");
   assert.equal(cmd.send("clap", "verb", null), "send clap verb off");
   assert.equal(cmd.send("clap", "verb", 40), "send clap verb 6");
+  assert.equal(cmd.sendMode("clap", "verb", true), "send clap verb pre");
+  assert.equal(cmd.sendMode("clap", "verb", false), "send clap verb post");
+  assert.equal(cmd.sendMode("my track", "my group", true), 'send "my track" "my group" pre');
   assert.equal(cmd.fxAdd("bass", "ott"), "fx bass add ott");
   assert.equal(cmd.fxRemove("bass", 2), "fx bass remove 2");
   assert.equal(cmd.fxBypass("bass", 1, true), "fx bass bypass 1");

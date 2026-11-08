@@ -206,6 +206,18 @@ CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11")
 # clip stretch: an audio clip's edge moved with its sample stretched (Shift+drag on the playlist)
 CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",)
 
+# send: pre-fader sends, sends to groups (the loop refusal)
+SEND_DESC = (
+    ("Send a track (post-fader) to a return track.",
+     "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it "
+     "keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes "
+     "a send that is there. A send can also go to a group track, as long as that group does not feed back into the "
+     "sending track (a loop is refused)."),
+)
+SEND_USAGE = ("send <track> <return or group> <dB | off | pre | post> [pre|post]", "send <track> <return> <dB | off>")
+SEND_EXAMPLES = ("  send clap verb -14 pre", "  send clap verb post")
+SEND_ERROR = ("send <track> <return or group> <dB or off> [pre|post]", "send <track> <return> <dB or off>")
+
 # track: color=, move
 TRACK_DESC = (
     ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
@@ -318,6 +330,16 @@ RULES: list[Rule] = [
          "`help track`: usage lines of `track move`.", lines=TRACK_USAGES_DROP),
     Rule("help-track-examples", "track", "help:track", "drop",
          "`help track`: examples for color= and move.", lines=TRACK_EXAMPLES),
+    Rule("help-send-text", "send", "help:send", "desc",
+         "`help send`: the description has passages on pre, post and sends to groups.", edits=SEND_DESC),
+    Rule("usage-send", "send", "any", "replace",
+         "The usage of send (the help list, `help send`, an error that quotes it): Rust's has the target "
+         "(return or group), pre, post and [pre|post].", lines=((SEND_USAGE[0], SEND_USAGE[1], "send <track>"),)),
+    Rule("help-send-examples", "send", "help:send", "drop",
+         "`help send`: examples for pre and post.", lines=SEND_EXAMPLES),
+    Rule("error-send-usage", "send", "any", "replace",
+         "An error that quotes the usage of send: Rust's has the target and [pre|post].",
+         lines=((SEND_ERROR[0], SEND_ERROR[1], "send <track>"),)),
     Rule("error-fx-subcommands", "fx", "any", "replace",
          "A bad `fx <track> <sub>` lists the subcommands: Python's list plus bypass, enable, move.",
          lines=((FX_SUBS_RS, FX_SUBS_PY, "error: fx "),)),

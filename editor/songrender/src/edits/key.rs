@@ -111,12 +111,26 @@ pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (
         for c in kids {
             ins.push(PyVal::Str(render_final_key(song, ed, &c, win)?));
         }
+        // sends into the group (only a Rust song has them, so Python's keys stay as they are)
+        for o in &song.tracks {
+            if let Some(lv) = o.sends.get(name) {
+                let mut x = vec![s(&o.name), lv.pyval(), PyVal::Str(render_final_key(song, ed, &o.name, win)?)];
+                if o.pre_sends.contains(name) {
+                    x.push(s("pre"));
+                }
+                ins.push(PyVal::List(x));
+            }
+        }
         parts.push(("in", PyVal::List(ins)));
     } else {
         let mut ins = vec![];
         for o in &song.tracks {
             if let Some(lv) = o.sends.get(name) {
-                ins.push(PyVal::List(vec![s(&o.name), lv.pyval(), PyVal::Str(render_final_key(song, ed, &o.name, win)?)]));
+                let mut x = vec![s(&o.name), lv.pyval(), PyVal::Str(render_final_key(song, ed, &o.name, win)?)];
+                if o.pre_sends.contains(name) {
+                    x.push(s("pre"));
+                }
+                ins.push(PyVal::List(x));
             }
         }
         parts.push(("in", PyVal::List(ins)));

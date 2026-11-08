@@ -39,6 +39,7 @@ pub fn feeding_song(song: &Song, name: &str) -> Result<Song, String> {
     s.tracks.retain(|t| keep.contains(&t.name));
     for t in s.tracks.iter_mut() {
         t.sends.clear();
+        t.pre_sends.clear();
         if !keep.contains(&t.group) {
             t.group = String::new();
         }

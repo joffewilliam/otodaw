@@ -11,7 +11,7 @@ import { touch, type Touch } from "./autorec";
 import { onWindowDone, openKnobs } from "./knobs";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
-  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeReturns, keys,
+  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, keys,
   lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
 } from "./model";
 import "./mixer.css";
@@ -323,7 +323,11 @@ function sends(s: Strip): HTMLElement {
     const thumb = div("mx-thumb");
     const val = div("mx-send-val", dbText(sd.db));
     rail.append(fill, thumb);
-    row.append(name, rail, val);
+    const pre = btn("mx-send-pre" + (sd.pre ? " on" : ""), "Pre", sd.pre ? "Before the fader. Click for after." : "After the fader. Click for before.");
+    pre.addEventListener("pointerdown", (e) => e.stopPropagation());
+    pre.addEventListener("dblclick", (e) => e.stopPropagation());
+    pre.addEventListener("click", () => void edit([cmd.sendMode(s.name, sd.to, !sd.pre)]));
+    row.append(name, pre, rail, val);
     row.title = `Send to ${sd.to}`;
     const show = (p: number) => {
       fill.style.width = thumb.style.left = `${p * 100}%`;
@@ -353,7 +357,7 @@ function sends(s: Strip): HTMLElement {
     });
     box.append(row);
   }
-  const free = freeReturns(list, s.name);
+  const free = freeTargets(list, s.name);
   if (free.length) {
     const add = btn("mx-add", "+", "Add a send");
     add.addEventListener("click", (e) => pick(e, free, (to) => void edit([cmd.send(s.name, to, NEW_SEND_DB)])));
