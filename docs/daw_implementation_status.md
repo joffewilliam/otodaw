@@ -76,6 +76,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T04 agent model and limit | `c42e367` | Model per agent, daily spending limit with today's spend, the limit refuses whole batches (mocks only) |
 | Sends and look-ahead | `aab5505` | Pre-fader sends, sends to groups (loops refused), `lookahead` on comp and gate; live = offline (Pre toggle not tried in the app) |
 | Credential store lock | `c1d338e` | Parallel CredWrite/CredDelete in one process lost deletes (keys left behind); every Store call now runs under one lock; 10/10 runs; 460 leftover test entries removed |
+| Smoke-test fixes | `1969622` | Chat shows the failed line and its error; `track mute|unmute <t>`; eq names its one-mode rule; Effort per agent from the adapter's levels (shown after the first chat) |
+| App-check fixes | `0c504b9` | Ctrl shortcuts close an open menu and run (Ctrl+N not confirmed in the app); instrument panel follows the song; sample count finishes and names missing samples |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -135,8 +137,11 @@ made a 16-bar lo-fi loop (6 tracks, 5 library samples, EQ, sidechain); 28 agent 
 change log; plays; export -14.05 LUFS, -1.25 dBTP. Three commands failed and the agent fixed them;
 the chat didn't say which line failed; effort can't be set.
 
-Active: chat shows the failed line, clearer `track unmute` and `eq` errors, Effort setting;
-in-app check of the features not tried in the app.
+Tests on main after the smoke-test fixes: 738 Rust, app 52, frontend 325 passed; Python and parity
+clean. After the app-check fixes: songrender and core 348, app 52, frontend 333 passed; type check clean.
+
+Active: playlist and piano roll leftovers (place at playhead, waveform across tempo, curve refit,
+move into group, bend copy, bend range and curve); rest of T09; T18 installed copy, demo songs, updates.
 
 Open items reported with the merges:
 
