@@ -99,6 +99,36 @@ impl mcp::Host for McpHost {
             None => mcp::Status { error: app.problem.lock().unwrap().clone(), ..Default::default() },
         }
     }
+    fn agent_transport(&self) -> mcp::AgentTransport {
+        // the settings file as it is now, so a switch in the settings window applies at once
+        match self.0.state::<App>().settings_now() {
+            Some(s) => mcp::AgentTransport { play: s.agent.play, record: s.agent.record },
+            None => mcp::AgentTransport { play: false, record: false },
+        }
+    }
+    fn recording(&self) -> bool {
+        record::is_recording(&self.0.state::<record::Rec>()) || self.0.state::<midi::Midi>().is_recording()
+    }
+    fn transport(&self, action: mcp::Transport) -> Result<(), String> {
+        use mcp::Transport as T;
+        let app = self.0.state::<App>();
+        let e = app.engine.as_ref().ok_or("There is no sound engine.")?;
+        match action {
+            T::Play => e.send(Msg::Play),
+            T::Stop => e.send(Msg::Stop),
+            T::Seek(f) => e.send(Msg::Seek(f)),
+            T::Loop(a, b) => e.send(Msg::Loop(a, b)),
+            T::RecordStart(p) => {
+                return record::start_pass(&app, &self.0.state::<record::Rec>(), p.track, p.from_bar, p.punch, p.loop_bars, p.count_in);
+            }
+            T::RecordStop { keep: true } => return record::stop_pass(&app, &self.0.state::<record::Rec>()),
+            T::RecordStop { keep: false } => return record::cancel_pass(&app, &self.0.state::<record::Rec>()),
+        }
+        Ok(())
+    }
+    fn live_levels(&self) -> Option<Value> {
+        self.0.state::<App>().engine.as_ref().map(|e| e.levels())
+    }
 }
 
 #[tauri::command]

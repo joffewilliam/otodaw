@@ -29,6 +29,11 @@ pub struct Midi {
 }
 
 impl Midi {
+    /// A MIDI take session is going.
+    pub fn is_recording(&self) -> bool {
+        self.ctl.lock().unwrap().recording()
+    }
+
     pub fn new() -> Midi {
         let (ctl, hook) = MidiController::new(RATE, BLOCK);
         let file = MidiFile::load(&MidiFile::path());

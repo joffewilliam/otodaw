@@ -15,14 +15,23 @@
 //! `picks` run the commands in this process through the window's song sessions (session.rs) as
 //! `agent:<name>`, the name the token was issued for. A batch still running after `RUN_WAIT`
 //! goes on in the background; `status` shows its progress and the rest of its output.
+//!
+//! The transport tools `play`, `stop`, `seek`, `loop` and `record` move the open editor's
+//! playhead (transport.rs): only during an agent turn, only as the settings `[agent] play` and
+//! `record` allow, and never over the user's own playback or recording. `levels` reads the
+//! measured levels of the live output or the last render (levels.rs). While the user records,
+//! every tool except `status` and `guide` refuses.
 
 mod halt;
 mod inbox;
+pub mod levels;
 mod tools;
+mod transport;
 
 pub use halt::Halt;
 pub use inbox::Inbox;
 pub use tools::Direct;
+pub use transport::{AgentTransport, RecordPass, Transport, Turn, TurnGuard};
 
 use crate::engine::Engine;
 use crate::mixer::BarGrid;
@@ -155,6 +164,23 @@ pub trait Host: Send + Sync + 'static {
     fn open_song(&self, name: &str) -> Result<PathBuf, String>;
     /// What the editor is doing now.
     fn status(&self) -> Status;
+    /// What the settings let the agent do with the transport, as the file has it now.
+    fn agent_transport(&self) -> AgentTransport {
+        AgentTransport::default()
+    }
+    /// A recording is going (the record panel's take session).
+    fn recording(&self) -> bool {
+        false
+    }
+    /// Do one transport action in the editor, the way the page's buttons do.
+    fn transport(&self, _action: Transport) -> Result<(), String> {
+        Err("This editor has no transport.".into())
+    }
+    /// The live meters: `{ "outputs": { name: peak }, "master": peak, "lufs": momentary }`, peaks
+    /// linear since the last read. None: no live engine.
+    fn live_levels(&self) -> Option<serde_json::Value> {
+        None
+    }
 }
 
 /// The editor's state for the `status` tool and for finding the open song.
@@ -236,6 +262,7 @@ pub struct McpServer {
     tokens: Tokens,
     inbox: Inbox,
     halt: Halt,
+    turn: Turn,
     direct: Direct,
     cancel: CancellationToken,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -258,6 +285,7 @@ impl McpServer {
         let tokens = Tokens::default();
         let inbox = Inbox::new();
         let halt = Halt::new();
+        let turn = Turn::new();
         let cancel = CancellationToken::new();
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -265,7 +293,7 @@ impl McpServer {
             .enable_all()
             .build()
             .map_err(|e| format!("MCP server: {e}"))?;
-        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone(), halt.clone());
+        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone(), halt.clone(), turn.clone());
         let direct = Direct::new(tools.clone(), "agent");
         let ct = cancel.clone();
         let gate = Arc::new(Gate { tokens: tokens.clone(), hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
@@ -293,7 +321,7 @@ impl McpServer {
                 rt.shutdown_timeout(std::time::Duration::from_secs(2));
             })
             .map_err(|e| format!("MCP server: {e}"))?;
-        Ok(McpServer { port, tokens, inbox, halt, direct, cancel, thread: Some(thread) })
+        Ok(McpServer { port, tokens, inbox, halt, turn, direct, cancel, thread: Some(thread) })
     }
 
     /// The port the server listens on: the set one, or a free one when that was taken.
@@ -319,6 +347,12 @@ impl McpServer {
     /// The stop `run` checks before each batch (the spending limit).
     pub fn halt(&self) -> Halt {
         self.halt.clone()
+    }
+
+    /// The agent turns that are running. The chat holds `enter()` for each turn: the transport
+    /// tools refuse outside one.
+    pub fn turn(&self) -> Turn {
+        self.turn.clone()
     }
 
     /// The same tools for the built-in agent, called in this process as `agent:<name>`.

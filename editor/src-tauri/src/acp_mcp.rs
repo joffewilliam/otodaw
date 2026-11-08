@@ -7,7 +7,7 @@
 //! command line.
 
 use crate::acp::Kind;
-use editor_core::mcp::{Direct, Grant, Halt, Inbox, McpServer, Tokens};
+use editor_core::mcp::{Direct, Grant, Halt, Inbox, McpServer, Tokens, Turn};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -20,6 +20,7 @@ struct Link {
     tokens: Tokens,
     inbox: Inbox,
     halt: Halt,
+    turn: Turn,
     direct: Direct,
 }
 
@@ -27,12 +28,18 @@ static LINK: OnceLock<Link> = OnceLock::new();
 
 /// Called once at start-up with the running server.
 pub fn wire(srv: &McpServer) {
-    let _ = LINK.set(Link { url: srv.url(), tokens: srv.tokens(), inbox: srv.inbox(), halt: srv.halt(), direct: srv.direct("agent") });
+    let _ = LINK.set(Link { url: srv.url(), tokens: srv.tokens(), inbox: srv.inbox(), halt: srv.halt(), turn: srv.turn(), direct: srv.direct("agent") });
 }
 
 /// The server's stop for new batches (the spending limit). None when there is no server.
 pub fn halt() -> Option<Halt> {
     LINK.get().map(|l| l.halt.clone())
+}
+
+/// The agent turns that run now. The chat holds a guard from `enter()` for each turn; the
+/// transport tools work only while one is held. None when there is no server.
+pub fn turn() -> Option<Turn> {
+    LINK.get().map(|l| l.turn.clone())
 }
 
 /// The server's tools for the built-in agent, called in this process; `commands.log` shows its

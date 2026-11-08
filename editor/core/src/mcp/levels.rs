@@ -1,0 +1,284 @@
+//! The `levels` tool's measurements: what the agent reads in place of hearing. The figures come
+//! from the code that `render` and `measure` already use (`songrender::analysis`, `resample`,
+//! `engine::loudness`, `songrender::measure::fft`); this file adds the band split, the stereo
+//! figures and the clip count, and reads the files a render wrote.
+
+use crate::browser::preview::decode_wav;
+use songrender::analysis::{peak_db, rms_db, short_term_lufs};
+use songrender::measure::fft::Rfft;
+use songrender::resample::true_peak_db;
+use std::path::{Path, PathBuf};
+
+/// The bands the spectrum splits into: name and edges in Hz.
+pub const BANDS: [(&str, f64, f64); 7] = [
+    ("sub", 20.0, 60.0),
+    ("bass", 60.0, 250.0),
+    ("low mid", 250.0, 500.0),
+    ("mid", 500.0, 2000.0),
+    ("upper mid", 2000.0, 4000.0),
+    ("presence", 4000.0, 8000.0),
+    ("air", 8000.0, 20000.0),
+];
+
+/// A sample this close to full scale or over it counts as clipped.
+const CLIP_AT: f32 = 0.9995;
+
+const FFT: usize = 4096;
+/// At most this many windows are read per file, spread over its length.
+const MAX_WINDOWS: usize = 300;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Report {
+    pub name: String,
+    pub seconds: f64,
+    /// dBFS; -inf for silence.
+    pub peak: f64,
+    pub true_peak: f64,
+    pub rms: f64,
+    /// Integrated loudness; None when the file is silent or shorter than 0.4 s.
+    pub lufs: Option<f64>,
+    /// The loudest 3 s, ungated; None for silence.
+    pub loudest: Option<f64>,
+    /// Side level against mid and mid plus side, in percent: 0 is mono, 50 is two unrelated channels.
+    pub width: f64,
+    /// Left against right, -1 to 1.
+    pub corr: f64,
+    /// Share of the energy in each of `BANDS`, in percent.
+    pub bands: [f64; 7],
+    pub clipped: usize,
+}
+
+/// Measure one stereo signal.
+pub fn analyse(name: &str, l: &[f32], r: &[f32], sr: u32) -> Report {
+    let n = l.len().min(r.len());
+    let (l, r) = (&l[..n], &r[..n]);
+    let peak = peak_db([l, r]);
+    let silent = !peak.is_finite() || peak < -120.0;
+    let inter: Vec<f32> = l.iter().zip(r).flat_map(|(a, b)| [*a, *b]).collect();
+    let lufs = Some(engine_lufs(&inter, sr)).filter(|v| v.is_finite());
+    let loudest = Some(short_term_lufs([l, r], sr as f64, 3.0)).filter(|v| *v > -119.0);
+    let (mut mm, mut ss, mut ll, mut rr, mut lr) = (0f64, 0f64, 0f64, 0f64, 0f64);
+    let mut clipped = 0usize;
+    let mut run = false;
+    for (a, b) in l.iter().zip(r) {
+        let (a, b) = (*a as f64, *b as f64);
+        let (m, s) = ((a + b) / 2.0, (a - b) / 2.0);
+        mm += m * m;
+        ss += s * s;
+        ll += a * a;
+        rr += b * b;
+        lr += a * b;
+        // a run of clipped samples counts once
+        let hot = a.abs() >= CLIP_AT as f64 || b.abs() >= CLIP_AT as f64;
+        if hot && !run {
+            clipped += 1;
+        }
+        run = hot;
+    }
+    let (mrms, srms) = (mm.sqrt(), ss.sqrt());
+    let width = if mrms + srms > 0.0 { 100.0 * srms / (mrms + srms) } else { 0.0 };
+    let corr = if ll > 0.0 && rr > 0.0 { lr / (ll * rr).sqrt() } else { 0.0 };
+    Report {
+        name: name.to_string(),
+        seconds: n as f64 / sr.max(1) as f64,
+        peak: if silent { f64::NEG_INFINITY } else { peak },
+        true_peak: if silent { f64::NEG_INFINITY } else { true_peak_db([l, r]) },
+        rms: if silent { f64::NEG_INFINITY } else { rms_db([l, r]) },
+        lufs,
+        loudest,
+        width,
+        corr,
+        bands: if silent { [0.0; 7] } else { band_shares(l, r, sr) },
+        clipped,
+    }
+}
+
+fn engine_lufs(inter: &[f32], sr: u32) -> f64 {
+    crate::loudness::integrated_lufs(inter, sr)
+}
+
+/// The share of both channels' energy in each band, from Hann-windowed FFTs spread over the signal.
+fn band_shares(l: &[f32], r: &[f32], sr: u32) -> [f64; 7] {
+    let n = l.len();
+    let mut out = [0f64; 7];
+    if n < FFT {
+        return out;
+    }
+    let mut fft = Rfft::new(FFT);
+    let win: Vec<f64> = (0..FFT).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / FFT as f64).cos()).collect();
+    let windows = (n / FFT).min(MAX_WINDOWS).max(1);
+    let stride = if windows > 1 { (n - FFT) / (windows - 1) } else { 0 };
+    let mut x = vec![0f64; FFT];
+    let mut p = vec![0f64; FFT / 2 + 1];
+    for w in 0..windows {
+        let at = w * stride;
+        // each channel on its own, so content that is only in the side doesn't cancel
+        for ch in [l, r] {
+            for i in 0..FFT {
+                x[i] = ch[at + i] as f64 * win[i];
+            }
+            fft.power(&x, &mut p);
+            for (k, v) in p.iter().enumerate() {
+                let f = k as f64 * sr as f64 / FFT as f64;
+                if let Some(b) = BANDS.iter().position(|(_, lo, hi)| f >= *lo && f < *hi) {
+                    out[b] += v;
+                }
+            }
+        }
+    }
+    let total: f64 = out.iter().sum();
+    if total > 0.0 {
+        for v in out.iter_mut() {
+            *v = 100.0 * *v / total;
+        }
+    }
+    out
+}
+
+fn db(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v:.1}")
+    } else {
+        "silent".to_string()
+    }
+}
+
+/// One report as the text the agent reads.
+pub fn line(r: &Report) -> String {
+    if !r.peak.is_finite() {
+        return format!("{}: silent", r.name);
+    }
+    let lufs = match (r.lufs, r.loudest) {
+        (Some(a), Some(b)) => format!("{a:.1} LUFS (loudest 3 s {b:.1})"),
+        (None, Some(b)) => format!("under 0.4 s long, loudest {b:.1} LUFS"),
+        _ => "no loudness".to_string(),
+    };
+    let bands: Vec<String> = BANDS.iter().zip(r.bands).map(|((n, _, _), v)| format!("{n} {}", v.round() as i64)).collect();
+    let clip = if r.clipped == 0 { "no clipping".to_string() } else { format!("clipped in {} places", r.clipped) };
+    format!(
+        "{}: peak {} dBFS, true peak {} dBTP, {lufs}, rms {} dB, width {:.0}% (correlation {:.2}), {clip}\n  energy by band, %: {}",
+        r.name,
+        db(r.peak),
+        db(r.true_peak),
+        db(r.rms),
+        r.width,
+        r.corr,
+        bands.join(", ")
+    )
+}
+
+/// The files of the newest render in `renders`: its mix, and the stems folder beside it when the
+/// render wrote one.
+pub fn last_render(renders: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for e in std::fs::read_dir(renders).ok()?.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("wav") {
+            continue;
+        }
+        let t = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        if best.as_ref().map(|(b, _)| t > *b).unwrap_or(true) {
+            best = Some((t, p));
+        }
+    }
+    let mix = best?.1;
+    let stems = mix.file_stem().map(|s| renders.join(format!("{}_stems", s.to_string_lossy()))).filter(|d| d.is_dir());
+    Some((mix, stems))
+}
+
+/// Read a WAV and measure it.
+pub fn file_report(name: &str, path: &Path) -> Result<Report, String> {
+    let d = decode_wav(path, f64::MAX)?;
+    Ok(analyse(name, &d.left, &d.right, d.sr))
+}
+
+/// The text for a render: the mix as `master`, then each stem as its track.
+pub fn render_text(mix: &Path, stems: Option<&Path>) -> Result<String, String> {
+    let mut out = vec![format!("render: {}", mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())];
+    out.push(line(&file_report("master", mix)?));
+    match stems {
+        None => out.push("no stems with this render; send levels with a bar range, section or all to render them".to_string()),
+        Some(d) => {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(d)
+                .map_err(|e| format!("{}: {e}", d.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("wav"))
+                .collect();
+            files.sort();
+            for f in files {
+                let name = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                out.push(line(&file_report(&name, &f)?));
+            }
+        }
+    }
+    Ok(out.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sine(f: f64, amp: f32, n: usize, sr: u32) -> Vec<f32> {
+        (0..n).map(|i| amp * (2.0 * std::f64::consts::PI * f * i as f64 / sr as f64).sin() as f32).collect()
+    }
+
+    #[test]
+    fn a_mono_sine_reads_level_band_and_width() {
+        let sr = 48000;
+        let x = sine(100.0, 0.5, sr as usize * 2, sr);
+        let r = analyse("bass", &x, &x, sr);
+        assert!((r.peak - -6.02).abs() < 0.05, "{r:?}");
+        assert!((r.rms - -9.03).abs() < 0.05, "{r:?}");
+        assert!(r.width < 0.001 && (r.corr - 1.0).abs() < 1e-6);
+        assert!(r.bands[1] > 99.0, "100 Hz is in the bass band: {:?}", r.bands);
+        assert_eq!(r.clipped, 0);
+        assert!(r.lufs.is_some() && r.loudest.is_some());
+    }
+
+    #[test]
+    fn opposite_channels_are_all_side_and_full_scale_clips() {
+        let sr = 48000;
+        let x = sine(1000.0, 1.0, sr as usize, sr);
+        let y: Vec<f32> = x.iter().map(|v| -v).collect();
+        let r = analyse("wide", &x, &y, sr);
+        assert!((r.width - 100.0).abs() < 0.001 && (r.corr + 1.0).abs() < 1e-6, "{r:?}");
+        assert!(r.clipped > 900, "a run of clipped samples per half wave: {}", r.clipped);
+        assert!(r.bands[3] > 99.0, "{:?}", r.bands);
+    }
+
+    #[test]
+    fn silence_is_silent() {
+        let z = vec![0f32; 48000];
+        let r = analyse("none", &z, &z, 48000);
+        assert!(!r.peak.is_finite() && r.lufs.is_none());
+        assert_eq!(line(&r), "none: silent");
+    }
+
+    #[test]
+    fn the_newest_render_and_its_stems_are_found() {
+        let d = std::env::temp_dir().join(format!("levels-render-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a_drop_stems")).unwrap();
+        let wav = |p: &Path, amp: f32| {
+            let spec = hound::WavSpec { channels: 2, sample_rate: 48000, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
+            let mut w = hound::WavWriter::create(p, spec).unwrap();
+            for v in sine(220.0, amp, 48000, 48000) {
+                let s = (v * 8388607.0) as i32;
+                w.write_sample(s).unwrap();
+                w.write_sample(s).unwrap();
+            }
+            w.finalize().unwrap();
+        };
+        wav(&d.join("a_old.wav"), 0.2);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        wav(&d.join("a_drop.wav"), 0.5);
+        wav(&d.join("a_drop_stems").join("kick.wav"), 0.25);
+        let (mix, stems) = last_render(&d).unwrap();
+        assert_eq!(mix.file_name().unwrap(), "a_drop.wav");
+        let text = render_text(&mix, stems.as_deref()).unwrap();
+        assert!(text.contains("master: peak -6.0"), "{text}");
+        assert!(text.contains("kick: peak -12.0"), "{text}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -399,6 +399,80 @@ released. It works on notes from clips and on live MIDI input; live input runs o
 the transport plays and free-running when stopped. File: `arp = { mode = "up", rate = "1/16",
 gate = 0.8, octaves = 1 }` (`seed` only for `random`). Every command is one undo step.
 
+## The editor's tools: transport and levels
+
+These are tools like `run`, not commands. Call them as tools.
+
+You can't hear, so you check a render with numbers. After `render`, call `levels`:
+
+- `levels` reads the last render: the master and each track (when the render had stems), with peak
+  (dBFS), true peak (dBTP), loudness (LUFS, whole file and loudest 3 s), RMS, the share of energy in
+  sub, bass, low mid, mid, upper mid, presence and air, the stereo width and the clipped places.
+  Width 0 is mono; 50 is two unrelated channels; correlation below 0 means the channels fight.
+- `levels render="9-16"` (or a section name, or `all`) renders those bars with stems first. Use it
+  after each section. It is the same render as the `render` command, as you.
+- `levels source=live seconds=3` listens to the meters while the song plays. It reports silence if
+  nothing plays.
+- Use it with `measure`, which says what to change. `levels` says how much: a track that peaks near
+  0 dBFS or clips needs `track set <t> vol=`; a bass with little energy in `sub` and `bass` has lost
+  its low end; a master with a low correlation may not hold in mono.
+
+The transport tools move the editor's playhead:
+
+| Tool | What it does |
+|---|---|
+| `play` (`from` optional: a bar or section name) | Starts playing. |
+| `stop` | Stops playing that you started. |
+| `seek` (`to`: a bar or section name) | Moves the play position. |
+| `loop` (`section`, or `all`, or `from` and `to`) | Sets the loop range. |
+| `record` (`action` start, stop or cancel; `track`, `from`, `count_in`, `punch_from`, `punch_to`, `loop_from`, `loop_to`) | A recording pass on a track, as the record panel does. |
+
+The transport belongs to the user. Rules:
+
+- Use it only in your turn. The user can switch off play and record in Settings, Agent. Record is off
+  until they switch it on. When a tool says the user has not allowed it, don't ask again in the same
+  turn; say in `done` what you wanted.
+- Never fight the user for the transport. If the user is playing, `play`, `stop`, `seek` and `loop`
+  are refused. If the user is recording, every tool is refused until they stop.
+- Don't play to check your work. Use `levels`. Play only when the user asked to hear something, and
+  stop what you started.
+- A recording pass you start ends when your turn ends. `record action=stop` keeps the takes in the
+  song (a loop pass makes a take group; see `clip take`). The input, the monitor and the metronome
+  are the user's to set; you can't change them.
+
+## Newer commands: when to use them
+
+The table above has the syntax. Use these when the song calls for them.
+
+- **Recorded takes.** After a loop recording, `clip take <track>` lists the passes, `clip take
+  <track> <group> <take>` picks one for the whole range, and `clip take <track> <group> <take> 5 to 7`
+  comps that take into bars 5 to 7. The comp is plain clips, so it plays the same everywhere.
+- **Moving automation.** `automate clip new <t> <p> <from> <to>` turns a stretch of a lane into a
+  clip you can `move`, `copy` to another track or parameter, `trim`, `stretch` and `delete`.
+  `automate clip points` rewrites its shape. Use a clip to repeat one filter sweep at each drop.
+- **Loops that follow the tempo.** `clip warp <track> <bar> on bpm=<the sample's tempo>` makes an
+  audio clip keep its beats through tempo changes. `clip warp ... detect snap=1/16` pins a marker on
+  each transient; `add`, `move` and `remove` fix single markers. `clip set ... transpose=<n>`
+  shifts pitch without changing length.
+- **Several sounds on one key.** `track layer <t> add <child> db= keys= vel=` plays the note clips of
+  `<t>` through child tracks, each with its own level, key range and velocity range. Use it for a
+  bass that is a sub below C3 and a growl above. `track layer <t>` lists the children.
+- **Arpeggios.** `track arp <t> up rate=1/16 gate=50% octaves=2` arpeggiates the notes of a track's
+  chords. Modes: up, down, updown, random (with `seed=`), played.
+- **Merging clips.** `consolidate clip=3,4,7` renders audio clips of one track into one clip (no
+  effects, fader or sends in it). Use it before heavy chops, or to lighten a song with many clips.
+- **Starting points.** `template list`, `template new <name>` (the song file must not exist yet) and
+  `template save <name>` keep a song as a start. The factory ones use only built-in instruments.
+- **Effects.** `fx <track> add plate decay=0.6 wet=30%` is a plate reverb; `convolution ir=<name>` a
+  room from an impulse response; `vocoder bands=24` a vocoder (the track is the carrier, the
+  track in its `sidechain` the modulator); `spectrum` an analyser with no effect on the sound. Plate, convolution
+  and vocoder need the Rust engine, which the editor has. Check a reverb with `levels`: a tail that
+  fills `low mid` clouds the mix.
+- **Step marks in the rack.** A pattern row's steps take marks after a hit: `x@80p-40t7` is a hit
+  at velocity 80, panned 40 percent left, 7 semitones up (pan -100 to 100, pitch -24 to 24). Use
+  `p` for stereo hat patterns and `t` for tuned drum fills. A hit with no `t` plays the sample at its
+  own pitch.
+
 ## Working with the user in the editor
 
 The user edits the same song in the editor while you work (docs/editor.md, part 4).

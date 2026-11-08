@@ -27,7 +27,7 @@ export type Settings = {
   plugin_folders: string[];
   mcp_port: number;
   audio: { output: string | null; buffer: number | null };
-  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null };
+  agent: { use: string; daily_limit: number | null; play: boolean; record: boolean; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null };
     openrouter?: { model: string | null }; ollama?: { model: string | null }; lmstudio?: { model: string | null } };
   versions: { git: boolean | null; idle_minutes: number; backups: number };
   /** Where Help > Check for updates looks; null: the app never checks. */
@@ -389,6 +389,16 @@ export function limitValue(text: string): { value: number | null } | { error: st
 export const dollars = (n: number) => `$${Math.max(0, n).toFixed(2)}`;
 
 /** The limit as the box shows it: `5.00`, or empty for no limit. */
+/** The switches for what the agent may do with the transport: play (on by default) and record (off). */
+export const TRANSPORT_SWITCHES = [
+  { key: "play", id: "aplay", label: "Can play" },
+  { key: "record", id: "arecord", label: "Can record" },
+] as const;
+export type TransportKey = (typeof TRANSPORT_SWITCHES)[number]["key"];
+
+/** The settings change for one switch. */
+export const transportPatch = (key: TransportKey, on: boolean) => ({ agent: { [key]: on } });
+
 export const limitText = (n: number | null) => (n == null ? "" : n.toFixed(2));
 
 /** `Today: $0.42 of $5.00`, or `Today: $0.42` with no limit. */

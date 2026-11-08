@@ -541,7 +541,11 @@ impl Chat {
         self.push_state();
         let me = Chat(self.0.clone());
         std::thread::spawn(move || {
-            let r = me.turn_blocking(texts);
+            // the agent's transport tools work while this guard is held
+            let r = {
+                let _turn = acp_mcp::turn().map(|t| t.enter());
+                me.turn_blocking(texts)
+            };
             let stopped = matches!(&r, Ok(reason) if reason == "cancelled");
             let more = {
                 let mut i = me.0.lock().unwrap();

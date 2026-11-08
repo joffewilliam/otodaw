@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
-  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, limitReached, dollars,
+  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo,
   builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
 } from "../src/settings/model.ts";
@@ -197,6 +197,12 @@ test("Codex's list is its own default, then what the adapter reported", () => {
   assert.deepEqual(modelChoices("codex", null, null), [{ value: "", name: "Default" }]);
   const reported = { id: "model", current: "gpt-x", options: [{ value: "gpt-x", name: "GPT X" }, { value: "gpt-y", name: "" }] };
   assert.deepEqual(modelChoices("codex", reported, null), [{ value: "", name: "Default" }, { value: "gpt-x", name: "GPT X" }, { value: "gpt-y", name: "gpt-y" }]);
+});
+
+test("the transport switches write play and record under agent", () => {
+  assert.deepEqual(TRANSPORT_SWITCHES.map((t) => t.key), ["play", "record"]);
+  assert.deepEqual(transportPatch("record", true), { agent: { record: true } });
+  assert.deepEqual(transportPatch("play", false), { agent: { play: false } });
 });
 
 test("picking a model writes it; Default takes it out", () => {
