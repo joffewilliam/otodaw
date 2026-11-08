@@ -137,7 +137,7 @@ Open items reported with the merges:
   the piano roll audition); a double-click to add a slice line previews twice.
   (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when
   muted; the second press of a double-click no longer previews.)
-- T15: no metronome on MIDI-only takes; real keyboard untested; the piano roll can't set the bend
+- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app); the piano roll can't set the bend
   range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
 
 ## Evidence so far

@@ -114,6 +114,11 @@ pub fn rec_input(app: State<App>, r: State<Rec>, device: Option<String>, channel
     Ok(info)
 }
 
+/// Whether the panel's metronome switch is on (a MIDI take follows it too).
+pub fn metronome_on(r: &Rec) -> bool {
+    r.cfg.lock().unwrap().metronome
+}
+
 /// `invoke('rec_close')`: close the input.
 #[tauri::command]
 pub fn rec_close(app: State<App>, r: State<Rec>) -> Result<(), String> {
@@ -183,12 +188,8 @@ pub fn rec_start(app: State<App>, r: State<Rec>, track: String, from_bar: i64, p
         count_in_bars: count_in.min(4),
         metronome: Some(METRO_DEV),
     };
-    let metronome = r.cfg.lock().unwrap().metronome;
-    if !metronome {
-        // the count-in clicks even with the metronome off
-        p.set_device_param(METRO_DEV, rec::PARAM_COUNT_IN_ONLY, 1.0);
-        p.set_device_param(METRO_DEV, rec::METRO_ON, if count_in > 0 { 1.0 } else { 0.0 });
-    }
+    // the count-in clicks even with the metronome off
+    p.click_for_take(r.cfg.lock().unwrap().metronome, count_in);
     let mut ctl = r.ctl.lock().unwrap();
     p.with_engine(|e| ctl.start(e, req))?;
     *r.track.lock().unwrap() = track;
@@ -267,9 +268,7 @@ fn after_session(app: &App, r: &Rec) {
     r.track.lock().unwrap().clear();
     if let Ok(p) = player(app) {
         p.restore_loop();
-        let m = r.cfg.lock().unwrap().metronome;
-        p.set_device_param(METRO_DEV, rec::PARAM_COUNT_IN_ONLY, 0.0);
-        p.set_device_param(METRO_DEV, rec::METRO_ON, if m { 1.0 } else { 0.0 });
+        p.click_after_take(r.cfg.lock().unwrap().metronome);
     }
 }
 
