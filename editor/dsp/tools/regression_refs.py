@@ -18,9 +18,11 @@ editor/dsp/tests/refs/
 
 editor/songrender/tests/refs/
   mix.f32               input: 2 s drum-like mix (60 Hz kick bursts, noise hats, a bass tone)
-  master_<t>.py.f32     render.master_stage(mix, t) for t = -14, -16 and -7 (the riddim level
-                        that clipped before the -14 cap)
-  master.py.json        the info dicts of those runs
+  master_<t>.py.f32     render.master_stage(mix, t) for t = -14, -16 and -7. mix.f32 needs more
+                        than the +24 dB master gain limit for -7, so that one stops at the limit
+  master_7hot.py.f32    render.master_stage(mix * 5, -7): the same clipper path inside the limit
+                        (the riddim level that clipped before the -14 cap)
+  master.py.json        the info dicts of those runs, under the keys 14, 16, 7 and 7hot
   tone.f32              input: 0.5 s harmonic tone (220 Hz, 12 harmonics) for the pitch edits
   pitch_rubberband.json level change of the Python pitch edit (Rubber Band) at -5, -3, +3 and
                         +0.5 semitones on tone.f32, in dB; the Rust edit is not meant to match it
@@ -153,6 +155,9 @@ def main() -> None:
         y, info = render.master_stage(m, target)
         write(SONG / f"master_{int(-target)}.py.f32", y)
         infos[str(int(-target))] = info
+    y, info = render.master_stage(m * np.float32(5.0), -7.0)
+    write(SONG / "master_7hot.py.f32", y)
+    infos["7hot"] = info
     (SONG / "master.py.json").write_text(json.dumps(infos, indent=1) + "\n")
 
     x = tone()

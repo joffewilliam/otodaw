@@ -3,8 +3,10 @@
 //! the left channel then all of the right, 48 kHz; inputs peak at -20 dBFS).
 //!
 //! - Master: the reference is the Python master (`render.master_stage`), written by
-//!   `editor/dsp/tools/regression_refs.py` for targets -14, -16 and -7 LUFS (-7 is the riddim
-//!   level that clipped before the -14 cap). The waveforms and the printed figures match.
+//!   `editor/dsp/tools/regression_refs.py` for targets -14, -16 and -7 LUFS, and for -7 with the
+//!   mix 14 dB louder (the riddim level that clipped before the -14 cap: the mix at its own level
+//!   needs more than the master gain limit for -7, so it stops at the limit and stays quieter than
+//!   the target). The waveforms and the printed figures match.
 //! - `pitch` and `tune`: Python uses Rubber Band (GPL), which Rust does not copy; its level change
 //!   is stored in `pitch_rubberband.json` for the record. The reference is a stored Rust output,
 //!   written when `MUSIC_WRITE_REFS=1` is set (the test then fails on purpose).
@@ -49,20 +51,28 @@ fn json() -> serde_json::Value {
 fn master_matches_the_python_master_on_the_fixed_mix() {
     let mix = read("mix.f32");
     let info_py = json();
-    for target in [-14.0f64, -16.0, -7.0] {
-        let key = format!("{}", -target as i64);
+    // (target LUFS, reference key, gain on the mix, whether it stops at the master gain limit)
+    for (target, key, scale, at_limit) in
+        [(-14.0f64, "14", 1.0f32, false), (-16.0, "16", 1.0, false), (-7.0, "7", 1.0, true), (-7.0, "7hot", 5.0, false)]
+    {
         let want = read(&format!("master_{key}.py.f32"));
-        let (y, info) = master_stage([&mix[0], &mix[1]], target);
+        let input: Vec<Vec<f32>> = mix.iter().map(|c| c.iter().map(|v| v * scale).collect()).collect();
+        let (y, info) = master_stage([&input[0], &input[1]], target);
         let (level, null) = compare(&y, &want);
         let loud = lufs([&y[0], &y[1]]);
-        let py = &info_py[&key];
+        let py = &info_py[key];
         println!(
             "target {target}: level {level:+.4} dB, null {null:.1} dB, {loud:.2} LUFS, gain {:+.2} dB (Python {}), limiter {:.2} dB (Python {}), clipped {:.3}% (Python {}), steps {} (Python {})",
             info.gain_db, py["gain_db"], info.limiter_gr_db, py["limiter_gr_db"], info.clipped_samples_pct, py["clipped_samples_pct"], info.steps, py["steps"]
         );
         assert!(level.abs() < 0.001, "target {target}: level {level:+.4} dB against Python");
         assert!(null < -100.0, "target {target}: null {null:.1} dB against Python");
-        assert!((loud - target).abs() <= 0.2, "target {target}: {loud:.2} LUFS");
+        if at_limit {
+            assert_eq!(info.gain_db, engine::loudness::MASTER_GAIN_MAX_DB, "target {target}: the gain isn't the limit");
+            assert!(loud < target - 0.2, "target {target}: {loud:.2} LUFS reached the target");
+        } else {
+            assert!((loud - target).abs() <= 0.2, "target {target}: {loud:.2} LUFS");
+        }
         let tp = songrender::resample::true_peak_db([&y[0], &y[1]]);
         assert!(tp <= -1.0, "target {target}: true peak {tp:.2} dBTP");
         assert_eq!(info.gain_db, py["gain_db"].as_f64().unwrap(), "target {target}: gain");

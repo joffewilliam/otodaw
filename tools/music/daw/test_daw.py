@@ -958,8 +958,43 @@ def test_slice_settings():
     assert make_song().plugin_refusal() is None
 
 
+def test_master_gain_limit():
+    """The master gain stays inside the limit the Rust renderer has (one number on both sides)."""
+    import re
+    src = (Path(__file__).resolve().parents[3] / "editor" / "engine" / "src" / "loudness.rs").read_text(encoding="utf-8")
+    lo = float(re.search(r"MASTER_GAIN_MIN_DB: f64 = (-?[\d.]+);", src)[1])
+    hi = float(re.search(r"MASTER_GAIN_MAX_DB: f64 = (-?[\d.]+);", src)[1])
+    assert R.MASTER_GAIN_LIMITS_DB == (lo, hi), f"{R.MASTER_GAIN_LIMITS_DB} here, ({lo}, {hi}) in loudness.rs"
+
+    n = 10 * SR
+    sine = lambda f, amp: (amp * np.sin(2 * np.pi * f * np.arange(n) / SR)).astype(np.float32)  # noqa: E731
+    # the bursts can't be clipped up to the target: this ran away to over +1000 dB
+    sparse = np.zeros((2, n), dtype=np.float32)
+    burst = (0.1 * np.sin(2 * np.pi * 1000.0 * np.arange(96) / SR)).astype(np.float32)
+    for i in range(0, n, SR // 2):
+        sparse[:, i:i + len(burst)] = burst
+    y, info = R.master_stage(sparse, -14.0)
+    assert info["gain_db"] == hi and info["steps"] == 1, info
+    assert np.isfinite(y).all()
+
+    # needs +47 dB: stops at the limit, unclipped and under the target
+    quiet = np.stack([sine(200.0, 0.001)] * 2)
+    y, info = R.master_stage(quiet, -14.0)
+    assert info["gain_db"] == hi and info["steps"] == 1 and info["limiter_gr_db"] == 0.0, info
+    assert abs(np.abs(y).max() - 0.001 * 10 ** (hi / 20)) < 3e-4, np.abs(y).max()
+
+    # silence stays silent at 0 dB
+    y, info = R.master_stage(np.zeros((2, 2 * SR), dtype=np.float32), -14.0)
+    assert info["gain_db"] == 0.0 and info["steps"] == 0, info
+    assert not y.any()
+
+    # inside the limit the search is as it was: it reaches the target
+    y, info = R.master_stage(np.stack([sine(200.0, 0.1)] * 2), -14.0)
+    assert lo < info["gain_db"] < hi, info
+
+
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit]
 
 if __name__ == "__main__":
     bad = 0

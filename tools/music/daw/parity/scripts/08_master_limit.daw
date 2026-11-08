@@ -1,0 +1,16 @@
+# the master gain limit: a very quiet song, a sparse song and a silent one (needs the renderer)
+#song quiet
+new key="C minor" bpm=120 bars=4 genre=riddim
+sample kick kick_56
+track add kick vol=-66
+pattern kick 1-4 kick "x - - - x - - -"
+render 1-4 nomp3
+#song sparse
+new key="C minor" bpm=120 bars=8 genre=riddim
+sample kick kick_56
+track add kick vol=-24
+pattern kick 1 kick "x - - - - - - -"
+render 1-8 nomp3
+#song empty
+new key="C minor" bpm=120 bars=4 genre=riddim
+render 1-4 nomp3

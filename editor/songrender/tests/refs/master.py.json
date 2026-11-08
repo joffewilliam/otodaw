@@ -19,10 +19,19 @@
  },
  "7": {
   "target_lufs": -7.0,
-  "gain_db": 32.66,
+  "gain_db": 24.0,
+  "limiter_gr_db": -1.47,
+  "clip_over_db": 4.75,
+  "clipped_samples_pct": 0.484,
+  "clip_dbfs": -0.75,
+  "steps": 1
+ },
+ "7hot": {
+  "target_lufs": -7.0,
+  "gain_db": 18.69,
   "limiter_gr_db": -3.21,
-  "clip_over_db": 13.41,
-  "clipped_samples_pct": 14.905,
+  "clip_over_db": 13.42,
+  "clipped_samples_pct": 14.915,
   "clip_dbfs": -0.75,
   "steps": 3
  }
