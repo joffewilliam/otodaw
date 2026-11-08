@@ -1898,7 +1898,7 @@ const PLACE_EPS: f64 = 2e-6;
 const MIN_PIECE_BEATS: f64 = 1.0 / 64.0;
 
 /// A clip at bar `first` beat `beat` lasting `beats` -> bars [first, end bar].
-fn place(t: &Timing, first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
+pub(super) fn place(t: &Timing, first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
     match beats {
         None => [first, last],
         Some(b) => {
@@ -2060,6 +2060,19 @@ fn clip_text(c: &Clip) -> String {
         Some(b) => format!("{} beats", py::g(b.v)),
         None => format!("to the end of bar {}", c.bars[1]),
     };
+    if c.is_pattern() {
+        let mut bits = vec![format!("{where_}, {ln}, pattern {}", c.pattern)];
+        if c.pattern_start.v != 0.0 {
+            bits.push(format!("starts {} beats in", py::g(c.pattern_start.v)));
+        }
+        if c.r#loop {
+            bits.push(st("loop"));
+        }
+        if c.mute {
+            bits.push(st("muted"));
+        }
+        return bits.join(", ");
+    }
     let mut bits = vec![format!("{where_}, {ln}, {}", c.sample)];
     if let Some(n) = &c.notes {
         bits.push(format!("notes \"{n}\""));
@@ -2120,7 +2133,7 @@ pub(super) fn beat_pos(t: &Timing, bar: i64, beat: f64) -> f64 {
 }
 
 /// `clip=3` or `clip=3,7,12`: indexes from the clip list, sorted, each once.
-fn clip_ids(text: &str) -> CR<Vec<usize>> {
+pub(super) fn clip_ids(text: &str) -> CR<Vec<usize>> {
     let mut ids = vec![];
     for part in text.split(',') {
         let p = py::strip(part);
@@ -2135,7 +2148,7 @@ fn clip_ids(text: &str) -> CR<Vec<usize>> {
 }
 
 /// Keep only the clips named by clip=: each must be one of `sel` (the clips the place picks).
-fn pick_ids(sel: Vec<usize>, ids: Option<&Vec<usize>>, track: &str, where_: &str) -> CR<Vec<usize>> {
+pub(super) fn pick_ids(sel: Vec<usize>, ids: Option<&Vec<usize>>, track: &str, where_: &str) -> CR<Vec<usize>> {
     let Some(ids) = ids else { return Ok(sel) };
     for i in ids {
         if !sel.contains(i) {
@@ -2194,7 +2207,7 @@ pub(super) fn point(text: &str, what: &str, tm: &Timing) -> CR<(i64, f64)> {
 }
 
 /// Put clip c at beat position p with the given length in beats.
-fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_bar_end: bool) -> CR<()> {
+pub(super) fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_bar_end: bool) -> CR<()> {
     if p < -1e-9 {
         return bad(format!("a {} clip would start before bar 1", c.track));
     }
@@ -2777,7 +2790,17 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         set_place(&tm, &mut one, clip_start(&tm, &c), d, c.beats.is_none())?;
         let mut two = c.clone();
         let mut pieces = vec![one];
-        if let Some(notes) = c.notes.as_ref().filter(|n| !crate::roll::is_plain(n)) {
+        if c.is_pattern() {
+            // the second piece plays on from the same place in the pattern; past the end of a
+            // pattern that does not loop it would be silent, so it goes
+            let len = crate::pattern::length(&song.patterns.iter().find(|x| x.name == c.pattern).ok_or_else(|| CmdError::Bad(format!("no pattern '{}'", c.pattern)))?.clone());
+            let at = c.pattern_start.v + d;
+            if c.r#loop || at < len - 1e-9 {
+                two.pattern_start = Num::f(py::round(at.rem_euclid(len), 6));
+                set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
+                pieces.push(two);
+            }
+        } else if let Some(notes) = c.notes.as_ref().filter(|n| !crate::roll::is_plain(n)) {
             // velocities, mutes, slides, voices or fine steps: the second part gets the notes it
             // plays written out from the split point (a note held across the point starts there)
             let r = crate::roll::parse(notes).map_err(CmdError::Bad)?;
@@ -4025,11 +4048,16 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=] [sig=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
+                      "pattern notes <name> <track> [\"<notes>\"] [sample=<sample>] [octave=1] [remove]",
+                      "pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]",
+                      "pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]",
+                      "pattern unique <track> <bar[:beat]> [clip=<index>] [name=<new name>]",
                       "pattern place <name> <bar> [times=1]", "pattern unplace <name> <bar>", "pattern remove <name> [clips]", "pattern [list]"],
         ["pattern kick 9-16 kick \"x . . . x . . .\"", "pattern clap 9-16 clap \"- - - - x - - -\"", "pattern bass_a 9-16 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop", "pattern hats 9-16 hat \"x x x x x x x x x x x x x x x x\" gain=-3",
-         "pattern new beat bars=1 swing=58", "pattern row beat kick sample=kick \"x - - - x - - - x - - - x - - -\"", "pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"", "pattern place beat 1 times=8", "pattern set beat swing=62"],
-        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), as in x@80p-40t7), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
+         "pattern new beat bars=1 swing=58", "pattern row beat kick sample=kick \"x - - - x - - - x - - - x - - -\"", "pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"", "pattern place beat 1 times=8", "pattern set beat swing=62", "pattern notes verse bass sample=bass \"1 . - 5, | 1 - 3 .\" octave=2", "pattern clip verse lane 9-16 loop", "pattern trim lane 9 left=2", "pattern unique lane 13", "roll bass pattern:verse add 5 2 0.5"],
+        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), as in x@80p-40t7), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
     cmd!("roll", ["roll <track> <bar[:beat]> [clip=<index>]",
+                  "roll <track> pattern:<name> <action> ...",
                   "roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [release=1-127] [mute] [slide]",
                   "roll <track> <bar[:beat]> remove <notes>",
                   "roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]",

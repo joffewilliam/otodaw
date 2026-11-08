@@ -199,6 +199,25 @@ pub(super) fn find_clip(song: &Song, track: &str, where_: &str, pick: Option<&st
 }
 
 /// Clip length in ticks.
+/// The pattern and part `roll <track> pattern:<name>` edits.
+fn pattern_part(song: &Song, track: &str, name: &str) -> CR<(usize, usize)> {
+    let Some(pi) = song.patterns.iter().position(|p| p.name == name) else { return bad(format!("no pattern '{name}'")) };
+    match song.patterns[pi].notes.iter().position(|n| n.track == track) {
+        Some(ni) => Ok((pi, ni)),
+        None => bad(format!("pattern {name} has no notes on {track}: pattern notes {name} {track}")),
+    }
+}
+
+/// A note clip as long as the pattern, holding the part's notes.
+fn stand_in(p: &crate::song::Pattern, ni: usize) -> Clip {
+    let n = &p.notes[ni];
+    let mut c = Clip::new(&n.track, [1, 1], &n.sample);
+    c.beats = Some(crate::song::Num::f(crate::pattern::length(p)));
+    c.notes = Some(n.notes.clone());
+    c.octave = n.octave;
+    c
+}
+
 fn clip_ticks(c: &Clip) -> i64 {
     let beats = match c.beats {
         Some(b) => b.v,
@@ -239,8 +258,22 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let song = s.need_mut()?;
     let (track, where_) = (x.pos[0].clone(), x.pos[1].clone());
-    let idx = find_clip(song, &track, &where_, x.kv.get("clip").map(|s| s.as_str()))?;
-    let c = song.clips[idx].clone();
+    // `pattern:<name>` edits the track's notes in that pattern: the same actions on a stand-in clip
+    let part = match where_.strip_prefix("pattern:") {
+        Some(name) => Some(pattern_part(song, &track, name)?),
+        None => None,
+    };
+    let idx = match part {
+        Some(_) => usize::MAX,
+        None => find_clip(song, &track, &where_, x.kv.get("clip").map(|s| s.as_str()))?,
+    };
+    if part.is_some() && x.pos.get(2).map(|s| py::lower(s)) == Some("bars".to_string()) {
+        return bad("a pattern's notes are as long as the pattern: pattern set <name> bars=");
+    }
+    let c = match part {
+        Some((pi, ni)) => stand_in(&song.patterns[pi], ni),
+        None => song.clips[idx].clone(),
+    };
     if song.info.key.is_empty() {
         return bad("note clips need the song key: song key=\"F minor\"");
     }
@@ -249,7 +282,10 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let text = c.notes.clone().unwrap_or_default();
     let r = roll::parse(&text).map_err(|e| CmdError::Bad(format!("notes: {e}")))?;
     let list = roll::sorted(&r.notes, &key, oct);
-    let head = format!("clip [{idx}] on {track}");
+    let head = match part {
+        Some((pi, _)) => format!("pattern {} notes on {track}", song.patterns[pi].name),
+        None => format!("clip [{idx}] on {track}"),
+    };
     let action = x.pos.get(2).map(|s| py::lower(s));
     let limit = clip_ticks(&c);
     let check_place = |n: &Note| -> CR<()> {
@@ -631,7 +667,13 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let new_text = roll::write(bars, &sorted);
     let count = sorted.iter().filter(|n| n.start < bars * TICKS_PER_BAR).count();
     if new_text != text {
-        song.set_clip(idx, |c| c.notes = Some(new_text))?;
+        match part {
+            Some((pi, ni)) => {
+                song.patterns[pi].notes[ni].notes = new_text;
+                song.validate()?;
+            }
+            None => song.set_clip(idx, |c| c.notes = Some(new_text))?,
+        }
     }
     Ok(vec![format!("{head}: {what}; {count} note{}", if count == 1 { "" } else { "s" })])
 }

@@ -111,6 +111,10 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
 | `pattern set <name> [bars=] [step=] [swing=] [sig=]` | `pattern set beat swing=62` | Changes the length, the step grid, the swing or the time signature. The placed clips follow. |
 | `pattern row <name> <track> ["<steps>"] [sample=] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `remove` takes the row out. |
+| `pattern notes <name> <track> ["<notes>"] [sample=] [octave=1] [remove]` | `pattern notes verse bass sample=bass "1 . - 5," octave=2` | Gives a track notes in the pattern, or changes them. `remove` takes them out. |
+| `pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=] [beats=]` | `pattern clip verse lane 9-16 loop` | Puts the pattern on the playlist as one block. See "Pattern clips" below. |
+| `pattern trim <track> <bar[:beat]> [clip=] [left=] [beats=] [start=] [loop=on\|off]` | `pattern trim lane 9 left=2` | Moves the edges of a pattern clip. |
+| `pattern unique <track> <bar[:beat]> [clip=] [name=]` | `pattern unique lane 13` | Gives one pattern clip its own copy of the pattern. |
 | `pattern place <name> <bar> [times=1]`, `pattern unplace <name> <bar>` | `pattern place beat 1 times=8` | Puts the pattern on the playlist as clips, or takes one placement back. |
 | `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
 | `show [<bars>] [sound]` | `show 25-40 sound` | The arrangement as a grid with layer counts. `show sections`, `show tracks`, `show samples`. |
@@ -213,6 +217,11 @@ Notes are numbered from 1 in time order, low to high, as the list shows them. Pl
 text makes the text longer: it repeats the old notes first, so the rest of the clip sounds the
 same. `clip=<index>` picks the clip when several start at that place.
 
+`roll <track> pattern:<name> <action>` edits the notes of a pattern on that track with the same
+actions, and every clip of the pattern follows: `roll bass pattern:verse add 5 2 0.5`. Places are
+`bar:beat` in the pattern. `bars` is refused, because the notes are as long as the pattern (use
+`pattern set <name> bars=`).
+
 ### Patterns
 
 `pattern <track> <bars> <sample> "<steps>"` places one clip per hit and repeats the steps to fill
@@ -237,6 +246,38 @@ pattern clap 25-40 clap "- - - - x - - -"                        half-time clap 
 pattern hats 25-40 hat "x x x x x x x x" gain=-3                 eighths
 pattern growl_a 32 growl "0 1 2 3 4 5 6 7"                       a fill in bar 32 only
 ```
+
+### Notes in patterns
+
+`pattern notes <name> <track>` gives a track a part in the pattern: note text, as in `notes` on a
+clip, one pattern long. A pattern has one part per track. A track with an instrument or a layer
+plays its notes on that; any other plain track needs `sample=`, the song sample the notes play.
+Without text, the part starts with rests. `octave=` is the octave of degree 1. The notes follow the
+pattern's length: `pattern set <name> bars=` cuts them or adds rests.
+
+### Pattern clips
+
+`pattern clip <name> <track> <bar[-bar]>` puts the pattern on the playlist as one block. `<track>`
+is only the lane the block sits on: the hits and notes play on the tracks of the pattern's rows and
+parts, with those tracks' effects and volume. `mute` on the track of the lane does not mute the
+block; `clip set ... mute` does.
+
+```
+pattern clip verse lane 9                   one pass of the pattern, at bar 9
+pattern clip verse lane 9-16 loop           repeats the pattern to fill bars 9-16
+pattern clip verse lane 9 beats=6 start=1   six beats long, from beat 1 of the pattern
+pattern trim lane 9 left=2                  the left edge 2 beats later (less than 0: earlier)
+pattern trim lane 9 beats=3                 the right edge: 3 beats long
+pattern trim lane 9 loop=off                one pass
+pattern unique lane 13 name=verse_b         this clip gets its own copy of the pattern
+```
+
+An edit of the pattern changes every clip of it. `clip move`, `copy`, `split` and `remove` work on
+pattern clips. `clip set ... mute|unmute` works too; other clip keys are refused. Without `loop`, a
+clip plays one pass from `start` to the end of the pattern. With `loop`, it starts again at the
+start of the pattern. A hit before the left edge does not play; a note held across the left edge
+starts there. `pattern remove` refuses a pattern with clips unless you add `clips`. `daw.py` keeps
+pattern clips in the file and refuses to render them.
 
 ### Named patterns
 

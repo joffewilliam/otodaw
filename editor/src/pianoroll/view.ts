@@ -8,6 +8,7 @@
 // double-click.
 import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
+import { barStarts } from "../rack/rack_model";
 import { altUsedByMouse, showError } from "../shell";
 import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
@@ -31,12 +32,13 @@ type SongClip = {
 };
 type Song = {
   song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
+  patterns?: { name: string; bars: number; step: string; sig?: string[]; notes?: { track: string; sample?: string; notes: string; octave?: number }[] }[];
   tempo?: TempoMark[]; signature?: SigMark[];
 };
 type State = { sr: number; pos?: number; playing?: boolean; song_version?: number };
 
 /** A note clip: its track and where it starts. A number is an index in the song's clips. */
-export type ClipRef = { track: string; bar: number; beat?: number } | number;
+export type ClipRef = { track: string; bar: number; beat?: number; pattern?: string } | number;
 
 const KEYS_W = 56, RULER_H = 18, VEL_H = 72, SPLIT = 4;
 const MIN_MIDI = 0, MAX_MIDI = 127;
@@ -80,7 +82,7 @@ snapSel.value = "4"; // 1/4 beat
 let song: Song | null = null;
 let songVersion = -1;
 let st: State = { sr: 48000 };
-let ref: { track: string; bar: number; beat: number } | null = null;
+let ref: { track: string; bar: number; beat: number; pattern?: string } | null = null;
 /** The open clip as read from the song. */
 let clip: {
   index: number; at: ClipAt; c: SongClip; key: Key | null; octave: number; bars: number; notes: Note[];
@@ -141,8 +143,19 @@ function barTicks(to: number): { bar: number; t: number }[] {
   return out;
 }
 
+/** The notes of a pattern's channel, as a note clip that lasts the pattern. Null when `ref` is a
+ * song clip or the part is gone. */
+function patternPart(): SongClip | null {
+  if (!song || !ref?.pattern) return null;
+  const p = song.patterns?.find((x) => x.name === ref!.pattern);
+  const n = p?.notes?.find((x) => x.track === ref!.track);
+  if (!p || !n) return null;
+  const beats = barStarts({ bars: p.bars, step: p.step, sig: p.sig })[p.bars];
+  return { track: n.track, bars: [1, 1], sample: n.sample ?? "", beat: 1, beats, notes: n.notes, octave: n.octave ?? 1 } as SongClip;
+}
+
 function findClip(): number {
-  if (!song || !ref) return -1;
+  if (!song || !ref || ref.pattern) return -1;
   return song.clips.findIndex((c) => c.track === ref!.track && c.bars[0] === ref!.bar && Math.abs(c.beat - ref!.beat) < 1e-6 && c.notes != null);
 }
 
@@ -150,8 +163,9 @@ function findClip(): number {
 function readClip() {
   const old = clip ? shown() : null;
   const oldSel = old ? [...sel].map((i) => old[i]).filter(Boolean) : [];
-  const i = findClip();
-  if (!song || i < 0) {
+  const part = patternPart();
+  const i = part ? -1 : findClip();
+  if (!song || (i < 0 && !part)) {
     clip = null;
     preview = null;
     bendPreview = null;
@@ -160,12 +174,12 @@ function readClip() {
     dirty = true;
     return;
   }
-  const c = song.clips[i];
+  const c = part ?? song.clips[i];
   const key = parseKey(song.song.key);
   const octave = c.octave ?? 1;
   const same = song.clips.filter((x) => x.track === c.track && x.bars[0] === c.bars[0]);
   const exact = same.filter((x) => Math.abs(x.beat - c.beat) < 1e-6);
-  const at: ClipAt = {
+  const at: ClipAt = part ? { track: c.track, where: `pattern:${ref!.pattern}` } : {
     track: c.track,
     where: same.length > 1 || c.beat !== 1 ? `${c.bars[0]}:${c.beat}` : `${c.bars[0]}`,
     index: exact.length > 1 ? i : undefined,
@@ -182,6 +196,8 @@ function readClip() {
     }
   }
   const prev = clip;
+  if (part && laneId === "bend") laneId = "vel";
+  barsIn.disabled = !!part;
   if (prev?.index !== i) bendPreview = null;
   clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error };
   // keep the selection on the same notes (by place and pitch) after an edit
@@ -213,21 +229,29 @@ function fillClipList() {
       const at = `${c.bars[0]}${c.beat !== 1 ? `:${c.beat}` : ""}`;
       opts.push(`<option value="${i}">${esc(c.track)} ${at}</option>`);
     });
+    for (const p of song.patterns ?? []) {
+      for (const n of p.notes ?? []) opts.push(`<option value="pat:${esc(p.name)}:${esc(n.track)}">${esc(p.name)}: ${esc(n.track)}</option>`);
+    }
   }
   const html = opts.join("");
   if (clipSel.dataset.html !== html) {
     clipSel.innerHTML = html;
     clipSel.dataset.html = html;
   }
-  clipSel.value = clip ? String(clip.index) : "";
+  clipSel.value = ref?.pattern && clip ? `pat:${ref.pattern}:${ref.track}` : clip ? String(clip.index) : "";
   empty.hidden = !!clip;
-  empty.textContent = song && song.clips.some((c) => c.notes != null) ? "Pick a note clip" : "No note clips";
+  empty.textContent = song && (song.clips.some((c) => c.notes != null) || song.patterns?.some((p) => p.notes?.length)) ? "Pick a note clip" : "No note clips";
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** A clip the playlist asked for before the piano roll had the song version with it. */
 let pendingOpen: { track: string; clip: number } | null = null;
+
+/** Show a pattern's notes on a track in the piano roll and open the panel. */
+export function openPatternRoll(pattern: string, track: string) {
+  openPianoRoll({ track, bar: 0, beat: 1, pattern });
+}
 
 /** Show a note clip in the piano roll and open the panel. The playlist calls this on
  * double-click: `openPianoRoll(track, clip)`, clip being the clip's index in the song's clips
@@ -250,7 +274,7 @@ export function openPianoRoll(r: ClipRef | string, index?: number) {
     if (!c) return;
     ref = { track: c.track, bar: c.bars[0], beat: c.beat };
   } else {
-    ref = { track: r.track, bar: r.bar, beat: r.beat ?? 1 };
+    ref = { track: r.track, bar: r.bar, beat: r.beat ?? 1, pattern: r.pattern };
   }
   if (!POP && popped("piano")) {
     // the piano roll is in its own window: that window opens the clip
@@ -718,7 +742,7 @@ cv.addEventListener("mousedown", (e) => {
     if (x < KEYS_W - 6) {
       // the switch: which value the lane edits
       const k = Math.floor((y - velTop() - 2) / SWITCH_H);
-      if (k >= 0 && k < LANES.length && LANES[k].id !== laneId) {
+      if (k >= 0 && k < LANES.length && LANES[k].id !== laneId && !(ref?.pattern && LANES[k].id === "bend")) {
         flushLaneClick();
         laneId = LANES[k].id;
         dirty = true;
@@ -1239,7 +1263,9 @@ snapSel.addEventListener("change", () => {
   cv.focus();
 });
 clipSel.addEventListener("change", () => {
-  if (clipSel.value !== "") openPianoRoll(Number(clipSel.value));
+  const pick = /^pat:([^:]+):(.+)$/.exec(clipSel.value);
+  if (pick) openPatternRoll(pick[1], pick[2]);
+  else if (clipSel.value !== "") openPianoRoll(Number(clipSel.value));
   else {
     ref = null;
     readClip();

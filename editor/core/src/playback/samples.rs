@@ -248,7 +248,8 @@ pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
             out.push((t.frozen.clone(), false));
         }
     }
-    for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty() && !frozen(&c.track)) {
+    let flat = music_model::pattern::flat(song).unwrap_or(std::borrow::Cow::Borrowed(song));
+    for c in flat.clips.iter().filter(|c| !c.mute && !c.sample.is_empty() && !frozen(&c.track)) {
         let note = c.is_note();
         let name = clip_ready_name(song, &timing, c);
         match out.iter_mut().find(|(n, _)| *n == name) {

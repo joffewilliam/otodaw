@@ -63,6 +63,7 @@ pub fn feeding_song(song: &Song, name: &str) -> Result<Song, String> {
             t.group = String::new();
         }
     }
+    s.clips = music_model::pattern::flat(&s)?.clips.clone();
     s.clips.retain(|c| keep.contains(&c.track));
     s.automation.retain(|a| keep.contains(&a.track) && !(a.track == name && a.fx.is_none()));
     Ok(s)

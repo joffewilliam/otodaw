@@ -68,7 +68,7 @@ PATTERN_DESC = (
     "second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
     "changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you "
     "moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes "
-    "the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> "
+    "the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> "
     "<sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature\'s top number (7 in 7/8). Steps:")
 PATTERN_USAGES = (
     "  pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]",
@@ -76,6 +76,10 @@ PATTERN_USAGES = (
     "  pattern rename <old> <new>",
     "  pattern set <name> [bars=] [step=] [swing=] [sig=]",
     "  pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
+    "  pattern notes <name> <track> [\"<notes>\"] [sample=<sample>] [octave=1] [remove]",
+    "  pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]",
+    "  pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]",
+    "  pattern unique <track> <bar[:beat]> [clip=<index>] [name=<new name>]",
     "  pattern place <name> <bar> [times=1]",
     "  pattern unplace <name> <bar>",
     "  pattern remove <name> [clips]",
@@ -87,6 +91,11 @@ PATTERN_EXAMPLES = (
     "  pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"",
     "  pattern place beat 1 times=8",
     "  pattern set beat swing=62",
+    "  pattern notes verse bass sample=bass \"1 . - 5, | 1 - 3 .\" octave=2",
+    "  pattern clip verse lane 9-16 loop",
+    "  pattern trim lane 9 left=2",
+    "  pattern unique lane 13",
+    "  roll bass pattern:verse add 5 2 0.5",
 )
 PATTERN_ONE_USAGE = "  usage: pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]"
 HELP_SUFFIX = "  (help pattern)"

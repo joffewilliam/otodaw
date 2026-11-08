@@ -590,6 +590,10 @@ for velocity, pan or fine pitch. Code: `editor/src/pianoroll/` (`model.ts` the l
 `editor/tests/pianoroll.test.ts`; the note model's are in `editor/model` (`src/roll.rs`,
 `tests/commands.rs`).
 
+**Notes in a pattern.** The clip list has a row for each pattern part (`verse: bass`).
+`openPatternRoll(pattern, track)` opens one. Edits go through `roll <track> pattern:<name>`, and
+every clip of the pattern follows. The bars input and the bend lane are off for a pattern.
+
 **Opening a clip.** `openPianoRoll(track, clip)` (exported from `src/pianoroll/view.ts`, and
 `window.openPianoRoll`) shows a clip and opens the panel when it is closed. `clip` is the clip's
 index in the song's clips, as in `roll ... clip=`. When the piano roll doesn't have that song
@@ -740,6 +744,7 @@ What the rack maps to in the song file:
 | Hit | An audio clip, not a note clip: it plays the sample at its own pitch unless the step has a `t` mark (the clip's `pitch`), so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
 | Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
 | Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
+| Notes | A part in `notes`: note text one pattern long, on a plain track. The note button on a row opens it in the piano roll; **+ Notes** adds one |
 | Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
 | Volume, pan, mute, output | The row's track (`track set`) |
 
@@ -822,6 +827,12 @@ Each gesture is drawn locally while the mouse is down. On mouse-up it sends its 
 one `invoke('edit', { lines })` call, so the song changes once and Undo takes the whole gesture
 back. The preview stays on screen until the changed song comes back. A failed edit shows its
 error line and the clips go back.
+
+**Pattern clips.** The pattern list above the track names picks the current pattern, shared with
+the channel rack (`src/rack/current.ts`). With a pattern picked, the paint tool draws a block of
+it (`pattern clip`). A block draws its hits and notes through trim and repeats (`patternPreview`).
+Move, copy, delete and both edges work as on other clips. A double-click opens the pattern in the
+channel rack. Make unique is the command `pattern unique`.
 
 **Tools** (the buttons above the track names; keys work after a click in the timeline):
 
@@ -1102,6 +1113,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 |---|---|---|
 | `tests/playlist.test.ts` | `npm test` | Snapping, hit-testing, drag math, names, note previews and the command lines of each gesture |
 | `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
+| `tests/pattern_clips.test.ts` | `npm run test:model` | Pattern clip gestures through `daw-rs`, a time copy, what the preview shows through trim and repeat, notes on and off a track |
 | `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
 | `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
 | `core/src/session/tests.rs` (`a_user_batch_is_one_undo_step...`) | `cargo test -p music-editor-core` | A batch from the window is one undo step and one redo step; an agent's batch is not |

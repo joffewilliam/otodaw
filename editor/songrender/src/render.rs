@@ -224,6 +224,8 @@ fn render_with(
     go_on: &mut dyn FnMut(f64) -> bool,
 ) -> Result<Rendered, String> {
     let t_start = Instant::now();
+    let flat = music_model::pattern::flat(song)?;
+    let song: &Song = &flat;
     let (first, last) = (req.first, req.last);
     if !(1 <= first && first <= last && last <= song.info.bars) {
         return Err(format!("bars {first}-{last}: the song has bars 1-{}", song.info.bars));

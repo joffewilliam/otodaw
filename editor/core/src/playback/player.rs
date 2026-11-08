@@ -494,7 +494,7 @@ impl Player {
         let empty = Ready::default();
         let ready: &Ready = if guard.song == s.song_n { &guard } else { &empty };
         // clips whose sample isn't built yet stay silent
-        let mut play = (*song).clone();
+        let mut play = music_model::pattern::flat(&song)?.into_owned();
         let mut silent = 0;
         let timing = song.timing();
         for c in play.clips.iter_mut() {

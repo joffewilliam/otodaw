@@ -9,7 +9,10 @@
 //! hit of its row or the end of the pattern. Its velocity is the clip's gain: 127 is 0 dB.
 
 use crate::py::{self, PyVal};
-use crate::song::{name_ok, val, Clip, Num, Pattern, PatternRow, Song};
+use crate::roll;
+use crate::song::{name_ok, val, Clip, Num, Pattern, PatternNotes, PatternRow, Song, AUDIO_CLIP_KEYS, NOTE_CLIP_KEYS, PATTERN_CLIP_KEYS};
+use crate::timing::Timing;
+use std::borrow::Cow;
 
 type R<T> = Result<T, String>;
 
@@ -321,6 +324,17 @@ pub fn vel_of(gain_db: f64) -> u8 {
     ((127.0 * 10f64.powf(gain_db / 20.0)).round() as i64).clamp(1, 127) as u8
 }
 
+/// The plain audio clip of one hit: `beat` is its beat in bar `bar`, `end` the bar it ends in.
+fn hit_clip(r: &PatternRow, h: &Hit, bar: i64, end: i64, beat: f64, len: f64) -> Clip {
+    let mut c = Clip::new(&r.track, [bar, end.max(bar)], &r.sample);
+    c.beat = Num::f(py::round(1.0 + beat, 6));
+    c.beats = Some(Num::f(py::round(len, 6)));
+    c.gain_db = Num::f(gain_of(h.vel));
+    c.pan = Num::f(py::round(h.pan as f64 / 100.0, 6));
+    c.pitch = Num::f(py::round(h.pitch as f64 / 100.0, 6));
+    c
+}
+
 /// The clips of one placement of the pattern, starting at bar `at`.
 pub fn clips_at(p: &Pattern, at: i64) -> R<Vec<Clip>> {
     let mut out = vec![];
@@ -333,15 +347,213 @@ pub fn clips_at(p: &Pattern, at: i64) -> R<Vec<Clip>> {
         let bar = at + k as i64;
         let beat = h.start - starts[k];
         let end = at + bar_of(h.start + h.len - 1e-9) as i64;
-        let mut c = Clip::new(&r.track, [bar, end.max(bar)], &r.sample);
-        c.beat = Num::f(py::round(1.0 + beat, 6));
-        c.beats = Some(Num::f(py::round(h.len, 6)));
-        c.gain_db = Num::f(gain_of(h.vel));
-        c.pan = Num::f(py::round(h.pan as f64 / 100.0, 6));
-        c.pitch = Num::f(py::round(h.pitch as f64 / 100.0, 6));
-        out.push(c);
+        out.push(hit_clip(r, &h, bar, end, beat, h.len));
     }
     Ok(out)
+}
+
+// ---------------------------------------------------------------- notes and pattern clips
+/// The pattern's length in quarter-note beats.
+pub fn length(p: &Pattern) -> f64 {
+    bar_starts(p)[p.bars as usize]
+}
+
+/// Bars of note text (4 beats each) that hold the pattern.
+pub fn text_bars(p: &Pattern) -> i64 {
+    ((length(p) - 1e-9) / 4.0).ceil().max(1.0) as i64
+}
+
+/// Note text of rests as long as the pattern.
+pub fn empty_notes(p: &Pattern) -> String {
+    roll::write(text_bars(p), &[])
+}
+
+/// The notes of a part fitted to the pattern's length: padded with rests or cut.
+pub fn fit_notes(text: &str, p: &Pattern) -> R<String> {
+    let r = roll::parse(text)?;
+    let period = (length(p) * roll::TICKS_PER_BEAT as f64).round() as i64;
+    let keep: Vec<roll::Note> = r.notes.iter().filter(|n| n.start < period).copied().collect();
+    Ok(roll::write(text_bars(p), &keep))
+}
+
+/// The notes of a part played `len` ticks long from tick `from` of the pattern, as notes from the
+/// clip's start. `period` is the pattern in ticks. A note held across the left edge starts there.
+fn part_notes(r: &roll::Roll, period: i64, from: i64, len: i64, looped: bool) -> Vec<roll::Note> {
+    let mut out = vec![];
+    let mut rep = 0;
+    while rep * period < from + len {
+        for n in r.notes.iter().filter(|n| n.start < period) {
+            let a = rep * period + n.start;
+            let b = a + n.len.min(period - n.start);
+            let (s, e) = (a.max(from), b.min(from + len));
+            if e > s {
+                let mut m = *n;
+                m.start = s - from;
+                m.len = e - s;
+                if a < from {
+                    m.slide = false;
+                }
+                out.push(m);
+            }
+        }
+        if !looped {
+            break;
+        }
+        rep += 1;
+    }
+    out
+}
+
+/// Each hit of a pattern clip with the audio clip that plays it, repeats included. `b0` is the
+/// clip's beat in the song, `end` its length in beats (a pass, when it does not loop).
+fn clip_hits(p: &Pattern, t: &Timing, c: &Clip, b0: f64, end: f64) -> R<Vec<(Hit, Clip)>> {
+    let (l, off) = (length(p), c.pattern_start.v);
+    let mut out = vec![];
+    for h in hits(p)? {
+        let mut k = if c.r#loop { ((off - h.start) / l - 1e-9).ceil().max(0.0) } else { 0.0 };
+        loop {
+            let at = h.start - off + k * l;
+            if at >= end - 1e-9 {
+                break;
+            }
+            if at >= -1e-9 {
+                let beat = b0 + at.max(0.0);
+                let len = h.len.min(end - at);
+                let bar = (t.bar_at_beat(beat + 1e-9)).floor() as i64;
+                let last = (t.bar_at_beat(beat + len - 1e-9)).floor() as i64;
+                out.push((h.clone(), hit_clip(&p.rows[h.row], &h, bar, last, beat - t.beat_at(bar as f64), len)));
+            }
+            if !c.r#loop {
+                break;
+            }
+            k += 1.0;
+        }
+    }
+    Ok(out)
+}
+
+/// The hits of a pattern clip with their audio clips, for MIDI export. Empty for a muted clip.
+pub fn hits_of_clip(song: &Song, t: &Timing, c: &Clip) -> R<Vec<(Hit, Clip)>> {
+    let Some(p) = song.patterns.iter().find(|p| p.name == c.pattern) else { return Ok(vec![]) };
+    if c.mute {
+        return Ok(vec![]);
+    }
+    let b0 = t.beat_at(c.bars[0] as f64) + c.beat.v - 1.0;
+    let span = match c.beats {
+        Some(b) => b.v,
+        None => t.beat_at((c.bars[1] + 1) as f64) - b0,
+    };
+    clip_hits(p, t, c, b0, if c.r#loop { span } else { span.min(length(p) - c.pattern_start.v) })
+}
+
+/// The plain clips one pattern clip plays: one audio clip per hit, one note clip per part.
+fn expand(song: &Song, t: &Timing, c: &Clip) -> R<Vec<Clip>> {
+    let Some(p) = song.patterns.iter().find(|p| p.name == c.pattern) else { return fail(&format!("clip on {}", c.track), &format!("no pattern '{}'", c.pattern)) };
+    let b0 = t.beat_at(c.bars[0] as f64) + c.beat.v - 1.0;
+    let span = match c.beats {
+        Some(b) => b.v,
+        None => t.beat_at((c.bars[1] + 1) as f64) - b0,
+    };
+    let (l, off) = (length(p), c.pattern_start.v);
+    let end = if c.r#loop { span } else { span.min(l - off) };
+    let mut out: Vec<Clip> = clip_hits(p, t, c, b0, end)?.into_iter().map(|x| x.1).collect();
+    let tpb = roll::TICKS_PER_BEAT as f64;
+    let (period, from, ticks) = ((l * tpb).round() as i64, (off * tpb).round() as i64, (end * tpb).round() as i64);
+    // bars of the note text: enough to hold the clip, so the clip never repeats the text itself
+    let bars_of_text = (((span * tpb).ceil() as i64 + roll::TICKS_PER_BAR - 1) / roll::TICKS_PER_BAR).max(1);
+    for part in &p.notes {
+        let r = roll::parse(&part.notes).map_err(|e| format!("pattern {} notes on {}: {e}", p.name, part.track))?;
+        let notes = part_notes(&r, period, from, ticks, c.r#loop);
+        if notes.is_empty() {
+            continue;
+        }
+        let mut n = Clip::new(&part.track, c.bars, &part.sample);
+        n.beat = c.beat;
+        n.beats = c.beats;
+        n.octave = part.octave;
+        n.notes = Some(roll::write(bars_of_text, &notes));
+        out.push(n);
+    }
+    Ok(out)
+}
+
+/// The song as plain clips: each pattern clip replaced by what it plays (docs/model.md, "One
+/// expansion"). A song with no pattern clips is borrowed as it is.
+pub fn flat(song: &Song) -> R<Cow<'_, Song>> {
+    if !song.clips.iter().any(|c| c.is_pattern()) {
+        return Ok(Cow::Borrowed(song));
+    }
+    let t = song.timing();
+    let mut out = song.clone();
+    let mut clips = Vec::with_capacity(song.clips.len());
+    for c in &song.clips {
+        if !c.is_pattern() {
+            clips.push(c.clone());
+        } else if !c.mute {
+            clips.extend(expand(song, &t, c)?);
+        }
+    }
+    out.clips = clips;
+    Ok(Cow::Owned(out))
+}
+
+/// Check one pattern clip: its pattern, its left edge, and no keys of other kinds of clip.
+pub fn check_clip(song: &Song, w: &str, c: &Clip) -> R<()> {
+    let Some(p) = song.patterns.iter().find(|p| p.name == c.pattern) else { return fail(w, &format!("no pattern '{}'", c.pattern)) };
+    let l = length(p);
+    if !(c.pattern_start.v >= 0.0 && c.pattern_start.v < l) {
+        return fail(w, &format!("pattern_start {} is outside 0 .. {} (the pattern's beats)", c.pattern_start.repr(), py::g(l)));
+    }
+    for k in AUDIO_CLIP_KEYS.iter().chain(NOTE_CLIP_KEYS.iter()).filter(|k| !PATTERN_CLIP_KEYS.contains(k)) {
+        if !matches!(*k, "sample") && c.field(k) != Clip::default_of(k) {
+            return fail(w, &format!("a pattern clip has no {k}"));
+        }
+    }
+    if !c.sample.is_empty() {
+        return fail(w, "a pattern clip has no sample");
+    }
+    Ok(())
+}
+
+fn check_parts(song: &Song, p: &Pattern, w: &str) -> R<()> {
+    let mut tracks = std::collections::HashSet::new();
+    for n in &p.notes {
+        let t = song.track(&n.track).map_err(|e| format!("{w}: {e}"))?;
+        if t.kind != "track" {
+            return fail(w, &format!("'{}' is a {} track; notes go on plain tracks", n.track, t.kind));
+        }
+        if !tracks.insert(n.track.clone()) {
+            return fail(w, &format!("two note parts on track {}", n.track));
+        }
+        let plugin = !t.instrument.is_empty() || !t.layer.is_empty();
+        if plugin && !n.sample.is_empty() {
+            return fail(w, &format!("{} plays its instrument; its notes have no sample", n.track));
+        }
+        if !plugin {
+            if n.sample.is_empty() {
+                return fail(w, &format!("notes on {} need a sample, or an instrument on the track", n.track));
+            }
+            song.sample(&n.sample).map_err(|e| format!("{w}: {e}"))?;
+        }
+        if !(-2..=8).contains(&n.octave) {
+            return fail(w, &format!("notes on {}: octave {} is outside -2 .. 8", n.track, n.octave));
+        }
+        if song.info.key.is_empty() {
+            return fail("song.key", "notes in a pattern need the song key; set it with: song key=<key>");
+        }
+        let r = roll::parse(&n.notes).map_err(|e| format!("{w}: notes on {}: {e}", n.track))?;
+        if r.bars != text_bars(p) {
+            return fail(w, &format!("notes on {} are {} bars long; the pattern holds {}", n.track, r.bars, text_bars(p)));
+        }
+        let key = roll::Key::parse(&song.info.key)?;
+        for e in &r.notes {
+            let m = key.midi(&e.pitch, n.octave);
+            if !(0..=127).contains(&m) {
+                return fail(w, &format!("notes on {}: note {m} is outside MIDI 0..127", n.track));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn same(a: &Clip, b: &Clip) -> bool {
@@ -481,6 +693,7 @@ pub fn check_all(song: &Song) -> R<()> {
             song.sample(&r.sample).map_err(|e| format!("{w}: {e}"))?;
             row_steps(p, r)?;
         }
+        check_parts(song, p, &w)?;
     }
     Ok(())
 }
@@ -489,7 +702,7 @@ pub fn check_all(song: &Song) -> R<()> {
 pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
     let w = format!("patterns[{i}]");
     let PyVal::Dict(m) = d else { return fail(&w, "must be a table") };
-    const ALLOWED: [&str; 7] = ["name", "bars", "step", "swing", "sig", "placed", "rows"];
+    const ALLOWED: [&str; 8] = ["name", "bars", "step", "swing", "sig", "placed", "rows", "notes"];
     let mut bad: Vec<&String> = m.keys().filter(|k| !ALLOWED.contains(&k.as_str())).collect();
     bad.sort();
     if !bad.is_empty() {
@@ -546,7 +759,30 @@ pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
             rows.push(PatternRow { track: get("track")?, sample: get("sample")?, steps: get("steps")? });
         }
     }
-    Ok(Pattern { name: name.clone(), bars, step, swing, sig, placed, rows })
+    let mut notes = vec![];
+    if let Some(v) = m.get("notes") {
+        let PyVal::List(l) = v else { return fail(&w, "notes must be a list of { track, notes }") };
+        for (j, r) in l.iter().enumerate() {
+            let PyVal::Dict(rm) = r else { return fail(&w, &format!("notes[{j}] must be a table")) };
+            if let Some(k) = rm.keys().find(|k| !["track", "sample", "notes", "octave"].contains(&k.as_str())) {
+                return fail(&w, &format!("notes[{j}]: unknown key {k}; allowed: track, sample, notes, octave"));
+            }
+            let get = |k: &str, need: bool| -> R<String> {
+                match rm.get(k) {
+                    Some(PyVal::Str(s)) => Ok(s.clone()),
+                    None if !need => Ok(String::new()),
+                    _ => fail(&w, &format!("notes[{j}] needs {k}")),
+                }
+            };
+            let octave = match rm.get("octave") {
+                None => 1,
+                Some(PyVal::Int(n)) => *n,
+                Some(o) => return fail(&w, &format!("notes[{j}] octave must be a whole number, got {}", o.repr())),
+            };
+            notes.push(PatternNotes { track: get("track", true)?, sample: get("sample", false)?, notes: get("notes", true)?, octave });
+        }
+    }
+    Ok(Pattern { name: name.clone(), bars, step, swing, sig, placed, rows, notes })
 }
 
 pub fn dump(p: &Pattern) -> Vec<String> {
@@ -566,6 +802,21 @@ pub fn dump(p: &Pattern) -> Vec<String> {
         out.push("rows = [".into());
         for r in &p.rows {
             out.push(format!("  {{ track = {}, sample = {}, steps = {} }},", q(&r.track), q(&r.sample), q(&r.steps)));
+        }
+        out.push("]".into());
+    }
+    if !p.notes.is_empty() {
+        out.push("notes = [".into());
+        for n in &p.notes {
+            let mut f = vec![format!("track = {}", q(&n.track))];
+            if !n.sample.is_empty() {
+                f.push(format!("sample = {}", q(&n.sample)));
+            }
+            f.push(format!("notes = {}", q(&n.notes)));
+            if n.octave != 1 {
+                f.push(format!("octave = {}", n.octave));
+            }
+            out.push(format!("  {{ {} }},", f.join(", ")));
         }
         out.push("]".into());
     }
@@ -646,6 +897,76 @@ mod tests {
         assert!(convert(&p, "1/4T", 1, &[]).is_err());
     }
 
+    /// A song with a click row on `a`, notes on `n`, and the given clip keys on `lane`.
+    fn with_clip(clip: &str) -> String {
+        format!(
+            "[song]\nname = \"x\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n[samples.c]\nfrom = \"c.wav\"\n\n\
+             [[tracks]]\nname = \"a\"\n\n[[tracks]]\nname = \"n\"\n\n[[tracks]]\nname = \"lane\"\n\n\
+             [[clips]]\ntrack = \"lane\"\nbars = [1, 1]\n{clip}\n\n\
+             [[patterns]]\nname = \"p\"\nbars = 1\nstep = \"1/4\"\n\
+             rows = [\n  {{ track = \"a\", sample = \"c\", steps = \"x - x -\" }},\n]\n\
+             notes = [\n  {{ track = \"n\", sample = \"c\", notes = \"1 . - 5,\", octave = 2 }},\n]\n"
+        )
+    }
+
+    #[test]
+    fn a_song_with_no_pattern_clips_stays_borrowed() {
+        let s = Song::loads(&with_clip("sample = \"c\""), None).unwrap();
+        assert!(matches!(flat(&s).unwrap(), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn flat_writes_a_clip_per_hit_and_a_note_clip_per_part() {
+        let s = Song::loads(&with_clip("pattern = \"p\""), None).unwrap();
+        let f = flat(&s).unwrap();
+        assert!(f.clips.iter().all(|c| c.track != "lane" && !c.is_pattern()));
+        let hits: Vec<f64> = f.clips.iter().filter(|c| c.track == "a").map(|c| c.beat.v).collect();
+        assert_eq!(hits, [1.0, 3.0]);
+        let notes: Vec<&Clip> = f.clips.iter().filter(|c| c.track == "n").collect();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].octave, 2);
+        let r = roll::parse(notes[0].notes.as_deref().unwrap()).unwrap();
+        let tpb = roll::TICKS_PER_BEAT;
+        assert_eq!(r.notes.iter().map(|n| (n.start, n.len)).collect::<Vec<_>>(), [(0, 2 * tpb), (3 * tpb, tpb)]);
+    }
+
+    #[test]
+    fn a_note_held_over_the_left_edge_starts_there_and_a_hit_before_it_does_not_play() {
+        let s = Song::loads(&with_clip("pattern = \"p\"\npattern_start = 1.0"), None).unwrap();
+        let f = flat(&s).unwrap();
+        assert_eq!(f.clips.iter().filter(|c| c.track == "a").map(|c| c.beat.v).collect::<Vec<_>>(), [2.0]);
+        let n = f.clips.iter().find(|c| c.track == "n").unwrap();
+        let tpb = roll::TICKS_PER_BEAT;
+        let r = roll::parse(n.notes.as_deref().unwrap()).unwrap();
+        assert_eq!(r.notes.iter().map(|n| (n.start, n.len)).collect::<Vec<_>>(), [(0, tpb), (2 * tpb, tpb)]);
+    }
+
+    #[test]
+    fn a_muted_clip_plays_nothing() {
+        let s = Song::loads(&with_clip("pattern = \"p\"\nmute = true"), None).unwrap();
+        assert!(flat(&s).unwrap().clips.is_empty());
+    }
+
+    #[test]
+    fn the_file_keeps_the_notes_and_the_clip_keys() {
+        let s = Song::loads(&with_clip("pattern = \"p\"\npattern_start = 1.5\nloop = true"), None).unwrap();
+        let out = s.dumps();
+        assert_eq!(Song::loads(&out, None).unwrap().dumps(), out);
+        assert!(out.contains("{ track = \"n\", sample = \"c\", notes = \"1 . - 5,\", octave = 2 }"), "{out}");
+        assert!(out.contains("pattern = \"p\"\npattern_start = 1.5\n"), "{out}");
+    }
+
+    #[test]
+    fn a_bad_pattern_clip_is_refused() {
+        let no = |clip: &str, why: &str| {
+            let e = Song::loads(&with_clip(clip), None).expect_err(clip);
+            assert!(e.contains(why), "{clip}: {e}");
+        };
+        no("pattern = \"nosuch\"", "no pattern 'nosuch'");
+        no("pattern = \"p\"\npattern_start = 4.0", "pattern_start");
+        no("pattern = \"p\"\nsample = \"c\"", "sample");
+    }
+
     fn pat(step: &str, bars: i64, swing: f64, rows: Vec<(&str, &str)>) -> Pattern {
         Pattern {
             name: "p".into(),
@@ -655,6 +976,7 @@ mod tests {
             sig: vec![],
             placed: vec![],
             rows: rows.into_iter().map(|(t, s)| PatternRow { track: t.into(), sample: t.into(), steps: s.into() }).collect(),
+            notes: vec![],
         }
     }
 

@@ -509,7 +509,7 @@ until `additions.py` says so; that is the point of the list.
 | Command | Rust only | Rules |
 |---|---|---|
 | `roll` | the whole command | `help-list-roll` |
-| `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
+| `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `notes`, `clip`, `trim`, `unique`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
 | `fx` | `bypass`, `enable`, `move`; `add plugin` and `set` on a plugin (commit `fc1b9cc`); `limiter`, `flanger`, `phaser` and `pitch` in the effect list of `help fx` (Python reads and writes them and refuses to render them) | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
 | `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split`; note clips on a plugin track take no sample (`fc1b9cc`) | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
 | `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`); `track layer`, `track arp` | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
@@ -551,6 +551,7 @@ with Python:
 |---|---|
 | `roll.txt` | `roll`: list, `add` (names, degrees, chords), `move`, `copy`, `set`, `slice`, `remove`, `quantize`, `bars`, `clip=` and `bar:beat` to pick a clip, every error; `clip split` on rolled text; undo and redo; `help roll` |
 | `patterns.txt` | named patterns: `new` (and `from=`), `clone`, `rename`, `set` (swing, step, bars, with placements), `row` (new, change, remove, velocities), `place`, `unplace`, `remove` (with `clips`), `list`; a hand-moved clip; `track rename|remove` and `sample remove` with rows; undo and redo; `help pattern` |
+| `pattern_clips.txt` | `pattern notes`, `clip`, `trim`, `unique`; `clip move`, `copy`, `split` and `remove` on pattern clips; `roll <track> pattern:<name>`; `set`, `rename`, `clone`, `remove` with notes and clips; every error; undo and redo; `help pattern`. Python reads the song back byte for byte and refuses to render it |
 | `fx.txt` | `fx bypass`, `enable`, `move` by number and by name, the errors, automation that follows a moved effect, undo and redo; `help fx` |
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
 | `layer_arp.txt` | `track layer` (add, set, remove, off, list) and `track arp` (every mode, rate, gate, octaves, seed, off), every error, undo and redo, a rename, `help track`. Python reads the song back byte for byte and refuses to render it |
@@ -639,3 +640,65 @@ These are left as they are on purpose. None of them changes a song file.
   only. `song.py` reads, checks and writes clip `mute` and track `color` the same way, and both
   renderers leave muted clips out; `tools/music/daw/parity/mute_color.py` checks that, and
   `rust_only/playlist.txt` runs the commands.
+
+## Notes in patterns and pattern clips
+
+Design for the channel rack's melodic patterns and for patterns placed as one block. The code is
+in `editor/model/src/pattern.rs` (`flat`, `expand`), `song.rs` (`Pattern`, `Clip`) and
+`commands/patterns.rs`.
+
+**Notes in a pattern.** A `[[patterns]]` entry can have `notes`, one part per track:
+
+```toml
+[[patterns]]
+name = "verse"
+bars = 2
+rows = [ { track = "kick", sample = "kick", steps = "x - - - | x - - -" } ]
+notes = [
+  { track = "bass", sample = "bass", notes = "1 . - 5, | 1 - 3 .", octave = 2 },
+  { track = "lead", notes = "1 3 5 3 | - - - -" },
+]
+```
+
+- `notes` is the usual note text (`roll.rs`). The text has as many 4/4 bars as it takes to hold the
+  pattern, `ceil(length / 4)`; notes at or past the pattern's length don't play.
+- `sample` follows the note clip rule: empty on a track with an instrument or a layer, otherwise
+  the sample the notes play. `octave` is 1 when left out. A track has one part per pattern.
+- No `notes` key means none, so old files write back byte for byte.
+
+**Pattern clips.** A `[[clips]]` entry with `pattern` is one block that plays the pattern:
+
+```toml
+[[clips]]
+track = "lane"
+bars = [9, 12]
+pattern = "verse"
+loop = true
+```
+
+- The keys are `track`, `bars`, `pattern`, `beat`, `beats`, `pattern_start`, `loop` and `mute`. A
+  pattern clip has no sample, and no other clip key is allowed.
+- `track` is only the playlist lane the clip is drawn on. The hits play on the tracks of the
+  pattern's rows and the notes on the tracks of its parts, with those tracks' instruments, mixer
+  and effects, as a channel does in FL Studio. Muting the lane track does not mute the clip; the
+  clip's own `mute` does.
+- `pattern_start` is the beat of the pattern the clip starts at (0 or more, less than the pattern's
+  length). Trimming the left edge moves the clip's start and adds to it.
+- `loop` repeats the pattern to fill the clip, from `pattern_start` on and round the end of the
+  pattern. Without `loop` the clip plays one pass and stays silent for any time left.
+- A hit that starts before `pattern_start` doesn't play in that pass, because a sample has to start
+  at its start. A note held across the left edge starts there, like a split note clip.
+- The clip's beats run straight through the song's bars, so a pattern clip plays right across a
+  tempo change or a signature change; the signature check of `placed` doesn't apply to it.
+
+**One expansion.** `pattern::flat(&song)` returns the song with each pattern clip replaced by the
+plain audio and note clips it plays: one audio clip per hit (`clips_at` writes the same ones for
+`placed`) and one note clip per part. Everything that makes sound takes the flat song: `map_song`,
+`render_song_ctl`, the live player, the sample builder, track bounce and freeze, MIDI export. A song
+with no pattern clips is borrowed as it is, so existing songs take the same code path as before.
+Live equals offline because both play the same plain clips. The file keeps only the pattern clip;
+editing the pattern changes every clip of it because nothing is copied.
+
+`pattern place` and its `placed` list stay as they are for existing songs: they still write plain
+clips. Make unique (`pattern unique`) clones the pattern under a new name and points that one clip
+at the clone.

@@ -20,12 +20,14 @@ export const SWING_MIN = 50, SWING_MAX = 80;
 export const FULL = 127;
 
 export type PatternRow = { track: string; sample: string; steps: string };
+/** One track's notes in a pattern; `sample` is empty on a track with an instrument. */
+export type PatternNotes = { track: string; sample?: string; notes: string; octave?: number };
 /** `sig`: the time signature of each bar ("3/4", "7/8"); empty or missing means 4/4 throughout, and a
  * short list repeats its last. */
-export type Pattern = { name: string; bars: number; step: string; swing: number; sig?: string[]; placed: number[]; rows: PatternRow[] };
+export type Pattern = { name: string; bars: number; step: string; swing: number; sig?: string[]; placed: number[]; rows: PatternRow[]; notes?: PatternNotes[] };
 /** What the step grid of a pattern depends on. */
 export type Shape = Pick<Pattern, "bars" | "step"> & { sig?: string[] };
-export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; instrument?: string; layer?: unknown[] };
 export type Clip = { track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; gain_db: number; notes: string | null };
 export type RackSong = {
   name: string; bpm: number; bars: number;
@@ -306,6 +308,12 @@ export const refArg = (ref: string): string => q(ref.replace(/\\/g, "/"));
 
 // ---------------------------------------------------------------- command lines
 export const rowLine = (pattern: string, track: string, steps: string): string => `pattern row ${pattern} ${track} ${q(steps)}`;
+/** Give the pattern notes on a track (rests to start with); a track with no instrument plays `sample`. */
+export const notesLine = (pattern: string, track: string, sample = ""): string => `pattern notes ${pattern} ${track}${sample ? ` sample=${sample}` : ""}`;
+export const dropNotesLine = (pattern: string, track: string): string => `pattern notes ${pattern} ${track} remove`;
+/** Tracks that can take a note part: plain tracks with an instrument or a layer. */
+export const noteTracks = (s: RackSong, p: Pattern): string[] =>
+  s.tracks.filter((t) => t.kind === "track" && (t.instrument || t.layer?.length) && !(p.notes ?? []).some((n) => n.track === t.name)).map((t) => t.name);
 
 /** The edit of one row after a gesture: one line. */
 export function setRowSteps(p: Pattern, track: string, vel: number[], marks?: Pick<RowSteps, "pan" | "pit">): string {
@@ -544,6 +552,7 @@ export function fromJson(j: unknown): RackSong | null {
     tracks: arr(o.tracks).map((t) => ({
       name: str(t.name), kind: str(t.kind) || "track", group: str(t.group),
       volume_db: num(t.volume_db, 0), pan: num(t.pan, 0), mute: t.mute === true,
+      instrument: str(t.instrument), layer: Array.isArray(t.layer) ? t.layer : [],
     })),
     clips: arr(o.clips).map((c) => ({
       track: str(c.track), bars: (Array.isArray(c.bars) ? c.bars : [1, 1]) as [number, number], sample: str(c.sample),
@@ -555,6 +564,7 @@ export function fromJson(j: unknown): RackSong | null {
       sig: (Array.isArray(p.sig) ? p.sig : []).filter((x): x is string => typeof x === "string"),
       placed: (Array.isArray(p.placed) ? p.placed : []).filter((b): b is number => typeof b === "number"),
       rows: arr(p.rows).map((r) => ({ track: str(r.track), sample: str(r.sample), steps: str(r.steps) })),
+      notes: arr(p.notes).map((n) => ({ track: str(n.track), sample: str(n.sample), notes: str(n.notes), octave: num(n.octave, 1) })),
     })),
   };
 }

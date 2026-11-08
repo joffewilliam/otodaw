@@ -3,6 +3,8 @@
 // with `edit`, so one gesture is one undo step.
 import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown } from "../layout";
+import { onCurrentPattern, setCurrentPattern } from "./current";
+import { openPatternRoll } from "../pianoroll/view";
 import { touch } from "../mixer/autorec";
 import { VOLUME_SWEEP, panLane, volumeLane, type RecLane } from "../mixer/autorec_model";
 import { learnControl } from "../recording/midi";
@@ -13,6 +15,7 @@ import {
   clonePattern, dragKnob, deletePattern, deleteRow, fmtRow, fromJson, hitsOf, isOdd, knobAngle, layout, lineKind, modeFor, nameOk, newPattern,
   paintRange, placeLines, renamePattern, songSigs, stepAt, renameTrack, round, routes, rowSteps, setBars, setMute, setPan, setRoute,
   setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName, LANES, laneAtFy, laneFy, setLaneRange,
+  dropNotesLine, noteTracks, notesLine,
   type Knob, type Lane, type Mode, type RowSteps, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
 import { C, alpha } from "../theme";
@@ -216,6 +219,7 @@ function render() {
   const p = pattern(s);
   // A pattern an edit is about to make is not in the song yet: keep its name until the edit is in.
   if (p && !s.pending && !s.hold) s.current = p.name;
+  if (p) setCurrentPattern(p.name);
 
   // ---- bar: pattern and its settings
   const bar = h("div", "rk-bar-top");
@@ -224,6 +228,7 @@ function render() {
   sel.addEventListener("change", () => {
     s.current = sel.value;
     s.placeBar = null;
+    setCurrentPattern(sel.value);
     render();
   });
   bar.append(sel);
@@ -254,6 +259,16 @@ function render() {
   bar.append(h("span", "rk-msg" + (s.msg?.bad ? " bad" : ""), s.msg?.text ?? ""));
   const add = button("+ Row", "Add a row from a sample", () => addMenu(add), "rk-add");
   bar.append(add);
+  if (p && noteTracks(song, p).length) {
+    const addNotes = h("select", "", "", { title: "Add notes on a track with an instrument" });
+    addNotes.append(new Option("+ Notes", "", true, true));
+    for (const t of noteTracks(song, p)) addNotes.append(new Option(t, t));
+    addNotes.addEventListener("change", () => {
+      const t = addNotes.value;
+      if (t) void edit([notesLine(p.name, t)]).then((ok) => ok && openPatternRoll(p.name, t));
+    });
+    bar.append(addNotes);
+  }
   root.append(bar);
 
   // ---- rows
@@ -269,6 +284,11 @@ function render() {
     const t = song.tracks.find((x) => x.name === r.track);
     if (!t) continue;
     rows.append(rowEl(song, p, r.track, r.sample, t, colors.get(t.name) ?? C.accentHi));
+  }
+  for (const n of p.notes ?? []) {
+    if (p.rows.some((r) => r.track === n.track)) continue;
+    const t = song.tracks.find((x) => x.name === n.track);
+    if (t) rows.append(notesRowEl(p, n.track, colors.get(t.name) ?? C.accentHi));
   }
   if (s.graph && p.rows.length) rows.append(graphEl(p, colors));
   rows.scrollTop = keepScroll;
@@ -329,6 +349,8 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   head.append(name);
   const mute = button("M", "Mute", () => void edit([setMute(track, !t.mute)]), "rk-m" + (t.mute ? " on" : ""));
   head.append(mute);
+  const hasNotes = (p.notes ?? []).some((n) => n.track === track);
+  head.append(button("\u266a", "Piano roll", () => void (hasNotes ? openPatternRoll(p.name, track) : edit([notesLine(p.name, track, sample)]).then((ok) => ok && openPatternRoll(p.name, track))), "rk-m" + (hasNotes ? " on" : "")));
   head.append(knob(VOLUME, t.volume_db, (v) => `${round(v, 1)} dB`, "Volume", (v) => void edit([setVolume(track, round(v, 1))]), { lane: volumeLane(track), lo: VOLUME_SWEEP[0], hi: VOLUME_SWEEP[1], track, control: "volume" }));
   head.append(knob(PAN, t.pan, (v) => (Math.abs(v) < 0.005 ? "C" : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`), "Pan", (v) => void edit([setPan(track, round(v, 2))]), { lane: panLane(track), lo: -1, hi: 1, track, control: "pan" }));
   const route = h("select", "rk-route", "", { title: "Output" });
@@ -349,6 +371,18 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   const wrap = h("div", "rk-gridwrap");
   wrap.append(cv);
   row.append(wrap);
+  return row;
+}
+
+/** A channel with notes and no step row: its name, the piano roll, and taking the notes away. */
+function notesRowEl(p: Pattern, track: string, color: string): HTMLElement {
+  const row = h("div", "rk-row");
+  const head = h("div", "rk-head");
+  head.append(h("span", "rk-color", "", { style: `background:${color}` }));
+  head.append(h("span", "rk-name", track, { title: track }));
+  head.append(button("\u266a", "Piano roll", () => openPatternRoll(p.name, track), "rk-m on"));
+  head.append(button("\u00d7", "Remove notes", () => void edit([dropNotesLine(p.name, track)]), "rk-m"));
+  row.append(head);
   return row;
 }
 
@@ -766,3 +800,12 @@ onPanelShown("rack", (on) => {
 
 // the canvases take their colours when drawn: draw them again for a new theme
 window.addEventListener("themechange", () => S && void poll(true));
+
+// the playlist's picker and a double-click on a pattern clip choose the rack's pattern
+onCurrentPattern((name) => {
+  const s = S;
+  if (s && s.current !== name && s.song?.patterns.some((p) => p.name === name)) {
+    s.current = name;
+    render();
+  }
+});

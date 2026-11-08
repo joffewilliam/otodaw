@@ -61,7 +61,7 @@ fn clip_key(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers"] {
+    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
@@ -83,7 +83,7 @@ fn clip_full(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers"] {
+    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
@@ -153,7 +153,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take",
+                "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take", "pattern", "pattern_start",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
                 if va != vb && k == "mute" {
@@ -170,6 +170,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
                         "beats" => "length",
                         "warp_bpm" => "warp bpm",
                         "warp_markers" => "warp markers",
+                        "pattern_start" => "pattern start",
                         o => o,
                     };
                     let s = |v: &PyVal| if matches!(v, PyVal::None) { "to bar end".to_string() } else { gv(v) };
@@ -447,12 +448,18 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         out.extend(clip_changes(n, &a, &b));
     }
     for p in &new.patterns {
-        let tt: Vec<String> = std::iter::once(format!("pattern:{}", p.name)).chain(p.rows.iter().map(|r| format!("track:{}", r.track))).collect();
+        let tt: Vec<String> = std::iter::once(format!("pattern:{}", p.name)).chain(p.rows.iter().map(|r| r.track.as_str()).chain(p.notes.iter().map(|n| n.track.as_str())).map(|t| format!("track:{t}"))).collect();
         match old.patterns.iter().find(|o| o.name == p.name) {
             None => out.push(ch(format!("pattern {}", p.name), "added", format!("pattern {} added", p.name), tt)),
             Some(o) => {
                 if o.rows != p.rows || o.bars != p.bars || o.step != p.step || o.sig != p.sig {
                     out.push(ch(format!("pattern {}", p.name), "steps changed", format!("pattern {} steps changed", p.name), tt.clone()));
+                } else if o.notes != p.notes {
+                    let mut all = tt.clone();
+                    for n in o.notes.iter().filter(|n| !p.notes.iter().any(|x| x.track == n.track)) {
+                        all.push(format!("track:{}", n.track));
+                    }
+                    out.push(ch(format!("pattern {}", p.name), "notes changed", format!("pattern {} notes changed", p.name), all));
                 }
                 if o.swing != p.swing {
                     let d = format!("{} -> {}", py::g(o.swing.v), py::g(p.swing.v));
