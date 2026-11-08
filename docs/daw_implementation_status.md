@@ -177,7 +177,14 @@ sound option prebuild (70 ms) work; the slice panel still lost changes, fixed in
 App check 4 on main: the slice panel keeps gain, pitch and reverse at slow and fast speed; reopen and
 undo are right (`f710f6f`).
 
-Active: app check of features still marked not tried in the app.
+App check 6 on main after `d7ea777`: real Surge XT window (opens on the left monitor without focus; a
+change and close give one `fx ... set` line, one undo step), instrument knobs, note pan and fine pitch
+lanes, time selection (copy, cut, paste, split, delete, insert), drop import and marker (Tauri drop
+events, not a real Explorer drag), sidechain Depth, Attack and Release, automation recording all work.
+MIDI learn not tried: no MIDI device. Open: a real click on the plugin window's close button did
+nothing (WM_CLOSE works) and the window was slow to answer real clicks; being measured.
+
+Active: plugin window close button and input delay.
 
 Open items reported with the merges:
 
