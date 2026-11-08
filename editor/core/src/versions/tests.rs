@@ -60,7 +60,7 @@ fn an_idle_version_comes_after_the_set_minutes_and_only_when_something_changed()
     let ss = slow_sessions(&s, Duration::ZERO);
     let t0 = Instant::now();
     let at = |secs: u64| t0 + Duration::from_secs(secs);
-    let mut auto = Auto::new(lay(&s), 2);
+    let mut auto = Auto::new(lay(&s), 2, 0);
     // opened with nothing changed since the last version: no version
     assert_eq!(auto.step(at(0)).unwrap(), None);
     assert_eq!(auto.step(at(121)).unwrap(), None);
@@ -201,8 +201,47 @@ fn a_plain_folder_has_no_versions_and_nothing_breaks() {
     let (out, ok) = ss.batch(&s.song, "agent:claude", "track add plain_a\ndone \"plain\"").wait();
     assert!(ok && out.iter().any(|l| l.contains("not in a git repository; nothing committed")), "{out:?}");
     let t0 = Instant::now();
-    let mut auto = Auto::new(lay(&s), 2);
+    let mut auto = Auto::new(lay(&s), 2, 0);
     assert_eq!(auto.step(t0).unwrap(), None);
     assert_eq!(auto.step(t0 + Duration::from_secs(200)).unwrap(), None);
     assert!(!s.dir.join(".git").exists());
+}
+
+#[test]
+fn the_idle_save_backs_the_song_up_in_a_repository_and_in_a_plain_folder() {
+    // a project in a repository
+    let s = in_repo("idle_bk");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    let t0 = Instant::now();
+    let at = |secs: u64| t0 + Duration::from_secs(secs);
+    let mut auto = Auto::new(lay(&s), 2, 10);
+    // just opened: the song is backed up once, after the quiet time
+    assert_eq!(auto.step(at(0)).unwrap(), None);
+    assert!(crate::backups::list(&s.song).is_empty());
+    assert_eq!(auto.step(at(121)).unwrap(), None);
+    assert_eq!(crate::backups::list(&s.song).len(), 1);
+    assert_eq!(auto.take_backup_error(), None);
+    ss.batch(&s.song, USER, "track add idle_bk_a").wait();
+    assert_eq!(auto.step(at(200)).unwrap(), None);
+    assert!(auto.step(at(320)).unwrap().is_some());
+    assert_eq!(crate::backups::list(&s.song).len(), 2);
+    drop(ss);
+    // a plain folder has no versions and still gets its backups
+    let p = Scratch::new("idle_bk_plain", "daw_test_riddim", "ver_idle_bk_plain");
+    if git2::Repository::discover(&p.dir).is_ok() {
+        return;
+    }
+    let mut auto = Auto::new(lay(&p), 2, 10);
+    assert_eq!(auto.step(at(0)).unwrap(), None);
+    assert_eq!(auto.step(at(121)).unwrap(), None);
+    assert_eq!(crate::backups::list(&p.song).len(), 1);
+    // a failed backup is kept to show, and the step still works
+    std::fs::remove_dir_all(p.song.parent().unwrap().join("backups")).unwrap();
+    std::fs::write(p.song.parent().unwrap().join("backups"), "in the way").unwrap();
+    std::fs::write(&p.song, format!("{}\n# changed\n", p.text())).unwrap();
+    assert_eq!(auto.step(at(122)).unwrap(), None);
+    assert_eq!(auto.step(at(300)).unwrap(), None);
+    let e = auto.take_backup_error().expect("an error to show");
+    assert!(e.starts_with("Backup: can't make "), "{e}");
+    assert_eq!(auto.take_backup_error(), None);
 }

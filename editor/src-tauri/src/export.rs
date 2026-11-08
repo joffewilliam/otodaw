@@ -32,6 +32,8 @@ fn format_of(s: &str) -> Result<Format, String> {
         "wav24" => Ok(Format::Wav24),
         "wav32f" => Ok(Format::Wav32f),
         "mp3" => Ok(Format::Mp3),
+        "flac" => Ok(Format::Flac),
+        "ogg" => Ok(Format::Ogg),
         "midi" => Ok(Format::Midi),
         _ => Err(format!("Unknown format {s}.")),
     }
@@ -80,7 +82,7 @@ pub fn export_show(folder: String) -> Result<(), String> {
     crate::projects::open_target(&folder)
 }
 
-/// Run an export of the open song and wait for it. `format` is `wav24`, `wav32f`, `mp3` or `midi` (the song's notes; stems are ignored);
+/// Run an export of the open song and wait for it. `format` is `wav24`, `wav32f`, `mp3`, `flac`, `ogg` or `midi` (the song's notes; stems are ignored);
 /// `stems` is `none`, `outputs` or `tracks`; `first` and `last` are the bars; `folder` is empty
 /// for the project's `renders\export`. Returns `{ cancelled: true }`, or the folder, the files,
 /// the figures and the problems count. Errors are plain sentences for the dialog.

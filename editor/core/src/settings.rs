@@ -184,20 +184,24 @@ impl Agent {
 
 /// `[versions]`: `git = true` makes the projects folder one Git repository, `false` keeps it a
 /// plain folder; no value means it is not chosen yet. `idle_minutes` is the quiet time before an
-/// automatic version.
+/// automatic version. `backups` is how many copies of the song file a project keeps in its
+/// `backups` folder (0: none; `editor/core/src/backups.rs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Versions {
     pub git: Option<bool>,
     pub idle_minutes: u32,
+    pub backups: u32,
 }
 
 impl Default for Versions {
     fn default() -> Versions {
-        Versions { git: None, idle_minutes: IDLE_MINUTES }
+        Versions { git: None, idle_minutes: IDLE_MINUTES, backups: BACKUPS }
     }
 }
 
 pub const IDLE_MINUTES: u32 = 2;
+pub const BACKUPS: u32 = 10;
+pub const BACKUPS_MAX: u32 = 200;
 pub const MCP_PORT: u16 = 7391;
 pub const BUFFER_MIN: i64 = 16;
 pub const BUFFER_MAX: i64 = 16384;
@@ -364,7 +368,7 @@ fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
 
 fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
     let Some(t) = table(d, "versions", name)? else { return Ok(Versions::default()) };
-    only_keys(t, "versions", &["git", "idle_minutes"], name)?;
+    only_keys(t, "versions", &["git", "idle_minutes", "backups"], name)?;
     let git = match t.get("git") {
         None => None,
         Some(toml::Value::Boolean(b)) => Some(*b),
@@ -377,7 +381,14 @@ fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
             _ => return Err(format!("{name}: versions.idle_minutes must be a number of minutes from 1 to 120")),
         },
     };
-    Ok(Versions { git, idle_minutes })
+    let backups = match t.get("backups") {
+        None => BACKUPS,
+        Some(v) => match v.as_integer() {
+            Some(n @ 0..=200) => n as u32,
+            _ => return Err(format!("{name}: versions.backups must be a number of copies from 0 to {BACKUPS_MAX}")),
+        },
+    };
+    Ok(Versions { git, idle_minutes, backups })
 }
 
 impl Settings {
@@ -530,7 +541,7 @@ impl Settings {
                 "ollama": { "model": self.agent.model("ollama") },
                 "lmstudio": { "model": self.agent.model("lmstudio") },
             },
-            "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
+            "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes, "backups": self.versions.backups },
             "update_url": self.update_url,
         })
     }
@@ -628,7 +639,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "agent");
             }
             "versions" => {
-                let o = sub(k, v, &["git", "idle_minutes"])?;
+                let o = sub(k, v, &["git", "idle_minutes", "backups"])?;
                 let t = child(doc.as_table_mut(), "versions");
                 for (kk, vv) in o {
                     put(
@@ -638,6 +649,8 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                             (_, J::Null) => None,
                             ("git", J::Bool(b)) => Some(toml_edit::value(*b)),
                             ("git", _) => return Err("versions.git must be true or false.".into()),
+                            ("backups", J::Number(n)) if n.as_i64().is_some_and(|n| (0..=BACKUPS_MAX as i64).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
+                            ("backups", _) => return Err(format!("versions.backups must be a number of copies from 0 to {BACKUPS_MAX}.")),
                             (_, J::Number(n)) if n.as_i64().is_some_and(|n| (1..=120).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
                             _ => return Err("versions.idle_minutes must be a number of minutes from 1 to 120.".into()),
                         },
@@ -789,7 +802,7 @@ mod tests {
         assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty());
         assert_eq!(s.audio, Audio::default());
         assert_eq!(s.agent, Agent::default());
-        assert_eq!(s.versions, Versions { git: None, idle_minutes: 2 });
+        assert_eq!(s.versions, Versions { git: None, idle_minutes: 2, backups: 10 });
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -808,7 +821,7 @@ mod tests {
             "mcp_port": 7500,
             "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
             "agent": { "use": "codex", "daily_limit": 2.5, "claude": { "auth": "key", "model": "claude-sonnet-5-5", "effort": "high" }, "codex": { "auth": "subscription" } },
-            "versions": { "git": false, "idle_minutes": 5 },
+            "versions": { "git": false, "idle_minutes": 5, "backups": 3 },
         });
         write_patch(&f, Path::new("C:/code"), &patch).unwrap();
         let s = load(&f);
@@ -834,7 +847,7 @@ mod tests {
                 ..Agent::default()
             }
         );
-        assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5 });
+        assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5, backups: 3 });
         // the effort sits in the agent's own table, no new top-level key
         let text = std::fs::read_to_string(&f).unwrap();
         let claude = text.split("[agent.claude]").nth(1).expect("[agent.claude]");
@@ -850,13 +863,13 @@ mod tests {
         assert_eq!(j["agent"]["claude"]["effort"], "high");
         assert_eq!(j["agent"]["codex"]["effort"], serde_json::Value::Null);
         assert_eq!(j["agent"]["daily_limit"], 2.5);
-        assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5 }));
+        assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5, "backups": 3 }));
         // null takes a setting out again: the default applies
         let clear = json!({
             "sample_folders": null, "plugin_folders": null, "mcp_port": null,
             "audio": { "output": null, "buffer": null },
             "agent": { "use": null, "daily_limit": null, "claude": { "auth": null, "model": null, "effort": null }, "codex": { "auth": null } },
-            "versions": { "git": null, "idle_minutes": null },
+            "versions": { "git": null, "idle_minutes": null, "backups": null },
         });
         write_patch(&f, Path::new("C:/code"), &clear).unwrap();
         let s = load(&f);
@@ -950,6 +963,8 @@ key = \"x\"
             json!({ "agent": { "daily_limit": "5" } }),
             json!({ "versions": { "idle_minutes": 0 } }),
             json!({ "versions": { "git": "yes" } }),
+            json!({ "versions": { "backups": 201 } }),
+            json!({ "versions": { "backups": -1 } }),
             json!({ "plugin_folders": ["ok", ""] }),
             json!({ "plugin_folders": "D:/p" }),
             json!({ "update_url": "http://example.com/latest.json" }),

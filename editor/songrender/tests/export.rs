@@ -209,6 +209,129 @@ fn wav_32_bit_float_is_the_direct_render_to_the_bit() {
     assert_eq!(got.right(), &want.audio[1][..]);
 }
 
+/// A loud, busy test signal: three tones and a decaying noise burst each half second.
+fn busy(n: usize) -> [Vec<f32>; 2] {
+    let tau = 2.0 * std::f64::consts::PI;
+    let mut seed = 12345u32;
+    let mut ch = [vec![0f32; n], vec![0f32; n]];
+    for i in 0..n {
+        let t = i as f64 / 48000.0;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = (seed >> 8) as f64 / 8388608.0 - 1.0;
+        let burst = noise * (-(t % 0.5) * 30.0).exp() * 0.2;
+        let tones = 0.3 * (tau * 110.0 * t).sin() + 0.2 * (tau * 1320.0 * t).sin() + 0.1 * (tau * 5000.0 * t).sin();
+        ch[0][i] = (tones + burst) as f32;
+        ch[1][i] = (0.8 * tones - burst) as f32;
+    }
+    ch
+}
+
+#[test]
+fn flac_is_the_24_bit_wav_sample_for_sample() {
+    let (dw, df) = (scratch("flac_w"), scratch("flac_f"));
+    run(&dw, Format::Wav24, 1, 4, Stems::None);
+    let rep = run(&df, Format::Flac, 1, 4, Stems::None);
+    assert_eq!(rep.files, vec![df.join("t.flac"), df.join("t_report.txt")]);
+    assert_eq!(names(&df), ["t.flac", "t_report.txt"]);
+    let mut wav = hound::WavReader::open(dw.join("t.wav")).unwrap();
+    assert_eq!(wav.spec().bits_per_sample, 24);
+    let want: Vec<i32> = wav.samples::<i32>().map(|v| v.unwrap()).collect();
+    let mut flac = claxon::FlacReader::open(df.join("t.flac")).unwrap();
+    let info = flac.streaminfo();
+    assert_eq!((info.channels, info.sample_rate, info.bits_per_sample), (2, 48000, 24));
+    assert_eq!(info.samples, Some(12 * 48000));
+    let got: Vec<i32> = flac.samples().map(|v| v.unwrap()).collect();
+    assert_eq!(got.len(), want.len());
+    assert!(got == want, "FLAC and WAV samples differ");
+}
+
+#[test]
+fn flac_of_a_loud_busy_signal_is_exact_and_keeps_the_extremes() {
+    let y = busy(5 * 48000 + 77);
+    let bytes = songrender::seam::flac::encode(&y[0], &y[1], 48000, &|| false).unwrap();
+    let mut r = claxon::FlacReader::new(std::io::Cursor::new(&bytes)).unwrap();
+    let got: Vec<i32> = r.samples().map(|v| v.unwrap()).collect();
+    let want: Vec<i32> = (0..y[0].len()).flat_map(|i| [songrender::samples::quantize(y[0][i], 24), songrender::samples::quantize(y[1][i], 24)]).collect();
+    assert!(got == want, "FLAC and quantized samples differ");
+    // the extremes keep their value, and values past full scale are clipped
+    let mut loud = vec![1.0f32, -1.0, 0.0, 0.5, 1.5, -2.0];
+    loud.resize(40, 0.0);
+    let b = songrender::seam::flac::encode(&loud, &loud, 48000, &|| false).unwrap();
+    let got: Vec<i32> = claxon::FlacReader::new(std::io::Cursor::new(&b)).unwrap().samples().map(|v| v.unwrap()).collect();
+    assert_eq!(got.iter().step_by(2).take(6).copied().collect::<Vec<_>>(), [8388607, -8388608, 0, 4194304, 8388607, -8388608]);
+}
+
+fn decode_ogg(bytes: &[u8]) -> (u32, [Vec<f32>; 2]) {
+    let mut r = lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(bytes)).unwrap();
+    let rate = r.ident_hdr.audio_sample_rate;
+    assert_eq!(r.ident_hdr.audio_channels, 2);
+    let mut out = [vec![], vec![]];
+    while let Some(p) = r.read_dec_packet_generic::<Vec<Vec<f32>>>().unwrap() {
+        out[0].extend_from_slice(&p[0]);
+        out[1].extend_from_slice(&p[1]);
+    }
+    (rate, out)
+}
+
+/// The error of `got` against `want` in dB below the signal (RMS of both channels), and the
+/// largest sample difference.
+fn error_db(got: &[Vec<f32>; 2], want: &[Vec<f32>; 2]) -> (f64, f64) {
+    let (mut sig, mut err, mut worst) = (0f64, 0f64, 0f64);
+    for c in 0..2 {
+        for (a, b) in got[c].iter().zip(&want[c]) {
+            sig += (*b as f64).powi(2);
+            err += ((*a - *b) as f64).powi(2);
+            worst = worst.max(((*a - *b) as f64).abs());
+        }
+    }
+    (10.0 * (err / sig).log10(), worst)
+}
+
+#[test]
+fn ogg_decodes_to_the_length_and_close_to_the_wav_render() {
+    let d = scratch("ogg");
+    let rep = run(&d, Format::Ogg, 1, 4, Stems::None);
+    assert_eq!(rep.files, vec![d.join("t.ogg"), d.join("t_report.txt")]);
+    assert_eq!(names(&d), ["t.ogg", "t_report.txt"]);
+    let bytes = std::fs::read(d.join("t.ogg")).unwrap();
+    assert_eq!(&bytes[0..4], b"OggS");
+    let (rate, got) = decode_ogg(&bytes);
+    assert_eq!(rate, 48000);
+    let want = direct(1, 4);
+    assert_eq!(got[0].len(), want.audio[0].len());
+    let (db, worst) = error_db(&got, &[want.audio[0].clone(), want.audio[1].clone()]);
+    eprintln!("ogg (render): error {db:.1} dB below the signal, largest sample difference {worst:.5}");
+    assert!(db < -20.0, "{db} dB");
+}
+
+#[test]
+fn ogg_of_a_loud_busy_signal_stays_within_the_measured_error() {
+    let y = busy(5 * 48000 + 77);
+    let bytes = songrender::seam::ogg::encode(&y[0], &y[1], 48000, &|| false).unwrap();
+    let (_, got) = decode_ogg(&bytes);
+    assert_eq!(got[0].len(), y[0].len());
+    let (db, worst) = error_db(&got, &y);
+    eprintln!("ogg (busy signal): {} bytes, error {db:.1} dB below the signal, largest sample difference {worst:.4}", bytes.len());
+    assert!(db < -15.0, "{db} dB");
+    // the same audio gives the same file
+    assert_eq!(songrender::seam::ogg::encode(&y[0], &y[1], 48000, &|| false).unwrap(), bytes);
+}
+
+#[test]
+fn flac_and_ogg_stems_go_in_the_stems_folder() {
+    for (format, ext) in [(Format::Flac, "flac"), (Format::Ogg, "ogg")] {
+        let d = scratch("lossless_stems");
+        let rep = run(&d, format, 1, 2, Stems::Outputs);
+        assert_eq!(names(&d), [format!("t_a.{ext}"), "t_a_report.txt".into(), "t_a_stems".into()], "{ext}");
+        let stems = names(&d.join("t_a_stems"));
+        assert!(!stems.is_empty() && stems.iter().all(|n| n.ends_with(ext)), "{stems:?}");
+        assert_eq!(rep.files.len(), 2 + stems.len());
+        // a second export replaces the folder without leaving old files
+        run(&d, format, 1, 2, Stems::Outputs);
+        assert_eq!(names(&d.join("t_a_stems")), stems);
+    }
+}
+
 #[test]
 fn mp3_is_320_kbps_and_decodes_to_the_length_of_the_render() {
     let d = scratch("mp3");
@@ -379,7 +502,7 @@ fn cancel_in_the_render_leaves_nothing_in_the_folder() {
 
 #[test]
 fn cancel_while_writing_leaves_no_file_under_a_final_name() {
-    for format in [Format::Wav24, Format::Wav32f, Format::Mp3] {
+    for format in [Format::Wav24, Format::Wav32f, Format::Mp3, Format::Flac, Format::Ogg] {
         let d = scratch("cancel_write");
         // after the mix and one stem were written
         let mut w = Watch::new(Some(("Writing", 3)));

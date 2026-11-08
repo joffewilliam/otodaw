@@ -133,6 +133,13 @@ fn to_rate(l: Vec<f32>, r: Vec<f32>, rate: u32) -> AudioData {
     AudioData::stereo(conv(&l), conv(&r))
 }
 
+/// One sample as an integer of `bits` bits (16 or 24): rounded to 32 bits, then cut to `bits`.
+/// WAV and FLAC export use this one rule, so the two hold the same numbers.
+pub fn quantize(v: f32, bits: u16) -> i32 {
+    let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
+    (s32 >> (32 - bits)) as i32
+}
+
 /// Write planar stereo as a WAV: 24-bit PCM (`bits` 24) or 32-bit float (`bits` 32).
 ///
 /// PCM is written as libsndfile (soundfile) writes it, byte for byte: a plain 44-byte header
@@ -176,8 +183,7 @@ pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> 
     out.extend_from_slice(&(data as u32).to_le_bytes());
     for i in 0..n {
         for v in [ch[0][i], ch[1][i]] {
-            let s32 = ((v as f64) * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i64;
-            let s = (s32 >> (32 - bits)) as i32;
+            let s = quantize(v, bits);
             out.extend_from_slice(&s.to_le_bytes()[..width]);
         }
     }

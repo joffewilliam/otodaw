@@ -1,0 +1,246 @@
+=== output
+[batch --who claude tpl from line 1, exit 1]
+1: new song tpl: no genre yet, 100 BPM, C minor, 4 bars (9.6 s) -> <ROOT>\songs\tpl.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (0.83 beats), root D2 -43c, peak +0.0 dBFS
+3: added pad: vol +0 dB, -> master, 0 clips
+4: added beat: vol +0 dB, -> master, 0 clips
+5: added drum: vol +0 dB, -> master, 0 clips
+6: pad: vol +0 dB, -> master, instrument Synth (built-in, preset Pad), 0 clips
+6: pad instrument: Synth (built-in, preset Pad)
+6:   preset Pad
+6:   plugin synth_pad: Synth (built-in, preset Pad)
+7: drum: vol +0 dB, -> master, instrument Drum sampler (built-in), 0 clips
+7: drum instrument: Drum sampler (built-in)
+7:   plugin drums_drum: Drum sampler (built-in), no pads
+8: clip [0] on pad: bar 1, to the end of bar 2, , notes "1 . 3 ."
+8:   plays Synth (built-in, preset Pad)
+9: clip [1] on beat: bar 1, 1 beats, kick, loop
+9:   kick: 0.50 s (0.83 beats), root D2 -43c, peak +0.0 dBFS
+line 10 failed: track freeze beat
+  error: track pad uses plugin "Synth" (builtin); the Python renderer can't host plugins: render with --engine rust (daw-rs-rust) or the editor
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 9 commands before line 10 are saved; line 10 and after were not run (the song is as it was before line 10)
+(<T> s)
+[batch --who claude tpl from line 11, exit 1]
+1: Chords and bass (factory)
+1: Empty beat (factory)
+1: Four-track band (factory)
+2: saved template sketch: 3 tracks, 2 clips
+line 3 failed: template save sketch
+  error: There is a template sketch already; add force to replace it.
+  usage: template save <name> [force]  (help template)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude tpl from line 14, exit 1]
+line 1 failed: template save "bad/name"
+  error: A template name has 1 to 60 characters and none of \ / : * ? " < > |.
+  usage: template save <name> [force]  (help template)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tpl from line 15, exit 1]
+line 1 failed: template save
+  error: template save <name> [force]
+  usage: template save <name> [force]  (help template)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tpl from line 16, exit 1]
+1: saved template sketch: 3 tracks, 2 clips
+2: Chords and bass (factory)
+2: Empty beat (factory)
+2: Four-track band (factory)
+2: sketch
+3: added extra: vol +0 dB, -> master, 0 clips
+line 4 failed: template new sketch
+  error: tpl.song.toml already exists; add force to start over (undo brings it back)
+  usage: template save <name> [force]  (help template)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude tpl from line 20, exit 1]
+1: new song from template sketch -> <ROOT>\songs\tpl.song.toml
+2: pad: vol +0 dB, -> master, instrument Synth (built-in, preset Pad), 1 clip
+2: beat: vol +0 dB, -> master, 1 clip
+2: drum: vol +0 dB, -> master, instrument Drum sampler (built-in), 0 clips
+3: kick: kick_56
+4: undid 1 change: 4 tracks, 1 samples, 2 clips, 4 bars (10 more can be undone, 1 can be redone)
+5: pad: vol +0 dB, -> master, instrument Synth (built-in, preset Pad), 1 clip
+5: beat: vol +0 dB, -> master, 1 clip
+5: drum: vol +0 dB, -> master, instrument Drum sampler (built-in), 0 clips
+5: extra: vol +0 dB, -> master, 0 clips
+line 6 failed: template new nosuch force
+  error: There is no template nosuch. Templates: Chords and bass, Empty beat, Four-track band, sketch.
+  usage: template save <name> [force]  (help template)
+stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
+(<T> s)
+[batch --who claude tpl from line 26, exit 1]
+line 1 failed: template remove nosuch
+  error: There is no template nosuch. Templates: Chords and bass, Empty beat, Four-track band, sketch.
+  usage: template save <name> [force]  (help template)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tpl from line 27, exit 1]
+1: removed template sketch
+2: Chords and bass (factory)
+2: Empty beat (factory)
+2: Four-track band (factory)
+line 3 failed: template zap
+  error: template zap: template save <name> | new <name> | list | remove <name>
+  usage: template save <name> [force]  (help template)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude tpl from line 30, exit 1]
+1: new song from template Empty beat -> <ROOT>\songs\tpl.song.toml
+2: drums: vol +0 dB, -> master, instrument Drum sampler (built-in), 0 clips
+3: new song from template Four-track band -> <ROOT>\songs\tpl.song.toml
+4: drums: vol -3 dB, -> master, instrument Drum sampler (built-in), 0 clips
+4: bass: vol -4 dB, -> master, instrument Synth (built-in, preset Sub), 0 clips
+4: keys: vol -6 dB, -> master, instrument Synth (built-in, preset Pad), 0 clips
+4: lead: vol -5 dB, -> master, instrument Synth (built-in, preset Lead), 0 clips
+5: new song from template Chords and bass -> <ROOT>\songs\tpl.song.toml
+6: chords: vol -5 dB, -> master, instrument Synth (built-in, preset Pad), 1 clip
+6: bass: vol -4 dB, -> master, instrument Synth (built-in, preset Sub), 1 clip
+7: chords: 1 clips in bars 1-4
+7:   [0] bar 1, to the end of bar 4, , notes "1 | b6 | b3 | b7 ; 3 | 1' | 5 | 2' ; 5 | 3' | 7 | 4'", octave 3
+line 8 failed: template remove "Empty beat"
+  error: Empty beat is a factory template; it can't be removed.
+  usage: template save <name> [force]  (help template)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude tpl from line 38, exit 0]
+1: template: Songs kept as starting points. save writes the song as a template in your templates folder (beside the settings file) with nothing rendered: frozen tracks are thawed, and samples that are audio files of the project, with the clips that play them, are left out. new starts the song from a template (the song's file must not exist, or add force); the song takes the new song's name. list shows the templates; factory ones are made from the built-in instruments only. remove deletes one of yours.
+1:   template save <name> [force]
+1:   template new <name> [force]
+1:   template list
+1:   template remove <name>
+1: examples:
+1:   template save my beat
+1:   template new band
+1:   template list
+ok: 1 command
+(<T> s)
+=== file reports/tpl/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"C minor\" bpm=100 bars=4", "changed": [{"subject": "song", "detail": "started", "text": "new song: 100 BPM, C minor, 4 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add beat", "changed": [{"subject": "track beat", "detail": "added", "text": "track beat added", "touched": ["track:beat"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add drum", "changed": [{"subject": "track drum", "detail": "added", "text": "track drum added", "touched": ["track:drum"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track set pad instrument=synth preset=Pad", "changed": [{"subject": "pad instrument", "detail": "samples -> Synth", "text": "pad instrument samples -> Synth", "touched": ["track:pad"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "track set drum instrument=drums", "changed": [{"subject": "drum instrument", "detail": "samples -> Drum sampler", "text": "drum instrument samples -> Drum sampler", "touched": ["track:drum"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip pad 1-2 notes \"1 . 3 .\"", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 1", "text": "added 1 pad clip in bar 1", "touched": ["track:pad"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip beat 1-2 kick loop beats=1", "changed": [{"subject": "beat clips", "detail": "added 1 in bar 1", "text": "added 1 beat clip in bar 1", "touched": ["track:beat"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "track add extra", "changed": [{"subject": "track extra", "detail": "added", "text": "track extra added", "touched": ["track:extra"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "template new sketch force", "changed": [{"subject": "track extra", "detail": "removed", "text": "track extra removed", "touched": ["track:extra"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "track extra", "detail": "added", "text": "track extra added", "touched": ["track:extra"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "template new \"Empty beat\" force", "changed": [{"subject": "song bpm", "detail": "100 BPM -> 140 BPM", "text": "song bpm 100 BPM -> 140 BPM", "touched": ["song"]}, {"subject": "song genre", "detail": "not set -> riddim", "text": "song genre not set -> riddim", "touched": ["song"]}, {"subject": "sample kick", "detail": "removed", "text": "sample kick removed", "touched": ["sample:kick"]}, {"subject": "track drums", "detail": "added", "text": "track drums added", "touched": ["track:drums"]}, {"subject": "track pad", "detail": "removed", "text": "track pad removed", "touched": ["track:pad"]}, {"subject": "track beat", "detail": "removed", "text": "track beat removed", "touched": ["track:beat"]}, {"subject": "track drum", "detail": "removed", "text": "track drum removed", "touched": ["track:drum"]}, {"subject": "track extra", "detail": "removed", "text": "track extra removed", "touched": ["track:extra"]}, {"subject": "pad clips", "detail": "removed 1 in bar 1", "text": "removed 1 pad clip in bar 1", "touched": ["track:pad"]}, {"subject": "beat clips", "detail": "removed 1 in bar 1", "text": "removed 1 beat clip in bar 1", "touched": ["track:beat"]}, {"subject": "pattern beat", "detail": "added", "text": "pattern beat added", "touched": ["pattern:beat"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "template new \"Four-track band\" force", "changed": [{"subject": "song bpm", "detail": "140 BPM -> 120 BPM", "text": "song bpm 140 BPM -> 120 BPM", "touched": ["song"]}, {"subject": "song key", "detail": "C minor -> A minor", "text": "song key C minor -> A minor", "touched": ["song"]}, {"subject": "song bars", "detail": "4 bars -> 8 bars", "text": "song bars 4 bars -> 8 bars", "touched": ["song"]}, {"subject": "song genre", "detail": "riddim -> deep_house", "text": "song genre riddim -> deep_house", "touched": ["song"]}, {"subject": "drums volume", "detail": "0 dB -> -3 dB", "text": "drums volume 0 dB -> -3 dB", "touched": ["track:drums"]}, {"subject": "track bass", "detail": "added", "text": "track bass added", "touched": ["track:bass"]}, {"subject": "track keys", "detail": "added", "text": "track keys added", "touched": ["track:keys"]}, {"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}, {"subject": "pattern beat", "detail": "removed", "text": "pattern beat removed", "touched": ["pattern:beat"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "template new \"Chords and bass\" force", "changed": [{"subject": "song bpm", "detail": "120 BPM -> 90 BPM", "text": "song bpm 120 BPM -> 90 BPM", "touched": ["song"]}, {"subject": "song bars", "detail": "8 bars -> 4 bars", "text": "song bars 8 bars -> 4 bars", "touched": ["song"]}, {"subject": "track chords", "detail": "added", "text": "track chords added", "touched": ["track:chords"]}, {"subject": "track drums", "detail": "removed", "text": "track drums removed", "touched": ["track:drums"]}, {"subject": "track keys", "detail": "removed", "text": "track keys removed", "touched": ["track:keys"]}, {"subject": "track lead", "detail": "removed", "text": "track lead removed", "touched": ["track:lead"]}, {"subject": "chords clips", "detail": "added 1 in bar 1", "text": "added 1 chords clip in bar 1", "touched": ["track:chords"]}, {"subject": "bass clips", "detail": "added 1 in bar 1", "text": "added 1 bass clip in bar 1", "touched": ["track:bass"]}]}
+=== file reports/tpl/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="C minor" bpm=100 bars=4
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	track add beat
+<TIME>	claude	ok	track add drum
+<TIME>	claude	ok	track set pad instrument=synth preset=Pad
+<TIME>	claude	ok	track set drum instrument=drums
+<TIME>	claude	ok	clip pad 1-2 notes "1 . 3 ."
+<TIME>	claude	ok	clip beat 1-2 kick loop beats=1
+<TIME>	claude	error: track pad uses plugin "Synth" (builtin); the Python renderer can't host plugins: render with --engine rust (daw-rs-rust) or the editor	track freeze beat
+<TIME>	claude	ok	template list
+<TIME>	claude	ok	template save sketch
+<TIME>	claude	error: There is a template sketch already; add force to replace it.	template save sketch
+<TIME>	claude	error: A template name has 1 to 60 characters and none of \ / : * ? " < > |.	template save bad/name
+<TIME>	claude	error: template save <name> [force]	template save
+<TIME>	claude	ok	template save sketch force
+<TIME>	claude	ok	template list
+<TIME>	claude	ok	track add extra
+<TIME>	claude	error: tpl.song.toml already exists; add force to start over (undo brings it back)	template new sketch
+<TIME>	claude	ok	template new sketch force
+<TIME>	claude	ok	track
+<TIME>	claude	ok	sample
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	track
+<TIME>	claude	error: There is no template nosuch. Templates: Chords and bass, Empty beat, Four-track band, sketch.	template new nosuch force
+<TIME>	claude	error: There is no template nosuch. Templates: Chords and bass, Empty beat, Four-track band, sketch.	template remove nosuch
+<TIME>	claude	ok	template remove sketch
+<TIME>	claude	ok	template list
+<TIME>	claude	error: template zap: template save <name> | new <name> | list | remove <name>	template zap
+<TIME>	claude	ok	template new "Empty beat" force
+<TIME>	claude	ok	track
+<TIME>	claude	ok	template new "Four-track band" force
+<TIME>	claude	ok	track
+<TIME>	claude	ok	template new "Chords and bass" force
+<TIME>	claude	ok	track
+<TIME>	claude	ok	clip chords
+<TIME>	claude	error: Empty beat is a factory template; it can't be removed.	template remove "Empty beat"
+<TIME>	claude	ok	help template
+=== file songs/.history/tpl/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/tpl/000002.toml
+sha256 78cdc5e77c21b4e73d5e0676587027e58a2e32db4aeff2efb100029bb31bb7d8
+=== file songs/.history/tpl/000003.toml
+sha256 70c5681c9d31fc4c9c1af9d4a778329e26f131411ca9e7eb3bf59ab24eb1fd63
+=== file songs/.history/tpl/000004.toml
+sha256 070a2bb0c32c9a552a41e344b6dd949dd8960aad2e1f4e0a4737305b4b703839
+=== file songs/.history/tpl/000005.toml
+sha256 cbcb43e28dd67b2b5bc4bf6f6ae847c6746b49ca9b8f0f8b292e3a1c0a7eb178
+=== file songs/.history/tpl/000006.toml
+sha256 840e0db0e3a48b61ad8dafe637a11925f3663a42078b67d8d8ff88b062372eb8
+=== file songs/.history/tpl/000007.toml
+sha256 cb3f0770818dada0b286ea428fd3475a5e68af22bd13f1ceacec4dc1dfc419e1
+=== file songs/.history/tpl/000008.toml
+sha256 f511cd0f6714b992ee2cc2316008fcffddbc023c1d136ee64b5f15e638abc1ed
+=== file songs/.history/tpl/000009.toml
+sha256 2ef276e1227c13c93f155711fd5e2070fd294eec9981584bfa5006823afcfd37
+=== file songs/.history/tpl/000010.toml
+sha256 e001829ec46f7426f7e9257d88d02c4ee3cfc3c1341aa5b67d05dba325a57475
+=== file songs/.history/tpl/000011.toml
+sha256 152dade863025603f3abf9eb247947175da4eb72439ed1ab41c23bacb2f8440a
+=== file songs/.history/tpl/000012.toml
+sha256 ec3634f73f3ef2fd8082af54f17e450b8002c3c6fc8225f1a0efedd99327515f
+=== file songs/.history/tpl/000013.toml
+sha256 1cd483b3cc6cbdc1dcf3e1a20fcbb10cf7018c998773ae95de1cc8d7dbe46895
+=== file songs/tpl.song.toml
+[song]
+name = "tpl"
+genre = "deep_house"
+bpm = 90.0
+key = "A minor"
+bars = 4
+
+[plugins.synth_chords]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pad"
+
+[plugins.synth_bass]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Sub"
+
+[[tracks]]
+name = "chords"
+volume_db = -5.0
+instrument = "synth_chords"
+
+[[tracks]]
+name = "bass"
+volume_db = -4.0
+instrument = "synth_bass"
+
+[[clips]]
+track = "chords"
+bars = [1, 4]
+sample = ""
+notes = "1 | b6 | b3 | b7 ; 3 | 1' | 5 | 2' ; 5 | 3' | 7 | 4'"
+octave = 3
+
+[[clips]]
+track = "bass"
+bars = [1, 4]
+sample = ""
+notes = "1 . . . | b6 . . . | b3 . . . | b7 . . ."
+=== file <git log songs>
+start

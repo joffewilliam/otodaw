@@ -8,6 +8,7 @@ mod acp_mcp;
 mod acp_term;
 mod agents;
 mod autorec;
+mod backups;
 mod appsettings;
 mod audio;
 mod audition;
@@ -288,7 +289,7 @@ fn main() {
             browser::browser_preview_state, browser::browser_plugins,
             song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
-            projects::recent_clear, projects::project_new, projects::project_save_version, projects::pick_folder,
+            projects::recent_clear, projects::project_new, projects::template_list, projects::template_save, projects::project_save_version, projects::pick_folder,
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
             projects::project_import_files, projects::project_import_lines, projects::project_render, projects::song_set, projects::edit,
             projects::project_close, projects::open_guide, projects::licences_text, projects::open_logs,
@@ -311,6 +312,7 @@ fn main() {
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key, audition::audio_muted,
+            backups::backups_list, backups::backups_open,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
             record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,

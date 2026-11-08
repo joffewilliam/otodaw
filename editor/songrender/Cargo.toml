@@ -33,6 +33,10 @@ crc32fast = "1"
 regex = "1"
 # MP3 sample sources, gapless (MIT OR Apache-2.0)
 nanomp3 = "0.2"
+# FLAC encoder (Apache-2.0, pure Rust)
+flacenc = { version = "0.5.1", default-features = false, features = ["log", "par"] }
+# Ogg Vorbis encoder: aoTuV libvorbis and libogg (BSD-3-Clause)
+vorbis_rs = { version = "0.5.6", default-features = false }
 
 [features]
 # Tests only, never in the app: `plugins::set_test_waits`, so tests of the live player wait for
@@ -40,6 +44,8 @@ nanomp3 = "0.2"
 test-deadline = []
 
 [dev-dependencies]
+claxon = "0.4"
+lewton = "0.10"
 
 # Surge XT for `resample synth`, through the plug-in host (Windows)
 [target.'cfg(windows)'.dependencies]

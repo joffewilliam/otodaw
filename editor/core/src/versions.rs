@@ -287,23 +287,34 @@ pub struct Auto {
     /// Where the song's files and commands.log are (`Layout::of`).
     pub layout: Layout,
     pub idle: Idle,
+    /// How many backups the song keeps (`[versions] backups`).
+    pub backups: u32,
+    /// Why the last backup failed, until `take_backup_error` hands it over.
+    backup_error: Option<String>,
 }
 
 impl Auto {
-    pub fn new(layout: Layout, idle_minutes: u32) -> Auto {
-        Auto { song: layout.song.clone(), layout, idle: Idle::new(Duration::from_secs(idle_minutes.max(1) as u64 * 60)) }
+    pub fn new(layout: Layout, idle_minutes: u32, backups: u32) -> Auto {
+        Auto { song: layout.song.clone(), layout, idle: Idle::new(Duration::from_secs(idle_minutes.max(1) as u64 * 60)), backups, backup_error: None }
+    }
+
+    /// The error of the last idle backup, once.
+    pub fn take_backup_error(&mut self) -> Option<String> {
+        self.backup_error.take()
     }
 
     pub fn set_minutes(&mut self, idle_minutes: u32) {
         self.idle.idle = Duration::from_secs(idle_minutes.max(1) as u64 * 60);
     }
 
-    /// Look at the song at `now`; make a version when one is due. -> Some(hash) for a new version.
-    /// A plain folder never gets one.
+    /// Look at the song at `now`; when the idle time has passed, back the song up (a failed
+    /// backup is kept for `take_backup_error` and never stops the version) and make a version
+    /// if one is due. -> Some(hash) for a new version. A plain folder never gets a version.
     pub fn step(&mut self, now: Instant) -> Result<Option<String>, String> {
         if !self.idle.tick(now, stamp(&self.layout)) {
             return Ok(None);
         }
+        self.backup_error = crate::backups::keep(&self.song, self.backups).err();
         let Some(repo) = self.song.parent().and_then(repo_for) else { return Ok(None) };
         commit_paths(&repo, &song_files(&self.song), AUTO_MESSAGE)
     }

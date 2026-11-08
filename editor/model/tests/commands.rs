@@ -3275,7 +3275,13 @@ fn export_midi_writes_a_file_and_leaves_the_song_alone() {
     assert!(out[0].starts_with("wrote 1 note on ") && out[0].contains("bars 2-2"), "{out:?}");
     assert!(e.dir.join("part.mid").exists());
     e.fails("export midi", "export midi <file>");
-    e.fails("export wav out", "export midi <file>");
+    e.fails("export mp4 out", "the formats are midi, wav, wav32f, mp3, flac and ogg");
+    e.fails("export flac stems=all", "stems= is none, outputs or tracks");
+    e.fails("export flac 1 2", "unexpected '2'");
+    e.fails("export flac 12", "bar");
+    // this harness has no audio engine: the audio formats say so and write nothing
+    e.fails(&format!("export flac folder=\"{}\"", e.dir.join("audio").display().to_string().replace('\\', "/")), "no audio engine");
+    assert!(!e.dir.join("audio").exists());
     e.fails(&format!("export midi \"{}\" 12", file.display().to_string().replace('\\', "/")), "bar");
 }
 

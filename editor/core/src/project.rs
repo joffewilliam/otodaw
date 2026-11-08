@@ -153,7 +153,7 @@ pub fn next_untitled(parent: &Path) -> String {
 
 /// Make the project folder and its empty song through the command layer. In a Git repository the
 /// empty song is the first version. Returns the song file.
-pub fn create(settings: &Settings, parent: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn create(settings: &Settings, parent: &Path, name: &str, template: Option<&str>) -> Result<PathBuf, String> {
     check_name(name)?;
     let folder = parent.join(name);
     if folder.exists() {
@@ -162,7 +162,11 @@ pub fn create(settings: &Settings, parent: &Path, name: &str) -> Result<PathBuf,
     std::fs::create_dir_all(folder.join("samples")).map_err(|e| format!("{}: {e}", folder.display()))?;
     std::fs::create_dir_all(folder.join("renders")).map_err(|e| format!("{}: {e}", folder.display()))?;
     let song = folder.join(format!("{name}{SONG_EXT}"));
-    let out = daw::run(settings, &song, "user", &format!("new bars={NEW_BARS}"));
+    let command = match template {
+        Some(t) => format!("template new {}", daw::quote(t)),
+        None => format!("new bars={NEW_BARS}"),
+    };
+    let out = daw::run(settings, &song, "user", &command);
     match out {
         Ok(o) if o.ok && song.is_file() => {}
         Ok(o) => {
@@ -894,7 +898,7 @@ mod tests {
         init_repo(&d).unwrap();
         let repo = git2::Repository::open(&d).unwrap();
         // new project: folder, empty song with no bpm or key, first version
-        let song = create(&s, &d, "untitled_1").unwrap();
+        let song = create(&s, &d, "untitled_1", None).unwrap();
         assert_eq!(song, d.join("untitled_1").join("untitled_1.song.toml"));
         assert!(d.join("untitled_1/samples").is_dir() && d.join("untitled_1/renders").is_dir());
         let text = std::fs::read_to_string(&song).unwrap();
@@ -903,7 +907,13 @@ mod tests {
         assert!(!d.join("reports").exists());
         assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().message(), Some("New project"));
         assert_eq!(head_files(&repo), [".gitignore", "untitled_1/untitled_1.song.toml"]);
-        assert!(create(&s, &d, "untitled_1").unwrap_err().contains("already exists"));
+        assert!(create(&s, &d, "untitled_1", None).unwrap_err().contains("already exists"));
+        // from a factory template: its tracks, under the new project's name
+        let from = create(&s, &d, "band_1", Some("Four-track band")).unwrap();
+        let text = std::fs::read_to_string(&from).unwrap();
+        assert!(text.contains("name = \"band_1\"") && text.matches("[[tracks]]").count() == 4, "{text}");
+        assert!(create(&s, &d, "band_2", Some("No such")).unwrap_err().contains("There is no template No such"));
+        assert!(!d.join("band_2").exists());
         // bpm and key by hand, through the command layer
         let o = daw::run(&s, &song, "user", &format!("song bpm=140 key={}", daw::quote("F minor"))).unwrap();
         assert!(o.ok, "{}", o.text);
@@ -936,7 +946,7 @@ mod tests {
         assert!(save_as(&s, &renamed, &d, "dub_two").unwrap_err().contains("already exists"));
         // the projects folder lists both
         let names: Vec<String> = projects_in(&d).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(names, ["dub_one", "dub_two"]);
+        assert_eq!(names, ["band_1", "dub_one", "dub_two"]);
     }
 
     #[test]

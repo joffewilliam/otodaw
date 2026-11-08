@@ -24,6 +24,8 @@ C_LIBS = [
     ("libgit2-sys", "1.9", "GPL-2.0 WITH GCC-exception-2.0",
      "libgit2: the linking exception allows a closed app; its COPYING file ships in docs/licences.txt"),
     ("libz-sys", "", "Zlib", "zlib: bundled by libz-sys for libgit2"),
+    ("aotuv_lancer_vorbis_sys", "", "BSD-3-Clause", "libvorbis (aoTuV): the Ogg Vorbis encoder behind vorbis_rs"),
+    ("ogg_next_sys", "", "BSD-3-Clause", "libogg: the Ogg container behind vorbis_rs"),
 ]
 
 

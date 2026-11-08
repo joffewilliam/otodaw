@@ -4,13 +4,15 @@
 //!
 //! - `RustRenderer`: the seam. It gets built samples from a `SongSamples`: the Rust sample editor
 //!   (`editor::SharedEditor`), or the Python editor through `bridge::BridgeSamples`.
-//! - `mp3`: the MP3 encoder.
+//! - `mp3`, `flac`, `ogg`: the MP3, FLAC and Ogg Vorbis encoders.
 //! - `report_lines`: the lines `python -m daw.render` prints.
 
 pub mod bridge;
 pub mod editor;
 pub mod export;
+pub mod flac;
 pub mod mp3;
+pub mod ogg;
 
 use crate::measure::{genre, measure_lines, MeasureCfg, SongSamples};
 use crate::cache::RenderCache;

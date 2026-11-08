@@ -1,0 +1,49 @@
+[song]
+name = "band"
+genre = "deep_house"
+bpm = 120.0
+key = "A minor"
+bars = 8
+
+[plugins.drums_drums]
+name = "Drum sampler"
+id = "builtin:drums"
+format = "builtin"
+
+[plugins.synth_bass]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Sub"
+
+[plugins.synth_keys]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pad"
+
+[plugins.synth_lead]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Lead"
+
+[[tracks]]
+name = "drums"
+volume_db = -3.0
+instrument = "drums_drums"
+
+[[tracks]]
+name = "bass"
+volume_db = -4.0
+instrument = "synth_bass"
+
+[[tracks]]
+name = "keys"
+volume_db = -6.0
+instrument = "synth_keys"
+
+[[tracks]]
+name = "lead"
+volume_db = -5.0
+instrument = "synth_lead"

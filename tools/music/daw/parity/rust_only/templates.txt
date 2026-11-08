@@ -1,0 +1,41 @@
+# template save, list, new and remove: a song kept with nothing rendered; project audio left out; errors; undo; help template
+#song tpl
+#pyrender 1-2 refused
+new key="C minor" bpm=100 bars=4
+sample kick kick_56
+track add pad
+track add beat
+track add drum
+track set pad instrument=synth preset=Pad
+track set drum instrument=drums
+clip pad 1-2 notes "1 . 3 ."
+clip beat 1-2 kick loop beats=1
+track freeze beat
+template list
+template save sketch
+template save sketch
+template save "bad/name"
+template save
+template save sketch force
+template list
+track add extra
+template new sketch
+template new sketch force
+track
+sample
+undo
+track
+template new nosuch force
+template remove nosuch
+template remove sketch
+template list
+template zap
+template new "Empty beat" force
+track
+template new "Four-track band" force
+track
+template new "Chords and bass" force
+track
+clip chords
+template remove "Empty beat"
+help template

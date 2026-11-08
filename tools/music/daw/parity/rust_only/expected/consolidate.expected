@@ -1,0 +1,223 @@
+=== output
+[batch --who claude con from line 1, exit 1]
+1: new song con: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\con.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added a: vol +0 dB, -> master, 0 clips
+5: added b: vol +0 dB, -> master, 0 clips
+6: clip [0] on a: bar 1, 1 beats, kick, gain -3 dB
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on a: bar 2, 1 beats, kick
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [2] on a: bar 3, 1 beats, kick, reversed
+8:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+9: clip [3] on a: bar 4, 1 beats, kick, gain +2 dB
+9:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+10: clip [4] on a: bar 6, 1 beats, kick
+10:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+11: clip [5] on b: bar 1, 1 beats, kick
+11:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+12: clip [6] on b: bar 2, to the end of bar 2, sub, notes "1 . 3 ."
+12:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+13: a fx: 1. eq lowcut 120Hz
+14: a: 5 clips in bars 1-8
+14:   [0] bar 1, 1 beats, kick, gain -3 dB
+14:   [1] bar 2, 1 beats, kick
+14:   [2] bar 3, 1 beats, kick, reversed
+14:   [3] bar 4, 1 beats, kick, gain +2 dB
+14:   [4] bar 6, 1 beats, kick
+line 15 failed: consolidate clip=0,5
+  error: Consolidate needs clips on one track. These are on a and b.
+  usage: consolidate clip=<index,...>
+stopped: 14 commands before line 15 are saved; line 15 and after were not run (the song is as it was before line 15)
+(<T> s)
+[batch --who claude con from line 16, exit 1]
+line 1 failed: consolidate clip=5,6
+  error: Consolidate works on audio clips. Clip [6] is a note clip.
+  usage: consolidate clip=<index,...>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude con from line 17, exit 1]
+line 1 failed: consolidate clip=1,9
+  error: There is no clip [9]. The clip list has 7 clips.
+  usage: consolidate clip=<index,...>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude con from line 18, exit 1]
+line 1 failed: consolidate clip=x
+  error: 'x' is not a clip index or a list of them (clip=3 or clip=3,7,12)
+  usage: consolidate clip=<index,...>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude con from line 19, exit 1]
+line 1 failed: consolidate
+  error: consolidate clip=<index,...> (the clip list, as in clip remove)
+  usage: consolidate clip=<index,...>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude con from line 20, exit 1]
+line 1 failed: consolidate clip=6
+  error: Consolidate works on audio clips. Clip [6] is a note clip.
+  usage: consolidate clip=<index,...>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude con from line 21, exit 0]
+1: consolidated 4 clips on a into one clip over bars 1-4: a_consolidated, a_1-4_1.wav
+2: a: 2 clips in bars 1-8
+2:   [0] bar 6, 1 beats, kick
+2:   [3] bar 1, to the end of bar 4, a_consolidated
+3: a: vol +0 dB, -> master, fx: eq lowcut 120Hz, 2 clips
+4: undid 1 change: 2 tracks, 2 samples, 7 clips, 8 bars (13 more can be undone, 1 can be redone)
+5: a: 5 clips in bars 1-8
+5:   [0] bar 1, 1 beats, kick, gain -3 dB
+5:   [1] bar 2, 1 beats, kick
+5:   [2] bar 3, 1 beats, kick, reversed
+5:   [3] bar 4, 1 beats, kick, gain +2 dB
+5:   [4] bar 6, 1 beats, kick
+6: redid 1 change: 2 tracks, 3 samples, 4 clips, 8 bars (0 more can be redone)
+7: kick: kick_56
+7: sub: sparky_808_eb | tune D#1, fade out 20ms
+7: a_consolidated: a_1-4_1.wav
+8: consolidate: Render audio clips of one track into one new sample and put one clip in their place, over the bars from the first clip's first bar to the last bar any of them reaches. The render has the clips' gain, fades, stretch, reverse, loop and start offset, and the tempo of those bars; it has none of the track's effects, fader, pan, sends or automation. Clips on the track that are not in the list stay as they are and are not in the render. clip= takes indexes from the clip list. It refuses clips on more than one track, and note clips. One undo step.
+8:   consolidate clip=<index,...>
+8: examples:
+8:   consolidate clip=3,4,7
+ok: 8 commands
+(<T> s)
+=== file reports/con/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add a", "changed": [{"subject": "track a", "detail": "added", "text": "track a added", "touched": ["track:a"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add b", "changed": [{"subject": "track b", "detail": "added", "text": "track b added", "touched": ["track:b"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip a 1 kick beats=1 gain=-3", "changed": [{"subject": "a clips", "detail": "added 1 in bar 1", "text": "added 1 a clip in bar 1", "touched": ["track:a"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip a 2 kick beats=1 fade_in=10ms fade_out=30ms", "changed": [{"subject": "a clips", "detail": "added 1 in bar 2", "text": "added 1 a clip in bar 2", "touched": ["track:a"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip a 3 kick beats=1 reverse", "changed": [{"subject": "a clips", "detail": "added 1 in bar 3", "text": "added 1 a clip in bar 3", "touched": ["track:a"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip a 4 kick beats=1 gain=2 fade_out=20ms", "changed": [{"subject": "a clips", "detail": "added 1 in bar 4", "text": "added 1 a clip in bar 4", "touched": ["track:a"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "clip a 6 kick beats=1", "changed": [{"subject": "a clips", "detail": "added 1 in bar 6", "text": "added 1 a clip in bar 6", "touched": ["track:a"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip b 1 kick beats=1", "changed": [{"subject": "b clips", "detail": "added 1 in bar 1", "text": "added 1 b clip in bar 1", "touched": ["track:b"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip b 2 sub notes \"1 . 3 .\"", "changed": [{"subject": "b clips", "detail": "added 1 in bar 2", "text": "added 1 b clip in bar 2", "touched": ["track:b"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx a add eq lowcut 120Hz", "changed": [{"subject": "a effects", "detail": "added eq lowcut 120Hz", "text": "a effects: added eq lowcut 120Hz", "touched": ["track:a"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "consolidate clip=0,1,2,3", "changed": [{"subject": "sample a_consolidated", "detail": "added", "text": "sample a_consolidated added: a_1-4_1.wav", "touched": ["sample:a_consolidated"]}, {"subject": "a clips", "detail": "removed 4 in bars 1-4", "text": "removed 4 a clips in bars 1-4", "touched": ["track:a"]}, {"subject": "a clips", "detail": "added 1 in bar 1", "text": "added 1 a clip in bar 1", "touched": ["track:a"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sample a_consolidated", "detail": "removed", "text": "sample a_consolidated removed", "touched": ["sample:a_consolidated"]}, {"subject": "a clips", "detail": "removed 1 in bar 1", "text": "removed 1 a clip in bar 1", "touched": ["track:a"]}, {"subject": "a clips", "detail": "added 4 in bars 1-4", "text": "added 4 a clips in bars 1-4", "touched": ["track:a"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "sample a_consolidated", "detail": "added", "text": "sample a_consolidated added: a_1-4_1.wav", "touched": ["sample:a_consolidated"]}, {"subject": "a clips", "detail": "removed 4 in bars 1-4", "text": "removed 4 a clips in bars 1-4", "touched": ["track:a"]}, {"subject": "a clips", "detail": "added 1 in bar 1", "text": "added 1 a clip in bar 1", "touched": ["track:a"]}]}
+=== file reports/con/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add a
+<TIME>	claude	ok	track add b
+<TIME>	claude	ok	clip a 1 kick beats=1 gain=-3
+<TIME>	claude	ok	clip a 2 kick beats=1 fade_in=10ms fade_out=30ms
+<TIME>	claude	ok	clip a 3 kick beats=1 reverse
+<TIME>	claude	ok	clip a 4 kick beats=1 gain=2 fade_out=20ms
+<TIME>	claude	ok	clip a 6 kick beats=1
+<TIME>	claude	ok	clip b 1 kick beats=1
+<TIME>	claude	ok	clip b 2 sub notes "1 . 3 ."
+<TIME>	claude	ok	fx a add eq lowcut 120Hz
+<TIME>	claude	ok	clip a
+<TIME>	claude	error: Consolidate needs clips on one track. These are on a and b.	consolidate clip=0,5
+<TIME>	claude	error: Consolidate works on audio clips. Clip [6] is a note clip.	consolidate clip=5,6
+<TIME>	claude	error: There is no clip [9]. The clip list has 7 clips.	consolidate clip=1,9
+<TIME>	claude	error: 'x' is not a clip index or a list of them (clip=3 or clip=3,7,12)	consolidate clip=x
+<TIME>	claude	error: consolidate clip=<index,...> (the clip list, as in clip remove)	consolidate
+<TIME>	claude	error: Consolidate works on audio clips. Clip [6] is a note clip.	consolidate clip=6
+<TIME>	claude	ok	consolidate clip=0,1,2,3
+<TIME>	claude	ok	clip a
+<TIME>	claude	ok	track a
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip a
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	sample
+<TIME>	claude	ok	help consolidate
+=== file songs/.history/con/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/con/000002.toml
+sha256 1b46e30331dca02ab762fe4c60855e9548c5fdce2a04d39ef0ba8f6a52cb405e
+=== file songs/.history/con/000003.toml
+sha256 9415b79a5859f7b4125ed38b220d933617756a9d201b3549f5f08743eaf141e9
+=== file songs/.history/con/000004.toml
+sha256 eb641247442c7f8feee1110483fc4ab27628018293fcd417db75fea02e80ef84
+=== file songs/.history/con/000005.toml
+sha256 25c592404f131c18850723190b6c3d7ffe9009eee598e0131714b87dad26c576
+=== file songs/.history/con/000006.toml
+sha256 497531a892e59dfe753ef34c2593d3480cfac5eafa6f66a2187f1c9602659722
+=== file songs/.history/con/000007.toml
+sha256 48d42cb7d1b2867afb47e36b58c56681c3f84da2cc6e19db85c6b7645d4367cc
+=== file songs/.history/con/000008.toml
+sha256 ef45b7cc3808a3676e14fdba5d3b315602afaefdfd9e218f0824754b95208637
+=== file songs/.history/con/000009.toml
+sha256 d89cef4120d204649a10edc5a83ad3ad338f8ae5e5bff360c3bb2e5fc80c888a
+=== file songs/.history/con/000010.toml
+sha256 a8bd395abdbe7e5e4c889195e1ad3b27e685e82d01eed9b094144bae94e8b2db
+=== file songs/.history/con/000011.toml
+sha256 278efc88be095b5e66dfae0ba1235997fd65c5a83082b7fdfc10f039b304b4bf
+=== file songs/.history/con/000012.toml
+sha256 8956d06287bfbd6db927243f909e563febc88b1a4d4c8e3956493a258f80e6d0
+=== file songs/.history/con/000013.toml
+sha256 ae19c55ffbac750908d6847cec75efdee856689d78d5a767974957927b2f17a7
+=== file songs/.history/con/000014.toml
+sha256 f2318bf743c38286c23c8add6a512bec7284108fb9dbd3a0b02bdee8e1e80a55
+=== file songs/con.consolidated/a_1-4_1.wav
+audio
+=== file songs/con.song.toml
+[song]
+name = "con"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.a_consolidated]
+from = "<ROOT>/songs/con.consolidated/a_1-4_1.wav"
+edits = []
+
+[[tracks]]
+name = "a"
+fx = [
+  "eq lowcut 120Hz",
+]
+
+[[tracks]]
+name = "b"
+
+[[clips]]
+track = "a"
+bars = [6, 6]
+sample = "kick"
+beats = 1.0
+
+[[clips]]
+track = "b"
+bars = [1, 1]
+sample = "kick"
+beats = 1.0
+
+[[clips]]
+track = "b"
+bars = [2, 2]
+sample = "sub"
+notes = "1 . 3 ."
+
+[[clips]]
+track = "a"
+bars = [1, 4]
+sample = "a_consolidated"
+fade_in_ms = 0.0
+fade_out_ms = 0.0
+=== file <git log songs>
+start

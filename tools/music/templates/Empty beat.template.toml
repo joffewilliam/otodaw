@@ -1,0 +1,20 @@
+[song]
+name = "beat"
+genre = "riddim"
+bpm = 140.0
+key = "C minor"
+bars = 4
+
+[plugins.drums_drums]
+name = "Drum sampler"
+id = "builtin:drums"
+format = "builtin"
+
+[[tracks]]
+name = "drums"
+instrument = "drums_drums"
+
+[[patterns]]
+name = "beat"
+bars = 1
+step = "1/16"
