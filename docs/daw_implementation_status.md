@@ -53,6 +53,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T10 tempo and time signatures | `9c31887` | `[[tempo]]` and `[[signature]]` per bar; render, live player, metronome, loop, seek, recording, Hz LFOs follow them; live = offline (0 difference); playlist ruler and grid still one tempo, 4/4 |
 | T12/T15 every knob records and learns | `794fb5f` | Rack knobs and instrument sliders record; right-click learns pan, effect and plugin values (effect and plugin values have no on-screen knobs yet; no real MIDI device) |
 | Changes list | `d2938d0` | Only commands that changed the song (and failed ones) show; double-click opens a note clip on purpose |
+| `playback` setting | (this commit) | The model and Python tools refused a settings file with `playback`, so every agent command failed; `live_e2e` passes again |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -93,7 +94,6 @@ Open items reported with the merges:
 - Timing tests `a_long_batch_goes_on_in_the_background` and
   `hand_edits_run_between_the_lines_of_an_agent_batch` fail under load and pass alone.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
-- `live_e2e` (opt-in) is being rerun: its settings use `playback = "python"`.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
