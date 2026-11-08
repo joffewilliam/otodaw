@@ -395,6 +395,49 @@ fn params_have_names_and_ranges() {
     assert_eq!(s.latency(), DELAY as u32);
 }
 
+/// The SIMD state variable filters (both channels in one register) give the same samples as the
+/// plain code, bit for bit: every state variable mode on both filters, serial and parallel,
+/// with drive, with the cutoffs moving (LFOs) and holding still.
+#[test]
+fn simd_filters_match_the_plain_code_bit_for_bit() {
+    let script = Script::new().on(0, 40, 0.8, 1).on(100, 52, 0.7, 2).on(333, 64, 0.9, 3).off(9000, 52, 2);
+    // low 12, band 12, high 12, notch
+    let modes = [1.0, 2.0, 3.0, 4.0];
+    for m1 in modes {
+        for m2 in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            for routing in [0.0, 1.0] {
+                for moving in [false, true] {
+                    let make = |simd: bool| {
+                        let mut s = Synth::preset("Pad").unwrap();
+                        s.set_param(p::MONO, 0.0);
+                        s.set_param(p::F1_TYPE, m1);
+                        s.set_param(p::F1_RES, 0.6);
+                        s.set_param(p::F1_DRIVE, 2.5);
+                        s.set_param(p::F2_TYPE, m2);
+                        s.set_param(p::F2_CUT, 900.0);
+                        s.set_param(p::F2_RES, 0.4);
+                        s.set_param(p::ROUTING, routing);
+                        // slot 1 moves the first cutoff (the preset's LFO 2), slot 2 the second
+                        s.set_param(p::mm(1, 2), if moving { 0.3 } else { 0.0 });
+                        s.set_param(p::mm(2, 0), src::LFO2 as f64);
+                        s.set_param(p::mm(2, 1), dst::F2_CUT as f64);
+                        s.set_param(p::mm(2, 2), if moving { 0.2 } else { 0.0 });
+                        s.set_simd(simd);
+                        s
+                    };
+                    let x = render(&mut make(true), 48000.0, 333, 12000, &script);
+                    let y = render(&mut make(false), 48000.0, 333, 12000, &script);
+                    for c in 0..2 {
+                        assert!(peak(&x[c]) > 0.0, "filters {m1} {m2}: silent");
+                        let same = x[c].iter().zip(&y[c]).all(|(u, v)| u.to_bits() == v.to_bits());
+                        assert!(same, "filters {m1} {m2}, routing {routing}, moving {moving}, channel {c}: SIMD and plain renders differ");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The AVX2 unison code gives the same samples as the plain code, bit for bit: every preset,
 /// unison counts changed while notes sound (voices turned off keep their phases), and strong
 /// FM (the frame-by-frame path). On a CPU without AVX2 both renders use the plain code.
