@@ -14,6 +14,9 @@
 .prbars { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fg-3); margin: 0 6px; }
 .prbars input { width: 46px; height: 22px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--edge);
   background: var(--page); color: var(--fg-0); font: inherit; }
+.prriffname { width: 110px; height: 22px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--edge);
+  background: var(--page); color: var(--fg-0); font: 12px inherit; }
+.prriffname[hidden], .prdelriff[hidden] { display: none; }
 .prwrap { position: relative; flex: 1; min-height: 0; }
 .prrange { position: absolute; width: 44px; height: 18px; padding: 0 4px; font-size: 11px; border-radius: 4px;
   border: 1px solid var(--edge); background: var(--page); color: var(--fg-0); }

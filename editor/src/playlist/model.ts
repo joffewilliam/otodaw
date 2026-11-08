@@ -177,28 +177,39 @@ export function pointText(p: number, t: Timing = PLAIN): string {
 export const barOf = (p: number, t: Timing = PLAIN) => t.at(p)[0];
 
 // ------------------------------------------------------------------ snap
-export type Snap = "bar" | "beat" | "1/2" | "1/4" | "1/8" | "1/16" | "none";
+export type Snap = "bar" | "beat" | "1/4T" | "1/2" | "1/8T" | "1/4" | "1/16T" | "1/8" | "1/16" | "1/32" | "none";
 export const SNAPS: { id: Snap; label: string }[] = [
   { id: "bar", label: "Bar" },
   { id: "beat", label: "Beat" },
+  { id: "1/4T", label: "1/4T (2/3 beat)" },
   { id: "1/2", label: "1/2 beat" },
+  { id: "1/8T", label: "1/8T (1/3 beat)" },
   { id: "1/4", label: "1/4 beat" },
+  { id: "1/16T", label: "1/16T (1/6 beat)" },
   { id: "1/8", label: "1/8 beat" },
   { id: "1/16", label: "1/16 beat" },
+  { id: "1/32", label: "1/32 beat" },
   { id: "none", label: "None" },
 ];
+/// The grid step as a fraction of a beat, [numerator, denominator] ([0, 1] for none). Places are
+/// computed as n * num / den so a triplet line (4/3) is the nearest float to the exact value, not
+/// a sum of rounded thirds.
+const STEPS: Record<Snap, [number, number]> = {
+  bar: [4, 1], beat: [1, 1], "1/4T": [2, 3], "1/2": [1, 2], "1/8T": [1, 3], "1/4": [1, 4], "1/16T": [1, 6],
+  "1/8": [1, 8], "1/16": [1, 16], "1/32": [1, 32], none: [0, 1],
+};
 /// The grid step in beats (0 for none).
 export function snapStep(s: Snap): number {
-  switch (s) {
-    case "bar": return 4;
-    case "beat": return 1;
-    case "1/2": return 0.5;
-    case "1/4": return 0.25;
-    case "1/8": return 0.125;
-    case "1/16": return 0.0625;
-    default: return 0;
-  }
+  const [n, d] = STEPS[s] ?? STEPS.none;
+  return n / d;
 }
+/// Grid lines in a span of `len` beats from its start: line k is at k * num / den. Use this for
+/// drawing and walking the grid so triplets do not collect rounding.
+export const gridAt = (s: Snap, k: number) => (k * STEPS[s][0]) / STEPS[s][1] + 0; // + 0: no -0
+/// Whole steps in 4 beats (a bar of 4/4): 0 for none.
+export const stepsPerBar = (s: Snap) => (STEPS[s][0] ? Math.round((4 * STEPS[s][1]) / STEPS[s][0]) : 0);
+/// The song file keeps places to a millionth of a beat, so a stored triplet is off its line by up to this.
+export const STORED = 2e-6;
 /// The bar p is in under timing t: its first beat and its length in beats.
 function barSpan(t: Timing, p: number): [number, number] {
   const bar = Math.floor(t.barAtBeat(p + 1e-9));
@@ -209,29 +220,61 @@ function barSpan(t: Timing, p: number): [number, number] {
 export function snapTo(p: number, s: Snap, off = false, t: Timing = PLAIN): number {
   const g = snapStep(s);
   if (off || !g) return p;
-  if (t.steady) return Math.round(p / g) * g;
+  if (t.steady) return gridAt(s, Math.round(p / g));
   const [b0, len] = barSpan(t, p);
   if (s === "bar") return p - b0 < len / 2 ? b0 : b0 + len;
   // the nearest line in this bar, or the next bar line when that is nearer
-  const q = Math.min(b0 + len, b0 + Math.round((p - b0) / g) * g);
+  const q = Math.min(b0 + len, b0 + gridAt(s, Math.round((p - b0) / g)));
   return b0 + len - p < Math.abs(p - q) ? b0 + len : q;
 }
-/// The grid line at or before p (where a click on the grid places a clip).
+/// The grid line at or before p (where a click on the grid places a clip). A place stored a
+/// millionth short of its line (a triplet the file rounded) counts as on the line.
 export function snapDown(p: number, s: Snap, off = false, t: Timing = PLAIN): number {
   const g = snapStep(s);
   if (off || !g) return p;
-  if (t.steady) return Math.floor(p / g + 1e-9) * g;
+  if (t.steady) return gridAt(s, Math.floor((p + STORED) / g));
   const [b0] = barSpan(t, p);
   if (s === "bar") return b0;
-  return b0 + Math.floor((p - b0) / g + 1e-9) * g;
+  return b0 + gridAt(s, Math.floor((p - b0 + STORED) / g));
 }
 /// The shortest clip a trim leaves: one grid step, or 1/16 beat with no snap. With signatures a
 /// bar grid has bars of several lengths: the shortest bar a signature can make.
 export const minLen = (s: Snap, off = false, t: Timing = PLAIN) => (!off && s === "bar" && !t.steady ? 0.125 : (off ? 0 : snapStep(s)) || 0.0625);
 
-/// A drag of `raw` beats that keeps the grabbed place `anchor` on the grid.
+/// A drag of `raw` beats that puts the grabbed place `anchor` on the grid. The delta is the whole
+/// distance from where the clip is stored to the line, so the grabbed clip lands on the line each
+/// time and repeated moves do not add up the file's rounding; clips moved with it keep their
+/// offsets from it.
 export function snapDelta(anchor: number, raw: number, s: Snap, off = false, t: Timing = PLAIN): number {
   return snapTo(anchor + raw, s, off, t) - anchor;
+}
+
+/// The places a paint drag from `at` to `to` puts copies of a clip `len` beats long at, end to end.
+/// A place within the file's rounding of a grid line goes on the line, so a clip a third of a beat
+/// long (stored as 0.333333) paints thirds, not thirds that slide.
+export function paintPlaces(at: number, to: number, len: number, s: Snap, t: Timing = PLAIN, max = 512): number[] {
+  const out: number[] = [];
+  if (!(len > 0)) return [at];
+  const fix = (p: number, k: number) => {
+    const g = snapTo(p, s, false, t);
+    return Math.abs(g - p) <= STORED * (k + 1) ? g : p;
+  };
+  if (to >= at) for (let k = 0; at + k * len <= to && out.length < max; k++) out.push(fix(at + k * len, k));
+  else for (let k = 0; at - k * len >= Math.max(0, to - len) && out.length < max; k++) out.push(fix(at - k * len, k));
+  return out.length ? out : [at];
+}
+
+/// The loop a ruler drag between places `x` and `y` (beats) sets: both ends on the snap grid (any
+/// place with Alt or no snap), inside the song (`end` beats), at least one grid step long.
+export function loopRange(x: number, y: number, s: Snap, off: boolean, end: number, t: Timing = PLAIN): [number, number] {
+  const lo = Math.max(0, Math.min(x, y)), hi = Math.min(end, Math.max(x, y));
+  let a = Math.min(end, snapTo(lo, s, off, t)), b = Math.min(end, snapTo(hi, s, off, t));
+  if (b - a < minLen(s, off, t) - 1e-9) {
+    // too short: widen to one step, to the right unless the song ends
+    b = Math.min(end, snapTo(a + minLen(s, off, t), s, off, t));
+    if (b - a < minLen(s, off, t) - 1e-9) a = Math.max(0, snapTo(b - minLen(s, off, t), s, off, t));
+  }
+  return [a, b];
 }
 
 // ------------------------------------------------------------------ rows
@@ -429,9 +472,12 @@ export function setLine(song: Song, i: number, opts: string): string {
 /// several clips go from the highest index down.
 export function splitLine(song: Song, i: number, p: number): string {
   const c = song.clips[i], t = timingOf(song);
-  // a note clip splits on its own quarter-beat grid (the model's 1/12-beat grid, in places a
-  // command can write exactly)
-  if (isNote(c)) p = clipStart(c, t) + Math.round((p - clipStart(c, t)) * 4) / 4;
+  // a note clip splits on the model's 1/12-beat grid
+  if (isNote(c)) {
+    // on its 1/12-beat grid when p is on it (thirds and sixths of a beat), else the nearest quarter beat
+    const d = (p - clipStart(c, t)) * 12;
+    p = clipStart(c, t) + (Math.abs(d - Math.round(d)) < 1e-4 ? Math.round(d) / 12 : Math.round(d / 3) / 4);
+  }
   return `clip split ${quote(c.track)} ${pointText(p, t)} clip=${i}`;
 }
 
@@ -741,7 +787,7 @@ export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
   const cp = copyOf(song, ids);
   if (!cp) return [];
   const g = snapStep(s) || 0, t = timingOf(song);
-  let step = g ? Math.max(g, Math.ceil(cp.len / g - 1e-9) * g) : cp.len;
+  let step = g ? Math.max(g, gridAt(s, Math.ceil((cp.len - STORED) / g))) : cp.len;
   if (s === "bar" && !t.steady) {
     // whole bars from the first clip's place: the first bar count that clears the clips
     const origin = Math.min(...ids.filter((i) => song.clips[i]).map((i) => clipStart(song.clips[i], t)));
@@ -812,7 +858,7 @@ export const timeSelAfter = (what: "delete" | "insert" | "split" | "clear", s: T
 /// rounded up to the snap step (4 beats when the length is not known).
 export function dropLen(song: Song, sec: number | null, p: number, s: Snap): number {
   const step = snapStep(s) || 0.0625;
-  return sec ? Math.max(minLen(s), Math.ceil(sec / beatSecAt(song, p) / step - 1e-6) * step) : 4;
+  return sec ? Math.max(minLen(s), Math.ceil((sec / beatSecAt(song, p) - STORED) / step) * step) : 4;
 }
 
 /// One imported audio file (core/src/project.rs `Imported`): its sample name, the `sample` line

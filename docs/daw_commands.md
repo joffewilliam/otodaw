@@ -187,6 +187,9 @@ it was not there.
 `roll` changes the notes one by one and writes the text back. `daw.py` renders every mark; to
 `clip split` text with voices or with 32, 64, 96 or 192 steps in a bar, use `daw-rs`.
 
+`clip split` on a note clip needs a place on its 1/12-beat grid (1/48 for text with marks). A place is kept
+to a millionth of a beat, so a third (`1.333333`) or a sixth (`1.166667`) of a beat counts as on the grid.
+
 ```
 roll sub 25                                    list:   1 1:1  3 beats  1  C1  vel 90 pan -40 fine +15 cents
 roll sub 25 add 1:3 D#1 len=1 vel=100          a note by name (D#1) or degree (3, b2'); also pan=, fine=

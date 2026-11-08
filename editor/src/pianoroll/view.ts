@@ -19,6 +19,7 @@ import {
   type BendLane, type BendPoint, type BendRaw,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
+import { addLines, cleanRiffName, deleteRiff, invertNotes, loadRiffs, makeRiff, saveRiff, stampRiff, type Direction, type Riff } from "./chords";
 import "./pianoroll.css";
 import { timingOf, type SigMark, type TempoMark } from "../playlist/timing";
 import { C, alpha, ink } from "../theme";
@@ -57,6 +58,12 @@ body.innerHTML = `
     <select class="prsnap" title="Snap">${SNAPS.map((s, i) => `<option value="${i}">${s.label}</option>`).join("")}</select>
     <button class="prkey" title="Snap to key">Key</button>
     <select class="prchord" title="Chord">${CHORDS.map((c, i) => `<option value="${i}">${c.label}</option>`).join("")}</select>
+    <button class="prinv" data-dir="1" title="Chord up an inversion">Invert up</button>
+    <button class="prinv" data-dir="-1" title="Chord down an inversion">Invert down</button>
+    <select class="prriff" title="Riff"></select>
+    <input class="prriffname" type="text" maxlength="40" placeholder="Riff name" spellcheck="false" hidden>
+    <button class="prsaveriff" title="Save the selected notes as a riff">Save riff</button>
+    <button class="prdelriff" title="Delete this riff" hidden>Delete riff</button>
     <button class="prq" title="Quantize">Quantize</button>
     <select class="prstr" title="Strength"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
     <button class="prends" title="Quantize ends too">Ends</button>
@@ -76,6 +83,8 @@ const strSel = $<HTMLSelectElement>(".prstr"), barsIn = $<HTMLInputElement>(".pr
 const keyBtn = $<HTMLButtonElement>(".prkey"), ghostBtn = $<HTMLButtonElement>(".prghost"), followBtn = $<HTMLButtonElement>(".prfollow");
 const fxSel = $<HTMLSelectElement>(".prfx"), amountSel = $<HTMLSelectElement>(".prfxamt");
 const endsBtn = $<HTMLButtonElement>(".prends"), rangeIn = $<HTMLInputElement>(".prrange");
+const riffSel = $<HTMLSelectElement>(".prriff"), riffName = $<HTMLInputElement>(".prriffname");
+const saveRiffBtn = $<HTMLButtonElement>(".prsaveriff"), delRiffBtn = $<HTMLButtonElement>(".prdelriff");
 snapSel.value = "4"; // 1/4 beat
 
 // ------------------------------------------------------------------ state
@@ -333,7 +342,13 @@ function clampView() {
 async function send(gs: Gesture, next: Note[] | null): Promise<boolean> {
   if (!clip) return false;
   const line = gestureLine(clip.at, gs);
-  if (!line) {
+  return sendLines(line ? [line] : [], next);
+}
+
+/** Send lines as one batch (one undo step). */
+async function sendLines(lines: string[], next: Note[] | null): Promise<boolean> {
+  if (!clip) return false;
+  if (!lines.length) {
     preview = null;
     dirty = true;
     return false;
@@ -342,7 +357,7 @@ async function send(gs: Gesture, next: Note[] | null): Promise<boolean> {
   pendingVersion = songVersion;
   dirty = true;
   try {
-    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines: [line] });
+    const r = await invoke<{ ok: boolean; output: string[] }>("edit", { lines });
     if (!r.ok) {
       const lines = r.output.flatMap((o) => o.split("\n"));
       throw new Error(lines.find((l) => l.includes("error")) ?? lines.join(" "));
@@ -829,6 +844,11 @@ cv.addEventListener("mousedown", (e) => {
   const start = Math.max(0, snapTick(t, grid, "floor"));
   if (start >= clip.len) return;
   const root = keySnap && clip.key ? snapToScale(clip.key, m) : m;
+  const riff = riffs.find((r) => r.name === riffSel.value);
+  if (riff) {
+    stampPicked(riff, start, root);
+    return;
+  }
   const midis = chordNotes(CHORDS[Number(chordSel.value)], root, clip.key).map(clampMidi);
   const len = Math.max(1, Math.min(lastLen, clip.len - start));
   sel.clear();
@@ -836,6 +856,81 @@ cv.addEventListener("mousedown", (e) => {
   audition(root, lastVel);
   drawPreview();
 });
+
+/** Put the picked riff in the clip with its first note at `root`, starting at tick `start`. */
+function stampPicked(riff: Riff, start: number, root: number) {
+  if (!clip || clip.error) return;
+  const notes = stampRiff(riff, start, root, clip.key, clip.len);
+  if (!notes) {
+    showError("The riff does not fit here.");
+    return;
+  }
+  sel.clear();
+  pendingSelect = notes.map((n) => ({ start: n.start, midi: n.midi }));
+  audition(root, lastVel);
+  sendLines(addLines(clip.at, notes), [...clip.notes, ...notes]);
+}
+
+/** One inversion of every chord among the selected notes. */
+function doInvert(dir: Direction) {
+  if (!clip || clip.error) return;
+  const r = invertNotes(clip.notes, [...sel], dir);
+  if (!r) {
+    showError("Select the notes of a chord.");
+    return;
+  }
+  pendingSelect = [...sel].map((i) => ({ start: r.next[i].start, midi: r.next[i].midi }));
+  send({ kind: "notes", ids: r.ids, midis: r.midis }, r.next);
+}
+
+// ------------------------------------------------------------------ riffs
+let riffs: Riff[] = loadRiffs(localStorage);
+function fillRiffs(pick = riffSel.value) {
+  riffSel.innerHTML = `<option value="">No riff</option>${riffs.map((r) => `<option value="${r.name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">${r.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</option>`).join("")}`;
+  riffSel.value = riffs.some((r) => r.name === pick) ? pick : "";
+  delRiffBtn.hidden = !riffSel.value;
+}
+fillRiffs();
+function saveRiffNamed() {
+  const name = cleanRiffName(riffName.value);
+  riffName.hidden = true;
+  if (!clip || !name) return;
+  const r = makeRiff(name, clip.notes, [...sel], clip.key);
+  if (!r) return;
+  riffs = saveRiff(localStorage, r);
+  fillRiffs(r.name);
+  cv.focus();
+}
+saveRiffBtn.addEventListener("click", () => {
+  if (!clip || !sel.size) {
+    showError("Select the notes to keep as a riff.");
+    return;
+  }
+  riffName.hidden = false;
+  riffName.value = "";
+  riffName.focus();
+});
+riffName.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") saveRiffNamed();
+  if (e.key === "Escape") {
+    riffName.hidden = true;
+    cv.focus();
+  }
+});
+riffName.addEventListener("blur", () => {
+  riffName.hidden = true;
+});
+riffSel.addEventListener("change", () => {
+  delRiffBtn.hidden = !riffSel.value;
+  cv.focus();
+});
+delRiffBtn.addEventListener("click", () => {
+  riffs = deleteRiff(localStorage, riffSel.value);
+  fillRiffs("");
+  cv.focus();
+});
+body.querySelectorAll<HTMLButtonElement>(".prinv").forEach((b) => b.addEventListener("click", () => (doInvert(Number(b.dataset.dir) as Direction), cv.focus())));
 
 function drawPreview() {
   if (!clip || drag?.kind !== "draw") return;

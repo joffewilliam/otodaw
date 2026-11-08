@@ -222,11 +222,19 @@ export function quantize(notes: Note[], ids: number[], grid: number, strength: n
   });
 }
 
+/** The chord types, by the steps above the root in semitones (add9 and 9 reach past the octave). */
+export const CHORD_TYPES: { id: string; label: string; steps: number[] }[] = [
+  { id: "major", label: "Major", steps: [0, 4, 7] }, { id: "minor", label: "Minor", steps: [0, 3, 7] },
+  { id: "7", label: "7", steps: [0, 4, 7, 10] }, { id: "maj7", label: "Major 7", steps: [0, 4, 7, 11] }, { id: "m7", label: "Minor 7", steps: [0, 3, 7, 10] },
+  { id: "sus2", label: "Sus2", steps: [0, 2, 7] }, { id: "sus4", label: "Sus4", steps: [0, 5, 7] },
+  { id: "dim", label: "Dim", steps: [0, 3, 6] }, { id: "aug", label: "Aug", steps: [0, 4, 8] },
+  { id: "add9", label: "Add9", steps: [0, 4, 7, 14] }, { id: "6", label: "6", steps: [0, 4, 7, 9] }, { id: "m6", label: "Minor 6", steps: [0, 3, 7, 9] },
+  { id: "9", label: "9", steps: [0, 4, 7, 10, 14] },
+];
+
 export const CHORDS: { label: string; steps: number[] | null }[] = [
   { label: "No chord", steps: [] },
-  { label: "Major", steps: [0, 4, 7] }, { label: "Minor", steps: [0, 3, 7] },
-  { label: "7", steps: [0, 4, 7, 10] }, { label: "Major 7", steps: [0, 4, 7, 11] }, { label: "Minor 7", steps: [0, 3, 7, 10] },
-  { label: "Sus2", steps: [0, 2, 7] }, { label: "Sus4", steps: [0, 5, 7] },
+  ...CHORD_TYPES.map((c) => ({ label: c.label, steps: c.steps })),
   // stacked thirds of the song's scale from the clicked note
   { label: "In key", steps: null },
 ];
