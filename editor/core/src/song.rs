@@ -118,6 +118,10 @@ pub struct Clip {
     pub bend: Vec<Vec<toml::Value>>,
     #[serde(default = "bend_range")]
     pub bend_range: i64,
+    /// Audio clips: how many times as long the clip plays its sample, pitch kept (1 = as
+    /// recorded); the timeline labels it, and paste and stretch drags start from it.
+    #[serde(default = "one")]
+    pub stretch: f64,
 }
 
 fn bend_range() -> i64 {
@@ -319,6 +323,14 @@ mod tests {
         assert_eq!(v["marker"], serde_json::json!([{ "bar": 9, "name": "Drop" }]));
         let v = serde_json::to_value(Song::parse("[song]\nname = \"x\"\nbars = 4\n").unwrap()).unwrap();
         assert_eq!(v["tempo"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn passes_a_clips_stretch_to_the_window() {
+        let t = "[song]\nname = \"x\"\nbars = 4\n\n[[clips]]\ntrack = \"a\"\nbars = [1, 1]\nsample = \"s\"\nstretch = 1.5\n\n[[clips]]\ntrack = \"a\"\nbars = [2, 2]\nsample = \"s\"\n";
+        let v = serde_json::to_value(Song::parse(t).unwrap()).unwrap();
+        assert_eq!(v["clips"][0]["stretch"], 1.5);
+        assert_eq!(v["clips"][1]["stretch"], 1.0);
     }
 
     #[test]

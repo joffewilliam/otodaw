@@ -49,7 +49,8 @@ export function sliceEditor(
   btn("16 slices", () => autoLine(sample, 16));
   const row = el("div", "sl-set");
   box.append(cv, bar, row);
-  const field = (label: string, range: [number, number], value: number, step: string, send: (v: number) => void) => {
+  const field = (label: string, range: [number, number], first: number, step: string, send: (v: number) => void) => {
+    let value = first;
     const l = el("label", "sl-field");
     const input = el("input", "sl-num");
     input.type = "number";
@@ -60,7 +61,10 @@ export function sliceEditor(
     input.addEventListener("change", () => {
       const v = fieldValue(input.value, range);
       if (v === null) input.value = String(value);
-      else if (v !== value) send(v);
+      else if (v !== value) {
+        value = v;
+        send(v);
+      }
     });
     l.append(el("span", "sl-label", label), input);
     return l;
@@ -70,8 +74,14 @@ export function sliceEditor(
     row.replaceChildren();
     const i = selected.get(sample);
     if (i === undefined || i >= starts().length) return;
-    const v = valuesOf(settings(), i);
-    const save = (n: Partial<SliceValues>) => void change([setLine(sample, i, { ...v, ...n })]);
+    // what this slice plays now: each change goes on from the last one sent, so a second change
+    // in the open panel keeps the first (the song's values only come back after the refresh)
+    let v = valuesOf(settings(), i);
+    const save = (n: Partial<SliceValues>) => {
+      v = { ...v, ...n };
+      rev.setAttribute("aria-pressed", String(v.reverse));
+      void change([setLine(sample, i, v)]);
+    };
     const rev = el("button", "sl-btn", "Reverse");
     rev.setAttribute("aria-pressed", String(v.reverse));
     rev.addEventListener("click", () => save({ reverse: !v.reverse }));
