@@ -117,7 +117,7 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 
 ## Tests
 
-`cargo test -p music-dsp` runs 101 tests. All pass.
+`cargo test -p music-dsp` runs 103 tests. All pass.
 
 | File | Tests | What they check |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 | `tests/misc_fx.rs` | 18 | Chorus delay against 11 delays measured on Pedalboard's Chorus (0.35 frames, up to 8 s in), the 1 ms floor, negative feedback one frame late, one LFO for both channels; modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
-| `tests/regression.rs` | 4 | T09 fixtures in `tests/refs`, written by `tools/regression_refs.py` (Python references) or by the test with `MUSIC_WRITE_REFS=1` (Rust references): `reverb` against fx.py at blocks of 32, 256 and 1000 (level 0.005 dB, null -110 dB; -55 dB for `width` 30%), `ott` level against fx.py (0.7 dB) and its stored Rust output, `pitch` stored Rust outputs, and the `formant` shift measured on a one-formant vowel. |
+| `tests/regression.rs` | 6 | T09 fixtures in `tests/refs`, written by `tools/regression_refs.py` (Python references) or by the test with `MUSIC_WRITE_REFS=1` (Rust references): `reverb` against fx.py at blocks of 32, 256 and 1000 (level 0.005 dB, null -110 dB; -55 dB for `width` 30%), `ott` level against fx.py (0.7 dB) and its stored Rust output, `pitch` stored Rust outputs, and the `formant` shift measured on a one-formant vowel. T10 added the basic effects: `eq`, `comp`, `clip`, `sat`, `drive`, `width`, `gate`, `crush` and `gain` against fx.py on the same input (17 settings, blocks of 32, 256 and 1000, latency taken out); the limits are in the test (`BASIC`). Rows marked "differs" in the inventory also compare to a stored Rust output (`*.rs.f32`, level 0.001 dB, null -100 dB), and `width` checks the mid and side level apart. |
 | `tests/fx_measure.rs` | 3 | The measurements of `tools/music/daw/test_fx.py` at its settings and with its limits, on the same kinds of signals. Run it with `--release`. |
 | unit tests in `src` | 4 | Oversampler; the reverb's gain table against the Python gain between its points (0.05 dB). |
 
@@ -145,20 +145,20 @@ Song effects (`fx` chains, `editor/model/src/fx.rs`):
 
 | Device | Rust | Python reference | Test that matches them | Level / null |
 | --- | --- | --- | --- | --- |
-| `eq` | `src/eq.rs` | fx.py `EQ` (Pedalboard filters) | No matching test. `tests/eq.rs` checks the analog design, not Python. | Script: 0.00 / -91 to -185 |
-| `comp` | `src/dynamics.rs` | fx.py `Comp` | No matching test. `tests/dynamics.rs` checks the formula. | Script: +0.06 to -0.07 / -24 to -46 (differs by design) |
-| `clip` | `src/distortion.rs` | fx.py `Clip` | No matching test. | Script: 0.00 / -66 to -101 |
-| `sat`, `drive` | `src/distortion.rs` | fx.py `Sat`, `Drive` | No matching test. | Script: 0.00 / -66 to -101 |
+| `eq` | `src/eq.rs` | fx.py `EQ` (Pedalboard filters) | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (cut 80 Hz, bell, high shelf); `tests/eq.rs` checks the analog design | 0.000 / -100.6 (80 Hz cut, 24 dB/oct), -307 (bell), -156 (high shelf); script: 0.00 / -91 to -185 |
+| `comp` | `src/dynamics.rs` | fx.py `Comp` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (level and null against Python; stored Rust output for the 10:1 setting); `tests/dynamics.rs` checks the formula | Defaults +0.004 / -65.5. `threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB`: +0.84 / -17.8 (differs by design: the Python gain moves once per 32 frames, ours per frame with a 1 ms look-ahead; not narrowed down further). Script: +0.06 to -0.07 / -24 to -46 |
+| `clip` | `src/distortion.rs` | fx.py `Clip` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (`24dB` hard and `soft=50%`, so the clip works) | -0.007 / -46.7 hard, -46.5 soft (4x against the Python 2x oversampling and other halfband filters; the fixed input clips hard, the script's loops less); script: 0.00 / -66 to -101 |
+| `sat`, `drive` | `src/distortion.rs` | fx.py `Sat`, `Drive` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (`sat 6dB`, `sat 18dB mix=50%`, `drive 12dB`) | -0.002 / -49.5, -0.001 / -55.4, -0.006 / -48.9; script: 0.00 / -66 to -101 |
 | `ott` | `src/multiband.rs` | fx.py `OTT` | `tests/regression.rs` `ott_level_follows_python_and_the_waveform_stays_put` (level against Python; waveform against a stored Rust output) | +0.51 / +0.3 at 50%, +0.63 / +0.2 at 100% (differs by design); stored Rust output -308 |
 | `filter` | `src/filter.rs`, `src/ladder_table.rs` | fx.py `Filter` (Pedalboard `LadderFilter`) | `tests/time_fx.rs` (ladder against Pedalboard measurements, 1 dB) | Script: -0.48 to +0.34 / -14 to -41 |
 | `chorus` | `src/modfx.rs` | fx.py `Chorus` (Pedalboard) | `tests/misc_fx.rs` (delays against 11 Pedalboard measurements, 0.35 frames) | Script: 0.00 / -117 to -142 |
-| `width` | `src/stereo.rs` | fx.py `Width` | No matching test. | Script: 0.00 / -1 to +1.4 (differs by design) |
+| `width` | `src/stereo.rs` | fx.py `Width` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (level against Python, waveform against a stored Rust output); `tests/regression.rs` `width_keeps_the_mid_and_side_level_of_the_python_width` | `width 1.3`: -0.006 / +2.8, mid -0.0001 dB, side -0.021 dB; `width 0`: -0.0001 / +4.1 (differs by design: a causal allpass crossover against the Python zero-phase filter, so the waveforms are shifted in phase, not in level) |
 | `delay` | `src/delay.rs` | fx.py `Delay` (Pedalboard) | `tests/time_fx.rs` (structure: frame grid, repeat ratio, filters) | Script: 0.00 / -135 to -143 |
 | `reverb` | `src/reverb.rs`, `src/reverb_gain.rs` | fx.py `Reverb` (Pedalboard Freeverb) | `tests/reverb.rs` (impulse, decay, noise numbers); `tests/regression.rs` `reverb_matches_the_python_reverb_on_the_fixed_input` | 0.000 / -115.8; with `width` 30% -0.012 / -57.5 (wet gain table) |
-| `gate` | `src/dynamics.rs` | fx.py `Gate` | No matching test. | Script: 0.00 / -49 to -52 |
-| `crush` | `src/bitcrush.rs` | fx.py `Crush` | No matching test. | Script: 0.00 / -178; 12 kHz hold -19 to -37 |
+| `gate` | `src/dynamics.rs` | fx.py `Gate` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (level against Python, waveform against a stored Rust output) | `-35dB`: +0.039 / -30.1; `-25dB`: -0.056 / -28.8 (differs by design: sample by sample against the Python gate's decision per 32 frames; the fixed input has hits at -20 and -40 dBFS, which sit on both sides of the threshold); script: 0.00 / -49 to -52 |
+| `crush` | `src/bitcrush.rs` | fx.py `Crush` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (`crush 8`, `crush 12 rate=12kHz`) | 0.000 / -307 and 0.000 / -159. The 12 kHz hold took its first sample 3 frames in, so every held value was one frame late against Python (null -1.4); fixed in this change, it now holds frames 0, 4, 8 as Python does |
 | `transient` | `src/transient.rs` | fx.py `Transient` | `tests/transient.rs` (behaviour); matched by measurement only | Script: -0.02 to +0.01 / -34 to -49 |
-| `gain` | `src/stereo.rs` | fx.py `Gain` | No matching test. | Script: 0.00 / -185 |
+| `gain` | `src/stereo.rs` | fx.py `Gain` | `tests/regression.rs` `basic_effects_match_the_python_effects_on_the_fixed_input` (`6dB`, `-3dB`) | 0.000 / -313 and -304 |
 | `plugin <key>` | `editor/plughost` | none (Python refuses to render it) | `songrender/tests/plugins.rs`, the opt-in Surge proof test | Rust only |
 
 Sample edits and the master (`editor/songrender`):

@@ -13,6 +13,8 @@ editor/dsp/tests/refs/
   reverb_b.py.f32       fx.py `reverb size=85% damping=20% width=30% wet=100% lowcut=300Hz highcut=5kHz`
   ott_a.py.f32          fx.py `ott 50%` on hits.f32
   ott_b.py.f32          fx.py `ott 100%` on hits.f32
+  <name>.py.f32         fx.py on hits.f32 for the basic effects, one file per entry of BASIC below
+                        (eq, comp, clip, sat, drive, width, gate, crush, gain)
 
 editor/songrender/tests/refs/
   mix.f32               input: 2 s drum-like mix (60 Hz kick bursts, noise hats, a bass tone)
@@ -105,6 +107,30 @@ def rms_db(x: np.ndarray) -> float:
     return float(10 * np.log10((x.astype(np.float64) ** 2).mean()))
 
 
+# (file name, fx.py spec): the basic effects of the T10 regression tests. The Rust test
+# (tests/regression.rs) names the same files and specs.
+BASIC = (
+    ("eq_a", "eq lowcut 80Hz slope=24"),
+    ("eq_b", "eq bell 3kHz 3dB q=2"),
+    ("eq_c", "eq highshelf 8kHz -6dB"),
+    ("comp_a", "comp"),
+    ("comp_b", "comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB"),
+    ("clip_a", "clip 24dB"),
+    ("clip_b", "clip 24dB soft=50%"),
+    ("sat_a", "sat 6dB"),
+    ("sat_b", "sat 18dB mix=50%"),
+    ("drive_a", "drive 12dB"),
+    ("width_a", "width 1.3"),
+    ("width_b", "width 0"),
+    ("gate_a", "gate -35dB"),
+    ("gate_b", "gate -25dB"),
+    ("crush_a", "crush 8"),
+    ("crush_b", "crush 12 rate=12kHz"),
+    ("gain_a", "gain 6dB"),
+    ("gain_b", "gain -3dB"),
+)
+
+
 def main() -> None:
     DSP.mkdir(parents=True, exist_ok=True)
     SONG.mkdir(parents=True, exist_ok=True)
@@ -114,6 +140,9 @@ def main() -> None:
     for name, spec in (("reverb_a", "reverb size=60% wet=25%"),
                        ("reverb_b", "reverb size=85% damping=20% width=30% wet=100% lowcut=300Hz highcut=5kHz"),
                        ("ott_a", "ott 50%"), ("ott_b", "ott 100%")):
+        write(DSP / f"{name}.py.f32", run_fx(spec, h))
+
+    for name, spec in BASIC:
         write(DSP / f"{name}.py.f32", run_fx(spec, h))
 
     m = mix()
