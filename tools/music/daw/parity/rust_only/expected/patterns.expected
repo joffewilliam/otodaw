@@ -20,7 +20,7 @@ stopped: 6 commands before line 7 are saved; line 7 and after were not run (the 
 3: no patterns yet: pattern new <name>
 4: pattern beat: 1 bar, step 1/16, swing 58, 0 rows, 0 hits, not placed
 line 5 failed: pattern new
-  error: pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]
+  error: pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
 (<T> s)
@@ -62,13 +62,13 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude pato from line 19, exit 1]
 line 1 failed: pattern new bad nosuchoption=1
-  error: unknown option 'nosuchoption='; options: bars, from, sample, step, swing, times
+  error: unknown option 'nosuchoption='; options: bars, from, sample, sig, step, swing, times
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude pato from line 20, exit 1]
 line 1 failed: pattern new from=beat
-  error: pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]
+  error: pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
@@ -265,7 +265,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude pato from line 58, exit 1]
 line 1 failed: pattern set beat
-  error: pattern set needs bars=, step= or swing=
+  error: pattern set needs bars=, step=, swing= or sig=
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
@@ -377,7 +377,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 4: pattern alt: 2 bars, step 1/16, swing 66.7, 3 rows, 15 hits, not placed
 5: pattern alt: 1 bar, step 1/16, swing 66.7, 3 rows, 15 hits, not placed
 line 6 failed: pattern new alt2 from=beat swing=55
-  error: from= copies the pattern as it is; leave out bars=, step= and swing=
+  error: from= copies the pattern as it is; leave out bars=, step=, swing= and sig=
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
 (<T> s)
@@ -641,12 +641,12 @@ stopped: 5 commands before line 6 are saved; line 6 and after were not run (the 
 13: pattern final: 2 bars, step 1/8, swing 60, 2 rows, 21 hits, placed at bars 1, 3, 5, 7
 13:   kick (kick): x - - - x - - - | x - x - x - - -
 13:   hat (hat): x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@90 | x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@100
-14: pattern: Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> <sample> "<steps>". Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.
+14: pattern: Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> <sample> "<steps>". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.
 14:   pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]
-14:   pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]
+14:   pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]
 14:   pattern clone <name> <new name>
 14:   pattern rename <old> <new>
-14:   pattern set <name> [bars=] [step=] [swing=]
+14:   pattern set <name> [bars=] [step=] [swing=] [sig=]
 14:   pattern row <name> <track> ["<steps>"] [sample=<sample>] [remove]
 14:   pattern place <name> <bar> [times=1]
 14:   pattern unplace <name> <bar>
@@ -734,15 +734,15 @@ ok: 14 commands
 <TIME>	claude	ok	pattern
 <TIME>	claude	ok	pattern list
 <TIME>	claude	ok	pattern new beat bars=1 swing=58
-<TIME>	claude	error: pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]	pattern new
+<TIME>	claude	error: pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]	pattern new
 <TIME>	claude	error: pattern beat already exists	pattern new beat
 <TIME>	claude	error: bars= is a whole number from 1 to 64, got '0'	pattern new bad bars=0
 <TIME>	claude	error: bars= is a whole number from 1 to 64, got '65'	pattern new bad bars=65
 <TIME>	claude	error: step= is one of 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T	pattern new bad step=1/7
 <TIME>	claude	error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '90'	pattern new bad swing=90
 <TIME>	claude	error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '40'	pattern new bad swing=40
-<TIME>	claude	error: unknown option 'nosuchoption='; options: bars, from, sample, step, swing, times	pattern new bad nosuchoption=1
-<TIME>	claude	error: pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]	pattern new from=beat
+<TIME>	claude	error: unknown option 'nosuchoption='; options: bars, from, sample, sig, step, swing, times	pattern new bad nosuchoption=1
+<TIME>	claude	error: pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]	pattern new from=beat
 <TIME>	claude	error: no pattern 'nosuch'; patterns: beat	pattern new alt from=nosuch
 <TIME>	claude	ok	pattern
 <TIME>	claude	ok	pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
@@ -780,7 +780,7 @@ ok: 14 commands
 <TIME>	claude	ok	pattern set beat bars=1
 <TIME>	claude	error: bars= is a whole number from 1 to 64, got '70'	pattern set beat bars=70
 <TIME>	claude	error: step '1/7': use one of 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T	pattern set beat step=1/7
-<TIME>	claude	error: pattern set needs bars=, step= or swing=	pattern set beat
+<TIME>	claude	error: pattern set needs bars=, step=, swing= or sig=	pattern set beat
 <TIME>	claude	error: no pattern 'nosuch'; patterns: beat	pattern set nosuch bars=2
 <TIME>	claude	ok	pattern row beat kick "x - - - x - - - x - - - x - x -"
 <TIME>	claude	ok	clip kick 1-4
@@ -806,7 +806,7 @@ ok: 14 commands
 <TIME>	claude	ok	pattern set alt step=1/32T
 <TIME>	claude	ok	pattern set alt step=1/16 swing=66.7
 <TIME>	claude	ok	pattern set alt bars=1
-<TIME>	claude	error: from= copies the pattern as it is; leave out bars=, step= and swing=	pattern new alt2 from=beat swing=55
+<TIME>	claude	error: from= copies the pattern as it is; leave out bars=, step=, swing= and sig=	pattern new alt2 from=beat swing=55
 <TIME>	claude	ok	pattern new quarter bars=2 step=1/4T
 <TIME>	claude	error: a new row needs sample=<sample> (song samples: kick, hat, clap)	pattern row quarter clap "x - x | x - x"
 <TIME>	claude	ok	pattern row quarter clap sample=clap "x - x | x - x | x - x | x - x"
