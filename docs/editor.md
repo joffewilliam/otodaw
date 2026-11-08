@@ -779,6 +779,20 @@ song file, and plays live from the next bar and in renders like the agent's edit
 hidden lanes are kept per song on this PC, not in the song. The logic is in
 `src/playlist/automation.ts`.
 
+**Recording knob moves:** **Automation** in the top bar switches automation record on. While it
+is on and the song plays, a mixer fader or pan that is held writes into its lane (touch: it
+writes while held and stops on release; outside the bars it covered the lane keeps its old
+values, and a new lane holds the value the control had when it was pressed). A MIDI-learned
+control writes the same way until it rests. The moves are thinned (a point is left out when it
+is within half a percent of the control's range of the line through the kept ones), and the
+pass goes into the song as one `automate` line, so Undo takes the whole pass back. The position
+is the live player's (playback = "rust"). The recorder is `core/src/autorec.rs`; the window's
+side is `src/mixer/autorec.ts` and `src-tauri/src/autorec.rs`.
+
+**LFO lanes:** `automate <track> <param> lfo <shape> <rate> ...` makes a lane that moves by
+itself (song format in `tools/music/daw/song.py`). Both renderers and the live player turn it
+into points from bar 1 to the end (`Lfo::points`), so they play the same values.
+
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
 
@@ -797,7 +811,11 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 - Making groups from the playlist: it shows, folds and reorders groups, and **Add track** on a
   member joins its group, but there is no gesture to group tracks or move a track into or out of
   a group (`group` and `track set <t> group=` do it).
-- Recording knob moves (T12.2) and LFOs (T12.3).
+- Recording from effect knobs, built-in instrument knobs and plugin parameters on screen (the
+  recorder takes them, `src/mixer/autorec.ts` `touch`, but only the mixer's faders and pans and
+  MIDI-learned controls call it so far).
+- Switching a lane between points and an LFO in the playlist, with the LFO's controls: an LFO
+  lane is set with `automate ... lfo` and plays, but the lane row does not draw or edit it yet.
 - The engine's smooth (half-cosine) shape: the song file has curve and hold only.
 
 **Tests:**
@@ -813,7 +831,10 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
-| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes |
+| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane and a recorded fader pass play live as the offline render |
+| `core/src/autorec.rs` (tests) | `cargo test -p music-editor-core --lib autorec` | Thinning a move to a few points within the tolerance, a pass keeping the lane outside it (new lane, loop jump), the recorder's `automate` line |
+| `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random |
+| `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 
 ### The mixer view
 

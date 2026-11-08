@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { everyTrack, keepSolo, onSolo, setPlayback, soloed, toggleSolo } from "../solo";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
+import { touch, type Touch } from "./autorec";
+import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
   Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, keys, lufsText, meterPos, moveTarget,
   panText, posToDb, routes, strips, type SongFile, type Strip,
@@ -381,19 +383,29 @@ function panner(s: Strip): HTMLElement {
   };
   show(s.pan);
   const panOf = (p: number, fine: boolean) => commitPan(p * 2 - 1, fine);
+  let rec: Touch | null = null;
   drag(box, {
     rail,
     axis: "x",
-    start: () => (s.pan + 1) / 2,
+    start: () => {
+      rec = touch(panLane(s.name), s.pan, -1, 1);
+      return (s.pan + 1) / 2;
+    },
     move: (p, fine) => {
       const pan = panOf(p, fine);
       show(pan);
       preview(s.name, undefined, pan);
+      rec?.move(pan);
     },
     end: (p, moved, fine) => {
       const pan = panOf(p, fine);
-      if (!moved || pan === s.pan) show(s.pan);
-      void commit(moved && pan !== s.pan ? [cmd.pan(s.name, pan)] : []);
+      const r = rec;
+      rec = null;
+      void (r ? r.release() : Promise.resolve(false)).then((wrote) => {
+        if (wrote) return commit([]);
+        if (!moved || pan === s.pan) show(s.pan);
+        return commit(moved && pan !== s.pan ? [cmd.pan(s.name, pan)] : []);
+      });
     },
     reset: () => void commit([cmd.pan(s.name, 0)]),
   });
@@ -420,19 +432,29 @@ function faderRow(s: Strip): HTMLElement {
     val.textContent = dbText(db);
   };
   show(s.volume_db);
+  let rec: Touch | null = null;
   drag(fader, {
     rail,
     axis: "y",
-    start: () => dbToPos(s.volume_db),
+    start: () => {
+      rec = touch(volumeLane(s.name), s.volume_db, VOLUME_SWEEP[0], VOLUME_SWEEP[1]);
+      return dbToPos(s.volume_db);
+    },
     move: (p) => {
       const db = commitDb(posToDb(p));
       show(db);
       preview(s.name, db);
+      rec?.move(db);
     },
     end: (p, moved) => {
       const db = commitDb(posToDb(p));
-      if (!moved || db === s.volume_db) show(s.volume_db);
-      void commit(moved && db !== s.volume_db ? [cmd.volume(s.name, db)] : []);
+      const r = rec;
+      rec = null;
+      void (r ? r.release() : Promise.resolve(false)).then((wrote) => {
+        if (wrote) return commit([]);
+        if (!moved || db === s.volume_db) show(s.volume_db);
+        return commit(moved && db !== s.volume_db ? [cmd.volume(s.name, db)] : []);
+      });
     },
     reset: () => void commit(s.volume_db === 0 ? [] : [cmd.volume(s.name, 0)]),
   });

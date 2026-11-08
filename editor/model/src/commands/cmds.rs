@@ -4,7 +4,7 @@ use super::*;
 use crate::fx;
 use crate::py::PyVal;
 use crate::sidefiles::OptionDef;
-use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Num, Section, SongInfo, Track, SIDECHAIN_DEFAULTS};
+use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Lfo, Num, Section, SongInfo, Track, LFO_RATES, LFO_SHAPES, SIDECHAIN_DEFAULTS};
 use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
 use crate::timing::Timing;
 use indexmap::IndexMap;
@@ -1289,15 +1289,111 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     fx_lines(song, &track)
 }
 
+/// The words of `automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=]`.
+pub(super) struct LfoText {
+    pub shape: String,
+    pub rate: Option<String>,
+    pub hz: Option<f64>,
+    pub depth: Option<String>,
+    pub center: Option<String>,
+    pub phase: Option<f64>,
+    pub seed: Option<i64>,
+}
+
+const LFO_USAGE: &str = "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]";
+
+fn lfo_text(x: &Args) -> CR<LfoText> {
+    if x.pos.len() != 5 {
+        return bad(LFO_USAGE);
+    }
+    let shape = py::lower(&x.pos[3]);
+    if !LFO_SHAPES.contains(&shape.as_str()) {
+        return bad(format!("shape '{}': use {}", x.pos[3], LFO_SHAPES.join(", ")));
+    }
+    let r = py::lower(&x.pos[4]);
+    let (rate, hz) = if let Some(h) = r.strip_suffix("hz") {
+        match py::parse_float(py::strip(h)) {
+            Some(v) if (0.01..=20.0).contains(&v) => (None, Some(v)),
+            _ => return bad(format!("rate '{}': a speed from 0.01Hz to 20Hz", x.pos[4])),
+        }
+    } else if LFO_RATES.contains(&r.as_str()) {
+        (Some(r), None)
+    } else {
+        return bad(format!("rate '{}': use {} (bars a cycle) or a speed like 2Hz", x.pos[4], LFO_RATES.join(", ")));
+    };
+    let phase = x.kv.get("phase").map(|v| num(v, "phase", &["deg"], Some(0.0), Some(360.0))).transpose()?;
+    let seed = match x.kv.get("seed") {
+        None => None,
+        Some(v) => match v.parse::<i64>() {
+            Ok(n) if (0..=2147483647).contains(&n) => Some(n),
+            _ => return bad(format!("seed '{v}': a whole number from 0")),
+        },
+    };
+    Ok(LfoText { shape, rate, hz, depth: x.kv.get("depth").cloned(), center: x.kv.get("center").cloned(), phase, seed })
+}
+
+/// The LFO of `automate ... lfo`. `parse` reads a value of the parameter; `range` is a plugin
+/// parameter's whole range (n% depth is n% of it; None: n% of the center, unless the parameter
+/// takes % values); `now` is the value without automation (the center when center= is left out).
+pub(super) fn make_lfo(t: &LfoText, parse: &dyn std::ops::Fn(&str) -> CR<f64>, range: Option<f64>, now: f64) -> CR<Lfo> {
+    let center = match &t.center {
+        Some(c) => parse(c)?,
+        None => now,
+    };
+    let Some(d) = &t.depth else { return bad("give depth= (how far it swings each way: depth=3dB, depth=50%)") };
+    let dt = py::strip(d);
+    let depth = match (dt.strip_suffix('%'), range) {
+        (Some(pc), Some(r)) => num(pc, "depth", &[], None, None)? / 100.0 * r,
+        (Some(pc), None) => match parse(dt) {
+            Ok(v) => v,
+            Err(_) => num(pc, "depth", &[], None, None)? / 100.0 * center.abs(),
+        },
+        (None, Some(_)) => num(dt, "depth", &[], None, None)?,
+        (None, None) => parse(dt)?,
+    };
+    if depth < 0.0 {
+        return bad(format!("depth '{d}': can't be below 0"));
+    }
+    Ok(Lfo {
+        shape: t.shape.clone(),
+        rate: t.rate.clone(),
+        hz: t.hz.map(Num::f),
+        depth: Num::f(depth),
+        center: Num::f(center),
+        phase: t.phase.filter(|p| *p != 0.0).map(Num::f),
+        seed: t.seed.filter(|s| *s != 0).map(Num::i),
+    })
+}
+
+/// `lfo sine 1/4 depth=3 center=-6` in a reply; `fmt` writes a value of the parameter.
+pub(super) fn lfo_reply(l: &Lfo, fmt: &dyn std::ops::Fn(f64) -> String) -> String {
+    let rate = match (&l.rate, l.hz) {
+        (Some(r), _) => r.clone(),
+        (None, Some(h)) => format!("{}Hz", py::g(h.v)),
+        _ => String::new(),
+    };
+    let mut s = format!("lfo {} {rate} depth={} center={}", l.shape, fmt(l.depth.v), fmt(l.center.v));
+    if let Some(p) = l.phase {
+        s.push_str(&format!(" phase={}", py::g(p.v)));
+    }
+    if let Some(n) = l.seed {
+        s.push_str(&format!(" seed={}", py::g(n.v)));
+    }
+    s
+}
+
 fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
-    let song = s.need_mut()?;
-    let x = split_args(a, &["off"], Some(&["fx"]))?;
+    s.need_mut()?;
+    let is_lfo = a.len() > 2 && py::lower(&a[2]) == "lfo";
+    let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args(a, &["off"], Some(&["fx"]))? };
+    let lt = if is_lfo { Some(lfo_text(&x)?) } else { None };
     if x.pos.len() < 2 {
         return bad("automate <track> <param> <bar:value> ...");
     }
+    let song = s.need_mut()?;
     let track = x.pos[0].clone();
     song.track(&track)?;
-    if let Some(out) = super::plugins::automate(s, &track, &x.pos[1], x.kv.get("fx").map(|f| f.as_str()), x.fl.contains("off"), &x.pos[2..])? {
+    if let Some(out) = super::plugins::automate(s, &track, &x.pos[1], x.kv.get("fx").map(|f| f.as_str()), x.fl.contains("off"), &x.pos[2..], lt.as_ref())? {
         return Ok(out);
     }
     let song = s.need_mut()?;
@@ -1335,6 +1431,38 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if x.fl.contains("off") {
         song.remove_automation(&track, &param, fxsel.map(FxRef::N))?;
         return Ok(vec![format!("removed {track} {param} automation")]);
+    }
+    if let Some(lt) = &lt {
+        let parse = |v: &str| -> CR<f64> {
+            match p {
+                None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None),
+                Some(pp) => match fx::parse_value(v, pp)? {
+                    fx::Val::F(f) => Ok(f),
+                    fx::Val::S(st) => bad(format!("could not convert string to float: {}", py::repr_s(&st))),
+                },
+            }
+        };
+        let t = song.track(&track)?;
+        let now = match (p, fxsel) {
+            (Some(_), Some(n)) => match fx::parse(&chain[(n - 1) as usize])?.get(&param) {
+                fx::Val::F(f) => *f,
+                _ => 0.0,
+            },
+            _ if param == "volume_db" => t.volume_db.v,
+            _ => t.pan.v,
+        };
+        let lfo = make_lfo(lt, &parse, None, now)?;
+        let fmt = |v: f64| match p {
+            Some(pp) => fx::fmt_value(&fx::Val::F(v), pp),
+            None => py::g(v),
+        };
+        let shown = lfo_reply(&lfo, &fmt);
+        song.set_lfo(&track, &param, lfo, fxsel.map(FxRef::N))?;
+        let where_ = match fxsel {
+            Some(n) => format!(" (effect {n}: {})", first_word(&chain[(n - 1) as usize])?),
+            None => String::new(),
+        };
+        return Ok(vec![format!("automated {track} {param}{where_}: {shown}")]);
     }
     if pts.is_empty() {
         return bad("give points like 9:-10 (bar 9, value -10)");
@@ -3145,9 +3273,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
         ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4"],
         "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
-    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> off"],
-        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %).", true, false, c_automate),
+    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off"],
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square or random wave (random holds a new value each cycle; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees.", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",

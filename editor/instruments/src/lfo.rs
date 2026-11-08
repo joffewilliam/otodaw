@@ -86,7 +86,7 @@ impl LfoState {
             0 => (p * std::f32::consts::TAU).sin(),
             1 => {
                 // starts at 0 going up, like the sine
-                let q = (p + 0.25).fract();
+                let q = crate::util::fract_f32(p + 0.25);
                 if q < 0.5 {
                     4.0 * q - 1.0
                 } else {

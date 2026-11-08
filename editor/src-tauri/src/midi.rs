@@ -53,6 +53,16 @@ fn player(app: &App) -> Result<Arc<Player>, String> {
     app.engine.as_ref().and_then(|e| e.player_live.clone()).ok_or_else(|| "MIDI needs the live engine (playback = \"rust\").".to_string())
 }
 
+/// The automation lane a learned control records into: the track's volume, or the built-in
+/// instrument's value by id (`automate <track> <id> ... fx=instrument`).
+fn rec_lane(t: &Target) -> editor_core::autorec::Lane {
+    if t.is_volume() {
+        editor_core::autorec::Lane { track: t.track.clone(), param: "volume".into(), fx: None }
+    } else {
+        editor_core::autorec::Lane { track: t.track.clone(), param: t.param.to_string(), fx: Some("instrument".into()) }
+    }
+}
+
 fn song_now(app: &App) -> Result<(PathBuf, Song), String> {
     let p = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
     let s = Song::load(&p).map_err(|e| e.to_string())?;
@@ -322,9 +332,19 @@ pub fn start_poll(handle: AppHandle) {
                         } else if let Some(d) = p.instrument_device(&target.track) {
                             p.set_device_param(d, target.param, value);
                         }
+                        // automation record: the move goes into the lane until the knob rests
+                        crate::autorec::touch_lane(&app, rec_lane(&target), value, (target.max - target.min).abs() * 0.005);
                     }
                     Event::Commit { target, value } => {
-                        let e = tauri::async_runtime::block_on(crate::projects::edit_lines(&app, &[target.line(value)]));
+                        // a recorded pass goes in instead of the resting value
+                        let line = match crate::autorec::release_lane(&app, &rec_lane(&target)) {
+                            Some(l) => l,
+                            None => Ok(target.line(value)),
+                        };
+                        let e = match line {
+                            Ok(l) => tauri::async_runtime::block_on(crate::projects::edit_lines(&app, &[l])),
+                            Err(msg) => editor_core::session::Edit::refused(msg),
+                        };
                         if target.is_volume() {
                             p.clear_preview();
                         }

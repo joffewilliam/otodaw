@@ -108,6 +108,21 @@ impl Wavetable {
         l
     }
 
+    /// Whether `level_for(inc, limit)` is `level`, checked without working it out: `level_for`
+    /// gives the first copy whose top harmonic is at most the harmonics allowed (the last copy
+    /// if none is), so `level` is the answer when its top harmonic fits and the one before it
+    /// does not.
+    #[inline]
+    pub fn level_holds(&self, level: usize, inc: f64, limit: f64) -> bool {
+        let inc = inc.abs().max(1e-9);
+        let need = limit / inc;
+        if level >= LEVELS {
+            return false;
+        }
+        let fits = |l: usize| self.levels[l].harm as f64 <= need;
+        (fits(level) || level == LEVELS - 1) && (level == 0 || !fits(level - 1))
+    }
+
     /// The two frames around table position `pos` (0..1) in copy `level`, for reading many
     /// phases at one position (unison voices). `FramePair::read` gives the same values as
     /// `read`.

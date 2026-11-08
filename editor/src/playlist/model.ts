@@ -12,7 +12,11 @@ export type Clip = {
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
 };
 /// A lane as the song file has it: points are [bar, value] or [bar, value, curve -1..1 | "hold"].
-export type Automation = { track: string; param: string; fx?: unknown; points: [number, number, (number | "hold")?][] };
+export type Automation = {
+  track: string; param: string; fx?: unknown; points: [number, number, (number | "hold")?][];
+  /** Set: the lane is an LFO (`automate ... lfo`) and has no points. */
+  lfo?: Record<string, unknown>;
+};
 export type Song = {
   song: { name: string; bpm: number; key: string; bars: number; sections: Section[] };
   tracks: Track[]; clips: Clip[]; automation?: Automation[];

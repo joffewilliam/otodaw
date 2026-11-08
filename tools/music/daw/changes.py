@@ -212,8 +212,8 @@ def diff(old: Song | None, new: Song | None) -> list[Change]:
     names = list(dict.fromkeys([c.track for c in old.clips] + [c.track for c in new.clips]))
     for n in names:
         out += _clip_changes(n, [c for c in old.clips if c.track == n], [c for c in new.clips if c.track == n])
-    oa = {(a.track, a.param, json.dumps(a.fx)): a.points for a in old.automation}
-    na = {(a.track, a.param, json.dumps(a.fx)): a.points for a in new.automation}
+    oa = {(a.track, a.param, json.dumps(a.fx)): a.lfo or a.points for a in old.automation}
+    na = {(a.track, a.param, json.dumps(a.fx)): a.lfo or a.points for a in new.automation}
     for k in list(dict.fromkeys(list(oa) + list(na))):
         if oa.get(k) == na.get(k):
             continue

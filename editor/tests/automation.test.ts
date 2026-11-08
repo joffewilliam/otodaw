@@ -26,6 +26,15 @@ function song(): Song {
   };
 }
 
+test("an LFO lane shows with its name and LFO, and can't be edited by hand", () => {
+  const s = song();
+  const a = { track: "bass", param: "cutoff", fx: 1, points: [], lfo: { shape: "sine", rate: "1/4", depth: 500, center: 1000 } };
+  const t = A.targetOf(s, a, EFFECTS);
+  assert.equal(t.label, "1 filter cutoff LFO");
+  assert.equal(t.editable, false);
+  assert.equal(A.targetOf(s, s.automation![0], EFFECTS).editable, true);
+});
+
 test("a track offers volume, pan and each effect's automatable parameters, in chain order", () => {
   const t = A.targets(song(), "bass", EFFECTS);
   assert.deepEqual(t.map((x) => x.label), ["Volume", "Pan", "1 filter cutoff", "1 filter mix", "2 eq freq", "2 eq gain"]);

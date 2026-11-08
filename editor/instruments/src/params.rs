@@ -180,7 +180,7 @@ impl Params {
     }
     #[inline]
     pub fn int(&self, id: u32) -> i32 {
-        self.cur[id as usize].round() as i32
+        crate::util::round_i32(self.cur[id as usize])
     }
     #[inline]
     pub fn on(&self, id: u32) -> bool {

@@ -632,7 +632,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         }
         // automation
         for a in song.automation.iter().filter(|a| a.track == t.name) {
-            let c = curve(song, &a.points, sr)?;
+            let c = curve(song, &song.lane_points(a), sr)?;
             match &a.fx {
                 None => {
                     let target = match a.param.as_str() {

@@ -56,7 +56,12 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  9.5 = half way through bar 9), linear between points, held outside them;
                  a third element shapes the segment to the next point: a curve -1..1
                  ([9.0, -10.0, 0.5]; above 0 starts slow, below 0 fast; render.py curve_k) or
-                 "hold" (the value stays until the next point, then jumps)
+                 "hold" (the value stays until the next point, then jumps);
+                 or, instead of points, lfo = { shape, rate or hz, depth, center, phase, seed }:
+                 the value is center + depth * a wave -1..1 (shape sine, triangle, saw, square or
+                 random: held, a new value each cycle from seed), rate = bars a cycle ("1/16" ..
+                 "4") or hz = cycles a second, phase = where in its cycle the wave is at bar 1
+                 (degrees 0..360, default 0), seed a whole number (default 0); lfo_points
 A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
 """
 from __future__ import annotations
@@ -66,7 +71,7 @@ import json
 import math
 import re
 import tomllib
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 
@@ -78,6 +83,9 @@ KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
 TRACK_PARAMS = ("volume_db", "pan")
 INSTRUMENT_FX = "instrument"   # what fx = "instrument" on an automation lane means
+LFO_SHAPES = ("sine", "triangle", "saw", "square", "random")
+LFO_RATES = ("1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4")   # bars a cycle
+LFO_KEYS = ("shape", "rate", "hz", "depth", "center", "phase", "seed")
 PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "preset", "samples", "params")
 PLUGIN_FORMATS = ("vst3", "clap", "builtin")
 BUILTIN_IDS = ("builtin:synth", "builtin:drums", "builtin:sampler")   # the Rust editor's instruments
@@ -204,8 +212,116 @@ NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave",
 class Automation:
     track: str
     param: str
-    points: list
+    points: list                     # empty on an LFO lane
     fx: int | str | None = None
+    lfo: dict | None = None          # set: the lane is an LFO (keys in LFO_KEYS order)
+
+
+def auto_key(a: Automation) -> dict:
+    """asdict(a) for the render keys; lfo only when set, so lanes of points keep their keys."""
+    d = asdict(a)
+    if d["lfo"] is None:
+        del d["lfo"]
+    return d
+
+
+def _lfo_cycle_bars(lfo, bar_s):
+    if "rate" in lfo:
+        a, _, b = lfo["rate"].partition("/")
+        return float(a) / float(b) if b else float(a)
+    return 1.0 / (lfo["hz"] * bar_s)
+
+
+def lfo_random(seed: int, k: int) -> float:
+    """The random shape's value for cycle k: splitmix64 of the seed and the cycle, -1..1
+    (the Rust model's lfo_random)."""
+    m = (1 << 64) - 1
+    z = (((seed << 32) ^ k) + 0x9E3779B97F4A7C15) & m
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & m
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & m
+    z ^= z >> 31
+    return (z >> 11) / float(1 << 53) * 2.0 - 1.0
+
+
+def lfo_wave(lfo, k: int, x: float) -> float:
+    """The wave (-1..1) x (0..1) of the way through cycle k."""
+    sh = lfo["shape"]
+    if sh == "sine":
+        return math.sin(2.0 * math.pi * x)
+    if sh == "triangle":
+        return 4.0 * x if x < 0.25 else (2.0 - 4.0 * x if x < 0.75 else 4.0 * x - 4.0)
+    if sh == "saw":
+        return 2.0 * x - 1.0
+    if sh == "square":
+        return 1.0 if x < 0.5 else -1.0
+    return lfo_random(int(lfo.get("seed", 0)), k)
+
+
+def lfo_value(lfo, bar: float, bar_s: float) -> float:
+    """The exact value of an LFO lane at a bar position."""
+    c = (bar - 1.0) / _lfo_cycle_bars(lfo, bar_s) + lfo.get("phase", 0) / 360.0
+    k = math.floor(c)
+    return lfo["center"] + lfo["depth"] * lfo_wave(lfo, k, c - k)
+
+
+def lfo_points(lfo, bars: int, bar_s: float) -> list:
+    """An LFO lane as points [bar, value, shape] from bar 1 to past the end of bar `bars`, the
+    same as the Rust model's Lfo::points: exact corners for triangle, saw (a jump is two points at
+    one bar), square and random (held), 32 straight pieces a cycle for sine (fewer when that
+    would pass 65536 points)."""
+    ln = _lfo_cycle_bars(lfo, bar_s)
+    p = lfo.get("phase", 0) / 360.0
+    k0 = math.floor(p)
+    k1 = math.floor(bars / ln + p) + 1
+    sh = lfo["shape"]
+    if sh == "sine":
+        n = 32
+        while (k1 - k0) * n > 65536 and n > 4:
+            n //= 2
+        marks = [(j / n, math.sin(2.0 * math.pi * j / n), 0) for j in range(n)]
+    elif sh == "triangle":
+        marks = [(0.0, 0.0, 0), (0.25, 1.0, 0), (0.75, -1.0, 0)]
+    elif sh == "saw":
+        marks = [(0.0, -1.0, 0), (1.0, 1.0, 0)]
+    elif sh == "square":
+        marks = [(0.0, 1.0, "hold"), (0.5, -1.0, "hold")]
+    else:
+        marks = [(0.0, 0.0, "hold")]
+    c, d, seed = float(lfo["center"]), float(lfo["depth"]), int(lfo.get("seed", 0))
+    out = []
+    for k in range(k0, k1 + 1):
+        for x, w, b in marks:
+            if k == k1 and x > 0.0:
+                break
+            if sh == "random":
+                w = lfo_random(seed, k)
+            out.append([1.0 + (k + x - p) * ln, c + d * w, b])
+    return out
+
+
+def _check_lfo(lfo, w):
+    """The lfo table of an automation lane; returns its lowest and highest value."""
+    if not isinstance(lfo, dict):
+        _fail(w, 'must be a table like { shape = "sine", rate = "1/4", depth = 6.0, center = -6.0 }')
+    _keys(lfo, LFO_KEYS, w)
+    for k in ("shape", "depth", "center"):
+        if k not in lfo:
+            _fail(w, f"missing {k}")
+    if not isinstance(lfo["shape"], str) or lfo["shape"] not in LFO_SHAPES:
+        _fail(w, f"shape {lfo['shape']!r}: use {', '.join(LFO_SHAPES)}")
+    if ("rate" in lfo) == ("hz" in lfo):
+        _fail(w, 'give rate (bars a cycle, like "1/4") or hz, one of them')
+    if "rate" in lfo and (not isinstance(lfo["rate"], str) or lfo["rate"] not in LFO_RATES):
+        _fail(w, f"rate {lfo['rate']!r}: use {', '.join(LFO_RATES)}")
+    if "hz" in lfo:
+        _num(lfo["hz"], f"{w} hz", 0.01, 20)
+    _num(lfo["depth"], f"{w} depth", 0)
+    _num(lfo["center"], f"{w} center")
+    if "phase" in lfo:
+        _num(lfo["phase"], f"{w} phase", 0, 360)
+    if "seed" in lfo:
+        _num(lfo["seed"], f"{w} seed", 0, 2147483647, integer=True)
+    return [lfo["center"] - lfo["depth"], lfo["center"] + lfo["depth"]]
 
 
 # ---------------------------------------------------------------- checks
@@ -528,9 +644,14 @@ class Song:
         del self.clips[index]
 
     # ------------------------------------------------ edits: automation
-    def set_automation(self, track: str, param: str, points, fx=None) -> Automation:
-        """Add or replace one automation lane."""
-        a = Automation(track, param, [list(p) for p in points], fx)
+    def lane_points(self, a: Automation) -> list:
+        """A lane's points; an LFO lane's made from the LFO over the song (lfo_points)."""
+        return a.points if a.lfo is None else lfo_points(a.lfo, self.info.bars, self.bar_s)
+
+    def set_automation(self, track: str, param: str, points, fx=None, lfo=None) -> Automation:
+        """Add or replace one automation lane (an LFO lane when lfo is given; points is then [])."""
+        a = Automation(track, param, [list(p) for p in points], fx,
+                       None if lfo is None else {k: lfo[k] for k in LFO_KEYS if k in lfo})
         old = list(self.automation)
         self.automation = [o for o in self.automation if not (o.track == track and o.param == param and o.fx == fx)]
         self.automation.append(a)
@@ -614,11 +735,17 @@ class Song:
             clips.append(Clip(**c))
         autos = []
         for i, a in enumerate(d.get("automation") or []):
-            _keys(a, ("track", "param", "fx", "points"), f"automation[{i}]")
+            _keys(a, ("track", "param", "fx", "points", "lfo"), f"automation[{i}]")
             for k in ("track", "param", "points"):
-                if k not in a:
+                if k not in a and not (k == "points" and "lfo" in a):
                     _fail(f"automation[{i}]", f"missing {k}")
-            autos.append(Automation(a["track"], a["param"], a["points"], a.get("fx")))
+            lfo = a.get("lfo")
+            if lfo is not None:
+                if "points" in a:
+                    _fail(f"automation[{i}] ({a['track']} {a['param']})", "an LFO lane has no points")
+                if isinstance(lfo, dict):
+                    lfo = {k: lfo[k] for k in LFO_KEYS if k in lfo} | {k: v for k, v in lfo.items() if k not in LFO_KEYS}
+            autos.append(Automation(a["track"], a["param"], a.get("points", []), a.get("fx"), lfo))
         s = cls(info, samples, tracks, clips, autos, path, plugins)
         s.patterns = [dict(p) for p in d.get("patterns") or []]
         for k, need in (("tempo", ("bar", "bpm")), ("signature", ("bar", "num", "den"))):
@@ -808,8 +935,11 @@ class Song:
             w = f"automation[{k}] ({a.track} {a.param})"
             if a.track not in kinds:
                 _fail(w, f"no track '{a.track}'")
-            if not isinstance(a.points, list) or not a.points:
+            vals = None if a.lfo is None else _check_lfo(a.lfo, f"{w} lfo")
+            if not isinstance(a.points, list) or (not a.points and a.lfo is None):
                 _fail(w, "points must be a list of [bar, value]")
+            if vals is None:
+                vals = [p[1] for p in a.points if isinstance(p, list) and len(p) > 1]
             last = -1.0
             for p in a.points:
                 if not (isinstance(p, list) and len(p) in (2, 3)):
@@ -825,8 +955,8 @@ class Song:
                 if a.param not in TRACK_PARAMS:
                     _fail(w, f"track param '{a.param}': use {', '.join(TRACK_PARAMS)}, or set fx")
                 lo, hi = (-120, 12) if a.param == "volume_db" else (-1, 1)
-                for p in a.points:
-                    _num(p[1], f"{w} value", lo, hi)
+                for v in vals:
+                    _num(v, f"{w} value", lo, hi)
             else:
                 def id_param():
                     if not (isinstance(a.param, str) and a.param.isascii() and a.param.isdigit() and int(a.param) <= 0xFFFFFFFF):
@@ -843,7 +973,7 @@ class Song:
                     id_param()
                     continue
                 try:
-                    eff.check_auto(a.param, [p[1] for p in a.points])
+                    eff.check_auto(a.param, vals)
                 except fx.FxError as e:
                     _fail(w, str(e))
         return self
@@ -857,7 +987,8 @@ class Song:
         d["tracks"] = [_nondefault(t, Track) for t in self.tracks]
         d["clips"] = [_nondefault(c, Clip, NOTE_CLIP_KEYS if c.is_note else AUDIO_CLIP_KEYS) for c in self.clips]
         d["automation"] = [{k: v for k, v in (("track", a.track), ("param", a.param), ("fx", a.fx),
-                                              ("points", a.points)) if v is not None} for a in self.automation]
+                                              ("points", a.points if a.lfo is None else None), ("lfo", a.lfo))
+                            if v is not None} for a in self.automation]
         return d
 
     def dumps(self) -> str:

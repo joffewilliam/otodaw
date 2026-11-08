@@ -155,19 +155,32 @@ impl StereoFilter {
             }
             _ => {
                 let k = Svf::k_of(res);
-                let a = Svf::coefs(g, k);
-                for c in 0..2 {
-                    let xi = if drive > 1.0 { fast_tanh(x[c] * drive) } else { x[c] };
-                    let (l, b, h) = self.svf[c].tick_with(xi, k, a);
-                    y[c] = match mode {
-                        Mode::Low12 => l,
-                        // band pass with unity peak gain
-                        Mode::Band12 => b * k,
-                        Mode::High12 => h,
-                        _ => l + h,
-                    };
-                }
+                y = self.tick_svf(mode, x, k, Svf::coefs(g, k), drive);
             }
+        }
+        y
+    }
+
+    /// Whether `mode` runs the state variable filter once (the modes `tick_svf` takes).
+    pub fn is_svf(mode: Mode) -> bool {
+        matches!(mode, Mode::Low12 | Mode::Band12 | Mode::High12 | Mode::Notch)
+    }
+
+    /// `tick` for the modes of `is_svf`, with k from `Svf::k_of(res)` and the coefficients from
+    /// `Svf::coefs(g, k)` worked out by the caller (once for many frames when g holds still).
+    #[inline(always)]
+    pub fn tick_svf(&mut self, mode: Mode, x: [f32; 2], k: f32, a: (f32, f32, f32), drive: f32) -> [f32; 2] {
+        let mut y = x;
+        for c in 0..2 {
+            let xi = if drive > 1.0 { fast_tanh(x[c] * drive) } else { x[c] };
+            let (l, b, h) = self.svf[c].tick_with(xi, k, a);
+            y[c] = match mode {
+                Mode::Low12 => l,
+                // band pass with unity peak gain
+                Mode::Band12 => b * k,
+                Mode::High12 => h,
+                _ => l + h,
+            };
         }
         y
     }
@@ -178,6 +191,111 @@ impl StereoFilter {
             self.svf2[c].flush();
             self.lad[c].flush();
         }
+    }
+
+    /// The state of both channels of the first state variable filter, for `SvfPair`.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub fn svf_pair(&self) -> SvfPair {
+        use std::arch::x86_64::_mm_set_ps;
+        let [a, b] = self.svf;
+        // SAFETY: SSE is part of x86_64
+        unsafe { SvfPair { ic1: _mm_set_ps(0.0, 0.0, b.ic1, a.ic1), ic2: _mm_set_ps(0.0, 0.0, b.ic2, a.ic2) } }
+    }
+
+    /// Put back the state from `svf_pair`.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub fn set_svf_pair(&mut self, p: SvfPair) {
+        let (i1, i2) = (lanes2(p.ic1), lanes2(p.ic2));
+        for c in 0..2 {
+            self.svf[c] = Svf { ic1: i1[c], ic2: i2[c] };
+        }
+    }
+}
+
+/// Lanes 0 and 1 of an SSE register.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub fn lanes2(x: std::arch::x86_64::__m128) -> [f32; 2] {
+    let mut o = [0f32; 4];
+    // SAFETY: SSE is part of x86_64; `o` holds 4 floats
+    unsafe { std::arch::x86_64::_mm_storeu_ps(o.as_mut_ptr(), x) };
+    [o[0], o[1]]
+}
+
+/// Both channels of a state variable filter in lanes 0 and 1 of SSE registers (lanes 2 and 3
+/// are unused). Each lane does `Svf::tick_with`'s operations in the same order, with no fused
+/// multiply-adds, so it gives the same values bit for bit.
+#[cfg(target_arch = "x86_64")]
+#[derive(Clone, Copy)]
+pub struct SvfPair {
+    ic1: std::arch::x86_64::__m128,
+    ic2: std::arch::x86_64::__m128,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl SvfPair {
+    /// The state after `StereoFilter::reset`.
+    #[inline(always)]
+    pub fn zero() -> SvfPair {
+        // SAFETY: SSE is part of x86_64
+        unsafe { SvfPair { ic1: std::arch::x86_64::_mm_setzero_ps(), ic2: std::arch::x86_64::_mm_setzero_ps() } }
+    }
+
+    /// `StereoFilter::tick_svf` for both channels: x is the input after drive, k from
+    /// `Svf::k_of` and a1, a2, a3 from `Svf::coefs`, each in every lane.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(&mut self, mode: Mode, x: std::arch::x86_64::__m128, k: std::arch::x86_64::__m128, a1: std::arch::x86_64::__m128, a2: std::arch::x86_64::__m128, a3: std::arch::x86_64::__m128) -> std::arch::x86_64::__m128 {
+        use std::arch::x86_64::*;
+        // SAFETY: SSE is part of x86_64
+        unsafe {
+            let v3 = _mm_sub_ps(x, self.ic2);
+            let v1 = _mm_add_ps(_mm_mul_ps(a1, self.ic1), _mm_mul_ps(a2, v3));
+            let v2 = _mm_add_ps(_mm_add_ps(self.ic2, _mm_mul_ps(a2, self.ic1)), _mm_mul_ps(a3, v3));
+            let two = _mm_set1_ps(2.0);
+            self.ic1 = _mm_sub_ps(_mm_mul_ps(two, v1), self.ic1);
+            self.ic2 = _mm_sub_ps(_mm_mul_ps(two, v2), self.ic2);
+            match mode {
+                Mode::Low12 => v2,
+                Mode::Band12 => _mm_mul_ps(v1, k),
+                Mode::High12 => _mm_sub_ps(_mm_sub_ps(x, _mm_mul_ps(k, v1)), v2),
+                _ => _mm_add_ps(v2, _mm_sub_ps(_mm_sub_ps(x, _mm_mul_ps(k, v1)), v2)),
+            }
+        }
+    }
+}
+
+/// `Svf::coefs` for `CONTROL` frames of a g that starts at `g` and moves by `gs` each frame
+/// (added one frame after another, as the voice does), in arrays the compiler can vectorize.
+#[derive(Clone, Copy)]
+pub struct CoefRun {
+    pub a1: [f32; crate::params::CONTROL],
+    pub a2: [f32; crate::params::CONTROL],
+    pub a3: [f32; crate::params::CONTROL],
+}
+
+impl CoefRun {
+    pub const ZERO: CoefRun = CoefRun { a1: [0.0; crate::params::CONTROL], a2: [0.0; crate::params::CONTROL], a3: [0.0; crate::params::CONTROL] };
+
+    #[inline(always)]
+    pub fn new(g: f32, gs: f32, k: f32) -> CoefRun {
+        const N: usize = crate::params::CONTROL;
+        let mut gv = [0f32; N];
+        let mut x = g;
+        for s in gv.iter_mut() {
+            *s = x;
+            x += gs;
+        }
+        let mut r = CoefRun { a1: [0.0; N], a2: [0.0; N], a3: [0.0; N] };
+        for j in 0..N {
+            let (a1, a2, a3) = Svf::coefs(gv[j], k);
+            r.a1[j] = a1;
+            r.a2[j] = a2;
+            r.a3[j] = a3;
+        }
+        r
     }
 }
 

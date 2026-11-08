@@ -33,7 +33,7 @@ import soundfile as sf
 from . import MUSIC
 from . import edit as ed
 from . import fx as fxm
-from .song import SIDECHAIN_DEFAULTS, Song, SongError, key_root_mode
+from .song import SIDECHAIN_DEFAULTS, Song, SongError, auto_key, key_root_mode
 
 SR = 48000
 RENDER_VERSION = 1
@@ -200,7 +200,7 @@ class Renderer:
         t = self.song.track(name)
         parts = {"v": RENDER_VERSION, "win": win, "sr": self.sr, "bpm": self.song.info.bpm, "key": self.song.info.key,
                  "kind": t.kind, "fx": t.fx,
-                 "auto": [asdict(a) for a in self.song.automation_for(name) if a.fx is not None]}
+                 "auto": [auto_key(a) for a in self.song.automation_for(name) if a.fx is not None]}
         if t.kind == "track":
             # muted clips don't sound, so they stay out of the key (and keys of songs without
             # muted clips stay as they were before clips had a mute)
@@ -221,7 +221,7 @@ class Renderer:
         mute = t.mute and not play_muted
         return _hash({"chain": self._chain_key(name, win), "vol": t.volume_db, "pan": t.pan, "mute": mute,
                       "sc": sc, "sck": self._chain_key(sc["from"], win) if sc else None,
-                      "auto": [asdict(a) for a in self.song.automation_for(name) if a.fx is None]})
+                      "auto": [auto_key(a) for a in self.song.automation_for(name) if a.fx is None]})
 
     # ------------------------------------------------ clips
     def _clips(self, name, a0, n):
@@ -342,7 +342,7 @@ class Renderer:
             for a in autos:
                 j = a.fx - 1 if isinstance(a.fx, int) else [k for k, sp in enumerate(t.fx) if sp.split()[0] == a.fx][0]
                 if j == i:
-                    curves[a.param] = self._curve(a.points, n, a0)
+                    curves[a.param] = self._curve(self.song.lane_points(a), n, a0)
             return fxm.Ctx(self.sr, self.song.tempo, curves)
         x = fxm.run_chain(t.fx, x, ctx_for)
         self.mem[key] = x
@@ -375,7 +375,7 @@ class Renderer:
             vol = np.full(n, t.volume_db, np.float32)
             pan = np.full(n, t.pan, np.float32)
             for a in autos:
-                c = self._curve(a.points, n, a0)
+                c = self._curve(self.song.lane_points(a), n, a0)
                 if a.param == "volume_db":
                     vol = c
                 else:
