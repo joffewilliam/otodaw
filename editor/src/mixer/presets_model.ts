@@ -4,8 +4,33 @@
 import { word } from "./model.ts";
 import type { Place } from "./knobs_model.ts";
 
-/** What `plugin_presets` returns: the plugin's preset names and the ones starred for it. */
-export type Presets = { names: string[]; favourites: string[] };
+/** What `plugin_presets` returns: the plugin's preset names, the ones starred for it and its state file. */
+export type Presets = { names: string[]; favourites: string[]; state: string };
+
+/**
+ * Which preset each of a plugin's states came from. A hosted plugin's preset is kept in its state,
+ * so the song has no name for it; a state file's name holds a hash of its bytes, so undo and redo
+ * come back to a state seen here. `last` is where previous and next count from.
+ */
+export type Loaded = { byState: Map<string, string>; pending: { from: string; name: string } | null; last: string | null };
+
+export function noneLoaded(): Loaded {
+  return { byState: new Map(), pending: null, last: null };
+}
+
+/** Preset `name` is being loaded into a plugin whose state is now `from`. */
+export function loading(l: Loaded, from: string, name: string) {
+  l.pending = { from, name };
+  l.last = name;
+}
+
+/** The name of the preset the plugin's `state` came from, null if it did not come from one. A load
+ *  that left the state as it was failed, so its name goes to no state. */
+export function loadedName(l: Loaded, state: string): string | null {
+  if (l.pending && l.pending.from !== state) l.byState.set(state, l.pending.name);
+  l.pending = null;
+  return l.byState.get(state) ?? null;
+}
 
 /** From this many presets on, the list has a search box and previous and next buttons. */
 export const LONG = 12;

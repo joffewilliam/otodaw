@@ -29,7 +29,7 @@ test("what a track plays", () => {
   }
   const b = current(song, "beat");
   assert.ok(b.kind === "drums" && b.samples[2] === "hat");
-  assert.deepEqual(current(song, "lead"), { kind: "plugin", name: "Surge XT" });
+  assert.deepEqual(current(song, "lead"), { kind: "plugin", name: "Surge XT", state: "" });
   assert.deepEqual(current(song, "kick"), { kind: "samples" });
   assert.deepEqual(current(null, "kick"), { kind: "samples" });
   assert.deepEqual(sampleNames(song), ["kick", "hat"]);

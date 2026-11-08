@@ -209,7 +209,12 @@ FL Studio gaps, first set, merged 2026-11-08 (tests pass on main; not yet tried 
   sample edits are refused while a track is frozen; unfreeze leaves the WAV on disk.
 - Edit cache race fixed: two render threads building one sample could fail the render.
 
-Active: app check of this set, then the next FL Studio gaps (`reports/fl-parity/gaps.md`). Agents: only
+App check 7 (piano roll Tools, plugin presets, crossfades, MIDI export, freeze, unfreeze, bounce): all
+five work in the app. The preset bar's stale name after undo is fixed: the name comes from the plugin's
+state, and the insert knobs and instrument panel follow undo. Not rechecked in the app yet. One oddity
+stays: the earlier clip's fade-out curve is hidden under the later clip.
+
+Active: merge take comping, automation clips and rack step values, app check of that set, then the next FL Studio gaps (`reports/fl-parity/gaps.md`). Agents: only
 Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
 keyboard, demo song.
 

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, num, pluginDials, pluginGroups, setLine, valueText,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, valueText,
   type EffectKnobs, type PluginKnobs,
 } from "../src/mixer/knobs_model.ts";
 
@@ -111,4 +111,11 @@ test("values read as the knob shows them", () => {
   assert.equal(valueText(q, 0.7071), "0.71");
   assert.equal(valueText({ ...q, unit: "frac" }, 0.35), "35%");
   assert.equal(valueText({ ...q, unit: "dB" }, -12), "-12.0 dB");
+});
+
+test("the open knobs follow the track's chain and the plugins, not other tracks", () => {
+  const song = (state: string, other: string[]) => ({ tracks: [{ name: "a", fx: ["plugin:p1"] }, { name: "b", fx: other }], plugins: { p1: { state } } });
+  assert.equal(followKey(song("x", []), "a"), followKey(song("x", ["eq"]), "a"));
+  assert.notEqual(followKey(song("x", []), "a"), followKey(song("y", []), "a"));
+  assert.equal(followKey(null, "a"), followKey({ tracks: [] }, "a"));
 });

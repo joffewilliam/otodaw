@@ -130,7 +130,7 @@ pub fn plugin_favourite(app: State<App>, track: String, fx: String, name: String
 }
 
 pub fn preset_list(song: &music_model::song::Song, track: &str, fx: &str, plugins: &mut dyn music_model::seams::Plugins, settings_file: &std::path::Path) -> Value {
-    let none = json!({ "names": [], "favourites": [] });
+    let none = json!({ "names": [], "favourites": [], "state": "" });
     let Ok(key) = crate::plugwin::plugin_key(song, track, fx) else { return none };
     let p = &song.plugins[&key];
     if p.is_builtin() {
@@ -142,7 +142,7 @@ pub fn preset_list(song: &music_model::song::Song, track: &str, fx: &str, plugin
     }
     // a star on a preset the plugin no longer has is not shown
     let favourites: Vec<String> = editor_core::settings::favourites(settings_file, &p.id).into_iter().filter(|f| names.contains(f)).collect();
-    json!({ "names": names, "favourites": favourites })
+    json!({ "names": names, "favourites": favourites, "state": p.state })
 }
 
 pub fn knob_values(song: &music_model::song::Song, track: &str, fx: &str, plugins: &mut dyn music_model::seams::Plugins) -> Result<Value, String> {

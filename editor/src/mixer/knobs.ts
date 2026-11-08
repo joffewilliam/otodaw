@@ -9,7 +9,7 @@ import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
 import { touch } from "./autorec";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, pluginDials, pluginGroups, setLine, valueText,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, pluginDials, pluginGroups, setLine, valueText,
   type Dial, type Knobs, type Place,
 } from "./knobs_model";
 import { presetBar } from "./presets";
@@ -174,7 +174,39 @@ export async function openKnobs(anchor: HTMLElement, track: string, place: numbe
     if (!box.contains(e.target as Node)) close();
   };
   const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const group: { group: string | null } = { group: null };
+  type Followed = { tracks: { name: string; fx?: string[] }[]; plugins?: unknown };
+  let shown = "";
+  let shownVersion = -1;
+  let pressed = false;
+  let following = false;
+  box.addEventListener("pointerdown", () => (pressed = true));
+  const up = () => (pressed = false);
+  window.addEventListener("pointerup", up, true);
+  // The knobs follow the song: a change made elsewhere (undo, the agent) shows here.
+  const follow = window.setInterval(() => void (async () => {
+    if (open?.box !== box || pressed || following) return;
+    following = true;
+    try {
+      const st = await invoke<{ song_version?: number }>("state");
+      if (st.song_version == null || st.song_version === shownVersion) return;
+      const r = await invoke<{ version: number; song: Followed | null }>("song");
+      shownVersion = r.version;
+      const now = followKey(r.song, track);
+      if (now !== shown) {
+        const first = shown === "";
+        shown = now;
+        if (!first && open?.box === box && !pressed) await fillKnobs(box, track, place, edit, group);
+      }
+    } catch {
+      // the status line shows the problem; the knobs stay as they were
+    } finally {
+      following = false;
+    }
+  })(), 250);
   const close = () => {
+    clearInterval(follow);
+    window.removeEventListener("pointerup", up, true);
     box.remove();
     window.removeEventListener("pointerdown", away, true);
     window.removeEventListener("keydown", key, true);
@@ -184,7 +216,7 @@ export async function openKnobs(anchor: HTMLElement, track: string, place: numbe
   document.body.append(box);
   window.addEventListener("pointerdown", away, true);
   window.addEventListener("keydown", key, true);
-  await fillKnobs(box, track, place, edit);
+  await fillKnobs(box, track, place, edit, group);
   const r = anchor.getBoundingClientRect();
   const b = box.getBoundingClientRect();
   box.style.left = `${Math.max(4, Math.min(innerWidth - b.width - 4, r.left))}px`;

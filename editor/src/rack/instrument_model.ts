@@ -16,7 +16,7 @@ export const PADS = 16;
 export type Param = { id: number; name: string; unit: string; min: number; max: number; default: number; steps: number; group: string };
 export type Info = { params: Param[]; presets: string[]; values: number[] };
 
-type PluginTable = { name?: string; id?: string; format?: string; preset?: string; samples?: string[]; params?: { id: number; name?: string; value: number }[] };
+type PluginTable = { name?: string; id?: string; format?: string; state?: string; preset?: string; samples?: string[]; params?: { id: number; name?: string; value: number }[] };
 export type InstSong = {
   tracks: { name: string; kind?: string; instrument?: string }[];
   plugins?: Record<string, PluginTable>;
@@ -26,14 +26,14 @@ export type InstSong = {
 /** What a track plays its note clips with. */
 export type Current =
   | { kind: "samples" }
-  | { kind: "plugin"; name: string }
+  | { kind: "plugin"; name: string; state: string }
   | { kind: Kind; preset: string; samples: string[]; set: Map<number, number> };
 
 export function current(song: InstSong | null, track: string): Current {
   const t = song?.tracks.find((x) => x.name === track);
   const p = t?.instrument ? song?.plugins?.[t.instrument] : undefined;
   if (!p) return { kind: "samples" };
-  if (p.format !== "builtin") return { kind: "plugin", name: p.name ?? "" };
+  if (p.format !== "builtin") return { kind: "plugin", name: p.name ?? "", state: p.state ?? "" };
   const kind = (p.id ?? "").replace(/^builtin:/, "") as Kind;
   return { kind, preset: p.preset ?? "", samples: [...(p.samples ?? [])], set: new Map((p.params ?? []).map((q) => [q.id, q.value])) };
 }
@@ -50,7 +50,7 @@ export function panelKey(song: InstSong | null, track: string): string {
   const smp = c.kind === "sampler" ? c.samples[0] ?? "" : "";
   const d = song?.samples;
   const slices = smp && d && !Array.isArray(d) ? ((d[smp] as { slices?: unknown } | undefined)?.slices ?? []) : [];
-  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", sets, sampleNames(song), slices]);
+  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", "state" in c ? c.state : "", sets, sampleNames(song), slices]);
 }
 
 /** The song's sample names. */

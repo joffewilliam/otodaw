@@ -149,3 +149,8 @@ export function dialLane(track: string, place: Place, k: Knobs, d: Dial): RecLan
 export function dialLearn(place: Place, d: Dial): { control: string; fx: string } {
   return { control: d.key, fx: String(place) };
 }
+
+/** What the insert's open knobs show of the song: a change to it (undo, the agent) fills them again. */
+export function followKey(song: { tracks: { name: string; fx?: string[] }[]; plugins?: unknown } | null, track: string): string {
+  return JSON.stringify([song?.tracks.find((t) => t.name === track)?.fx ?? [], song?.plugins ?? null]);
+}

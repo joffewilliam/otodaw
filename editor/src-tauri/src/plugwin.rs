@@ -585,7 +585,7 @@ name = "dry"
     #[test]
     fn no_presets_means_nothing_to_show() {
         let f = std::env::temp_dir().join("preset-none.toml");
-        let none = serde_json::json!({ "names": [], "favourites": [] });
+        let none = serde_json::json!({ "names": [], "favourites": [], "state": "" });
         assert_eq!(crate::mixer::preset_list(&song(), "keys", "instrument", &mut Presets(vec![]), &f), none);
         // a built-in effect, a missing place and a missing track
         assert_eq!(crate::mixer::preset_list(&song(), "keys", "1", &mut Presets(vec!["A".into()]), &f), none);

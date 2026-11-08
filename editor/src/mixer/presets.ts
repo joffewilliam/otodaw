@@ -4,7 +4,7 @@
 // reports no presets gets no list. The logic is in presets_model.ts.
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
-import { SHOWN, isLong, matches, presetLine, step, type Presets } from "./presets_model";
+import { SHOWN, isLong, loadedName, loading, matches, noneLoaded, presetLine, step, type Loaded, type Presets } from "./presets_model";
 import type { Place } from "./knobs_model";
 
 type Run = (lines: string[]) => Promise<void>;
@@ -16,8 +16,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   return e;
 }
 
-/** What each plugin's list was left showing: the preset loaded last, the search and whether it is open. */
-const seen = new Map<string, { current: string | null; query: string; open: boolean }>();
+/** What each plugin's list was left showing: the presets loaded, the search and whether it is open. */
+const seen = new Map<string, { loaded: Loaded; query: string; open: boolean }>();
 
 /** The preset bar for the plugin `key` at `place` on `track`; null when the plugin has no presets. */
 export async function presetBar(track: string, place: Place, key: string, run: Run): Promise<HTMLElement | null> {
@@ -28,14 +28,16 @@ export async function presetBar(track: string, place: Place, key: string, run: R
     return null;
   }
   if (!p.names.length) return null;
-  const st = seen.get(key) ?? { current: null, query: "", open: false };
+  const st = seen.get(key) ?? { loaded: noneLoaded(), query: "", open: false };
   seen.set(key, st);
+  const current = loadedName(st.loaded, p.state);
+  const from = () => current ?? st.loaded.last;
   const long = isLong(p);
   const bar = el("div", "pr-bar");
   const head = el("div", "pr-head");
   const choose = (name: string | null) => {
     if (name == null) return;
-    st.current = name;
+    loading(st.loaded, p.state, name);
     st.open = false;
     void run([presetLine(track, place, name)]);
   };
@@ -43,16 +45,16 @@ export async function presetBar(track: string, place: Place, key: string, run: R
   if (long) {
     const prev = el("button", "pr-step", "\u2039");
     prev.title = "Previous";
-    prev.addEventListener("click", () => choose(step(shown(), st.current, -1)));
+    prev.addEventListener("click", () => choose(step(shown(), from(), -1)));
     head.append(prev);
   }
-  const name = el("button", "pr-name", st.current ?? "Presets");
-  name.title = st.current ?? "Presets";
+  const name = el("button", "pr-name", current ?? "Presets");
+  name.title = current ?? "Presets";
   head.append(name);
   if (long) {
     const next = el("button", "pr-step", "\u203a");
     next.title = "Next";
-    next.addEventListener("click", () => choose(step(shown(), st.current, 1)));
+    next.addEventListener("click", () => choose(step(shown(), from(), 1)));
     head.append(next);
   }
   bar.append(head);
@@ -63,7 +65,7 @@ export async function presetBar(track: string, place: Place, key: string, run: R
     rows.replaceChildren(
       ...list.slice(0, SHOWN).map((n) => {
         const on = p.favourites.includes(n);
-        const row = el("div", `pr-row${n === st.current ? " cur" : ""}`);
+        const row = el("div", `pr-row${n === current ? " cur" : ""}`);
         const star = el("button", `pr-star${on ? " on" : ""}`, on ? "\u2605" : "\u2606");
         star.title = on ? "Remove from favourites" : "Add to favourites";
         star.addEventListener("click", (e) => {

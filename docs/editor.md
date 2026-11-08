@@ -1066,8 +1066,8 @@ effect values `automate` takes) records into its lane instead, as the rack knobs
 #### Plugin presets
 
 A hosted plugin that reports presets has a preset bar at the top of its knobs, on an insert and in
-the instrument panel. The bar shows the preset loaded last (**Presets** before one is chosen); a
-click opens the list. A plugin that reports none has no bar and no message.
+the instrument panel. The bar shows the preset the plugin's state came from, so undo and redo
+show the right name (**Presets** when no preset made that state); a click opens the list. A plugin that reports none has no bar and no message.
 
 - **Choosing** a preset is one command, `fx <t> set <n|instrument> preset=<name>`, so one undo
   step. The command stores the plugin's whole state in a state file beside the song, as a preset

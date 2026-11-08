@@ -2,13 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tokenize } from "./tokenize_ref.ts";
-import { LONG, isLong, matches, ordered, presetLine, step, type Presets } from "../src/mixer/presets_model.ts";
+import { LONG, isLong, loadedName, loading, matches, noneLoaded, ordered, presetLine, step, type Presets } from "../src/mixer/presets_model.ts";
 
-const p: Presets = { names: ["Bass/Deep", "Lead/Bright", "Pad/Warm", "Pad/Cold"], favourites: ["Pad/Warm", "Bass/Deep"] };
+const p: Presets = { names: ["Bass/Deep", "Lead/Bright", "Pad/Warm", "Pad/Cold"], favourites: ["Pad/Warm", "Bass/Deep"], state: "" };
 
 test("starred presets come first, in the plugin's order", () => {
   assert.deepEqual(ordered(p), ["Bass/Deep", "Pad/Warm", "Lead/Bright", "Pad/Cold"]);
-  assert.deepEqual(ordered({ names: ["a", "b"], favourites: [] }), ["a", "b"]);
+  assert.deepEqual(ordered({ names: ["a", "b"], favourites: [], state: "" }), ["a", "b"]);
 });
 
 test("a search needs every word, whatever the case", () => {
@@ -43,4 +43,31 @@ test("loading a preset is one fx line, whatever the name holds", () => {
     const t = tokenize(presetLine("my lead", 1, name));
     assert.deepEqual(t, ["fx", "my lead", "set", "1", `preset=${name}`]);
   }
+});
+
+test("undo and redo show the preset of the state they return to", () => {
+  const l = noneLoaded();
+  assert.equal(loadedName(l, ""), null);
+  loading(l, "", "Lead");
+  assert.equal(loadedName(l, "a.state"), "Lead");
+  loading(l, "a.state", "Pad");
+  assert.equal(loadedName(l, "b.state"), "Pad");
+  assert.equal(loadedName(l, "a.state"), "Lead");
+  assert.equal(loadedName(l, ""), null);
+  assert.equal(loadedName(l, "b.state"), "Pad");
+});
+
+test("a state no preset made has no name, and next counts from the last preset", () => {
+  const l = noneLoaded();
+  loading(l, "", "Lead");
+  loadedName(l, "a.state");
+  assert.equal(loadedName(l, "edited.state"), null);
+  assert.equal(l.last, "Lead");
+});
+
+test("a load that left the state as it was names nothing", () => {
+  const l = noneLoaded();
+  loading(l, "a.state", "Broken");
+  assert.equal(loadedName(l, "a.state"), null);
+  assert.equal(loadedName(l, "later.state"), null);
 });
