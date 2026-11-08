@@ -6,13 +6,14 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
-import type { ModelOption } from "./settings/model";
+import type { EffortOption, ModelOption } from "./settings/model";
+import { esc, toolHtml } from "./chat_model";
 
 type Opt = { id: string; name: string; kind: string };
 type Item =
   | { role: "user"; text: string }
   | { role: "agent"; text: string }
-  | { role: "tool"; id: string; line: string; status: string }
+  | { role: "tool"; id: string; line: string; status: string; detail?: string }
   | { role: "permission"; id: number; title: string; options: Opt[]; answer: string | null }
   | { role: "error"; text: string }
   | { role: "stopped" };
@@ -22,6 +23,8 @@ export type ChatState = {
   status: { state: string; line: string }; thread: Thread | null;
   /** The model option each agent's last session reported, by agent id. */
   models?: Record<string, ModelOption>;
+  /** The effort option each agent's last session reported, by agent id; none for an agent that reported none. */
+  efforts?: Record<string, EffortOption>;
 };
 
 const el = (id: string) => document.getElementById(id)!;
@@ -35,7 +38,6 @@ let song = "";
 let term: Terminal | null = null;
 let fit: FitAddon | null = null;
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const inline = (s: string) => s.replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
 
@@ -74,10 +76,7 @@ function itemHtml(it: Item, i: number): string {
   switch (it.role) {
     case "user": return `<div class="m user" data-i="${i}">${esc(it.text)}</div>`;
     case "agent": return `<div class="m agent" data-i="${i}">${rich(it.text)}</div>`;
-    case "tool": {
-      const cls = it.status === "failed" ? "bad" : it.status === "completed" ? "" : "run";
-      return `<div class="m tool ${cls}" data-i="${i}">${esc(it.line)}</div>`;
-    }
+    case "tool": return toolHtml(it, i);
     case "permission": {
       const chosen = it.answer != null ? it.options.find((o) => o.id === it.answer) : null;
       const body = it.answer != null

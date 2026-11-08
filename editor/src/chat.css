@@ -24,6 +24,9 @@
 #thread .tool { color: #7f8690; font-size: 11px; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #thread .tool.run { color: #9aa1ab; }
 #thread .tool.bad, #thread .err { color: #e5745f; }
+#thread .tool.fail { white-space: normal; overflow: visible; }
+#thread .tool .why { margin: 1px 0 3px 10px; overflow-wrap: anywhere; }
+#thread .tool .why code { font: 11px Consolas, monospace; }
 #thread .perm { border: 1px solid #3a3f48; border-radius: 4px; padding: 6px 8px; }
 #thread .perm .opts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 #thread .perm button { height: 22px; }
