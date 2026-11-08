@@ -40,6 +40,16 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Ctrl+S while hidden | `77d5d90` | Ctrl+S does nothing while Save version is hidden |
 | Stale empty song lock | `7144dcf` | A killed command's empty lock is taken over (it hung `crash_kill` for 9 h) |
 | Master level never found | `f48e684` | The live player reports why and tries again on the next edit |
+| T18 static CRT and licences | `25b7600` | No VC++ runtime install; 282 crates' licence texts bundled; Help > Licences (dialog not seen in the app) |
+| T08 follow-ups | `8a710d2` | Held notes survive built-in value changes; piano roll plays through the instrument (app-checked by meter) |
+| T12 curves and plugin lanes | `7cb9629` | Curved and held segments live = offline (0 difference); bend in the playlist; lane picker (gestures not tried in the app) |
+| T15 MIDI in the app | `7070886` | MIDI input, thru, takes into note clips, learn with soft takeover, .mid import (no real keyboard tried; panel not seen) |
+| Live open after a bad read | `39ae815` | A song that didn't read at open plays once a version reads |
+| Hosted plugin value change | `35a4e62` | A kept plugin takes changed values; held notes go on |
+
+Tests on main after `35a4e62`: model, songrender, engine, core, recording, instruments 611
+passed; frontend 243 passed; type check clean; parity 7 scripts 0 differences, 7 Rust-only
+scripts 0 failures.
 
 Tests on main after `7144dcf`: Rust workspace without the app 798 passed, 0 failed; frontend 227
 passed; type check and `cargo check -p music-editor` clean. Python `test_commands.py` 30 passed.
@@ -62,6 +72,10 @@ Open items reported with the merges:
 - T10: no markers, tempo or time-signature changes, groups from the playlist, curved
   automation, plugin parameter lanes, time selection, clip stretch or drop import.
 - Synth CPU: Pad and Choir lead are above the 35% target.
+- T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
+- T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
+  MIDI-only takes; learn covers track volume and built-in values only; real keyboard untested.
+- T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far
 
