@@ -279,14 +279,23 @@ pub fn write(path: &Path, left: &[f32], right: &[f32], slices: &[(usize, usize)]
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     let name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let tmp = path.with_file_name(format!("{}.{}.tmp.npz", name.trim_end_matches(".npz"), std::process::id()));
+    // two render threads can build the same sample at once: each writes its own temporary file
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!("{}.{}.{n}.tmp.npz", name.trim_end_matches(".npz"), std::process::id()));
     {
         let mut f = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         f.write_all(&zip).map_err(|e| format!("{}: {e}", tmp.display()))?;
     }
-    std::fs::rename(&tmp, path).map_err(|e| {
+    std::fs::rename(&tmp, path).or_else(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
+        // the name holds the hash of what's in it: another writer's file (being read, so Windows
+        // refused to replace it) is this same file
+        if path.is_file() {
+            Ok(())
+        } else {
+            Err(format!("{}: {e}", path.display()))
+        }
     })
 }
 
@@ -307,6 +316,26 @@ mod tests {
         assert_eq!(c.slices, vec![(0, 500), (500, 1000)]);
         write(&p, &l, &r, &[]).unwrap();
         assert!(read(&p).unwrap().slices.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn threads_writing_the_same_sample_all_succeed() {
+        let d = std::env::temp_dir().join(format!("songrender_npz_race_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let p = d.join("a_0123.npz");
+        let l = vec![0.1f32; 200_000];
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        write(&p, &l, &l, &[]).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(read(&p).unwrap().left.len(), l.len());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no temporary file is left");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
