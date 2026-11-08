@@ -1,0 +1,348 @@
+=== output
+[batch --who claude sends from line 1, exit 1]
+1: new song sends: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\sends.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 8, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: made group drums: kick -> master, vol +0 dB
+8: verb: return, vol +0 dB, -> master, fx: reverb size=60% wet=100%
+9: kick: vol +0 dB, -> drums, sends verb -12 dB, 1 clip
+10: kick: vol +0 dB, -> drums, sends verb -12 dB pre, 1 clip
+11: kick: vol +0 dB, -> drums, sends verb -6 dB pre, 1 clip
+12: kick: vol +0 dB, -> drums, sends verb -6 dB, 1 clip
+13: kick: vol +0 dB, -> drums, sends verb -6 dB pre, 1 clip
+14: sub: vol +0 dB, -> master, sends verb -3 dB pre, 0 clips
+15: sub: vol +0 dB, -> master, 0 clips
+line 16 failed: send sub verb pre
+  error: sub has no send to verb; give a level: send sub verb <dB> pre
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 15 commands before line 16 are saved; line 16 and after were not run (the song is as it was before line 16)
+(<T> s)
+[batch --who claude sends from line 17, exit 1]
+line 1 failed: send sub verb -3 early
+  error: send mode: early; use pre or post
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 18, exit 1]
+line 1 failed: send sub verb pre post
+  error: send <track> <return or group> <dB or off> [pre|post]
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 19, exit 1]
+line 1 failed: send sub verb
+  error: send <track> <return or group> <dB or off> [pre|post]
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 20, exit 1]
+1: kick: vol +0 dB, -> drums, sends verb -9 dB, 1 clip
+2: kick: vol +0 dB, -> drums, sends verb -9 dB pre, 1 clip
+3: renamed track verb to room
+4: kick: vol +0 dB, -> drums, 1 clip
+5: kick: vol +0 dB, -> drums, sends room -9 dB pre, 1 clip
+6: undid 1 change: 4 tracks, 2 samples, 1 clips, 8 bars (19 more can be undone, 1 can be redone)
+7: undid 1 change: 4 tracks, 2 samples, 1 clips, 8 bars (18 more can be undone, 2 can be redone)
+8: bar 1     |234|678   ('|' = bars 1, 5, ...)
+8: sub       ........
+8: drums (group)
+8:   kick    1=======
+8: room (return)
+8: layers    11111111
+8: (from clips; add sound to check what is audible; M = muted)
+9: made group top: drums -> master, vol +0 dB
+10: drums: group, vol +0 dB, -> top, sends top -3 dB
+line 11 failed: send top drums -6
+  error: track drums: send to 'top' would make a loop (drums -> top -> drums)
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude sends from line 31, exit 1]
+line 1 failed: send top top -6
+  error: track top: send to 'top' would make a loop (top -> top)
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 32, exit 1]
+1: sub: vol +0 dB, -> master, sends drums -6 dB pre, 0 clips
+line 2 failed: send sub kick -6
+  error: track sub: send to 'kick': not a return or group track
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude sends from line 34, exit 1]
+line 1 failed: send sub nowhere -6 pre
+  error: track sub: send to 'nowhere': not a return or group track
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 35, exit 1]
+1: top: group, vol +0 dB, -> master, sends room -2 dB
+2: drums: group, vol +0 dB, -> top
+line 3 failed: send top drums -3
+  error: track top: send to 'drums' would make a loop (top -> drums -> top)
+  usage: send <track> <return or group> <dB | off | pre | post> [pre|post]
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude sends from line 38, exit 1]
+1: sub fx: 1. comp threshold=-20dB lookahead=4ms
+2: sub fx: 1. comp threshold=-20dB lookahead=4ms | 2. gate -50dB lookahead=0ms
+line 3 failed: fx sub set comp lookahead=2.5ms
+  error: comp lookahead 2.5ms: use whole milliseconds, 0 to 10
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude sends from line 41, exit 1]
+line 1 failed: fx sub set comp lookahead=11ms
+  error: comp lookahead 11ms is outside 0ms .. 10ms
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude sends from line 42, exit 0]
+1: sub fx: 1. comp threshold=-20dB | 2. gate -50dB lookahead=0ms
+2: sub fx: 1. comp threshold=-20dB | 2. gate -50dB lookahead=0ms
+3: sub fx: 1. comp threshold=-20dB | 2. gate -50dB lookahead=7ms
+4: sub fx: 1. comp threshold=-20dB | 2. gate -50dB lookahead=7ms
+5: undid 1 change: 5 tracks, 2 samples, 1 clips, 8 bars (26 more can be undone, 1 can be redone)
+6: sub fx: 1. comp threshold=-20dB | 2. gate -50dB lookahead=0ms
+7: bar 1     |234|678   ('|' = bars 1, 5, ...)
+7: sub       ........
+7: top (group)
+7:   drums (group)
+7:     kick  1=======
+7: room (return)
+7: layers    11111111
+7: (from clips; add sound to check what is audible; M = muted)
+8: send: Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can also go to a group track, as long as that group does not feed back into the sending track (a loop is refused).
+8:   send <track> <return or group> <dB | off | pre | post> [pre|post]
+8: examples:
+8:   send clap verb -14
+8:   send clap verb off
+8:   send clap verb -14 pre
+8:   send clap verb post
+9: fx: Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.
+9:   fx <track> add <effect ...> [at=<n>]
+9:   fx <track> add plugin "<name or id>" [format=vst3|clap] [at=<n>]
+9:   fx <track> set <n|effect> <values ...>
+9:   fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>
+9:   fx <track> remove <n|effect>
+9:   fx <track> bypass <n|effect>
+9:   fx <track> enable <n|effect>
+9:   fx <track> move <n|effect> to <n>
+9:   fx <track> clear
+9:   fx <track>
+9:   fx list
+9: examples:
+9:   fx bass_a add eq lowcut 120Hz
+9:   fx bass add clip 9dB trim=-4dB
+9:   fx bass_a set ott depth=50%
+9:   fx bass_a set 2 filter lp 2kHz
+9:   fx bass_a remove sat
+9:   fx bass_a bypass 2
+9:   fx bass_a move ott to 1
+9:   fx lead add plugin "Surge XT Effects"
+9:   fx lead set 2 Mix=50%
+9:   fx lead set instrument "Filter 1 Cutoff"=0.4
+ok: 9 commands
+(<T> s)
+=== file reports/sends/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-8 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "group drums kick", "changed": [{"subject": "kick output", "detail": "master -> drums", "text": "kick output master -> drums", "touched": ["track:kick"]}, {"subject": "group drums", "detail": "added", "text": "group drums added", "touched": ["track:drums"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "return verb reverb size=60% wet=100%", "changed": [{"subject": "return verb", "detail": "added", "text": "return verb added", "touched": ["track:verb"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "send kick verb -12", "changed": [{"subject": "kick sends", "detail": "verb off -> -12 dB", "text": "kick sends: verb off -> -12 dB", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "send kick verb -12 pre", "changed": [{"subject": "kick sends", "detail": "verb -12 dB -> -12 dB pre", "text": "kick sends: verb -12 dB -> -12 dB pre", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "send kick verb -6", "changed": [{"subject": "kick sends", "detail": "verb -12 dB pre -> -6 dB pre", "text": "kick sends: verb -12 dB pre -> -6 dB pre", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "send kick verb post", "changed": [{"subject": "kick sends", "detail": "verb -6 dB pre -> -6 dB", "text": "kick sends: verb -6 dB pre -> -6 dB", "touched": ["track:kick"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "send kick verb pre", "changed": [{"subject": "kick sends", "detail": "verb -6 dB -> -6 dB pre", "text": "kick sends: verb -6 dB -> -6 dB pre", "touched": ["track:kick"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "send sub verb -3 pre", "changed": [{"subject": "sub sends", "detail": "verb off -> -3 dB pre", "text": "sub sends: verb off -> -3 dB pre", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "send sub verb off", "changed": [{"subject": "sub sends", "detail": "verb -3 dB pre -> off", "text": "sub sends: verb -3 dB pre -> off", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "send kick verb -9 post", "changed": [{"subject": "kick sends", "detail": "verb -6 dB pre -> -9 dB", "text": "kick sends: verb -6 dB pre -> -9 dB", "touched": ["track:kick"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "send kick verb -9 pre", "changed": [{"subject": "kick sends", "detail": "verb -9 dB -> -9 dB pre", "text": "kick sends: verb -9 dB -> -9 dB pre", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "track rename verb room", "changed": [{"subject": "kick sends", "detail": "room off -> -9 dB pre, verb -9 dB pre -> off", "text": "kick sends: room off -> -9 dB pre, verb -9 dB pre -> off", "touched": ["track:kick"]}, {"subject": "return room", "detail": "added", "text": "return room added", "touched": ["track:room"]}, {"subject": "return verb", "detail": "removed", "text": "return verb removed", "touched": ["track:verb"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "send kick room off", "changed": [{"subject": "kick sends", "detail": "room -9 dB pre -> off", "text": "kick sends: room -9 dB pre -> off", "touched": ["track:kick"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "send kick room -9 pre", "changed": [{"subject": "kick sends", "detail": "room off -> -9 dB pre", "text": "kick sends: room off -> -9 dB pre", "touched": ["track:kick"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick sends", "detail": "room -9 dB pre -> off", "text": "kick sends: room -9 dB pre -> off", "touched": ["track:kick"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick sends", "detail": "room off -> -9 dB pre", "text": "kick sends: room off -> -9 dB pre", "touched": ["track:kick"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "group top drums", "changed": [{"subject": "drums output", "detail": "master -> top", "text": "drums output master -> top", "touched": ["track:drums"]}, {"subject": "group top", "detail": "added", "text": "group top added", "touched": ["track:top"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "send drums top -3", "changed": [{"subject": "drums sends", "detail": "top off -> -3 dB", "text": "drums sends: top off -> -3 dB", "touched": ["track:drums"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "send sub drums -6 pre", "changed": [{"subject": "sub sends", "detail": "drums off -> -6 dB pre", "text": "sub sends: drums off -> -6 dB pre", "touched": ["track:sub"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "send top room -2", "changed": [{"subject": "top sends", "detail": "room off -> -2 dB", "text": "top sends: room off -> -2 dB", "touched": ["track:top"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "send drums top off", "changed": [{"subject": "drums sends", "detail": "top -3 dB -> off", "text": "drums sends: top -3 dB -> off", "touched": ["track:drums"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "fx sub add comp threshold=-20dB lookahead=4ms", "changed": [{"subject": "sub effects", "detail": "added comp threshold=-20dB lookahead=4ms", "text": "sub effects: added comp threshold=-20dB lookahead=4ms", "touched": ["track:sub"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "fx sub add gate -50dB lookahead=0ms", "changed": [{"subject": "sub effects", "detail": "added gate -50dB lookahead=0ms", "text": "sub effects: added gate -50dB lookahead=0ms", "touched": ["track:sub"]}]}
+{"n": 30, "time": "<TIME>", "who": "claude", "command": "fx sub set comp lookahead=1ms", "changed": [{"subject": "sub effects", "detail": "1. comp threshold=-20dB lookahead=4ms -> comp threshold=-20dB", "text": "sub effects: 1. comp threshold=-20dB lookahead=4ms -> comp threshold=-20dB", "touched": ["track:sub"]}]}
+{"n": 31, "time": "<TIME>", "who": "claude", "command": "fx sub set gate lookahead=7", "changed": [{"subject": "sub effects", "detail": "2. gate -50dB lookahead=0ms -> gate -50dB lookahead=7ms", "text": "sub effects: 2. gate -50dB lookahead=0ms -> gate -50dB lookahead=7ms", "touched": ["track:sub"]}]}
+{"n": 32, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub effects", "detail": "2. gate -50dB lookahead=7ms -> gate -50dB lookahead=0ms", "text": "sub effects: 2. gate -50dB lookahead=7ms -> gate -50dB lookahead=0ms", "touched": ["track:sub"]}]}
+=== file reports/sends/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-8 kick loop
+<TIME>	claude	ok	group drums kick
+<TIME>	claude	ok	return verb reverb size=60% wet=100%
+<TIME>	claude	ok	send kick verb -12
+<TIME>	claude	ok	send kick verb -12 pre
+<TIME>	claude	ok	send kick verb -6
+<TIME>	claude	ok	send kick verb post
+<TIME>	claude	ok	send kick verb pre
+<TIME>	claude	ok	send sub verb -3 pre
+<TIME>	claude	ok	send sub verb off
+<TIME>	claude	error: sub has no send to verb; give a level: send sub verb <dB> pre	send sub verb pre
+<TIME>	claude	error: send mode: early; use pre or post	send sub verb -3 early
+<TIME>	claude	error: send <track> <return or group> <dB or off> [pre|post]	send sub verb pre post
+<TIME>	claude	error: send <track> <return or group> <dB or off> [pre|post]	send sub verb
+<TIME>	claude	ok	send kick verb -9 post
+<TIME>	claude	ok	send kick verb -9 pre
+<TIME>	claude	ok	track rename verb room
+<TIME>	claude	ok	send kick room off
+<TIME>	claude	ok	send kick room -9 pre
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	show
+<TIME>	claude	ok	group top drums
+<TIME>	claude	ok	send drums top -3
+<TIME>	claude	error: track drums: send to 'top' would make a loop (drums -> top -> drums)	send top drums -6
+<TIME>	claude	error: track top: send to 'top' would make a loop (top -> top)	send top top -6
+<TIME>	claude	ok	send sub drums -6 pre
+<TIME>	claude	error: track sub: send to 'kick': not a return or group track	send sub kick -6
+<TIME>	claude	error: track sub: send to 'nowhere': not a return or group track	send sub nowhere -6 pre
+<TIME>	claude	ok	send top room -2
+<TIME>	claude	ok	send drums top off
+<TIME>	claude	error: track top: send to 'drums' would make a loop (top -> drums -> top)	send top drums -3
+<TIME>	claude	ok	fx sub add comp threshold=-20dB lookahead=4ms
+<TIME>	claude	ok	fx sub add gate -50dB lookahead=0ms
+<TIME>	claude	error: comp lookahead 2.5ms: use whole milliseconds, 0 to 10	fx sub set comp lookahead=2.5ms
+<TIME>	claude	error: comp lookahead 11ms is outside 0ms .. 10ms	fx sub set comp lookahead=11ms
+<TIME>	claude	ok	fx sub set comp lookahead=1ms
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub set gate lookahead=7
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	show
+<TIME>	claude	ok	help send
+<TIME>	claude	ok	help fx
+=== file songs/.history/sends/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/sends/000002.toml
+sha256 e6eee3074c3ea80ce84e76d6937d5e420b71afcbce45acdb7d3c0a2c9dde4936
+=== file songs/.history/sends/000003.toml
+sha256 fad9dc4ba3e5d1e755e68dafe9f92bd8094898990f7e972fec450f947569af5a
+=== file songs/.history/sends/000004.toml
+sha256 5a982140ed216863a5af08f7dee774e046b1f14444e720c1fe0a2a973ef8beaa
+=== file songs/.history/sends/000005.toml
+sha256 1e6e1ff50d82930e7950cd13de3c98c78a03131342f5aaa6f1b214ed6b61f0b7
+=== file songs/.history/sends/000006.toml
+sha256 530ea85699db0943248274dab1d3fcfa67581877f22900cdd6a4c32db8bc16f8
+=== file songs/.history/sends/000007.toml
+sha256 95ad8499dc167bb19fe003671fde98b9a921e6ebbecbd76195f1f47a4c3a9780
+=== file songs/.history/sends/000008.toml
+sha256 35b7667c5ef73741939e291a65b60e293e57b711d7232a74306fcded3907fe63
+=== file songs/.history/sends/000009.toml
+sha256 2f781f8ccaeee0cfd9532a4d4842c794d71fcf258249559b37756b06f367b8f4
+=== file songs/.history/sends/000010.toml
+sha256 f11ed10b6c129c452a7fa0edb797b257b2248c9d8e832c43ba785bd3f479e28f
+=== file songs/.history/sends/000011.toml
+sha256 1e1a4aa15822fdce0880cd2647f2181f6c670eace77a193199820e94f86474b0
+=== file songs/.history/sends/000012.toml
+sha256 9cf4bfc39af3aec3ea628f1bbe35931ce1828e299a96c79a054e2f59213963e3
+=== file songs/.history/sends/000013.toml
+sha256 9b186e02cad3d0d73fec3cb3881dde8bee8f766469b53b3671d15a66381f9346
+=== file songs/.history/sends/000014.toml
+sha256 9cf4bfc39af3aec3ea628f1bbe35931ce1828e299a96c79a054e2f59213963e3
+=== file songs/.history/sends/000015.toml
+sha256 b72d55e151789aae99616aa6ed99e7e57fbe116de169f17ef71b8f8e1565e19c
+=== file songs/.history/sends/000016.toml
+sha256 9cf4bfc39af3aec3ea628f1bbe35931ce1828e299a96c79a054e2f59213963e3
+=== file songs/.history/sends/000017.toml
+sha256 23adf621672b3e6627d52b713ce3b2adfd3ac6c2be84f9ca0650e7ce0951aaa6
+=== file songs/.history/sends/000018.toml
+sha256 458e8740b627af0b92687b27eb1b91389b2d0aeb598db81d1a2970b294b7e2a4
+=== file songs/.history/sends/000019.toml
+sha256 1c0aadebd596688ba3b536faa12b87cda78582af3ace939ebc7ce2eb4219dcd2
+=== file songs/.history/sends/000020.toml
+sha256 2984285e12b193edb8b64fc8ee44cdee8a9b161f7ed9532f46231615adf7c7a1
+=== file songs/.history/sends/000021.toml
+sha256 e545be36ff7aba945caf9fd847025cc80ac57c36c16e6effcc65d6f97514531c
+=== file songs/.history/sends/000022.toml
+sha256 3140c329e47fe75935536355d1d1bff5b324e66f21b0dde3f2366353f3cda0d5
+=== file songs/.history/sends/000023.toml
+sha256 3f07c512b35659b63e5ee506669b1a4b9b3780b3b24bcfb5277e274b09ca5130
+=== file songs/.history/sends/000024.toml
+sha256 7fb32400fd4c0b593b4086dc88f644fdc0a015cfc4c5669edd16a133106ea283
+=== file songs/.history/sends/000025.toml
+sha256 da0c67fcfbf9b5206f04d85ecd0e730e5f2a6fed22f8d356b528bad11cb1bcf2
+=== file songs/.history/sends/000026.toml
+sha256 cb5b43516a9dd75356ddc7ea28df60e6b228394b0ed0fa5a638404e6ebd28002
+=== file songs/.history/sends/redo/000001.toml
+sha256 d56313a23228209a599e1291328f9f2539699ec6dafd3332096571fba21b3b04
+=== file songs/sends.song.toml
+[song]
+name = "sends"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+group = "drums"
+sends = { room = { db = -9.0, pre = true } }
+
+[[tracks]]
+name = "sub"
+sends = { drums = { db = -6.0, pre = true } }
+fx = [
+  "comp threshold=-20dB",
+  "gate -50dB lookahead=0ms",
+]
+
+[[tracks]]
+name = "drums"
+kind = "group"
+group = "top"
+
+[[tracks]]
+name = "room"
+kind = "return"
+fx = [
+  "reverb size=60% wet=100%",
+]
+
+[[tracks]]
+name = "top"
+kind = "group"
+sends = { room = -2.0 }
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "kick"
+loop = true
+=== file <git log songs>
+start

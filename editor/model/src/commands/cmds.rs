@@ -3447,7 +3447,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.", true, false, c_ungroup),
     cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
         "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
-    cmd!("send", ["send <track> <return or group> <dB | off> [pre|post]", "send <track> <return or group> pre|post"], ["send clap verb -14", "send clap verb off", "send clap verb -14 pre", "send clap verb post"],
+    cmd!("send", ["send <track> <return or group> <dB | off | pre | post> [pre|post]"], ["send clap verb -14", "send clap verb off", "send clap verb -14 pre", "send clap verb post"],
         "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can also go to a group track, as long as that group does not feed back into the sending track (a loop is refused).", true, false, c_send),
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],

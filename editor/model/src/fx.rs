@@ -87,6 +87,7 @@ pub static EFFECTS: &[Kind] = &[
             p("knee", "6.0", "0", "24", "dB", false),
             p("makeup", "0.0", "-24", "3", "dB", false),
             p("mix", "1.0", "0", "1", "frac", false),
+            p("lookahead", "1.0", "0", "10", "ms", false),
         ],
         positional: &[],
     },
@@ -174,6 +175,7 @@ pub static EFFECTS: &[Kind] = &[
             p("release", "50.0", "1", "1000", "ms", false),
             p("floor", "-80.0", "-80", "0", "dB", false),
             p("hysteresis", "3.0", "0", "12", "dB", false),
+            p("lookahead", "1.0", "0", "10", "ms", false),
         ],
         positional: &["threshold"],
     },
@@ -373,6 +375,10 @@ impl Effect {
                     fmt_value(&Val::F(lo.unwrap()), p),
                     fmt_value(&Val::F(hi.unwrap()), p)
                 ));
+            }
+            // the engine delays by whole milliseconds; a fraction would be rounded behind the user's back
+            if p.name == "lookahead" && x.fract() != 0.0 {
+                return Err(format!("{} {} {}: use whole milliseconds, 0 to 10", self.name(), k, fmt_value(&Val::F(x), p)));
             }
             Val::F(x)
         };
