@@ -192,8 +192,13 @@ resize were not tried. Reading a plugin from its window's thread now handles win
 could hang 20 s and lose the host), and the state is compared from after the editor opens, so opening
 and closing with no edit changes nothing (real Surge XT, VST3 and CLAP).
 
-Active: none. Left: items that need the user (listening, a model or API key, signing certificate,
-update host, MIDI keyboard, demo song).
+Agent options decided 2026-11-08: Claude, Codex, or credits bought from us. The real-model test of the
+built-in agent is skipped. Credits need a hosted service (accounts, payments, a proxy holding the API
+key), not built.
+
+Active: FL Studio gaps (`reports/fl-parity/gaps.md`): track freeze, piano roll tools, plugin presets,
+crossfades and MIDI export. Left for the user: listening, signing certificate, update host, MIDI
+keyboard, demo song.
 
 Open items reported with the merges:
 
