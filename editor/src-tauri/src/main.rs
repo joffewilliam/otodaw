@@ -16,6 +16,7 @@ mod export;
 mod layout;
 mod mixer;
 mod options;
+mod plugwin;
 mod projects;
 mod recovery;
 mod versions;
@@ -300,7 +301,8 @@ fn main() {
             appsettings::plugin_default_folders,
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
-            mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params,
+            mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params,
+            plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
