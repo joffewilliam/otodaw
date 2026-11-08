@@ -220,6 +220,20 @@ def diff(old: Song | None, new: Song | None) -> list[Change]:
         d = "added" if k not in oa else "removed" if k not in na else "changed"
         param = "volume" if k[1] == "volume_db" else k[1]
         out.append(Change(f"{k[0]} {param} automation", d, f"{k[0]} {param} automation {d}", [f"track:{k[0]}"]))
+
+    def clip_groups(song):
+        g = {}
+        for c in song.automation_clips:
+            g.setdefault((c["track"], c["param"], json.dumps(c.get("fx"))), []).append(c)
+        return g
+
+    oc, nc = clip_groups(old), clip_groups(new)
+    for k in list(dict.fromkeys(list(oc) + list(nc))):
+        if oc.get(k) == nc.get(k):
+            continue
+        d = "added" if k not in oc else "removed" if k not in nc else "changed"
+        param = "volume" if k[1] == "volume_db" else k[1]
+        out.append(Change(f"{k[0]} {param} automation clip", d, f"{k[0]} {param} automation clip {d}", [f"track:{k[0]}"]))
     return out
 
 

@@ -47,10 +47,15 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 4: (from clips; add sound to check what is audible; M = muted)
 5: redid 1 change: 2 tracks, 2 samples, 2 clips, 8 bars (0 more can be redone)
 6: automated kick pan: 1:0, 9:0
-7: automate: Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees.
+7: automate: Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.
 7:   automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]
 7:   automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]
 7:   automate <track> <param> off
+7:   automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]
+7:   automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]
+7:   automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]
+7:   automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]
+7:   automate clip list [<track>]
 7: examples:
 7:   automate choir volume 1:0 8.9:0 9:-10
 7:   automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz
@@ -60,6 +65,11 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 7:   automate lead "Filter 1 Cutoff" 1:20% 9:80% fx=instrument
 7:   automate lead cutoff lfo sine 1/4 depth=50% center=1kHz
 7:   automate pad volume lfo triangle 2 depth=3dB phase=90
+7:   automate clip new lead volume 5 9
+7:   automate clip new lead volume 5 9 5:-20 9:-40
+7:   automate clip move lead volume 5 to 9
+7:   automate clip copy lead volume 5 to 13 track=pad
+7:   automate clip stretch lead volume 5 to 11
 ok: 7 commands
 (<T> s)
 === file reports/curves/changes.jsonl

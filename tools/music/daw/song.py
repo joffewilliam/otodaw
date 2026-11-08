@@ -86,6 +86,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  cycle's random value to the next), rate = bars a cycle ("1/16" ..
                  "4") or hz = cycles a second, phase = where in its cycle the wave is at bar 1
                  (degrees 0..360, default 0), seed a whole number (default 0); lfo_points
+[[automation_clips]]
+                 track, param and fx as on [[automation]]; start (bar position), len (bars it
+                 plays), offset (optional, bars into its points where it starts playing), points =
+                 [ [bars from the clip's point 0, value], ... ]; read and written here, played only by the Rust model
 A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
 """
 from __future__ import annotations
@@ -431,6 +435,7 @@ class Song:
         # [[patterns]] belong to the Rust model (editor/model/src/pattern.rs); the Python tools keep
         # them as they are so a song with patterns still opens, renders and saves
         self.patterns: list[dict] = []
+        self.automation_clips: list[dict] = []   # [[automation_clips]]: read and written as they are
         # [[tempo]] and [[signature]] (tempo changes and time signatures) are read, checked and
         # written as the Rust model does; the Python renderer refuses a song that has them
         self.tempos: list[dict] = []
@@ -522,6 +527,9 @@ class Song:
     def plugin_refusal(self) -> str | None:
         """The message that stops the Python renderer when the song uses a plugin or has tempo
         changes or time signatures, else None."""
+        if self.automation_clips:
+            return ("the song has automation clips; the Python renderer doesn't play them: "
+                    "render with --engine rust (daw-rs-rust) or the editor")
         if any(t.get("ramp") for t in self.tempos):
             return ("the song has a tempo ramp; the Python renderer plays one tempo in 4/4: "
                     "render with --engine rust (daw-rs-rust) or the editor")
@@ -657,6 +665,9 @@ class Song:
         for a in self.automation:
             if a.track == name:
                 a.track = new
+        for c in self.automation_clips:
+            if c.get("track") == name:
+                c["track"] = new
         self.validate()
 
     def remove_track(self, name: str, with_clips=False):
@@ -671,6 +682,7 @@ class Song:
         self.tracks = [t for t in self.tracks if t.name != name]
         self.clips = [c for c in self.clips if c.track != name]
         self.automation = [a for a in self.automation if a.track != name]
+        self.automation_clips = [c for c in self.automation_clips if c.get("track") != name]
         self.drop_unused_plugins()
 
     def set_fx(self, track: str, chain: list[str]):
@@ -683,13 +695,19 @@ class Song:
         pos = len(ch) if at is None else max(0, min(len(ch), at - 1))
         ch.insert(pos, spec)
         old = copy.deepcopy(self.automation)
+        old_clips = copy.deepcopy(self.automation_clips)
         for a in self.automation:
             if a.track == track and isinstance(a.fx, int) and not isinstance(a.fx, bool) and a.fx - 1 >= pos:
                 a.fx += 1
+        for c in self.automation_clips:
+            f = c.get("fx")
+            if c.get("track") == track and isinstance(f, int) and not isinstance(f, bool) and f - 1 >= pos:
+                c["fx"] = f + 1
         try:
             self.set_fx(track, ch)
         except SongError:
             self.automation = old
+            self.automation_clips = old_clips
             raise
 
     def remove_fx(self, track: str, which: int | str):
@@ -708,11 +726,24 @@ class Song:
                     a.fx -= 1
             keep.append(a)
         self.automation = keep
+        old_clips = copy.deepcopy(self.automation_clips)
+        keep_clips = []
+        for c in self.automation_clips:
+            f = c.get("fx")
+            if c.get("track") == track and f is not None and f != INSTRUMENT_FX:
+                j = _fx_index(ch, f, "")
+                if j == i:
+                    continue
+                if isinstance(f, int) and not isinstance(f, bool) and j > i:
+                    c["fx"] = f - 1
+            keep_clips.append(c)
+        self.automation_clips = keep_clips
         del ch[i]
         try:
             self.set_fx(track, ch)
         except SongError:
             self.automation = old
+            self.automation_clips = old_clips
             raise
 
     # ------------------------------------------------ edits: clips
@@ -786,7 +817,7 @@ class Song:
 
     @classmethod
     def from_dict(cls, d: dict, path=None) -> "Song":
-        _keys(d, ("song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
+        _keys(d, ("song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "automation_clips", "patterns"), "file")
         if "song" not in d:
             _fail("file", "needs a [song] table")
         sd = d["song"]
@@ -843,6 +874,7 @@ class Song:
             autos.append(Automation(a["track"], a["param"], a.get("points", []), a.get("fx"), lfo))
         s = cls(info, samples, tracks, clips, autos, path, plugins)
         s.patterns = [dict(p) for p in d.get("patterns") or []]
+        s.automation_clips = [dict(c) for c in d.get("automation_clips") or []]
         for k, need in (("tempo", ("bar", "bpm")), ("signature", ("bar", "num", "den"))):
             rows = d.get(k) or []
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -1201,6 +1233,9 @@ class Song:
         for a in d["automation"]:
             out += ["", "[[automation]]"]
             out += [f"{k} = {_val(v)}" for k, v in a.items()]
+        for c in self.automation_clips:          # as the Rust model writes them
+            out += ["", "[[automation_clips]]"]
+            out += [f"{k} = {_val(c[k])}" for k in ("track", "param", "fx", "start", "len", "offset", "points") if k in c]
         for p in self.patterns:                  # as the Rust model writes them
             out += ["", "[[patterns]]"]
             for k in ("name", "bars", "step", "swing", "sig", "placed"):

@@ -145,6 +145,13 @@ AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
 AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
                         "  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]  (help automate)")
+AUTOMATE_CLIP_DESC = (" automate clip makes a piece of automation to place on the playlist: it plays instead of the lane "
+                      "inside its bars, and holds its first value before it and its last value after it when the parameter "
+                      "has no lane. new with points draws one; new with no points turns the lane's range into a clip. move "
+                      "and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the "
+                      "parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings "
+                      "the start; stretch moves an edge and scales the points with it. Pick a clip by a bar it plays at, or "
+                      "clip=<index> (list shows them). A later clip wins where two overlap.")
 AUTOMATE_DESC = (
     # curves (feat/automation-curves): ~<curve> or ~hold after a point
     ("straight lines between them. volume and pan",
@@ -159,7 +166,7 @@ AUTOMATE_DESC = (
      "around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave "
      "(random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
      "like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its "
-     "cycle, in degrees."),
+     "cycle, in degrees." + AUTOMATE_CLIP_DESC),
 )
 AUTOMATE_EXAMPLES = (
     "  automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0",
@@ -167,6 +174,21 @@ AUTOMATE_EXAMPLES = (
     "  automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument",
     "  automate lead cutoff lfo sine 1/4 depth=50% center=1kHz",
     "  automate pad volume lfo triangle 2 depth=3dB phase=90",
+)
+# automate clip (feat/automation-clips): clips of automation on the playlist
+AUTOMATE_CLIP_USAGE = (
+    "  automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]",
+    "  automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]",
+    "  automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]",
+    "  automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]",
+    "  automate clip list [<track>]",
+)
+AUTOMATE_CLIP_EXAMPLES = (
+    "  automate clip new lead volume 5 9",
+    "  automate clip new lead volume 5 9 5:-20 9:-40",
+    "  automate clip move lead volume 5 to 9",
+    "  automate clip copy lead volume 5 to 13 track=pad",
+    "  automate clip stretch lead volume 5 to 11",
 )
 AUTOMATE_LFO_USAGE = ("  automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]",)
 FIND_DESC = (
@@ -323,6 +345,10 @@ RULES: list[Rule] = [
          "`help automate`: the usage has fx=<n>|instrument.", lines=(AUTOMATE_USAGE,)),
     Rule("help-automate-examples", "automate", "help:automate", "drop",
          "`help automate`: examples for curves, plugin parameters and LFOs.", lines=AUTOMATE_EXAMPLES),
+    Rule("help-automate-clip-usage", "automate", "help:automate", "drop",
+         "`help automate`: the usage of automate clip.", lines=AUTOMATE_CLIP_USAGE),
+    Rule("help-automate-clip-examples", "automate", "help:automate", "drop",
+         "`help automate`: examples of automate clip.", lines=AUTOMATE_CLIP_EXAMPLES),
     Rule("help-automate-lfo-usage", "automate", "help:automate", "drop",
          "`help automate`: the usage of automate ... lfo.", lines=AUTOMATE_LFO_USAGE),
     Rule("help-find-text", "find", "help:find", "desc",
