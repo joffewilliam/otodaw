@@ -100,4 +100,12 @@ test("the panel's key follows the track's instrument, sample, values and the sam
   const val = sampler("growl_fm");
   val.plugins!.s1.params = [{ id: 1, value: 0.2 }];
   assert.notEqual(panelKey(val, "bass"), panelKey(sampler("growl_fm"), "bass"));
+  // the sampler sample's slice settings change it
+  const sliced = sampler("growl_fm");
+  sliced.samples = { riddim_bass: {}, growl_fm: { slices: [{ slice: 4, pitch: 7 }] } };
+  assert.notEqual(panelKey(sliced, "bass"), panelKey(sampler("growl_fm"), "bass"));
+  // another sample's slices don't
+  const other = sampler("growl_fm");
+  other.samples = { riddim_bass: { slices: [{ slice: 1, gain_db: -3 }] }, growl_fm: {} };
+  assert.equal(panelKey(other, "bass"), panelKey(sampler("growl_fm"), "bass"));
 });

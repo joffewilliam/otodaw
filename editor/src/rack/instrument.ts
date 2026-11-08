@@ -108,8 +108,22 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
   box.style.top = `${Math.max(4, Math.min(window.innerHeight - 440, r.bottom + 2))}px`;
   window.addEventListener("pointerdown", away, true);
   window.addEventListener("keydown", key, true);
+  // An edit, then wait until the engine's song has it (up to 2 s): the panel is built again from
+  // the song, and a song read before the reload would show, and send on, the old values.
+  const songVersion = async () => (await invoke<{ song_version?: number }>("state")).song_version ?? -1;
+  const editAndWait: Edit = async (lines) => {
+    const before = await songVersion().catch(() => -1);
+    const ok = await edit(lines);
+    if (ok && before >= 0) {
+      const t0 = performance.now();
+      while (performance.now() - t0 < 2000 && (await songVersion().catch(() => before)) === before) {
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    }
+    return ok;
+  };
   const run = async (lines: string[]) => {
-    await edit(lines);
+    await editAndWait(lines);
     await fill();
   };
   const fill = async () => {
@@ -151,7 +165,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     // the sampler's slices: a whole sample (not one slice of it)
     const smp = cur.kind === "sampler" ? cur.samples[0] ?? "" : "";
     if (smp && !smp.includes(".")) {
-      const ed = sliceEditor(smp, edit, fill, () => {
+      const ed = sliceEditor(smp, editAndWait, fill, () => {
         const d = song?.samples;
         const e = d && !Array.isArray(d) ? (d[smp] as { slices?: SliceSetting[] } | undefined) : undefined;
         return e?.slices;

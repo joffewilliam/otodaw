@@ -46,7 +46,11 @@ export function current(song: InstSong | null, track: string): Current {
 export function panelKey(song: InstSong | null, track: string): string {
   const c = current(song, track);
   const sets = c.kind === "samples" || c.kind === "plugin" ? [] : [...c.set].sort((a, b) => a[0] - b[0]);
-  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", sets, sampleNames(song)]);
+  // the sampler's slice settings: a change to them (here, undo, the agent) builds the panel again
+  const smp = c.kind === "sampler" ? c.samples[0] ?? "" : "";
+  const d = song?.samples;
+  const slices = smp && d && !Array.isArray(d) ? ((d[smp] as { slices?: unknown } | undefined)?.slices ?? []) : [];
+  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", sets, sampleNames(song), slices]);
 }
 
 /** The song's sample names. */

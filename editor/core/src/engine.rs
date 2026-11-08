@@ -682,16 +682,18 @@ impl Control {
         self.master_db = None;
         self.version += 1;
         self.switched_to = self.shared.set_version.load(Ordering::Relaxed);
+        // the song first, then its version (see the change path)
+        let name = song.song.name.clone();
+        *self.song.lock().unwrap() = Some(song);
         {
             let mut v = self.view.lock().unwrap();
-            v.song_name = song.song.name.clone();
+            v.song_name = name;
             v.song_path = p.to_string_lossy().to_string();
             v.song_version = self.version;
             v.ready_version = 0;
             v.error.clear();
             v.master_db = None;
         }
-        *self.song.lock().unwrap() = Some(song);
         self.path = Some(p.clone());
         self.text = Some(text);
         self.debounce = Debounce::default();
@@ -900,8 +902,9 @@ impl Control {
             for s in &self.sets {
                 let _ = self.player.send(Msg::Gains { set: s.id, gains: gains_for(s, &song, &self.listen.lock().unwrap()) });
             }
-            self.view.lock().unwrap().song_version = self.version;
+            // the song first, then its version: a page that sees the new version reads the new song
             *self.song.lock().unwrap() = Some(song);
+            self.view.lock().unwrap().song_version = self.version;
             {
                 let mut live = self.live.lock().unwrap();
                 live.log.song_changed(self.version, self.doc.as_ref(), &doc, &whole, &per, Instant::now());
