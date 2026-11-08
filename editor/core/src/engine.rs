@@ -259,6 +259,18 @@ impl Engine {
         Ok(())
     }
 
+    /// Build the options of the open offers in the background (see `Player::prebuild`). The
+    /// live engine only; the other engine has nothing to build ahead.
+    pub fn prebuild(&self, want: Vec<crate::playback::samples::PreOffer>) {
+        if let Some(p) = &self.player_live {
+            p.prebuild(want);
+        }
+    }
+
+    pub fn prebuild_states(&self) -> Vec<(String, i64, crate::playback::samples::PreState)> {
+        self.player_live.as_ref().map(|p| p.prebuild_states()).unwrap_or_default()
+    }
+
     /// Stop the sound option and go back to the song as it is.
     pub fn audition_stop(&self) {
         if let Some(p) = &self.player_live {

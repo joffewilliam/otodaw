@@ -459,6 +459,31 @@ fn an_option_song_is_made_on_a_copy_through_the_window_queue() {
 }
 
 #[test]
+fn the_options_to_prebuild_are_the_open_offers_each_made_on_a_copy() {
+    let s = Scratch::new("optpre", "daw_test_riddim", "sess_optpre");
+    let ss = slow_sessions(&s, Duration::ZERO);
+    assert!(ss.batch(&s.song, "agent:claude", OFFER).wait().1);
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let before = s.text();
+    let want = rt.block_on(crate::options::prebuild_want(&ss, &s.song));
+    assert_eq!(want.len(), 1);
+    assert_eq!(want[0].name, "kick");
+    assert_eq!(want[0].options.iter().map(|o| o.n).collect::<Vec<_>>(), vec![1, 2, 3], "the file's order");
+    assert_eq!(kick_db(want[0].options[0].song.as_ref().unwrap()), -12.0);
+    assert_eq!(kick_db(want[0].options[2].song.as_ref().unwrap()), -4.0, "current is the song as it is");
+    assert_eq!(s.text(), before, "making them never writes the song");
+    // an option that no longer works is one failed entry; the others stay
+    assert!(ss.batch(&s.song, USER, "track remove clap clips").wait().1);
+    let want = rt.block_on(crate::options::prebuild_want(&ss, &s.song));
+    let o = &want[0].options;
+    assert!(o[0].song.is_ok() && o[2].song.is_ok());
+    assert!(o[1].song.as_ref().err().unwrap().contains("option 2 no longer works on the song"));
+    // a picked offer is left out, so handing the set to the engine stops its builds
+    assert!(rt.block_on(ss.edit(&s.song, &["pick kick 1".to_string()])).ok);
+    assert!(rt.block_on(crate::options::prebuild_want(&ss, &s.song)).is_empty());
+}
+
+#[test]
 fn a_pick_and_its_undo_go_through_the_shared_queue() {
     let s = Scratch::new("optpick", "daw_test_riddim", "sess_optpick");
     let ss = slow_sessions(&s, Duration::ZERO);

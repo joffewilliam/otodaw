@@ -80,3 +80,23 @@ pub fn stamp(song: &Path) -> Option<(u128, u64)> {
     let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
     Some((t, m.len()))
 }
+
+/// The options of the song's open offers to build ahead (`Engine::prebuild`): each option's song,
+/// made on a dry copy through the window's queue, or why it can't be made (it no longer works on
+/// the song). Picked and taken-back offers are left out, so handing this to the engine stops
+/// their builds. Each song is asked for in turn, so an agent's batch is never held for more than
+/// one line.
+pub async fn prebuild_want(ss: &crate::session::Sessions, song: &Path) -> Vec<crate::playback::samples::PreOffer> {
+    use crate::playback::samples::{PreOffer, PreOption};
+    let Ok(all) = offers(song) else { return vec![] };
+    let mut out = vec![];
+    for o in all.iter().filter(|o| o.state == "open") {
+        let mut options = vec![];
+        for x in &o.options {
+            let made = ss.option_song(song, &o.name, x.n).await.map(|m| std::sync::Arc::new(m.song));
+            options.push(PreOption { n: x.n, song: made });
+        }
+        out.push(PreOffer { name: o.name.clone(), options });
+    }
+    out
+}

@@ -150,6 +150,18 @@ impl Rig {
         r
     }
 
+    /// `new` with a hook the sample builder calls before each build (counts, holds and failures).
+    pub fn new_hooked(tag: &str, text: &str, hook: std::sync::Arc<dyn editor_core::playback::samples::BuildHook>) -> Rig {
+        let dir = folder(tag);
+        let path = dir.join("live.song.toml");
+        std::fs::write(&path, text).unwrap();
+        let (player, port) = Player::start_with(&repo(), &tools(&dir), &[], &dir.join("cache"), 2, Some(hook)).unwrap();
+        let r = Rig { dir, path, player, port, version: 1, fed: 0 };
+        let song = r.song(text);
+        r.player.open(&r.path.clone(), 1, song);
+        r
+    }
+
     pub fn song(&self, text: &str) -> Song {
         Song::loads(text, Some(&self.path)).unwrap()
     }

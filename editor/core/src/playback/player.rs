@@ -132,6 +132,8 @@ struct Inner {
     aud_wait: Option<(Arc<Song>, u64)>,
     /// The window's loop from before the first option played, put back when it stops.
     aud_loop: Option<Option<(i64, i64)>>,
+    /// `prebuild` calls for the open song, counted (`Ready::pre_taken`).
+    pre_sent: u64,
     ids: Ids,
     /// Opened songs, counted (a sample build belongs to one).
     song_n: u64,
@@ -209,19 +211,25 @@ impl Player {
     /// `plugins` the song model's tools folder and plug-in folders; `cache` a folder for the
     /// master levels. The engine runs `threads` workers besides the audio thread.
     pub fn start(repo: &Path, tools: &Path, plugins: &[PathBuf], cache: &Path, threads: usize) -> Result<(Player, Port), String> {
+        Player::start_with(repo, tools, plugins, cache, threads, None)
+    }
+
+    /// `start` with a hook the sample builder calls before each build (tests).
+    pub fn start_with(repo: &Path, tools: &Path, plugins: &[PathBuf], cache: &Path, threads: usize, hook: Option<Arc<dyn super::samples::BuildHook>>) -> Result<(Player, Port), String> {
         let (engine, side) = engine::Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads });
         let eng = engine.shared.clone();
         let ui = Arc::new(UiShared::default());
         ui.pending_at.store(u64::MAX, Ordering::Relaxed);
         let (ntx, nrx) = crossbeam_channel::unbounded();
         let render_threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4).saturating_sub(2).clamp(1, 4);
-        let builder = Builder::start(repo.to_path_buf(), tools.to_path_buf(), plugins.to_vec(), render_threads, ntx)?;
+        let builder = Builder::start_with(repo.to_path_buf(), tools.to_path_buf(), plugins.to_vec(), render_threads, ntx, hook)?;
         let inner = Inner {
             engine,
             seq: 0,
             aud_on: None,
             aud_wait: None,
             aud_loop: None,
+            pre_sent: 0,
             ids: Ids::new(),
             song_n: 0,
             path: None,
@@ -271,6 +279,7 @@ impl Player {
         s.aud_on = None;
         s.aud_wait = None;
         s.aud_loop = None;
+        s.pre_sent = 0;
         s.ids = Ids::new();
         s.path = Some(path.to_path_buf());
         s.song = Some(song.clone());
@@ -400,6 +409,38 @@ impl Player {
         }
         s.aud_wait = Some((song.clone(), s.seq + 1));
         self.build(s, song);
+    }
+
+    /// The options of the open offers to build in the background (docs/editor.md part 6): replaces
+    /// the options wanted before, so an offer that is picked, dropped or offered again stops
+    /// building what it no longer wants. Never blocks: the builder takes it after the song's own
+    /// jobs, one sample at a time.
+    /// -> the call's number, for `prebuild_settled`.
+    pub fn prebuild(&self, want: Vec<super::samples::PreOffer>) -> u64 {
+        let mut s = self.lock();
+        s.pre_sent += 1;
+        let (song, n) = (s.song_n, s.pre_sent);
+        let _ = self.builder.tx.send(super::samples::Job::Prebuild { song, want });
+        n
+    }
+
+    /// Whether the builder has taken prebuild call `n` and every option it wants is built or
+    /// failed.
+    pub fn prebuild_settled(&self, n: u64) -> bool {
+        let song = self.lock().song_n;
+        let r = self.builder.ready.lock().unwrap();
+        r.song == song && r.pre_taken >= n && r.pre.iter().all(|e| matches!(e.2, super::samples::PreState::Ready | super::samples::PreState::Failed(_)))
+    }
+
+    /// How each wanted option's background build stands: (offer, option number, state).
+    pub fn prebuild_states(&self) -> Vec<(String, i64, super::samples::PreState)> {
+        let n = self.lock().song_n;
+        let r = self.builder.ready.lock().unwrap();
+        if r.song == n {
+            r.pre.clone()
+        } else {
+            vec![]
+        }
     }
 
     /// Stop the sound option: stop the transport, put the window's loop back and play the song

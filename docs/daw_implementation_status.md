@@ -167,10 +167,10 @@ Open items reported with the merges:
 - T18: no code signing (needs a certificate the user buys; `docs/app_shell.md`, part 9); updates
   need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
   SampleRadar samples, which can't be redistributed).
-- T17: sound options are not prebuilt in the background.
+- T17: sound options build in the background when an offer lands; not yet tried in the app window.
 - T10: tempo ramps are made with the `tempo` command; the playlist shows them but has no ramp
-  switch yet. `time insert` inside a ramp and `time delete` across one are refused. (Fixed
-  2026-11-08: tempo ramps on branch `feat/tempo-ramps`.) (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
+  switch yet. `time insert` inside a ramp and `time delete` across one are refused; a tempo-synced
+  delay on a ramp reads the BPM once per block. (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
   of each bar's length (3/4, 6/8, 7/8, across a change), hits land on the right beats, the one-shot
   `pattern` follows the song's bars; Python only keeps `sig` and refuses such songs. Not tried in the
   app.) (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and

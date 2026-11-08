@@ -384,6 +384,7 @@ fn main() {
                     }
                 }
             }
+            options::start_prebuild(app.handle().clone());
             if let Some(n) = first.clone() {
                 if let Err(e) = open_song_in(app.handle(), &n) {
                     *st.problem.lock().unwrap() = e;

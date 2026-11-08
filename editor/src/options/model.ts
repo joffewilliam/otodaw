@@ -9,7 +9,8 @@ export type OfferView = {
   state: "open" | "picked" | "none" | string; picked: number; pick_time: string; options: OptionView[];
 };
 export type Playing = { offer: string; n: number; version: number; state: "waiting" | "playing" };
-export type OptionsState = { offers: OfferView[]; stamp: string; song_version: number; playing: Playing | null; error: string };
+export type BuildFailure = { offer: string; n: number; why: string };
+export type OptionsState = { offers: OfferView[]; stamp: string; song_version: number; playing: Playing | null; error: string; failed?: BuildFailure[] };
 
 /** What a row shows: the option playing, waiting for its sound, not playable, or neither. */
 export type RowState = "playing" | "waiting" | "cant" | "idle";
@@ -26,6 +27,12 @@ export function rowState(st: OptionsState, offer: string, n: number, cant: Reado
   const p = st.playing;
   if (p && p.offer === offer && p.n === n) return p.state;
   return cant.has(key(offer, n)) ? "cant" : "idle";
+}
+
+/** The one line for an option whose background build failed ("" when it didn't). The other
+ * options of the offer play as usual. */
+export function buildFailure(st: OptionsState, offer: string, n: number): string {
+  return st.failed?.find((f) => f.offer === offer && f.n === n)?.why ?? "";
 }
 
 /** Whether the playing option's offer and option are still open. */
@@ -51,7 +58,8 @@ export function cantPlay(err: string): boolean {
 /** The redraw key: the panel rebuilds only when this changes. */
 export function viewKey(st: OptionsState, cant: ReadonlySet<string>): string {
   const p = st.playing;
-  return [st.stamp, st.error, p ? `${p.offer}:${p.n}:${p.state}` : "", [...cant].sort().join(",")].join("|");
+  const failed = (st.failed ?? []).map((f) => `${f.offer}:${f.n}:${f.why}`).join(",");
+  return [st.stamp, st.error, p ? `${p.offer}:${p.n}:${p.state}` : "", [...cant].sort().join(","), failed].join("|");
 }
 
 /** The error to show when a pick fails: the first `error:` line of the pick's output, else

@@ -7,6 +7,12 @@
 //! (`Editor::chain_key`), and only a sample whose key changed is built again. A newer version
 //! that arrives during a pass starts a new pass at once; what was built stays built.
 //!
+//! Sound options (`Job::Prebuild`): the options of the open offers build in the idle time after
+//! the song's own passes, one sample at a time, into `Ready::pre_kept` under the same chain keys
+//! the play path looks up. A song job (an option played, an edit, a pick) always goes first: it
+//! takes what is built, and a sample being built finishes first and is taken by that job, never
+//! built twice. A new `Job::Prebuild` replaces the wanted options; the ones it leaves out stop.
+//!
 //! After the first complete pass of a song, the thread renders the whole song offline once
 //! (`render_song` with the master) to find the master's gain and ceiling, which the live master
 //! then uses (playback/master.rs).
@@ -51,6 +57,13 @@ pub struct Ready {
     /// Samples a later version replaced, by key, newest last (at most `KEPT`): going back to one
     /// (A/B between sound options, undo) takes it from here instead of building it again.
     pub kept: VecDeque<ReadySample>,
+    /// Samples built ahead for sound options (at most `PRE_KEPT`), by key. A pass takes from here
+    /// like from `kept`.
+    pub pre_kept: VecDeque<ReadySample>,
+    /// How each wanted option's build stands: (offer, option number, state), in the order wanted.
+    pub pre: Vec<(String, i64, PreState)>,
+    /// How many `Job::Prebuild`s of this song the builder has taken.
+    pub pre_taken: u64,
     /// The pass going on: samples done and the total, and the sample being built.
     pub done: usize,
     pub total: usize,
@@ -81,6 +94,50 @@ pub struct MasterFound {
 
 /// How many replaced samples `Ready::kept` holds.
 pub const KEPT: usize = 48;
+/// How many samples built ahead for options `Ready::pre_kept` holds.
+pub const PRE_KEPT: usize = 96;
+
+/// How an option's background build stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PreState {
+    Waiting,
+    Building,
+    Ready,
+    /// One short line: why.
+    Failed(String),
+}
+
+/// An option to build ahead: its number and its song (the open song with the option in it), or
+/// why it can't be made.
+#[derive(Clone)]
+pub struct PreOption {
+    pub n: i64,
+    pub song: Result<Arc<Song>, String>,
+}
+
+#[derive(Clone)]
+pub struct PreOffer {
+    pub name: String,
+    pub options: Vec<PreOption>,
+}
+
+/// A seam for tests, like the audio seams: called just before each sample build (`ahead`: for a
+/// sound option's background build). An error fails that build with the text; the call may wait,
+/// so a test holds a build and checks what runs meanwhile.
+pub trait BuildHook: Send + Sync {
+    fn before(&self, sample: &str, key: &str, ahead: bool) -> Result<(), String>;
+}
+
+/// The first line of `why`, cut short, for the one line an option shows.
+pub fn short_why(why: &str) -> String {
+    let line = why.lines().next().unwrap_or("").trim();
+    if line.chars().count() > 90 {
+        let cut: String = line.chars().take(89).collect();
+        format!("{cut}…")
+    } else {
+        line.to_string()
+    }
+}
 
 pub enum Job {
     /// A song opened (a new song count): forget what was built for the last one. `seq` counts the
@@ -88,6 +145,9 @@ pub enum Job {
     Open { song: u64, version: u64, seq: u64, data: Arc<Song> },
     /// A newer version of the open song, or a sound option played in its place.
     Song { song: u64, version: u64, seq: u64, data: Arc<Song> },
+    /// The options of the open offers to build ahead; replaces the ones wanted before. Never
+    /// replaces or is replaced by a song job.
+    Prebuild { song: u64, want: Vec<PreOffer> },
     Quit,
 }
 
@@ -113,6 +173,11 @@ impl Builder {
     /// `repo`: the code folder (genre files, recipes); `tools`, `plugins`: as the song model's
     /// settings have them. `render_threads`: engine workers for the master's render.
     pub fn start(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>, render_threads: usize, notes: Sender<Note>) -> Result<Builder, String> {
+        Builder::start_with(repo, tools, plugins, render_threads, notes, None)
+    }
+
+    /// `start` with a hook called before each sample build (tests).
+    pub fn start_with(repo: PathBuf, tools: PathBuf, plugins: Vec<PathBuf>, render_threads: usize, notes: Sender<Note>, hook: Option<Arc<dyn BuildHook>>) -> Result<Builder, String> {
         let (tx, rx) = crossbeam_channel::unbounded::<Job>();
         let ready = Arc::new(Mutex::new(Ready::default()));
         let r = ready.clone();
@@ -121,7 +186,7 @@ impl Builder {
             .spawn(move || {
                 lower_priority();
                 let cfg = EditConfig::with_tools(&repo, &tools, &plugins);
-                let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0, master_failed: None };
+                let mut w = Work { ed: Editor::new(cfg), ready: r, notes, rx, render: RenderConfig { threads: render_threads, ..RenderConfig::new(&repo) }, song: 0, master_for: 0, master_failed: None, hook, pre: VecDeque::new(), pre_bad: HashMap::new(), pre_gen: 0 };
                 w.run();
             })
             .map_err(|e| e.to_string())?;
@@ -204,6 +269,22 @@ struct Work {
     master_for: u64,
     /// The song version whose master render failed, so a newer version tries again.
     master_failed: Option<u64>,
+    hook: Option<Arc<dyn BuildHook>>,
+    /// The options still to build ahead: (offer, number, song), in order.
+    pre: VecDeque<(String, i64, Arc<Song>)>,
+    /// Chain keys whose build failed, with why: not tried again until the key changes.
+    pre_bad: HashMap<String, String>,
+    /// Counts the `Job::Prebuild`s taken, so a build going on sees it was replaced.
+    pre_gen: u64,
+}
+
+enum Step {
+    /// No option waits.
+    None,
+    Done,
+    /// A song job came in: it goes first.
+    Job(Job),
+    Quit,
 }
 
 enum Next {
@@ -214,15 +295,18 @@ enum Next {
 
 impl Work {
     fn run(&mut self) {
-        let mut job = match self.rx.recv() {
-            Ok(j) => j,
-            Err(_) => return,
+        let mut job = match self.idle() {
+            Some(j) => j,
+            None => return,
         };
         loop {
             let (song, version, seq, data) = match job {
                 Job::Quit => return,
+                // taken before it gets here (`absorb`)
+                Job::Prebuild { .. } => unreachable!(),
                 Job::Open { song, version, seq, data } => {
                     self.song = song;
+                    self.pre.clear();
                     let mut r = self.ready.lock().unwrap();
                     *r = Ready { song, ..Ready::default() };
                     (song, version, seq, data)
@@ -230,7 +314,7 @@ impl Work {
                 Job::Song { song, version, seq, data } => (song, version, seq, data),
             };
             if song != self.song {
-                job = match self.wait() {
+                job = match self.idle() {
                     Some(j) => j,
                     None => return,
                 };
@@ -254,32 +338,169 @@ impl Work {
                     }
                 };
             }
-            job = match self.wait() {
+            job = match self.idle() {
                 Some(j) => j,
                 None => return,
             };
         }
     }
 
-    /// The newest job waiting, or wait for one.
-    fn wait(&self) -> Option<Job> {
-        let mut j = self.rx.recv().ok()?;
-        while let Ok(k) = self.rx.try_recv() {
-            j = newer(j, k);
+    /// Take a `Job::Prebuild` into the wanted options (-> None), pass any other job on.
+    fn absorb(&mut self, j: Job) -> Option<Job> {
+        let Job::Prebuild { song, want } = j else { return Some(j) };
+        self.pre_gen += 1;
+        if song != self.song {
+            return None;
         }
-        Some(j)
+        self.pre.clear();
+        let mut states: Vec<(String, i64, PreState)> = vec![];
+        for o in want {
+            for x in o.options {
+                match x.song {
+                    Ok(s) => {
+                        states.push((o.name.clone(), x.n, PreState::Waiting));
+                        self.pre.push_back((o.name.clone(), x.n, s));
+                    }
+                    Err(e) => states.push((o.name.clone(), x.n, PreState::Failed(short_why(&e)))),
+                }
+            }
+        }
+        let mut r = self.ready.lock().unwrap();
+        r.pre = states;
+        r.pre_taken += 1;
+        None
     }
 
-    /// A newer job, if one came in (keeps the newest; an Open wins over Songs before it).
-    fn interrupted(&self) -> Option<Job> {
+    /// The newest song job waiting, or work on the options still wanted, or wait for a job.
+    fn idle(&mut self) -> Option<Job> {
+        loop {
+            if let Some(j) = self.interrupted() {
+                return Some(j);
+            }
+            match self.prebuild_step() {
+                Step::Done => continue,
+                Step::Job(j) => return Some(j),
+                Step::Quit => return Some(Job::Quit),
+                Step::None => {}
+            }
+            let j = self.rx.recv().ok()?;
+            let Some(mut j) = self.absorb(j) else { continue };
+            while let Ok(k) = self.rx.try_recv() {
+                if let Some(k) = self.absorb(k) {
+                    j = newer(j, k);
+                }
+            }
+            return Some(j);
+        }
+    }
+
+    /// A newer song job, if one came in (keeps the newest; an Open wins over Songs before it).
+    fn interrupted(&mut self) -> Option<Job> {
         let mut out: Option<Job> = None;
         loop {
             match self.rx.try_recv() {
-                Ok(k) => out = Some(match out.take() { Some(j) => newer(j, k), None => k }),
+                Ok(k) => {
+                    if let Some(k) = self.absorb(k) {
+                        out = Some(match out.take() {
+                            Some(j) => newer(j, k),
+                            None => k,
+                        });
+                    }
+                }
                 Err(TryRecvError::Empty) => return out,
                 Err(TryRecvError::Disconnected) => return Some(Job::Quit),
             }
         }
+    }
+
+    fn set_pre(&self, offer: &str, n: i64, st: PreState) {
+        let mut r = self.ready.lock().unwrap();
+        if let Some(e) = r.pre.iter_mut().find(|e| e.0 == offer && e.1 == n) {
+            e.2 = st;
+        }
+    }
+
+    /// Build the next wanted option's samples that aren't built yet, one sample at a time. Runs
+    /// only when no song job waits, and gives way to one between two samples.
+    fn prebuild_step(&mut self) -> Step {
+        let Some((offer, n, song_in)) = self.pre.pop_front() else { return Step::None };
+        let gen = self.pre_gen;
+        self.set_pre(&offer, n, PreState::Building);
+        for (name, need_root) in used_samples(&song_in) {
+            if let Some(j) = self.interrupted() {
+                if gen == self.pre_gen {
+                    self.set_pre(&offer, n, PreState::Waiting);
+                    self.pre.push_front((offer, n, song_in));
+                }
+                return match j {
+                    Job::Quit => Step::Quit,
+                    j => Step::Job(j),
+                };
+            }
+            if gen != self.pre_gen {
+                // replaced: the new wanted options hold this one again if it is still wanted
+                return Step::Done;
+            }
+            self.ed.new_request();
+            let (sname, at_bpm) = split_ready(&name);
+            let at_song;
+            let song: &Song = match at_bpm {
+                Some(b) => {
+                    at_song = song_in.at_bpm(b);
+                    &at_song
+                }
+                None => &song_in,
+            };
+            let key = match self.ed.build_key(song, sname) {
+                Ok(k) => k,
+                Err(e) => {
+                    self.set_pre(&offer, n, PreState::Failed(short_why(e.text())));
+                    return Step::Done;
+                }
+            };
+            let have = {
+                let r = self.ready.lock().unwrap();
+                let ok = |s: &ReadySample| s.key == key && (!need_root || s.root.is_some());
+                r.samples.get(&name).is_some_and(ok) || r.kept.iter().any(ok) || r.pre_kept.iter().any(ok)
+            };
+            if have {
+                continue;
+            }
+            if let Some(why) = self.pre_bad.get(&key) {
+                self.set_pre(&offer, n, PreState::Failed(short_why(why)));
+                return Step::Done;
+            }
+            let hooked = self.hook.as_ref().map(|h| h.before(&name, &key, true)).unwrap_or(Ok(()));
+            let res = match hooked {
+                Err(e) => Err(e),
+                Ok(()) => self
+                    .ed
+                    .sample(song, sname)
+                    .and_then(|b| {
+                        let root = if need_root { Some(self.ed.root_of(song, sname)?) } else { None };
+                        Ok((b, root))
+                    })
+                    .map_err(|e| e.text().to_string()),
+            };
+            let _ = self.ed.take_built();
+            match res {
+                Ok((built, root)) => {
+                    let mut r = self.ready.lock().unwrap();
+                    r.pre_kept.retain(|k| k.key != key);
+                    r.pre_kept.push_back(ReadySample { key, built, root });
+                    while r.pre_kept.len() > PRE_KEPT {
+                        r.pre_kept.pop_front();
+                    }
+                }
+                Err(why) => {
+                    self.pre_bad.insert(key, why.clone());
+                    self.set_pre(&offer, n, PreState::Failed(short_why(&why)));
+                    return Step::Done;
+                }
+            }
+        }
+        self.set_pre(&offer, n, PreState::Ready);
+        Step::Done
     }
 
     fn pass(&mut self, version: u64, seq: u64, song_in: &Song) -> Next {
@@ -338,10 +559,18 @@ impl Work {
             }
             if !have {
                 self.ready.lock().unwrap().building = name.clone();
-                let res = self.ed.sample(song, sname).and_then(|b| {
-                    let root = if *need_root { Some(self.ed.root_of(song, sname)?) } else { None };
-                    Ok((b, root))
-                });
+                let hooked = self.hook.as_ref().map(|h| h.before(name, &key, false)).unwrap_or(Ok(()));
+                let res = match hooked {
+                    Err(e) => Err(e),
+                    Ok(()) => self
+                        .ed
+                        .sample(song, sname)
+                        .and_then(|b| {
+                            let root = if *need_root { Some(self.ed.root_of(song, sname)?) } else { None };
+                            Ok((b, root))
+                        })
+                        .map_err(|e| e.text().to_string()),
+                };
                 built += self.ed.take_built().len();
                 match res {
                     Ok((b, root)) => {
@@ -361,7 +590,7 @@ impl Work {
                         }
                         changed = true;
                     }
-                    Err(e) => self.fail(name, &key, e.text()),
+                    Err(e) => self.fail(name, &key, &e),
                 }
                 // the mapping can use it now
                 if changed {
@@ -402,8 +631,14 @@ impl Work {
         self.ed.new_request();
         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
         let mut r = self.ready.lock().unwrap();
-        let Some(i) = r.kept.iter().position(|k| k.key == key) else { return false };
-        let back = r.kept.remove(i).unwrap();
+        let back = if let Some(i) = r.kept.iter().position(|k| k.key == key) {
+            r.kept.remove(i).unwrap()
+        } else if let Some(i) = r.pre_kept.iter().position(|k| k.key == key) {
+            // built ahead for a sound option
+            r.pre_kept.remove(i).unwrap()
+        } else {
+            return false;
+        };
         if let Some(old) = r.samples.insert(name.to_string(), back) {
             keep(&mut r, old);
         }
