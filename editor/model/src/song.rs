@@ -17,7 +17,7 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 16] = [
+pub const AUDIO_CLIP_KEYS: [&str; 18] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
     "fade_curve", "pan", "pitch", "take_group", "take",
 ];
