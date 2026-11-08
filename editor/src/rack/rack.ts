@@ -15,6 +15,7 @@ import {
   setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName, LANES, laneAtFy, laneFy, setLaneRange,
   type Knob, type Lane, type Mode, type RowSteps, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
+import { C, alpha } from "../theme";
 
 const CELL_W = 26, ROW_H = 32;
 const BAR_CHOICES = [1, 2, 3, 4, 6, 8, 12, 16, 32, MAX_BARS];
@@ -171,7 +172,7 @@ function drawRow(c: HTMLCanvasElement, p: Pattern, vel: number[], color: string,
     const x = i * CELL_W;
     // beats alternate dark and light so the count reads at a glance
     const beat = Math.floor(stepAt(p, i).beat + 1e-9);
-    g.fillStyle = beat % 2 ? "#23262c" : "#2a2e36";
+    g.fillStyle = beat % 2 ? C.raised : C.hover;
     g.fillRect(x + 1, 2, CELL_W - 2, ROW_H - 4);
     const v = vel[i];
     if (v > 0) {
@@ -180,7 +181,7 @@ function drawRow(c: HTMLCanvasElement, p: Pattern, vel: number[], color: string,
       g.fillRect(x + 1, 2, CELL_W - 2, ROW_H - 4);
       // velocity: the part of the cell above the level is dimmed
       const top = 2 + (ROW_H - 4) * (1 - v / 127);
-      g.fillStyle = "rgba(20,22,26,0.62)";
+      g.fillStyle = alpha(C.deep, 0.62);
       g.fillRect(x + 1, 2, CELL_W - 2, top - 2);
       g.globalAlpha = 1;
     }
@@ -189,12 +190,12 @@ function drawRow(c: HTMLCanvasElement, p: Pattern, vel: number[], color: string,
   for (let i = 0; i < steps; i++) {
     const k = lineKind(p, i);
     if (k === "step") continue;
-    g.fillStyle = k === "bar" ? "#7d8594" : "#434955";
+    g.fillStyle = k === "bar" ? C.fg4 : C.lineHi;
     g.fillRect(i * CELL_W, 0, 1, ROW_H);
   }
   // the swing: a small tick under every delayed hit
   if (p.swing > 50) {
-    g.fillStyle = "#e8eaee";
+    g.fillStyle = C.onClip;
     for (const hit of hitsOf(p, vel)) {
       if (isOdd(p, hit.step)) g.fillRect(hit.step * CELL_W + CELL_W - 5, ROW_H - 4, 3, 2);
     }
@@ -267,7 +268,7 @@ function render() {
   for (const r of p.rows) {
     const t = song.tracks.find((x) => x.name === r.track);
     if (!t) continue;
-    rows.append(rowEl(song, p, r.track, r.sample, t, colors.get(t.name) ?? "#5b8def"));
+    rows.append(rowEl(song, p, r.track, r.sample, t, colors.get(t.name) ?? C.accentHi));
   }
   if (s.graph && p.rows.length) rows.append(graphEl(p, colors));
   rows.scrollTop = keepScroll;
@@ -417,7 +418,7 @@ function graphEl(p: Pattern, colors: Map<string, string>): HTMLElement {
   const s = S!;
   if (!p.rows.some((r) => r.track === s.graphRow)) s.graphRow = p.rows[0].track;
   const track = s.graphRow;
-  const color = colors.get(track) ?? "#5b8def";
+  const color = colors.get(track) ?? C.accentHi;
   const box = h("div", "rk-graph");
   const head = h("div", "rk-head rk-ghead");
   const pick = h("select", "rk-route", "", { title: "Row" });
@@ -463,17 +464,17 @@ function drawLane(c: HTMLCanvasElement, p: Pattern, r: RowSteps, lane: Lane, col
   const g = c.getContext("2d")!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, GRAPH_H);
-  g.fillStyle = "#23262c";
+  g.fillStyle = C.raised;
   g.fillRect(0, 0, w, GRAPH_H);
   const mid = lane === "vel" ? GRAPH_H : GRAPH_H / 2;
   if (lane !== "vel") {
-    g.fillStyle = "#434955";
+    g.fillStyle = C.lineHi;
     g.fillRect(0, GRAPH_H / 2, w, 1);
   }
   for (let i = 0; i < steps; i++) {
     const k = lineKind(p, i);
     if (k !== "step") {
-      g.fillStyle = k === "bar" ? "#7d8594" : "#434955";
+      g.fillStyle = k === "bar" ? C.fg4 : C.lineHi;
       g.fillRect(i * CELL_W, 0, 1, GRAPH_H);
     }
     if (r.vel[i] <= 0) continue;
@@ -762,3 +763,6 @@ onPanelShown("rack", (on) => {
   }, 250);
 });
 
+
+// the canvases take their colours when drawn: draw them again for a new theme
+window.addEventListener("themechange", () => S && void poll(true));

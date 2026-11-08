@@ -1257,6 +1257,65 @@ choices, bar ranges, start arguments; tested by `editor/tests/recording.test.ts`
 `editor/src-tauri/src/record.rs` (the `rec_*` commands and the thread that adds finished takes)
 and `editor/core/src/recording.rs` (see docs/recording.md, "In the app").
 
+### Shortcuts, themes and panel windows
+
+**Shortcuts.** Edit > Settings > Shortcuts lists every command by area (File, Edit, View, Play,
+Agent, Help, Timeline, Piano roll, Sound slices, Browser, Recording). Click a key, press the new
+one. **None** takes the key off, **Reset** puts one back, **Reset all** puts all back. A key that
+another command has where both would work (the app's commands work everywhere, a panel's only
+in that panel) is refused with the name of the command, and **Swap** gives the two commands each
+other's key. A swap that would clash somewhere else is refused whole. Keys the window keeps
+(reload, print, find, back) can't be used. Only changed keys are saved, in `settings.toml`:
+
+```toml
+[shortcuts]
+"timeline.draw" = "B"
+"file.new" = ""        # no key
+```
+
+All key handling goes through one table, `editor/src/shortcuts_model.ts` (the commands, their
+default keys, the rules), and `commandFor(event, scope)` in `editor/src/shortcuts.ts`. The menus
+show the key the table has now; tool tips follow it too. **Typing in a text box never runs a
+command:** a letter, digit, sign or editing key goes to the box whatever it is bound to, and so
+do the box's own Ctrl keys (Ctrl+A, C, V, X, Z, Y). Function keys, Esc and the other Ctrl keys
+still reach the commands. Nothing answers while the settings window, the wizard, a dialog (for a
+panel's keys) or the key capture of the Shortcuts page has the keys.
+
+Keys that stay as they are, because they are not commands: Enter, Esc and the arrows inside
+dialogs, popups, lists and the browser tree; typing keys in text boxes; Alt and Alt+letter for
+the menus and the arrows inside an open menu; the sign-in terminal gets every key. Edit >
+Select all and Delete also work in the piano roll and the slice view (they act on notes and
+slices there).
+
+**Themes.** Edit > Settings > Theme: **Dark** or **Light**, and an accent colour (**Reset**
+returns to the theme's own). Kept in `settings.toml` (`[theme] mode = "light"`,
+`accent = "#aa33cc"`); the last choice is also cached in the page's local storage so the first
+paint is right. Every style sheet reads colours from CSS variables (`var(--page)`); the canvases
+(playlist, piano roll, channel rack, mixer meters, slice view) read `C.page` from
+`editor/src/theme.ts`, which follows the same values. The colours and the accent shades are in
+`editor/src/theme_model.ts` (`PALETTE`: dark and light value of each name). The track colours
+(`PALETTE` lists in the mixer, rack and playlist, the change log's agent colours) are song data
+and the same in both themes. A new style sheet or canvas must use these names; the tests fail on
+a colour written into a style sheet (`editor/tests/theme.test.ts`).
+
+**Panel windows.** View > Mixer in own window (and Channel rack, Piano roll) moves the panel
+to a window of its own; the same item, or closing the window, puts it back. The window loads the
+same page with the label `pop-<panel>` (`editor/src/popmode.ts`), which shows that panel alone
+(`editor/src/layout.ts`), and reads the song from Rust like the main window, so it follows
+edits, the agent and undo. The app's keys work there (Ctrl+Z, Space, F-keys) except the menus.
+The piano roll shows the clip opened in the main window (events `piano-ref`, `pop-ready`).
+The panel must not be the main panel of the layout. Where a window was is kept in
+`settings.toml` (`[windows.mixer] x, y, w, h` in physical pixels, checked against the monitors
+when opened). A run with `MUSIC_EDITOR_WINDOW` set opens the window beside the main window
+without taking the focus. Closing the main window closes the panel windows. Code:
+`editor/src-tauri/src/panels.rs` (`panel_pop`, `panel_back`, the place saving and the
+`panel-closed` event), `editor/src/popout.ts`.
+
+Settings keys: `[shortcuts]`, `[theme]` and `[windows.<panel>]` are read and written by
+`editor/core/src/settings.rs`; `editor/model/src/settings.rs` and `tools/music/settings.py`
+accept them. Tests: `editor/tests/shortcuts.test.ts`, `editor/tests/theme.test.ts` and the settings
+tests in `core/src/settings.rs`.
+
 ## 12. General from the start
 
 The editor has no Paperwing paths or sounds built in.

@@ -10,6 +10,7 @@ import {
   cleanTag, pressAction, sampleCells, samplePayload, searchText, songFit, visibleLines,
   type DragDetail, type DragPayload, type Plugin, type Project, type SampleRow, type TreeNode,
 } from "./model";
+import { commandFor } from "../shortcuts";
 
 export type BrowserOptions = {
   /** The song's tempo (the top bar's text) and key ("F minor"), read at each click. */
@@ -398,7 +399,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
   });
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && playing && !e.defaultPrevented) stop();
+    if (playing && !e.defaultPrevented && commandFor(e, "browser") === "browser.stop") stop();
   };
   document.addEventListener("keydown", onKey);
 

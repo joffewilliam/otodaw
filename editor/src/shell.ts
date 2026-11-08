@@ -17,6 +17,9 @@ import { noAddress, updateDialog, type UpdateCheck } from "./updates/model";
 import { openBackups } from "./backups/dialog";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
+import { POP, popped, poppable, popToggle, type Poppable } from "./popout";
+import { commandFor, keyOf } from "./shortcuts";
+import { BROWSER_KEYS, COMMANDS, comboOf } from "./shortcuts_model";
 import { dropKind } from "./playlist/model";
 import { escapeLightsTitle, leavesMenu } from "./shell_model";
 import "./shell.css";
@@ -139,7 +142,7 @@ function setProject(s: ProjectState) {
   if (s.open?.path !== was) editor.closed();
   el("tbname").textContent = s.open?.name ?? "";
   el("versionsbtn").hidden = !s.open?.versions;
-  quiet(win.setTitle(s.open ? `${s.open.name} - Music editor` : "Music editor"));
+  if (!POP) quiet(win.setTitle(s.open ? `${s.open.name} - Music editor` : "Music editor"));
   el("startagentname").textContent = agentName();
   refreshList();
   if (!open) closeMenus();
@@ -232,7 +235,8 @@ let fullscreen = false;
 
 type Item = {
   label: string | (() => string);
-  key?: string;
+  /// the command (shortcuts_model.ts) whose key the menu shows and answers
+  cmd?: string;
   run?: () => void;
   /// disabled when this returns false
   can?: () => boolean;
@@ -266,92 +270,102 @@ function recentItems(): Entry[] {
 }
 
 /** A View item that shows or hides a panel. A check mark means the panel is on screen. */
-function panelItem(label: string, key: string | undefined, id: PanelId): Item {
-  return { label, key, run: () => togglePanel(id), on: () => panelShown(id), can: () => hasOpen() && canHide(id) };
+function panelItem(label: string, cmd: string | undefined, id: PanelId): Item {
+  // a panel in its own window comes back to this one
+  return { label, cmd, run: () => (popped(id) ? quiet(popToggle(id as Poppable)) : togglePanel(id)), on: () => panelShown(id) || popped(id), can: () => hasOpen() && (popped(id) || canHide(id)) };
+}
+
+/** A View item that puts a panel in a window of its own, or back. */
+function popItem(label: string, cmd: string, id: Poppable): Item {
+  return { label, cmd, run: () => popToggle(id).catch((err) => showError(String(err))), on: () => popped(id), can: () => hasOpen() && poppable(id) };
 }
 
 const MENUS: Menu[] = [
   {
     title: "&File",
     items: () => [
-      { label: "&New project", key: "Ctrl+N", run: newDialog },
-      { label: "&Open project...", key: "Ctrl+O", run: pickProject },
+      { label: "&New project", cmd: "file.new", run: newDialog },
+      { label: "&Open project...", cmd: "file.open", run: pickProject },
       { label: "Open &recent", sub: recentItems },
       "-",
-      { label: "&Save version", key: "Ctrl+S", run: saveVersion, can: hasOpen, show: () => !proj.open || hasVersions() },
-      { label: "Save &as...", key: "Ctrl+Shift+S", run: saveAsDialog, can: hasOpen },
+      { label: "&Save version", cmd: "file.save", run: saveVersion, can: hasOpen, show: () => !proj.open || hasVersions() },
+      { label: "Save &as...", cmd: "file.saveas", run: saveAsDialog, can: hasOpen },
       { label: "Save as template...", run: templateDialog, can: hasOpen },
       { label: "Rena&me...", run: renameDialog, can: isProject },
       { label: "Show in &Explorer", run: () => quiet(run("project_show")), can: hasOpen },
       "-",
-      { label: "&Import audio...", key: "Ctrl+I", run: importAudio, can: isProject },
-      { label: "Ex&port audio...", key: "Ctrl+Shift+R", run: exportAudio, can: hasOpen },
-      { label: "Render and &check", key: "Ctrl+R", run: renderAndCheck, can: () => hasOpen() && !rendering },
+      { label: "&Import audio...", cmd: "file.import", run: importAudio, can: isProject },
+      { label: "Ex&port audio...", cmd: "file.export", run: exportAudio, can: hasOpen },
+      { label: "Render and &check", cmd: "file.check", run: renderAndCheck, can: () => hasOpen() && !rendering },
       "-",
       { label: "Project se&ttings...", run: settingsDialog, can: hasOpen },
       { label: "&Versions...", run: versionsDialog, can: hasVersions, show: () => !proj.open || hasVersions() },
       { label: "Open &backup...", run: backupsDialog, can: hasOpen },
       "-",
-      { label: "C&lose project", key: "Ctrl+W", run: () => quiet(run("project_close")), can: hasOpen },
-      { label: "E&xit", key: "Alt+F4", run: () => quiet(win.close()) },
+      { label: "C&lose project", cmd: "file.close", run: () => quiet(run("project_close")), can: hasOpen },
+      { label: "E&xit", cmd: "file.exit", run: () => quiet(win.close()) },
     ],
   },
   {
     title: "&Edit",
     items: () => [
-      { label: "&Undo", key: "Ctrl+Z", run: () => undoRedo("undo"), can: hasOpen },
-      { label: "&Redo", key: "Ctrl+Y", run: () => undoRedo("redo"), can: hasOpen },
+      { label: "&Undo", cmd: "edit.undo", run: () => undoRedo("undo"), can: hasOpen },
+      { label: "&Redo", cmd: "edit.redo", run: () => undoRedo("redo"), can: hasOpen },
       "-",
-      { label: "Cu&t", key: "Ctrl+X", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
-      { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
-      { label: "&Paste", key: "Ctrl+V", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste(), kb: () => editor.edits.live() },
-      { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
-      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
-      { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
+      { label: "Cu&t", cmd: "edit.cut", run: () => editor.edits.cut(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Copy", cmd: "edit.copy", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Paste", cmd: "edit.paste", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste(), kb: () => editor.edits.live() },
+      { label: "&Duplicate", cmd: "edit.duplicate", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "De&lete", cmd: "edit.delete", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "&Split at playhead", cmd: "edit.split", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
       { label: "Conso&lidate", run: () => editor.edits.consolidate(), can: () => hasOpen() && editor.edits.canConsolidate() },
-      { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },
+      { label: "Select &all", cmd: "edit.selectall", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },
       "-",
-      { label: "Delete ti&me", key: "Ctrl+Del", run: () => editor.edits.deleteTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
-      { label: "&Insert time", key: "Ctrl+Insert", run: () => editor.edits.insertTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
+      { label: "Delete ti&me", cmd: "edit.deletetime", run: () => editor.edits.deleteTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
+      { label: "&Insert time", cmd: "edit.inserttime", run: () => editor.edits.insertTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
       { label: "Split at selectio&n", run: () => editor.edits.splitTime(), can: () => hasOpen() && editor.edits.hasTime() },
       "-",
-      { label: "Se&ttings...", key: "Ctrl+,", run: () => openSettings() },
+      { label: "Se&ttings...", cmd: "edit.settings", run: () => openSettings() },
     ],
   },
   {
     title: "&View",
     items: () => [
-      panelItem("&Browser", "Alt+F8", "browser"),
-      panelItem("Channel rac&k", "F6", "rack"),
-      panelItem("&Piano roll", "F7", "piano"),
-      panelItem("&Mixer", "F9", "mixer"),
+      panelItem("&Browser", "view.browser", "browser"),
+      panelItem("Channel rac&k", "view.rack", "rack"),
+      panelItem("&Piano roll", "view.piano", "piano"),
+      panelItem("&Mixer", "view.mixer", "mixer"),
       panelItem("&Changes", undefined, "changes"),
       panelItem("C&hat", undefined, "chat"),
       panelItem("&Sound options", undefined, "options"),
       "-",
+      popItem("Mixer in own window", "view.popmixer", "mixer"),
+      popItem("Channel rack in own window", "view.poprack", "rack"),
+      popItem("Piano roll in own window", "view.poppiano", "piano"),
+      "-",
       { label: "&Reset layout", run: resetLayout, can: hasOpen },
       "-",
-      { label: "Zoom &in", key: "Ctrl+=", run: () => editor.zoom(1.25), can: hasOpen },
-      { label: "Zoom &out", key: "Ctrl+-", run: () => editor.zoom(0.8), can: hasOpen },
-      { label: "&Whole song", key: "Ctrl+0", run: () => editor.whole(), can: hasOpen },
-      { label: "Zoom to &selection", key: "Ctrl+Shift+0", run: () => editor.zoomToSelection(), can: () => hasOpen() && editor.edits.hasSelection() },
+      { label: "Zoom &in", cmd: "view.zoomin", run: () => editor.zoom(1.25), can: hasOpen },
+      { label: "Zoom &out", cmd: "view.zoomout", run: () => editor.zoom(0.8), can: hasOpen },
+      { label: "&Whole song", cmd: "view.whole", run: () => editor.whole(), can: hasOpen },
+      { label: "Zoom to &selection", cmd: "view.zoomsel", run: () => editor.zoomToSelection(), can: () => hasOpen() && editor.edits.hasSelection() },
       { label: "&Follow playhead", run: () => editor.setFollow(!editor.following()), on: () => editor.following(), can: hasOpen },
       "-",
-      { label: "F&ull screen", key: "F11", run: () => quiet(toggleFullscreen()), on: () => fullscreen },
+      { label: "F&ull screen", cmd: "view.fullscreen", run: () => quiet(toggleFullscreen()), on: () => fullscreen },
     ],
   },
   {
     title: "&Play",
     items: () => [
-      { label: "&Play or stop", key: "Space", run: () => quiet(invoke("toggle")), can: hasOpen },
-      { label: "&Go to start", key: "Home", run: () => editor.goStart(), can: hasOpen },
-      { label: "&Record", key: "R", run: () => editor.record(), can: hasOpen },
+      { label: "&Play or stop", cmd: "play.toggle", run: () => quiet(invoke("toggle")), can: hasOpen },
+      { label: "&Go to start", cmd: "play.start", run: () => editor.goStart(), can: hasOpen },
+      { label: "&Record", cmd: "play.record", run: () => editor.record(), can: hasOpen },
       "-",
-      { label: "&Loop", key: "Ctrl+L", run: () => editor.loop(), on: () => editor.looping(), can: hasOpen },
-      { label: "Loop &selection", key: "Ctrl+Shift+L", run: () => editor.edits.loopSelection(), can: () => hasOpen() && editor.edits.hasClipSelection() },
+      { label: "&Loop", cmd: "play.loop", run: () => editor.loop(), on: () => editor.looping(), can: hasOpen },
+      { label: "Loop &selection", cmd: "play.loopsel", run: () => editor.edits.loopSelection(), can: () => hasOpen() && editor.edits.hasClipSelection() },
       "-",
-      { label: "P&revious section", key: "Ctrl+Left", run: () => editor.section(-1), can: hasOpen },
-      { label: "&Next section", key: "Ctrl+Right", run: () => editor.section(1), can: hasOpen },
+      { label: "P&revious section", cmd: "play.prev", run: () => editor.section(-1), can: hasOpen },
+      { label: "&Next section", cmd: "play.next", run: () => editor.section(1), can: hasOpen },
     ],
   },
   {
@@ -360,7 +374,7 @@ const MENUS: Menu[] = [
       { label: () => agentLine(), text: true },
       "-",
       { label: "&New chat", run: () => quiet(run("chat_new")), can: hasOpen },
-      { label: "&Stop turn", key: "Ctrl+.", run: () => quiet(run("chat_stop")), can: hasOpen },
+      { label: "&Stop turn", cmd: "agent.stop", run: () => quiet(run("chat_stop")), can: hasOpen },
       "-",
       { label: "&Connect agent...", run: () => openSettings("agent") },
       { label: "&Disconnect", can: NEVER },
@@ -370,7 +384,7 @@ const MENUS: Menu[] = [
     title: "&Help",
     items: () => [
       { label: "&Demo song", run: openDemo, can: () => demoName !== null },
-      { label: "&Keyboard shortcuts", key: "Ctrl+/", run: shortcutsDialog },
+      { label: "&Keyboard shortcuts", cmd: "help.shortcuts", run: shortcutsDialog },
       { label: "&Agent command guide", run: () => quiet(run("open_guide")) },
       { label: "Run &setup again...", run: () => openWizard(wizardActions, true) },
       { label: "Open &log folder", run: () => quiet(run("open_logs")) },
@@ -407,7 +421,7 @@ function buildMenu(entries: Entry[], x: number, y: number, kb: boolean): Open1 {
     .map((e, i) => {
       if (e === "-") return `<div class="msep"></div>`;
       const cls = ["mitem", enabled(e) ? "" : "off", e.on?.() ? "on" : "", e.sub ? "sub" : "", e.text ? "label" : ""].join(" ");
-      return `<div class="${cls}" data-i="${i}"><span>${e.text ? esc(labelOf(e)) : labelHtml(labelOf(e))}</span>${e.key ? `<span class="sc">${esc(e.key)}</span>` : ""}</div>`;
+      return `<div class="${cls}" data-i="${i}"><span>${e.text ? esc(labelOf(e)) : labelHtml(labelOf(e))}</span>${keyText(e) ? `<span class="sc">${esc(keyText(e))}</span>` : ""}</div>`;
     })
     .join("");
   document.body.append(m);
@@ -590,33 +604,15 @@ function menuKey(e: KeyboardEvent): boolean {
 
 // ------------------------------------------------------------------ keyboard
 
-/// `Ctrl+Shift+S`-style names, as the menus show them.
-function comboOf(e: KeyboardEvent): string {
-  const names: Record<string, string> = { ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", " ": "Space", Delete: "Del", "+": "=" };
-  let k = names[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key);
-  if (e.code === "NumpadAdd") k = "=";
-  if (e.code === "NumpadSubtract") k = "-";
-  if (e.code === "Equal") k = "=";
-  if (e.code === "Minus") k = "-";
-  if (/^Digit\d$/.test(e.code)) k = e.code.slice(5);
-  // Shift counts with Ctrl or Alt, or on a named key; alone it only makes a capital letter
-  const shift = e.shiftKey && (e.ctrlKey || e.altKey || k.length > 1);
-  return `${e.ctrlKey ? "Ctrl+" : ""}${shift ? "Shift+" : ""}${e.altKey ? "Alt+" : ""}${k}`;
-}
+/// The key a menu item shows: its command's key now (shortcuts.ts).
+const keyText = (i: Item) => (i.cmd ? keyOf(i.cmd) : "");
 
-/// Every shortcut in the menus, plus Ctrl+Shift+Z for Redo.
-function shortcuts(): Map<string, Item> {
-  const m = new Map<string, Item>();
-  for (const menu of MENUS) for (const e of menu.items()) if (e !== "-" && e.key) m.set(e.key, e);
-  const redo = m.get("Ctrl+Y");
-  if (redo) m.set("Ctrl+Shift+Z", redo);
-  return m;
+/// The menu item a command runs. Redo's second key runs Redo.
+function itemFor(id: string): Item | null {
+  const want = id === "edit.redo2" ? "edit.redo" : id;
+  for (const menu of MENUS) for (const e of menu.items()) if (e !== "-" && e.cmd === want) return e;
+  return null;
 }
-
-/// Keys a text field keeps for itself.
-const TEXT_KEYS = new Set(["Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Left", "Ctrl+Right", "Home", "Space", "Del", "Ctrl+Del", "Ctrl+Insert"]);
-/// WebView2's own keys (reload, print, find, back...) that an app must not have.
-const BROWSER_KEYS = new Set(["F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+G", "Ctrl+Shift+G", "Ctrl+H", "Ctrl+J", "Ctrl+U", "F3", "F7", "Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward", "Ctrl+Shift+Del"]);
 
 let altDown = false, altUsed = false;
 
@@ -641,9 +637,8 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  const combo = comboOf(e);
-  // Alt+letter opens that menu
-  if (e.altKey && !e.ctrlKey && e.key.length === 1) {
+  // Alt+letter opens that menu (a panel's own window has no menus)
+  if (!POP && e.altKey && !e.ctrlKey && e.key.length === 1) {
     const i = MENUS.findIndex((m) => mnemonic(m.title) === e.key.toLowerCase());
     if (i >= 0) {
       e.preventDefault();
@@ -651,23 +646,21 @@ window.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (combo === "F10") {
-    e.preventDefault();
-    lightTitle(0);
-    return;
-  }
   const t = e.target as HTMLElement;
   if (t.closest?.("#term")) return; // the sign-in terminal gets every key
-  const inText = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
-  const item = shortcuts().get(combo);
-  // a plain letter (R: Record) is typing in a text field
-  if (item && !(inText && (TEXT_KEYS.has(combo) || combo.length === 1))) {
-    if (combo === "Ctrl+.") return; // chat.ts stops the turn
+  const id = commandFor(e, "app");
+  if (id === "view.menus") {
+    e.preventDefault();
+    if (!POP) lightTitle(0);
+    return;
+  }
+  const item = id ? itemFor(id) : null;
+  if (item) {
     e.preventDefault();
     if (enabled(item) && visible(item) && (!item.kb || item.kb())) runAfterFields(item);
     return;
   }
-  if (BROWSER_KEYS.has(combo)) e.preventDefault();
+  if (BROWSER_KEYS.has(comboOf(e))) e.preventDefault();
 });
 
 window.addEventListener("keyup", (e) => {
@@ -676,7 +669,7 @@ window.addEventListener("keyup", (e) => {
   document.body.classList.remove("alt");
   const tap = altDown && !altUsed;
   altDown = false;
-  if (!tap || !el("dialog").hidden || overlayOpen()) return;
+  if (!tap || POP || !el("dialog").hidden || overlayOpen()) return;
   if (openM >= 0 || kbTitle >= 0) closeMenus();
   else lightTitle(0);
 });
@@ -725,7 +718,7 @@ type FileDrops = {
 };
 /// What the files being dragged in are (from the drag's enter event; over events have no paths).
 let dragKind: "audio" | "midi" | "other" = "other";
-quiet(
+if (!POP) quiet(
   getCurrentWebview().onDragDropEvent(async (ev) => {
     const files = (window as unknown as { dropFiles?: FileDrops }).dropFiles;
     const p = ev.payload;
@@ -991,11 +984,14 @@ function shortcutsDialog() {
   const rows: string[] = [];
   for (const m of MENUS) {
     for (const e of m.items()) {
-      if (e === "-" || !e.key || !enabled(e)) continue;
-      rows.push(`<tr><td class="k">${esc(e.key)}</td><td>${esc(labelOf(e).replace("&", "").replace(/\.\.\.$/, ""))}</td></tr>`);
+      if (e === "-" || !keyText(e) || !enabled(e)) continue;
+      rows.push(`<tr><td class="k">${esc(keyText(e))}</td><td>${esc(labelOf(e).replace("&", "").replace(/\.\.\.$/, ""))}</td></tr>`);
     }
   }
-  rows.push(`<tr><td class="k">Ctrl+Shift+Z</td><td>Redo</td></tr>`, `<tr><td class="k">Alt, F10</td><td>Menus</td></tr>`);
+  for (const c of COMMANDS) if (c.scope !== "app" && keyOf(c.id)) rows.push(`<tr><td class="k">${esc(keyOf(c.id))}</td><td>${esc(`${c.area}: ${c.label}`)}</td></tr>`);
+  const second = keyOf("edit.redo2");
+  if (second) rows.push(`<tr><td class="k">${esc(second)}</td><td>Redo</td></tr>`);
+  rows.push(`<tr><td class="k">Alt, ${esc(keyOf("view.menus") || "F10")}</td><td>Menus</td></tr>`);
   dialog("Keyboard shortcuts", `<table>${rows.join("")}</table>`, null, null);
 }
 
@@ -1063,7 +1059,7 @@ async function offerRecovery() {
 listen<ProjectState>("project", (e) => setProject(e.payload));
 invoke<ProjectState>("project_state").then((s) => {
   setProject(s);
-  offerRecovery().catch((err) => console.error(err));
+  if (!POP) offerRecovery().catch((err) => console.error(err));
 }, (err) => console.error(err));
 // the first launch opens the wizard over the start screen
-openWizard(wizardActions, false).catch((err) => console.error(err));
+if (!POP) openWizard(wizardActions, false).catch((err) => console.error(err));
