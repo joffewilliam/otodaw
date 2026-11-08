@@ -279,7 +279,7 @@ fn add_takes(app: &App, track: &str, takes: &[::recording::Take]) -> Result<(), 
     let song = music_model::song::Song::load(&song_file).map_err(|e| e.to_string())?;
     let text = std::fs::read_to_string(&song_file).unwrap_or_default();
     let taken = |n: &str| text.contains(&format!("[samples.{n}]")) || song.clips.iter().any(|c| c.sample == n);
-    let lines = rec::take_lines(track, song.has_track(track), song.tempo(), RATE, takes, &taken);
+    let lines = rec::take_lines(track, song.has_track(track), &song.timing(), RATE, takes, &taken);
     let e = tauri::async_runtime::block_on(crate::projects::edit_lines(app, &lines));
     if e.ok {
         Ok(())

@@ -9,6 +9,7 @@
 mod common;
 use common::live::*;
 use editor_core::recording::{bar_range, take_lines, Controller, Event, HookItem, InputParts, Request, METRO_DEV};
+use music_model::timing::Timing;
 use recording::ring::frame_ring;
 use recording::writer::read_take;
 use recording::{sync_channel, ChannelMap, InputProcessor, LatencyState, Take};
@@ -221,7 +222,7 @@ fn a_one_channel_input_writes_a_mono_take_that_plays_on_both_sides() {
     assert!(t.frames > 2 * BAR as u64 - 2048, "frames {}", t.frames);
     input_start(t); // it holds the input signal
     let settings = command_settings(&r);
-    let lines = take_lines("vox", true, 120.0, 48000, &done[0], &|_| false);
+    let lines = take_lines("vox", true, &Timing::new(120.0, &[], &[]).unwrap(), 48000, &done[0], &|_| false);
     let out = editor_core::daw::run(&settings, &r.rig.path, "user", &lines.join("\n")).unwrap();
     assert!(out.ok, "{}", out.text);
     let song = music_model::song::Song::load(&r.rig.path).unwrap();
@@ -254,7 +255,7 @@ fn a_take_starts_at_its_bar_lands_in_the_song_reopens_renders_and_undoes() {
 
     // into the song through the command layer, as the app does it
     let settings = command_settings(&r);
-    let lines = take_lines("vox", true, 120.0, 48000, takes, &|_| false);
+    let lines = take_lines("vox", true, &Timing::new(120.0, &[], &[]).unwrap(), 48000, takes, &|_| false);
     let out = editor_core::daw::run(&settings, &r.rig.path, "user", &lines.join("\n")).unwrap();
     assert!(out.ok, "{}", out.text);
     // reopen: the clip is at bar 2 on vox and plays the take file from the project
@@ -321,7 +322,7 @@ fn loop_recording_makes_a_take_per_pass_and_mutes_all_but_the_last() {
     let s0 = input_start(&takes[0]);
     let s1 = input_start(&takes[1]);
     assert_eq!(s1 - s0, 2 * BAR);
-    let lines = take_lines("vox", true, 120.0, 48000, takes, &|_| false);
+    let lines = take_lines("vox", true, &Timing::new(120.0, &[], &[]).unwrap(), 48000, takes, &|_| false);
     let clips: Vec<&String> = lines.iter().filter(|l| l.starts_with("clip ")).collect();
     assert_eq!(clips.len(), takes.len());
     assert!(clips[..clips.len() - 1].iter().all(|l| l.ends_with(" mute")));
