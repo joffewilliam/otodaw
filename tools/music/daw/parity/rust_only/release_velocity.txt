@@ -1,0 +1,33 @@
+# roll: release= on add and set, the r mark in note text, its errors; the list; Python reads, writes and renders it
+#song release
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample lead sparky_808_eb tune D#2
+track add lead
+clip lead 1-2 lead notes "1 3 5 3 | 5 . . -"
+clip lead 3-4 lead notes "1r30 . 3c25r127 . | 5v90p40c-15r64m . . -"
+roll lead 3
+roll lead 1 set 1,2 release=40,90
+roll lead 1 set 3 release=15 vel=100
+roll lead 1 set 4 release=64 mute
+roll lead 1
+roll lead 1 set 1 release=0
+roll lead 1 add 2:3 D#2 len=1 release=10
+roll lead 1
+roll lead 1 set 1 release=128
+roll lead 1 set 1 release=-1
+roll lead 1 set 1 release=soft
+roll lead 1 set 1,2 release=10,20,30
+roll lead 1 quantize all release=5
+roll lead 1 add 1:1 D#2 release=200
+clip lead 5 lead notes "1r0"
+clip lead 5 lead notes "1r128"
+clip lead 5 lead notes "1mr5"
+clip lead 5 lead notes "1r5c5"
+roll lead 3 move 1 by=0.5
+roll lead 3 slice 2 1:4
+roll lead 3
+clip split lead 4:1
+clip lead
+undo
+roll lead 3
+help roll

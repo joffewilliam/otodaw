@@ -618,6 +618,24 @@ def test_note_marks():
     assert np.array_equal(pan[:, 3 * beat:], play("1 1p50 1p-100 1")[:, 3 * beat:])
     # fine pitch (c) in cents: c50 is half a semitone up
     assert abs(pitch_of(play("1c50 . . ."), 2000, 4 * beat - 2000) - 60.5) < 0.05
+    # release velocity (r) is the note off velocity of a plugin or a MIDI file: the built-in
+    # instruments ignore it, so the render is the same sample for sample
+    assert np.array_equal(play("1 1r64 1c0r127 1"), play("1 1 1 1"))
+    from framework import plan
+    ev, _ = plan.parse_note_text("~b3'v90p-40c15r64m 5r127 1")
+    assert [e.rel for e in ev] == [64, 127, 0], ev
+    for bad, why in (("1r0", "release velocity runs 1 to 127"), ("1r128", "release velocity runs 1 to 127"), ("1mr5", "bad note token"), ("1r5c5", "bad note token")):
+        try:
+            plan.parse_note_text(bad)
+        except plan.PlanError as e:
+            assert why in str(e), e
+        else:
+            raise AssertionError(f"{bad} was accepted")
+    # the song file keeps the mark and reads back byte for byte
+    t = text.replace('notes = "1"', 'notes = "1r64 3 5v90p20c-5r1m -"')
+    song = Song.loads(t, s.path)
+    song.validate()
+    assert song.dumps() == t
 
 
 def test_tempo_marks():

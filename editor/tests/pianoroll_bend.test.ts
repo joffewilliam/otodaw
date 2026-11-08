@@ -13,8 +13,8 @@ const AT = { track: "lead", where: "9" };
 const pt = (beat: number, semis: number, shape: BendPoint["shape"] = "line"): BendPoint => ({ beat, semis, shape });
 
 test("the lane switch has a pitch bend lane", () => {
-  assert.deepEqual(LANES.map((l) => l.id), ["vel", "pan", "fine", "bend"]);
-  assert.equal(LANES[3].label, "Pitch bend");
+  assert.deepEqual(LANES.map((l) => l.id), ["vel", "pan", "fine", "rel", "bend"]);
+  assert.equal(LANES[4].label, "Pitch bend");
 });
 
 test("the song file's points read as bend points", () => {
