@@ -74,6 +74,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Load-proof plugin tests | `e2924e8` | Test-only plugin waits; master-level render says why a plugin was silent; plugin notes in the tick they're found; 5/5 under full CPU load |
 | T04 agent model and limit | `c42e367` | Model per agent, daily spending limit with today's spend, the limit refuses whole batches (mocks only) |
 | Sends and look-ahead | `aab5505` | Pre-fader sends, sends to groups (loops refused), `lookahead` on comp and gate; live = offline (Pre toggle not tried in the app) |
+| Credential store lock | `c1d338e` | Parallel CredWrite/CredDelete in one process lost deletes (keys left behind); every Store call now runs under one lock; 10/10 runs; 460 leftover test entries removed |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -127,7 +128,7 @@ change log; plays; export -14.05 LUFS, -1.25 dBTP. Three commands failed and the
 the chat didn't say which line failed; effort can't be set.
 
 Active: chat shows the failed line, clearer `track unmute` and `eq` errors, Effort setting;
-credential delete leaves entries behind under parallel use.
+in-app check of the features not tried in the app.
 
 Open items reported with the merges:
 
@@ -139,7 +140,6 @@ Open items reported with the merges:
 - T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
   command) not tried in the app; no gesture moves one track into an existing group.
 - T12: a note held during a plugin crash doesn't come back after the restart.
-- `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
