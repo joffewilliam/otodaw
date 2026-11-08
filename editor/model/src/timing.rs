@@ -160,6 +160,14 @@ impl Timing {
         }
     }
 
+    /// The tempo a clip starting at `beat` starts at (`TempoMap::bpm_from_beat`).
+    pub fn bpm_from_beat(&self, beat: f64) -> f64 {
+        match &self.map {
+            None => self.bpm,
+            Some(m) => m.bpm_from_beat(beat),
+        }
+    }
+
     /// Whether any tempo change ramps.
     pub fn has_ramps(&self) -> bool {
         self.map.as_ref().map(|m| m.has_ramps()).unwrap_or(false)

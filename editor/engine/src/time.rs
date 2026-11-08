@@ -186,6 +186,14 @@ impl TempoMap {
         s.bpm_in(beat - s.beat)
     }
 
+    /// The tempo a clip starting at `beat` starts at: a step change a hair after `beat` counts
+    /// (a place on a change's bar line can come out a little before it), and on a ramp the BPM
+    /// at `beat` itself.
+    pub fn bpm_from_beat(&self, beat: f64) -> f64 {
+        let s = self.tempo_seg_at_beat(beat + 1e-9);
+        s.bpm_in(beat - s.beat)
+    }
+
     /// Whether any tempo change ramps.
     pub fn has_ramps(&self) -> bool {
         self.tempo.iter().any(|s| s.slope != 0.0)

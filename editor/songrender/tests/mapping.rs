@@ -378,7 +378,7 @@ fn a_tempo_ramp_places_notes_clips_and_automation_by_the_exact_integral() {
     let m = map(&s, &mut Ids::new(), &MapOptions::default());
     let sr = 48000.0;
     // seconds to beat b: 60 / k ln(1 + k b / 120), k = 60 / 32 BPM a beat; 180 after beat 32
-    let k = 60.0 / 32.0;
+    let k: f64 = 60.0 / 32.0;
     let secs = |b: f64| if b <= 32.0 { 60.0 / k * (k * b / 120.0).ln_1p() } else { 60.0 / k * 1.5f64.ln() + (b - 32.0) / 3.0 };
     let fr = |b: f64| (secs(b) * sr).round() as i64;
     assert_eq!(m.spec.tempo.frame_of_bar(8), fr(32.0));
@@ -402,9 +402,9 @@ fn a_ramp_builds_a_stretched_sample_at_the_tempo_where_its_clip_starts() {
     let s = Song::loads(&text, None).unwrap();
     let mut src = Tempos(Mem::new(), vec![]);
     map_song(&s, &mut Ids::new(), &mut src, &MapOptions::default(), &|_| true).unwrap();
-    // bar 5 is beat 16 of the 32-beat ramp: 150 BPM
+    // bar 5 is beat 16 of the 32-beat ramp: 150 BPM; the clips at bar 1 build at the song's 120
     let at: Vec<f64> = src.1.iter().filter(|(n, _)| n == "k").map(|x| x.1).collect();
-    assert!(at.iter().any(|b| (b - 150.0).abs() < 1e-9), "{at:?}");
+    assert!(at.contains(&150.0) && at.contains(&120.0), "{at:?}");
 }
 
 #[test]

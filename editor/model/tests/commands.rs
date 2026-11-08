@@ -1005,7 +1005,7 @@ fn tempo_ramps() {
     assert_eq!(text.matches("ramp = ").count(), 1, "{text}");
     assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
     // bar 17: 8 bars at 120 (16 s), then 100 -> 160 over 32 beats: 60 / k ln(1.6), k = 60 / 32
-    let k = 60.0 / 32.0;
+    let k: f64 = 60.0 / 32.0;
     let s = e.song();
     assert!((s.bar_time(17.0) - (16.0 + 60.0 / k * 1.6f64.ln())).abs() < 1e-9);
     assert!((s.timing().bpm_at_beat(s.timing().beat_at(13.0)) - 130.0).abs() < 1e-9);

@@ -1287,7 +1287,7 @@ impl Song {
             return self.tempo();
         }
         let (_, _, b0) = clip_beats_on(t, c);
-        t.bpm_at_beat(b0 + 1e-9)
+        t.bpm_from_beat(b0)
     }
     /// The song at one tempo throughout, 4/4: what its samples build with for clips that start
     /// at that tempo.

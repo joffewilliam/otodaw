@@ -740,10 +740,10 @@ mod tests {
         // 60 -> 120 bpm over bars 1-2 (8 beats, k = 7.5 BPM a beat): beat b is at
         // 60 / k ln(1 + k b / 60) s, and the beat at t s is 60 / k (exp(k t / 60) - 1)
         let t = Timing::new(60.0, &[TempoMark { bar: 3, bpm: Num::i(120), ramp: true }], &[]).unwrap();
-        let k = 7.5;
+        let k: f64 = 7.5;
         let secs = |b: f64| 60.0 / k * (k * b / 60.0).ln_1p();
         let beat = |s: f64| 60.0 / k * (k * s / 60.0).exp_m1();
-        // a take from the bar 2 line (beat 4), 1 s long
+        // a take from the frame nearest the bar 2 line (beat 4), 1 s long
         let start = (secs(4.0) * 48000.0).round() as i64;
         let take = Take {
             id: 1,
@@ -759,7 +759,10 @@ mod tests {
         };
         let l = take_lines("v", true, &t, 48000, &[take], &|_| false);
         let s0 = start as f64 / 48000.0;
-        let want = format!("clip \"v\" 2 v_rec1_take001 beats={} fade_in=0ms fade_out=0ms", num(beat(s0 + 1.0) - beat(s0)));
+        // the frame is a little past the bar line (under half a frame): bar 2 beat 1.00001
+        let place = format!("2:{}", num(beat(s0) - 3.0));
+        assert!(place.starts_with("2:1.0000"), "{place}");
+        let want = format!("clip \"v\" {place} v_rec1_take001 beats={} fade_in=0ms fade_out=0ms", num(beat(s0 + 1.0) - beat(s0)));
         assert_eq!(l.iter().find(|x| x.starts_with("clip")).unwrap(), &want);
     }
 

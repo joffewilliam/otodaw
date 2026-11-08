@@ -160,7 +160,7 @@ fn live_output_nulls_against_the_offline_render_with_a_tempo_ramp() {
     let song = rig.song(&text);
     assert!(song.timing().has_ramps());
     // bar 5: 3 bars at 120 (6 s) + 4 beats from 90 over the 10-beat ramp: 60 / k ln(1 + 4 k / 90)
-    let k = 60.0 / 10.0;
+    let k: f64 = 60.0 / 10.0;
     let bar5 = 6.0 + 60.0 / k * (4.0 * k / 90.0).ln_1p();
     assert!((song.bar_time(5.0) - bar5).abs() < 1e-12);
     let mut ed = rig.editor();
