@@ -144,15 +144,18 @@ p.param_changes(|c| ...);                                 // RT-safe: Begin / Va
 p.latency(); p.tail(); p.stats();                         // RT-safe
 p.params()?; p.get_param(id)?; p.set_param(id, v)?; p.param_text(id, v)?;
 p.save_state()?; p.load_state(&bytes)?;
-p.open_editor(parent_hwnd)? -> (w, h); p.close_editor()?;
+p.open_editor(parent_hwnd, fit)? -> (w, h); p.fit_editor(fit)?; p.close_editor()?;
 p.is_alive(); p.exit_code(); p.restart(None)?;
 host.poll_notice();                                       // latency, params, editor size, restart
 ```
 
 Calls not marked RT-safe go through the pipe. Don't make them on the audio thread. While
 `open_editor` or `close_editor` runs, the client pumps window messages on the calling thread,
-because the plugin's child window sends messages to its parent. Call these two methods on the
-app's UI thread.
+because the plugin's child window sends messages to its parent. Call these two methods and
+`fit_editor` on the app's UI thread. `EditorFit` carries the window's scale and the largest editor
+that fits its monitor, so the host can tell the plugin the scale (VST3 `setContentScaleFactor`, CLAP
+`set_scale`) and ask a resizable editor to fit. The host exe's manifest makes the process per-monitor
+DPI aware (V2) before any plugin loads.
 
 `Remote` (from `Plugin::remote()`) makes the same control calls while another thread owns the
 `Plugin`. `p.values()` reads every value in one call. `host.poll_notice_for(inst)` gives one
@@ -171,7 +174,7 @@ for n in handle.poll() { .. }   // Crashed, Stalled, LatencyChanged, PrepareFail
 handle.edits(|e| ..);           // the plugin's own edits: Begin, Value { plain, normalized }, End
 handle.value(id); handle.param_text(id, plain)?; handle.to_plain(id, n); handle.to_normalized(id, p);
 handle.save_state()?; handle.load_state(&bytes)?;   // while playing, through the pipe
-handle.open_editor(hwnd)?; handle.close_editor()?;
+handle.open_editor(hwnd, fit)?; handle.fit_editor(fit)?; handle.close_editor()?;
 handle.restart(None)?;          // after a crash: last saved state, prepared, editor reopened
 handle.stats(); handle.latency(); handle.last_error(); handle.remote();
 ```
