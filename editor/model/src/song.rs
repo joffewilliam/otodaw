@@ -18,14 +18,16 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 18] = [
+pub const AUDIO_CLIP_KEYS: [&str; 22] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
-    "fade_curve", "pan", "pitch", "take_group", "take",
+    "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take",
 ];
-/// An audio clip's `pitch` range, in semitones.
+/// An audio clip's `pitch` and `transpose` range, in semitones.
 pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
 /// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
 pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
+/// The tempos an audio clip's `warp_bpm` can name.
+pub const WARP_BPM_RANGE: (f64, f64) = (20.0, 999.0);
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
 pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
 pub const NOTE_CLIP_KEYS: [&str; 16] = [
@@ -430,6 +432,17 @@ pub struct Clip {
     /// An audio clip's pitch in semitones, speed and pitch together (the sample plays faster or
     /// slower); 0 plays it as built.
     pub pitch: Num,
+    /// An audio clip's pitch shift in semitones, length kept (0.25 is 25 cents); 0 plays it as
+    /// built. `pitch` changes speed and pitch together; this one leaves the speed alone.
+    pub transpose: Num,
+    /// An audio clip follows the song's tempo: it keeps its length in beats through tempo
+    /// changes and ramps (docs/model.md "Clip warp"; `crate::warp`).
+    pub warp: bool,
+    /// The tempo the sample was played at: a warped clip plays it at this tempo's beats where
+    /// no marker says otherwise. 0 until the clip has been warped.
+    pub warp_bpm: Num,
+    /// Points of the sample pinned to beats, both rising. Kept while `warp` is off.
+    pub warp_markers: Vec<WarpMarker>,
     /// The recording pass this clip is a take of: clips on a track with the same `take_group` are
     /// takes of the same range ("" when the clip is not a take). It changes no sound.
     pub take_group: String,
@@ -442,6 +455,21 @@ pub struct Clip {
     /// full pitch bend (MIDI 8191) for a hosted plugin: set the plugin's own bend range to match.
     /// The built-in synth and sampler play the points' semitones whatever their `Bend range` is.
     pub bend_range: i64,
+}
+
+/// A warp marker: `sample` seconds into the sample play on `beat` beats after the sample's first
+/// frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WarpMarker {
+    pub sample: Num,
+    pub beat: Num,
+}
+
+impl WarpMarker {
+    /// `[sample seconds, beat]`, as the file has it.
+    pub fn pyval(&self) -> PyVal {
+        PyVal::List(vec![self.sample.pyval(), self.beat.pyval()])
+    }
 }
 
 /// One point of a note clip's pitch bend curve: beats from the clip start, semitones, and the
@@ -522,6 +550,10 @@ impl Clip {
             fade_curve: "linear".into(),
             pan: Num::f(0.0),
             pitch: Num::f(0.0),
+            transpose: Num::f(0.0),
+            warp: false,
+            warp_bpm: Num::f(0.0),
+            warp_markers: Vec::new(),
             take_group: String::new(),
             take: 0,
             bend: Vec::new(),
@@ -555,6 +587,10 @@ impl Clip {
             "fade_curve" => PyVal::Str(self.fade_curve.clone()),
             "pan" => self.pan.pyval(),
             "pitch" => self.pitch.pyval(),
+            "transpose" => self.transpose.pyval(),
+            "warp" => PyVal::Bool(self.warp),
+            "warp_bpm" => self.warp_bpm.pyval(),
+            "warp_markers" => PyVal::List(self.warp_markers.iter().map(|m| m.pyval()).collect()),
             "take_group" => PyVal::Str(self.take_group.clone()),
             "take" => PyVal::Int(self.take),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
@@ -574,14 +610,37 @@ impl Clip {
     /// player and the render build the same stretch.
     pub fn build_name(&self) -> String {
         let mut n = if self.stretched() { format!("{}~{}", self.sample, (self.stretch.v * 1e6).round() as i64) } else { self.sample.clone() };
+        if self.transposed() {
+            n = format!("{n}%{}", (self.transpose.v * 1e6).round() as i64);
+        }
         if self.pitched() {
             n = format!("{n}^{}", (self.pitch.v * 1e6).round() as i64);
         }
         n
     }
+    /// Whether the clip shifts its sample's pitch, length kept.
+    pub fn transposed(&self) -> bool {
+        !self.is_note() && self.transpose.v != 0.0
+    }
+    /// Whether the clip plays its sample through a warp map.
+    pub fn warped(&self) -> bool {
+        !self.is_note() && self.warp
+    }
     /// Whether the clip plays its sample pitched (speed and pitch together).
     pub fn pitched(&self) -> bool {
         !self.is_note() && self.pitch.v != 0.0
+    }
+}
+
+/// A build name without a pitch -> (the name without a transpose, the transpose in semitones,
+/// None when it has none). A transposed stretched clip is `<sample>~<stretch>%<transpose>`.
+pub fn transpose_parts(name: &str) -> (&str, Option<f64>) {
+    match name.rsplit_once('%') {
+        Some((n, k)) => match k.parse::<i64>() {
+            Ok(k) => (n, Some(k as f64 / 1e6)),
+            Err(_) => (name, None),
+        },
+        None => (name, None),
     }
 }
 
@@ -1364,6 +1423,15 @@ impl Song {
     }
     pub fn clip_span(&self, c: &Clip) -> (f64, f64) {
         clip_span_on(&self.timing(), c)
+    }
+    /// The name a clip's audio builds under: a warped clip's depends on the song's timing
+    /// (`crate::warp::build_name`), any other's is `Clip::build_name`.
+    pub fn clip_build_name(&self, t: &Timing, c: &Clip) -> String {
+        if c.warped() {
+            crate::warp::build_name(self, t, c)
+        } else {
+            c.build_name()
+        }
     }
     /// The tempo where a clip starts: a sample's stretch edit and beat times build to it.
     pub fn clip_bpm(&self, t: &Timing, c: &Clip) -> f64 {
@@ -2310,6 +2378,27 @@ impl Song {
             if let Some(v) = n("pitch", false)? {
                 cl.pitch = v;
             }
+            if let Some(v) = n("transpose", false)? {
+                cl.transpose = v;
+            }
+            if let Some(v) = c.get("warp") {
+                cl.warp = bool_of(v, &format!("{w} warp"))?;
+            }
+            if let Some(v) = n("warp_bpm", false)? {
+                cl.warp_bpm = v;
+            }
+            if let Some(v) = c.get("warp_markers") {
+                let PyVal::List(pl) = v else { return fail(&w, "warp_markers must be a list of [sample seconds, beat]") };
+                for p in pl {
+                    let PyVal::List(xy) = p else { return fail(&w, &format!("warp marker {}: use [sample seconds, beat]", p.repr())) };
+                    if xy.len() != 2 {
+                        return fail(&w, &format!("warp marker {}: use [sample seconds, beat]", p.repr()));
+                    }
+                    let sample = num_of(&xy[0], &format!("{w} warp marker seconds"), false)?;
+                    let beat = num_of(&xy[1], &format!("{w} warp marker beat"), false)?;
+                    cl.warp_markers.push(WarpMarker { sample, beat });
+                }
+            }
             if let Some(v) = n("octave", true)? {
                 cl.octave = v.v as i64;
             }
@@ -2698,6 +2787,28 @@ impl Song {
                 num_chk(c.stretch, &format!("{w} stretch"), bf(STRETCH_RANGE.0), bf(STRETCH_RANGE.1))?;
                 num_chk(c.pan, &format!("{w} pan"), bi(-1), bi(1))?;
                 num_chk(c.pitch, &format!("{w} pitch"), bf(CLIP_PITCH_RANGE.0), bf(CLIP_PITCH_RANGE.1))?;
+                num_chk(c.transpose, &format!("{w} transpose"), bf(CLIP_PITCH_RANGE.0), bf(CLIP_PITCH_RANGE.1))?;
+                if c.warp_bpm.v != 0.0 || c.warp {
+                    num_chk(c.warp_bpm, &format!("{w} warp_bpm"), bf(WARP_BPM_RANGE.0), bf(WARP_BPM_RANGE.1))?;
+                }
+                if c.warp && (c.stretch.v != 1.0 || c.pitch.v != 0.0) {
+                    return fail(&w, "a warped clip can't also have stretch or pitch: use warp_bpm, markers and transpose");
+                }
+                let (mut ls, mut lb) = (0.0, 0.0);
+                for m in &c.warp_markers {
+                    num_chk(m.sample, &format!("{w} warp marker seconds"), bi(0), bi(36000))?;
+                    num_chk(m.beat, &format!("{w} warp marker beat"), bi(0), bi(100000))?;
+                    if m.sample.v <= ls || m.beat.v <= lb {
+                        return fail(&w, "warp markers must rise in both sample seconds and beats");
+                    }
+                    if c.warp_bpm.v != 0.0 {
+                        let speed = (m.sample.v - ls) / (m.beat.v - lb) * c.warp_bpm.v / 60.0;
+                        if !(crate::warp::WARP_SPEED_RANGE.0..=crate::warp::WARP_SPEED_RANGE.1).contains(&speed) {
+                            return fail(&w, "a warp marker stretches the sample more than 16 times from its tempo");
+                        }
+                    }
+                    (ls, lb) = (m.sample.v, m.beat.v);
+                }
                 if !FADE_CURVES.contains(&c.fade_curve.as_str()) {
                     return fail(&format!("{w} fade_curve"), &format!("{} is not one of {}", py::json_str(&c.fade_curve, false), FADE_CURVES.join(", ")));
                 }

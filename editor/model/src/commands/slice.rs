@@ -59,7 +59,7 @@ fn last_chop(edits: &[String]) -> Option<usize> {
 }
 
 /// The sample built with `edits` in place of its own.
-fn probe(s: &Session, name: &str, edits: Vec<String>) -> CR<BuiltSample> {
+pub(super) fn probe(s: &Session, name: &str, edits: Vec<String>) -> CR<BuiltSample> {
     let mut song = s.need()?.clone();
     let from = song.sample(name)?.from.clone();
     song.set_sample(name, &from, edits)?;

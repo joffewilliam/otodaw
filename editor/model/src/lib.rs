@@ -36,3 +36,4 @@ pub mod song;
 pub mod theory;
 pub mod timing;
 pub mod userlib;
+pub mod warp;

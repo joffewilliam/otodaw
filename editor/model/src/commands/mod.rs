@@ -17,6 +17,7 @@ mod time;
 mod freeze;
 mod autoclip;
 mod consolidate;
+mod warp;
 pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
