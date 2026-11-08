@@ -9,6 +9,7 @@ export type SongTrack = {
   volume_db: number;
   pan: number;
   mute: boolean;
+  frozen?: string;
   /** A level in dB, or `{ db, pre: true }` for a send taken before the fader. */
   sends?: Record<string, number | { db: number; pre?: boolean }>;
   sidechain?: Record<string, unknown> | null;
@@ -32,6 +33,7 @@ export type Strip = {
   volume_db: number;
   pan: number;
   mute: boolean;
+  frozen: boolean;
   group: string;
   inserts: Insert[];
   sends: Send[];
@@ -71,6 +73,7 @@ export function strips(song: SongFile | null): Strip[] {
     volume_db: x.volume_db,
     pan: x.pan,
     mute: x.mute,
+    frozen: !!x.frozen,
     group: x.group && idx.has(x.group) ? x.group : "",
     inserts: (x.fx || []).map(insert),
     sends: Object.entries(x.sends || {}).map(([to, v]) => (typeof v === "object" && v ? { to, db: Number(v.db), pre: v.pre === true } : { to, db: Number(v), pre: false })),
@@ -89,7 +92,7 @@ export function strips(song: SongFile | null): Strip[] {
 }
 
 export const MASTER: Strip = {
-  name: "Master", kind: "master", depth: 0, color: "#c9ced6", volume_db: 0, pan: 0, mute: false, group: "",
+  name: "Master", kind: "master", depth: 0, color: "#c9ced6", volume_db: 0, pan: 0, mute: false, frozen: false, group: "",
   inserts: [], sends: [], sidechain: null, output: true,
 };
 

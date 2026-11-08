@@ -459,7 +459,8 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const cx = xOf(a), cw = Math.max(1.5, (b - a) * ppb - (ppb > 20 ? 1 : 0));
   const cy = y + 2, ch = rh - 4;
   const on = sel.has(i);
-  const muted = r.mute || (song!.tracks.find((t) => t.name === c.track)?.mute ?? false);
+  const owner = song!.tracks.find((t) => t.name === c.track);
+  const muted = r.mute || (owner?.mute ?? false) || !!owner?.frozen;
   const fill = c.mute ? CLIP_OFF : r.color;
   ctx.globalAlpha = ghost ? 0.55 : muted || c.mute ? 0.45 : 1;
   ctx.fillStyle = fill;
@@ -1816,6 +1817,14 @@ function headMenu(row: number, x: number, y: number) {
           ]
         : []),
       { label: r.mute ? "Unmute" : "Mute", run: () => send([`track set ${M.quote(r.name)} ${r.mute ? "unmute" : "mute"}`]) },
+      ...(!r.group && r.tracks.length === 1 && t.kind === "track"
+        ? [
+            t.frozen
+              ? { label: "Unfreeze", run: () => send([`track unfreeze ${M.quote(r.name)}`]) }
+              : { label: "Freeze", run: () => send([`track freeze ${M.quote(r.name)}`]) },
+            { label: "Bounce", off: !!t.frozen, run: () => send([`track bounce ${M.quote(r.name)}`]) },
+          ]
+        : []),
       "-",
       { label: "Add lane", off: r.tracks.length !== 1, run: () => addLaneMenu(r.name, x, y) },
       { label: "Show lanes", off: !hiddenOn(r.name).length, run: () => showLanes(r.name) },
