@@ -419,7 +419,7 @@ fn surge_editor_opens_in_an_app_window_without_focus(format: Format) {
     let fg = window::foreground();
     let parent = window::create(-3840 + 80, 80, 400, 300);
     let t = Instant::now();
-    let (w, h) = p.open_editor(parent as u64).unwrap();
+    let (w, h) = p.open_editor(parent as u64, EditorFit::default()).unwrap();
     println!("editor {w} x {h}, opened in {:?}", t.elapsed());
     assert!(w > 100 && h > 100);
     window::resize(parent, w as i32, h as i32);
@@ -585,6 +585,39 @@ fn bench(name: &str, r: PluginRef, blocks: usize, cpu_mhz: f64) -> Bench {
         client_cpu_us: client_cpu,
         host_cpu_us: host_cpu,
     }
+}
+
+/// The window's scale reaches the plugin, and a resizable editor comes back inside a size limit.
+fn surge_editor_takes_the_scale_and_the_limit(format: Format) {
+    let mut p = launch(surge(format), false);
+    let parent = window::create(-3840 + 80, 80, 400, 300);
+    let (w1, h1) = p.open_editor(parent as u64, EditorFit { scale: Some(1.0), max_size: None }).unwrap();
+    window::pump_for(800);
+    let (w2, h2) = p.fit_editor(EditorFit { scale: Some(1.5), max_size: None }).unwrap();
+    window::pump_for(800);
+    println!("editor {w1} x {h1} at 1.0, {w2} x {h2} at 1.5");
+    assert!(w1 > 100 && h1 > 100, "{w1} x {h1}");
+    assert!((w2 as f64 / w1 as f64 - 1.5).abs() < 0.05, "scale 1.5 makes it 1.5 times as wide: {w1} to {w2}");
+    let limit = (w2 * 2 / 3, h2 * 2 / 3);
+    let (w3, h3) = p.fit_editor(EditorFit { scale: Some(1.5), max_size: Some(limit) }).unwrap();
+    window::pump_for(800);
+    println!("limit {} x {}: editor {w3} x {h3}", limit.0, limit.1);
+    assert!(w3 > 100 && w3 <= limit.0 && h3 <= limit.1, "{w3} x {h3} inside {limit:?}");
+    p.close_editor().unwrap();
+    window::pump_for(200);
+    window::destroy(parent);
+}
+
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn surge_vst3_editor_takes_the_scale_and_the_limit() {
+    surge_editor_takes_the_scale_and_the_limit(Format::Vst3);
+}
+
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn surge_clap_editor_takes_the_scale_and_the_limit() {
+    surge_editor_takes_the_scale_and_the_limit(Format::Clap);
 }
 
 #[test]

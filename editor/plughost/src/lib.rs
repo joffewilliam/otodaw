@@ -16,8 +16,9 @@ pub mod client;
 pub mod protocol;
 pub mod scan;
 pub mod shm;
+pub mod sizing;
 #[doc(hidden)]
 pub mod win;
 
 pub use client::{Deadline, Error, Event, EventKind, HostOptions, NoteExpression, HostProcess, ParamChange, Plugin, PluginRef, ProcessSetup, Remote, Stats, Status, Transport};
-pub use protocol::{BusInfo, Format, Kind, Notice, ParamInfo, PluginInfo};
+pub use protocol::{BusInfo, EditorFit, Format, Kind, Notice, ParamInfo, PluginInfo};

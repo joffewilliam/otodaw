@@ -236,7 +236,7 @@ impl HostProcess {
         // Opening or closing an editor creates or destroys a child of the app's window from the
         // host's thread. Windows sends the parent a message for that and waits for it, so the
         // calling thread keeps handling its window messages while it waits for these replies.
-        let pump = matches!(req, Request::OpenEditor { .. } | Request::CloseEditor { .. } | Request::Unload { .. } | Request::Shutdown);
+        let pump = matches!(req, Request::OpenEditor { .. } | Request::FitEditor { .. } | Request::CloseEditor { .. } | Request::Unload { .. } | Request::Shutdown);
         if !conn.alive.load(Ordering::Acquire) {
             return Err(Error::HostDied { exit_code: wait_exit_code(&conn.process) });
         }
@@ -430,8 +430,15 @@ impl Remote {
         }
     }
     /// See `Plugin::open_editor`. An editor opened here is not reopened by `Plugin::restart`.
-    pub fn open_editor(&self, parent: u64) -> Result<(u32, u32)> {
-        match self.call(Request::OpenEditor { inst: self.inst, parent }, &[], "open editor")? {
+    pub fn open_editor(&self, parent: u64, fit: EditorFit) -> Result<(u32, u32)> {
+        match self.call(Request::OpenEditor { inst: self.inst, parent, fit }, &[], "open editor")? {
+            (Reply::Editor { width, height }, _) => Ok((width, height)),
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+    /// Passes a new scale or monitor limit to the open editor. Returns its size.
+    pub fn fit_editor(&self, fit: EditorFit) -> Result<(u32, u32)> {
+        match self.call(Request::FitEditor { inst: self.inst, fit }, &[], "fit editor")? {
             (Reply::Editor { width, height }, _) => Ok((width, height)),
             (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
         }
@@ -680,7 +687,7 @@ pub struct Plugin {
     stats: Stats,
     dead: bool,
     last_state: Option<Vec<u8>>,
-    editor_parent: Option<u64>,
+    editor_parent: Option<(u64, EditorFit)>,
     /// Hard limit for `Deadline::Offline`; a block taking longer counts as missed.
     pub offline_limit: Duration,
     /// Spin this long before sleeping on the done event (cuts wake-up latency for fast plugins).
@@ -1041,8 +1048,8 @@ impl Plugin {
         if let Some(setup) = self.prepared.as_ref().map(|p| p.setup) {
             self.prepare(setup)?;
         }
-        if let Some(parent) = self.editor_parent {
-            self.open_editor(parent)?;
+        if let Some((parent, fit)) = self.editor_parent {
+            self.open_editor(parent, fit)?;
         }
         Ok(())
     }
@@ -1115,10 +1122,23 @@ impl Plugin {
 
     /// Opens the plugin's editor inside `parent` (an app-owned HWND). Returns its size in
     /// pixels; size the parent to fit. Resizes arrive as `Notice::EditorResized`.
-    pub fn open_editor(&mut self, parent: u64) -> Result<(u32, u32)> {
-        match self.call(Request::OpenEditor { inst: self.inst, parent }, &[], "open editor")? {
+    /// Passes a new scale or monitor limit to the open editor. Returns its size.
+    pub fn fit_editor(&mut self, fit: EditorFit) -> Result<(u32, u32)> {
+        match self.call(Request::FitEditor { inst: self.inst, fit }, &[], "fit editor")? {
             (Reply::Editor { width, height }, _) => {
-                self.editor_parent = Some(parent);
+                if let Some(e) = self.editor_parent.as_mut() {
+                    e.1 = fit;
+                }
+                Ok((width, height))
+            }
+            (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),
+        }
+    }
+
+    pub fn open_editor(&mut self, parent: u64, fit: EditorFit) -> Result<(u32, u32)> {
+        match self.call(Request::OpenEditor { inst: self.inst, parent, fit }, &[], "open editor")? {
+            (Reply::Editor { width, height }, _) => {
+                self.editor_parent = Some((parent, fit));
                 Ok((width, height))
             }
             (r, _) => Err(Error::Io(format!("unexpected reply {r:?}"))),

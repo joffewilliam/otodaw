@@ -9,7 +9,16 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 /// Bumped when a message or the shared memory layout changes. The client checks it on start.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
+
+/// What the window around a plugin's editor allows.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+pub struct EditorFit {
+    /// The window's DPI / 96 (1.5 at 150%), passed on to the plugin. None: the plugin isn't told.
+    pub scale: Option<f64>,
+    /// The largest editor that fits the monitor, in physical pixels. None: no limit.
+    pub max_size: Option<(u32, u32)>,
+}
 
 /// Frames larger than this are refused (a broken or hostile peer can't make us allocate more).
 pub const MAX_FRAME: usize = 512 << 20;
@@ -155,7 +164,9 @@ pub enum Request {
     GetState { inst: u32 },
     /// State bytes follow in the frame's binary part.
     SetState { inst: u32 },
-    OpenEditor { inst: u32, parent: u64 },
+    OpenEditor { inst: u32, parent: u64, fit: EditorFit },
+    /// The editor's window moved to a monitor with another scale, or another work area.
+    FitEditor { inst: u32, fit: EditorFit },
     CloseEditor { inst: u32 },
     Latency { inst: u32 },
     /// Test only: the host process crashes right away (`internal` plugins only, or any instance

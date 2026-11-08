@@ -52,7 +52,10 @@ pub trait Backend {
     fn deactivate(&mut self);
     /// (latency, tail) in samples; tail u32::MAX = infinite.
     fn latency(&mut self) -> (u32, u32);
-    fn open_editor(&mut self, parent: isize) -> HResult<(u32, u32)>;
+    /// `fit`: the window's scale and the largest editor that fits its monitor.
+    fn open_editor(&mut self, parent: isize, fit: EditorFit) -> HResult<(u32, u32)>;
+    /// The open editor's window has a new scale or monitor limit. Returns the editor's size.
+    fn fit_editor(&mut self, fit: EditorFit) -> HResult<(u32, u32)>;
     fn close_editor(&mut self);
     /// Main-thread housekeeping, about every 15 ms.
     fn idle(&mut self) {}
@@ -413,8 +416,12 @@ impl Host {
                 self.inst(inst)?.backend.set_state(&bin)?;
                 ok(Reply::Ok)
             }
-            Request::OpenEditor { inst, parent } => {
-                let (width, height) = self.inst(inst)?.backend.open_editor(parent as isize)?;
+            Request::OpenEditor { inst, parent, fit } => {
+                let (width, height) = self.inst(inst)?.backend.open_editor(parent as isize, fit)?;
+                ok(Reply::Editor { width, height })
+            }
+            Request::FitEditor { inst, fit } => {
+                let (width, height) = self.inst(inst)?.backend.fit_editor(fit)?;
                 ok(Reply::Editor { width, height })
             }
             Request::CloseEditor { inst } => {

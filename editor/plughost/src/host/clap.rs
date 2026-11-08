@@ -31,6 +31,7 @@ use clap_sys::events::*;
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 
 use plughost::protocol::*;
+use plughost::sizing::resize_to_fit;
 use plughost::shm::{self, ev, Shm, ShmEvent, Transport};
 
 use super::{bend_14, notify, seven_bit, wake_main, Backend, HResult, Processor, Setup, Shared};
@@ -466,6 +467,25 @@ impl ClapPlugin {
     }
 }
 
+/// The editor's size after asking a resizable editor to fit inside `fit.max_size`.
+fn fit_gui(g: PluginGui, h: &PluginMainThreadHandle, fit: EditorFit) -> (u32, u32) {
+    let read = |h: &PluginMainThreadHandle| g.get_size(h).map(|s| (s.width, s.height)).unwrap_or((0, 0));
+    let size = read(h);
+    let Some(max) = fit.max_size else { return size };
+    if (size.0 <= max.0 && size.1 <= max.1) || !g.can_resize(h) {
+        return size;
+    }
+    resize_to_fit(
+        size,
+        max,
+        |w, h2| g.adjust_size(h, GuiSize { width: w, height: h2 }).map(|s| (s.width, s.height)),
+        |w, h2| {
+            let _ = g.set_size(h, GuiSize { width: w, height: h2 });
+            read(h)
+        },
+    )
+}
+
 impl Backend for ClapPlugin {
     fn info(&self) -> PluginInfo {
         self.info.clone()
@@ -582,7 +602,7 @@ impl Backend for ClapPlugin {
         (l, self.shared.tail.load(Ordering::Relaxed))
     }
 
-    fn open_editor(&mut self, parent: isize) -> HResult<(u32, u32)> {
+    fn open_editor(&mut self, parent: isize, fit: EditorFit) -> HResult<(u32, u32)> {
         self.close_editor();
         let g = self.gui.ok_or("the plugin has no editor")?;
         let h = self.instance.plugin_handle();
@@ -591,14 +611,30 @@ impl Backend for ClapPlugin {
             return Err("the plugin's editor doesn't support Windows".into());
         }
         g.create(&h, cfg).map_err(|_| "the plugin's editor failed to open".to_string())?;
+        if let Some(s) = fit.scale {
+            // a plugin that reads the scale from the window itself says no: that is fine
+            let _ = g.set_scale(&h, s);
+        }
         if unsafe { g.set_parent(&h, Window::from_win32_hwnd(parent as *mut std::ffi::c_void)) }.is_err() {
             g.destroy(&h);
             return Err("the plugin's editor failed to attach".into());
         }
-        let size = g.get_size(&h).unwrap_or(GuiSize { width: 0, height: 0 });
+        let size = fit_gui(g, &h, fit);
         let _ = g.show(&h);
         self.editor_open = true;
-        Ok((size.width, size.height))
+        Ok(size)
+    }
+
+    fn fit_editor(&mut self, fit: EditorFit) -> HResult<(u32, u32)> {
+        if !self.editor_open {
+            return Err("the plugin's editor isn't open".into());
+        }
+        let g = self.gui.ok_or("the plugin has no editor")?;
+        let h = self.instance.plugin_handle();
+        if let Some(s) = fit.scale {
+            let _ = g.set_scale(&h, s);
+        }
+        Ok(fit_gui(g, &h, fit))
     }
 
     fn close_editor(&mut self) {

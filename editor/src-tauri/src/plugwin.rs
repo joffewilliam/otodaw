@@ -55,6 +55,23 @@ pub fn plugin_windows() -> Vec<String> {
     win::open_keys()
 }
 
+/// Where a window `w` x `h` at `(x, y)` goes so that all of it lies inside `work` (left, top,
+/// right, bottom): it moves only as far as it must. A window bigger than `work` goes to the work
+/// area's top-left corner, so its title bar and close button stay on screen.
+pub fn fit_to_work_area(x: i32, y: i32, w: i32, h: i32, work: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (left, top, right, bottom) = work;
+    if w > right - left || h > bottom - top {
+        return (left, top);
+    }
+    (x.clamp(left, right - w), y.clamp(top, bottom - h))
+}
+
+/// The biggest editor (the window's client area) that fits `work` around a frame of `frame_w` x
+/// `frame_h`.
+pub fn max_editor_size(work: (i32, i32, i32, i32), frame_w: i32, frame_h: i32) -> (u32, u32) {
+    ((work.2 - work.0 - frame_w).max(1) as u32, (work.3 - work.1 - frame_h).max(1) as u32)
+}
+
 /// Put a closed window's changes into the song, and tell the page how it went.
 fn write_changes(app: AppHandle, key: String, line: Result<Option<String>, String>) {
     let line = match line {
@@ -74,14 +91,16 @@ fn write_changes(app: AppHandle, key: String, line: Result<Option<String>, Strin
 #[cfg(windows)]
 mod win {
     use super::*;
+    use plughost::EditorFit;
     use songrender::plugins::{editor_changes, editor_start, live, EditorStart, Live};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
     use std::sync::{mpsc, Mutex};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-    use windows_sys::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, BLACK_BRUSH};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, GetStockObject, MonitorFromWindow, HBRUSH, BLACK_BRUSH, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     /// Open windows by plugin key; 0 while one is being made.
@@ -91,7 +110,13 @@ mod win {
     /// How long a window waits for its plugin to be launched again before it closes.
     const GONE_AFTER: Duration = Duration::from_secs(10);
 
-    thread_local! { static CLOSING: Cell<bool> = const { Cell::new(false) }; }
+    thread_local! {
+        static CLOSING: Cell<bool> = const { Cell::new(false) };
+        /// The plugin in this thread's window, for the window procedure.
+        static CURRENT: RefCell<Option<Live>> = const { RefCell::new(None) };
+        /// A new scale couldn't reach the plugin yet (its handle was busy): the timer retries.
+        static RESCALE: Cell<bool> = const { Cell::new(false) };
+    }
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -151,6 +176,13 @@ mod win {
             CLOSING.with(|c| c.set(true));
             return 0;
         }
+        if msg == WM_DPICHANGED {
+            // moved to a monitor with another scale: Windows suggests a rect there
+            let r = *(l as *const RECT);
+            SetWindowPos(hwnd, std::ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            rescale(hwnd);
+            return 0;
+        }
         DefWindowProcW(hwnd, msg, w, l)
     }
 
@@ -181,11 +213,51 @@ mod win {
         Ok(h)
     }
 
-    /// Size the window so the editor (`w` x `h`) fills it.
+    /// The outer size of a window with a client area of `w` x `h`, at the window's own DPI.
+    unsafe fn outer_size(hwnd: HWND, w: i32, h: i32) -> (i32, i32) {
+        let mut r = RECT { left: 0, top: 0, right: w, bottom: h };
+        AdjustWindowRectExForDpi(&mut r, STYLE, 0, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32, GetDpiForWindow(hwnd));
+        (r.right - r.left, r.bottom - r.top)
+    }
+
+    /// The work area (left, top, right, bottom) of the monitor the window is on.
+    unsafe fn work_area(hwnd: HWND) -> (i32, i32, i32, i32) {
+        let mut m: MONITORINFO = std::mem::zeroed();
+        m.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut m);
+        let w = m.rcWork;
+        (w.left, w.top, w.right, w.bottom)
+    }
+
+    /// What the plugin's editor gets to know about this window.
+    unsafe fn editor_fit(hwnd: HWND) -> EditorFit {
+        let (fw, fh) = outer_size(hwnd, 0, 0);
+        EditorFit { scale: Some(GetDpiForWindow(hwnd) as f64 / 96.0), max_size: Some(max_editor_size(work_area(hwnd), fw, fh)) }
+    }
+
+    /// Size the window so the editor (`w` x `h`) fills its client area exactly, and keep the whole
+    /// window inside the monitor's work area.
     unsafe fn fit(hwnd: HWND, w: u32, h: u32) {
-        let mut r = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
-        AdjustWindowRectEx(&mut r, STYLE, 0, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
-        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let (ww, wh) = outer_size(hwnd, w as i32, h as i32);
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(hwnd, &mut r);
+        let (x, y) = fit_to_work_area(r.left, r.top, ww, wh, work_area(hwnd));
+        SetWindowPos(hwnd, std::ptr::null_mut(), x, y, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// Pass the window's new scale and monitor limit to the plugin, and fit the window to what it
+    /// answers. The handle may be busy (the window opening): the timer retries.
+    unsafe fn rescale(hwnd: HWND) {
+        let Some(live) = CURRENT.with(|c| c.borrow().clone()) else { return };
+        let Ok(h) = live.try_lock() else {
+            RESCALE.with(|r| r.set(true));
+            return;
+        };
+        if let Ok((w, hgt)) = h.fit_editor(editor_fit(hwnd)) {
+            if w > 0 && hgt > 0 {
+                fit(hwnd, w, hgt);
+            }
+        }
     }
 
     /// The window follows the editor's size when the plugin resizes it.
@@ -206,7 +278,7 @@ mod win {
     fn open_editor(live: &Live, hwnd: HWND) -> Result<(EditorStart, (u32, u32)), String> {
         let h = live.lock().unwrap();
         let start = editor_start(&h);
-        let size = h.open_editor(hwnd as u64).map_err(|e| e.to_string())?;
+        let size = h.open_editor(hwnd as u64, unsafe { editor_fit(hwnd) }).map_err(|e| e.to_string())?;
         Ok((start, size))
     }
 
@@ -230,6 +302,7 @@ mod win {
                     return;
                 }
             };
+            CURRENT.with(|c| *c.borrow_mut() = Some(cur.clone()));
             let (mut start, (w, h)) = match open_editor(&cur, hwnd) {
                 Ok(x) => x,
                 Err(e) => {
@@ -263,6 +336,7 @@ mod win {
                             cur = h;
                             gen = g;
                             lost = None;
+                            CURRENT.with(|c| *c.borrow_mut() = Some(cur.clone()));
                             if let Ok((s, (w, h))) = open_editor(&cur, hwnd) {
                                 start = s;
                                 fit(hwnd, w, h);
@@ -270,6 +344,9 @@ mod win {
                         }
                         Some(_) => {
                             lost = None;
+                            if RESCALE.with(|r| r.replace(false)) {
+                                rescale(hwnd);
+                            }
                             follow_child(hwnd);
                         }
                         None => {
@@ -398,6 +475,33 @@ name = "dry"
         assert!(plugin_key(&s, "keys", "0").is_err());
         assert!(plugin_key(&s, "dry", "instrument").unwrap_err().contains("no plugin instrument"));
         assert!(plugin_key(&s, "nope", "instrument").is_err());
+    }
+
+    const WORK: (i32, i32, i32, i32) = (-3840, 0, 0, 2088);
+
+    #[test]
+    fn a_window_inside_the_work_area_stays_where_it_is() {
+        assert_eq!(fit_to_work_area(-3800, 40, 2412, 1532, WORK), (-3800, 40));
+    }
+
+    #[test]
+    fn a_window_past_the_work_area_moves_back_in() {
+        // past the bottom and the right edge
+        assert_eq!(fit_to_work_area(-3800, 800, 2400, 1500, WORK), (-3800, 588));
+        assert_eq!(fit_to_work_area(-1000, 40, 2400, 1500, WORK), (-2400, 40));
+        // above and left of it
+        assert_eq!(fit_to_work_area(-3900, -20, 2400, 1500, WORK), (-3840, 0));
+    }
+
+    #[test]
+    fn a_window_bigger_than_the_work_area_goes_to_its_top_left() {
+        assert_eq!(fit_to_work_area(-3800, 40, 4000, 1000, WORK), (-3840, 0));
+        assert_eq!(fit_to_work_area(-3800, 40, 1000, 2200, WORK), (-3840, 0));
+    }
+
+    #[test]
+    fn the_biggest_editor_leaves_room_for_the_frame() {
+        assert_eq!(max_editor_size(WORK, 22, 56), (3818, 2032));
     }
 
     #[test]
