@@ -1,0 +1,67 @@
+# notes in a pattern and pattern clips: pattern notes, clip, trim, unique; clip move, copy, split, remove on them; roll pattern:<name>
+#song patclips
+#pyrender 1-2 refused
+new key="D# minor" bpm=120 bars=16 genre=riddim
+sample kick kick_56
+sample bass casiotone_mt_70/hats
+track add kick
+track add bass
+track add lane
+pattern new verse bars=1
+pattern row verse kick sample=kick "x - - - x - - - x - - - x - - -"
+pattern notes verse bass
+pattern notes verse bass sample=nosuch
+pattern notes verse bass sample=bass "1 . - 5,"
+pattern notes verse bass "1 . - 5, | 1 - 3 ."
+pattern notes verse nosuch sample=bass "1 . - 5,"
+pattern notes verse bass octave=2
+pattern
+pattern clip verse lane 1
+pattern clip verse lane 5-8 loop
+pattern clip nosuch lane 1
+pattern clip verse nosuch 1
+pattern clip verse lane 99
+pattern
+clip lane 1
+clip lane 5
+pattern trim lane 5 left=1
+pattern trim lane 5 beats=7
+pattern trim lane 5 start=0.5
+pattern trim lane 5 loop=off
+pattern trim lane 5 left=9
+pattern trim lane 5 nosuch=1
+pattern trim lane 5
+pattern trim lane 6
+pattern trim lane 2 left=1
+pattern trim lane 5 loop=on
+clip lane 5
+clip move lane 1 to 9
+clip copy lane 9 to 11
+clip split lane 11:3
+clip lane 11
+clip remove lane 11 clip=3
+pattern unique lane 9
+pattern unique lane 9 name=verse_b
+pattern
+roll bass pattern:verse add 1:3 3 len=0.5
+roll bass pattern:verse
+roll bass pattern:nosuch add 1:3 3
+roll kick pattern:verse add 1:1 1
+roll bass pattern:verse bars 2
+pattern notes verse bass "1 3 5 3"
+pattern list
+pattern set verse bars=2
+pattern list
+pattern set verse bars=1
+pattern rename verse chorus
+pattern clone chorus chorus_copy
+pattern remove chorus
+pattern notes chorus bass remove
+pattern list
+sample remove bass
+track remove lane
+undo
+redo
+pattern remove chorus clips
+pattern list
+help pattern
