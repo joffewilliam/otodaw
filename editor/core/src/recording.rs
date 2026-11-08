@@ -588,7 +588,8 @@ pub fn point_text_on(p: f64, t: &Timing) -> String {
 
 /// The commands that add finished takes to the song, for one batch: a song sample per file
 /// (`samples/<file>`), and a clip per take on `track` where the take starts. With several loop
-/// passes, the last one plays and the others are muted clips under it. `track_exists`: false
+/// passes, the last one plays and the others are muted clips under it; the clips of one session are
+/// takes of one group (`take=<group>:<number>`). `track_exists`: false
 /// adds the track first. `taken`: song sample names already in use. `timing`: the song's tempo
 /// changes and signatures; `rate`: the frame rate of the take positions.
 pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, takes: &[Take], taken: &dyn Fn(&str) -> bool) -> Vec<String> {
@@ -609,6 +610,14 @@ pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, t
     };
     let last = takes.len() - 1;
     let mut names: Vec<String> = vec![];
+    // the passes of one session share a group: the file name without `_take<number>`
+    let group = {
+        let base = crate::project::sample_name(&takes[0].path);
+        match base.rfind("_take") {
+            Some(i) if base[i + 5..].chars().all(|c| c.is_ascii_digit()) => base[..i].to_string(),
+            _ => base,
+        }
+    };
     for (k, t) in takes.iter().enumerate() {
         let file = t.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
         let base = crate::project::sample_name(&t.path);
@@ -626,6 +635,9 @@ pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, t
             point_text_on(beats_of(t.timeline_start as f64), timing),
             num(if timing.steady() { beats_of(t.frames as f64) } else { beats_of((t.timeline_start + t.frames as i64) as f64) - beats_of(t.timeline_start as f64) })
         );
+        if takes.len() > 1 {
+            clip.push_str(&format!(" take={group}:{}", k + 1));
+        }
         if k != last {
             clip.push_str(" mute");
         }
@@ -676,9 +688,9 @@ mod tests {
             l,
             [
                 "sample vox_rec1_take001_2 \"samples/vox_rec1_take001.wav\"",
-                "clip \"vox\" 2 vox_rec1_take001_2 beats=8 fade_in=0ms fade_out=0ms mute",
+                "clip \"vox\" 2 vox_rec1_take001_2 beats=8 fade_in=0ms fade_out=0ms take=vox_rec1:1 mute",
                 "sample vox_rec1_take002 \"samples/vox_rec1_take002.wav\"",
-                "clip \"vox\" 2 vox_rec1_take002 beats=8 fade_in=0ms fade_out=0ms",
+                "clip \"vox\" 2 vox_rec1_take002 beats=8 fade_in=0ms fade_out=0ms take=vox_rec1:2",
             ]
         );
         let l = take_lines("new one", false, &steady, 48000, &t[..1], &|_| false);

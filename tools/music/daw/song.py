@@ -56,6 +56,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  start (seconds into the sample, default 0), loop (default false),
                  gain_db (default 0), fade_in_ms / fade_out_ms (default 2, a declick),
                  reverse (default false), mute (default false: a muted clip doesn't play),
+                 take_group and take (default "" and 0: a clip that is a take of a loop recording
+                 names the pass, take_group, and its number, take, 1 or more; takes of one group
+                 play the same range and all but one are muted; no sound changes, so the Python
+                 renderer plays them as they are; the Rust editor's `clip take` picks and comps),
                  stretch (default 1: the clip plays its sample this many times as long, pitch kept,
                  0.25 to 4; start counts seconds of the stretched sample; the Rust editor plays it,
                  the Python renderer refuses a song that has one),
@@ -224,6 +228,8 @@ class Clip:
     mute: bool = False             # a muted clip stays in the song and doesn't play
     stretch: float = 1.0           # audio clip: plays its sample this many times as long, pitch kept
     fade_curve: str = "linear"     # audio clip: "linear" or "equal_power" fades (a crossfade is two of the latter)
+    take_group: str = ""           # the recording pass this clip is a take of ("" for none); changes no sound
+    take: int = 0                  # which take of its group (1 or more; 0 when take_group is empty)
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
     bend_range: int = 2            # semitones at full bend
 
@@ -233,7 +239,7 @@ class Clip:
 
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
-                   "fade_out_ms", "reverse", "mute", "stretch", "fade_curve")
+                   "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "take_group", "take")
 
 
 def clip_fields(c: Clip) -> dict:
@@ -244,9 +250,12 @@ def clip_fields(c: Clip) -> dict:
         d.pop("stretch")
     if d.get("fade_curve") == "linear":
         d.pop("fade_curve")
+    if not d.get("take"):
+        d.pop("take_group", None)
+        d.pop("take", None)
     return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
-                  "release_ms", "gain_db", "mute", "bend", "bend_range")
+                  "release_ms", "gain_db", "mute", "bend", "bend_range", "take_group", "take")
 
 
 @dataclass
@@ -1064,6 +1073,11 @@ class Song:
                 _num(c.beats, f"{w} beats", 1 / 64, int(span) if span == int(span) else span)
             _num(c.gain_db, f"{w} gain_db", -60, 12)
             _bool(c.mute, f"{w} mute")
+            if not isinstance(c.take_group, str):
+                _fail(f"{w} take_group", f"must be a string, got {c.take_group!r}")
+            _num(c.take, f"{w} take", integer=True)
+            if (c.take_group == "") != (c.take == 0) or c.take < 0:
+                _fail(f"{w} take", "take_group and take (1 or more) go together")
             if c.is_note:
                 from framework import plan
                 try:

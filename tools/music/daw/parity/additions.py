@@ -187,7 +187,10 @@ CLIP_DESC = (
      "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
      "(0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips "
      "that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on "
-     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve."),
+     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a "
+     "loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> "
+     "<take> <from> to <to> plays that take between the two places and mutes the others there (the takes are "
+     "split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take."),
     # plugins (fc1b9cc): a note clip on a track with an instrument plugin
     ("plays the sample as an instrument: note text",
      "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "
@@ -209,10 +212,12 @@ CLIP_USAGES = (
     ("  clip split <track> <bar:beat> [clip=<index,...>]",
      "  clip split <track> <bar:beat>"),
 )
-CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3")
+CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
+                 "  clip take vox", "  clip take vox vox_rec1 2", "  clip take vox vox_rec1 3 5 to 7")
 # clip stretch: an audio clip's edge moved with its sample stretched (Shift+drag on the playlist)
 CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",
-                      "  clip crossfade <track> <bar[:beat]> [clip=<index>]")
+                      "  clip crossfade <track> <bar[:beat]> [clip=<index>]",
+                      "  clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]")
 
 # send: pre-fader sends, sends to groups (the loop refusal)
 SEND_DESC = (
@@ -340,9 +345,9 @@ RULES: list[Rule] = [
          "`help clip`: usage lines with the mute option or clip=<index,...> (add, remove, move, copy, set, split).",
          lines=CLIP_USAGES),
     Rule("help-clip-examples", "clip", "help:clip", "drop",
-         "`help clip`: the examples for mute, stretch and crossfade.", lines=CLIP_EXAMPLES),
+         "`help clip`: the examples for mute, stretch, crossfade and take.", lines=CLIP_EXAMPLES),
     Rule("help-clip-usage-stretch", "clip", "help:clip", "drop",
-         "`help clip`: the usage of clip stretch and clip crossfade.", lines=CLIP_STRETCH_USAGE),
+         "`help clip`: the usage of clip stretch, clip crossfade and clip take.", lines=CLIP_STRETCH_USAGE),
     Rule("help-track-text", "track", "help:track", "desc",
          "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",

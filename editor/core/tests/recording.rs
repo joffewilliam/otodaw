@@ -327,6 +327,36 @@ fn loop_recording_makes_a_take_per_pass_and_mutes_all_but_the_last() {
     assert_eq!(clips.len(), takes.len());
     assert!(clips[..clips.len() - 1].iter().all(|l| l.ends_with(" mute")));
     assert!(!clips.last().unwrap().ends_with(" mute"));
+    // the passes are takes of one group
+    assert!(clips.iter().enumerate().all(|(k, l)| l.contains(&format!(" take=vox_rec1:{} ", k + 1)) || l.ends_with(&format!(" take=vox_rec1:{}", k + 1))), "{clips:?}");
+    // into the song, then a comp: the sound of the pieces of one take is the take itself
+    let settings = command_settings(&r);
+    let song_path = r.rig.path.clone();
+    let run = |text: &str| {
+        let out = editor_core::daw::run(&settings, &song_path, "user", text).unwrap();
+        assert!(out.ok, "{text}: {}", out.text);
+        out.text
+    };
+    run(&lines.join("
+"));
+    let listed = run("clip take vox");
+    assert!(listed.contains(&format!("vox_rec1: {} takes, 2 to 4", takes.len())), "{listed}");
+    let mix = |r: &mut R| {
+        let song = music_model::song::Song::load(&r.rig.path).unwrap();
+        let mut ed = r.rig.editor();
+        render(&song, &mut ed, false).premaster[0].clone()
+    };
+    run("clip take vox vox_rec1 1");
+    let whole = mix(&mut r);
+    assert!(rms(&whole[BAR as usize + 2000..BAR as usize + 48000]) > 0.05, "take 1 plays");
+    run("clip take vox vox_rec1 2 2:3 to 3:3");
+    let comped = run("clip take vox vox_rec1");
+    assert!(comped.contains("take 1: plays 2 to 2:3, plays 3:3 to 4") && comped.contains("take 2: plays 2:3 to 3:3"), "{comped}");
+    run("clip take vox vox_rec1 1");
+    let again = mix(&mut r);
+    assert_eq!(whole.len(), again.len());
+    let worst = whole.iter().zip(&again).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-4, "splitting and rejoining a take changed the sound by {worst}");
     // the loop the window had is back after the take
     r.rig.player.restore_loop();
 }
