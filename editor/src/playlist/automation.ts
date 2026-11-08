@@ -527,6 +527,60 @@ export function clipAt(clips: LaneClip[], xOf: (bar: number) => number, x: numbe
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
+// The points inside a clip edit as a lane's do: the lane's functions (addPoint, movePoint,
+// removePoint, bendSegment, pointAt, segmentAt) work on the clip's points in song bars, and the
+// result goes back relative to the clip. Points past a trimmed edge are in the list, out of reach.
+const clipShift = (c: AutomationClip) => c.start - (c.offset ?? 0);
+
+/// All the clip's points in song bars.
+export const clipBarPoints = (c: AutomationClip): Point[] => pointsOf(c).map((p) => withBend([round6(p[0] + clipShift(c)), p[1]], bendOf(p)));
+
+/// Points in song bars as the clip keeps them: bars from its point 0.
+export const clipRelPoints = (c: AutomationClip, points: Point[]): Point[] => points.map((p) => withBend([round6(p[0] - clipShift(c)), p[1]], bendOf(p)));
+
+/// A bar brought inside the clip's bars, where a point can go.
+export const clipClampBar = (c: AutomationClip, bar: number) => Math.min(clipEnd(c), Math.max(c.start, bar));
+
+/// A lane's bar-to-px for the clip's points: those outside its bars have no place on screen, so
+/// pointAt and segmentAt pass over them.
+export const clipXY = (c: AutomationClip, xy: (p: Point) => [number, number]) => (p: Point): [number, number] =>
+  p[0] < c.start - 1e-9 || p[0] > clipEnd(c) + 1e-9 ? [NaN, NaN] : xy(p);
+
+/// What a press at (x, y) means on a lane's clips. In this order: a point (`point`), a segment's
+/// middle (`seg`), an edge (`part`), the clip's line (`line`), the body. `part` is always the edge
+/// or body under the press, for Ctrl and Shift, which only ever act on the clip.
+export type ClipHit = { i: number; part: ClipPart; point: number; seg: number; line: boolean };
+
+export function clipHit(clips: LaneClip[], xOf: (bar: number) => number, xy: (p: Point) => [number, number], x: number, y: number, edge = 6, r = 6): ClipHit | null {
+  const under = clipAt(clips, xOf, x, edge);
+  // a point on an edge reaches a little past the clip; the clip on top is asked first
+  for (const { i, clip } of [...clips].sort((a, b) => b.clip.start - a.clip.start)) {
+    const xa = xOf(clip.start), xb = xOf(clipEnd(clip));
+    const pts = clipBarPoints(clip), at = clipXY(clip, xy);
+    if (x >= xa - r && x <= xb + r) {
+      const point = pointAt(pts, at, x, y, r);
+      if (point >= 0) return { i, part: under?.i === i ? under.part : x < xa ? "left" : "right", point, seg: -1, line: false };
+    }
+    if (under?.i !== i) continue;
+    const seg = segmentAt(pts, at, x, y, r);
+    if (seg >= 0) return { ...under, point: -1, seg, line: false };
+    return { ...under, point: -1, seg: -1, line: under.part === "body" && clipLineNear(clip, xy, x, y, r) };
+  }
+  return null;
+}
+
+/// Whether (x, y) is within `r` px of the line the clip draws, measured straight up or down.
+function clipLineNear(c: AutomationClip, xy: (p: Point) => [number, number], x: number, y: number, r: number): boolean {
+  const path = clipPath(c).map((q) => xy(q));
+  for (let k = 0; k + 1 < path.length; k++) {
+    const [x0, y0] = path[k], [x1, y1] = path[k + 1];
+    if (x < x0 || x > x1) continue;
+    const ly = x1 > x0 ? y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) : y0;
+    return Math.abs(ly - y) <= r;
+  }
+  return false;
+}
+
 /// The clip with its start moved to `to`.
 export const clipMoved = (c: AutomationClip, to: number): AutomationClip => ({ ...c, start: round6(to) });
 
@@ -576,6 +630,11 @@ export function clipMoveLine(t: Target, c: AutomationClip, i: number, start: num
 /// `automate clip trim` (or stretch): `end` moves the end, else the start.
 export function clipEdgeLine(t: Target, c: AutomationClip, i: number, end: boolean, at: number, stretch: boolean): string {
   return `${clipHead(stretch ? "stretch" : "trim", t, c)} ${end ? "to" : "from"} ${num(at)} clip=${i}${fxWord(t)}`;
+}
+
+/// `automate clip points`: the clip's whole point list, bars from its point 0.
+export function clipPointsLine(t: Target, c: AutomationClip, i: number, points: Point[]): string {
+  return `${clipHead("points", t, c)} ${points.map(pointWord).join(" ")} clip=${i}${fxWord(t)}`;
 }
 
 export const clipDeleteLine = (t: Target, c: AutomationClip, i: number) => `${clipHead("delete", t, c)} clip=${i}${fxWord(t)}`;
