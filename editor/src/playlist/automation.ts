@@ -6,7 +6,7 @@
 // A point's optional third element shapes the segment after it: a curve -1..1 (0 = straight) or
 // "hold" (editor/model/src/song.rs `AutoPoint`; the same values as editor/engine/src/automation.rs).
 import { dbToPos, posToDb, SILENT_DB } from "../mixer/model.ts";
-import type { Automation, Song } from "./model.ts";
+import type { Automation, AutomationClip, Song } from "./model.ts";
 import { num, quote } from "./model.ts";
 
 /// One effect parameter `automate` takes (the `effect_params` command lists them).
@@ -119,6 +119,15 @@ export function lanesOf(song: Song, track: string, effects: EffectInfo[], open: 
     seen.add(k);
     const lfo = lfoOf(a);
     if (!hidden.has(k)) out.push(lfo ? { target: t, points: [], lfo } : { target: t, points: pointsOf(a) });
+  }
+  // a clip's target shows as a lane too, when it has no lane of its own
+  for (const c of song.automation_clips || []) {
+    if (c.track !== track) continue;
+    const t = targetOf(song, { track: c.track, param: c.param, fx: c.fx, points: c.points } as Automation, effects, plugins);
+    const k = laneKey(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (!hidden.has(k)) out.push({ target: t, points: [] });
   }
   const all = targets(song, track, effects, plugins);
   for (const k of open) {
@@ -458,3 +467,115 @@ export function lfoWith(l: Lfo, key: LfoKey, value: string): Lfo {
   }
   return out;
 }
+
+// ------------------------------------------------------------------ automation clips
+// A piece of automation placed on a lane (docs/model.md "Automation clips"). Editing one sends one
+// `automate clip ...` line; the song draws it back. Trim keeps the points, stretch scales them
+// (editor/model/src/autoclip.rs, the same arithmetic for the drag's picture).
+
+/// A clip on a lane, with its place in the song's list (the `clip=` of the commands).
+export type LaneClip = { i: number; clip: AutomationClip };
+
+/// The clips on a lane.
+export function clipsOnLane(song: Song, key: string): LaneClip[] {
+  const out: LaneClip[] = [];
+  (song.automation_clips || []).forEach((clip, i) => {
+    if (laneKey({ track: clip.track, param: clip.param, fx: clip.fx }) === key) out.push({ i, clip });
+  });
+  return out;
+}
+
+export const clipEnd = (c: AutomationClip) => c.start + c.len;
+
+/// What the clip plays, in song bars: a point at each edge and the points between.
+export function clipWindow(c: AutomationClip): Point[] {
+  const pts = pointsOf(c);
+  const a = c.offset ?? 0, b = a + c.len;
+  const d = c.start - a;
+  const out: Point[] = [[c.start, valueAt(pts, a) ?? 0]];
+  for (const p of pts) if (p[0] > a && p[0] < b) out.push(withBend([p[0] + d, p[1]], bendOf(p)));
+  out.push([c.start + c.len, valueAt(pts, b) ?? 0]);
+  return out;
+}
+
+/// Bars and values to draw the clip through: its window with `steps` pieces between the edges.
+export function clipPath(c: AutomationClip, steps = 64): [number, number][] {
+  const pts = pointsOf(c);
+  const a = c.offset ?? 0;
+  const out: [number, number][] = [];
+  const marks = new Set<number>();
+  for (let j = 0; j <= steps; j++) marks.add(a + (c.len * j) / steps);
+  for (const p of pts) if (p[0] > a && p[0] < a + c.len) marks.add(p[0]);
+  for (const m of [...marks].sort((x, y) => x - y)) out.push([c.start + (m - a), valueAt(pts, m) ?? 0]);
+  return out;
+}
+
+export type ClipPart = "body" | "left" | "right";
+
+/// The clip and the part of it under `x` (the one that starts later is on top); `xOf` is the
+/// lane's own bar-to-px. The edges are `edge` px wide, inside the clip.
+export function clipAt(clips: LaneClip[], xOf: (bar: number) => number, x: number, edge = 6): { i: number; part: ClipPart } | null {
+  const order = [...clips].sort((a, b) => b.clip.start - a.clip.start);
+  for (const { i, clip } of order) {
+    const xa = xOf(clip.start), xb = xOf(clipEnd(clip));
+    if (x < xa || x > xb) continue;
+    const e = Math.min(edge, (xb - xa) / 3);
+    return { i, part: x <= xa + e ? "left" : x >= xb - e ? "right" : "body" };
+  }
+  return null;
+}
+
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/// The clip with its start moved to `to`.
+export const clipMoved = (c: AutomationClip, to: number): AutomationClip => ({ ...c, start: round6(to) });
+
+/// The clip with its end (`end`) or start moved to `at`, the points left where they are.
+export function clipTrimmed(c: AutomationClip, end: boolean, at: number): AutomationClip {
+  if (end) return { ...c, len: round6(Math.max(1e-3, at - c.start)) };
+  const d = at - c.start;
+  const o = (c.offset ?? 0) + d;
+  if (o < 0) return { ...c, start: round6(at), len: round6(c.len - d), offset: 0, points: c.points.map((p) => [round6(p[0] - o), p[1], ...(p.length > 2 ? [p[2]] : [])] as AutomationClip["points"][number]) };
+  return { ...c, start: round6(at), len: round6(c.len - d), offset: round6(o) };
+}
+
+/// The clip with its end (`end`) or start moved to `at`, the points scaled with it.
+export function clipStretched(c: AutomationClip, end: boolean, at: number): AutomationClip {
+  const newLen = end ? at - c.start : clipEnd(c) - at;
+  const f = newLen / c.len;
+  return { ...c, start: end ? c.start : round6(at), len: round6(newLen), offset: round6((c.offset ?? 0) * f), points: c.points.map((p) => [round6(p[0] * f), p[1], ...(p.length > 2 ? [p[2]] : [])] as AutomationClip["points"][number]) };
+}
+
+const fxWord = (t: Target) => (t.kind === "fx" || t.kind === "plugin" ? ` fx=${t.fx}` : "");
+const pointWord = (p: Point) => `${num(p[0])}:${num(p[1])}${bendWord(p)}`;
+
+/// The `automate clip new` line: with points, a drawn clip; with none, the lane's range made into one.
+export function clipNewLine(t: Target, from: number, to: number, points: Point[] | null = null): string {
+  const pts = points?.length ? ` ${points.map(pointWord).join(" ")}` : "";
+  return `automate clip new ${quote(t.track)} ${quote(paramWord(t))} ${num(from)} ${num(to)}${pts}${fxWord(t)}`;
+}
+
+/// A new clip to draw: a flat line across the range at this value.
+export const flatClipPoints = (from: number, to: number, v: number): Point[] => [[from, v], [to, v]];
+
+const clipHead = (word: string, t: Target, c: AutomationClip) => `automate clip ${word} ${quote(t.track)} ${quote(paramWord(t))} ${num(c.start)}`;
+/// Options that name another target for a `move` or `copy`.
+const retarget = (from: Target, to: Target | null) => {
+  if (!to || (to.track === from.track && to.param === from.param && to.fx === from.fx)) return "";
+  const param = to.param === from.param ? "" : ` param=${quote(paramWord(to))}`;
+  const track = to.track === from.track ? "" : ` track=${quote(to.track)}`;
+  const toFx = to.kind === "fx" || to.kind === "plugin" ? ` to_fx=${to.fx}` : "";
+  return `${track}${param}${toFx}`;
+};
+
+/// `automate clip move` (or copy) to a new start, on this lane or on another (`to`).
+export function clipMoveLine(t: Target, c: AutomationClip, i: number, start: number, copy: boolean, to: Target | null = null): string {
+  return `${clipHead(copy ? "copy" : "move", t, c)} to ${num(start)} clip=${i}${fxWord(t)}${retarget(t, to)}`;
+}
+
+/// `automate clip trim` (or stretch): `end` moves the end, else the start.
+export function clipEdgeLine(t: Target, c: AutomationClip, i: number, end: boolean, at: number, stretch: boolean): string {
+  return `${clipHead(stretch ? "stretch" : "trim", t, c)} ${end ? "to" : "from"} ${num(at)} clip=${i}${fxWord(t)}`;
+}
+
+export const clipDeleteLine = (t: Target, c: AutomationClip, i: number) => `${clipHead("delete", t, c)} clip=${i}${fxWord(t)}`;

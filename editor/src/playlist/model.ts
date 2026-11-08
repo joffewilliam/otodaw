@@ -30,9 +30,15 @@ export type Automation = {
   /** Set: the lane is an LFO (`automate ... lfo`) and has no points. */
   lfo?: Record<string, unknown>;
 };
+/// A piece of automation placed on the playlist (`automate clip ...`, docs/model.md): `points` are
+/// [bars from the clip's point 0, value, curve | "hold"]; it plays them from `offset` for `len` bars.
+export type AutomationClip = {
+  track: string; param: string; fx?: unknown; start: number; len: number; offset?: number;
+  points: [number, number, (number | "hold")?][];
+};
 export type Song = {
   song: { name: string; bpm: number; key: string; bars: number; sections: Section[] };
-  tracks: Track[]; clips: Clip[]; automation?: Automation[];
+  tracks: Track[]; clips: Clip[]; automation?: Automation[]; automation_clips?: AutomationClip[];
   /** `[[tempo]]`, `[[signature]]` and `[[marker]]`, sorted by bar; none in most songs. */
   tempo?: TempoMark[]; signature?: SigMark[]; marker?: Marker[];
 };
