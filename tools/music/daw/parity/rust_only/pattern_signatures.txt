@@ -1,0 +1,70 @@
+# patterns under time signatures: the one-shot pattern and named patterns on 3/4, 6/8, 7/8 and across a change; sig=; refused placements; help pattern
+#song pasg
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+track add kick
+track add hat
+signature 3 3/4
+signature 5 4/4
+signature 7 7/8
+signature 9 6/8
+signature 11 4/4
+signature
+# one-shot: each bar of the line spreads over the song bar it lands on
+pattern kick 1-2 kick "x - x - | x x x x"
+pattern kick 3-4 kick "x x x"
+pattern kick 3-6 kick "x - - x"
+pattern hat 7-8 hat "x x x x x x x"
+pattern hat 9-10 hat "x - x - x -"
+pattern hat 7-8 hat "x x x x x"
+pattern hat 3-4 hat "x x x x x x x"
+pattern kick 7-8 kick "x . . . . . . . . . . . . ." step=1/8
+# named patterns carry their own signature
+pattern new waltz sig=3/4
+pattern new waltz2 sig=3/5
+pattern new bad sig=3/4,4/4
+pattern new bad sig=7/9
+pattern new seven step=1/8 sig=7/8
+pattern new bad step=1/4 sig=7/8
+pattern new bad step=1/8T sig=7/8
+pattern new six step=1/8 sig=6/8
+pattern new mix bars=2 sig=3/4,4/4
+pattern
+pattern row waltz kick sample=kick "x - - - x - - - x - - -"
+pattern row waltz hat sample=hat "- - x@70 - - - x@70 - - - x@70 -"
+pattern row waltz kick "x - - - x - - -"
+pattern row seven kick sample=kick "x - - x - x -"
+pattern row six hat sample=hat "x - x - x -"
+pattern row mix kick sample=kick "x - - - - - - - - - - x | x - - - - - - - - - - - - - - x"
+pattern
+# placing checks that the song's bars have the pattern's lengths
+pattern place waltz 1
+pattern place waltz 3 times=2
+pattern place seven 7
+pattern place seven 9
+pattern place six 9
+pattern place mix 4
+pattern place mix 3
+pattern
+pattern set waltz sig=4/4
+pattern set waltz swing=60
+# a signature change under a placement is refused
+signature 3 4/4
+signature 4 4/4
+pattern unplace waltz 3
+pattern unplace waltz 4
+pattern set waltz sig=4/4
+pattern set waltz sig=3/4,3/4
+pattern set seven step=1/16
+pattern set seven sig=3/4
+pattern set mix bars=1
+pattern set mix sig=3/4,4/4,4/4
+pattern
+undo
+pattern
+pattern clone mix mix_copy
+pattern remove mix_copy
+help pattern
+# the saved song has patterns with signatures and the clips they made; Python reads and keeps them
+#pyrender 1-2 refused

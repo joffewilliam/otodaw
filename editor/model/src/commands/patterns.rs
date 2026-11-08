@@ -31,6 +31,12 @@ fn parse_swing(text: &str) -> CR<Num> {
     }
 }
 
+/// `sig=` -> the pattern's signatures; nothing when every bar is 4/4.
+fn parse_sig(text: &str, bars: i64) -> CR<Vec<(i64, i64)>> {
+    let v = pat::parse_sigs(text, bars).map_err(CmdError::Bad)?;
+    Ok(if v.iter().all(|s| *s == (4, 4)) { vec![] } else { v })
+}
+
 fn parse_bars(text: &str) -> CR<i64> {
     match text.parse::<i64>() {
         Ok(n) if (1..=MAX_BARS).contains(&n) => Ok(n),
@@ -47,10 +53,11 @@ fn describe(song: &Song, p: &Pattern) -> String {
     let hits = pat::hits(p).map(|h| h.len()).unwrap_or(0);
     let _ = song;
     format!(
-        "pattern {}: {} bar{}, step {}, swing {}, {} row{}, {} hit{}, {placed}",
+        "pattern {}: {} bar{}{}, step {}, swing {}, {} row{}, {} hit{}, {placed}",
         p.name,
         p.bars,
         pl(p.bars as usize),
+        if pat::sig_text(p).is_empty() { String::new() } else { format!(" in {}", pat::sig_text(p)) },
         p.step,
         p.swing.g_or_str(),
         p.rows.len(),
@@ -80,7 +87,7 @@ fn edit(song: &mut Song, i: usize, f: impl FnOnce(&mut Song, &mut Pattern) -> CR
 pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
     let word = a.first().map(|w| w.as_str()).unwrap_or("list");
-    let x = split_args(&a[a.len().min(1)..], &["clips", "remove"], Some(&["bars", "step", "swing", "from", "times", "sample"]))?;
+    let x = split_args(&a[a.len().min(1)..], &["clips", "remove"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample"]))?;
     let need = |n: usize, usage: &str| -> CR<()> {
         if x.pos.len() < n {
             return bad(usage);
@@ -106,7 +113,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 need(2, "pattern clone <name> <new name>")?;
                 (x.pos[1].clone(), Some(x.pos[0].clone()))
             } else {
-                need(1, "pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]")?;
+                need(1, "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]")?;
                 (x.pos[0].clone(), x.kv.get("from").cloned())
             };
             if !name_ok(&name) {
@@ -117,14 +124,14 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             let mut p = match &from {
                 Some(f) => {
-                    if word == "new" && ["bars", "step", "swing"].iter().any(|k| x.kv.contains_key(*k)) {
-                        return bad("from= copies the pattern as it is; leave out bars=, step= and swing=");
+                    if word == "new" && ["bars", "step", "swing", "sig"].iter().any(|k| x.kv.contains_key(*k)) {
+                        return bad("from= copies the pattern as it is; leave out bars=, step=, swing= and sig=");
                     }
                     let mut p = song.patterns[find(song, f)?].clone();
                     p.placed.clear();
                     p
                 }
-                None => Pattern { name: name.clone(), bars: 1, step: DEFAULT_STEP.into(), swing: Num::i(50), placed: vec![], rows: vec![] },
+                None => Pattern { name: name.clone(), bars: 1, step: DEFAULT_STEP.into(), swing: Num::i(50), sig: vec![], placed: vec![], rows: vec![] },
             };
             p.name = name;
             if let Some(v) = x.kv.get("bars") {
@@ -139,9 +146,13 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             if let Some(v) = x.kv.get("swing") {
                 p.swing = parse_swing(v)?;
             }
+            if let Some(v) = x.kv.get("sig") {
+                p.sig = parse_sig(v, p.bars)?;
+            }
+            let blank = pat::empty_line(&p);
             for r in p.rows.iter_mut() {
                 if from.is_none() {
-                    r.steps = pat::empty_steps(p.bars, &p.step);
+                    r.steps = blank.clone();
                 }
             }
             let line = describe(song, &p);
@@ -163,10 +174,10 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             Ok(vec![format!("pattern {} is now {new}", x.pos[0])])
         }
         "set" => {
-            need(1, "pattern set <name> [bars=] [step=] [swing=]")?;
+            need(1, "pattern set <name> [bars=] [step=] [swing=] [sig=]")?;
             let i = find(song, &x.pos[0])?;
             if x.kv.is_empty() {
-                return bad("pattern set needs bars=, step= or swing=");
+                return bad("pattern set needs bars=, step=, swing= or sig=");
             }
             let line = edit(song, i, |_, p| {
                 let bars = match x.kv.get("bars") {
@@ -174,12 +185,20 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     None => p.bars,
                 };
                 let step = x.kv.get("step").cloned().unwrap_or_else(|| p.step.clone());
-                if bars != p.bars || step != p.step {
-                    for (track, steps) in pat::convert(p, &step, bars)? {
+                // sig=: one signature for all bars or one per bar; else the bars keep theirs (new
+                // bars repeat the last)
+                let sig = match x.kv.get("sig") {
+                    Some(v) => parse_sig(v, bars)?,
+                    None if p.sig.is_empty() => vec![],
+                    None => (0..bars as usize).map(|k| pat::bar_sig(p, k)).collect(),
+                };
+                if bars != p.bars || step != p.step || sig != p.sig {
+                    for (track, steps) in pat::convert(p, &step, bars, &sig).map_err(CmdError::Bad)? {
                         p.rows.iter_mut().find(|r| r.track == track).unwrap().steps = steps;
                     }
                     p.bars = bars;
                     p.step = step;
+                    p.sig = sig;
                 }
                 if let Some(v) = x.kv.get("swing") {
                     p.swing = parse_swing(v)?;
@@ -213,11 +232,11 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 let steps = match steps_text {
                     Some(t) => {
                         let v = pat::parse_steps(&t, pat::step_count(p))?;
-                        pat::fmt_steps(&v, pat::steps_per_bar(&p.step).unwrap())
+                        pat::fmt_bars(&v, &pat::layout(p))
                     }
                     None => match at {
                         Some(k) => p.rows[k].steps.clone(),
-                        None => pat::empty_steps(p.bars, &p.step),
+                        None => pat::empty_line(p),
                     },
                 };
                 let row = PatternRow { track: track.clone(), sample, steps };
@@ -248,6 +267,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 if let Some(o) = placed.iter().find(|&&o| at < o + p.bars && o < at + p.bars) {
                     return bad(format!("pattern {} is already placed at bar {o}", p.name));
                 }
+                pat::fits(song, &p, at).map_err(CmdError::Bad)?;
                 let clips = pat::clips_at(&p, at)?;
                 added += clips.len();
                 song.clips.extend(clips);

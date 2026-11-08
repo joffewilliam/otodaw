@@ -81,7 +81,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
 | `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). See "Named patterns" below. |
 | `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
-| `pattern set <name> [bars=] [step=] [swing=]` | `pattern set beat swing=62` | Changes the length, the step grid or the swing. The placed clips follow. |
+| `pattern set <name> [bars=] [step=] [swing=] [sig=]` | `pattern set beat swing=62` | Changes the length, the step grid, the swing or the time signature. The placed clips follow. |
 | `pattern row <name> <track> ["<steps>"] [sample=] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `remove` takes the row out. |
 | `pattern place <name> <bar> [times=1]`, `pattern unplace <name> <bar>` | `pattern place beat 1 times=8` | Puts the pattern on the playlist as clips, or takes one placement back. |
 | `pattern remove <name> [clips]`, `pattern [list]` | `pattern remove beat clips` | Deletes a pattern (with `clips`, its placed clips too), or lists them. |
@@ -215,6 +215,17 @@ placements follow the pattern.
   it stays where it is as a plain clip.
 - A placement whose clips are all gone (deleted or moved) is dropped when the pattern changes.
 - `pattern set step=` or `bars=` keeps the hits. It fails when a hit would fall off the new grid.
+- Time signatures: `sig=3/4` (or `sig=3/4,4/4`, one per bar) gives the pattern its own bar length,
+  4/4 when left out. A bar has as many steps as fit its beats: at `1/16`, 16 in 4/4, 12 in 3/4 and
+  6/8, 14 in 7/8; at `1/8`, 7 in 7/8. A grid that doesn't fit (`1/4` in 7/8) is refused. Every hit
+  sits on the beat its step shows. `pattern place` and the song file check that the song's bars
+  under each placement have the pattern's lengths; a `signature` command that would break a
+  placement is refused until the pattern is unplaced. `[[patterns]]` writes `sig = ["3/4", ...]`
+  only when a bar is not 4/4.
+- The one-shot `pattern <track> <bars> <sample> "<steps>"` spreads each bar of the line over the
+  song bar it lands on, so it follows 3/4, 6/8, 7/8 and signature changes; in a bar that isn't
+  4 beats long the line may also have as many steps as the signature's top number (7 in 7/8).
+  `step=` is a fixed length in beats and ignores bars.
 - `track remove` and `sample remove` refuse while a pattern row uses the track or sample;
   `track rename` renames the rows' track.
 

@@ -515,6 +515,9 @@ pub struct Pattern {
     pub step: String,
     /// Percent: 50 is straight, 66.7 is triplet swing.
     pub swing: Num,
+    /// Time signature of each bar of the pattern, empty for 4/4 throughout. A step grid has as
+    /// many steps in a bar as fit its beats: 12 sixteenths in 3/4, 14 in 7/8.
+    pub sig: Vec<(i64, i64)>,
     pub placed: Vec<i64>,
     pub rows: Vec<PatternRow>,
 }

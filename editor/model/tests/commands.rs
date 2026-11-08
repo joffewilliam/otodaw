@@ -2616,3 +2616,130 @@ fn clip_stretch_reads_and_checks_the_song_file() {
     assert!((s.clips[0].stretch.v - 0.5).abs() < 1e-9);
     assert_eq!(Song::loads(&s.dumps(), None).unwrap().clips[0].stretch.v, 0.5);
 }
+
+// ---------------------------------------------------------------- patterns under time signatures
+fn at(c: &Clip) -> (i64, f64) {
+    (c.bars[0], c.beat.v)
+}
+
+#[test]
+fn one_shot_pattern_follows_the_bar_length() {
+    let mut e = T::new("pat_sig_one").basic(8);
+    e.run("signature 3 3/4");
+    // 3 steps in 3/4 are quarter notes; the text repeats bar by bar
+    e.run("pattern kick 3-4 hit \"x x x\"");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (at(c), c.beats.unwrap().v)).collect();
+    assert_eq!(k, [((3, 1.0), 1.0), ((3, 2.0), 1.0), ((3, 3.0), 1.0), ((4, 1.0), 1.0), ((4, 2.0), 1.0), ((4, 3.0), 1.0)]);
+    // 7/8: seven eighths (7 is allowed here, it is not in 4/4)
+    e.run("signature 5 7/8");
+    e.run("pattern bass_a 5-6 hit \"x x x x x x x\"");
+    let b = e.clips("bass_a");
+    assert_eq!(b.len(), 14);
+    assert!(b.iter().all(|c| c.beats.unwrap().v == 0.5));
+    assert_eq!((at(&b[6]), at(&b[7])), ((5, 4.0), (6, 1.0)));
+    // 6/8 spreads 6 steps over 3 beats
+    e.run("signature 7 6/8");
+    e.run("pattern pad 7 hit \"x - x - x -\"");
+    let p: Vec<_> = e.clips("pad").iter().map(|c| (at(c), c.beats.unwrap().v)).collect();
+    assert_eq!(p, [((7, 1.0), 0.5), ((7, 2.0), 0.5), ((7, 3.0), 0.5)]);
+    e.fails("pattern pad 7 hit \"x x x x x\"", "bar 7, which is 6/8");
+}
+
+#[test]
+fn one_shot_pattern_across_a_signature_change() {
+    let mut e = T::new("pat_sig_across").basic(8);
+    e.run("signature 3 3/4");
+    e.run("signature 5 4/4");
+    // the same 4-step bar lands on 3 beats (0.75 a step) and then on 4 beats (1 a step)
+    e.run("pattern kick 3-6 hit \"x - - x\"");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (at(c), c.beats.unwrap().v)).collect();
+    assert_eq!(k, [((3, 1.0), 0.75), ((3, 3.25), 0.75), ((4, 1.0), 0.75), ((4, 3.25), 0.75), ((5, 1.0), 1.0), ((5, 4.0), 1.0), ((6, 1.0), 1.0), ((6, 4.0), 1.0)]);
+    // step= is a fixed length in beats: a hold crosses the bar line
+    e.run("pattern pad 3-4 hit \"x . . . . . . . .\" step=1/4");
+    let p: Vec<_> = e.clips("pad").iter().map(|c| (c.bars, c.beat.v, c.beats.unwrap().v)).collect();
+    assert_eq!(p, [([3, 4], 1.0, 6.0)]);
+}
+
+#[test]
+fn four_four_one_shot_is_unchanged() {
+    let mut e = T::new("pat_sig_44").basic(8);
+    let out = e.run("pattern kick 1-4 hit \"x - x - | x x x x\"");
+    assert!(out[0].contains("2-bar pattern, 12 clips (3.0 per bar, 75% of beats sounding)"), "{out:?}");
+    e.fails("pattern kick 1-4 hit \"x x x x x x x\"", "7 steps; a bar needs 1, 2, 3, 4, 6, 8, 12, 16, 24, 48 (or set step=1/16 and any length)");
+}
+
+#[test]
+fn named_pattern_in_three_four() {
+    let mut e = rack("pat_sig_named");
+    e.run("signature 3 3/4");
+    let out = e.run("pattern new waltz sig=3/4");
+    assert!(out[0].contains("1 bar in 3/4, step 1/16"), "{out:?}");
+    // 12 sixteenths in a 3/4 bar
+    let p = e.song().patterns[0].clone();
+    assert_eq!(p.sig, [(3, 4)]);
+    assert_eq!(music_model::pattern::layout(&p), [12]);
+    e.fails(&format!("pattern row waltz kick sample=hit \"{KICK16}\""), "the row has 16 steps; the pattern has 12");
+    e.run("pattern row waltz kick sample=hit \"x - - - x - - - x - - -\"");
+    // bar 1 is 4/4, bar 3 is 3/4
+    let err = e.fails("pattern place waltz 1", "bar 1 is 4/4 but bar 1 of the pattern is 3/4");
+    assert!(err.contains("sig=..."), "{err}");
+    e.run("pattern place waltz 3 times=2");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (at(c), c.beats.unwrap().v)).collect();
+    assert_eq!(k, [((3, 1.0), 1.0), ((3, 2.0), 1.0), ((3, 3.0), 1.0), ((4, 1.0), 1.0), ((4, 2.0), 1.0), ((4, 3.0), 1.0)]);
+    // the file keeps the signature and reads back the same
+    let text = e.text().unwrap();
+    assert!(text.contains("step = \"1/16\"\nsig = [\"3/4\"]\nplaced = [3, 4]"), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // a signature change under a placement is refused
+    e.fails("signature 4 4/4", "pattern waltz placed at bar 4");
+    // sig=4/4 gives the 16-step grid back, hits on the same beats
+    e.run("pattern unplace waltz 3");
+    e.run("pattern unplace waltz 4");
+    e.run("pattern set waltz sig=4/4");
+    let p = e.song().patterns[0].clone();
+    assert!(p.sig.is_empty());
+    assert_eq!(p.rows[0].steps, "x - - - x - - - x - - - - - - -");
+}
+
+#[test]
+fn named_pattern_in_seven_eight_and_six_eight() {
+    let mut e = rack("pat_sig_78");
+    e.run("signature 2 7/8");
+    e.run("signature 4 6/8");
+    // 7/8 at 1/8 is 7 steps; 1/4 does not fit, 1/16 is 14
+    e.run("pattern new sev step=1/8 sig=7/8");
+    assert_eq!(music_model::pattern::layout(&e.song().patterns[0]), [7]);
+    e.fails("pattern set sev step=1/4", "does not fit a 7/8 bar");
+    e.run("pattern set sev step=1/16");
+    assert_eq!(music_model::pattern::layout(&e.song().patterns[0]), [14]);
+    e.run("pattern row sev kick sample=hit \"x - - - - - x - - - - - - -\"");
+    e.run("pattern place sev 2");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (at(c), c.beats.unwrap().v)).collect();
+    // the second hit is step 6 = 1.5 beats in; the last one holds to the end of the 3.5-beat bar
+    assert_eq!(k, [((2, 1.0), 1.5), ((2, 2.5), 2.0)]);
+    // 6/8: 3 beats, 12 sixteenths, 6 eighths
+    e.run("pattern new six step=1/8 sig=6/8");
+    assert_eq!(music_model::pattern::layout(&e.song().patterns[1]), [6]);
+    e.run("pattern row six kick sample=hit \"x - x - x -\"");
+    e.run("pattern place six 4");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| at(c)).collect();
+    assert_eq!(k[2..], [(4, 1.0), (4, 2.0), (4, 3.0)]);
+    e.fails("pattern place six 2", "bar 2 is 7/8 but bar 1 of the pattern is 6/8");
+}
+
+#[test]
+fn named_pattern_across_a_signature_change() {
+    let mut e = rack("pat_sig_across_named");
+    e.run("signature 3 3/4");
+    e.run("signature 4 4/4");
+    // bar 1 of the pattern is 3/4 and bar 2 is 4/4: 12 and 16 sixteenths
+    e.run("pattern new mix bars=2 sig=3/4,4/4");
+    assert_eq!(music_model::pattern::layout(&e.song().patterns[0]), [12, 16]);
+    e.run("pattern row mix kick sample=hit \"x - - - - - - - - - - x | x - - - - - - - - - - - - - - x\"");
+    e.fails("pattern place mix 2", "bar 2 is 4/4 but bar 1 of the pattern is 3/4");
+    e.fails("pattern set mix sig=3/4,4/4,4/4", "one per bar");
+    e.run("pattern place mix 3");
+    let k: Vec<_> = e.clips("kick").iter().map(|c| (c.bars, c.beat.v, c.beats.unwrap().v)).collect();
+    // hit 1: the whole 3/4 bar up to the next hit at bar 4 beat 1 = 3 beats; hit 2 holds to the last step
+    assert_eq!(k, [([3, 3], 1.0, 2.75), ([3, 3], 3.75, 0.25), ([4, 4], 1.0, 3.75), ([4, 4], 4.75, 0.25)].map(|(b, x, l)| (b, x, l)));
+}

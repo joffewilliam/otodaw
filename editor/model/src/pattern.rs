@@ -25,9 +25,75 @@ pub fn steps_per_bar(step: &str) -> Option<usize> {
     GRIDS.iter().find(|(n, _)| *n == step).map(|(_, k)| *k)
 }
 
+/// The signature of bar `k` (0-based) of the pattern. A pattern with no `sig` is 4/4 throughout;
+/// a short `sig` repeats its last signature.
+pub fn bar_sig(p: &Pattern, k: usize) -> (i64, i64) {
+    match p.sig.len() {
+        0 => (4, 4),
+        n => p.sig[k.min(n - 1)],
+    }
+}
+
+/// Quarter-note beats in bar `k` of the pattern.
+pub fn bar_len(p: &Pattern, k: usize) -> f64 {
+    let (n, d) = bar_sig(p, k);
+    4.0 * n as f64 / d as f64
+}
+
+/// Steps of grid `step` in a bar of `len` beats, when a whole number of them fits.
+pub fn steps_in(step: &str, len: f64) -> Option<usize> {
+    let x = len * steps_per_bar(step)? as f64 / 4.0;
+    ((x - x.round()).abs() < 1e-9 && x.round() >= 1.0).then(|| x.round() as usize)
+}
+
+/// Steps in each bar of the pattern.
+pub fn layout(p: &Pattern) -> Vec<usize> {
+    (0..p.bars as usize).map(|k| steps_in(&p.step, bar_len(p, k)).unwrap_or(0)).collect()
+}
+
+/// Beat (from the pattern's start) where each bar starts, and the end after the last: bars + 1 values.
+pub fn bar_starts(p: &Pattern) -> Vec<f64> {
+    let mut at = 0.0;
+    let mut out = vec![at];
+    for k in 0..p.bars as usize {
+        at += bar_len(p, k);
+        out.push(at);
+    }
+    out
+}
+
 /// Steps in the whole pattern.
 pub fn step_count(p: &Pattern) -> usize {
-    steps_per_bar(&p.step).unwrap_or(16) * p.bars as usize
+    layout(p).iter().sum()
+}
+
+/// `3/4`, `7/8`: a signature the song file accepts.
+pub fn parse_sig(text: &str) -> R<(i64, i64)> {
+    let bad = || format!("'{text}' is not a time signature like 3/4 or 7/8");
+    let (n, d) = text.split_once('/').ok_or_else(bad)?;
+    let (n, d) = (n.trim().parse::<i64>().map_err(|_| bad())?, d.trim().parse::<i64>().map_err(|_| bad())?);
+    if !(1..=64).contains(&n) || !crate::timing::SIG_DENS.contains(&d) {
+        return Err(format!("signature {n}/{d}: the top is 1 to 64 and the bottom is 1, 2, 4, 8, 16 or 32"));
+    }
+    Ok((n, d))
+}
+
+/// `sig=` of a pattern: one signature for every bar, or one per bar with commas. -> one per bar.
+pub fn parse_sigs(text: &str, bars: i64) -> R<Vec<(i64, i64)>> {
+    let v: Vec<(i64, i64)> = text.split(',').map(parse_sig).collect::<R<_>>()?;
+    match v.len() {
+        1 => Ok(vec![v[0]; bars as usize]),
+        n if n as i64 == bars => Ok(v),
+        n => Err(format!("sig= is one signature or one per bar; the pattern has {bars} bar{} and got {n}", if bars == 1 { "" } else { "s" })),
+    }
+}
+
+/// The signatures as the file and the command line write them: nothing when every bar is 4/4.
+pub fn sig_text(p: &Pattern) -> String {
+    if p.sig.iter().all(|s| *s == (4, 4)) {
+        return String::new();
+    }
+    (0..p.bars as usize).map(|k| bar_sig(p, k)).map(|(n, d)| format!("{n}/{d}")).collect::<Vec<_>>().join(",")
 }
 
 fn fail<T>(w: &str, m: &str) -> R<T> {
@@ -72,9 +138,29 @@ pub fn fmt_steps(vel: &[u8], per_bar: usize) -> String {
         .join(" | ")
 }
 
+/// A velocity per step -> the step line, one bar per `|`, with `layout` steps in each bar.
+pub fn fmt_bars(vel: &[u8], layout: &[usize]) -> String {
+    let mut at = 0;
+    let bars: Vec<String> = layout
+        .iter()
+        .map(|&n| {
+            let bar = fmt_steps(&vel[at..at + n], n);
+            at += n;
+            bar
+        })
+        .collect();
+    bars.join(" | ")
+}
+
 /// A line of rests as long as the pattern.
 pub fn empty_steps(bars: i64, step: &str) -> String {
     fmt_steps(&vec![0; steps_per_bar(step).unwrap_or(16) * bars as usize], steps_per_bar(step).unwrap_or(16))
+}
+
+/// A line of rests laid out as the pattern's bars.
+pub fn empty_line(p: &Pattern) -> String {
+    let l = layout(p);
+    fmt_bars(&vec![0; l.iter().sum()], &l)
 }
 
 pub fn row_velocities(p: &Pattern, r: &PatternRow) -> R<Vec<u8>> {
@@ -91,7 +177,7 @@ pub struct Hit {
     pub vel: u8,
 }
 
-/// The swing delay of a step, in beats: every second step plays late, `swing` percent of the way
+/// The swing delay of step `step` of a bar, in beats: every second step plays late, `swing` percent of the way
 /// through its pair (50 is straight).
 pub fn delay(p: &Pattern, step: usize) -> f64 {
     if step % 2 == 1 {
@@ -105,15 +191,24 @@ pub fn delay(p: &Pattern, step: usize) -> f64 {
 pub fn hits(p: &Pattern) -> R<Vec<Hit>> {
     let per = steps_per_bar(&p.step).ok_or_else(|| format!("pattern {}: step {} is not a grid", p.name, p.step))?;
     let len = 4.0 / per as f64;
-    let end = p.bars as f64 * 4.0;
+    let l = layout(p);
+    let starts = bar_starts(p);
+    let end = starts[p.bars as usize];
+    // step -> (beat it starts at, swing delay): every second step of a bar plays late
+    let mut at = vec![];
+    for (k, &n) in l.iter().enumerate() {
+        for j in 0..n {
+            at.push(starts[k] + j as f64 * len + delay(p, j));
+        }
+    }
     let mut out = vec![];
     for (ri, r) in p.rows.iter().enumerate() {
         let vel = row_velocities(p, r)?;
         let on: Vec<usize> = (0..vel.len()).filter(|&i| vel[i] > 0).collect();
         for (k, &i) in on.iter().enumerate() {
-            let start = i as f64 * len + delay(p, i);
+            let start = at[i];
             let stop = match on.get(k + 1) {
-                Some(&j) => j as f64 * len + delay(p, j),
+                Some(&j) => at[j],
                 None => end,
             };
             out.push(Hit { row: ri, start, len: stop - start, vel: vel[i] });
@@ -135,11 +230,15 @@ pub fn vel_of(gain_db: f64) -> u8 {
 /// The clips of one placement of the pattern, starting at bar `at`.
 pub fn clips_at(p: &Pattern, at: i64) -> R<Vec<Clip>> {
     let mut out = vec![];
+    let starts = bar_starts(p);
+    // the 0-based bar of the pattern that holds a beat
+    let bar_of = |x: f64| starts[..p.bars as usize].iter().rposition(|s| *s <= x).unwrap_or(0);
     for h in hits(p)? {
         let r = &p.rows[h.row];
-        let bar = at + (h.start / 4.0 + 1e-9).floor() as i64;
-        let beat = h.start - 4.0 * (bar - at) as f64;
-        let end = at + ((h.start + h.len - 1e-9) / 4.0).floor() as i64;
+        let k = bar_of(h.start + 1e-9);
+        let bar = at + k as i64;
+        let beat = h.start - starts[k];
+        let end = at + bar_of(h.start + h.len - 1e-9) as i64;
         let mut c = Clip::new(&r.track, [bar, end.max(bar)], &r.sample);
         c.beat = Num::f(py::round(1.0 + beat, 6));
         c.beats = Some(Num::f(py::round(h.len, 6)));
@@ -203,6 +302,30 @@ pub fn restamp(song: &mut Song, old: &Pattern, new: &mut Pattern) -> R<(usize, u
 }
 
 // ---------------------------------------------------------------- checks
+/// The song's bars from `at` on must be as long as the pattern's bars, or the steps would not
+/// land on the beats the grid shows.
+pub fn fits(song: &Song, p: &Pattern, at: i64) -> R<()> {
+    if at < 1 || at + p.bars - 1 > song.info.bars {
+        return Ok(()); // the caller reports a run past the song
+    }
+    let t = song.timing();
+    for k in 0..p.bars as usize {
+        let bar = at + k as i64;
+        let (n, d) = t.sig_at_bar(bar);
+        let (have, want) = (t.bar_beats(bar), bar_len(p, k));
+        if (have - want).abs() > 1e-9 {
+            let (pn, pd) = bar_sig(p, k);
+            return Err(format!(
+                "pattern {} placed at bar {at}: bar {bar} is {n}/{d} but bar {} of the pattern is {pn}/{pd}; use pattern set {} sig=... or move the signature change",
+                p.name,
+                k + 1,
+                p.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn check_all(song: &Song) -> R<()> {
     let mut seen = std::collections::HashSet::new();
     for p in &song.patterns {
@@ -219,6 +342,15 @@ pub fn check_all(song: &Song) -> R<()> {
         if steps_per_bar(&p.step).is_none() {
             return fail(&w, &format!("step '{}': use one of {}", p.step, GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")));
         }
+        if !p.sig.is_empty() && p.sig.len() as i64 != p.bars {
+            return fail(&w, &format!("sig has {} signatures; the pattern has {} bars", p.sig.len(), p.bars));
+        }
+        for (k, &n) in layout(p).iter().enumerate() {
+            if n == 0 {
+                let (a, b) = bar_sig(p, k);
+                return fail(&w, &format!("step {} does not fit a {a}/{b} bar (bar {}); use a finer step", p.step, k + 1));
+            }
+        }
         if !(p.swing.v >= 50.0 && p.swing.v <= SWING_MAX) {
             return fail(&w, &format!("swing {} is outside 50 .. {}", p.swing.repr(), py::g(SWING_MAX)));
         }
@@ -233,6 +365,7 @@ pub fn check_all(song: &Song) -> R<()> {
             if b < last + p.bars && last > 0 {
                 return fail(&w, &format!("placed at bar {b} overlaps its placement at bar {last}"));
             }
+            fits(song, p, b)?;
             last = b;
         }
         let mut tracks = std::collections::HashSet::new();
@@ -258,7 +391,7 @@ pub fn check_all(song: &Song) -> R<()> {
 pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
     let w = format!("patterns[{i}]");
     let PyVal::Dict(m) = d else { return fail(&w, "must be a table") };
-    const ALLOWED: [&str; 6] = ["name", "bars", "step", "swing", "placed", "rows"];
+    const ALLOWED: [&str; 7] = ["name", "bars", "step", "swing", "sig", "placed", "rows"];
     let mut bad: Vec<&String> = m.keys().filter(|k| !ALLOWED.contains(&k.as_str())).collect();
     bad.sort();
     if !bad.is_empty() {
@@ -282,6 +415,14 @@ pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
         Some(PyVal::Float(x)) => Num::f(*x),
         Some(o) => return fail(&w, &format!("swing must be a number, got {}", o.repr())),
     };
+    let mut sig = vec![];
+    if let Some(v) = m.get("sig") {
+        let PyVal::List(l) = v else { return fail(&w, "sig must be a list of signatures like [\"3/4\", \"4/4\"]") };
+        for s in l {
+            let PyVal::Str(t) = s else { return fail(&w, &format!("sig: {} is not a signature like 3/4", s.repr())) };
+            sig.push(parse_sig(t).map_err(|e| format!("{w}: sig: {e}"))?);
+        }
+    }
     let mut placed = vec![];
     if let Some(v) = m.get("placed") {
         let PyVal::List(l) = v else { return fail(&w, "placed must be a list of bar numbers") };
@@ -307,7 +448,7 @@ pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
             rows.push(PatternRow { track: get("track")?, sample: get("sample")?, steps: get("steps")? });
         }
     }
-    Ok(Pattern { name: name.clone(), bars, step, swing, placed, rows })
+    Ok(Pattern { name: name.clone(), bars, step, swing, sig, placed, rows })
 }
 
 pub fn dump(p: &Pattern) -> Vec<String> {
@@ -315,6 +456,10 @@ pub fn dump(p: &Pattern) -> Vec<String> {
     let mut out = vec!["[[patterns]]".to_string(), format!("name = {}", q(&p.name)), format!("bars = {}", p.bars), format!("step = {}", q(&p.step))];
     if p.swing.v != 50.0 {
         out.push(format!("swing = {}", val(&p.swing.pyval())));
+    }
+    if !sig_text(p).is_empty() {
+        let list: Vec<String> = (0..p.bars as usize).map(|k| { let (n, d) = bar_sig(p, k); q(&format!("{n}/{d}")) }).collect();
+        out.push(format!("sig = [{}]", list.join(", ")));
     }
     if !p.placed.is_empty() {
         out.push(format!("placed = [{}]", p.placed.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ")));
@@ -329,34 +474,48 @@ pub fn dump(p: &Pattern) -> Vec<String> {
     out
 }
 
-/// Move the hits of a row to a new grid or length. Hits that don't land on a step of the new grid
-/// are an error (the caller says which pattern).
-/// Steps per bar of a grid that every grid divides.
-const UNIT: usize = 96;
-
-pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
-    let from = steps_per_bar(&p.step).ok_or("bad step")?;
-    let to = steps_per_bar(step).ok_or_else(|| format!("step '{step}': use one of {}", GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")))?;
+/// Move the hits of a row to a new grid, length or signatures (`sig`: one per new bar, or empty
+/// for 4/4). A hit goes to the same beat of its bar; hits past the end of a shorter bar or pattern
+/// go. Hits that don't land on a step of the new grid are an error (the caller says which
+/// pattern).
+pub fn convert(p: &Pattern, step: &str, bars: i64, sig: &[(i64, i64)]) -> R<Vec<(String, String)>> {
+    steps_per_bar(&p.step).ok_or("bad step")?;
+    if steps_per_bar(step).is_none() {
+        return Err(format!("step '{step}': use one of {}", GRIDS.iter().map(|g| g.0).collect::<Vec<_>>().join(", ")));
+    }
+    let q = Pattern { bars, step: step.to_string(), sig: sig.to_vec(), ..p.clone() };
+    let to = layout(&q);
+    if let Some(k) = to.iter().position(|&n| n == 0) {
+        let (a, b) = bar_sig(&q, k);
+        return Err(format!("step {step} does not fit a {a}/{b} bar (bar {}); use a finer step", k + 1));
+    }
+    let from = layout(p);
+    let old_len = 4.0 / steps_per_bar(&p.step).unwrap() as f64;
+    let new_len = 4.0 / steps_per_bar(step).unwrap() as f64;
     let mut out = vec![];
     for r in &p.rows {
         let vel = row_velocities(p, r)?;
-        let mut new = vec![0u8; to * bars as usize];
-        for (i, &v) in vel.iter().enumerate() {
-            if v == 0 {
-                continue;
+        let mut new = vec![0u8; to.iter().sum()];
+        let mut at = 0;
+        for (bar, &n) in from.iter().enumerate() {
+            for j in 0..n {
+                let v = vel[at + j];
+                if v == 0 || bar >= to.len() {
+                    continue;
+                }
+                let pos = j as f64 * old_len; // beats into the bar
+                if pos >= bar_len(&q, bar) - 1e-9 {
+                    continue;
+                }
+                let x = pos / new_len;
+                if (x - x.round()).abs() > 1e-9 {
+                    return Err(format!("row {} has hits that don't land on the {step} grid; clear them or choose a finer step", r.track));
+                }
+                new[to[..bar].iter().sum::<usize>() + x.round() as usize] = v;
             }
-            // position in 1/96 bar units: every grid in GRIDS divides 96 (32 and 48 both do)
-            let bar = i / from;
-            let pos = (i % from) * (UNIT / from);
-            if bar as i64 >= bars {
-                continue;
-            }
-            if pos % (UNIT / to) != 0 {
-                return Err(format!("row {} has hits that don't land on the {step} grid; clear them or choose a finer step", r.track));
-            }
-            new[bar * to + pos / (UNIT / to)] = v;
+            at += n;
         }
-        out.push((r.track.clone(), fmt_steps(&new, to)));
+        out.push((r.track.clone(), fmt_bars(&new, &to)));
     }
     Ok(out)
 }
@@ -364,6 +523,9 @@ pub fn convert(p: &Pattern, step: &str, bars: i64) -> R<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Steps per bar that every grid divides.
+    const UNIT: usize = 96;
 
     #[test]
     fn convert_between_every_pair_of_grids() {
@@ -374,7 +536,7 @@ mod tests {
             steps[0] = "x";
             let p = pat(from, 1, 50.0, vec![("kick", &steps.join(" "))]);
             for (to, m) in GRIDS {
-                let rows = convert(&p, to, 1).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
+                let rows = convert(&p, to, 1, &[]).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
                 let mut want = vec![0u8; m];
                 want[0] = 127;
                 assert_eq!(rows[0].1, fmt_steps(&want, m), "{from} to {to}");
@@ -382,8 +544,8 @@ mod tests {
         }
         // a hit on the 3rd eighth is beat 2: fine on 1/32, not on 1/4T
         let p = pat("1/8", 1, 50.0, vec![("hat", "- - x - - - - -")]);
-        assert!(convert(&p, "1/32", 1).is_ok());
-        assert!(convert(&p, "1/4T", 1).is_err());
+        assert!(convert(&p, "1/32", 1, &[]).is_ok());
+        assert!(convert(&p, "1/4T", 1, &[]).is_err());
     }
 
     fn pat(step: &str, bars: i64, swing: f64, rows: Vec<(&str, &str)>) -> Pattern {
@@ -392,6 +554,7 @@ mod tests {
             bars,
             step: step.into(),
             swing: Num::f(swing),
+            sig: vec![],
             placed: vec![],
             rows: rows.into_iter().map(|(t, s)| PatternRow { track: t.into(), sample: t.into(), steps: s.into() }).collect(),
         }
@@ -466,10 +629,10 @@ mod tests {
     #[test]
     fn converting_keeps_hits_on_the_grid() {
         let p = pat("1/8", 1, 50.0, vec![("k", "x - x@50 - - - - -")]);
-        let c = convert(&p, "1/16", 2).unwrap();
+        let c = convert(&p, "1/16", 2, &[]).unwrap();
         assert_eq!(c[0].1, "x - - - x@50 - - - - - - - - - - - | - - - - - - - - - - - - - - - -");
         let q = pat("1/16", 1, 50.0, vec![("k", "x x - - - - - - - - - - - - - -")]);
-        assert!(convert(&q, "1/8", 1).unwrap_err().contains("don't land"));
-        assert!(convert(&p, "1/3", 1).is_err());
+        assert!(convert(&q, "1/8", 1, &[]).unwrap_err().contains("don't land"));
+        assert!(convert(&p, "1/3", 1, &[]).is_err());
     }
 }
