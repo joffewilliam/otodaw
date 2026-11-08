@@ -1296,8 +1296,38 @@ impl Song {
                 s.sigs.push(SigMark { bar, num, den });
                 s.sigs.sort_by_key(|t| t.bar);
             }
+            s.fit_clips_to_bars();
             Ok(())
         })
+    }
+
+    /// After a time signature change: a clip that now starts past the end of its first bar goes
+    /// on to the bar it plays in, at the same distance from the bar's start as before, and a
+    /// clip's bars grow to hold its length. A clip that still fits is not touched.
+    fn fit_clips_to_bars(&mut self) {
+        let t = self.timing();
+        let last = self.info.bars;
+        for c in &mut self.clips {
+            let mut moved = false;
+            loop {
+                let bb = t.bar_beats(c.bars[0]);
+                if c.beat.v <= 1.0 + bb - 1e-6 || c.bars[0] >= last {
+                    break;
+                }
+                let beat = (c.beat.v - bb).max(1.0);
+                c.beat = Num::f(beat);
+                c.bars[0] += 1;
+                moved = true;
+            }
+            if moved && c.bars[1] < c.bars[0] {
+                c.bars[1] = c.bars[0];
+            }
+            if let Some(b) = c.beats {
+                while t.span_beats(c.bars[0], c.bars[1]) < b.v - 1e-9 && c.bars[1] < last {
+                    c.bars[1] += 1;
+                }
+            }
+        }
     }
 
     // ------------------------------------------------ edits: markers
