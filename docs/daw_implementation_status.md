@@ -80,6 +80,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | App-check fixes | `0c504b9` | Ctrl shortcuts close an open menu and run (Ctrl+N not confirmed in the app); instrument panel follows the song; sample count finishes and names missing samples |
 | Playlist and piano roll leftovers | `19052b2` | Place at playhead and waveforms follow the tempo map; `time` refits curves; Move to group; paste keeps bend; piano roll bend range and curves (not tried in the app) |
 | Paste keeps stretch | `5c98cef` | `clip ... stretch=<times>` on a new audio clip (Python writes it, refuses to render it); playlist paste and drawn copies keep a clip's stretch; `crash_kill` test times from after the spawn and follows the load (was 53 kills under load, now about 100 of 200) |
+| T18 updates, demo song action, installed copy | `c22378b` | Signed Tauri updater; Settings > Update address (empty = never checks; https, or http to this PC only); 0.1.0 to 0.1.1 update and a bad signature refused, tested installed; Help > Demo song (greyed out: no song can be redistributed); installed copy runs plughost and licences from its folder |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -144,8 +145,10 @@ clean. After the app-check fixes: songrender and core 348, app 52, frontend 333 
 
 Tests on main after the leftovers merge and paste stretch: model and core 359, app 52, frontend 343
 passed; type check clean; Python clean; parity 7 scripts 0 differences, 14 Rust-only 0 failures.
+Full suite on main after the T18 merge: Rust and app 798, frontend 346 passed; type check, Python and
+parity clean.
 
-Active: pitch, limiter, flanger and phaser in songs (rest of T09); T18 installed copy, demo songs, updates.
+Active: pitch, limiter, flanger and phaser in songs; stored refs for 8 effects; held notes after a plugin crash; pattern grid under any signature.
 
 Open items reported with the merges:
 
