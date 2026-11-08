@@ -879,6 +879,16 @@ song file, and plays live from the next bar and in renders like the agent's edit
 hidden lanes are kept per song on this PC, not in the song. The logic is in
 `src/playlist/automation.ts`.
 
+**Automation clips:** a clip is a piece of automation placed on a lane, drawn as a box over the lane
+with its own line (`automate clip ...`, `docs/model.md` "Automation clips"; inside the box it plays
+instead of the lane). Shift+drag across a lane turns that range into a clip (Ctrl+Shift+drag draws
+a new flat clip at the height pressed); on a lane with no points a Shift+drag also draws one. Drag
+a clip to move it, Ctrl+drag to copy it, and drag it onto another lane row to give it that lane's
+parameter. Drag an edge to trim it (Shift+drag an edge to stretch it, the points scale with it).
+Right-click or Delete removes it. Each edit sends one `automate clip` line, so it is one Undo step.
+A clip's target with no lane still gets a lane row. Editing the points inside a clip isn't in the
+page; delete it and draw another.
+
 **Recording knob moves:** **Automation** in the top bar switches automation record on. While it
 is on and the song plays, a mixer fader or pan, a channel rack volume or pan knob, or an instrument panel slider that is
 held writes into its lane (touch: it
@@ -963,6 +973,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/src/session/tests.rs` (`a_user_batch_is_one_undo_step...`) | `cargo test -p music-editor-core` | A batch from the window is one undo step and one redo step; an agent's batch is not |
 | `tests/playlist.test.ts` (paste, cut/split, loop selection, menu items) | `npm test` | The Edit menu's lines, the selected track, the bars of Loop selection, and that no Edit or Play item is switched off |
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
+| `tests/automation.test.ts` (clip tests) | `npm test` | The lane a clip's target gets, a clip's window and path, the hit test (edges, later clip on top), trim keeps the points, stretch scales them, each `automate clip` line |
+| `model/tests/commands.rs` (`automate_clip_*`) | `cargo test -p music-model --test commands automate_clip` | Every `automate clip` form, undo, errors, a lane's range made into a clip, `track rename`, the `fx` commands and `time` edits on clips |
+| `core/tests/automation_edit.rs` (clip tests) | `cargo test -p music-editor-core --test automation_edit` | A clip drawn while playing and a moved clip with no lane: live equals the offline render, and the clip wins inside its bars |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
 | `tests/playlist.test.ts` (Group test) | `npm test` | The tracks Group puts in a group, the group it feeds, returns left out, free names, the `ungroup` line |

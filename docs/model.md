@@ -437,7 +437,7 @@ until `additions.py` says so; that is the point of the list.
 | `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
 | `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
 | `find` | `find plugin <words>` (`fc1b9cc`) | `help-find-text` |
-| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
+| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point; `automate clip ...` | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `help-automate-clip-usage`, `help-automate-clip-examples`, `error-automate-usage` |
 
 Each plugin rule covers the new help text only. One rule can hold several passages when they
 sit in the same line (`help-fx-text` has the bypass/enable/move passage, the four engine effects
@@ -480,6 +480,7 @@ with Python:
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
 | `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
 | `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
+| `automation_clips.txt` | `automate clip`: every form, the errors, a clip's effect after `fx move` and `remove`, `track rename`, undo and redo, `help automate`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results
@@ -498,6 +499,7 @@ All seven shared scripts matched, 0 differences. The skip counts, summed over th
 | `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
 | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 3 |
 | `error-automate-usage` | 9 |
+| `help-automate-clip-usage`, `help-automate-clip-examples` | 5, 5 |
 | `error-fx-subcommands` (output and `commands.log`) | 2 |
 | `error-usage-help-suffix` | 9 |
 | `error-track-options` | 4 |
