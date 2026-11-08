@@ -5,6 +5,7 @@
 //! small diff and the Python and Rust tools can take turns on one file.
 
 use crate::py::{self, PyVal};
+use crate::timing::{SigMark, TempoMark, Timing, SIG_DENS};
 use crate::{edit, fx, theory};
 use indexmap::IndexMap;
 use regex::Regex;
@@ -629,6 +630,29 @@ impl Lfo {
         }
         out
     }
+
+    /// The lane as points on a song's bars. An Hz rate keeps its speed in seconds across tempo
+    /// changes and time signatures: the points are made in seconds and each goes to its bar.
+    pub fn points_on(&self, bars: i64, t: &Timing) -> Vec<AutoPoint> {
+        if t.steady() || self.hz.is_none() {
+            return self.points(bars, t.bar_s());
+        }
+        let bar1 = t.bar_time(2.0);
+        let bar_of = |s: f64| if s < 0.0 { 1.0 + s / bar1 } else { t.time_bar(s) };
+        let mut out = self.points(t.bar_time((bars + 1) as f64).ceil() as i64, 1.0);
+        for p in &mut out {
+            p.bar = Num::f(bar_of(p.bar.v - 1.0));
+        }
+        out
+    }
+
+    /// The exact value at a bar position on a song's bars (as `points_on`).
+    pub fn value_at_on(&self, bar: f64, t: &Timing) -> f64 {
+        if t.steady() || self.hz.is_none() {
+            return self.value_at(bar, t.bar_s());
+        }
+        self.value_at(1.0 + t.bar_time(bar), 1.0)
+    }
 }
 
 /// The random shape's value for cycle `k`: splitmix64 of the seed and the cycle, -1..1.
@@ -881,6 +905,31 @@ pub fn fx_index(chain: &[String], which: &FxRef, where_: &str) -> R<usize> {
     }
 }
 
+/// (start, end) of a clip in seconds from the song start, and its first beat.
+pub fn clip_beats_on(t: &Timing, c: &Clip) -> (f64, f64, f64) {
+    if t.steady() {
+        let t0 = t.bar_time(c.bars[0] as f64) + (c.beat.v - 1.0) * t.beat_s();
+        let t1 = match c.beats {
+            Some(b) => t0 + b.v * t.beat_s(),
+            None => t.bar_time((c.bars[1] + 1) as f64),
+        };
+        return (t0, t1, t.beat_at(c.bars[0] as f64) + c.beat.v - 1.0);
+    }
+    let b0 = t.beat_at(c.bars[0] as f64) + c.beat.v - 1.0;
+    let t0 = t.beat_time(b0);
+    let t1 = match c.beats {
+        Some(b) => t.beat_time(b0 + b.v),
+        None => t.bar_time((c.bars[1] + 1) as f64),
+    };
+    (t0, t1, b0)
+}
+
+/// (start, end) of a clip in seconds from the song start.
+pub fn clip_span_on(t: &Timing, c: &Clip) -> (f64, f64) {
+    let (a, b, _) = clip_beats_on(t, c);
+    (a, b)
+}
+
 // ---------------------------------------------------------------- the song
 #[derive(Clone, Debug)]
 pub struct Song {
@@ -892,12 +941,27 @@ pub struct Song {
     pub patterns: Vec<Pattern>,
     /// Hosted plugins by key, in file order.
     pub plugins: IndexMap<String, PluginInst>,
+    /// Tempo changes (`[[tempo]]`), sorted by bar, each from bar 2 on.
+    pub tempos: Vec<TempoMark>,
+    /// Time signatures (`[[signature]]`), sorted by bar; 4/4 until the first.
+    pub sigs: Vec<SigMark>,
     pub path: Option<PathBuf>,
 }
 
 impl Song {
     pub fn new(info: SongInfo, path: Option<PathBuf>) -> Song {
-        Song { info, samples: IndexMap::new(), tracks: vec![], clips: vec![], automation: vec![], patterns: vec![], plugins: IndexMap::new(), path }
+        Song {
+            info,
+            samples: IndexMap::new(),
+            tracks: vec![],
+            clips: vec![],
+            automation: vec![],
+            patterns: vec![],
+            plugins: IndexMap::new(),
+            tempos: vec![],
+            sigs: vec![],
+            path,
+        }
     }
 
     // ------------------------------------------------ plugins
@@ -983,22 +1047,57 @@ impl Song {
         }
         Ok(())
     }
+    /// The song's timing: its tempo, tempo changes and time signatures.
+    pub fn timing(&self) -> Timing {
+        // marks that don't check (only while an edit is being checked) time as a steady song
+        Timing::new(self.tempo(), &self.tempos, &self.sigs).unwrap_or_else(|_| Timing::new(self.tempo(), &[], &[]).unwrap())
+    }
+    /// The engine's tempo map at a sample rate.
+    pub fn tempo_map(&self, sr: f64) -> engine::time::TempoMap {
+        crate::timing::engine_map(sr, self.tempo(), &self.tempos, &self.sigs).unwrap_or_else(|_| engine::time::TempoMap::constant(sr, self.tempo()))
+    }
+    /// One tempo and 4/4 throughout.
+    pub fn steady(&self) -> bool {
+        self.tempos.is_empty() && self.sigs.is_empty()
+    }
+    /// Seconds of one beat at the song tempo (bar 1).
     pub fn beat_s(&self) -> f64 {
         60.0 / self.tempo()
     }
+    /// Seconds of one 4/4 bar at the song tempo (bar 1).
     pub fn bar_s(&self) -> f64 {
         4.0 * self.beat_s()
     }
+    /// Seconds from the song start to bar position `bar` (1.0 = song start).
     pub fn bar_time(&self, bar: f64) -> f64 {
-        (bar - 1.0) * self.bar_s()
+        if self.steady() {
+            return (bar - 1.0) * self.bar_s();
+        }
+        self.timing().bar_time(bar)
+    }
+    /// Seconds of the song, to the end of its last bar.
+    pub fn length_s(&self) -> f64 {
+        self.bar_time((self.info.bars + 1) as f64)
     }
     pub fn clip_span(&self, c: &Clip) -> (f64, f64) {
-        let t0 = self.bar_time(c.bars[0] as f64) + (c.beat.v - 1.0) * self.beat_s();
-        let t1 = match c.beats {
-            Some(b) => t0 + b.v * self.beat_s(),
-            None => self.bar_time((c.bars[1] + 1) as f64),
-        };
-        (t0, t1)
+        clip_span_on(&self.timing(), c)
+    }
+    /// The tempo where a clip starts: a sample's stretch edit and beat times build to it.
+    pub fn clip_bpm(&self, t: &Timing, c: &Clip) -> f64 {
+        if t.steady() {
+            return self.tempo();
+        }
+        let (_, _, b0) = clip_beats_on(t, c);
+        t.bpm_at_beat(b0 + 1e-9)
+    }
+    /// The song at one tempo throughout, 4/4: what its samples build with for clips that start
+    /// at that tempo.
+    pub fn at_bpm(&self, bpm: f64) -> Song {
+        let mut s = self.clone();
+        s.info.bpm = Some(Num::f(bpm));
+        s.tempos.clear();
+        s.sigs.clear();
+        s
     }
     pub fn section(&self, name: &str) -> R<&Section> {
         self.info.sections.iter().find(|s| s.name == name).ok_or_else(|| {
@@ -1095,6 +1194,37 @@ impl Song {
         self.section(name)?;
         self.info.sections.retain(|s| s.name != name);
         Ok(())
+    }
+
+    // ------------------------------------------------ edits: tempo and time signatures
+    /// Set the tempo from bar `bar` on (Some), or take that bar's tempo change out (None).
+    pub fn set_tempo(&mut self, bar: i64, bpm: Option<Num>) -> R<()> {
+        if bpm.is_none() && !self.tempos.iter().any(|t| t.bar == bar) {
+            return Err(format!("no tempo change at bar {bar}"));
+        }
+        self.checked(|s| {
+            s.tempos.retain(|t| t.bar != bar);
+            if let Some(b) = bpm {
+                s.tempos.push(TempoMark { bar, bpm: b });
+                s.tempos.sort_by_key(|t| t.bar);
+            }
+            Ok(())
+        })
+    }
+
+    /// Set the time signature from bar `bar` on (Some), or take that bar's change out (None).
+    pub fn set_signature(&mut self, bar: i64, sig: Option<(i64, i64)>) -> R<()> {
+        if sig.is_none() && !self.sigs.iter().any(|t| t.bar == bar) {
+            return Err(format!("no time signature change at bar {bar}"));
+        }
+        self.checked(|s| {
+            s.sigs.retain(|t| t.bar != bar);
+            if let Some((num, den)) = sig {
+                s.sigs.push(SigMark { bar, num, den });
+                s.sigs.sort_by_key(|t| t.bar);
+            }
+            Ok(())
+        })
     }
 
     // ------------------------------------------------ edits: samples
@@ -1351,10 +1481,12 @@ impl Song {
         self.put_lane(Automation { track: track.into(), param: param.into(), points: vec![], fx, lfo: Some(lfo) })
     }
 
-    /// A lane's points; an LFO lane's made from the LFO over the song (`Lfo::points`).
+    /// A lane's points; an LFO lane's made from the LFO over the song (`Lfo::points`, or
+    /// `Lfo::points_on` for an Hz rate in a song with tempo changes or time signatures).
     pub fn lane_points(&self, a: &Automation) -> Vec<AutoPoint> {
         match &a.lfo {
-            Some(l) => l.points(self.info.bars, self.bar_s()),
+            Some(l) if self.steady() => l.points(self.info.bars, self.bar_s()),
+            Some(l) => l.points_on(self.info.bars, &self.timing()),
             None => a.points.clone(),
         }
     }
@@ -1396,7 +1528,7 @@ impl Song {
     }
 
     pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
-        keys(d, &["song", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
+        keys(d, &["song", "tempo", "signature", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
         for k in ["name", "bars"] {
@@ -1460,6 +1592,31 @@ impl Song {
                 };
                 samples.insert(name.clone(), SampleDef { name: name.clone(), from, edits });
             }
+        }
+        let tables = |k: &str| -> R<&[PyVal]> {
+            match d.get(k) {
+                None => Ok(&[]),
+                Some(PyVal::List(l)) if l.iter().all(|x| matches!(x, PyVal::Dict(_))) => Ok(l.as_slice()),
+                Some(_) => fail(k, &format!("must be [[{k}]] tables")),
+            }
+        };
+        let mut tempos = vec![];
+        for (i, t) in tables("tempo")?.iter().enumerate() {
+            let w = format!("tempo[{i}]");
+            keys(t, &["bar", "bpm"], &w)?;
+            let (Some(b), Some(v)) = (t.get("bar"), t.get("bpm")) else { return fail(&w, "needs bar and bpm") };
+            tempos.push(TempoMark { bar: num_of(b, &format!("{w} bar"), true)?.v as i64, bpm: num_of(v, &format!("{w} bpm"), false)? });
+        }
+        let mut sigs = vec![];
+        for (i, t) in tables("signature")?.iter().enumerate() {
+            let w = format!("signature[{i}]");
+            keys(t, &["bar", "num", "den"], &w)?;
+            let (Some(b), Some(n), Some(dn)) = (t.get("bar"), t.get("num"), t.get("den")) else { return fail(&w, "needs bar, num and den") };
+            sigs.push(SigMark {
+                bar: num_of(b, &format!("{w} bar"), true)?.v as i64,
+                num: num_of(n, &format!("{w} num"), true)?.v as i64,
+                den: num_of(dn, &format!("{w} den"), true)?.v as i64,
+            });
         }
         let mut plugins = IndexMap::new();
         match d.get("plugins") {
@@ -1717,9 +1874,47 @@ impl Song {
         for (i, p) in list(d.get("patterns")).iter().enumerate() {
             patterns.push(crate::pattern::from_value(p, i)?);
         }
-        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, path: path.map(|p| p.to_path_buf()) };
+        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, tempos, sigs, path: path.map(|p| p.to_path_buf()) };
         s.validate()?;
         Ok(s)
+    }
+
+    /// Check the `[[tempo]]` and `[[signature]]` lists.
+    fn check_tempo_marks(&self) -> R<()> {
+        let bars = self.info.bars;
+        if !self.tempos.is_empty() && self.info.bpm.map(|b| b.v == 0.0).unwrap_or(true) {
+            return fail("tempo", "tempo changes need the song BPM; set it first: song bpm=140");
+        }
+        let mut last = 1;
+        for t in &self.tempos {
+            let w = format!("tempo at bar {}", t.bar);
+            if t.bar == 1 {
+                return fail(&w, "bar 1 plays at the song BPM; set it with song bpm=");
+            }
+            if t.bar < 1 || t.bar > bars {
+                return fail(&w, &format!("bar {} is outside the song's bars 1 .. {bars}", t.bar));
+            }
+            if t.bar <= last {
+                return fail(&w, "tempo changes go in bar order, one per bar");
+            }
+            last = t.bar;
+            num_chk(t.bpm, &format!("{w} bpm"), bi(40), bi(300))?;
+        }
+        let mut last = 0;
+        for s in &self.sigs {
+            let w = format!("signature at bar {}", s.bar);
+            if s.bar < 1 || s.bar > bars {
+                return fail(&w, &format!("bar {} is outside the song's bars 1 .. {bars}", s.bar));
+            }
+            if s.bar <= last {
+                return fail(&w, "time signatures go in bar order, one per bar");
+            }
+            last = s.bar;
+            if !(1..=64).contains(&s.num) || !SIG_DENS.contains(&s.den) {
+                return fail(&w, &format!("{}/{} is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32", s.num, s.den));
+            }
+        }
+        Ok(())
     }
 
     /// Check every value and every cross-reference. The error names the place and the fix.
@@ -1746,6 +1941,7 @@ impl Song {
             }
             bars_chk(s.bars, &format!("section {}", s.name), Some(i.bars))?;
         }
+        self.check_tempo_marks()?;
         for (name, sd) in &self.samples {
             str_chk(name, &format!("samples.{name}"), true)?;
             check_sample(sd, &format!("samples.{name}"))?;
@@ -2001,6 +2197,19 @@ impl Song {
                 out.push(format!("  {{ name = {}, bars = [{}, {}] }},", py::json_str(&s.name, false), s.bars[0], s.bars[1]));
             }
             out.push("]".into());
+        }
+        for t in &self.tempos {
+            out.push(String::new());
+            out.push("[[tempo]]".into());
+            out.push(format!("bar = {}", t.bar));
+            out.push(format!("bpm = {}", val(&t.bpm.pyval())));
+        }
+        for s in &self.sigs {
+            out.push(String::new());
+            out.push("[[signature]]".into());
+            out.push(format!("bar = {}", s.bar));
+            out.push(format!("num = {}", s.num));
+            out.push(format!("den = {}", s.den));
         }
         for (n, s) in &self.samples {
             out.push(String::new());

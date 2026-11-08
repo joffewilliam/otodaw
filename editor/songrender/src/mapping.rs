@@ -19,9 +19,9 @@ use engine::automation::{Curve, Point, Shape};
 use engine::clip::{AudioClip, ClipSet, Control, ControlKind, Note, NoteClip};
 use engine::device::Expression;
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
-use engine::time::TempoMap;
 use indexmap::IndexMap;
-use music_model::song::{fx_index, plugin_key_of, AutoPoint, Bend, Clip, FxRef, Song, INSTRUMENT_FX};
+use music_model::song::{clip_beats_on, fx_index, plugin_key_of, AutoPoint, Bend, Clip, FxRef, Song, INSTRUMENT_FX};
+use music_model::timing::Timing;
 use music_model::roll;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -144,13 +144,45 @@ pub fn clip_frames(song: &Song, c: &Clip, sr: f64) -> (i64, i64) {
     ((cs * sr).round() as i64, (ce * sr).round() as i64)
 }
 
+/// The song the samples of a clip build with: the song itself, or for a clip that starts after
+/// a tempo change, the song at that tempo (`Song::at_bpm`), so a stretch edit stretches the
+/// sample to the tempo where it plays. One copy per tempo.
+pub struct SampleSongs<'a> {
+    song: &'a Song,
+    timing: Timing,
+    at: Vec<(u64, Song)>,
+}
+
+impl<'a> SampleSongs<'a> {
+    pub fn new(song: &'a Song) -> SampleSongs<'a> {
+        SampleSongs { song, timing: song.timing(), at: vec![] }
+    }
+
+    /// The song a clip's sample builds with.
+    pub fn for_clip(&mut self, c: &Clip) -> &Song {
+        let bpm = self.song.clip_bpm(&self.timing, c);
+        if bpm == self.song.tempo() {
+            return self.song;
+        }
+        let k = bpm.to_bits();
+        let i = match self.at.iter().position(|(b, _)| *b == k) {
+            Some(i) => i,
+            None => {
+                self.at.push((k, self.song.at_bpm(bpm)));
+                self.at.len() - 1
+            }
+        };
+        &self.at[i].1
+    }
+}
+
 /// render._audio_clip as an engine clip.
-fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, sr: f64) -> Result<Option<AudioClip>, String> {
+fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, ss: &mut SampleSongs, sr: f64) -> Result<Option<AudioClip>, String> {
     let (c0, c1) = clip_frames(song, c, sr);
     if c1 <= c0 {
         return Ok(None);
     }
-    let smp = samples.get(song, &c.sample)?;
+    let smp = samples.get(ss.for_clip(c), &c.sample)?;
     let m = smp.data.frames() as u64;
     let st = (c.start.v * sr).round().max(0.0) as u64;
     let mut a = AudioClip::new(c0, smp.data.clone());
@@ -216,7 +248,12 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
     let whole = roll::parse(text)?;
     let voices = if text.contains(';') { text.split(';').map(roll::parse).collect::<Result<Vec<_>, _>>()? } else { vec![whole.clone()] };
     let beat_s = song.beat_s();
-    let clip_beats = len as f64 / sr / beat_s;
+    let timing = song.timing();
+    let (t0, _, cb) = clip_beats_on(&timing, c);
+    // seconds from the clip start to `b` beats into it, and the clip's length in beats
+    let steady = timing.steady();
+    let sec = |b: f64| if steady { b * beat_s } else { timing.beat_time(cb + b) - t0 };
+    let clip_beats = if steady { len as f64 / sr / beat_s } else { timing.time_beat(t0 + len as f64 / sr) - cb };
     let pat = whole.bars as f64 * 4.0;
     let tpb = roll::TICKS_PER_BEAT as f64;
     let vel_c = c.velocity as f64 / 127.0;
@@ -238,7 +275,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                 if !(0..=127).contains(&pitch) {
                     return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
                 }
-                let s = b0 * beat_s;
+                let s = sec(b0);
                 let a = (s * sr).round() as u64;
                 if a >= len {
                     // render.py differs here on purpose: its clip length is rounded to frames, so a
@@ -246,7 +283,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                     // end, and play_notes then glides or restarts the sample in the release tail.
                     break;
                 }
-                let off = ((s + d * beat_s) * sr).round() as u64;
+                let off = if steady { ((s + d * beat_s) * sr).round() as u64 } else { (sec(b0 + d) * sr).round() as u64 };
                 let slide = e.slide && !line.is_empty();
                 if slide {
                     let p = line.last_mut().unwrap();
@@ -268,7 +305,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
 /// Note clips of one track: their programs and engine clips. Clips that would sound at the same
 /// time with the same settings get their own channels, so they play apart as in render.py; so
 /// does each voice of a clip's note text.
-fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: f64) -> Result<(Vec<Program>, Vec<usize>, Vec<NoteClip>, String), String> {
+fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: &mut SampleSongs, sr: f64) -> Result<(Vec<Program>, Vec<usize>, Vec<NoteClip>, String), String> {
     let mut progs: Vec<Program> = vec![];
     let mut prog_keys: Vec<String> = vec![];
     // channel -> (program, frame its last clip stops sounding)
@@ -280,11 +317,15 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, sr: 
         if c1 <= c0 {
             continue;
         }
+        let at = ss.for_clip(c);
         let root = samples
-            .root(song, &c.sample)?
+            .root(at, &c.sample)?
             .ok_or_else(|| format!("note clip on {}: sample '{}' has no measurable pitch", c.track, c.sample))?;
-        let smp = samples.get(song, &c.sample)?;
-        let pk = format!("{}|{}|{}|{}|{}", c.sample, root, c.glide_ms.v, c.release_ms.v, c.gain_db.v);
+        let smp = samples.get(at, &c.sample)?;
+        let mut pk = format!("{}|{}|{}|{}|{}", c.sample, root, c.glide_ms.v, c.release_ms.v, c.gain_db.v);
+        if at.tempo() != song.tempo() {
+            pk.push_str(&format!("@{}", at.tempo()));
+        }
         let pi = match prog_keys.iter().position(|k| *k == pk) {
             Some(p) => p,
             None => {
@@ -428,7 +469,8 @@ pub fn shape(b: Bend) -> Shape {
 
 /// An automation lane's points (bar, value, shape) as an engine curve on timeline frames.
 pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String> {
-    let pts = points.iter().map(|p| Point { frame: (song.bar_time(p.bar.v) * sr).round() as i64, value: p.value.v as f32, shape: shape(p.bend) }).collect();
+    let t = song.timing();
+    let pts = points.iter().map(|p| Point { frame: (t.bar_time(p.bar.v) * sr).round() as i64, value: p.value.v as f32, shape: shape(p.bend) }).collect();
     Curve::new(pts)
 }
 
@@ -437,9 +479,9 @@ pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String
 pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts: &MapOptions, keep: &dyn Fn(DeviceId) -> bool) -> Result<Mapped, String> {
     song.need_tempo()?;
     let sr = opts.sample_rate;
-    let tempo = TempoMap::constant(sr, song.tempo());
-    let mut spec = GraphSpec::new(sr, opts.max_block, tempo);
+    let mut spec = GraphSpec::new(sr, opts.max_block, song.tempo_map(sr));
     spec.master = MasterStage { gain_db: 0.0, ceiling_dbtp: None };
+    let mut ss = SampleSongs::new(song);
     let mut set_values: Vec<(DeviceId, u32, f64)> = vec![];
     let soloed_out = solo_mutes(song, &opts.solo)?;
     let mut names = IndexMap::new();
@@ -472,14 +514,14 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             for c in &mine {
                 if c.is_note() {
                     notes.push(*c);
-                } else if let Some(a) = audio_clip(song, c, samples, sr)? {
+                } else if let Some(a) = audio_clip(song, c, samples, &mut ss, sr)? {
                     set.audio.push(a);
                 }
             }
             if !t.instrument.is_empty() {
                 set.notes = plugin_note_clips(song, &notes, sr)?;
             } else if !notes.is_empty() {
-                let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, sr)?;
+                let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, &mut ss, sr)?;
                 set.notes = ncl;
                 instrument = Some((NotePlayer::new(progs, &chan_prog), format!("notes:{key}")));
             }

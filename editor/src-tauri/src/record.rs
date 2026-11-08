@@ -172,7 +172,7 @@ pub fn rec_start(app: State<App>, r: State<Rec>, track: String, from_bar: i64, p
             return Err("A bar range is first-last, from bar 1.".into());
         }
     }
-    let tempo = rec::Tempo::constant(RATE as f64, song.tempo());
+    let tempo = song.tempo_map(RATE as f64);
     let req = Request {
         track: track.clone(),
         folder,

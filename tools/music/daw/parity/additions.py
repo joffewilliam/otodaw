@@ -121,6 +121,10 @@ FX_EXAMPLES = (
 # plugins (fc1b9cc, "Song model: plugin effects, plugin instruments and plugin automation"):
 # the `plugins` command, `find plugin`, automate on plugin parameters, instrument=plugin: on a track
 OVERVIEW_PLUGINS = "  plugins [<words>]"
+
+# tempo and signature: tempo changes and time signatures
+OVERVIEW_TEMPO = "  tempo <bar> <bpm>"
+OVERVIEW_SIGNATURE = "  signature <bar> <n>/<d>"
 AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
 AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
@@ -228,6 +232,12 @@ RULES: list[Rule] = [
     Rule("help-list-plugins", "plugins", "overview", "drop",
          "The `help` list has `plugins`, a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_PLUGINS,)),
+    Rule("help-list-tempo", "tempo", "overview", "drop",
+         "The `help` list has `tempo` (tempo changes), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_TEMPO,)),
+    Rule("help-list-signature", "signature", "overview", "drop",
+         "The `help` list has `signature` (time signatures), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_SIGNATURE,)),
     Rule("help-list-automate", "automate", "overview", "rewrite",
          "The `help` list shows the usage of automate with fx=<n>|instrument.",
          lines=(AUTOMATE_USAGE,)),

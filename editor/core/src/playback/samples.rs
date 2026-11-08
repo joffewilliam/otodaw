@@ -145,14 +145,35 @@ fn lower_priority() {
     }
 }
 
-/// The samples a song plays: (name, needs a root), in song order, each once.
+/// The name a sample is ready under: the sample (or slice) name, and for a clip that starts at
+/// another tempo than the song's, `<name>@<bpm>` (built with the song at that tempo, so its
+/// stretch edit stretches to it).
+pub fn ready_name(name: &str, at_bpm: Option<f64>) -> String {
+    match at_bpm {
+        Some(b) => format!("{name}@{b}"),
+        None => name.to_string(),
+    }
+}
+
+/// `ready_name` taken apart: (sample or slice name, tempo).
+fn split_ready(name: &str) -> (&str, Option<f64>) {
+    match name.split_once('@') {
+        Some((n, b)) => (n, b.parse().ok()),
+        None => (name, None),
+    }
+}
+
+/// The samples a song plays: (ready name, needs a root), in song order, each once.
 pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = vec![];
+    let timing = song.timing();
     for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty()) {
         let note = c.is_note();
-        match out.iter_mut().find(|(n, _)| *n == c.sample) {
+        let bpm = song.clip_bpm(&timing, c);
+        let name = ready_name(&c.sample, (bpm != song.tempo()).then_some(bpm));
+        match out.iter_mut().find(|(n, _)| *n == name) {
             Some(e) => e.1 |= note,
-            None => out.push((c.sample.clone(), note)),
+            None => out.push((name, note)),
         }
     }
     // the samples of built-in instruments: the sampler's needs its root, drum pads don't
@@ -258,7 +279,8 @@ impl Work {
         }
     }
 
-    fn pass(&mut self, version: u64, seq: u64, song: &Song) -> Next {
+    fn pass(&mut self, version: u64, seq: u64, song_in: &Song) -> Next {
+        let song = song_in;
         let t0 = Instant::now();
         let used = used_samples(song);
         {
@@ -276,9 +298,19 @@ impl Work {
                 };
             }
             self.ed.new_request();
-            let base = name.split_once('.').map(|(b, _)| b).unwrap_or(name);
+            // a clip at another tempo: its sample builds with the song at that tempo
+            let (sname, at_bpm) = split_ready(name);
+            let at_song;
+            let song: &Song = match at_bpm {
+                Some(b) => {
+                    at_song = song_in.at_bpm(b);
+                    &at_song
+                }
+                None => song_in,
+            };
+            let base = sname.split_once('.').map(|(b, _)| b).unwrap_or(sname);
             let key = match self.ed.chain_key(song, base) {
-                Ok(k) => format!("{k}{}", name.split_once('.').map(|(_, s)| format!(".{s}")).unwrap_or_default()),
+                Ok(k) => format!("{k}{}", sname.split_once('.').map(|(_, s)| format!(".{s}")).unwrap_or_default()),
                 Err(e) => {
                     self.fail(name, "", e.text());
                     continue;
@@ -288,20 +320,21 @@ impl Work {
                 let r = self.ready.lock().unwrap();
                 r.samples.get(name).map(|s| s.key == key && (!need_root || s.root.is_some())).unwrap_or(false) || r.failed.get(name).map(|f| f.0 == key).unwrap_or(false)
             };
-            if !have && self.take_kept(song, name, base, &key) {
+            if !have && self.take_kept(song_in, name, base, &key) {
                 let _ = self.notes.send(Note::Samples);
                 continue;
             }
             if !have {
                 self.ready.lock().unwrap().building = name.clone();
-                let res = self.ed.sample(song, name).and_then(|b| {
-                    let root = if *need_root { Some(self.ed.root_of(song, name)?) } else { None };
+                let res = self.ed.sample(song, sname).and_then(|b| {
+                    let root = if *need_root { Some(self.ed.root_of(song, sname)?) } else { None };
                     Ok((b, root))
                 });
                 built += self.ed.take_built().len();
                 match res {
                     Ok((b, root)) => {
-                        let file = self.ed.cache_file(song, base).ok();
+                        // the waveform shows the sample at the song tempo
+                        let file = if at_bpm.is_none() { self.ed.cache_file(song, base).ok() } else { None };
                         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
                         let mut r = self.ready.lock().unwrap();
                         if let Some(f) = file {

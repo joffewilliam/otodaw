@@ -7,6 +7,7 @@ use editor_core::autorec::{Lane, Recorder};
 use editor_core::midi::Live;
 use editor_core::playback::player::SR;
 use music_model::song::Song;
+use music_model::timing::Timing;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::State;
@@ -14,13 +15,13 @@ use tauri::State;
 struct AutoRec {
     on: AtomicBool,
     rec: Mutex<Recorder>,
-    /// Seconds a bar of the song the pass started in.
-    bar_s: Mutex<f64>,
+    /// Bar lengths and tempos of the song the pass started in.
+    timing: Mutex<Timing>,
 }
 
 fn state() -> &'static AutoRec {
     static S: OnceLock<AutoRec> = OnceLock::new();
-    S.get_or_init(|| AutoRec { on: AtomicBool::new(false), rec: Mutex::new(Recorder::new()), bar_s: Mutex::new(2.0) })
+    S.get_or_init(|| AutoRec { on: AtomicBool::new(false), rec: Mutex::new(Recorder::new()), timing: Mutex::new(Timing::new(120.0, &[], &[]).unwrap()) })
 }
 
 /// Is automation record on?
@@ -34,7 +35,7 @@ fn bar_now(app: &App) -> Option<f64> {
     if !p.playing() {
         return None;
     }
-    Some(1.0 + p.position() as f64 / SR / *state().bar_s.lock().unwrap())
+    Some(state().timing.lock().unwrap().time_bar(p.position() as f64 / SR))
 }
 
 fn song_now(app: &App) -> Result<Song, String> {
@@ -50,7 +51,7 @@ pub fn touch_lane(app: &App, lane: Lane, value: f64, tol: f64) -> bool {
     }
     if !state().rec.lock().unwrap().holding(&lane) {
         let Ok(song) = song_now(app) else { return false };
-        *state().bar_s.lock().unwrap() = song.bar_s();
+        *state().timing.lock().unwrap() = song.timing();
     }
     let Some(bar) = bar_now(app) else { return false };
     state().rec.lock().unwrap().touch(lane, bar, value, tol.max(0.0));

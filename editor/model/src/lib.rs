@@ -32,3 +32,4 @@ pub mod settings;
 pub mod sidefiles;
 pub mod song;
 pub mod theory;
+pub mod timing;
