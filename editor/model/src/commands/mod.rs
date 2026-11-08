@@ -17,6 +17,7 @@ mod time;
 mod freeze;
 mod layer;
 mod autoclip;
+mod apply;
 mod consolidate;
 mod warp;
 pub mod templates;

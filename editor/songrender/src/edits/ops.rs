@@ -360,3 +360,119 @@ pub fn normalize(x: &mut Smp, p: f64) {
         x.map(|v| v * k);
     }
 }
+
+/// The frames `from..to` of a sample of `n` frames, as `trim` counts them (a time is rounded to a
+/// frame), cut to the sample. None when nothing is left.
+pub fn span(n: usize, from: &Time, to: &Time, bpm: f64) -> Option<(usize, usize)> {
+    let pos = |t: &Time| -> i64 {
+        match t {
+            Time::End => n as i64,
+            _ => round_i(seconds(t, bpm) * SR),
+        }
+    };
+    let (a, b) = (pos(from).clamp(0, n as i64), pos(to).clamp(0, n as i64));
+    (b > a).then_some((a as usize, b as usize))
+}
+
+/// `silence a b`: the frames a..b set to zero.
+pub fn silence(x: &mut Smp, a: usize, b: usize) {
+    for c in [&mut x.l, &mut x.r] {
+        c[a..b].fill(0.0);
+    }
+}
+
+/// `gain d`, or `part a b gain d`: frames a..b louder or quieter by d dB.
+pub fn gain(x: &mut Smp, a: usize, b: usize, d: f64) {
+    let k = db2a(d) as f32;
+    for c in [&mut x.l, &mut x.r] {
+        for v in &mut c[a..b] {
+            *v *= k;
+        }
+    }
+}
+
+/// `part a b fade in|out`: the squared ramp of `fade`, over frames a..b.
+pub fn fade_part(x: &mut Smp, a: usize, b: usize, out: bool) {
+    let k = b - a;
+    let step = 1.0 / k as f64;
+    for c in [&mut x.l, &mut x.r] {
+        for i in 0..k {
+            let u = if out { k - 1 - i } else { i };
+            let v = (u as f64 * step) as f32;
+            c[a + i] *= v * v;
+        }
+    }
+}
+
+/// `part a b reverse`: frames a..b played backwards.
+pub fn reverse_part(x: &mut Smp, a: usize, b: usize) {
+    x.l[a..b].reverse();
+    x.r[a..b].reverse();
+    x.slices.clear();
+}
+
+/// `part a b normalize p`: the peak of frames a..b to p dB.
+pub fn normalize_part(x: &mut Smp, a: usize, b: usize, p: f64) {
+    let pk = x.l[a..b].iter().chain(&x.r[a..b]).fold(0f32, |m, v| m.max(v.abs())) as f64;
+    if pk > 0.0 {
+        gain(x, a, b, p - 20.0 * pk.log10());
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    fn ramp(n: usize) -> Smp {
+        let l: Vec<f32> = (0..n).map(|i| (i + 1) as f32 / n as f32).collect();
+        Smp::new(l.clone(), l.iter().map(|v| -v).collect())
+    }
+
+    #[test]
+    fn a_span_is_counted_in_frames_and_cut_to_the_sample() {
+        let n = 48000;
+        assert_eq!(span(n, &Time::S(0.25), &Time::S(0.5), 120.0), Some((12000, 24000)));
+        assert_eq!(span(n, &Time::S(0.5), &Time::End, 120.0), Some((24000, 48000)));
+        assert_eq!(span(n, &Time::B(1.0), &Time::B(2.0), 120.0), Some((24000, 48000)));
+        // past the end is cut; nothing left, or backwards, is None
+        assert_eq!(span(n, &Time::S(0.5), &Time::S(9.0), 120.0), Some((24000, 48000)));
+        assert_eq!(span(n, &Time::S(2.0), &Time::S(3.0), 120.0), None);
+        assert_eq!(span(n, &Time::S(0.5), &Time::S(0.5), 120.0), None);
+        assert_eq!(span(n, &Time::S(0.5), &Time::S(0.25), 120.0), None);
+    }
+
+    #[test]
+    fn silence_gain_reverse_and_fades_touch_only_their_frames() {
+        let x = ramp(100);
+        let mut y = ramp(100);
+        silence(&mut y, 20, 40);
+        assert!(y.l[..20] == x.l[..20] && y.l[40..] == x.l[40..] && y.l[20..40].iter().all(|v| *v == 0.0) && y.r[20..40].iter().all(|v| *v == 0.0));
+        let mut y = ramp(100);
+        gain(&mut y, 50, 100, -6.0);
+        let k = db2a(-6.0) as f32;
+        assert!(y.l[..50] == x.l[..50] && (50..100).all(|i| y.l[i] == x.l[i] * k && y.r[i] == x.r[i] * k));
+        let mut y = ramp(100);
+        reverse_part(&mut y, 10, 30);
+        assert!(y.l[..10] == x.l[..10] && y.l[30..] == x.l[30..]);
+        assert!((0..20).all(|i| y.l[10 + i] == x.l[29 - i]));
+        // a fade is the same squared ramp as `fade`: whole-range fade out equals fade out over the whole sample
+        let mut a = ramp(100);
+        fade_part(&mut a, 0, 100, true);
+        let mut b = ramp(100);
+        fade(&mut b, true, &Time::S(100.0 / SR), 120.0);
+        assert!(a.l == b.l && a.r == b.r);
+        let mut c = ramp(100);
+        fade_part(&mut c, 40, 60, false);
+        assert!(c.l[..40] == x.l[..40] && c.l[60..] == x.l[60..] && c.l[40] == 0.0 && c.l[59] < x.l[59]);
+    }
+
+    #[test]
+    fn a_part_is_normalised_to_its_own_peak() {
+        let mut y = ramp(100);
+        // frames 0..50 peak at 0.5; bring them to -6 dB (0.501)
+        normalize_part(&mut y, 0, 50, -6.0);
+        let pk = y.l[..50].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((pk as f64 - db2a(-6.0)).abs() < 1e-6, "{pk}");
+        assert!(y.l[50..] == ramp(100).l[50..]);
+    }
+}

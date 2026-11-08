@@ -3889,3 +3889,26 @@ fn favourite_and_tag_commands_keep_the_users_marks_outside_the_song() {
     e.run("undo");
     assert_eq!(e.run("tag samples dark"), ["1 sample tagged dark:", "  packa/kick_one"]);
 }
+
+#[test]
+fn a_clip_takes_a_name_and_a_colour() {
+    let mut e = T::new("clip_name").basic(8);
+    e.run("clip pad 1 pad beats=4");
+    let before = e.text().unwrap();
+    assert!(!before.contains("name = \"Verse") && !before.contains("color ="), "a song without them stays as it was");
+    let out = e.run("clip set pad 1 name=\"Verse pad\" color=#e0a030");
+    assert!(out[0].contains("named \"Verse pad\"") && out[0].contains("color #e0a030"), "{out:?}");
+    let text = e.text().unwrap();
+    assert!(text.contains("name = \"Verse pad\"") && text.contains("color = \"#e0a030\""), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // one command, one undo step; an empty value takes it off
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    e.run("redo");
+    e.run("clip set pad 1 name= color=");
+    assert_eq!(e.text().unwrap(), before);
+    e.fails("clip set pad 1 color=red", "color= is #rrggbb");
+    e.fails("clip set pad 1 name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name= is one line of up to 64");
+    e.run("clip bass_a 3 bass notes \"1 . . .\"");
+    e.fails("clip set bass_a 3 name=x", "name is for audio clips");
+}

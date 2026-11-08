@@ -4,10 +4,10 @@
 // (editor/core/src/settings.rs).
 
 /** Where a command's key works: `app` everywhere, the others while that panel has the keyboard. */
-export type Scope = "app" | "timeline" | "piano" | "slices" | "browser" | "recording";
+export type Scope = "app" | "timeline" | "piano" | "slices" | "browser" | "recording" | "sample";
 
 /** The heading the Shortcuts page lists a command under. */
-export type Area = "File" | "Edit" | "View" | "Play" | "Agent" | "Help" | "Timeline" | "Piano roll" | "Sound slices" | "Browser" | "Recording";
+export type Area = "File" | "Edit" | "View" | "Play" | "Agent" | "Help" | "Timeline" | "Piano roll" | "Sound slices" | "Sample editor" | "Browser" | "Recording";
 
 export type Command = { id: string; area: Area; scope: Scope; label: string; key: string };
 
@@ -84,11 +84,19 @@ export const COMMANDS: Command[] = [
   in_("Piano roll", "piano", "piano.copy", "Copy notes after themselves", "Ctrl+B"),
   in_("Piano roll", "piano", "piano.quantize", "Quantize", "Q"),
   in_("Sound slices", "slices", "slices.delete", "Delete slice", "Backspace"),
+  in_("Sample editor", "sample", "sample.close", "Close", "Esc"),
+  in_("Sample editor", "sample", "sample.all", "Select all", "Ctrl+Shift+A"),
+  in_("Sample editor", "sample", "sample.trim", "Trim", "T"),
+  in_("Sample editor", "sample", "sample.silence", "Silence", "S"),
+  in_("Sample editor", "sample", "sample.reverse", "Reverse", "Shift+R"),
+  in_("Sample editor", "sample", "sample.normalize", "Normalize", "N"),
+  in_("Sample editor", "sample", "sample.zoomsel", "Zoom to selection", "Z"),
+  in_("Sample editor", "sample", "sample.zoomall", "Zoom out fully", "0"),
   in_("Browser", "browser", "browser.stop", "Stop preview", "Esc"),
   in_("Recording", "recording", "recording.cancel", "Cancel take", "Esc"),
 ];
 
-export const AREAS: Area[] = ["File", "Edit", "View", "Play", "Agent", "Help", "Timeline", "Piano roll", "Sound slices", "Browser", "Recording"];
+export const AREAS: Area[] = ["File", "Edit", "View", "Play", "Agent", "Help", "Timeline", "Piano roll", "Sound slices", "Sample editor", "Browser", "Recording"];
 
 const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 export const commandById = (id: string): Command | undefined => BY_ID.get(id);

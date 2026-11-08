@@ -12,7 +12,8 @@ as parity.py makes it. Then:
    its checks and write back byte for byte, and the Python renderer (daw/render.py) renders a short
    range of it (#pyrender <bars> in the script, default 1-2; `#pyrender 1-2 silent` when that range
    must be silent) and the result must be finite and sound, or silent, as the script says. With
-   `#pyrender 1-2 refused` the song plays a plugin or a built-in instrument: the Python renderer
+   `#engine rust` runs the script through `daw-rs --engine rust` (daw-rs-rust), for edits and
+   commands that only the Rust engine builds. With `#pyrender 1-2 refused` the song plays a plugin or a built-in instrument: the Python renderer
    must refuse it (Song.plugin_refusal) instead. So
    what Rust writes is read and played by Python as well.
 
@@ -65,6 +66,15 @@ out["seconds"] = round(a.shape[-1] / r.sr, 2)
 out["bars"] = [first, last]
 print(json.dumps(out))
 '''
+
+
+def engine_of(lines_src: str) -> list[str]:
+    """-> ["--engine", "rust"] when the script has an `#engine rust` line (it builds audio with the
+    Rust engine, as the editor does), else []."""
+    for line in lines_src.splitlines():
+        if line.strip() == "#engine rust":
+            return ["--engine", "rust"]
+    return []
 
 
 def pyrender_of(lines_src: str) -> tuple[int, int, str]:
@@ -144,7 +154,7 @@ def run_all(P, rs: str, only: str | None, bless: bool, keep: bool, real: dict) -
         first, last, want = pyrender_of(f.read_text(encoding="utf-8"))
         root = P.SCRATCH / f"rust_only_{name}"
         P.make_root(root, real)
-        out = P.run_lines([rs], root, lines)
+        out = P.run_lines([rs, *engine_of(f.read_text(encoding='utf-8'))], root, lines)
         got = expected_text(P, out, root)
         exp_file = EXPECTED / f"{name}.expected"
         bad: list[str] = []

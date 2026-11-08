@@ -15,6 +15,10 @@ Edit strings (a song sample's `edits` list, applied in order):
     layer <sample> [<gain dB>] [<own gain dB>]   mix another song sample in: "layer clap2 -6dB"
     drive <dB>               tanh saturation, output level matched to the input (RMS)
     normalize [<peak dB>]    peak to the level (default -1 dB)
+    gain <dB>                louder or quieter (-96 to 24 dB)                    } the Rust editor builds these;
+    silence <from> <to>      the frames from one time to the other set to zero   } this module reads them and
+    part <from> <to> reverse|gain <dB>|normalize [<dB>]|fade in|fade out        } refuses to build them
+                             one edit on those frames only
     resample synth <part> [recipe=<name>] [note=<name>] [beats=<n>] [seed=<n>] [words=<a,b>]
                              a framework/sound.py Surge recipe of the song's genre, one held note
                              (default: the song key root in octave 2, 4 beats), rendered to audio
@@ -64,7 +68,12 @@ class Edit:
 
 
 _TIME = re.compile(r"([+-]?\d+\.?\d*|\.\d+)(ms|s|b)?")
-OPS = ("tune", "pitch", "stretch", "trim", "fade", "reverse", "chop", "layer", "drive", "normalize", "resample")
+OPS = ("tune", "pitch", "stretch", "trim", "fade", "reverse", "chop", "layer", "drive", "normalize", "resample", "gain", "silence", "part")
+
+# the edits only the Rust editor builds: read and kept here, never built
+RUST_ONLY_OPS = ("gain", "silence", "part")
+GAIN_RANGE = (-96.0, 24.0)
+RUST_ONLY_REFUSAL = "render with --engine rust (daw-rs-rust) or the editor"
 
 
 def _db(t):
@@ -164,6 +173,36 @@ def parse_edit(text: str) -> Edit:
         e.args = [_db(a[0]) if a else -1.0]
         if e.args[0] > 0:
             raise EditError("normalize peak must be <= 0 dB")
+    elif op == "gain":
+        need(1); v = _db(a[0])
+        if not GAIN_RANGE[0] <= v <= GAIN_RANGE[1]:
+            raise EditError(f"gain is {GAIN_RANGE[0]:g}..{GAIN_RANGE[1]:g} dB")
+        e.args = [v]
+    elif op == "silence":
+        need(2); e.args = [_time(a[0]), _time(a[1])]
+    elif op == "part":
+        need(3)
+        frm, to, rest = _time(a[0]), _time(a[1]), a[2:]
+        if rest[0] == "reverse":
+            e.args = [frm, to, "reverse"]
+        elif rest[0] == "gain":
+            if len(rest) < 2:
+                raise EditError(f"'{text}': part gain needs a dB value")
+            v = _db(rest[1])
+            if not GAIN_RANGE[0] <= v <= GAIN_RANGE[1]:
+                raise EditError(f"gain is {GAIN_RANGE[0]:g}..{GAIN_RANGE[1]:g} dB")
+            e.args = [frm, to, "gain", v]
+        elif rest[0] == "normalize":
+            v = _db(rest[1]) if len(rest) > 1 else -1.0
+            if v > 0:
+                raise EditError("normalize peak must be <= 0 dB")
+            e.args = [frm, to, "normalize", v]
+        elif rest[0] == "fade" and len(rest) > 1 and rest[1] in ("in", "out"):
+            e.args = [frm, to, "fade", rest[1]]
+        elif rest[0] == "fade":
+            raise EditError("part <from> <to> fade in|out")
+        else:
+            raise EditError("part <from> <to> reverse | gain <dB> | normalize [<dB>] | fade in|out")
     elif op == "resample":
         need(2)
         kind = a[0]
@@ -388,6 +427,8 @@ class Editor:
                 continue
             if x is None:
                 raise EditError(f"samples.{name}: no audio before '{e.text}'")
+            if e.op in RUST_ONLY_OPS:
+                raise EditError(f"samples.{name}: '{e.text}' is an edit only the Rust editor builds: {RUST_ONLY_REFUSAL}")
             if e.op == "tune":
                 r = measure_root(x, sr)
                 if r is None:

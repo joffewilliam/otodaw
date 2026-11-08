@@ -31,6 +31,8 @@ export type Clip = {
   take_group?: string; take?: number;
   /** A pattern clip: the pattern it plays as one block, and the beat of the pattern where it starts. */
   pattern?: string; pattern_start?: number;
+  /** An audio clip's name and colour (`#rrggbb`) on the timeline (none: the sample's name and the track's colour). */
+  name?: string; color?: string;
   /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
   bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
@@ -52,6 +54,8 @@ export type Song = {
   /** `[[tempo]]`, `[[signature]]` and `[[marker]]`, sorted by bar; none in most songs. */
   tempo?: TempoMark[]; signature?: SigMark[]; marker?: Marker[];
   patterns?: Pattern[];
+  /** The song's samples by name (an empty table may come as a list). */
+  samples?: Record<string, { from: string; edits?: string[] }> | unknown[];
 };
 
 /// A song with no BPM yet plays and draws at this tempo (song.rs DEFAULT_BPM).
@@ -274,17 +278,24 @@ export const xOfBeat = (v: View, p: number) => v.left + (1 + p / 4 - v.x0) * v.p
 export const beatAtX = (v: View, x: number) => ((x - v.left) / v.ppb + v.x0 - 1) * 4;
 
 /// What the mouse is on in a clip.
-export type Part = "body" | "left" | "right" | "fadein" | "fadeout" | "gain";
+export type Part = "body" | "left" | "right" | "fadein" | "fadeout" | "gain" | "menu";
 /// The edges take this many px (less on a narrow clip), the fade handles a square this size.
 export const EDGE = 6, HANDLE = 8;
+/// The menu icon at an audio clip's top-left corner is a square this size; a clip shows it when it
+/// is at least MENU_MIN_W wide and MENU_MIN_H tall.
+export const MENU = 14, MENU_MIN_W = 40, MENU_MIN_H = 18;
+export const hasMenu = (w: number, h: number, audio: boolean) => audio && w >= MENU_MIN_W && h >= MENU_MIN_H;
 
 /// Which part of a clip drawn at [x, x + w] x [y, y + h] the point (px, py) is on. `audio`: the
 /// clip has fade and gain handles (they show when the clip is tall and wide enough).
 export function clipPart(x: number, w: number, y: number, h: number, px: number, py: number, audio: boolean): Part | null {
   if (px < x || px > x + w || py < y || py > y + h) return null;
   const handles = audio && h >= 24 && w >= 4 * HANDLE;
+  // the menu icon is the corner; the fade-in handle sits just right of it
+  const menu = hasMenu(w, h, audio);
+  if (menu && px <= x + MENU && py <= y + MENU) return "menu";
   if (handles && py <= y + HANDLE) {
-    if (px <= x + HANDLE) return "fadein";
+    if (px <= x + (menu ? MENU + HANDLE : HANDLE)) return "fadein";
     if (px >= x + w - HANDLE) return "fadeout";
     if (Math.abs(px - (x + w / 2)) <= HANDLE / 2 + 1) return "gain";
   }

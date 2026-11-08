@@ -80,9 +80,10 @@ test("rows and hit-testing", () => {
   assert.equal(at(202, 30), "left");
   assert.equal(at(298, 30), "right");
   assert.equal(at(250, 30), "body");
-  assert.equal(at(203, 12), "fadein");
+  assert.equal(at(217, 12), "fadein");
   assert.equal(at(297, 12), "fadeout");
   assert.equal(at(250, 12), "gain");
+  assert.equal(at(203, 12), "menu", "an audio clip has a menu icon in its corner");
   assert.equal(at(203, 12, false), "left", "note clips have no fade handles");
   // a short clip keeps a body between its edges
   assert.equal(M.clipPart(200, 12, 10, 40, 206, 30, true), "body");

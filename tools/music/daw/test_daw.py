@@ -768,6 +768,47 @@ def test_markers():
     raises(lambda: Song.loads(text.replace('name = "Intro"\n', "")), "needs bar and name")
     raises(lambda: Song.loads(plain.replace("bars = ", 'marker = 3\nbars = ', 1)), "unknown key marker")
 
+def test_clip_name_and_color():
+    """A clip name and colour read, check and write back as the Rust model writes them; empty ones
+    stay out of the file; they change no sound, so the renderer plays the clip."""
+    s = make_song()
+    plain = s.dumps()
+    assert "color" not in plain.split("[[clips]]", 1)[1]
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].name = "Verse loop"
+    s.clips[i].color = "#e0a030"
+    text = s.dumps()
+    assert 'name = "Verse loop"' in text and 'color = "#e0a030"' in text, text
+    t = Song.loads(text)
+    assert t.clips[i].name == "Verse loop" and t.dumps() == text
+    assert t.plugin_refusal() is None
+    assert clip_fields(t.clips[i])["color"] == "#e0a030" and "name" not in clip_fields(make_song().clips[i])
+    raises(lambda: Song.loads(text.replace("#e0a030", "red")), "color")
+    t2 = Song.loads(text)
+    t2.clips[i].name = "a" + chr(10) + "b"
+    raises(lambda: t2.validate(), "name")
+
+
+def test_sample_edits_gain_silence_part():
+    """gain, silence and part parse, check and write back as the Rust model writes them; the
+    Python renderer refuses a sample that has one instead of playing it wrong."""
+    for good in ("gain -6", "silence 0.1s 0.2s", "part 0 0.5s reverse", "part 0.25s end fade out",
+                 "part 0 end normalize", "part 0 end normalize -3", "part 1b 2b gain -12"):
+        assert ed.parse_edit(good), good
+    raises(lambda: ed.parse_edit("gain 40"), "gain is -96..24 dB")
+    raises(lambda: ed.parse_edit("part 0 1s wobble"), "part <from> <to> reverse")
+    raises(lambda: ed.parse_edit("part 0 1s gain"), "needs a dB value")
+    s = make_song()
+    name = next(iter(s.samples))
+    s.samples[name].edits = ["gain -6", "part 0 0.5s fade in"]
+    text = s.dumps()
+    t = Song.loads(text)
+    assert t.dumps() == text and t.samples[name].edits == ["gain -6", "part 0 0.5s fade in"]
+    msg = t.plugin_refusal()
+    assert msg and "gain -6" in msg and "--engine rust" in msg, msg
+    assert make_song().plugin_refusal() is None
+
+
 def test_clip_fade_curve():
     """A clip's fade_curve reads, checks and writes back as the Rust model writes it; it stays out
     of the file and the change keys when it is linear; the renderer refuses an equal-power fade."""
@@ -994,7 +1035,7 @@ def test_master_gain_limit():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit]
 
 if __name__ == "__main__":
     bad = 0

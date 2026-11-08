@@ -18,12 +18,14 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 22] = [
+pub const AUDIO_CLIP_KEYS: [&str; 24] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
-    "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take",
+    "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take", "name", "color",
 ];
 /// The keys of a pattern clip (`pattern` is set): one block that plays a pattern (docs/model.md).
 pub const PATTERN_CLIP_KEYS: [&str; 8] = ["track", "bars", "pattern", "beat", "beats", "pattern_start", "loop", "mute"];
+/// The longest clip name, in characters.
+pub const CLIP_NAME_MAX: usize = 64;
 /// An audio clip's `pitch` and `transpose` range, in semitones.
 pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
 /// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
@@ -460,6 +462,10 @@ pub struct Clip {
     /// Which take of its group this clip is (1, 2, ...; 0 when `take_group` is empty). A clip
     /// split for a comp keeps both, so the pieces of one take share the number.
     pub take: i64,
+    /// An audio clip's name and colour (`#rrggbb`) on the timeline; empty: the sample's name and the
+    /// track's colour. They change no sound.
+    pub name: String,
+    pub color: String,
     /// A note clip's pitch bend curve (empty: no bend), in beat order.
     pub bend: Vec<BendPoint>,
     /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
@@ -572,6 +578,8 @@ impl Clip {
             warp_markers: Vec::new(),
             take_group: String::new(),
             take: 0,
+            name: String::new(),
+            color: String::new(),
             bend: Vec::new(),
             bend_range: BEND_RANGE,
             pattern: String::new(),
@@ -615,6 +623,8 @@ impl Clip {
             "warp_markers" => PyVal::List(self.warp_markers.iter().map(|m| m.pyval()).collect()),
             "take_group" => PyVal::Str(self.take_group.clone()),
             "take" => PyVal::Int(self.take),
+            "name" => PyVal::Str(self.name.clone()),
+            "color" => PyVal::Str(self.color.clone()),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
             "pattern" => PyVal::Str(self.pattern.clone()),
@@ -2484,6 +2494,12 @@ impl Song {
             if let Some(v) = n("take", true)? {
                 cl.take = v.v as i64;
             }
+            if let Some(v) = c.get("name") {
+                cl.name = str_of(v, &format!("{w} name"))?;
+            }
+            if let Some(v) = c.get("color") {
+                cl.color = str_of(v, &format!("{w} color"))?;
+            }
             if let Some(v) = c.get("loop") {
                 cl.r#loop = bool_of(v, &format!("{w} loop"))?;
             }
@@ -2891,6 +2907,12 @@ impl Song {
                 }
                 if !FADE_CURVES.contains(&c.fade_curve.as_str()) {
                     return fail(&format!("{w} fade_curve"), &format!("{} is not one of {}", py::json_str(&c.fade_curve, false), FADE_CURVES.join(", ")));
+                }
+                if c.name.chars().count() > CLIP_NAME_MAX || c.name.chars().any(char::is_control) {
+                    return fail(&format!("{w} name"), &format!("use one line of up to {CLIP_NAME_MAX} characters"));
+                }
+                if !color_ok(&c.color) {
+                    return fail(&format!("{w} color"), &format!("'{}': use #rrggbb", c.color));
                 }
             }
         }

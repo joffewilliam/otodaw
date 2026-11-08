@@ -1,0 +1,18 @@
+.sedit { position: fixed; z-index: 90; width: 784px; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); outline: none; display: flex; flex-direction: column; }
+.se-head { display: flex; align-items: center; height: 28px; padding: 0 6px 0 12px; background: var(--bar); border-bottom: 1px solid var(--edge);
+  border-radius: 6px 6px 0 0; }
+.se-title { flex: 1; color: var(--fg-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-x { width: 24px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fg-3); font-size: 16px; line-height: 1; }
+.se-x:hover { background: var(--bad-bg); color: var(--on-accent); }
+.se-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 8px 12px 6px; }
+.se-btn { height: 24px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 3px; background: var(--button); color: var(--fg-0); }
+.se-btn:hover:not(:disabled) { background: var(--hover); }
+.se-btn:disabled { color: var(--fg-5); }
+.se-apply:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.se-apply:hover:not(:disabled) { background: var(--accent-lo); }
+.se-num { width: 56px; height: 24px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 3px; background: var(--well); color: var(--fg-0); }
+.se-note { height: 24px; border: 1px solid var(--edge); border-radius: 3px; background: var(--well); color: var(--fg-0); }
+.se-grow { flex: 1; }
+.se-wave { display: block; margin: 0 12px; border: 1px solid var(--line); cursor: crosshair; touch-action: none; }
+.se-info { padding: 6px 12px 10px; color: var(--fg-3); font-variant-numeric: tabular-nums; min-height: 16px; }

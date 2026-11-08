@@ -152,11 +152,16 @@ OVERVIEW_UNGROUP = "  ungroup <group>"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 # consolidate: audio clips of one track rendered into one sample and one clip
 OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
+# apply: a sample's edits written into a new file and a new song sample
+OVERVIEW_APPLY = "  apply <sample> [<new name>]"
 # template: songs kept as starting points
 OVERVIEW_TEMPLATE = "  template save <name> [force]"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
+    # gain, silence and part (feat/sample-editor-clip-menu): edits only the Rust engine builds
+    ("normalize [dB], resample synth",
+     "normalize [dB], gain <dB>, silence <a> <b>, part <a> <b> reverse|gain <dB>|normalize [dB]|fade in|fade out, resample synth"),
 )
 AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
@@ -229,7 +234,7 @@ CLIP_DESC = (
      "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
      "(0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips "
      "that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on "
-     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a "
+     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. name=<text> and color=<#rrggbb> (clip set; an empty value takes it off) name an audio clip and colour it on the timeline; they change no sound. take lists the takes of a "
      "loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> "
      "<take> <from> to <to> plays that take between the two places and mutes the others there (the takes are "
      "split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take."
@@ -256,13 +261,13 @@ CLIP_USAGES = (
     ("  clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
      "  clip copy <track> <bars> to <bar[:beat]> [track=]"),
     ("  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
-     "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
+     "[glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
      "  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
      "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [clip=<index>]"),
     ("  clip split <track> <bar:beat> [clip=<index,...>]",
      "  clip split <track> <bar:beat>"),
 )
-CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
+CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip set loop 9 name=\"Verse loop\" color=#e0a030", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
                  "  clip set loop 9 transpose=-3.5", "  clip warp loop 9 on bpm=128", "  clip warp loop 9 detect snap=1/16",
                  "  clip warp loop 9 add 1.25s 9:3", "  clip warp loop 9 move 2 6.5",
                  "  clip take vox", "  clip take vox vox_rec1 2", "  clip take vox vox_rec1 3 5 to 7")
@@ -380,6 +385,9 @@ RULES: list[Rule] = [
     Rule("help-list-consolidate", "consolidate", "overview", "drop",
          "The `help` list has `consolidate` (audio clips of one track rendered into one sample and one clip), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_CONSOLIDATE,)),
+    Rule("help-list-apply", "apply", "overview", "drop",
+         "The `help` list has `apply` (a sample's edits written into a new audio file and a new song sample), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_APPLY,)),
     Rule("help-list-template", "template", "overview", "drop",
          "The `help` list has `template` (save the song as a template, start a song from one), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_TEMPLATE,)),
@@ -469,8 +477,11 @@ RULES += [
                 ("use vol=, pan=, group=, color=, mute or unmute", "use vol=, pan=, group=, mute or unmute",
                  "error: nothing to set; use vol="))),
     Rule("error-clip-options", "clip", "any", "replace",
-         "`clip` errors list the options: Rust's lists have mute (and unmute for `clip set`).",
-         lines=((", loop, reverse, mute", ", loop, reverse", "error: unknown clip option '"),
+         "`clip` errors list the options: Rust's lists have mute (and unmute for `clip set`), name and color.",
+         lines=(("beats, color, fade_curve, fade_in, fade_out, gain, glide, len, name, notes, octave, release, start, stretch, take, transpose, vel, velocity, warp, warp_markers, loop, reverse, mute",
+                 "beats, fade_curve, fade_in, fade_out, gain, glide, len, notes, octave, release, start, stretch, take, transpose, vel, velocity, warp, warp_markers, loop, reverse",
+                 "error: unknown clip option '"),
+                (", loop, reverse, mute", ", loop, reverse", "error: unknown clip option '"),
                 (", noreverse, mute, unmute", ", noreverse", "error: nothing to set; options: beats="))),
     Rule("error-clip-usage", "clip", "any", "replace",
          "An error that quotes a clip usage: Rust's has clip= (remove, move, copy, split) or mute.",

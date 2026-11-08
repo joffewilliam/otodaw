@@ -1,0 +1,146 @@
+=== output
+[batch --who claude nmc from line 1, exit 1]
+1: new song nmc: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\nmc.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added pad: vol +0 dB, -> master, 0 clips
+4: added sub: vol +0 dB, -> master, 0 clips
+5: clip [0] on pad: bar 1, to the end of bar 2, kick, loop
+5:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+6: clip [1] on pad: bar 5, to the end of bar 6, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [2] on sub: bar 9, to the end of bar 10, kick, notes "1 . . -"
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [0] on pad: bar 1, to the end of bar 2, kick, loop, named "Verse loop", color #e0a030
+9: pad: 2 clips in bars 1-16
+9:   [0] bar 1, to the end of bar 2, kick, loop, named "Verse loop", color #e0a030
+9:   [1] bar 5, to the end of bar 6, kick, loop
+10: undid 1 change: 2 tracks, 1 samples, 3 clips, 16 bars (7 more can be undone, 1 can be redone)
+11: pad: 2 clips in bars 1-16
+11:   [0] bar 1, to the end of bar 2, kick, loop
+11:   [1] bar 5, to the end of bar 6, kick, loop
+12: redid 1 change: 2 tracks, 1 samples, 3 clips, 16 bars (0 more can be redone)
+13: clip [1] on pad: bar 5, to the end of bar 6, kick, loop, color #336699
+14: clip [1] on pad: bar 5, to the end of bar 6, kick, loop, named "a b"
+15: pad: 2 clips in bars 1-16
+15:   [0] bar 1, to the end of bar 2, kick, loop, named "Verse loop", color #e0a030
+15:   [1] bar 5, to the end of bar 6, kick, loop, named "a b"
+16: clip [0] on pad: bar 1, to the end of bar 2, kick, loop
+17: pad: 2 clips in bars 1-16
+17:   [0] bar 1, to the end of bar 2, kick, loop
+17:   [1] bar 5, to the end of bar 6, kick, loop, named "a b"
+line 18 failed: clip set pad 1 color=red
+  error: color= is #rrggbb, or empty for the track's color
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 17 commands before line 18 are saved; line 18 and after were not run (the song is as it was before line 18)
+(<T> s)
+[batch --who claude nmc from line 19, exit 1]
+line 1 failed: clip set sub 9 name=x
+  error: name is for audio clips; this is a note clip
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude nmc from line 20, exit 0]
+1: bar 1     |234   ('|' = bars 1, 5, ...)
+1: pad       1=..
+1: sub       ....
+1: layers    1100
+1: (from clips; add sound to check what is audible; M = muted)
+ok: 1 command
+(<T> s)
+=== file reports/nmc/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip pad 1-2 kick loop", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 1", "text": "added 1 pad clip in bar 1", "touched": ["track:pad"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip pad 5-6 kick loop", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 5", "text": "added 1 pad clip in bar 5", "touched": ["track:pad"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 9-10 kick notes \"1 . . -\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 9", "text": "added 1 sub clip in bar 9", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip set pad 1 name=\"Verse loop\" color=#e0a030", "changed": [{"subject": "pad clip in bar 1", "detail": "name  -> Verse loop, color  -> #e0a030", "text": "pad clip in bar 1: name  -> Verse loop, color  -> #e0a030", "touched": ["track:pad"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "pad clip in bar 1", "detail": "name Verse loop -> , color #e0a030 -> ", "text": "pad clip in bar 1: name Verse loop -> , color #e0a030 -> ", "touched": ["track:pad"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "pad clip in bar 1", "detail": "name  -> Verse loop, color  -> #e0a030", "text": "pad clip in bar 1: name  -> Verse loop, color  -> #e0a030", "touched": ["track:pad"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip set pad 5 color=#336699", "changed": [{"subject": "pad clip in bar 5", "detail": "color  -> #336699", "text": "pad clip in bar 5: color  -> #336699", "touched": ["track:pad"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip set pad 5 name=\"a b\" color=", "changed": [{"subject": "pad clip in bar 5", "detail": "name  -> a b, color #336699 -> ", "text": "pad clip in bar 5: name  -> a b, color #336699 -> ", "touched": ["track:pad"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip set pad 1 name= color=", "changed": [{"subject": "pad clip in bar 1", "detail": "name Verse loop -> , color #e0a030 -> ", "text": "pad clip in bar 1: name Verse loop -> , color #e0a030 -> ", "touched": ["track:pad"]}]}
+=== file reports/nmc/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip pad 1-2 kick loop
+<TIME>	claude	ok	clip pad 5-6 kick loop
+<TIME>	claude	ok	clip sub 9-10 kick notes "1 . . -"
+<TIME>	claude	ok	clip set pad 1 name="Verse loop" color=#e0a030
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	clip set pad 5 color=#336699
+<TIME>	claude	ok	clip set pad 5 name="a b" color=
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	clip set pad 1 name= color=
+<TIME>	claude	ok	clip pad
+<TIME>	claude	error: color= is #rrggbb, or empty for the track's color	clip set pad 1 color=red
+<TIME>	claude	error: name is for audio clips; this is a note clip	clip set sub 9 name=x
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/nmc/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/nmc/000002.toml
+sha256 ab1a56d1515d65ed4d9b98dbd992c1e2ed2b3615c6bf5b8f5ab96d14f23c9177
+=== file songs/.history/nmc/000003.toml
+sha256 503ae649f90014900ef2a498213a88ab591741acedc48e4551d17a01b7380b43
+=== file songs/.history/nmc/000004.toml
+sha256 88b6d78cd79adc19a528f72ab49d7899ec67dd17bf40a8af0ce04bacd260f665
+=== file songs/.history/nmc/000005.toml
+sha256 8a5dec941507b0041c18626293b6a0d8c76662c045c50ff5af1d130cb629c49c
+=== file songs/.history/nmc/000006.toml
+sha256 e2eb361d4ff3260b28a183d8eec5e9f280968fa02faf751a6f521a2b33912899
+=== file songs/.history/nmc/000007.toml
+sha256 a980fa0d21b54388cba90a9f29ef1efb2e9726dfc635a616002ddbe86edc7612
+=== file songs/.history/nmc/000008.toml
+sha256 df5abcf56ac88c0edf5994f93009d5ee5593f840b1972ad78de33f6fef6063f6
+=== file songs/.history/nmc/000009.toml
+sha256 3e57c8762ca8d72d5f6a6a84e0604e1ae8123f54a40efbd57ec0ecc6b79176e8
+=== file songs/.history/nmc/000010.toml
+sha256 3f9b1255002ed2216c0b3ab04c4c1dfce324c40d2f7a6918c8f1b026802c3a9b
+=== file songs/.history/nmc/000011.toml
+sha256 f7973fc6584be7d233cb7afcc1faa028d47597dbcbeb032effb9acee5df8fdd4
+=== file songs/nmc.song.toml
+[song]
+name = "nmc"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[[tracks]]
+name = "pad"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "pad"
+bars = [1, 2]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "pad"
+bars = [5, 6]
+sample = "kick"
+loop = true
+name = "a b"
+
+[[clips]]
+track = "sub"
+bars = [9, 10]
+sample = "kick"
+notes = "1 . . -"
+=== file <git log songs>
+start

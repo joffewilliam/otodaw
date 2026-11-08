@@ -703,7 +703,9 @@ pub fn split_edits(tokens: &[String]) -> Vec<String> {
         }
         let end = t.ends_with(',') && !t.contains('=');
         let t = if end { t.trim_end_matches(',').to_string() } else { t.clone() };
-        if crate::edit::is_op(&t) && !cur.is_empty() {
+        // `part <a> <b> reverse|gain|fade|normalize`: that word belongs to the part
+        let in_part = cur.len() == 3 && cur[0] == "part";
+        if crate::edit::is_op(&t) && !cur.is_empty() && !in_part {
             edits.push(cur.join(" "));
             cur.clear();
         }
@@ -1766,7 +1768,7 @@ pub(super) fn bend_text(b: Bend) -> String {
 }
 
 // ---------------------------------------------------------------- clips
-const CLIP_KEYS: [&str; 19] = ["beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity", "release", "stretch", "fade_curve", "take", "transpose", "warp", "warp_markers"];
+const CLIP_KEYS: [&str; 21] = ["beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity", "release", "stretch", "fade_curve", "take", "transpose", "warp", "warp_markers", "name", "color"];
 
 #[derive(Clone)]
 enum KV {
@@ -1833,6 +1835,18 @@ fn clip_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap<
                 kw.insert(st("take_group"), KV::S(g.to_string()));
                 kw.insert(st("take"), KV::I(n));
             }
+            "name" => {
+                if v.chars().count() > crate::song::CLIP_NAME_MAX || v.chars().any(char::is_control) {
+                    return bad(format!("name= is one line of up to {} characters", crate::song::CLIP_NAME_MAX));
+                }
+                kw.insert(st("name"), KV::S(v.clone()));
+            }
+            "color" => {
+                if !crate::song::color_ok(v) {
+                    return bad("color= is #rrggbb, or empty for the track's color");
+                }
+                kw.insert(st("color"), KV::S(v.clone()));
+            }
             "fade_curve" => {
                 if !crate::song::FADE_CURVES.contains(&v.as_str()) {
                     return bad(format!("fade_curve= takes {}", crate::song::FADE_CURVES.join(" or ")));
@@ -1879,6 +1893,8 @@ fn apply_clip(c: &mut Clip, kw: &IndexMap<String, KV>) {
             ("fade_curve", KV::S(x)) => c.fade_curve = x.clone(),
             ("take_group", KV::S(x)) => c.take_group = x.clone(),
             ("take", KV::I(x)) => c.take = *x,
+            ("name", KV::S(x)) => c.name = x.clone(),
+            ("color", KV::S(x)) => c.color = x.clone(),
             ("loop", KV::B(x)) => c.r#loop = *x,
             ("reverse", KV::B(x)) => c.reverse = *x,
             ("mute", KV::B(x)) => c.mute = *x,
@@ -2035,7 +2051,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let tm = song.timing();
     let bars = place(&tm, first, last, beat, beats);
     if kw.contains_key("notes") {
-        for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch", "fade_curve", "transpose", "warp", "warp_markers"] {
+        for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch", "fade_curve", "transpose", "warp", "warp_markers", "name", "color"] {
             if kw.contains_key(k) {
                 return bad(format!("{} is for audio clips, not note clips", k.split('_').next().unwrap()));
             }
@@ -2103,6 +2119,12 @@ fn clip_text(c: &Clip) -> String {
         }
         if c.fade_curve != "linear" {
             bits.push(format!("fades {}", c.fade_curve));
+        }
+        if !c.name.is_empty() {
+            bits.push(format!("named {}", py::json_str(&c.name, false)));
+        }
+        if !c.color.is_empty() {
+            bits.push(format!("color {}", c.color));
         }
         if c.pan.v != 0.0 {
             bits.push(format!("pan {}%", py::g(py::round(c.pan.v * 100.0, 2))));
@@ -2321,7 +2343,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
 
 fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "transpose", "octave", "glide", "vel", "velocity", "release", "clip"];
+    let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "transpose", "octave", "glide", "vel", "velocity", "release", "name", "color", "clip"];
     let mut x = split_args(a, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
     if x.pos.len() != 2 {
         return bad("clip set <track> <bar[:beat]> <option>=<value> ...");
@@ -2381,7 +2403,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         song.sample(sm)?;
         kw.insert(st("sample"), KV::S(sm.clone()));
     }
-    let audio_only = ["start", "loop", "reverse", "fade_in_ms", "fade_out_ms", "fade_curve", "transpose"];
+    let audio_only = ["start", "loop", "reverse", "fade_in_ms", "fade_out_ms", "fade_curve", "transpose", "name", "color"];
     let note_only = ["notes", "octave", "glide_ms", "velocity", "release_ms"];
     for k in kw.keys() {
         if c.is_note() && audio_only.contains(&k.as_str()) {
@@ -3998,7 +4020,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Measure a song sample after its edits (length, slices, root note, peak, loudness) and write it to reports/daw/<song>/audition/ to listen; or show a library sample's tags.", false, false, c_audition),
     cmd!("sample", ["sample <name> <library id | file> [edit ...]", "sample <name> + <edit ...>", "sample <name> edits <edit ...>", "sample remove <name>", "sample [<name>]"],
         ["sample 808 sparky_808_eb tune D#1 trim 0 2b fade out 30ms", "sample bass chorus_saw_bass_150_b stretch 150 140 chop beats 0.5", "sample 808 + drive 6dB", "sample bass_lo bass pitch -12"],
-        "Add or change a song sample: a library id (or a unique end of one), a file, or another song sample name (copies its source and edits). Edits run in order at render time: tune <note>, pitch <semis>, stretch <from bpm> [<to>], trim <a> <b>, fade in|out <t>, reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample> [dB], drive <dB>, normalize [dB], resample synth|track|group ... Times: 0.5s, 200ms, 2b (beats), end. + adds edits to the end; edits replaces them.", true, false, c_sample),
+        "Add or change a song sample: a library id (or a unique end of one), a file, or another song sample name (copies its source and edits). Edits run in order at render time: tune <note>, pitch <semis>, stretch <from bpm> [<to>], trim <a> <b>, fade in|out <t>, reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample> [dB], drive <dB>, normalize [dB], gain <dB>, silence <a> <b>, part <a> <b> reverse|gain <dB>|normalize [dB]|fade in|fade out, resample synth|track|group ... Times: 0.5s, 200ms, 2b (beats), end. + adds edits to the end; edits replaces them.", true, false, c_sample),
     cmd!("slice", ["slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]"],
         ["slice loop onsets", "slice loop equal 16", "slice loop add 1.25s", "slice loop move 3 0.8s", "slice loop remove 3", "slice loop set 3 pitch=3 gain=-2 reverse"],
         "Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start (the settings of the slices after an added or removed one move with them); clear takes the slices out (onsets, equal and clear also drop the slice settings). set n sets what slice n plays with: pitch= (-24 to 24 semitones), gain= (-60 to 12 dB), reverse or forward; 0, 0 and forward are the defaults and aren't stored. A clip plays slice n (with its settings) as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).", true, false, super::slice::c_slice),
@@ -4010,6 +4032,8 @@ pub static COMMANDS: &[Cmd] = &[
         "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.", true, false, c_track),
     cmd!("consolidate", ["consolidate clip=<index,...>"], ["consolidate clip=3,4,7"],
         "Render audio clips of one track into one new sample and put one clip in their place, over the bars from the first clip's first bar to the last bar any of them reaches. The render has the clips' gain, fades, stretch, reverse, loop and start offset, and the tempo of those bars; it has none of the track's effects, fader, pan, sends or automation. Clips on the track that are not in the list stay as they are and are not in the render. clip= takes indexes from the clip list. It refuses clips on more than one track, and note clips. One undo step.", true, false, super::consolidate::c_consolidate),
+    cmd!("apply", ["apply <sample> [<new name>]"], ["apply bass bass_final"],
+        "Write a song sample's edits into a new audio file and add a song sample that plays it (<new name>, or <sample>_applied). The file is a 32-bit float WAV in samples/applied (beside a loose song: <song>.applied), the sound as it plays now. The original sample and its source file are not changed, and a name that is taken is refused. A chop edit at the end stays on the new sample, so its slices and their settings carry over. Refused for a slice (apply the whole sample) and a sample with no edits. Needs the audio engine. One undo step. Point a clip at the new sample with clip set <track> <bar> sample=<new name>.", true, false, super::apply::c_apply),
     cmd!("template", ["template save <name> [force]", "template new <name> [force]", "template list", "template remove <name>"],
         ["template save my beat", "template new band", "template list"],
         "Songs kept as starting points. save writes the song as a template in your templates folder (beside the settings file) with nothing rendered: frozen tracks are thawed, and samples that are audio files of the project, with the clips that play them, are left out. new starts the song from a template (the song's file must not exist, or add force); the song takes the new song's name. list shows the templates; factory ones are made from the built-in instruments only. remove deletes one of yours.", true, false, super::templates::c_template),
@@ -4036,15 +4060,15 @@ pub static COMMANDS: &[Cmd] = &[
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",
                   "clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
-                  "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
+                  "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
                   "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]", "clip crossfade <track> <bar[:beat]> [clip=<index>]",
                   "clip warp <track> <bar[:beat]> [on [bpm=<n>]|off|bpm <n>] [clip=<index>]",
                   "clip warp <track> <bar[:beat]> add <time> <beat>|move <n> <beat> [sample=<time>]|remove <n>|clear [clip=<index>]",
                   "clip warp <track> <bar[:beat]> detect [<dB>] [snap=<note>] [clip=<index>]",
                   "clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]"],
         ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
-         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11", "clip set loop 9 transpose=-3.5", "clip warp loop 9 on bpm=128", "clip warp loop 9 detect snap=1/16", "clip warp loop 9 add 1.25s 9:3", "clip warp loop 9 move 2 6.5", "clip crossfade pad 13:3", "clip take vox", "clip take vox vox_rec1 2", "clip take vox vox_rec1 3 5 to 7"],
-        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take. transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cents). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that tempo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move (sample= moves it in the sample too), remove and clear change them; detect puts one on each transient of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same.", true, false, c_clip),
+         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11", "clip set loop 9 transpose=-3.5", "clip warp loop 9 on bpm=128", "clip warp loop 9 detect snap=1/16", "clip warp loop 9 add 1.25s 9:3", "clip warp loop 9 move 2 6.5", "clip set loop 9 name=\"Verse loop\" color=#e0a030", "clip crossfade pad 13:3", "clip take vox", "clip take vox vox_rec1 2", "clip take vox vox_rec1 3 5 to 7"],
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. name=<text> and color=<#rrggbb> (clip set; an empty value takes it off) name an audio clip and colour it on the timeline; they change no sound. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take. transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cents). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that tempo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move (sample= moves it in the sample too), remove and clear change them; detect puts one on each transient of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=] [sig=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
