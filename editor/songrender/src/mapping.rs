@@ -511,6 +511,115 @@ fn plugin_note_clips(song: &Song, clips: &[&Clip], builtin: bool, sr: f64) -> Re
     Ok(out)
 }
 
+/// A note on the timeline, for the layer and the arpeggiator.
+#[derive(Clone, Copy, Debug)]
+struct AbsNote {
+    start: i64,
+    end: i64,
+    n: ClipNote,
+}
+
+/// The note clips of an instrument track (plugin or built-in), for the engine: its own clips, the
+/// notes the layer tracks send it (each link's key and velocity range and level), and, with an
+/// arpeggiator, the arpeggio of the lot. A track with no layer and no arpeggiator gets exactly
+/// what `plugin_note_clips` makes.
+fn instrument_note_clips(song: &Song, t: &music_model::song::Track, own: &[&Clip], builtin: bool, sr: f64, tempo: &engine::time::TempoMap) -> Result<Vec<NoteClip>, String> {
+    let arp = music_model::layer::arp_of(t)?;
+    let mut sources: Vec<(&Clip, Option<music_model::layer::Link>)> = own.iter().map(|c| (*c, None)).collect();
+    for l in song.tracks.iter().filter(|x| !x.layer.is_empty() && !x.mute) {
+        for link in music_model::layer::links(l)?.into_iter().filter(|k| k.track == t.name) {
+            for c in song.clips.iter().filter(|c| c.track == l.name && !c.mute && c.is_note()) {
+                sources.push((c, Some(link.clone())));
+            }
+        }
+    }
+    if arp.is_none() && sources.len() == own.len() {
+        return plugin_note_clips(song, own, builtin, sr);
+    }
+    let mut out = vec![];
+    let mut held: Vec<AbsNote> = vec![];
+    for (c, link) in &sources {
+        let (c0, c1) = clip_frames(song, c, sr);
+        if c1 <= c0 {
+            continue;
+        }
+        let len = (c1 - c0) as u64;
+        let mut notes = clip_notes(song, c, len, sr)?;
+        if let Some(l) = link {
+            notes.retain(|n| l.accepts(n.key, n.vel));
+            for n in notes.iter_mut() {
+                n.vel = l.velocity(n.vel);
+            }
+        }
+        let marks = bend_controls(song, c, len, sr, if builtin { BendScale::Semitones } else { BendScale::Range(c.bend_range as f64) }, &[0]);
+        if arp.is_some() {
+            held.extend(notes.iter().map(|n| AbsNote { start: c0 + n.start as i64, end: c0 + (n.start + n.len) as i64, n: *n }));
+            if !marks.is_empty() {
+                out.push(NoteClip::new(c0, len, vec![]).with_controls(marks));
+            }
+        } else {
+            let (ns, mut m) = engine_notes(notes, |_| 0);
+            m.extend(marks);
+            out.push(NoteClip::new(c0, len, ns).with_controls(m));
+        }
+    }
+    if let Some(spec) = arp {
+        out.extend(arpeggiate(&spec, held, tempo));
+    }
+    Ok(out)
+}
+
+/// The arpeggio of the notes (their places on the timeline): on every step of the grid the notes
+/// held then give one note, by `ArpSpec::pick`, the same rule live input follows. The steps are
+/// the song's beats (`tempo` has its changes and ramps), counted from the first step after
+/// the notes were last all released. Notes start where they are pressed, so a note pressed
+/// between steps first sounds on the next one.
+fn arpeggiate(spec: &engine::arp::ArpSpec, mut held: Vec<AbsNote>, tempo: &engine::time::TempoMap) -> Option<NoteClip> {
+    if held.is_empty() {
+        return None;
+    }
+    // pressed order: by start, then pitch (the order of the note text within a chord)
+    held.sort_by(|a, b| a.start.cmp(&b.start));
+    let first = held.iter().map(|n| n.start).min()?;
+    let last = held.iter().map(|n| n.end).max()?;
+    let mut k = (tempo.beat_of_frame(first as f64) / spec.rate).floor() as i64 - 1;
+    let mut fresh = true;
+    let mut step = 0u64;
+    let mut made: Vec<AbsNote> = vec![];
+    loop {
+        let sf = tempo.frame_of_beat(k as f64 * spec.rate).round() as i64;
+        if sf >= last {
+            break;
+        }
+        let off = tempo.frame_of_beat(k as f64 * spec.rate + spec.gate * spec.rate).round() as i64;
+        k += 1;
+        if sf < first {
+            continue;
+        }
+        let now: Vec<&AbsNote> = held.iter().filter(|n| n.start <= sf && sf < n.end).collect();
+        if now.is_empty() {
+            fresh = true;
+            continue;
+        }
+        step = if fresh { 0 } else { step + 1 };
+        fresh = false;
+        let keys: Vec<u8> = now.iter().map(|n| n.n.key).collect();
+        let Some((key, src)) = spec.pick(&keys, step) else { continue };
+        let from = now.iter().find(|n| n.n.key == src).unwrap();
+        let mut n = from.n;
+        n.key = key;
+        made.push(AbsNote { start: sf, end: off.max(sf + 1), n });
+    }
+    let c0 = made.first()?.start;
+    let c1 = made.iter().map(|n| n.end).max()?;
+    let notes: Vec<ClipNote> = made
+        .iter()
+        .map(|m| ClipNote { start: (m.start - c0) as u64, len: (m.end - m.start) as u64, voice: 0, slide: false, ..m.n })
+        .collect();
+    let (ns, marks) = engine_notes(notes, |_| 0);
+    Some(NoteClip::new(c0, (c1 - c0) as u64, ns).with_controls(marks))
+}
+
 /// Solo as mutes: the tracks that solo leaves silent. A soloed track sounds with what is in it
 /// (a soloed group's children) and the groups it plays through; a return sounds while a sounding
 /// track sends to it, so a soloed track keeps its reverb. Everything else is muted. A muted key
@@ -541,7 +650,17 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
             hops += 1;
         }
     }
+    // a soloed layer track plays through its children
+    let mut kids: Vec<String> = vec![];
     for s in solo {
+        if let Some(lt) = song.tracks.iter().find(|t| t.name == *s) {
+            kids.extend(lt.layer.iter().filter_map(|l| l.get("track").and_then(|v| v.as_str()).map(|c| c.to_string())));
+        }
+    }
+    for c in &kids {
+        sounding.insert(c.clone());
+    }
+    for s in solo.iter().chain(kids.iter()) {
         // the groups a soloed track plays through
         let mut g = parent(s);
         let mut hops = 0;
@@ -678,14 +797,15 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 }
             }
             if !t.instrument.is_empty() {
-                set.notes = plugin_note_clips(song, &notes, song.instrument(&t.name).is_some_and(|p| p.is_builtin()), sr)?;
-            } else if !notes.is_empty() {
+                set.notes = instrument_note_clips(song, t, &notes, song.instrument(&t.name).is_some_and(|p| p.is_builtin()), sr, &spec.tempo)?;
+            } else if !notes.is_empty() && t.layer.is_empty() {
                 let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, &mut ss, sr)?;
                 set.notes = ncl;
                 instrument = Some((NotePlayer::new(progs, &chan_prog), format!("notes:{key}")));
             }
             n.clips = Arc::new(set);
         }
+        n.arp = music_model::layer::arp_of(t)?.filter(|_| !t.instrument.is_empty() && !frozen);
         // a plugin instrument (the song checks it is on a plain track)
         let plug_inst = if t.kind == "track" && !frozen { song.instrument(&t.name) } else { None };
         let chain: &[String] = if frozen { &[] } else { &t.fx };

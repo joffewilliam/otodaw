@@ -320,6 +320,18 @@ fn key_of(
         let ck = content(&t.frozen)?;
         h.update(format!("frozen {ck}\n").as_bytes());
     }
+    // a layer or an arpeggiator changes what the track plays (the keys of songs without them stay as they were)
+    if !t.layer.is_empty() || !t.arp.is_empty() {
+        h.update(format!("layer {:?} arp {:?}\n", t.layer, t.arp).as_bytes());
+    }
+    if t.kind == "track" {
+        for l in song.tracks.iter().filter(|l| !l.mute && l.layer.iter().any(|k| k.get("track").and_then(|v| v.as_str()) == Some(t.name.as_str()))) {
+            h.update(format!("layered by {} {:?}\n", l.name, l.layer).as_bytes());
+            for c in song.clips.iter().filter(|c| c.track == l.name) {
+                h.update(format!("layer clip {c:?}\n").as_bytes());
+            }
+        }
+    }
     if t.kind == "track" {
         for c in song.clips.iter().filter(|c| c.track == t.name) {
             h.update(format!("clip {c:?}\n").as_bytes());

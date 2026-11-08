@@ -5,6 +5,7 @@
 //! The song model (`editor/model`) maps a song onto a `GraphSpec`; `Engine` plays it and
 //! `render` renders it.
 
+pub mod arp;
 pub mod automation;
 pub mod clip;
 pub mod demo;
