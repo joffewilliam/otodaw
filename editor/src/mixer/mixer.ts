@@ -8,6 +8,7 @@ import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
 import { touch, type Touch } from "./autorec";
+import { onWindowDone, openKnobs } from "./knobs";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
   Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, keys, lufsText, meterPos, moveTarget,
@@ -113,6 +114,7 @@ window.addEventListener("pointerdown", (e) => {
 }, true);
 window.addEventListener("keydown", (e) => e.key === "Escape" && closeMenu());
 window.addEventListener("blur", closeMenu);
+onWindowDone(() => void refresh());
 
 // ------------------------------------------------------------------ dragging a fader, a pan or a send
 
@@ -228,7 +230,15 @@ function inserts(s: Strip): HTMLElement {
   const rows: HTMLElement[] = [];
   s.inserts.forEach((ins, i) => {
     const row = div(`mx-slot${ins.bypass ? " off" : ""}`);
-    row.append(div("mx-dot"), div("mx-slot-name", ins.name));
+    // the effect's values as knobs (a plugin's also open its window from there)
+    const more = btn("mx-more", "▾", "Values");
+    more.addEventListener("pointerdown", (e) => e.stopPropagation());
+    more.addEventListener("contextmenu", (e) => e.stopPropagation());
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void openKnobs(row, s.name, i + 1, edit);
+    });
+    row.append(div("mx-dot"), div("mx-slot-name", ins.name), more);
     row.title = ins.text;
     rows.push(row);
     box.append(row);
