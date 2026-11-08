@@ -1155,7 +1155,7 @@ class Song:
             out += [f"{k} = {_val(v)}" for k, v in a.items()]
         for p in self.patterns:                  # as the Rust model writes them
             out += ["", "[[patterns]]"]
-            for k in ("name", "bars", "step", "swing", "placed"):
+            for k in ("name", "bars", "step", "swing", "sig", "placed"):
                 if k in p:
                     out.append(f"{k} = {_val(p[k])}")
             if p.get("rows"):

@@ -423,7 +423,7 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         match old.patterns.iter().find(|o| o.name == p.name) {
             None => out.push(ch(format!("pattern {}", p.name), "added", format!("pattern {} added", p.name), tt)),
             Some(o) => {
-                if o.rows != p.rows || o.bars != p.bars || o.step != p.step {
+                if o.rows != p.rows || o.bars != p.bars || o.step != p.step || o.sig != p.sig {
                     out.push(ch(format!("pattern {}", p.name), "steps changed", format!("pattern {} steps changed", p.name), tt.clone()));
                 }
                 if o.swing != p.swing {

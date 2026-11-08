@@ -2473,6 +2473,7 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("'{track}' is a {} track; clips go on plain tracks", t.kind));
     }
     let (first, last, _) = parse_where(&where_, song)?;
+    let tm = song.timing();
     let text = x.pos[3..].join(" ");
     let mut bars_txt: Vec<&str> = text.split('|').collect();
     if bars_txt.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
@@ -2490,28 +2491,42 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             steps.extend(py::split(b).into_iter().map(|tk| (tk.to_string(), stl)));
         }
     } else {
-        for (i, b) in bars_txt.iter().enumerate() {
-            let tk = py::split(b);
+        // each bar of the text is spread over the song bar it lands on, so a bar is as long as the
+        // song says (3/4, 7/8, ...); the text repeats bar by bar to fill the bars
+        let words: Vec<Vec<&str>> = bars_txt.iter().map(|b| py::split(b)).collect();
+        for (i, tk) in words.iter().enumerate() {
             if tk.is_empty() {
                 return bad(format!("bar {} of the pattern is empty (use - for a rest)", i + 1));
             }
-            if !TOKENS_PER_BAR.contains(&tk.len()) {
+        }
+        for j in 0..(last - first + 1) as usize {
+            let (i, bar) = (j % words.len(), first + j as i64);
+            let tk = &words[i];
+            let num = tm.sig_at_bar(bar).0 as usize;
+            let mut ok: Vec<usize> = TOKENS_PER_BAR.to_vec();
+            if !tm.steady() {
+                ok.extend([num, 2 * num, 4 * num]);
+                ok.sort();
+                ok.dedup();
+            }
+            if !ok.contains(&tk.len()) {
                 return bad(format!(
-                    "bar {} of the pattern has {} steps; a bar needs {} (or set step=1/16 and any length)",
+                    "bar {} of the pattern has {} steps; a bar needs {} (or set step=1/16 and any length){}",
                     i + 1,
                     tk.len(),
-                    TOKENS_PER_BAR.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+                    ok.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "),
+                    if tm.steady() { String::new() } else { format!("; it lands on bar {bar}, which is {}/{}", tm.sig_at_bar(bar).0, tm.sig_at_bar(bar).1) }
                 ));
             }
-            let l = 4.0 / tk.len() as f64;
-            steps.extend(tk.into_iter().map(|x| (x.to_string(), l)));
+            let l = tm.bar_beats(bar) / tk.len() as f64;
+            steps.extend(tk.iter().map(|x| (x.to_string(), l)));
         }
     }
     if steps.is_empty() {
         return bad("the pattern has no steps");
     }
-    let total = 4.0 * (last - first + 1) as f64;
-    let plen: f64 = steps.iter().map(|(_, l)| l).sum();
+    let total = tm.span_beats(first, last);
+    let plen: f64 = if x.kv.contains_key("step") { steps.iter().map(|(_, l)| l).sum() } else { 4.0 * bars_txt.len() as f64 };
     let base = sample.clone();
     song.sample(&base)?;
     let gain = match x.kv.get("gain") {
@@ -2572,11 +2587,17 @@ fn c_pattern(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             extra.insert(format!("{k2}_ms"), KV::F(num(v, k2, &["ms", "s"], None, None)?));
         }
     }
+    // beats from the first bar -> (bar, beat in the bar, bar where a span of l beats ends)
+    let origin = tm.beat_at(first as f64);
     for (name, o, l) in &hits {
-        let bar = first + py::float_floordiv(*o, 4.0) as i64;
-        let beat = 1.0 + (o - 4.0 * (bar - first) as f64);
-        let end = first + ((o + l - 1e-9) / 4.0).floor() as i64;
-        let mut c = Clip::new(&track, [bar, end], name);
+        let (bar, beat, end) = if tm.steady() {
+            let bar = first + py::float_floordiv(*o, 4.0) as i64;
+            (bar, 1.0 + (o - 4.0 * (bar - first) as f64), first + ((o + l - 1e-9) / 4.0).floor() as i64)
+        } else {
+            let bar = tm.bar_at_beat(origin + o + 1e-9).floor() as i64;
+            (bar, 1.0 + (origin + o - tm.beat_at(bar as f64)), tm.bar_at_beat(origin + o + l - 1e-9).floor() as i64)
+        };
+        let mut c = Clip::new(&track, [bar, end.max(bar)], name);
         c.beat = Num::f(py::round(beat, 6));
         c.beats = Some(Num::f(py::round(*l, 6)));
         c.gain_db = Num::f(gain);
@@ -3482,12 +3503,12 @@ pub static COMMANDS: &[Cmd] = &[
          "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11"],
         "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
-                      "pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
-                      "pattern set <name> [bars=] [step=] [swing=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
+                      "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
+                      "pattern set <name> [bars=] [step=] [swing=] [sig=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
                       "pattern place <name> <bar> [times=1]", "pattern unplace <name> <bar>", "pattern remove <name> [clips]", "pattern [list]"],
         ["pattern kick 9-16 kick \"x . . . x . . .\"", "pattern clap 9-16 clap \"- - - - x - - -\"", "pattern bass_a 9-16 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop", "pattern hats 9-16 hat \"x x x x x x x x x x x x x x x x\" gain=-3",
          "pattern new beat bars=1 swing=58", "pattern row beat kick sample=kick \"x - - - x - - - x - - - x - - -\"", "pattern row beat hat \"x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -\"", "pattern place beat 1 times=8", "pattern set beat swing=62"],
-        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
+        "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> <sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.", true, false, c_pattern),
     cmd!("roll", ["roll <track> <bar[:beat]> [clip=<index>]",
                   "roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [mute] [slide]",
                   "roll <track> <bar[:beat]> remove <notes>",

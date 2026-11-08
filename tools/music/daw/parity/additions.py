@@ -61,16 +61,16 @@ PATTERN_DESC = (
     "(1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one "
     "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a "
     "rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every "
-    "second step. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
+    "second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
     "changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you "
     "moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes "
     "the pattern (clips: and its placed clips). One-shot placement of a line over bars: pattern <track> <bars> "
-    "<sample> \"<steps>\". Steps:")
+    "<sample> \"<steps>\". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature\'s top number (7 in 7/8). Steps:")
 PATTERN_USAGES = (
-    "  pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]",
+    "  pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]",
     "  pattern clone <name> <new name>",
     "  pattern rename <old> <new>",
-    "  pattern set <name> [bars=] [step=] [swing=]",
+    "  pattern set <name> [bars=] [step=] [swing=] [sig=]",
     "  pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
     "  pattern place <name> <bar> [times=1]",
     "  pattern unplace <name> <bar>",
