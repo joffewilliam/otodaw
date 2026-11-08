@@ -10,13 +10,18 @@
 //! - `onsets [<dB>]` finds the hits (the `chop onsets` detector) and stores them as points;
 //! - `equal <n>` cuts the sample into n slices of the same length;
 //! - `add <time>`, `move <n> <time>`, `remove <n>` change one point;
-//! - `clear` takes the chop edit out.
+//! - `clear` takes the chop edit out;
+//! - `set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]` sets what slice n plays with
+//!   (stored beside the edits, `slices` in the sample's table; the defaults aren't written).
+//!   `add` and `remove` move the settings of the slices after them with the slices; `onsets`,
+//!   `equal` and `clear` cut new slices and drop the settings.
 //!
 //! A change that would leave a clip or an instrument playing a slice past the last one is refused.
 
 use super::*;
 use crate::edit::{parse_edit, time, Edit, Time};
 use crate::seams::BuiltSample;
+use crate::song::{Num, SampleDef, SLICE_GAIN, SLICE_PITCH};
 
 /// The shortest slice a command makes, in seconds.
 const MIN_GAP_S: f64 = 0.001;
@@ -102,6 +107,11 @@ fn users_past(song: &Song, name: &str, count: usize) -> Vec<String> {
     out
 }
 
+fn settings_line(sd: &SampleDef, i: i64) -> String {
+    let x = sd.slice_set(i);
+    format!("{}.{i}: pitch {} st, gain {} dB, {}", sd.name, x.pitch.repr(), x.gain_db.repr(), if x.reverse { "reverse" } else { "forward" })
+}
+
 fn line(name: &str, starts: &[usize], sr: f64) -> String {
     if starts.len() < 2 {
         return format!("{name}: no slices");
@@ -136,11 +146,40 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         starts.insert(0, 0);
     }
     let gap = (MIN_GAP_S * sr).round() as usize;
+    let mut sets = sd.slices.clone();
     let sub = a.get(1).map(|x| x.as_str()).unwrap_or("");
     let rest = &a[2.min(a.len())..];
     match (sub, rest) {
         ("", []) => return Ok(vec![line(&name, &starts, sr)]),
+        ("set", r) if !r.is_empty() => {
+            let i = index(&r[0], starts.len())? as i64;
+            let mut cur = sd.slice_set(i);
+            if r.len() == 1 {
+                return bad("slice set: give pitch=<semitones>, gain=<dB>, reverse or forward");
+            }
+            for w in &r[1..] {
+                let num = |v: &str, what: &str, lo: f64, hi: f64| -> CR<Num> {
+                    match v.parse::<f64>() {
+                        Ok(x) if x.is_finite() && x >= lo && x <= hi => Ok(if x.fract() == 0.0 && !v.contains('.') { Num::i(x as i64) } else { Num::f(x) }),
+                        _ => bad(format!("slice set: {what} '{v}' should be a number from {lo} to {hi}")),
+                    }
+                };
+                match w.split_once('=') {
+                    Some(("pitch", v)) => cur.pitch = num(v, "pitch", SLICE_PITCH.0, SLICE_PITCH.1)?,
+                    Some(("gain", v)) => cur.gain_db = num(v, "gain", SLICE_GAIN.0, SLICE_GAIN.1)?,
+                    None if w == "reverse" => cur.reverse = true,
+                    None if w == "forward" => cur.reverse = false,
+                    _ => return bad(format!("slice set: '{w}' is not pitch=<semitones>, gain=<dB>, reverse or forward")),
+                }
+            }
+            sets.retain(|x| x.slice != i);
+            sets.push(cur);
+            let name_ = name.clone();
+            s.need_mut()?.set_slice_settings(&name_, sets)?;
+            return Ok(vec![settings_line(s.need()?.sample(&name_)?, i)]);
+        }
         ("onsets", r) if r.len() <= 1 => {
+            sets.clear();
             let db = r.first().map(|x| x.as_str()).unwrap_or("9");
             let found = probe(s, &name, with(Some(format!("chop onsets {db}"))))?;
             starts = found.slices.iter().map(|x| x.0).collect();
@@ -150,6 +189,7 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             starts.truncate(MAX_SLICES);
         }
         ("equal", [n]) => {
+            sets.clear();
             let count = match n.parse::<usize>() {
                 Ok(c) if (1..=MAX_SLICES).contains(&c) => c,
                 _ => return bad(format!("slice equal: '{n}' should be a number of slices from 1 to {MAX_SLICES}")),
@@ -169,6 +209,10 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             starts.push(f);
             starts.sort_unstable();
+            let at = starts.iter().position(|&x| x == f).unwrap_or(0) as i64;
+            for x in sets.iter_mut().filter(|x| x.slice >= at) {
+                x.slice += 1;
+            }
         }
         ("move", [i, t]) => {
             let i = index(i, starts.len())?;
@@ -195,16 +239,21 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad("slice remove: slice 0 starts the sample and can't be removed");
             }
             starts.remove(i);
+            sets.retain(|x| x.slice != i as i64);
+            for x in sets.iter_mut().filter(|x| x.slice > i as i64) {
+                x.slice -= 1;
+            }
         }
         ("clear", []) => {
             if pos.is_none() {
                 return bad(format!("slice clear: {name} has no slices"));
             }
             starts = vec![0];
+            sets.clear();
         }
         _ => {
             return bad(
-                "use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n> or slice <sample> clear",
+                "use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n>, slice <sample> clear or slice <sample> set <n> pitch=<semitones> gain=<dB> reverse",
             )
         }
     }
@@ -222,6 +271,7 @@ pub(crate) fn c_slice(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut edits = with(chop);
     edits.extend(suffix);
     s.need_mut()?.set_sample(&name, &sd.from, edits)?;
+    s.need_mut()?.set_slice_settings(&name, sets)?;
     Ok(vec![line(&name, if count == 0 { &[0] } else { &starts }, sr)])
 }
 

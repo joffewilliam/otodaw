@@ -173,6 +173,74 @@ pub struct SampleDef {
     pub name: String,
     pub from: String,
     pub edits: Vec<String>,
+    /// Per-slice settings (`slices = [{ slice = 3, pitch = 3.0 }]` in the file), sorted by slice,
+    /// none of them all-default.
+    pub slices: Vec<SliceSet>,
+}
+
+/// Most slices a sample can have (the `slice` command's limit); a settings entry names one of them.
+pub const MAX_SLICES: i64 = 128;
+/// A slice's pitch, in semitones.
+pub const SLICE_PITCH: (f64, f64) = (-24.0, 24.0);
+/// A slice's gain, in dB.
+pub const SLICE_GAIN: (f64, f64) = (-60.0, 12.0);
+
+/// What a slice plays with: pitch (semitones), gain (dB) and reverse. The defaults (0, 0, false)
+/// are never written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SliceSet {
+    pub slice: i64,
+    pub pitch: Num,
+    pub gain_db: Num,
+    pub reverse: bool,
+}
+
+impl SliceSet {
+    pub fn is_default(&self) -> bool {
+        self.pitch.v == 0.0 && self.gain_db.v == 0.0 && !self.reverse
+    }
+    /// The file's table for it: the slice, then each value that isn't the default.
+    pub fn pyval(&self) -> PyVal {
+        let mut m = IndexMap::new();
+        m.insert("slice".to_string(), PyVal::Int(self.slice));
+        if self.pitch.v != 0.0 {
+            m.insert("pitch".to_string(), self.pitch.pyval());
+        }
+        if self.gain_db.v != 0.0 {
+            m.insert("gain_db".to_string(), self.gain_db.pyval());
+        }
+        if self.reverse {
+            m.insert("reverse".to_string(), PyVal::Bool(true));
+        }
+        PyVal::Dict(m)
+    }
+}
+
+impl SampleDef {
+    /// The settings of slice `i` (the defaults when it has none).
+    pub fn slice_set(&self, i: i64) -> SliceSet {
+        self.slices.iter().find(|s| s.slice == i).cloned().unwrap_or(SliceSet { slice: i, pitch: Num::i(0), gain_db: Num::i(0), reverse: false })
+    }
+}
+
+fn check_slices(slices: &[SliceSet], where_: &str) -> R<()> {
+    let mut last = -1;
+    for s in slices {
+        let w = format!("{where_} slices[{}]", s.slice);
+        if !(0..MAX_SLICES).contains(&s.slice) {
+            return fail(&w, &format!("slice {} is outside 0 .. {}", s.slice, MAX_SLICES - 1));
+        }
+        if s.slice <= last {
+            return fail(where_, &format!("slice {} appears twice or out of order", s.slice));
+        }
+        last = s.slice;
+        num_chk(s.pitch, &format!("{w} pitch"), bf(SLICE_PITCH.0), bf(SLICE_PITCH.1))?;
+        num_chk(s.gain_db, &format!("{w} gain_db"), bf(SLICE_GAIN.0), bf(SLICE_GAIN.1))?;
+        if s.is_default() {
+            return fail(&w, "all default: leave the entry out");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -956,6 +1024,7 @@ fn check_sample(sd: &SampleDef, where_: &str) -> R<()> {
             return fail(&format!("{where_} edits[{}]", j + 1), &err);
         }
     }
+    check_slices(&sd.slices, where_)?;
     Ok(())
 }
 
@@ -1443,9 +1512,21 @@ impl Song {
     // ------------------------------------------------ edits: samples
     pub fn set_sample(&mut self, name: &str, from: &str, edits: Vec<String>) -> R<()> {
         str_chk(name, "sample name", true)?;
-        let sd = SampleDef { name: name.into(), from: from.into(), edits };
+        // the slice settings stay while the sample keeps its source
+        let slices = self.samples.get(name).filter(|o| o.from == from).map(|o| o.slices.clone()).unwrap_or_default();
+        let sd = SampleDef { name: name.into(), from: from.into(), edits, slices };
         check_sample(&sd, &format!("samples.{name}"))?;
         self.samples.insert(name.into(), sd);
+        Ok(())
+    }
+
+    /// Replace the per-slice settings of a sample; entries with every value at the default drop out.
+    pub fn set_slice_settings(&mut self, name: &str, mut slices: Vec<SliceSet>) -> R<()> {
+        self.sample(name)?;
+        slices.retain(|s| !s.is_default());
+        slices.sort_by_key(|s| s.slice);
+        check_slices(&slices, &format!("samples.{name}"))?;
+        self.samples[name].slices = slices;
         Ok(())
     }
 
@@ -1787,7 +1868,7 @@ impl Song {
         if let Some(PyVal::Dict(m)) = d.get("samples") {
             for (name, s) in m {
                 let w = format!("samples.{name}");
-                keys(s, &["from", "edits"], &w)?;
+                keys(s, &["from", "edits", "slices"], &w)?;
                 let Some(fr) = s.get("from") else { return fail(&w, "missing from") };
                 let from = str_of(fr, &format!("{w} from"))?;
                 let edits = match s.get("edits") {
@@ -1804,7 +1885,34 @@ impl Song {
                     }
                     Some(_) => return fail(&w, "edits must be a list of strings"),
                 };
-                samples.insert(name.clone(), SampleDef { name: name.clone(), from, edits });
+                let slices = match s.get("slices") {
+                    None => vec![],
+                    Some(PyVal::List(l)) => {
+                        let mut out = vec![];
+                        for (j, e) in l.iter().enumerate() {
+                            let ew = format!("{w} slices[{}]", j + 1);
+                            keys(e, &["slice", "pitch", "gain_db", "reverse"], &ew)?;
+                            let Some(i) = e.get("slice") else { return fail(&ew, "missing slice") };
+                            let slice = num_of(i, &format!("{ew} slice"), true)?.v as i64;
+                            let n = |k: &str| -> R<Num> {
+                                match e.get(k) {
+                                    None => Ok(Num::i(0)),
+                                    Some(x) => num_of(x, &format!("{ew} {k}"), false),
+                                }
+                            };
+                            let reverse = match e.get("reverse") {
+                                None => false,
+                                Some(x) => bool_of(x, &format!("{ew} reverse"))?,
+                            };
+                            out.push(SliceSet { slice, pitch: n("pitch")?, gain_db: n("gain_db")?, reverse });
+                        }
+                        out.retain(|x| !x.is_default());
+                        out.sort_by_key(|x| x.slice);
+                        out
+                    }
+                    Some(_) => return fail(&w, "slices must be a list of tables"),
+                };
+                samples.insert(name.clone(), SampleDef { name: name.clone(), from, edits, slices });
             }
         }
         let tables = |k: &str| -> R<&[PyVal]> {
@@ -2525,6 +2633,13 @@ impl Song {
             out.push(format!("[samples.{n}]"));
             out.push(format!("from = {}", py::json_str(&s.from, false)));
             out.push(list_lines("edits", &s.edits));
+            if !s.slices.is_empty() {
+                out.push("slices = [".into());
+                for x in &s.slices {
+                    out.push(format!("  {},", val(&x.pyval())));
+                }
+                out.push("]".into());
+            }
         }
         for (k, p) in &self.plugins {
             out.push(String::new());
