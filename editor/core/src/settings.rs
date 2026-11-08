@@ -71,12 +71,39 @@ impl Auth {
     }
 }
 
-/// `[agent]`: `use` is `claude` or `codex`; `[agent.claude]` and `[agent.codex]` hold `auth`.
+/// `[agent]`: `use` is `claude` or `codex`; `daily_limit` is the spending limit per day in US
+/// dollars for an agent on an API key. `[agent.claude]` and `[agent.codex]` hold `auth` and `model`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Agent {
     pub use_: Option<String>,
     pub claude: Auth,
     pub codex: Auth,
+    /// The model the next chat uses; None: the agent's default (`default_model`).
+    pub claude_model: Option<String>,
+    pub codex_model: Option<String>,
+    /// US dollars per day; None: no limit.
+    pub daily_limit: Option<f64>,
+}
+
+/// The highest spending limit per day the settings take, in US dollars.
+pub const DAILY_LIMIT_MAX: f64 = 10_000.0;
+
+/// The model an agent starts with when none is picked: the vendor's current best. Codex has no
+/// fixed one here; its adapter's own default is the vendor's pick.
+pub fn default_model(kind: &str) -> Option<&'static str> {
+    match kind {
+        "claude" => Some("claude-opus-5-5"),
+        _ => None,
+    }
+}
+
+/// A model id as the vendors write them: letters, digits and `-._:/[]`, at most 100 characters.
+pub fn model_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/[]".contains(c))
+}
+
+pub fn limit_ok(n: f64) -> bool {
+    n.is_finite() && n > 0.0 && n <= DAILY_LIMIT_MAX
 }
 
 impl Agent {
@@ -86,6 +113,12 @@ impl Agent {
         } else {
             self.claude
         }
+    }
+
+    /// The model the next chat with `kind` uses: the picked one, else the default.
+    pub fn model(&self, kind: &str) -> Option<String> {
+        let picked = if kind == "codex" { &self.codex_model } else { &self.claude_model };
+        picked.clone().or_else(|| default_model(kind).map(String::from))
     }
 }
 
@@ -215,26 +248,41 @@ fn audio_of(d: &toml::Table, name: &str) -> Result<Audio, String> {
     Ok(Audio { output, buffer })
 }
 
-fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<Auth, String> {
-    let Some(t) = t else { return Ok(Auth::default()) };
-    only_keys(t, &format!("agent.{which}"), &["auth"], name)?;
-    match t.get("auth").map(|v| v.as_str()) {
-        None => Ok(Auth::default()),
-        Some(Some("subscription")) => Ok(Auth::Subscription),
-        Some(Some("key")) => Ok(Auth::Key),
-        Some(_) => Err(format!("{name}: agent.{which}.auth must be \"subscription\" or \"key\"")),
-    }
+fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Option<String>), String> {
+    let Some(t) = t else { return Ok((Auth::default(), None)) };
+    only_keys(t, &format!("agent.{which}"), &["auth", "model"], name)?;
+    let auth = match t.get("auth").map(|v| v.as_str()) {
+        None => Auth::default(),
+        Some(Some("subscription")) => Auth::Subscription,
+        Some(Some("key")) => Auth::Key,
+        Some(_) => return Err(format!("{name}: agent.{which}.auth must be \"subscription\" or \"key\"")),
+    };
+    let model = match t.get("model").map(|v| v.as_str()) {
+        None => None,
+        Some(Some(m)) if model_ok(m) => Some(m.to_string()),
+        Some(_) => return Err(format!("{name}: agent.{which}.model must be a model name such as \"claude-opus-5-5\"")),
+    };
+    Ok((auth, model))
 }
 
 fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
     let Some(t) = table(d, "agent", name)? else { return Ok(Agent::default()) };
-    only_keys(t, "agent", &["use", "claude", "codex"], name)?;
+    only_keys(t, "agent", &["use", "daily_limit", "claude", "codex"], name)?;
     let use_ = match t.get("use").map(|v| v.as_str()) {
         None => None,
         Some(Some(s @ ("claude" | "codex"))) => Some(s.to_string()),
         Some(_) => return Err(format!("{name}: agent.use must be \"claude\" or \"codex\"")),
     };
-    Ok(Agent { use_, claude: auth_of(table(t, "claude", name)?, "claude", name)?, codex: auth_of(table(t, "codex", name)?, "codex", name)? })
+    let daily_limit = match t.get("daily_limit") {
+        None => None,
+        Some(v) => match v.as_float().or_else(|| v.as_integer().map(|n| n as f64)) {
+            Some(n) if limit_ok(n) => Some(n),
+            _ => return Err(format!("{name}: agent.daily_limit must be an amount of US dollars above 0 and at most {DAILY_LIMIT_MAX}")),
+        },
+    };
+    let (claude, claude_model) = auth_of(table(t, "claude", name)?, "claude", name)?;
+    let (codex, codex_model) = auth_of(table(t, "codex", name)?, "codex", name)?;
+    Ok(Agent { use_, claude, codex, claude_model, codex_model, daily_limit })
 }
 
 fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
@@ -391,8 +439,9 @@ impl Settings {
             "audio": { "output": self.audio.output, "buffer": self.audio.buffer },
             "agent": {
                 "use": self.agent.use_.clone().unwrap_or_else(|| "claude".into()),
-                "claude": { "auth": self.agent.claude.id() },
-                "codex": { "auth": self.agent.codex.id() },
+                "daily_limit": self.agent.daily_limit,
+                "claude": { "auth": self.agent.claude.id(), "model": self.agent.model("claude") },
+                "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex") },
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
         })
@@ -448,25 +497,28 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "audio");
             }
             "agent" => {
-                let o = sub(k, v, &["use", "claude", "codex"])?;
+                let o = sub(k, v, &["use", "daily_limit", "claude", "codex"])?;
                 for (kk, vv) in o {
                     match (kk.as_str(), vv) {
                         ("use", J::Null) => put(child(doc.as_table_mut(), "agent"), "use", None),
                         ("use", J::String(s)) if s == "claude" || s == "codex" => put(child(doc.as_table_mut(), "agent"), "use", Some(toml_edit::value(s.as_str()))),
                         ("use", _) => return Err("agent.use must be claude or codex.".into()),
+                        ("daily_limit", J::Null) => put(child(doc.as_table_mut(), "agent"), "daily_limit", None),
+                        ("daily_limit", J::Number(n)) if n.as_f64().is_some_and(limit_ok) => {
+                            put(child(doc.as_table_mut(), "agent"), "daily_limit", Some(toml_edit::value(n.as_f64().unwrap())))
+                        }
+                        ("daily_limit", _) => return Err(format!("The limit must be above 0 and at most {DAILY_LIMIT_MAX}.")),
                         (which, vv) => {
-                            let a = sub(&format!("agent.{which}"), vv, &["auth"])?;
-                            for (_, auth) in a {
-                                let t = child(child(doc.as_table_mut(), "agent"), which);
-                                put(
-                                    t,
-                                    "auth",
-                                    match auth {
-                                        J::Null => None,
-                                        J::String(s) if s == "subscription" || s == "key" => Some(toml_edit::value(s.as_str())),
-                                        _ => return Err(format!("agent.{which}.auth must be subscription or key.")),
-                                    },
-                                );
+                            let a = sub(&format!("agent.{which}"), vv, &["auth", "model"])?;
+                            for (field, val) in a {
+                                let item = match (field.as_str(), val) {
+                                    (_, J::Null) => None,
+                                    ("auth", J::String(s)) if s == "subscription" || s == "key" => Some(toml_edit::value(s.as_str())),
+                                    ("auth", _) => return Err(format!("agent.{which}.auth must be subscription or key.")),
+                                    ("model", J::String(s)) if model_ok(s.trim()) => Some(toml_edit::value(s.trim())),
+                                    _ => return Err("That is not a model name.".into()),
+                                };
+                                put(child(child(doc.as_table_mut(), "agent"), which), field, item);
                             }
                             tidy(child(doc.as_table_mut(), "agent"), which);
                         }
@@ -606,7 +658,7 @@ mod tests {
             "song_folders": ["D:/Songs/loose"],
             "mcp_port": 7500,
             "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
-            "agent": { "use": "codex", "claude": { "auth": "key" }, "codex": { "auth": "subscription" } },
+            "agent": { "use": "codex", "daily_limit": 2.5, "claude": { "auth": "key", "model": "claude-sonnet-5-5" }, "codex": { "auth": "subscription" } },
             "versions": { "git": false, "idle_minutes": 5 },
         });
         write_patch(&f, Path::new("C:/code"), &patch).unwrap();
@@ -619,7 +671,17 @@ mod tests {
         assert_eq!(s.song_folders, vec![PathBuf::from("D:/Songs/loose")]);
         assert_eq!(s.mcp_port, 7500);
         assert_eq!(s.audio, Audio { output: Some("Speakers (USB DAC)".into()), buffer: Some(256) });
-        assert_eq!(s.agent, Agent { use_: Some("codex".into()), claude: Auth::Key, codex: Auth::Subscription });
+        assert_eq!(
+            s.agent,
+            Agent {
+                use_: Some("codex".into()),
+                claude: Auth::Key,
+                codex: Auth::Subscription,
+                claude_model: Some("claude-sonnet-5-5".into()),
+                codex_model: None,
+                daily_limit: Some(2.5)
+            }
+        );
         assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5 });
         // and the window gets the same values back
         let j = s.to_json(&f);
@@ -627,19 +689,25 @@ mod tests {
         assert_eq!(j["audio"], json!({ "output": "Speakers (USB DAC)", "buffer": 256 }));
         assert_eq!(j["agent"]["use"], "codex");
         assert_eq!(j["agent"]["claude"]["auth"], "key");
+        assert_eq!(j["agent"]["claude"]["model"], "claude-sonnet-5-5");
+        assert_eq!(j["agent"]["codex"]["model"], serde_json::Value::Null);
+        assert_eq!(j["agent"]["daily_limit"], 2.5);
         assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5 }));
         // null takes a setting out again: the default applies
         let clear = json!({
             "sample_folders": null, "plugin_folders": null, "mcp_port": null,
             "audio": { "output": null, "buffer": null },
-            "agent": { "use": null, "claude": { "auth": null }, "codex": { "auth": null } },
+            "agent": { "use": null, "daily_limit": null, "claude": { "auth": null, "model": null }, "codex": { "auth": null } },
             "versions": { "git": null, "idle_minutes": null },
         });
         write_patch(&f, Path::new("C:/code"), &clear).unwrap();
         let s = load(&f);
         assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty());
         assert_eq!((s.mcp_port, s.audio, s.versions), (MCP_PORT, Audio::default(), Versions::default()));
-        assert_eq!(s.agent, Agent { use_: None, claude: Auth::Subscription, codex: Auth::Subscription });
+        assert_eq!(s.agent, Agent::default());
+        // no model picked: Claude starts on its best model
+        assert_eq!(s.agent.model("claude").as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(load(&f).to_json(&f)["agent"]["claude"]["model"], "claude-opus-5-5");
         let text = std::fs::read_to_string(&f).unwrap();
         for gone in ["[audio]", "[versions]", "[agent]", "mcp_port"] {
             assert!(!text.contains(gone), "{gone} left in\n{text}");
@@ -685,6 +753,10 @@ mod tests {
             json!({ "audio": { "output": "" } }),
             json!({ "agent": { "use": "gemini" } }),
             json!({ "agent": { "claude": { "auth": "token" } } }),
+            json!({ "agent": { "claude": { "model": "two words" } } }),
+            json!({ "agent": { "daily_limit": 0 } }),
+            json!({ "agent": { "daily_limit": -1 } }),
+            json!({ "agent": { "daily_limit": "5" } }),
             json!({ "versions": { "idle_minutes": 0 } }),
             json!({ "versions": { "git": "yes" } }),
             json!({ "plugin_folders": ["ok", ""] }),
@@ -710,6 +782,8 @@ mod tests {
             ("audio = 3\n", "audio must be a table"),
             ("[agent]\nuse = \"x\"\n", "agent.use"),
             ("[agent.claude]\nauth = 1\n", "agent.claude.auth"),
+            ("[agent.claude]\nmodel = \"a b\"\n", "agent.claude.model"),
+            ("[agent]\ndaily_limit = 0\n", "agent.daily_limit"),
             ("[versions]\ngit = 1\n", "versions.git"),
             ("plugin_folders = [1]\n", "plugin_folders must be a list"),
         ] {
