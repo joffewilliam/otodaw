@@ -12,6 +12,7 @@ mod patterns;
 mod roll;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
+pub use plugins::{lane_params, LaneParam};
 
 use crate::changes::{self, ChangesLog};
 use crate::layout::{self, Layout};

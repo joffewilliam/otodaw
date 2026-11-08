@@ -5,13 +5,14 @@
 // window one undo step.
 
 export type Section = { name: string; bars: [number, number] };
-export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[] };
+export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[]; instrument?: string };
 export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
 };
-export type Automation = { track: string; param: string; fx?: unknown; points: [number, number][] };
+/// A lane as the song file has it: points are [bar, value] or [bar, value, curve -1..1 | "hold"].
+export type Automation = { track: string; param: string; fx?: unknown; points: [number, number, (number | "hold")?][] };
 export type Song = {
   song: { name: string; bpm: number; key: string; bars: number; sections: Section[] };
   tracks: Track[]; clips: Clip[]; automation?: Automation[];
@@ -99,7 +100,7 @@ export function snapDelta(anchor: number, raw: number, s: Snap, off = false): nu
 /// no `tracks`).
 export type Row = {
   name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[];
-  lane?: { key: string; target: import("./automation.ts").Target; points: [number, number][] };
+  lane?: { key: string; target: import("./automation.ts").Target; points: import("./automation.ts").Point[] };
 };
 export type RowBox = { top: number; h: number };
 

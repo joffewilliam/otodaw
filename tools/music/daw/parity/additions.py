@@ -126,11 +126,16 @@ AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=
 AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
                         "  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]  (help automate)")
 AUTOMATE_DESC = (
+    # curves (feat/automation-curves): ~<curve> or ~hold after a point
+    ("straight lines between them. volume and pan",
+     "straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: "
+     "9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan"),
     ("(fx= picks the effect when two have it). Values take",
      "(fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the "
      "instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take"),
 )
 AUTOMATE_EXAMPLES = (
+    "  automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0",
     "  automate lead Mix 1:0 9:1 fx=2",
     "  automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument",
 )
@@ -230,11 +235,12 @@ RULES: list[Rule] = [
          "`help fx`: the description has a passage on bypass, enable and move, and one on plugins "
          "(add plugin, set on a plugin).", edits=FX_DESC),
     Rule("help-automate-text", "automate", "help:automate", "desc",
-         "`help automate`: the description has a passage on plugin parameters.", edits=AUTOMATE_DESC),
+         "`help automate`: the description has a passage on curves (~) and one on plugin parameters.",
+         edits=AUTOMATE_DESC),
     Rule("help-automate-usage", "automate", "help:automate", "rewrite",
          "`help automate`: the usage has fx=<n>|instrument.", lines=(AUTOMATE_USAGE,)),
     Rule("help-automate-examples", "automate", "help:automate", "drop",
-         "`help automate`: examples for plugin parameters.", lines=AUTOMATE_EXAMPLES),
+         "`help automate`: examples for curves and plugin parameters.", lines=AUTOMATE_EXAMPLES),
     Rule("help-find-text", "find", "help:find", "desc",
          "`help find`: the description has a sentence on `find plugin`.", edits=FIND_DESC),
     Rule("error-automate-usage", "automate", "any", "rewrite",

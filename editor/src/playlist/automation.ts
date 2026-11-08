@@ -3,6 +3,8 @@
 // line each edit sends. No drawing, no DOM and no Tauri here, so the tests run in node
 // (tests/automation.test.ts). An edit sends the lane's whole new point list as one `automate`
 // line (or `automate ... off` when the last point goes), the same command the agent uses.
+// A point's optional third element shapes the segment after it: a curve -1..1 (0 = straight) or
+// "hold" (editor/model/src/song.rs `AutoPoint`; the same values as editor/engine/src/automation.rs).
 import { dbToPos, posToDb, SILENT_DB } from "../mixer/model.ts";
 import type { Automation, Song } from "./model.ts";
 import { num, quote } from "./model.ts";
@@ -11,29 +13,51 @@ import { num, quote } from "./model.ts";
 export type ParamInfo = { name: string; lo: number; hi: number; unit: string };
 export type EffectInfo = { name: string; params: ParamInfo[] };
 
-/// What a lane draws: the track's volume or pan, or a parameter of the effect at `fx` (1-based).
+/// One parameter of a plugin on a track (the `lane_params` command): `fx` is the effect's place
+/// (1-based) or "instrument"; `id` is what the song file names the lane by.
+export type PluginParam = { fx: number | "instrument"; plugin: string; id: number; name: string; min: number; max: number; unit: string; steps: number };
+
+/// What a lane draws: the track's volume or pan, a parameter of the effect at `fx` (1-based), or a
+/// plugin parameter (`fx` = the plugin's place or "instrument", `param` = its id).
 export type Target = {
   track: string;
   /// the param as the song file names it (volume_db, pan, an effect's param, a plugin's id)
   param: string;
   fx: number | string | null;
   label: string;
-  kind: "volume" | "pan" | "fx" | "other";
+  kind: "volume" | "pan" | "fx" | "plugin" | "other";
   lo: number;
   hi: number;
   unit: string;
+  /// a plugin parameter's steps (0 = continuous)
+  steps?: number;
+  /// the plugin's name, for a plugin parameter
+  plugin?: string;
   /// false for lanes the editor can show but not edit (plugin parameters, effects named in the file)
   editable: boolean;
 };
-export type Point = [number, number];
+/// The shape of the segment after a point: a curve -1..1 (0 is straight) or "hold".
+export type Bend = number | "hold";
+/// [bar, value] or [bar, value, bend].
+export type Point = [number, number, Bend?];
+
+/// The point's bend (0 for a straight line).
+export const bendOf = (p: Point): Bend => (p.length > 2 && p[2] !== undefined ? p[2] : 0);
+/// The point with this bend; a straight line is written as a plain [bar, value].
+export const withBend = (p: Point, b: Bend): Point => (b === 0 ? [p[0], p[1]] : [p[0], p[1], b]);
+const copy = (p: Point): Point => withBend(p, bendOf(p));
+/// Points as the song file has them (`[bar, value]` or `[bar, value, bend]`).
+export const pointsOf = (a: { points: unknown[][] }): Point[] =>
+  a.points.map((p) => withBend([Number(p[0]), Number(p[1])], p[2] === "hold" ? "hold" : typeof p[2] === "number" ? p[2] : 0));
 
 export const laneKey = (t: { track: string; param: string; fx?: unknown }) => `${t.track}|${t.param}|${t.fx ?? ""}`;
 
 const firstWord = (spec: string) => spec.trim().split(/\s+/)[0] ?? "";
 
 /// Every parameter of `track` a lane can draw: volume, pan, then each automatable parameter of each
-/// built-in effect in its chain, in chain order.
-export function targets(song: Song, track: string, effects: EffectInfo[]): Target[] {
+/// built-in effect in its chain, in chain order, then the parameters of its plugins (`plugins`: the
+/// `lane_params` list for the track).
+export function targets(song: Song, track: string, effects: EffectInfo[], plugins: PluginParam[] = []): Target[] {
   const t = song.tracks.find((x) => x.name === track);
   if (!t) return [];
   const out: Target[] = [
@@ -48,14 +72,30 @@ export function targets(song: Song, track: string, effects: EffectInfo[]): Targe
       out.push({ track, param: p.name, fx: j + 1, label: `${j + 1} ${name} ${p.name}`, kind: "fx", lo: p.lo, hi: p.hi, unit: p.unit, editable: true });
     }
   });
+  for (const q of plugins) out.push(pluginTarget(track, q));
   return out;
+}
+
+/// The lane of a plugin parameter.
+export function pluginTarget(track: string, q: PluginParam): Target {
+  const at = q.fx === "instrument" ? "" : `${q.fx} `;
+  return {
+    track, param: String(q.id), fx: q.fx, label: `${at}${q.plugin} ${q.name}`, kind: "plugin",
+    lo: q.min, hi: q.max, unit: q.unit, steps: q.steps, plugin: q.plugin, editable: q.max > q.min,
+  };
+}
+
+/// The targets whose label has every word of `words` (any case), for the lane picker's search box.
+export function filterTargets(list: Target[], words: string): Target[] {
+  const ws = words.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((t) => ws.every((w) => t.label.toLowerCase().includes(w)));
 }
 
 /// The lane for a lane in the song file: its target from `targets`, or a shown-only lane (a plugin
 /// parameter, or an effect the file names instead of numbering) scaled to its own points.
-export function targetOf(song: Song, a: Automation, effects: EffectInfo[]): Target {
+export function targetOf(song: Song, a: Automation, effects: EffectInfo[], plugins: PluginParam[] = []): Target {
   const fx = a.fx == null ? null : (a.fx as number | string);
-  const hit = targets(song, a.track, effects).find((t) => t.param === a.param && t.fx === fx);
+  const hit = targets(song, a.track, effects, plugins).find((t) => t.param === a.param && t.fx === fx);
   if (hit) return hit;
   const vs = a.points.map((p) => p[1]);
   let lo = Math.min(...vs), hi = Math.max(...vs);
@@ -69,17 +109,17 @@ export function targetOf(song: Song, a: Automation, effects: EffectInfo[]): Targ
 
 /// The lanes under a track, in order: the song's lanes on it, then the ones opened by hand that
 /// have no points yet (`open`: lane keys), minus the hidden ones.
-export function lanesOf(song: Song, track: string, effects: EffectInfo[], open: string[], hidden: Set<string>): { target: Target; points: Point[] }[] {
+export function lanesOf(song: Song, track: string, effects: EffectInfo[], open: string[], hidden: Set<string>, plugins: PluginParam[] = []): { target: Target; points: Point[] }[] {
   const out: { target: Target; points: Point[] }[] = [];
   const seen = new Set<string>();
   for (const a of song.automation || []) {
     if (a.track !== track) continue;
-    const t = targetOf(song, a, effects);
+    const t = targetOf(song, a, effects, plugins);
     const k = laneKey(t);
     seen.add(k);
-    if (!hidden.has(k)) out.push({ target: t, points: a.points.map((p) => [p[0], p[1]] as Point) });
+    if (!hidden.has(k)) out.push({ target: t, points: pointsOf(a) });
   }
-  const all = targets(song, track, effects);
+  const all = targets(song, track, effects, plugins);
   for (const k of open) {
     if (seen.has(k) || hidden.has(k)) continue;
     const t = all.find((x) => laneKey(x) === k);
@@ -119,6 +159,10 @@ export function fromPos(t: Target, pos: number): number {
 
 function roundTo(t: Target, v: number): number {
   v = Math.min(t.hi, Math.max(t.lo, v));
+  if (t.kind === "plugin" && t.steps && t.steps > 0) {
+    const step = (t.hi - t.lo) / t.steps;
+    return t.lo + Math.round((v - t.lo) / step) * step;
+  }
   if (t.unit === "Hz") return v >= 1000 ? Math.round(v / 10) * 10 : Math.round(v);
   const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, t.hi - t.lo))) - 3);
   return Math.round(v / step) * step;
@@ -141,37 +185,107 @@ export function valueText(t: Target, v: number): string {
 /// The bars a point can be at: from the song start to the end of the last bar.
 export const clampBar = (song: Song, bar: number) => Math.min(song.song.bars + 1, Math.max(1, bar));
 
-/// Add a point at `bar`, after any at the same bar. Returns the new list and the point's index.
+/// Add a point at `bar`, after any at the same bar. Returns the new list and the point's index. The
+/// new point takes the bend of the segment it splits, so both halves keep its shape's kind.
 export function addPoint(points: Point[], bar: number, v: number): { points: Point[]; i: number } {
   let i = points.findIndex((p) => p[0] > bar);
   if (i < 0) i = points.length;
-  const out = points.map((p) => [p[0], p[1]] as Point);
-  out.splice(i, 0, [bar, v]);
+  const out = points.map(copy);
+  const b = i > 0 && i < points.length ? bendOf(points[i - 1]) : 0;
+  out.splice(i, 0, withBend([bar, v], b));
   return { points: out, i };
 }
 
-/// Move point i to (bar, v); it stays between its neighbours, so the order holds.
+/// Move point i to (bar, v); it stays between its neighbours, so the order holds. Its bend stays.
 export function movePoint(points: Point[], i: number, bar: number, v: number): Point[] {
   const lo = i > 0 ? points[i - 1][0] : -Infinity, hi = i < points.length - 1 ? points[i + 1][0] : Infinity;
-  const out = points.map((p) => [p[0], p[1]] as Point);
-  out[i] = [Math.min(hi, Math.max(lo, bar)), v];
+  const out = points.map(copy);
+  out[i] = withBend([Math.min(hi, Math.max(lo, bar)), v], bendOf(points[i]));
   return out;
 }
 
-export const removePoint = (points: Point[], i: number): Point[] => points.filter((_, k) => k !== i).map((p) => [p[0], p[1]] as Point);
+export const removePoint = (points: Point[], i: number): Point[] => points.filter((_, k) => k !== i).map(copy);
 
-/// The value the lane plays at `bar` (straight lines; the first value before, the last after).
+/// How far from a segment's start value to its end value the curve is at x (0..1 along it): the
+/// engine's shapes (editor/engine/src/automation.rs `Shape`): a curve t is x ** (8 ** t), so above 0
+/// it starts slow and below 0 fast; hold stays at the start.
+export function curveK(x: number, b: Bend): number {
+  x = Math.min(1, Math.max(0, x));
+  if (b === "hold") return 0;
+  if (b === 0) return x;
+  return Math.pow(x, Math.pow(8, b));
+}
+
+/// The value the lane plays at `bar` (the segments' shapes; the first value before, the last after).
 export function valueAt(points: Point[], bar: number): number | null {
   if (!points.length) return null;
-  if (bar <= points[0][0]) return points[0][1];
+  if (bar < points[0][0]) return points[0][1];
   for (let k = 1; k < points.length; k++) {
     const [b1, v1] = points[k];
     if (bar < b1) {
       const [b0, v0] = points[k - 1];
-      return b1 > b0 ? v0 + ((v1 - v0) * (bar - b0)) / (b1 - b0) : v1;
+      return b1 > b0 ? v0 + (v1 - v0) * curveK((bar - b0) / (b1 - b0), bendOf(points[k - 1])) : v1;
     }
   }
   return points[points.length - 1][1];
+}
+
+/// Bars and values to draw segment k (point k to k + 1) through: its two ends for a straight line,
+/// a corner for a hold, `steps` pieces for a curve.
+export function segmentPath(points: Point[], k: number, steps = 24): [number, number][] {
+  const [b0, v0] = points[k], [b1, v1] = points[k + 1];
+  const b = bendOf(points[k]);
+  if (b === "hold") return [[b0, v0], [b1, v0], [b1, v1]];
+  if (b === 0 || !(b1 > b0)) return [[b0, v0], [b1, v1]];
+  const out: [number, number][] = [];
+  for (let j = 0; j <= steps; j++) {
+    const x = j / steps;
+    out.push([b0 + (b1 - b0) * x, v0 + (v1 - v0) * curveK(x, b)]);
+  }
+  return out;
+}
+
+/// The middle of segment k: where its handle sits (bar half way, the value the curve has there).
+export function segmentMid(points: Point[], k: number): [number, number] {
+  const [b0, v0] = points[k], [b1, v1] = points[k + 1];
+  return [(b0 + b1) / 2, v0 + (v1 - v0) * curveK(0.5, bendOf(points[k]))];
+}
+
+/// The segment whose middle handle is within `r` px of (x, y), or -1. Segments under `minW` px wide
+/// have no handle (their points are in the way), nor do segments between equal values.
+export function segmentAt(points: Point[], xy: (p: Point) => [number, number], x: number, y: number, r = 6, minW = 16): number {
+  let best = -1, bd = r * r;
+  for (let k = 0; k + 1 < points.length; k++) {
+    if (points[k][1] === points[k + 1][1]) continue;
+    const [x0] = xy(points[k]), [x1] = xy(points[k + 1]);
+    if (Math.abs(x1 - x0) < minW) continue;
+    const [hx, hy] = xy(segmentMid(points, k));
+    const d = (hx - x) ** 2 + (hy - y) ** 2;
+    if (d <= bd) {
+      bd = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/// The curve that puts segment k's middle at value `mid` (a drag of its handle): -1..1, rounded to
+/// 0.01, 0 near straight. A hold becomes a curve when dragged.
+export function bendFor(points: Point[], k: number, mid: number): number {
+  const v0 = points[k][1], v1 = points[k + 1][1];
+  if (v0 === v1) return 0;
+  const f = Math.min(0.9999, Math.max(0.0001, (mid - v0) / (v1 - v0)));
+  // f = 0.5 ** (8 ** t)  =>  t = log8(ln f / ln 0.5)
+  const t = Math.log(Math.log(f) / Math.log(0.5)) / Math.log(8);
+  const r = Math.round(Math.min(1, Math.max(-1, t)) * 100) / 100;
+  return Math.abs(r) < 0.03 ? 0 : r;
+}
+
+/// Segment k with this bend (0 = straight, "hold").
+export function bendSegment(points: Point[], k: number, b: Bend): Point[] {
+  const out = points.map(copy);
+  out[k] = withBend(out[k], b);
+  return out;
 }
 
 /// The point nearest (x, y) within `r` px, by the lane's own drawing: `xy(point) -> [x, y]`.
@@ -192,10 +306,16 @@ export function pointAt(points: Point[], xy: (p: Point) => [number, number], x: 
 /// The param as `automate` takes it.
 const paramWord = (t: Target) => (t.kind === "volume" ? "volume" : t.param);
 
+/// `~0.5` or `~hold` after a point in the `automate` line; nothing for a straight line.
+const bendWord = (p: Point) => {
+  const b = bendOf(p);
+  return b === "hold" ? "~hold" : b === 0 ? "" : `~${num(b)}`;
+};
+
 /// The `automate` line that gives the lane these points; `automate ... off` with none.
 export function automateLine(t: Target, points: Point[]): string {
-  const fx = t.kind === "fx" ? ` fx=${t.fx}` : "";
+  const fx = t.kind === "fx" || t.kind === "plugin" ? ` fx=${t.fx}` : "";
   const head = `automate ${quote(t.track)} ${quote(paramWord(t))}`;
   if (!points.length) return `${head} off${fx}`;
-  return `${head} ${points.map(([b, v]) => `${num(b)}:${num(v)}`).join(" ")}${fx}`;
+  return `${head} ${points.map((p) => `${num(p[0])}:${num(p[1])}${bendWord(p)}`).join(" ")}${fx}`;
 }

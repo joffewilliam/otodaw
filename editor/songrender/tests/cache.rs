@@ -207,8 +207,8 @@ fn each_change_renders_what_it_reaches() {
         ("bass sidechain depth", |s, _| {
             track(s, "bass").sidechain.insert("depth_db".into(), PyVal::Float(9.0));
         }, &["bass"]),
-        ("bass effect automation", |s, _| s.automation[1].points[1][1] = Num::f(1500.0), &["bass"]),
-        ("bass volume automation", |s, _| s.automation[0].points[0][1] = Num::f(-9.0), &[]),
+        ("bass effect automation", |s, _| s.automation[1].points[1].value = Num::f(1500.0), &["bass"]),
+        ("bass volume automation", |s, _| s.automation[0].points[0].value = Num::f(-9.0), &[]),
         ("lead effect", |s, _| track(s, "lead").fx = vec!["comp threshold=-20dB ratio=4 attack=5ms release=60ms".into()], &["lead", "verb"]),
         ("drums effect", |s, _| track(s, "drums").fx = vec![], &["drums"]),
         ("drums volume", |s, _| track(s, "drums").volume_db.v = 1.0, &[]),

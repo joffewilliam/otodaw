@@ -1,0 +1,24 @@
+# automate with curved and held segments (~<curve>, ~hold: Rust-only point syntax); help automate
+#song curves
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-8 kick loop
+clip sub 1-8 sub notes "1 . . - | 1 . 5, ."
+fx sub add filter lp 3kHz
+automate sub volume 1:-12~0.5 3:0~hold 5:-6 9:-6~0
+automate sub cutoff 1:300Hz~-0.75 5:3kHz~hold 7:800Hz
+automate kick pan 1:-0.5~1 5:0.5~-1 9:0
+automate sub volume 1:-12~2 9:0
+automate sub volume 1:-12~fast 9:0
+automate sub volume 1:-12~ 9:0
+automate kick pan 1:0~hold
+show
+undo
+show
+redo
+automate kick pan 1:0 9:0
+help automate
+#pyrender 1-2

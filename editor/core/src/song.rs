@@ -130,8 +130,10 @@ pub struct Automation {
     pub param: String,
     #[serde(default)]
     pub fx: Option<toml::Value>,
+    /// `[bar, value]`, or `[bar, value, curve]` with a tension -1..1 or "hold" for the segment
+    /// to the next point (editor/model/src/song.rs `AutoPoint`).
     #[serde(default)]
-    pub points: Vec<[f64; 2]>,
+    pub points: Vec<Vec<toml::Value>>,
 }
 
 /// One row of a named pattern (editor/model/src/pattern.rs): a track, the sample its hits play and

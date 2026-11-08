@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::seams::{PluginDesc, PluginParamDesc};
-use crate::song::{plugin_key_of, FxRef, Num, PluginInst, INSTRUMENT_FX};
+use crate::song::{plugin_key_of, AutoPoint, FxRef, Num, PluginInst, INSTRUMENT_FX};
 
 fn lower(s: &str) -> String {
     s.to_lowercase()
@@ -366,6 +366,42 @@ fn track_plugins(song: &Song, track: &str) -> CR<Vec<(FxRef, PluginInst)>> {
     Ok(out)
 }
 
+/// One parameter an automation lane can move on a plugin of a track (the playlist's lane picker).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneParam {
+    /// The plugin's place in the chain (`FxRef::N`, 1-based) or `instrument`: the lane's `fx`.
+    pub fx: FxRef,
+    pub plugin: String,
+    pub param: PluginParamDesc,
+}
+
+/// The parameters `automate` takes on the track's plugins: its insert plugins in chain order, then
+/// its instrument (a hosted plugin or a built-in one), read-only ones left out. A plugin whose
+/// parameters can't be read (not installed, no plugin host) is left out and its error is in the
+/// second list.
+pub fn lane_params(song: &Song, plugins: &mut dyn crate::seams::Plugins, track: &str) -> Result<(Vec<LaneParam>, Vec<String>), String> {
+    let mut out = vec![];
+    let mut errors = vec![];
+    for (r, p) in track_plugins(song, track).map_err(|e| match e {
+        CmdError::Bad(m) | CmdError::Internal(m) => m,
+    })? {
+        let ps = match crate::builtin::kind_of(&p.id) {
+            Some(k) => crate::builtin::params(k),
+            None => match plugins.params(&p.id) {
+                Ok(ps) => ps,
+                Err(crate::seams::SeamError::User(m) | crate::seams::SeamError::Internal(m)) => {
+                    errors.push(format!("{}: {m}", p.name));
+                    continue;
+                }
+            },
+        };
+        for q in ps.into_iter().filter(|q| !q.read_only) {
+            out.push(LaneParam { fx: r.clone(), plugin: p.name.clone(), param: q });
+        }
+    }
+    Ok((out, errors))
+}
+
 /// `automate` on a plugin parameter, or None when the lane is not a plugin's (the built-in path
 /// handles it). `param` is the parameter's id or name; `fx=<n>` or `fx=instrument` picks the plugin.
 pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String]) -> CR<Option<Vec<String>>> {
@@ -441,12 +477,13 @@ pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option
     let rx = rx!(r"\A(\d+(?:\.\d+)?)[:@](.+)\z");
     let mut points = vec![];
     for t in pts {
-        let Some(m) = rx.captures(t) else { return bad(format!("point '{t}': write bar:value, like 9:0.5 or 9:50%")) };
+        let (pt, bend) = super::cmds::split_bend(t)?;
+        let Some(m) = rx.captures(pt) else { return bad(format!("point '{t}': write bar:value, like 9:0.5 or 9:50%")) };
         let bar = py::parse_float(&m[1]).unwrap_or(0.0);
         let v = if q.read_only { return bad(format!("{} {}: read-only (the plugin sets it)", p.name, q.name)) } else { param_value(&q, &m[2], &p.name)? };
-        points.push([Num::f(bar), Num::f(v)]);
+        points.push(AutoPoint { bar: Num::f(bar), value: Num::f(v), bend });
     }
-    let shown = points.iter().map(|[b, v]| format!("{}:{}", py::g(b.v), py::g(v.v))).collect::<Vec<_>>().join(", ");
+    let shown = points.iter().map(|a| format!("{}:{}{}", py::g(a.bar.v), py::g(a.value.v), super::cmds::bend_text(a.bend))).collect::<Vec<_>>().join(", ");
     song.set_automation(track, &id, points, Some(r))?;
     Ok(Some(vec![format!("automated {track} {} \"{}\" ({where_}): {shown}", q.id, q.name)]))
 }

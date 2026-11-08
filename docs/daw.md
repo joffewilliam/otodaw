@@ -80,7 +80,7 @@ loop = true
 [[automation]]
 track = "choir"
 param = "volume_db"
-points = [ [3, -30], [9, -12], [25, -60] ]
+points = [ [3, -30], [9, -12, 0.5], [25, -60] ]  # optional third element: a curve -1..1 or "hold"
 ```
 
 ## Commands
