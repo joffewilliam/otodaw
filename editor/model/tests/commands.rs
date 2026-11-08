@@ -3364,6 +3364,53 @@ fn track_bounce_replaces_the_clips() {
 }
 
 #[test]
+fn automate_clip_points_edits_the_points_and_keeps_the_clip() {
+    let mut e = T::new("automate_clip_points").basic(8);
+    e.run("automate clip new pad volume 3 7 3:-6 7:-12");
+    // relative to the clip: bars from its point 0, and they stay when the clip moves
+    assert_eq!(e.run("automate clip points pad volume 3"), v(&["points on pad volume_db, playing 0 to 4: 0:-6, 4:-12"]));
+    let before = e.text().unwrap();
+    assert_eq!(e.run("automate clip points pad volume 3 0:-6 1.5:-20~0.5 3:-3~hold 4:-12"), v(&["points on pad volume_db, playing 0 to 4: 0:-6, 1.5:-20~0.5, 3:-3~hold, 4:-12"]));
+    assert!(e.text().unwrap().contains("points = [[0.0, -6.0], [1.5, -20.0, 0.5], [3.0, -3.0, \"hold\"], [4.0, -12.0]]"), "{}", e.text().unwrap());
+    // one undo step, and showing the points isn't one
+    e.run("automate clip points pad volume 3");
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    e.run("redo");
+    e.run("automate clip move pad volume 3 to 5");
+    assert_eq!(e.song().automation_clips[0].points[1].bar.v, 1.5, "a move leaves the points");
+    // a trimmed clip: positions are still from point 0, and points past the edge can stay
+    e.run("automate clip trim pad volume 5 from 6");
+    assert_eq!(e.run("automate clip points pad volume 6 0:-6 1.5:-30 9:-1"), v(&["points on pad volume_db, playing 1 to 4: 0:-6, 1.5:-30, 9:-1"]));
+    {
+        let s = e.song();
+        let c = &s.automation_clips[0];
+        assert_eq!((c.start.v, c.len.v, c.offset.v), (6.0, 3.0, 1.0), "the clip's bars don't change");
+        assert_eq!(c.points.iter().map(|p| p.bar.v).collect::<Vec<_>>(), [0.0, 1.5, 9.0]);
+    }
+    // the value's own units, as `automate` reads them; the song's lanes and length are left alone
+    e.run("fx pad add filter lp 3kHz");
+    e.run("automate clip new pad cutoff 1 3 1:300Hz 3:2kHz");
+    e.run("automate clip points pad cutoff 1 0:400Hz 2:1kHz");
+    {
+        let s = e.song();
+        assert_eq!(s.automation_clips[1].points[0].value.v, 400.0);
+        assert_eq!(s.info.bars, 8);
+        assert!(s.automation.is_empty());
+    }
+    // refusals leave the song as it was
+    for (line, msg) in [
+        ("automate clip points pad volume 6 2:-6 1:-3", "in order"),
+        ("automate clip points pad volume 6 -1:-6", "in order"),
+        ("automate clip points pad volume 6 nonsense", "position:value"),
+        ("automate clip points pad volume 2 0:-6", "no automation clip"),
+        ("automate clip points pad volume 6 0:-6 clip=9", "no such automation clip"),
+    ] {
+        e.fails(line, msg);
+    }
+}
+
+#[test]
 fn automate_clip_commands() {
     let mut e = T::new("automate_clip").basic(8);
     // draw a new clip

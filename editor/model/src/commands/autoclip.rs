@@ -1,15 +1,15 @@
 //! `automate clip ...`: automation clips (docs/model.md "Automation clips"). Each form is one
 //! command, so one undo step.
 
-use super::cmds::{builtin_fx, c_automate};
+use super::cmds::{bend_text, builtin_fx, c_automate};
 use super::plugins::pick_param;
 use super::{bad, split_args, Args, Session, CR};
 use crate::autoclip::{round_bar, AutoClip};
 use crate::py;
-use crate::song::{FxRef, Num, Song, INSTRUMENT_FX};
+use crate::song::{AutoPoint, FxRef, Num, Song, INSTRUMENT_FX};
 
 /// The word after `automate clip`.
-pub(super) const WORDS: [&str; 7] = ["new", "move", "copy", "trim", "stretch", "delete", "list"];
+pub(super) const WORDS: [&str; 8] = ["new", "move", "copy", "trim", "stretch", "delete", "points", "list"];
 const KEYS: [&str; 5] = ["fx", "clip", "track", "param", "to_fx"];
 
 /// A parameter as the song file names it, and its effect: what `automate` takes (volume and pan,
@@ -173,6 +173,58 @@ fn edge(s: &mut Session, a: &[String], stretch: bool) -> CR<Vec<String>> {
     Ok(vec![format!("{} {shown}", if stretch { "stretched" } else { "trimmed" })])
 }
 
+/// Points as `automate` reads them, written `position:value` with positions in bars from the
+/// clip's point 0. `automate` works on the song's own lane in song bars, so position 0 goes in as
+/// bar 1, on a song long enough for the last point, and the song goes back afterwards.
+fn read_points(s: &mut Session, track: &str, want: &str, fx_sel: Option<&str>, given: &[String]) -> CR<Vec<AutoPoint>> {
+    let mut line = vec![track.to_string(), want.to_string()];
+    let mut last = 0.0f64;
+    for t in given {
+        let Some(k) = t.find([':', '@']) else { return bad(format!("point '{t}': write position:value, like 0:-10 or 1.5:2kHz")) };
+        let pos = bar_of(&t[..k])?;
+        if pos < last {
+            return bad("a clip's points go in order, from position 0 up");
+        }
+        last = pos;
+        line.push(format!("{}:{}", pos + 1.0, &t[k + 1..]));
+    }
+    if let Some(f) = fx_sel {
+        line.push(format!("fx={f}"));
+    }
+    let saved = s.need_mut()?.clone();
+    let song = s.need_mut()?;
+    song.info.bars = song.info.bars.max(last.ceil() as i64 + 2);
+    let done = c_automate(s, &line);
+    let read = s.need_mut()?.automation.last().cloned();
+    *s.need_mut()? = saved;
+    done?;
+    let Some(lane) = read else { return bad("no points given") };
+    Ok(lane.points.iter().map(|p| AutoPoint { bar: Num::f(round_bar(p.bar.v - 1.0)), ..*p }).collect())
+}
+
+/// `automate clip points`: with points, the clip's whole point list, as `automate` takes a lane's;
+/// with none, shows them. Positions are bars from the clip's point 0, the file's own numbers, so
+/// the points past a trimmed edge can be kept. The clip's bars don't change.
+fn points(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let x = split_args(a, &[], Some(&["fx", "clip"]))?;
+    if x.pos.len() < 3 {
+        return bad("automate clip points <track> <param> <bar> [<position:value> ...] [clip=<index>] [fx=<n>|instrument]");
+    }
+    let (track, want) = (x.pos[0].clone(), x.pos[1].clone());
+    let bar = bar_of(&x.pos[2])?;
+    let fx_sel = x.kv.get("fx").map(|f| f.as_str());
+    let (param, fx) = target(s, &track, &want, fx_sel)?;
+    let i = find(s.need_mut()?, &x, &track, &param, &fx, bar)?;
+    let mut c = s.need_mut()?.automation_clips[i].clone();
+    let given = &x.pos[3..];
+    if !given.is_empty() {
+        c.points = read_points(s, &track, &want, fx_sel, given)?;
+        s.need_mut()?.set_auto_clip(i, c.clone())?;
+    }
+    let shown = c.points.iter().map(|p| format!("{}:{}{}", py::g(p.bar.v), py::g(p.value.v), bend_text(p.bend))).collect::<Vec<_>>().join(", ");
+    Ok(vec![format!("points on {}, playing {} to {}: {shown}", name(&c), py::g(c.offset.v), py::g(c.offset.v + c.len.v))])
+}
+
 fn delete(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(a, &[], Some(&["fx", "clip"]))?;
     if x.pos.len() != 3 {
@@ -219,6 +271,7 @@ pub(super) fn c_automate_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> 
         "trim" => edge(s, rest, false),
         "stretch" => edge(s, rest, true),
         "delete" => delete(s, rest),
+        "points" => points(s, rest),
         _ => list(s, rest),
     }
 }
