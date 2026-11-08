@@ -228,3 +228,100 @@ fn pitch_shift_with_formant_matches_its_stored_output() {
     }
     not_writing();
 }
+
+// ------------------------------------------------------------------ basic effects (T10)
+
+/// `render`, with the effect's latency taken out as `examples/render.rs` does: the input gets
+/// `latency` frames of silence at its end and the output starts `latency` frames in.
+fn render_aligned(spec: &str, x: &[Vec<f32>; 2], block: usize) -> [Vec<f32>; 2] {
+    let mut d = dsp::spec::parse(spec).unwrap_or_else(|e| panic!("{spec}: {e}"));
+    d.prepare(SR, 4096);
+    let lat = d.latency() as usize;
+    let n = x[0].len();
+    let mut xp = x.clone();
+    xp.iter_mut().for_each(|c| c.extend(std::iter::repeat(0.0).take(lat)));
+    let y = run_with(d.as_mut(), &xp, SR, &Run { block, ..Run::default() });
+    [y[0][lat..lat + n].to_vec(), y[1][lat..lat + n].to_vec()]
+}
+
+/// Energy of the mid ((L+R)/2) and of the side ((L-R)/2) signal, in dB.
+fn mid_side_db(x: &[Vec<f32>; 2]) -> (f64, f64) {
+    let m: f64 = x[0].iter().zip(&x[1]).map(|(l, r)| ((*l as f64 + *r as f64) / 2.0).powi(2)).sum();
+    let s: f64 = x[0].iter().zip(&x[1]).map(|(l, r)| ((*l as f64 - *r as f64) / 2.0).powi(2)).sum();
+    (10.0 * m.max(1e-30).log10(), 10.0 * s.max(1e-30).log10())
+}
+
+/// Each row: spec, Python reference, stored Rust output (empty when the waveform matches Python
+/// closely enough to test against Python alone), largest level difference in dB, highest null in
+/// dB. The limits sit a little beyond the measured values (printed by the test); the
+/// "differs" rows are the documented differences of docs/dsp.md.
+struct Row(&'static str, &'static str, &'static str, f64, f64);
+
+const BASIC: [Row; 18] = [
+    // RBJ biquads in f64 against Pedalboard's f32 filters: the 80 Hz cut cascade shows the f32 noise
+    Row("eq lowcut 80Hz slope=24", "eq_a.py.f32", "", 0.001, -95.0),
+    Row("eq bell 3kHz 3dB q=2", "eq_b.py.f32", "", 0.001, -120.0),
+    Row("eq highshelf 8kHz -6dB", "eq_c.py.f32", "", 0.001, -120.0),
+    // 1 ms look-ahead and a peak follower against the Python effect's 32-frame blocks
+    Row("comp", "comp_a.py.f32", "", 0.01, -60.0),
+    // differs: 10:1 with a 1 ms attack and no knee; the Python gain moves once per 32 frames
+    Row("comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB", "comp_b.py.f32", "comp_b.rs.f32", 1.0, -15.0),
+    // 4x oversampling against the Python clip's 2x oversampling and its different halfband filters
+    Row("clip 24dB", "clip_a.py.f32", "", 0.02, -45.0),
+    Row("clip 24dB soft=50%", "clip_b.py.f32", "", 0.02, -45.0),
+    Row("sat 6dB", "sat_a.py.f32", "", 0.01, -48.0),
+    Row("sat 18dB mix=50%", "sat_b.py.f32", "", 0.01, -53.0),
+    Row("drive 12dB", "drive_a.py.f32", "", 0.01, -47.0),
+    // differs: a causal allpass crossover against the Python zero-phase filter; the mid and the
+    // side keep their level (checked below)
+    Row("width 1.3", "width_a.py.f32", "width_a.rs.f32", 0.01, 4.5),
+    Row("width 0", "width_b.py.f32", "width_b.rs.f32", 0.01, 6.0),
+    // differs: sample by sample against the Python gate's decision per 32 frames
+    Row("gate -35dB", "gate_a.py.f32", "gate_a.rs.f32", 0.07, -28.0),
+    Row("gate -25dB", "gate_b.py.f32", "gate_b.rs.f32", 0.08, -27.0),
+    Row("crush 8", "crush_a.py.f32", "", 0.001, -120.0),
+    Row("crush 12 rate=12kHz", "crush_b.py.f32", "", 0.001, -120.0),
+    Row("gain 6dB", "gain_a.py.f32", "", 0.001, -120.0),
+    Row("gain -3dB", "gain_b.py.f32", "", 0.001, -120.0),
+];
+
+#[test]
+fn basic_effects_match_the_python_effects_on_the_fixed_input() {
+    let x = read("hits.f32");
+    for Row(spec, py, rs, max_level, max_null) in BASIC {
+        let want = read(py);
+        let first = render_aligned(spec, &x, 256);
+        let stored = if rs.is_empty() { None } else { Some(rust_ref(rs, &first)) };
+        for block in [32, 256, 1000] {
+            let y = render_aligned(spec, &x, block);
+            let (level, null) = compare(&y, &want);
+            println!("{spec}, blocks of {block}: level {level:+.4} dB, null {null:.1} dB against Python");
+            assert!(level.abs() < max_level, "{spec}: level {level:+.4} dB against Python (limit {max_level})");
+            assert!(null < max_null, "{spec}: null {null:.1} dB against Python (limit {max_null})");
+            if let Some(st) = &stored {
+                let (level, null) = compare(&y, st);
+                println!("{spec}, blocks of {block}: against the stored Rust output level {level:+.4} dB, null {null:.1} dB");
+                assert!(level.abs() < 0.001 && null < -100.0, "{spec}: changed: level {level:+.4} dB, null {null:.1} dB");
+            }
+        }
+    }
+    not_writing();
+}
+
+#[test]
+fn width_keeps_the_mid_and_side_level_of_the_python_width() {
+    let x = read("hits.f32");
+    // (spec, file, most the mid or side level may differ from Python, dB)
+    for (spec, py, max_db) in [("width 1.3", "width_a.py.f32", 0.03), ("width 0", "width_b.py.f32", 0.03)] {
+        let (pm, ps) = mid_side_db(&read(py));
+        let (m, s) = mid_side_db(&render_aligned(spec, &x, 256));
+        println!("{spec}: mid {:+.4} dB, side {:+.4} dB against Python (Python side {ps:.1} dB below its mid by {:.1})", m - pm, s - ps, pm - ps);
+        assert!((m - pm).abs() < max_db, "{spec}: mid {:+.4} dB", m - pm);
+        if pm - ps < 100.0 {
+            assert!((s - ps).abs() < max_db, "{spec}: side {:+.4} dB", s - ps);
+        } else {
+            // a mono result: both sides have no side signal to speak of
+            assert!(s < m - 100.0, "{spec}: side {s:.1} dB against mid {m:.1} dB");
+        }
+    }
+}
