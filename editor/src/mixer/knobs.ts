@@ -12,6 +12,7 @@ import {
   choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, pluginDials, pluginGroups, setLine, valueText,
   type Dial, type Knobs, type Place,
 } from "./knobs_model";
+import { presetBar } from "./presets";
 import "./knobs.css";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -122,6 +123,8 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
   const parts: HTMLElement[] = [head];
   let dials: Dial[];
   if (k.kind === "plugin") {
+    const presets = await presetBar(track, place, k.key, run);
+    if (presets) parts.push(presets);
     const gs = pluginGroups(k);
     if (gs.length > 1) {
       if (state.group == null || !gs.includes(state.group)) state.group = gs[0];

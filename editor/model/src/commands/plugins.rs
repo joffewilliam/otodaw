@@ -217,7 +217,9 @@ pub(super) fn plugin_set(s: &mut Session, track: &str, i: Option<usize>, vals: &
     }
     let mut sets: Vec<(String, String)> = vec![];
     for v in vals {
-        let Some((k, val)) = v.rsplit_once('=') else {
+        // a preset or state name may hold '=': the first one splits those
+        let split = if v.starts_with("preset=") || v.starts_with("state=") { v.split_once('=') } else { v.rsplit_once('=') };
+        let Some((k, val)) = split else {
             return bad(format!("'{v}': name it like <parameter>=<value> (the parameter's id or name; quote names with spaces: \"Global Volume\"=0.5)"));
         };
         sets.push((k.to_string(), val.to_string()));

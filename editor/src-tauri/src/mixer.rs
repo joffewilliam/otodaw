@@ -107,6 +107,44 @@ pub fn knob_params(app: State<App>, track: String, fx: String) -> Result<Value, 
     knob_values(&song, &track, &fx, music_model::seams::make_plugins().as_mut())
 }
 
+/// The presets of the hosted plugin at `fx` (an effect's place, or "instrument") on `track`, and the
+/// ones starred for it in the settings `file`: `{ names: [...], favourites: [...] }`. A built-in
+/// effect or instrument, or a plugin that reports no presets, has none.
+#[tauri::command]
+pub fn plugin_presets(app: State<App>, track: String, fx: String) -> Result<Value, String> {
+    let path = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
+    let song = music_model::song::Song::load(&path)?;
+    Ok(preset_list(&song, &track, &fx, music_model::seams::make_plugins().as_mut(), &editor_core::settings::settings_file()))
+}
+
+/// Star (`on`) or unstar preset `name` of the plugin at `fx` on `track`, kept per plugin in the
+/// app's settings, not in the song. Returns the plugin's starred presets.
+#[tauri::command]
+pub fn plugin_favourite(app: State<App>, track: String, fx: String, name: String, on: bool) -> Result<Vec<String>, String> {
+    let path = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
+    let song = music_model::song::Song::load(&path)?;
+    let key = crate::plugwin::plugin_key(&song, &track, &fx)?;
+    let id = song.plugins[&key].id.clone();
+    let code = app.settings.as_ref().map(|s| s.code.clone()).unwrap_or_default();
+    editor_core::settings::set_favourite(&editor_core::settings::settings_file(), &code, &id, &name, on)
+}
+
+pub fn preset_list(song: &music_model::song::Song, track: &str, fx: &str, plugins: &mut dyn music_model::seams::Plugins, settings_file: &std::path::Path) -> Value {
+    let none = json!({ "names": [], "favourites": [] });
+    let Ok(key) = crate::plugwin::plugin_key(song, track, fx) else { return none };
+    let p = &song.plugins[&key];
+    if p.is_builtin() {
+        return none;
+    }
+    let names = plugins.presets(&p.id).unwrap_or_default();
+    if names.is_empty() {
+        return none;
+    }
+    // a star on a preset the plugin no longer has is not shown
+    let favourites: Vec<String> = editor_core::settings::favourites(settings_file, &p.id).into_iter().filter(|f| names.contains(f)).collect();
+    json!({ "names": names, "favourites": favourites })
+}
+
 pub fn knob_values(song: &music_model::song::Song, track: &str, fx: &str, plugins: &mut dyn music_model::seams::Plugins) -> Result<Value, String> {
     use music_model::fx::Val;
     let t = song.track(track)?;

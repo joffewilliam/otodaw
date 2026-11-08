@@ -22,3 +22,25 @@
 .mx-more { flex: none; margin-left: auto; width: 14px; height: 16px; padding: 0; font-size: 9px; line-height: 16px;
   color: #8a909c; background: transparent; border: none; cursor: pointer; }
 .mx-more:hover { color: #e3e6ea; }
+.pr-bar { margin-bottom: 6px; }
+.pr-head { display: flex; align-items: center; gap: 4px; }
+.pr-step { flex: none; width: 20px; height: 20px; padding: 0; font-size: 14px; line-height: 16px; color: #e3e6ea;
+  background: #31353e; border: 1px solid #4a505b; border-radius: 3px; cursor: pointer; }
+.pr-name { flex: 1; min-width: 0; height: 20px; padding: 0 6px; font-size: 11px; text-align: left; color: #e3e6ea;
+  background: #2a2e36; border: 1px solid #4a505b; border-radius: 3px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; cursor: pointer; }
+.pr-step:hover, .pr-name:hover { background: #3a3f48; }
+.pr-list { margin-top: 4px; }
+.pr-list[hidden] { display: none; }
+.pr-search { box-sizing: border-box; width: 100%; height: 22px; margin-bottom: 4px; padding: 0 6px; font-size: 11px;
+  color: #e3e6ea; background: #1c1f25; border: 1px solid #4a505b; border-radius: 3px; }
+.pr-rows { max-height: 220px; overflow-y: auto; }
+.pr-row { display: flex; align-items: center; }
+.pr-row.cur { background: #2f3b55; }
+.pr-star { flex: none; width: 20px; height: 20px; padding: 0; font-size: 12px; color: #8a909c; background: transparent;
+  border: none; cursor: pointer; }
+.pr-star.on { color: #f0c34a; }
+.pr-star:hover { color: #f0c34a; }
+.pr-label { flex: 1; min-width: 0; height: 20px; padding: 0 4px; font-size: 11px; text-align: left; color: #e3e6ea;
+  background: transparent; border: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.pr-label:hover { background: #3a3f48; }

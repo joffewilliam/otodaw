@@ -3,7 +3,7 @@
 //! same defaults, and writes it from the settings window (`write_patch`).
 //!
 //! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `plugin_folders`,
-//! `song_folders`, `reports`, `mcp_port`, `update_url`, and the tables `[audio]`, `[agent]` (with `[agent.claude]`
+//! `song_folders`, `reports`, `mcp_port`, `update_url`, `[preset_favourites]` (plugin id = list of preset names; `favourites`, `set_favourite`), and the tables `[audio]`, `[agent]` (with `[agent.claude]`
 //! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
 //! accept the same keys.
 
@@ -645,6 +645,27 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 }
                 tidy(doc.as_table_mut(), "versions");
             }
+            "preset_favourites" => {
+                let o = v.as_object().ok_or("preset_favourites must be an object.")?;
+                for (id, list) in o {
+                    let names: Vec<&str> = match list {
+                        J::Null => vec![],
+                        J::Array(a) => a.iter().map(|x| x.as_str().filter(|s| !s.is_empty())).collect::<Option<Vec<_>>>().ok_or("preset_favourites: each list holds preset names.")?,
+                        _ => return Err("preset_favourites: each plugin has a list of preset names.".into()),
+                    };
+                    let t = child(doc.as_table_mut(), "preset_favourites");
+                    if names.is_empty() {
+                        t.remove(id);
+                    } else {
+                        let mut arr = toml_edit::Array::new();
+                        for n in names {
+                            arr.push(n);
+                        }
+                        t.insert(id, toml_edit::value(arr));
+                    }
+                }
+                tidy(doc.as_table_mut(), "preset_favourites");
+            }
             _ => return Err(format!("No setting {k}.")),
         }
     }
@@ -655,6 +676,33 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     music_model::durable::write(file, &file.with_extension("toml.tmp"), out.as_bytes()).map_err(|e| format!("{name}: {e}"))
+}
+
+/// The presets starred for plugin `id` in the settings `file`, in the order starred. A missing or
+/// unreadable file has none.
+pub fn favourites(file: &Path, id: &str) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(file) else { return vec![] };
+    let Ok(d) = text.parse::<toml::Table>() else { return vec![] };
+    d.get("preset_favourites")
+        .and_then(|t| t.get(id))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// Star (`on`) or unstar preset `name` of plugin `id` in the settings `file`. Returns the plugin's
+/// favourites after the change.
+pub fn set_favourite(file: &Path, code: &Path, id: &str, name: &str, on: bool) -> Result<Vec<String>, String> {
+    if id.is_empty() || name.is_empty() {
+        return Err("A favourite needs a plugin and a preset name.".into());
+    }
+    let mut list = favourites(file, id);
+    list.retain(|n| n != name);
+    if on {
+        list.push(name.to_string());
+    }
+    write_patch(file, code, &serde_json::json!({ "preset_favourites": { id: list } }))?;
+    Ok(favourites(file, id))
 }
 
 fn sub<'a>(key: &str, v: &'a serde_json::Value, allowed: &[&str]) -> Result<&'a serde_json::Map<String, serde_json::Value>, String> {
@@ -962,5 +1010,29 @@ key = \"x\"
         std::fs::write(&f, "update_url = \"http://example.com/x\"\n").unwrap();
         assert!(Settings::load_from(&f, Path::new("C:/code")).unwrap_err().contains("update_url"));
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn favourite_presets_are_kept_per_plugin() {
+        let f = dir("fav").join("settings.toml");
+        let code = Path::new("C:/code");
+        assert!(favourites(&f, "a").is_empty());
+        set_favourite(&f, code, "a", "Pad/Warm", true).unwrap();
+        set_favourite(&f, code, "a", "Lead", true).unwrap();
+        set_favourite(&f, code, "b", "Bass", true).unwrap();
+        assert_eq!(favourites(&f, "a"), ["Pad/Warm", "Lead"]);
+        assert_eq!(favourites(&f, "b"), ["Bass"]);
+        // starring twice keeps one; the file still loads as settings
+        assert_eq!(set_favourite(&f, code, "a", "Lead", true).unwrap(), ["Pad/Warm", "Lead"]);
+        Settings::load_from(&f, code).unwrap();
+        assert_eq!(set_favourite(&f, code, "a", "Pad/Warm", false).unwrap(), ["Lead"]);
+        set_favourite(&f, code, "a", "Lead", false).unwrap();
+        set_favourite(&f, code, "b", "Bass", false).unwrap();
+        assert!(!std::fs::read_to_string(&f).unwrap().contains("preset_favourites"));
+        assert!(set_favourite(&f, code, "a", "", true).is_err());
+        // the model and the Python reader accept the key
+        std::fs::write(&f, "[preset_favourites]\n\"x\" = [\"y\"]\n").unwrap();
+        assert_eq!(favourites(&f, "x"), ["y"]);
+        music_model::settings::load(Some(&f)).unwrap();
     }
 }
