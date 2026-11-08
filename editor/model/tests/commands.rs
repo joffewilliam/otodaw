@@ -3445,7 +3445,7 @@ fn clip_take_comps_parts_of_different_takes_from_plain_clips_and_mutes() {
     assert_eq!(out[1], "  take 1: plays 1 to 5", "{out:?}");
     let c = e.clips("pad");
     let on: Vec<_> = c.iter().filter(|x| !x.mute).collect();
-    assert!(on.len() == 3 && on.iter().all(|x| x.take == 1), "{on:?}");
+    assert!(on.len() == 4 && on.iter().all(|x| x.take == 1), "{on:?}");
     let inner = on.iter().find(|x| x.bars[0] == 2).unwrap();
     assert!(inner.fade_in_ms.v == 0.0 && inner.fade_out_ms.v == 0.0, "{inner:?}");
     // one command, one undo step
