@@ -259,6 +259,8 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
         let win = (0.1 * SR) as usize;
         let quiet = (0..a.len() / 2 / win).map(|k| level(&a[2 * k * win..2 * (k + 1) * win])).fold(f64::MAX, f64::min);
         assert!(quiet < 1e-7, "crash {n}: the track is silent while the plugin is down (quietest {quiet:e})");
+        // the restarted plugin has no voices: it sounds again from the next note (0.5 s apart)
+        rig.run((0.6 * SR) as usize, SIZES);
         let after = level(&rig.run((1.0 * SR) as usize, SIZES));
         println!("crash {n}: level before {before:.6}, after the restart {after:.6}");
         assert!((0.8..1.25).contains(&(after / before)), "crash {n}: the restarted plugin plays with its values: {after:.6} against {before:.6}");
