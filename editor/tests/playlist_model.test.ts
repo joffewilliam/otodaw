@@ -442,6 +442,33 @@ test("pasting a note clip keeps its bend and bend range, through daw-rs", () => 
   assert.equal(s.song().clips.length, a.clips.length);
 });
 
+test("the piano roll's bend range and curved segment lines, through daw-rs, one undo step each", async () => {
+  const R = await import("../src/pianoroll/model.ts");
+  const s = scratch();
+  const a = s.song();
+  const i = a.clips.findIndex((c) => c.notes != null && c.beats == null);
+  const c = a.clips[i];
+  const at = { track: c.track, where: M.pointText(M.clipStart(c)), index: i };
+  const text = () => fs.readFileSync(s.file, "utf8");
+  const base = [{ beat: 0, semis: 0, shape: "line" as const }, { beat: 2, semis: 2, shape: "line" as const }];
+  s.run([R.gestureLine(at, { kind: "bend", points: base })!]);
+  // the range: one line
+  s.run([R.gestureLine(at, { kind: "bendrange", range: 12 })!]);
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  // a curved segment: a drag of the middle to 0.5 semitones
+  const curved = R.bendSetShape(base, 0, R.bendShapeFor(base, 0, 0.5));
+  const line = R.gestureLine(at, { kind: "bend", points: curved })!;
+  s.run([line]);
+  assert.deepEqual(text().match(/^bend = .*$/gm), ["bend = [[0.0, 0.0, 0.33], [2.0, 2.0]]"]);
+  s.run(["undo"]);
+  assert.deepEqual(text().match(/^bend = .*$/gm), ["bend = [[0.0, 0.0], [2.0, 2.0]]"]);
+  s.run(["undo"]);
+  assert.doesNotMatch(text(), /bend_range = 12/);
+  // a range too small for the points that are there is refused, with the reason, and nothing changes
+  assert.throws(() => s.run([R.gestureLine(at, { kind: "bendrange", range: 1 })!]), /range=1 is too small/);
+  assert.doesNotMatch(text(), /bend_range = 1\b/);
+});
+
 test("move to group: the menu's choices and the one line, through daw-rs, one undo step", () => {
   const s = scratch();
   const a = s.song();

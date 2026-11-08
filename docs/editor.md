@@ -606,6 +606,8 @@ without a drag waits 280 ms before it is sent, so a double-click makes one edit,
 values are the note text's `v`, `p` and `c` marks (`docs/daw_commands.md`, "Note text"); the
 offline render and live playback both play them (`editor/songrender/src/notes.rs`).
 
+**The bend lane.** **Pitch bend** edits the clip's bend curve (`bend`, `bend_range`): click to add a point, drag a point to move it (Shift: off the grid; Ctrl: whole semitones), double-click it to delete it, right-click it to switch its segment between line and hold. Each segment between two points has a small square at its middle: drag it up or down to curve the segment (-1 to 1, the middle follows the mouse), or Alt-drag anywhere on the segment; a filled square is a curved or held segment, and a held segment becomes a curve when dragged. The number field in the lane's top right corner is the range in semitones (1 to 48); a range too small for the points is refused with the reason. A curve edit sends the whole curve as one `roll ... bend points ...` line, a range edit sends `roll ... bend range=<n>`; each is one undo step (`bendShapeFor`, `bendRangeOf` in `model.ts`).
+
 **Keyboard sound.** `audition_sample` builds the clip's sample after its edits once, through the
 model's audition seam (the Python bridge until the Rust engine has one), and sends it with its
 root note. The page pitches it the way a note clip plays it (resampled from the root), so after
