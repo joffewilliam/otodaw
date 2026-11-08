@@ -311,6 +311,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
             ));
         }
         song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+        song.automation_clips.retain(|c| !(c.track == track && c.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
         song.set_track(track, |t| t.instrument.clear())?;
         return Ok(vec![format!("{track}: note clips play their samples")]);
     }
@@ -341,6 +342,7 @@ pub(super) fn set_instrument(s: &mut Session, track: &str, value: &str, format: 
     }
     if !old.is_empty() {
         song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+        song.automation_clips.retain(|c| !(c.track == track && c.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
     }
     if let Err(e) = song.set_track(track, |t| t.instrument = key.clone()) {
         *song = backup;
@@ -408,6 +410,12 @@ pub fn lane_params(song: &Song, plugins: &mut dyn crate::seams::Plugins, track: 
 /// `automate` on a plugin parameter, or None when the lane is not a plugin's (the built-in path
 /// handles it). `param` is the parameter's id or name; `fx=<n>` or `fx=instrument` picks the plugin.
 pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String], lfo: Option<&LfoText>) -> CR<Option<Vec<String>>> {
+    let Some((r, p, q)) = pick_param(s, track, param, fx_sel)? else { return Ok(None) };
+    automate_on(s, track, r, p, q, off, pts, lfo)
+}
+
+/// The plugin parameter `param` means on the track, or None when it isn't a plugin's.
+pub(super) fn pick_param(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>) -> CR<Option<(FxRef, PluginInst, PluginParamDesc)>> {
     let pl = param.to_lowercase();
     if ["volume", "vol", "volume_db", "pan"].contains(&pl.as_str()) {
         return Ok(None);
@@ -463,7 +471,12 @@ pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option
             hits.len()
         ));
     }
-    let (r, p, q) = hits.remove(0);
+    Ok(Some(hits.remove(0)))
+}
+
+/// `automate` on a plugin's parameter, once it's found.
+#[allow(clippy::too_many_arguments)]
+fn automate_on(s: &mut Session, track: &str, r: FxRef, p: PluginInst, q: PluginParamDesc, off: bool, pts: &[String], lfo: Option<&LfoText>) -> CR<Option<Vec<String>>> {
     let id = q.id.to_string();
     let where_ = match &r {
         FxRef::N(n) => format!("effect {n}: {}", p.name),
@@ -741,6 +754,7 @@ fn set_builtin(s: &mut Session, track: &str, id: &str, name: &str, extra: &[Stri
     }
     if !old.is_empty() && !same {
         song.automation.retain(|a| !(a.track == track && a.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
+        song.automation_clips.retain(|c| !(c.track == track && c.fx == Some(FxRef::Name(INSTRUMENT_FX.into()))));
     }
     if let Err(e) = song.set_track(track, |t| t.instrument = key.clone()).and_then(|_| song.validate()) {
         *song = backup;

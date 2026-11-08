@@ -320,3 +320,80 @@ fn a_recorded_pass_plays_live_as_the_offline_render() {
     println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
     assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
 }
+
+/// An automation clip drawn while the song plays: inside its bars it plays instead of the lane, and
+/// the live player plays the offline render of the new song sample for sample.
+#[test]
+fn an_automation_clip_plays_live_as_the_offline_render() {
+    let v1 = text();
+    let mut rig = Rig::new("auto_clip", &v1);
+    rig.ready(1);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = vec![];
+    while rig.timeline() < (2.6 * SR) as i64 {
+        out.extend(rig.run(480, &[480]));
+    }
+    let said = run(&rig, "automate clip new lead volume 5 7 5:-50 7:-50");
+    assert_eq!(said, ["automation clip on lead volume_db: bars 5 to 7"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    assert!(v2.contains("[[automation_clips]]"), "{v2}");
+    rig.change(&v2);
+    out.extend(rig.run(480, &[480]));
+
+    let mut ed = rig.editor();
+    let r1 = render(&rig.song(&v1), &mut ed, false);
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    for bar in 1..=4 {
+        assert!((bar_db(&r1.premaster, bar) - bar_db(&r2.premaster, bar)).abs() < 0.05, "bar {bar} changed");
+    }
+    for bar in 5..=6 {
+        let (a, b) = (bar_db(&r1.premaster, bar), bar_db(&r2.premaster, bar));
+        assert!((a - b - 30.0).abs() < 0.5, "bar {bar} should be 30 dB down: {a:.2} -> {b:.2} dB");
+    }
+    for bar in 7..=8 {
+        assert!((bar_db(&r1.premaster, bar) - bar_db(&r2.premaster, bar)).abs() < 0.05, "bar {bar}: the lane plays after the clip");
+    }
+
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, &[480, 17, 1024, 333]));
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}
+
+/// A clip moved and stretched by hand, and a song where clips are the only automation: the live
+/// player plays the offline render, and the render follows the moved clip.
+#[test]
+fn a_moved_clip_with_no_lane_plays_live_as_the_offline_render() {
+    let v1 = text().replace("[[automation]]\ntrack = \"lead\"\nparam = \"volume_db\"\npoints = [[1.0, -20.0], [9.0, -20.0]]\n", "") + "\n[[automation_clips]]\ntrack = \"lead\"\nparam = \"volume_db\"\nstart = 3.0\nlen = 1.0\npoints = [[0.0, -20.0], [1.0, -14.0]]\n";
+    let mut rig = Rig::new("auto_clip_move", &v1);
+    rig.ready(1);
+    let said = run(&rig, "automate clip stretch lead volume 3 to 5");
+    assert_eq!(said, ["stretched lead volume_db bars 3 to 5"]);
+    let said = run(&rig, "automate clip move lead volume 3 to 5");
+    assert_eq!(said, ["moved to lead volume_db: bars 5 to 7"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    rig.change(&v2);
+    rig.ready(2);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut ed = rig.editor();
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    // no lane: the first value before the clip, the last value held after it
+    let (before, after) = (bar_db(&r2.premaster, 2), bar_db(&r2.premaster, 8));
+    assert!((after - before - 6.0).abs() < 0.5, "bars 2 and 8 hold the clip's first and last values: {before:.2} and {after:.2} dB");
+    let total = r2.premaster[0].len() + lat;
+    let out = rig.run(total, &[480, 17, 1024, 333]);
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}

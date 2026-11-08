@@ -598,6 +598,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
     let mut ss = SampleSongs::new(song);
     let mut set_values: Vec<(DeviceId, u32, f64)> = vec![];
     let soloed_out = solo_mutes(song, &opts.solo)?;
+    // the lanes as they play: with the automation clips merged in
+    let lanes = song.play_lanes();
     let mut names = IndexMap::new();
     for t in &song.tracks {
         names.insert(t.name.clone(), ids.node(&t.name));
@@ -764,7 +766,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             n.inserts.push(slot(Box::new(d), &mut slot_i).sidechain(key_id, Tap::PreFader));
         }
         // automation
-        for a in song.automation.iter().filter(|a| a.track == t.name && (!frozen || a.fx.is_none())) {
+        for a in lanes.iter().filter(|a| a.track == t.name && (!frozen || a.fx.is_none())) {
             let c = curve(song, &song.lane_points(a), sr)?;
             match &a.fx {
                 None => {

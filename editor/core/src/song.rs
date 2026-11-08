@@ -228,6 +228,23 @@ pub struct SigRow {
     pub den: i64,
 }
 
+/// A `[[automation_clips]]` table: a piece of automation placed on the playlist
+/// (editor/model/src/autoclip.rs).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AutomationClip {
+    pub track: String,
+    pub param: String,
+    #[serde(default)]
+    pub fx: Option<toml::Value>,
+    pub start: f64,
+    pub len: f64,
+    #[serde(default)]
+    pub offset: f64,
+    /// `[bars from the clip's point 0, value]`, as a lane's points.
+    #[serde(default)]
+    pub points: Vec<Vec<toml::Value>>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub song: Info,
@@ -237,6 +254,8 @@ pub struct Song {
     pub clips: Vec<Clip>,
     #[serde(default)]
     pub automation: Vec<Automation>,
+    #[serde(default)]
+    pub automation_clips: Vec<AutomationClip>,
     #[serde(default)]
     pub patterns: Vec<Pattern>,
     /// The song's samples by name. The channel rack lists the names in its Add row menu; the
@@ -303,7 +322,7 @@ impl Song {
 
     /// Whether a track's volume or pan is automated (song.py: automation without fx).
     pub fn automated(&self, name: &str) -> bool {
-        self.automation.iter().any(|a| a.track == name && a.fx.is_none())
+        self.automation.iter().any(|a| a.track == name && a.fx.is_none()) || self.automation_clips.iter().any(|c| c.track == name && c.fx.is_none())
     }
 }
 

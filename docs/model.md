@@ -209,6 +209,59 @@ not written). Rust only; `daw/parity/additions.py` lists the help text and
 `parity/rust_only/sends.txt` checks it. Python's `song.py` reads and writes the keys and its
 renderer refuses such a song (`Song.plugin_refusal`).
 
+### Automation clips
+
+An automation clip is a piece of automation placed on the playlist, the way FL Studio places one.
+It is a `[[automation_clips]]` table:
+
+```toml
+[[automation_clips]]
+track = "lead"
+param = "volume_db"
+fx = 2                     # optional, as on an [[automation]] lane
+start = 5.0                # the bar position the clip starts at
+len = 4.0                  # how long it plays, in bars
+offset = 1.0               # optional: bars into the points where it starts playing
+points = [[0.0, -20.0], [2.0, -50.0, 0.5]]   # [bars from the clip's point 0, value, shape]
+```
+
+Design decisions:
+
+- A clip keeps its points relative to itself, so moving it changes only `start`. Stretching it
+  multiplies `len`, `offset`, and each point's bar by the same factor, so the points move with it.
+  Trimming changes only `start`, `len`, and `offset`, so the points outside the clip stay: pulling
+  an edge back out brings them back. Past the last point (or before the first) a clip holds the
+  value.
+- Clips play by replacing what the lane plays: `Song::play_lanes` (in `editor/model/src/autoclip.rs`)
+  gives the lanes with the clips merged in, and the render and the live player play only those
+  lanes. So live equals offline for clips, as for any lane, and a song with no clips plays what it
+  played before.
+- **Clip and lane:** as in FL Studio, inside its range the clip wins. The lane keeps its points
+  under the clip and plays outside the range; at a clip's edges the value jumps between the lane and
+  the clip. If a lane is an LFO, the LFO plays outside the clip.
+- **No lane on the target:** the clips are the whole automation. Before the first clip the value is
+  the first clip's first value; between clips and after the last it holds the value the last clip
+  ended on.
+- **Two clips on one target that overlap:** the one that starts later wins inside its range (if two
+  start together, the later one in the file). Outside it the earlier one plays.
+- `automate clip new` with no points turns a range of a lane into a clip: the points in the range go
+  to the clip and the lane keeps its shape on both sides, with a point added at each edge. An LFO
+  lane can't be turned into a clip, because it has no points. Points are copied, not linked: `copy`
+  makes an independent clip. Linked copies need shared point storage and a window on each copy,
+  and edits that reach through to every copy, which is much larger.
+- `automate clip points` replaces a clip's whole point list, as `automate` does a lane's, and the
+  page sends one such line for each point edit. Its positions are the file's own numbers, bars from
+  the clip's point 0, so a clip's points stay relative to it when it moves and the points past a
+  trimmed edge survive the edit.
+- A clip targets one parameter of one track. `move` and `copy` take `track=`, `param=`, and `to_fx=`
+  to change the target (the values must fit the new parameter's range).
+- Recording automation writes to the lane, so a recorded pass under a clip is heard only outside
+  the clip. `time delete` and `time insert` cut and shift clips as they do lane points.
+  `track rename`, `track remove`, and the `fx` commands treat clips as they treat lanes.
+- A curve keeps its tension when cut at its end. A curve cut at its start can't be written as one
+  tension, so the merged lane plays it as 64 straight pieces (8 in the file when a lane is cut by
+  `automate clip new`). Straight lines and holds are cut exactly.
+
 ### Song time
 
 `time` edits whole bars of song time (the playlist's time selection uses it). A range
@@ -388,7 +441,7 @@ until `additions.py` says so; that is the point of the list.
 | `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
 | `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
 | `find` | `find plugin <words>` (`fc1b9cc`) | `help-find-text` |
-| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
+| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point; `automate clip ...` | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `help-automate-clip-usage`, `help-automate-clip-examples`, `error-automate-usage` |
 
 Each plugin rule covers the new help text only. One rule can hold several passages when they
 sit in the same line (`help-fx-text` has the bypass/enable/move passage, the four engine effects
@@ -431,6 +484,7 @@ with Python:
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
 | `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
 | `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
+| `automation_clips.txt` | `automate clip`: every form, the errors, a clip's effect after `fx move` and `remove`, `track rename`, undo and redo, `help automate`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results
@@ -449,6 +503,7 @@ All seven shared scripts matched, 0 differences. The skip counts, summed over th
 | `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
 | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 3 |
 | `error-automate-usage` | 9 |
+| `help-automate-clip-usage`, `help-automate-clip-examples` | 6, 6 |
 | `error-fx-subcommands` (output and `commands.log`) | 2 |
 | `error-usage-help-suffix` | 9 |
 | `error-track-options` | 4 |

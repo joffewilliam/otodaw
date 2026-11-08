@@ -198,6 +198,7 @@ pub struct SongDoc {
     pub clips: Vec<(String, toml::Table)>,
     pub samples: toml::Table,
     pub automation: Vec<toml::Table>,
+    pub automation_clips: Vec<toml::Table>,
     /// Top-level keys other than song, tracks, clips, samples and automation.
     pub other: toml::Table,
 }
@@ -257,10 +258,11 @@ impl SongDoc {
         let clips = tables(root.get("clips")).into_iter().map(|t| (canon_table(&t), t)).collect();
         let samples = root.get("samples").and_then(|v| v.as_table().cloned()).unwrap_or_default();
         let automation = tables(root.get("automation"));
-        for k in ["tracks", "clips", "samples", "automation"] {
+        let automation_clips = tables(root.get("automation_clips"));
+        for k in ["tracks", "clips", "samples", "automation", "automation_clips"] {
             root.remove(k);
         }
-        Ok(SongDoc { info, tracks, clips, samples, automation, other: root })
+        Ok(SongDoc { info, tracks, clips, samples, automation, automation_clips, other: root })
     }
 
     pub fn track(&self, name: &str) -> Option<&toml::Table> {
@@ -354,7 +356,7 @@ fn live_only(old: &toml::Table, new: &toml::Table, doc: &SongDoc) -> bool {
     if !level_changed {
         return true; // mute alone is always live
     }
-    let automated = doc.automation.iter().any(|a| s(a, "track") == name && a.get("fx").is_none());
+    let automated = doc.automation.iter().chain(doc.automation_clips.iter()).any(|a| s(a, "track") == name && a.get("fx").is_none());
     // a file rendered hard to one side has a silent side: it can't be panned back live
     let hard = f(old, "pan").map(|p| p.abs() >= 1.0).unwrap_or(false) && old.get("pan") != new.get("pan");
     !automated && !hard
@@ -429,6 +431,20 @@ pub fn diff(old: Option<&SongDoc>, new: &SongDoc) -> Touch {
         if oa.get(k) != na.get(k) {
             t.tracks.insert(k.0.clone());
             sound.insert(k.0.clone());
+        }
+    }
+    let clips_by_track = |d: &SongDoc| {
+        let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for c in &d.automation_clips {
+            m.entry(s(c, "track").to_string()).or_default().push(canon_table(c));
+        }
+        m
+    };
+    let (oc, nc) = (clips_by_track(old), clips_by_track(new));
+    for k in oc.keys().chain(nc.keys()) {
+        if oc.get(k) != nc.get(k) {
+            t.tracks.insert(k.clone());
+            sound.insert(k.clone());
         }
     }
     // a group's sound changes its tracks; a return's or a group's sound changes the tracks that send to it

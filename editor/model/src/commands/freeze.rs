@@ -127,6 +127,7 @@ fn bounce(s: &mut Session, track: &str) -> CR<Vec<String>> {
     // what the render already contains goes, or it would play twice
     song.clips.retain(|c| c.track != track);
     song.automation.retain(|a| !(a.track == track && a.fx.is_some()));
+    song.automation_clips.retain(|c| !(c.track == track && c.fx.is_some()));
     song.set_track(track, |t| {
         t.fx.clear();
         t.instrument.clear();
@@ -155,6 +156,7 @@ fn content(song: &Song, t: &Track) -> Vec<String> {
     clips.sort();
     out.extend(clips);
     let mut lanes: Vec<String> = song.automation.iter().filter(|a| a.track == name && a.fx.is_some()).map(|a| format!("{a:?}")).collect();
+    lanes.extend(song.automation_clips.iter().filter(|c| c.track == name && c.fx.is_some()).map(|c| format!("{c:?}")));
     lanes.sort();
     out.extend(lanes);
     for (k, _, _) in song.plugin_uses().into_iter().filter(|(_, tn, _)| tn == name) {

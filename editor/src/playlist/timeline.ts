@@ -84,7 +84,9 @@ let effects: A.EffectInfo[] = [];
 let lanesOpen: string[] = [];
 let lanesHidden = new Set<string>();
 /// The automation point last clicked: Delete removes it.
-let pointSel: { key: string; i: number } | null = null;
+let pointSel: { key: string; lane: string; clip: number | null; i: number } | null = null;
+/// The automation clip last clicked: Delete removes it (its place in the song's list).
+let aclipSel: number | null = null;
 invoke<A.EffectInfo[]>("effect_params").then(
   (e) => {
     effects = e;
@@ -235,8 +237,10 @@ type Drag =
   | { kind: "reorder"; name: string; row: number; y: number; target: number; moved: boolean }
   | { kind: "section"; name: string; mode: "move" | "left" | "right"; x: number; a: number; b: number; da: number; db: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; x0: number; ys: number }
-  | { kind: "apoint"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; i: number; x: number; y: number; moved: boolean; added: boolean }
-  | { kind: "abend"; row: number; key: string; target: A.Target; base: A.Point[]; pts: A.Point[]; k: number; x: number; y: number; moved: boolean };
+  | { kind: "aclip"; row: number; toRow: number; target: A.Target; i: number; clip: M.AutomationClip; mode: "move" | "left" | "right"; stretch: boolean; copy: boolean; x: number; y: number; to: number; moved: boolean }
+  | { kind: "aclipnew"; row: number; target: A.Target; x: number; from: number; to: number; value: number; flat: boolean; moved: boolean }
+  | { kind: "apoint"; row: number; key: string; clip: number | null; target: A.Target; base: A.Point[]; pts: A.Point[]; i: number; x: number; y: number; moved: boolean; added: boolean }
+  | { kind: "abend"; row: number; key: string; clip: number | null; target: A.Target; base: A.Point[]; pts: A.Point[]; k: number; x: number; y: number; moved: boolean };
 let drag: Drag | null = null;
 /// A gesture sent and not yet back as a new song: its preview stays up so nothing jumps back.
 let pending: { drag: Drag; version: number; until: number } | null = null;
@@ -325,6 +329,68 @@ function drawNotes(c: Clip, x: number, w: number, y: number, h: number, len: num
       ctx.fillRect(sx, sy, sw, nh);
     }
   }
+}
+
+/// A lane's automation clips: a box across its bars with its line, lighter than the lane's. A
+/// clip being dragged shows where it would land.
+function drawClips(row: number, y: number, h: number, d: Drag | null) {
+  const l = rows[row].lane!;
+  const t = l.target;
+  const list: { i: number; clip: M.AutomationClip; on: boolean }[] = A.clipsOnLane(song!, l.key).map((q) => ({ ...q, on: q.i === aclipSel }));
+  if (d?.kind === "aclip" && d.moved) {
+    const k = list.findIndex((q) => q.i === d.i);
+    const shown = dragged(d);
+    if (d.toRow === row) {
+      if (k >= 0) list[k].clip = shown;
+      else list.push({ i: d.i, clip: shown, on: true });
+      if (d.copy && k >= 0) list.splice(k, 0, { i: d.i, clip: A.clipsOnLane(song!, l.key)[k].clip, on: false });
+    } else if (k >= 0 && !d.copy) list.splice(k, 1);
+  }
+  const xy = laneXY(t, y, h);
+  for (const c of list) {
+    const editing = (d?.kind === "apoint" || d?.kind === "abend") && d.clip === c.i ? d : null;
+    const clip = editing ? { ...c.clip, points: A.clipRelPoints(c.clip, editing.pts) } : c.clip;
+    drawAutoClip(clip, t, y, h, c.on);
+    if (t.editable) drawPointMarks(A.clipBarPoints(clip), A.clipXY(clip, xy), t, y, HEAD + lanesW(), clipEditKey(l.key, c.i), d);
+  }
+  if (d?.kind === "aclipnew" && d.row === row && Math.abs(d.to - d.from) > 0) {
+    const x0 = xOfBar(Math.min(d.from, d.to)), x1 = xOfBar(Math.max(d.from, d.to));
+    ctx.fillStyle = "rgba(255, 214, 110, 0.18)";
+    ctx.fillRect(x0, y + 1, Math.max(1, x1 - x0), h - 2);
+  }
+}
+
+/// One clip's box and its line.
+function drawAutoClip(c: M.AutomationClip, t: A.Target, y: number, h: number, on: boolean) {
+  const x0 = Math.max(HEAD, xOfBar(c.start)), x1 = Math.min(HEAD + lanesW(), xOfBar(A.clipEnd(c)));
+  if (x1 <= x0) return;
+  ctx.fillStyle = "rgba(255, 214, 110, 0.14)";
+  ctx.fillRect(x0, y + 1, x1 - x0, h - 2);
+  ctx.strokeStyle = on ? "#ffffff" : "rgba(255, 214, 110, 0.75)";
+  ctx.lineWidth = on ? 1.5 : 1;
+  ctx.strokeRect(x0 + 0.5, y + 1.5, x1 - x0 - 1, h - 3);
+  const xy = laneXY(t, y, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y + 1, x1 - x0, h - 2);
+  ctx.clip();
+  ctx.beginPath();
+  A.clipPath(c).forEach((q, k) => {
+    const [px, py] = xy(q);
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.strokeStyle = "rgba(255, 214, 110, 0.95)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/// The clip as a drag has it now.
+function dragged(d: Extract<Drag, { kind: "aclip" }>): M.AutomationClip {
+  if (d.mode === "move") return A.clipMoved(d.clip, d.to);
+  const end = d.mode === "right";
+  return d.stretch ? A.clipStretched(d.clip, end, d.to) : A.clipTrimmed(d.clip, end, d.to);
 }
 
 /// The lanes hidden from under the track show as a line over it.
@@ -419,13 +485,19 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
   ctx.closePath();
   ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
   ctx.fill();
-  if (!t.editable) return;
+  if (t.editable) drawPointMarks(pts, xy, t, y, w, l.key, d);
+}
+
+/// The handles on a lane's or a clip's points; `key` says which, for the drag and the selection.
+function drawPointMarks(pts: A.Point[], xy: (p: A.Point) => [number, number], t: A.Target, y: number, w: number, key: string, d: Drag | null) {
+  const places = pts.map((p) => xy(p));
+  const xs = places.map((p) => p[0]), ys = places.map((p) => p[1]);
   // each segment's middle: drag it to bend the segment (hollow; filled while bent or held)
   for (let k = 0; k + 1 < pts.length; k++) {
     if (pts[k][1] === pts[k + 1][1] || Math.abs(xs[k + 1] - xs[k]) < 16) continue;
     const [hx, hy] = xy(A.segmentMid(pts, k));
-    if (hx < HEAD || hx > w) continue;
-    const on = d?.kind === "abend" && d.key === l.key && d.k === k;
+    if (!Number.isFinite(hx) || hx < HEAD || hx > w) continue;
+    const on = d?.kind === "abend" && d.key === key && d.k === k;
     ctx.beginPath();
     ctx.arc(hx, hy, 3, 0, Math.PI * 2);
     ctx.strokeStyle = on ? "#ffffff" : "#ffd66e";
@@ -437,12 +509,12 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
     }
   }
   for (let k = 0; k < pts.length; k++) {
-    if (xs[k] < HEAD - 4 || xs[k] > w + 4) continue;
-    const on = (pointSel?.key === l.key && pointSel.i === k) || (d?.kind === "apoint" && d.key === l.key && d.i === k);
+    if (!Number.isFinite(xs[k]) || xs[k] < HEAD - 4 || xs[k] > w + 4) continue;
+    const on = (pointSel?.key === key && pointSel.i === k) || (d?.kind === "apoint" && d.key === key && d.i === k);
     ctx.fillStyle = on ? "#ffffff" : "#ffd66e";
     ctx.fillRect(xs[k] - 3, ys[k] - 3, 6, 6);
   }
-  if (d?.kind === "apoint" && d.key === l.key && d.moved && pts[d.i]) {
+  if (d?.kind === "apoint" && d.key === key && d.moved && pts[d.i] && Number.isFinite(xs[d.i])) {
     const [b, v] = pts[d.i];
     tag(`${A.valueText(t, v)}  ${M.pointText(T.beatAt(b), T)}`, Math.max(HEAD + 60, xs[d.i]), Math.max(y + 10, ys[d.i] - 14));
   }
@@ -663,6 +735,7 @@ export function draw() {
     }
     if (r.lane) {
       drawLane(i, y, boxes[i].h, w, d);
+      drawClips(i, y, boxes[i].h, d);
       continue;
     }
     if (r.tracks.length === 1 && boxes[i].h >= 20) drawAutomation(r.name, y + 2, boxes[i].h - 4, last);
@@ -988,6 +1061,7 @@ type Hit =
   | { at: "clip"; i: number; part: Part; row: number }
   | { at: "lane"; row: number; p: number }
   | { at: "auto"; row: number; i: number; seg: number }
+  | ({ at: "aclip"; row: number } & A.ClipHit)
   | { at: "below"; p: number }
   | { at: "head"; row: number; zone: "mute" | "solo" | "fold" | "name" | "edge" }
   | { at: "ruler" }
@@ -1032,7 +1106,11 @@ function hitAt(x: number, y: number): Hit {
   if (row < 0) return { at: "below", p: beatAt(x) };
   if (rows[row].lane) {
     const t = rows[row].lane!.target, ry = rowY(row), rh = boxes[row].h;
-    const pts = lanePoints(row, null), xy = laneXY(t, ry, rh);
+    const clips = A.clipsOnLane(song!, rows[row].lane!.key);
+    const xy = laneXY(t, ry, rh);
+    const hitClip = t.editable ? A.clipHit(clips, xOfBar, xy, x, y) : null;
+    if (hitClip) return { at: "aclip", row, ...hitClip };
+    const pts = lanePoints(row, null);
     const i = A.pointAt(pts, xy, x, y);
     return { at: "auto", row, i, seg: i < 0 && t.editable ? A.segmentAt(pts, xy, x, y) : -1 };
   }
@@ -1089,12 +1167,26 @@ cv.addEventListener("mousedown", (e) => {
       return;
     case "corner":
       return;
+    case "aclip":
+      // Ctrl and Shift only ever act on the clip
+      if (!e.ctrlKey && !e.shiftKey) {
+        const ed = clipEdit(h.row, h.i);
+        if (h.seg >= 0) return bendDown(ed, h.row, h.seg, x, y, e.altKey);
+        if (h.point >= 0 || h.line) {
+          aclipSel = null;
+          return autoDown(ed, h.row, h.point, x, y, e.altKey);
+        }
+      }
+      return aclipDown(h.row, h.i, h.part, x, y, e);
     case "auto":
-      if (h.seg >= 0) return bendDown(h.row, h.seg, x, y, e.altKey);
+      if (e.shiftKey && h.i < 0 && h.seg < 0 && !rows[h.row].lane?.lfo && rows[h.row].lane?.target.editable) return aclipNewDown(h.row, x, y, e);
+      if (h.seg >= 0) return bendDown(laneEdit(h.row), h.row, h.seg, x, y, e.altKey);
       if (rows[h.row].lane?.lfo) return lfoPanel(h.row, e.clientX, e.clientY);
-      return autoDown(h.row, h.i, x, y, e.altKey);
+      aclipSel = null;
+      return autoDown(laneEdit(h.row), h.row, h.i, x, y, e.altKey);
   }
   pointSel = null;
+  aclipSel = null;
   if (tool === "delete") {
     drag = { kind: "erase", ids: new Set(h.at === "clip" ? [h.i] : []) };
     return;
@@ -1188,53 +1280,93 @@ function laneAt(row: number, x: number, y: number, free: boolean): [number, numb
   return [Math.round(bar * 1e6) / 1e6, A.fromPos(t, lanePos(y, rowY(row), boxes[row].h))];
 }
 
-/// A click in a lane: on a point it grabs it, elsewhere it adds one there (and grabs that).
-function autoDown(row: number, i: number, x: number, y: number, free: boolean) {
-  const l = rows[row].lane!;
+/// A press on an automation clip: the body moves it (Ctrl copies), an edge trims it (Shift stretches).
+function aclipDown(row: number, i: number, part: A.ClipPart, x: number, y: number, e: MouseEvent) {
   sel.clear();
-  if (!l.target.editable) {
+  pointSel = null;
+  aclipSel = i;
+  const clip = song!.automation_clips![i];
+  const target = rows[row].lane!.target;
+  const mode = part === "body" ? "move" : part;
+  const to = part === "right" ? A.clipEnd(clip) : clip.start;
+  drag = { kind: "aclip", row, toRow: row, target, i, clip, mode, stretch: e.shiftKey && part !== "body", copy: e.ctrlKey && part === "body", x, y, to, moved: false };
+}
+
+/// Shift+drag across a lane makes a clip of the range (Ctrl: a new flat clip at the height pressed).
+function aclipNewDown(row: number, x: number, y: number, e: MouseEvent) {
+  const [bar, v] = laneAt(row, x, y, e.altKey);
+  sel.clear();
+  pointSel = null;
+  aclipSel = null;
+  drag = { kind: "aclipnew", row, target: rows[row].lane!.target, x, from: bar, to: bar, value: v, flat: e.ctrlKey, moved: false };
+}
+
+/// The points a press edits: a lane's, or a clip's in song bars (`clip` is its index). The point
+/// gestures below work on either.
+type PointEdit = { key: string; lane: string; clip: number | null; target: A.Target; points: A.Point[] };
+
+function laneEdit(row: number): PointEdit {
+  const l = rows[row].lane!;
+  return { key: l.key, lane: l.key, clip: null, target: l.target, points: l.points };
+}
+
+const clipEditKey = (lane: string, i: number) => `${lane}|clip ${i}`;
+
+function clipEdit(row: number, i: number): PointEdit {
+  const l = rows[row].lane!;
+  return { key: clipEditKey(l.key, i), lane: l.key, clip: i, target: l.target, points: A.clipBarPoints(song!.automation_clips![i]) };
+}
+
+/// The bar and value of a press for this edit: a clip's points stay inside its bars.
+function pointAtMouse(clip: number | null, row: number, x: number, y: number, free: boolean): [number, number] {
+  const [bar, v] = laneAt(row, x, y, free);
+  return [clip == null ? bar : A.clipClampBar(song!.automation_clips![clip], bar), v];
+}
+
+/// A click on a lane or a clip's line: on a point it grabs it, elsewhere it adds one there (and grabs that).
+function autoDown(ed: PointEdit, row: number, i: number, x: number, y: number, free: boolean) {
+  sel.clear();
+  if (!ed.target.editable) {
     showError("This lane can't be edited here.");
     return;
   }
+  const { key, lane, clip, target } = ed;
   if (i >= 0) {
-    pointSel = { key: l.key, i };
-    drag = { kind: "apoint", row, key: l.key, target: l.target, base: l.points, pts: l.points, i, x, y, moved: false, added: false };
+    pointSel = { key, lane, clip, i };
+    drag = { kind: "apoint", row, key, clip, target, base: ed.points, pts: ed.points, i, x, y, moved: false, added: false };
     return;
   }
-  const [bar, v] = laneAt(row, x, y, free);
-  const add = A.addPoint(l.points, bar, v);
-  pointSel = { key: l.key, i: add.i };
-  drag = { kind: "apoint", row, key: l.key, target: l.target, base: add.points, pts: add.points, i: add.i, x, y, moved: false, added: true };
+  const [bar, v] = pointAtMouse(clip, row, x, y, free);
+  const add = A.addPoint(ed.points, bar, v);
+  pointSel = { key, lane, clip, i: add.i };
+  drag = { kind: "apoint", row, key, clip, target, base: add.points, pts: add.points, i: add.i, x, y, moved: false, added: true };
 }
 
 /// A click on a segment's middle: a drag bends it; Alt-click switches hold on or off.
-function bendDown(row: number, k: number, x: number, y: number, alt: boolean) {
-  const l = rows[row].lane!;
+function bendDown(ed: PointEdit, row: number, k: number, x: number, y: number, alt: boolean) {
   sel.clear();
   pointSel = null;
   if (alt) {
-    setBend(row, k, A.bendOf(l.points[k]) === "hold" ? 0 : "hold");
+    setBend(ed, k, A.bendOf(ed.points[k]) === "hold" ? 0 : "hold");
     return;
   }
-  drag = { kind: "abend", row, key: l.key, target: l.target, base: l.points, pts: l.points, k, x, y, moved: false };
+  drag = { kind: "abend", row, key: ed.key, clip: ed.clip, target: ed.target, base: ed.points, pts: ed.points, k, x, y, moved: false };
 }
 
-/// Give segment k of a lane this shape: one `automate` line, one undo step.
-function setBend(row: number, k: number, b: A.Bend) {
-  const l = rows[row].lane!;
-  if (!l.target.editable || !l.points[k + 1] || A.bendOf(l.points[k]) === b) return;
-  sendLane(l.target, A.bendSegment(l.points, k, b), null);
+/// Give segment k this shape: one command line, one undo step.
+function setBend(ed: PointEdit, k: number, b: A.Bend) {
+  if (!ed.target.editable || !ed.points[k + 1] || A.bendOf(ed.points[k]) === b) return;
+  sendPoints(ed, A.bendSegment(ed.points, k, b), null);
 }
 
 /// The right-click menu of a segment's middle.
-function segMenu(row: number, k: number, x: number, y: number) {
-  const l = rows[row]?.lane;
-  if (!l || !l.target.editable) return;
-  const b = A.bendOf(l.points[k]);
+function segMenu(ed: PointEdit, k: number, x: number, y: number) {
+  if (!ed.target.editable) return;
+  const b = A.bendOf(ed.points[k]);
   menu(
     [
-      { label: "Straight", off: b === 0, run: () => setBend(row, k, 0) },
-      { label: "Hold", off: b === "hold", run: () => setBend(row, k, "hold") },
+      { label: "Straight", off: b === 0, run: () => setBend(ed, k, 0) },
+      { label: "Hold", off: b === "hold", run: () => setBend(ed, k, "hold") },
     ],
     x,
     y,
@@ -1261,11 +1393,17 @@ function sendLane(t: A.Target, pts: A.Point[], d: Drag | null) {
   return send([A.automateLine(t, pts)], d);
 }
 
-function removePointAt(row: number, i: number) {
-  const l = rows[row].lane!;
-  if (!l.target.editable || i < 0) return;
-  if (pointSel?.key === l.key) pointSel = null;
-  sendLane(l.target, A.removePoint(l.points, i), null);
+/// Send new points for a lane or a clip: one line, one undo step. A clip left with no points goes.
+function sendPoints(ed: Pick<PointEdit, "target" | "clip">, pts: A.Point[], d: Drag | null) {
+  if (ed.clip == null) return sendLane(ed.target, pts, d);
+  const c = song!.automation_clips![ed.clip];
+  return send([pts.length ? A.clipPointsLine(ed.target, c, ed.clip, A.clipRelPoints(c, pts)) : A.clipDeleteLine(ed.target, c, ed.clip)], d);
+}
+
+function removePointAt(ed: PointEdit, i: number) {
+  if (!ed.target.editable || i < 0) return;
+  if (pointSel?.key === ed.key) pointSel = null;
+  sendPoints(ed, A.removePoint(ed.points, i), null);
 }
 
 function paintDown(row: number, x: number, alt: boolean) {
@@ -1285,14 +1423,23 @@ function lastClipOn(track: string): Clip | null {
 }
 
 function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
+  if (h.at === "aclip") {
+    if (h.point >= 0) return removePointAt(clipEdit(h.row, h.i), h.point);
+    if (h.seg >= 0) return segMenu(clipEdit(h.row, h.i), h.seg, e.clientX, e.clientY);
+    const t = rows[h.row].lane!.target;
+    if (aclipSel === h.i) aclipSel = null;
+    pointSel = null;
+    send([A.clipDeleteLine(t, song!.automation_clips![h.i], h.i)]);
+    return;
+  }
   if (h.at === "clip") {
     // as in FL Studio: right-click deletes, right-drag deletes what it crosses
     drag = { kind: "erase", ids: new Set([h.i]) };
     return;
   }
-  if (h.at === "auto" && h.seg >= 0) return segMenu(h.row, h.seg, e.clientX, e.clientY);
+  if (h.at === "auto" && h.seg >= 0) return segMenu(laneEdit(h.row), h.seg, e.clientX, e.clientY);
   if (h.at === "auto" && rows[h.row]?.lane?.lfo) return laneMenu(h.row, e.clientX, e.clientY);
-  if (h.at === "auto") return removePointAt(h.row, h.i);
+  if (h.at === "auto") return removePointAt(laneEdit(h.row), h.i);
   if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
   if (h.at === "marks") return h.item ? markMenu(h.item, e.clientX, e.clientY) : addMarkMenu(nearestBar(h.bar), e.clientX, e.clientY);
@@ -1386,10 +1533,30 @@ window.addEventListener("mousemove", (e) => {
       if (!d.places.length) d.places = [d.at];
       break;
     }
+    case "aclip": {
+      if (!d.moved && Math.abs(x - d.x) < 3 && Math.abs(y - d.y) < 3) return;
+      d.moved = true;
+      const [bar] = laneAt(d.row, x, y, alt);
+      if (d.mode === "move") {
+        // the bars the mouse moved by; a drag to another lane row aims at that lane
+        const shift = bar - laneAt(d.row, d.x, d.y, alt)[0];
+        const r = M.rowAt(boxes, y - TOP + yScroll);
+        if (r >= 0 && rows[r].lane?.target.editable) d.toRow = r;
+        d.to = Math.max(1, Math.min(song.song.bars + 1 - d.clip.len, d.clip.start + shift));
+      } else if (d.mode === "right") d.to = Math.max(d.clip.start + 1 / 256, Math.min(song.song.bars + 1, bar));
+      else d.to = Math.max(1, Math.min(A.clipEnd(d.clip) - 1 / 256, bar));
+      break;
+    }
+    case "aclipnew": {
+      if (!d.moved && Math.abs(x - d.x) < 3) return;
+      d.moved = true;
+      d.to = laneAt(d.row, x, y, alt)[0];
+      break;
+    }
     case "apoint": {
       if (!d.moved && Math.abs(x - d.x) < 3 && Math.abs(y - d.y) < 3) return;
       d.moved = true;
-      const [bar, v] = laneAt(d.row, x, y, alt);
+      const [bar, v] = pointAtMouse(d.clip, d.row, x, y, alt);
       d.pts = A.movePoint(d.base, d.i, bar, v);
       break;
     }
@@ -1468,6 +1635,7 @@ function hoverAt(x: number, y: number, over: boolean) {
   else if (h.at === "section" && h.zone && h.zone !== "body") cur = "ew-resize";
   else if (h.at === "lane" && tool === "draw") cur = "copy";
   else if (h.at === "auto") cur = h.i >= 0 ? "move" : h.seg >= 0 ? "ns-resize" : "crosshair";
+  else if (h.at === "aclip") cur = h.point >= 0 ? "move" : h.seg >= 0 ? "ns-resize" : h.part !== "body" ? "ew-resize" : h.line ? "crosshair" : "grab";
   cv.style.cursor = cur;
 }
 
@@ -1570,11 +1738,31 @@ window.addEventListener("mouseup", (e) => {
     case "height":
       saveView();
       return;
+    case "aclip": {
+      if (!d.moved) return;
+      if (d.mode === "move") {
+        const to = rows[d.toRow]?.lane?.target ?? null;
+        if (d.to === d.clip.start && d.toRow === d.row && !d.copy) return;
+        send([A.clipMoveLine(d.target, d.clip, d.i, d.to, d.copy, to)], d);
+        return;
+      }
+      const end = d.mode === "right";
+      if (d.to !== (end ? A.clipEnd(d.clip) : d.clip.start)) send([A.clipEdgeLine(d.target, d.clip, d.i, end, d.to, d.stretch)], d);
+      return;
+    }
+    case "aclipnew": {
+      if (!d.moved) return;
+      const [from, to] = [Math.min(d.from, d.to), Math.max(d.from, d.to)];
+      if (!(to > from)) return;
+      const hasLane = (rows[d.row].lane?.points.length ?? 0) > 0;
+      send([A.clipNewLine(d.target, from, to, d.flat || !hasLane ? A.flatClipPoints(from, to, d.value) : null)], d);
+      return;
+    }
     case "apoint":
-      if (d.moved || d.added) sendLane(d.target, d.pts, d);
+      if (d.moved || d.added) sendPoints(d, d.pts, d);
       return;
     case "abend":
-      if (d.moved && A.bendOf(d.pts[d.k]) !== A.bendOf(d.base[d.k])) sendLane(d.target, d.pts, d);
+      if (d.moved && A.bendOf(d.pts[d.k]) !== A.bendOf(d.base[d.k])) sendPoints(d, d.pts, d);
       return;
     case "reorder": {
       if (!d.moved || d.target === d.row) return;
@@ -2313,7 +2501,8 @@ export function showPicked(p: Picked) {
 
 const selIds = () => (song ? [...sel].filter((i) => song!.clips[i]) : []);
 /// The lane row of the picked automation point, or -1.
-const pointRow = () => (pointSel ? rows.findIndex((r) => r.lane?.key === pointSel!.key && pointSel!.i < r.lane.points.length) : -1);
+const pointRow = () =>
+  pointSel ? rows.findIndex((r) => r.lane?.key === pointSel!.lane && pointSel!.i < (pointSel!.clip == null ? r.lane.points.length : (song?.automation_clips?.[pointSel!.clip]?.points.length ?? 0))) : -1;
 
 /// The time selection, while it is inside the song (a song made shorter drops it).
 const timeSel = () => (song && tsel && tsel.b <= song.song.bars + 1 ? tsel : null);
@@ -2392,7 +2581,15 @@ export const edits = {
   del() {
     if (!song) return;
     const pr = pointRow();
-    if (pr >= 0 && !selIds().length) return removePointAt(pr, pointSel!.i);
+    if (aclipSel != null && !selIds().length) {
+      const c = song.automation_clips?.[aclipSel];
+      const r = c ? rows.find((q) => q.lane?.key === A.laneKey({ track: c.track, param: c.param, fx: c.fx })) : null;
+      const i = aclipSel;
+      aclipSel = null;
+      if (c && r?.lane) send([A.clipDeleteLine(r.lane.target, c, i)]);
+      return;
+    }
+    if (pr >= 0 && !selIds().length) return removePointAt(pointSel!.clip == null ? laneEdit(pr) : clipEdit(pr, pointSel!.clip), pointSel!.i);
     // no clips picked: the clips in the time selection go (cut at its edges)
     if (!selIds().length && timeSel()) return void timeEdit("clear");
     const ids = selIds();

@@ -336,7 +336,7 @@ fn key_of(
             }
         }
     }
-    for a in song.automation.iter().filter(|a| a.track == t.name && a.fx.is_some()) {
+    for a in song.play_lanes().iter().filter(|a| a.track == t.name && a.fx.is_some()) {
         h.update(format!("auto {a:?}\n").as_bytes());
     }
     // the duck reads the key track's pre-fader signal
@@ -385,7 +385,7 @@ fn out_of(
     let mut h = Sha256::new();
     h.update(k.as_bytes());
     h.update(format!("|vol {:?}|pan {:?}|mute {}\n", t.volume_db, t.pan, t.mute || muted.contains(name)).as_bytes());
-    for a in song.automation.iter().filter(|a| a.track == t.name && a.fx.is_none()) {
+    for a in song.play_lanes().iter().filter(|a| a.track == t.name && a.fx.is_none()) {
         h.update(format!("auto {a:?}\n").as_bytes());
     }
     let o = hex(h);

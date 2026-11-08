@@ -1,0 +1,51 @@
+# automation clips: a piece of automation on the playlist; every form, the errors, a clip's fx following its effect, undo and redo; help automate
+#song autoclips
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add sub
+track add pad
+clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+automate sub volume 1:0 9:-10~0.5 17:-20
+automate clip new sub volume 5 9
+automate clip list
+show 1-4
+automate clip new pad volume 3 5 3:-6 5:-12~hold
+automate clip move pad volume 3 to 6
+automate clip copy pad volume 6 to 1
+automate clip list pad
+undo
+automate clip list pad
+redo
+automate clip trim pad volume 1 from 1.5
+automate clip trim pad volume 1.5 to 2.5
+automate clip stretch pad volume 6 to 12
+automate clip stretch pad volume 6 from 5
+automate clip list
+automate clip copy pad volume 5 to 9 track=sub
+automate clip delete sub volume 10
+automate clip new pad volume 9 7
+automate clip new pad volume 14 18 14:-1
+automate clip new pad volume 3 5 1:-1
+automate clip new pad pan 1 2
+automate clip move pad volume 15 to 3
+automate clip delete pad volume 5 clip=7
+automate clip trim pad volume 5 to 2
+fx sub add filter lp 3kHz
+fx sub add gain 0dB
+automate clip new sub cutoff 2 4 2:300Hz 4:2kHz
+fx sub move filter to 2
+automate clip list sub
+automate clip points sub cutoff 2
+automate clip points sub cutoff 2 0:400Hz 1:1kHz~0.5 2:3kHz
+automate clip points sub volume 5 0:-3 2:-6~hold 4:-9
+undo
+automate clip points sub volume 5
+redo
+automate clip points sub volume 7 2:-1 1:-2
+track rename sub bass
+automate clip list bass
+fx bass remove filter
+automate clip list bass
+help automate
+show 1-4

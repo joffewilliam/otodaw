@@ -314,3 +314,133 @@ test("the LFO panel's changes", () => {
   assert.equal(A.lfoWith(l, "depth", ""), l);
   assert.equal(A.lfoWith(l, "center", "abc"), l);
 });
+
+// ------------------------------------------------------------------ automation clips
+const clipSong = (): Song => ({
+  ...song(),
+  automation_clips: [
+    { track: "bass", param: "volume_db", start: 3, len: 2, points: [[0, -6], [2, -12, 0.5]] },
+    { track: "bass", param: "cutoff", fx: 1, start: 5, len: 1, offset: 1, points: [[0, 300], [2, 800]] },
+  ],
+});
+const tOf = (s: Song, param: string, fx: number | null = null) => A.targets(s, "bass", EFFECTS).find((t) => t.param === param && t.fx === fx)!;
+
+test("a clip's target shows as a lane when it has no lane of its own", () => {
+  const s: Song = { ...clipSong(), automation: [] };
+  const lanes = A.lanesOf(s, "bass", EFFECTS, [], new Set());
+  assert.deepEqual(lanes.map((l) => A.laneKey(l.target)), ["bass|volume_db|", "bass|cutoff|1"]);
+  assert.deepEqual(A.clipsOnLane(s, "bass|cutoff|1").map((c) => c.i), [1]);
+});
+
+test("clip window: the edges, the points between, and song bars", () => {
+  const c = clipSong().automation_clips![1];
+  const w = A.clipWindow(c);
+  assert.deepEqual(w, [[5, 550], [6, 800]]);
+  const path = A.clipPath(c, 2);
+  assert.deepEqual(path.map((p) => p[0]), [5, 5.5, 6]);
+  assert.equal(path[1][1], 675);
+});
+
+test("clip hit test: the later start on top, edges", () => {
+  const s = clipSong();
+  const clips = A.clipsOnLane(s, "bass|volume_db|");
+  const xOf = (b: number) => b * 10;
+  assert.deepEqual(A.clipAt(clips, xOf, 30), { i: 0, part: "left" });
+  assert.deepEqual(A.clipAt(clips, xOf, 49), { i: 0, part: "right" });
+  assert.deepEqual(A.clipAt(clips, xOf, 40), { i: 0, part: "body" });
+  assert.equal(A.clipAt(clips, xOf, 20), null);
+  const over: A.LaneClip[] = [{ i: 7, clip: { ...s.automation_clips![0], start: 2, len: 4 } }, { i: 8, clip: { ...s.automation_clips![0], start: 3, len: 1 } }];
+  assert.equal(A.clipAt(over, xOf, 35)!.i, 8);
+});
+
+test("clip edits: trim keeps the points, stretch scales them", () => {
+  const c = clipSong().automation_clips![0];
+  assert.deepEqual(A.clipMoved(c, 7).start, 7);
+  const t = A.clipTrimmed(c, false, 4);
+  assert.deepEqual([t.start, t.len, t.offset, t.points[1][0]], [4, 1, 1, 2]);
+  const back = A.clipTrimmed(t, false, 3);
+  assert.deepEqual([back.start, back.len, back.offset], [3, 2, 0]);
+  const out = A.clipTrimmed(c, false, 2);
+  assert.deepEqual([out.start, out.len, out.offset, out.points[0][0]], [2, 3, 0, 1]);
+  assert.deepEqual(A.clipTrimmed(c, true, 6).len, 3);
+  const s = A.clipStretched(c, true, 7);
+  assert.deepEqual([s.start, s.len, s.points[1][0]], [3, 4, 4]);
+  const s2 = A.clipStretched(c, false, 1);
+  assert.deepEqual([s2.start, s2.len, s2.points[1][0]], [1, 4, 4]);
+});
+
+test("the automate clip lines", () => {
+  const s = clipSong();
+  const v = tOf(s, "volume_db"), f = tOf(s, "cutoff", 1), [cv, cf] = s.automation_clips!;
+  assert.equal(A.clipNewLine(v, 3, 5), "automate clip new bass volume 3 5");
+  assert.equal(A.clipNewLine(f, 1, 2, [[1, 300], [2, 800, 0.5]]), "automate clip new bass cutoff 1 2 1:300 2:800~0.5 fx=1");
+  assert.deepEqual(A.flatClipPoints(1, 2, -6), [[1, -6], [2, -6]]);
+  assert.equal(A.clipMoveLine(v, cv, 0, 6, false), "automate clip move bass volume 3 to 6 clip=0");
+  assert.equal(A.clipMoveLine(f, cf, 1, 6, true), "automate clip copy bass cutoff 5 to 6 clip=1 fx=1");
+  assert.equal(A.clipEdgeLine(v, cv, 0, true, 6, false), "automate clip trim bass volume 3 to 6 clip=0");
+  assert.equal(A.clipEdgeLine(f, cf, 1, false, 4, true), "automate clip stretch bass cutoff 5 from 4 clip=1 fx=1");
+  assert.equal(A.clipDeleteLine(v, cv, 0), "automate clip delete bass volume 3 clip=0");
+  const lead: A.Target = { track: "lead", param: "volume_db", fx: null, label: "Volume", kind: "volume", lo: -60, hi: 12, unit: "dB", editable: true };
+  assert.equal(A.clipMoveLine(v, cv, 0, 6, true, lead), "automate clip copy bass volume 3 to 6 clip=0 track=lead");
+  assert.equal(A.clipMoveLine(v, cv, 0, 3, false, tOf(s, "cutoff", 1)), "automate clip move bass volume 3 to 3 clip=0 param=cutoff to_fx=1");
+});
+
+test("clip point hit order: a point, a segment's middle, an edge, the line, the body", () => {
+  const c: Song["automation_clips"] = [{ track: "bass", param: "volume_db", start: 3, len: 2, points: [[0, 0], [1, 100], [2, 0]] }];
+  const clips = c.map((clip, i) => ({ i, clip }));
+  const xOf = (b: number) => b * 100, xy = (p: A.Point | [number, number]): [number, number] => [p[0] * 100, 200 - p[1]];
+  const hit = (x: number, y: number) => A.clipHit(clips, xOf, xy, x, y);
+  // the point in the middle wins over everything around it
+  assert.deepEqual(hit(400, 100), { i: 0, part: "body", point: 1, seg: -1, line: false });
+  // a point on an edge wins over the edge, and reaches a little past the clip
+  assert.deepEqual(hit(301, 199), { i: 0, part: "left", point: 0, seg: -1, line: false });
+  assert.deepEqual(hit(296, 200), { i: 0, part: "left", point: 0, seg: -1, line: false });
+  assert.deepEqual(hit(499, 200), { i: 0, part: "right", point: 2, seg: -1, line: false });
+  // away from the point the edge is still the edge, at any height
+  assert.deepEqual(hit(302, 120), { i: 0, part: "left", point: -1, seg: -1, line: false });
+  // the segment's middle, then the line, then the body
+  assert.deepEqual(hit(350, 150), { i: 0, part: "body", point: -1, seg: 0, line: false });
+  assert.deepEqual(hit(330, 170), { i: 0, part: "body", point: -1, seg: -1, line: true });
+  assert.deepEqual(hit(330, 120), { i: 0, part: "body", point: -1, seg: -1, line: false });
+  assert.equal(hit(200, 200), null);
+});
+
+test("clip point hit: only the points that play, and the later clip on top", () => {
+  const trimmed: A.LaneClip = { i: 0, clip: { track: "bass", param: "volume_db", start: 5, len: 1, offset: 1, points: [[0, 0], [1.5, 100], [2, 0]] } };
+  const xOf = (b: number) => b * 100, xy = (p: A.Point | [number, number]): [number, number] => [p[0] * 100, 200 - p[1]];
+  // the point at position 0 sits at bar 4, past the trimmed edge; the one at 1.5 at bar 5.5
+  assert.equal(A.clipHit([trimmed], xOf, xy, 400, 200), null);
+  assert.equal(A.clipHit([trimmed], xOf, xy, 550, 100)!.point, 1);
+  const under: A.LaneClip = { i: 1, clip: { track: "bass", param: "volume_db", start: 3, len: 4, points: [[2.5, 100]] } };
+  // both have a point there; the clip that starts later answers
+  assert.equal(A.clipHit([under, trimmed], xOf, xy, 550, 100)!.i, 0);
+});
+
+test("clip points: the lane's edits in song bars, kept relative with offset and trim", () => {
+  const c = clipSong().automation_clips![1]; // start 5, len 1, offset 1, points 0:300 2:800
+  assert.deepEqual(A.clipBarPoints(c), [[4, 300], [6, 800]]);
+  const add = A.addPoint(A.clipBarPoints(c), 5.5, 500);
+  assert.equal(add.i, 1);
+  assert.deepEqual(A.clipRelPoints(c, add.points), [[0, 300], [1.5, 500], [2, 800]]);
+  // a move: the point past the trimmed edge stays where it was
+  assert.deepEqual(A.clipRelPoints(c, A.movePoint(add.points, 1, 5.25, 600)), [[0, 300], [1.25, 600], [2, 800]]);
+  assert.deepEqual(A.clipRelPoints(c, A.bendSegment(add.points, 1, 0.5)), [[0, 300], [1.5, 500, 0.5], [2, 800]]);
+  assert.deepEqual(A.clipRelPoints(c, A.removePoint(add.points, 1)), [[0, 300], [2, 800]]);
+  // a point can't leave the clip's bars
+  assert.equal(A.clipClampBar(c, 9), 6);
+  assert.equal(A.clipClampBar(c, 1), 5);
+  // moving the clip leaves the numbers alone; trimming it moves where they land, not what they are
+  const moved = A.clipMoved(c, 7);
+  assert.deepEqual(A.clipRelPoints(moved, A.clipBarPoints(moved)), [[0, 300], [2, 800]]);
+  assert.deepEqual(A.clipBarPoints(moved), [[6, 300], [8, 800]]);
+  const cut = A.clipTrimmed(c, false, 5.5);
+  assert.deepEqual(A.clipBarPoints(cut), A.clipBarPoints(c));
+  assert.deepEqual(A.clipRelPoints(cut, A.addPoint(A.clipBarPoints(cut), 5.75, 700).points), [[0, 300], [1.75, 700], [2, 800]]);
+});
+
+test("the automate clip points line", () => {
+  const s = clipSong();
+  const v = tOf(s, "volume_db"), f = tOf(s, "cutoff", 1), [cv, cf] = s.automation_clips!;
+  assert.equal(A.clipPointsLine(v, cv, 0, [[0, -6], [1, -9, "hold"], [2, -12, 0.5]]), "automate clip points bass volume 3 0:-6 1:-9~hold 2:-12~0.5 clip=0");
+  assert.equal(A.clipPointsLine(f, cf, 1, [[0, 300], [1.5, 500]]), "automate clip points bass cutoff 5 0:300 1.5:500 clip=1 fx=1");
+});
