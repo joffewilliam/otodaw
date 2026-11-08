@@ -125,6 +125,7 @@ OVERVIEW_PLUGINS = "  plugins [<words>]"
 # tempo and signature: tempo changes and time signatures
 OVERVIEW_TEMPO = "  tempo <bar> <bpm>"
 OVERVIEW_SIGNATURE = "  signature <bar> <n>/<d>"
+OVERVIEW_MARKER = "  marker <bar> <name>"
 AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
 AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
@@ -238,6 +239,9 @@ RULES: list[Rule] = [
     Rule("help-list-signature", "signature", "overview", "drop",
          "The `help` list has `signature` (time signatures), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_SIGNATURE,)),
+    Rule("help-list-marker", "marker", "overview", "drop",
+         "The `help` list has `marker` (song markers), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_MARKER,)),
     Rule("help-list-automate", "automate", "overview", "rewrite",
          "The `help` list shows the usage of automate with fx=<n>|instrument.",
          lines=(AUTOMATE_USAGE,)),

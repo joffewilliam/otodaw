@@ -244,7 +244,9 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
     let ntempo: IndexMap<i64, String> = new.tempos.iter().map(|t| (t.bar, format!("{} BPM", t.bpm.g_or_str()))).collect();
     let osig: IndexMap<i64, String> = old.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
     let nsig: IndexMap<i64, String> = new.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
-    for (what, o, n) in [("tempo", &otempo, &ntempo), ("time signature", &osig, &nsig)] {
+    let omark: IndexMap<i64, String> = old.markers.iter().map(|m| (m.bar, m.name.clone())).collect();
+    let nmark: IndexMap<i64, String> = new.markers.iter().map(|m| (m.bar, m.name.clone())).collect();
+    for (what, o, n) in [("tempo", &otempo, &ntempo), ("time signature", &osig, &nsig), ("marker", &omark, &nmark)] {
         for (bar, v) in n {
             match o.get(bar) {
                 None => out.push(ch(format!("{what} at bar {bar}"), format!("added: {v}"), format!("{what} at bar {bar} added: {v}"), song.clone())),
