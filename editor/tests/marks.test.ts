@@ -44,7 +44,7 @@ function readSong(file: string): Song {
   return {
     song: { name: String(info.name), bpm: Number(info.bpm), key: String(info.key ?? ""), bars: Number(info.bars), sections: [] },
     tracks, clips,
-    tempo: of("tempo").map((k) => ({ bar: k.bar, bpm: k.bpm })),
+    tempo: of("tempo").map((k) => ({ bar: k.bar, bpm: k.bpm, ...(k.ramp ? { ramp: true } : {}) })),
     signature: of("signature").map((k) => ({ bar: k.bar, num: k.num, den: k.den })),
     marker: of("marker").map((k) => ({ bar: k.bar, name: k.name })),
   };
@@ -172,4 +172,28 @@ test("a tempo ramp: listed, kept when its BPM changes, and drawn as a slope", ()
   assert.deepEqual(K.slopes({ ...song, tempo: [{ bar: 5, bpm: 90 }] } as unknown as M.Song), []);
   // the box for a new change starts at the tempo there, half way up the ramp at bar 13
   assert.equal(K.valueAt(song, "tempo", 13), "130");
+});
+
+test("the ramp switch: one line turns a tempo change's ramp on and off, one undo step each", () => {
+  const sc = scratch();
+  sc.run(["tempo 9 100", "tempo 17 160"]);
+  const at17 = () => K.items(sc.song()).find((i) => i.kind === "tempo" && i.bar === 17)!;
+  assert.equal(K.rampLine(at17()), "tempo 17 160 ramp");
+  sc.run([K.rampLine(at17())!]);
+  assert.deepEqual(sc.song().tempo, [{ bar: 9, bpm: 100 }, { bar: 17, bpm: 160, ramp: true }]);
+  assert.deepEqual(K.slopes(sc.song()), [{ from: 9, to: 17, bpm0: 100, bpm1: 160 }]);
+  assert.equal(K.rampLine(at17()), "tempo 17 160");
+  sc.run([K.rampLine(at17())!]);
+  assert.deepEqual(sc.song().tempo, [{ bar: 9, bpm: 100 }, { bar: 17, bpm: 160 }]);
+  sc.run(["undo"]);
+  assert.deepEqual(sc.song().tempo, [{ bar: 9, bpm: 100 }, { bar: 17, bpm: 160, ramp: true }]);
+  sc.run(["undo"]);
+  assert.deepEqual(sc.song().tempo, [{ bar: 9, bpm: 100 }, { bar: 17, bpm: 160 }]);
+  // a BPM with decimals is kept as it is
+  sc.run(["tempo 13 87.25"]);
+  sc.run([K.rampLine(K.items(sc.song()).find((i) => i.kind === "tempo" && i.bar === 13)!)!]);
+  assert.deepEqual(sc.song().tempo.find((t) => t.bar === 13), { bar: 13, bpm: 87.25, ramp: true });
+  // signatures and markers have no ramp
+  assert.equal(K.rampLine({ kind: "signature", bar: 9, text: "7/8" }), null);
+  assert.equal(K.rampLine({ kind: "marker", bar: 9, text: "Drop" }), null);
 });
