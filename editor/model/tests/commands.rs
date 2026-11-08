@@ -3081,3 +3081,70 @@ fn a_split_drops_a_piece_under_a_64th_of_a_beat() {
     e.run("time delete 3 to 7");
     assert!(e.clips("kick").iter().all(|c| c.bars[1] <= 20));
 }
+
+#[test]
+fn clip_crossfade_gives_the_overlap_matching_equal_power_fades() {
+    // 120 BPM: a beat is 0.5 s
+    let mut e = T::new("crossfade").basic(8);
+    e.run("clip pad 1 pad beats=6");
+    e.run("clip pad 2 pad beats=4");
+    // the first runs to 2:3, so the overlap is beats 1-2 of bar 2 (1 s); either clip names the pair
+    let out = e.run("clip crossfade pad 2");
+    assert!(out[0].contains("clip [0] into clip [1] over 1000 ms"), "{out:?}");
+    let c = e.clips("pad");
+    assert!(c[0].fade_out_ms.v == 1000.0 && c[0].fade_curve == "equal_power" && c[0].fade_in_ms.v == 2.0, "{:?}", c[0]);
+    assert!(c[1].fade_in_ms.v == 1000.0 && c[1].fade_curve == "equal_power" && c[1].fade_out_ms.v == 2.0, "{:?}", c[1]);
+    let text = e.text().unwrap();
+    assert_eq!(text.matches("fade_curve = \"equal_power\"").count(), 2, "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // one command, one undo step
+    e.run("undo");
+    let c = e.clips("pad");
+    assert!(c[0].fade_curve == "linear" && c[1].fade_curve == "linear" && c[0].fade_out_ms.v == 2.0 && c[1].fade_in_ms.v == 2.0);
+    assert!(!e.text().unwrap().contains("fade_curve"));
+    e.run("redo");
+    // the first clip of the pair gives the same result
+    e.run("undo");
+    e.run("clip crossfade pad 1");
+    let c = e.clips("pad");
+    assert!(c[0].fade_out_ms.v == 1000.0 && c[1].fade_in_ms.v == 1000.0);
+    // the curve is a clip option too
+    e.run("clip set pad 1 fade_curve=linear");
+    assert_eq!(e.clips("pad")[0].fade_curve, "linear");
+    e.fails("clip set pad 1 fade_curve=sine", "fade_curve= takes linear or equal_power");
+    // errors
+    e.run("clip kick 5 hit");
+    e.fails("clip crossfade kick 5", "no audio clip on kick overlaps");
+    e.fails("clip crossfade pad 6", "no pad clip starts at 6");
+    e.run("clip bass_a 3 bass notes \"1 . . .\"");
+    e.fails("clip crossfade bass_a 3", "a crossfade is for audio clips");
+    e.fails("clip crossfade pad", "clip crossfade <track>");
+    // a clip inside another is not a crossfade
+    e.run("clip pad 3 pad beats=8");
+    e.run("clip pad 3:3 pad beats=1");
+    e.fails("clip crossfade pad 3:3", "lies inside the other");
+}
+
+#[test]
+fn clip_crossfade_follows_the_tempo() {
+    // 60 BPM from bar 2: beats are 1 s there
+    let mut e = T::new("crossfade_tempo").basic(8);
+    e.run("tempo 2 60");
+    e.run("clip pad 1 pad beats=8");
+    e.run("clip pad 2 pad beats=4");
+    // the first clip runs 8 beats from 1:1 to 3:1 (2 s, then 4 s); the second starts at 2:1
+    e.run("clip crossfade pad 2");
+    let c = e.clips("pad");
+    assert!(c[0].fade_out_ms.v == 4000.0 && c[1].fade_in_ms.v == 4000.0, "{:?} {:?}", c[0], c[1]);
+}
+
+#[test]
+fn a_clips_fade_curve_is_checked_in_the_song_file() {
+    let mut e = T::new("fade_curve_file").basic(4);
+    e.run("clip pad 1 pad beats=4");
+    let text = e.text().unwrap().replace("sample = \"pad\"\n", "sample = \"pad\"\nfade_curve = \"sine\"\n");
+    let err = Song::loads(&text, None).unwrap_err();
+    assert!(err.contains("fade_curve"), "{err}");
+    let s = Song::loads(&text.replace("\"sine\"", "\"equal_power\""), None).unwrap();
+    assert_eq!(s.clips[0].fade_curve, "equal_power");
+}

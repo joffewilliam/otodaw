@@ -184,7 +184,9 @@ CLIP_DESC = (
      "into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, "
      "remove and split to those clips; each must be one the command would take without it. stretch moves an "
      "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
-     "(0.25 to 4) on a new audio clip plays its sample that many times as long."),
+     "(0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips "
+     "that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on "
+     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve."),
     # plugins (fc1b9cc): a note clip on a track with an instrument plugin
     ("plays the sample as an instrument: note text",
      "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "
@@ -206,9 +208,10 @@ CLIP_USAGES = (
     ("  clip split <track> <bar:beat> [clip=<index,...>]",
      "  clip split <track> <bar:beat>"),
 )
-CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11")
+CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3")
 # clip stretch: an audio clip's edge moved with its sample stretched (Shift+drag on the playlist)
-CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",)
+CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",
+                      "  clip crossfade <track> <bar[:beat]> [clip=<index>]")
 
 # send: pre-fader sends, sends to groups (the loop refusal)
 SEND_DESC = (
@@ -323,9 +326,9 @@ RULES: list[Rule] = [
          "`help clip`: usage lines with the mute option or clip=<index,...> (add, remove, move, copy, set, split).",
          lines=CLIP_USAGES),
     Rule("help-clip-examples", "clip", "help:clip", "drop",
-         "`help clip`: the examples for mute and stretch.", lines=CLIP_EXAMPLES),
+         "`help clip`: the examples for mute, stretch and crossfade.", lines=CLIP_EXAMPLES),
     Rule("help-clip-usage-stretch", "clip", "help:clip", "drop",
-         "`help clip`: the usage of clip stretch.", lines=CLIP_STRETCH_USAGE),
+         "`help clip`: the usage of clip stretch and clip crossfade.", lines=CLIP_STRETCH_USAGE),
     Rule("help-track-text", "track", "help:track", "desc",
          "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",

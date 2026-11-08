@@ -1633,7 +1633,7 @@ pub(super) fn bend_text(b: Bend) -> String {
 }
 
 // ---------------------------------------------------------------- clips
-const CLIP_KEYS: [&str; 14] = ["beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity", "release", "stretch"];
+const CLIP_KEYS: [&str; 15] = ["beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity", "release", "stretch", "fade_curve"];
 
 #[derive(Clone)]
 enum KV {
@@ -1681,6 +1681,12 @@ fn clip_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap<
             "stretch" => {
                 kw.insert(st("stretch"), KV::F(num(v, "stretch", &["x"], None, None)?));
             }
+            "fade_curve" => {
+                if !crate::song::FADE_CURVES.contains(&v.as_str()) {
+                    return bad(format!("fade_curve= takes {}", crate::song::FADE_CURVES.join(" or ")));
+                }
+                kw.insert(st("fade_curve"), KV::S(v.clone()));
+            }
             _ => {}
         }
     }
@@ -1711,6 +1717,7 @@ fn apply_clip(c: &mut Clip, kw: &IndexMap<String, KV>) {
             ("velocity", KV::I(x)) => c.velocity = *x,
             ("release_ms", KV::F(x)) => c.release_ms = Num::f(*x),
             ("stretch", KV::F(x)) => c.stretch = Num::f(*x),
+            ("fade_curve", KV::S(x)) => c.fade_curve = x.clone(),
             ("loop", KV::B(x)) => c.r#loop = *x,
             ("reverse", KV::B(x)) => c.reverse = *x,
             ("mute", KV::B(x)) => c.mute = *x,
@@ -1754,6 +1761,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         "set" => return clip_set(s, &a[1..]),
         "split" => return clip_split(s, &a[1..]),
         "stretch" => return clip_stretch(s, &a[1..]),
+        "crossfade" => return clip_crossfade(s, &a[1..]),
         _ => {}
     }
     let song = s.need_mut()?;
@@ -1864,7 +1872,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let tm = song.timing();
     let bars = place(&tm, first, last, beat, beats);
     if kw.contains_key("notes") {
-        for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch"] {
+        for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch", "fade_curve"] {
             if kw.contains_key(k) {
                 return bad(format!("{} is for audio clips, not note clips", k.split('_').next().unwrap()));
             }
@@ -1910,6 +1918,9 @@ fn clip_text(c: &Clip) -> String {
         }
         if c.stretched() {
             bits.push(format!("stretched {}x", py::g(c.stretch.v)));
+        }
+        if c.fade_curve != "linear" {
+            bits.push(format!("fades {}", c.fade_curve));
         }
     }
     if c.gain_db.v != 0.0 {
@@ -2119,7 +2130,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
 
 fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
-    let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "octave", "glide", "vel", "velocity", "release", "clip"];
+    let keys = ["beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "fade_curve", "octave", "glide", "vel", "velocity", "release", "clip"];
     let mut x = split_args(a, &["loop", "noloop", "reverse", "noreverse", "mute", "unmute"], Some(&keys))?;
     if x.pos.len() != 2 {
         return bad("clip set <track> <bar[:beat]> <option>=<value> ...");
@@ -2161,7 +2172,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let idx = on[0];
     let c = song.clips[idx].clone();
     if x.kv.is_empty() && x.fl.is_empty() {
-        return bad("nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse, mute, unmute");
+        return bad("nothing to set; options: beats=, gain=, start=, notes=, sample=, fade_in=, fade_out=, fade_curve=, octave=, glide=, vel=, release=, loop, noloop, reverse, noreverse, mute, unmute");
     }
     let sample = x.kv.shift_remove("sample");
     let fl2: BTreeSet<String> = x.fl.iter().filter(|f| *f == "loop" || *f == "reverse" || *f == "mute").cloned().collect();
@@ -2179,7 +2190,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         song.sample(sm)?;
         kw.insert(st("sample"), KV::S(sm.clone()));
     }
-    let audio_only = ["start", "loop", "reverse", "fade_in_ms", "fade_out_ms"];
+    let audio_only = ["start", "loop", "reverse", "fade_in_ms", "fade_out_ms", "fade_curve"];
     let note_only = ["notes", "octave", "glide_ms", "velocity", "release_ms"];
     for k in kw.keys() {
         if c.is_note() && audio_only.contains(&k.as_str()) {
@@ -2262,6 +2273,86 @@ fn clip_stretch(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     set_place(&tm, &mut n, n0, n1 - n0, c.beats.is_none())?;
     song.set_clip(idx, |cl| *cl = n)?;
     Ok(vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))])
+}
+
+/// `clip crossfade <track> <bar[:beat]> [clip=]`: two audio clips on a track that overlap get
+/// matching fades over the overlap: the earlier one fades out and the later one fades in, each
+/// as long as the overlap and on the equal-power curve (`fade_curve`). The clip given is either
+/// one: the one that starts at the point, crossfaded with the clip it overlaps at its start, or
+/// else with the clip that starts inside it. The fades are in milliseconds, set from the
+/// tempo as it is now.
+fn clip_crossfade(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &[], Some(&["clip"]))?;
+    if x.pos.len() != 2 {
+        return bad("clip crossfade <track> <bar[:beat]> [clip=]");
+    }
+    let track = x.pos[0].clone();
+    song.track(&track)?;
+    let tm = song.timing();
+    let (bar, beat) = point(&x.pos[1], "where", &tm)?;
+    let has_beat = x.pos[1].contains(':');
+    let mut on: Vec<usize> = song
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(_, c)| c.bars[0] == bar && (!has_beat || (c.beat.v - beat).abs() < 1e-6))
+        .map(|(i, _)| i)
+        .collect();
+    if let Some(cv) = x.kv.get("clip") {
+        let ids = clip_ids(cv)?;
+        if ids.len() != 1 {
+            return bad("clip crossfade takes one clip: clip=<index>");
+        }
+        on = pick_ids(on, Some(&ids), &track, &x.pos[1])?;
+    }
+    let idx = match on.len() {
+        0 => return bad(format!("no {track} clip starts at {}", x.pos[1])),
+        1 => on[0],
+        n => return bad(format!("{n} {track} clips start there; give bar:beat or clip=<index>")),
+    };
+    let span = |c: &Clip| (clip_start(&tm, c), clip_start(&tm, c) + clip_len(&tm, c));
+    let cur = song.clips[idx].clone();
+    if cur.is_note() {
+        return bad("a crossfade is for audio clips; this is a note clip");
+    }
+    let (c0, c1) = span(&cur);
+    const EPS: f64 = 1e-6;
+    let others: Vec<(usize, f64, f64)> = song
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(i, c)| *i != idx && !c.is_note())
+        .map(|(i, c)| {
+            let (a, b) = span(c);
+            (i, a, b)
+        })
+        .collect();
+    // the clip before: starts earlier and ends after this one starts
+    let before = others.iter().filter(|(_, a, b)| *a < c0 - EPS && *b > c0 + EPS).max_by(|p, q| p.1.total_cmp(&q.1));
+    // else the clip after: starts after this one starts and before it ends
+    let after = others.iter().filter(|(_, a, _)| *a > c0 + EPS && *a < c1 - EPS).min_by(|p, q| p.1.total_cmp(&q.1));
+    let (first, second) = match (before, after) {
+        (Some(b), _) => (b.0, idx),
+        (None, Some(n)) => (idx, n.0),
+        _ => return bad(format!("no audio clip on {track} overlaps the clip at {}", x.pos[1])),
+    };
+    let (_, a1) = span(&song.clips[first]);
+    let (b0, b1) = span(&song.clips[second]);
+    if a1 > b1 + EPS {
+        return bad(format!("the clip at {} lies inside the other; a crossfade needs the first to end inside the second", at_text(&tm, b0)));
+    }
+    let ms = py::round((tm.beat_time(a1) - tm.beat_time(b0)) * 1000.0, 3);
+    if ms <= 0.0 || ms > 60000.0 {
+        return bad(format!("the overlap is {} ms; a crossfade is up to 60000 ms", py::g(ms)));
+    }
+    song.set_clip(first, |c| {
+        c.fade_out_ms = Num::f(ms);
+        c.fade_curve = "equal_power".into();
+    })?;
+    song.set_clip(second, |c| {
+        c.fade_in_ms = Num::f(ms);
+        c.fade_curve = "equal_power".into();
+    })?;
+    Ok(vec![format!("crossfade on {track}: clip [{first}] into clip [{second}] over {} ms, from {}", py::g(ms), at_text(&tm, b0))])
 }
 
 /// Beats from the start -> `bar` or `bar:beat`.
@@ -3519,10 +3610,10 @@ pub static COMMANDS: &[Cmd] = &[
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",
                   "clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
                   "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
-                  "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]"],
+                  "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]", "clip crossfade <track> <bar[:beat]> [clip=<index>]"],
         ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
-         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11"],
-        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long.", true, false, c_clip),
+         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11", "clip crossfade pad 13:3"],
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=] [sig=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",

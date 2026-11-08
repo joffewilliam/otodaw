@@ -448,3 +448,33 @@ fn a_song_with_no_master_level_says_why_and_tries_again_after_an_edit() {
     rig.ready(2);
     assert!(rig.player.status().master_db.is_some());
 }
+
+#[test]
+fn live_output_nulls_against_the_offline_render_with_a_crossfade() {
+    // two clips of one sample overlap over bar 3 (half a bar apart) with equal-power fades,
+    // across a tempo change at bar 3
+    let text = song_text(2, "", 0.0).replacen("bars = 8\n", "bars = 8\n\n[[tempo]]\nbar = 3\nbpm = 90.0\n", 1)
+        + "\n[[clips]]\ntrack = \"lead\"\nbars = [2, 3]\nsample = \"l\"\nloop = true\nfade_out_ms = 1500.0\nfade_curve = \"equal_power\"\n"
+        + "\n[[clips]]\ntrack = \"lead\"\nbars = [3, 4]\nbeat = 3.0\nsample = \"l\"\nloop = true\nfade_in_ms = 1500.0\nfade_curve = \"equal_power\"\n";
+    let mut rig = Rig::new("null_crossfade", &text);
+    rig.ready(1);
+    let st = rig.player.status();
+    assert!(st.error.is_empty(), "{}", st.error);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null with a crossfade: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    // the equal-power fades are in the render: the same song with straight fades sounds different
+    let straight = rig.song(&text.replace("equal_power", "linear"));
+    let r2 = render(&straight, &mut ed, true);
+    let diff = r.audio[0].iter().zip(&r2.audio[0]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(diff > 1e-3, "equal power and straight fades differ by {diff}");
+}

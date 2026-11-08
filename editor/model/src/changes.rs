@@ -58,6 +58,9 @@ fn clip_key(c: &Clip) -> Vec<(String, String)> {
     if c.stretch.v != 1.0 {
         d.push(("stretch".into(), c.stretch.json()));
     }
+    if c.fade_curve != "linear" {
+        d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
+    }
     d.sort();
     d
 }
@@ -67,6 +70,9 @@ fn clip_full(c: &Clip) -> Vec<(String, String)> {
     // not in CLIP_FIELDS (Python's clip fields): only a stretched clip has it
     if c.stretch.v != 1.0 {
         d.push(("stretch".into(), c.stretch.json()));
+    }
+    if c.fade_curve != "linear" {
+        d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
     d.sort();
     d
@@ -129,7 +135,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat", "mute", "stretch",
+                "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
                 if va != vb && k == "mute" {
@@ -139,6 +145,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
                         "gain_db" => "gain",
                         "fade_in_ms" => "fade in",
                         "fade_out_ms" => "fade out",
+                        "fade_curve" => "fade curve",
                         "glide_ms" => "glide",
                         "release_ms" => "release",
                         "beats" => "length",

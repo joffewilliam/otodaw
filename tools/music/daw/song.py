@@ -56,7 +56,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  reverse (default false), mute (default false: a muted clip doesn't play),
                  stretch (default 1: the clip plays its sample this many times as long, pitch kept,
                  0.25 to 4; start counts seconds of the stretched sample; the Rust editor plays it,
-                 the Python renderer refuses a song that has one)
+                 the Python renderer refuses a song that has one),
+                 fade_curve ("linear" by default, or "equal_power": the fades follow a quarter sine,
+                 so a fade out and a fade in over the same frames keep the power, a crossfade; the
+                 Rust editor plays it, the Python renderer refuses a song that has one)
                  (a note clip on a track with an instrument has sample = "")
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
@@ -217,6 +220,7 @@ class Clip:
     release_ms: float = 30.0
     mute: bool = False             # a muted clip stays in the song and doesn't play
     stretch: float = 1.0           # audio clip: plays its sample this many times as long, pitch kept
+    fade_curve: str = "linear"     # audio clip: "linear" or "equal_power" fades (a crossfade is two of the latter)
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
     bend_range: int = 2            # semitones at full bend
 
@@ -226,7 +230,7 @@ class Clip:
 
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
-                   "fade_out_ms", "reverse", "mute", "stretch")
+                   "fade_out_ms", "reverse", "mute", "stretch", "fade_curve")
 
 
 def clip_fields(c: Clip) -> dict:
@@ -235,6 +239,8 @@ def clip_fields(c: Clip) -> dict:
     d = asdict(c)
     if d.get("stretch") == 1.0:
         d.pop("stretch")
+    if d.get("fade_curve") == "linear":
+        d.pop("fade_curve")
     return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
                   "release_ms", "gain_db", "mute", "bend", "bend_range")
@@ -543,6 +549,9 @@ class Song:
         for c in self.clips:
             if not c.is_note and c.stretch != 1.0:
                 return (f"a clip on {c.track} is stretched; the Python renderer can't stretch clips: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if not c.is_note and c.fade_curve != "linear":
+                return (f"a clip on {c.track} has an equal-power fade (a crossfade); the Python renderer fades in a straight line: "
                         "render with --engine rust (daw-rs-rust) or the editor")
             if c.bend and not c.mute:
                 return (f"a note clip on {c.track} has pitch bend; the Python renderer doesn't play it: "
@@ -1073,6 +1082,8 @@ class Song:
                 _num(c.fade_in_ms, f"{w} fade_in_ms", 0, 60000)
                 _num(c.fade_out_ms, f"{w} fade_out_ms", 0, 60000)
                 _num(c.stretch, f"{w} stretch", 0.25, 4)
+                if c.fade_curve not in ("linear", "equal_power"):
+                    _fail(f"{w} fade_curve", f"{c.fade_curve!r} is not one of linear, equal_power")
         for k, a in enumerate(self.automation):
             w = f"automation[{k}] ({a.track} {a.param})"
             if a.track not in kinds:

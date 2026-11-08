@@ -113,6 +113,9 @@ pub struct AudioClip {
     pub gain: f32,
     pub fade_in: u64,
     pub fade_out: u64,
+    /// Fade along a quarter sine (equal power) instead of a straight line: a fade out and a
+    /// fade in over the same frames then add to the same power (a crossfade).
+    pub equal_power: bool,
     /// Read the sample backwards (offset counts from the end).
     pub reverse: bool,
 }
@@ -127,6 +130,7 @@ impl PartialEq for AudioClip {
             && self.gain == o.gain
             && self.fade_in == o.fade_in
             && self.fade_out == o.fade_out
+            && self.equal_power == o.equal_power
             && self.reverse == o.reverse
     }
 }
@@ -134,7 +138,7 @@ impl PartialEq for AudioClip {
 impl AudioClip {
     pub fn new(start: i64, data: Arc<AudioData>) -> AudioClip {
         let length = data.frames() as u64;
-        AudioClip { start, length, data, offset: 0, looped: None, gain: 1.0, fade_in: 0, fade_out: 0, reverse: false }
+        AudioClip { start, length, data, offset: 0, looped: None, gain: 1.0, fade_in: 0, fade_out: 0, equal_power: false, reverse: false }
     }
 
     pub fn end(&self) -> i64 {
@@ -173,6 +177,28 @@ impl AudioClip {
         Some(if self.reverse { (m - 1 - p) as usize } else { p as usize })
     }
 
+    /// The fade in's gain at clip frame k. A straight fade starts at 0. An equal-power fade is a
+    /// quarter sine measured from the middle of each frame, so a fade out and a fade in over the
+    /// same frames are `cos` and `sin` of the same angle: their power adds to 1.
+    #[inline]
+    fn fade_in_gain(&self, k: u64) -> f32 {
+        if self.equal_power {
+            ((k as f32 + 0.5) / self.fade_in as f32 * std::f32::consts::FRAC_PI_2).sin()
+        } else {
+            k as f32 / self.fade_in as f32
+        }
+    }
+
+    /// The fade out's gain with `left` frames left, this one included.
+    #[inline]
+    fn fade_out_gain(&self, left: u64) -> f32 {
+        if self.equal_power {
+            ((left as f32 - 0.5) / self.fade_out as f32 * std::f32::consts::FRAC_PI_2).sin()
+        } else {
+            (left - 1) as f32 / self.fade_out as f32
+        }
+    }
+
     /// Add this clip's frames [t0, t0 + out.len()) of the timeline into out, times `w(i)`.
     pub(crate) fn add_into(&self, t0: i64, l: &mut [f32], r: &mut [f32], weight: &impl Fn(usize) -> f32) {
         let n = l.len() as i64;
@@ -188,11 +214,11 @@ impl AudioClip {
             let Some(s) = self.src_index(k) else { break };
             let mut g = self.gain;
             if k < self.fade_in {
-                g *= k as f32 / self.fade_in as f32;
+                g *= self.fade_in_gain(k);
             }
             let left = self.length - k; // frames left including this one
             if left <= self.fade_out {
-                g *= (left - 1) as f32 / self.fade_out as f32;
+                g *= self.fade_out_gain(left);
             }
             let i = (t - t0) as usize;
             g *= weight(i);
@@ -590,6 +616,37 @@ mod tests {
         f.fade_out = 2;
         let cs = Clips::new(ClipSet { audio: vec![f], notes: vec![] }).unwrap();
         assert_eq!(render(&cs, 0, 8), vec![0., 0.25, 0.5, 0.75, 1., 1., 0.5, 0.]);
+    }
+
+    #[test]
+    fn equal_power_crossfade_keeps_the_power() {
+        // two clips of 1.0 overlapping over frames 8..24: the out fade of the first and the in
+        // fade of the second, a quarter sine each; the power (sum of squares) is 1 across it
+        let one = |start: i64, n: usize| {
+            let mut c = AudioClip::new(start, Arc::new(AudioData::mono(vec![1.0; n])));
+            c.equal_power = true;
+            c
+        };
+        let mut a = one(0, 24);
+        a.fade_out = 16;
+        let mut b = one(8, 24);
+        b.fade_in = 16;
+        let cs = Clips::new(ClipSet { audio: vec![a.clone()], notes: vec![] }).unwrap();
+        let out = render(&cs, 0, 24);
+        let cs = Clips::new(ClipSet { audio: vec![b.clone()], notes: vec![] }).unwrap();
+        let inn = render(&cs, 0, 24);
+        for t in 8..24 {
+            let p = out[t] * out[t] + inn[t] * inn[t];
+            assert!((p - 1.0).abs() < 1e-5, "frame {t}: power {p}");
+        }
+        assert_eq!(out[7], 1.0);
+        assert!(out[23] > 0.0 && out[23] < 0.1 && inn[8] > 0.0 && inn[8] < 0.1);
+        // a straight fade over the same frames dips: its power is 0.5 at the middle
+        a.equal_power = false;
+        b.equal_power = false;
+        let cs = Clips::new(ClipSet { audio: vec![a], notes: vec![] }).unwrap();
+        let lin = render(&cs, 0, 24);
+        assert!(lin[16] < out[16], "equal power is louder than a straight fade at the middle");
     }
 
     #[test]
