@@ -11,6 +11,7 @@ Edit strings (a song sample's `edits` list, applied in order):
     reverse
     chop beats <n>           slices of n beats at the song tempo: "chop beats 0.5"
     chop onsets [<dB>]       slices at onsets (level rise of dB in 10 ms, default 9)
+    chop at <time> ...       slices that start at these times (and at 0): "chop at 0.5 1.25 2b"
     layer <sample> [<gain dB>] [<own gain dB>]   mix another song sample in: "layer clap2 -6dB"
     drive <dB>               tanh saturation, output level matched to the input (RMS)
     normalize [<peak dB>]    peak to the level (default -1 dB)
@@ -142,8 +143,16 @@ def parse_edit(text: str) -> Edit:
                 raise EditError("chop beats: 1/32 .. 64")
         elif a[0] == "onsets":
             e.args = ["onsets", _db(a[1]) if len(a) > 1 else 9.0]
+        elif a[0] == "at":
+            need(2); ts = []
+            for x in a[1:]:
+                tt = _time(x)
+                if tt[0] == "end" or tt[1] <= 0:
+                    raise EditError(f"chop at: '{x}' should be a time after 0")
+                ts.append(tt)
+            e.args = ["at", ts]
         else:
-            raise EditError("chop beats <n> or chop onsets [<dB>]")
+            raise EditError("chop beats <n>, chop onsets [<dB>] or chop at <time> ...")
     elif op == "layer":
         need(1); e.args = [a[0], _db(a[1]) if len(a) > 1 else 0.0, _db(a[2]) if len(a) > 2 else 0.0]
     elif op == "drive":
@@ -420,6 +429,9 @@ class Editor:
                 if e.args[0] == "beats":
                     step = int(round(e.args[1] * 60.0 / bpm * sr))
                     starts = list(range(0, x.shape[1], step))
+                elif e.args[0] == "at":
+                    fr = [int(round((t[1] if t[0] == "s" else t[1] * 60.0 / bpm) * sr)) for t in e.args[1]]
+                    starts = sorted({0, *(f for f in fr if 0 < f < x.shape[1])})
                 else:
                     starts = onsets(x, sr, e.args[1])
                 ends = starts[1:] + [x.shape[1]]

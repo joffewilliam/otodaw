@@ -31,6 +31,8 @@ pub enum Edit {
     Reverse,
     ChopBeats(f64),
     ChopOnsets(f64),
+    /// Slices that start at these times (and at 0), in the order given.
+    ChopAt(Vec<Time>),
     Layer(String, f64, f64),
     Drive(f64),
     Normalize(f64),
@@ -51,7 +53,7 @@ fn num(t: &str, what: &str) -> Result<f64, String> {
     py::parse_float(t).ok_or_else(|| format!("{what}: '{t}' is not a number"))
 }
 
-fn time(t: &str) -> Result<Time, String> {
+pub fn time(t: &str) -> Result<Time, String> {
     static R: OnceLock<Regex> = OnceLock::new();
     if t == "end" {
         return Ok(Time::End);
@@ -153,8 +155,19 @@ pub fn parse_edit(text: &str) -> Result<Edit, String> {
                 Edit::ChopBeats(n)
             } else if a[0] == "onsets" {
                 Edit::ChopOnsets(if a.len() > 1 { db(a[1])? } else { 9.0 })
+            } else if a[0] == "at" {
+                need(2)?;
+                let mut v = Vec::new();
+                for x in &a[1..] {
+                    let t = time(x)?;
+                    match t {
+                        Time::S(u) | Time::B(u) if u > 0.0 => v.push(t),
+                        _ => return Err(format!("chop at: '{x}' should be a time after 0")),
+                    }
+                }
+                Edit::ChopAt(v)
             } else {
-                return Err("chop beats <n> or chop onsets [<dB>]".into());
+                return Err("chop beats <n>, chop onsets [<dB>] or chop at <time> ...".into());
             }
         }
         "layer" => {
@@ -226,5 +239,11 @@ mod tests {
         assert_eq!(parse_edit("wobble").unwrap_err().split(';').next().unwrap(), "unknown edit 'wobble'");
         assert!(parse_edit("resample track bass 9-16").is_ok());
         assert_eq!(parse_edit("resample synth growl note=X").unwrap_err(), "'X' is not a note name like F1 or D#2");
+        assert_eq!(parse_edit("chop at 0.5 250ms 2b").unwrap(), Edit::ChopAt(vec![Time::S(0.5), Time::S(0.25), Time::B(2.0)]));
+        assert_eq!(parse_edit("chop at").unwrap_err(), "'chop at': chop needs 2 values");
+        assert_eq!(parse_edit("chop at 0").unwrap_err(), "chop at: '0' should be a time after 0");
+        assert_eq!(parse_edit("chop at end").unwrap_err(), "chop at: 'end' should be a time after 0");
+        assert_eq!(parse_edit("chop at x").unwrap_err(), "'x' is not a time (use 0.5s, 200ms, 2b or end)");
+        assert_eq!(parse_edit("chop x").unwrap_err(), "chop beats <n>, chop onsets [<dB>] or chop at <time> ...");
     }
 }

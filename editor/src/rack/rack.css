@@ -61,6 +61,13 @@
 .in-value { text-align: right; color: #9aa0aa; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
 .in-value.set { color: #d7dae0; }
 .in-note { color: #9aa0aa; }
+/* the sampler's slice editor (slices.ts) */
+.sl-box { margin-bottom: 8px; }
+.sl-wave { display: block; border: 1px solid #3a3f48; border-radius: 4px; outline: none; --sl-bg: #1b1d22; --sl-wave: #7fa7d9; }
+.sl-wave:focus { border-color: #5b8def; }
+.sl-buttons { display: flex; gap: 4px; margin-top: 4px; }
+.sl-btn { flex: 1; background: #31353d; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 0; cursor: pointer; }
+.sl-btn:hover { border-color: #5b8def; }
 .rk-rule { height: 1px; margin: 4px 0; background: #3a3f48; }
 .rk-ask { width: 180px; background: #1b1d22; border: 1px solid #3a3f48; border-radius: 4px; color: inherit; font: inherit; padding: 3px 6px; }
 .rk-err { color: #e8788a; font-size: 11px; padding-top: 2px; }

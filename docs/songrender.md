@@ -462,7 +462,7 @@ renderer's `SampleSource`, so a render needs no Python.
 
 | Edit | Rust | Same as Python |
 |---|---|---|
-| `trim`, `fade`, `reverse`, `chop beats`, `chop onsets`, `layer`, `normalize` | `edits::ops`, float32 arithmetic as NumPy does it | Bit for bit. |
+| `trim`, `fade`, `reverse`, `chop beats`, `chop onsets`, `chop at`, `layer`, `normalize` | `edits::ops`, float32 arithmetic as NumPy does it | Bit for bit. |
 | `drive` | 2x oversampled `tanh` with `resample_poly`, RMS matched | To float rounding. |
 | `tune`, `pitch`, `stretch` | Signalsmith Stretch (`engine::stretch`), output `round(n / speed)` frames as Rubber Band's. A pitch shift is a stretch by the pitch ratio with no transposition, then a band-limited resample back to length (`ops::varispeed`). | No: Python uses Rubber Band, which is GPL. Same length and pitch; a different waveform and level (below). |
 | `resample synth` | `edits::recipe` and `edits::surge`: the genre's `framework/recipes` recipe, drawn with a port of Python's `random.Random`, the patch XML and fxp written as `sound.py` writes them, level and octave calibration, then the note through Surge XT in the plug-in host (`plugdev`, offline) | The patch files are byte for byte the same (same file names, which hold the hash). The render differs only where a render is random from run to run (below). |

@@ -1,0 +1,192 @@
+=== output
+[batch --who claude slic from line 1, exit 1]
+1: new song slic: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\slic.song.toml
+2: sample drum = chorus_saw_bass | stretch 150 140, chop beats 1
+2: drum: 15.24 s (35.56 beats), 36 slices (0-35), no clear key, peak -3.9 dBFS
+3: added cut: vol +0 dB, -> master, 0 clips
+4: drum: 36 slices (0-35) at 0.000, 0.429, 0.857, 1.286, 1.714, 2.143, 2.571, 3.000, 3.429, 3.857, 4.286, 4.714, 5.143, 5.571, 6.000, 6.428, 6.857, 7.286, 7.714, 8.143, 8.571, 9.000, 9.428, 9.857, 10.286, 10.714, 11.143, 11.571, 12.000, 12.428, 12.857, 13.285, 13.714, 14.143, 14.571, 15.000 s
+5: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+6: drum: 9 slices (0-8) at 0.000, 0.100, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+7: drum: 9 slices (0-8) at 0.000, 0.050, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+8: drum: 9 slices (0-8) at 0.000, 0.857, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+9: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+10: drum: 8 slices (0-7) at 0.000, 2.360, 3.780, 6.170, 7.590, 9.980, 11.400, 12.830 s
+11: drum: 4 slices (0-3) at 0.000, 3.810, 7.619, 11.429 s
+12: drum: 15.24 s (35.56 beats), 4 slices (0-3) of 8.9 beats, no clear key, peak -3.9 dBFS
+13: clip [0] on cut: bar 1, to the end of bar 1, drum.3
+13:   drum.3: 3.81 s (8.89 beats), root D#1 +15c, peak -4.7 dBFS
+14: clip [1] on cut: bar 2, to the end of bar 2, drum.0
+14:   drum.0: 3.81 s (8.89 beats), root G1 +12c, peak -4.9 dBFS
+line 15 failed: slice drum remove 3
+  error: slice: drum.3 would be past the last slice (0-2); change it first
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 14 commands before line 15 are saved; line 15 and after were not run (the song is as it was before line 15)
+(<T> s)
+[batch --who claude slic from line 16, exit 1]
+line 1 failed: slice drum clear
+  error: slice: drum.0, drum.3 would be past the last slice (no slices); change them first
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 17, exit 1]
+line 1 failed: slice drum move 0 1s
+  error: slice move: slice 0 starts the sample and can't move
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 18, exit 1]
+line 1 failed: slice drum remove 9
+  error: slice '9': the sample has 4 slices (0-3)
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 19, exit 1]
+line 1 failed: slice drum add 99s
+  error: slice: 99s is outside the sample (0 to 15.238 s)
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 20, exit 1]
+line 1 failed: slice drum add 0
+  error: slice: 0 is outside the sample (0 to 15.238 s)
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 21, exit 1]
+line 1 failed: slice drum equal 0
+  error: slice equal: '0' should be a number of slices from 1 to 128
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 22, exit 1]
+line 1 failed: slice drum frob
+  error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n> or slice <sample> clear
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 23, exit 1]
+line 1 failed: slice drum.2
+  error: slice: give the sample ('drum'), not a slice
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 24, exit 1]
+line 1 failed: slice nosuch
+  error: no sample 'nosuch'; samples: drum
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slic from line 25, exit 0]
+1: undid 1 change: 1 tracks, 1 samples, 1 clips, 8 bars (11 more can be undone, 1 can be redone)
+2: drum: 4 slices (0-3) at 0.000, 3.810, 7.619, 11.429 s
+3: redid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (0 more can be redone)
+4: drum: 4 slices (0-3) at 0.000, 3.810, 7.619, 11.429 s
+5: slice: Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start; clear takes the slices out. A clip plays slice n as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).
+5:   slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]
+5: examples:
+5:   slice loop onsets
+5:   slice loop equal 16
+5:   slice loop add 1.25s
+5:   slice loop move 3 0.8s
+5:   slice loop remove 3
+ok: 5 commands
+(<T> s)
+=== file reports/slic/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1", "changed": [{"subject": "sample drum", "detail": "added", "text": "sample drum added: chorus_saw_bass | stretch 150 140, chop beats 1", "touched": ["sample:drum"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add cut", "changed": [{"subject": "track cut", "detail": "added", "text": "track cut added", "touched": ["track:cut"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "slice drum equal 8", "changed": [{"subject": "sample drum edits", "detail": "2. chop beats 1 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop beats 1 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "slice drum add 0.1s", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "slice drum move 1 0.05s", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.05 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.05 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "slice drum move 1 2b", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 0.05 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.857146 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 0.05 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.857146 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "slice drum remove 1", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 0.857146 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 0.857146 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "slice drum onsets", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 2.36 3.78 6.17 7.59 9.98 11.4 12.83", "text": "sample drum edits: 2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 2.36 3.78 6.17 7.59 9.98 11.4 12.83", "touched": ["sample:drum"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "slice drum equal 4", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 2.36 3.78 6.17 7.59 9.98 11.4 12.83 -> chop at 3.809521 7.619063 11.428583", "text": "sample drum edits: 2. chop at 2.36 3.78 6.17 7.59 9.98 11.4 12.83 -> chop at 3.809521 7.619063 11.428583", "touched": ["sample:drum"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip cut 1 drum.3", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 1", "text": "added 1 cut clip in bar 1", "touched": ["track:cut"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip cut 2 drum.0", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 2", "text": "added 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "cut clips", "detail": "removed 1 in bar 2", "text": "removed 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 2", "text": "added 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+=== file reports/slic/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1
+<TIME>	claude	ok	track add cut
+<TIME>	claude	ok	slice drum
+<TIME>	claude	ok	slice drum equal 8
+<TIME>	claude	ok	slice drum add 0.1s
+<TIME>	claude	ok	slice drum move 1 0.05s
+<TIME>	claude	ok	slice drum move 1 2b
+<TIME>	claude	ok	slice drum remove 1
+<TIME>	claude	ok	slice drum onsets
+<TIME>	claude	ok	slice drum equal 4
+<TIME>	claude	ok	sample drum
+<TIME>	claude	ok	clip cut 1 drum.3
+<TIME>	claude	ok	clip cut 2 drum.0
+<TIME>	claude	error: slice: drum.3 would be past the last slice (0-2); change it first	slice drum remove 3
+<TIME>	claude	error: slice: drum.0, drum.3 would be past the last slice (no slices); change them first	slice drum clear
+<TIME>	claude	error: slice move: slice 0 starts the sample and can't move	slice drum move 0 1s
+<TIME>	claude	error: slice '9': the sample has 4 slices (0-3)	slice drum remove 9
+<TIME>	claude	error: slice: 99s is outside the sample (0 to 15.238 s)	slice drum add 99s
+<TIME>	claude	error: slice: 0 is outside the sample (0 to 15.238 s)	slice drum add 0
+<TIME>	claude	error: slice equal: '0' should be a number of slices from 1 to 128	slice drum equal 0
+<TIME>	claude	error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n> or slice <sample> clear	slice drum frob
+<TIME>	claude	error: slice: give the sample ('drum'), not a slice	slice drum.2
+<TIME>	claude	error: no sample 'nosuch'; samples: drum	slice nosuch
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	slice drum
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	slice drum
+<TIME>	claude	ok	help slice
+=== file songs/.history/slic/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/slic/000002.toml
+sha256 08b7be6c75fb793a145f9f645d876f279bce9a20675b072c3b3cbe56f00c72c0
+=== file songs/.history/slic/000003.toml
+sha256 8c599d1de6bf7f970154a779ee35358675b383481c8105b1ff6977125aa594d1
+=== file songs/.history/slic/000004.toml
+sha256 4f966077a943aad0f0b56d2d5c1260b24a5309ada3095369f2bbd293a7936f2e
+=== file songs/.history/slic/000005.toml
+sha256 d6bf2dcceedf5527fdf324b58423c23beaa593b1c3609fdef8353ffa343f834f
+=== file songs/.history/slic/000006.toml
+sha256 19b89962ccb109449c0e84036a1dfd058a014243564386ee3cc1ffca6add8689
+=== file songs/.history/slic/000007.toml
+sha256 9e33c3bf07eee27a7bc7fee0bbc8519d19ac4966fe6079d563bcaeb89f119709
+=== file songs/.history/slic/000008.toml
+sha256 45b7ca239f33b01fd922b15a7e599155c7ece6c67ced058390b38ab8feafe1fb
+=== file songs/.history/slic/000009.toml
+sha256 d6bf2dcceedf5527fdf324b58423c23beaa593b1c3609fdef8353ffa343f834f
+=== file songs/.history/slic/000010.toml
+sha256 7c6f8434eba727a7057a78742ee4593247080a9f9f70d568b9cfc83ccb4cacea
+=== file songs/.history/slic/000011.toml
+sha256 22b30a2f41c9445c135fa6dd7eebb66d1e8c40203c92713c65ebfe9ec08b685e
+=== file songs/.history/slic/000012.toml
+sha256 60be73bc60c2e346b972b8dc1a91c5796f21a95a905a9b12a0b0e7785cf0ef79
+=== file songs/slic.song.toml
+[song]
+name = "slic"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.drum]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/3_150_asharp/chorus_saw_bass"
+edits = [
+  "stretch 150 140",
+  "chop at 3.809521 7.619063 11.428583",
+]
+
+[[tracks]]
+name = "cut"
+
+[[clips]]
+track = "cut"
+bars = [1, 1]
+sample = "drum.3"
+
+[[clips]]
+track = "cut"
+bars = [2, 2]
+sample = "drum.0"
+=== file <git log songs>
+start

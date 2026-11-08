@@ -10,6 +10,7 @@ mod cmds;
 mod plugins;
 mod patterns;
 mod roll;
+mod slice;
 mod time;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};

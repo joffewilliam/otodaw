@@ -45,7 +45,8 @@ octave = 3
     )
 }
 
-fn check(tag: &str, text: &str) {
+/// Render offline, play live, null the two; the offline left channel comes back.
+fn check(tag: &str, text: &str) -> Vec<f32> {
     let mut rig = Rig::new(tag, text);
     rig.ready(1);
     let sg = rig.song(text);
@@ -73,24 +74,54 @@ fn check(tag: &str, text: &str) {
     println!("{tag}: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}, peak {peak}");
     assert!(n > 7 * 48000);
     assert!(worst < 1e-6, "{tag}: live and offline differ by {worst:e} from frame {first:?}");
+    r.audio[0].clone()
 }
 
 #[test]
 fn synth_preset_plays_live_as_offline() {
     let cut = music_model::builtin::params("synth").into_iter().find(|q| q.name == "Filter 1 cutoff").unwrap();
-    check("bi_synth", &song("Synth", &format!("id = \"builtin:synth\"\nformat = \"builtin\"\npreset = \"Pluck\"\nparams = [\n  {{ id = {}, name = \"Filter 1 cutoff\", value = 2500.0 }},\n]\n", cut.id)));
+    let _ = check("bi_synth", &song("Synth", &format!("id = \"builtin:synth\"\nformat = \"builtin\"\npreset = \"Pluck\"\nparams = [\n  {{ id = {}, name = \"Filter 1 cutoff\", value = 2500.0 }},\n]\n", cut.id)));
 }
 
 #[test]
 fn drum_sampler_plays_live_as_offline() {
     let pads = (0..16).map(|i| if i % 2 == 0 { "\"k\"" } else { "\"h\"" }).collect::<Vec<_>>().join(", ");
     let base = music_model::builtin::params("drums").into_iter().find(|q| q.name == "Base key").unwrap();
-    check("bi_drums", &song("Drum sampler", &format!("id = \"builtin:drums\"\nformat = \"builtin\"\nsamples = [{pads}]\nparams = [\n  {{ id = {}, name = \"Base key\", value = 48.0 }},\n]\n", base.id)));
+    let _ = check("bi_drums", &song("Drum sampler", &format!("id = \"builtin:drums\"\nformat = \"builtin\"\nsamples = [{pads}]\nparams = [\n  {{ id = {}, name = \"Base key\", value = 48.0 }},\n]\n", base.id)));
 }
 
 #[test]
 fn sampler_plays_live_as_offline() {
-    check("bi_sampler", &song("Sampler", "id = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"l\"]\n"));
+    let _ = check("bi_sampler", &song("Sampler", "id = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"l\"]\n"));
+}
+
+/// The sampler in slice mode on stored slice points (a `chop at` edit), and an audio clip on one
+/// slice (`l.2`): live nulls against offline, and the slices are what plays.
+#[test]
+fn stored_slices_play_live_as_offline() {
+    let pts: Vec<String> = (1..12).map(|k| format!("{}", k as f64 / 12.0)).collect();
+    let chop = format!("chop at {}", pts.join(" "));
+    let ps = music_model::builtin::params("sampler");
+    let mode = ps.iter().find(|q| q.name == "Slice mode").unwrap().id;
+    let key = ps.iter().find(|q| q.name == "First slice key").unwrap().id;
+    let inst = format!(
+        "id = \"builtin:sampler\"\nformat = \"builtin\"\nsamples = [\"l\"]\nparams = [\n  {{ id = {mode}, name = \"Slice mode\", value = 1.0 }},\n  {{ id = {key}, name = \"First slice key\", value = 48.0 }},\n]\n"
+    );
+    let base = song("Sampler", &inst);
+    let lead = "[samples.l]\nfrom = \"lead.wav\"\n";
+    assert!(base.contains(lead));
+    let sliced = base.replace(lead, &format!("{lead}edits = [\"{chop}\"]\n"));
+    let cut = "\n[[tracks]]\nname = \"cut\"\nvolume_db = -6.0\n";
+    let out = check("bi_slices", &format!("{sliced}{cut}\n[[clips]]\ntrack = \"cut\"\nbars = [4, 4]\nsample = \"l.2\"\n"));
+    // the clip on l.2 plays 1/12 s of the lead in bar 4, then silence
+    let bar = (2.0 * SR) as usize;
+    let len = (SR / 12.0).round() as usize;
+    assert!(rms(&out[3 * bar..3 * bar + len]) > 1e-3, "the slice clip plays");
+    assert!(rms(&out[3 * bar + len + 4800..(4 * bar).min(out.len())]) < 1e-6, "the slice clip stops at the slice end");
+    // the same sampler on the whole sample (no stored points: its own transients) plays otherwise
+    let whole = check("bi_slices_whole", &format!("{base}{cut}"));
+    let d = out[..2 * bar].iter().zip(&whole[..2 * bar]).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(d > 1e-3, "stored slices change what the keys play ({d})");
 }
 
 /// A synth note held over bars 1-3 (slow attack, so a restarted note shows as a dip), its gain

@@ -219,7 +219,7 @@ impl Editor {
         for t in &sd.edits {
             let e = parse_edit(t)?;
             let uses_bpm = match &e {
-                Edit::Stretch(_) | Edit::ChopBeats(_) | Edit::ChopOnsets(_) | Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => true,
+                Edit::Stretch(_) | Edit::ChopBeats(_) | Edit::ChopOnsets(_) | Edit::ChopAt(_) | Edit::ResampleSynth(..) | Edit::ResampleTrack(..) => true,
                 Edit::Trim(a, b) => matches!(a, Time::B(_)) || matches!(b, Time::B(_)),
                 _ => false,
             };
@@ -433,6 +433,7 @@ impl Editor {
                 }
                 Edit::ChopBeats(beats) => slices = ops::slices_from(&ops::beat_starts(cur.frames(), *beats, bpm), cur.frames()),
                 Edit::ChopOnsets(db) => slices = ops::slices_from(&analysis::onsets(cur.ch(), SR as f64, *db, 0.05), cur.frames()),
+                Edit::ChopAt(ts) => slices = ops::slices_from(&ops::starts_at(ts, cur.frames(), bpm), cur.frames()),
                 Edit::Layer(other, gain_db, own_db) => {
                     let o = self.whole(song, other)?;
                     *cur = ops::layer(cur, &smp_of(&o), *gain_db, *own_db);
