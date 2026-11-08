@@ -309,3 +309,66 @@ fn muted_clips_do_not_play() {
     let m = map(&Song::loads(&text, None).unwrap(), &mut Ids::new(), &MapOptions::default());
     assert!(node(&m, "kick").clips.audio.is_empty());
 }
+
+/// The test song with a tempo change at bar 5 (120 -> 60 bpm) and 3/4 from bar 7; a note clip
+/// and an audio clip after them, and automation points there.
+fn tempo_song() -> Song {
+    let text = SONG.replacen("bars = 8\n", "bars = 12\n\n[[tempo]]\nbar = 5\nbpm = 60.0\n\n[[signature]]\nbar = 7\nnum = 3\nden = 4\n", 1)
+        + "\n[[clips]]\ntrack = \"bass\"\nbars = [9, 9]\nsample = \"k\"\nnotes = \"1 3 5 .\"\n\n[[clips]]\ntrack = \"hat\"\nbars = [9, 10]\nsample = \"k\"\nbeat = 2.0\n\n[[automation]]\ntrack = \"hat\"\nparam = \"pan\"\npoints = [[9.0, 0.0], [9.5, 1.0]]\n";
+    Song::loads(&text, None).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn tempo_changes_and_signatures_place_clips_notes_and_automation() {
+    let s = tempo_song();
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    // bars 1-4 at 120 (2 s each, 8 s), bars 5-6 at 60 in 4/4 (4 s each), bars 7-8 at 60 in 3/4
+    // (3 s each): bar 9 starts at 8 + 8 + 6 = 22 s
+    let bar9 = 22 * 48000;
+    assert_eq!(s.bar_time(9.0), 22.0);
+    // the engine's tempo map agrees (it counts bars from 0)
+    assert_eq!(m.spec.tempo.frame_of_bar(8), bar9);
+    assert_eq!(m.spec.tempo.sig_at_beat(m.spec.tempo.beat_of_bar(8)), (3, 4));
+    // the note clip at bar 9: a beat is 1 s and the 3/4 bar 3 s
+    let bass = node(&m, "bass");
+    let nc = bass.clips.notes.iter().find(|n| n.start == bar9).expect("the bar 9 note clip");
+    assert_eq!(nc.length, 3 * 48000);
+    let starts: Vec<u64> = nc.notes.iter().map(|n| n.start).collect();
+    assert_eq!(starts, vec![0, 48000, 96000]);
+    // the audio clip from bar 9 beat 2 to the end of bar 10: 23 s to 28 s
+    let h = node(&m, "hat").clips.audio.iter().find(|a| a.start == 23 * 48000).expect("the bar 9 hat clip");
+    assert_eq!(h.length, 5 * 48000);
+    // automation: bar 9.5 is half way through a 3 s bar
+    let lane = &node(&m, "hat").automation[0];
+    assert_eq!(lane.curve.points().iter().map(|p| p.frame).collect::<Vec<_>>(), vec![bar9, bar9 + 72000]);
+}
+
+/// Records the song tempo each sample is asked for with.
+struct Tempos(Mem, Vec<(String, f64)>);
+
+impl SampleSource for Tempos {
+    fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String> {
+        self.1.push((name.to_string(), song.tempo()));
+        self.0.get(song, name)
+    }
+    fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String> {
+        self.0.root(song, name)
+    }
+}
+
+#[test]
+fn samples_build_at_the_tempo_where_their_clip_starts() {
+    let s = tempo_song();
+    let mut src = Tempos(Mem::new(), vec![]);
+    map_song(&s, &mut Ids::new(), &mut src, &MapOptions::default(), &|_| true).unwrap();
+    // the clips in bars 1-4 at the song's 120, the ones at bar 9 at 60 (as a stretch edit builds it)
+    let hat: Vec<f64> = src.1.iter().filter(|(n, _)| n == "k").map(|x| x.1).collect();
+    assert!(hat.contains(&120.0) && hat.contains(&60.0), "{hat:?}");
+    assert!(src.1.iter().all(|(_, b)| *b == 120.0 || *b == 60.0));
+}
+
+#[test]
+fn a_steady_song_maps_with_one_tempo() {
+    let m = map(&song(), &mut Ids::new(), &MapOptions::default());
+    assert_eq!(m.spec.tempo, engine::time::TempoMap::constant(48000.0, 120.0));
+}
