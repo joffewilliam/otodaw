@@ -101,6 +101,11 @@ den = 8
 
 - `[[tempo]]`: the tempo from bar `bar` on. Bar 1 plays at `song.bpm`, so a change is at bar 2
   or later, needs the song BPM, and is 40 to 300 BPM. In bar order, one per bar.
+- `ramp = true` on a `[[tempo]]` (written only when set): the tempo ramps to `bpm` from the start
+  of the previous change's bar (bar 1 for the first change), linear in BPM over beats, and is
+  `bpm` from `bar` on. Seconds are the exact integral: on a ramp from `b0` with slope `k` BPM a
+  beat, `d` beats take `60 / k * ln(1 + k d / b0)` seconds, and `t` seconds are
+  `b0 / k * (exp(k t / 60) - 1)` beats (`engine::time::TempoMap`).
 - `[[signature]]`: `num` beats of `1/den` notes a bar from bar `bar` on (`num` 1 to 64, `den`
   1, 2, 4, 8, 16 or 32); 4/4 until the first. In bar order, one per bar.
 - Clips, notes and automation keep their bars and beats. A beat is a quarter note everywhere,
@@ -129,17 +134,19 @@ command, one undo step. The playlist's Shift-drag on an edge sends it. Python `d
 checks and writes the key; its renderer refuses a song with a stretched clip
 (`Song.plugin_refusal`).
 
-Commands: `tempo <bar> <bpm>`, `tempo <bar> off`, `tempo move <bar> to <bar>` and `tempo`
-(the list); `signature <bar> <n>/<d>`, `signature <bar> off`, `signature move <bar> to <bar>`
+Commands: `tempo <bar> <bpm> [ramp]`, `tempo <bar> off`, `tempo move <bar> to <bar>` (keeps a
+ramp) and `tempo` (the list; a ramp reads `bar 17 160 BPM (ramp from bar 9)`); `signature <bar> <n>/<d>`, `signature <bar> off`, `signature move <bar> to <bar>`
 and `signature`. Each is one undo step. `clip` placement, `clip move`, `clip copy` and
 `clip split` count bar lengths from the signatures.
 
 The time math is `music_model::timing` (`Timing`, and `engine_map` for the engine's
 `TempoMap`). A song with no changes keeps the plain formulas, so its renders are the same to the
 bit. The offline render and the live player both play the full tempo map: clip and note
-placement, automation, the metronome and the next-bar switch. Python `daw/song.py` reads, checks
-and writes both tables; the Python renderer refuses a song that has them
-(`Song.plugin_refusal`).
+placement, automation, the metronome and the next-bar switch. Under a ramp the transport's BPM
+(delay and LFO tempo sync) is the ramp's BPM at each block's first frame. `time insert` inside a
+ramp and `time delete` across one are refused until the ramp is made a step. Python
+`daw/song.py` reads, checks and writes both tables and the `ramp` key; the Python renderer
+refuses a song that has them (`Song.plugin_refusal`), naming a ramp first.
 
 ### Markers
 

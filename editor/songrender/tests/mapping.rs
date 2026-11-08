@@ -368,6 +368,46 @@ fn samples_build_at_the_tempo_where_their_clip_starts() {
 }
 
 #[test]
+fn a_tempo_ramp_places_notes_clips_and_automation_by_the_exact_integral() {
+    // 120 -> 180 BPM over bars 1-8 (32 beats), then 180; a note clip and an audio clip inside the
+    // ramp at bar 5, automation across it
+    let text = SONG.replacen("bars = 8\n", "bars = 12\n\n[[tempo]]\nbar = 9\nbpm = 180.0\nramp = true\n", 1)
+        + "\n[[clips]]\ntrack = \"bass\"\nbars = [5, 5]\nsample = \"k\"\nnotes = \"1 3 5 .\"\n\n[[clips]]\ntrack = \"hat\"\nbars = [5, 6]\nsample = \"k\"\nbeat = 2.0\n\n[[automation]]\ntrack = \"hat\"\nparam = \"pan\"\npoints = [[5.0, 0.0], [9.5, 1.0]]\n";
+    let s = Song::loads(&text, None).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.timing().has_ramps());
+    let m = map(&s, &mut Ids::new(), &MapOptions::default());
+    let sr = 48000.0;
+    // seconds to beat b: 60 / k ln(1 + k b / 120), k = 60 / 32 BPM a beat; 180 after beat 32
+    let k: f64 = 60.0 / 32.0;
+    let secs = |b: f64| if b <= 32.0 { 60.0 / k * (k * b / 120.0).ln_1p() } else { 60.0 / k * 1.5f64.ln() + (b - 32.0) / 3.0 };
+    let fr = |b: f64| (secs(b) * sr).round() as i64;
+    assert_eq!(m.spec.tempo.frame_of_bar(8), fr(32.0));
+    assert!((s.bar_time(9.0) - secs(32.0)).abs() < 1e-12);
+    // the note clip at bar 5 (beat 16): notes on beats 0, 1, 2 of it
+    let nc = node(&m, "bass").clips.notes.iter().find(|n| n.start == fr(16.0)).expect("the bar 5 note clip");
+    let want: Vec<u64> = [0.0, 1.0, 2.0].iter().map(|&b| ((secs(16.0 + b) - secs(16.0)) * sr).round() as u64).collect();
+    assert_eq!(nc.notes.iter().map(|n| n.start).collect::<Vec<_>>(), want);
+    // the audio clip: bar 5 beat 2 to the end of bar 6
+    let h = node(&m, "hat").clips.audio.iter().find(|a| a.start == fr(17.0)).expect("the bar 5 hat clip");
+    assert_eq!(h.length as i64, fr(24.0) - fr(17.0));
+    // automation points at bar 5 and bar 9.5 (beat 34, after the ramp)
+    let lane = &node(&m, "hat").automation[0];
+    assert_eq!(lane.curve.points().iter().map(|p| p.frame).collect::<Vec<_>>(), vec![fr(16.0), fr(34.0)]);
+}
+
+#[test]
+fn a_ramp_builds_a_stretched_sample_at_the_tempo_where_its_clip_starts() {
+    let text = SONG.replacen("bars = 8\n", "bars = 12\n\n[[tempo]]\nbar = 9\nbpm = 180.0\nramp = true\n", 1)
+        + "\n[[clips]]\ntrack = \"hat\"\nbars = [5, 6]\nsample = \"k\"\n";
+    let s = Song::loads(&text, None).unwrap();
+    let mut src = Tempos(Mem::new(), vec![]);
+    map_song(&s, &mut Ids::new(), &mut src, &MapOptions::default(), &|_| true).unwrap();
+    // bar 5 is beat 16 of the 32-beat ramp: 150 BPM; the clips at bar 1 build at the song's 120
+    let at: Vec<f64> = src.1.iter().filter(|(n, _)| n == "k").map(|x| x.1).collect();
+    assert!(at.contains(&150.0) && at.contains(&120.0), "{at:?}");
+}
+
+#[test]
 fn a_steady_song_maps_with_one_tempo() {
     let m = map(&song(), &mut Ids::new(), &MapOptions::default());
     assert_eq!(m.spec.tempo, engine::time::TempoMap::constant(48000.0, 120.0));

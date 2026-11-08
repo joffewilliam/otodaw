@@ -2,14 +2,27 @@
 //! devices see. The graph places everything in frames; the tempo map converts beats and bars to
 //! frames when a graph is built, and back for the transport, the metronome and the next-bar rule.
 //!
-//! A beat is a quarter note. Tempo changes are steps at a beat; time signature changes start at a
-//! bar.
+//! A beat is a quarter note. Tempo changes are steps at a beat, or ramps: linear in BPM over beats
+//! from the previous change to this one. Time signature changes start at a bar.
+//!
+//! On a ramp from `b0` BPM with slope `k` BPM a beat, the time to `d` beats in is the exact
+//! integral of 60 / (b0 + k x) over 0 .. d: 60 / k * ln(1 + k d / b0); its inverse is
+//! d = b0 / k * (exp(k t / 60) - 1).
 
-/// One tempo from `beat` on.
+/// One tempo from `beat` on. `ramp`: the tempo ramps to `bpm` from the previous change (linear in
+/// BPM over beats), instead of stepping at `beat`; the first change can't ramp.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TempoChange {
     pub beat: f64,
     pub bpm: f64,
+    pub ramp: bool,
+}
+
+impl TempoChange {
+    /// A step to `bpm` at `beat`.
+    pub fn step(beat: f64, bpm: f64) -> TempoChange {
+        TempoChange { beat, bpm, ramp: false }
+    }
 }
 
 /// One time signature from bar `bar` (0-based) on.
@@ -24,7 +37,40 @@ pub struct SigChange {
 struct TempoSeg {
     beat: f64,
     frame: f64,
+    /// BPM at `beat`.
     bpm: f64,
+    /// BPM change per beat to the next change (0: steady; not 0: the next change ramps).
+    slope: f64,
+}
+
+impl TempoSeg {
+    /// Seconds from the segment start to `d` beats in (before the segment, d < 0, the start
+    /// tempo continues backwards).
+    fn secs(&self, d: f64) -> f64 {
+        if self.slope == 0.0 || d <= 0.0 {
+            d * 60.0 / self.bpm
+        } else {
+            60.0 * (self.slope * d / self.bpm).ln_1p() / self.slope
+        }
+    }
+
+    /// Beats from the segment start to `t` seconds in (`secs` inverted).
+    fn beats(&self, t: f64) -> f64 {
+        if self.slope == 0.0 || t <= 0.0 {
+            t * self.bpm / 60.0
+        } else {
+            self.bpm * (self.slope * t / 60.0).exp_m1() / self.slope
+        }
+    }
+
+    /// BPM `d` beats in.
+    fn bpm_in(&self, d: f64) -> f64 {
+        if d <= 0.0 {
+            self.bpm
+        } else {
+            self.bpm + self.slope * d
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +91,7 @@ pub struct TempoMap {
 impl TempoMap {
     /// One tempo and 4/4 from the start.
     pub fn constant(sample_rate: f64, bpm: f64) -> TempoMap {
-        TempoMap::new(sample_rate, &[TempoChange { beat: 0.0, bpm }], &[SigChange { bar: 0, num: 4, den: 4 }]).expect("valid tempo")
+        TempoMap::new(sample_rate, &[TempoChange::step(0.0, bpm)], &[SigChange { bar: 0, num: 4, den: 4 }]).expect("valid tempo")
     }
 
     /// Tempo changes sorted by beat, the first at beat 0; time signatures sorted by bar, the
@@ -60,21 +106,27 @@ impl TempoMap {
         if sig.first().map(|s| s.bar) != Some(0) {
             return Err("the first time signature must start at bar 0".into());
         }
+        if tempo[0].ramp {
+            return Err("the first tempo can't ramp".into());
+        }
         let mut segs: Vec<TempoSeg> = Vec::with_capacity(tempo.len());
         for t in tempo {
             if !(t.bpm >= 10.0 && t.bpm <= 999.0) {
                 return Err(format!("tempo {} BPM is outside 10..999", t.bpm));
             }
-            let frame = match segs.last() {
+            let frame = match segs.last_mut() {
                 None => 0.0,
                 Some(p) => {
                     if t.beat <= p.beat {
                         return Err("tempo changes must be in order of beat".into());
                     }
-                    p.frame + (t.beat - p.beat) * 60.0 / p.bpm * sample_rate
+                    if t.ramp {
+                        p.slope = (t.bpm - p.bpm) / (t.beat - p.beat);
+                    }
+                    p.frame + p.secs(t.beat - p.beat) * sample_rate
                 }
             };
-            segs.push(TempoSeg { beat: t.beat, frame, bpm: t.bpm });
+            segs.push(TempoSeg { beat: t.beat, frame, bpm: t.bpm, slope: 0.0 });
         }
         let mut ss: Vec<SigSeg> = Vec::with_capacity(sig.len());
         for s in sig {
@@ -112,17 +164,39 @@ impl TempoMap {
     /// Frame of a beat (fractional).
     pub fn frame_of_beat(&self, beat: f64) -> f64 {
         let s = self.tempo_seg_at_beat(beat);
-        s.frame + (beat - s.beat) * 60.0 / s.bpm * self.sample_rate
+        s.frame + s.secs(beat - s.beat) * self.sample_rate
     }
 
     /// Beat at a frame. Before frame 0 the first tempo continues backwards.
     pub fn beat_of_frame(&self, frame: f64) -> f64 {
         let s = self.tempo_seg_at_frame(frame);
-        s.beat + (frame - s.frame) / self.sample_rate * s.bpm / 60.0
+        s.beat + s.beats((frame - s.frame) / self.sample_rate)
     }
 
     pub fn bpm_at_frame(&self, frame: f64) -> f64 {
-        self.tempo_seg_at_frame(frame).bpm
+        let s = self.tempo_seg_at_frame(frame);
+        if s.slope == 0.0 {
+            return s.bpm;
+        }
+        s.bpm_in(s.beats((frame - s.frame) / self.sample_rate))
+    }
+
+    pub fn bpm_at_beat(&self, beat: f64) -> f64 {
+        let s = self.tempo_seg_at_beat(beat);
+        s.bpm_in(beat - s.beat)
+    }
+
+    /// The tempo a clip starting at `beat` starts at: a step change a hair after `beat` counts
+    /// (a place on a change's bar line can come out a little before it), and on a ramp the BPM
+    /// at `beat` itself.
+    pub fn bpm_from_beat(&self, beat: f64) -> f64 {
+        let s = self.tempo_seg_at_beat(beat + 1e-9);
+        s.bpm_in(beat - s.beat)
+    }
+
+    /// Whether any tempo change ramps.
+    pub fn has_ramps(&self) -> bool {
+        self.tempo.iter().any(|s| s.slope != 0.0)
     }
 
     fn sig_seg_at_bar(&self, bar: i64) -> &SigSeg {
@@ -238,7 +312,7 @@ mod tests {
     fn tempo_change_and_signature_change() {
         let m = TempoMap::new(
             48000.0,
-            &[TempoChange { beat: 0.0, bpm: 120.0 }, TempoChange { beat: 8.0, bpm: 60.0 }],
+            &[TempoChange::step(0.0, 120.0), TempoChange::step(8.0, 60.0)],
             &[SigChange { bar: 0, num: 4, den: 4 }, SigChange { bar: 2, num: 3, den: 4 }],
         )
         .unwrap();
@@ -264,7 +338,55 @@ mod tests {
 
     #[test]
     fn bad_maps_are_refused() {
-        assert!(TempoMap::new(48000.0, &[TempoChange { beat: 1.0, bpm: 120.0 }], &[SigChange { bar: 0, num: 4, den: 4 }]).is_err());
-        assert!(TempoMap::new(48000.0, &[TempoChange { beat: 0.0, bpm: 120.0 }], &[SigChange { bar: 0, num: 4, den: 3 }]).is_err());
+        assert!(TempoMap::new(48000.0, &[TempoChange::step(1.0, 120.0)], &[SigChange { bar: 0, num: 4, den: 4 }]).is_err());
+        assert!(TempoMap::new(48000.0, &[TempoChange::step(0.0, 120.0)], &[SigChange { bar: 0, num: 4, den: 3 }]).is_err());
+    }
+
+    #[test]
+    fn a_ramp_is_the_exact_integral() {
+        // 120 BPM to 180 over 16 beats, then steady 180
+        let sr = 48000.0;
+        let m = TempoMap::new(sr, &[TempoChange::step(0.0, 120.0), TempoChange { beat: 16.0, bpm: 180.0, ramp: true }], &[SigChange { bar: 0, num: 4, den: 4 }]).unwrap();
+        assert!(m.has_ramps());
+        // a fine sum of 60 / bpm over the beats (midpoint rule, 1e6 steps)
+        let n = 1_000_000;
+        let h = 16.0 / n as f64;
+        let mut sum = 0.0;
+        for i in 0..n {
+            let x = (i as f64 + 0.5) * h;
+            sum += 60.0 / (120.0 + 60.0 / 16.0 * x) * h;
+        }
+        let exact = m.frame_of_beat(16.0) / sr;
+        assert!((exact - sum).abs() < 1e-9, "closed form {exact} vs sum {sum}");
+        // closed form: 60 / k ln(b1 / b0), k = 60 / 16 BPM a beat
+        assert!((exact - 16.0 * 1.5f64.ln()).abs() < 1e-12);
+        // half way in beats, the tempo is half way
+        assert!((m.bpm_at_beat(8.0) - 150.0).abs() < 1e-12);
+        assert!((m.bpm_at_frame(m.frame_of_beat(8.0)) - 150.0).abs() < 1e-9);
+        assert_eq!(m.bpm_at_beat(20.0), 180.0);
+        // after the ramp: steady at 180 from its end
+        assert!((m.frame_of_beat(19.0) - m.frame_of_beat(16.0) - 3.0 * 60.0 / 180.0 * sr).abs() < 1e-6);
+        // each conversion inverts the other, before, in and after the ramp
+        for i in -40..400 {
+            let b = i as f64 * 0.0731;
+            let f = m.frame_of_beat(b);
+            assert!((m.beat_of_frame(f) - b).abs() < 1e-9, "beat {b}");
+            let f = i as f64 * 1234.5;
+            assert!((m.frame_of_beat(m.beat_of_frame(f)) - f).abs() < 1e-6, "frame {f}");
+        }
+    }
+
+    #[test]
+    fn a_ramp_down_and_a_first_ramp() {
+        let sig = [SigChange { bar: 0, num: 4, den: 4 }];
+        let m = TempoMap::new(1.0, &[TempoChange::step(0.0, 140.0), TempoChange::step(4.0, 140.0), TempoChange { beat: 12.0, bpm: 70.0, ramp: true }], &sig).unwrap();
+        // 4 beats at 140, then 140 to 70 over 8 beats: 60 / k ln(70 / 140), k = -70 / 8
+        let want = 4.0 * 60.0 / 140.0 + 60.0 / (-70.0 / 8.0) * 0.5f64.ln();
+        assert!((m.frame_of_beat(12.0) - want).abs() < 1e-12);
+        for i in 0..200 {
+            let t = i as f64 * 0.05;
+            assert!((m.frame_of_beat(m.beat_of_frame(t)) - t).abs() < 1e-12);
+        }
+        assert!(TempoMap::new(1.0, &[TempoChange { beat: 0.0, bpm: 140.0, ramp: true }], &sig).is_err());
     }
 }

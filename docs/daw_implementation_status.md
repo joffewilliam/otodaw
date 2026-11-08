@@ -84,6 +84,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T18 updates, demo song action, installed copy | `c22378b` | Signed Tauri updater; Settings > Update address (empty = never checks; https, or http to this PC only); 0.1.0 to 0.1.1 update and a bad signature refused, tested installed; Help > Demo song (greyed out: no song can be redistributed); installed copy runs plughost and licences from its folder |
 | T09 stored refs, 8 effects | `85ee3a8` | eq, comp, clip, sat/drive, width, gate, crush, gain against Python references (17 settings, 3 block sizes); crush 12 kHz sample-and-hold was a frame late (null -1.4 dB, now -159 dB); comp 10:1 1 ms differs +0.84 dB (null -17.8 dB), cause not found |
 | T09 limiter, flanger, phaser, pitch in songs | `843e350` | Song fx strings take them (Python refuses to render); built-in `bypass` works (was "extra value"); live master restarts at frame 0 after the lead-in, so pitch and latency chains null live = offline (was 3.2e-2); `stages` and `lookahead` knobs move in whole steps |
+| T10 tempo ramps | branch `feat/tempo-ramps` | `[[tempo]]` `ramp = true` (`tempo 17 160 ramp`): linear in BPM over beats from the previous change's bar, exact integral both ways; render, live player (live = offline, 0 difference), metronome, recording placement, Hz LFOs, stretched samples, transport BPM, playlist ruler, grid and `timingOf` follow it; the marks row draws the ramp as a slope; `time insert`/`delete` refuse inside a ramp; Python reads and writes the key and refuses to render (not tried in the app) |
 | T10 patterns under any signature | `0fe0a72` | Pattern `sig=`, steps per bar from its beats, hits and clips across signature changes; one-shot `pattern` spreads over each song bar; step grid by bar length (not tried in the app, not rendered) |
 | T08 per-slice settings | `85cc143` | `slice <sample> set <n> pitch= gain= reverse`; stored on the sample (`slices = [...]`); slice clips and the sampler play them live = offline; slice editor controls (not tried in the app); Python refuses to render |
 | T04 built-in agent | `e13444a` | OpenRouter, Ollama, LM Studio through the OpenAI-compatible chat API; MCP tool list and run path, 40-round cap, Stop, OpenRouter cost into the daily limit; setup panels with one check line (mock server only: no real provider tried, not tried in the app) |
@@ -167,7 +168,9 @@ Open items reported with the merges:
   need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
   SampleRadar samples, which can't be redistributed).
 - T17: sound options are not prebuilt in the background.
-- T10: no tempo ramps. (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
+- T10: tempo ramps are made with the `tempo` command; the playlist shows them but has no ramp
+  switch yet. `time insert` inside a ramp and `time delete` across one are refused. (Fixed
+  2026-11-08: tempo ramps on branch `feat/tempo-ramps`.) (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
   of each bar's length (3/4, 6/8, 7/8, across a change), hits land on the right beats, the one-shot
   `pattern` follows the song's bars; Python only keeps `sig` and refuses such songs. Not tried in the
   app.) (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and

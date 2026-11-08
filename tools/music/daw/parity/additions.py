@@ -126,7 +126,7 @@ FX_EXAMPLES = (
 OVERVIEW_PLUGINS = "  plugins [<words>]"
 
 # tempo and signature: tempo changes and time signatures
-OVERVIEW_TEMPO = "  tempo <bar> <bpm>"
+OVERVIEW_TEMPO = "  tempo <bar> <bpm> [ramp]"
 OVERVIEW_SIGNATURE = "  signature <bar> <n>/<d>"
 OVERVIEW_MARKER = "  marker <bar> <name>"
 # time: whole-bar edits of song time (the playlist's time selection)

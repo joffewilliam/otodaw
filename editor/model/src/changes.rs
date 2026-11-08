@@ -247,8 +247,8 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         }
     }
     // tempo changes and time signatures, by bar
-    let otempo: IndexMap<i64, String> = old.tempos.iter().map(|t| (t.bar, format!("{} BPM", t.bpm.g_or_str()))).collect();
-    let ntempo: IndexMap<i64, String> = new.tempos.iter().map(|t| (t.bar, format!("{} BPM", t.bpm.g_or_str()))).collect();
+    let otempo: IndexMap<i64, String> = old.tempos.iter().map(|t| (t.bar, format!("{} BPM{}", t.bpm.g_or_str(), if t.ramp { " ramp" } else { "" }))).collect();
+    let ntempo: IndexMap<i64, String> = new.tempos.iter().map(|t| (t.bar, format!("{} BPM{}", t.bpm.g_or_str(), if t.ramp { " ramp" } else { "" }))).collect();
     let osig: IndexMap<i64, String> = old.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
     let nsig: IndexMap<i64, String> = new.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
     let omark: IndexMap<i64, String> = old.markers.iter().map(|m| (m.bar, m.name.clone())).collect();

@@ -993,6 +993,74 @@ fn hz_lfo_keeps_its_speed_across_tempo_changes() {
 }
 
 #[test]
+fn tempo_ramps() {
+    let mut e = T::new("ramp").basic(32);
+    let plain = e.text().unwrap();
+    // a step at bar 9, a ramp to 160 from bar 9 to bar 17
+    e.run("tempo 9 100");
+    assert_eq!(e.run("tempo 17 160 ramp"), v(&["tempo: bar 1 120 BPM, bar 9 100 BPM, bar 17 160 BPM (ramp from bar 9)"]));
+    assert_eq!(e.run("tempo"), v(&["tempo: bar 1 120 BPM, bar 9 100 BPM, bar 17 160 BPM (ramp from bar 9)"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[tempo]]\nbar = 17\nbpm = 160.0\nramp = true\n"), "{text}");
+    assert_eq!(text.matches("ramp = ").count(), 1, "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // bar 17: 8 bars at 120 (16 s), then 100 -> 160 over 32 beats: 60 / k ln(1.6), k = 60 / 32
+    let k: f64 = 60.0 / 32.0;
+    let s = e.song();
+    assert!((s.bar_time(17.0) - (16.0 + 60.0 / k * 1.6f64.ln())).abs() < 1e-9);
+    assert!((s.timing().bpm_at_beat(s.timing().beat_at(13.0)) - 130.0).abs() < 1e-9);
+    // checked on load
+    let bad = Song::loads(&text.replace("ramp = true", "ramp = 1"), None).unwrap_err();
+    assert!(bad.contains("tempo[1] ramp: must be true or false, not 1"), "{bad}");
+    let bad = Song::loads(&text.replace("ramp = true", "ramp = \"yes\""), None).unwrap_err();
+    assert!(bad.contains("tempo[1] ramp: must be true or false"), "{bad}");
+    // move keeps the ramp; a plain tempo at the bar makes it a step
+    e.run("tempo move 17 to 21");
+    assert!(e.song().tempos.iter().any(|t| t.bar == 21 && t.ramp));
+    assert_eq!(e.run("tempo 21 160"), v(&["tempo: bar 1 120 BPM, bar 9 100 BPM, bar 21 160 BPM"]));
+    e.run("tempo 21 160 ramp");
+    e.fails("tempo 21 160 fast", "use: tempo <bar> <bpm> [ramp]");
+    // time insert and delete refuse inside a ramp, and work outside it
+    e.fails("time insert 12 bars=2", "inside the tempo ramp over bars 9-21");
+    e.fails("time delete 20 to 23", "cut into the tempo ramp over bars 9-21");
+    e.run("time insert 25 bars=1");
+    e.run("time insert 5 bars=1");
+    assert!(e.song().tempos.iter().any(|t| t.bar == 22 && t.ramp), "{:?}", e.song().tempos);
+    // the change list names a ramp
+    let a = e.song();
+    let mut b = a.clone();
+    b.set_tempo(22, Some(music_model::song::Num::f(150.0)), true).unwrap();
+    let texts: Vec<String> = music_model::changes::diff(Some(&a), Some(&b)).into_iter().map(|c| c.text).collect();
+    assert_eq!(texts, v(&["tempo at bar 22 160 BPM ramp -> 150 BPM ramp"]));
+    // off takes a ramp out: the song writes as it did with no changes
+    let mut e = T::new("ramp_off").basic(32);
+    let plain = e.text().unwrap();
+    e.run("tempo 17 160 ramp");
+    e.run("tempo 17 off");
+    assert_eq!(e.text().unwrap(), plain);
+    // an Hz LFO keeps its speed in seconds across a ramp
+    let mut e = T::new("ramp_lfo").basic(8);
+    e.run("tempo 5 180 ramp");
+    let song = e.song();
+    let t = song.timing();
+    let hz = music_model::song::Lfo {
+        shape: "saw".into(),
+        rate: None,
+        hz: Some(music_model::song::Num::f(1.0)),
+        depth: music_model::song::Num::f(1.0),
+        center: music_model::song::Num::f(0.0),
+        phase: None,
+        seed: None,
+    };
+    let starts: Vec<f64> = hz.points_on(8, &t).iter().filter(|p| (p.value.v + 1.0).abs() < 1e-9).map(|p| song.bar_time(p.bar.v)).collect();
+    assert!(starts.len() >= 10, "{starts:?}");
+    for (k, s) in starts.iter().enumerate() {
+        assert!((s - k as f64).abs() < 1e-9, "cycle {k} starts at {s} s");
+    }
+    assert!(hz.value_at_on(t.time_bar(4.5), &t).abs() < 1e-9);
+}
+
+#[test]
 fn tempo_and_signature_changes() {
     let mut e = T::new("tempo").basic(32);
     let plain = e.text().unwrap();
@@ -1050,8 +1118,8 @@ fn tempo_and_signature_changes() {
     // the change list names them
     let a = e.song();
     let mut b = a.clone();
-    b.set_tempo(17, Some(music_model::song::Num::f(160.0))).unwrap();
-    b.set_tempo(25, Some(music_model::song::Num::f(100.0))).unwrap();
+    b.set_tempo(17, Some(music_model::song::Num::f(160.0)), false).unwrap();
+    b.set_tempo(25, Some(music_model::song::Num::f(100.0)), false).unwrap();
     b.set_signature(9, None).unwrap();
     let texts: Vec<String> = music_model::changes::diff(Some(&a), Some(&b)).into_iter().map(|c| c.text).collect();
     assert_eq!(texts, v(&["tempo at bar 17 150 BPM -> 160 BPM", "tempo at bar 25 added: 100 BPM", "time signature at bar 9 removed (7/8)"]));

@@ -229,7 +229,11 @@ pub(crate) fn tempo_line(song: &Song) -> String {
         Some(b) => format!("bar 1 {} BPM", py::g(b.v)),
         None => st("no BPM yet"),
     }];
-    parts.extend(song.tempos.iter().map(|t| format!("bar {} {} BPM", t.bar, py::g(t.bpm.v))));
+    let mut from = 1;
+    for t in &song.tempos {
+        parts.push(if t.ramp { format!("bar {} {} BPM (ramp from bar {from})", t.bar, py::g(t.bpm.v)) } else { format!("bar {} {} BPM", t.bar, py::g(t.bpm.v)) });
+        from = t.bar;
+    }
     format!("tempo: {}", parts.join(", "))
 }
 
@@ -258,8 +262,8 @@ fn c_tempo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let Some(t) = song.tempos.iter().find(|t| t.bar == from).copied() else { return bad(format!("no tempo change at bar {from}")) };
             if from != b {
                 let backup = song.clone();
-                song.set_tempo(from, None)?;
-                if let Err(e) = song.set_tempo(b, Some(t.bpm)) {
+                song.set_tempo(from, None, false)?;
+                if let Err(e) = song.set_tempo(b, Some(t.bpm), t.ramp) {
                     *song = backup;
                     return Err(e.into());
                 }
@@ -268,13 +272,18 @@ fn c_tempo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         [bar, v] => {
             let bar = bar_arg(bar, "tempo")?;
             if py::lower(v) == "off" {
-                song.set_tempo(bar, None)?;
+                song.set_tempo(bar, None, false)?;
             } else {
                 let bpm = num(v, "bpm", &["bpm"], None, None)?;
-                song.set_tempo(bar, Some(Num::f(bpm)))?;
+                song.set_tempo(bar, Some(Num::f(bpm)), false)?;
             }
         }
-        _ => return bad("use: tempo <bar> <bpm>, tempo <bar> off or tempo move <bar> to <bar>"),
+        [bar, v, r] if py::lower(r) == "ramp" => {
+            let bar = bar_arg(bar, "tempo")?;
+            let bpm = num(v, "bpm", &["bpm"], None, None)?;
+            song.set_tempo(bar, Some(Num::f(bpm)), true)?;
+        }
+        _ => return bad("use: tempo <bar> <bpm> [ramp], tempo <bar> off or tempo move <bar> to <bar>"),
     }
     Ok(vec![tempo_line(song)])
 }
@@ -3443,9 +3452,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("section", ["section <name> <bars> [<name> <bars> ...]", "section remove <name>", "section"],
         ["section intro 1-8 drop 9-24", "section remove intro"],
         "Name parts of the arrangement. Section names that start with intro, build, drop, break, outro or impact are compared with the reference project of that kind by measure.", true, false, c_section),
-    cmd!("tempo", ["tempo <bar> <bpm>", "tempo <bar> off", "tempo move <bar> to <bar>", "tempo"],
-        ["tempo 17 150", "tempo 17 off", "tempo move 17 to 21"],
-        "Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.", true, false, c_tempo),
+    cmd!("tempo", ["tempo <bar> <bpm> [ramp]", "tempo <bar> off", "tempo move <bar> to <bar>", "tempo"],
+        ["tempo 17 150", "tempo 25 170 ramp", "tempo 17 off", "tempo move 17 to 21"],
+        "Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). ramp moves the tempo smoothly to the new BPM from the start of the previous change's bar (bar 1 if there is none), so it reaches the new BPM at the bar given. off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.", true, false, c_tempo),
     cmd!("signature", ["signature <bar> <n>/<d>", "signature <bar> off", "signature move <bar> to <bar>", "signature"],
         ["signature 9 7/8", "signature 1 3/4", "signature 9 off"],
         "Change the time signature from the start of a bar on (4/4 until the first change): n beats of 1/d notes a bar, n from 1 to 64, d 1, 2, 4, 8, 16 or 32. A beat in clips and automation stays a quarter note, so a 7/8 bar is 3.5 beats long. off takes the change at that bar out; move puts it on another bar. signature alone lists the changes.", true, false, c_signature),

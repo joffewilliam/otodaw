@@ -56,13 +56,25 @@ export const isNote = (c: Clip) => c.notes != null;
 
 /// A clip of audio plays its sample at its natural speed, so under tempo changes its waveform is
 /// drawn in pieces, one for each tempo it crosses. `a`..`b` are beats, `sec0` the seconds of the
-/// clip before `a`, `secPerBar` the seconds of a bar at that piece's tempo.
+/// clip before `a`, `secPerBar` the seconds of a bar at that piece's tempo. Over a tempo ramp the
+/// pieces are a sixteenth note long, each with the seconds it really lasts.
 export type WavePiece = { a: number; b: number; sec0: number; secPerBar: number };
+const RAMP_PIECE = 0.25;
 export function wavePieces(t: Timing, p: number, len: number): WavePiece[] {
   const cuts = [p, ...t.tempoBreaks(p, p + len), p + len];
+  const ramps = t.ramps().filter(([a, b]) => a < p + len && b > p);
+  const inRamp = (x: number, y: number) => ramps.some(([a, b]) => x >= a - 1e-9 && y <= b + 1e-9);
+  if (ramps.length) {
+    for (const [a, b] of ramps) {
+      for (let x = Math.max(a, p) + RAMP_PIECE; x < Math.min(b, p + len) - 1e-9; x += RAMP_PIECE) if (x > p + 1e-9) cuts.push(x);
+    }
+    cuts.sort((x, y) => x - y);
+  }
   const out: WavePiece[] = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
-    out.push({ a: cuts[i], b: cuts[i + 1], sec0: t.beatTime(cuts[i]) - t.beatTime(p), secPerBar: 240 / t.bpmAtBeat(cuts[i]) });
+    const [a, b] = [cuts[i], cuts[i + 1]];
+    const secPerBar = ramps.length && inRamp(a, b) ? (4 * (t.beatTime(b) - t.beatTime(a))) / (b - a) : 240 / t.bpmAtBeat(a);
+    out.push({ a, b, sec0: t.beatTime(a) - t.beatTime(p), secPerBar });
   }
   return out;
 }

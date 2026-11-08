@@ -259,7 +259,7 @@ pub struct Keys {
 fn tempo_marks_key(song: &Song) -> String {
     let mut s = String::new();
     for t in &song.tempos {
-        s.push_str(&format!(" t{}={}", t.bar, t.bpm.v));
+        s.push_str(&format!(" t{}={}{}", t.bar, t.bpm.v, if t.ramp { "r" } else { "" }));
     }
     for g in &song.sigs {
         s.push_str(&format!(" s{}={}/{}", g.bar, g.num, g.den));

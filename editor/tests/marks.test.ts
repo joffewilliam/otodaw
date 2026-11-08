@@ -158,3 +158,18 @@ test("clip moves and copies land where the window shows them in a 7/8 song", () 
   assert.ok(moved, `no clip at ${M.pointText(p0 + delta, t)}`);
   assert.ok(Math.abs(M.clipLen(moved!, M.timingOf(after)) - len) < 1e-6);
 });
+
+test("a tempo ramp: listed, kept when its BPM changes, and drawn as a slope", () => {
+  const song = { song: { bpm: 120, bars: 32 }, tempo: [{ bar: 9, bpm: 100 }, { bar: 17, bpm: 160, ramp: true }] } as unknown as M.Song;
+  const tempos = K.items(song).filter((i) => i.kind === "tempo");
+  assert.deepEqual(tempos, [{ kind: "tempo", bar: 9, text: "100" }, { kind: "tempo", bar: 17, text: "160", ramp: true }]);
+  assert.equal(K.setLine("tempo", 17, "150", true), "tempo 17 150 ramp");
+  assert.equal(K.setLine("tempo", 17, "150"), "tempo 17 150");
+  assert.equal(K.setLine("signature", 9, "7/8", true), "signature 9 7/8");
+  assert.deepEqual(K.slopes(song), [{ from: 9, to: 17, bpm0: 100, bpm1: 160 }]);
+  // the first change ramps from bar 1 at the song BPM
+  assert.deepEqual(K.slopes({ ...song, tempo: [{ bar: 5, bpm: 90, ramp: true }] } as unknown as M.Song), [{ from: 1, to: 5, bpm0: 120, bpm1: 90 }]);
+  assert.deepEqual(K.slopes({ ...song, tempo: [{ bar: 5, bpm: 90 }] } as unknown as M.Song), []);
+  // the box for a new change starts at the tempo there, half way up the ramp at bar 13
+  assert.equal(K.valueAt(song, "tempo", 13), "130");
+});

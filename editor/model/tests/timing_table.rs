@@ -7,14 +7,16 @@ use music_model::song::Num;
 use music_model::timing::{SigMark, TempoMark, Timing};
 use serde_json::{json, Value};
 
-fn cases() -> Vec<(&'static str, f64, Vec<(i64, f64)>, Vec<(i64, i64, i64)>)> {
+fn cases() -> Vec<(&'static str, f64, Vec<(i64, f64, bool)>, Vec<(i64, i64, i64)>)> {
     vec![
         ("steady 140", 140.0, vec![], vec![]),
         ("steady 97.3", 97.3, vec![], vec![]),
-        ("tempo change", 120.0, vec![(9, 60.0)], vec![]),
+        ("tempo change", 120.0, vec![(9, 60.0, false)], vec![]),
         ("7/8 at bar 9", 140.0, vec![], vec![(9, 7, 8)]),
-        ("3/4 from bar 1, tempo at 4", 120.0, vec![(4, 60.0)], vec![(1, 3, 4)]),
-        ("mixed", 133.0, vec![(5, 150.0), (17, 87.5), (18, 174.0)], vec![(3, 7, 8), (9, 5, 4), (13, 6, 8), (21, 4, 4)]),
+        ("3/4 from bar 1, tempo at 4", 120.0, vec![(4, 60.0, false)], vec![(1, 3, 4)]),
+        ("mixed", 133.0, vec![(5, 150.0, false), (17, 87.5, false), (18, 174.0, false)], vec![(3, 7, 8), (9, 5, 4), (13, 6, 8), (21, 4, 4)]),
+        ("ramp from bar 1", 120.0, vec![(9, 160.0, true)], vec![]),
+        ("ramps and steps", 100.0, vec![(5, 140.0, false), (13, 70.0, true), (17, 70.0, false), (21, 180.0, true)], vec![(9, 7, 8), (15, 4, 4)]),
     ]
 }
 
@@ -25,13 +27,13 @@ fn table() -> Value {
     let whole = [1, 2, 3, 4, 5, 8, 9, 10, 13, 17, 18, 21, 25];
     let mut out = vec![];
     for (name, bpm, tempos, sigs) in cases() {
-        let tm: Vec<TempoMark> = tempos.iter().map(|&(bar, b)| TempoMark { bar, bpm: Num::f(b) }).collect();
+        let tm: Vec<TempoMark> = tempos.iter().map(|&(bar, b, ramp)| TempoMark { bar, bpm: Num::f(b), ramp }).collect();
         let sm: Vec<SigMark> = sigs.iter().map(|&(bar, num, den)| SigMark { bar, num, den }).collect();
         let t = Timing::new(bpm, &tm, &sm).unwrap();
         out.push(json!({
             "name": name,
             "bpm": bpm,
-            "tempo": tempos.iter().map(|&(bar, b)| json!({ "bar": bar, "bpm": b })).collect::<Vec<_>>(),
+            "tempo": tempos.iter().map(|&(bar, b, ramp)| if ramp { json!({ "bar": bar, "bpm": b, "ramp": true }) } else { json!({ "bar": bar, "bpm": b }) }).collect::<Vec<_>>(),
             "signature": sigs.iter().map(|&(bar, num, den)| json!({ "bar": bar, "num": num, "den": den })).collect::<Vec<_>>(),
             "steady": t.steady(),
             "beat_at": bars.iter().map(|&b| json!([b, t.beat_at(b)])).collect::<Vec<_>>(),

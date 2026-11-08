@@ -1385,7 +1385,7 @@ mod tests {
     fn changing_grid(bars: u32) -> BarGrid {
         use music_model::song::Num;
         use music_model::timing::{engine_map, SigMark, TempoMark};
-        let m = engine_map(SR as f64, 120.0, &[TempoMark { bar: 3, bpm: Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+        let m = engine_map(SR as f64, 120.0, &[TempoMark { bar: 3, bpm: Num::i(60), ramp: false }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
         BarGrid::with_map(120.0, bars, m)
     }
 
@@ -1404,7 +1404,7 @@ mod tests {
         // the same bar lines as the song's timing
         let t = Timing::new(
             120.0,
-            &[music_model::timing::TempoMark { bar: 3, bpm: music_model::song::Num::i(60) }],
+            &[music_model::timing::TempoMark { bar: 3, bpm: music_model::song::Num::i(60), ramp: false }],
             &[music_model::timing::SigMark { bar: 2, num: 7, den: 8 }],
         )
         .unwrap();

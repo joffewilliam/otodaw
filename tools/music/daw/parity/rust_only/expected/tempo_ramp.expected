@@ -1,0 +1,152 @@
+=== output
+[batch --who claude ramp from line 1, exit 1]
+1: new song ramp: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\ramp.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added kick: vol +0 dB, -> master, 0 clips
+4: clip [0] on kick: bar 1, to the end of bar 8, kick, loop
+4:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+5: tempo: bar 1 140 BPM, bar 5 120 BPM
+6: tempo: bar 1 140 BPM, bar 5 120 BPM, bar 9 160 BPM (ramp from bar 5)
+7: tempo: bar 1 140 BPM, bar 5 120 BPM, bar 9 160 BPM (ramp from bar 5)
+line 8 failed: tempo 9 160 fast
+  error: use: tempo <bar> <bpm> [ramp], tempo <bar> off or tempo move <bar> to <bar>
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude ramp from line 9, exit 1]
+1: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 9 160 BPM (ramp from bar 5)
+2: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5)
+3: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5)
+line 4 failed: time insert 8 bars=2
+  error: time insert: bar 8 is inside the tempo ramp over bars 5-11; time insert can't change a ramp yet, so make it a step first: tempo 11 <bpm>
+  usage: time delete <bar> to <bar>  (help time)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude ramp from line 13, exit 1]
+line 1 failed: time delete 10 to 12
+  error: time delete: bars 10-11 cut into the tempo ramp over bars 5-11; time delete can't change a ramp yet, so make it a step first: tempo 11 <bpm>
+  usage: time delete <bar> to <bar>  (help time)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude ramp from line 14, exit 0]
+1: put 1 empty bar in at bar 13; the song has 17 bars
+2: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5)
+3: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5), bar 12 160 BPM
+4: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5), bar 12 170 BPM (ramp from bar 11)
+5: undid 1 change: 1 tracks, 1 samples, 1 clips, 17 bars (10 more can be undone, 1 can be redone)
+6: tempo: bar 1 140 BPM, bar 2 90 BPM (ramp from bar 1), bar 5 120 BPM, bar 11 160 BPM (ramp from bar 5), bar 12 160 BPM
+7: bar 1     |234|678|012|456|   ('|' = bars 1, 5, ...)
+7: kick      1=======.........
+7: layers    11111111000000000
+7: (from clips; add sound to check what is audible; M = muted)
+8: tempo: Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). ramp moves the tempo smoothly to the new BPM from the start of the previous change's bar (bar 1 if there is none), so it reaches the new BPM at the bar given. off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.
+8:   tempo <bar> <bpm> [ramp]
+8:   tempo <bar> off
+8:   tempo move <bar> to <bar>
+8:   tempo
+8: examples:
+8:   tempo 17 150
+8:   tempo 25 170 ramp
+8:   tempo 17 off
+8:   tempo move 17 to 21
+ok: 8 commands
+(<T> s)
+=== file reports/ramp/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip kick 1-8 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "tempo 5 120", "changed": [{"subject": "tempo at bar 5", "detail": "added: 120 BPM", "text": "tempo at bar 5 added: 120 BPM", "touched": ["song"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "tempo 9 160 ramp", "changed": [{"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "tempo 2 90 ramp", "changed": [{"subject": "tempo at bar 2", "detail": "added: 90 BPM ramp", "text": "tempo at bar 2 added: 90 BPM ramp", "touched": ["song"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "tempo move 9 to 11", "changed": [{"subject": "tempo at bar 11", "detail": "added: 160 BPM ramp", "text": "tempo at bar 11 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "removed", "text": "tempo at bar 9 removed (160 BPM ramp)", "touched": ["song"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "time insert 13 bars=1", "changed": [{"subject": "song bars", "detail": "16 bars -> 17 bars", "text": "song bars 16 bars -> 17 bars", "touched": ["song"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "tempo 12 160", "changed": [{"subject": "tempo at bar 12", "detail": "added: 160 BPM", "text": "tempo at bar 12 added: 160 BPM", "touched": ["song"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "tempo 12 170 ramp", "changed": [{"subject": "tempo at bar 12", "detail": "160 BPM -> 170 BPM ramp", "text": "tempo at bar 12 160 BPM -> 170 BPM ramp", "touched": ["song"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "tempo at bar 12", "detail": "170 BPM ramp -> 160 BPM", "text": "tempo at bar 12 170 BPM ramp -> 160 BPM", "touched": ["song"]}]}
+=== file reports/ramp/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	clip kick 1-8 kick loop
+<TIME>	claude	ok	tempo 5 120
+<TIME>	claude	ok	tempo 9 160 ramp
+<TIME>	claude	ok	tempo
+<TIME>	claude	error: use: tempo <bar> <bpm> [ramp], tempo <bar> off or tempo move <bar> to <bar>	tempo 9 160 fast
+<TIME>	claude	ok	tempo 2 90 ramp
+<TIME>	claude	ok	tempo move 9 to 11
+<TIME>	claude	ok	tempo
+<TIME>	claude	error: time insert: bar 8 is inside the tempo ramp over bars 5-11; time insert can't change a ramp yet, so make it a step first: tempo 11 <bpm>	time insert 8 bars=2
+<TIME>	claude	error: time delete: bars 10-11 cut into the tempo ramp over bars 5-11; time delete can't change a ramp yet, so make it a step first: tempo 11 <bpm>	time delete 10 to 12
+<TIME>	claude	ok	time insert 13 bars=1
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	tempo 12 160
+<TIME>	claude	ok	tempo 12 170 ramp
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	show
+<TIME>	claude	ok	help tempo
+=== file songs/.history/ramp/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/ramp/000002.toml
+sha256 09829a1b09fd193de74bf2b9d5e19096ddafc96d12964c62cd28bf1eee0e1b67
+=== file songs/.history/ramp/000003.toml
+sha256 38358a451fb4545115f6f939223edcb02aa9851bdf8db102fbaf9deed2f52f0d
+=== file songs/.history/ramp/000004.toml
+sha256 e57ddb59ee3a779ec0b43b3595d868823ef54f93fbd7cb09a5d9b21735f82e54
+=== file songs/.history/ramp/000005.toml
+sha256 0bf4bb8eee83f36a5012cc8b0909ad13457e7bebba875be82bfc06a95bf3bf94
+=== file songs/.history/ramp/000006.toml
+sha256 2f2fecf2cf8dad7f883a486311952a18d123ad6786960e3c5ada8c3ce1539a22
+=== file songs/.history/ramp/000007.toml
+sha256 5320a44f07b40daf3185128839e67679f220703fdaa7fa37298fc9ade412f593
+=== file songs/.history/ramp/000008.toml
+sha256 0e3eb7a1bb0eed73aaf8c616a65bebd321a081a13da389fde3efc19bc827fda1
+=== file songs/.history/ramp/000009.toml
+sha256 eb9155c861f8814abe3c646d37dbfba9b32e4e539af3de821584896b0717990c
+=== file songs/.history/ramp/000010.toml
+sha256 455506320f1ea94c6d045832fc0366630c5d0b0e6b9cf66d7596fe194b283284
+=== file songs/.history/ramp/redo/000001.toml
+sha256 1d18ef808194693e03068ae57377d54b8fae548d028755a0132c290f808ae8c1
+=== file songs/ramp.song.toml
+[song]
+name = "ramp"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 17
+
+[[tempo]]
+bar = 2
+bpm = 90.0
+ramp = true
+
+[[tempo]]
+bar = 5
+bpm = 120.0
+
+[[tempo]]
+bar = 11
+bpm = 160.0
+ramp = true
+
+[[tempo]]
+bar = 12
+bpm = 160.0
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[[tracks]]
+name = "kick"
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "kick"
+loop = true
+=== file <git log songs>
+start

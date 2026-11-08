@@ -79,7 +79,7 @@ fn the_clicks_land_on_the_beat_frames_to_the_sample() {
 fn the_clicks_follow_tempo_and_meter_changes() {
     let t = TempoMap::new(
         44100.0,
-        &[TempoChange { beat: 0.0, bpm: 100.0 }, TempoChange { beat: 7.0, bpm: 143.0 }, TempoChange { beat: 15.5, bpm: 72.0 }],
+        &[TempoChange::step(0.0, 100.0), TempoChange::step(7.0, 143.0), TempoChange::step(15.5, 72.0)],
         &[SigChange { bar: 0, num: 3, den: 4 }, SigChange { bar: 2, num: 7, den: 8 }, SigChange { bar: 4, num: 4, den: 4 }],
     )
     .unwrap();
@@ -98,6 +98,25 @@ fn the_clicks_follow_tempo_and_meter_changes() {
             assert!(p[k] < 0.17, "click {k} should be a plain beat: {}", p[k]);
         }
     }
+}
+
+#[test]
+fn the_clicks_follow_a_tempo_ramp() {
+    // 90 BPM, then 90 -> 160 over beats 8 .. 24, then 160; 7/8 from bar 3 (inside the ramp)
+    let t = TempoMap::new(
+        48000.0,
+        &[TempoChange::step(0.0, 90.0), TempoChange::step(8.0, 90.0), TempoChange { beat: 24.0, bpm: 160.0, ramp: true }],
+        &[SigChange { bar: 0, num: 4, den: 4 }, SigChange { bar: 3, num: 7, den: 8 }],
+    )
+    .unwrap();
+    let x = render_metronome(&t, 333, |_| {}, t.frame_of_bar(9));
+    let want = expected_clicks(&t, 9);
+    assert_eq!(onsets(&x), want.iter().map(|c| c.0 as usize).collect::<Vec<_>>());
+    // the beats get closer through the ramp
+    let gaps: Vec<i64> = want.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    assert!(gaps[9] < gaps[8] && gaps[15] < gaps[9], "{gaps:?}");
+    // and not by the block size
+    assert!(render_metronome(&t, 17, |_| {}, t.frame_of_bar(9)) == x);
 }
 
 #[test]

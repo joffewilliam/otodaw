@@ -12,7 +12,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  the key.
                  sections = [ { name = "drop", bars = [9, 24] }, ... ]
 [[tempo]]        bar (2 or later), bpm (40-300): the tempo from the start of that bar on; bar 1
-                 plays at the song bpm. In bar order, one per bar.
+                 plays at the song bpm. In bar order, one per bar. ramp = true (written only
+                 when set): the tempo ramps to bpm from the start of the previous change's bar
+                 (bar 1 for the first), linear in BPM over beats.
 [[signature]]    bar, num (1-64), den (1, 2, 4, 8, 16 or 32): the time signature from the start of
                  that bar on; 4/4 until the first. A beat stays a quarter note. The Rust editor
                  plays both; this Python code reads, checks and writes them and its renderer
@@ -511,6 +513,9 @@ class Song:
     def plugin_refusal(self) -> str | None:
         """The message that stops the Python renderer when the song uses a plugin or has tempo
         changes or time signatures, else None."""
+        if any(t.get("ramp") for t in self.tempos):
+            return ("the song has a tempo ramp; the Python renderer plays one tempo in 4/4: "
+                    "render with --engine rust (daw-rs-rust) or the editor")
         if self.tempos or self.signatures:
             return ("the song has tempo changes or time signatures; the Python renderer plays one tempo in 4/4: "
                     "render with --engine rust (daw-rs-rust) or the editor")
@@ -828,11 +833,13 @@ class Song:
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
                 _fail(k, f"must be [[{k}]] tables")
             for i, r in enumerate(rows):
-                _keys(r, need, f"{k}[{i}]")
+                _keys(r, need + (("ramp",) if k == "tempo" else ()), f"{k}[{i}]")
                 if any(n not in r for n in need):
                     _fail(f"{k}[{i}]", f"needs {', '.join(need[:-1])} and {need[-1]}")
                 for n in need:
                     _num(r[n], f"{k}[{i}] {n}", integer=n != "bpm")
+                if "ramp" in r and not isinstance(r["ramp"], bool):
+                    _fail(f"{k}[{i}] ramp", f"must be true or false, not {r['ramp']!r}")
             (s.tempos if k == "tempo" else s.signatures).extend(dict(r) for r in rows)
         rows = d.get("marker") or []
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -1139,6 +1146,8 @@ class Song:
             out.append("]")
         for t in self.tempos:                    # as the Rust model writes them
             out += ["", "[[tempo]]", f"bar = {_val(t['bar'])}", f"bpm = {_val(t['bpm'])}"]
+            if t.get("ramp"):
+                out.append("ramp = true")
         for s in self.signatures:
             out += ["", "[[signature]]"] + [f"{k} = {_val(s[k])}" for k in ("bar", "num", "den")]
         for m in self.markers:

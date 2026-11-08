@@ -634,6 +634,17 @@ def test_tempo_marks():
     raises(lambda: Song.loads(text.replace("den = 8", "den = 8\nfoo = 1")), "unknown key foo")
     t.info.sections = []
     raises(lambda: t.set_song(bars=6), "outside the song's bars")
+    # a ramp: ramp = true reads and writes back byte for byte; the renderer refuses it
+    ramped = text.replace("bar = 7\nbpm = 90\n", "bar = 7\nbpm = 90\nramp = true\n")
+    r = Song.loads(ramped)
+    assert r.tempos[1] == {"bar": 7, "bpm": 90, "ramp": True}
+    assert r.dumps() == ramped, r.dumps()
+    assert r.plugin_refusal().endswith("render with --engine rust (daw-rs-rust) or the editor")
+    assert "tempo ramp" in r.plugin_refusal()
+    raises(lambda: R.Renderer(r, disk_cache=False).render(), "the song has a tempo ramp")
+    raises(lambda: Song.loads(ramped.replace("ramp = true", "ramp = 1")), "ramp: must be true or false")
+    # ramp = false is read and not written back (as the Rust model)
+    assert "ramp" not in Song.loads(ramped.replace("ramp = true", "ramp = false")).dumps()
 
 
 def test_note_clip_bend():

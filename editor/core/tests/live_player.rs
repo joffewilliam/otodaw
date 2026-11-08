@@ -147,6 +147,44 @@ fn live_output_nulls_against_the_offline_render_with_stretched_clips() {
 }
 
 #[test]
+fn live_output_nulls_against_the_offline_render_with_a_tempo_ramp() {
+    // 120 BPM, a step to 90 at bar 4, a ramp 90 -> 150 over bars 4-6; the lead (stretched to the
+    // tempo where it starts) in bar 5, inside the ramp; 3/4 from bar 5
+    let text = song_text(5, "\"stretch 120\"", 0.0).replacen(
+        "bars = 8\n",
+        "bars = 8\n\n[[tempo]]\nbar = 4\nbpm = 90.0\n\n[[tempo]]\nbar = 7\nbpm = 150.0\nramp = true\n\n[[signature]]\nbar = 5\nnum = 3\nden = 4\n",
+        1,
+    );
+    let mut rig = Rig::new("null_ramp", &text);
+    rig.ready(1);
+    let song = rig.song(&text);
+    assert!(song.timing().has_ramps());
+    // bar 5: 3 bars at 120 (6 s) + 4 beats from 90 over the 10-beat ramp: 60 / k ln(1 + 4 k / 90)
+    let k: f64 = 60.0 / 10.0;
+    let bar5 = 6.0 + 60.0 / k * (4.0 * k / 90.0).ln_1p();
+    assert!((song.bar_time(5.0) - bar5).abs() < 1e-12);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null with a tempo ramp: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 12 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    // the lead sounds from bar 5, where the ramped tempo map puts it
+    let at = |s: f64| (s * SR) as usize;
+    let cfg = RenderConfig { threads: 2, ..RenderConfig::new(&repo()) };
+    let st = render_song(&song, &mut ed, &cfg, &RenderRequest { first: 1, last: 8, stems: true, master: false }).unwrap();
+    let lead = &st.stems["lead"][0];
+    let pre = rms(&lead[at(bar5 - 0.5)..at(bar5 - 0.05)]);
+    let on = rms(&lead[at(bar5 + 0.05)..at(bar5 + 0.5)]);
+    assert!(pre < 1e-6 && on > 1e-2, "the lead starts at bar 5: {pre} before, {on} after");
+}
+
+#[test]
 fn live_output_nulls_against_the_offline_render() {
     let text = v1();
     let mut rig = Rig::new("null", &text);
