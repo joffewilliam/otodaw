@@ -30,7 +30,7 @@ same. Ranges can be wider only where the table below says so.
 | `reverb` | Freeverb (8 combs, 4 allpasses per channel), as in the Python effect, with its 6 dB/oct input filters, pre-delay and wet gain. | `size`, `wet`, `damping`, `predelay`, `lowcut`, `highcut`, `width` | 0 |
 | `width` | Stereo width with a mono-low crossover. | `amount`, `above`, `mono_low` | 0 |
 | `crush` | Bit depth and sample rate reduction. | `bits`, `rate`, `mix` | 0 |
-| `pitch` | Pitch shift with formant control (Signalsmith Stretch, the engine's). | `semitones`, `formant`, `formant_comp`, `mix` | 5792 frames at 48 kHz |
+| `pitch` | Pitch shift with formant control (Signalsmith Stretch, the engine's). | `semitones`, `formant`, `formant_comp`, `mix`, `formant_base` (150 Hz) | 5792 frames at 48 kHz |
 | `gain` | Utility. | `db`, `pan`, `mono`, `invert_l`, `invert_r`, `swap` | 0 |
 
 Latency is reported to the engine, does not change with the settings (except `lookahead`), and is
@@ -117,7 +117,7 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 
 ## Tests
 
-`cargo test -p music-dsp` runs 97 tests. All pass.
+`cargo test -p music-dsp` runs 101 tests. All pass.
 
 | File | Tests | What they check |
 | --- | --- | --- |
@@ -129,8 +129,79 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 | `tests/misc_fx.rs` | 18 | Chorus delay against 11 delays measured on Pedalboard's Chorus (0.35 frames, up to 8 s in), the 1 ms floor, negative feedback one frame late, one LFO for both channels; modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
+| `tests/regression.rs` | 4 | T09 fixtures in `tests/refs`, written by `tools/regression_refs.py` (Python references) or by the test with `MUSIC_WRITE_REFS=1` (Rust references): `reverb` against fx.py at blocks of 32, 256 and 1000 (level 0.005 dB, null -110 dB; -55 dB for `width` 30%), `ott` level against fx.py (0.7 dB) and its stored Rust output, `pitch` stored Rust outputs, and the `formant` shift measured on a one-formant vowel. |
 | `tests/fx_measure.rs` | 3 | The measurements of `tools/music/daw/test_fx.py` at its settings and with its limits, on the same kinds of signals. Run it with `--release`. |
 | unit tests in `src` | 4 | Oversampler; the reverb's gain table against the Python gain between its points (0.05 dB). |
+
+## Device inventory
+
+Every effect and instrument the song format offers, against the roadmap device list
+(`docs/daw_roadmap.md`). Python reference is the Python renderer's own device; "none" means the
+Python renderer never had it. Numbers are Rust minus Python: level in dB, null in dB (lower is
+closer; see the comparison section below). Script numbers come from
+`tools/compare_pedalboard.py`, which is run by hand and is not a cargo test.
+
+Song effects (`fx` chains, `editor/model/src/fx.rs`):
+
+| Device | Rust | Python reference | Test that matches them | Level / null |
+| --- | --- | --- | --- | --- |
+| `eq` | `src/eq.rs` | fx.py `EQ` (Pedalboard filters) | No matching test. `tests/eq.rs` checks the analog design, not Python. | Script: 0.00 / -91 to -185 |
+| `comp` | `src/dynamics.rs` | fx.py `Comp` | No matching test. `tests/dynamics.rs` checks the formula. | Script: +0.06 to -0.07 / -24 to -46 (differs by design) |
+| `clip` | `src/distortion.rs` | fx.py `Clip` | No matching test. | Script: 0.00 / -66 to -101 |
+| `sat`, `drive` | `src/distortion.rs` | fx.py `Sat`, `Drive` | No matching test. | Script: 0.00 / -66 to -101 |
+| `ott` | `src/multiband.rs` | fx.py `OTT` | `tests/regression.rs` `ott_level_follows_python_and_the_waveform_stays_put` (level against Python; waveform against a stored Rust output) | +0.51 / +0.3 at 50%, +0.63 / +0.2 at 100% (differs by design); stored Rust output -308 |
+| `filter` | `src/filter.rs`, `src/ladder_table.rs` | fx.py `Filter` (Pedalboard `LadderFilter`) | `tests/time_fx.rs` (ladder against Pedalboard measurements, 1 dB) | Script: -0.48 to +0.34 / -14 to -41 |
+| `chorus` | `src/modfx.rs` | fx.py `Chorus` (Pedalboard) | `tests/misc_fx.rs` (delays against 11 Pedalboard measurements, 0.35 frames) | Script: 0.00 / -117 to -142 |
+| `width` | `src/stereo.rs` | fx.py `Width` | No matching test. | Script: 0.00 / -1 to +1.4 (differs by design) |
+| `delay` | `src/delay.rs` | fx.py `Delay` (Pedalboard) | `tests/time_fx.rs` (structure: frame grid, repeat ratio, filters) | Script: 0.00 / -135 to -143 |
+| `reverb` | `src/reverb.rs`, `src/reverb_gain.rs` | fx.py `Reverb` (Pedalboard Freeverb) | `tests/reverb.rs` (impulse, decay, noise numbers); `tests/regression.rs` `reverb_matches_the_python_reverb_on_the_fixed_input` | 0.000 / -115.8; with `width` 30% -0.012 / -57.5 (wet gain table) |
+| `gate` | `src/dynamics.rs` | fx.py `Gate` | No matching test. | Script: 0.00 / -49 to -52 |
+| `crush` | `src/bitcrush.rs` | fx.py `Crush` | No matching test. | Script: 0.00 / -178; 12 kHz hold -19 to -37 |
+| `transient` | `src/transient.rs` | fx.py `Transient` | `tests/transient.rs` (behaviour); matched by measurement only | Script: -0.02 to +0.01 / -34 to -49 |
+| `gain` | `src/stereo.rs` | fx.py `Gain` | No matching test. | Script: 0.00 / -185 |
+| `plugin <key>` | `editor/plughost` | none (Python refuses to render it) | `songrender/tests/plugins.rs`, the opt-in Surge proof test | Rust only |
+
+Sample edits and the master (`editor/songrender`):
+
+| Device | Rust | Python reference | Test that matches them | Level / null |
+| --- | --- | --- | --- | --- |
+| `pitch`, `tune` edits | `src/edits/ops.rs` `shift` (Signalsmith Stretch, MIT) | edit.py `_shift` (Rubber Band, GPL, not copied) | `songrender/tests/regression.rs` `pitch_and_tune_edits_match_their_stored_output` (stored Rust output) | Level against the input -0.02 to -0.10 (Rubber Band -0.22 to +1.26); stored Rust output -320 |
+| `stretch` edit | `src/edits/ops.rs` `shift` | edit.py (Rubber Band) | No matching test. `ops::tests` checks length and pitch. | Differs by design |
+| Master stage | `src/master.rs` | render.py `master_stage` | `songrender/tests/regression.rs` `master_matches_the_python_master_on_the_fixed_mix` (-14, -16, -7 LUFS) | 0.0000 / -138.7 to -144.3; same gain, limiter, clip and step figures |
+
+Instruments:
+
+| Device | Rust | Python reference | Test that matches them | Level / null |
+| --- | --- | --- | --- | --- |
+| Note clips on a sample | `songrender/src/notes.rs` | edit.py `play_notes` | `songrender/tests/notes.rs` (against a port of `play_notes` in the test) | Same frames except inside a release (see the test) |
+| SFZ (sfizz) | `songrender/src/edits/sfz.rs` | sfizz through Python | `songrender/tests/catalogue.rs` | Bit-identical (status ledger, T06) |
+| Synth (subtractive and wavetable) | `editor/instruments/src/synth` | none | `instruments/tests/synth.rs` | Rust only |
+| Drum sampler | `editor/instruments/src/drums.rs` | none | `instruments/tests/drums.rs` | Rust only |
+| Sampler with slices | `editor/instruments/src/sampler.rs`, `slices.rs` | none | `instruments/tests/sampler.rs` | Rust only |
+
+Roadmap devices the song format does not offer yet: `limiter`, `flanger`, `phaser` and the `pitch`
+effect (with its `formant` and `formant_base` values) exist in `editor/dsp` (`dsp::catalog()`)
+but no song `fx` string names them. Their tests are Rust only: `tests/all.rs`, `tests/dynamics.rs`
+(limiter), `tests/misc_fx.rs` and `tests/regression.rs` (pitch and formant, stored Rust output,
+bit-exact at blocks of 32, 256 and 1000). Vocoder is deferred by the roadmap.
+
+### Formant
+
+The `pitch` effect's `formant` value moves the vowel colour without moving the pitch. Signalsmith
+Stretch smooths the spectrum over a rough fundamental before it moves it. Left to its own guess
+(`formant_base` 0), a 110 Hz pulse train through a 1 kHz resonance moved +0.60 semitones when +5
+were asked: the guess is far too low, so the "envelope" still has the harmonics in it.
+`formant_base` sets that fundamental (Hz, default 150). Measured on the same vowel
+(`tests/regression.rs`, the centroid of the harmonic amplitudes):
+
+| `formant_base` | Asked -5 st | Asked +5 st |
+| --- | --- | --- |
+| 0 (the stretcher's guess) | -0.65 | +0.60 |
+| 110 Hz (the tone's own pitch) | -4.90 | +4.56 |
+| 150 Hz (default) | -4.53 | +4.12 |
+
+The pitch stays on the 110 Hz harmonics in every case. Old states without `formant_base` load
+with the default.
 
 ## Compared with the Python effects (Pedalboard)
 

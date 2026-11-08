@@ -16,6 +16,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 |---|---|---|
 | T07 Rust audio in the app | `b747ff9` | No Python bridge; UI and MCP acceptance without Python still open |
 | T09 slice: `chorus`, `delay` | `9f88a7b` | Match Pedalboard (0.00 dB level, null -117 dB or lower) |
+| T09 regression fixtures, formant, inventory | (this branch) | reverb, ott, pitch, master against stored references (master = Python to -138 dB or lower); `pitch` `formant_base` makes the formant shift work (+4.1 st of +5 asked, was +0.6); device inventory in dsp.md; formant not in the song format yet |
 | Synth CPU, two passes | `ef95498`, `9586045` | Bit-identical; Pad 37.3%, Choir lead 40.6% under full load (target 35%, open) |
 | T06 catalogue parts | `696732c` | Drum and sfizz build in Rust; sfizz bit-identical to Python |
 | T05 shared library | `67a4e31` | Rust index build and rescan; 441-file comparison within tolerance |
