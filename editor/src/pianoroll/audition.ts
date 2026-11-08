@@ -69,6 +69,34 @@ export function playKey(track: string, midi: number, vel = 127): () => void {
   };
 }
 
+/** Play a song sample or slice (`loop.3`) once at its own speed, at the audition level; call the
+ *  result to stop it. */
+export function playSample(sample: string): () => void {
+  let stop: (() => void) | null = null;
+  let stopped = false;
+  built(sample)
+    .then((b) => {
+      if (!b || !ctx || stopped) return;
+      if (ctx.state === "suspended") ctx.resume();
+      const src = ctx.createBufferSource();
+      src.buffer = b.buf;
+      const g = ctx.createGain();
+      g.gain.value = b.norm;
+      src.connect(g).connect(ctx.destination);
+      src.start();
+      stop = () => {
+        const t = ctx!.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.01);
+        src.stop(t + 0.08);
+      };
+    })
+    .catch((err) => console.error(err));
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}
+
 /** Play `midi` on the clip's sample at a velocity (1-127); call the result to let go. */
 export function playNote(sample: string, midi: number, vel = 127): () => void {
   let stop: (() => void) | null = null;

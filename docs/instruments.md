@@ -140,7 +140,9 @@ params = [
 - Its parameters, ranges and presets come from this crate (`music_model::builtin`), so the song
   checks and the commands can't drift from what plays.
 - The sampler slices its sample at the sample's `chop` edit when it has one, else at its
-  transients (`detect_slices`). A sample with no clear pitch plays at its own speed on key 60.
+  transients (`detect_slices`). Stored slice points are a `chop at <seconds> ...` edit, which
+  the `slice` command and the slice editor write (`docs/daw_commands.md`, "Built-in
+  instruments"); slice n plays on the key n above `First slice key`. A sample with no clear pitch plays at its own speed on key 60.
 - The offline render and the live player build the same device (`songrender::builtins`). It is
   rebuilt only when its preset or samples change. A changed value goes to the playing device as
   a set value, at once and smoothed, so held notes go on sounding (`Mapped::params`).

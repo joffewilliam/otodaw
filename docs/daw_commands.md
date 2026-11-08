@@ -104,6 +104,7 @@ Edits run in order at render time; the source file is never changed.
 `stretch <from bpm> [<to bpm>]` (to the song tempo by default), `trim <start> <end>`
 (`0.2s`, `200ms`, `2b`, `end`; past the end pads with silence), `fade in|out <time>`, `reverse`,
 `chop beats <n>` (slices of n beats: `bass.0`, `bass.1`, ...), `chop onsets [<dB>]`,
+`chop at <time> ...` (slices that start at these times and at 0; `slice` writes it),
 `layer <sample> [<dB>]`, `drive <dB>`, `normalize [<peak dB>]`, `resample synth|track|group ...`.
 
 Separate edits with spaces or commas: `tune D#1 trim 0 2b fade out 30ms`.
@@ -252,6 +253,23 @@ instrument instead of their samples (`docs/instruments.md`, "In songs").
 | `fx <t> set instrument sample=<name>\|none`, `pad<n>=<name>\|none` | The sampler's sample, a drum pad's sample. |
 | `automate <t> "<param>" <bar:value> ... fx=instrument` | A lane on a parameter. |
 | `track set <t> instrument=none` | Back to samples; the note clips need a sample first. |
+
+Slice points (Rust only) are kept as a `chop at <seconds> ...` edit on the sample. A `slice`
+command replaces the sample's last `chop` edit in its place, or adds `chop at` at the end, and is
+one undo step. Slice n starts at point n; slice 0 starts at 0. The sampler in slice mode plays
+slice n on the key n above `First slice key` (60, C4, by default).
+
+| Command | Does |
+|---|---|
+| `slice <sample>` | Lists where the slices start, in seconds. |
+| `slice <sample> onsets [<dB>]` | Slices at the hits (the `chop onsets` detector, default 9 dB) and keeps the points. |
+| `slice <sample> equal <n>` | n slices of the same length (1 to 128). |
+| `slice <sample> add <time>` | A new slice start (`0.5s`, `200ms`, `2b`), at least 1 ms from the others. |
+| `slice <sample> move <n> <time>` | Moves the start of slice n (not 0), between its neighbours. |
+| `slice <sample> remove <n>` | Joins slice n to the one before it. |
+| `slice <sample> clear` | Takes the `chop` edit out. |
+
+A change that would leave a clip or an instrument on a slice past the last one is refused.
 
 Setting the same kind again keeps its preset, samples and values. Note clips on the track lose
 their samples. A sample a pad or the sampler uses can't be removed. Every change is one undo

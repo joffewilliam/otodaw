@@ -124,3 +124,18 @@ fn errors() {
     assert_eq!(user(ed.build(&song, "e")), "synth sounds come from the genre's recipes; set the genre first: song genre=riddim");
     assert_eq!(user(ed.build(&song, "f.0")), "sample has no slices (add a chop edit)");
 }
+
+#[test]
+fn chop_at_stored_points() {
+    // seconds, milliseconds and beats (120 BPM: 1b = 0.5 s), out of order, one twice, one past the end
+    let (d, song, mut ed) = setup("chopat", "[samples.a]\nfrom = \"tone.wav\"\nedits = [\"chop at 0.75 250ms 1b 0.25 3s\"]\n");
+    let b = ed.build(&song, "a").unwrap();
+    assert_eq!(b.frames, 48000);
+    assert_eq!(b.slices, vec![(0, 12000), (12000, 24000), (24000, 36000), (36000, 48000)]);
+    // slice 2 is the source from 0.5 s to 0.75 s, frame for frame
+    let src = songrender::samples::load_audio(&d.join("tone.wav")).unwrap();
+    let s = ed.get(&song, "a.2").unwrap();
+    assert_eq!(s.data.frames(), 12000);
+    assert_eq!(s.data.left(), &src.left()[24000..36000]);
+    assert_eq!(s.data.right(), &src.right()[24000..36000]);
+}

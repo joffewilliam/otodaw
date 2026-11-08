@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { touch, type Touch } from "../mixer/autorec";
 import { learnControl } from "../recording/midi";
 import { fillKnobs, onWindowDone } from "../mixer/knobs";
+import { sliceEditor } from "./slices";
 import {
   KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
@@ -63,7 +64,10 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     if (!box.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("select")) close();
   };
   const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+  let slicer: { close: () => void } | null = null;
   const close = () => {
+    slicer?.close();
+    slicer = null;
     box.remove();
     window.removeEventListener("pointerdown", away, true);
     window.removeEventListener("keydown", key, true);
@@ -84,6 +88,8 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     if (!open || open.box !== box) return;
     const song = (await invoke<{ song: InstSong | null }>("song")).song;
     const cur = current(song, track);
+    slicer?.close();
+    slicer = null;
     box.replaceChildren();
     // what the track plays
     const kinds = el("div", "in-kinds");
@@ -111,6 +117,13 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
       head.append(el("span", "in-label", "Sample"), select(names, cur.samples[0] ?? "", "None", (v) => void run([sampleLine(track, v)])));
     }
     box.append(head);
+    // the sampler's slices: a whole sample (not one slice of it)
+    const smp = cur.kind === "sampler" ? cur.samples[0] ?? "" : "";
+    if (smp && !smp.includes(".")) {
+      const ed = sliceEditor(smp, edit, fill);
+      slicer = ed;
+      box.append(ed.box);
+    }
     if (cur.kind === "drums") {
       const pads = el("div", "in-pads");
       for (let p = 0; p < PADS; p++) {

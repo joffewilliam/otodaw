@@ -1,0 +1,189 @@
+// The sampler's slice editor in the instrument panel (docs/editor.md, "Slice editor"): the sample's
+// waveform with a line where each slice starts. Drag a line to move it, double-click to add one,
+// right-click a line (or Delete on the picked one) to remove it, click a slice to hear it. Each
+// change is one `slice` command through `edit`, so one undo step. The math is in slices_model.ts.
+import { assetOf, onPeaks, peaksFor } from "../waveform";
+import { forgetSamples, playSample } from "../pianoroll/audition";
+import { waveColumns } from "../waveform_model";
+import {
+  MIN_GAP_S, addLine, autoLine, canAdd, clampMove, frameToX, lineAt, moveLine, removeLine, sliceAt, startsOf,
+} from "./slices_model";
+
+type Edit = (lines: string[]) => Promise<boolean>;
+
+const W = 356, H = 96;
+/** Starts shown after a change until the new peaks (with the new slices) come in. */
+const shown = new Map<string, { id: string; starts: number[] }>();
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+/** The slice editor for song sample `sample`: `edit` runs a command batch, `refresh` redraws the
+ *  panel after it. Call `close` when the panel closes or redraws. */
+export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<void>): { box: HTMLElement; close: () => void } {
+  const box = el("div", "sl-box");
+  const cv = el("canvas", "sl-wave");
+  cv.tabIndex = 0;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  cv.style.width = `${W}px`;
+  cv.style.height = `${H}px`;
+  const bar = el("div", "sl-buttons");
+  const btn = (label: string, line: () => string) => {
+    const b = el("button", "sl-btn", label);
+    b.addEventListener("click", () => void change([line()]));
+    bar.append(b);
+  };
+  btn("Transients", () => autoLine(sample, "onsets"));
+  btn("8 slices", () => autoLine(sample, 8));
+  btn("16 slices", () => autoLine(sample, 16));
+  box.append(cv, bar);
+
+  let picked = -1;
+  let drag: { i: number; f: number; moved: boolean } | null = null;
+  let stopSound: (() => void) | null = null;
+
+  const starts = (): number[] => {
+    const a = assetOf(sample);
+    if (!a) return [0];
+    const s = shown.get(sample);
+    if (s && s.id === a.id) return s.starts;
+    shown.delete(sample);
+    return startsOf(a.slices);
+  };
+
+  const change = async (lines: string[], next?: number[]) => {
+    const a = assetOf(sample);
+    if (a && next) shown.set(sample, { id: a.id, starts: next });
+    draw();
+    const ok = await edit(lines);
+    if (!ok) shown.delete(sample);
+    // the slices' audio changed: build them again when previewed
+    forgetSamples();
+    await refresh();
+  };
+
+  const draw = () => {
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const st = getComputedStyle(cv);
+    ctx.fillStyle = st.getPropertyValue("--sl-bg") || "#1b1d22";
+    ctx.fillRect(0, 0, W, H);
+    const a = assetOf(sample);
+    if (!a) return;
+    const pk = peaksFor(sample, a.frames / W);
+    const sec = a.frames / a.sr;
+    if (pk) {
+      const cols = new Float32Array(W * 2);
+      waveColumns(pk, { start: 0, loop: false, reverse: false, gainDb: 0, fadeInMs: 0, fadeOutMs: 0 }, sec, 0, sec / W, W, cols);
+      ctx.fillStyle = st.getPropertyValue("--sl-wave") || "#7fa7d9";
+      const mid = H / 2, half = H / 2 - 1;
+      for (let x = 0; x < W; x++) {
+        const lo = cols[2 * x], hi = cols[2 * x + 1];
+        const top = mid - Math.min(1, hi) * half, bot = mid - Math.max(-1, lo) * half;
+        ctx.fillRect(x, top, 1, Math.max(1, bot - top));
+      }
+    }
+    const s = drag ? s0(drag) : starts();
+    for (let i = 1; i < s.length; i++) {
+      const x = Math.round(frameToX(s[i], a.frames, W)) + 0.5;
+      ctx.fillStyle = i === picked ? "#ffd166" : "#f0f0f0";
+      ctx.fillRect(x - 0.5, 0, 1, H);
+    }
+    ctx.fillStyle = "#f0f0f0";
+    ctx.font = "10px sans-serif";
+    for (let i = 0; i < s.length; i++) ctx.fillText(String(i), frameToX(s[i], a.frames, W) + 3, 11);
+  };
+  const s0 = (d: { i: number; f: number }) => {
+    const s = starts().slice();
+    s[d.i] = d.f;
+    return s;
+  };
+
+  const xOf = (e: MouseEvent) => e.clientX - cv.getBoundingClientRect().left;
+  cv.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const a = assetOf(sample);
+    if (!a) return;
+    cv.focus();
+    const s = starts();
+    const i = lineAt(s, a.frames, W, xOf(e));
+    if (i > 0) {
+      picked = i;
+      drag = { i, f: s[i], moved: false };
+      cv.setPointerCapture(e.pointerId);
+    } else {
+      picked = -1;
+      // hear the slice
+      stopSound?.();
+      const n = sliceAt(s, a.frames, W, xOf(e));
+      stopSound = playSample(s.length > 1 ? `${sample}.${n}` : sample);
+    }
+    draw();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const a = assetOf(sample);
+    if (!drag || !a) {
+      if (a) cv.style.cursor = lineAt(starts(), a.frames, W, xOf(e)) > 0 ? "ew-resize" : "default";
+      return;
+    }
+    const gap = Math.round(MIN_GAP_S * a.sr);
+    drag.f = clampMove(starts(), drag.i, Math.round((Math.max(0, Math.min(W, xOf(e))) / W) * a.frames), a.frames, gap);
+    drag.moved = true;
+    draw();
+  });
+  const endDrag = () => {
+    const d = drag, a = assetOf(sample);
+    drag = null;
+    if (!d || !a || !d.moved || d.f === starts()[d.i]) return draw();
+    void change([moveLine(sample, d.i, d.f, a.sr)], s0(d));
+  };
+  cv.addEventListener("pointerup", endDrag);
+  cv.addEventListener("pointercancel", () => {
+    drag = null;
+    draw();
+  });
+  cv.addEventListener("dblclick", (e) => {
+    const a = assetOf(sample);
+    if (!a) return;
+    const s = starts();
+    if (lineAt(s, a.frames, W, xOf(e)) > 0) return;
+    const f = Math.round((Math.max(0, Math.min(W, xOf(e))) / W) * a.frames);
+    if (!canAdd(s, f, a.frames, Math.round(MIN_GAP_S * a.sr))) return;
+    void change([addLine(sample, f, a.sr)], [...s, f].sort((x, y) => x - y));
+  });
+  const remove = (i: number) => {
+    const s = starts();
+    if (i <= 0 || i >= s.length) return;
+    picked = -1;
+    void change([removeLine(sample, i)], s.filter((_, k) => k !== i));
+  };
+  cv.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const a = assetOf(sample);
+    if (a) remove(lineAt(starts(), a.frames, W, xOf(e)));
+  });
+  cv.addEventListener("keydown", (e) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && picked > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      remove(picked);
+    }
+  });
+  const unwatch = onPeaks(draw);
+  draw();
+  return {
+    box,
+    close: () => {
+      unwatch();
+      stopSound?.();
+    },
+  };
+}

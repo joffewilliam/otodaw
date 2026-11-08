@@ -128,6 +128,13 @@ OVERVIEW_SIGNATURE = "  signature <bar> <n>/<d>"
 OVERVIEW_MARKER = "  marker <bar> <name>"
 # time: whole-bar edits of song time (the playlist's time selection)
 OVERVIEW_TIME = "  time delete <bar> to <bar>"
+# slice: the sampler's slice editor; its points are a `chop at` sample edit, which daw.py's help
+# for `sample` does not list (edit.py reads and plays it)
+OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]"
+SAMPLE_DESC = (
+    ("reverse, chop beats <n> | chop onsets, layer <sample>",
+     "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
+)
 AUTOMATE_USAGE = ("  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]",
                   "  automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>]")
 AUTOMATE_ERROR_USAGE = ("  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)",
@@ -247,6 +254,11 @@ RULES: list[Rule] = [
     Rule("help-list-time", "time", "overview", "drop",
          "The `help` list has `time` (delete, insert, split, clear and list whole bars of song time), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_TIME,)),
+    Rule("help-list-slice", "slice", "overview", "drop",
+         "The `help` list has `slice` (the slice points of a sample), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_SLICE,)),
+    Rule("help-sample-text", "sample", "help:sample", "desc",
+         "`help sample`: the list of edits has `chop at <time> ...` (stored slice points).", edits=SAMPLE_DESC),
     Rule("help-list-automate", "automate", "overview", "rewrite",
          "The `help` list shows the usage of automate with fx=<n>|instrument.",
          lines=(AUTOMATE_USAGE,)),

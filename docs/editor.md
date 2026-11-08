@@ -664,6 +664,24 @@ How it works:
   click sends `=default`. Each change is one undo step. The panel reads the parameters from the
   `builtin_instrument` command (`src-tauri/src/main.rs`).
 
+#### Slice editor
+
+The sampler's panel shows its sample's waveform with a line where each slice starts
+(`rack/slices.ts`, logic in `rack/slices_model.ts`, tests in `tests/slices.test.ts`). The
+waveform and the slices come from the peak cache (`waveform.ts`), so the lines are what plays.
+
+- Drag a line to move that slice's start (`slice <sample> move <n> <time>`). A line stays 1 ms
+  from its neighbours.
+- Double-click to add a start (`slice <sample> add <time>`).
+- Right-click a line, or click it and press Delete, to remove it (`slice <sample> remove <n>`).
+- **Transients**, **8 slices** and **16 slices** send `slice <sample> onsets` and
+  `slice <sample> equal 8|16`.
+- Click a slice to hear it once at its own speed, through the piano roll's audition path
+  (`playSample` in `pianoroll/audition.ts`, peak at -27 dBFS).
+
+Each change is one command, so one undo step. Until the new peaks come in, the panel shows the
+starts it sent. A slice of a sample (`loop.3`) as the sampler's sample has no editor.
+
 Model commands (`docs/daw_commands.md`, "Named patterns"): `pattern new`, `clone`, `rename`,
 `set`, `row`, `place`, `unplace`, `remove`, `list`. The old one-shot `pattern <track> ...` still
 works.

@@ -17,6 +17,13 @@ export type WaveClip = {
 /// A sample's asset with the levels fetched so far (by level) and the ones on their way.
 type Held = Asset & { data: (Float32Array | undefined)[]; asking: boolean[] };
 let assets = new Map<string, Held>();
+/** Called when new peaks are here (the slice editor redraws). */
+const watchers = new Set<() => void>();
+export function onPeaks(f: () => void): () => void {
+  watchers.add(f);
+  return () => watchers.delete(f);
+}
+const told = () => watchers.forEach((f) => f());
 
 async function refresh() {
   const info = await invoke<Info>("peak_info");
@@ -30,13 +37,17 @@ async function refresh() {
   assets = next;
   // the coarsest level is small: have it at once, so a clip never waits to show something
   for (const a of next.values()) ask(a, a.levels.length - 1);
+  told();
 }
 
 function ask(a: Held, level: number) {
   if (a.data[level] || a.asking[level]) return;
   a.asking[level] = true;
   invoke<ArrayBuffer>("peak_data", { id: a.id, level })
-    .then((buf) => (a.data[level] = new Float32Array(buf)))
+    .then((buf) => {
+      a.data[level] = new Float32Array(buf);
+      told();
+    })
     .catch((e) => console.error(e))
     .finally(() => (a.asking[level] = false));
 }
@@ -49,7 +60,7 @@ export async function initWaveforms() {
 
 /// The peaks to draw `sample` at `framesPerPixel` frames a pixel: the right level when it is here,
 /// else the nearest one that is (asking for the right one), else null.
-function peaksFor(sample: string, framesPerPixel: number): Peaks | null {
+export function peaksFor(sample: string, framesPerPixel: number): Peaks | null {
   const a = assets.get(baseName(sample));
   if (!a) return null;
   const r = sampleRange(a, sample);
@@ -62,6 +73,11 @@ function peaksFor(sample: string, framesPerPixel: number): Peaks | null {
     if (mm) return { sr: a.sr, a: r.a, b: r.b, spp: a.levels[l], mm };
   }
   return null;
+}
+
+/// What the peak cache knows of a song sample (id, rate, length, slices), or null before its peaks.
+export function assetOf(sample: string): Asset | null {
+  return assets.get(baseName(sample)) ?? null;
 }
 
 /// The length in seconds of a song sample (or slice) once its peaks are in, else null.
