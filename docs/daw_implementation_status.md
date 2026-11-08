@@ -196,8 +196,21 @@ Agent options decided 2026-11-08: Claude, Codex, or credits bought from us. The 
 built-in agent is skipped. Credits need a hosted service (accounts, payments, a proxy holding the API
 key), not built.
 
-Active: FL Studio gaps (`reports/fl-parity/gaps.md`): track freeze, piano roll tools, plugin presets,
-crossfades and MIDI export. Left for the user: listening, signing certificate, update host, MIDI
+FL Studio gaps, first set, merged 2026-11-08 (tests pass on main; not yet tried in the app):
+
+- Piano roll tools (`35dbdbd`): chop, arp, strum, legato, humanize, transpose, flip; a Tools list and
+  Amount. Per-note release lane not built: it needs a new mark in the note text.
+- Plugin presets (`9d18a92`): preset list, search, previous and next, stars. `.vstpreset` files, the
+  bundle's folder and Surge factory patches only; no VST3 program lists or CLAP discovery.
+- Crossfades and MIDI export (`45de66a`, `a0f9512`): `fade_curve`, `clip crossfade`, drag-over
+  crossfade, `export midi`. Fades are milliseconds, so a later tempo change leaves them stale; edge
+  drags don't crossfade.
+- Track freeze and bounce (`bdf7cef` to `91418e2`): plain tracks only; tempo, signature, length and
+  sample edits are refused while a track is frozen; unfreeze leaves the WAV on disk.
+- Edit cache race fixed: two render threads building one sample could fail the render.
+
+Active: app check of this set, then the next FL Studio gaps (`reports/fl-parity/gaps.md`). Agents: only
+Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
 keyboard, demo song.
 
 Open items reported with the merges:
