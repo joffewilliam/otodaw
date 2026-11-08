@@ -1,0 +1,80 @@
+# roll: chop, arp, strum, legato, humanize, transpose, flip; one undo step each, same seed same notes; Python reads and plays the result
+#song rolltools
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample lead sparky_808_eb tune D#2
+track add lead
+clip lead 1-2 lead notes "1 - - - | 1 . . ."
+clip lead 3-4 lead notes "1 - - - | 1 . . ."
+roll lead 1 remove all
+roll lead 1 add 1:1 D#2,F#2,A#2 len=2
+roll lead 1 add 2:1 1,3 len=1 vel=100
+roll lead 1
+roll lead 1 chop 4 parts=2
+roll lead 1 chop 4 grid=1/8
+roll lead 1 chop 4 grid=1/4
+roll lead 1 chop all parts=1
+roll lead 1 chop all parts=2 grid=1/8
+roll lead 1
+undo 2
+roll lead 1 arp 1-3 dir=up rate=1/8
+roll lead 1
+undo
+roll lead 1 arp 1-3 dir=down rate=1/8
+roll lead 1
+undo
+roll lead 1 arp 1-3 dir=updown rate=1/16
+roll lead 1
+undo
+roll lead 1 arp 1-3 dir=random rate=1/8 seed=7
+roll lead 1
+undo
+roll lead 1 arp 1-3 dir=random rate=1/8 seed=7
+roll lead 1
+undo
+roll lead 1 arp 4 rate=1/8
+roll lead 1 arp all dir=sideways
+roll lead 1 arp all rate=1/7
+roll lead 1 strum 1-3 by=0.25
+roll lead 1
+undo
+roll lead 1 strum 1-3 by=0.125 dir=down
+roll lead 1
+undo
+roll lead 1 strum 1-3 by=2
+roll lead 1 strum 4 by=0.25
+roll lead 1 strum 1-3 dir=up,down
+roll lead 1 legato 1,2,4
+roll lead 1
+undo
+roll lead 1 humanize all time=0.0625 vel=15 seed=3
+roll lead 1
+undo
+roll lead 1 humanize all time=0.0625 vel=15 seed=3
+roll lead 1
+undo
+roll lead 1 humanize all time=0 vel=0
+roll lead 1 humanize all seed=x
+roll lead 1 transpose all oct=-1
+roll lead 1
+undo
+roll lead 1 transpose 4 pitch=7 oct=1
+roll lead 1
+undo
+roll lead 1 transpose all
+roll lead 1 transpose all oct=10
+roll lead 1 transpose all pitch=1.5
+roll lead 1 flip all pitch
+roll lead 1
+undo
+roll lead 1 flip all time
+roll lead 1
+undo
+roll lead 1 flip 1-3
+roll lead 1 flip all sideways
+roll lead 1 flip 9 pitch
+# the saved song ends with a strummed, humanized, transposed chord that Python has to read and play
+roll lead 1 strum 1-3 by=0.25
+roll lead 1 humanize all time=0.0625 vel=15 seed=3
+roll lead 1 transpose all oct=1
+roll lead 1
+help roll
