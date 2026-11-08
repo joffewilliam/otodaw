@@ -89,8 +89,6 @@ Open items reported with the merges:
 - Timing tests `a_long_batch_goes_on_in_the_background` and
   `hand_edits_run_between_the_lines_of_an_agent_batch` fail under load and pass alone.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
-- A single click on a note clip doesn't load it into the piano roll.
-- Read-only commands show in the Changes list.
 - T12: on-screen recording for effect, built-in and plugin knobs; switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on

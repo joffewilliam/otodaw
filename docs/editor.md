@@ -320,7 +320,7 @@ logic, `panel.ts` the panel), `editor/src-tauri/src/options.rs` (the window's co
   A change from the window is one `edit` batch (a playlist gesture, a paste, a drop, a recorded
   take): the command layer makes the whole batch one undo step, so one Ctrl+Z takes back all of
   it (`editor/core/src/session.rs`, `Session::merge_history_since` in `editor/model`). The commands
-  still each have a row in `commands.log` and **Changes**. An agent's batch keeps one undo step
+  still each have a row in `commands.log`, and **Changes** lists the ones that changed the song (a command that read only, such as `measure`, shows nowhere there; a failed one does show). An agent's batch keeps one undo step
   per command, and `undo 3` in a command line steps back three.
   **Redo** (Ctrl+Y) steps forward again until the next new change. Undo runs as the `undo`
   command, so the agent sees it in `changes`.
@@ -702,7 +702,7 @@ Esc cancels a drag, or clears the selection.
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
 - Double-click a note clip to open it in the piano roll (`openPianoRoll(track, clip)` from
-  `pianoroll/view.ts`, with the clip's index in the song's clips).
+  `pianoroll/view.ts`, with the clip's index in the song's clips). A single click only selects, as for audio clips: no clip type loads an editor on one click, so this is the rule, not a gap.
 - Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
   or None. Note clips split on quarter beats at the finest.
 

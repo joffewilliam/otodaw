@@ -84,8 +84,9 @@ pub struct ChangeLog {
     pub entries: VecDeque<Entry>,
     marks: HashMap<u64, Marks>,
     pending: VecDeque<Pending>,
-    /// Entries that changed nothing yet (their change may come later when reading without the lock).
-    unmatched: VecDeque<u64>,
+    /// Lines of commands that changed nothing so far: not shown. A command that did change the
+    /// song gets its change row later when the log was read without the lock, and then shows.
+    held: VecDeque<LogLine>,
     /// changes-log row number -> entry number
     rows: HashMap<u64, u64>,
     next_n: u64,
@@ -117,14 +118,12 @@ impl ChangeLog {
                 ChangeRow::Change { n: row, who, command, touched } => {
                     let marks = marks.unwrap_or_else(|| Marks::from_touched(&touched));
                     // its log line may already be here
-                    let hit = self.unmatched.iter().position(|n| {
-                        self.entries.iter().any(|e| e.n == *n && e.who == who && e.command == command)
-                    });
+                    let hit = self.held.iter().position(|l| l.who == who && l.command == command);
                     if let Some(i) = hit {
-                        let n = self.unmatched.remove(i).unwrap();
-                        if let Some(e) = self.entries.iter_mut().find(|e| e.n == n) {
-                            e.changed = true;
-                        }
+                        let l = self.held.remove(i).unwrap();
+                        let n = self.next_n;
+                        self.next_n += 1;
+                        self.push_entry(Entry { n, time: l.time, who: l.who, result: l.result, command: l.command, changed: true });
                         self.marks.insert(n, marks);
                         self.rows.insert(row, n);
                     } else {
@@ -139,33 +138,41 @@ impl ChangeLog {
         self.version += 1;
     }
 
-    /// New lines of the command log.
+    fn push_entry(&mut self, e: Entry) {
+        self.entries.push_back(e);
+        while self.entries.len() > KEEP {
+            if let Some(e) = self.entries.pop_front() {
+                self.marks.remove(&e.n);
+            }
+        }
+    }
+
+    /// New lines of the command log. Only commands that changed the song (and failed ones) become entries.
     pub fn add_lines(&mut self, lines: Vec<LogLine>) {
         if lines.is_empty() {
             return;
         }
         for l in lines {
-            let n = self.next_n;
-            self.next_n += 1;
-            let mut changed = false;
             if l.result == "ok" {
+                // only a command that changed the song shows; the rest wait in case its change row comes later
                 if let Some(i) = self.pending.iter().position(|p| p.who == l.who && p.command == l.command) {
                     let p = self.pending.remove(i).unwrap();
+                    let n = self.next_n;
+                    self.next_n += 1;
                     self.marks.insert(n, p.marks);
                     self.rows.insert(p.row, n);
-                    changed = true;
+                    self.push_entry(Entry { n, time: l.time, who: l.who, result: l.result, command: l.command, changed: true });
                 } else {
-                    self.unmatched.push_back(n);
-                    while self.unmatched.len() > 100 {
-                        self.unmatched.pop_front();
+                    self.held.push_back(l);
+                    while self.held.len() > 100 {
+                        self.held.pop_front();
                     }
                 }
-            }
-            self.entries.push_back(Entry { n, time: l.time, who: l.who, result: l.result, command: l.command, changed });
-        }
-        while self.entries.len() > KEEP {
-            if let Some(e) = self.entries.pop_front() {
-                self.marks.remove(&e.n);
+            } else {
+                // a command that failed shows, so a failed edit is not silent
+                let n = self.next_n;
+                self.next_n += 1;
+                self.push_entry(Entry { n, time: l.time, who: l.who, result: l.result, command: l.command, changed: false });
             }
         }
         self.version += 1;
@@ -319,27 +326,36 @@ mod tests {
         log.add_changes(vec![(change(1, "claude", "track set hat vol=-6", &["track:hat"]), None)]);
         log.add_lines(vec![line("claude", "ok", "notes"), line("claude", "ok", "track set hat vol=-6"), line("claude", "error: no track x", "track set x vol=1")]);
         let e: Vec<_> = log.entries.iter().map(|e| (e.command.as_str(), e.changed)).collect();
-        assert_eq!(e, vec![("notes", false), ("track set hat vol=-6", true), ("track set x vol=1", false)]);
-        assert_eq!(log.entry_json(2, &new)["tracks"], json!(["hat"]));
-        assert_eq!(log.entry_json(1, &new), json!(null));
-        // the log line first, its change after (read without the lock)
+        assert_eq!(e, vec![("track set hat vol=-6", true), ("track set x vol=1", false)], "a read-only command (notes) does not show; a failed one does");
+        assert_eq!(log.entry_json(1, &new)["tracks"], json!(["hat"]));
+        assert_eq!(log.entry_json(2, &new), json!(null));
+        // the log line first, its change after (read without the lock): it shows once the change comes
         log.add_lines(vec![line("user", "ok", "clip remove zap 3")]);
-        assert!(!log.entries.back().unwrap().changed);
+        assert_eq!(log.entries.len(), 2, "not shown until its change row comes");
         log.add_changes(vec![(change(2, "user", "clip remove zap 3", &["track:zap"]), None)]);
         assert!(log.entries.back().unwrap().changed);
-        assert_eq!(log.entry_json(4, &new)["tracks"], json!(["zap"]));
+        assert_eq!(log.entries.back().unwrap().command, "clip remove zap 3");
+        assert_eq!(log.entry_json(3, &new)["tracks"], json!(["zap"]));
         // the exact change comes with the song update, after the line was shown
         let mut exact = Marks::from_touched(&["track:zap".to_string()]);
         exact.removed.push(ClipSpan { track: "zap".into(), a: 3.0, b: 4.0 });
         log.set_marks(2, exact);
-        assert_eq!(log.entry_json(4, &new)["removed"][0]["a"], json!(3.0));
+        assert_eq!(log.entry_json(3, &new)["removed"][0]["a"], json!(3.0));
         // and for a change whose line is not here yet
         log.add_changes(vec![(change(3, "claude", "track set zap vol=-2", &["track:zap"]), None)]);
         let mut m = Marks::default();
         m.sections.insert("a".into());
         log.set_marks(3, m);
         log.add_lines(vec![line("claude", "ok", "track set zap vol=-2")]);
-        assert_eq!(log.entry_json(5, &new)["sections"], json!(["a"]));
+        assert_eq!(log.entry_json(4, &new)["sections"], json!(["a"]));
+    }
+
+    #[test]
+    fn read_only_commands_never_show() {
+        let mut log = ChangeLog::new();
+        log.add_lines(vec![line("user", "ok", "measure"), line("user", "ok", "help"), line("claude", "ok", "changes"), line("user", "ok", "list tracks")]);
+        assert!(log.entries.is_empty());
+        assert!(log.entries_since(0).is_empty());
     }
 
     #[test]
