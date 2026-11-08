@@ -226,7 +226,11 @@ tests, Python suites, parity 7 scripts and 32 Rust-only scripts, 0 failures. Not
 - Known difference: the live player limits master gain to +24 dB, so a song needing more plays quieter
   live than it exports.
 
-Active: app check of this set, then audio warp, shortcuts and themes, layer channels and the channel arpeggiator (`reports/fl-parity/gaps.md`). Agents: only
+App check 8 (2026-11-08): 9 of 11 items worked as built. Fixed from it: Delete on a selected automation
+clip and the factory templates in New project (also added to the installer). Those two fixes and a
+vocoder followed by a spectrum on a sounding track still need a look in the app.
+
+Active: audio warp, shortcuts and themes, layer channels and the channel arpeggiator (`reports/fl-parity/gaps.md`). Agents: only
 Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
 keyboard, demo song.
 

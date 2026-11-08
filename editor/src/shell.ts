@@ -53,6 +53,7 @@ export const editor = {
   /// The timeline's clip edits for the Edit menu (playlist/timeline.ts).
   edits: {
     hasSelection: () => false,
+    canDelete: () => false,
     canPaste: () => false,
     canSplit: () => false,
     canConsolidate: () => false,
@@ -306,7 +307,7 @@ const MENUS: Menu[] = [
       { label: "&Copy", key: "Ctrl+C", run: () => editor.edits.copy(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
       { label: "&Paste", key: "Ctrl+V", run: () => editor.edits.paste(), can: () => hasOpen() && editor.edits.canPaste(), kb: () => editor.edits.live() },
       { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
-      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
+      { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.canDelete(), kb: () => editor.edits.live() },
       { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
       { label: "Conso&lidate", run: () => editor.edits.consolidate(), can: () => hasOpen() && editor.edits.canConsolidate() },
       { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },

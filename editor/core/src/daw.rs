@@ -56,8 +56,34 @@ pub fn quote(v: &str) -> String {
 /// The templates a new song can start from, as (name, factory): the factory ones, then the
 /// user's (in the templates folder beside the settings file).
 pub fn templates(settings: &Settings) -> Vec<(String, bool)> {
-    let file = crate::settings::settings_file();
-    let env = Env::new(model_settings(settings, &file));
+    templates_for(settings, &crate::settings::settings_file())
+}
+
+fn templates_for(settings: &Settings, file: &Path) -> Vec<(String, bool)> {
+    use music_model::commands::templates::{factory_dir, list_in};
+    let env = Env::new(model_settings(settings, file));
     let user = file.parent().map(|p| p.to_path_buf()).unwrap_or_default().join("templates");
-    music_model::commands::templates::list_in(user, env.music()).into_iter().map(|(n, _, f)| (n, f)).collect()
+    list_in(user, factory_dir(&env)).into_iter().map(|(n, _, f)| (n, f)).collect()
+}
+
+#[cfg(test)]
+mod template_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_song_is_offered_the_factory_templates_and_the_users() {
+        let d = std::env::temp_dir().join(format!("music-templates-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let code = d.join("code");
+        std::fs::create_dir_all(code.join("tools/music/templates")).unwrap();
+        std::fs::write(code.join("tools/music/templates/Factory one.template.toml"), "").unwrap();
+        std::fs::create_dir_all(d.join("user/templates")).unwrap();
+        std::fs::write(d.join("user/templates/Mine.template.toml"), "").unwrap();
+        let file = d.join("user/settings.toml");
+        let s = Settings::load_from(&file, &code).unwrap();
+        let got = templates_for(&s, &file);
+        assert!(got.contains(&("Factory one".to_string(), true)), "{got:?}");
+        assert!(got.contains(&("Mine".to_string(), false)), "{got:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

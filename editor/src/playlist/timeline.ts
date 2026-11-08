@@ -2540,6 +2540,8 @@ function timeEdit(what: "delete" | "insert" | "split" | "clear"): Promise<boolea
 /// The Edit menu.
 export const edits = {
   hasSelection: () => selIds().length > 0 || pointRow() >= 0 || !!timeSel(),
+  /// A selected automation clip can only be deleted; Cut and Copy don't take one.
+  canDelete: () => edits.hasSelection() || aclipSel != null,
   canPaste: () => !!clipboard && !!song,
   canSplit: () => !!song && selIds().some((i) => M.clipStart(song!.clips[i]) < playBeat() - 1e-6 && M.clipEnd(song!.clips[i]) > playBeat() + 1e-6),
   /// Audio clips are selected (Consolidate; the command refuses clips on several tracks).
