@@ -441,3 +441,36 @@ test("pasting a note clip keeps its bend and bend range, through daw-rs", () => 
   assert.equal(text().match(/bend_range = 12/g)?.length, 1);
   assert.equal(s.song().clips.length, a.clips.length);
 });
+
+test("move to group: the menu's choices and the one line, through daw-rs, one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const group = (n: string) => s.song().tracks.find((t) => t.name === n)?.group;
+  const groups = a.tracks.filter((t) => t.kind === "group").map((t) => t.name);
+  assert.ok(groups.includes("drums"));
+  // a track on the master can go into any group
+  const top = a.tracks.find((t) => t.kind === "track" && !t.group)!.name;
+  assert.deepEqual(M.groupTargets(a, top), groups);
+  const line = M.moveToGroupLine(top, "drums");
+  assert.equal(line, `track set ${top} group=drums`);
+  s.run([line]);
+  assert.equal(group(top), "drums");
+  assert.ok(!M.groupTargets(s.song(), top).includes("drums"), "not the group it is in");
+  s.run(["undo"]);
+  assert.equal(group(top), "", "one undo step");
+  // out of a group
+  const kid = a.tracks.find((t) => t.kind === "track" && t.group === "drums")!.name;
+  s.run([M.moveToGroupLine(kid, "")]);
+  assert.equal(group(kid), "");
+  s.run(["undo"]);
+  assert.equal(group(kid), "drums");
+  // a group can't go into itself or a group under it
+  s.run([`group inner ${kid}`]);
+  s.run(["track set inner group=drums"]);
+  const b = s.song();
+  assert.ok(!M.groupTargets(b, "drums").includes("inner") && !M.groupTargets(b, "drums").includes("drums"));
+  assert.ok(M.groupTargets(b, "inner").every((g) => g !== "inner" && g !== "drums"));
+  // a return can't be grouped
+  const ret = b.tracks.find((t) => t.kind === "return");
+  if (ret) assert.deepEqual(M.groupTargets(b, ret.name), []);
+});

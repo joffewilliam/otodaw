@@ -768,7 +768,7 @@ which feeds the group they all shared, else the master (`groupLines`: `group <g>
 `track set <g> group=<parent>`). Right-click a group for **Ungroup** (`ungroup <g>`: its tracks go
 to where it fed, the group goes with its effects and lanes; a group used as a sidechain key
 stays), and **Collapse** or **Expand** (as its arrow). Rename (double-click) renames a group; its
-tracks follow. Each is one batch, so one Undo step. Which groups are collapsed is kept per song
+tracks follow. **Move to group** in a track's menu lists the groups it can go into (not the one it is in, itself or the groups under it; not for a return) and **No group** (`track set <t> group=<g>` or `group=none`, `groupTargets` and `moveToGroupLine`). Each is one batch, so one Undo step. Which groups are collapsed is kept per song
 on this PC, not in the song. Esc clears the picked tracks.
 
 **Ruler and sections:** a click in the ruler moves the playhead, and a drag makes a time

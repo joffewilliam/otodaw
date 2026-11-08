@@ -768,5 +768,25 @@ export function groupLines(song: Song, names: string[], name = freeName(song, "g
   return lines;
 }
 
+/// The groups a track can move into from the menu: every group but the one it is in, itself and
+/// the groups under it. Empty for a return.
+export function groupTargets(song: Song, name: string): string[] {
+  const t = song.tracks.find((x) => x.name === name);
+  if (!t || t.kind === "return") return [];
+  const under = (g: string): boolean => {
+    const seen = new Set<string>();
+    for (let n: string | undefined = g; n && !seen.has(n); n = song.tracks.find((x) => x.name === n)?.group) {
+      if (n === name) return true;
+      seen.add(n);
+    }
+    return false;
+  };
+  return song.tracks.filter((g) => g.kind === "group" && g.name !== t.group && !under(g.name)).map((g) => g.name);
+}
+
+/// The line that moves a track into a group (`""`: out of its group, to the master). One line, so
+/// one undo step.
+export const moveToGroupLine = (name: string, group: string) => `track set ${quote(name)} group=${group ? quote(group) : "none"}`;
+
 /// The line that takes a group's tracks out to where it fed and removes it.
 export const ungroupLine = (group: string) => `ungroup ${quote(group)}`;

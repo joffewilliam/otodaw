@@ -1803,6 +1803,7 @@ function headMenu(row: number, x: number, y: number) {
   // Group takes the picked tracks when this row is one of them, else this row's track
   const picked = trackSel.has(r.name) ? [...trackSel] : [r.name];
   const grouping = M.groupLines(song, picked);
+  const groupTo = M.groupTargets(song, r.name);
   menu(
     [
       { label: "Add track", run: () => send([`track add ${M.freeName(song!)}${t.group ? ` group=${M.quote(t.group)}` : ""}`]) },
@@ -1822,10 +1823,25 @@ function headMenu(row: number, x: number, y: number) {
       { swatches: PALETTE, pick: (c) => send([M.colorLine(r.name, c)]) },
       { label: "Default color", off: !t.color, run: () => send([M.colorLine(r.name, "")]) },
       "-",
+      { label: "Move to group", off: !groupTo.length && !t.group, run: () => groupMenu(r.name, x, y) },
       { label: "Move up", off: !sibs.length || row === 0, run: () => moveTrack(r.name, -1) },
       { label: "Move down", off: !sibs.length, run: () => moveTrack(r.name, 1) },
       "-",
       { label: "Delete track", run: () => send([`track remove ${M.quote(r.name)} clips`]) },
+    ],
+    x,
+    y,
+  );
+}
+/// The groups a track can move into, and no group.
+function groupMenu(name: string, x: number, y: number) {
+  if (!song) return;
+  const t = song.tracks.find((o) => o.name === name);
+  if (!t) return;
+  menu(
+    [
+      ...M.groupTargets(song, name).map((g) => ({ label: g, run: () => void send([M.moveToGroupLine(name, g)]) })),
+      ...(t.group ? [{ label: "No group", run: () => void send([M.moveToGroupLine(name, "")]) }] : []),
     ],
     x,
     y,
