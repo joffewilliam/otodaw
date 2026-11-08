@@ -792,6 +792,8 @@ clears it. With no clips selected, the Edit menu works on it:
   placements. The selection goes.
 - **Insert time** (Ctrl+Insert) puts as many empty bars in before the selection and pushes
   everything from its first bar right.
+- A tempo ramp keeps its start and end BPM: Insert time inside it makes it longer, Delete time
+  inside it or across one end makes it shorter, and deleting all of it takes it out.
 - **Split at selection** cuts every clip at both edges.
 - **Copy** takes the clips in the bars, cut at the edges; **Cut** also takes them out; **Paste**
   puts them at the playhead as for copied clips (keeping their places from the selection's

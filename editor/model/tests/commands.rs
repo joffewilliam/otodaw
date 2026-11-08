@@ -1020,9 +1020,7 @@ fn tempo_ramps() {
     assert_eq!(e.run("tempo 21 160"), v(&["tempo: bar 1 120 BPM, bar 9 100 BPM, bar 21 160 BPM"]));
     e.run("tempo 21 160 ramp");
     e.fails("tempo 21 160 fast", "use: tempo <bar> <bpm> [ramp]");
-    // time insert and delete refuse inside a ramp, and work outside it
-    e.fails("time insert 12 bars=2", "inside the tempo ramp over bars 9-21");
-    e.fails("time delete 20 to 23", "cut into the tempo ramp over bars 9-21");
+    // time insert outside a ramp moves it whole (inside it: time_with_ramps)
     e.run("time insert 25 bars=1");
     e.run("time insert 5 bars=1");
     assert!(e.song().tempos.iter().any(|t| t.bar == 22 && t.ramp), "{:?}", e.song().tempos);
@@ -1207,6 +1205,132 @@ fn py_round(x: f64) -> f64 {
 
 fn lane(e: &T) -> Vec<(f64, f64)> {
     e.song().automation[0].points.iter().map(|p| (p.bar.v, p.value.v)).collect()
+}
+
+/// (bar, bpm, ramp) of each tempo change.
+fn marks(e: &T) -> Vec<(i64, f64, bool)> {
+    e.song().tempos.iter().map(|t| (t.bar, t.bpm.v, t.ramp)).collect()
+}
+
+/// The BPM at a bar position.
+fn bpm_at(e: &T, bar: f64) -> f64 {
+    let t = e.song().timing();
+    t.bpm_at_beat(t.beat_at(bar))
+}
+
+#[test]
+fn time_with_ramps() {
+    // 120 to bar 9, 100 from bar 9, a ramp 100 -> 160 over bars 9-17, 140 from bar 25
+    let mut e = T::new("time_ramp").basic(32);
+    for l in ["clip kick 13-14 hit", "clip pad 21-22 pad", "automate pad volume 9:0 17:-12", "tempo 9 100", "tempo 17 160 ramp", "tempo 25 140"] {
+        e.run(l);
+    }
+    let before = e.text().unwrap();
+    let undo = |e: &mut T| {
+        e.run("undo");
+        assert_eq!(e.text().unwrap(), before);
+    };
+    // insert inside the ramp: it keeps 100 and 160 and runs over 12 bars; everything after moves
+    e.run("time insert 13 bars=4");
+    assert_eq!(marks(&e), [(9, 100.0, false), (21, 160.0, true), (29, 140.0, false)]);
+    assert!((bpm_at(&e, 15.0) - 130.0).abs() < 1e-9);
+    assert!((bpm_at(&e, 21.0) - 160.0).abs() < 1e-9);
+    assert_eq!(e.clips("kick")[0].bars, [17, 18]);
+    assert_eq!(e.clips("pad")[0].bars, [25, 26]);
+    assert_eq!(lane(&e), [(9.0, 0.0), (13.0, -6.0), (17.0, -6.0), (21.0, -12.0)]);
+    undo(&mut e);
+    // insert before the ramp's end bar stretches it; before its first bar moves it whole
+    e.run("time insert 17 bars=2");
+    assert_eq!(marks(&e), [(9, 100.0, false), (19, 160.0, true), (27, 140.0, false)]);
+    undo(&mut e);
+    e.run("time insert 9 bars=2");
+    assert_eq!(marks(&e), [(11, 100.0, false), (19, 160.0, true), (27, 140.0, false)]);
+    undo(&mut e);
+    // delete inside the ramp: it keeps 100 and 160 and runs over 4 bars
+    e.run("time delete 11 to 15");
+    assert_eq!(marks(&e), [(9, 100.0, false), (13, 160.0, true), (21, 140.0, false)]);
+    assert!((bpm_at(&e, 11.0) - 130.0).abs() < 1e-9);
+    assert!(e.clips("kick").is_empty());
+    assert_eq!(e.clips("pad")[0].bars, [17, 18]);
+    undo(&mut e);
+    // across its start: what is left starts at the cut, from 100
+    e.run("time delete 5 to 11");
+    assert_eq!(marks(&e), [(5, 100.0, false), (11, 160.0, true), (19, 140.0, false)]);
+    undo(&mut e);
+    // across its end: it ends at the cut and reaches 160; the bars after keep their tempo
+    e.run("time delete 13 to 21");
+    assert_eq!(marks(&e), [(9, 100.0, false), (13, 160.0, true), (17, 140.0, false)]);
+    assert!((bpm_at(&e, 11.0) - 130.0).abs() < 1e-9);
+    undo(&mut e);
+    // ... and reaches the tempo after the cut when another change was in it
+    e.run("time delete 13 to 27");
+    assert_eq!(marks(&e), [(9, 100.0, false), (13, 140.0, true)]);
+    undo(&mut e);
+    // a cut that starts on the ramp's end bar or ends on it
+    e.run("time delete 17 to 19");
+    assert_eq!(marks(&e), [(9, 100.0, false), (17, 160.0, true), (23, 140.0, false)]);
+    undo(&mut e);
+    e.run("time delete 13 to 17");
+    assert_eq!(marks(&e), [(9, 100.0, false), (13, 160.0, true), (21, 140.0, false)]);
+    undo(&mut e);
+    // the whole ramp: it goes; from the cut on the song plays at 160 as before
+    e.run("time delete 9 to 17");
+    assert_eq!(marks(&e), [(9, 160.0, false), (17, 140.0, false)]);
+    undo(&mut e);
+    e.run("time delete 7 to 21");
+    assert_eq!(marks(&e), [(7, 160.0, false), (11, 140.0, false)]);
+    undo(&mut e);
+    // the change after a ramp that starts on bar b: it keeps its start bar at the cut
+    e.run("tempo 29 120 ramp");
+    e.run("time delete 21 to 25");
+    assert_eq!(marks(&e), [(9, 100.0, false), (17, 160.0, true), (21, 140.0, false), (25, 120.0, true)]);
+    e.run("undo");
+    e.run("time delete 23 to 27");
+    assert_eq!(marks(&e), [(9, 100.0, false), (17, 160.0, true), (23, 140.0, false), (25, 120.0, true)]);
+    e.run("undo");
+    e.run("tempo 29 off");
+    assert_eq!(e.text().unwrap(), before);
+    // a cut to the end of the song: a ramp cut at its end ends on the last bar
+    e.run("time delete 13 to 33");
+    assert_eq!(marks(&e), [(9, 100.0, false), (12, 160.0, true)]);
+    assert_eq!(e.song().info.bars, 12);
+    undo(&mut e);
+    e.run("time delete 10 to 33");
+    assert_eq!(marks(&e), [(9, 100.0, false)]);
+    undo(&mut e);
+    // a change in a cut to the end of the song goes with it (the song has no bar after)
+    e.run("signature 30 3/4");
+    e.run("time delete 26 to 33");
+    assert_eq!(marks(&e), [(9, 100.0, false), (17, 160.0, true), (25, 140.0, false)]);
+    assert!(e.song().sigs.is_empty());
+    e.run("undo");
+    e.run("signature 30 off");
+    assert_eq!(e.text().unwrap(), before);
+
+    // a ramp from bar 1
+    let mut e = T::new("time_ramp1").basic(16);
+    e.run("tempo 9 160 ramp");
+    let before = e.text().unwrap();
+    let undo = |e: &mut T| {
+        e.run("undo");
+        assert_eq!(e.text().unwrap(), before);
+    };
+    // bars put in before bar 1 play at the song BPM; the ramp keeps its bars
+    e.run("time insert 1 bars=2");
+    assert_eq!(marks(&e), [(3, 120.0, false), (11, 160.0, true)]);
+    assert!((bpm_at(&e, 7.0) - 140.0).abs() < 1e-9);
+    undo(&mut e);
+    e.run("time insert 5 bars=2");
+    assert_eq!(marks(&e), [(11, 160.0, true)]);
+    undo(&mut e);
+    e.run("time delete 1 to 3");
+    assert_eq!(marks(&e), [(7, 160.0, true)]);
+    assert_eq!(e.song().info.bpm.unwrap().v, 120.0);
+    undo(&mut e);
+    e.run("time delete 1 to 11");
+    assert_eq!(marks(&e), []);
+    assert_eq!(e.song().info.bpm.unwrap().v, 160.0);
+    undo(&mut e);
 }
 
 #[test]

@@ -143,8 +143,8 @@ The time math is `music_model::timing` (`Timing`, and `engine_map` for the engin
 `TempoMap`). A song with no changes keeps the plain formulas, so its renders are the same to the
 bit. The offline render and the live player both play the full tempo map: clip and note
 placement, automation, the metronome and the next-bar switch. Under a ramp the transport's BPM
-(delay and LFO tempo sync) is the ramp's BPM at each block's first frame. `time insert` inside a
-ramp and `time delete` across one are refused until the ramp is made a step. Python
+(delay and LFO tempo sync) is the ramp's BPM at each block's first frame. `time insert` and
+`time delete` keep a ramp's start and end BPM and stretch or shrink it ("Song time"). Python
 `daw/song.py` reads, checks and writes both tables and the `ramp` key; the Python renderer
 refuses a song that has them (`Song.plugin_refusal`), naming a ramp first.
 
@@ -205,10 +205,17 @@ checks it).
   Bar a takes the tempo and signature bar b had (from bar 1, the song BPM changes). A lane gets a
   point at bar a with its old value there and one with its old value at bar b. A section inside
   the range goes; one across an edge gets shorter. A pattern placement that overlaps the range
-  stops being a placement (its clips stay as plain clips).
+  stops being a placement (its clips stay as plain clips). A tempo ramp keeps its start and end
+  BPM and spans fewer bars: cut inside it or across its start, what is left ramps from its start
+  BPM to its end BPM (from bar a when it started in the cut); cut across its end, it ends at bar a
+  and reaches the tempo bar b had (its end BPM unless another change was in the cut); a ramp wholly
+  in the cut goes. When the range runs to the end of the song, changes in it go, and a ramp cut at
+  its end ends on the new last bar (it goes when only its first bar is left).
 - `time insert <a> bars=<n>` puts n empty bars in before bar a and pushes everything from bar a on
   right (clips across bar a are cut there). The new bars take the tempo and signature that play
-  before bar a, and each lane holds its value at bar a through them.
+  before bar a, and each lane holds its value at bar a through them. Inside a tempo ramp (bar a
+  after its first bar, up to its end bar), the ramp keeps its start and end BPM and stretches over
+  the new bars. Before bar 1, a ramp from bar 1 keeps its bars: the new bars play at the song BPM.
 - `time split <a> to <b>` cuts every clip that plays across either edge.
 - `time clear <a> to <b>` takes out the clips in the range (cut at the edges) and keeps the bars.
 - `time clips <a> to <b>` prints the range's clips, cut at the edges, as one JSON line

@@ -1,0 +1,43 @@
+# time insert and delete on tempo ramps: a ramp keeps its start and end BPM; insert inside it stretches it, delete shrinks it, deleting all of it takes it out; clips, notes and automation move with the bars
+#song tramp
+new key="D# minor" bpm=140 bars=24 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-23 kick loop
+clip sub 11-12 sub notes "1 . . - | 1 . 5, ."
+automate sub volume 5:0 13:-12 21:0
+tempo 5 100
+tempo 13 160 ramp
+tempo 21 120
+tempo
+time insert 9 bars=4
+tempo
+show
+undo
+time insert 13 bars=2
+tempo
+undo
+time delete 7 to 11
+tempo
+show
+undo
+time delete 3 to 7
+tempo
+undo
+time delete 9 to 17
+tempo
+undo
+time delete 11 to 23
+tempo
+undo
+time delete 5 to 13
+tempo
+undo
+time delete 10 to 25
+tempo
+undo
+tempo
+help time
+#pyrender 1-2 refused

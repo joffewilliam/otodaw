@@ -1,0 +1,216 @@
+=== output
+[batch --who claude tramp from line 1, exit 0]
+1: new song tramp: riddim, 140 BPM, D# minor, 24 bars (41.1 s) -> <ROOT>\songs\tramp.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 23, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 11, to the end of bar 12, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: automated sub volume_db: 5:0, 13:-12, 21:0
+9: tempo: bar 1 140 BPM, bar 5 100 BPM
+10: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 13 160 BPM (ramp from bar 5)
+11: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 13 160 BPM (ramp from bar 5), bar 21 120 BPM
+12: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 13 160 BPM (ramp from bar 5), bar 21 120 BPM
+13: put 4 empty bars in at bar 9; the song has 28 bars
+14: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 17 160 BPM (ramp from bar 5), bar 25 120 BPM
+15: bar 1     |234|678|012|456|890|234|678   ('|' = bars 1, 5, ...)
+15: kick      1=======....2==============.
+15: sub       ..............1=............
+15: layers    1111111100001122111111111110
+15: (from clips; add sound to check what is audible; M = muted)
+16: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+17: put 2 empty bars in at bar 13; the song has 26 bars
+18: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 15 160 BPM (ramp from bar 5), bar 23 120 BPM
+19: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+20: deleted bars 7-10 (4 bars, 2 clips); the song has 20 bars
+21: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 9 160 BPM (ramp from bar 5), bar 17 120 BPM
+22: bar 1     |234|678|012|456|890   ('|' = bars 1, 5, ...)
+22: kick      1=====2============.
+22: sub       ......1=............
+22: layers    11111122111111111110
+22: (from clips; add sound to check what is audible; M = muted)
+23: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+24: deleted bars 3-6 (4 bars, 2 clips); the song has 20 bars
+25: tempo: bar 1 140 BPM, bar 3 100 BPM, bar 9 160 BPM (ramp from bar 3), bar 17 120 BPM
+26: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+27: deleted bars 9-16 (8 bars, 3 clips); the song has 16 bars
+28: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 9 160 BPM (ramp from bar 5), bar 13 120 BPM
+29: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+30: deleted bars 11-22 (12 bars, 3 clips); the song has 12 bars
+31: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 11 120 BPM (ramp from bar 5)
+32: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+33: deleted bars 5-12 (8 bars, 3 clips); the song has 16 bars
+34: tempo: bar 1 140 BPM, bar 5 160 BPM, bar 13 120 BPM
+35: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+36: deleted bars 10-24 (15 bars, 3 clips); the song has 9 bars
+37: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 9 160 BPM (ramp from bar 5)
+38: undid 1 change: 2 tracks, 2 samples, 2 clips, 24 bars (11 more can be undone, 1 can be redone)
+39: tempo: bar 1 140 BPM, bar 5 100 BPM, bar 13 160 BPM (ramp from bar 5), bar 21 120 BPM
+40: time: Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. A tempo ramp keeps its start and end BPM: insert inside it stretches it; delete inside it or across its start shrinks it; delete across its end makes it end at the cut, at the tempo after the cut; delete all of it takes it out. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.
+40:   time delete <bar> to <bar>
+40:   time insert <bar> bars=<n>
+40:   time split <bar> to <bar>
+40:   time clear <bar> to <bar>
+40:   time clips <bar> to <bar>
+40: examples:
+40:   time delete 9 to 13
+40:   time insert 9 bars=4
+40:   time split 9 to 13
+40:   time clear 9 to 13
+ok: 40 commands
+(<T> s)
+=== file reports/tramp/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=24 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 24 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-23 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 11-12 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 11", "text": "added 1 sub clip in bar 11", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "automate sub volume 5:0 13:-12 21:0", "changed": [{"subject": "sub volume automation", "detail": "added", "text": "sub volume automation added", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "tempo 5 100", "changed": [{"subject": "tempo at bar 5", "detail": "added: 100 BPM", "text": "tempo at bar 5 added: 100 BPM", "touched": ["song"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "tempo 13 160 ramp", "changed": [{"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "tempo 21 120", "changed": [{"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "time insert 9 bars=4", "changed": [{"subject": "song bars", "detail": "24 bars -> 28 bars", "text": "song bars 24 bars -> 28 bars", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "added: 160 BPM ramp", "text": "tempo at bar 17 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 25", "detail": "added: 120 BPM", "text": "tempo at bar 25 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-13", "text": "added 3 kick clips in bars 1-13", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 15-16", "text": "sub clip now bars 15-16", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "28 bars -> 24 bars", "text": "song bars 28 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "removed", "text": "tempo at bar 17 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 25", "detail": "removed", "text": "tempo at bar 25 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-13", "text": "removed 3 kick clips in bars 1-13", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 11-12", "text": "sub clip now bars 11-12", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "time insert 13 bars=2", "changed": [{"subject": "song bars", "detail": "24 bars -> 26 bars", "text": "song bars 24 bars -> 26 bars", "touched": ["song"]}, {"subject": "tempo at bar 15", "detail": "added: 160 BPM ramp", "text": "tempo at bar 15 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 23", "detail": "added: 120 BPM", "text": "tempo at bar 23 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-15", "text": "added 3 kick clips in bars 1-15", "touched": ["track:kick"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "26 bars -> 24 bars", "text": "song bars 26 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 15", "detail": "removed", "text": "tempo at bar 15 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 23", "detail": "removed", "text": "tempo at bar 23 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-15", "text": "removed 3 kick clips in bars 1-15", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "time delete 7 to 11", "changed": [{"subject": "song bars", "detail": "24 bars -> 20 bars", "text": "song bars 24 bars -> 20 bars", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "added: 120 BPM", "text": "tempo at bar 17 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-7", "text": "added 3 kick clips in bars 1-7", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 7-8", "text": "sub clip now bars 7-8", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "20 bars -> 24 bars", "text": "song bars 20 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "removed", "text": "tempo at bar 9 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "removed", "text": "tempo at bar 17 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-7", "text": "removed 3 kick clips in bars 1-7", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 11-12", "text": "sub clip now bars 11-12", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "time delete 3 to 7", "changed": [{"subject": "song bars", "detail": "24 bars -> 20 bars", "text": "song bars 24 bars -> 20 bars", "touched": ["song"]}, {"subject": "tempo at bar 3", "detail": "added: 100 BPM", "text": "tempo at bar 3 added: 100 BPM", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "added: 120 BPM", "text": "tempo at bar 17 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 5", "detail": "removed", "text": "tempo at bar 5 removed (100 BPM)", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-3", "text": "added 3 kick clips in bars 1-3", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 7-8", "text": "sub clip now bars 7-8", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "20 bars -> 24 bars", "text": "song bars 20 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 5", "detail": "added: 100 BPM", "text": "tempo at bar 5 added: 100 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 3", "detail": "removed", "text": "tempo at bar 3 removed (100 BPM)", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "removed", "text": "tempo at bar 9 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 17", "detail": "removed", "text": "tempo at bar 17 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-3", "text": "removed 3 kick clips in bars 1-3", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "moved to bars 11-12", "text": "sub clip now bars 11-12", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "time delete 9 to 17", "changed": [{"subject": "song bars", "detail": "24 bars -> 16 bars", "text": "song bars 24 bars -> 16 bars", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "160 BPM ramp -> 120 BPM", "text": "tempo at bar 13 160 BPM ramp -> 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-9", "text": "added 3 kick clips in bars 1-9", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "removed 1 in bar 11", "text": "removed 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "16 bars -> 24 bars", "text": "song bars 16 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "120 BPM -> 160 BPM ramp", "text": "tempo at bar 13 120 BPM -> 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "removed", "text": "tempo at bar 9 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-9", "text": "removed 3 kick clips in bars 1-9", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "added 1 in bar 11", "text": "added 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "time delete 11 to 23", "changed": [{"subject": "song bars", "detail": "24 bars -> 12 bars", "text": "song bars 24 bars -> 12 bars", "touched": ["song"]}, {"subject": "tempo at bar 11", "detail": "added: 120 BPM ramp", "text": "tempo at bar 11 added: 120 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-11", "text": "added 3 kick clips in bars 1-11", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "removed 1 in bar 11", "text": "removed 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "12 bars -> 24 bars", "text": "song bars 12 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 11", "detail": "removed", "text": "tempo at bar 11 removed (120 BPM ramp)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-11", "text": "removed 3 kick clips in bars 1-11", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "added 1 in bar 11", "text": "added 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "time delete 5 to 13", "changed": [{"subject": "song bars", "detail": "24 bars -> 16 bars", "text": "song bars 24 bars -> 16 bars", "touched": ["song"]}, {"subject": "tempo at bar 5", "detail": "100 BPM -> 160 BPM", "text": "tempo at bar 5 100 BPM -> 160 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "160 BPM ramp -> 120 BPM", "text": "tempo at bar 13 160 BPM ramp -> 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 3 in bars 1-5", "text": "added 3 kick clips in bars 1-5", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "removed 1 in bar 11", "text": "removed 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "16 bars -> 24 bars", "text": "song bars 16 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 5", "detail": "160 BPM -> 100 BPM", "text": "tempo at bar 5 160 BPM -> 100 BPM", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "120 BPM -> 160 BPM ramp", "text": "tempo at bar 13 120 BPM -> 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "kick clips", "detail": "removed 3 in bars 1-5", "text": "removed 3 kick clips in bars 1-5", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "added 1 in bar 11", "text": "added 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "time delete 10 to 25", "changed": [{"subject": "song bars", "detail": "24 bars -> 9 bars", "text": "song bars 24 bars -> 9 bars", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "removed", "text": "tempo at bar 13 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "removed", "text": "tempo at bar 21 removed (120 BPM)", "touched": ["song"]}, {"subject": "kick clip in bar 1", "detail": "fade out 2 -> 0, bars [1, 23] -> [1, 9]", "text": "kick clip in bar 1: fade out 2 -> 0, bars [1, 23] -> [1, 9]", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "removed 1 in bar 11", "text": "removed 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "song bars", "detail": "9 bars -> 24 bars", "text": "song bars 9 bars -> 24 bars", "touched": ["song"]}, {"subject": "tempo at bar 13", "detail": "added: 160 BPM ramp", "text": "tempo at bar 13 added: 160 BPM ramp", "touched": ["song"]}, {"subject": "tempo at bar 21", "detail": "added: 120 BPM", "text": "tempo at bar 21 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 9", "detail": "removed", "text": "tempo at bar 9 removed (160 BPM ramp)", "touched": ["song"]}, {"subject": "kick clip in bar 1", "detail": "fade out 0 -> 2, bars [1, 9] -> [1, 23]", "text": "kick clip in bar 1: fade out 0 -> 2, bars [1, 9] -> [1, 23]", "touched": ["track:kick"]}, {"subject": "sub clips", "detail": "added 1 in bar 11", "text": "added 1 sub clip in bar 11", "touched": ["track:sub"]}, {"subject": "sub volume automation", "detail": "changed", "text": "sub volume automation changed", "touched": ["track:sub"]}]}
+=== file reports/tramp/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=24 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-23 kick loop
+<TIME>	claude	ok	clip sub 11-12 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	automate sub volume 5:0 13:-12 21:0
+<TIME>	claude	ok	tempo 5 100
+<TIME>	claude	ok	tempo 13 160 ramp
+<TIME>	claude	ok	tempo 21 120
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	time insert 9 bars=4
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	show
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time insert 13 bars=2
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 7 to 11
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	show
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 3 to 7
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 9 to 17
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 11 to 23
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 5 to 13
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	time delete 10 to 25
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	help time
+=== file songs/.history/tramp/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/tramp/000002.toml
+sha256 aed7df18f1e841736e7b2e0aa2fa114c9fea8c969855b058f719be46fcf3e9d8
+=== file songs/.history/tramp/000003.toml
+sha256 723f1466907efbc5631cc3b557625a64399d1a2543dabfeea23ca2b1749ea38e
+=== file songs/.history/tramp/000004.toml
+sha256 17a26d8fdb8483094986a902038d97d31f7fbe4ff63ab78a26caa856241c627f
+=== file songs/.history/tramp/000005.toml
+sha256 ab290d1d33d8f1eed6f904ab9c1fdc55158e6a2057e762e80f6cb8beb5077c4d
+=== file songs/.history/tramp/000006.toml
+sha256 68235802af730c475b3c0fa9bce749831eb2e25316cabb2da6947310472e18b7
+=== file songs/.history/tramp/000007.toml
+sha256 52e812e466549582cd38016bf516a2a3b6258f05bd59ba37d24266ddbf0c57a7
+=== file songs/.history/tramp/000008.toml
+sha256 98d65fd2f63976fe9602737f9b16513dd62ac0d923835bc9d55b82686ba07eac
+=== file songs/.history/tramp/000009.toml
+sha256 e7d34c180fecdab08e98d0145788f837a45e880dcc78b3f863dbed22333ed269
+=== file songs/.history/tramp/000010.toml
+sha256 f3965ca2ad57563a4d0304acf94ec30cf49dcbf23d5b3f4f3d7f29de1e6e4dbc
+=== file songs/.history/tramp/000011.toml
+sha256 3731291863d07d5168de4f02102e77167b0f73b484badebafdaf3fa5279335fb
+=== file songs/.history/tramp/redo/000001.toml
+sha256 93f7432a9e45b5fd439a13d91f8bd4cab25eabba59dd82d95579d7524da8dd11
+=== file songs/tramp.song.toml
+[song]
+name = "tramp"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 24
+
+[[tempo]]
+bar = 5
+bpm = 100.0
+
+[[tempo]]
+bar = 13
+bpm = 160.0
+ramp = true
+
+[[tempo]]
+bar = 21
+bpm = 120.0
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "kick"
+bars = [1, 23]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [11, 12]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[automation]]
+track = "sub"
+param = "volume_db"
+points = [[5.0, 0.0], [13.0, -12.0], [21.0, 0.0]]
+=== file <git log songs>
+start
