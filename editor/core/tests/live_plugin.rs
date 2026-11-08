@@ -314,10 +314,12 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     let a = rig.run((1.0 * SR) as usize, SIZES);
     assert!(level(&a) < 1e-7, "the track stays silent");
     assert!(songrender::plugins::live("c1").is_none(), "the given-up plugin has no window");
-    // the player plays on: its position moves
+    // the player plays on: its position moves (in the 4 s loop, so it may wrap to the start)
     let p0 = rig.timeline();
     rig.run(4800, SIZES);
-    assert!(rig.timeline() > p0, "the player plays on");
+    let p1 = rig.timeline();
+    let moved = (p1 - p0).rem_euclid((4.0 * SR) as i64);
+    assert!(moved > 0, "the player plays on: from {p0} to {p1}");
     assert!(out.iter().chain(&a).all(|v| v.is_finite() && v.abs() <= 0.1));
 }
 
