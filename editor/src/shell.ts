@@ -16,6 +16,7 @@ import { LICENCES_COMMAND } from "./licences/model";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import { dropKind } from "./playlist/model";
+import { escapeLightsTitle, leavesMenu } from "./shell_model";
 import "./shell.css";
 
 type Summary = {
@@ -536,6 +537,11 @@ window.addEventListener("blur", () => closeMenus());
 /// Keys while the menus have the keyboard. True when the key was used.
 function menuKey(e: KeyboardEvent): boolean {
   if (openM < 0 && kbTitle < 0) return false;
+  // an app shortcut (Ctrl+Z, Ctrl+N): the menu closes and the shortcut runs
+  if (leavesMenu(e)) {
+    closeMenus();
+    return false;
+  }
   const k = e.key;
   if (openM < 0) {
     if (k === "ArrowLeft" || k === "ArrowRight") lightTitle((kbTitle + (k === "ArrowLeft" ? -1 : 1) + MENUS.length) % MENUS.length);
@@ -563,8 +569,9 @@ function menuKey(e: KeyboardEvent): boolean {
     if (stack.length > 1) closeSub();
     else {
       const i = openM;
+      const bar = escapeLightsTitle(kbMode);
       closeMenus();
-      lightTitle(i);
+      if (bar) lightTitle(i);
     }
   } else if (k.length === 1) {
     const i = top.entries.findIndex((x) => x !== "-" && !x.text && mnemonic(labelOf(x)) === k.toLowerCase());
