@@ -17,8 +17,8 @@ test("a track records MIDI when it plays an instrument and an input is open", ()
 });
 
 test("learn offers the volume first, then the instrument's values", () => {
-  assert.deepEqual(learnControls([]), [{ value: "volume", label: "Volume" }]);
-  assert.deepEqual(learnControls([{ name: "Filter 1 cutoff" }]).map((c) => c.value), ["volume", "Filter 1 cutoff"]);
+  assert.deepEqual(learnControls([]), [{ value: "volume", label: "Volume" }, { value: "pan", label: "Pan" }]);
+  assert.deepEqual(learnControls([{ name: "Filter 1 cutoff" }]).map((c) => c.value), ["volume", "pan", "Filter 1 cutoff"]);
 });
 
 test("a mapping reads as its controller and what it moves", () => {

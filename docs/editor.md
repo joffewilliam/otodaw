@@ -780,14 +780,21 @@ hidden lanes are kept per song on this PC, not in the song. The logic is in
 `src/playlist/automation.ts`.
 
 **Recording knob moves:** **Automation** in the top bar switches automation record on. While it
-is on and the song plays, a mixer fader or pan that is held writes into its lane (touch: it
+is on and the song plays, a mixer fader or pan, a channel rack volume or pan knob, or an instrument panel slider that is
+held writes into its lane (touch: it
 writes while held and stops on release; outside the bars it covered the lane keeps its old
 values, and a new lane holds the value the control had when it was pressed). A MIDI-learned
 control writes the same way until it rests. The moves are thinned (a point is left out when it
 is within half a percent of the control's range of the line through the kept ones), and the
 pass goes into the song as one `automate` line, so Undo takes the whole pass back. The position
 is the live player's (playback = "rust"). The recorder is `core/src/autorec.rs`; the window's
-side is `src/mixer/autorec.ts` and `src-tauri/src/autorec.rs`.
+side is `src/mixer/autorec.ts` and `src-tauri/src/autorec.rs`. Effect and plugin values have no
+knob in the window, so they record only through MIDI learn.
+
+**MIDI learn on a control:** right-click a mixer fader or pan, a rack volume or pan knob or an
+instrument panel slider, then move a controller. The recording panel's learn list also offers
+the track's effect values and its plugins' values. Same learn, same soft takeover
+(`src/recording/midi.ts`, `learnControl`).
 
 **LFO lanes:** `automate <track> <param> lfo <shape> <rate> ...` makes a lane that moves by
 itself (song format in `tools/music/daw/song.py`). Both renderers and the live player turn it

@@ -3,6 +3,9 @@
 // with `edit`, so one gesture is one undo step.
 import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown } from "../layout";
+import { touch } from "../mixer/autorec";
+import { VOLUME_SWEEP, panLane, volumeLane, type RecLane } from "../mixer/autorec_model";
+import { learnControl } from "../recording/midi";
 import "./rack.css";
 import { openInstrument } from "./instrument";
 import {
@@ -317,8 +320,8 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   head.append(name);
   const mute = button("M", "Mute", () => void edit([setMute(track, !t.mute)]), "rk-m" + (t.mute ? " on" : ""));
   head.append(mute);
-  head.append(knob(VOLUME, t.volume_db, (v) => `${round(v, 1)} dB`, "Volume", (v) => void edit([setVolume(track, round(v, 1))])));
-  head.append(knob(PAN, t.pan, (v) => (Math.abs(v) < 0.005 ? "C" : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`), "Pan", (v) => void edit([setPan(track, round(v, 2))])));
+  head.append(knob(VOLUME, t.volume_db, (v) => `${round(v, 1)} dB`, "Volume", (v) => void edit([setVolume(track, round(v, 1))]), { lane: volumeLane(track), lo: VOLUME_SWEEP[0], hi: VOLUME_SWEEP[1], track, control: "volume" }));
+  head.append(knob(PAN, t.pan, (v) => (Math.abs(v) < 0.005 ? "C" : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`), "Pan", (v) => void edit([setPan(track, round(v, 2))]), { lane: panLane(track), lo: -1, hi: 1, track, control: "pan" }));
   const route = h("select", "rk-route", "", { title: "Output" });
   route.append(new Option("Master", "", false, !t.group));
   for (const g of routes(song.tracks, track)) route.append(new Option(g, g, false, g === t.group));
@@ -392,7 +395,17 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
 }
 
 // ---------------------------------------------------------------- knobs
-function knob(k: Knob, value: number, text: (v: number) => string, title: string, commit: (v: number) => void): HTMLElement {
+/** What a knob does beyond showing a value: the automation lane it records into while record is
+ *  on, and the MIDI control a right-click learns. */
+interface KnobLane {
+  lane: RecLane;
+  lo: number;
+  hi: number;
+  track: string;
+  control: string;
+}
+
+function knob(k: Knob, value: number, text: (v: number) => string, title: string, commit: (v: number) => void, auto?: KnobLane): HTMLElement {
   const w = h("span", "rk-knob", "", { title: `${title}: ${text(value)}` });
   const dial = h("span", "dial");
   const tick = h("span", "tick");
@@ -412,17 +425,23 @@ function knob(k: Knob, value: number, text: (v: number) => string, title: string
     s.dragging = true;
     const y0 = e.clientY;
     let v = value;
+    const rec = auto ? touch(auto.lane, value, auto.lo, auto.hi) : null;
     w.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       v = dragKnob(k, value, ev.clientY - y0, ev.shiftKey);
       show(v);
+      rec?.move(v);
     };
     const up = () => {
       w.removeEventListener("pointermove", move);
       w.removeEventListener("pointerup", up);
       w.removeEventListener("pointercancel", up);
       s.dragging = false;
-      if (v !== value) commit(v);
+      // a recorded pass is in the song as one change; the knob's own value then stays as it was
+      void (rec ? rec.release() : Promise.resolve(false)).then((wrote) => {
+        if (wrote) return show(value);
+        if (v !== value) commit(v);
+      });
     };
     w.addEventListener("pointermove", move);
     w.addEventListener("pointerup", up);
@@ -431,6 +450,12 @@ function knob(k: Knob, value: number, text: (v: number) => string, title: string
   w.addEventListener("dblclick", () => {
     if (value !== k.home) commit(k.home);
   });
+  if (auto) {
+    w.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      void learnControl(auto.track, auto.control);
+    });
+  }
   return w;
 }
 

@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { everyTrack, keepSolo, onSolo, setPlayback, soloed, toggleSolo } from "../solo";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
+import { learnControl } from "../recording/midi";
 import { touch, type Touch } from "./autorec";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
@@ -384,6 +385,10 @@ function panner(s: Strip): HTMLElement {
   show(s.pan);
   const panOf = (p: number, fine: boolean) => commitPan(p * 2 - 1, fine);
   let rec: Touch | null = null;
+  box.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    void learnControl(s.name, "pan");
+  });
   drag(box, {
     rail,
     axis: "x",
@@ -433,6 +438,10 @@ function faderRow(s: Strip): HTMLElement {
   };
   show(s.volume_db);
   let rec: Touch | null = null;
+  fader.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    void learnControl(s.name, "volume");
+  });
   drag(fader, {
     rail,
     axis: "y",

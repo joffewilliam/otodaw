@@ -252,13 +252,15 @@ panel.
   beat, the finest the note text holds). Loop passes each make a take; earlier passes are
   muted clips under the last. The commands go through `projects::edit_lines`, so a take is one
   undo step and the song is saved.
-- **MIDI learn.** Pick a control in the panel's MIDI learn list (the track's volume, or a value
-  of its built-in instrument), press Learn and move a knob. `midi.toml` keeps each mapping as
+- **MIDI learn.** Pick a control in the panel's MIDI learn list (the track's volume or pan, a value
+  of its built-in instrument, or a value of an effect or hosted plugin on the track; right-click
+  on a fader, pan, rack knob or instrument slider learns it too), press Learn and move a knob. `midi.toml` keeps each mapping as
   port, channel, controller, track and control name (not engine ids), so it survives a restart.
   Soft takeover is on: the knob does nothing until it reaches the song's value. A move plays at
   once (volume through the fader preview, an instrument value through `Engine::set_param`) and
   goes into the song (`track set <t> vol=`, `fx <t> set instrument <name>=`) after the knob
-  rests for 400 ms. A learned controller does not reach the instrument.
+  rests for 400 ms (an effect value is heard when it rests). With automation record on, a learned
+  control writes its lane while it moves. A learned controller does not reach the instrument.
 - **MIDI files.** Import MIDI file reads a Standard MIDI File (format 0 or 1, our own reader in
   `midi::read_mid`, no new dependency) and adds every note, from every track and channel, to
   the picked track as one note clip from the playhead's bar, through the same command path.
@@ -377,12 +379,10 @@ app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channe
 ## What is left
 
 - Pitch bend and controllers in note clips (a song format addition).
-- MIDI learn for plugin instrument values and effect values; a fader's right-click Learn.
 - Test on a real MIDI keyboard: playing through thru, a recorded take, and a learned control
   after a restart. No MIDI device was connected when T15 was built (hardware gate pending).
 - A loopback calibration button (the crate's `LoopbackRun`), with a warning that it plays a
   sound; and a take list to pick a loop pass (now: unmute the clip you want).
-- Record parameter moves (automation) from MIDI learn.
 - Input channels beyond a stereo pair, and several inputs recorded at once.
 - Test on a real interface with a loopback cable and on a real MIDI keyboard. Neither was
   available when the crate was written.

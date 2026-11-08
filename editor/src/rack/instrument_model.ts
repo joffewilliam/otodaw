@@ -3,7 +3,9 @@
 // values show. The panel is instrument.ts; the commands are in docs/daw_commands.md
 // ("Built-in instruments").
 
-export type Kind = "synth" | "drums" | "sampler";
+import { fxLane, type RecLane } from "../mixer/autorec_model.ts";
+
+export type Kind ="synth" | "drums" | "sampler";
 export const KINDS: { kind: Kind; label: string }[] = [
   { kind: "synth", label: "Synth" },
   { kind: "drums", label: "Drums" },
@@ -69,6 +71,11 @@ export function padLine(track: string, i: number, sample: string): string {
 /** Set a value, or back to the preset's with `null`. */
 export function valueLine(track: string, p: Param, v: number | null): string {
   return `fx ${word(track)} set instrument ${word(p.name)}=${v == null ? "default" : num(v)}`;
+}
+
+/** The automation lane a built-in instrument value records into (`automate <track> <id> ... fx=instrument`). */
+export function instrumentLane(track: string, p: Param): RecLane {
+  return fxLane(track, p.id, "instrument");
 }
 
 /** A number as the command takes it: up to 6 significant digits. */

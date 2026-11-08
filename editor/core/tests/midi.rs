@@ -427,7 +427,7 @@ fn a_port_that_goes_away_ends_the_take_keeps_its_notes_and_stops_thru() {
 #[test]
 fn a_learned_knob_moves_the_volume_with_soft_takeover_and_survives_a_restart() {
     let mut m = M::new("midi_learn");
-    let vol = Target { track: "keys".into(), control: "volume".into(), param: 0, min: midi::VOLUME_RANGE.0, max: midi::VOLUME_RANGE.1 };
+    let vol = Target { track: "keys".into(), control: "volume".into(), param: 0, min: midi::VOLUME_RANGE.0, max: midi::VOLUME_RANGE.1, fx: None };
     m.ctl.learn(vol.clone());
     assert_eq!(m.ctl.status().learning, Some(vol.clone()));
     m.send(&[0xB0, 7, 10]);
