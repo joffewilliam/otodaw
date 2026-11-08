@@ -21,6 +21,7 @@ pub mod options;
 pub mod output;
 pub mod peaks;
 pub mod playback;
+pub mod presets;
 pub mod project;
 pub mod recording;
 pub mod repo;

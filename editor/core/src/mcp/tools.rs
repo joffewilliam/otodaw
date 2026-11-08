@@ -1,5 +1,6 @@
 //! The MCP tools and the server's instructions.
 
+use super::gaps;
 use super::inbox::wrote_while_you_worked;
 use super::levels;
 use super::transport::{Transports, TOOLS as TRANSPORT_TOOLS};
@@ -43,6 +44,12 @@ while you work come after run's output.
 - You can't hear. After a render, call levels: it measures the last render per track and the \
 master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
 section renders it first; levels with source live measures what plays now.
+- save_as, rename_project, import_audio, import_midi, rescan_samples, plugin_presets, \
+plugin_favourite, backups, open_backup, versions and restore_version do what the page's File menu, \
+Versions list, Open backup, plugin presets and sample folders do. They change things in your turn \
+only. restore_version and open_backup save the song as a version first and are one undo step. \
+Imports read only from the project folder and the user's sample folders. The guide says when to \
+use each.
 - play, stop, seek, loop and record move the editor's playhead. They work in your turn only, and \
 only when the user allows them in Settings. If the user is playing or recording, they refuse: \
 leave the transport to the user. Don't play to check the song; use levels.";
@@ -63,7 +70,7 @@ struct Inner {
     list: Vec<Tool>,
 }
 
-fn schema(v: Value) -> Arc<JsonObject> {
+pub(super) fn schema(v: Value) -> Arc<JsonObject> {
     match v {
         Value::Object(m) => Arc::new(m),
         _ => unreachable!("tool schemas are objects"),
@@ -74,7 +81,7 @@ fn no_args() -> Arc<JsonObject> {
     schema(json!({"type": "object", "properties": {}, "additionalProperties": false}))
 }
 
-fn read_only() -> ToolAnnotations {
+pub(super) fn read_only() -> ToolAnnotations {
     let mut a = ToolAnnotations::new();
     a.read_only_hint = Some(true);
     a.destructive_hint = Some(false);
@@ -85,7 +92,7 @@ fn read_only() -> ToolAnnotations {
 /// The song tools change only the open song, and every change can be undone (version history,
 /// docs/editor.md part 7). Not destructive and not open-world: Codex's default approval mode
 /// (`auto`) then runs them without asking, the same as `read_only` tools.
-fn song_edit() -> ToolAnnotations {
+pub(super) fn song_edit() -> ToolAnnotations {
     let mut a = ToolAnnotations::new();
     a.read_only_hint = Some(false);
     a.destructive_hint = Some(false);
@@ -94,7 +101,7 @@ fn song_edit() -> ToolAnnotations {
 }
 
 fn tool_list() -> Vec<Tool> {
-    vec![
+    let mut list = vec![
         Tool::new(
             "open_song",
             "Opens a song in the editor by name. Without a name, lists the songs.",
@@ -208,7 +215,9 @@ fn tool_list() -> Vec<Tool> {
             })),
         )
         .with_annotations(song_edit()),
-    ]
+    ];
+    list.extend(gaps::tool_list());
+    list
 }
 
 impl Tools {
@@ -306,6 +315,47 @@ impl Inner {
             out.extend(new);
         }
         Some(out.join("\n"))
+    }
+
+    /// `import_midi`: the page's MIDI file import, as one song change by `who`.
+    async fn import_midi(&self, args: &JsonObject, who: &str) -> Result<CallToolResponse, ErrorData> {
+        let song = match self.open_song_path() {
+            Ok(p) => p,
+            Err(e) => return fail(e),
+        };
+        if !self.transports.turn.running() {
+            return fail("import_midi works only during your turn.");
+        }
+        if self.host.recording() {
+            return fail("A recording is going. Nothing changes the project until it stops.");
+        }
+        let arg = |k: &str| args.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let (Some(track), Some(path)) = (arg("track"), arg("path")) else {
+            return fail("import_midi takes track and path");
+        };
+        let at_bar = args.get("at_bar").and_then(Value::as_i64).unwrap_or(1);
+        let settings = self.host.settings_now().unwrap_or_else(|| self.settings.clone());
+        let file = match gaps::import_path(&settings, &song, path, gaps::MIDI_EXT) {
+            Ok(f) => f,
+            Err(e) => return fail(e),
+        };
+        let line = match music_model::song::Song::load(&song).map_err(|e| e.to_string()).and_then(|s| crate::midi::file_line(&s, track, &file, at_bar)) {
+            Ok(l) => l,
+            Err(e) => return fail(e),
+        };
+        if let Some(busy) = self.busy() {
+            return fail(busy);
+        }
+        let _running = match self.halt.start() {
+            Ok(r) => r,
+            Err(line) => return fail(line),
+        };
+        let (out, ok) = self.sessions.batch(&song, who, &line).finish().await;
+        if ok {
+            text(format!("Added the notes of {} to {track} from bar {}.", file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), at_bar.max(1)))
+        } else {
+            fail(format!("The MIDI file was not added: {}", out.join("\n")))
+        }
     }
 
     /// `levels`: the last render's figures, a render first when asked, or a few seconds of the
@@ -409,6 +459,20 @@ impl Inner {
                 }
             }
             "levels" => self.levels(args, &who, ct).await,
+            n if gaps::TOOLS.contains(&n) => {
+                // opening another project under a batch that still runs would pull the song away from it
+                if matches!(n, "save_as" | "rename_project") {
+                    if let Some(busy) = self.busy() {
+                        return fail(busy);
+                    }
+                }
+                let cx = gaps::Ctx { host: &self.host, settings: &self.settings, sessions: &self.sessions, turn: &self.transports.turn, who: &who, ct };
+                match gaps::call(cx, n, args).await {
+                    Ok(t) => text(t),
+                    Err(e) => fail(e),
+                }
+            }
+            "import_midi" => self.import_midi(args, &who).await,
             "open_song" => {
                 let Some(song) = args.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
                     let open = self.host.status().song_name;

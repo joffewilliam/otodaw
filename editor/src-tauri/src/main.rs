@@ -129,6 +129,33 @@ impl mcp::Host for McpHost {
     fn live_levels(&self) -> Option<Value> {
         self.0.state::<App>().engine.as_ref().map(|e| e.levels())
     }
+    // The project and library actions of the agent's tools run the page's own handler bodies. The
+    // tools call these on a blocking thread, so waiting on the app's runtime here is safe.
+    fn settings_now(&self) -> Option<Settings> {
+        self.0.state::<App>().settings_now()
+    }
+    fn save_as(&self, name: &str, parent: &std::path::Path) -> Result<PathBuf, String> {
+        tauri::async_runtime::block_on(projects::save_as_in(&self.0, name.to_string(), parent.to_string_lossy().to_string()))
+    }
+    fn rename(&self, name: &str) -> Result<PathBuf, String> {
+        tauri::async_runtime::block_on(projects::rename_in(&self.0, name.to_string()))
+    }
+    fn import_audio(&self, files: Vec<PathBuf>) -> Result<Vec<String>, String> {
+        let app = self.0.state::<App>();
+        tauri::async_runtime::block_on(projects::import_audio_in(&app, files))
+    }
+    fn open_backup(&self, _sessions: &Sessions, name: &str, who: &str) -> Result<(Option<String>, bool), String> {
+        tauri::async_runtime::block_on(backups::open_in(&self.0, name.to_string(), Some(who)))
+    }
+    fn restore_version(&self, _sessions: &Sessions, hash: &str, who: &str) -> Result<editor_core::versions::Restored, String> {
+        tauri::async_runtime::block_on(versions::restore_in(&self.0, hash.to_string(), who))
+    }
+    fn samples_rescan(&self) -> Result<(), String> {
+        appsettings::rescan_in(&self.0)
+    }
+    fn samples_scan(&self) -> mcp::Scan {
+        appsettings::scan_state()
+    }
 }
 
 #[tauri::command]

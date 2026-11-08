@@ -19,12 +19,22 @@ pub async fn backups_list(app: State<'_, App>) -> Result<Vec<Backup>, String> {
 /// backed up first. -> whether the song changed.
 #[tauri::command]
 pub async fn backups_open(handle: AppHandle, name: String) -> Result<bool, String> {
+    open_in(&handle, name, None).await.map(|(_, changed)| changed)
+}
+
+/// Open a backup, the page's and the agent's. With `agent` (`agent:<name>`) a version of the
+/// song as it is now is made before, and its hash is returned. -> (that version, whether the song changed).
+pub async fn open_in(handle: &AppHandle, name: String, agent: Option<&str>) -> Result<(Option<String>, bool), String> {
     let app = handle.state::<App>();
     let _alone = app.ops.write().await;
     let song = open_song(&app)?;
     let ss = app.sessions.clone().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let keep = app.settings_now().map(|s| s.versions.backups).unwrap_or(editor_core::settings::BACKUPS);
-    let changed = backups::open(&ss, &song, &name, keep).await?;
+    let (before, changed) = if let Some(who) = agent {
+        backups::open_after_version(&ss, &song, &name, keep, who).await?
+    } else {
+        (None, backups::open(&ss, &song, &name, keep).await?)
+    };
     let _ = handle.emit("versions", ());
-    Ok(changed)
+    Ok((before, changed))
 }

@@ -249,6 +249,11 @@ pub async fn pick_folder(handle: AppHandle, start: String) -> Result<Option<Stri
 /// Save as: copy the project to `folder\name`, then open the copy.
 #[tauri::command]
 pub async fn project_save_as(handle: AppHandle, name: String, folder: String) -> Result<(), String> {
+    save_as_in(&handle, name, folder).await.map(|_| ())
+}
+
+/// Save as, the page's and the agent's: returns the opened copy's song file.
+pub async fn save_as_in(handle: &AppHandle, name: String, folder: String) -> Result<PathBuf, String> {
     let app = handle.state::<App>();
     let _alone = app.ops.write().await;
     let s = settings(&app)?;
@@ -262,13 +267,17 @@ pub async fn project_save_as(handle: AppHandle, name: String, folder: String) ->
         project::save_as(&s, &song, &parent, &name)
     })
     .await?;
-    open_path(&handle, &copy)?;
-    Ok(())
+    open_path(handle, &copy)
 }
 
 /// Rename: the player lets go of the song while its folder and files are renamed.
 #[tauri::command]
 pub async fn project_rename(handle: AppHandle, name: String) -> Result<(), String> {
+    rename_in(&handle, name).await.map(|_| ())
+}
+
+/// Rename, the page's and the agent's: returns the reopened song file.
+pub async fn rename_in(handle: &AppHandle, name: String) -> Result<PathBuf, String> {
     let app = handle.state::<App>();
     let _alone = app.ops.write().await;
     let s = settings(&app)?;
@@ -293,11 +302,10 @@ pub async fn project_rename(handle: AppHandle, name: String) -> Result<(), Strin
             // a turn still running saves its thread under the old name: into the new folder too
             crate::acp_chat::chats_in_project(&project::name_of(&song), &lay.folder);
             let _ = project::recent_add(&project::recent_file(), &new_song, Some(&song));
-            open_path(&handle, &new_song)?;
-            Ok(())
+            open_path(handle, &new_song)
         }
         Err(err) => {
-            let _ = open_path(&handle, &song);
+            let _ = open_path(handle, &song);
             Err(err)
         }
     }
@@ -347,10 +355,16 @@ pub async fn project_import(handle: AppHandle) -> Result<Vec<String>, String> {
 /// Audio files dropped on the window.
 #[tauri::command]
 pub async fn project_import_files(app: State<'_, App>, files: Vec<String>) -> Result<Vec<String>, String> {
+    import_audio_in(&app, files.into_iter().map(PathBuf::from).collect()).await
+}
+
+/// Copy audio files into the open project and add them to the song, the page's drop and the agent's
+/// `import_audio`. Returns the new sample names.
+pub async fn import_audio_in(app: &App, files: Vec<PathBuf>) -> Result<Vec<String>, String> {
     let _change = app.ops.read().await;
-    let s = settings(&app)?;
-    let song = open_song_path(&app)?;
-    import_files(s, song, files.into_iter().map(PathBuf::from).collect()).await
+    let s = settings(app)?;
+    let song = open_song_path(app)?;
+    import_files(s, song, files).await
 }
 
 /// Audio files dropped on the playlist: copy them into the project's samples folder and return

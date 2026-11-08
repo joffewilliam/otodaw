@@ -309,7 +309,7 @@ enum Job {
     /// A song opened: read it and start the audio side.
     Warm { song: PathBuf },
     /// The song file made `text` as one change (a restored version, versions.rs).
-    Replace { song: PathBuf, text: String, what: Vec<String>, reply: tokio::sync::oneshot::Sender<Result<bool, String>> },
+    Replace { song: PathBuf, who: String, text: String, what: Vec<String>, reply: tokio::sync::oneshot::Sender<Result<bool, String>> },
     /// The song with a sound option in it, made on a dry copy of the song as it is now
     /// (`options.rs`). Runs in the window's queue, between two lines of an agent batch.
     OptionSong { song: PathBuf, offer: String, n: i64, reply: tokio::sync::oneshot::Sender<Result<OptionSong, String>> },
@@ -405,8 +405,13 @@ impl Sessions {
     /// Make the song `text` as one change by the user, with an undo step (`Session::replace_text`).
     /// Runs in the window's queue, between two lines of an agent batch. -> whether it changed.
     pub async fn replace(&self, song: &Path, text: &str, what: &[String]) -> Result<bool, String> {
+        self.replace_as(song, USER, text, what).await
+    }
+
+    /// `replace` by `who` (`agent:claude`): commands.log and the changes log name them.
+    pub async fn replace_as(&self, song: &Path, who: &str, text: &str, what: &[String]) -> Result<bool, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let job = Job::Replace { song: song.to_path_buf(), text: text.to_string(), what: what.to_vec(), reply: tx };
+        let job = Job::Replace { song: song.to_path_buf(), who: who.to_string(), text: text.to_string(), what: what.to_vec(), reply: tx };
         if self.user.as_ref().map(|q| q.send(job).is_err()).unwrap_or(true) {
             return Err("the song commands stopped; restart the editor".into());
         }
@@ -578,8 +583,8 @@ impl Worker {
                 };
                 let _ = reply.send(r);
             }
-            Job::Replace { song, text, what, reply } => {
-                let r = self.session(&(song, USER.to_string())).and_then(|s| s.replace_text(&text, &what));
+            Job::Replace { song, who, text, what, reply } => {
+                let r = self.session(&(song, who)).and_then(|s| s.replace_text(&text, &what));
                 let _ = reply.send(r);
             }
             Job::Export { song, spec, run, reply } => {

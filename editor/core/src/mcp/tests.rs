@@ -45,17 +45,19 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("music_mcp_{}_{tag}_{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("songs")).unwrap();
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
         let code = code();
         let real = Settings::load_from(&settings_file(), &code).unwrap();
         let file = dir.join("settings.toml");
         std::fs::write(
             &file,
             format!(
-                "tools = {}\nprojects = {}\nsong_folders = [{}]\nreports = {}\n",
+                "tools = {}\nprojects = {}\nsong_folders = [{}]\nreports = {}\nsample_folders = [{}]\n",
                 toml_path(&real.tools),
                 toml_path(&dir.join("projects")),
                 toml_path(&dir.join("songs")),
-                toml_path(&dir.join("reports"))
+                toml_path(&dir.join("reports")),
+                toml_path(&dir.join("lib"))
             ),
         )
         .unwrap();
@@ -91,11 +93,22 @@ pub(crate) struct FakeHost {
     playing: std::sync::atomic::AtomicBool,
     recording: std::sync::atomic::AtomicBool,
     may: Mutex<AgentTransport>,
+    /// The scratch settings file (plugin stars go here, never to the user's file).
+    file: PathBuf,
+    /// The presets the stand-in plugin host reports.
+    presets: Mutex<Vec<String>>,
+    /// The sample folder scan: where it is, and whether the next one fails.
+    scan: Arc<Mutex<Scan>>,
+    scan_fails: std::sync::atomic::AtomicBool,
 }
 
 impl FakeHost {
-    fn new(settings: Settings) -> FakeHost {
+    fn new(settings: Settings, file: PathBuf) -> FakeHost {
         FakeHost {
+            file,
+            presets: Mutex::new(vec!["Pad/Warm".into(), "Lead".into()]),
+            scan: Arc::new(Mutex::new(Scan::Idle)),
+            scan_fails: Default::default(),
             settings,
             open: Mutex::new(None),
             calls: Mutex::new(vec![]),
@@ -167,6 +180,75 @@ impl Host for FakeHost {
     fn live_levels(&self) -> Option<Value> {
         Some(json!({ "outputs": { "kick": 0.5, "bass": 0.25 }, "master": 0.8, "lufs": -14.0 }))
     }
+    // The page's project actions are the app's; here the same core functions the app's handlers call
+    // run without the window around them.
+    fn settings_now(&self) -> Option<Settings> {
+        Some(self.settings.clone())
+    }
+    fn settings_file(&self) -> PathBuf {
+        self.file.clone()
+    }
+    fn plugins(&self) -> Box<dyn music_model::seams::Plugins> {
+        Box::new(StandInPlugins(self.presets.lock().unwrap().clone()))
+    }
+    fn save_as(&self, name: &str, parent: &Path) -> Result<PathBuf, String> {
+        let song = self.open.lock().unwrap().clone().ok_or("No project is open.")?;
+        let copy = crate::project::save_as(&self.settings, &song, parent, name)?;
+        *self.open.lock().unwrap() = Some(copy.clone());
+        Ok(copy)
+    }
+    fn rename(&self, name: &str) -> Result<PathBuf, String> {
+        let song = self.open.lock().unwrap().clone().ok_or("No project is open.")?;
+        let new = crate::project::rename(&self.settings, &song, name)?;
+        *self.open.lock().unwrap() = Some(new.clone());
+        Ok(new)
+    }
+    fn import_audio(&self, files: Vec<PathBuf>) -> Result<Vec<String>, String> {
+        let song = self.open.lock().unwrap().clone().ok_or("No project is open.")?;
+        crate::project::import_audio(&self.settings, &song, &files)
+    }
+    fn open_backup(&self, sessions: &Sessions, name: &str, who: &str) -> Result<(Option<String>, bool), String> {
+        let song = self.open.lock().unwrap().clone().ok_or("No project is open.")?;
+        tokio::runtime::Handle::current().block_on(crate::backups::open_after_version(sessions, &song, name, 10, who))
+    }
+    fn restore_version(&self, sessions: &Sessions, hash: &str, who: &str) -> Result<crate::versions::Restored, String> {
+        let song = self.open.lock().unwrap().clone().ok_or("No project is open.")?;
+        tokio::runtime::Handle::current().block_on(crate::versions::restore_as(sessions, &song, hash, who))
+    }
+    fn samples_rescan(&self) -> Result<(), String> {
+        let mut st = self.scan.lock().unwrap();
+        if *st == Scan::Running {
+            return Err("A scan is running.".into());
+        }
+        *st = Scan::Running;
+        let (scan, fails) = (self.scan.clone(), self.scan_fails.load(Ordering::SeqCst));
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            *scan.lock().unwrap() = Scan::Done { ok: !fails, error: if fails { "library.py: no index folder".into() } else { String::new() } };
+        });
+        Ok(())
+    }
+    fn samples_scan(&self) -> Scan {
+        self.scan.lock().unwrap().clone()
+    }
+}
+
+/// A plugin host whose plugin reports a list of presets.
+struct StandInPlugins(Vec<String>);
+
+impl music_model::seams::Plugins for StandInPlugins {
+    fn list(&mut self) -> music_model::seams::SR<Vec<music_model::seams::PluginDesc>> {
+        Ok(vec![])
+    }
+    fn params(&mut self, _: &str) -> music_model::seams::SR<Vec<music_model::seams::PluginParamDesc>> {
+        Ok(vec![])
+    }
+    fn presets(&mut self, _: &str) -> music_model::seams::SR<Vec<String>> {
+        Ok(self.0.clone())
+    }
+    fn preset_state(&mut self, _: &str, _: &str) -> music_model::seams::SR<Vec<u8>> {
+        Ok(vec![])
+    }
 }
 
 /// The song sessions the window would share with the server, with the real Python bridge.
@@ -180,7 +262,7 @@ pub(crate) fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
 }
 
 fn start_with(s: &Scratch, sessions: Arc<Sessions>, run_wait: std::time::Duration) -> (McpServer, Arc<FakeHost>) {
-    let host = Arc::new(FakeHost::new(s.settings.clone()));
+    let host = Arc::new(FakeHost::new(s.settings.clone(), s.file.clone()));
     let mut cfg = McpConfig::new(s.settings.clone(), host.clone(), sessions);
     cfg.port = 0;
     cfg.run_wait = run_wait;
@@ -332,7 +414,7 @@ async fn a_taken_port_gives_a_free_one() {
     let s = Scratch::new("port");
     let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = taken.local_addr().unwrap().port();
-    let host = Arc::new(FakeHost::new(s.settings.clone()));
+    let host = Arc::new(FakeHost::new(s.settings.clone(), s.file.clone()));
     let mut cfg = McpConfig::new(s.settings.clone(), host, sessions(&s));
     cfg.port = port;
     let srv = McpServer::start(cfg).unwrap();
@@ -356,7 +438,14 @@ async fn lists_the_tools_with_instructions() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
-    assert_eq!(names, ["changes", "guide", "levels", "loop", "open_song", "picks", "play", "record", "run", "seek", "status", "stop"]);
+    assert_eq!(
+        names,
+        [
+            "backups", "changes", "guide", "import_audio", "import_midi", "levels", "loop", "open_backup", "open_song", "picks", "play",
+            "plugin_favourite", "plugin_presets", "record", "rename_project", "rescan_samples", "restore_version", "run", "save_as", "seek",
+            "status", "stop", "versions"
+        ]
+    );
     // Codex's `auto` approval mode asks before a tool unless it is read-only, or neither
     // destructive nor open-world (codex-rs core/src/mcp_tool_call.rs, requires_mcp_tool_approval)
     for t in &tools {
@@ -1014,4 +1103,403 @@ async fn the_guide_covers_the_new_tools_and_commands() {
         assert!(ins.contains(word), "the instructions lack {word}");
     }
     c.cancel().await.unwrap();
+}
+
+// ------------------------------------------------------------------ project and library tools
+
+/// A quiet mono WAV (about -30 dBFS) of 0.1 s.
+fn quiet_wav(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..4800 {
+        w.write_sample(((i as f32 * 0.05).sin() * 1000.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+}
+
+/// A Standard MIDI File with one note (middle C, one beat).
+fn one_note_mid(path: &Path) {
+    let track: [u8; 13] = [0x00, 0x90, 0x3C, 0x64, 0x83, 0x60, 0x80, 0x3C, 0x40, 0x00, 0xFF, 0x2F, 0x00];
+    let mut v = b"MThd".to_vec();
+    v.extend([0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0]);
+    v.extend(b"MTrk");
+    v.extend((track.len() as u32).to_be_bytes());
+    v.extend(track);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, v).unwrap();
+}
+
+/// A turn is running, the projects folder is a repository, and the scratch song is saved as the
+/// project `p1`, which is open.
+async fn in_project(tag: &str) -> (Scratch, McpServer, Arc<FakeHost>, Client, Grant, TurnGuard) {
+    let (s, srv, host, c, g, turn) = with_turn(tag).await;
+    crate::project::init_repo(&s.settings.projects).unwrap();
+    let (t, err) = call(&c, "save_as", json!({"name": "p1"})).await;
+    assert!(!err, "{t}");
+    (s, srv, host, c, g, turn)
+}
+
+fn open_file(host: &FakeHost) -> PathBuf {
+    host.open.lock().unwrap().clone().unwrap()
+}
+
+fn song_text(host: &FakeHost) -> String {
+    std::fs::read_to_string(open_file(host)).unwrap()
+}
+
+/// Every commands.log under the scratch folder, as one text.
+fn all_logs(dir: &Path) -> String {
+    fn walk(d: &Path, out: &mut String) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.file_name().is_some_and(|n| n == "commands.log") {
+                out.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(dir, &mut out);
+    out
+}
+
+fn first_hash_in(text: &str, after: &str) -> String {
+    let rest = text.split(after).nth(1).unwrap_or_else(|| panic!("no '{after}' in: {text}"));
+    rest.split(|c: char| !c.is_ascii_hexdigit()).next().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_save_as_copies_inside_the_projects_folder_and_never_overwrites() {
+    let (s, _srv, host, c, _g, _turn) = with_turn("gap_saveas").await;
+    let proj = &s.settings.projects;
+    // a bad name, a folder outside the projects folder, a way out through ..
+    let (t, err) = call(&c, "save_as", json!({"name": "bad name"})).await;
+    assert!(err && t.contains("Use letters, digits"), "{t}");
+    std::fs::create_dir_all(s.dir.join("outside")).unwrap();
+    let (t, err) = call(&c, "save_as", json!({"name": "x", "folder": s.dir.join("outside").to_string_lossy()})).await;
+    assert!(err && t.contains("outside it"), "{t}");
+    std::fs::create_dir_all(proj).unwrap();
+    let (t, err) = call(&c, "save_as", json!({"name": "x", "folder": ".."})).await;
+    assert!(err && t.contains("outside it"), "{t}");
+    assert!(!s.dir.join("outside").join("x").exists() && !s.dir.join("x").exists());
+    // a loose song cannot be renamed; save as makes the project
+    let (t, err) = call(&c, "rename_project", json!({"name": "y"})).await;
+    assert!(err && t.contains("Only a project folder can be renamed"), "{t}");
+    let (t, err) = call(&c, "save_as", json!({"name": "copy_a"})).await;
+    assert!(!err && t.starts_with("Saved as copy_a in "), "{t}");
+    let copy = proj.join("copy_a").join("copy_a.song.toml");
+    assert!(copy.is_file() && open_file(&host) == copy, "the copy is the open song");
+    assert!(s.dir.join("songs").join(format!("{SONG}.song.toml")).is_file(), "the old song stays");
+    // an existing name is refused and the existing project is not touched
+    let before = std::fs::read(&copy).unwrap();
+    let (t, err) = call(&c, "save_as", json!({"name": "copy_a"})).await;
+    assert!(err && t.contains("already exists"), "{t}");
+    assert_eq!(std::fs::read(&copy).unwrap(), before);
+    // a folder inside the projects folder is fine
+    std::fs::create_dir_all(proj.join("sub")).unwrap();
+    let (t, err) = call(&c, "save_as", json!({"name": "copy_s", "folder": "sub"})).await;
+    assert!(!err, "{t}");
+    assert!(proj.join("sub").join("copy_s").join("copy_s.song.toml").is_file());
+    // rename: a free name works, a taken name and the same name do not overwrite
+    let (t, err) = call(&c, "save_as", json!({"name": "copy_b"})).await;
+    assert!(!err, "{t}");
+    let (t, err) = call(&c, "rename_project", json!({"name": "copy_a"})).await;
+    assert!(err && t.contains("already exists"), "{t}");
+    assert!(proj.join("copy_a").join("copy_a.song.toml").is_file() && proj.join("copy_b").join("copy_b.song.toml").is_file());
+    let (t, err) = call(&c, "rename_project", json!({"name": "copy_b"})).await;
+    assert!(!err && t.contains("already named"), "{t}");
+    let (t, err) = call(&c, "rename_project", json!({"name": "copy_c"})).await;
+    assert!(!err && t.starts_with("Renamed copy_b to copy_c."), "{t}");
+    assert!(!proj.join("copy_b").exists() && proj.join("copy_c").join("copy_c.song.toml").is_file());
+    assert_eq!(open_file(&host), proj.join("copy_c").join("copy_c.song.toml"));
+    // the user's playback is theirs: nothing switches the project under it
+    host.playing.store(true, AtomicOrdering::SeqCst);
+    for (tool, args) in [("save_as", json!({"name": "copy_d"})), ("rename_project", json!({"name": "copy_e"}))] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.contains("is playing"), "{tool}: {t}");
+    }
+    assert!(!proj.join("copy_d").exists() && proj.join("copy_c").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_import_audio_reads_only_the_project_and_the_sample_folders() {
+    let (s, _srv, host, c, _g, _turn) = in_project("gap_audio").await;
+    let lib = s.dir.join("lib");
+    quiet_wav(&lib.join("kick.wav"));
+    quiet_wav(&s.dir.join("outside").join("secret.wav"));
+    std::fs::write(lib.join("notes.txt"), "x").unwrap();
+    let project = open_file(&host).parent().unwrap().to_path_buf();
+    quiet_wav(&project.join("local.wav"));
+    // outside: refused, with the rule said, and nothing is copied
+    for p in [s.dir.join("outside").join("secret.wav"), lib.join("..").join("outside").join("secret.wav")] {
+        let (t, err) = call(&c, "import_audio", json!({"files": [p.to_string_lossy()]})).await;
+        assert!(err && t.contains("outside the project folder and the sample folders"), "{t}");
+    }
+    assert!(!project.join("samples").join("secret.wav").exists());
+    // not audio, and not there
+    let (t, err) = call(&c, "import_audio", json!({"files": [lib.join("notes.txt").to_string_lossy()]})).await;
+    assert!(err && t.contains("is not a wav"), "{t}");
+    let (t, err) = call(&c, "import_audio", json!({"files": [lib.join("none.wav").to_string_lossy()]})).await;
+    assert!(err && t.contains("is not a file"), "{t}");
+    let (t, err) = call(&c, "import_audio", json!({"files": []})).await;
+    assert!(err && t.contains("takes files"), "{t}");
+    // one bad file in a list stops the whole import
+    let (t, err) = call(&c, "import_audio", json!({"files": [lib.join("kick.wav").to_string_lossy(), s.dir.join("outside").join("secret.wav").to_string_lossy()]})).await;
+    assert!(err, "{t}");
+    assert!(!project.join("samples").join("kick.wav").exists(), "nothing is copied when one file is refused");
+    // a file in a sample folder, and a relative path inside the project
+    let (t, err) = call(&c, "import_audio", json!({"files": [lib.join("kick.wav").to_string_lossy(), "local.wav"]})).await;
+    assert!(!err && t.starts_with("Added 2 samples: kick, local."), "{t}");
+    assert!(project.join("samples").join("kick.wav").is_file() && project.join("samples").join("local.wav").is_file());
+    let text = song_text(&host);
+    assert!(text.contains("[samples.kick]") && text.contains("[samples.local]"), "{text}");
+    // a loose song takes no imports
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let (t, err) = call(&c, "import_audio", json!({"files": [lib.join("kick.wav").to_string_lossy()]})).await;
+    assert!(err && t.contains("Only a project folder takes imports"), "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_import_midi_adds_a_clip_as_the_agent_and_follows_the_same_rules() {
+    let (s, _srv, host, c, _g, _turn) = in_project("gap_midi").await;
+    let lib = s.dir.join("lib");
+    one_note_mid(&lib.join("riff.mid"));
+    one_note_mid(&s.dir.join("outside").join("far.mid"));
+    std::fs::write(lib.join("riff.txt"), "x").unwrap();
+    let (t, err) = call(&c, "run", json!({"commands": "track add lead\ntrack add plain\ntrack set lead instrument=synth"})).await;
+    assert!(!err, "{t}");
+    let before = song_text(&host);
+    let (t, err) = call(&c, "import_midi", json!({"track": "lead", "path": s.dir.join("outside").join("far.mid").to_string_lossy()})).await;
+    assert!(err && t.contains("outside the project folder and the sample folders"), "{t}");
+    let (t, err) = call(&c, "import_midi", json!({"track": "lead", "path": lib.join("riff.txt").to_string_lossy()})).await;
+    assert!(err && t.contains("is not a mid, midi file"), "{t}");
+    let (t, err) = call(&c, "import_midi", json!({"track": "plain", "path": lib.join("riff.mid").to_string_lossy()})).await;
+    assert!(err && t.contains("plain has no instrument"), "{t}");
+    let (t, err) = call(&c, "import_midi", json!({"track": "nope", "path": lib.join("riff.mid").to_string_lossy()})).await;
+    assert!(err && t.contains("There is no track nope"), "{t}");
+    assert_eq!(song_text(&host), before, "a refused import changes nothing");
+    let (t, err) = call(&c, "import_midi", json!({"track": "lead", "path": lib.join("riff.mid").to_string_lossy(), "at_bar": 3})).await;
+    assert!(!err && t.contains("Added the notes of riff.mid to lead from bar 3."), "{t}");
+    let after = song_text(&host);
+    assert_ne!(after, before);
+    assert!(after.matches("lead").count() > before.matches("lead").count(), "{after}");
+    let log = all_logs(&s.dir);
+    assert!(log.lines().any(|l| l.contains("agent:claude") && l.contains("clip")), "{log}");
+    // one undo step takes it back
+    let (t, err) = call(&c, "run", json!({"commands": "undo"})).await;
+    assert!(!err, "{t}");
+    assert_eq!(song_text(&host), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_rescan_samples_waits_for_the_scan_and_reports_how_it_ended() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("gap_scan").await;
+    let (t, err) = call(&c, "rescan_samples", json!({})).await;
+    assert!(!err && t.starts_with("Scanned the sample folders."), "{t}");
+    assert!(matches!(host.samples_scan(), Scan::Done { ok: true, .. }));
+    host.scan_fails.store(true, AtomicOrdering::SeqCst);
+    let (t, err) = call(&c, "rescan_samples", json!({})).await;
+    assert!(err && t.contains("The scan failed: library.py: no index folder"), "{t}");
+    // a scan that is running is followed, not started twice
+    host.scan_fails.store(false, AtomicOrdering::SeqCst);
+    host.samples_rescan().unwrap();
+    let (t, err) = call(&c, "rescan_samples", json!({})).await;
+    assert!(!err && t.starts_with("Scanned"), "{t}");
+}
+
+const PLUGIN_SONG: &str = r#"[song]
+name = "plug"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[plugins.s1]
+name = "Test sine"
+id = "vst3:internal:sine"
+format = "vst3"
+
+[plugins.d1]
+name = "Test delay"
+id = "vst3:internal:delay"
+format = "vst3"
+
+[[tracks]]
+name = "keys"
+instrument = "s1"
+fx = ["eq bell 2kHz -3dB", "plugin d1", "filter hp 300Hz bypass"]
+
+[[tracks]]
+name = "dry"
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_plugin_presets_list_and_star_in_the_scratch_settings_only() {
+    let real = settings_file();
+    let real_before = std::fs::read(&real).ok();
+    let (s, _srv, host, c, _g, _turn) = with_turn("gap_presets").await;
+    std::fs::write(s.dir.join("songs").join("plug.song.toml"), PLUGIN_SONG).unwrap();
+    let (t, err) = call(&c, "open_song", json!({"name": "plug"})).await;
+    assert!(!err, "{t}");
+    let (t, err) = call(&c, "plugin_presets", json!({"track": "keys"})).await;
+    assert!(!err && t.starts_with("2 presets, 0 starred:") && t.contains("Pad/Warm") && t.contains("Lead"), "{t}");
+    let (t, err) = call(&c, "plugin_favourite", json!({"track": "keys", "name": "Lead"})).await;
+    assert!(!err && t.starts_with("Lead starred."), "{t}");
+    let (t, _) = call(&c, "plugin_presets", json!({"track": "keys", "fx": "instrument"})).await;
+    assert!(t.starts_with("2 presets, 1 starred:") && t.contains("Lead (starred)") && !t.contains("Pad/Warm (starred)"), "{t}");
+    let kept = std::fs::read_to_string(&s.file).unwrap();
+    assert!(kept.contains("preset_favourites") && kept.contains("Lead"), "{kept}");
+    // the effect in place 2 is the delay: its own stars, none yet
+    let (t, _) = call(&c, "plugin_presets", json!({"track": "keys", "fx": "2"})).await;
+    assert!(t.starts_with("2 presets, 0 starred:"), "{t}");
+    let (t, err) = call(&c, "plugin_favourite", json!({"track": "keys", "name": "Lead", "on": false})).await;
+    assert!(!err && t.starts_with("Lead unstarred.") && t.contains("none"), "{t}");
+    // refusals
+    let (t, err) = call(&c, "plugin_favourite", json!({"track": "keys", "name": "Gone"})).await;
+    assert!(err && t.contains("Gone is not a preset of that plugin"), "{t}");
+    let (t, err) = call(&c, "plugin_presets", json!({"track": "keys", "fx": "1"})).await;
+    assert!(err && t.contains("is not a plugin"), "{t}");
+    let (t, err) = call(&c, "plugin_presets", json!({"track": "dry"})).await;
+    assert!(err && t.contains("no plugin instrument"), "{t}");
+    let (t, err) = call(&c, "plugin_presets", json!({"track": "nope"})).await;
+    assert!(err, "{t}");
+    host.presets.lock().unwrap().clear();
+    let (t, err) = call(&c, "plugin_presets", json!({"track": "keys"})).await;
+    assert!(!err && t.starts_with("No presets"), "{t}");
+    assert_eq!(std::fs::read(&real).ok(), real_before, "the user's settings file is not touched");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_restore_version_saves_the_song_first_and_can_be_gone_back_from() {
+    let (s, _srv, host, c, _g, _turn) = in_project("gap_restore").await;
+    let old = song_text(&host);
+    let (t, err) = call(&c, "run", json!({"commands": "track add lead"})).await;
+    assert!(!err, "{t}");
+    let edited = song_text(&host);
+    assert_ne!(old, edited);
+    let (list, err) = call(&c, "versions", json!({})).await;
+    assert!(!err && list.contains("Copied from"), "{list}");
+    let first = list.lines().last().unwrap().split_whitespace().next().unwrap().to_string();
+    let n_before = list.lines().count();
+    let (t, err) = call(&c, "restore_version", json!({"hash": "zzzzzzz"})).await;
+    assert!(err, "{t}");
+    assert_eq!(song_text(&host), edited, "a bad hash changes nothing");
+    // restore: the song as it was goes into a version first
+    let (t, err) = call(&c, "restore_version", json!({"hash": first})).await;
+    assert!(!err && t.starts_with(&format!("Restored the version {first}.")), "{t}");
+    assert_eq!(song_text(&host), old);
+    let saved = first_hash_in(&t, "saved as version ");
+    let (list, _) = call(&c, "versions", json!({})).await;
+    assert!(list.contains("Saved before restoring the version from") && list.contains(&saved), "{list}");
+    assert!(list.lines().count() >= n_before + 2, "a version before and one after:\n{list}");
+    // go back to the song as it was, by the version that holds it
+    let (t, err) = call(&c, "restore_version", json!({"hash": saved})).await;
+    assert!(!err, "{t}");
+    assert_eq!(song_text(&host), edited);
+    // and the restore is one undo step
+    call(&c, "restore_version", json!({"hash": first})).await;
+    assert_eq!(song_text(&host), old);
+    let (t, err) = call(&c, "run", json!({"commands": "undo"})).await;
+    assert!(!err, "{t}");
+    assert_eq!(song_text(&host), edited, "undo takes one restore back");
+    let (list, _) = call(&c, "versions", json!({"limit": 1})).await;
+    assert!(list.contains("the newest 1 shown"), "{list}");
+    // logged as the agent, naming the change
+    let log = all_logs(&s.dir);
+    assert!(log.lines().any(|l| l.contains("agent:claude") && l.contains("restore version")), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_open_backup_saves_a_version_first_and_is_one_undo_step() {
+    let (s, _srv, host, c, _g, _turn) = in_project("gap_backup").await;
+    let song = open_file(&host);
+    let (t, _) = call(&c, "backups", json!({})).await;
+    assert!(t.starts_with("No backups yet"), "{t}");
+    let old = song_text(&host);
+    crate::backups::keep(&song, 10).unwrap().expect("a backup");
+    call(&c, "run", json!({"commands": "track add lead"})).await;
+    let edited = song_text(&host);
+    let (list, err) = call(&c, "backups", json!({})).await;
+    assert!(!err && list.starts_with("1 backups, newest first:"), "{list}");
+    let name = list.lines().nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let (t, err) = call(&c, "open_backup", json!({"name": "nothing.toml"})).await;
+    assert!(err && t.contains("not a backup of this song"), "{t}");
+    assert_eq!(song_text(&host), edited);
+    let (t, err) = call(&c, "open_backup", json!({"name": name})).await;
+    assert!(!err && t.starts_with(&format!("Opened the backup {name}.")), "{t}");
+    assert_eq!(song_text(&host), old);
+    // the song as it was is a version, so it can be gone back to
+    let saved = first_hash_in(&t, "saved as version ");
+    let (list, _) = call(&c, "versions", json!({})).await;
+    assert!(list.contains("Saved before opening the backup") && list.contains(&saved), "{list}");
+    let (t, err) = call(&c, "restore_version", json!({"hash": saved})).await;
+    assert!(!err, "{t}");
+    assert_eq!(song_text(&host), edited);
+    // one undo step
+    call(&c, "open_backup", json!({"name": name})).await;
+    assert_eq!(song_text(&host), old);
+    let (t, err) = call(&c, "run", json!({"commands": "undo"})).await;
+    assert!(!err, "{t}");
+    assert_eq!(song_text(&host), edited);
+    assert!(all_logs(&s.dir).lines().any(|l| l.contains("agent:claude") && l.contains("open backup")));
+    // a loose song has no versions to hold the song: refused, nothing changes
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let flat = open_file(&host);
+    crate::backups::keep(&flat, 10).unwrap();
+    call(&c, "run", json!({"commands": "track add lead"})).await;
+    let edited = song_text(&host);
+    let (list, _) = call(&c, "backups", json!({})).await;
+    let name = list.lines().nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let (t, err) = call(&c, "open_backup", json!({"name": name})).await;
+    assert!(err && t.contains("This project has no versions."), "{t}");
+    assert_eq!(song_text(&host), edited);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gap_tools_that_change_things_refuse_outside_a_turn_and_during_a_recording() {
+    let s = Scratch::new("gap_refuse");
+    let (srv, host) = start(&s);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let lib = s.dir.join("lib");
+    quiet_wav(&lib.join("kick.wav"));
+    let changing = [
+        ("save_as", json!({"name": "n1"})),
+        ("rename_project", json!({"name": "n2"})),
+        ("import_audio", json!({"files": [lib.join("kick.wav").to_string_lossy()]})),
+        ("import_midi", json!({"track": "bass", "path": lib.join("a.mid").to_string_lossy()})),
+        ("rescan_samples", json!({})),
+        ("plugin_favourite", json!({"track": "bass", "name": "x"})),
+        ("open_backup", json!({"name": "x"})),
+        ("restore_version", json!({"hash": "abc1234"})),
+    ];
+    let song_before = std::fs::read(open_file(&host)).unwrap();
+    for (tool, args) in &changing {
+        let (t, err) = call(&c, tool, args.clone()).await;
+        assert!(err && t == format!("{tool} works only during your turn."), "{tool}: {t}");
+    }
+    assert!(!s.settings.projects.join("n1").exists() && host.samples_scan() == Scan::Idle);
+    // the listing tools only read: no turn needed
+    let (t, _) = call(&c, "backups", json!({})).await;
+    assert!(t.starts_with("No backups"), "{t}");
+    let (t, err) = call(&c, "versions", json!({})).await;
+    assert!(err && t.contains("no versions"), "{t}");
+    // the user is recording
+    let _turn = srv.turn().enter();
+    host.recording.store(true, AtomicOrdering::SeqCst);
+    for (tool, args) in &changing {
+        let (t, err) = call(&c, tool, args.clone()).await;
+        assert!(err && t.starts_with("The user is recording."), "{tool}: {t}");
+    }
+    assert!(!s.settings.projects.join("n1").exists() && host.samples_scan() == Scan::Idle);
+    assert_eq!(std::fs::read(open_file(&host)).unwrap(), song_before);
+    // and nothing runs while the agent's own recording pass goes either
+    host.recording.store(false, AtomicOrdering::SeqCst);
+    host.set_may(true, true);
+    let (t, err) = call(&c, "record", json!({"action": "start", "track": "bass"})).await;
+    assert!(!err, "{t}");
+    let (t, err) = call(&c, "save_as", json!({"name": "n1"})).await;
+    assert!(err && t.contains("A recording is going"), "{t}");
+    assert!(!s.settings.projects.join("n1").exists());
 }

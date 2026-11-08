@@ -80,14 +80,7 @@ fn song_now(app: &App) -> Result<(PathBuf, Song), String> {
     Ok((p, s))
 }
 
-/// The track plays an instrument (built-in or plugin): its note clips need no sample.
-fn note_track(song: &Song, track: &str) -> Result<(), String> {
-    let t = song.tracks.iter().find(|t| t.name == track).ok_or_else(|| format!("There is no track {track}."))?;
-    if t.instrument.is_empty() {
-        return Err(format!("{track} has no instrument. Pick one in its rack first."));
-    }
-    Ok(())
-}
+use editor_core::midi::note_track;
 
 /// The metronome as the panel's switch has it once a MIDI take is over; with no sound input
 /// open it leaves the graph.
@@ -338,10 +331,7 @@ pub async fn midi_import(handle: AppHandle, track: String, at_bar: i64) -> Resul
 pub async fn midi_import_file(handle: AppHandle, track: String, path: String, at_bar: i64) -> Result<(), String> {
     let app = handle.state::<App>();
     let (_, song) = song_now(&app)?;
-    note_track(&song, &track)?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let notes = midi::read_mid(&bytes)?;
-    let line = midi::import_line(&track, &song.info.key, &notes, at_bar)?;
+    let line = midi::file_line(&song, &track, std::path::Path::new(&path), at_bar)?;
     let e = crate::projects::edit_lines(&app, &[line]).await;
     if e.ok {
         Ok(())

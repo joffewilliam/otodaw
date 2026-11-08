@@ -170,9 +170,21 @@ pub fn changes(song: &Path, hash: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// A version of the song files as they are now, with `message`. Ok(None) when they match the last
+/// version. Err when the song has no versions (a plain folder).
+pub fn snapshot(song: &Path, message: &str) -> Result<Option<String>, String> {
+    let repo = repo_of(song)?;
+    commit_paths(&repo, &song_files(song), message)
+}
+
 /// Restore a version: make a version of the song as it is now, put the chosen version's song in
 /// through the session as one change with an undo step, and make that a version too.
 pub async fn restore(sessions: &Sessions, song: &Path, hash: &str) -> Result<Restored, String> {
+    restore_as(sessions, song, hash, crate::session::USER).await
+}
+
+/// `restore` by `who` (`agent:claude`), as the logs show it.
+pub async fn restore_as(sessions: &Sessions, song: &Path, hash: &str, who: &str) -> Result<Restored, String> {
     let files = song_files(song);
     // git2 values aren't Send: none of them lives across the await
     let (text, label, short, before) = {
@@ -187,7 +199,7 @@ pub async fn restore(sessions: &Sessions, song: &Path, hash: &str) -> Result<Res
         (text, label, short, before)
     };
     let what = ["restore".to_string(), "version".to_string(), short];
-    let changed = sessions.replace(song, &text, &what).await?;
+    let changed = sessions.replace_as(song, who, &text, &what).await?;
     let restored = if changed {
         let repo = repo_of(song)?;
         commit_paths(&repo, &files[..1], &format!("Restored the version from {label}"))?
