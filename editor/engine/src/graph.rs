@@ -6,8 +6,10 @@
 //!
 //! Signal flow in a node: inputs (other nodes' outputs and sends, delay-compensated) + its
 //! instrument (fed by its note clips) + its audio clips -> inserts -> pre-fader tap -> fader
-//! (volume, pan, mute) -> post-fader tap -> main output and sends. The master node feeds the
-//! master stage (master gain, true-peak limiter).
+//! (volume, pan, mute) -> post-fader tap -> main output and sends. Polarity and stereo separation
+//! sit between the inserts and the pre-fader tap, on a node that uses them. The master node feeds
+//! the master stage (master gain, true-peak limiter). A node can also take one extra output of a
+//! device on an earlier node as an input (`NodeSpec::bus_input`).
 
 use crate::automation::Curve;
 use crate::clip::{ClipSet, Clips, Sounding};
@@ -96,6 +98,10 @@ pub enum Target {
     Volume,
     /// Fader pan -1..1.
     Pan,
+    /// Polarity, 0 (normal) to 1 (flipped); the gain is 1 - 2 * value.
+    Polarity,
+    /// Stereo separation in percent, -100 (mono) to 100 (twice the side signal).
+    StereoSep,
     /// Level in dB of send k (index into `sends`).
     Send(usize),
     /// A device parameter (plain value).
@@ -108,6 +114,15 @@ pub struct Lane {
     pub curve: Curve,
 }
 
+/// A node's input from one extra output of a device on another node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BusInput {
+    pub node: NodeId,
+    pub device: DeviceId,
+    /// 0 is the device's first extra output.
+    pub bus: usize,
+}
+
 pub struct NodeSpec {
     pub id: NodeId,
     pub name: String,
@@ -117,6 +132,13 @@ pub struct NodeSpec {
     pub volume_db: f32,
     pub pan: f32,
     pub mute: bool,
+    /// Flip the polarity after the inserts.
+    pub polarity: bool,
+    /// Stereo separation in percent after the inserts: -100 mono, 0 off, 100 twice the side.
+    pub stereo_sep: f32,
+    /// Plays one extra output of a device on another node, delay-compensated. A device or bus that
+    /// isn't there is silence.
+    pub bus_input: Option<BusInput>,
     pub output: Output,
     pub sends: Vec<SendSpec>,
     pub automation: Vec<Lane>,
@@ -141,6 +163,9 @@ impl NodeSpec {
             volume_db: 0.0,
             pan: 0.0,
             mute: false,
+            polarity: false,
+            stereo_sep: 0.0,
+            bus_input: None,
             output: Output::Master,
             sends: vec![],
             automation: vec![],
@@ -167,6 +192,9 @@ impl NodeSpec {
             volume_db: self.volume_db,
             pan: self.pan,
             mute: self.mute,
+            polarity: self.polarity,
+            stereo_sep: self.stereo_sep,
+            bus_input: self.bus_input,
             output: self.output,
             sends: self.sends.clone(),
             automation: self.automation.clone(),
@@ -233,6 +261,7 @@ pub struct DeviceMeta {
     pub kind: DeviceKind,
     pub sidechain: bool,
     pub latency: u32,
+    pub extra_outputs: usize,
     pub params: Vec<ParamInfo>,
     pub sample_rate: f64,
     pub max_block: usize,
@@ -334,6 +363,8 @@ pub(crate) struct Slot {
     /// Latency of the devices before this one in the node.
     pub pre_lat: u32,
     pub bypass: bool,
+    /// One stereo buffer per extra output of the device.
+    pub extra: Vec<Stereo>,
     /// (parameter id, index into the node's lanes).
     pub lanes: Vec<(u32, usize)>,
     pub events: Vec<Event>,
@@ -350,6 +381,14 @@ pub(crate) enum From {
 pub(crate) struct InEdge {
     pub src: usize,
     pub from: From,
+    pub delay: DelayLine,
+}
+
+/// A delay-compensated read of one extra output of a slot on an earlier node.
+pub(crate) struct BusIn {
+    pub src: usize,
+    pub slot: usize,
+    pub bus: usize,
     pub delay: DelayLine,
 }
 
@@ -417,16 +456,25 @@ pub(crate) struct Node {
     pub has_instrument: bool,
     pub slots: Vec<Slot>,
     pub inputs: Vec<InEdge>,
+    pub bus_in: Option<BusIn>,
     pub out: Option<usize>,
     pub sends: Vec<SendOut>,
     pub lanes: Vec<LaneRt>,
     pub vol_lane: Option<usize>,
     pub pan_lane: Option<usize>,
+    pub pol_lane: Option<usize>,
+    pub sep_lane: Option<usize>,
     pub volume_db: f32,
     pub pan: f32,
     pub gain_l: Ramp,
     pub gain_r: Ramp,
     pub mute: Ramp,
+    /// Polarity gain, 1 or -1.
+    pub pol: Ramp,
+    /// Side gain, 0 to 2.
+    pub width: Ramp,
+    /// The node runs the polarity and stereo stage (it sets a value or has a lane).
+    pub strip_stage: bool,
     pub a: Stereo,
     pub b: Stereo,
     pub pre: Stereo,
@@ -524,6 +572,7 @@ struct SlotPlan {
     kind: DeviceKind,
     takes_sc: bool,
     latency: u32,
+    extra: usize,
     params: Vec<ParamInfo>,
     sc: Option<SidechainSpec>,
     bypass: bool,
@@ -597,8 +646,18 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                 deps[i].push(j);
             }
         }
+        if let Some(b) = n.bus_input {
+            let Some(&j) = index.get(&b.node) else { return err(format!("{name}: plays an output of node {}, which is not in the graph", b.node.0)) };
+            if j == i {
+                return err(format!("{name}: plays its own output"));
+            }
+            deps[i].push(j);
+        }
         if !(n.volume_db.is_finite() && n.pan.is_finite() && (-1.0..=1.0).contains(&n.pan)) {
             return err(format!("{name}: volume must be a number and pan -1..1"));
+        }
+        if !(n.stereo_sep.is_finite() && (-100.0..=100.0).contains(&n.stereo_sep)) {
+            return err(format!("{name}: stereo separation must be -100..100"));
         }
     }
     // order (Kahn), levels
@@ -647,9 +706,10 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                     let info = d.info();
                     d.prepare(sr, mb);
                     let latency = d.latency();
+                    let extra = d.extra_outputs();
                     let params = d.params();
-                    out_meta.insert(sl.id, DeviceMeta { name: info.name.clone(), kind: info.kind, sidechain: info.sidechain, latency, params: params.clone(), sample_rate: sr, max_block: mb });
-                    SlotPlan { id: sl.id, dev: Some(d), kind: info.kind, takes_sc: info.sidechain, latency, params, sc: sl.sidechain, bypass: sl.bypass }
+                    out_meta.insert(sl.id, DeviceMeta { name: info.name.clone(), kind: info.kind, sidechain: info.sidechain, latency, extra_outputs: extra, params: params.clone(), sample_rate: sr, max_block: mb });
+                    SlotPlan { id: sl.id, dev: Some(d), kind: info.kind, takes_sc: info.sidechain, latency, extra, params, sc: sl.sidechain, bypass: sl.bypass }
                 }
                 DeviceSource::Keep => {
                     let Some(m) = ctx.registry.get(&sl.id) else { return err(format!("{name}: device {} to keep is not in the playing graph", sl.id.0)) };
@@ -657,7 +717,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                         return err(format!("{name}: device {} was prepared for another rate or block size; make a new one", sl.id.0));
                     }
                     out_meta.insert(sl.id, m.clone());
-                    SlotPlan { id: sl.id, dev: None, kind: m.kind, takes_sc: m.sidechain, latency: m.latency, params: m.params.clone(), sc: sl.sidechain, bypass: sl.bypass }
+                    SlotPlan { id: sl.id, dev: None, kind: m.kind, takes_sc: m.sidechain, latency: m.latency, extra: m.extra_outputs, params: m.params.clone(), sc: sl.sidechain, bypass: sl.bypass }
                 }
             };
             if plan.kind != want {
@@ -673,9 +733,20 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
     // latency, in order
     let mut in_lat = vec![0u32; nn];
     let mut chain_lat = vec![0u32; nn];
+    // the latency at a device's extra outputs on its node: None when the device is absent or bypassed
+    let bus_lat = |plans: &[Vec<SlotPlan>], in_lat: &[u32], j: usize, dev: DeviceId| -> Option<u32> {
+        let p = plans[j].iter().position(|q| q.id == dev)?;
+        let before: u32 = plans[j][..p].iter().filter(|q| !q.bypass).map(|q| q.latency).sum();
+        (!plans[j][p].bypass).then_some(in_lat[j] + before + plans[j][p].latency)
+    };
     for &i in &order {
         let n = &spec.nodes[i];
         let mut need = 0u32;
+        if let Some(b) = n.bus_input {
+            if let Some(l) = bus_lat(&plans, &in_lat, index[&b.node], b.device) {
+                need = need.max(l);
+            }
+        }
         // inputs: srcs whose main output or a send lands here
         for (s, sn) in spec.nodes.iter().enumerate() {
             let feeds = match sn.output {
@@ -701,6 +772,18 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
         let _ = n;
         in_lat[i] = need;
         chain_lat[i] = pre;
+    }
+    // where each bus input reads: (source node, slot, bus, delay)
+    let mut bus_reads: Vec<Option<(usize, usize, usize, u32)>> = vec![None; nn];
+    for i in 0..nn {
+        if let Some(b) = spec.nodes[i].bus_input {
+            let j = index[&b.node];
+            if let (Some(k), Some(l)) = (plans[j].iter().position(|q| q.id == b.device), bus_lat(&plans, &in_lat, j, b.device)) {
+                if b.bus < plans[j][k].extra {
+                    bus_reads[i] = Some((j, k, b.bus, in_lat[i] - l));
+                }
+            }
+        }
     }
     // order nodes by level (stable)
     let mut sorted: Vec<usize> = (0..nn).collect();
@@ -740,6 +823,8 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
         let mut lanes = vec![];
         let mut vol_lane = None;
         let mut pan_lane = None;
+        let mut pol_lane = None;
+        let mut sep_lane = None;
         let mut send_lanes: HashMap<usize, usize> = HashMap::new();
         let mut dev_lanes: HashMap<DeviceId, Vec<(u32, usize)>> = HashMap::new();
         let ps = plans_iter[i].take().unwrap();
@@ -757,6 +842,18 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                         return err(format!("{name}: two pan lanes"));
                     }
                     (chain_lat[i], ln.curve.clone().clamped(-1.0, 1.0))
+                }
+                Target::Polarity => {
+                    if pol_lane.replace(li).is_some() {
+                        return err(format!("{name}: two polarity lanes"));
+                    }
+                    (chain_lat[i], ln.curve.clone().clamped(0.0, 1.0))
+                }
+                Target::StereoSep => {
+                    if sep_lane.replace(li).is_some() {
+                        return err(format!("{name}: two stereo separation lanes"));
+                    }
+                    (chain_lat[i], ln.curve.clone().clamped(-100.0, 100.0))
                 }
                 Target::Send(s) => {
                     if s >= n.sends.len() {
@@ -808,6 +905,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
                 sc,
                 pre_lat: pre,
                 bypass: p.bypass,
+                extra: (0..p.extra).map(|_| stereo(mb)).collect(),
                 lanes: lanes_of,
                 events: Vec::with_capacity(MAX_EVENTS),
                 ui: Vec::with_capacity(MAX_UI_EVENTS),
@@ -860,16 +958,22 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             has_instrument: has_inst[i],
             slots,
             inputs,
+            bus_in: bus_reads[i].map(|(j, slot, bus, d)| BusIn { src: pos[j], slot, bus, delay: DelayLine::new(d) }),
             out,
             sends,
             lanes,
             vol_lane,
             pan_lane,
+            pol_lane,
+            sep_lane,
             volume_db: n.volume_db,
             pan: n.pan,
             gain_l: Ramp::new(gl, xf_len),
             gain_r: Ramp::new(gr, xf_len),
             mute: Ramp::new(if n.mute { 0.0 } else { 1.0 }, xf_len),
+            pol: Ramp::new(if n.polarity { -1.0 } else { 1.0 }, xf_len),
+            width: Ramp::new(1.0 + n.stereo_sep / 100.0, xf_len),
+            strip_stage: n.polarity || n.stereo_sep != 0.0 || pol_lane.is_some() || sep_lane.is_some(),
             a: stereo(mb),
             b: stereo(mb),
             pre: stereo(mb),
