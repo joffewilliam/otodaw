@@ -1331,7 +1331,8 @@ edits, the agent and undo. The app's keys work there (Ctrl+Z, Space, F-keys) exc
 The piano roll shows the clip opened in the main window (events `piano-ref`, `pop-ready`).
 The panel must not be the main panel of the layout. Where a window was is kept in
 `settings.toml` (`[windows.mixer] x, y, w, h` in physical pixels, checked against the monitors
-when opened). A run with `MUSIC_EDITOR_WINDOW` set opens the window beside the main window
+when opened); a window with no saved place opens 60 px down and right of the main window, each
+panel (mixer, rack, piano roll) another 50 px further, so they don't cover each other. A run with `MUSIC_EDITOR_WINDOW` set opens the window beside the main window
 without taking the focus. Closing the main window closes the panel windows. Code:
 `editor/src-tauri/src/panels.rs` (`panel_pop`, `panel_back`, the place saving and the
 `panel-closed` event), `editor/src/popout.ts`.

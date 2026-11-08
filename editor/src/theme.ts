@@ -2,7 +2,7 @@
 // canvases, and follows the choice in settings.toml. Rules and colours are in theme_model.ts.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { camel, isAccent, themeCss, themeVars, toRgb, type Colours, type Mode } from "./theme_model";
+import { camel, isAccent, readable, themeCss, themeVars, toRgb, type Colours, type Mode } from "./theme_model";
 
 /** The colours a canvas draws with. Read them when drawing; the values change with the theme. */
 export const C = {} as Colours;
@@ -12,6 +12,12 @@ export function alpha(colour: string, a: number): string {
   const [r, g, b] = toRgb(colour);
   return `rgba(${r},${g},${b},${a})`;
 }
+
+/** The text colour of `choices` that reads best on `bg`, for a canvas. */
+export const ink = (bg: string, choices: string[]) => readable(bg, choices);
+
+/** The text colour for a label drawn on a clip's colour. */
+export const onColour = (bg: string) => readable(bg, [C.onClip, C.onPale]);
 
 const KEEP = "theme.cache";
 let mode: Mode = "dark";

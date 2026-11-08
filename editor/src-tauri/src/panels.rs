@@ -58,8 +58,15 @@ fn on_screen(app: &AppHandle, p: &Place) -> bool {
     })
 }
 
-/// Where a new window goes: where it was last, else beside the main window (a test run: 40 px
-/// down and right of MUSIC_EDITOR_WINDOW's place).
+/// How far down and right a panel's first window sits from the main window's, so that windows
+/// opened together don't cover each other: each panel one step further than the one before.
+fn step(panel: &str) -> i32 {
+    let i = POP_PANELS.iter().position(|p| *p == panel).unwrap_or(0) as i32;
+    i * 50
+}
+
+/// Where a new window goes: where it was last, else beside the main window, each panel a step
+/// further down and right (a test run: from 40 px down and right of MUSIC_EDITOR_WINDOW's place).
 fn place_for(app: &AppHandle, panel: &str) -> Place {
     let saved = app.state::<App>().settings_now().and_then(|s| s.windows.get(panel).copied());
     if let Some(p) = saved.filter(|p| on_screen(app, p)) {
@@ -71,11 +78,11 @@ fn place_for(app: &AppHandle, panel: &str) -> Place {
         _ => (1100, 640),
     };
     let (x, y) = match test_run() {
-        Some((x, y)) => (x + 40, y + 40),
+        Some((x, y)) => (x + 40 + step(panel), y + 40 + step(panel)),
         None => app
             .get_webview_window("main")
             .and_then(|m| m.outer_position().ok())
-            .map(|p| (p.x + 60, p.y + 60))
+            .map(|p| (p.x + 60 + step(panel), p.y + 60 + step(panel)))
             .unwrap_or((100, 100)),
     };
     Place { x, y, w, h }
@@ -178,5 +185,19 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
             let _ = app.emit("panel-closed", &panel);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_panel_window_opens_at_its_own_place() {
+        let mut steps: Vec<i32> = POP_PANELS.iter().map(|p| step(p)).collect();
+        steps.sort();
+        steps.dedup();
+        assert_eq!(steps.len(), POP_PANELS.len());
+        assert!(steps.windows(2).all(|w| w[1] - w[0] >= 40));
     }
 }
