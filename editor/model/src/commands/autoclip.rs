@@ -23,7 +23,10 @@ fn target(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>) -> CR
     if ["volume", "vol", "volume_db"].contains(&p.as_str()) {
         return Ok(("volume_db".into(), None));
     }
-    if p == "pan" {
+    if p == "stereo" || p == "stereo_sep" {
+        return Ok(("stereo_sep".into(), None));
+    }
+    if p == "pan" || p == "polarity" {
         return Ok((p, None));
     }
     let chain = s.need_mut()?.track(track)?.fx.clone();

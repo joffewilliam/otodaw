@@ -67,6 +67,22 @@ const fn text(name: &'static str) -> P {
     P { name, default: "", lo: None, hi: None, unit: "text", auto: false, choices: &[] }
 }
 
+/// The track a comp or gate takes its key from (`key=<track>` in its string).
+pub fn key_of(spec: &str) -> Option<&str> {
+    spec.split_whitespace().find_map(|w| w.strip_prefix("key=")).filter(|k| *k != "none" && !k.is_empty())
+}
+
+/// An effect string with its `key=` word set to `key`, or taken out for None.
+pub fn with_key(spec: &str, key: Option<&str>) -> String {
+    let mut v: Vec<String> = spec.split_whitespace().filter(|w| !w.starts_with("key=")).map(|w| w.to_string()).collect();
+    if let Some(k) = key {
+        // before a trailing `bypass`, the slot's word
+        let at = if v.last().map(|w| w == "bypass").unwrap_or(false) { v.len() - 1 } else { v.len() };
+        v.insert(at, format!("key={k}"));
+    }
+    v.join(" ")
+}
+
 /// A text value is a name of 1 to 64 letters, digits, `_` or `-`; `none` clears it.
 fn text_ok(t: &str) -> bool {
     !t.is_empty() && t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
@@ -102,6 +118,7 @@ pub static EFFECTS: &[Kind] = &[
             p("makeup", "0.0", "-24", "3", "dB", false),
             p("mix", "1.0", "0", "1", "frac", false),
             p("lookahead", "1.0", "0", "10", "ms", false),
+            text("key"),
         ],
         positional: &[],
     },
@@ -190,6 +207,7 @@ pub static EFFECTS: &[Kind] = &[
             p("floor", "-80.0", "-80", "0", "dB", false),
             p("hysteresis", "3.0", "0", "12", "dB", false),
             p("lookahead", "1.0", "0", "10", "ms", false),
+            text("key"),
         ],
         positional: &["threshold"],
     },

@@ -168,3 +168,68 @@ fn the_live_audio_side_never_touches_the_heap() {
 fn rig_version(p: &editor_core::playback::Player) -> u64 {
     p.version()
 }
+
+#[test]
+fn sends_polarity_stereo_and_keyed_gates_never_touch_the_heap() {
+    let text = |sep: f64| {
+        format!(
+            r#"[song]
+name = "rt_routes"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[samples.t]
+from = "tone.wav"
+
+[[tracks]]
+name = "a"
+polarity = true
+stereo_sep = {sep:.1}
+sends = {{ b = -6.0 }}
+fx = ["gate -30dB key=k"]
+
+[[tracks]]
+name = "b"
+
+[[tracks]]
+name = "k"
+
+[[clips]]
+track = "a"
+bars = [1, 4]
+sample = "t"
+loop = true
+
+[[clips]]
+track = "k"
+bars = [2, 3]
+sample = "t"
+loop = true
+
+[[automation]]
+track = "a"
+param = "stereo_sep"
+points = [[1.0, -100.0], [4.0, 100.0]]
+
+[[automation]]
+track = "a"
+param = "polarity"
+points = [[1.0, 0.0], [3.0, 1.0]]
+"#
+        )
+    };
+    let mut rig = Rig::new("rt_routes", &text(50.0));
+    rig.ready(1);
+    let base = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    run(&mut rig, 2 * 48000);
+    rig.change(&text(25.0));
+    run(&mut rig, 3 * 48000);
+    assert!(rig.player.status().live_version >= 2);
+    let after = (RT_ALLOCS.load(Ordering::Relaxed), RT_FREES.load(Ordering::Relaxed));
+    let (allocs, frees) = (after.0 - base.0, after.1 - base.1);
+    assert!(allocs == 0 && frees == 0, "the routes allocated {allocs} times and freed {frees} times");
+}

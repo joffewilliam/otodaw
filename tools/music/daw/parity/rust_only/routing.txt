@@ -1,0 +1,64 @@
+# routing: sends to any track, polarity, stereo separation, keyed comp and gate; errors; undo; the song file; help
+#song routing
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+track add pad
+clip kick 1-8 kick loop
+track set sub polarity=on
+track set sub stereo=40%
+track set sub stereo=-100
+track set sub stereo=140
+track set sub polarity=maybe
+track set pad polarity=off
+track
+undo
+undo
+track set sub stereo=25
+send kick sub -6
+send sub kick -6
+send kick kick -6
+send kick nowhere -6
+send kick pad -9 pre
+send pad kick -3
+send pad sub off
+send kick pad off
+send kick pad -9 pre
+show
+fx pad add gate -30dB
+fx pad key gate kick
+fx pad
+fx pad key gate off
+fx pad
+fx pad key gate kick
+fx pad add eq lowcut 120Hz
+fx pad key eq kick
+fx pad key 9 kick
+fx pad key gate
+fx kick add comp threshold=-20dB
+fx kick key comp pad
+fx kick key comp sub
+track rename kick bd
+fx pad
+show
+track remove bd clips
+undo
+automate sub polarity 1:0 3:1
+automate sub stereo_sep 1:-50 3:50
+automate sub stereo 1:-500 3:50
+automate sub polarity off
+automate sub polarity 1:0 3:1
+return verb reverb size=60% wet=100%
+send verb pad -3
+send pad verb -3
+show
+outputs sub
+outputs nowhere
+outputs sub on
+help outputs
+help send
+help track
+help fx
+#pyrender 1-2 refused

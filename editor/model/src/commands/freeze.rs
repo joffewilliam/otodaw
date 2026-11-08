@@ -48,6 +48,9 @@ fn render(s: &mut Session, track: &str, verb: &str) -> CR<String> {
     if !t.frozen.is_empty() {
         return bad(format!("{track} is frozen; unfreeze it first: track unfreeze {track}"));
     }
+    if song.plugin_uses().iter().any(|u| u.1 == track && song.plugins.get(&u.0).is_some_and(|p| p.multi_out)) {
+        return bad(format!("{track} has a plugin with its outputs on; turn them off first: outputs {track} off"));
+    }
     if song.clips_on(track).is_empty() {
         return bad(format!("track {verb} {track}: it has no clips to render"));
     }

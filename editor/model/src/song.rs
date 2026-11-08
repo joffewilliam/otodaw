@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub const KINDS: [&str; 3] = ["track", "group", "return"];
-pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
+pub const TRACK_PARAMS: [&str; 4] = ["volume_db", "pan", "polarity", "stereo_sep"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
@@ -38,8 +38,8 @@ pub const NOTE_CLIP_KEYS: [&str; 16] = [
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-pub const TRACK_KEYS: [&str; 14] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx"];
-const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
+pub const TRACK_KEYS: [&str; 17] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx", "polarity", "stereo_sep", "output_of"];
+const PLUGIN_KEYS: [&str; 11] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params", "key_from", "multi_out"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
 /// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
 pub const PLUGIN_FORMATS: [&str; 3] = ["vst3", "clap", "builtin"];
@@ -282,6 +282,12 @@ pub struct Track {
     /// The song sample this track plays instead of its clips, instrument and effects (`track
     /// freeze`); empty = the track plays live.
     pub frozen: String,
+    /// Flip the polarity.
+    pub polarity: bool,
+    /// Stereo separation in percent: -100 mono, 0 off, 100 twice the side signal.
+    pub stereo_sep: Num,
+    /// `{ plugin = <key>, bus = <n> }`: the strip plays extra output n of that plugin; empty = no.
+    pub output_of: IndexMap<String, PyVal>,
 }
 
 /// One parameter value a command set on a plugin (`fx set`, or an edit in the plugin's window),
@@ -319,6 +325,10 @@ pub struct PluginInst {
     pub samples: Vec<String>,
     /// Values set by commands, applied after the state.
     pub params: Vec<PluginParam>,
+    /// The track whose chain output feeds the plugin's first aux input bus ("" = none).
+    pub key_from: String,
+    /// The plugin's extra output buses are on (each has a strip, `output_of`).
+    pub multi_out: bool,
 }
 
 impl PluginInst {
@@ -396,7 +406,16 @@ impl Track {
             layer: Vec::new(),
             arp: IndexMap::new(),
             frozen: String::new(),
+            polarity: false,
+            stereo_sep: Num::i(0),
+            output_of: IndexMap::new(),
         }
+    }
+    /// The plugin and extra output this strip plays.
+    pub fn output_source(&self) -> Option<(String, i64)> {
+        let p = self.output_of.get("plugin")?.as_str()?.to_string();
+        let b = self.output_of.get("bus")?.as_num()? as i64;
+        Some((p, b))
     }
     /// The sidechain value with its default (depth_db, attack_ms, release_ms).
     pub fn sc_num(&self, k: &str) -> f64 {
@@ -1496,6 +1515,119 @@ impl Song {
     pub fn clips_on(&self, track: &str) -> Vec<(usize, &Clip)> {
         self.clips.iter().enumerate().filter(|(_, c)| c.track == track).collect()
     }
+    /// The track that hosts plugin `key` (its instrument or an effect in its chain).
+    pub fn plugin_track(&self, key: &str) -> Option<String> {
+        self.plugin_uses().into_iter().find(|u| u.0 == key).map(|u| u.1)
+    }
+
+    /// The track whose plugin this strip plays.
+    fn output_track(&self, t: &Track) -> Option<String> {
+        self.plugin_track(&t.output_source()?.0)
+    }
+
+    /// What a track's audio goes on to set: its group, its sends, and the tracks that key on it
+    /// or play its plugin's outputs.
+    fn route_targets(&self, name: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for t in &self.tracks {
+            if t.name == name {
+                if !t.group.is_empty() {
+                    out.push(t.group.clone());
+                }
+                out.extend(t.sends.keys().cloned());
+            }
+            let keyed = t.sidechain.get("from").and_then(|v| v.as_str()) == Some(name)
+                || t.fx.iter().any(|f| fx::key_of(f) == Some(name))
+                || self.plugin_keys_of(t).iter().any(|p| self.plugins.get(p).is_some_and(|p| p.key_from == name));
+            if keyed || self.output_track(t).as_deref() == Some(name) {
+                out.push(t.name.clone());
+            }
+        }
+        out
+    }
+
+    /// The keys of the plugins on a track.
+    fn plugin_keys_of(&self, t: &Track) -> Vec<String> {
+        self.plugin_uses().into_iter().filter(|u| u.1 == t.name).map(|u| u.0).collect()
+    }
+
+    /// The tracks on a path from `from` to `to` over every kind of route, or None.
+    fn route_path(&self, from: &str, to: &str, seen: &mut Vec<String>) -> Option<Vec<String>> {
+        if from == to {
+            return Some(vec![to.to_string()]);
+        }
+        if seen.iter().any(|x| x == from) {
+            return None;
+        }
+        seen.push(from.to_string());
+        for n in self.route_targets(from) {
+            if let Some(mut p) = self.route_path(&n, to, seen) {
+                p.insert(0, from.to_string());
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    /// The checks of the routes Python doesn't play. A song with none of them gets none of this,
+    /// so everything that loaded before still loads.
+    fn check_routing(&self) -> R<()> {
+        let kind_of = |n: &str| self.tracks.iter().find(|t| t.name == n).map(|t| t.kind.as_str());
+        let mut used = false;
+        let mut strips: Vec<(String, i64)> = vec![];
+        for t in &self.tracks {
+            let w = format!("track {}", t.name);
+            num_chk(t.stereo_sep, &format!("{w} stereo_sep"), bi(-100), bi(100))?;
+            used |= t.sends.keys().any(|r| kind_of(r) == Some("track")) || (t.kind == "return" && !t.sends.is_empty()) || !t.output_of.is_empty();
+            for f in &t.fx {
+                let Some(k) = fx::key_of(f) else { continue };
+                used = true;
+                if kind_of(k).is_none() {
+                    return fail(&w, &format!("effect key '{k}': no such track"));
+                }
+                if k == t.name {
+                    return fail(&w, "an effect can't take its key from its own track");
+                }
+            }
+            if !t.output_of.is_empty() {
+                keys(&PyVal::Dict(t.output_of.clone()), &["plugin", "bus"], &format!("{w} output_of"))?;
+                let Some((p, bus)) = t.output_source() else { return fail(&format!("{w} output_of"), "needs plugin = <key> and bus = <n>") };
+                if t.kind != "track" {
+                    return fail(&w, "only a plain track can play a plugin output");
+                }
+                if !self.plugins.get(&p).is_some_and(|x| x.multi_out) {
+                    return fail(&w, &format!("output_of: plugin '{p}' has no extra outputs on"));
+                }
+                if !(1..=7).contains(&bus) {
+                    return fail(&w, &format!("output_of: bus {bus} is outside 1 .. 7"));
+                }
+                if strips.contains(&(p.clone(), bus)) {
+                    return fail(&w, &format!("output_of: output {bus} of {p} already has a strip"));
+                }
+                strips.push((p, bus));
+            }
+        }
+        for (key, p) in &self.plugins {
+            if !p.key_from.is_empty() {
+                used = true;
+                if kind_of(&p.key_from).is_none() {
+                    return fail(&format!("plugins.{key} key_from"), &format!("no track '{}'", p.key_from));
+                }
+            }
+        }
+        if !used {
+            return Ok(());
+        }
+        for t in &self.tracks {
+            for n in self.route_targets(&t.name) {
+                if let Some(path) = self.route_path(&n, &t.name, &mut vec![]) {
+                    return fail(&format!("track {}", t.name), &format!("the route to '{n}' would make a loop ({} -> {})", t.name, path.join(" -> ")));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The path `from -> ... -> to` if `from` feeds `to`, through its output group or a send, else
     /// None. `from == to` is a path of one.
     pub fn feeds_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
@@ -1760,6 +1892,11 @@ impl Song {
                 o.sends = o.sends.iter().map(|(k, v)| (if k == name { new.to_string() } else { k.clone() }, *v)).collect();
                 o.pre_sends = o.pre_sends.iter().map(|k| if k == name { new.to_string() } else { k.clone() }).collect();
             }
+            for f in o.fx.iter_mut() {
+                if fx::key_of(f) == Some(name) {
+                    *f = fx::with_key(f, Some(new));
+                }
+            }
             if o.sidechain.get("from").and_then(|v| v.as_str()) == Some(name) {
                 o.sidechain.insert("from".into(), PyVal::Str(new.into()));
             }
@@ -1799,7 +1936,13 @@ impl Song {
         let users: Vec<&str> = self
             .tracks
             .iter()
-            .filter(|t| t.group == name || t.sends.contains_key(name) || t.sidechain.get("from").and_then(|v| v.as_str()) == Some(name))
+            .filter(|t| {
+                t.group == name
+                    || t.sends.contains_key(name)
+                    || t.sidechain.get("from").and_then(|v| v.as_str()) == Some(name)
+                    || t.fx.iter().any(|f| fx::key_of(f) == Some(name))
+                    || self.output_track(t).as_deref() == Some(name)
+            })
             .map(|t| t.name.as_str())
             .collect();
         if !users.is_empty() {
@@ -2244,6 +2387,11 @@ impl Song {
                                 Some(o) => return fail(&format!("{w} samples"), &format!("must be a list of sample names, got {}", o.repr())),
                             },
                             params,
+                            key_from: s("key_from", false)?,
+                            multi_out: match p.get("multi_out") {
+                                None => false,
+                                Some(x) => bool_of(x, &format!("{w} multi_out"))?,
+                            },
                         },
                     );
                 }
@@ -2302,6 +2450,16 @@ impl Song {
                 let PyVal::Dict(d) = v else { return fail(&format!("{w} arp"), "must be a table { mode = \"up\", rate = \"1/16\" }") };
                 tr.arp = d.clone();
             }
+            if let Some(v) = t.get("polarity") {
+                tr.polarity = bool_of(v, &format!("{w} polarity"))?;
+            }
+            if let Some(v) = t.get("stereo_sep") {
+                tr.stereo_sep = num_of(v, &format!("{w} stereo_sep"), false)?;
+            }
+            if let Some(v) = t.get("output_of") {
+                let PyVal::Dict(d) = v else { return fail(&format!("{w} output_of"), "must be a table { plugin = <key>, bus = <n> }") };
+                tr.output_of = d.clone();
+            }
             if let Some(v) = t.get("frozen") {
                 tr.frozen = match v {
                     PyVal::Str(s) => s.clone(),
@@ -2318,7 +2476,7 @@ impl Song {
                 }
             }
             if let Some(v) = t.get("sends") {
-                let PyVal::Dict(m) = v else { return fail(&w, "sends must be a table { <return or group> = <dB> }") };
+                let PyVal::Dict(m) = v else { return fail(&w, "sends must be a table { <track> = <dB> }") };
                 for (r, db) in m {
                     let at = format!("{w} sends.{r}");
                     match db {
@@ -2711,11 +2869,8 @@ impl Song {
                 }
             }
             for (r, db) in &t.sends {
-                if !matches!(kind_of(r), Some("return" | "group")) {
-                    return fail(&w, &format!("send to '{r}': not a return or group track"));
-                }
-                if t.kind == "return" {
-                    return fail(&w, "a return track can't send");
+                if kind_of(r).is_none() {
+                    return fail(&w, &format!("send to '{r}': no such track"));
                 }
                 num_chk(*db, &format!("{w} sends.{r}"), bi(-120), bi(6))?;
             }
@@ -2751,6 +2906,7 @@ impl Song {
                 }
             }
         }
+        self.check_routing()?;
         for t in &self.tracks {
             let (mut g, mut hops) = (t.group.clone(), 0);
             while !g.is_empty() {
@@ -2895,7 +3051,12 @@ impl Song {
                     if !TRACK_PARAMS.contains(&a.param.as_str()) {
                         return fail(&w, &format!("track param '{}': use {}, or set fx", a.param, TRACK_PARAMS.join(", ")));
                     }
-                    let (lo, hi) = if a.param == "volume_db" { (-120, 12) } else { (-1, 1) };
+                    let (lo, hi) = match a.param.as_str() {
+                        "volume_db" => (-120, 12),
+                        "polarity" => (0, 1),
+                        "stereo_sep" => (-100, 100),
+                        _ => (-1, 1),
+                    };
                     for v in &vals {
                         num_chk(*v, &format!("{w} value"), bi(lo), bi(hi))?;
                     }
@@ -3024,6 +3185,12 @@ impl Song {
             if !p.samples.is_empty() {
                 out.push(format!("samples = {}", val(&PyVal::List(p.samples.iter().map(|x| PyVal::Str(x.clone())).collect()))));
             }
+            if !p.key_from.is_empty() {
+                out.push(format!("key_from = {}", py::json_str(&p.key_from, false)));
+            }
+            if p.multi_out {
+                out.push("multi_out = true".into());
+            }
             if !p.params.is_empty() {
                 out.push("params = [".into());
                 for q in &p.params {
@@ -3060,6 +3227,15 @@ impl Song {
             }
             if !t.frozen.is_empty() {
                 out.push(format!("frozen = {}", py::json_str(&t.frozen, false)));
+            }
+            if t.polarity {
+                out.push("polarity = true".into());
+            }
+            if t.stereo_sep.v != 0.0 {
+                out.push(format!("stereo_sep = {}", val(&t.stereo_sep.pyval())));
+            }
+            if !t.output_of.is_empty() {
+                out.push(format!("output_of = {}", val(&PyVal::Dict(t.output_of.clone()))));
             }
             if !t.instrument.is_empty() {
                 out.push(format!("instrument = {}", py::json_str(&t.instrument, false)));

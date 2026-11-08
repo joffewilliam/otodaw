@@ -40,6 +40,8 @@ pub struct Ids {
     /// Per hosted plugin device: every value it had after its load and state, before the song's
     /// values (`plugins::device`). A value the song stops setting goes back to this one.
     plugin_base: HashMap<u64, Vec<(u32, f64)>>,
+    /// Per hosted plugin device: it has an aux input it takes a key on.
+    plugin_takes_key: HashMap<u64, bool>,
     next_node: u64,
     next_dev: u64,
 }
@@ -641,6 +643,8 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
         }
     }
     let soloed = |n: &str| solo.iter().any(|s| s == n);
+    // the extra output strips of a soloed track's plugin sound with it
+    let strip_of_soloed = |t: &music_model::song::Track| t.output_source().and_then(|(p, _)| song.plugin_track(&p)).is_some_and(|o| soloed(&o));
     let parent = |n: &str| song.tracks.iter().find(|t| t.name == n).map(|t| t.group.clone()).unwrap_or_default();
     let mut sounding: std::collections::HashSet<String> = std::collections::HashSet::new();
     for t in &song.tracks {
@@ -648,7 +652,7 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
         let mut g = t.name.clone();
         let mut hops = 0;
         while !g.is_empty() && hops <= song.tracks.len() {
-            if soloed(&g) {
+            if soloed(&g) || strip_of_soloed(t) {
                 sounding.insert(t.name.clone());
                 break;
             }
@@ -680,7 +684,7 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
         let fed: Vec<String> = song
             .tracks
             .iter()
-            .filter(|t| t.kind == "return" && !sounding.contains(&t.name))
+            .filter(|t| t.kind != "group" && !sounding.contains(&t.name))
             .filter(|r| song.tracks.iter().any(|t| sounding.contains(&t.name) && t.sends.contains_key(&r.name)))
             .map(|r| r.name.clone())
             .collect();
@@ -763,12 +767,16 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
     for t in &song.tracks {
         names.insert(t.name.clone(), ids.node(&t.name));
     }
+    // plugin key -> where it plays
+    let mut plug_dev: HashMap<String, (engine::NodeId, DeviceId)> = HashMap::new();
     for t in &song.tracks {
         let id = names[&t.name];
         let mut n = NodeSpec::new(id.0, &t.name);
         n.volume_db = t.volume_db.v as f32;
         n.pan = t.pan.v as f32;
         n.mute = t.mute || soloed_out.contains(&t.name);
+        n.polarity = t.polarity;
+        n.stereo_sep = t.stereo_sep.v as f32;
         n.output = if t.kind == "return" || t.group.is_empty() {
             Output::Master
         } else {
@@ -840,6 +848,13 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             None
         };
         let dev_ids = ids.devices(id, &keys);
+        // a plugin that takes a key from another track
+        let key_node = |p: &music_model::song::PluginInst| -> Result<Option<engine::NodeId>, String> {
+            if p.key_from.is_empty() {
+                return Ok(None);
+            }
+            names.get(&p.key_from).copied().map(Some).ok_or_else(|| format!("track {}: plugin key from '{}', which is not a track", t.name, p.key_from))
+        };
         let mut slot_i = 0;
         let slot = |dev: Box<dyn engine::device::Device>, slot_i: &mut usize| -> DeviceSlot {
             let (did, kept) = dev_ids[*slot_i];
@@ -884,8 +899,20 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 };
                 ids.plugin_params.insert(did.0, pids.clone());
                 inst_dev = Some((did, pids));
+                ids.plugin_takes_key.insert(did.0, dev.info().sidechain);
                 slot(dev, &mut slot_i)
             };
+            let mut s = s;
+            if !p.is_builtin() {
+                plug_dev.insert(p.key.clone(), (id, s.id));
+            }
+            if let Some(k) = key_node(p)? {
+                if ids.plugin_takes_key.get(&s.id.0).copied().unwrap_or(false) {
+                    s = s.sidechain(k, Tap::PreFader);
+                } else {
+                    crate::plugins::note(format!("track {}: {} has no side-chain input; its key is left out", t.name, p.name));
+                }
+            }
             n.instrument = Some(s);
         }
         let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
@@ -908,8 +935,17 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     ids.plugin_base.insert(did.0, base);
                     ids.plugin_params.insert(did.0, pids.clone());
                     fx_plug.push(Some(pids));
+                    ids.plugin_takes_key.insert(did.0, dev.info().sidechain);
                     slot(dev, &mut slot_i)
                 };
+                plug_dev.insert(p.key.clone(), (id, s.id));
+                if let Some(k) = key_node(p)? {
+                    if ids.plugin_takes_key.get(&s.id.0).copied().unwrap_or(false) {
+                        s = s.sidechain(k, Tap::PreFader);
+                    } else {
+                        crate::plugins::note(format!("track {}: {} has no side-chain input; its key is left out", t.name, p.name));
+                    }
+                }
                 s.bypass = f.ends_with(" bypass");
                 fx_dev.push((s.id, vec![]));
                 n.inserts.push(s);
@@ -919,6 +955,15 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             // the rest and the engine passes the audio by it (with none of its latency)
             let bypass = f.ends_with(" bypass");
             let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
+            // `key=<track>` is the slot's: where the effect's sidechain comes from
+            let keyed = music_model::fx::key_of(spec).map(|k| k.to_string());
+            let plain;
+            let spec = if spec.split_whitespace().any(|w| w.starts_with("key=")) {
+                plain = music_model::fx::with_key(spec, None);
+                plain.as_str()
+            } else {
+                spec
+            };
             let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n)).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
             // the live engine's analysers are read by the editor (taps.rs)
@@ -933,6 +978,10 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             if is_vocoder(spec) && !t.sidechain.is_empty() {
                 let from = t.sc_from().unwrap_or_default();
                 let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
+                s = s.sidechain(key_id, Tap::PreFader);
+            }
+            if let Some(k) = keyed {
+                let key_id = *names.get(&k).ok_or_else(|| format!("track {}: effect key '{k}', which is not a track", t.name))?;
                 s = s.sidechain(key_id, Tap::PreFader);
             }
             fx_dev.push((s.id, params));
@@ -950,6 +999,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     let target = match a.param.as_str() {
                         "volume_db" => Target::Volume,
                         "pan" => Target::Pan,
+                        "polarity" => Target::Polarity,
+                        "stereo_sep" => Target::StereoSep,
                         p => return Err(format!("automation {}.{p}: a track automates volume_db or pan, or an effect parameter", t.name)),
                     };
                     n.automation.push(Lane { target, curve: c });
@@ -987,6 +1038,15 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         spec.nodes.push(n);
     }
     spec.nodes.push(NodeSpec::master());
+    // the strips that play a plugin's extra output (a frozen source runs no plugin: silence)
+    for t in &song.tracks {
+        let Some((plugin, bus)) = t.output_source() else { continue };
+        let Some((node, device)) = plug_dev.get(&plugin).copied() else { continue };
+        let id = names[&t.name];
+        if let Some(n) = spec.nodes.iter_mut().find(|n| n.id == id) {
+            n.bus_input = Some(engine::BusInput { node, device, bus: (bus - 1) as usize });
+        }
+    }
     // devices that are gone forget their values
     let live: std::collections::HashSet<u64> = ids.slots.values().flatten().map(|(_, d)| *d).collect();
     ids.builtin_values.retain(|d, _| live.contains(d));

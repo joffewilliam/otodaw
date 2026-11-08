@@ -182,7 +182,7 @@ def test_tracks_groups_returns():
     e.fails("track unmute nosuch", "no track 'nosuch'")
     e.fails("track add kick", "already exists")
     e.fails("track set pad vol=20", "outside")
-    e.fails("send pad nowhere -3", "not a return")
+    e.fails("send pad nowhere -3", "no such track")
     e.fails("sidechain pad from nobody", "no such track")
     e.run("sidechain pad off")
     e.run("send pad verb off")

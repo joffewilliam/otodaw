@@ -356,8 +356,23 @@ fn key_of(
         if let Some(from) = t.sc_from() {
             if song.has_track(&from) {
                 let k = key_of(song, &from, global, muted, contents, content, ks, busy)?;
-                h.update(format!("sc key {from} {k}\n").as_bytes());
+                h.update(format!("sc key {from} {k}{}\n", strip_tag(song, &from)).as_bytes());
             }
+        }
+    }
+    // an effect or plugin keyed by another track
+    let plugin_keys: Vec<String> = song.plugin_uses().into_iter().filter(|u| u.1 == t.name).filter_map(|u| song.plugins.get(&u.0).map(|p| p.key_from.clone())).filter(|k| !k.is_empty()).collect();
+    for from in t.fx.iter().filter_map(|f| music_model::fx::key_of(f).map(|k| k.to_string())).chain(plugin_keys) {
+        if song.has_track(&from) {
+            let k = key_of(song, &from, global, muted, contents, content, ks, busy)?;
+            h.update(format!("fx key {from} {k}{}\n", strip_tag(song, &from)).as_bytes());
+        }
+    }
+    // a strip that plays a plugin's extra output
+    if let Some((plugin, bus)) = t.output_source() {
+        if let Some(src) = song.plugin_track(&plugin) {
+            let k = key_of(song, &src, global, muted, contents, content, ks, busy)?;
+            h.update(format!("output of {plugin} bus {bus} on {src} {k}\n").as_bytes());
         }
     }
     // inputs, in the engine's order: by source in song order; each edge is the source's faded
@@ -397,12 +412,26 @@ fn out_of(
     let mut h = Sha256::new();
     h.update(k.as_bytes());
     h.update(format!("|vol {:?}|pan {:?}|mute {}\n", t.volume_db, t.pan, t.mute || muted.contains(name)).as_bytes());
+    if t.polarity || t.stereo_sep.v != 0.0 {
+        h.update(format!("|polarity {}|stereo {:?}\n", t.polarity, t.stereo_sep).as_bytes());
+    }
     for a in song.play_lanes().iter().filter(|a| a.track == t.name && a.fx.is_none()) {
         h.update(format!("auto {a:?}\n").as_bytes());
     }
     let o = hex(h);
     ks.out.insert(name.to_string(), o.clone());
     Ok(o)
+}
+
+/// What a track's polarity and stereo separation add to the signal a key reads ("" when unused,
+/// so the keys of songs without them stay as they were).
+fn strip_tag(song: &Song, name: &str) -> String {
+    let Ok(t) = song.track(name) else { return String::new() };
+    let lanes: Vec<_> = song.play_lanes().into_iter().filter(|a| a.track == t.name && a.fx.is_none() && (a.param == "polarity" || a.param == "stereo_sep")).collect();
+    if !t.polarity && t.stereo_sep.v == 0.0 && lanes.is_empty() {
+        return String::new();
+    }
+    format!(" strip {} {:?} {lanes:?}", t.polarity, t.stereo_sep)
 }
 
 struct Entry {
@@ -461,12 +490,15 @@ impl RenderCache {
     /// Turn the mapped song into the graph to render: nodes with a kept signal under their key
     /// replay it; the others render and are recorded.
     pub fn prepare(&mut self, mapped: Mapped, keys: &Keys) -> Result<Prepared, String> {
+        // a strip that plays a plugin's extra output, and the track that hosts the plugin, always
+        // run: a replay would not run the plugin
+        let live: HashSet<engine::NodeId> = mapped.spec.nodes.iter().filter_map(|n| n.bus_input.map(|b| [n.id, b.node])).flatten().collect();
         let Mapped { spec, nodes, .. } = mapped;
         let GraphSpec { sample_rate, max_block, tempo, nodes: specs, master } = spec;
         let name_of: HashMap<engine::NodeId, String> = nodes.iter().map(|(n, id)| (*id, n.clone())).collect();
         let replay: HashSet<engine::NodeId> = nodes
             .iter()
-            .filter(|(n, _)| matches!((self.entries.get(*n), keys.key.get(*n)), (Some(e), Some(k)) if e.key == *k))
+            .filter(|(n, id)| !live.contains(*id) && matches!((self.entries.get(*n), keys.key.get(*n)), (Some(e), Some(k)) if e.key == *k))
             .map(|(_, id)| *id)
             .collect();
         let mut used = CacheUse::default();
@@ -515,6 +547,8 @@ impl RenderCache {
                 r.volume_db = n.volume_db;
                 r.pan = n.pan;
                 r.mute = n.mute;
+                r.polarity = n.polarity;
+                r.stereo_sep = n.stereo_sep;
                 r.output = n.output;
                 r.sends = n.sends;
                 r.automation = n.automation.into_iter().filter(|l| !matches!(l.target, Target::Param { .. })).collect();

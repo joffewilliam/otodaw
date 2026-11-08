@@ -374,7 +374,8 @@ class Comp(Effect):
     PARAMS = [P("threshold", -18.0, -60, 0, "dB"), P("ratio", 4.0, 1, 20, "x"),
               P("attack", 5.0, 0.1, 200, "ms"), P("release", 100.0, 5, 2000, "ms"),
               P("knee", 6.0, 0, 24, "dB"), P("makeup", 0.0, -24, 3, "dB"), P("mix", 1.0, 0, 1, "frac"),
-              P("lookahead", 1.0, 0, 10, "ms")]       # read and written; only the Rust engine plays a value but the default
+              P("lookahead", 1.0, 0, 10, "ms"),       # read and written; only the Rust engine plays a value but the default
+              P("key", "", unit="text")]              # read and written; only the Rust engine plays it
     POSITIONAL = []
 
     def process(self, x, ctx):
@@ -662,7 +663,8 @@ class Gate(Effect):
     NAME = "gate"
     PARAMS = [P("threshold", -40.0, -80, 0, "dB"), P("attack", 0.5, 0.1, 50, "ms"), P("hold", 10.0, 0, 500, "ms"),
               P("release", 50.0, 1, 1000, "ms"), P("floor", -80.0, -80, 0, "dB"), P("hysteresis", 3.0, 0, 12, "dB"),
-              P("lookahead", 1.0, 0, 10, "ms")]       # read and written; only the Rust engine plays a value but the default
+              P("lookahead", 1.0, 0, 10, "ms"),       # read and written; only the Rust engine plays a value but the default
+              P("key", "", unit="text")]              # read and written; only the Rust engine plays it
     POSITIONAL = ["threshold"]
 
     def process(self, x, ctx):

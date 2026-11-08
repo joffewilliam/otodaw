@@ -98,6 +98,9 @@ impl Plugins for Catalog {
     fn params(&mut self, id: &str) -> SeamR<Vec<PluginParamDesc>> {
         imp::params(id).map_err(user)
     }
+    fn output_buses(&mut self, id: &str) -> SeamR<Vec<String>> {
+        imp::output_buses(id).map_err(user)
+    }
     fn presets(&mut self, id: &str) -> SeamR<Vec<String>> {
         Ok(imp::presets(id).map_err(user)?.into_iter().map(|(n, _)| n).collect())
     }
@@ -121,7 +124,14 @@ pub fn where_text(track: &str, p: &PluginInst) -> String {
 /// in its own window stay and it isn't launched again. A value taken out of the song goes back to
 /// the value the plugin had after its load and state (`device`), as a new device would have it.
 pub fn slot_key(p: &PluginInst, offline: bool) -> String {
-    format!("plugin:{}:{}:{}:{}", p.key, p.id, p.state, offline)
+    let mut k = format!("plugin:{}:{}:{}:{}", p.key, p.id, p.state, offline);
+    if !p.key_from.is_empty() {
+        k.push_str(":sc");
+    }
+    if p.multi_out {
+        k.push_str(":multi");
+    }
+    k
 }
 
 /// The values the song sets on plugin `p`: (parameter id, plain value).
@@ -457,6 +467,15 @@ mod imp {
     }
 
     /// A plugin's parameters as plain values (hidden ones left out).
+    /// The names of a plugin's extra output buses, in the order of its extra outputs (loads it).
+    pub fn output_buses(id: &str) -> Result<Vec<String>, String> {
+        let e = entry(id)?;
+        let p = Plugin::launch(host(), e.plugin_ref()).map_err(|x| format!("{}: {x}", e.name))?;
+        let info = p.info().clone();
+        let main = info.outputs.iter().position(|b| b.main).or(if info.outputs.is_empty() { None } else { Some(0) });
+        Ok(plughost::protocol::ActiveBuses::new(&info, false, true).outputs.iter().filter(|b| Some(b.0) != main).map(|b| info.outputs[b.0].name.clone()).collect())
+    }
+
     pub fn params(id: &str) -> Result<Vec<PluginParamDesc>, String> {
         let cache = PARAMS.get_or_init(|| Mutex::new(HashMap::new()));
         if let Some(v) = cache.lock().unwrap().get(id) {
@@ -558,6 +577,8 @@ mod imp {
         if !offline {
             opts.deadline = TEST_WAITS.lock().unwrap().map(|w| w.block);
         }
+        opts.sidechain = !p.key_from.is_empty();
+        opts.multi_out = p.multi_out;
         let (mut dev, handle) = PluginDevice::launch(host(), e.plugin_ref(), opts).map_err(|x| format!("failed to load: {x}"))?;
         if !p.state.is_empty() && song.state_path(p).is_none() {
             return Err("its state file cannot be resolved without a song path".into());
@@ -748,6 +769,9 @@ mod imp {
     use super::*;
     const NO: &str = "plugins need the Windows plugin host";
     pub fn list() -> Result<Vec<PluginDesc>, String> {
+        Err(NO.into())
+    }
+    pub fn output_buses(_: &str) -> Result<Vec<String>, String> {
         Err(NO.into())
     }
     pub fn params(_: &str) -> Result<Vec<PluginParamDesc>, String> {

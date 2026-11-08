@@ -161,7 +161,130 @@ fn new_inst(song: &Song, d: &PluginDesc) -> PluginInst {
         preset: String::new(),
         samples: vec![],
         params: vec![],
+        key_from: String::new(),
+        multi_out: false,
     }
+}
+
+/// `outputs <track> [<n|effect|instrument>] on|off`, `outputs <track>`: the plugin's extra output
+/// buses, one mixer strip each.
+pub(super) fn c_outputs(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    const USAGE: &str = "outputs <track> [<n|effect|instrument>] on|off";
+    if a.is_empty() || a.len() > 3 {
+        return bad(USAGE);
+    }
+    let track = a[0].clone();
+    let song = s.need()?;
+    let t = song.track(&track)?.clone();
+    let uses: Vec<(String, Option<usize>)> = song.plugin_uses().into_iter().filter(|u| u.1 == track).map(|u| (u.0, u.2)).collect();
+    if uses.is_empty() {
+        return bad(format!("{track} has no plugin"));
+    }
+    let word = a.last().map(|w| w.as_str()).filter(|w| *w == "on" || *w == "off");
+    let which = if a.len() == 3 || (a.len() == 2 && word.is_none()) { Some(a[1].as_str()) } else { None };
+    let key = match which {
+        Some(w) if w == crate::song::INSTRUMENT_FX => match uses.iter().find(|u| u.1.is_none()) {
+            Some(u) => u.0.clone(),
+            None => return bad(format!("{track} has no plugin instrument")),
+        },
+        Some(w) => {
+            let i = super::cmds::cmd_fx_index_pub(&t.fx, w)?;
+            match uses.iter().find(|u| u.1 == Some(i)) {
+                Some(u) => u.0.clone(),
+                None => return bad(format!("{track} effect {} is not a plugin", i + 1)),
+            }
+        }
+        None => match uses.as_slice() {
+            [u] => u.0.clone(),
+            _ => return bad(format!("{track} has {} plugins; say which: {USAGE}", uses.len())),
+        },
+    };
+    let p = song.plugins[&key].clone();
+    let strips: Vec<String> = song.tracks.iter().filter(|x| x.output_source().is_some_and(|o| o.0 == key)).map(|x| x.name.clone()).collect();
+    match word {
+        None => Ok(vec![if p.multi_out { format!("{track} {}: outputs on: {}", p.name, strips.join(", ")) } else { format!("{track} {}: outputs off", p.name) }]),
+        Some("off") => {
+            if !p.multi_out {
+                return Ok(vec![format!("{track} {}: outputs off", p.name)]);
+            }
+            let song = s.need_mut()?;
+            for n in &strips {
+                song.remove_track(n, false)?;
+            }
+            song.plugins.get_mut(&key).unwrap().multi_out = false;
+            song.validate()?;
+            Ok(vec![format!("{track} {}: outputs off", p.name)])
+        }
+        Some(_) => {
+            if p.is_builtin() {
+                return bad(format!("{} has no extra outputs", p.name));
+            }
+            if p.multi_out {
+                return Ok(vec![format!("{track} {}: outputs on: {}", p.name, strips.join(", "))]);
+            }
+            let buses = s.plugins.borrow_mut().output_buses(&p.id)?;
+            if buses.is_empty() {
+                return bad(format!("{} has no extra outputs", p.name));
+            }
+            let song = s.need_mut()?;
+            song.plugins.get_mut(&key).unwrap().multi_out = true;
+            let mut made = vec![];
+            for (i, b) in buses.iter().enumerate() {
+                let mut name = format!("{track} {}", b.split_whitespace().collect::<Vec<_>>().join(" "));
+                let base = name.clone();
+                let mut k = 2;
+                while song.has_track(&name) {
+                    name = format!("{base} {k}");
+                    k += 1;
+                }
+                let mut nt = crate::song::Track::new(&name);
+                nt.output_of = indexmap::IndexMap::from([("plugin".to_string(), crate::py::PyVal::Str(key.clone())), ("bus".to_string(), crate::py::PyVal::Int(i as i64 + 1))]);
+                song.tracks.push(nt);
+                made.push(name);
+            }
+            song.validate()?;
+            Ok(vec![format!("{track} {}: outputs on: {}", p.name, made.join(", "))])
+        }
+    }
+}
+
+/// `fx <track> key <n|effect|instrument> <key track|off>`: where a comp, a gate or a plugin's aux
+/// input takes its key from.
+pub(super) fn fx_key(s: &mut Session, track: &str, rest: &[String]) -> CR<Vec<String>> {
+    const USAGE: &str = "fx <track> key <n|effect|instrument> <key track|off>";
+    if rest.len() != 2 {
+        return bad(USAGE);
+    }
+    let key = if rest[1] == "off" { None } else { Some(rest[1].clone()) };
+    let song = s.need_mut()?;
+    let t = song.track(track)?.clone();
+    let plugin: Option<String> = if rest[0] == crate::song::INSTRUMENT_FX {
+        if t.instrument.is_empty() {
+            return bad(format!("{track} has no plugin instrument"));
+        }
+        Some(t.instrument.clone())
+    } else {
+        let i = super::cmds::cmd_fx_index_pub(&t.fx, &rest[0])?;
+        if let Some(k) = plugin_key_of(&t.fx[i]) {
+            Some(k.to_string())
+        } else {
+            let eff = crate::fx::parse(&t.fx[i]).or_else(|e| bad(e))?;
+            if !["comp", "gate"].contains(&eff.kind.name) {
+                return bad(format!("{} takes no key; use comp, gate or a plugin", eff.kind.name));
+            }
+            let spec = crate::fx::with_key(&t.fx[i], key.as_deref());
+            song.set_track(track, |x| x.fx[i] = spec)?;
+            None
+        }
+    };
+    if let Some(p) = plugin {
+        song.plugins.get_mut(&p).unwrap().key_from = key.clone().unwrap_or_default();
+        song.validate()?;
+    }
+    Ok(vec![match key {
+        Some(k) => format!("{track} {}: key from {k}", rest[0]),
+        None => format!("{track} {}: no key", rest[0]),
+    }])
 }
 
 /// `fx <track> add plugin <name or id> [format=vst3|clap] [at=<n>]`. `rest` starts after `plugin`.
@@ -417,7 +540,7 @@ pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option
 /// The plugin parameter `param` means on the track, or None when it isn't a plugin's.
 pub(super) fn pick_param(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>) -> CR<Option<(FxRef, PluginInst, PluginParamDesc)>> {
     let pl = param.to_lowercase();
-    if ["volume", "vol", "volume_db", "pan"].contains(&pl.as_str()) {
+    if ["volume", "vol", "volume_db", "pan", "polarity", "stereo", "stereo_sep"].contains(&pl.as_str()) {
         return Ok(None);
     }
     let song = s.need()?;
@@ -737,6 +860,8 @@ fn set_builtin(s: &mut Session, track: &str, id: &str, name: &str, extra: &[Stri
             preset: String::new(),
             samples: vec![],
             params: vec![],
+            key_from: String::new(),
+            multi_out: false,
         },
     };
     let mut notes = vec![];

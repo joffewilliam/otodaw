@@ -1,0 +1,450 @@
+=== output
+[batch --who claude routing from line 1, exit 1]
+1: new song routing: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\routing.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: added pad: vol +0 dB, -> master, 0 clips
+7: clip [0] on kick: bar 1, to the end of bar 8, kick, loop
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: sub: vol +0 dB, polarity flipped, -> master, 0 clips
+9: sub: vol +0 dB, polarity flipped, stereo +40%, -> master, 0 clips
+10: sub: vol +0 dB, polarity flipped, stereo -100%, -> master, 0 clips
+line 11 failed: track set sub stereo=140
+  error: stereo: 140 is outside -100 .. 100
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude routing from line 12, exit 1]
+line 1 failed: track set sub polarity=maybe
+  error: polarity 'maybe': use on or off
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 13, exit 1]
+1: pad: vol +0 dB, -> master, 0 clips
+2: kick: vol +0 dB, -> master, 1 clip
+2: sub: vol +0 dB, polarity flipped, stereo -100%, -> master, 0 clips
+2: pad: vol +0 dB, -> master, 0 clips
+3: undid 1 change: 3 tracks, 2 samples, 1 clips, 8 bars (9 more can be undone, 1 can be redone)
+4: undid 1 change: 3 tracks, 2 samples, 1 clips, 8 bars (8 more can be undone, 2 can be redone)
+5: sub: vol +0 dB, polarity flipped, stereo +25%, -> master, 0 clips
+6: kick: vol +0 dB, -> master, sends sub -6 dB, 1 clip
+line 7 failed: send sub kick -6
+  error: track kick: send to 'sub' would make a loop (kick -> sub -> kick)
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 6 commands before line 7 are saved; line 7 and after were not run (the song is as it was before line 7)
+(<T> s)
+[batch --who claude routing from line 20, exit 1]
+line 1 failed: send kick kick -6
+  error: track kick: send to 'kick' would make a loop (kick -> kick)
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 21, exit 1]
+line 1 failed: send kick nowhere -6
+  error: track kick: send to 'nowhere': no such track
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 22, exit 1]
+1: kick: vol +0 dB, -> master, sends sub -6 dB, pad -9 dB pre, 1 clip
+line 2 failed: send pad kick -3
+  error: track kick: send to 'pad' would make a loop (kick -> pad -> kick)
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude routing from line 24, exit 1]
+line 1 failed: send pad sub off
+  error: pad has no send to sub
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 25, exit 1]
+1: kick: vol +0 dB, -> master, sends sub -6 dB, 1 clip
+2: kick: vol +0 dB, -> master, sends sub -6 dB, pad -9 dB pre, 1 clip
+3: bar 1     |234|678   ('|' = bars 1, 5, ...)
+3: kick      1=======
+3: sub       ........
+3: pad       ........
+3: layers    11111111
+3: (from clips; add sound to check what is audible; M = muted)
+4: pad fx: 1. gate -30dB
+5: pad gate: key from kick
+6: pad fx: 1. gate -30dB key=kick
+7: pad gate: no key
+8: pad fx: 1. gate -30dB
+9: pad gate: key from kick
+10: pad fx: 1. gate -30dB key=kick | 2. eq lowcut 120Hz
+line 11 failed: fx pad key eq kick
+  error: eq takes no key; use comp, gate or a plugin
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude routing from line 36, exit 1]
+line 1 failed: fx pad key 9 kick
+  error: effect 9: the chain has 2 (fx <track> lists them)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 37, exit 1]
+line 1 failed: fx pad key gate
+  error: fx <track> key <n|effect|instrument> <key track|off>
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 38, exit 1]
+1: kick fx: 1. comp threshold=-20dB
+line 2 failed: fx kick key comp pad
+  error: track kick: the route to 'pad' would make a loop (kick -> pad -> kick)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude routing from line 40, exit 1]
+line 1 failed: fx kick key comp sub
+  error: track kick: the route to 'sub' would make a loop (kick -> sub -> kick)
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 41, exit 1]
+1: renamed track kick to bd
+2: pad fx: 1. gate -30dB key=bd | 2. eq lowcut 120Hz
+3: bar 1     |234|678   ('|' = bars 1, 5, ...)
+3: bd        1=======
+3: sub       ........
+3: pad       ........
+3: layers    11111111
+3: (from clips; add sound to check what is audible; M = muted)
+line 4 failed: track remove bd clips
+  error: track bd: used by pad (group, send or sidechain)
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude routing from line 45, exit 1]
+1: undid 1 change: 3 tracks, 2 samples, 1 clips, 8 bars (19 more can be undone, 1 can be redone)
+2: automated sub polarity: 1:0, 3:1
+3: automated sub stereo_sep: 1:-50, 3:50
+line 4 failed: automate sub stereo 1:-500 3:50
+  error: automation[1] (sub stereo_sep) value: -500.0 is outside -100 .. 100
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude routing from line 49, exit 1]
+1: removed sub polarity automation
+2: automated sub polarity: 1:0, 3:1
+3: verb: return, vol +0 dB, -> master, fx: reverb size=60% wet=100%
+4: verb: return, vol +0 dB, -> master, sends pad -3 dB, fx: reverb size=60% wet=100%
+line 5 failed: send pad verb -3
+  error: track pad: send to 'verb' would make a loop (pad -> verb -> pad)
+  usage: send <track> <target track> <dB | off | pre | post> [pre|post]
+stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
+(<T> s)
+[batch --who claude routing from line 54, exit 1]
+1: bar 1     |234|678   ('|' = bars 1, 5, ...)
+1: kick      1=======
+1: sub       ........
+1: pad       ........
+1: verb (return)
+1: layers    11111111
+1: (from clips; add sound to check what is audible; M = muted)
+line 2 failed: outputs sub
+  error: sub has no plugin
+  usage: outputs <track> [<n|effect|instrument>] on|off  (help outputs)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude routing from line 56, exit 1]
+line 1 failed: outputs nowhere
+  error: no track 'nowhere'; tracks: kick, sub, pad, verb
+  usage: outputs <track> [<n|effect|instrument>] on|off  (help outputs)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 57, exit 1]
+line 1 failed: outputs sub on
+  error: sub has no plugin
+  usage: outputs <track> [<n|effect|instrument>] on|off  (help outputs)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude routing from line 58, exit 0]
+1: outputs: Turn on a plugin's extra output buses. Each one gets its own mixer strip, a new track named after the bus, with its own fader, effects, sends and delay compensation. off removes those strips. Off by default. Rust only.
+1:   outputs <track> [<n|effect|instrument>] on|off
+1:   outputs <track>
+1: examples:
+1:   outputs drums on
+1:   outputs drums instrument off
+2: send: Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can go to any other track, as long as that track does not feed back into the sending track (a loop is refused). Rust only for a plain target and for a return that sends.
+2:   send <track> <target track> <dB | off | pre | post> [pre|post]
+2: examples:
+2:   send clap verb -14
+2:   send clap verb off
+2:   send clap verb -14 pre
+2:   send clap verb post
+2:   send drums bus -6
+3: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 (wider), 0 leaves it alone (Rust only); group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.
+3:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
+3:   track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
+3:   track mute <name>
+3:   track unmute <name>
+3:   track remove <name> [clips]
+3:   track rename <old> <new>
+3:   track move <name> before|after <track>
+3:   track move <name> first|last
+3:   track freeze <name>
+3:   track unfreeze <name>
+3:   track bounce <name>
+3:   track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]
+3:   track layer <track> remove <child>
+3:   track layer <track> off
+3:   track layer <track>
+3:   track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]
+3:   track arp <track> off
+3:   track [<name>]
+3: examples:
+3:   track add kick group=drums vol=-4
+3:   track set bass_b vol=-6
+3:   track set kick color=#e0703a
+3:   track set lead instrument=plugin:"Surge XT"
+3:   track set pad instrument=synth preset=Pad
+3:   track set beat instrument=drums pads=kick,snare,hat
+3:   track remove fx2 clips
+3:   track move hat before clap
+3:   track freeze bass
+3:   track unfreeze bass
+3:   track bounce bass
+3:   track layer stack add pad db=-3
+3:   track layer split add bass keys=0-59
+3:   track layer split add lead keys=C4-127
+3:   track arp lead updown rate=1/8 octaves=2
+3:   track arp lead random seed=3
+3:   track arp lead off
+4: fx: Effects on a track, in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track (Rust only). bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.
+4:   fx <track> add <effect ...> [at=<n>]
+4:   fx <track> add plugin "<name or id>" [format=vst3|clap] [at=<n>]
+4:   fx <track> set <n|effect> <values ...>
+4:   fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>
+4:   fx <track> remove <n|effect>
+4:   fx <track> bypass <n|effect>
+4:   fx <track> enable <n|effect>
+4:   fx <track> move <n|effect> to <n>
+4:   fx <track> key <n|effect|instrument> <key track|off>
+4:   fx <track> clear
+4:   fx <track>
+4:   fx list
+4: examples:
+4:   fx bass_a add eq lowcut 120Hz
+4:   fx bass add clip 9dB trim=-4dB
+4:   fx bass_a set ott depth=50%
+4:   fx bass_a set 2 filter lp 2kHz
+4:   fx bass_a remove sat
+4:   fx bass_a bypass 2
+4:   fx bass_a move ott to 1
+4:   fx lead add plugin "Surge XT Effects"
+4:   fx lead set 2 Mix=50%
+4:   fx lead set instrument "Filter 1 Cutoff"=0.4
+4:   fx pad key comp kick
+ok: 4 commands
+(<T> s)
+=== file reports/routing/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip kick 1-8 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "send kick sub -6", "changed": [{"subject": "kick sends", "detail": "sub off -> -6 dB", "text": "kick sends: sub off -> -6 dB", "touched": ["track:kick"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "send kick pad -9 pre", "changed": [{"subject": "kick sends", "detail": "pad off -> -9 dB pre", "text": "kick sends: pad off -> -9 dB pre", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "send kick pad off", "changed": [{"subject": "kick sends", "detail": "pad -9 dB pre -> off", "text": "kick sends: pad -9 dB pre -> off", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "send kick pad -9 pre", "changed": [{"subject": "kick sends", "detail": "pad off -> -9 dB pre", "text": "kick sends: pad off -> -9 dB pre", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx pad add gate -30dB", "changed": [{"subject": "pad effects", "detail": "added gate -30dB", "text": "pad effects: added gate -30dB", "touched": ["track:pad"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx pad key gate kick", "changed": [{"subject": "pad effects", "detail": "1. gate -30dB -> gate -30dB key=kick", "text": "pad effects: 1. gate -30dB -> gate -30dB key=kick", "touched": ["track:pad"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "fx pad key gate off", "changed": [{"subject": "pad effects", "detail": "1. gate -30dB key=kick -> gate -30dB", "text": "pad effects: 1. gate -30dB key=kick -> gate -30dB", "touched": ["track:pad"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "fx pad key gate kick", "changed": [{"subject": "pad effects", "detail": "1. gate -30dB -> gate -30dB key=kick", "text": "pad effects: 1. gate -30dB -> gate -30dB key=kick", "touched": ["track:pad"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "fx pad add eq lowcut 120Hz", "changed": [{"subject": "pad effects", "detail": "added eq lowcut 120Hz", "text": "pad effects: added eq lowcut 120Hz", "touched": ["track:pad"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "fx kick add comp threshold=-20dB", "changed": [{"subject": "kick effects", "detail": "added comp threshold=-20dB", "text": "kick effects: added comp threshold=-20dB", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "track rename kick bd", "changed": [{"subject": "track bd", "detail": "added", "text": "track bd added", "touched": ["track:bd"]}, {"subject": "pad effects", "detail": "1. gate -30dB key=kick -> gate -30dB key=bd", "text": "pad effects: 1. gate -30dB key=kick -> gate -30dB key=bd", "touched": ["track:pad"]}, {"subject": "track kick", "detail": "removed", "text": "track kick removed", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "removed 1 in bar 1", "text": "removed 1 kick clip in bar 1", "touched": ["track:kick"]}, {"subject": "bd clips", "detail": "added 1 in bar 1", "text": "added 1 bd clip in bar 1", "touched": ["track:bd"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}, {"subject": "pad effects", "detail": "1. gate -30dB key=bd -> gate -30dB key=kick", "text": "pad effects: 1. gate -30dB key=bd -> gate -30dB key=kick", "touched": ["track:pad"]}, {"subject": "track bd", "detail": "removed", "text": "track bd removed", "touched": ["track:bd"]}, {"subject": "bd clips", "detail": "removed 1 in bar 1", "text": "removed 1 bd clip in bar 1", "touched": ["track:bd"]}, {"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "automate sub polarity 1:0 3:1", "changed": [{"subject": "sub polarity automation", "detail": "added", "text": "sub polarity automation added", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "automate sub stereo_sep 1:-50 3:50", "changed": [{"subject": "sub stereo_sep automation", "detail": "added", "text": "sub stereo_sep automation added", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "automate sub polarity off", "changed": [{"subject": "sub polarity automation", "detail": "removed", "text": "sub polarity automation removed", "touched": ["track:sub"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "automate sub polarity 1:0 3:1", "changed": [{"subject": "sub polarity automation", "detail": "added", "text": "sub polarity automation added", "touched": ["track:sub"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "return verb reverb size=60% wet=100%", "changed": [{"subject": "return verb", "detail": "added", "text": "return verb added", "touched": ["track:verb"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "send verb pad -3", "changed": [{"subject": "verb sends", "detail": "pad off -> -3 dB", "text": "verb sends: pad off -> -3 dB", "touched": ["track:verb"]}]}
+=== file reports/routing/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	clip kick 1-8 kick loop
+<TIME>	claude	ok	track set sub polarity=on
+<TIME>	claude	ok	track set sub stereo=40%
+<TIME>	claude	ok	track set sub stereo=-100
+<TIME>	claude	error: stereo: 140 is outside -100 .. 100	track set sub stereo=140
+<TIME>	claude	error: polarity 'maybe': use on or off	track set sub polarity=maybe
+<TIME>	claude	ok	track set pad polarity=off
+<TIME>	claude	ok	track
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	track set sub stereo=25
+<TIME>	claude	ok	send kick sub -6
+<TIME>	claude	error: track kick: send to 'sub' would make a loop (kick -> sub -> kick)	send sub kick -6
+<TIME>	claude	error: track kick: send to 'kick' would make a loop (kick -> kick)	send kick kick -6
+<TIME>	claude	error: track kick: send to 'nowhere': no such track	send kick nowhere -6
+<TIME>	claude	ok	send kick pad -9 pre
+<TIME>	claude	error: track kick: send to 'pad' would make a loop (kick -> pad -> kick)	send pad kick -3
+<TIME>	claude	error: pad has no send to sub	send pad sub off
+<TIME>	claude	ok	send kick pad off
+<TIME>	claude	ok	send kick pad -9 pre
+<TIME>	claude	ok	show
+<TIME>	claude	ok	fx pad add gate -30dB
+<TIME>	claude	ok	fx pad key gate kick
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	fx pad key gate off
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	fx pad key gate kick
+<TIME>	claude	ok	fx pad add eq lowcut 120Hz
+<TIME>	claude	error: eq takes no key; use comp, gate or a plugin	fx pad key eq kick
+<TIME>	claude	error: effect 9: the chain has 2 (fx <track> lists them)	fx pad key 9 kick
+<TIME>	claude	error: fx <track> key <n|effect|instrument> <key track|off>	fx pad key gate
+<TIME>	claude	ok	fx kick add comp threshold=-20dB
+<TIME>	claude	error: track kick: the route to 'pad' would make a loop (kick -> pad -> kick)	fx kick key comp pad
+<TIME>	claude	error: track kick: the route to 'sub' would make a loop (kick -> sub -> kick)	fx kick key comp sub
+<TIME>	claude	ok	track rename kick bd
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	show
+<TIME>	claude	error: track bd: used by pad (group, send or sidechain)	track remove bd clips
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	automate sub polarity 1:0 3:1
+<TIME>	claude	ok	automate sub stereo_sep 1:-50 3:50
+<TIME>	claude	error: automation[1] (sub stereo_sep) value: -500.0 is outside -100 .. 100	automate sub stereo 1:-500 3:50
+<TIME>	claude	ok	automate sub polarity off
+<TIME>	claude	ok	automate sub polarity 1:0 3:1
+<TIME>	claude	ok	return verb reverb size=60% wet=100%
+<TIME>	claude	ok	send verb pad -3
+<TIME>	claude	error: track pad: send to 'verb' would make a loop (pad -> verb -> pad)	send pad verb -3
+<TIME>	claude	ok	show
+<TIME>	claude	error: sub has no plugin	outputs sub
+<TIME>	claude	error: no track 'nowhere'; tracks: kick, sub, pad, verb	outputs nowhere
+<TIME>	claude	error: sub has no plugin	outputs sub on
+<TIME>	claude	ok	help outputs
+<TIME>	claude	ok	help send
+<TIME>	claude	ok	help track
+<TIME>	claude	ok	help fx
+=== file songs/.history/routing/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/routing/000002.toml
+sha256 13d0f2191b9758cd13fefa56dd5f0a5013b15277a02034a4b8fc287208b1e1fe
+=== file songs/.history/routing/000003.toml
+sha256 ee6dc43a253eacdf08916a997962680916c20965bb36f7f51d41ec4b062ea680
+=== file songs/.history/routing/000004.toml
+sha256 adcee61a0ded150c3e1a67bc0bf0a137192835a4d7d7f3885f829dc7309d72a9
+=== file songs/.history/routing/000005.toml
+sha256 bf883798981f6e0f1db43e05eecc028237d24c74a20355d1faeeb02d1ce958db
+=== file songs/.history/routing/000006.toml
+sha256 d36f5893f24d56d0111d92d2414c02f62ef6990916cc29bc0f8852e784f98d62
+=== file songs/.history/routing/000007.toml
+sha256 c614dfda6b1eb638d470b4f58b82887d2b0eb4d9bd30a3d745e9a808d8928961
+=== file songs/.history/routing/000008.toml
+sha256 ce0dc88ab4c92817726f671d3188cb85b37fa8e7307701709d2a92371578284e
+=== file songs/.history/routing/000009.toml
+sha256 d19f1bc3084d4cf5896ed647cff1ad98532c5b1be0f134f6909a388852a8818a
+=== file songs/.history/routing/000010.toml
+sha256 2edc9153ca4218cfe140969792efe4617ce4680df3146afb57172480521e509a
+=== file songs/.history/routing/000011.toml
+sha256 abfa9e14ae67d0781268ec53467b1ceecca51a411e9ee33eb5129b65d27d08a7
+=== file songs/.history/routing/000012.toml
+sha256 fc2fcd26ea363e71346c9b5792590e4fb8aa4eca75fa76d906c609c211afc621
+=== file songs/.history/routing/000013.toml
+sha256 abfa9e14ae67d0781268ec53467b1ceecca51a411e9ee33eb5129b65d27d08a7
+=== file songs/.history/routing/000014.toml
+sha256 fc2fcd26ea363e71346c9b5792590e4fb8aa4eca75fa76d906c609c211afc621
+=== file songs/.history/routing/000015.toml
+sha256 a455454779af86103c6cc55c14a3c249cfee954ec9503b4a90076aa91e4e25b9
+=== file songs/.history/routing/000016.toml
+sha256 eeeb543a97fd78275310a675c49a0439a71807a92a5c93d55154645e2d57be25
+=== file songs/.history/routing/000017.toml
+sha256 a455454779af86103c6cc55c14a3c249cfee954ec9503b4a90076aa91e4e25b9
+=== file songs/.history/routing/000018.toml
+sha256 eeeb543a97fd78275310a675c49a0439a71807a92a5c93d55154645e2d57be25
+=== file songs/.history/routing/000019.toml
+sha256 c10d3d3fad93e8d7b4c77b3fc9cd69ec4a681b59847ae7e46aa86562f50c63eb
+=== file songs/.history/routing/000020.toml
+sha256 2301a671b0c921a0d5cd392f16e2532d5d54debcbe9dd0dfb53885b77d003eff
+=== file songs/.history/routing/000021.toml
+sha256 d0a71d43b9ce475d0279431f087d75d885da5136c6735c1cd3abdaf007caf7c3
+=== file songs/.history/routing/000022.toml
+sha256 1c0565c739021c8c16e5cbb8f36b0e632e27f0cc49f301cea823a892c556df06
+=== file songs/.history/routing/000023.toml
+sha256 a7ce5351f970a40c0d304fb8d624a65216d01572525b0737092a0f501155dbbb
+=== file songs/.history/routing/000024.toml
+sha256 9fd441b73baaf7ab2cdaf5d9ffd873e4393ffcaf4b7bc4ee0bfc2deb9d3865ef
+=== file songs/.history/routing/000025.toml
+sha256 257329f4cea62b04810f9709281715a5551613145780337427b2514f2bff3e32
+=== file songs/routing.song.toml
+[song]
+name = "routing"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+sends = { sub = -6.0, pad = { db = -9.0, pre = true } }
+fx = [
+  "comp threshold=-20dB",
+]
+
+[[tracks]]
+name = "sub"
+polarity = true
+stereo_sep = 25.0
+
+[[tracks]]
+name = "pad"
+fx = [
+  "gate -30dB key=kick",
+  "eq lowcut 120Hz",
+]
+
+[[tracks]]
+name = "verb"
+kind = "return"
+sends = { pad = -3.0 }
+fx = [
+  "reverb size=60% wet=100%",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "kick"
+loop = true
+
+[[automation]]
+track = "sub"
+param = "stereo_sep"
+points = [[1.0, -50.0], [3.0, 50.0]]
+
+[[automation]]
+track = "sub"
+param = "polarity"
+points = [[1.0, 0.0], [3.0, 1.0]]
+=== file <git log songs>
+start
