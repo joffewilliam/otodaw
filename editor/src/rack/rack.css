@@ -62,6 +62,12 @@
 .in-pad { display: flex; align-items: center; gap: 6px; }
 .in-pad .in-select { flex: 1; }
 .in-row { display: grid; grid-template-columns: 130px 1fr 72px; align-items: center; gap: 6px; height: 22px; }
+.in-number { width: 56px; background: #1e2026; color: inherit; border: 1px solid #3a3f48; border-radius: 4px; font: inherit; padding: 2px 4px; }
+.in-layer .in-name, .in-cols .in-name { width: 80px; flex: none; }
+.in-cols { color: #9aa0aa; }
+.in-num { width: 64px; }
+.in-num2 { width: 118px; }
+.in-arp { margin-bottom: 8px; }
 .in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-slider { width: 100%; }
 .in-value { text-align: right; color: #9aa0aa; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
