@@ -98,6 +98,41 @@ function sidechainOf(sc: SongTrack["sidechain"]): Sidechain | null {
   return { from: sc.from, depth_db: n(sc.depth_db), attack_ms: n(sc.attack_ms), release_ms: n(sc.release_ms) };
 }
 
+// ------------------------------------------------------------------ sidechain values
+
+/** A sidechain value the strip can drag: its song key, label, range, unit, default and scale. */
+export type DuckValue = { key: "depth_db" | "attack_ms" | "release_ms"; label: string; lo: number; hi: number; unit: string; def: number; log: boolean };
+
+/** The song's ranges and defaults (model/src/song.rs, `SIDECHAIN_DEFAULTS` and the checks). */
+export const DUCK_VALUES: DuckValue[] = [
+  { key: "depth_db", label: "Depth", lo: 0, hi: 48, unit: "dB", def: 6, log: false },
+  { key: "attack_ms", label: "Attack", lo: 0.1, hi: 100, unit: "ms", def: 1, log: true },
+  { key: "release_ms", label: "Release", lo: 5, hi: 2000, unit: "ms", def: 120, log: true },
+];
+
+/** The value a sidechain has, or its default. */
+export function duckValue(sc: Sidechain, v: DuckValue): number {
+  return sc[v.key] ?? v.def;
+}
+
+/** Position 0 to 1 on the rail; attack and release on a log scale. */
+export function duckToPos(v: DuckValue, x: number): number {
+  const c = Math.min(v.hi, Math.max(v.lo, x));
+  return v.log ? Math.log(c / v.lo) / Math.log(v.hi / v.lo) : (c - v.lo) / (v.hi - v.lo);
+}
+
+/** The value at a rail position, rounded as the strip shows it. */
+export function posToDuck(v: DuckValue, p: number): number {
+  const q = Math.min(1, Math.max(0, p));
+  const x = v.log ? v.lo * Math.pow(v.hi / v.lo, q) : v.lo + q * (v.hi - v.lo);
+  const step = x < 1 ? 0.1 : x < 20 ? 0.5 : 1;
+  return Math.min(v.hi, Math.max(v.lo, Math.round(Math.round(x / step) * step * 10) / 10));
+}
+
+export function duckText(v: DuckValue, x: number): string {
+  return `${Math.round(x * 10) / 10} ${v.unit}`;
+}
+
 /** An effect chain entry (`ott 35% bypass`): its name, and whether it is bypassed. */
 export function insert(text: string): Insert {
   const w = text.trim().split(/\s+/);
@@ -259,6 +294,9 @@ export const cmd = {
     if (keep?.release_ms != null) v.push(`release=${g(keep.release_ms)}ms`);
     return `sidechain ${word(track)} from ${word(from)}${v.length ? " " + v.join(" ") : ""}`;
   },
+  /** One sidechain value changed, the others kept: still one `sidechain` line. */
+  sidechainValue: (track: string, sc: Sidechain, key: DuckValue["key"], value: number) =>
+    cmd.sidechain(track, sc.from, { ...sc, [key]: value }),
   /** `n` counts from 1, as the chain lists them. */
   fxAdd: (track: string, effect: string) => `fx ${word(track)} add ${word(effect)}`,
   fxRemove: (track: string, n: number) => `fx ${word(track)} remove ${n}`,

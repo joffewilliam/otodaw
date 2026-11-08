@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, insert, keys,
+  DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, insert, keys,
   lufsText, meterPos, moveTarget, panText, posToDb, routes, strips, word, type SongFile, type SongTrack,
 } from "../src/mixer/model.ts";
 
@@ -219,6 +219,34 @@ test("each gesture is one command line", () => {
   assert.equal(cmd.fxBypass("bass", 1, true), "fx bass bypass 1");
   assert.equal(cmd.fxBypass("bass", 1, false), "fx bass enable 1");
   assert.equal(cmd.fxMove("bass", 3, 1), "fx bass move 3 to 1");
+});
+
+test("a sidechain value changes alone, in one line, the others kept", () => {
+  const sc = { from: "kick", depth_db: 8, release_ms: 200 };
+  assert.equal(cmd.sidechainValue("bass", sc, "attack_ms", 2.5), "sidechain bass from kick depth=8dB attack=2.5ms release=200ms");
+  assert.equal(cmd.sidechainValue("bass", sc, "depth_db", 12), "sidechain bass from kick depth=12dB release=200ms");
+  assert.equal(cmd.sidechainValue("my bass", { from: "the kick" }, "release_ms", 80), 'sidechain "my bass" from "the kick" release=80ms');
+});
+
+test("sidechain values: defaults, rail ends, log scale and rounding", () => {
+  const [depth, attack, release] = DUCK_VALUES;
+  assert.deepEqual(DUCK_VALUES.map((v) => [v.key, v.lo, v.hi, v.def]), [["depth_db", 0, 48, 6], ["attack_ms", 0.1, 100, 1], ["release_ms", 5, 2000, 120]]);
+  assert.equal(duckValue({ from: "k" }, release), 120);
+  assert.equal(duckValue({ from: "k", release_ms: 300 }, release), 300);
+  for (const v of DUCK_VALUES) {
+    assert.equal(posToDuck(v, 0), v.lo);
+    assert.equal(posToDuck(v, 1), v.hi);
+    assert.equal(posToDuck(v, -1), v.lo);
+    assert.equal(posToDuck(v, 2), v.hi);
+    // a default on the rail comes back as itself
+    assert.equal(posToDuck(v, duckToPos(v, v.def)), v.def);
+  }
+  assert.equal(duckToPos(depth, 24), 0.5);
+  // attack and release are on a log scale: the middle is the geometric mean
+  assert.ok(Math.abs(duckToPos(attack, Math.sqrt(0.1 * 100)) - 0.5) < 1e-9);
+  assert.equal(posToDuck(release, 0.5), 100);
+  assert.equal(duckText(attack, 2.5), "2.5 ms");
+  assert.equal(duckText(depth, 6), "6 dB");
 });
 
 test("a sidechain keeps the depth, attack and release the track has", () => {
