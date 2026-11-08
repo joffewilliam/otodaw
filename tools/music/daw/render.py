@@ -40,6 +40,39 @@ RENDER_VERSION = 1
 GENRES = MUSIC.parents[1] / "docs" / "music_research" / "genres"
 
 
+def curve_k(x, shape):
+    """How far along a segment the value is at x (0..1 of the way through it). shape is the point's
+    third element: 0 (a straight line), a tension -1..1 or "hold". The same shapes as the Rust
+    engine (editor/engine/src/automation.rs Shape): a tension t is x ** (8 ** t)."""
+    if shape == "hold":
+        return np.zeros_like(x)
+    if shape == 0:
+        return x
+    return np.power(x, 8.0 ** float(shape))
+
+
+def curve_values(t, tb, vals, shapes):
+    """Automation values at times t (seconds) for points at times tb with values vals; shapes[i] is
+    the shape of the segment from point i to the next. The first value holds before the first
+    point and the last after the last; at a point the value is that point's (the last of several
+    at one time)."""
+    out = np.empty_like(t)
+    i = np.searchsorted(tb, t, side="right")          # points at or before each time
+    out[i == 0] = vals[0]
+    out[i == len(tb)] = vals[-1]
+    for j in range(len(tb) - 1):
+        m = i == j + 1
+        if not m.any():
+            continue
+        length = tb[j + 1] - tb[j]
+        if length <= 0:
+            out[m] = vals[j + 1]
+            continue
+        x = np.clip((t[m] - tb[j]) / length, 0.0, 1.0)
+        out[m] = vals[j] + (vals[j + 1] - vals[j]) * curve_k(x, shapes[j])
+    return out
+
+
 @dataclass
 class Result:
     audio: np.ndarray                 # (2, n) the range (mastered unless master=False)
@@ -137,7 +170,10 @@ class Renderer:
     def _curve(self, points, n, a0):
         t = (a0 + np.arange(n, dtype=np.float64)) / self.sr
         tb = np.array([self.song.bar_time(p[0]) for p in points])
-        return np.interp(t, tb, np.array([p[1] for p in points], np.float64)).astype(np.float32)
+        vals = np.array([p[1] for p in points], np.float64)
+        if all(len(p) == 2 for p in points):
+            return np.interp(t, tb, vals).astype(np.float32)
+        return curve_values(t, tb, vals, [p[2] if len(p) == 3 else 0 for p in points]).astype(np.float32)
 
     # ------------------------------------------------ keys
     def _sample_key(self, name):

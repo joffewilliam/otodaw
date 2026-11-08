@@ -4,7 +4,7 @@ use super::*;
 use crate::fx;
 use crate::py::PyVal;
 use crate::sidefiles::OptionDef;
-use crate::song::{name_ok, Clip, FxRef, Num, Section, SongInfo, Track, SIDECHAIN_DEFAULTS};
+use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Num, Section, SongInfo, Track, SIDECHAIN_DEFAULTS};
 use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
 use indexmap::IndexMap;
 
@@ -1251,9 +1251,10 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad("give points like 9:-10 (bar 9, value -10)");
     }
     let r = rx!(r"\A(\d+(?:\.\d+)?)[:@](.+)\z");
-    let mut points: Vec<[f64; 2]> = vec![];
+    let mut points: Vec<(f64, f64, Bend)> = vec![];
     for t in pts {
-        let Some(m) = r.captures(t) else { return bad(format!("point '{t}': write bar:value, like 9:-10 or 8.5:2kHz")) };
+        let (pt, bend) = split_bend(t)?;
+        let Some(m) = r.captures(pt) else { return bad(format!("point '{t}': write bar:value, like 9:-10 or 8.5:2kHz")) };
         let bar = py::parse_float(&m[1]).unwrap_or(0.0);
         let v = &m[2];
         let val = match p {
@@ -1263,19 +1264,41 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 fx::Val::S(st) => return bad(format!("could not convert string to float: {}", py::repr_s(&st))),
             },
         };
-        points.push([bar, val]);
+        points.push((bar, val, bend));
     }
-    song.set_automation(&track, &param, points.iter().map(|[b, v]| [Num::f(*b), Num::f(*v)]).collect(), fxsel.map(FxRef::N))?;
+    song.set_automation(&track, &param, points.iter().map(|&(b, v, bend)| AutoPoint { bar: Num::f(b), value: Num::f(v), bend }).collect(), fxsel.map(FxRef::N))?;
     let where_ = match fxsel {
         Some(n) => format!(" (effect {n}: {})", first_word(&chain[(n - 1) as usize])?),
         None => String::new(),
     };
     let shown = points
         .iter()
-        .map(|[b, v]| format!("{}:{}", py::g(*b), match p { Some(pp) => fx::fmt_value(&fx::Val::F(*v), pp), None => py::g(*v) }))
+        .map(|&(b, v, bend)| format!("{}:{}{}", py::g(b), match p { Some(pp) => fx::fmt_value(&fx::Val::F(v), pp), None => py::g(v) }, bend_text(bend)))
         .collect::<Vec<_>>()
         .join(", ");
     Ok(vec![format!("automated {track} {param}{where_}: {shown}")])
+}
+
+/// Split the curve off an `automate` point: `9:-10~0.5` bends the line to the next point
+/// (tension -1..1, 0 is straight), `9:-10~hold` keeps the value until it. No `~` is a straight line.
+pub(super) fn split_bend(t: &str) -> CR<(&str, Bend)> {
+    let Some((pt, c)) = t.rsplit_once('~') else { return Ok((t, Bend::Line)) };
+    if py::lower(c) == "hold" {
+        return Ok((pt, Bend::Hold));
+    }
+    match py::parse_float(c) {
+        Some(x) if (-1.0..=1.0).contains(&x) => Ok((pt, if x == 0.0 { Bend::Line } else { Bend::Curve(Num::f(x)) })),
+        _ => bad(format!("point '{t}': after ~ give a curve from -1 to 1, or hold")),
+    }
+}
+
+/// `~0.5` or `~hold` after a point in the command's reply; nothing for a straight line.
+pub(super) fn bend_text(b: Bend) -> String {
+    match b {
+        Bend::Line => String::new(),
+        Bend::Curve(x) => format!("~{}", py::g(x.v)),
+        Bend::Hold => "~hold".into(),
+    }
 }
 
 // ---------------------------------------------------------------- clips
@@ -2987,8 +3010,8 @@ pub static COMMANDS: &[Cmd] = &[
         ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4"],
         "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
     cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> off"],
-        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %).", true, false, c_automate),
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %).", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",

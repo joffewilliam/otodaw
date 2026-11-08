@@ -410,7 +410,7 @@ fn fx_and_automate() {
     };
     let a = e.song().automation[0].clone();
     assert_eq!(fx_n(&e, 0), Some(3));
-    assert_eq!(a.points.iter().map(|[b, x]| (b.v, x.v)).collect::<Vec<_>>(), [(1.0, 250.0), (4.5, 1200.0), (5.0, 3000.0)]);
+    assert_eq!(a.points.iter().map(|p| (p.bar.v, p.value.v)).collect::<Vec<_>>(), [(1.0, 250.0), (4.5, 1200.0), (5.0, 3000.0)]);
     e.run("fx bass_a add gain 0dB at=1");
     assert_eq!(fx_n(&e, 0), Some(4));
     e.run("fx bass_a remove 1");
@@ -427,6 +427,28 @@ fn fx_and_automate() {
     e.run("fx bass_a remove filter");
     assert!(e.song().automation.iter().all(|x| x.fx.is_none()), "removing an effect drops its automation");
     assert!(e.run("fx list").join("\n").contains("eq:"));
+}
+
+#[test]
+fn automate_curves_and_holds() {
+    use music_model::song::Bend;
+    let mut e = T::new("automate_curves").basic(16);
+    let out = e.run("automate pad volume 1:0~0.5 5:-10dB~hold 9:-20 13:0~0");
+    assert_eq!(out, v(&["automated pad volume_db: 1:0~0.5, 5:-10~hold, 9:-20, 13:0"]));
+    let a = e.song().automation[0].clone();
+    assert_eq!(a.points.iter().map(|p| p.bend).collect::<Vec<_>>(), [Bend::Curve(music_model::song::Num::f(0.5)), Bend::Hold, Bend::Line, Bend::Line]);
+    // a straight line (no ~, or ~0) is written as a plain [bar, value]
+    assert!(e.text().unwrap().contains("points = [[1.0, 0.0, 0.5], [5.0, -10.0, \"hold\"], [9.0, -20.0], [13.0, 0.0]]"), "{}", e.text().unwrap());
+    e.run("fx pad add eq lowcut 120Hz");
+    e.run("automate pad freq 1:200Hz~-1 9:2kHz");
+    assert!(e.text().unwrap().contains("points = [[1.0, 200.0, -1.0], [9.0, 2000.0]]"));
+    e.fails("automate pad volume 1:0~2 9:-10", "after ~ give a curve from -1 to 1, or hold");
+    e.fails("automate pad volume 1:0~bend 9:-10", "after ~ give a curve from -1 to 1, or hold");
+    // a plain lane writes exactly what it did before curves
+    e.run("automate pad volume 1:0 9:-10");
+    assert!(e.text().unwrap().contains("points = [[1.0, 0.0], [9.0, -10.0]]"));
+    e.run("undo");
+    assert!(e.text().unwrap().contains("[5.0, -10.0, \"hold\"]"), "undo brings the curves back");
 }
 
 #[test]
@@ -1526,7 +1548,7 @@ fn song_keys() {
     raises(s.add_track(t), "outside");
     raises(s.set_sample("bad", "x.wav", vec!["stretch fast".into()]), "not a number");
     raises(
-        s.set_automation("pad", "cutoff", vec![[music_model::song::Num::i(1), music_model::song::Num::i(1)]], Some(music_model::song::FxRef::N(1))),
+        s.set_automation("pad", "cutoff", vec![music_model::song::AutoPoint::line(music_model::song::Num::i(1), music_model::song::Num::i(1))], Some(music_model::song::FxRef::N(1))),
         "fx 1",
     );
     raises(s.remove_track("kick", false), "clips");

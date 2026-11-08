@@ -176,6 +176,41 @@ def test_instrument():
     assert abs(pitch_of(y2, int(0.6 * SR), int(0.95 * SR)) - 55) < 0.2
 
 
+def test_automation_curves():
+    s = make_song()
+    # plain points stay two elements; a curve or hold is a third element and round-trips as written
+    s.set_automation("pad", "volume_db", [[1.0, 0.0, 0.5], [3.0, -12.0, "hold"], [5.0, -6.0], [7.0, 0.0, 0.0]])
+    a = s.dumps()
+    assert 'points = [[1.0, 0.0, 0.5], [3.0, -12.0, "hold"], [5.0, -6.0], [7.0, 0.0, 0.0]]' in a, a
+    assert Song.loads(a, s.path).dumps() == a
+    raises(lambda: s.set_automation("pad", "volume_db", [[1.0, 0.0, 1.5], [3.0, -12.0]]), "curve: 1.5 is outside -1 .. 1")
+    raises(lambda: s.set_automation("pad", "volume_db", [[1.0, 0.0, "step"], [3.0, -12.0]]), "curve: must be a number, got 'step'")
+    # the values: x ** (8 ** t) of the way along a segment (editor/engine/src/automation.rs), hold keeps
+    # the start value, the ends are the points' values, and plain points are straight lines
+    r = R.Renderer(s, disk_cache=False)
+    bar = s.bar_s * SR
+    pts = [[1.0, 0.0, 0.5], [3.0, -12.0, "hold"], [5.0, -6.0], [7.0, 0.0, -1]]
+    c = r._curve(pts, int(8 * bar), 0)
+    at = lambda b: float(c[int(round((b - 1) * bar))])
+    assert at(1.0) == 0.0 and abs(at(3.0) - -12.0) < 1e-6
+    assert abs(at(2.0) - (-12.0 * 0.5 ** (8 ** 0.5))) < 1e-4, at(2.0)
+    assert at(3.5) == -12.0 and at(4.99) == -12.0 and at(5.0) == -6.0
+    assert abs(at(6.0) - -3.0) < 1e-4, "a point without a curve is a straight line"
+    assert abs(at(7.5) - 0.0) < 1e-6, "after the last point its value holds"
+    x = np.array([0.0, 0.25, 0.5, 1.0])
+    assert np.allclose(R.curve_k(x, -1), x ** 0.125) and np.array_equal(R.curve_k(x, 0), x)
+    # a lane without curves is the same as before (np.interp)
+    plain = [[1.0, 0.0], [5.0, -6.0]]
+    tb = np.array([s.bar_time(p[0]) for p in plain])
+    t = np.arange(int(8 * bar)) / SR
+    assert np.array_equal(r._curve(plain, len(t), 0), np.interp(t, tb, [0.0, -6.0]).astype(np.float32))
+    # the render follows the curve: a hold to -120 dB keeps the pad silent until the next point
+    s.set_automation("pad", "volume_db", [[1.0, -120.0, "hold"], [5.0, 0.0]])
+    full = R.Renderer(s, disk_cache=False).render(master=False, stems=True).stems["pad"]
+    assert np.abs(full[:, int(0.5 * bar):int(3.9 * bar)]).max() < 1e-4
+    assert np.abs(full[:, int(4.1 * bar):int(4.9 * bar)]).max() > 1e-3
+
+
 def test_render():
     s = make_song()
     r = R.Renderer(s, disk_cache=False)
@@ -495,7 +530,7 @@ def test_note_marks():
     assert abs(pitch_of(play("1c50 . . ."), 2000, 4 * beat - 2000) - 60.5) < 0.05
 
 
-TESTS = [test_song_keys, test_round_trip_stable, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
+TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
          test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal]
 
 if __name__ == "__main__":

@@ -433,11 +433,54 @@ impl FxRef {
     }
 }
 
+/// Shape of an automation segment, from its point to the next. In the file it is the point's
+/// optional third element: none (a straight line), a tension -1..1 (`[9.0, -10.0, 0.5]`) or
+/// `"hold"` (keep the value until the next point, then jump).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bend {
+    Line,
+    /// Tension -1..1: above 0 starts slow, below 0 starts fast (the engine's `Shape::Curve`).
+    Curve(Num),
+    Hold,
+}
+
+impl Bend {
+    /// The third element of the point in the file, None for a straight line.
+    pub fn pyval(&self) -> Option<PyVal> {
+        match self {
+            Bend::Line => None,
+            Bend::Curve(t) => Some(t.pyval()),
+            Bend::Hold => Some(PyVal::Str("hold".into())),
+        }
+    }
+}
+
+/// One automation point: a bar position, a value and the shape of the segment after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoPoint {
+    pub bar: Num,
+    pub value: Num,
+    pub bend: Bend,
+}
+
+impl AutoPoint {
+    /// A point with a straight line after it.
+    pub fn line(bar: Num, value: Num) -> AutoPoint {
+        AutoPoint { bar, value, bend: Bend::Line }
+    }
+    /// `[bar, value]` or `[bar, value, bend]`, as the file has it.
+    pub fn pyval(&self) -> PyVal {
+        let mut v = vec![self.bar.pyval(), self.value.pyval()];
+        v.extend(self.bend.pyval());
+        PyVal::List(v)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Automation {
     pub track: String,
     pub param: String,
-    pub points: Vec<[Num; 2]>,
+    pub points: Vec<AutoPoint>,
     pub fx: Option<FxRef>,
 }
 
@@ -1096,7 +1139,7 @@ impl Song {
     }
 
     // ------------------------------------------------ edits: automation
-    pub fn set_automation(&mut self, track: &str, param: &str, points: Vec<[Num; 2]>, fx: Option<FxRef>) -> R<()> {
+    pub fn set_automation(&mut self, track: &str, param: &str, points: Vec<AutoPoint>, fx: Option<FxRef>) -> R<()> {
         let a = Automation { track: track.into(), param: param.into(), points, fx: fx.clone() };
         self.checked(|s| {
             s.automation.retain(|o| !(o.track == track && o.param == param && o.fx == fx));
@@ -1422,10 +1465,17 @@ impl Song {
             let mut points = Vec::new();
             for p in pl {
                 let PyVal::List(xy) = p else { return fail(&w, &format!("point {}: use [bar, value]", p.repr())) };
-                if xy.len() != 2 {
+                if xy.len() != 2 && xy.len() != 3 {
                     return fail(&w, &format!("point {}: use [bar, value]", p.repr()));
                 }
-                points.push([num_of(&xy[0], &format!("{w} bar"), false)?, num_of(&xy[1], &format!("{w} value"), false)?]);
+                let bar = num_of(&xy[0], &format!("{w} bar"), false)?;
+                let value = num_of(&xy[1], &format!("{w} value"), false)?;
+                let bend = match xy.get(2) {
+                    None => Bend::Line,
+                    Some(PyVal::Str(h)) if h == "hold" => Bend::Hold,
+                    Some(t) => Bend::Curve(num_of(t, &format!("{w} curve"), false)?),
+                };
+                points.push(AutoPoint { bar, value, bend });
             }
             let fx = match a.get("fx") {
                 None => None,
@@ -1640,12 +1690,15 @@ impl Song {
             }
             let mut last = -1.0;
             for p in &a.points {
-                num_chk(p[0], &format!("{w} bar"), bi(1), bi(i.bars + 1))?;
-                num_chk(p[1], &format!("{w} value"), None, None)?;
-                if p[0].v < last {
+                num_chk(p.bar, &format!("{w} bar"), bi(1), bi(i.bars + 1))?;
+                num_chk(p.value, &format!("{w} value"), None, None)?;
+                if let Bend::Curve(t) = p.bend {
+                    num_chk(t, &format!("{w} curve"), bi(-1), bi(1))?;
+                }
+                if p.bar.v < last {
                     return fail(&w, "points must be in bar order");
                 }
-                last = p[0].v;
+                last = p.bar.v;
             }
             match &a.fx {
                 None => {
@@ -1654,7 +1707,7 @@ impl Song {
                     }
                     let (lo, hi) = if a.param == "volume_db" { (-120, 12) } else { (-1, 1) };
                     for p in &a.points {
-                        num_chk(p[1], &format!("{w} value"), bi(lo), bi(hi))?;
+                        num_chk(p.value, &format!("{w} value"), bi(lo), bi(hi))?;
                     }
                 }
                 Some(f) => {
@@ -1678,8 +1731,8 @@ impl Song {
                         id_param()?;
                         continue;
                     }
-                    let vals: Vec<f64> = a.points.iter().map(|p| p[1].v).collect();
-                    let reprs: Vec<String> = a.points.iter().map(|p| p[1].repr()).collect();
+                    let vals: Vec<f64> = a.points.iter().map(|p| p.value.v).collect();
+                    let reprs: Vec<String> = a.points.iter().map(|p| p.value.repr()).collect();
                     if let Err(e) = eff.check_auto(&a.param, &vals, &reprs) {
                         return fail(&w, &e);
                     }
@@ -1804,7 +1857,7 @@ impl Song {
             if let Some(f) = &a.fx {
                 out.push(format!("fx = {}", val(&f.pyval())));
             }
-            let pts = PyVal::List(a.points.iter().map(|p| PyVal::List(vec![p[0].pyval(), p[1].pyval()])).collect());
+            let pts = PyVal::List(a.points.iter().map(|p| p.pyval()).collect());
             out.push(format!("points = {}", val(&pts)));
         }
         for p in &self.patterns {
@@ -1880,5 +1933,32 @@ mod tests {
     fn ints_stay_ints() {
         let t = SONG.replace("volume_db = -3.0", "volume_db = -3");
         assert_eq!(Song::loads(&t, None).unwrap().dumps(), t);
+    }
+
+    const PLAIN_POINTS: &str = "points = [[1.0, 0.0], [8.9, -10.0]]";
+
+    #[test]
+    fn curved_points_round_trip() {
+        // plain points stay two elements (the SONG round trip above); curves and holds are a third
+        for pts in [
+            "points = [[1.0, 0.0, 0.5], [8.9, -10.0]]",
+            "points = [[1.0, 0.0, \"hold\"], [4.0, -6.0, -1], [8.9, -10.0, 0.0]]",
+            "points = [[1.0, 0.0], [4.0, -6.0, -0.25], [8.9, -10.0]]",
+        ] {
+            let t = SONG.replace(PLAIN_POINTS, pts);
+            let s = Song::loads(&t, None).unwrap();
+            assert_eq!(s.dumps(), t, "{pts}");
+        }
+        let s = Song::loads(&SONG.replace(PLAIN_POINTS, "points = [[1.0, 0.0, \"hold\"], [4.0, -6.0, -0.25], [8.9, -10.0]]"), None).unwrap();
+        let b: Vec<Bend> = s.automation[0].points.iter().map(|p| p.bend).collect();
+        assert_eq!(b, [Bend::Hold, Bend::Curve(Num::f(-0.25)), Bend::Line]);
+    }
+
+    #[test]
+    fn bad_curves_are_errors() {
+        let e = |pts: &str| Song::loads(&SONG.replace(PLAIN_POINTS, pts), None).unwrap_err();
+        assert_eq!(e("points = [[1.0, 0.0, 1.5], [8.9, -10.0]]"), "automation[0] (kick volume_db) curve: 1.5 is outside -1 .. 1");
+        assert_eq!(e("points = [[1.0, 0.0, \"step\"], [8.9, -10.0]]"), "automation[0] (kick volume_db) curve: must be a number, got 'step'");
+        assert_eq!(e("points = [[1.0, 0.0, 0.5, 1.0], [8.9, -10.0]]"), "automation[0] (kick volume_db): point [1.0, 0.0, 0.5, 1.0]: use [bar, value]");
     }
 }

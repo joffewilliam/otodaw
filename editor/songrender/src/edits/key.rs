@@ -51,7 +51,7 @@ pub fn automation_dict(a: &Automation) -> PyVal {
     dict(vec![
         ("track", s(&a.track)),
         ("param", s(&a.param)),
-        ("points", PyVal::List(a.points.iter().map(|p| PyVal::List(vec![p[0].pyval(), p[1].pyval()])).collect())),
+        ("points", PyVal::List(a.points.iter().map(|p| p.pyval()).collect())),
         ("fx", a.fx.as_ref().map(|f| f.pyval()).unwrap_or(PyVal::None)),
     ])
 }

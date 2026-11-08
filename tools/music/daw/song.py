@@ -47,7 +47,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  chain, or "instrument" for the track's plugin instrument; without it param is a
                  track param: volume_db or pan; a plugin lane's param is the plugin's parameter id),
                  points = [ [bar, value], ... ] with bar a position (9.0 = start of bar 9,
-                 9.5 = half way through bar 9), linear between points, held outside them
+                 9.5 = half way through bar 9), linear between points, held outside them;
+                 a third element shapes the segment to the next point: a curve -1..1
+                 ([9.0, -10.0, 0.5]; above 0 starts slow, below 0 fast; render.py curve_k) or
+                 "hold" (the value stays until the next point, then jumps)
 A sample name may carry a slice: "bass.3" is slice 3 of a sample with a `chop` edit.
 """
 from __future__ import annotations
@@ -756,10 +759,12 @@ class Song:
                 _fail(w, "points must be a list of [bar, value]")
             last = -1.0
             for p in a.points:
-                if not (isinstance(p, list) and len(p) == 2):
+                if not (isinstance(p, list) and len(p) in (2, 3)):
                     _fail(w, f"point {p!r}: use [bar, value]")
                 _num(p[0], f"{w} bar", 1, i.bars + 1)
                 _num(p[1], f"{w} value")
+                if len(p) == 3 and p[2] != "hold":
+                    _num(p[2], f"{w} curve", -1, 1)
                 if p[0] < last:
                     _fail(w, "points must be in bar order")
                 last = p[0]

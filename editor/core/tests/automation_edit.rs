@@ -121,3 +121,53 @@ fn an_edited_volume_lane_plays_live_and_renders_from_its_bar() {
     println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
     assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
 }
+
+/// A curved segment and a hold, drawn by hand while the song plays: the live player plays the
+/// offline render of the new song sample for sample, and the render follows the shapes (a slow
+/// start keeps bar 4 louder than a straight line would; a hold keeps bar 6 at -50 dB).
+#[test]
+fn a_curved_lane_plays_live_as_the_offline_render() {
+    let v1 = text();
+    let mut rig = Rig::new("auto_curve", &v1);
+    rig.ready(1);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = vec![];
+    while rig.timeline() < (2.6 * SR) as i64 {
+        out.extend(rig.run(480, &[480]));
+    }
+    let said = run(&rig, "automate lead volume 1:-20 4:-20~0.6 6:-50~hold 7:-30 9:-30");
+    assert_eq!(said, ["automated lead volume_db: 1:-20, 4:-20~0.6, 6:-50~hold, 7:-30, 9:-30"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    assert!(v2.contains("points = [[1.0, -20.0], [4.0, -20.0, 0.6], [6.0, -50.0, \"hold\"], [7.0, -30.0], [9.0, -30.0]]"), "{v2}");
+    rig.change(&v2);
+    out.extend(rig.run(480, &[480]));
+
+    // offline: the shapes against the same points joined by straight lines
+    let straight = v2.replace("[4.0, -20.0, 0.6]", "[4.0, -20.0]").replace("[6.0, -50.0, \"hold\"]", "[6.0, -50.0]");
+    let mut ed = rig.editor();
+    let r1 = render(&rig.song(&v1), &mut ed, false);
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    let r3 = render(&rig.song(&straight), &mut ed, false);
+    for bar in 1..=8 {
+        println!("bar {bar}: flat {:.2}, curved {:.2}, straight {:.2} dB", bar_db(&r1.premaster, bar), bar_db(&r2.premaster, bar), bar_db(&r3.premaster, bar));
+    }
+    for bar in 1..=3 {
+        assert!((bar_db(&r1.premaster, bar) - bar_db(&r2.premaster, bar)).abs() < 0.05, "bar {bar} changed");
+    }
+    assert!(bar_db(&r2.premaster, 4) > bar_db(&r3.premaster, 4) + 2.0, "a slow start keeps bar 4 near -20 dB");
+    assert!((bar_db(&r1.premaster, 6) - bar_db(&r2.premaster, 6) - 30.0).abs() < 0.5, "the hold keeps bar 6 at -50 dB");
+    assert!(bar_db(&r2.premaster, 6) < bar_db(&r3.premaster, 6) - 5.0, "a straight line would rise in bar 6");
+    assert!((bar_db(&r1.premaster, 7) - bar_db(&r2.premaster, 7) - 10.0).abs() < 0.5, "after the hold the lane jumps to -30 dB");
+
+    // live: after the switch the output is the new song's render
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, &[480, 17, 1024, 333]));
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}

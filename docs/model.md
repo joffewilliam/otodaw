@@ -225,7 +225,7 @@ until `additions.py` says so; that is the point of the list.
 | `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
 | `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
 | `find` | `find plugin <words>` (`fc1b9cc`) | `help-find-text` |
-| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`) | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
+| `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `error-automate-usage` |
 
 Each plugin rule covers the new help text only. One rule can hold several passages when they
 sit in the same line (`help-fx-text` has the bypass/enable/move passage and the plugin passage);
@@ -264,6 +264,7 @@ with Python:
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
 | `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
+| `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results
 
@@ -276,7 +277,7 @@ All seven shared scripts matched, 0 differences. The skip counts, summed over th
 | `help-list-roll`, `help-list-plugins`, `help-list-automate`, `help-list-clip` | 3, 3, 3, 3 |
 | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples` | 4, 36, 20 |
 | `help-fx-text`, `help-fx-usage`, `help-fx-examples` | 1, 5, 5 |
-| `help-automate-text`, `help-automate-usage`, `help-automate-examples` | 1, 1, 2 |
+| `help-automate-text`, `help-automate-usage`, `help-automate-examples` | 1, 1, 3 |
 | `help-find-text` | 1 |
 | `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
 | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 3 |

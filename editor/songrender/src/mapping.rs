@@ -21,7 +21,7 @@ use engine::device::Expression;
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
 use engine::time::TempoMap;
 use indexmap::IndexMap;
-use music_model::song::{fx_index, plugin_key_of, Clip, FxRef, Song, INSTRUMENT_FX};
+use music_model::song::{fx_index, plugin_key_of, AutoPoint, Bend, Clip, FxRef, Song, INSTRUMENT_FX};
 use music_model::roll;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -399,9 +399,19 @@ pub fn solo_mutes(song: &Song, solo: &[String]) -> Result<std::collections::Hash
     Ok(out)
 }
 
-/// An automation lane's points (bar, value) as an engine curve on timeline frames.
-pub fn curve(song: &Song, points: &[[music_model::song::Num; 2]], sr: f64) -> Result<Curve, String> {
-    let pts = points.iter().map(|p| Point { frame: (song.bar_time(p[0].v) * sr).round() as i64, value: p[1].v as f32, shape: Shape::Linear }).collect();
+/// The engine shape of a segment (song.py's render evaluates the same shapes).
+pub fn shape(b: Bend) -> Shape {
+    match b {
+        Bend::Line => Shape::Linear,
+        Bend::Curve(t) if t.v == 0.0 => Shape::Linear,
+        Bend::Curve(t) => Shape::Curve(t.v as f32),
+        Bend::Hold => Shape::Hold,
+    }
+}
+
+/// An automation lane's points (bar, value, shape) as an engine curve on timeline frames.
+pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String> {
+    let pts = points.iter().map(|p| Point { frame: (song.bar_time(p.bar.v) * sr).round() as i64, value: p.value.v as f32, shape: shape(p.bend) }).collect();
     Curve::new(pts)
 }
 

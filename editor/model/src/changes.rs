@@ -418,7 +418,7 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         (a.track.clone(), a.param.clone(), a.fx.as_ref().map(|f| f.pyval()).unwrap_or(PyVal::None).json(false))
     };
     let pts = |a: &crate::song::Automation| -> PyVal {
-        PyVal::List(a.points.iter().map(|p| PyVal::List(vec![p[0].pyval(), p[1].pyval()])).collect())
+        PyVal::List(a.points.iter().map(|p| p.pyval()).collect())
     };
     let oa: IndexMap<AKey, PyVal> = old.automation.iter().map(|a| (akey(a), pts(a))).collect();
     let na: IndexMap<AKey, PyVal> = new.automation.iter().map(|a| (akey(a), pts(a))).collect();
