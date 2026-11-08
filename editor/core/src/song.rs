@@ -112,6 +112,16 @@ pub struct Clip {
     /// A muted clip stays in the song and doesn't play; the timeline draws it faded.
     #[serde(default)]
     pub mute: bool,
+    /// Note clips: the pitch bend curve, `[beat from the clip start, semitones]` or with a third
+    /// element (a curve -1..1 or "hold"), and the semitones at full bend (editor/model `BendPoint`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<Vec<toml::Value>>,
+    #[serde(default = "bend_range")]
+    pub bend_range: i64,
+}
+
+fn bend_range() -> i64 {
+    2
 }
 
 fn octave_one() -> i64 {

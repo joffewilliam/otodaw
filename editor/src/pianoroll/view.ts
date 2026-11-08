@@ -1,8 +1,8 @@
 // The piano roll panel (docs/editor.md part 11): the note clip picked in the playlist, drawn as
-// notes on a keyboard grid, with a lane under it for velocity, pan or fine pitch (the switch is
-// on the lane's left). Every gesture is one `roll` command
-// line sent on mouse-up through `edit` (one undo step); while dragging, the notes on screen are a
-// preview. The logic is in model.ts.
+// notes on a keyboard grid, with a lane under it for velocity, pan, fine pitch or the clip's pitch
+// bend curve (the switch is on the lane's left). Every gesture is one `roll` command line sent
+// on mouse-up through `edit` (one undo step); while dragging, the notes (or bend points) on
+// screen are a preview. The logic is in model.ts.
 //
 // openPianoRoll(track, clip) shows a clip and opens the panel: the playlist calls it on
 // double-click.
@@ -13,6 +13,8 @@ import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
   CHORDS, LANES, SNAPS, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
   laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
+  bendAdd, bendAt, bendBeatAt, bendHit, bendMove, bendRemove, bendSame, bendToggleHold, bendValueAt, bendX, bendY, readBend,
+  type BendLane, type BendPoint, type BendRaw,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
 import "./pianoroll.css";
@@ -20,7 +22,7 @@ import { timingOf, type SigMark, type TempoMark } from "../playlist/timing";
 
 type SongClip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
-  octave?: number; velocity?: number;
+  octave?: number; velocity?: number; bend?: BendRaw; bend_range?: number;
 };
 type Song = {
   song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
@@ -77,6 +79,8 @@ let clip: {
 } | null = null;
 /** Notes on screen instead of the clip's while dragging, and after mouse-up until the song changes. */
 let preview: Note[] | null = null;
+/** Bend points on screen instead of the clip's, while dragging and until the song shows the edit. */
+let bendPreview: BendPoint[] | null = null;
 let pendingVersion = -1;
 /** Notes to select once the song shows an edit (new or moved notes). */
 let pendingSelect: { start: number; midi: number }[] | null = null;
@@ -98,6 +102,8 @@ const shown = (): Note[] => preview ?? clip?.notes ?? [];
 const W = () => cv.clientWidth, H = () => cv.clientHeight;
 const gridBottom = () => H() - VEL_H - SPLIT;
 const velTop = () => H() - VEL_H;
+const bendLane = (): BendLane => ({ top: velTop(), h: VEL_H, range: clip?.c.bend_range ?? 2 });
+const shownBend = (): BendPoint[] => bendPreview ?? readBend(clip?.c.bend);
 /** The switch rows on the lane's left: one per lane. */
 const SWITCH_H = (VEL_H - 4) / LANES.length;
 const laneY = (frac: number) => velTop() + VEL_H - 3 - frac * (VEL_H - 6);
@@ -139,6 +145,7 @@ function readClip() {
   if (!song || i < 0) {
     clip = null;
     preview = null;
+    bendPreview = null;
     sel.clear();
     fillClipList();
     dirty = true;
@@ -166,6 +173,7 @@ function readClip() {
     }
   }
   const prev = clip;
+  if (prev?.index !== i) bendPreview = null;
   clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error };
   // keep the selection on the same notes (by place and pitch) after an edit
   sel = new Set();
@@ -274,13 +282,13 @@ function clampView() {
 
 // ------------------------------------------------------------------ edits
 /** Send one gesture as one command line; the preview stays until the song shows the change. */
-async function send(gs: Gesture, next: Note[] | null) {
-  if (!clip) return;
+async function send(gs: Gesture, next: Note[] | null): Promise<boolean> {
+  if (!clip) return false;
   const line = gestureLine(clip.at, gs);
   if (!line) {
     preview = null;
     dirty = true;
-    return;
+    return false;
   }
   preview = next;
   pendingVersion = songVersion;
@@ -295,6 +303,22 @@ async function send(gs: Gesture, next: Note[] | null) {
     showError(String((err as Error).message ?? err).replace(/^\s*error:\s*/, ""));
     preview = null;
     pendingVersion = -1;
+    dirty = true;
+    return false;
+  }
+  return true;
+}
+
+/** The clip's whole bend curve as one `roll ... bend` line; the points show until the song does. */
+async function sendBend(points: BendPoint[]) {
+  if (!clip || bendSame(points, readBend(clip.c.bend))) {
+    bendPreview = null;
+    dirty = true;
+    return;
+  }
+  bendPreview = points;
+  if (!(await send({ kind: "bend", points }, null))) {
+    bendPreview = null;
     dirty = true;
   }
 }
@@ -499,7 +523,8 @@ function draw() {
     g.fillStyle = "#2a2e35";
     g.fillRect(KEYS_W, Math.round(zero), w - KEYS_W, 1);
   }
-  notes.forEach((n, i) => {
+  if (laneId === "bend") drawBend(w);
+  else notes.forEach((n, i) => {
     const x = xOf(v, n.start);
     if (x < KEYS_W - 4 || x > w) return;
     const on = sel.has(i);
@@ -524,6 +549,30 @@ function draw() {
     g.fillStyle = "#e5745f";
     g.font = "12px 'Segoe UI', system-ui, sans-serif";
     g.fillText(clip.error, KEYS_W + 10, RULER_H + 14);
+  }
+}
+
+/** The bend lane: the curve across the clip (held outside its points) and its points. */
+function drawBend(w: number) {
+  if (!clip) return;
+  const pts = shownBend();
+  const l = bendLane();
+  const x0 = Math.max(KEYS_W, xOf(view, 0)), x1 = Math.min(w, xOf(view, clip.len));
+  if (x1 <= x0) return;
+  g.strokeStyle = "#66aaff";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (let x = x0; x <= x1; x += 1) {
+    const y = bendY(l, bendAt(pts, bendBeatAt(view, x)));
+    if (x === x0) g.moveTo(x, y);
+    else g.lineTo(x, y);
+  }
+  g.stroke();
+  g.fillStyle = "#ffc478";
+  for (const p of pts) {
+    const x = bendX(view, p.beat), y = bendY(l, p.semis);
+    if (x < KEYS_W - 4 || x > w + 4) continue;
+    g.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
   }
 }
 
@@ -571,6 +620,7 @@ type Drag =
   | { kind: "box"; x1: number; y1: number; x2: number; y2: number; add: boolean; before: Set<number> }
   | { kind: "erase"; ids: Set<number> }
   | { kind: "lane"; vals: Map<number, number>; px: number; sx: number; sy: number; moved: boolean }
+  | { kind: "bend"; base: BendPoint[]; i: number; sx: number; sy: number; moved: boolean; added: boolean }
   | { kind: "slice"; t: number; y1: number; y2: number }
   | { kind: "keys" };
 let drag: Drag | null = null;
@@ -625,6 +675,10 @@ cv.addEventListener("mousedown", (e) => {
         laneId = LANES[k].id;
         dirty = true;
       }
+      return;
+    }
+    if (laneId === "bend") {
+      bendDown(e, x, y);
       return;
     }
     // (a note at the clip start has its bar on the lane's left edge: it can be grabbed there)
@@ -746,7 +800,50 @@ function laneAt(x: number, y: number) {
 /** One lane edit: velocities, pans or fine pitches of notes, sent as one `roll set` line. */
 function sendLane(ids: number[], vals: number[], next: Note[]) {
   if (laneId === "vel") send({ kind: "vel", ids, vels: vals }, next);
-  else send({ kind: laneId, ids, vals }, next);
+  else if (laneId !== "bend") send({ kind: laneId, ids, vals }, next);
+}
+
+/** The beat a bend point goes to at x: on the snap grid (Shift: free), inside the clip. */
+function bendBeat(x: number, free: boolean): number {
+  if (!clip) return 0;
+  const t = tickAt(view, x);
+  const k = free ? t : snapTick(t, snap());
+  return Math.max(0, Math.min(clip.len, k)) / TPB;
+}
+
+/** A press in the bend lane: on a point, double-click deletes it, right-click switches its
+ * segment between line and hold, a drag moves it; on empty space, a new point (dragged until
+ * release). Each sends the whole curve once. */
+function bendDown(e: MouseEvent, x: number, y: number) {
+  if (!clip) return;
+  const pts = shownBend(), l = bendLane();
+  const hit = bendHit(pts, view, l, x, y);
+  if (hit >= 0 && e.detail >= 2) {
+    void sendBend(bendRemove(pts, hit));
+    return;
+  }
+  if (hit >= 0 && e.button === 2) {
+    void sendBend(bendToggleHold(pts, hit));
+    return;
+  }
+  if (e.button !== 0) return;
+  if (hit >= 0) {
+    drag = { kind: "bend", base: pts, i: hit, sx: x, sy: y, moved: false, added: false };
+    return;
+  }
+  const r = bendAdd(pts, { beat: bendBeat(x, e.shiftKey), semis: bendValueAt(l, y, e.ctrlKey), shape: "line" });
+  bendPreview = r.points;
+  drag = { kind: "bend", base: r.points, i: r.i, sx: x, sy: y, moved: false, added: true };
+  dirty = true;
+}
+
+/** Drag a bend point (Shift: off the grid; Ctrl: whole semitones). */
+function bendDrag(e: MouseEvent, x: number, y: number) {
+  if (drag?.kind !== "bend") return;
+  if (Math.abs(x - drag.sx) > 2 || Math.abs(y - drag.sy) > 2) drag.moved = true;
+  if (!drag.moved) return;
+  bendPreview = bendMove(drag.base, drag.i, bendBeat(x, e.shiftKey), bendValueAt(bendLane(), y, e.ctrlKey)).points;
+  dirty = true;
 }
 
 /** Send a waiting lane click now (another gesture starts, or the lane changes). */
@@ -825,6 +922,9 @@ window.addEventListener("mousemove", (e) => {
       }
       break;
     }
+    case "bend":
+      bendDrag(e, x, y);
+      break;
     case "lane":
       // past 2 px it is a drag, sent at once; less is a click that may be half a double-click
       if (Math.abs(x - drag.sx) > 2 || Math.abs(y - drag.sy) > 2) drag.moved = true;
@@ -884,6 +984,10 @@ window.addEventListener("mouseup", () => {
       }
       sel.clear();
       send({ kind: "remove", ids: [...d.ids] }, preview);
+      break;
+    case "bend":
+      if (d.moved || d.added) void sendBend(bendPreview ?? d.base);
+      else bendPreview = null;
       break;
     case "lane": {
       if (!d.vals.size) {
@@ -1083,6 +1187,7 @@ async function poll() {
       if (drag && drag.kind !== "keys") {
         drag = null;
         preview = null;
+        bendPreview = null;
       }
       if (laneClick) {
         clearTimeout(laneClick.timer);
@@ -1091,6 +1196,7 @@ async function poll() {
       }
       if (pendingVersion >= 0 && songVersion !== pendingVersion) {
         preview = null;
+        bendPreview = null;
         pendingVersion = -1;
       }
       readClip();

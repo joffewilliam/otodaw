@@ -59,7 +59,7 @@ test("tokens: pan and fine-pitch marks, in the order v, p, c, m", () => {
 });
 
 test("lane: heights and values for velocity, pan and fine pitch", () => {
-  assert.deepEqual(LANES.map((l) => [l.id, l.label, l.def]), [["vel", "Velocity", 127], ["pan", "Pan", 0], ["fine", "Fine pitch", 0]]);
+  assert.deepEqual(LANES.map((l) => [l.id, l.label, l.def]), [["vel", "Velocity", 127], ["pan", "Pan", 0], ["fine", "Fine pitch", 0], ["bend", "Pitch bend", 0]]);
   // velocity from the bottom; pan and fine pitch with 0 in the middle
   assert.equal(laneFrac("vel", 127), 1);
   assert.equal(laneFrac("pan", 0), 0.5);
