@@ -48,6 +48,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Hosted plugin value change | `35a4e62` | A kept plugin takes changed values; held notes go on |
 | Synth CPU | `2544e08` | Choir lead 34.2%, Pad 37.0% (target 35%); output bit-identical |
 | MIDI clip with no song key | `53489a2` | Says to set the key first instead of failing |
+| Pad synth CPU | `ad9937c` | SIMD stereo filter, 8-frame unison sums: Pad 32.2%, Choir lead 31.8%; bit-identical (96 hashes) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -74,7 +75,6 @@ Open items reported with the merges:
   path is untested in an installed copy.
 - T17: sound options are not prebuilt in the background.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
-- Synth CPU: Pad is at 37.0% (target 35%); next idea is SIMD filter channels.
 - A single click on a note clip doesn't load it into the piano roll.
 - Read-only commands show in the Changes list.
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
