@@ -49,6 +49,7 @@ struct Inner {
     sessions: Arc<Sessions>,
     run_wait: Duration,
     inbox: Inbox,
+    halt: super::Halt,
     list: Vec<Tool>,
 }
 
@@ -127,8 +128,8 @@ fn tool_list() -> Vec<Tool> {
 }
 
 impl Tools {
-    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox) -> Tools {
-        Tools { inner: Arc::new(Inner { host, settings, sessions, run_wait, inbox, list: tool_list() }) }
+    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox, halt: super::Halt) -> Tools {
+        Tools { inner: Arc::new(Inner { host, settings, sessions, run_wait, inbox, halt, list: tool_list() }) }
     }
 }
 
@@ -264,6 +265,11 @@ impl Inner {
                 if let Some(busy) = self.busy() {
                     return fail(busy);
                 }
+                // the spending limit: a batch runs whole or not at all
+                let _running = match self.halt.start() {
+                    Ok(r) => r,
+                    Err(line) => return fail(line),
+                };
                 let ticket = self.sessions.batch(&song, &who, commands);
                 let run = ticket.run.clone();
                 let mut done = ticket.done;

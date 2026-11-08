@@ -25,6 +25,7 @@ pub mod repo;
 pub mod session;
 pub mod settings;
 pub mod song;
+pub mod spend;
 pub mod versions;
 pub mod wav;
 pub mod worker;

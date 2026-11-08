@@ -370,6 +370,30 @@ async fn run_logs_the_agent_as_who() {
     c.cancel().await.unwrap();
 }
 
+/// At the spending limit `run` refuses the whole batch: no line of it runs, and the song is as it
+/// was after the last batch. Lifting the stop lets batches run again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_halted_server_runs_no_line_of_a_batch() {
+    let s = Scratch::new("halt");
+    let (srv, _) = start(&s);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let (t, err) = call(&c, "run", json!({"commands": "track add mcp_h1"})).await;
+    assert!(!err, "{t}");
+    let before = s.log().len();
+    srv.halt().set(Some("Today's limit of $1.00 is reached.".into()));
+    let (t, err) = call(&c, "run", json!({"commands": "track add mcp_h2\ntrack add mcp_h3"})).await;
+    assert!(err && t.contains("Today's limit of $1.00 is reached."), "{t}");
+    assert_eq!(s.log().len(), before, "a refused batch logs nothing");
+    let (t, _) = call(&c, "run", json!({"commands": "show tracks"})).await;
+    assert!(t.contains("Today's limit"), "show is a batch too: {t}");
+    srv.halt().set(None);
+    let (t, err) = call(&c, "run", json!({"commands": "show tracks"})).await;
+    assert!(!err && t.contains("mcp_h1") && !t.contains("mcp_h2") && !t.contains("mcp_h3"), "{t}");
+    assert_eq!(srv.halt().running(), 0);
+    c.cancel().await.unwrap();
+}
+
 /// The who column comes from the token, never from what the client says about itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_token_names_the_agent() {

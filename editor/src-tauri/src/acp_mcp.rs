@@ -7,7 +7,7 @@
 //! command line.
 
 use crate::acp::Kind;
-use editor_core::mcp::{Grant, Inbox, McpServer, Tokens};
+use editor_core::mcp::{Grant, Halt, Inbox, McpServer, Tokens};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -19,13 +19,19 @@ struct Link {
     url: String,
     tokens: Tokens,
     inbox: Inbox,
+    halt: Halt,
 }
 
 static LINK: OnceLock<Link> = OnceLock::new();
 
 /// Called once at start-up with the running server.
 pub fn wire(srv: &McpServer) {
-    let _ = LINK.set(Link { url: srv.url(), tokens: srv.tokens(), inbox: srv.inbox() });
+    let _ = LINK.set(Link { url: srv.url(), tokens: srv.tokens(), inbox: srv.inbox(), halt: srv.halt() });
+}
+
+/// The server's stop for new batches (the spending limit). None when there is no server.
+pub fn halt() -> Option<Halt> {
+    LINK.get().map(|l| l.halt.clone())
 }
 
 /// A new token for one session of `kind`; `commands.log` shows its calls as `agent:<kind>`.

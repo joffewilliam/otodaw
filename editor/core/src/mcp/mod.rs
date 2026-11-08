@@ -16,9 +16,11 @@
 //! `agent:<name>`, the name the token was issued for. A batch still running after `RUN_WAIT`
 //! goes on in the background; `status` shows its progress and the rest of its output.
 
+mod halt;
 mod inbox;
 mod tools;
 
+pub use halt::Halt;
 pub use inbox::Inbox;
 
 use crate::engine::Engine;
@@ -232,6 +234,7 @@ pub struct McpServer {
     port: u16,
     tokens: Tokens,
     inbox: Inbox,
+    halt: Halt,
     cancel: CancellationToken,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -252,6 +255,7 @@ impl McpServer {
         let port = listener.local_addr().map_err(|e| format!("MCP server: {e}"))?.port();
         let tokens = Tokens::default();
         let inbox = Inbox::new();
+        let halt = Halt::new();
         let cancel = CancellationToken::new();
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -259,7 +263,7 @@ impl McpServer {
             .enable_all()
             .build()
             .map_err(|e| format!("MCP server: {e}"))?;
-        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone());
+        let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone(), halt.clone());
         let ct = cancel.clone();
         let gate = Arc::new(Gate { tokens: tokens.clone(), hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
         let thread = std::thread::Builder::new()
@@ -286,7 +290,7 @@ impl McpServer {
                 rt.shutdown_timeout(std::time::Duration::from_secs(2));
             })
             .map_err(|e| format!("MCP server: {e}"))?;
-        Ok(McpServer { port, tokens, inbox, cancel, thread: Some(thread) })
+        Ok(McpServer { port, tokens, inbox, halt, cancel, thread: Some(thread) })
     }
 
     /// The port the server listens on: the set one, or a free one when that was taken.
@@ -307,6 +311,11 @@ impl McpServer {
     /// The queue of the user's chat messages that `run` hands to the agent.
     pub fn inbox(&self) -> Inbox {
         self.inbox.clone()
+    }
+
+    /// The stop `run` checks before each batch (the spending limit).
+    pub fn halt(&self) -> Halt {
+        self.halt.clone()
     }
 }
 

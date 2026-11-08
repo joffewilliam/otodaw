@@ -6,6 +6,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
+import type { ModelOption } from "./settings/model";
 
 type Opt = { id: string; name: string; kind: string };
 type Item =
@@ -19,6 +20,8 @@ type Thread = { id: string; song: string; agent: string; items: Item[] };
 export type ChatState = {
   agent: string; name: string; working: boolean; term: boolean;
   status: { state: string; line: string }; thread: Thread | null;
+  /** The model option each agent's last session reported, by agent id. */
+  models?: Record<string, ModelOption>;
 };
 
 const el = (id: string) => document.getElementById(id)!;

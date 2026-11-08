@@ -8,7 +8,7 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionNotification, SetSessionModeRequest, TextContent,
+    SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest, TextContent,
 };
 use agent_client_protocol::{ByteStreams, Client};
 use serde::Serialize;
@@ -332,8 +332,38 @@ pub enum Event {
     Tool { session: String, id: String, line: String, status: String },
     /// The agent asks to go ahead. Answer with `Cmd::Permission`.
     Permission { session: String, id: u64, title: String, options: Vec<PermOption> },
+    /// The session's cost so far (ACP `usage_update` with a `cost`), a running total.
+    Usage { session: String, total: f64, currency: String },
     /// The agent process ended; `text` is the end of what it wrote to stderr.
     Exited { text: String },
+}
+
+/// The session's model option (ACP `configOptions`, category or id `model`): its id, the current
+/// value and the values it offers, as `{ id, current, options: [{ value, name }] }`. Null when the
+/// agent has none.
+pub fn model_option(config: &Value) -> Value {
+    let Some(o) = config.as_array().and_then(|a| a.iter().find(|o| o["category"] == "model").or_else(|| a.iter().find(|o| o["id"] == "model"))) else {
+        return Value::Null;
+    };
+    let mut options = vec![];
+    // a select's options are a flat list or groups of them
+    for x in o["options"].as_array().into_iter().flatten() {
+        match x["options"].as_array() {
+            Some(group) => options.extend(group.iter().map(|g| json!({ "value": g["value"], "name": g["name"] }))),
+            None => options.push(json!({ "value": x["value"], "name": x["name"] })),
+        }
+    }
+    json!({ "id": o["id"], "current": o["currentValue"], "options": options })
+}
+
+/// The request that puts a session on `model`, when it has a model option and isn't on it yet.
+pub fn to_model(session: &str, option: &Value, model: Option<&str>) -> Option<SetSessionConfigOptionRequest> {
+    let model = model?;
+    let id = option["id"].as_str()?;
+    if option["current"] == model {
+        return None;
+    }
+    serde_json::from_value(json!({ "sessionId": session, "configId": id, "value": model })).ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -417,6 +447,10 @@ pub fn parse_update(n: &Value) -> Vec<Event> {
                 None => vec![],
             }
         }
+        "usage_update" => match (u["cost"]["amount"].as_f64(), u["cost"]["currency"].as_str()) {
+            (Some(total), Some(currency)) => vec![Event::Usage { session, total, currency: currency.to_string() }],
+            _ => vec![],
+        },
         _ => vec![],
     }
 }
@@ -451,8 +485,10 @@ pub struct Info {
 }
 
 pub enum Cmd {
-    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<String, String>> },
-    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, reply: oneshot::Sender<Result<(), String>> },
+    /// Makes a session, on `model` when it is set. The reply is the session id and its model
+    /// option (`model_option`).
+    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, reply: oneshot::Sender<Result<(String, Value), String>> },
+    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, reply: oneshot::Sender<Result<Value, String>> },
     /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
     Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
     Cancel { session: String },
@@ -585,15 +621,15 @@ impl Conn {
         self.stderr.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n")
     }
 
-    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<String, String> {
+    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>) -> Result<(String, Value), String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, reply });
+        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, model, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
-    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value) -> Result<(), String> {
+    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>) -> Result<Value, String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, reply });
+        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, model, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
@@ -694,7 +730,7 @@ async fn run(
             let _ = ready2.send(Ok(info));
             while let Some(c) = rx.recv().await {
                 match c {
-                    Cmd::NewSession { cwd, mcp, meta, reply } => {
+                    Cmd::NewSession { cwd, mcp, meta, model, reply } => {
                         let req: Result<NewSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
                         let cx2 = cx.clone();
@@ -704,9 +740,21 @@ async fn run(
                                     Ok(r) => {
                                         let id = r.session_id.to_string();
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
-                                        match to_default_mode(&id, &modes) {
-                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| id).map_err(|e| error_text(&e)),
-                                            None => Ok(id),
+                                        let mut option = model_option(&serde_json::to_value(&r.config_options).unwrap_or(Value::Null));
+                                        let moded = match to_default_mode(&id, &modes) {
+                                            Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
+                                            None => Ok(()),
+                                        };
+                                        match (moded, to_model(&id, &option, model.as_deref())) {
+                                            (Err(e), _) => Err(e),
+                                            (Ok(()), Some(set)) => match cx2.send_request(set).block_task().await {
+                                                Ok(_) => {
+                                                    option["current"] = json!(model);
+                                                    Ok((id, option))
+                                                }
+                                                Err(e) => Err(error_text(&e)),
+                                            },
+                                            (Ok(()), None) => Ok((id, option)),
                                         }
                                     }
                                     Err(e) => Err(error_text(&e)),
@@ -717,7 +765,7 @@ async fn run(
                             Ok(())
                         })?;
                     }
-                    Cmd::LoadSession { id, cwd, mcp, meta, reply } => {
+                    Cmd::LoadSession { id, cwd, mcp, meta, model, reply } => {
                         let req: Result<LoadSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
                         muted_main.lock().unwrap().insert(id.clone());
@@ -727,9 +775,21 @@ async fn run(
                                 Ok(req) => match cx2.send_request(req).block_task().await {
                                     Ok(r) => {
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
-                                        match to_default_mode(&id, &modes) {
+                                        let mut option = model_option(&serde_json::to_value(&r.config_options).unwrap_or(Value::Null));
+                                        let moded = match to_default_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
+                                        };
+                                        match (moded, to_model(&id, &option, model.as_deref())) {
+                                            (Err(e), _) => Err(e),
+                                            (Ok(()), Some(set)) => match cx2.send_request(set).block_task().await {
+                                                Ok(_) => {
+                                                    option["current"] = json!(model);
+                                                    Ok(option)
+                                                }
+                                                Err(e) => Err(error_text(&e)),
+                                            },
+                                            (Ok(()), None) => Ok(option),
                                         }
                                     }
                                     Err(e) => Err(error_text(&e)),
@@ -784,6 +844,35 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_updates_carry_the_running_cost() {
+        let n = json!({"sessionId": "s1", "update": {"sessionUpdate": "usage_update", "used": 900, "size": 200000, "cost": {"amount": 0.125, "currency": "USD"}}});
+        assert_eq!(parse_update(&n), vec![Event::Usage { session: "s1".into(), total: 0.125, currency: "USD".into() }]);
+        // Codex reports tokens only: nothing to count
+        let n = json!({"sessionId": "s1", "update": {"sessionUpdate": "usage_update", "used": 900, "size": 200000}});
+        assert!(parse_update(&n).is_empty());
+    }
+
+    #[test]
+    fn the_model_option_and_the_request_that_picks_one() {
+        let config = json!([
+            {"id": "mode", "category": "mode", "currentValue": "default", "options": []},
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "default",
+             "options": [{"value": "default", "name": "Default"}, {"group": "g", "name": "More", "options": [{"value": "claude-sonnet-5-5", "name": "Sonnet"}]}]}
+        ]);
+        let o = model_option(&config);
+        assert_eq!(o["id"], "model");
+        assert_eq!(o["current"], "default");
+        assert_eq!(o["options"], json!([{"value": "default", "name": "Default"}, {"value": "claude-sonnet-5-5", "name": "Sonnet"}]));
+        let set = serde_json::to_value(to_model("s1", &o, Some("claude-opus-5-5")).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "configId": "model", "value": "claude-opus-5-5"}));
+        // already on it, nothing picked, or no model option: no request
+        assert!(to_model("s1", &o, Some("default")).is_none());
+        assert!(to_model("s1", &o, None).is_none());
+        assert!(to_model("s1", &model_option(&json!([])), Some("x")).is_none());
+        assert_eq!(model_option(&Value::Null), Value::Null);
+    }
 
     #[test]
     fn text_chunks() {
@@ -955,7 +1044,7 @@ mod tests {
             let meta = crate::acp_mcp::session_meta(k).unwrap_or(Value::Null);
             let prompt = "Call the status tool of the music-editor MCP server once. Then reply with only the first line it returned.";
             let stop = rt.block_on(async {
-                let s = c.new_session(&std::env::temp_dir(), mcp, meta).await.expect("session");
+                let (s, _) = c.new_session(&std::env::temp_dir(), mcp, meta, None).await.expect("session");
                 let mut turn = c.prompt(&s, vec![prompt.into()]);
                 let t0 = std::time::Instant::now();
                 loop {
