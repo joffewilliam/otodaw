@@ -11,6 +11,7 @@ import { initWaveforms } from "./waveform";
 import { setPlayback } from "./solo";
 import * as tl from "./playlist/timeline";
 import { quote, type Song } from "./playlist/model";
+import { samplesText } from "./status_model";
 import "./mixer/mixer";
 import "./rack/rack";
 import "./recording/record";
@@ -18,7 +19,7 @@ import "./options/panel";
 
 type State = tl.State & {
   pending?: number | null; song_version?: number; ready_version?: number; live_version?: number; rendering?: boolean; error?: string; problem?: string;
-  playback?: string; samples_done?: number; samples_total?: number;
+  playback?: string; samples_done?: number; samples_total?: number; missing?: string[];
 };
 type Entry = { n: number; time: string; who: string; result: string; command: string; changed: boolean };
 type Marks = { tracks: Record<string, string>; sections: Record<string, string>; clips: [number, string][]; striped: number[] };
@@ -138,7 +139,7 @@ function showState() {
   if (!bad && st.playback === "rust") {
     // the live engine plays at once; only sample builds take a while
     const done = st.samples_done ?? 0, total = st.samples_total ?? 0;
-    text = song && done < total ? `Loading samples ${done} of ${total}` : "";
+    text = samplesText(!!song, done, total, st.missing);
   } else if (!bad) text = !st.ready_version ? (song ? "Rendering" : "") : st.rendering ? "Rendering" : "";
   // a menu command's result (Save version, Render and check, an error) shows for a while
   const n = note();

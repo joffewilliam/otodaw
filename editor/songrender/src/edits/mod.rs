@@ -191,6 +191,14 @@ impl Editor {
         library::resolve_source(from, song.path.as_deref(), &self.cfg.repo, &self.cfg.index_file)
     }
 
+    /// Whether sample `name` is read from a source file that cannot be found.
+    pub fn source_missing(&self, song: &Song, name: &str) -> bool {
+        match song.sample(name) {
+            Ok(sd) => sd.from != "resample" && self.source(song, &sd.from).is_err(),
+            Err(_) => false,
+        }
+    }
+
     /// `Editor._chain_key_of`: the sample's source identity and edit chain, hashed.
     pub fn chain_key(&mut self, song: &Song, name: &str) -> BR<String> {
         if let Some(k) = self.keys.get(name) {

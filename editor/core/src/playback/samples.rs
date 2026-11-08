@@ -55,6 +55,8 @@ pub struct Ready {
     pub done: usize,
     pub total: usize,
     pub building: String,
+    /// Names of the samples whose source file is missing, as of the last pass.
+    pub missing: Vec<String>,
     /// Seconds the last pass took, and how many it built (not from a cache).
     pub last_pass_s: f64,
     pub last_built: usize,
@@ -289,6 +291,7 @@ impl Work {
             r.done = 0;
             r.total = used.len();
         }
+        let mut missing: Vec<String> = vec![];
         let mut built = 0;
         let mut changed = false;
         for (k, (name, need_root)) in used.iter().enumerate() {
@@ -315,7 +318,12 @@ impl Work {
             let key = match self.ed.build_key(song, sname) {
                 Ok(k) => k,
                 Err(e) => {
+                    // a failed sample counts as done: the pass goes on and finishes
+                    if self.ed.source_missing(song, base) && !missing.iter().any(|m| m == base) {
+                        missing.push(base.to_string());
+                    }
                     self.fail(name, "", e.text());
+                    self.step_done(k);
                     continue;
                 }
             };
@@ -325,6 +333,7 @@ impl Work {
             };
             if !have && self.take_kept(song_in, name, base, &key) {
                 let _ = self.notes.send(Note::Samples);
+                self.step_done(k);
                 continue;
             }
             if !have {
@@ -360,11 +369,10 @@ impl Work {
                     changed = false;
                 }
             }
-            let mut r = self.ready.lock().unwrap();
-            r.done = k + 1;
-            r.building.clear();
+            self.step_done(k);
         }
         let mut r = self.ready.lock().unwrap();
+        r.missing = missing;
         let all_ok = used.iter().all(|(n, root)| r.get(n, *root).is_some());
         if all_ok {
             r.complete = r.complete.max(version);
@@ -375,6 +383,13 @@ impl Work {
         drop(r);
         let _ = self.notes.send(Note::Samples);
         Next::Idle
+    }
+
+    /// Sample `k` of the pass is finished, built or not.
+    fn step_done(&self, k: usize) {
+        let mut r = self.ready.lock().unwrap();
+        r.done = k + 1;
+        r.building.clear();
     }
 
     /// Put the kept sample with `key` back under `name` (the one there goes to the kept ones).
