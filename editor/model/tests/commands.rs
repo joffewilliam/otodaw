@@ -1312,6 +1312,26 @@ fn redo() {
 }
 
 #[test]
+fn clip_positions_follow_the_bar() {
+    let mut e = T::new("pos_bar").basic(16);
+    e.run("clip kick 2 hit");
+    e.run("signature 5 7/8");
+    e.run("signature 6 5/4");
+    e.run("signature 7 12/8");
+    e.run("signature 8 4/4");
+    let said = e.fails("clip split kick 5:4.5", "beats run");
+    assert!(said.contains("beats run 1 to 4.49 in bar 5 (7/8)"), "{said}");
+    let said = e.fails("clip split kick 6:6", "beats run");
+    assert!(said.contains("beats run 1 to 5.99 in bar 6 (5/4)"), "{said}");
+    let said = e.fails("clip split kick 7:7", "beats run");
+    assert!(said.contains("beats run 1 to 6.99 in bar 7 (12/8)"), "{said}");
+    e.fails("clip split kick 8:5", "bars start at 1 and beats run 1 to 4.99");
+    e.fails("clip split kick 5:4.49", "no kick clip plays across");
+    e.fails("clip split kick 6:5.5", "no kick clip plays across");
+    e.fails("clip split kick 7:6.99", "no kick clip plays across");
+}
+
+#[test]
 fn clip_move_copy() {
     let mut e = T::new("move").basic(16);
     e.run("track add k2");

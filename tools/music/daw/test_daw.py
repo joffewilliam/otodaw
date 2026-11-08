@@ -616,6 +616,40 @@ def test_tempo_marks():
     raises(lambda: t.set_song(bars=6), "outside the song's bars")
 
 
+def test_clip_limits_follow_the_bar():
+    """A clip's beat and length limits use the real bar length (7/8 = 3.5 beats, 5/4 = 5, 12/8 = 6)."""
+    plain = make_song().dumps()
+    at = plain.index("\n[samples.")
+    sigs = ("\n[[signature]]\nbar = 3\nnum = 7\nden = 8\n\n[[signature]]\nbar = 5\nnum = 5\nden = 4\n"
+            "\n[[signature]]\nbar = 7\nnum = 12\nden = 8\n")
+    text = plain[:at] + sigs + plain[at:]
+
+    def check(bars, beat, beats=None, song_text=text):
+        t = Song.loads(song_text)
+        c = t.clips[0]
+        c.bars, c.beat, c.beats = bars, beat, beats
+        t.validate()
+
+    check([3, 3], 4.49)
+    raises(lambda: check([3, 3], 4.5), "clips[0] beat: 4.5 is outside 1 .. 4.499999")
+    check([5, 5], 5.5)
+    raises(lambda: check([5, 5], 6.0), "clips[0] beat: 6.0 is outside 1 .. 5.999999")
+    check([7, 7], 6.99)
+    raises(lambda: check([7, 7], 7.0), "clips[0] beat: 7.0 is outside 1 .. 6.999999")
+    check([1, 1], 4.99)
+    raises(lambda: check([1, 1], 5.0), "clips[0] beat: 5.0 is outside 1 .. 4.999999")
+    check([3, 3], 1.0, 3.5)
+    raises(lambda: check([3, 3], 1.0, 3.6), "clips[0] beats: 3.6 is outside 0.015625 .. 3.5")
+    check([3, 5], 1.0, 12.0)
+    raises(lambda: check([3, 5], 1.0, 12.5), "clips[0] beats: 12.5 is outside 0.015625 .. 12")
+    check([7, 8], 1.0, 12.0)
+    raises(lambda: check([7, 8], 1.0, 12.5), "clips[0] beats: 12.5 is outside 0.015625 .. 12")
+    # no signatures: the old numbers and texts
+    check([1, 1], 4.99, 4.0, plain)
+    raises(lambda: check([1, 1], 5.0, None, plain), "clips[0] beat: 5.0 is outside 1 .. 4.999999")
+    raises(lambda: check([1, 1], 1.0, 4.5, plain), "clips[0] beats: 4.5 is outside 0.015625 .. 4")
+
+
 def test_markers():
     """[[marker]] reads, checks and writes back as the Rust model writes it; a song without markers
     writes as before; the renderer plays a song that has them."""
@@ -642,7 +676,7 @@ def test_markers():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_markers]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_markers]
 
 if __name__ == "__main__":
     bad = 0

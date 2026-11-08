@@ -674,6 +674,20 @@ def test_clip_move_copy():
     e.fails("clip move kick 6 9", "clip move <track> <bars> to")
 
 
+def test_clip_positions_follow_the_bar():
+    e = Env("posbar").basic(bars=16)
+    e.run("clip kick 2 hit")
+    e.s.need().signatures.extend([{"bar": 5, "num": 7, "den": 8}, {"bar": 6, "num": 5, "den": 4},
+                                  {"bar": 7, "num": 12, "den": 8}, {"bar": 8, "num": 4, "den": 4}])
+    assert "beats run 1 to 4.49 in bar 5 (7/8)" in e.fails("clip split kick 5:4.5", "beats run")
+    assert "beats run 1 to 5.99 in bar 6 (5/4)" in e.fails("clip split kick 6:6", "beats run")
+    assert "beats run 1 to 6.99 in bar 7 (12/8)" in e.fails("clip split kick 7:7", "beats run")
+    e.fails("clip split kick 8:5", "bars start at 1 and beats run 1 to 4.99")
+    e.fails("clip split kick 5:4.49", "no kick clip plays across")      # position accepted
+    e.fails("clip split kick 6:5.5", "no kick clip plays across")
+    e.fails("clip split kick 7:6.99", "no kick clip plays across")
+
+
 def test_clip_set():
     e = Env("set").basic()
     e.run('pattern bass_a 1 bass "0 1 2 3"')
@@ -1086,7 +1100,7 @@ TESTS = [test_tokenize, test_new_song_section, test_new_without_key_or_genre, te
          test_render_writes_files, test_measure_flags_on_generated_song, test_measure_test_song,
          test_resample_track_and_group, test_synth,
          test_join_tokens_round_trip, test_log_who_column, test_reload_and_lock, test_redo, test_clip_move_copy,
-         test_clip_set, test_clip_split_plays_the_same, test_changes_and_hand_edits, test_notes, test_offer_and_pick,
+         test_clip_positions_follow_the_bar, test_clip_set, test_clip_split_plays_the_same, test_changes_and_hand_edits, test_notes, test_offer_and_pick,
          test_done_commits_only_the_song_files, test_settings_and_song_folders]
 
 if __name__ == "__main__":
