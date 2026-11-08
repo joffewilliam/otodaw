@@ -60,6 +60,10 @@ export const editor = {
     split: () => {},
     selectAll: () => {},
     hasClipSelection: () => false,
+    hasTime: () => false,
+    deleteTime: () => {},
+    insertTime: () => {},
+    splitTime: () => {},
     loopSelection: () => {},
     live: () => true,
   },
@@ -296,6 +300,10 @@ const MENUS: Menu[] = [
       { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
       { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
       { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },
+      "-",
+      { label: "Delete ti&me", key: "Ctrl+Del", run: () => editor.edits.deleteTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
+      { label: "&Insert time", key: "Ctrl+Insert", run: () => editor.edits.insertTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
+      { label: "Split at selectio&n", run: () => editor.edits.splitTime(), can: () => hasOpen() && editor.edits.hasTime() },
       "-",
       { label: "Se&ttings...", key: "Ctrl+,", run: () => openSettings() },
     ],
@@ -590,7 +598,7 @@ function shortcuts(): Map<string, Item> {
 }
 
 /// Keys a text field keeps for itself.
-const TEXT_KEYS = new Set(["Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Left", "Ctrl+Right", "Home", "Space", "Del"]);
+const TEXT_KEYS = new Set(["Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Left", "Ctrl+Right", "Home", "Space", "Del", "Ctrl+Del", "Ctrl+Insert"]);
 /// WebView2's own keys (reload, print, find, back...) that an app must not have.
 const BROWSER_KEYS = new Set(["F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+G", "Ctrl+Shift+G", "Ctrl+H", "Ctrl+J", "Ctrl+U", "F3", "F7", "Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward", "Ctrl+Shift+Del"]);
 

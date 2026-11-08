@@ -456,6 +456,44 @@ export function selectionLoop(song: Song, ids: number[]): [number, number] | nul
   return [first, Math.max(first + 1, Math.min(after, end))];
 }
 
+// ------------------------------------------------------------------ time selection
+/// A time selection: whole bars across every track, from the start of bar `a` to the start of
+/// bar `b` (b > a), the `time` command's range (editor/model/src/commands/time.rs).
+export type TimeSel = { a: number; b: number };
+
+/// The bars a ruler drag between bar positions `x` and `y` (1-based, fractional) selects: from
+/// the bar the left end is in to the bar line at or after the right end, inside the song.
+export function timeSel(x: number, y: number, bars: number): TimeSel {
+  const a = Math.max(1, Math.min(bars, Math.floor(Math.min(x, y) + 1e-9)));
+  const b = Math.min(bars + 1, Math.ceil(Math.max(x, y) - 1e-9));
+  return { a, b: Math.max(a + 1, b) };
+}
+
+/// The `time` line of an action on a time selection: one command, so one undo step.
+export function timeLine(what: "delete" | "insert" | "split" | "clear" | "clips", s: TimeSel): string {
+  return what === "insert" ? `time insert ${s.a} bars=${s.b - s.a}` : `time ${what} ${s.a} to ${s.b}`;
+}
+
+/// The clips `time clips` printed (the range's clips cut at its edges) as a clipboard: each clip
+/// keeps its track and its place from the start of the range, and the range's length goes with
+/// it. Null when the output has no clip list.
+export function copiedOfTime(out: string[] | string): Copied | null {
+  const lines = (Array.isArray(out) ? out : [out]).flatMap((l) => l.split("\n"));
+  const line = lines.find((l) => l.includes('{"len"'));
+  if (!line) return null;
+  let j: { len: number; clips: { at: number; beats: number; clip: Clip }[] };
+  try {
+    j = JSON.parse(line.slice(line.indexOf("{")));
+  } catch {
+    return null;
+  }
+  return { clips: j.clips.map((x) => ({ clip: x.clip, track: x.clip.track, at: x.at, beats: x.beats })), len: j.len };
+}
+
+/// The time selection after a `time` action: delete leaves none (its bars are gone), the others
+/// keep it (insert: the new empty bars).
+export const timeSelAfter = (what: "delete" | "insert" | "split" | "clear", s: TimeSel): TimeSel | null => (what === "delete" ? null : s);
+
 // ------------------------------------------------------------------ tracks and sections
 /// A typed name as the song takes names (letters, digits, `_` and `-`): spaces become `_`. Null
 /// when something else is left.

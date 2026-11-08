@@ -66,6 +66,8 @@ let tool: Tool = "select";
 let snap: Snap = (localStorage.getItem("playlist.snap") as Snap) || "beat";
 let brush: Clip | null = null;
 let clipboard: Copied | null = null;
+/// The time selection (a ruler drag): whole bars across every track, or null.
+let tsel: M.TimeSel | null = null;
 /// The last click was in the timeline: its keys (tools, Delete, arrows) are live.
 let active = false;
 /// The last click was in a panel other than the timeline.
@@ -587,6 +589,16 @@ export function draw() {
   if (!wholeLoop) {
     ctx.fillStyle = "rgba(61, 111, 216, 0.08)";
     ctx.fillRect(xOf(loop[0]), TOP, (loop[1] - loop[0]) * ppb, h - TOP);
+  }
+  // the time selection: a shaded band across every track
+  const ts = d?.kind === "ruler" && d.moved ? rulerSel(d) : tsel;
+  if (ts) {
+    const xa = xOfBar(ts.a), xb = xOfBar(ts.b);
+    ctx.fillStyle = "rgba(225, 232, 245, 0.09)";
+    ctx.fillRect(xa, TOP, xb - xa, h - TOP);
+    ctx.fillStyle = "rgba(225, 232, 245, 0.45)";
+    ctx.fillRect(Math.round(xa), TOP, 1, h - TOP);
+    ctx.fillRect(Math.round(xb) - 1, TOP, 1, h - TOP);
   }
   ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
   ctx.textBaseline = "middle";
@@ -1408,8 +1420,9 @@ window.addEventListener("mouseup", (e) => {
         const p = M.snapTo((bar - 1) * 4, snap === "none" ? "none" : "beat", e.altKey, T);
         invoke("seek", { frame: frameOf(Math.min(1 + p / 4, uOf(s.song.bars + 0.75))) });
       } else {
-        const [a, b] = rulerRange(d);
-        if (b > a) invoke("set_loop", { a: frameOf(a), b: frameOf(b) });
+        // a time selection, looped as FL Studio does
+        tsel = rulerSel(d);
+        invoke("set_loop", { a: frameOf(uOf(tsel.a)), b: frameOf(uOf(tsel.b)) });
       }
       return;
     }
@@ -1508,11 +1521,14 @@ window.addEventListener("mouseup", (e) => {
   }
 });
 
-/// The bars a ruler drag loops, as places.
+/// The bars a ruler drag selects (and loops).
+function rulerSel(d: { x: number; cur: number }): M.TimeSel {
+  return M.timeSel(barAtX(d.x), barAtX(d.cur), song ? song.song.bars : 1);
+}
+/// The same bars as places.
 function rulerRange(d: { x: number; cur: number }): [number, number] {
-  const a = Math.max(1, Math.floor(barAtX(Math.min(d.cur, d.x))));
-  const b = Math.min(song ? song.song.bars + 1 : 2, Math.ceil(barAtX(Math.max(d.cur, d.x))));
-  return [uOf(a), uOf(Math.max(a + 1, b))];
+  const s = rulerSel(d);
+  return [uOf(s.a), uOf(s.b)];
 }
 
 cv.addEventListener("dblclick", (e) => e.preventDefault());
@@ -1558,7 +1574,10 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === "Escape") {
     if (drag) {
       drag = null;
-    } else sel.clear();
+    } else {
+      sel.clear();
+      tsel = null;
+    }
     closeMenu();
   }
 });
@@ -2060,20 +2079,71 @@ const selIds = () => (song ? [...sel].filter((i) => song!.clips[i]) : []);
 /// The lane row of the picked automation point, or -1.
 const pointRow = () => (pointSel ? rows.findIndex((r) => r.lane?.key === pointSel!.key && pointSel!.i < r.lane.points.length) : -1);
 
+/// The time selection, while it is inside the song (a song made shorter drops it).
+const timeSel = () => (song && tsel && tsel.b <= song.song.bars + 1 ? tsel : null);
+/// Copy the time selection's clips (cut at its edges, by `time clips`) to the clipboard.
+function copyTime(): Promise<boolean> {
+  const ts = timeSel();
+  if (!ts) return Promise.resolve(false);
+  return invoke<{ ok: boolean; output: string[] | string }>("edit", { lines: [M.timeLine("clips", ts)] }).then(
+    (r) => {
+      const cp = r.ok ? M.copiedOfTime(r.output) : null;
+      if (!cp) {
+        showError(errorLine(r.output));
+        return false;
+      }
+      clipboard = cp;
+      return true;
+    },
+    (err) => {
+      showError(String(err));
+      return false;
+    },
+  );
+}
+/// One `time` action on the time selection.
+function timeEdit(what: "delete" | "insert" | "split" | "clear"): Promise<boolean> {
+  const ts = timeSel();
+  if (!ts) return Promise.resolve(false);
+  sel.clear();
+  return send([M.timeLine(what, ts)]).then((ok) => {
+    if (ok) tsel = M.timeSelAfter(what, ts);
+    return ok;
+  });
+}
+
 /// The Edit menu.
 export const edits = {
-  hasSelection: () => selIds().length > 0 || pointRow() >= 0,
+  hasSelection: () => selIds().length > 0 || pointRow() >= 0 || !!timeSel(),
   canPaste: () => !!clipboard && !!song,
   canSplit: () => !!song && selIds().some((i) => M.clipStart(song!.clips[i]) < playBeat() - 1e-6 && M.clipEnd(song!.clips[i]) > playBeat() + 1e-6),
   hasClips: () => !!song && song.clips.length > 0,
+  /// A time selection (a ruler drag) is on.
+  hasTime: () => !!timeSel(),
   copy() {
-    if (song) clipboard = M.copyOf(song, selIds());
+    if (!song) return;
+    // no clips picked: the time selection's clips, cut at its edges
+    if (!selIds().length && timeSel()) {
+      copyTime();
+      return;
+    }
+    clipboard = M.copyOf(song, selIds());
   },
   cut() {
-    if (!song || !selIds().length) return;
+    if (!song) return;
+    const ts = timeSel();
+    if (!selIds().length && ts) {
+      copyTime().then((ok) => ok && timeEdit("clear"));
+      return;
+    }
+    if (!selIds().length) return;
     clipboard = M.copyOf(song, selIds());
     edits.del();
   },
+  /// Delete time, Insert time and Split at selection (Edit menu): one `time` line each.
+  deleteTime: () => timeEdit("delete"),
+  insertTime: () => timeEdit("insert"),
+  splitTime: () => timeEdit("split"),
   paste() {
     if (!song || !clipboard) return;
     // at the playhead, on the grid
@@ -2087,6 +2157,8 @@ export const edits = {
     if (!song) return;
     const pr = pointRow();
     if (pr >= 0 && !selIds().length) return removePointAt(pr, pointSel!.i);
+    // no clips picked: the clips in the time selection go (cut at its edges)
+    if (!selIds().length && timeSel()) return void timeEdit("clear");
     const ids = selIds();
     sel.clear();
     send(M.removeLines(song, ids));
@@ -2097,11 +2169,13 @@ export const edits = {
   selectAll() {
     if (song) sel = new Set(song.clips.map((_, i) => i));
   },
-  /// A clip is selected (Loop selection needs clips; an automation point is not enough).
-  hasClipSelection: () => selIds().length > 0,
-  /// Loop the bars of the selected clips (Play > Loop selection).
+  /// A clip or a time selection is selected (Loop selection needs one; an automation point is
+  /// not enough).
+  hasClipSelection: () => selIds().length > 0 || !!timeSel(),
+  /// Loop the bars of the selected clips, else the time selection (Play > Loop selection).
   loopSelection() {
-    const r = song && M.selectionLoop(song, selIds());
+    const ts = timeSel();
+    const r = song && (selIds().length ? M.selectionLoop(song, selIds()) : ts ? [ts.a, ts.b] : null);
     if (r) invoke("set_loop", { a: frameOf(uOf(r[0])), b: frameOf(uOf(r[1])) });
   },
   /// The clip keys (Ctrl+X, C, V, D, E, A and Del) belong to the timeline unless the last click
