@@ -194,6 +194,14 @@ pub struct Song {
     /// panel reads a track's instrument here.
     #[serde(default)]
     pub plugins: std::collections::BTreeMap<String, toml::Value>,
+    /// Tempo changes (`[[tempo]]`), time signatures (`[[signature]]`) and markers (`[[marker]]`),
+    /// as the file has them: the playlist draws and places by them (src/playlist/timing.ts).
+    #[serde(default, rename = "tempo")]
+    pub tempos: Vec<toml::Value>,
+    #[serde(default, rename = "signature")]
+    pub sigs: Vec<toml::Value>,
+    #[serde(default, rename = "marker")]
+    pub markers: Vec<toml::Value>,
 }
 
 impl Song {
@@ -260,6 +268,17 @@ mod tests {
         let t = "[song]\nname = \"x\"\nbars = 4\n\n[samples.kick]\nsrc = \"a.wav\"\n\n[samples.snare]\nsrc = \"b.wav\"\n";
         let names: Vec<_> = Song::parse(t).unwrap().samples.keys().cloned().collect();
         assert_eq!(names, vec!["kick", "snare"]);
+    }
+
+    #[test]
+    fn passes_tempo_changes_signatures_and_markers_to_the_window() {
+        let t = "[song]\nname = \"x\"\nbpm = 120.0\nbars = 32\n\n[[tempo]]\nbar = 17\nbpm = 150.0\n\n[[signature]]\nbar = 9\nnum = 7\nden = 8\n\n[[marker]]\nbar = 9\nname = \"Drop\"\n";
+        let v = serde_json::to_value(Song::parse(t).unwrap()).unwrap();
+        assert_eq!(v["tempo"], serde_json::json!([{ "bar": 17, "bpm": 150.0 }]));
+        assert_eq!(v["signature"], serde_json::json!([{ "bar": 9, "num": 7, "den": 8 }]));
+        assert_eq!(v["marker"], serde_json::json!([{ "bar": 9, "name": "Drop" }]));
+        let v = serde_json::to_value(Song::parse("[song]\nname = \"x\"\nbars = 4\n").unwrap()).unwrap();
+        assert_eq!(v["tempo"], serde_json::json!([]));
     }
 
     #[test]

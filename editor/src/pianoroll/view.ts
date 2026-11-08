@@ -16,12 +16,16 @@ import {
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
 import "./pianoroll.css";
+import { timingOf, type SigMark, type TempoMark } from "../playlist/timing";
 
 type SongClip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   octave?: number; velocity?: number;
 };
-type Song = { song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[] };
+type Song = {
+  song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
+  tempo?: TempoMark[]; signature?: SigMark[];
+};
 type State = { sr: number; pos?: number; playing?: boolean; song_version?: number };
 
 /** A note clip: its track and where it starts. A number is an index in the song's clips. */
@@ -101,11 +105,25 @@ const laneOf = (n: Note) => (laneId === "vel" ? n.vel : laneId === "pan" ? n.pan
 const withLane = (n: Note, v: number): Note => ({ ...n, [laneId]: v });
 
 // ------------------------------------------------------------------ the clip
+// places in beats under the song's tempo changes and time signatures (playlist/timing.ts)
+const songTiming = () => timingOf(song ?? { song: { bpm: 120 } });
 function clipStartBeats(c: SongClip) {
-  return (c.bars[0] - 1) * 4 + (c.beat - 1);
+  return songTiming().beatAt(c.bars[0]) + (c.beat - 1);
 }
 function clipLenBeats(c: SongClip) {
-  return c.beats ?? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1);
+  const t = songTiming();
+  return c.beats ?? (t.steady ? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1) : t.beatAt(c.bars[1] + 1) - clipStartBeats(c));
+}
+/** The song's bar lines from the clip's first bar on, in ticks from the clip start, up to `to`. */
+function barTicks(to: number): { bar: number; t: number }[] {
+  if (!clip) return [];
+  const tm = songTiming(), out: { bar: number; t: number }[] = [];
+  for (let b = clip.c.bars[0]; out.length < 10000; b++) {
+    const t = Math.round(tm.beatAt(b) * TPB) - clip.start;
+    if (t > to) break;
+    out.push({ bar: b, t });
+  }
+  return out;
 }
 
 function findClip(): number {
@@ -322,10 +340,23 @@ function draw() {
   }
   // grid lines
   const step = gridStep(v.ppt, snap());
-  for (let t = Math.floor(v.x0 / step) * step; t <= lastTick; t += step) {
-    const x = Math.round(xOf(v, t));
-    g.fillStyle = t % TPBAR === 0 ? "#3d434e" : t % TPB === 0 ? "#2c3038" : "#24272d";
-    g.fillRect(x, RULER_H, 1, gb - RULER_H);
+  if (songTiming().steady) {
+    for (let t = Math.floor(v.x0 / step) * step; t <= lastTick; t += step) {
+      const x = Math.round(xOf(v, t));
+      g.fillStyle = t % TPBAR === 0 ? "#3d434e" : t % TPB === 0 ? "#2c3038" : "#24272d";
+      g.fillRect(x, RULER_H, 1, gb - RULER_H);
+    }
+  } else {
+    // the grid starts again at each of the song's bar lines
+    const bars = barTicks(lastTick);
+    for (let k = 0; k < bars.length; k++) {
+      const a = bars[k].t, b = k + 1 < bars.length ? bars[k + 1].t : lastTick + 1;
+      for (let t = a; t < b; t += step) {
+        if (t < v.x0 - step) continue;
+        g.fillStyle = t === a ? "#3d434e" : (t - a) % TPB === 0 ? "#2c3038" : "#24272d";
+        g.fillRect(Math.round(xOf(v, t)), RULER_H, 1, gb - RULER_H);
+      }
+    }
   }
   // where the note text repeats
   const period = clip.bars * TPBAR;
@@ -425,10 +456,19 @@ function draw() {
   g.fillStyle = "#9aa1ab";
   g.font = "10px 'Segoe UI', system-ui, sans-serif";
   const barStep = [1, 2, 4, 8, 16].find((b) => b * TPBAR * v.ppt >= 30) ?? 32;
-  for (let b = 0; b * TPBAR <= Math.min(lastTick, clip.len); b += barStep) {
-    const x = xOf(v, b * TPBAR);
-    g.fillRect(Math.round(x), RULER_H - 6, 1, 6);
-    g.fillText(String(clip.c.bars[0] + b), x + 3, RULER_H / 2);
+  if (songTiming().steady) {
+    for (let b = 0; b * TPBAR <= Math.min(lastTick, clip.len); b += barStep) {
+      const x = xOf(v, b * TPBAR);
+      g.fillRect(Math.round(x), RULER_H - 6, 1, 6);
+      g.fillText(String(clip.c.bars[0] + b), x + 3, RULER_H / 2);
+    }
+  } else {
+    for (const { bar, t } of barTicks(Math.min(lastTick, clip.len))) {
+      if ((bar - clip.c.bars[0]) % barStep) continue;
+      const x = xOf(v, t);
+      g.fillRect(Math.round(x), RULER_H - 6, 1, 6);
+      g.fillText(String(bar), x + 3, RULER_H / 2);
+    }
   }
   g.restore();
 
@@ -490,6 +530,8 @@ function draw() {
 /** The playhead in ticks from the clip start, or null. */
 function playTick(): number | null {
   if (!clip || !song || st.pos == null) return null;
+  const tm = songTiming();
+  if (!tm.steady) return tm.timeBeat(st.pos / st.sr) * TPB - clip.start;
   const beatFrames = (60 / (song.song.bpm || 120)) * st.sr;
   return (st.pos / beatFrames) * TPB - clip.start;
 }
