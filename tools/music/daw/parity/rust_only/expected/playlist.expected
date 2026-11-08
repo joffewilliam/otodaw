@@ -367,6 +367,8 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 6: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
 6:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
 6:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
+6:   track mute <name>
+6:   track unmute <name>
 6:   track remove <name> [clips]
 6:   track rename <old> <new>
 6:   track move <name> before|after <track>

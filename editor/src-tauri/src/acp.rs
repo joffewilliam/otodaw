@@ -329,7 +329,8 @@ pub enum Event {
     /// Agent text, a piece at a time.
     Text { session: String, text: String },
     /// A tool call started or changed. `line` is what the thread shows for it.
-    Tool { session: String, id: String, line: String, status: String },
+    /// `detail` is what failed, when the call came back with an error: the command and its error.
+    Tool { session: String, id: String, line: String, status: String, detail: String },
     /// The agent asks to go ahead. Answer with `Cmd::Permission`.
     Permission { session: String, id: u64, title: String, options: Vec<PermOption> },
     /// The session's cost so far (ACP `usage_update` with a `cost`), a running total.
@@ -338,11 +339,22 @@ pub enum Event {
     Exited { text: String },
 }
 
-/// The session's model option (ACP `configOptions`, category or id `model`): its id, the current
-/// value and the values it offers, as `{ id, current, options: [{ value, name }] }`. Null when the
-/// agent has none.
+/// The session's model option (category or id `model`).
 pub fn model_option(config: &Value) -> Value {
-    let Some(o) = config.as_array().and_then(|a| a.iter().find(|o| o["category"] == "model").or_else(|| a.iter().find(|o| o["id"] == "model"))) else {
+    select_option(config, "model", "model")
+}
+
+/// The session's effort option (category `thought_level`, or id `effort`). What it offers depends
+/// on the model the session is on.
+pub fn effort_option(config: &Value) -> Value {
+    select_option(config, "thought_level", "effort")
+}
+
+/// A select option of the session (ACP `configOptions`) found by category or id: its id, the
+/// current value and the values it offers, as `{ id, current, options: [{ value, name }] }`. Null
+/// when the agent has none.
+fn select_option(config: &Value, category: &str, id: &str) -> Value {
+    let Some(o) = config.as_array().and_then(|a| a.iter().find(|o| o["category"] == category).or_else(|| a.iter().find(|o| o["id"] == id))) else {
         return Value::Null;
     };
     let mut options = vec![];
@@ -364,6 +376,51 @@ pub fn to_model(session: &str, option: &Value, model: Option<&str>) -> Option<Se
         return None;
     }
     serde_json::from_value(json!({ "sessionId": session, "configId": id, "value": model })).ok()
+}
+
+/// The request that puts a session on `effort`, when it has an effort option, the option offers
+/// that level and the session isn't on it yet. A level the adapter doesn't offer (the model
+/// changed, say) leaves the adapter's own.
+pub fn to_effort(session: &str, option: &Value, effort: Option<&str>) -> Option<SetSessionConfigOptionRequest> {
+    let e = effort?;
+    if !option["options"].as_array()?.iter().any(|o| o["value"] == e) {
+        return None;
+    }
+    to_model(session, option, Some(e))
+}
+
+/// The model and effort options a session reported, after it was put on the picked ones. Null for
+/// one the agent has none of.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub model: Value,
+    pub effort: Value,
+}
+
+/// Puts a new or loaded session on the picked `model`, then on the picked `effort` (the effort
+/// levels depend on the model, so they are read from the reply that set it). `config` is the
+/// session's `configOptions`; `send` makes one `session/set_config_option` request and returns the
+/// full `configOptions` of the reply.
+pub async fn set_options<F, Fut>(session: &str, config: Value, model: Option<&str>, effort: Option<&str>, mut send: F) -> Result<Options, String>
+where
+    F: FnMut(SetSessionConfigOptionRequest) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, String>>,
+{
+    let mut config = config;
+    let mut model_o = model_option(&config);
+    if let Some(set) = to_model(session, &model_o, model) {
+        let reply = send(set).await?;
+        if reply.as_array().is_some_and(|a| !a.is_empty()) {
+            config = reply;
+        }
+        model_o["current"] = json!(model);
+    }
+    let mut effort_o = effort_option(&config);
+    if let Some(set) = to_effort(session, &effort_o, effort) {
+        send(set).await?;
+        effort_o["current"] = json!(effort);
+    }
+    Ok(Options { model: model_o, effort: effort_o })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -425,6 +482,59 @@ pub fn tool_line(update: &Value) -> Option<String> {
     Some(title.to_string())
 }
 
+/// The text in a tool call's result: `content` blocks and `rawOutput`, as lines.
+fn result_lines(update: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.extend(s.lines().map(|l| l.trim_end().to_string())),
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(o) => {
+                for k in ["text", "content", "output", "stdout", "stderr", "error", "message"] {
+                    if let Some(x) = o.get(k) {
+                        walk(x, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    walk(&update["content"], &mut out);
+    if out.is_empty() {
+        walk(&update["rawOutput"], &mut out);
+    }
+    out
+}
+
+/// What failed in a tool call's result. For a batch of commands, the failed line and its error
+/// (`line 4 failed: mix drums pan=-10`, then `  error: pan: -10 is outside -1 .. 1`) as the
+/// command, a newline and the error. For another failed call, the first line of its text. Empty
+/// when nothing failed.
+pub fn failure_detail(update: &Value) -> String {
+    let lines = result_lines(update);
+    for (i, l) in lines.iter().enumerate() {
+        let l = l.trim_start_matches('`').trim();
+        let Some(rest) = l.strip_prefix("line ") else { continue };
+        let Some((n, cmd)) = rest.split_once(" failed:") else { continue };
+        if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let err = lines[i + 1..]
+            .iter()
+            .map(|x| x.trim())
+            .find(|x| !x.is_empty())
+            .map(|x| x.strip_prefix("error:").unwrap_or(x).trim())
+            .unwrap_or_default();
+        return format!("{}\n{}", cmd.trim(), err);
+    }
+    if update["status"] == "failed" {
+        if let Some(l) = lines.iter().map(|x| x.trim()).find(|x| !x.is_empty() && !x.starts_with("```")) {
+            return l.chars().take(300).collect();
+        }
+    }
+    String::new()
+}
+
 /// One `session/update` notification, as wire JSON, into chat events.
 pub fn parse_update(n: &Value) -> Vec<Event> {
     let session = n["sessionId"].as_str().unwrap_or_default().to_string();
@@ -440,10 +550,11 @@ pub fn parse_update(n: &Value) -> Vec<Event> {
         kind @ ("tool_call" | "tool_call_update") => {
             let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
             let status = u["status"].as_str().unwrap_or(if kind == "tool_call" { "pending" } else { "" }).to_string();
+            let detail = failure_detail(u);
             match tool_line(u) {
-                Some(line) => vec![Event::Tool { session, id, line, status }],
+                Some(line) => vec![Event::Tool { session, id, line, status, detail }],
                 // an update with only a new status
-                None if !status.is_empty() => vec![Event::Tool { session, id, line: String::new(), status }],
+                None if !status.is_empty() => vec![Event::Tool { session, id, line: String::new(), status, detail }],
                 None => vec![],
             }
         }
@@ -485,10 +596,10 @@ pub struct Info {
 }
 
 pub enum Cmd {
-    /// Makes a session, on `model` when it is set. The reply is the session id and its model
-    /// option (`model_option`).
-    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, reply: oneshot::Sender<Result<(String, Value), String>> },
-    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, reply: oneshot::Sender<Result<Value, String>> },
+    /// Makes a session, on `model` when it is set. The reply is the session id and its model and effort
+    /// options (`Options`).
+    NewSession { cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, effort: Option<String>, reply: oneshot::Sender<Result<(String, Options), String>> },
+    LoadSession { id: String, cwd: PathBuf, mcp: Vec<Value>, meta: Value, model: Option<String>, effort: Option<String>, reply: oneshot::Sender<Result<Options, String>> },
     /// Runs a turn. The reply comes when the turn ends: the stop reason, or the agent's error.
     Prompt { session: String, blocks: Vec<String>, reply: oneshot::Sender<Result<String, String>> },
     Cancel { session: String },
@@ -621,15 +732,15 @@ impl Conn {
         self.stderr.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n")
     }
 
-    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>) -> Result<(String, Value), String> {
+    pub async fn new_session(&self, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>, effort: Option<String>) -> Result<(String, Options), String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, model, reply });
+        self.send(Cmd::NewSession { cwd: cwd.into(), mcp, meta, model, effort, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
-    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>) -> Result<Value, String> {
+    pub async fn load_session(&self, id: &str, cwd: &Path, mcp: Vec<Value>, meta: Value, model: Option<String>, effort: Option<String>) -> Result<Options, String> {
         let (reply, rx) = oneshot::channel();
-        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, model, reply });
+        self.send(Cmd::LoadSession { id: id.into(), cwd: cwd.into(), mcp, meta, model, effort, reply });
         rx.await.map_err(|_| self.gone())?
     }
 
@@ -730,7 +841,7 @@ async fn run(
             let _ = ready2.send(Ok(info));
             while let Some(c) = rx.recv().await {
                 match c {
-                    Cmd::NewSession { cwd, mcp, meta, model, reply } => {
+                    Cmd::NewSession { cwd, mcp, meta, model, effort, reply } => {
                         let req: Result<NewSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
                         let cx2 = cx.clone();
@@ -740,21 +851,26 @@ async fn run(
                                     Ok(r) => {
                                         let id = r.session_id.to_string();
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
-                                        let mut option = model_option(&serde_json::to_value(&r.config_options).unwrap_or(Value::Null));
+                                        let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
                                         let moded = match to_default_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
-                                        match (moded, to_model(&id, &option, model.as_deref())) {
-                                            (Err(e), _) => Err(e),
-                                            (Ok(()), Some(set)) => match cx2.send_request(set).block_task().await {
-                                                Ok(_) => {
-                                                    option["current"] = json!(model);
-                                                    Ok((id, option))
-                                                }
-                                                Err(e) => Err(error_text(&e)),
-                                            },
-                                            (Ok(()), None) => Ok((id, option)),
+                                        match moded {
+                                            Err(e) => Err(e),
+                                            Ok(()) => {
+                                                let send = |set: SetSessionConfigOptionRequest| {
+                                                    let cx3 = cx2.clone();
+                                                    async move {
+                                                        cx3.send_request(set)
+                                                            .block_task()
+                                                            .await
+                                                            .map(|r| serde_json::to_value(&r.config_options).unwrap_or(Value::Null))
+                                                            .map_err(|e| error_text(&e))
+                                                    }
+                                                };
+                                                set_options(&id, config, model.as_deref(), effort.as_deref(), send).await.map(|o| (id.clone(), o))
+                                            }
                                         }
                                     }
                                     Err(e) => Err(error_text(&e)),
@@ -765,7 +881,7 @@ async fn run(
                             Ok(())
                         })?;
                     }
-                    Cmd::LoadSession { id, cwd, mcp, meta, model, reply } => {
+                    Cmd::LoadSession { id, cwd, mcp, meta, model, effort, reply } => {
                         let req: Result<LoadSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
                         muted_main.lock().unwrap().insert(id.clone());
@@ -775,21 +891,26 @@ async fn run(
                                 Ok(req) => match cx2.send_request(req).block_task().await {
                                     Ok(r) => {
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
-                                        let mut option = model_option(&serde_json::to_value(&r.config_options).unwrap_or(Value::Null));
+                                        let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
                                         let moded = match to_default_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
-                                        match (moded, to_model(&id, &option, model.as_deref())) {
-                                            (Err(e), _) => Err(e),
-                                            (Ok(()), Some(set)) => match cx2.send_request(set).block_task().await {
-                                                Ok(_) => {
-                                                    option["current"] = json!(model);
-                                                    Ok(option)
-                                                }
-                                                Err(e) => Err(error_text(&e)),
-                                            },
-                                            (Ok(()), None) => Ok(option),
+                                        match moded {
+                                            Err(e) => Err(e),
+                                            Ok(()) => {
+                                                let send = |set: SetSessionConfigOptionRequest| {
+                                                    let cx3 = cx2.clone();
+                                                    async move {
+                                                        cx3.send_request(set)
+                                                            .block_task()
+                                                            .await
+                                                            .map(|r| serde_json::to_value(&r.config_options).unwrap_or(Value::Null))
+                                                            .map_err(|e| error_text(&e))
+                                                    }
+                                                };
+                                                set_options(&id, config, model.as_deref(), effort.as_deref(), send).await
+                                            }
                                         }
                                     }
                                     Err(e) => Err(error_text(&e)),
@@ -874,6 +995,95 @@ mod tests {
         assert_eq!(model_option(&Value::Null), Value::Null);
     }
 
+    /// A Claude adapter's `configOptions`: the effort levels depend on the model.
+    fn adapter_config(model: &str, effort: &str) -> Value {
+        let levels = if model == "claude-haiku-5-5" { json!([]) } else { json!(["low", "medium", "high"]) };
+        let mut c = vec![json!({"id": "model", "category": "model", "currentValue": model, "options": [
+            {"value": "claude-opus-5-5", "name": "Opus 5.5"}, {"value": "claude-haiku-5-5", "name": "Haiku 5.5"}]})];
+        if !levels.as_array().unwrap().is_empty() {
+            let mut options = vec![json!({"value": "default", "name": "Default"})];
+            options.extend(levels.as_array().unwrap().iter().map(|l| json!({"value": l, "name": l})));
+            c.push(json!({"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": effort, "options": options}));
+        }
+        Value::Array(c)
+    }
+
+    /// Runs `set_options` against a mocked adapter; returns the options and the requests it got.
+    fn mock_set(model: Option<&str>, effort: Option<&str>) -> (Options, Vec<Value>) {
+        let sent = std::sync::Mutex::new(vec![]);
+        let state = std::sync::Mutex::new(("default".to_string(), "default".to_string()));
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let send = |set: SetSessionConfigOptionRequest| {
+            let v = serde_json::to_value(&set).unwrap();
+            sent.lock().unwrap().push(v.clone());
+            let mut s = state.lock().unwrap();
+            if v["configId"] == "model" {
+                s.0 = v["value"].as_str().unwrap().to_string();
+                s.1 = "default".into();
+            } else {
+                s.1 = v["value"].as_str().unwrap().to_string();
+            }
+            let reply = adapter_config(&s.0, &s.1);
+            async move { Ok::<_, String>(reply) }
+        };
+        let o = rt.block_on(set_options("s1", adapter_config("default", "default"), model, effort, send)).unwrap();
+        let sent = sent.into_inner().unwrap();
+        (o, sent)
+    }
+
+    #[test]
+    fn the_effort_option_and_the_request_that_picks_one() {
+        let config = adapter_config("claude-opus-5-5", "default");
+        let o = effort_option(&config);
+        assert_eq!(o["id"], "effort");
+        assert_eq!(o["current"], "default");
+        assert_eq!(
+            o["options"],
+            json!([{"value": "default", "name": "Default"}, {"value": "low", "name": "low"}, {"value": "medium", "name": "medium"}, {"value": "high", "name": "high"}])
+        );
+        let set = serde_json::to_value(to_effort("s1", &o, Some("high")).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "configId": "effort", "value": "high"}));
+        // nothing picked, already on it, or a level the adapter doesn't offer: no request
+        assert!(to_effort("s1", &o, None).is_none());
+        assert!(to_effort("s1", &o, Some("default")).is_none());
+        assert!(to_effort("s1", &o, Some("xhigh")).is_none());
+        // an adapter with no effort option (Codex without reasoning, Haiku): nothing to show or set
+        let none = effort_option(&adapter_config("claude-haiku-5-5", "default"));
+        assert_eq!(none, Value::Null);
+        assert!(to_effort("s1", &none, Some("high")).is_none());
+        // Codex names its option by category
+        let codex = json!([{"id": "reasoning_effort", "category": "thought_level", "currentValue": "medium", "options": [{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}]}]);
+        assert_eq!(effort_option(&codex)["id"], "reasoning_effort");
+        assert_eq!(effort_option(&codex)["options"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_session_starts_on_the_picked_model_and_effort() {
+        // both picked: the model first, then the effort from the options the model's reply gave
+        let (o, sent) = mock_set(Some("claude-opus-5-5"), Some("high"));
+        assert_eq!(
+            sent,
+            vec![
+                json!({"sessionId": "s1", "configId": "model", "value": "claude-opus-5-5"}),
+                json!({"sessionId": "s1", "configId": "effort", "value": "high"}),
+            ]
+        );
+        assert_eq!((o.model["current"].as_str(), o.effort["current"].as_str()), (Some("claude-opus-5-5"), Some("high")));
+        // nothing picked: the adapter's own defaults, no request
+        let (o, sent) = mock_set(None, None);
+        assert!(sent.is_empty());
+        assert_eq!(o.model["current"], "default");
+        assert_eq!(o.effort["current"], "default");
+        // a model with no effort levels: the picked effort is not sent, and no effort is reported
+        let (o, sent) = mock_set(Some("claude-haiku-5-5"), Some("high"));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(o.effort, Value::Null);
+        // an effort alone, on the adapter's own model
+        let (o, sent) = mock_set(None, Some("low"));
+        assert_eq!(sent, vec![json!({"sessionId": "s1", "configId": "effort", "value": "low"})]);
+        assert_eq!(o.effort["current"], "low");
+    }
+
     #[test]
     fn text_chunks() {
         let n = json!({"sessionId": "s1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Hi"}}});
@@ -907,6 +1117,34 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_batch_names_its_line_and_error() {
+        let out = "1: ok\nline 9 failed: mix drums pan=-10\n  error: pan: -10 is outside -1 .. 1\nstopped: 8 commands before line 9 are saved";
+        // Claude: content blocks
+        let claude = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": out}}]});
+        assert_eq!(failure_detail(&claude), "mix drums pan=-10\npan: -10 is outside -1 .. 1");
+        // Codex: the output as raw text
+        let codex = json!({"status": "failed", "rawOutput": {"content": [{"type": "text", "text": out}]}});
+        assert_eq!(failure_detail(&codex), "mix drums pan=-10\npan: -10 is outside -1 .. 1");
+        // a failed call with no failed line: the first line of its text
+        let limit = json!({"status": "failed", "content": [{"type": "content", "content": {"type": "text", "text": "Today's limit of $1.00 is reached."}}]});
+        assert_eq!(failure_detail(&limit), "Today's limit of $1.00 is reached.");
+        // nothing failed: nothing to show
+        let fine = json!({"status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "1: ok\nok: 1 command"}}]});
+        assert_eq!(failure_detail(&fine), "");
+        assert_eq!(failure_detail(&json!({"status": "pending"})), "");
+        // the event carries it
+        let n = json!({"sessionId": "s1", "update": claude});
+        match &parse_update(&n)[..] {
+            [Event::Tool { status, detail, line, .. }] => {
+                assert_eq!((status.as_str(), line.as_str()), ("failed", ""));
+                assert_eq!(detail, "mix drums pan=-10\npan: -10 is outside -1 .. 1");
+            }
+            e => panic!("{e:?}"),
+        }
+    }
+
+    #[test]
     fn sessions_move_to_default_mode() {
         let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "acceptEdits"}]});
         let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
@@ -923,12 +1161,12 @@ mod tests {
         let start = json!({"sessionId": "s", "update": {"sessionUpdate": "tool_call", "toolCallId": "t", "title": "List files"}});
         assert_eq!(
             parse_update(&start),
-            vec![Event::Tool { session: "s".into(), id: "t".into(), line: "List files".into(), status: "pending".into() }]
+            vec![Event::Tool { session: "s".into(), id: "t".into(), line: "List files".into(), status: "pending".into(), detail: String::new() }]
         );
         let done = json!({"sessionId": "s", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "t", "status": "completed"}});
         assert_eq!(
             parse_update(&done),
-            vec![Event::Tool { session: "s".into(), id: "t".into(), line: String::new(), status: "completed".into() }]
+            vec![Event::Tool { session: "s".into(), id: "t".into(), line: String::new(), status: "completed".into(), detail: String::new() }]
         );
     }
 
@@ -1044,7 +1282,7 @@ mod tests {
             let meta = crate::acp_mcp::session_meta(k).unwrap_or(Value::Null);
             let prompt = "Call the status tool of the music-editor MCP server once. Then reply with only the first line it returned.";
             let stop = rt.block_on(async {
-                let (s, _) = c.new_session(&std::env::temp_dir(), mcp, meta, None).await.expect("session");
+                let (s, _) = c.new_session(&std::env::temp_dir(), mcp, meta, None, None).await.expect("session");
                 let mut turn = c.prompt(&s, vec![prompt.into()]);
                 let t0 = std::time::Instant::now();
                 loop {

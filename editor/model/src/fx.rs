@@ -496,10 +496,14 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
     };
     let mut vals: Vec<(&'static str, Val)> = Vec::new();
     let mut pos: Vec<&str> = k.positional.to_vec();
-    for t in &toks[1..] {
+    for (ti, t) in toks[1..].iter().enumerate() {
         let (p, val) = if let Some((kk, v)) = t.split_once('=') {
             (k.param(kk)?, v)
         } else {
+            // a second choice, like `eq lowcut 200Hz highcut 5kHz`: one effect has one of each
+            if let Some(c) = k.params.iter().find(|c| c.unit == "choice" && c.choices.contains(t) && vals.iter().any(|(n, _)| *n == c.name)) {
+                return Err(format!("{name}: '{t}' is a second {}; one {name} has one. Add another {name} for it: {name} {}", c.name, toks[ti + 1..].join(" ")));
+            }
             if pos.is_empty() {
                 return Err(format!(
                     "{}: extra value '{}'; name it like param=value ({})",

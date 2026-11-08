@@ -777,11 +777,16 @@ def parse(spec: str) -> Effect:
     if cls is None:
         raise FxError(f"unknown effect '{name}'; effects: {', '.join(EFFECTS)}")
     vals, pos = {}, list(cls.POSITIONAL)
-    for t in toks[1:]:
+    for ti, t in enumerate(toks[1:]):
         if "=" in t:
             k, val = t.split("=", 1)
             p = cls.param(k)
         else:
+            # a second choice, like `eq lowcut 200Hz highcut 5kHz`: one effect has one of each
+            for c in cls.PARAMS:
+                if c.unit == "choice" and t in c.choices and c.name in vals:
+                    raise FxError(f"{name}: '{t}' is a second {c.name}; one {name} has one. "
+                                  f"Add another {name} for it: {name} {' '.join(toks[ti + 1:])}")
             if not pos:
                 raise FxError(f"{name}: extra value '{t}'; name it like param=value "
                               f"({', '.join(p.name for p in cls.PARAMS)})")

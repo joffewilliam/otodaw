@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
-  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, limitValue, limitText, spentLine, limitReached, dollars,
+  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo,
 } from "../src/settings/model.ts";
 
@@ -84,6 +84,7 @@ const facts = (over: Partial<AgentFacts> = {}): AgentFacts => ({
   has_key: false,
   signed_in: true,
   model: "claude-opus-5-5",
+  effort: null,
   daily_limit: null,
   spent_today: 0,
   ...over,
@@ -200,6 +201,26 @@ test("Codex's list is its own default, then what the adapter reported", () => {
 test("picking a model writes it; Default takes it out", () => {
   assert.deepEqual(modelPatch("claude", "claude-haiku-5-5"), { agent: { claude: { model: "claude-haiku-5-5" } } });
   assert.deepEqual(modelPatch("codex", ""), { agent: { codex: { model: null } } });
+});
+
+test("the effort list shows only what the adapter reports, and nothing when it reports none", () => {
+  assert.deepEqual(effortChoices(null, null), []);
+  assert.deepEqual(effortChoices(undefined, "high"), [], "a saved level shows nothing without a reported list");
+  assert.deepEqual(effortChoices({ id: "effort", current: "default", options: [{ value: "default", name: "Default" }] }, null), []);
+  const reported = {
+    id: "effort", current: "default",
+    options: [{ value: "default", name: "Default" }, { value: "low", name: "Low" }, { value: "high", name: "" }],
+  };
+  // Default is the adapter's own, once; then the levels as reported
+  assert.deepEqual(effortChoices(reported, null), [{ value: "", name: "Default" }, { value: "low", name: "Low" }, { value: "high", name: "high" }]);
+  // a saved level the adapter doesn't offer now stays, so the picker shows what the next chat asks for
+  assert.equal(effortChoices(reported, "xhigh").at(-1)!.value, "xhigh");
+  assert.equal(effortChoices(reported, "low").length, 3);
+});
+
+test("picking an effort writes it under the agent; Default takes it out", () => {
+  assert.deepEqual(effortPatch("claude", "high"), { agent: { claude: { effort: "high" } } });
+  assert.deepEqual(effortPatch("codex", ""), { agent: { codex: { effort: null } } });
 });
 
 test("the limit box takes dollars, empty is no limit", () => {

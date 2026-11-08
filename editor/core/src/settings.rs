@@ -81,6 +81,9 @@ pub struct Agent {
     /// The model the next chat uses; None: the agent's default (`default_model`).
     pub claude_model: Option<String>,
     pub codex_model: Option<String>,
+    /// The effort the next chat uses; None: the adapter's own default.
+    pub claude_effort: Option<String>,
+    pub codex_effort: Option<String>,
     /// US dollars per day; None: no limit.
     pub daily_limit: Option<f64>,
 }
@@ -102,6 +105,12 @@ pub fn model_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/[]".contains(c))
 }
 
+/// An effort level as the adapters write them (`low`, `medium`, `xhigh`): letters, digits, `-` and
+/// `_`, at most 32 characters.
+pub fn effort_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+}
+
 pub fn limit_ok(n: f64) -> bool {
     n.is_finite() && n > 0.0 && n <= DAILY_LIMIT_MAX
 }
@@ -119,6 +128,11 @@ impl Agent {
     pub fn model(&self, kind: &str) -> Option<String> {
         let picked = if kind == "codex" { &self.codex_model } else { &self.claude_model };
         picked.clone().or_else(|| default_model(kind).map(String::from))
+    }
+
+    /// The effort the next chat with `kind` uses: the picked one, else None (the adapter's own).
+    pub fn effort(&self, kind: &str) -> Option<String> {
+        if kind == "codex" { self.codex_effort.clone() } else { self.claude_effort.clone() }
     }
 }
 
@@ -248,9 +262,9 @@ fn audio_of(d: &toml::Table, name: &str) -> Result<Audio, String> {
     Ok(Audio { output, buffer })
 }
 
-fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Option<String>), String> {
-    let Some(t) = t else { return Ok((Auth::default(), None)) };
-    only_keys(t, &format!("agent.{which}"), &["auth", "model"], name)?;
+fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Option<String>, Option<String>), String> {
+    let Some(t) = t else { return Ok((Auth::default(), None, None)) };
+    only_keys(t, &format!("agent.{which}"), &["auth", "model", "effort"], name)?;
     let auth = match t.get("auth").map(|v| v.as_str()) {
         None => Auth::default(),
         Some(Some("subscription")) => Auth::Subscription,
@@ -262,7 +276,12 @@ fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Op
         Some(Some(m)) if model_ok(m) => Some(m.to_string()),
         Some(_) => return Err(format!("{name}: agent.{which}.model must be a model name such as \"claude-opus-5-5\"")),
     };
-    Ok((auth, model))
+    let effort = match t.get("effort").map(|v| v.as_str()) {
+        None => None,
+        Some(Some(e)) if effort_ok(e) => Some(e.to_string()),
+        Some(_) => return Err(format!("{name}: agent.{which}.effort must be a level such as \"high\"")),
+    };
+    Ok((auth, model, effort))
 }
 
 fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
@@ -280,9 +299,9 @@ fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
             _ => return Err(format!("{name}: agent.daily_limit must be an amount of US dollars above 0 and at most {DAILY_LIMIT_MAX}")),
         },
     };
-    let (claude, claude_model) = auth_of(table(t, "claude", name)?, "claude", name)?;
-    let (codex, codex_model) = auth_of(table(t, "codex", name)?, "codex", name)?;
-    Ok(Agent { use_, claude, codex, claude_model, codex_model, daily_limit })
+    let (claude, claude_model, claude_effort) = auth_of(table(t, "claude", name)?, "claude", name)?;
+    let (codex, codex_model, codex_effort) = auth_of(table(t, "codex", name)?, "codex", name)?;
+    Ok(Agent { use_, claude, codex, claude_model, codex_model, claude_effort, codex_effort, daily_limit })
 }
 
 fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
@@ -440,8 +459,8 @@ impl Settings {
             "agent": {
                 "use": self.agent.use_.clone().unwrap_or_else(|| "claude".into()),
                 "daily_limit": self.agent.daily_limit,
-                "claude": { "auth": self.agent.claude.id(), "model": self.agent.model("claude") },
-                "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex") },
+                "claude": { "auth": self.agent.claude.id(), "model": self.agent.model("claude"), "effort": self.agent.effort("claude") },
+                "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex"), "effort": self.agent.effort("codex") },
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
         })
@@ -509,13 +528,15 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                         }
                         ("daily_limit", _) => return Err(format!("The limit must be above 0 and at most {DAILY_LIMIT_MAX}.")),
                         (which, vv) => {
-                            let a = sub(&format!("agent.{which}"), vv, &["auth", "model"])?;
+                            let a = sub(&format!("agent.{which}"), vv, &["auth", "model", "effort"])?;
                             for (field, val) in a {
                                 let item = match (field.as_str(), val) {
                                     (_, J::Null) => None,
                                     ("auth", J::String(s)) if s == "subscription" || s == "key" => Some(toml_edit::value(s.as_str())),
                                     ("auth", _) => return Err(format!("agent.{which}.auth must be subscription or key.")),
                                     ("model", J::String(s)) if model_ok(s.trim()) => Some(toml_edit::value(s.trim())),
+                                    ("effort", J::String(s)) if effort_ok(s.trim()) => Some(toml_edit::value(s.trim())),
+                                    ("effort", _) => return Err("That is not an effort level.".into()),
                                     _ => return Err("That is not a model name.".into()),
                                 };
                                 put(child(child(doc.as_table_mut(), "agent"), which), field, item);
@@ -658,7 +679,7 @@ mod tests {
             "song_folders": ["D:/Songs/loose"],
             "mcp_port": 7500,
             "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
-            "agent": { "use": "codex", "daily_limit": 2.5, "claude": { "auth": "key", "model": "claude-sonnet-5-5" }, "codex": { "auth": "subscription" } },
+            "agent": { "use": "codex", "daily_limit": 2.5, "claude": { "auth": "key", "model": "claude-sonnet-5-5", "effort": "high" }, "codex": { "auth": "subscription" } },
             "versions": { "git": false, "idle_minutes": 5 },
         });
         write_patch(&f, Path::new("C:/code"), &patch).unwrap();
@@ -679,10 +700,16 @@ mod tests {
                 codex: Auth::Subscription,
                 claude_model: Some("claude-sonnet-5-5".into()),
                 codex_model: None,
+                claude_effort: Some("high".into()),
+                codex_effort: None,
                 daily_limit: Some(2.5)
             }
         );
         assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5 });
+        // the effort sits in the agent's own table, no new top-level key
+        let text = std::fs::read_to_string(&f).unwrap();
+        let claude = text.split("[agent.claude]").nth(1).expect("[agent.claude]");
+        assert!(claude.split("\n[").next().unwrap().contains("effort = \"high\""), "{text}");
         // and the window gets the same values back
         let j = s.to_json(&f);
         assert_eq!(j["plugin_folders"], json!(["C:/Program Files/Common Files/VST3", "D:/Plugins"]));
@@ -691,13 +718,15 @@ mod tests {
         assert_eq!(j["agent"]["claude"]["auth"], "key");
         assert_eq!(j["agent"]["claude"]["model"], "claude-sonnet-5-5");
         assert_eq!(j["agent"]["codex"]["model"], serde_json::Value::Null);
+        assert_eq!(j["agent"]["claude"]["effort"], "high");
+        assert_eq!(j["agent"]["codex"]["effort"], serde_json::Value::Null);
         assert_eq!(j["agent"]["daily_limit"], 2.5);
         assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5 }));
         // null takes a setting out again: the default applies
         let clear = json!({
             "sample_folders": null, "plugin_folders": null, "mcp_port": null,
             "audio": { "output": null, "buffer": null },
-            "agent": { "use": null, "daily_limit": null, "claude": { "auth": null, "model": null }, "codex": { "auth": null } },
+            "agent": { "use": null, "daily_limit": null, "claude": { "auth": null, "model": null, "effort": null }, "codex": { "auth": null } },
             "versions": { "git": null, "idle_minutes": null },
         });
         write_patch(&f, Path::new("C:/code"), &clear).unwrap();
@@ -754,6 +783,8 @@ mod tests {
             json!({ "agent": { "use": "gemini" } }),
             json!({ "agent": { "claude": { "auth": "token" } } }),
             json!({ "agent": { "claude": { "model": "two words" } } }),
+            json!({ "agent": { "claude": { "effort": "very high" } } }),
+            json!({ "agent": { "codex": { "effort": 3 } } }),
             json!({ "agent": { "daily_limit": 0 } }),
             json!({ "agent": { "daily_limit": -1 } }),
             json!({ "agent": { "daily_limit": "5" } }),

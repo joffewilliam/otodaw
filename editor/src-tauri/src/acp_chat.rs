@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, State};
 pub enum Item {
     User { text: String },
     Agent { text: String },
-    Tool { id: String, line: String, status: String },
+    Tool { id: String, line: String, status: String, #[serde(default, skip_serializing_if = "String::is_empty")] detail: String },
     Permission { id: u64, title: String, options: Vec<Opt>, answer: Option<String> },
     Error { text: String },
     Stopped,
@@ -80,6 +80,9 @@ struct Inner {
     costs: spend::Sessions,
     /// The model option each agent's last session reported (`acp::model_option`), by agent id.
     models: HashMap<String, Value>,
+    /// The effort option each agent's last session reported (`acp::effort_option`), by agent id. An
+    /// agent that reported none has no entry.
+    efforts: HashMap<String, Value>,
     /// The spending limit stopped this turn already.
     limit_hit: bool,
 }
@@ -202,19 +205,22 @@ pub fn apply(items: &mut Vec<Item>, e: &Event) -> Option<usize> {
             }
             Some(items.len() - 1)
         }
-        Event::Tool { id, line, status, .. } => {
+        Event::Tool { id, line, status, detail, .. } => {
             if let Some(i) = items.iter().rposition(|x| matches!(x, Item::Tool { id: d, .. } if d == id)) {
-                if let Item::Tool { line: l, status: s, .. } = &mut items[i] {
+                if let Item::Tool { line: l, status: s, detail: d, .. } = &mut items[i] {
                     if !line.is_empty() {
                         *l = line.clone();
                     }
                     if !status.is_empty() {
                         *s = status.clone();
                     }
+                    if !detail.is_empty() {
+                        *d = detail.clone();
+                    }
                 }
                 Some(i)
             } else if !line.is_empty() {
-                items.push(Item::Tool { id: id.clone(), line: line.clone(), status: status.clone() });
+                items.push(Item::Tool { id: id.clone(), line: line.clone(), status: status.clone(), detail: detail.clone() });
                 Some(items.len() - 1)
             } else {
                 None
@@ -260,6 +266,7 @@ impl Chat {
             term: None,
             costs: spend::Sessions::default(),
             models: HashMap::new(),
+            efforts: HashMap::new(),
             limit_hit: false,
         })))
     }
@@ -277,6 +284,7 @@ impl Chat {
             "term": i.term.is_some(),
             "thread": i.thread,
             "models": i.models,
+            "efforts": i.efforts,
         })
     }
 
@@ -543,7 +551,7 @@ impl Chat {
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
         let kind = conn.launch.kind;
-        let (cwd, saved, live, song, song_path, model, limit) = {
+        let (cwd, saved, live, song, song_path, model, effort, limit) = {
             let i = self.0.lock().unwrap();
             let s = i.settings.as_ref().ok_or("No settings file.")?;
             let song = i.song.clone();
@@ -551,7 +559,7 @@ impl Chat {
             let saved = i.thread.as_ref().and_then(|t| t.session.clone());
             let live = saved.as_ref().is_some_and(|x| i.live.contains(x));
             let now = s.refreshed();
-            (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.daily_limit)
+            (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.effort(kind.id()), now.agent.daily_limit)
         };
         // the spending limit: no turn starts once today's spend has reached it, and a raised
         // limit or a new day lets batches run again
@@ -567,7 +575,7 @@ impl Chat {
         let meta = acp_mcp::session_meta(kind).unwrap_or(Value::Null);
         // each session made or loaded here gets a token of its own; a failed attempt's token is
         // revoked when it drops
-        // a session made or loaded here starts on the model picked in the settings
+        // a session made or loaded here starts on the model and effort picked in the settings
         let (session, first, grant, option) = rt.block_on(async {
             if let (Some(s), true) = (&saved, live) {
                 return Ok::<_, String>((s.clone(), false, None, None));
@@ -575,19 +583,28 @@ impl Chat {
             if let (Some(s), true) = (&saved, conn.info.load_session) {
                 let g = acp_mcp::grant(kind);
                 let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
-                if let Ok(o) = conn.load_session(s, &cwd, mcp, meta.clone(), model.clone()).await {
+                if let Ok(o) = conn.load_session(s, &cwd, mcp, meta.clone(), model.clone(), effort.clone()).await {
                     return Ok((s.clone(), false, g, Some(o)));
                 }
             }
             let g = acp_mcp::grant(kind);
             let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
-            let (s, o) = conn.new_session(&cwd, mcp, meta.clone(), model.clone()).await?;
+            let (s, o) = conn.new_session(&cwd, mcp, meta.clone(), model.clone(), effort.clone()).await?;
             Ok((s, true, g, Some(o)))
         })?;
         {
             let mut i = self.0.lock().unwrap();
-            if let Some(o) = option.filter(|o| !o.is_null()) {
-                i.models.insert(kind.id().to_string(), o);
+            if let Some(o) = option {
+                if !o.model.is_null() {
+                    i.models.insert(kind.id().to_string(), o.model);
+                }
+                // what a session offers depends on its model: an agent that reports no effort now
+                // has none to show
+                if o.effort.is_null() {
+                    i.efforts.remove(kind.id());
+                } else {
+                    i.efforts.insert(kind.id().to_string(), o.effort);
+                }
             }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
@@ -929,12 +946,12 @@ mod tests {
         let s = String::from("s");
         assert_eq!(apply(&mut items, &Event::Text { session: s.clone(), text: "He".into() }), Some(1));
         assert_eq!(apply(&mut items, &Event::Text { session: s.clone(), text: "llo".into() }), Some(1));
-        let tool = Event::Tool { session: s.clone(), id: "t".into(), line: "3 commands".into(), status: "pending".into() };
+        let tool = Event::Tool { session: s.clone(), id: "t".into(), line: "3 commands".into(), status: "pending".into(), detail: String::new() };
         assert_eq!(apply(&mut items, &tool), Some(2));
-        let done = Event::Tool { session: s.clone(), id: "t".into(), line: String::new(), status: "completed".into() };
+        let done = Event::Tool { session: s.clone(), id: "t".into(), line: String::new(), status: "completed".into(), detail: String::new() };
         assert_eq!(apply(&mut items, &done), Some(2));
         // a status for a tool call never seen adds nothing
-        let stray = Event::Tool { session: s.clone(), id: "x".into(), line: String::new(), status: "completed".into() };
+        let stray = Event::Tool { session: s.clone(), id: "x".into(), line: String::new(), status: "completed".into(), detail: String::new() };
         assert_eq!(apply(&mut items, &stray), None);
         assert_eq!(apply(&mut items, &Event::Text { session: s, text: "Done".into() }), Some(3));
         assert_eq!(
@@ -942,10 +959,24 @@ mod tests {
             vec![
                 Item::User { text: "hi".into() },
                 Item::Agent { text: "Hello".into() },
-                Item::Tool { id: "t".into(), line: "3 commands".into(), status: "completed".into() },
+                Item::Tool { id: "t".into(), line: "3 commands".into(), status: "completed".into(), detail: String::new() },
                 Item::Agent { text: "Done".into() },
             ]
         );
+    }
+
+    #[test]
+    fn a_failed_call_keeps_what_failed() {
+        let mut items = vec![];
+        let s = String::from("s");
+        let tool = Event::Tool { session: s.clone(), id: "t".into(), line: "9 commands".into(), status: "pending".into(), detail: String::new() };
+        apply(&mut items, &tool);
+        let failed = Event::Tool { session: s, id: "t".into(), line: String::new(), status: "failed".into(), detail: "mix drums pan=-10\npan: -10 is outside -1 .. 1".into() };
+        assert_eq!(apply(&mut items, &failed), Some(0));
+        assert_eq!(items, vec![Item::Tool { id: "t".into(), line: "9 commands".into(), status: "failed".into(), detail: "mix drums pan=-10\npan: -10 is outside -1 .. 1".into() }]);
+        // saved threads from before have no detail
+        let old: Item = serde_json::from_str(r#"{"role":"tool","id":"t","line":"2 commands","status":"completed"}"#).unwrap();
+        assert_eq!(old, Item::Tool { id: "t".into(), line: "2 commands".into(), status: "completed".into(), detail: String::new() });
     }
 
     #[test]

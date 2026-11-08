@@ -2185,6 +2185,43 @@ fn round_trip_stable() {
 }
 
 #[test]
+fn track_mute_and_unmute_take_the_track_after_them() {
+    let mut e = T::new("trackmute").basic(8);
+    let out = e.run("track mute kick");
+    assert!(out[0].contains("muted"), "{out:?}");
+    assert!(e.song().track("kick").unwrap().mute);
+    e.run("track unmute kick");
+    assert!(!e.song().track("kick").unwrap().mute);
+    // the old forms still work
+    e.run("track set kick mute");
+    assert!(e.song().track("kick").unwrap().mute);
+    e.run("track kick unmute");
+    assert!(!e.song().track("kick").unwrap().mute);
+    // the error names the right form, not "add it with: track add unmute"
+    assert!(e.fails("track mute", "track mute <track>").contains("needs a track name"));
+    assert!(e.fails("track unmute nosuch", "no track 'nosuch'").contains("tracks:"));
+    // a track called mute keeps the name unless a track follows
+    e.run("track add mute");
+    e.run("track mute kick");
+    assert!(e.song().track("kick").unwrap().mute && !e.song().track("mute").unwrap().mute);
+    assert!(e.run("track mute")[0].starts_with("mute:"));
+    e.run("track mute vol=-4");
+    assert_eq!(e.song().track("mute").unwrap().volume_db.v, -4.0);
+}
+
+#[test]
+fn a_second_eq_filter_in_one_effect_says_to_add_another_eq() {
+    let mut e = T::new("eqtwo").basic(8);
+    let err = e.fails("fx bass_a add eq lowcut 200Hz highcut 5kHz", "'highcut' is a second mode");
+    assert!(err.contains("Add another eq for it: eq highcut 5kHz"), "{err}");
+    e.run("fx bass_a add eq lowcut 200Hz");
+    e.run("fx bass_a add eq highcut 5kHz");
+    assert_eq!(e.song().track("bass_a").unwrap().fx.len(), 2);
+    // a wrong number still reads as before
+    e.fails("fx bass_a add eq bell 400Hz loud", "gain: can't read 'loud'");
+}
+
+#[test]
 fn clip_mute_and_track_color() {
     let mut e = T::new("mutecolor").basic(8);
     e.run("clip pad 1-2 pad");
