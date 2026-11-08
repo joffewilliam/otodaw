@@ -587,6 +587,11 @@ pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String
     Curve::new(pts)
 }
 
+/// A vocoder effect string: its modulator is the track's side-chain key.
+pub fn is_vocoder(spec: &str) -> bool {
+    spec.split_whitespace().next() == Some("vocoder")
+}
+
 /// The `sample=<name>` of a convolution reverb's effect string.
 fn convolution_sample(spec: &str) -> Option<&str> {
     let mut t = spec.split_whitespace();
@@ -692,7 +697,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 None => keys.push(fx_key(song, samples, f)),
             }
         }
-        let duck = if !t.sidechain.is_empty() {
+        // a track with a vocoder takes its side-chain as the modulator; it is ducked only when the depth is above 0 dB
+        let vocoder = chain.iter().any(|f| is_vocoder(f));
+        let duck = if !t.sidechain.is_empty() && !(vocoder && t.sc_num("depth_db") == 0.0) {
             let from = t.sc_from().unwrap_or_default();
             let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
             let v = |k: &str| t.sc_num(k);
@@ -751,6 +758,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             n.instrument = Some(s);
         }
         let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
+        if !opts.offline {
+            crate::taps::clear_track(&t.name);
+        }
         // per chain place: the plugin parameter ids (None for a built-in effect)
         let mut fx_plug: Vec<Option<Vec<u32>>> = vec![];
         for f in chain {
@@ -780,8 +790,23 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
             let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n)).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
+            // the live engine's analysers are read by the editor (taps.rs)
+            let row = if opts.offline { None } else { dev.tap() };
+            let (did, kept) = dev_ids[slot_i];
+            let fresh = !(kept && keep(did));
             let mut s = slot(dev, &mut slot_i);
+            if let (Some(row), true) = (row, fresh) {
+                crate::taps::add(did.0, row);
+            }
+            if !opts.offline {
+                crate::taps::place(&t.name, fx_dev.len() + 1, did.0);
+            }
             s.bypass = bypass;
+            if is_vocoder(spec) && !t.sidechain.is_empty() {
+                let from = t.sc_from().unwrap_or_default();
+                let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
+                s = s.sidechain(key_id, Tap::PreFader);
+            }
             fx_dev.push((s.id, params));
             fx_plug.push(None);
             n.inserts.push(s);

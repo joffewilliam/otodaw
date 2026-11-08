@@ -272,6 +272,12 @@ pub trait Device: Send {
     /// The whole state (parameters and any data), for the song file. Off the audio thread.
     fn save_state(&self) -> Vec<u8>;
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
+    /// Numbers the device publishes for the editor to draw (the spectrum analyser's bands): a row
+    /// of atomics, as the meters are, written on the audio thread and read by the page. None for
+    /// a device that has nothing to show. Off the audio thread; the row lives as long as the device.
+    fn tap(&self) -> Option<std::sync::Arc<[std::sync::atomic::AtomicU32]>> {
+        None
+    }
 }
 
 /// Save and load helpers for devices whose whole state is their parameter values: a short header

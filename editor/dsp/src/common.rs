@@ -303,6 +303,10 @@ pub trait Core: Send + 'static {
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank);
     /// Clear sound state, keep parameters.
     fn reset(&mut self);
+    /// Numbers for the editor to draw (see `Device::tap`).
+    fn tap(&self) -> Option<std::sync::Arc<[std::sync::atomic::AtomicU32]>> {
+        None
+    }
 }
 
 /// Wraps a `Core` as an engine `Device`.
@@ -461,6 +465,9 @@ impl<C: Core> Device for Fx<C> {
     }
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         load_params(&C::TAG, self, data)
+    }
+    fn tap(&self) -> Option<std::sync::Arc<[std::sync::atomic::AtomicU32]>> {
+        self.core.tap()
     }
 }
 

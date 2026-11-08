@@ -56,6 +56,8 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "reverb", device: "reverb", positional: &[], preset: &[], choices: &[] },
     Entry { name: "plate", device: "plate", positional: &[], preset: &[], choices: &[] },
     Entry { name: "convolution", device: "convolution", positional: &[], preset: &[], choices: &[("ir", &["room", "chamber", "hall", "cathedral", "plate"])] },
+    Entry { name: "vocoder", device: "vocoder", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "spectrum", device: "spectrum", positional: &[], preset: &[], choices: &[] },
     Entry { name: "gate", device: "gate", positional: &["threshold"], preset: &[], choices: &[] },
     Entry { name: "crush", device: "crush", positional: &["bits"], preset: &[], choices: &[] },
     Entry { name: "gain", device: "gain", positional: &["db"], preset: &[], choices: &[] },

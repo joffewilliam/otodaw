@@ -39,7 +39,7 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
                  fx        list of effect strings (daw/fx.py), in chain order; "plugin <key>" (and
                            "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table;
-                           limiter, flanger, phaser and pitch are Rust only (this code reads,
+                           limiter, flanger, phaser, pitch, plate, convolution, vocoder and spectrum are Rust only (this code reads,
                            checks and writes them; the Python renderer refuses a song that has one)
 [plugins.<key>]  a hosted VST3 or CLAP plugin, used once: as one effect in a chain or as one track's
                  instrument; or a built-in instrument of the Rust editor (format "builtin", id

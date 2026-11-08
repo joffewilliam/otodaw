@@ -307,7 +307,12 @@ impl Core for ConvolutionCore {
         Tail::Frames(f as u64 + (bank.target(PREDELAY) * 0.001 * self.sr) as u64 + PART as u64)
     }
     fn reset(&mut self) {
-        self.st = [empty_state(self.fdl_len), empty_state(self.fdl_len)];
+        // cleared in place: a reset can come on the audio thread
+        for st in self.st.iter_mut() {
+            for v in [&mut st.hist, &mut st.window, &mut st.fdl, &mut st.late] {
+                v.iter_mut().for_each(|x| *x = 0.0);
+            }
+        }
         self.pre[0].clear();
         self.pre[1].clear();
         self.fdl_pos = 0;

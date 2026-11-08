@@ -9,7 +9,7 @@ import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
 import { touch } from "./autorec";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, pluginDials, pluginGroups, setLine, valueText,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
   type Dial, type Knobs, type Place,
 } from "./knobs_model";
 import { presetBar } from "./presets";
@@ -99,6 +99,45 @@ function knob(track: string, place: Place, k: Knobs, d: Dial, commit: (v: number
   return w;
 }
 
+/** The analyser's display: the bands the engine publishes for the effect at `place`, read the way the
+ *  meters are (a command the page polls). It draws until `canvas` leaves the page. */
+function spectrumView(track: string, place: number, floor: () => number): HTMLCanvasElement {
+  const canvas = el("canvas", "kn-spectrum");
+  canvas.width = 240;
+  canvas.height = 80;
+  let last = -1;
+  let busy = false;
+  const timer = window.setInterval(() => void (async () => {
+    if (!canvas.isConnected) {
+      if (last >= 0 || canvas.dataset.seen) clearInterval(timer);
+      return;
+    }
+    canvas.dataset.seen = "1";
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await invoke<{ bands: number[]; count: number } | null>("spectrum", { track, fx: String(place) });
+      const g = canvas.getContext("2d");
+      if (!g || !r || r.count === last) return;
+      last = r.count;
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      const pts = spectrumPoints(r.bands, floor(), canvas.width, canvas.height);
+      g.beginPath();
+      g.moveTo(0, canvas.height);
+      for (const [x, y] of pts) g.lineTo(x, y);
+      g.lineTo(canvas.width, canvas.height);
+      g.closePath();
+      g.fillStyle = "#5b8def";
+      g.fill();
+    } catch {
+      // no sound engine: the display stays empty
+    } finally {
+      busy = false;
+    }
+  })(), 50);
+  return canvas;
+}
+
 /** The knobs of the values at `place` on `track`, in `box` (filled again after each change). */
 export async function fillKnobs(box: HTMLElement, track: string, place: Place, edit: Edit, state: { group: string | null } = { group: null }) {
   let k: Knobs;
@@ -157,6 +196,10 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
       parts.push(s);
     }
     dials = effectDials(k);
+  }
+  if (k.kind === "effect" && k.name === "spectrum" && typeof place === "number") {
+    const fl = k.params.find((p) => p.name === "floor");
+    parts.push(spectrumView(track, place, () => (typeof fl?.value === "number" ? fl.value : -90)));
   }
   const grid = el("div", "kn-grid");
   for (const d of dials) grid.append(knob(track, place, k, d, (v) => void run([setLine(track, place, d, v)])));

@@ -259,6 +259,21 @@ pub static EFFECTS: &[Kind] = &[
         ],
         positional: &[],
     },
+    Kind {
+        name: "vocoder",
+        params: &[
+            p("bands", "16.0", "4", "32", "", false),
+            p("low", "100.0", "50", "500", "Hz", false),
+            p("high", "8000.0", "2000", "16000", "Hz", false),
+            p("attack", "3.0", "0.5", "50", "ms", false),
+            p("release", "40.0", "5", "500", "ms", false),
+            p("sibilance", "0.25", "0", "1", "frac", true),
+            p("gain", "18.0", "-12", "30", "dB", true),
+            p("mix", "1.0", "0", "1", "frac", true),
+        ],
+        positional: &[],
+    },
+    Kind { name: "spectrum", params: &[p("floor", "-90.0", "-120", "-30", "dB", true), p("fall", "400.0", "50", "3000", "ms", true)], positional: &[] },
 ];
 
 pub fn kind(name: &str) -> Option<&'static Kind> {
@@ -681,7 +696,9 @@ mod tests {
         assert_eq!(parse("phaser stages=2.5").unwrap_err(), "phaser stages 2.5: use a whole number, 2 to 12");
         // whole-number values (the page's knob snaps to them)
         let whole: Vec<&str> = EFFECTS.iter().flat_map(|k| k.params.iter()).filter(|p| p.whole()).map(|p| p.name).collect();
-        assert_eq!(whole, ["lookahead", "lookahead", "stages"]);
+        assert_eq!(whole, ["lookahead", "lookahead", "stages", "bands"]);
+        assert_eq!(parse("vocoder bands=20.5").unwrap_err(), "vocoder bands 20.5: use a whole number, 4 to 32");
+        assert_eq!(parse("spectrum").unwrap().spec(), "spectrum");
         assert_eq!(parse("convolution sample=hall_ir").unwrap().spec(), "convolution sample=hall_ir");
         assert_eq!(parse("convolution ir=plate sample=none wet=50%").unwrap().spec(), "convolution ir=plate wet=50%");
         assert_eq!(parse("pitch 30").unwrap_err(), "pitch semitones 30 is outside -24 .. 24");

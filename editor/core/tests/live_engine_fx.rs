@@ -167,3 +167,106 @@ fn convolution_nulls_live_and_offline_with_automated_wet() {
     let db = check("efx_conv_sample", "\"convolution sample=t wet=60% predelay=20ms\"", "");
     assert!(db > -40.0, "the convolution reverb with the song's sample changed the sound by {db} dB");
 }
+
+/// The vocoder track `a` (a hat as the carrier) takes track `k` (the lead) as its modulator through
+/// the side-chain. `k` is a little quieter in the mix, and the vocoder still hears it at full level (the key is pre-fader).
+fn vocoder_song(fx: &str, lanes: &str) -> String {
+    format!(
+        r#"[song]
+name = "engine_fx_vocoder"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[samples.h]
+from = "hat.wav"
+
+[samples.l]
+from = "lead.wav"
+
+[[tracks]]
+name = "k"
+volume_db = -12.0
+
+[[tracks]]
+name = "a"
+fx = [{fx}]
+sidechain = {{ from = "k", depth_db = 0.0 }}
+
+[[clips]]
+track = "k"
+bars = [1, 3]
+sample = "l"
+loop = true
+
+[[clips]]
+track = "a"
+bars = [1, 3]
+sample = "h"
+loop = true
+{lanes}"#
+    )
+}
+
+#[test]
+fn vocoder_takes_the_side_chain_track_as_modulator_live_and_offline() {
+    let lanes = lane(1, "gain", "[1.0, 12.0], [3.0, 24.0]");
+    let text = vocoder_song("\"vocoder bands=20\"", &lanes);
+    let mut rig = Rig::new("efx_vocoder", &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("vocoder: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 5 * 48000, "only {n} frames compared");
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    let level = rms(&r.audio[0][48000..5 * 48000]);
+    assert!(level > 1e-4, "the output is silent ({level:e})");
+    // the modulator matters: with the key track silent the vocoder track is silent, and with a
+    // different key track the sound differs
+    let quiet = vocoder_song("\"vocoder bands=20\"", &lanes).replace("sample = \"l\"", "sample = \"h\"");
+    let q = render(&rig.song(&quiet), &mut rig.editor(), true).audio;
+    let diff: Vec<f32> = (48000..5 * 48000).map(|i| q[0][i] - r.audio[0][i]).collect();
+    assert!(rms(&diff) > 0.05 * level, "another modulator gave the same sound");
+    // the key is the side-chain track: no side-chain, the track is its own modulator (a different sound again)
+    let own = vocoder_song("\"vocoder bands=20\"", &lanes).replace("sidechain = { from = \"k\", depth_db = 0.0 }\n", "");
+    let o = render(&rig.song(&own), &mut rig.editor(), true).audio;
+    let diff: Vec<f32> = (48000..5 * 48000).map(|i| o[0][i] - r.audio[0][i]).collect();
+    assert!(rms(&diff) > 0.05 * level, "the side-chain made no difference");
+}
+
+#[test]
+fn spectrum_passes_the_sound_unchanged_live_and_offline() {
+    let lanes = lane(1, "floor", "[1.0, -100.0], [3.0, -60.0]");
+    let db = check("efx_spectrum", "\"spectrum fall=200ms\"", &lanes);
+    assert!(db < -120.0, "the analyser changed the sound ({db} dB against the dry render)");
+}
+
+#[test]
+fn the_live_analyser_publishes_the_bands_of_the_playing_sound() {
+    // the tone is 220 Hz: the loudest band is the one that holds 220 Hz, and the page reads it by the
+    // track and the place of the effect in the chain (the `spectrum` command)
+    let text = song("\"spectrum\"", "");
+    let mut rig = Rig::new("efx_spectrum_tap", &text);
+    rig.ready(1);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let _ = rig.run(48000, SIZES);
+    let (bands, count) = songrender::taps::read("a", 1).expect("the analyser has no tap");
+    assert_eq!(bands.len(), 64);
+    assert!(count > 10, "only {count} updates");
+    let top = (0..64).fold(0, |m, i| if bands[i] > bands[m] { i } else { m });
+    let (lo, hi) = (20.0 * 1000f64.powf(top as f64 / 64.0), 20.0 * 1000f64.powf((top + 1) as f64 / 64.0));
+    println!("loudest band {top}: {lo:.0} to {hi:.0} Hz at {:.1} dB", bands[top]);
+    assert!(lo <= 220.0 * 1.06 && hi >= 220.0 / 1.06, "the loudest band is {lo} to {hi} Hz");
+    // 0.1 amplitude: -20 dB; the master stage may add gain, so only the order of size is checked
+    assert!(bands[top] > -40.0 && bands[top] < 10.0, "{} dB", bands[top]);
+    assert!(songrender::taps::read("a", 2).is_none() && songrender::taps::read("nope", 1).is_none());
+}
