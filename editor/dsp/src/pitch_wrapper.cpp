@@ -61,6 +61,9 @@ void dsp_pitch_set_semitones(dsp_pitch *h, float semitones) { h->s.setTransposeS
 
 void dsp_pitch_set_formant(dsp_pitch *h, float semitones, int compensate) { h->s.setFormantSemitones(semitones, compensate != 0); }
 
+// base_hz: the rough fundamental the formant envelope is smoothed over (0: the stretcher guesses it).
+void dsp_pitch_set_formant_base(dsp_pitch *h, float base_hz, float sample_rate) { h->s.setFormantBase(base_hz / sample_rate); }
+
 int dsp_pitch_input_latency(dsp_pitch *h) { return h->s.inputLatency(); }
 
 int dsp_pitch_output_latency(dsp_pitch *h) { return h->s.outputLatency(); }
