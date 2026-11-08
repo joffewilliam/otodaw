@@ -448,6 +448,9 @@ The chat panel is a thread with the agent. Its title is the agent's name.
   of what it did.
 - Each tool call shows as one short grey line. A call to the editor's `run` tool shows as
   `14 commands`; the commands themselves are in **Changes**. Lines don't link to **Changes** yet.
+  A call that failed turns red and shows under its line the command that failed and its error, for
+  example `mix drums pan=-10` and `pan: -10 is outside -1 .. 1`; a failed call with no failed
+  command shows the first line of its message.
 - While the agent works, the top bar shows `Claude: working` and **Stop** stops the turn.
 - A message sent during a turn reaches the agent at its next batch, as notes do in the spec. A
   message the agent hasn't read when the turn ends is sent as the next turn.
@@ -544,7 +547,11 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
 - Built (2026-11-08): **Model** for Codex and Claude on both paths, saved as `[agent.<agent>]
   model`; the next chat's session starts on it (ACP `session/set_config_option`). Claude defaults
   to `claude-opus-5-5` and lists Sonnet and Haiku 5.5; Codex lists **Default** plus the models its
-  adapter reported in the last session. **Limit per day** (US dollars, `[agent] daily_limit`, empty
+  adapter reported in the last session. **Effort** (2026-11-08) is the adapter's effort option
+  (ACP category `thought_level`), saved as `[agent.<agent>] effort`. The picker lists **Default**
+  (the adapter's own) plus the levels the last session reported, and does not show when the
+  adapter reported none (the levels depend on the model). The next chat's session is put on the
+  model first, then on the effort, when the adapter offers that level. **Limit per day** (US dollars, `[agent] daily_limit`, empty
   is no limit) shows on the API key path with `Today: $0.42 of $5.00`. Today's spend is the cost
   the adapter reports (ACP `usage_update`), kept per agent in `spend.json` beside the settings
   file. At the limit the editor's `run` tool refuses new batches, a running batch finishes, the

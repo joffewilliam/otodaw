@@ -25,7 +25,7 @@ export type Settings = {
   plugin_folders: string[];
   mcp_port: number;
   audio: { output: string | null; buffer: number | null };
-  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null }; codex: { auth: string; model: string | null } };
+  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null } };
   versions: { git: boolean | null; idle_minutes: number };
 };
 
@@ -139,6 +139,8 @@ export type AgentFacts = {
   signed_in: boolean | null;
   /** The model the next chat uses; null: the agent's own default. */
   model: string | null;
+  /** The effort the next chat uses; null: the adapter's own default. */
+  effort: string | null;
   daily_limit: number | null;
   spent_today: number;
 };
@@ -261,6 +263,27 @@ export function modelChoices(id: AgentId, reported: ModelOption | null | undefin
 /** The settings change for a picked model: the empty value takes the setting out. */
 export function modelPatch(id: AgentId, value: string) {
   return { agent: { [id]: { model: value || null } } };
+}
+
+/** A session's effort option as the adapter reports it (acp.rs `effort_option`). */
+export type EffortOption = ModelOption;
+
+/**
+ * The effort list of an agent: `Default` (the adapter's own, the empty value), then the levels the
+ * adapter reported. Empty when it reported none: the picker is not shown. A saved level that is
+ * not in the list stays in it, so the picker shows what the next chat asks for.
+ */
+export function effortChoices(reported: EffortOption | null | undefined, saved: string | null): ModelChoice[] {
+  const levels = (reported?.options ?? []).filter((o) => o.value && o.value !== "default");
+  if (!levels.length) return [];
+  const rows: ModelChoice[] = [{ value: "", name: "Default" }, ...levels.map((o) => ({ value: o.value, name: o.name || o.value }))];
+  if (saved && !rows.some((r) => r.value === saved)) rows.push({ value: saved, name: saved });
+  return rows;
+}
+
+/** The settings change for a picked effort: the empty value takes the setting out. */
+export function effortPatch(id: AgentId, value: string) {
+  return { agent: { [id]: { effort: value || null } } };
 }
 
 export const LIMIT_MAX = 10000;

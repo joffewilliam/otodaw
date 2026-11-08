@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { lend, refreshChat, signIn, watchChat, type ChatState } from "../chat";
 import {
-  AGENTS, actionLabel, checks, firstFailing, installText, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
+  AGENTS, actionLabel, checks, firstFailing, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
   type AgentFacts, type AgentId, type Check, type Latest,
 } from "./model";
 import { loadSettings, saveSettings, settings } from "./store";
@@ -100,8 +100,14 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     const choices = modelChoices(sel, chat?.models?.[sel], f.model);
     const opts = choices.map((c) => `<option value="${esc(c.value)}"${c.value === picked ? " selected" : ""}>${esc(c.name)}</option>`).join("");
     let setRows = `<div class="aset"><label for="amodel">Model</label><select class="text" id="amodel">${opts}</select></div>`;
+    // the effort, only when the adapter reported levels
+    const efforts = effortChoices(chat?.efforts?.[sel], f.effort);
+    if (efforts.length) {
+      const eopts = efforts.map((c) => `<option value="${esc(c.value)}"${c.value === (f.effort ?? "") ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+      setRows += `<div class="aset"><label for="aeffort">Effort</label><select class="text" id="aeffort">${eopts}</select></div>`;
+    }
     if (key) {
-      const over = limitReached(f.spent_today, f.daily_limit);
+      const over =limitReached(f.spent_today, f.daily_limit);
       setRows += `<div class="aset"><label for="alimit">Limit per day</label>`
         + `<input class="text" id="alimit" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="off" value="${esc(limitInput ?? limitText(f.daily_limit))}">`
         + `<span class="${over ? "bad" : "dim"}">${esc(spentLine(f.spent_today, f.daily_limit))}</span></div>`;
@@ -215,6 +221,14 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
           busy = true;
           draw();
           await saveSettings(modelPatch(id, v));
+          await check(id);
+          break;
+        }
+        case "effort": {
+          const v = bodyEl.querySelector<HTMLSelectElement>("#aeffort")?.value ?? "";
+          busy = true;
+          draw();
+          await saveSettings(effortPatch(id, v));
           await check(id);
           break;
         }
@@ -333,6 +347,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   bodyEl.addEventListener("change", (e) => {
     const id = (e.target as HTMLElement).id;
     if (id === "amodel") act("model");
+    if (id === "aeffort") act("effort");
     if (id === "alimit") act("limit");
   });
   bodyEl.addEventListener("keydown", (e) => {
