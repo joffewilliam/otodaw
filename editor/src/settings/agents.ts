@@ -6,8 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { lend, refreshChat, signIn, watchChat, type ChatState } from "../chat";
 import {
-  AGENTS, actionLabel, checks, firstFailing, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
-  type AgentFacts, type AgentId, type Check, type Latest,
+  AGENTS, actionLabel, builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, checks, firstFailing, isBuiltin, startAgent, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
+  type AgentFacts, type AgentId, type BuiltinFacts, type BuiltinId, type Check, type Latest,
 } from "./model";
 import { loadSettings, saveSettings, settings } from "./store";
 import { errText, esc, type Mounted } from "./ui";
@@ -29,8 +29,12 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   lend(termEl);
 
   const facts: Partial<Record<AgentId, AgentFacts>> = {};
+  /** The built-in agent's providers (builtin_check). */
+  const bfacts: Partial<Record<BuiltinId, BuiltinFacts>> = {};
+  /** What is typed in OpenRouter's model box and not saved yet; null shows the saved model. */
+  let modelInput: string | null = null;
   const latest: Partial<Record<AgentId, Latest>> = {};
-  let sel: AgentId = (settings().agent.use === "codex" ? "codex" : "claude");
+  let sel: AgentId = startAgent(settings().agent.use);
   let install: Install | null = null;
   let chat: ChatState | null = null;
   let msg = "";
@@ -50,7 +54,9 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
 
   function drawList() {
     listEl.innerHTML = AGENTS.map((a) => {
-      const st = rowStatus(facts[a.id] ?? null, inUse(a.id), inUse(a.id) && connected());
+      const st = isBuiltin(a.id)
+        ? builtinRow(bfacts[a.id] ?? null, inUse(a.id), inUse(a.id) && connected())
+        : rowStatus(facts[a.id] ?? null, inUse(a.id), inUse(a.id) && connected());
       return `<button class="arow${a.id === sel ? " sel" : ""}" data-a="${a.id}"><span class="an">${esc(a.name)}</span>`
         + `<span class="as ${st.tone}">${esc(st.text)}</span></button>`;
     }).join("");
@@ -69,7 +75,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   function drawBody() {
     // the key box keeps the cursor when the page is drawn again
     const active = document.activeElement?.id;
-    const typing = active === "akey" || active === "alimit" ? (document.activeElement as HTMLInputElement) : null;
+    const typing = active === "akey" || active === "alimit" || active === "amodeltext" ? (document.activeElement as HTMLInputElement) : null;
     const at = typing ? [typing.selectionStart, typing.selectionEnd] as const : null;
     drawBodyHtml();
     if (at) {
@@ -79,7 +85,55 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     }
   }
 
+  function limitRow(spent: number, limit: number | null): string {
+    const over = limitReached(spent, limit);
+    return `<div class="aset"><label for="alimit">Limit per day</label>`
+      + `<input class="text" id="alimit" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="off" value="${esc(limitInput ?? limitText(limit))}">`
+      + `<span class="${over ? "bad" : "dim"}">${esc(spentLine(spent, limit))}</span></div>`;
+  }
+
+  /// A built-in provider: the key (OpenRouter), the model, one check line with one button.
+  function drawBuiltin(id: BuiltinId) {
+    const f = bfacts[id];
+    if (!f) {
+      bodyEl.innerHTML = `<h3>${esc(nameOf(id))}</h3><div class="dim">Checking</div>`;
+      return;
+    }
+    const c = builtinCheck(f);
+    const label = c.action === "check" ? "Check again" : c.action === "remove-key" ? "Remove key" : "";
+    const button = label ? `<button class="main" data-do="${c.action}">${esc(label)}</button>` : "";
+    const row = c.ok
+      ? `<div class="chk ok"><i>&#10003;</i><span>${esc(c.line)}</span></div>`
+      : `<div class="chk bad"><i>&#10007;</i><span>${esc(c.line)}</span>${button}</div>`;
+    let keyRow = "";
+    if (f.needs_key && !f.has_key) {
+      keyRow = `<div class="keyrow"><input class="text" id="akey" type="password" placeholder="API key" spellcheck="false" autocomplete="off" value="${esc(keyText)}">`
+        + `<button class="main" data-do="save-key">Save key</button></div>`;
+    }
+    let setRows: string;
+    if (f.needs_key) {
+      setRows = `<div class="aset"><label for="amodeltext">Model</label><input class="text" id="amodeltext" placeholder="qwen/qwen3-coder" spellcheck="false" autocomplete="off" value="${esc(modelInput ?? f.model ?? "")}"></div>`;
+      setRows += limitRow(f.spent_today, f.daily_limit);
+    } else {
+      const opts = builtinModelChoices(f).map((m) => `<option value="${esc(m.value)}"${m.value === (f.model ?? "") ? " selected" : ""}>${esc(m.name)}</option>`).join("");
+      setRows = `<div class="aset"><label for="amodel">Model</label><select class="text" id="amodel">${opts}</select></div>`;
+    }
+    const buttons: string[] = [];
+    let state = "";
+    if (c.ok) {
+      if (inUse(id) && connected()) state = `<span class="ok">In use</span>`;
+      else if (inUse(id) && chat?.status.state === "connecting") state = `<span class="dim">Starting</span>`;
+      else buttons.push(`<button class="main" data-do="use">Use ${esc(f.name)}</button>`);
+    }
+    if (f.needs_key && f.has_key && c.action !== "remove-key") buttons.push(`<button data-do="remove-key">Remove key</button>`);
+    if (c.action !== "check") buttons.push(`<button data-do="check">Check again</button>`);
+    bodyEl.innerHTML = `<div class="ahead"><h3>${esc(f.name)}</h3></div><div class="achecks">${row}</div>${keyRow}${setRows}`
+      + `<div class="abtns">${state}${buttons.join("")}</div><div class="aerr" id="amsg">${esc(msg)}</div>`;
+    bodyEl.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.disabled = busy));
+  }
+
   function drawBodyHtml() {
+    if (isBuiltin(sel)) return drawBuiltin(sel);
     const f = facts[sel];
     if (!f) {
       bodyEl.innerHTML = `<h3>${esc(nameOf(sel))}</h3><div class="dim">Checking</div>`;
@@ -106,12 +160,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
       const eopts = efforts.map((c) => `<option value="${esc(c.value)}"${c.value === (f.effort ?? "") ? " selected" : ""}>${esc(c.name)}</option>`).join("");
       setRows += `<div class="aset"><label for="aeffort">Effort</label><select class="text" id="aeffort">${eopts}</select></div>`;
     }
-    if (key) {
-      const over =limitReached(f.spent_today, f.daily_limit);
-      setRows += `<div class="aset"><label for="alimit">Limit per day</label>`
-        + `<input class="text" id="alimit" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="off" value="${esc(limitInput ?? limitText(f.daily_limit))}">`
-        + `<span class="${over ? "bad" : "dim"}">${esc(spentLine(f.spent_today, f.daily_limit))}</span></div>`;
-    }
+    if (key) setRows += limitRow(f.spent_today, f.daily_limit);
     const buttons: string[] = [];
     let state = "";
     if (!failing) {
@@ -149,7 +198,8 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
 
   async function check(id: AgentId) {
     try {
-      facts[id] = await invoke<AgentFacts>("agent_check", { kind: id });
+      if (isBuiltin(id)) bfacts[id] = await invoke<BuiltinFacts>("builtin_check", { kind: id });
+      else facts[id] = await invoke<AgentFacts>("agent_check", { kind: id });
     } catch (e) {
       msg = errText(e);
     }
@@ -157,6 +207,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   }
 
   async function checkLatest(id: AgentId) {
+    if (isBuiltin(id)) return;
     try {
       latest[id] = await invoke<Latest>("agent_latest", { kind: id });
     } catch {
@@ -174,8 +225,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   // ---------------------------------------------------------------- actions
 
   async function act(what: string) {
-    const f = facts[sel];
-    if (!f) return;
+    if (!(isBuiltin(sel) ? bfacts[sel] : facts[sel])) return;
     msg = "";
     const id = sel;
     try {
@@ -216,6 +266,20 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
           await saveSettings({ agent: { use: id } });
           await invoke("chat_use", { agent: id });
           break;
+        case "model-text": {
+          if (modelInput == null) break;
+          const r = builtinModelValue(modelInput);
+          if ("error" in r) {
+            msg = r.error;
+            break;
+          }
+          busy = true;
+          draw();
+          await saveSettings(modelPatch(id, r.value ?? ""));
+          modelInput = null;
+          await check(id);
+          break;
+        }
         case "model": {
           const v = bodyEl.querySelector<HTMLSelectElement>("#amodel")?.value ?? "";
           busy = true;
@@ -330,6 +394,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     sel = b.dataset.a as AgentId;
     msg = "";
     limitInput = null;
+    modelInput = null;
     draw();
   });
   bodyEl.addEventListener("click", (e) => {
@@ -343,12 +408,14 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     const t = e.target as HTMLInputElement;
     if (t.id === "akey") keyText = t.value;
     if (t.id === "alimit") limitInput = t.value;
+    if (t.id === "amodeltext") modelInput = t.value;
   });
   bodyEl.addEventListener("change", (e) => {
     const id = (e.target as HTMLElement).id;
     if (id === "amodel") act("model");
     if (id === "aeffort") act("effort");
     if (id === "alimit") act("limit");
+    if (id === "amodeltext") act("model-text");
   });
   bodyEl.addEventListener("keydown", (e) => {
     const id = (e.target as HTMLElement).id;
@@ -359,6 +426,10 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     if (e.key === "Enter" && id === "alimit") {
       e.preventDefault();
       act("limit");
+    }
+    if (e.key === "Enter" && id === "amodeltext") {
+      e.preventDefault();
+      act("model-text");
     }
   });
 

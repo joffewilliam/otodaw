@@ -74,8 +74,10 @@ impl Auth {
     }
 }
 
-/// `[agent]`: `use` is `claude` or `codex`; `daily_limit` is the spending limit per day in US
-/// dollars for an agent on an API key. `[agent.claude]` and `[agent.codex]` hold `auth` and `model`.
+/// `[agent]`: `use` is `claude`, `codex`, `openrouter`, `ollama` or `lmstudio`; `daily_limit` is the
+/// spending limit per day in US dollars for an agent on an API key. `[agent.claude]` and
+/// `[agent.codex]` hold `auth`, `model` and `effort`; `[agent.openrouter]`, `[agent.ollama]` and
+/// `[agent.lmstudio]` (the built-in agent) hold `model`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Agent {
     pub use_: Option<String>,
@@ -89,7 +91,15 @@ pub struct Agent {
     pub codex_effort: Option<String>,
     /// US dollars per day; None: no limit.
     pub daily_limit: Option<f64>,
+    /// The built-in agent's model per provider (`openrouter`, `ollama`, `lmstudio`).
+    pub builtin_models: std::collections::BTreeMap<String, String>,
 }
+
+/// The built-in agent's providers, as `[agent.<id>]` names them.
+pub const BUILTIN: [&str; 3] = ["openrouter", "ollama", "lmstudio"];
+
+/// Every agent `[agent] use` takes.
+pub const AGENT_IDS: [&str; 5] = ["claude", "codex", "openrouter", "ollama", "lmstudio"];
 
 /// The highest spending limit per day the settings take, in US dollars.
 pub const DAILY_LIMIT_MAX: f64 = 10_000.0;
@@ -103,9 +113,10 @@ pub fn default_model(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// A model id as the vendors write them: letters, digits and `-._:/[]`, at most 100 characters.
+/// A model id as the vendors write them: letters, digits and `-._:/[]@`, at most 100 characters
+/// (LM Studio writes `qwen2.5-7b-instruct@q4_k_m`).
 pub fn model_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/[]".contains(c))
+    !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/[]@".contains(c))
 }
 
 /// An effort level as the adapters write them (`low`, `medium`, `xhigh`): letters, digits, `-` and
@@ -158,6 +169,9 @@ impl Agent {
 
     /// The model the next chat with `kind` uses: the picked one, else the default.
     pub fn model(&self, kind: &str) -> Option<String> {
+        if BUILTIN.contains(&kind) {
+            return self.builtin_models.get(kind).cloned();
+        }
         let picked = if kind == "codex" { &self.codex_model } else { &self.claude_model };
         picked.clone().or_else(|| default_model(kind).map(String::from))
     }
@@ -318,12 +332,24 @@ fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Op
 
 fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
     let Some(t) = table(d, "agent", name)? else { return Ok(Agent::default()) };
-    only_keys(t, "agent", &["use", "daily_limit", "claude", "codex"], name)?;
+    only_keys(t, "agent", &["use", "daily_limit", "claude", "codex", "openrouter", "ollama", "lmstudio"], name)?;
     let use_ = match t.get("use").map(|v| v.as_str()) {
         None => None,
-        Some(Some(s @ ("claude" | "codex"))) => Some(s.to_string()),
-        Some(_) => return Err(format!("{name}: agent.use must be \"claude\" or \"codex\"")),
+        Some(Some(s)) if AGENT_IDS.contains(&s) => Some(s.to_string()),
+        Some(_) => return Err(format!("{name}: agent.use must be \"claude\", \"codex\", \"openrouter\", \"ollama\" or \"lmstudio\"")),
     };
+    let mut builtin_models = std::collections::BTreeMap::new();
+    for which in BUILTIN {
+        let Some(b) = table(t, which, name)? else { continue };
+        only_keys(b, &format!("agent.{which}"), &["model"], name)?;
+        match b.get("model").map(|v| v.as_str()) {
+            None => {}
+            Some(Some(m)) if model_ok(m) => {
+                builtin_models.insert(which.to_string(), m.to_string());
+            }
+            Some(_) => return Err(format!("{name}: agent.{which}.model must be a model name such as \"qwen2.5:7b\"")),
+        }
+    }
     let daily_limit = match t.get("daily_limit") {
         None => None,
         Some(v) => match v.as_float().or_else(|| v.as_integer().map(|n| n as f64)) {
@@ -333,7 +359,7 @@ fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
     };
     let (claude, claude_model, claude_effort) = auth_of(table(t, "claude", name)?, "claude", name)?;
     let (codex, codex_model, codex_effort) = auth_of(table(t, "codex", name)?, "codex", name)?;
-    Ok(Agent { use_, claude, codex, claude_model, codex_model, claude_effort, codex_effort, daily_limit })
+    Ok(Agent { use_, claude, codex, claude_model, codex_model, claude_effort, codex_effort, daily_limit, builtin_models })
 }
 
 fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
@@ -500,6 +526,9 @@ impl Settings {
                 "daily_limit": self.agent.daily_limit,
                 "claude": { "auth": self.agent.claude.id(), "model": self.agent.model("claude"), "effort": self.agent.effort("claude") },
                 "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex"), "effort": self.agent.effort("codex") },
+                "openrouter": { "model": self.agent.model("openrouter") },
+                "ollama": { "model": self.agent.model("ollama") },
+                "lmstudio": { "model": self.agent.model("lmstudio") },
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
             "update_url": self.update_url,
@@ -566,19 +595,20 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "audio");
             }
             "agent" => {
-                let o = sub(k, v, &["use", "daily_limit", "claude", "codex"])?;
+                let o = sub(k, v, &["use", "daily_limit", "claude", "codex", "openrouter", "ollama", "lmstudio"])?;
                 for (kk, vv) in o {
                     match (kk.as_str(), vv) {
                         ("use", J::Null) => put(child(doc.as_table_mut(), "agent"), "use", None),
-                        ("use", J::String(s)) if s == "claude" || s == "codex" => put(child(doc.as_table_mut(), "agent"), "use", Some(toml_edit::value(s.as_str()))),
-                        ("use", _) => return Err("agent.use must be claude or codex.".into()),
+                        ("use", J::String(s)) if AGENT_IDS.contains(&s.as_str()) => put(child(doc.as_table_mut(), "agent"), "use", Some(toml_edit::value(s.as_str()))),
+                        ("use", _) => return Err("No such agent.".into()),
                         ("daily_limit", J::Null) => put(child(doc.as_table_mut(), "agent"), "daily_limit", None),
                         ("daily_limit", J::Number(n)) if n.as_f64().is_some_and(limit_ok) => {
                             put(child(doc.as_table_mut(), "agent"), "daily_limit", Some(toml_edit::value(n.as_f64().unwrap())))
                         }
                         ("daily_limit", _) => return Err(format!("The limit must be above 0 and at most {DAILY_LIMIT_MAX}.")),
                         (which, vv) => {
-                            let a = sub(&format!("agent.{which}"), vv, &["auth", "model", "effort"])?;
+                            let fields: &[&str] = if BUILTIN.contains(&which) { &["model"] } else { &["auth", "model", "effort"] };
+                            let a = sub(&format!("agent.{which}"), vv, fields)?;
                             for (field, val) in a {
                                 let item = match (field.as_str(), val) {
                                     (_, J::Null) => None,
@@ -752,7 +782,8 @@ mod tests {
                 codex_model: None,
                 claude_effort: Some("high".into()),
                 codex_effort: None,
-                daily_limit: Some(2.5)
+                daily_limit: Some(2.5),
+                ..Agent::default()
             }
         );
         assert_eq!(s.versions, Versions { git: Some(false), idle_minutes: 5 });
@@ -803,6 +834,37 @@ mod tests {
         let s = load(&f);
         assert_eq!(s.plugin_folders, vec![PathBuf::from("C:/VST3"), d.join("vst")]);
         assert_eq!(s.sample_folders, vec![PathBuf::from("S:/one")]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// The built-in agent's tables hold only a model, and `use` takes each provider.
+    #[test]
+    fn builtin_agent_models_round_trip() {
+        let d = dir("builtin");
+        let f = d.join("settings.toml");
+        let patch = json!({ "agent": { "use": "ollama", "openrouter": { "model": "qwen/qwen3-coder" }, "ollama": { "model": "qwen2.5:7b" }, "lmstudio": { "model": "qwen2.5-7b-instruct@q4_k_m" } } });
+        write_patch(&f, Path::new("C:/code"), &patch).unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains("[agent.ollama]") && text.contains("[agent.openrouter]") && text.contains("[agent.lmstudio]"), "{text}");
+        let s = load(&f);
+        assert_eq!(s.agent.use_.as_deref(), Some("ollama"));
+        assert_eq!(s.agent.model("ollama").as_deref(), Some("qwen2.5:7b"));
+        assert_eq!(s.agent.model("openrouter").as_deref(), Some("qwen/qwen3-coder"));
+        assert_eq!(s.agent.model("lmstudio").as_deref(), Some("qwen2.5-7b-instruct@q4_k_m"));
+        let j = s.to_json(&f);
+        assert_eq!(j["agent"]["ollama"]["model"], "qwen2.5:7b");
+        assert_eq!(j["agent"]["use"], "ollama");
+        // the empty value takes the model out
+        write_patch(&f, Path::new("C:/code"), &json!({ "agent": { "ollama": { "model": null } } })).unwrap();
+        assert_eq!(load(&f).agent.model("ollama"), None);
+        // no key, auth or effort in their tables
+        for bad in [json!({ "agent": { "openrouter": { "key": "sk" } } }), json!({ "agent": { "ollama": { "auth": "key" } } }), json!({ "agent": { "lmstudio": { "effort": "high" } } })] {
+            assert!(write_patch(&f, Path::new("C:/code"), &bad).is_err(), "{bad}");
+        }
+        std::fs::write(&f, "[agent.ollama]
+key = \"x\"
+").unwrap();
+        assert!(Settings::load_from(&f, Path::new("C:/code")).unwrap_err().contains("agent.ollama.key"));
         let _ = std::fs::remove_dir_all(d);
     }
 

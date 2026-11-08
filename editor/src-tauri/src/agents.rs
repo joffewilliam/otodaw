@@ -8,6 +8,7 @@
 
 use crate::acp::{self, Kind};
 use crate::App;
+use editor_core::builtin::{self, Provider};
 use editor_core::credentials::Store;
 use editor_core::settings::{Auth, Settings};
 use serde_json::{json, Value};
@@ -325,6 +326,22 @@ pub fn key_env(k: Kind, mode: Auth, store: &Store) -> Result<Vec<(String, String
 
 /// Save the key of an agent in Credential Manager.
 pub fn set_key(store: &Store, k: Kind, key: &str) -> Result<(), String> {
+    set_key_named(store, k.id(), key)
+}
+
+/// The credential name of an agent that takes a key: `claude`, `codex` or `openrouter`.
+pub fn key_name(agent: &str) -> Result<&'static str, String> {
+    if let Some(k) = Kind::parse(agent) {
+        return Ok(k.id());
+    }
+    match Provider::parse(agent) {
+        Some(p) if p.needs_key() => Ok(p.id()),
+        _ => Err("No such agent.".into()),
+    }
+}
+
+/// Save a key under its credential name.
+pub fn set_key_named(store: &Store, name: &str, key: &str) -> Result<(), String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("Paste the API key.".into());
@@ -332,18 +349,51 @@ pub fn set_key(store: &Store, k: Kind, key: &str) -> Result<(), String> {
     if key.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("A key has no spaces or line breaks.".into());
     }
-    store.set(k.id(), key)
+    store.set(name, key)
 }
 
 /// Store the key. Nothing is sent anywhere here.
 #[tauri::command]
 pub fn agent_key_set(kind: String, key: String) -> Result<(), String> {
-    set_key(&Store::app(), kind_of(&kind)?, &key)
+    set_key_named(&Store::app(), key_name(&kind)?, &key)
 }
 
 #[tauri::command]
 pub fn agent_key_clear(kind: String) -> Result<(), String> {
-    Store::app().delete(kind_of(&kind)?.id())
+    Store::app().delete(key_name(&kind)?)
+}
+
+// ------------------------------------------------------------------ the built-in agent
+
+/// The built-in agent's setup facts: the key (OpenRouter), the model, and the check's one line.
+/// A local server lists its models here (`/v1/models`); OpenRouter checks the key (`/key`).
+#[tauri::command]
+pub async fn builtin_check(app: State<'_, App>, kind: String) -> Result<Value, String> {
+    let p = Provider::parse(&kind).ok_or("No such agent.")?;
+    let s = load(&app)?;
+    let key = if p.needs_key() { Store::app().get(p.id()).ok().flatten().filter(|k| !k.trim().is_empty()) } else { None };
+    let has_key = key.is_some();
+    let model = s.agent.model(p.id());
+    let cfg = builtin::Config::new(p, model.as_deref().unwrap_or(""), key);
+    let ch = builtin::check(&cfg).await;
+    Ok(facts_json(p, has_key, model, &ch, s.agent.daily_limit, editor_core::spend::Ledger::app().spent(p.id(), &editor_core::spend::today())))
+}
+
+/// What the page draws for a built-in provider (src/settings/model.ts `BuiltinFacts`).
+pub fn facts_json(p: Provider, has_key: bool, model: Option<String>, ch: &builtin::Check, limit: Option<f64>, spent: f64) -> Value {
+    json!({
+        "kind": p.id(),
+        "name": p.name(),
+        "builtin": true,
+        "needs_key": p.needs_key(),
+        "has_key": has_key,
+        "model": model,
+        "models": ch.models,
+        "ok": ch.ok,
+        "line": ch.line,
+        "daily_limit": if p.needs_key() { limit } else { None },
+        "spent_today": spent,
+    })
 }
 
 #[cfg(test)]
@@ -493,5 +543,31 @@ mod tests {
         st.delete("codex").unwrap();
         assert!(!st.has("claude").unwrap() && !st.has("codex").unwrap());
         assert_eq!(key_env(Kind::Claude, Auth::Key, &st), Err("Add an API key.".to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_openrouter_of_the_builtin_providers_takes_a_key() {
+        assert_eq!(key_name("claude"), Ok("claude"));
+        assert_eq!(key_name("openrouter"), Ok("openrouter"));
+        assert!(key_name("ollama").is_err() && key_name("lmstudio").is_err() && key_name("x").is_err());
+        let st = store("builtin");
+        set_key_named(&st, "openrouter", " sk-or-test-0000 ").unwrap();
+        assert_eq!(st.get("openrouter").unwrap().as_deref(), Some("sk-or-test-0000"));
+        st.delete("openrouter").unwrap();
+        assert_eq!(st.get("openrouter").unwrap(), None);
+    }
+
+    #[test]
+    fn the_builtin_facts_carry_no_key_and_a_limit_only_for_openrouter() {
+        let ch = builtin::Check { ok: false, line: "Ollama is not running.".into(), models: vec![] };
+        let v = facts_json(Provider::Ollama, false, None, &ch, Some(5.0), 0.0);
+        assert_eq!(v["line"], "Ollama is not running.");
+        assert_eq!(v["daily_limit"], Value::Null);
+        assert_eq!(v["needs_key"], false);
+        let ok = builtin::Check { ok: true, line: String::new(), models: vec![] };
+        let v = facts_json(Provider::OpenRouter, true, Some("qwen/qwen3-coder".into()), &ok, Some(5.0), 0.25);
+        assert_eq!((v["daily_limit"].as_f64(), v["has_key"].as_bool(), v["model"].as_str()), (Some(5.0), Some(true), Some("qwen/qwen3-coder")));
+        assert!(!v.to_string().contains("sk-"));
     }
 }

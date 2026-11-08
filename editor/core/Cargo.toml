@@ -46,6 +46,10 @@ music-songrender = { path = "../songrender" }
 music-recording = { path = "../recording" }
 rtrb = "0.3"
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aiff", "pcm", "flac", "ogg", "vorbis"] }
+# the built-in agent (src/builtin): the OpenAI-compatible chat API of OpenRouter, Ollama and LM Studio
+# over HTTPS or local HTTP (MIT or Apache 2.0); rustls with ring (Apache 2.0, ISC), as the updater has
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [features]
 # Count heap use on the audio thread in tests (the engine marks it): tests/live_rt_alloc.rs
@@ -57,7 +61,6 @@ required-features = ["rt-check"]
 
 [dev-dependencies]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
-reqwest = { version = "0.13", default-features = false }
 # tests of the live player with hosted plugins wait for a slow plugin host on a busy machine
 # (`songrender::plugins::set_test_waits`; a dev-dependency feature, so never in the app)
 music-songrender = { path = "../songrender", features = ["test-deadline"] }

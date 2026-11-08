@@ -559,7 +559,13 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
   limit is raised or the day changes. Claude's adapter reports cost; Codex's reports tokens only,
   so the limit can't stop Codex yet. Code: `editor/core/src/spend.rs`,
   `editor/core/src/mcp/halt.rs`, `src-tauri/src/acp_chat.rs`, `src/settings/agents.ts`.
-- Not built: OpenRouter, Ollama and LM Studio (the built-in agent below).
+- Built-in agent (first slice, 2026-11-08, branch `feat/builtin-agent`): OpenRouter, Ollama and LM Studio follow
+  Codex and Claude in the list. OpenRouter has a key (Credential Manager, `music-editor/openrouter`),
+  a model box and the limit per day; Ollama and LM Studio pick from their server's `/v1/models`.
+  Each shows one check line with one button: `Ollama is not running.` (**Check again**),
+  `No models. Pull one in Ollama.` (**Check again**), `Key refused.` (**Remove key**). The model is
+  `[agent.<provider>] model`. Code: `editor/core/src/builtin`, `src-tauri/src/acp_chat.rs`,
+  `src/settings/agents.ts`.
 
 ### Built-in agent (OpenRouter and local models)
 
@@ -568,6 +574,12 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
 - The agent gets the same tools as the MCP server and the agent guide (`docs/daw_commands.md`) as
   its instructions.
 - A spending limit per day stops the agent when today's cost reaches it.
+- Built (2026-11-08): the loop runs in `editor/core/src/builtin` against `<base>/chat/completions`,
+  streamed, with tool calls. The tools are the MCP server's own list and run through the same code
+  (`mcp::Direct`), so `commands.log` shows `agent:openrouter`, `agent:ollama` or `agent:lmstudio`.
+  A turn stops after 40 tool rounds. **Stop** ends the request, and a running batch stops at its
+  next line. OpenRouter is asked for its cost (`usage: {include: true}`), which goes into today's
+  spend; local models cost nothing. Errors are one line in the chat.
 - Local models are weaker at long tool-using work. The model list marks which models passed a test
   song; that test doesn't exist yet.
 

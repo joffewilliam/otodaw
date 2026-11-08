@@ -7,11 +7,12 @@ import {
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
   rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo,
+  builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
 } from "../src/settings/model.ts";
 
 test("sections follow the spec's table, minus the two that are not built", () => {
   assert.deepEqual(SECTIONS.map((s) => s.id), ["general", "audio", "midi", "sounds", "plugins", "agent", "versions"]);
-  assert.deepEqual(AGENTS.map((a) => a.id), ["codex", "claude"]);
+  assert.deepEqual(AGENTS.map((a) => a.id), ["codex", "claude", "openrouter", "ollama", "lmstudio"]);
 });
 
 test("folders are kept with forward slashes and no trailing slash", () => {
@@ -242,4 +243,61 @@ test("today's spend line and when the limit is reached", () => {
   assert.equal(limitReached(5, 5), true);
   assert.equal(limitReached(4.99, 5), false);
   assert.equal(limitReached(100, null), false);
+});
+
+// ------------------------------------------------------------------ the built-in agent
+
+const ollama = (over: Partial<BuiltinFacts> = {}): BuiltinFacts => ({
+  kind: "ollama", name: "Ollama", builtin: true, needs_key: false, has_key: false, model: "qwen2.5:7b",
+  models: ["llama3.1:8b", "qwen2.5:7b"], ok: true, line: "", daily_limit: null, spent_today: 0, ...over,
+});
+const openrouter = (over: Partial<BuiltinFacts> = {}): BuiltinFacts => ({
+  kind: "openrouter", name: "OpenRouter", builtin: true, needs_key: true, has_key: true, model: "qwen/qwen3-coder",
+  models: [], ok: true, line: "", daily_limit: 5, spent_today: 0.42, ...over,
+});
+
+test("the built-in providers follow Codex and Claude in the list", () => {
+  assert.deepEqual(AGENTS.map((a) => a.name), ["Codex", "Claude", "OpenRouter", "Ollama", "LM Studio"]);
+  assert.deepEqual(AGENTS.filter((a) => isBuiltin(a.id)).map((a) => a.id), ["openrouter", "ollama", "lmstudio"]);
+  assert.equal(startAgent("lmstudio"), "lmstudio");
+  assert.equal(startAgent(undefined), "claude");
+  assert.equal(startAgent("gemini"), "claude");
+});
+
+test("each failing provider shows one line and one button", () => {
+  assert.deepEqual(builtinCheck(ollama({ ok: false, line: "Ollama is not running.", models: [] })), { ok: false, line: "Ollama is not running.", action: "check" });
+  assert.deepEqual(builtinCheck(ollama({ ok: false, line: "No models. Pull one in Ollama.", models: [] })), { ok: false, line: "No models. Pull one in Ollama.", action: "check" });
+  assert.deepEqual(builtinCheck(openrouter({ ok: false, line: "Key refused." })), { ok: false, line: "Key refused.", action: "remove-key" });
+  // no key: the key box has the button
+  assert.deepEqual(builtinCheck(openrouter({ has_key: false, ok: false, line: "Add an API key." })), { ok: false, line: "Add an API key.", action: null });
+  assert.deepEqual(builtinCheck(ollama({ model: null })), { ok: false, line: "Pick a model.", action: null });
+  assert.deepEqual(builtinCheck(ollama()), { ok: true, line: "Ollama is running", action: null });
+  assert.deepEqual(builtinCheck(openrouter()), { ok: true, line: "API key saved", action: null });
+});
+
+test("the list line of a provider", () => {
+  assert.deepEqual(builtinRow(null, false, false), { text: "Checking", tone: "dim" });
+  assert.deepEqual(builtinRow(ollama({ ok: false, line: "Ollama is not running." }), false, false), { text: "Not running", tone: "warn" });
+  assert.deepEqual(builtinRow(ollama({ ok: false, line: "No models. Pull one in Ollama." }), false, false), { text: "No models", tone: "warn" });
+  assert.deepEqual(builtinRow(openrouter({ ok: false, line: "Key refused." }), false, false), { text: "Key refused", tone: "warn" });
+  assert.deepEqual(builtinRow(openrouter({ has_key: false }), false, false), { text: "Needs a key", tone: "warn" });
+  assert.deepEqual(builtinRow(ollama({ model: null }), false, false), { text: "Pick a model", tone: "warn" });
+  assert.deepEqual(builtinRow(ollama(), true, true), { text: "In use", tone: "ok" });
+  assert.deepEqual(builtinRow(ollama(), false, false), { text: "Ready", tone: "ok" });
+});
+
+test("a local provider's model list comes from its server and keeps the saved model", () => {
+  assert.deepEqual(builtinModelChoices(ollama()).map((m) => m.value), ["llama3.1:8b", "qwen2.5:7b"]);
+  assert.deepEqual(builtinModelChoices(ollama({ model: null })), [{ value: "", name: "Pick a model" }, { value: "llama3.1:8b", name: "llama3.1:8b" }, { value: "qwen2.5:7b", name: "qwen2.5:7b" }]);
+  assert.deepEqual(builtinModelChoices(ollama({ model: "gone:1b" })).map((m) => m.value), ["gone:1b", "llama3.1:8b", "qwen2.5:7b"]);
+  // saved under the provider's own table
+  assert.deepEqual(modelPatch("ollama", "qwen2.5:7b"), { agent: { ollama: { model: "qwen2.5:7b" } } });
+  assert.deepEqual(modelPatch("lmstudio", ""), { agent: { lmstudio: { model: null } } });
+});
+
+test("OpenRouter's model box takes a model id", () => {
+  assert.deepEqual(builtinModelValue("  qwen/qwen3-coder "), { value: "qwen/qwen3-coder" });
+  assert.deepEqual(builtinModelValue("qwen2.5-7b-instruct@q4_k_m"), { value: "qwen2.5-7b-instruct@q4_k_m" });
+  assert.deepEqual(builtinModelValue(""), { value: null });
+  assert.deepEqual(builtinModelValue("two words"), { error: "That is not a model name." });
 });

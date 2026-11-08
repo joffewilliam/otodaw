@@ -25,7 +25,8 @@ export type Settings = {
   plugin_folders: string[];
   mcp_port: number;
   audio: { output: string | null; buffer: number | null };
-  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null } };
+  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null };
+    openrouter?: { model: string | null }; ollama?: { model: string | null }; lmstudio?: { model: string | null } };
   versions: { git: boolean | null; idle_minutes: number };
   /** Where Help > Check for updates looks; null: the app never checks. */
   update_url: string | null;
@@ -122,12 +123,24 @@ export function wholeNumber(text: string, min: number, max: number): { value: nu
 
 // ------------------------------------------------------------------ agents
 
-export type AgentId = "claude" | "codex";
+/** The built-in agent's providers (docs/app_shell.md, Built-in agent): the app runs the agent itself. */
+export const BUILTIN_IDS = ["openrouter", "ollama", "lmstudio"] as const;
+export type BuiltinId = (typeof BUILTIN_IDS)[number];
+export type AgentId = "claude" | "codex" | BuiltinId;
+export const isBuiltin = (id: string): id is BuiltinId => (BUILTIN_IDS as readonly string[]).includes(id);
 /** The order of the list on the setup screen (docs/app_shell.md, Agent setup screen). */
 export const AGENTS: { id: AgentId; name: string }[] = [
   { id: "codex", name: "Codex" },
   { id: "claude", name: "Claude" },
+  { id: "openrouter", name: "OpenRouter" },
+  { id: "ollama", name: "Ollama" },
+  { id: "lmstudio", name: "LM Studio" },
 ];
+
+/** The agent the setup screen opens on: the one in use, else Claude. */
+export function startAgent(use: string | undefined): AgentId {
+  return AGENTS.find((a) => a.id === use)?.id ?? "claude";
+}
 
 export type AgentFacts = {
   kind: AgentId;
@@ -230,6 +243,72 @@ export function rowStatus(f: AgentFacts | null, inUse: boolean, connected: boole
   }
   if (inUse && connected) return { text: "In use", tone: "ok" };
   return { text: "Ready", tone: "ok" };
+}
+
+// ------------------------------------------------------------------ the built-in agent
+
+/** What src-tauri/src/agents.rs `builtin_check` reports for a provider. */
+export type BuiltinFacts = {
+  kind: BuiltinId;
+  name: string;
+  builtin: true;
+  needs_key: boolean;
+  has_key: boolean;
+  /** The saved model; null: none picked. */
+  model: string | null;
+  /** A local server's models (`/v1/models`); empty for OpenRouter. */
+  models: string[];
+  /** The provider answered (and took the key). */
+  ok: boolean;
+  /** Why not: `Ollama is not running.`, `No models. Pull one in Ollama.`, `Key refused.` */
+  line: string;
+  daily_limit: number | null;
+  spent_today: number;
+};
+
+export type BuiltinAction = "check" | "remove-key";
+
+/**
+ * The provider's one check line and its one button. Passed: `ok` with what passed. A missing key
+ * has no button: the key box below it has **Save key**.
+ */
+export function builtinCheck(f: BuiltinFacts): { ok: boolean; line: string; action: BuiltinAction | null } {
+  if (f.needs_key && !f.has_key) return { ok: false, line: "Add an API key.", action: null };
+  if (!f.ok) return { ok: false, line: f.line, action: f.line === "Key refused." ? "remove-key" : "check" };
+  if (!f.model) return { ok: false, line: "Pick a model.", action: null };
+  return { ok: true, line: f.needs_key ? "API key saved" : `${f.name} is running`, action: null };
+}
+
+/** The line under a provider's name in the list. */
+export function builtinRow(f: BuiltinFacts | null, inUse: boolean, connected: boolean): { text: string; tone: Tone } {
+  if (!f) return { text: "Checking", tone: "dim" };
+  if (f.needs_key && !f.has_key) return { text: "Needs a key", tone: "warn" };
+  if (!f.ok) {
+    const text = f.line === "Key refused." ? "Key refused" : f.line.startsWith("No models") ? "No models" : "Not running";
+    return { text, tone: "warn" };
+  }
+  if (!f.model) return { text: "Pick a model", tone: "warn" };
+  if (inUse && connected) return { text: "In use", tone: "ok" };
+  return { text: "Ready", tone: "ok" };
+}
+
+/**
+ * A local provider's model list: what the server has, and the saved model even when the server
+ * no longer lists it. With none saved, the list starts with an empty `Pick a model` row.
+ */
+export function builtinModelChoices(f: BuiltinFacts): ModelChoice[] {
+  const rows: ModelChoice[] = f.models.map((m) => ({ value: m, name: m }));
+  if (f.model && !f.models.includes(f.model)) rows.unshift({ value: f.model, name: f.model });
+  if (!f.model) rows.unshift({ value: "", name: "Pick a model" });
+  return rows;
+}
+
+/** OpenRouter's model box: a model id such as `qwen/qwen3-coder`, or empty. */
+export function builtinModelValue(text: string): { value: string | null } | { error: string } {
+  const t = text.trim();
+  if (!t) return { value: null };
+  if (t.length > 100 || !/^[A-Za-z0-9\-._:/\[\]@]+$/.test(t)) return { error: "That is not a model name." };
+  return { value: t };
 }
 
 // ------------------------------------------------------------------ model and spending limit

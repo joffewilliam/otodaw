@@ -305,7 +305,7 @@ fn main() {
             appsettings::repo_setup, appsettings::repo_prompt, appsettings::onboarding_done, appsettings::onboarding_set,
             appsettings::open_page,
             appsettings::plugin_default_folders,
-            agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
+            agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear, agents::builtin_check,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,

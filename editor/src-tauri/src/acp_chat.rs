@@ -6,6 +6,7 @@ use crate::acp::{self, Cmd, Conn, Event, Kind, PermOption};
 use crate::acp_mcp;
 use crate::acp_term::{Term, TermEvent};
 use crate::agents;
+use editor_core::builtin::{self, Provider};
 use editor_core::credentials::Store;
 use editor_core::mcp::Grant;
 use editor_core::settings::{Auth, Settings};
@@ -46,6 +47,10 @@ pub struct Thread {
     pub id: String,
     pub song: String,
     pub agent: Kind,
+    /// The built-in agent's provider (`openrouter`, `ollama`, `lmstudio`) for a thread with it;
+    /// `agent` is then unused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<String>,
     /// The agent's own session id, to load the session again later.
     pub session: Option<String>,
     pub created: u64,
@@ -85,6 +90,32 @@ struct Inner {
     efforts: HashMap<String, Value>,
     /// The spending limit stopped this turn already.
     limit_hit: bool,
+    /// The built-in agent's provider, when it is the picked agent (no adapter runs then).
+    builtin: Option<Provider>,
+    /// Stop for the built-in agent's running turn.
+    cancel: Option<tokio_util::sync::CancellationToken>,
+}
+
+impl Inner {
+    /// The picked agent's id: `claude`, `codex`, or a built-in provider's.
+    fn agent_id(&self) -> &'static str {
+        self.builtin.map(|p| p.id()).unwrap_or(self.agent.id())
+    }
+
+    fn agent_name(&self) -> &'static str {
+        self.builtin.map(|p| p.name()).unwrap_or(self.agent.name())
+    }
+
+    fn new_thread(&self, song: &str) -> Thread {
+        let mut t = new_thread(song, self.agent);
+        t.builtin = self.builtin.map(|p| p.id().to_string());
+        t
+    }
+}
+
+/// The agent a thread belongs to: `claude`, `codex`, or a built-in provider's id.
+pub fn thread_agent(t: &Thread) -> &str {
+    t.builtin.as_deref().unwrap_or(t.agent.id())
 }
 
 impl Inner {
@@ -191,7 +222,7 @@ fn new_thread(song: &str, agent: Kind) -> Thread {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let t = now();
-    Thread { id: format!("{t}-{n}"), song: song.into(), agent, session: None, created: t, items: vec![] }
+    Thread { id: format!("{t}-{n}"), song: song.into(), agent, builtin: None, session: None, created: t, items: vec![] }
 }
 
 /// Fold one agent event into the thread. Returns the index of the item that changed.
@@ -250,7 +281,9 @@ pub fn limit_before_turn(auth: Auth, spent: f64, limit: Option<f64>) -> Option<S
 
 impl Chat {
     pub fn new(settings: Option<Settings>) -> Chat {
-        let agent = settings.as_ref().and_then(|s| s.agent.use_.as_deref()).and_then(Kind::parse).unwrap_or(Kind::Claude);
+        let picked = settings.as_ref().and_then(|s| s.agent.use_.clone()).unwrap_or_default();
+        let agent = Kind::parse(&picked).unwrap_or(Kind::Claude);
+        let builtin = Provider::parse(&picked);
         Chat(Arc::new(Mutex::new(Inner {
             settings,
             agent,
@@ -268,6 +301,8 @@ impl Chat {
             models: HashMap::new(),
             efforts: HashMap::new(),
             limit_hit: false,
+            builtin,
+            cancel: None,
         })))
     }
 
@@ -277,8 +312,8 @@ impl Chat {
 
     fn state_json(i: &Inner) -> Value {
         json!({
-            "agent": i.agent.id(),
-            "name": i.agent.name(),
+            "agent": i.agent_id(),
+            "name": i.agent_name(),
             "status": i.status,
             "working": i.working,
             "term": i.term.is_some(),
@@ -324,6 +359,14 @@ impl Chat {
                 drop(i);
                 return self.set_status("missing", "No settings file.".into());
             };
+            if let Some(p) = i.builtin {
+                i.gen += 1;
+                let gen = i.gen;
+                i.status = Status { state: "connecting".into(), line: String::new() };
+                drop(i);
+                self.push_state();
+                return self.builtin_connect(p, gen);
+            }
             let (agents, cwd) = (s.tools.join("agents"), s.code.clone());
             i.gen += 1;
             i.status = Status { state: "connecting".into(), line: String::new() };
@@ -538,6 +581,9 @@ impl Chat {
     }
 
     fn turn_blocking(&self, texts: Vec<String>) -> Result<String, String> {
+        if let Some(p) = self.0.lock().unwrap().builtin {
+            return self.builtin_turn(p, texts);
+        }
         // wait for the connection when it is still starting
         let t0 = std::time::Instant::now();
         let conn = loop {
@@ -630,6 +676,132 @@ impl Chat {
     }
 }
 
+// ------------------------------------------------------------------ the built-in agent
+
+/// The built-in agent's settings for one turn or check: the model, and OpenRouter's key from
+/// Credential Manager. The key goes only into the request's header.
+fn builtin_config(p: Provider, s: &Settings) -> Result<builtin::Config, String> {
+    let key = if p.needs_key() { Store::app().get(p.id())?.filter(|k| !k.trim().is_empty()) } else { None };
+    Ok(builtin::Config::new(p, s.agent.model(p.id()).as_deref().unwrap_or(""), key))
+}
+
+/// The earlier turns of a thread as chat messages: user and agent text, without the messages of
+/// the turn that starts now (the last user items with `texts`).
+pub fn builtin_history(items: &[Item], texts: &[String]) -> Vec<Value> {
+    let mut items: Vec<&Item> = items.iter().collect();
+    while let Some(Item::User { text }) = items.last() {
+        if !texts.iter().any(|t| t == text) {
+            break;
+        }
+        items.pop();
+    }
+    let pairs: Vec<(bool, String)> = items
+        .into_iter()
+        .filter_map(|it| match it {
+            Item::User { text } => Some((true, text.clone())),
+            Item::Agent { text } => Some((false, text.clone())),
+            _ => None,
+        })
+        .collect();
+    builtin::history(&pairs)
+}
+
+/// The built-in agent's turn, drawn in the chat like an adapter's.
+struct BuiltinHooks {
+    chat: Chat,
+    provider: Provider,
+}
+
+impl builtin::Hooks for BuiltinHooks {
+    fn event(&self, e: builtin::Event) {
+        let e = match e {
+            builtin::Event::Text(text) => Event::Text { session: String::new(), text },
+            builtin::Event::Tool { id, line, status, detail } => Event::Tool { session: String::new(), id, line, status, detail },
+        };
+        self.chat.edit(|t| apply(&mut t.items, &e).into_iter().collect(), false);
+    }
+
+    /// OpenRouter's cost goes into today's spend of `openrouter`; local models cost nothing.
+    fn cost(&self, usd: f64) -> Option<String> {
+        if !self.provider.needs_key() {
+            return None;
+        }
+        let spent = match Ledger::app().add(self.provider.id(), &spend::today(), usd) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("spend: {e}");
+                return None;
+            }
+        };
+        limit_before_turn(Auth::Key, spent, self.chat.limit())
+    }
+}
+
+impl Chat {
+    /// Check the provider in the background: running, the key taken, a model there.
+    fn builtin_connect(&self, p: Provider, gen: u64) {
+        let me = Chat(self.0.clone());
+        std::thread::spawn(move || {
+            let s = me.0.lock().unwrap().settings.as_ref().map(|s| s.refreshed());
+            let Some(s) = s else { return me.set_status("missing", "No settings file.".into()) };
+            let r = match builtin_config(p, &s) {
+                Ok(cfg) => tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| e.to_string())
+                    .map(|rt| rt.block_on(builtin::check(&cfg))),
+                Err(e) => Err(e),
+            };
+            if me.0.lock().unwrap().gen != gen {
+                return;
+            }
+            match r {
+                Ok(c) if c.ok => me.set_status("connected", "Connected".into()),
+                Ok(c) => me.set_status("stopped", c.line),
+                Err(e) => me.set_status("stopped", e),
+            }
+        });
+    }
+
+    fn builtin_turn(&self, p: Provider, texts: Vec<String>) -> Result<String, String> {
+        let (cfg, limit, song, song_path, history) = {
+            let i = self.0.lock().unwrap();
+            let s = i.settings.as_ref().ok_or("No settings file.")?.refreshed();
+            let song = i.song.clone();
+            let path = s.songs().into_iter().find(|(n, _)| *n == song).map(|(_, p)| p);
+            let history = i.thread.as_ref().map(|t| builtin_history(&t.items, &texts)).unwrap_or_default();
+            (builtin_config(p, &s)?, s.agent.daily_limit, song, path, history)
+        };
+        let direct = acp_mcp::direct(p.id()).ok_or("The editor's tools are not running.")?;
+        // the spending limit, as for an agent on a key: OpenRouter only, local models cost nothing
+        let auth = if p.needs_key() { Auth::Key } else { Auth::Subscription };
+        let blocked = limit_before_turn(auth, Ledger::app().spent(p.id(), &spend::today()), limit);
+        direct.halt().set(blocked.clone());
+        if let Some(line) = blocked {
+            return Err(line);
+        }
+        let mut blocks = vec![];
+        if history.is_empty() && !song.is_empty() && song != SETUP {
+            blocks.push(match song_path {
+                Some(p) => format!("The song open in the music editor is {song} ({}).", p.display()),
+                None => format!("The song open in the music editor is {song}."),
+            });
+        }
+        blocks.extend(texts);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        self.0.lock().unwrap().cancel = Some(cancel.clone());
+        let hooks = BuiltinHooks { chat: Chat(self.0.clone()), provider: p };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let r = rt.block_on(builtin::turn(&cfg, history, &blocks.join("\n\n"), &direct, &hooks, &cancel));
+        self.0.lock().unwrap().cancel = None;
+        match r {
+            Ok(builtin::End::Done) => Ok("end_turn".into()),
+            Ok(builtin::End::Stopped) => Ok("cancelled".into()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 // ------------------------------------------------------------------ commands for the UI
 
 /// The chat for `song`: opens the song's newest thread when the song changed.
@@ -640,9 +812,11 @@ pub fn chat_state(chat: State<Chat>, song: String) -> Value {
         if i.song != song && !i.working {
             i.song = song.clone();
             i.thread = latest(&song);
-            if let Some(t) = &i.thread {
-                if t.agent != i.agent {
-                    i.agent = t.agent;
+            let picked = i.thread.as_ref().map(|t| (thread_agent(t).to_string(), t.agent, t.builtin.as_deref().and_then(Provider::parse)));
+            if let Some((id, agent, builtin)) = picked {
+                if id != i.agent_id() {
+                    i.agent = agent;
+                    i.builtin = builtin;
                     i.end_sessions();
                     i.status = Status::default();
                 }
@@ -667,26 +841,32 @@ pub fn chat_use(chat: State<Chat>, agent: String) -> Result<(), String> {
 }
 
 fn use_agent(chat: &Chat, agent: &str) -> Result<(), String> {
-    let k = Kind::parse(agent).ok_or("No such agent")?;
+    let builtin = Provider::parse(agent);
+    let k = match builtin {
+        Some(_) => chat.0.lock().unwrap().agent,
+        None => Kind::parse(agent).ok_or("No such agent")?,
+    };
     {
         let mut i = chat.0.lock().unwrap();
-        if i.agent == k && (i.conn.is_some() || i.status.state == "connecting") {
+        let same = i.agent_id() == agent;
+        if same && (i.conn.is_some() || i.status.state == "connecting" || (builtin.is_some() && i.status.state == "connected")) {
             return Ok(());
         }
         if i.working {
             return Err("Stop the turn first.".into());
         }
         i.agent = k;
+        i.builtin = builtin;
         i.end_sessions();
         i.gen += 1;
         i.term = None;
         i.status = Status::default();
         let song = i.song.clone();
-        if i.thread.as_ref().is_some_and(|t| t.agent != k) {
+        if i.thread.as_ref().is_some_and(|t| thread_agent(t) != agent) {
             i.thread = None;
         }
         if i.thread.is_none() && !song.is_empty() {
-            i.thread = Some(new_thread(&song, k));
+            i.thread = Some(i.new_thread(&song));
         }
     }
     chat.connect();
@@ -714,14 +894,14 @@ pub fn chat_new(chat: State<Chat>) -> Result<(), String> {
         if i.working {
             return Err("Stop the turn first.".into());
         }
-        let (song, agent) = (i.song.clone(), i.agent);
+        let song = i.song.clone();
         // the newest thread is the one a song opens with, so the old session is never used
         // again: it ends here and its token is revoked
         if let Some(s) = i.thread.as_ref().and_then(|t| t.session.clone()) {
             i.grants.remove(&s);
             i.live.remove(&s);
         }
-        i.thread = Some(new_thread(&song, agent));
+        i.thread = Some(i.new_thread(&song));
     }
     chat.push_state();
     Ok(())
@@ -741,8 +921,8 @@ pub fn chat_send(chat: State<Chat>, text: String) -> Result<(), String> {
             return Err("Open a song first.".into());
         }
         if i.thread.is_none() {
-            let (song, agent) = (i.song.clone(), i.agent);
-            i.thread = Some(new_thread(&song, agent));
+            let song = i.song.clone();
+            i.thread = Some(i.new_thread(&song));
             drop(i);
             chat.push_state();
             i = chat.0.lock().unwrap();
@@ -764,6 +944,11 @@ pub fn chat_send(chat: State<Chat>, text: String) -> Result<(), String> {
 #[tauri::command]
 pub fn chat_stop(chat: State<Chat>) {
     let i = chat.0.lock().unwrap();
+    // the built-in agent: the request ends, and a running batch stops at its next line
+    if let (true, Some(c)) = (i.working, &i.cancel) {
+        c.cancel();
+        return;
+    }
     if let (true, Some(c), Some(s)) = (i.working, &i.conn, i.thread.as_ref().and_then(|t| t.session.clone())) {
         c.send(Cmd::Cancel { session: s });
     }
@@ -854,10 +1039,9 @@ pub fn agent_prompt(chat: State<Chat>, text: String) -> Result<(), String> {
         if i.working {
             return Err("The agent is working.".into());
         }
-        let agent = i.agent;
         i.song = SETUP.into();
-        i.thread = Some(new_thread(SETUP, agent));
-        i.conn.is_none() && i.status.state != "connecting"
+        i.thread = Some(i.new_thread(SETUP));
+        i.conn.is_none() && i.builtin.is_none() && i.status.state != "connecting"
     };
     if need_connect {
         chat.connect();
@@ -1050,5 +1234,33 @@ mod tests {
         assert_eq!((l.id, l.agent, l.session.as_deref(), l.items), (b.id, Kind::Codex, Some("abc"), vec![Item::Stopped]));
         assert!(latest_in(&dir, "other").is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_builtin_thread_keeps_its_provider_and_old_threads_still_load() {
+        let mut t = new_thread("s", Kind::Claude);
+        assert_eq!(thread_agent(&t), "claude");
+        t.builtin = Some("ollama".into());
+        assert_eq!(thread_agent(&t), "ollama");
+        let back: Thread = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+        assert_eq!(back.builtin.as_deref(), Some("ollama"));
+        // a thread saved before the built-in agent has no such field
+        let old = json!({ "id": "1", "song": "s", "agent": "codex", "session": null, "created": 1, "items": [] });
+        let old: Thread = serde_json::from_value(old).unwrap();
+        assert_eq!(thread_agent(&old), "codex");
+        assert_eq!(old.builtin, None);
+    }
+
+    #[test]
+    fn builtin_history_is_the_earlier_text_without_this_turn() {
+        let items = vec![
+            Item::User { text: "make a beat".into() },
+            Item::Tool { id: "1".into(), line: "3 commands".into(), status: "completed".into(), detail: String::new() },
+            Item::Agent { text: "Done.".into() },
+            Item::Error { text: "Ollama is not running.".into() },
+            Item::User { text: "louder".into() },
+        ];
+        let h = builtin_history(&items, &["louder".to_string()]);
+        assert_eq!(h, vec![json!({"role": "user", "content": "make a beat"}), json!({"role": "assistant", "content": "Done."})]);
     }
 }
