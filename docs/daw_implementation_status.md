@@ -50,10 +50,16 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | MIDI clip with no song key | `53489a2` | Says to set the key first instead of failing |
 | Pad synth CPU | `ad9937c` | SIMD stereo filter, 8-frame unison sums: Pad 32.2%, Choir lead 31.8%; bit-identical (96 hashes) |
 | T12.2 knob recording, T12.3 LFOs | `b848359` | LFO lanes (5 shapes, synced or Hz) live = offline; Automation button records faders, pans, MIDI-learned controls as one undo step (button not tried in the app) |
+| T10 tempo and time signatures | `9c31887` | `[[tempo]]` and `[[signature]]` per bar; render, live player, metronome, loop, seek, recording, Hz LFOs follow them; live = offline (0 difference); playlist ruler and grid still one tempo, 4/4 |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
 dialog), a real MIDI keyboard, drum and sampler previews.
+
+Tests on main after `9c31887`: model, songrender, engine, core, recording 558 passed, 2 timing
+tests failed under load (pass alone); app 39 passed; frontend 246 passed; type check clean;
+Python test_daw 14 and test_commands 30 pass; parity 7 scripts 0 differences, 8 Rust-only
+scripts 0 failures.
 
 Tests on main after the knob-record merge: model, songrender, engine, core, recording 551 passed;
 frontend 246 passed; type check and app check clean; Python test_daw and test_commands pass;
@@ -71,13 +77,17 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: tempo and time-signature changes (`feat/tempo-changes`).
+Active: knob recording and MIDI learn for every knob; Changes list and note clip click fixes.
 
 Open items reported with the merges:
 
 - T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
   path is untested in an installed copy.
 - T17: sound options are not prebuilt in the background.
+- T10: the playlist ruler, grid and drags assume one tempo and 4/4; no tempo ramps; the MCP
+  status bar, file mixer `BarGrid`, measure report and recording take lines still use one tempo.
+- Timing tests `a_long_batch_goes_on_in_the_background` and
+  `hand_edits_run_between_the_lines_of_an_agent_batch` fail under load and pass alone.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
 - A single click on a note clip doesn't load it into the piano roll.
 - Read-only commands show in the Changes list.
