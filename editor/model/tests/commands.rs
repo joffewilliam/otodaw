@@ -431,7 +431,7 @@ fn fx_and_automate() {
 
 #[test]
 fn automate_curves_and_holds() {
-    use music_model::song::Bend;
+    use music_model::song::{Bend, Num};
     let mut e = T::new("automate_curves").basic(16);
     let out = e.run("automate pad volume 1:0~0.5 5:-10dB~hold 9:-20 13:0~0");
     assert_eq!(out, v(&["automated pad volume_db: 1:0~0.5, 5:-10~hold, 9:-20, 13:0"]));
@@ -2069,6 +2069,62 @@ fn roll_lists_and_edits_notes() {
     e.run("pattern kick 1 hit \"x - - -\"");
     e.fails("roll kick 1", "audio clip");
     e.fails("roll pad 5", "no pad clip starts at bar 5");
+}
+
+#[test]
+fn roll_bend_sets_the_clip_pitch_bend_one_change_each() {
+    let mut e = T::new("roll_bend").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . . - | 3 . 5, .\"");
+    let bend = |e: &T| e.clips("pad")[0].bend.iter().map(|p| (p.beat.v, p.semis.v, p.shape)).collect::<Vec<_>>();
+    use music_model::song::{Bend, Num};
+    let before = e.text().unwrap();
+    assert!(!before.contains("\nbend"), "{before}");
+    assert_eq!(e.run("roll pad 1 bend"), ["clip [0] on pad: pitch bend, 0 points, range 2 semitones each way"]);
+    assert_eq!(e.run("roll pad 1 bend add 1:1 0"), ["clip [0] on pad: bend point at 1:1 (0 semitones); 1 bend point"]);
+    e.run("roll pad 1 bend add 2:1 2 curve=-0.5");
+    e.run("roll pad 1 bend add 1:3 -1.5 hold");
+    assert_eq!(bend(&e), [(0.0, 0.0, Bend::Line), (2.0, -1.5, Bend::Hold), (4.0, 2.0, Bend::Curve(Num::f(-0.5)))]);
+    assert!(e.text().unwrap().contains("bend = [[0.0, 0.0], [2.0, -1.5, \"hold\"], [4.0, 2.0, -0.5]]\n"), "{}", e.text().unwrap());
+    let out = e.run("roll pad 1 bend");
+    assert_eq!(out[0], "clip [0] on pad: pitch bend, 3 points, range 2 semitones each way");
+    assert_eq!(out[2].split_whitespace().collect::<Vec<_>>(), ["2", "1:3", "-1.5", "semitones,", "hold"]);
+    // a point at the same place is replaced; set moves and reshapes one
+    e.run("roll pad 1 bend add 1:3 -1");
+    assert_eq!(bend(&e)[1], (2.0, -1.0, Bend::Line));
+    e.run("roll pad 1 bend set 2 at=1:4.5 to=1 curve=0.25");
+    assert_eq!(bend(&e)[1], (3.5, 1.0, Bend::Curve(Num::f(0.25))));
+    e.run("roll pad 1 bend set 2 line");
+    assert_eq!(bend(&e)[1].2, Bend::Line);
+    // range: wider lets bigger bends in; narrower than a point is an error
+    e.fails("roll pad 1 bend add 2:2 7", "at most each way");
+    e.run("roll pad 1 bend range=12");
+    e.run("roll pad 1 bend add 2:2 7");
+    assert!(e.text().unwrap().contains("bend_range = 12\n"));
+    e.fails("roll pad 1 bend range=2", "range=2 is too small");
+    e.run("roll pad 1 bend remove 4");
+    e.run("roll pad 1 bend range=2");
+    // undo takes one bend edit back
+    e.run("undo");
+    assert_eq!(e.clips("pad")[0].bend_range, 12);
+    // points sets the whole curve, in beats from the clip start
+    e.run("roll pad 1 bend points 0,0 1.25,2,hold 3,-2,0.5 5,0");
+    assert_eq!(bend(&e), [(0.0, 0.0, Bend::Line), (1.25, 2.0, Bend::Hold), (3.0, -2.0, Bend::Curve(Num::f(0.5))), (5.0, 0.0, Bend::Line)]);
+    e.run("roll pad 1 bend remove 1,2");
+    assert_eq!(bend(&e).len(), 2);
+    e.run("roll pad 1 bend clear");
+    e.run("roll pad 1 bend range=2");
+    assert_eq!(e.text().unwrap(), before, "no bend and the default range write the clip as before");
+    // errors leave the song as it was
+    e.fails("roll pad 1 bend points 2,0 1,0", "beat order");
+    e.fails("roll pad 1 bend points 1", "write <beat>,<semitones>");
+    e.fails("roll pad 1 bend add 1:1 0 curve=2", "outside");
+    e.fails("roll pad 1 bend add 1:1 0 curve=0.5 hold", "one of curve=, line or hold");
+    e.fails("roll pad 1 bend set 1 to=0", "1 to 0");
+    e.fails("roll pad 1 bend remove 1", "no bend points");
+    e.fails("roll pad 1 bend wiggle", "unknown bend action");
+    e.fails("roll pad 1 bend range=0", "outside");
+    e.fails("roll pad 1 bend range=2.5", "whole semitones");
+    e.fails("roll pad 1 bend clear vel=3", "unknown option 'vel='");
 }
 
 #[test]

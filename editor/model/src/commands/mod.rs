@@ -9,6 +9,7 @@
 mod cmds;
 mod plugins;
 mod patterns;
+mod bend;
 mod roll;
 mod time;
 

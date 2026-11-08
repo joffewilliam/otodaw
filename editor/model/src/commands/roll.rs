@@ -50,7 +50,7 @@ fn beats_text(t: i64) -> String {
 }
 
 /// `3`, `1,4,6`, `2-5`, `all` -> 0-based note numbers, sorted, each once.
-fn which(text: &str, n: usize) -> CR<Vec<usize>> {
+pub(super) fn which(text: &str, n: usize) -> CR<Vec<usize>> {
     if py::strip(text) == "all" {
         return Ok((0..n).collect());
     }
@@ -154,7 +154,7 @@ fn pct(t: &str) -> CR<f64> {
 }
 
 /// The note clip that starts at bar[:beat] on the track.
-fn find_clip(song: &Song, track: &str, where_: &str, pick: Option<&str>) -> CR<usize> {
+pub(super) fn find_clip(song: &Song, track: &str, where_: &str, pick: Option<&str>) -> CR<usize> {
     song.track(track)?;
     let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
     let Some(m) = r.captures(py::strip(where_)) else {
@@ -215,6 +215,10 @@ fn grow_for(r: Roll, end: i64) -> Roll {
 }
 
 pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    // `bend` takes its own options: the third word that is not key=value
+    if a.iter().filter(|t| !t.contains('=')).nth(2).map(|t| py::lower(t)) == Some("bend".into()) {
+        return super::bend::c_bend(s, a);
+    }
     let x = split_args(
         a,
         &["mute", "unmute", "slide", "noslide", "len"],

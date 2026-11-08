@@ -19,8 +19,14 @@ pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
 pub const AUDIO_CLIP_KEYS: [&str; 12] =
     ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute"];
-pub const NOTE_CLIP_KEYS: [&str; 12] =
-    ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
+pub const NOTE_CLIP_KEYS: [&str; 14] = [
+    "track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute", "bend",
+    "bend_range",
+];
+/// A note clip's pitch bend range when the clip doesn't give one: semitones at full bend.
+pub const BEND_RANGE: i64 = 2;
+/// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
+pub const BEND_RANGE_MAX: i64 = 48;
 const TRACK_KEYS: [&str; 11] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "sends", "sidechain", "fx"];
 const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
@@ -328,6 +334,59 @@ pub struct Clip {
     pub release_ms: Num,
     /// A muted clip stays in the song and doesn't play.
     pub mute: bool,
+    /// A note clip's pitch bend curve (empty: no bend), in beat order.
+    pub bend: Vec<BendPoint>,
+    /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
+    /// full pitch bend (MIDI 8191). Set the instrument's own bend range to match.
+    pub bend_range: i64,
+}
+
+/// One point of a note clip's pitch bend curve: beats from the clip start, semitones, and the
+/// shape of the segment to the next point (as an automation point's).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BendPoint {
+    pub beat: Num,
+    pub semis: Num,
+    pub shape: Bend,
+}
+
+impl BendPoint {
+    /// `[beat, semitones]` or `[beat, semitones, shape]`, as the file has it.
+    pub fn pyval(&self) -> PyVal {
+        let mut v = vec![self.beat.pyval(), self.semis.pyval()];
+        v.extend(self.shape.pyval());
+        PyVal::List(v)
+    }
+}
+
+/// A bend curve's value at `beat` beats from the clip start, in semitones. As an automation
+/// lane: held outside the points, the segment shapes between (the engine's `Shape`). No points
+/// is no bend.
+pub fn bend_at(points: &[BendPoint], beat: f64) -> f64 {
+    let Some(first) = points.first() else { return 0.0 };
+    if beat < first.beat.v {
+        return first.semis.v;
+    }
+    let k = points.partition_point(|p| p.beat.v <= beat);
+    let a = &points[k - 1];
+    let Some(b) = points.get(k) else { return a.semis.v };
+    let span = b.beat.v - a.beat.v;
+    if span <= 0.0 {
+        return b.semis.v;
+    }
+    let x = ((beat - a.beat.v) / span).clamp(0.0, 1.0);
+    let f = match a.shape {
+        Bend::Line => x,
+        Bend::Hold => 0.0,
+        Bend::Curve(t) => curve(x, t.v),
+    };
+    a.semis.v + (b.semis.v - a.semis.v) * f
+}
+
+/// The automation curve (the engine's `Shape::Curve`): tension `t` -1..1, above 0 starts slow,
+/// below 0 fast; `x` 0..1 -> x^(8^t).
+pub fn curve(x: f64, t: f64) -> f64 {
+    x.powf(8f64.powf(t))
 }
 
 impl Clip {
@@ -350,6 +409,8 @@ impl Clip {
             velocity: 127,
             release_ms: Num::f(30.0),
             mute: false,
+            bend: Vec::new(),
+            bend_range: BEND_RANGE,
         }
     }
     pub fn is_note(&self) -> bool {
@@ -375,6 +436,8 @@ impl Clip {
             "velocity" => PyVal::Int(self.velocity),
             "release_ms" => self.release_ms.pyval(),
             "mute" => PyVal::Bool(self.mute),
+            "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
+            "bend_range" => PyVal::Int(self.bend_range),
             _ => PyVal::None,
         }
     }
@@ -384,9 +447,9 @@ impl Clip {
 }
 
 /// All clip fields in dataclass order.
-pub const CLIP_FIELDS: [&str; 17] = [
+pub const CLIP_FIELDS: [&str; 19] = [
     "track", "bars", "sample", "beat", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes",
-    "octave", "glide_ms", "velocity", "release_ms", "mute",
+    "octave", "glide_ms", "velocity", "release_ms", "mute", "bend", "bend_range",
 ];
 
 /// One row of a pattern: a plain track and the song sample its hits play. `steps` is the row's
@@ -1870,6 +1933,26 @@ impl Song {
                     _ => return fail(&w, "notes: note text is empty"),
                 });
             }
+            if let Some(v) = n("bend_range", true)? {
+                cl.bend_range = v.v as i64;
+            }
+            if let Some(v) = c.get("bend") {
+                let PyVal::List(pl) = v else { return fail(&w, "bend must be a list of [beat, semitones]") };
+                for p in pl {
+                    let PyVal::List(xy) = p else { return fail(&w, &format!("bend point {}: use [beat, semitones]", p.repr())) };
+                    if xy.len() != 2 && xy.len() != 3 {
+                        return fail(&w, &format!("bend point {}: use [beat, semitones]", p.repr()));
+                    }
+                    let beat = num_of(&xy[0], &format!("{w} bend beat"), false)?;
+                    let semis = num_of(&xy[1], &format!("{w} bend semitones"), false)?;
+                    let shape = match xy.get(2) {
+                        None => Bend::Line,
+                        Some(PyVal::Str(h)) if h == "hold" => Bend::Hold,
+                        Some(t) => Bend::Curve(num_of(t, &format!("{w} bend curve"), false)?),
+                    };
+                    cl.bend.push(BendPoint { beat, semis, shape });
+                }
+            }
             clips.push(cl);
         }
         let mut autos = Vec::new();
@@ -2160,6 +2243,20 @@ impl Song {
                 num_chk(c.glide_ms, &format!("{w} glide_ms"), bi(0), bi(2000))?;
                 num_chk(Num::i(c.velocity), &format!("{w} velocity"), bi(1), bi(127))?;
                 num_chk(c.release_ms, &format!("{w} release_ms"), bi(1), bi(5000))?;
+                num_chk(Num::i(c.bend_range), &format!("{w} bend_range"), bi(1), bi(BEND_RANGE_MAX))?;
+                let r = c.bend_range;
+                let mut last = 0.0;
+                for p in &c.bend {
+                    num_chk(p.beat, &format!("{w} bend beat"), bi(0), None)?;
+                    num_chk(p.semis, &format!("{w} bend semitones"), bi(-r), bi(r))?;
+                    if let Bend::Curve(t) = p.shape {
+                        num_chk(t, &format!("{w} bend curve"), bi(-1), bi(1))?;
+                    }
+                    if p.beat.v < last {
+                        return fail(&w, "bend points must be in beat order");
+                    }
+                    last = p.beat.v;
+                }
             } else {
                 num_chk(c.start, &format!("{w} start"), bi(0), bi(36000))?;
                 num_chk(c.fade_in_ms, &format!("{w} fade_in_ms"), bi(0), bi(60000))?;
@@ -2555,6 +2652,47 @@ foo = 1")).contains("unknown key foo"));
     }
 
     const PLAIN_POINTS: &str = "points = [[1.0, 0.0], [8.9, -10.0]]";
+
+    /// A note clip on an instrument track, with `extra` lines after its notes.
+    fn bend_song(extra: &str) -> String {
+        format!("[song]\nname = \"t\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n[plugins.s]\nname = \"Synth\"\nid = \"builtin:synth\"\nformat = \"builtin\"\n\n[[tracks]]\nname = \"lead\"\ninstrument = \"s\"\n\n[[clips]]\ntrack = \"lead\"\nbars = [1, 2]\nsample = \"\"\nnotes = \"1 . . . | 5 . . .\"\n{extra}")
+    }
+
+    #[test]
+    fn note_clip_bend_round_trips() {
+        // no bend: the file is as before, byte for byte
+        let t = bend_song("");
+        let s = Song::loads(&t, None).unwrap();
+        assert!(s.clips[0].bend.is_empty() && s.clips[0].bend_range == BEND_RANGE);
+        assert_eq!(s.dumps(), t);
+        let t = bend_song("bend = [[0.0, 0.0], [1.5, 2.0, -0.5], [4.0, -1.25, \"hold\"], [6.0, 0.0]]\nbend_range = 12\n");
+        let s = Song::loads(&t, None).unwrap();
+        assert_eq!(s.dumps(), t);
+        let b = &s.clips[0].bend;
+        assert_eq!(b.len(), 4);
+        assert_eq!((b[1].beat.v, b[1].semis.v, b[1].shape), (1.5, 2.0, Bend::Curve(Num::f(-0.5))));
+        assert_eq!(b[2].shape, Bend::Hold);
+        assert_eq!(s.clips[0].bend_range, 12);
+        // the curve between points: line, power curve (as the engine's), hold, held at the ends
+        assert_eq!(bend_at(b, 0.75), 1.0);
+        assert!((bend_at(b, 1.5 + 1.25) - (2.0 + (-3.25) * 0.5f64.powf(8f64.powf(-0.5)))).abs() < 1e-12);
+        assert_eq!(bend_at(b, 5.0), -1.25);
+        assert_eq!(bend_at(b, 9.0), 0.0);
+        assert_eq!(bend_at(&b[1..], 0.0), 2.0);
+        assert_eq!(bend_at(&[], 1.0), 0.0);
+    }
+
+    #[test]
+    fn bad_bends_are_errors() {
+        let e = |x: &str| Song::loads(&bend_song(x), None).unwrap_err();
+        assert_eq!(e("bend = [[0.0, 3.0]]\n"), "clips[0] bend semitones: 3.0 is outside -2 .. 2");
+        assert_eq!(e("bend = [[0.0, 3.0]]\nbend_range = 49\n"), "clips[0] bend_range: 49 is outside 1 .. 48");
+        assert_eq!(e("bend = [[-1.0, 0.0]]\n"), "clips[0] bend beat: -1.0 is outside 0 .. None");
+        assert_eq!(e("bend = [[2.0, 0.0], [1.0, 0.0]]\n"), "clips[0]: bend points must be in beat order");
+        assert_eq!(e("bend = [[0.0, 0.0, 2]]\n"), "clips[0] bend curve: 2 is outside -1 .. 1");
+        assert_eq!(e("bend = [[0.0]]\n"), "clips[0]: bend point [0.0]: use [beat, semitones]");
+        assert_eq!(e("bend = 3\n"), "clips[0]: bend must be a list of [beat, semitones]");
+    }
 
     #[test]
     fn curved_points_round_trip() {
