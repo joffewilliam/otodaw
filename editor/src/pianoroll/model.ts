@@ -314,6 +314,13 @@ export type Gesture =
   | { kind: "slice"; ids: number[]; at: number }
   | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
   | { kind: "quantize"; ids: number[] | "all"; grid: number; strength: number; ends: boolean }
+  | { kind: "chop"; ids: number[] | "all"; parts?: number; grid?: number }
+  | { kind: "arp"; ids: number[] | "all"; dir: ArpDir; rate: number; seed?: number }
+  | { kind: "strum"; ids: number[] | "all"; by: number; dir: "up" | "down" }
+  | { kind: "legato"; ids: number[] | "all" }
+  | { kind: "humanize"; ids: number[] | "all"; time: number; vel: number; seed: number }
+  | { kind: "transpose"; ids: number[] | "all"; semis: number; octs: number }
+  | { kind: "flip"; ids: number[] | "all"; axis: "pitch" | "time" }
   | { kind: "bars"; bars: number }
   | { kind: "bend"; points: BendPoint[] }
   | { kind: "bendrange"; range: number };
@@ -349,6 +356,21 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return g.ids.length ? rollLine(c, `set ${idsText(g.ids)} ${g.flag}`) : null;
     case "quantize":
       return rollLine(c, `quantize ${g.ids === "all" ? "all" : idsText(g.ids)} grid=${beats(g.grid)}b${g.strength < 1 ? ` strength=${Math.round(g.strength * 100)}%` : ""}${g.ends ? " len" : ""}`);
+    case "chop":
+      return rollLine(c, `chop ${which(g.ids)} ${g.grid != null ? `grid=${beats(g.grid)}b` : `parts=${g.parts ?? 2}`}`);
+    case "arp":
+      return rollLine(c, `arp ${which(g.ids)} dir=${g.dir} rate=${beats(g.rate)}b${g.dir === "random" && g.seed != null ? ` seed=${g.seed}` : ""}`);
+    case "strum":
+      return rollLine(c, `strum ${which(g.ids)} by=${beats(g.by)} dir=${g.dir}`);
+    case "legato":
+      return rollLine(c, `legato ${which(g.ids)}`);
+    case "humanize":
+      return rollLine(c, `humanize ${which(g.ids)} time=${beats(g.time)} vel=${g.vel} seed=${g.seed}`);
+    case "transpose":
+      if (!g.semis && !g.octs) return null;
+      return rollLine(c, `transpose ${which(g.ids)}${g.semis ? ` pitch=${g.semis}` : ""}${g.octs ? ` oct=${g.octs}` : ""}`);
+    case "flip":
+      return rollLine(c, `flip ${which(g.ids)} ${g.axis}`);
     case "bars":
       return rollLine(c, `bars ${g.bars}`);
     case "bend":
@@ -357,6 +379,9 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return rollLine(c, `bend range=${g.range}`);
   }
 }
+
+/** The notes a tool works on: the selected ones, or `all` when none is. */
+const which = (ids: number[] | "all") => (ids === "all" ? "all" : idsText(ids));
 
 /** `set` with one value per note: the ids in order with their values in the same order. */
 function ordered(ids: number[], vals: string[], key = "note"): string {
@@ -514,4 +539,62 @@ export function bendLine(c: ClipAt, points: BendPoint[]): string {
   if (!points.length) return rollLine(c, "bend clear");
   const pts = points.map((p) => `${fixed(p.beat, 1e6)},${fixed(p.semis, 1e4)}${p.shape === "line" ? "" : p.shape === "hold" ? ",hold" : `,${fixed(p.shape, 1e4)}`}`);
   return rollLine(c, `bend points ${pts.join(" ")}`);
+}
+
+// ------------------------------------------------------------------ the note tools
+// chop, arp, strum, legato, humanize, transpose and flip: each is one `roll` command
+// (editor/model/src/commands/roll/tools.rs) on the selected notes, or on all when none is.
+
+export type ArpDir = "up" | "down" | "updown" | "random";
+/** Strum offset and humanize size for the Amount list: ticks of start, and velocity. */
+export const AMOUNTS: { label: string; strum: number; time: number; vel: number }[] = [
+  { label: "Low", strum: 3, time: 1, vel: 5 },
+  { label: "Mid", strum: 6, time: 2, vel: 10 },
+  { label: "High", strum: 12, time: 4, vel: 20 },
+];
+
+export type ToolCtx = { ids: number[] | "all"; grid: number; amount: number; seed: number };
+/** The entries of the Tools list, in order. */
+export const NOTE_TOOLS: { label: string; gesture: (c: ToolCtx) => Gesture }[] = [
+  { label: "Chop in 2", gesture: (c) => ({ kind: "chop", ids: c.ids, parts: 2 }) },
+  { label: "Chop in 4", gesture: (c) => ({ kind: "chop", ids: c.ids, parts: 4 }) },
+  { label: "Chop in 8", gesture: (c) => ({ kind: "chop", ids: c.ids, parts: 8 }) },
+  { label: "Chop by snap", gesture: (c) => ({ kind: "chop", ids: c.ids, grid: c.grid }) },
+  { label: "Arp up", gesture: (c) => ({ kind: "arp", ids: c.ids, dir: "up", rate: c.grid }) },
+  { label: "Arp down", gesture: (c) => ({ kind: "arp", ids: c.ids, dir: "down", rate: c.grid }) },
+  { label: "Arp up-down", gesture: (c) => ({ kind: "arp", ids: c.ids, dir: "updown", rate: c.grid }) },
+  { label: "Arp random", gesture: (c) => ({ kind: "arp", ids: c.ids, dir: "random", rate: c.grid, seed: c.seed }) },
+  { label: "Strum up", gesture: (c) => ({ kind: "strum", ids: c.ids, by: AMOUNTS[c.amount].strum, dir: "up" }) },
+  { label: "Strum down", gesture: (c) => ({ kind: "strum", ids: c.ids, by: AMOUNTS[c.amount].strum, dir: "down" }) },
+  { label: "Legato", gesture: (c) => ({ kind: "legato", ids: c.ids }) },
+  { label: "Humanize", gesture: (c) => ({ kind: "humanize", ids: c.ids, time: AMOUNTS[c.amount].time, vel: AMOUNTS[c.amount].vel, seed: c.seed }) },
+  { label: "Up a semitone", gesture: (c) => ({ kind: "transpose", ids: c.ids, semis: 1, octs: 0 }) },
+  { label: "Down a semitone", gesture: (c) => ({ kind: "transpose", ids: c.ids, semis: -1, octs: 0 }) },
+  { label: "Up an octave", gesture: (c) => ({ kind: "transpose", ids: c.ids, semis: 0, octs: 1 }) },
+  { label: "Down an octave", gesture: (c) => ({ kind: "transpose", ids: c.ids, semis: 0, octs: -1 }) },
+  { label: "Flip pitch", gesture: (c) => ({ kind: "flip", ids: c.ids, axis: "pitch" }) },
+  { label: "Flip time", gesture: (c) => ({ kind: "flip", ids: c.ids, axis: "time" }) },
+];
+
+/** Where the picked notes are after a tool that keeps every note (legato, transpose, flip), so
+ *  the selection can follow them. Other tools make or move notes: null (the selection clears). */
+export function followTool(notes: Note[], ids: number[], g: Gesture): { start: number; midi: number }[] | null {
+  const picked = ids.map((i) => notes[i]).filter(Boolean);
+  if (!picked.length) return null;
+  switch (g.kind) {
+    case "legato":
+      return picked.map((n) => ({ start: n.start, midi: n.midi }));
+    case "transpose":
+      return picked.map((n) => ({ start: n.start, midi: n.midi + g.semis + 12 * g.octs }));
+    case "flip": {
+      if (g.axis === "pitch") {
+        const lo = Math.min(...picked.map((n) => n.midi)), hi = Math.max(...picked.map((n) => n.midi));
+        return picked.map((n) => ({ start: n.start, midi: lo + hi - n.midi }));
+      }
+      const lo = Math.min(...picked.map((n) => n.start)), hi = Math.max(...picked.map((n) => n.start + n.len));
+      return picked.map((n) => ({ start: lo + hi - (n.start + n.len), midi: n.midi }));
+    }
+    default:
+      return null;
+  }
 }

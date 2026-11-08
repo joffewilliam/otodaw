@@ -532,7 +532,7 @@ New commands:
 | `offer`, `option`, `offer end`, `offer remove` | Sound offers (part 6) |
 | `changes`, `notes`, `note answer`, `picks` | What the agent reads at the start of a turn (parts 4, 5 and 6) |
 | `done "<summary>"` | Ends the agent's turn; the editor commits (part 7) |
-| `roll <track> <bar[:beat]> ...` | A note clip's notes one by one: add, remove, move, copy, set, slice, quantize, bars (`docs/daw_commands.md`, Note text) |
+| `roll <track> <bar[:beat]> ...` | A note clip's notes one by one: add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip, bars (`docs/daw_commands.md`, Note text) |
 
 ### The piano roll
 
@@ -598,8 +598,17 @@ as `roll` lists them, so the line names notes by number.
 **Toolbar:** the clip, the tools, **Snap** (Bar, Beat, 1/2 to 1/12 beat, None; the same values as
 the playlist), **Key** (new and moved notes land on the song's scale), the chord list (Major,
 Minor, 7, Major 7, Minor 7, Sus2, Sus4, In key: stacked thirds of the scale), **Quantize** with a
-strength (100%, 75%, 50%, 25%) and **Ends** (the ends move to the grid too), **Bars**,
-**Ghosts** and **Follow**.
+strength (100%, 75%, 50%, 25%) and **Ends** (the ends move to the grid too), the **Tools**
+list and its **Amount**, **Bars**, **Ghosts** and **Follow**.
+
+**Tools list.** Picking an entry runs it on the selected notes, or on every note when none is
+selected; each is one `roll` line, so one undo step. Chop in 2, 4 or 8, or by the snap. Arp up,
+down, up-down or random, with the snap as the rate (a chord is notes that start together).
+Strum up or down. Legato. Humanize. Up or down a semitone or an octave. Flip pitch or time.
+**Amount** (Low, Mid, High) sets the strum offset (3, 6 or 12 ticks of 1/48 beat) and humanize
+size (1, 2 or 4 ticks of start, 5, 10 or 20 velocity). Random arp and humanize send a new seed
+each time; the result is saved in the note text. The selection stays on the notes after legato,
+transpose and flip. The release velocity lane is not built: it needs a new note-text mark.
 
 **The lane under the notes.** The switch on its left picks what it edits: **Velocity** (1 to
 127, from the bottom), **Pan** (-100 left to 100 right) or **Fine pitch** (-100 to 100 cents);

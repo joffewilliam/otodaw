@@ -6,7 +6,9 @@ use super::*;
 use crate::roll::{self, Key, Note, Roll, TICKS_PER_BAR, TICKS_PER_BEAT};
 use crate::song::Clip;
 
-const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|bars] ...";
+mod tools;
+
+const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] [add|remove|move|copy|set|slice|quantize|chop|arp|strum|legato|humanize|transpose|flip|bars] ...";
 
 /// Beats as ticks; the value must fall on the 1/48-beat grid.
 fn ticks(text: &str, what: &str) -> CR<i64> {
@@ -222,7 +224,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(
         a,
         &["mute", "unmute", "slide", "noslide", "len"],
-        Some(&["clip", "len", "vel", "pan", "fine", "by", "pitch", "at", "note", "grid", "strength"]),
+        Some(&["clip", "len", "vel", "pan", "fine", "by", "pitch", "at", "note", "grid", "strength", "parts", "dir", "rate", "time", "seed", "oct"]),
     )?;
     if x.pos.len() < 2 {
         return bad(USAGE);
@@ -494,6 +496,92 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 if x.fl.contains("len") { " with lengths" } else { "" }
             );
         }
+        "chop" | "arp" | "strum" | "legato" | "humanize" | "transpose" | "flip" => {
+            let mid = |n: &Note| key.midi(&n.pitch, oct);
+            let usage = match action.as_str() {
+                "chop" => "roll <track> <bar> chop <notes|all> [parts=2] | [grid=1/16]",
+                "arp" => "roll <track> <bar> arp <notes|all> [dir=up|down|updown|random] [rate=1/16] [seed=1]",
+                "strum" => "roll <track> <bar> strum <notes|all> [by=0.125] [dir=up|down]",
+                "legato" => "roll <track> <bar> legato <notes|all>",
+                "humanize" => "roll <track> <bar> humanize <notes|all> [time=0.0625] [vel=10] [seed=1]",
+                "transpose" => "roll <track> <bar> transpose <notes|all> [pitch=<semitones>] [oct=<octaves>]",
+                _ => "roll <track> <bar> flip <notes|all> pitch|time",
+            };
+            match action.as_str() {
+                "chop" => only(&["parts", "grid"], &[])?,
+                "arp" => only(&["dir", "rate", "seed"], &[])?,
+                "strum" => only(&["by", "dir"], &[])?,
+                "humanize" => only(&["time", "vel", "seed"], &[])?,
+                "transpose" => only(&["pitch", "oct"], &[])?,
+                _ => only(&[], &[])?,
+            }
+            if pos.len() != if action == "flip" { 2 } else { 1 } {
+                return bad(usage);
+            }
+            let w = which(&pos[0], notes.len())?;
+            let whole = |t: &String, what: &str, lo: i64, hi: i64| -> CR<i64> {
+                let v = num(t, what, &[], Some(lo as f64), Some(hi as f64))?;
+                if v.fract() != 0.0 {
+                    return bad(format!("{what}= is a whole number"));
+                }
+                Ok(v as i64)
+            };
+            let o = match action.as_str() {
+                "chop" => {
+                    let parts = x.kv.get("parts").map(|t| whole(t, "parts", 2, 64)).transpose()?;
+                    let grid = x.kv.get("grid").map(|t| grid_of(t)).transpose()?;
+                    tools::chop(&notes, &w, parts, grid)?
+                }
+                "arp" => {
+                    let dir = tools::dir_of(x.kv.get("dir"), true)?;
+                    let rate = x.kv.get("rate").map(|t| grid_of(t)).transpose()?.unwrap_or(TICKS_PER_BEAT / 4);
+                    tools::arp(&notes, &w, &mid, dir, rate, tools::seed_of(x.kv.get("seed"))?)?
+                }
+                "strum" => {
+                    let dir = tools::dir_of(x.kv.get("dir"), false)?;
+                    let by = x.kv.get("by").map(|t| ticks(t, "by")).transpose()?.unwrap_or(TICKS_PER_BEAT / 8);
+                    tools::strum(&notes, &w, &mid, dir, by)?
+                }
+                "legato" => tools::legato(&notes, &w)?,
+                "humanize" => {
+                    let time = x.kv.get("time").map(|t| ticks(t, "time")).transpose()?.unwrap_or(TICKS_PER_BEAT / 16);
+                    let vel = x.kv.get("vel").map(|t| whole(t, "vel", 0, 126)).transpose()?.unwrap_or(10);
+                    if time < 0 {
+                        return bad("time must be 0 or more");
+                    }
+                    tools::humanize(&notes, &w, time, vel, tools::seed_of(x.kv.get("seed"))?, limit)?
+                }
+                "transpose" => {
+                    let st = x.kv.get("pitch").map(|t| whole(t, "pitch", -127, 127)).transpose()?.unwrap_or(0);
+                    let oc = x.kv.get("oct").map(|t| whole(t, "oct", -10, 10)).transpose()?.unwrap_or(0);
+                    let by = st + 12 * oc;
+                    if by == 0 {
+                        return bad(usage);
+                    }
+                    let mut out = notes.clone();
+                    let mut touched = vec![];
+                    for &i in &w {
+                        out[i].pitch = key.spell(mid(&notes[i]) + by, oct);
+                        touched.push(out[i]);
+                    }
+                    let k = w.len();
+                    tools::Out { notes: out, touched, what: format!("transposed {k} note{} {}{by} semitones", if k == 1 { "" } else { "s" }, if by > 0 { "+" } else { "" }) }
+                }
+                _ => {
+                    let in_time = match py::lower(&pos[1]).as_str() {
+                        "pitch" => false,
+                        "time" => true,
+                        _ => return bad("flip takes pitch or time"),
+                    };
+                    tools::flip(&notes, &w, in_time, &mid, &|n: &mut Note, m: i64| n.pitch = key.spell(m, oct))?
+                }
+            };
+            for n in &o.touched {
+                check_place(n)?;
+            }
+            notes = o.notes;
+            what = o.what;
+        }
         "bars" => {
             only(&[], &[])?;
             let n = pos.first().and_then(|p| p.parse::<i64>().ok()).filter(|n| *n >= 1);
@@ -508,7 +596,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             bars = n;
             what = format!("note text is {n} bar{} long", if n == 1 { "" } else { "s" });
         }
-        _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize or bars")),
+        _ => return bad(format!("unknown roll action '{action}'; use add, remove, move, copy, set, slice, quantize, chop, arp, strum, legato, humanize, transpose, flip or bars")),
     }
     let end = notes.iter().map(|n| n.start + n.len).max().unwrap_or(0);
     let grown = grow_for(Roll { bars, notes: vec![] }, end).bars;

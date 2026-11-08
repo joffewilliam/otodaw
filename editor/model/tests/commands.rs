@@ -2648,6 +2648,88 @@ fn clip_mute_and_track_color() {
     let bad = e.text().unwrap().replacen("mute = true", "mute = 1", 1);
     assert!(Song::loads(&bad, None).unwrap_err().contains("mute"));
 }
+// roll note tools: each one command, one undo step
+#[test]
+fn roll_note_tools() {
+    let mut e = T::new("rolltools").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . . - | 1 . . .\"");
+    let rows = |e: &mut T| -> Vec<String> {
+        let out = e.run("roll pad 1");
+        out[1..].iter().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
+    };
+    let text = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    e.run("roll pad 1 remove all");
+    // chop: equal parts, and by the grid
+    e.run("roll pad 1 add 1:1 C1 len=2");
+    e.run("roll pad 1 chop all parts=4");
+    assert_eq!(rows(&mut e), ["1 1:1 0.5 beats 1 C1", "2 1:1.5 0.5 beats 1 C1", "3 1:2 0.5 beats 1 C1", "4 1:2.5 0.5 beats 1 C1"]);
+    e.run("undo");
+    assert_eq!(rows(&mut e), ["1 1:1 2 beats 1 C1"]);
+    e.run("roll pad 1 chop all grid=1/4");
+    assert_eq!(rows(&mut e).len(), 2);
+    e.fails("roll pad 1 chop all grid=1/8 parts=3", "not both");
+    e.fails("roll pad 1 chop all parts=1", "outside 2 .. 64");
+    e.run("roll pad 1 remove all");
+    // chord for arp and strum: C1 D#1 G1 for 2 beats
+    e.run("roll pad 1 add 1:1 C1,D#1,G1 len=2");
+    e.run("roll pad 1 arp all dir=up rate=1/8");
+    let r = rows(&mut e);
+    assert_eq!(r.len(), 4);
+    assert_eq!(r.iter().map(|l| l.split(' ').last().unwrap().to_string()).collect::<Vec<_>>(), ["C1", "D#1", "G1", "C1"]);
+    e.run("undo");
+    e.run("roll pad 1 arp all dir=updown rate=1/8");
+    let r = rows(&mut e);
+    assert_eq!(r.iter().map(|l| l.split(' ').last().unwrap().to_string()).collect::<Vec<_>>(), ["C1", "D#1", "G1", "D#1"]);
+    e.run("undo");
+    e.run("roll pad 1 arp all dir=down rate=1/4");
+    assert_eq!(rows(&mut e).iter().map(|l| l.split(' ').last().unwrap().to_string()).collect::<Vec<_>>(), ["G1", "D#1"]);
+    e.run("undo");
+    // random: the same seed gives the same notes, another seed can differ
+    e.run("roll pad 1 arp all dir=random rate=1/16 seed=5");
+    let a = text(&e);
+    e.run("undo");
+    e.run("roll pad 1 arp all dir=random rate=1/16 seed=5");
+    assert_eq!(a, text(&e));
+    e.run("undo");
+    e.fails("roll pad 1 arp all dir=sideways", "dir 'sideways'");
+    // strum: low to high, ends kept
+    e.run("roll pad 1 strum all by=0.25");
+    assert_eq!(rows(&mut e), ["1 1:1 2 beats 1 C1", "2 1:1.25 1.75 beats 3 D#1", "3 1:1.5 1.5 beats 5 G1"].map(String::from));
+    e.run("undo");
+    e.run("roll pad 1 strum all by=0.25 dir=down");
+    assert_eq!(rows(&mut e), ["1 1:1 2 beats 5 G1", "2 1:1.25 1.75 beats 3 D#1", "3 1:1.5 1.5 beats 1 C1"].map(String::from));
+    e.run("undo");
+    e.fails("roll pad 1 strum all by=1", "longer than a chord note");
+    // legato: each note runs to the next start
+    e.run("roll pad 1 remove all");
+    e.run("roll pad 1 add 1:1 C1 len=0.5");
+    e.run("roll pad 1 add 1:3 D#1 len=0.5");
+    e.run("roll pad 1 legato all");
+    assert_eq!(rows(&mut e), ["1 1:1 2 beats 1 C1", "2 1:3 0.5 beats 3 D#1"]);
+    // humanize: repeatable, stored in the note text, one undo step
+    e.run("roll pad 1 humanize all time=0.0625 vel=20 seed=9");
+    let h = text(&e);
+    assert!(h.contains('v'), "{h}");
+    e.run("undo");
+    e.run("roll pad 1 humanize all time=0.0625 vel=20 seed=9");
+    assert_eq!(h, text(&e));
+    e.run("undo");
+    e.fails("roll pad 1 humanize all time=0 vel=0", "above 0");
+    // transpose
+    e.run("roll pad 1 transpose all pitch=2 oct=1");
+    assert_eq!(rows(&mut e), ["1 1:1 2 beats 2' D2", "2 1:3 0.5 beats 4' F2"].map(String::from));
+    e.fails("roll pad 1 transpose all", "transpose");
+    e.fails("roll pad 1 transpose all oct=10", "MIDI range");
+    // flip in pitch and time
+    e.run("roll pad 1 flip all time");
+    let r = rows(&mut e);
+    assert_eq!(r, ["1 1:1 0.5 beats 4' F2", "2 1:1.5 2 beats 2' D2"]);
+    e.run("roll pad 1 flip all pitch");
+    assert_eq!(rows(&mut e), ["1 1:1 0.5 beats 2' D2", "2 1:1.5 2 beats 4' F2"]);
+    e.fails("roll pad 1 flip all sideways", "pitch or time");
+    e.fails("roll pad 1 flip all", "flip");
+}
+
 // ---------------------------------------------------------------- roll: a note clip's notes
 #[test]
 fn roll_lists_and_edits_notes() {
