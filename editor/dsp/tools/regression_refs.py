@@ -115,6 +115,7 @@ BASIC = (
     ("eq_c", "eq highshelf 8kHz -6dB"),
     ("comp_a", "comp"),
     ("comp_b", "comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB"),
+    ("comp_c", "comp threshold=-30dB ratio=10x attack=10ms release=100ms"),
     ("clip_a", "clip 24dB"),
     ("clip_b", "clip 24dB soft=50%"),
     ("sat_a", "sat 6dB"),

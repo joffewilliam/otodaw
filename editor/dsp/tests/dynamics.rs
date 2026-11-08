@@ -35,21 +35,27 @@ fn compressor_static_curve_matches_the_formula() {
 #[test]
 fn compressor_timing_is_the_time_constant() {
     // DC steps are exact: the output / input ratio is the gain. A step from quiet to -6 dB,
-    // threshold -26, ratio 4: final reduction -15 dB, 63.2% of it at `attack` ms.
+    // threshold -26, ratio 4: final reduction -15 dB, 63.2% of it at `attack` ms. The step comes
+    // after 0.1 s of quiet: the compressor starts at the gain reduction of its first frame.
     for (att, rel) in [(5.0f64, 100.0f64), (1.0, 20.0), (20.0, 500.0)] {
         let mut c = Compressor::new().with(&[("threshold", -26.0), ("ratio", 4.0), ("knee", 0.0), ("attack", att), ("release", rel), ("lookahead", 0.0)]);
         c.prepare(SR, 4096);
-        let n_hold = (SR * 3.0) as usize;
-        let mut x = dc(0.5, n_hold);
+        let n_lead = (SR * 0.1) as usize;
+        let n_hold = n_lead + (SR * 3.0) as usize;
+        let mut x = dc(0.001, n_lead);
+        let loud = dc(0.5, n_hold - n_lead);
         let quiet = dc(0.001, (SR * 3.0) as usize);
-        x[0].extend_from_slice(&quiet[0]);
-        x[1].extend_from_slice(&quiet[1]);
+        for c in 0..2 {
+            x[c].extend_from_slice(&loud[c]);
+            x[c].extend_from_slice(&quiet[c]);
+        }
         let y = run(&mut c, &x, SR);
         let gain_db = |i: usize, lvl: f32| db((y[0][i] / lvl) as f64);
+        assert!(gain_db(n_lead - 1, 0.001).abs() < 1e-4, "no reduction before the step");
         // attack: first frame where the gain passes 63.2% of -15 dB
         let target = -15.0 * 0.632;
-        let i = (0..n_hold).find(|&i| gain_db(i, 0.5) <= target).unwrap();
-        let t_att = i as f64 / SR * 1000.0;
+        let i = (n_lead..n_hold).find(|&i| gain_db(i, 0.5) <= target).unwrap();
+        let t_att = (i - n_lead) as f64 / SR * 1000.0;
         assert!((t_att - att).abs() < att * 0.1 + 0.05, "attack {att} ms measured {t_att:.2} ms");
         // settled value
         assert!((gain_db(n_hold - 1, 0.5) + 15.0).abs() < 0.05);
@@ -57,6 +63,28 @@ fn compressor_timing_is_the_time_constant() {
         let j = (n_hold..x[0].len()).find(|&j| gain_db(j, 0.001) >= -15.0 * (1.0 - 0.632)).unwrap();
         let t_rel = (j - n_hold) as f64 / SR * 1000.0;
         assert!((t_rel - rel).abs() < rel * 0.1 + 0.05, "release {rel} ms measured {t_rel:.2} ms");
+    }
+}
+
+#[test]
+fn compressor_starts_at_the_curve_like_python() {
+    // a loud DC from the first frame: the Python compressor starts its smoothing at the first
+    // block's gain reduction, so ours starts at the curve, with and without look-ahead, and again
+    // after a reset
+    for la in [0.0, 1.0, 5.0] {
+        let mut c = Compressor::new().with(&[("threshold", -26.0), ("ratio", 4.0), ("knee", 0.0), ("attack", 20.0), ("release", 100.0), ("lookahead", la)]);
+        c.prepare(SR, 4096);
+        let lat = c.latency() as usize;
+        let x = dc(0.5, 4000);
+        let want = comp_curve(20.0 * 0.5f32.log10() + 26.0, 4.0, 0.0) as f64;
+        for round in 0..2 {
+            let y = run(&mut c, &x, SR);
+            for i in [lat, lat + 1, lat + 100] {
+                let g = db((y[0][i] / 0.5) as f64);
+                assert!((g - want).abs() < 0.001, "lookahead {la} ms, round {round}, frame {i}: gain {g:.3} dB");
+            }
+            c.reset();
+        }
     }
 }
 

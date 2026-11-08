@@ -257,15 +257,19 @@ fn mid_side_db(x: &[Vec<f32>; 2]) -> (f64, f64) {
 /// "differs" rows are the documented differences of docs/dsp.md.
 struct Row(&'static str, &'static str, &'static str, f64, f64);
 
-const BASIC: [Row; 18] = [
+const BASIC: [Row; 19] = [
     // RBJ biquads in f64 against Pedalboard's f32 filters: the 80 Hz cut cascade shows the f32 noise
     Row("eq lowcut 80Hz slope=24", "eq_a.py.f32", "", 0.001, -95.0),
     Row("eq bell 3kHz 3dB q=2", "eq_b.py.f32", "", 0.001, -120.0),
     Row("eq highshelf 8kHz -6dB", "eq_c.py.f32", "", 0.001, -120.0),
-    // 1 ms look-ahead and a peak follower against the Python effect's 32-frame blocks
-    Row("comp", "comp_a.py.f32", "", 0.01, -60.0),
-    // differs: 10:1 with a 1 ms attack and no knee; the Python gain moves once per 32 frames
-    Row("comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB", "comp_b.py.f32", "comp_b.rs.f32", 1.0, -15.0),
+    // 1 ms look-ahead and a 32-frame peak against the Python effect's 32-frame blocks
+    Row("comp", "comp_a.py.f32", "", 0.01, -70.0),
+    // 10:1, the ratio where a lower-reading detector shows most (it was +0.84 dB, null -17.8 dB,
+    // with a 1 ms peak follower and a start at no gain reduction). What is left is the Python
+    // gain moving once per 32 frames against ours moving every frame: about -0.08 dB, null -32 dB
+    // with the 1 ms attack, -0.06 dB and -40 dB with 10 ms (that one was +1.55 dB, null -10.3 dB).
+    Row("comp threshold=-30dB ratio=10x attack=1ms release=50ms knee=0dB makeup=3dB", "comp_b.py.f32", "comp_b.rs.f32", 0.12, -30.0),
+    Row("comp threshold=-30dB ratio=10x attack=10ms release=100ms", "comp_c.py.f32", "", 0.08, -39.0),
     // 4x oversampling against the Python clip's 2x oversampling and its different halfband filters
     Row("clip 24dB", "clip_a.py.f32", "", 0.02, -45.0),
     Row("clip 24dB soft=50%", "clip_b.py.f32", "", 0.02, -45.0),

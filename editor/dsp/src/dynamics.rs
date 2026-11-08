@@ -6,6 +6,14 @@
 //! and a release when it falls (one-pole, the time is the time constant: 63% of the way).
 //! An optional look-ahead delays the audio so the gain reduction is ready before the peak; it
 //! costs that much latency.
+//!
+//! The peak detector is the Python one: the peak of 32 frames (Python reads the peak of each
+//! 32-frame block), held for those 32 frames, in a window that ends 16 frames before the newest
+//! key frame (no more than the look-ahead, so the window never ends before the frame it is
+//! applied to). Like Python, the compressor starts at the gain reduction of its first frames
+//! rather than at none: until the look-ahead has filled after a reset, the gain reduction follows
+//! the curve at once. A 1 ms exponential peak follower and a start at no gain reduction read
+//! about 1 dB lower than Python, which made a 10:1 setting +0.84 dB louder.
 
 use crate::biquad::{rbj, Coef, Kind, State};
 use crate::common::{a2db, db2a, flush, one_pole_coef, Bank, Core, Fx, PDef, Ring};
@@ -41,6 +49,11 @@ static COMP_DEFS: [PDef; 10] = [
     PDef::new("sc_hp", "Hz", 20.0, 1000.0, 20.0).log(),
 ];
 
+/// Frames in the peak window (the block of the Python compressor)
+const PK_LEN: usize = 32;
+/// Frames the peak window ends before the newest key frame (at most the look-ahead)
+const PK_LAG: usize = 16;
+
 /// The static curve: the gain change in dB (zero or negative) for a level `over` dB above the
 /// threshold.
 pub fn comp_curve(over: f32, ratio: f32, knee: f32) -> f32 {
@@ -63,9 +76,10 @@ pub struct CompCore {
     ar: f32,
     rms_p: f32,
     rms_c: f32,
-    /// Peak follower: instant attack, 1 ms release (about the 32-sample block peak of the Python side)
-    pk: f32,
-    pk_r: f32,
+    /// The peak of each key frame (both channels), for the 32-frame peak
+    kpk: Ring,
+    /// Frames processed since the last reset, counted up to the look-ahead plus one
+    fresh: usize,
     hp: Coef,
     hp_on: bool,
     hp_st: [State; 2],
@@ -88,8 +102,8 @@ impl Core for CompCore {
             ar: 0.0,
             rms_p: 0.0,
             rms_c: 0.0,
-            pk: 0.0,
-            pk_r: 0.0,
+            kpk: Ring::new(PK_LEN + PK_LAG),
+            fresh: 0,
             hp: Coef::THRU,
             hp_on: false,
             hp_st: [State::default(); 2],
@@ -101,7 +115,6 @@ impl Core for CompCore {
         self.dl = Ring::new(n);
         self.dr = Ring::new(n);
         self.rms_c = one_pole_coef(10.0, sr);
-        self.pk_r = (-1.0 / (sr * 0.001)).exp() as f32;
     }
     fn latency(&self, bank: &Bank) -> u32 {
         (bank.target(comp::LOOKAHEAD) * 0.001 * self.sr).round() as u32
@@ -114,7 +127,8 @@ impl Core for CompCore {
         self.dr.clear();
         self.gr_db = 0.0;
         self.rms_p = 0.0;
-        self.pk = 0.0;
+        self.kpk.clear();
+        self.fresh = 0;
         self.hp_st = [State::default(); 2];
     }
     fn process(&mut self, ctx: ProcessCtx<'_>, bank: &mut Bank) {
@@ -147,10 +161,16 @@ impl Core for CompCore {
                 kl = self.hp_st[0].run(&self.hp, kl as f64) as f32;
                 kr = self.hp_st[1].run(&self.hp, kr as f64) as f32;
             }
+            let la = (bank.target(comp::LOOKAHEAD) * 0.001 * self.sr).round() as usize;
+            // the key peak is pushed for both detectors, so a change of detector finds it filled
+            self.kpk.push(kl.abs().max(kr.abs()));
             let lvl = if bank.get(comp::DETECT) < 0.5 {
-                let a = kl.abs().max(kr.abs());
-                self.pk = if a > self.pk { a } else { flush(a + (self.pk - a) * self.pk_r) };
-                self.pk
+                let lag = la.min(PK_LAG);
+                let mut m = 0.0f32;
+                for d in lag..lag + PK_LEN {
+                    m = m.max(self.kpk.tap(d));
+                }
+                m
             } else {
                 self.rms_p += (0.5 * (kl * kl + kr * kr) - self.rms_p) * self.rms_c;
                 self.rms_p = flush(self.rms_p);
@@ -159,14 +179,19 @@ impl Core for CompCore {
             let over = a2db(lvl) - bank.get(comp::THRESHOLD);
             let t = comp_curve(over, bank.get(comp::RATIO), bank.get(comp::KNEE));
             // gain reduction in dB: t is zero or negative; the attack applies as it grows
-            let c = if t < self.gr_db { self.aa } else { self.ar };
-            self.gr_db = c * self.gr_db + (1.0 - c) * t;
+            if self.fresh <= la {
+                // after a reset, until the first audio frame is out: start at the curve
+                self.gr_db = self.gr_db.min(t);
+                self.fresh += 1;
+            } else {
+                let c = if t < self.gr_db { self.aa } else { self.ar };
+                self.gr_db = c * self.gr_db + (1.0 - c) * t;
+            }
             self.gr_db = flush(self.gr_db);
             let g = db2a(self.gr_db + bank.get(comp::MAKEUP));
             // the audio, delayed by the look-ahead
             self.dl.push(xl);
             self.dr.push(xr);
-            let la = (bank.target(comp::LOOKAHEAD) * 0.001 * self.sr).round() as usize;
             let (dl, dr) = (self.dl.tap(la), self.dr.tap(la));
             let mix = bank.get(comp::MIX);
             if mix >= 1.0 {
