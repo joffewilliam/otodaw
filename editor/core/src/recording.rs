@@ -131,6 +131,8 @@ impl HookControl {
 #[derive(Default)]
 pub struct GraphParts {
     pub on: bool,
+    /// A MIDI take runs without a sound input: the graph has the metronome alone.
+    pub take_click: bool,
     /// A new input's monitor ring, put on a new monitor device at the next mapping.
     pub monitor_ring: Option<FrameConsumer>,
     pub has_monitor: bool,
@@ -141,7 +143,7 @@ pub struct GraphParts {
 impl GraphParts {
     /// Add the nodes to a mapped graph. `has` says which devices the engine has now.
     pub fn add_nodes(&mut self, spec: &mut GraphSpec, has: &dyn Fn(DeviceId) -> bool) {
-        if !self.on {
+        if !self.on && !self.take_click {
             return;
         }
         let mut c = NodeSpec::new(METRO_NODE, "metronome");
@@ -153,6 +155,9 @@ impl GraphParts {
             DeviceSlot::new(METRO_DEV.0, Metronome::new(spec.tempo.clone()))
         });
         spec.nodes.push(c);
+        if !self.on {
+            return;
+        }
         if let Some(ring) = self.monitor_ring.take() {
             let mut m = NodeSpec::new(MONITOR_NODE, "input monitor");
             m.instrument = Some(DeviceSlot::new(MONITOR_DEV.0, InputMonitor::new(ring, MONITOR_PRIME, MONITOR_WINDOW)));
