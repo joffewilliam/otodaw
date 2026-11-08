@@ -5,7 +5,7 @@ sample kick kick_56
 sample sub sparky_808_eb tune D#1 fade out 20ms
 track add kick
 track add sub
-clip kick 1-23 kick loop
+clip kick 1-24 kick loop
 clip sub 11-12 sub notes "1 . . - | 1 . 5, ."
 automate sub volume 5:0 13:-12 21:0
 tempo 5 100
@@ -37,6 +37,11 @@ tempo
 undo
 time delete 10 to 25
 tempo
+undo
+time split 7 to 15
+undo
+time split 3 to 22
+show
 undo
 tempo
 help time
