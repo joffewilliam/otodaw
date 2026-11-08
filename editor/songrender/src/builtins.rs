@@ -52,6 +52,16 @@ pub fn device(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource, sr: f
                 // slices: the sample's chop edit, or its transients
                 if slices.len() > 1 && !n.contains('.') {
                     s.set_slice_points(slices.iter().map(|x| x.0).collect());
+                    // the song's per-slice pitch, gain and reverse
+                    if let Some(sd) = song.samples.get(n.as_str()) {
+                        for x in &sd.slices {
+                            if let Some(sl) = s.slice_mut(x.slice as usize) {
+                                sl.pitch = x.pitch.v as f32;
+                                sl.gain_db = x.gain_db.v as f32;
+                                sl.reverse = x.reverse;
+                            }
+                        }
+                    }
                 } else {
                     s.detect_slices(&DetectOptions::default());
                 }

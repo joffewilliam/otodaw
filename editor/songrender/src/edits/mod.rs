@@ -146,6 +146,28 @@ pub struct Editor {
     built: Vec<String>,
 }
 
+fn slice_set_key(x: &music_model::song::SliceSet) -> String {
+    format!("{}:{}:{}:{}", x.slice, x.pitch.repr(), x.gain_db.repr(), x.reverse as u8)
+}
+
+/// A slice's audio with its settings: reversed, then pitched (the `pitch` edit, length kept), then
+/// the gain.
+fn with_slice_settings(b: Built, x: &music_model::song::SliceSet) -> BR<Built> {
+    let mut y = smp_of(&b);
+    if x.reverse {
+        ops::reverse(&mut y);
+    }
+    if x.pitch.v != 0.0 {
+        y = ops::shift(&y, x.pitch.v, 1.0).map_err(internal)?;
+    }
+    if x.gain_db.v != 0.0 {
+        let g = ops::db2a(x.gain_db.v) as f32;
+        y.l.iter_mut().for_each(|v| *v *= g);
+        y.r.iter_mut().for_each(|v| *v *= g);
+    }
+    Ok(built_of(y, vec![]))
+}
+
 fn smp_of(b: &Built) -> Smp {
     Smp { l: b.data.left().to_vec(), r: b.data.right().to_vec(), slices: b.slices.clone() }
 }
@@ -317,6 +339,18 @@ impl Editor {
         let mut k = self.chain_key(song, base)?;
         if let Some(s) = sl {
             k = format!("{k}.{s}");
+            // the slice's own settings change the audio
+            if let (Ok(i), Some(sd)) = (s.parse::<i64>(), song.samples.get(base)) {
+                let x = sd.slice_set(i);
+                if !x.is_default() {
+                    k = format!("{k}[{}]", slice_set_key(&x));
+                }
+            }
+        } else if let Some(sd) = song.samples.get(base) {
+            // a sampler plays the whole sample's slices with their settings
+            if !sd.slices.is_empty() {
+                k = format!("{k}[{}]", sd.slices.iter().map(slice_set_key).collect::<Vec<_>>().join(";"));
+            }
         }
         if r.is_some() {
             k = format!("{k}~{}", name.rsplit_once('~').map(|x| x.1).unwrap_or_default());
@@ -361,7 +395,12 @@ impl Editor {
         match name.split_once('.') {
             Some((base, i)) => {
                 let whole = self.whole(song, base)?;
-                Ok(Arc::new(slice_of(&whole, name, i)?))
+                let cut = slice_of(&whole, name, i)?;
+                let set = i.parse::<i64>().ok().and_then(|k| song.samples.get(base).map(|sd| sd.slice_set(k)));
+                Ok(Arc::new(match set {
+                    Some(x) if !x.is_default() => with_slice_settings(cut, &x)?,
+                    _ => cut,
+                }))
             }
             None => self.whole(song, name),
         }
