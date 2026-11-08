@@ -73,8 +73,8 @@ and VS Code do the same.
 - Every item's shortcut works with the menus closed. In text fields, the text keys (Ctrl+Z, Ctrl+C,
   Ctrl+A and so on) stay with the field. Browser keys (F5, Ctrl+R reload, Ctrl+P, Ctrl+F,
   Alt+Left) and the browser's right-click menu are blocked, except the menu in text fields.
-- Items for later build steps show greyed out: **Disconnect** in **Agent**; **Demo song**,
-  **Check for updates** and **Licences** in **Help**.
+- Items for later build steps show greyed out: **Disconnect** in **Agent**. **Demo song** in
+  **Help** is greyed out while the app ships no demo song (part 9).
 - Code: `editor/src/shell.ts` (title bar, menus, shortcuts, start screen, dialogs) and
   `editor/src/shell.css`.
 
@@ -379,8 +379,8 @@ With no project open, the app shows the start screen:
 - The section strip comes from the song file's `sections`, so the start screen reads nothing but
   song files.
 - Built: the list shows the recent projects first, then the other projects in the projects folder,
-  newest change first. A recent project whose song file is gone isn't shown. **Demo song** and **Change** show greyed out
-  until the demo song and the agent setup screen exist.
+  newest change first. A recent project whose song file is gone isn't shown. **Demo song** opens a copy of the
+  bundled demo in the projects folder (part 9); it shows greyed out while the app ships none.
 - **Check**: the app opens on the start screen every time. It doesn't reopen the last project;
   **Open recent** or the list's first row does that in one click.
 
@@ -828,17 +828,122 @@ tools\music\instruments.d\, tools\music\assets.lock.json, tools\music\CREDITS.md
   reports stay.
 - Not in the installer yet: sample libraries (several forbid redistribution), Surge XT (GPL 3) and
   sfizz (both found in the plugin folders or `<tools>\surge-xt`), the Python tools (library rescan,
-  `playback = "python"`), demo songs (the default song folder `<install>\tools\music\songs` is
-  empty), and the Visual C++ runtime the two exes load (`docs/licences.md`).
-- Not built: updates (needs a signing key pair, `tauri-plugin-updater`, a versioned and signed
-  artifact on a host, and a **Check for updates** action) and code signing (needs a code signing
-  certificate and `bundle.windows.certificateThumbprint` or a sign command). Unsigned, SmartScreen
-  warns on first run.
+  `playback = "python"`) and demo songs (see **Demo song** below). The Visual C++ runtime is linked
+  into both exes (`docs/licences.md`).
+- **Check** (2026-11-08, installed into a scratch folder with scratch settings): the app starts on the start screen,
+  **Help > Licences** shows the bundled `docs\licences.txt` (806,227 characters), plugin scans run
+  `<install>\music-plughost.exe`, and uninstalling removes the install folder and its uninstall
+  entry and keeps the projects folder and settings. The uninstaller leaves
+  `HKCU\Software\dragginremix\Music editor` (the last install folder, Tauri's default).
+  Screenshots in `reports/release/`; `editor/tests/release_app.mjs` drives the installed window.
+
+### Demo song
+
+**Help > Demo song** and the start screen's **Demo song** copy `<install>\demo\<name>\` into the
+projects folder (as `<name>`, or `<name>_2`, ... when taken) and open the copy, so the bundled
+files are never changed (`demos` and `copy_demo` in `editor/core/src/project.rs`). With no `demo`
+folder in the install, both stay greyed out.
+
+No demo ships yet. Every song in the repository uses samples that can't be redistributed:
+
+| Song | Samples it uses | Why it can't ship |
+|---|---|---|
+| `riddim_01` | EDMProd Analog, EDM Starter, Foley and Future Bass packs (13 places); SampleRadar Transition Tools and Vinyl Style (3) | EDMProd: licence not checked, treated as no redistribution (`docs/editor.md`). SampleRadar: royalty-free in your own music, no redistribution (`tools/music/CREDITS.md`) |
+| `daw_test_riddim`, `daw_drop_rebuild` | Audio from the EDMProd riddim reference project | Same EDMProd terms; these are test songs |
+
+To ship one: make a song from the built-in synths and libraries marked `redistribute: true` in
+`tools/music/assets.lock.json` (CC0, or CC BY with its credit line), put it with its `samples\`
+folder in `demo\<name>\` at the repository root, and add `"../../demo/": "demo/"` to the
+resources in `editor/src-tauri/tauri.installer.conf.json`.
+
+### Updates
+
+**Help > Check for updates...** uses Tauri's updater (`tauri-plugin-updater`,
+`editor/src-tauri/src/updates.rs`). It reads the update file at the `update_url` setting
+(**Settings > General > Update address**). When that file names a higher version, it offers
+**Install**: the app downloads the new installer, checks its signature against the public key in
+`editor/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) and closes. The installer runs
+passive (a progress bar, no questions), replaces the app in the same folder and starts the new
+version.
+
+- `update_url` is empty by default, so the app calls nothing on the internet until the user sets
+  an address. It takes `https://` addresses, or `http://` to 127.0.0.1, localhost or [::1] for a
+  local test server. The signature check applies either way.
+- The updater's signing key is ed25519 (minisign), separate from Windows code signing. The private
+  key and its password are in `C:\Users\dragg\.music-editor-release\` (`updater.key`,
+  `updater.key.password`, `updater.key.pub`), never in the repository. Without the private key,
+  installed copies can't take updates any more: back up that folder.
+- Release build, in Git Bash from `editor`:
+
+  ```
+  export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.music-editor-release/updater.key)"
+  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.music-editor-release/updater.key.password)"
+  npm run installer
+  ```
+
+  `bundle.createUpdaterArtifacts` in `tauri.installer.conf.json` writes
+  `Music editor_<version>_x64-setup.exe.sig` beside the installer; without the key the build
+  fails at that step. Raise `version` in `tauri.conf.json`, `editor/src-tauri/Cargo.toml` and
+  `editor/package.json` first.
+- The update file the host serves (`latest.json`; the address may use `{{target}}`, `{{arch}}`
+  and `{{current_version}}`):
+
+  ```json
+  {
+    "version": "0.1.1",
+    "notes": "",
+    "pub_date": "2026-11-08T00:00:00Z",
+    "platforms": {
+      "windows-x86_64": {
+        "signature": "<the text of Music editor_0.1.1_x64-setup.exe.sig>",
+        "url": "https://<host>/Music%20editor_0.1.1_x64-setup.exe"
+      }
+    }
+  }
+  ```
+
+- Needs the user: a host for `latest.json` and the installers (any static HTTPS host, for
+  example GitHub Releases or an S3 bucket), and the address to give buyers or to build in as the
+  default. Nothing is published.
+- **Check** (2026-11-08): an installed 0.1.0 pointed at a local server on 127.0.0.1 serving
+  a signed 0.1.1 found it, installed it in the same folder and started 0.1.1 (Help > About shows
+  0.1.1). A 0.1.2 entry carrying another file's signature was refused (`The update didn't install:
+  The signature verification failed`) and 0.1.1 kept running. Screenshots in `reports/release/`
+  and `reports/release/bad_signature/`.
+
+### Code signing
+
+The installer and the exes are not code signed. Windows SmartScreen warns on first run until the
+app is signed and has built up a reputation.
+
+What's needed:
+
+1. A code signing certificate the user buys: OV or EV from a certificate authority (DigiCert,
+   Sectigo, SSL.com, GlobalSign), or Azure Trusted Signing (Microsoft's service, monthly fee,
+   identity check). Since June 2023 OV and EV private keys must sit on a hardware token or a cloud
+   HSM, so a plain `.pfx` file is no longer sold.
+2. Where it plugs in, one of these in `bundle.windows` of
+   `editor/src-tauri/tauri.installer.conf.json`:
+   - A certificate in the Windows certificate store (the token's driver puts it there):
+     `"certificateThumbprint": "<thumbprint>"`, `"digestAlgorithm": "sha256"` and
+     `"timestampUrl": "<the CA's timestamp server>"`. Tauri runs `signtool` from the Windows SDK,
+     which must be installed.
+   - A cloud service (Azure Trusted Signing, a CA's cloud HSM): `"signCommand": "<tool> ... %1"`,
+     where `%1` is the file to sign. For Azure:
+     `trusted-signing-cli -e <endpoint> -a <account> -c <profile> %1`, with the Azure sign-in in
+     environment variables.
+3. Tauri then signs `music-editor.exe`, the installer and the uninstaller. `music-plughost.exe`
+   is copied in as a resource, so sign it before packing: add
+   `signtool sign /sha1 <thumbprint> /fd sha256 /tr <timestamp server> /td sha256 ../target/release/music-plughost.exe`
+   to `beforeBuildCommand`, after `cargo build --release -p music-plughost`.
+4. The updater's signature (above) is separate and stays as it is.
+
+With none of these set, `npm run installer` builds unsigned, as now.
 
 ## 10. Not in this proposal
 
 - The product name. "Music editor" stands in for it in folder names and titles.
-- Updates, licence keys and payment.
+- Licence keys and payment.
 
 ## 11. Pick pages
 
