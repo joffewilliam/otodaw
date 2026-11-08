@@ -61,6 +61,32 @@ pub fn effect_params() -> Value {
     Value::Array(list)
 }
 
+/// The plugin parameters an automation lane can draw on `track` of the open song: its insert
+/// plugins and its instrument (hosted or built-in), as `automate` takes them:
+/// `{ params: [{ fx, plugin, id, name, min, max, unit, steps }], errors: [...] }` with `fx` the
+/// plugin's place in the chain or "instrument". A plugin that can't be read is in `errors`.
+#[tauri::command]
+pub fn lane_params(app: State<App>, track: String) -> Result<Value, String> {
+    let Some(path) = app.open.lock().unwrap().clone() else {
+        return Ok(json!({ "params": [], "errors": [] }));
+    };
+    let song = music_model::song::Song::load(&path)?;
+    let mut plugins = music_model::seams::make_plugins();
+    let (ps, errors) = music_model::commands::lane_params(&song, plugins.as_mut(), &track)?;
+    let params: Vec<Value> = ps
+        .iter()
+        .map(|q| {
+            let fx = match &q.fx {
+                music_model::song::FxRef::N(n) => json!(n),
+                music_model::song::FxRef::Name(s) => json!(s),
+            };
+            let p = &q.param;
+            json!({ "fx": fx, "plugin": q.plugin, "id": p.id, "name": p.name, "min": p.min, "max": p.max, "unit": p.unit, "steps": p.steps })
+        })
+        .collect();
+    Ok(json!({ "params": params, "errors": errors }))
+}
+
 /// The effects the song model knows, in its order.
 #[tauri::command]
 pub fn effect_names() -> Vec<&'static str> {

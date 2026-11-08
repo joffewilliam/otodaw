@@ -296,6 +296,35 @@ fn plugin_automation_in_a_chain() {
     assert_eq!(song::plugin_key_of(&sg.track("lead").unwrap().fx[0]).map(|k| sg.plugins[k].name.as_str()), Some("Fake Delay"));
     e.run("automate lead Mix off fx=1");
     assert_eq!(e.song().automation.len(), 1);
+    // a curved plugin lane
+    let out = e.run("automate lead Time 1:10~0.5 3:1000~hold 5:20 fx=1");
+    assert_eq!(out[0], "automated lead 2 \"Time\" (effect 1: Fake Delay): 1:10~0.5, 3:1000~hold, 5:20");
+    assert!(e.text().contains("points = [[1.0, 10.0, 0.5], [3.0, 1000.0, \"hold\"], [5.0, 20.0]]"), "{}", e.text());
+    round_trips(&e.text());
+}
+
+#[test]
+fn lane_params_lists_the_tracks_plugins() {
+    let mut e = T::new("lane_params");
+    e.run("fx lead add filter lp 3kHz");
+    e.run("fx lead add plugin \"Fake Delay\"");
+    e.run("track set lead instrument=plugin:\"Fake Synth\"");
+    let (ps, errs) = music_model::commands::lane_params(&e.song(), &mut FakePlugins, "lead").unwrap();
+    assert!(errs.is_empty(), "{errs:?}");
+    let got: Vec<(String, String, u32)> = ps.iter().map(|q| (format!("{:?}", q.fx), q.plugin.clone(), q.param.id)).collect();
+    let want: Vec<(String, String, u32)> = [("N(2)", "Fake Delay", 1), ("N(2)", "Fake Delay", 2), ("N(2)", "Fake Delay", 3), ("Name(\"instrument\")", "Fake Synth", 10), ("Name(\"instrument\")", "Fake Synth", 11), ("Name(\"instrument\")", "Fake Synth", 12)]
+        .iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), *c))
+        .collect();
+    assert_eq!(got, want, "read-only Meter (4) is left out");
+    // a plugin the host can't read is left out with its error; a built-in instrument lists its own
+    e.run("track add keys");
+    e.run("track set keys instrument=synth");
+    let (ps, errs) = music_model::commands::lane_params(&e.song(), &mut music_model::seams::NoPlugins, "keys").unwrap();
+    assert!(errs.is_empty() && !ps.is_empty() && ps.iter().all(|q| q.fx == song::FxRef::Name("instrument".into())), "{errs:?}");
+    let (ps, errs) = music_model::commands::lane_params(&e.song(), &mut music_model::seams::NoPlugins, "lead").unwrap();
+    assert!(ps.is_empty() && errs.len() == 2, "{errs:?}");
+    assert!(music_model::commands::lane_params(&e.song(), &mut FakePlugins, "nope").is_err());
 }
 
 #[test]

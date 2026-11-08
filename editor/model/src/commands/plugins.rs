@@ -366,6 +366,42 @@ fn track_plugins(song: &Song, track: &str) -> CR<Vec<(FxRef, PluginInst)>> {
     Ok(out)
 }
 
+/// One parameter an automation lane can move on a plugin of a track (the playlist's lane picker).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneParam {
+    /// The plugin's place in the chain (`FxRef::N`, 1-based) or `instrument`: the lane's `fx`.
+    pub fx: FxRef,
+    pub plugin: String,
+    pub param: PluginParamDesc,
+}
+
+/// The parameters `automate` takes on the track's plugins: its insert plugins in chain order, then
+/// its instrument (a hosted plugin or a built-in one), read-only ones left out. A plugin whose
+/// parameters can't be read (not installed, no plugin host) is left out and its error is in the
+/// second list.
+pub fn lane_params(song: &Song, plugins: &mut dyn crate::seams::Plugins, track: &str) -> Result<(Vec<LaneParam>, Vec<String>), String> {
+    let mut out = vec![];
+    let mut errors = vec![];
+    for (r, p) in track_plugins(song, track).map_err(|e| match e {
+        CmdError::Bad(m) | CmdError::Internal(m) => m,
+    })? {
+        let ps = match crate::builtin::kind_of(&p.id) {
+            Some(k) => crate::builtin::params(k),
+            None => match plugins.params(&p.id) {
+                Ok(ps) => ps,
+                Err(crate::seams::SeamError::User(m) | crate::seams::SeamError::Internal(m)) => {
+                    errors.push(format!("{}: {m}", p.name));
+                    continue;
+                }
+            },
+        };
+        for q in ps.into_iter().filter(|q| !q.read_only) {
+            out.push(LaneParam { fx: r.clone(), plugin: p.name.clone(), param: q });
+        }
+    }
+    Ok((out, errors))
+}
+
 /// `automate` on a plugin parameter, or None when the lane is not a plugin's (the built-in path
 /// handles it). `param` is the parameter's id or name; `fx=<n>` or `fx=instrument` picks the plugin.
 pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String]) -> CR<Option<Vec<String>>> {
