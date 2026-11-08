@@ -112,6 +112,7 @@ impl Host for FakeHost {
             pos: 0,
             loop_frames: (0, g.end()),
             sr: 48000,
+            grid: Some(g.clone()),
             rendering: false,
             error: String::new(),
         }
@@ -569,6 +570,45 @@ measure 1"})).await;
     let all = std::fs::read_dir(renders.join("renders")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
     assert!(wav || all.iter().any(|p| p.extension().is_some_and(|x| x == "wav")), "no render in {}: {all:?}", renders.display());
     c.cancel().await.unwrap();
+}
+
+#[test]
+fn bar_and_loop_text_follow_tempo_and_signature_changes() {
+    use music_model::timing::{SigMark, TempoMark, Timing};
+    // 120 bpm; 7/8 from bar 2 (3.5 beats, 1.75 s); 60 bpm from bar 3 (3.5 s a bar)
+    let text = "[song]\nname = \"t\"\nbpm = 120.0\nbars = 8\nsections = [{ name = \"a\", bars = [1, 2] }, { name = \"b\", bars = [3, 8] }]\n\n[[tempo]]\nbar = 3\nbpm = 60.0\n\n[[signature]]\nbar = 2\nnum = 7\nden = 8\n";
+    let song = Song::parse(text).unwrap();
+    let g = song.grid(48000);
+    let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: music_model::song::Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+    assert_eq!(bar_beat(0, &g), "1:1");
+    assert_eq!(bar_beat(96000, &g), "2:1");
+    assert_eq!(bar_beat(96000 + 3 * 24000, &g), "2:4");
+    assert_eq!(bar_beat(180000, &g), "3:1");
+    assert_eq!(bar_beat(180000 + 48000, &g), "3:2");
+    assert_eq!(bar_beat(180000 + 72000, &g), "3:2.5");
+    // the same bar and beat as the song's timing
+    for f in [0u64, 50000, 96000, 150000, 179000, 180000, 230000, 347000, 348000, 400000] {
+        let bar_pos = t.time_bar(f as f64 / 48000.0);
+        let (bar, beat) = (bar_pos.floor() as i64, t.beat_at(bar_pos) - t.beat_at(bar_pos.floor()) + 1.0);
+        let want = format!("{}:{}", bar, trim_num((beat * 100.0).round() / 100.0));
+        assert_eq!(bar_beat(f, &g), want, "frame {f}");
+    }
+    let mut st = Status {
+        song_name: "t".into(),
+        song_path: Some("t.song.toml".into()),
+        bpm: 120.0,
+        bars: 8,
+        sections: vec![("a".into(), [1, 2]), ("b".into(), [3, 8])],
+        playing: true,
+        pos: 180000 + 48000,
+        loop_frames: (96000, 348000),
+        sr: 48000,
+        grid: Some(g),
+        ..Status::default()
+    };
+    assert_eq!(status_text(&st), "song: t (120 bpm, 8 bars)\nplaying: bar 3:2 (b)\nloop: bars 2-3\nrender worker: idle");
+    st.pos = 96000 + 24000;
+    assert!(status_text(&st).contains("playing: bar 2:2 (a)\n"));
 }
 
 #[test]

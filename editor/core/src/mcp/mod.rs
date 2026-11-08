@@ -169,6 +169,8 @@ pub struct Status {
     pub pos: u64,
     pub loop_frames: (u64, u64),
     pub sr: u32,
+    /// The song's bar lines at `sr` (tempo changes and signatures); None: `bpm` in 4/4.
+    pub grid: Option<BarGrid>,
     /// The render worker is rendering a version of the song.
     pub rendering: bool,
     /// The last render or open error, or why there is no engine.
@@ -195,6 +197,7 @@ pub fn status_of(e: &Engine) -> Status {
         st.bpm = song.song.bpm;
         st.key = song.song.key.clone();
         st.bars = song.song.bars;
+        st.grid = Some(song.grid(crate::engine::SR));
         st.sections = song.song.sections.iter().map(|x| (x.name.clone(), x.bars)).collect();
     }
     st
@@ -363,14 +366,15 @@ fn new_token() -> Result<String, String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// `9:1` for the start of bar 9, `9:2.5` half way through beat 2 (4 beats a bar).
+/// `9:1` for the start of bar 9, `9:2.5` half way through beat 2 (beats are quarter notes: a
+/// 4/4 bar has 4, a 7/8 bar 3.5).
 pub(crate) fn bar_beat(frame: u64, g: &BarGrid) -> String {
-    let beats = frame as f64 / (g.bar_frames / 4.0);
+    let beats = g.beats_at(frame);
     let beats = (beats * 100.0).round() / 100.0;
-    let bar = (beats / 4.0).floor();
-    let beat = beats - bar * 4.0 + 1.0;
+    let (bar, in_bar) = g.bar_of_beats(beats);
+    let beat = in_bar + 1.0;
     let beat = (beat * 100.0).round() / 100.0;
-    format!("{}:{}", bar as u64 + 1, trim_num(beat))
+    format!("{}:{}", bar + 1, trim_num(beat))
 }
 
 fn trim_num(x: f64) -> String {
@@ -387,17 +391,17 @@ pub(crate) fn status_text(s: &Status) -> String {
         let key = if s.key.is_empty() { String::new() } else { format!("{}, ", s.key) };
         out.push(format!("song: {} ({key}{} bpm, {} bars)", s.song_name, trim_num(s.bpm), s.bars));
         if s.bpm > 0.0 && s.bars > 0 && s.sr > 0 {
-            let g = BarGrid::new(s.bpm, s.bars, s.sr);
+            let g = s.grid.clone().unwrap_or_else(|| BarGrid::new(s.bpm, s.bars, s.sr));
             let at = bar_beat(s.pos.min(g.end()), &g);
-            let bar = (s.pos as f64 / g.bar_frames).floor() as u32 + 1;
+            let bar = g.bar_of_beats(g.beats_at(s.pos)).0 as u32 + 1;
             let section = s.sections.iter().find(|(_, b)| b[0] <= bar && bar <= b[1]).map(|(n, _)| format!(" ({n})")).unwrap_or_default();
             out.push(format!("{}: bar {at}{section}", if s.playing { "playing" } else { "stopped" }));
             let (a, b) = s.loop_frames;
             let b = b.min(g.end());
-            let on_lines = |f: u64| g.line((f as f64 / g.bar_frames).round() as u64).abs_diff(f) <= 1;
+            let on_lines = |f: u64| g.line(g.nearest_bar(f)).abs_diff(f) <= 1;
             let range = if on_lines(a) && on_lines(b) && b > a {
-                let first = (a as f64 / g.bar_frames).round() as u64 + 1;
-                let last = (b as f64 / g.bar_frames).round() as u64;
+                let first = g.nearest_bar(a) + 1;
+                let last = g.nearest_bar(b);
                 if first == last { format!("bar {first}") } else { format!("bars {first}-{last}") }
             } else {
                 format!("{} to {}", bar_beat(a, &g), bar_beat(b, &g))
