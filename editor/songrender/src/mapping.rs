@@ -312,6 +312,74 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
     Ok(out)
 }
 
+/// Frames between the points a bend line or curve is written out as (the instrument smooths the
+/// steps between them).
+pub const BEND_STEP: u64 = 32;
+
+/// A note clip's pitch bend curve (`bend`) as control points on `channels`, `len` frames long:
+/// a point at each bend point's frame and every BEND_STEP frames along a line or curve, where the
+/// value changes. The value is semitones / `scale` (-1..1). A clip that ends bent goes back to 0
+/// on its last frame, so its release and the clips after it play in tune.
+pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: f64, channels: &[u8]) -> Vec<Control> {
+    let mut out = vec![];
+    if c.bend.is_empty() || len == 0 || channels.is_empty() {
+        return out;
+    }
+    let timing = song.timing();
+    let (t0, _, cb) = clip_beats_on(&timing, c);
+    let beat_s = song.beat_s();
+    let steady = timing.steady();
+    let frame_of = |b: f64| -> u64 { ((if steady { b * beat_s } else { timing.beat_time(cb + b) - t0 }) * sr).round().max(0.0) as u64 };
+    let beat_of = |f: u64| -> f64 {
+        let s = f as f64 / sr;
+        if steady { s / beat_s } else { timing.time_beat(t0 + s) - cb }
+    };
+    // frames to write: every point, and the steps along each moving segment
+    let mut at: Vec<(u64, f64)> = vec![(0, music_model::song::bend_at(&c.bend, beat_of(0)))];
+    for (i, p) in c.bend.iter().enumerate() {
+        let f = frame_of(p.beat.v);
+        if f >= len {
+            break;
+        }
+        at.push((f, p.semis.v));
+        if let Some(n) = c.bend.get(i + 1) {
+            if p.shape != Bend::Hold && n.semis.v != p.semis.v {
+                let end = frame_of(n.beat.v).min(len);
+                let mut k = f + BEND_STEP;
+                while k < end {
+                    at.push((k, music_model::song::bend_at(&c.bend[i..i + 2], beat_of(k))));
+                    k += BEND_STEP;
+                }
+            }
+        }
+    }
+    // the last value at each frame (a point after a step at the same frame wins)
+    at.sort_by_key(|x| x.0);
+    let mut last = f64::NAN;
+    let mut k = 0;
+    while k < at.len() {
+        let mut j = k;
+        while j + 1 < at.len() && at[j + 1].0 == at[k].0 {
+            j += 1;
+        }
+        let (f, v) = at[j];
+        if v != last && !(f == 0 && v == 0.0) {
+            let value = (v / scale).clamp(-1.0, 1.0) as f32;
+            for &channel in channels {
+                out.push(Control { at: f, kind: ControlKind::PitchBend { channel, value } });
+            }
+        }
+        last = v;
+        k = j + 1;
+    }
+    if last != 0.0 && len > 1 && out.last().map(|c| c.at < len - 1).unwrap_or(false) {
+        for &channel in channels {
+            out.push(Control { at: len - 1, kind: ControlKind::PitchBend { channel, value: 0.0 } });
+        }
+    }
+    out
+}
+
 /// Note clips of one track: their programs and engine clips. Clips that would sound at the same
 /// time with the same settings get their own channels, so they play apart as in render.py; so
 /// does each voice of a clip's note text.
@@ -379,6 +447,19 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
                 controls.push(Control { at: n.start + 1, kind: ControlKind::Cc { channel, cc: SLIDE_CC, value: 0.0 } });
             }
         }
+        if !c.bend.is_empty() {
+            let mut bch = vch.clone();
+            bch.sort();
+            bch.dedup();
+            if let Some(ch) = bch.iter().find(|ch| **ch > 15) {
+                return Err(format!(
+                    "track {}: a bent note clip plays on note channel {}; pitch bend works on the first 16 (have fewer note clips sound at once on this track)",
+                    c.track,
+                    *ch as usize + 1
+                ));
+            }
+            controls.extend(bend_controls(song, c, len, sr, crate::notes::BEND_SCALE, &bch));
+        }
         let (ns, marks) = engine_notes(notes, |n| vch[n.voice]);
         controls.extend(marks);
         out.push(NoteClip::new(c0, len, ns).with_controls(controls));
@@ -389,7 +470,8 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
 
 /// Note clips of a track with a plugin instrument, for the plugin: the notes of each clip on
 /// channel 0, with the clip's velocity times each note's, and their pan and fine pitch as note
-/// expressions (a plugin that takes note expressions applies them). A slide note joins the note before it
+/// expressions (a plugin that takes note expressions applies them), and the clip's pitch bend as
+/// channel pitch bend at its `bend_range` (the instrument's bend range). A slide note joins the note before it
 /// (that note is held to it), so a plugin set to legato or portamento glides. The clip's glide,
 /// release and gain are the sampler's; a plugin plays its own envelope and level.
 fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteClip>, String> {
@@ -400,7 +482,8 @@ fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteCl
             continue;
         }
         let len = (c1 - c0) as u64;
-        let (ns, marks) = engine_notes(clip_notes(song, c, len, sr)?, |_| 0);
+        let (ns, mut marks) = engine_notes(clip_notes(song, c, len, sr)?, |_| 0);
+        marks.extend(bend_controls(song, c, len, sr, c.bend_range as f64, &[0]));
         out.push(NoteClip::new(c0, len, ns).with_controls(marks));
     }
     Ok(out)
