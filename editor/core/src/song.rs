@@ -64,6 +64,9 @@ pub struct Track {
     /// The key of the `[plugins]` table that plays the note clips ("" = their samples).
     #[serde(default)]
     pub instrument: String,
+    /// The song sample the track plays while frozen ("" = not frozen).
+    #[serde(default)]
+    pub frozen: String,
 }
 
 fn one() -> f64 {

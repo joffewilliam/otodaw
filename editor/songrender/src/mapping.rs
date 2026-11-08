@@ -620,7 +620,14 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         // slot keys: everything that sets the device
         let mut keys: Vec<String> = vec![];
         let mut instrument: Option<(NotePlayer, String)> = None;
-        if t.kind == "track" {
+        let frozen = !t.frozen.is_empty();
+        if t.kind == "track" && frozen {
+            // a frozen track plays its render from bar 1; its clips, instrument and effects are not run
+            let smp = samples.get(song, &t.frozen)?;
+            let mut a = AudioClip::new(0, smp.data.clone());
+            a.length = smp.data.frames() as u64;
+            n.clips = Arc::new(ClipSet { audio: vec![a], ..ClipSet::default() });
+        } else if t.kind == "track" {
             // a muted clip stays in the song and does not play
             let mine: Vec<&Clip> = song.clips.iter().filter(|c| c.track == t.name && !c.mute).collect();
             let mut set = ClipSet::default();
@@ -642,7 +649,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             n.clips = Arc::new(set);
         }
         // a plugin instrument (the song checks it is on a plain track)
-        let plug_inst = if t.kind == "track" { song.instrument(&t.name) } else { None };
+        let plug_inst = if t.kind == "track" && !frozen { song.instrument(&t.name) } else { None };
+        let chain: &[String] = if frozen { &[] } else { &t.fx };
         if let Some((_, k)) = &instrument {
             keys.push(k.clone());
         } else if let Some(p) = plug_inst.filter(|p| p.is_builtin()) {
@@ -650,7 +658,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         } else if let Some(p) = plug_inst {
             keys.push(crate::plugins::slot_key(p, opts.offline));
         }
-        for f in &t.fx {
+        for f in chain {
             match plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
                 Some(p) => keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass"))),
                 None => keys.push(format!("fx:{f}")),
@@ -717,7 +725,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
         // per chain place: the plugin parameter ids (None for a built-in effect)
         let mut fx_plug: Vec<Option<Vec<u32>>> = vec![];
-        for f in &t.fx {
+        for f in chain {
             if let Some(p) = plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
                 let (did, kept) = dev_ids[slot_i];
                 let mut s = if kept && keep(did) {
@@ -754,7 +762,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             n.inserts.push(slot(Box::new(d), &mut slot_i).sidechain(key_id, Tap::PreFader));
         }
         // automation
-        for a in song.automation.iter().filter(|a| a.track == t.name) {
+        for a in song.automation.iter().filter(|a| a.track == t.name && (!frozen || a.fx.is_none())) {
             let c = curve(song, &song.lane_points(a), sr)?;
             match &a.fx {
                 None => {

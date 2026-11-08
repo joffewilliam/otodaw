@@ -87,6 +87,42 @@ fn sine_song(with_delay: bool) -> String {
     s
 }
 
+/// A -20 dBFS tone as the frozen sample of a track; `get` fails for any other name.
+struct FrozenTone(Arc<Built>);
+
+impl SampleSource for FrozenTone {
+    fn get(&mut self, _: &Song, name: &str) -> Result<Arc<Built>, String> {
+        if name == "fz" { Ok(self.0.clone()) } else { Err(format!("no sample {name} in this test")) }
+    }
+    fn root(&mut self, _: &Song, _: &str) -> Result<Option<f64>, String> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn a_frozen_track_does_not_run_its_plugins() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    setup();
+    let _ = take_notes();
+    // an instrument that is not installed and an effect that crashes: any run of them would
+    // leave a note or a silent stem; frozen, they are never made
+    let mut text = HEAD.to_string() + &table("gone", "vst3:00000000000000000000000000000000", "Gone Synth") + &table("c1", "vst3:internal:crash", "Test crash");
+    text += &sine_track("gone", "pad", "fx = [\"plugin c1\"]\n").replace("name = \"pad\"\n", "name = \"pad\"\nfrozen = \"fz\"\n");
+    text += "[samples.fz]\nfrom = \"fz.wav\"\nedits = []\n";
+    let song = Song::loads(&text, None).unwrap();
+    let n = 6 * 48_000usize;
+    let tone: Vec<f32> = (0..n).map(|i| 0.1 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin()).collect();
+    let mut src = FrozenTone(Arc::new(Built { data: Arc::new(engine::clip::AudioData::stereo(tone.clone(), tone.clone())), slices: vec![] }));
+    let cfg = RenderConfig::new(Path::new("."));
+    let r = render_song(&song, &mut src, &cfg, &RenderRequest { first: 1, last: song.info.bars, stems: true, master: false }).unwrap();
+    let notes = take_notes();
+    assert!(notes.is_empty(), "a frozen track must not touch its plugins: {notes:?}");
+    let stem = &r.stems["pad"][0];
+    let bars = 4 * 2 * 48_000usize;
+    let diff = (0..bars.min(tone.len())).map(|i| (stem[i] - tone[i]).abs()).fold(0f32, f32::max);
+    assert_eq!(diff, 0.0, "the frozen track plays its render exactly (largest difference {diff})");
+}
+
 #[test]
 fn plugin_instrument_plays_note_clips_the_same_each_time() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
