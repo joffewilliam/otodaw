@@ -20,7 +20,11 @@ export const SWING_MIN = 50, SWING_MAX = 80;
 export const FULL = 127;
 
 export type PatternRow = { track: string; sample: string; steps: string };
-export type Pattern = { name: string; bars: number; step: string; swing: number; placed: number[]; rows: PatternRow[] };
+/** `sig`: the time signature of each bar ("3/4", "7/8"); empty or missing means 4/4 throughout, and a
+ * short list repeats its last. */
+export type Pattern = { name: string; bars: number; step: string; swing: number; sig?: string[]; placed: number[]; rows: PatternRow[] };
+/** What the step grid of a pattern depends on. */
+export type Shape = Pick<Pattern, "bars" | "step"> & { sig?: string[] };
 export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean };
 export type Clip = { track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; gain_db: number; notes: string | null };
 export type RackSong = {
@@ -30,10 +34,59 @@ export type RackSong = {
   tracks: Track[]; clips: Clip[]; patterns: Pattern[]; samples: string[];
 };
 
+/** Steps of a grid in a 4/4 bar. */
 export const perBar = (step: string): number => GRIDS.find((g) => g.id === step)?.perBar ?? 16;
-export const stepCount = (p: Pick<Pattern, "bars" | "step">): number => p.bars * perBar(p.step);
-/** Steps in one beat (4 beats a bar). */
+/** Steps in one beat. */
 export const perBeat = (step: string): number => perBar(step) / 4;
+
+/** "3/4" -> [3, 4]; anything else is 4/4. */
+export function parseSig(text: string | undefined): [number, number] {
+  const m = /^(\d+)\/(\d+)$/.exec(text ?? "");
+  return m && Number(m[1]) > 0 && Number(m[2]) > 0 ? [Number(m[1]), Number(m[2])] : [4, 4];
+}
+
+/** The signature of bar `k` (0-based) of the pattern. */
+export function sigOf(p: Pick<Shape, "sig">, k: number): [number, number] {
+  const s = p.sig ?? [];
+  return s.length === 0 ? [4, 4] : parseSig(s[Math.min(k, s.length - 1)]);
+}
+
+/** Quarter-note beats in bar `k` of the pattern. */
+export function barLen(p: Pick<Shape, "sig">, k: number): number {
+  const [n, d] = sigOf(p, k);
+  return (4 * n) / d;
+}
+
+/** Steps of a grid in a bar of `len` beats; 0 when a whole number does not fit. */
+export function stepsIn(step: string, len: number): number {
+  const x = (len * perBar(step)) / 4;
+  return Math.abs(x - Math.round(x)) < 1e-9 && Math.round(x) >= 1 ? Math.round(x) : 0;
+}
+
+/** Steps in each bar of the pattern: 16 sixteenths in 4/4, 12 in 3/4 and 6/8, 14 in 7/8. */
+export const layout = (p: Shape): number[] => Array.from({ length: p.bars }, (_, k) => stepsIn(p.step, barLen(p, k)));
+export const stepCount = (p: Shape): number => layout(p).reduce((a, b) => a + b, 0);
+
+/** Beat where each bar starts (from the pattern's start), and the end after the last. */
+export function barStarts(p: Shape): number[] {
+  const out = [0];
+  for (let k = 0; k < p.bars; k++) out.push(out[k] + barLen(p, k));
+  return out;
+}
+
+/** The second step of a pair in its bar: the one swing delays. */
+export const isOdd = (p: Shape, step: number): boolean => stepAt(p, step).j % 2 === 1;
+
+/** Where a step is: its bar, its place in the bar, and its beat in the bar. */
+export function stepAt(p: Shape, step: number): { bar: number; j: number; beat: number } {
+  const l = layout(p);
+  let left = step;
+  for (let bar = 0; bar < l.length; bar++) {
+    if (left < l[bar]) return { bar, j: left, beat: (left * 4) / perBar(p.step) };
+    left -= l[bar];
+  }
+  return { bar: l.length, j: left, beat: (left * 4) / perBar(p.step) };
+}
 
 // ---------------------------------------------------------------- the step line
 /** A row's step line -> a velocity per step (0 = no hit). `x`, `x@80`, `-`; `|` is ignored. */
@@ -53,7 +106,7 @@ export function parseSteps(text: string, want: number): number[] {
   return out;
 }
 
-/** A velocity per step -> the step line, one bar per `|`. */
+/** A velocity per step -> the step line, one bar per `|`, `per` steps in every bar. */
 export function fmtSteps(vel: number[], per: number): string {
   const bars: string[] = [];
   for (let i = 0; i < vel.length; i += per) {
@@ -62,7 +115,18 @@ export function fmtSteps(vel: number[], per: number): string {
   return bars.join(" | ");
 }
 
-export const emptyVel = (p: Pick<Pattern, "bars" | "step">): number[] => new Array(stepCount(p)).fill(0);
+/** The same with each bar of the pattern's own length. */
+export function fmtBars(vel: number[], lay: number[]): string {
+  const bars: string[] = [];
+  let at = 0;
+  for (const n of lay) {
+    bars.push(fmtSteps(vel.slice(at, at + n), Math.max(1, n)));
+    at += n;
+  }
+  return bars.join(" | ");
+}
+
+export const emptyVel = (p: Shape): number[] => new Array(stepCount(p)).fill(0);
 
 /** The rows of a pattern as velocities. A row the file has wrong decodes as all rests. */
 export function rowVel(p: Pattern, r: PatternRow): number[] {
@@ -74,7 +138,8 @@ export function rowVel(p: Pattern, r: PatternRow): number[] {
 }
 
 // ---------------------------------------------------------------- timing
-/** The swing delay of a step in beats: every second step plays `swing` percent through its pair. */
+/** The swing delay of step `step` of a bar, in beats: every second step plays `swing` percent
+ * through its pair. */
 export function delayOf(p: Pick<Pattern, "step" | "swing">, step: number): number {
   if (step % 2 === 0) return 0;
   const len = 4 / perBar(p.step);
@@ -86,11 +151,16 @@ export type Hit = { step: number; start: number; len: number; vel: number };
 /** The hits of a row: start and length in beats from the pattern's start. */
 export function hitsOf(p: Pattern, vel: number[]): Hit[] {
   const len = 4 / perBar(p.step);
-  const end = p.bars * 4;
+  const starts = barStarts(p);
+  const end = starts[p.bars];
+  const when = (i: number): number => {
+    const a = stepAt(p, i);
+    return starts[a.bar] + a.j * len + delayOf(p, a.j);
+  };
   const on = vel.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
   return on.map((i, k) => {
-    const start = i * len + delayOf(p, i);
-    const stop = k + 1 < on.length ? on[k + 1] * len + delayOf(p, on[k + 1]) : end;
+    const start = when(i);
+    const stop = k + 1 < on.length ? when(on[k + 1]) : end;
     return { step: i, start, len: stop - start, vel: vel[i] };
   });
 }
@@ -127,10 +197,10 @@ export function stepNear(m: Metrics, x: number): number {
 export const velAtFy = (fy: number): number => Math.min(127, Math.max(1, Math.round(127 * (1 - fy))));
 
 /** Where the beat lines go: every step that starts a beat, and every one that starts a bar. */
-export function lineKind(p: Pick<Pattern, "step">, step: number): "bar" | "beat" | "step" {
-  const per = perBar(p.step);
-  if (step % per === 0) return "bar";
-  return step % perBeat(p.step) === 0 ? "beat" : "step";
+export function lineKind(p: Shape, step: number): "bar" | "beat" | "step" {
+  const a = stepAt(p, step);
+  if (a.j === 0) return "bar";
+  return Math.abs(a.beat - Math.round(a.beat)) < 1e-9 ? "beat" : "step";
 }
 
 // ---------------------------------------------------------------- painting
@@ -196,16 +266,28 @@ export const rowLine = (pattern: string, track: string, steps: string): string =
 
 /** The edit of one row after a gesture: one line. */
 export function setRowSteps(p: Pattern, track: string, vel: number[]): string {
-  return rowLine(p.name, track, fmtSteps(vel, perBar(p.step)));
+  return rowLine(p.name, track, fmtBars(vel, layout(p)));
 }
 
 export const setSwing = (p: string, swing: number): string => `pattern set ${p} swing=${swing}`;
 export const setBars = (p: string, bars: number): string => `pattern set ${p} bars=${bars}`;
 export const setStep = (p: string, step: string): string => `pattern set ${p} step=${step}`;
+export const setSig = (p: string, sig: string[]): string => `pattern set ${p} sig=${sig.join(",")}`;
 
-/** A new pattern with the rows (tracks and samples) of `like`, all rests. */
-export function newPattern(name: string, like?: Pattern): string[] {
-  const lines = [`pattern new ${name}${like ? ` step=${like.step}` : ""}`];
+/** The song's signature of each of `n` bars from `bar` on, as "3/4". */
+export function songSigs(song: Pick<RackSong, "bpm" | "tempo" | "signature">, bar: number, n: number): string[] {
+  const t = new Timing(song.bpm || 120, song.tempo, song.signature);
+  return Array.from({ length: n }, (_, k) => t.sigAtBar(bar + k)).map(([a, b]) => `${a}/${b}`);
+}
+
+/** A new pattern with the rows (tracks and samples) of `like`, all rests. `sig`: the song's signature
+ * where the pattern will go (one bar); a pattern made like another keeps that one's. */
+export function newPattern(name: string, like?: Pattern, sig = "4/4"): string[] {
+  const [n, d] = parseSig(sig);
+  const step = like && stepsIn(like.step, (4 * n) / d) > 0 ? like.step : DEFAULT_STEP;
+  const args = `${like && step === like.step ? ` step=${step}` : ""}${sig !== "4/4" ? ` sig=${sig}` : ""}`;
+  const lines = [`pattern new ${name}${args}`];
+
   for (const r of like?.rows ?? []) lines.push(`pattern row ${name} ${r.track} sample=${r.sample}`);
   return lines;
 }
@@ -214,6 +296,17 @@ export const clonePattern = (from: string, to: string): string[] => [`pattern cl
 export const renamePattern = (from: string, to: string): string[] => [`pattern rename ${from} ${to}`];
 export const deletePattern = (name: string): string[] => [`pattern remove ${name} clips`];
 export const placePattern = (name: string, bar: number, times: number): string[] => [`pattern place ${name} ${bar}${times > 1 ? ` times=${times}` : ""}`];
+
+/** Place a pattern at a bar. A pattern that is not placed anywhere takes the song's signatures at
+ * that bar first, so it can go under 3/4 or 7/8; one that is placed keeps its own, and the model
+ * says where they differ. */
+export function placeLines(p: Pattern, song: Pick<RackSong, "bpm" | "tempo" | "signature">, bar: number, times: number): string[] {
+  const want = songSigs(song, bar, p.bars);
+  const have = Array.from({ length: p.bars }, (_, k) => sigOf(p, k).join("/"));
+  const lines: string[] = [];
+  if (p.placed.length === 0 && want.some((w, k) => w !== have[k])) lines.push(setSig(p.name, want));
+  return [...lines, ...placePattern(p.name, bar, times)];
+}
 export const unplacePattern = (name: string, bar: number): string[] => [`pattern unplace ${name} ${bar}`];
 
 /** What the sample browser drags. */
@@ -372,6 +465,7 @@ export function fromJson(j: unknown): RackSong | null {
     })),
     patterns: arr(o.patterns).map((p) => ({
       name: str(p.name), bars: num(p.bars, 1), step: str(p.step) || DEFAULT_STEP, swing: num(p.swing, 50),
+      sig: (Array.isArray(p.sig) ? p.sig : []).filter((x): x is string => typeof x === "string"),
       placed: (Array.isArray(p.placed) ? p.placed : []).filter((b): b is number => typeof b === "number"),
       rows: arr(p.rows).map((r) => ({ track: str(r.track), sample: str(r.sample), steps: str(r.steps) })),
     })),

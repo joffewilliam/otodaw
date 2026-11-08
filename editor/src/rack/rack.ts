@@ -10,8 +10,8 @@ import "./rack.css";
 import { openInstrument } from "./instrument";
 import {
   GRIDS, MAX_BARS, PAN, SWING_MAX, SWING_MIN, VOLUME, addRowFromSample as rowFromSample, barAtFrame, cellAt, cloneRow,
-  clonePattern, dragKnob, deletePattern, deleteRow, fmtSteps, fromJson, hitsOf, knobAngle, lineKind, modeFor, nameOk, newPattern,
-  paintRange, perBar, placePattern, renamePattern, renameTrack, round, routes, rowVel, setBars, setMute, setPan, setRoute,
+  clonePattern, dragKnob, deletePattern, deleteRow, fmtBars, fromJson, hitsOf, isOdd, knobAngle, layout, lineKind, modeFor, nameOk, newPattern,
+  paintRange, placeLines, renamePattern, songSigs, stepAt, renameTrack, round, routes, rowVel, setBars, setMute, setPan, setRoute,
   setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName,
   type Knob, type Mode, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
@@ -164,11 +164,10 @@ function drawRow(c: HTMLCanvasElement, p: Pattern, vel: number[], color: string,
   const g = c.getContext("2d")!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, ROW_H);
-  const per = perBar(p.step);
   for (let i = 0; i < steps; i++) {
     const x = i * CELL_W;
     // beats alternate dark and light so the count reads at a glance
-    const beat = Math.floor((i % per) / (per / 4));
+    const beat = Math.floor(stepAt(p, i).beat + 1e-9);
     g.fillStyle = beat % 2 ? "#23262c" : "#2a2e36";
     g.fillRect(x + 1, 2, CELL_W - 2, ROW_H - 4);
     const v = vel[i];
@@ -194,7 +193,7 @@ function drawRow(c: HTMLCanvasElement, p: Pattern, vel: number[], color: string,
   if (p.swing > 50) {
     g.fillStyle = "#e8eaee";
     for (const hit of hitsOf(p, vel)) {
-      if (hit.step % 2 === 1) g.fillRect(hit.step * CELL_W + CELL_W - 5, ROW_H - 4, 3, 2);
+      if (isOdd(p, hit.step)) g.fillRect(hit.step * CELL_W + CELL_W - 5, ROW_H - 4, 3, 2);
     }
   }
 }
@@ -299,7 +298,7 @@ function placeControls(p: Pattern): HTMLElement {
   times.value = String(s.times);
   times.addEventListener("input", () => (s.times = Math.max(1, Number(times.value) || 1)));
   w.append(h("span", "", "Bar"), bar, h("span", "", "×"), times);
-  w.append(button("Place", "Put the pattern on the playlist", () => void edit(placePattern(p.name, Number(bar.value) || s.playBar, s.times))));
+  w.append(button("Place", "Put the pattern on the playlist", () => void edit(placeLines(p, s.song!, Number(bar.value) || s.playBar, s.times))));
   for (const b of p.placed) {
     const chip = h("button", "rk-chip", `${b}`, { title: `Take the pattern off the playlist at bar ${b}` });
     chip.append(h("span", "x", "×"));
@@ -380,7 +379,7 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
       cv.removeEventListener("pointerup", up);
       cv.removeEventListener("pointercancel", up);
       s.dragging = false;
-      if (vel === start || fmtSteps(vel, perBar(p.step)) === fmtSteps(start, perBar(p.step))) {
+      if (vel === start || fmtBars(vel, layout(p)) === fmtBars(start, layout(p))) {
         if (prev) s.draft.set(track, prev);
         else s.draft.delete(track);
         drawRow(cv, p, start, color, muted);
@@ -562,7 +561,7 @@ async function newPat() {
   if (!s?.song) return;
   const name = uniqueName(`pattern_${s.song.patterns.length + 1}`, s.song.patterns.map((p) => p.name));
   s.current = name;
-  if (!(await edit(newPattern(name, pattern(s))))) s.current = pattern(s)?.name ?? "";
+  if (!(await edit(newPattern(name, pattern(s), songSigs(s.song, s.playBar, 1)[0])))) s.current = pattern(s)?.name ?? "";
 }
 
 async function clonePat() {
