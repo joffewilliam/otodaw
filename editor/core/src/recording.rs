@@ -730,9 +730,9 @@ mod tests {
         assert_eq!(
             clips,
             [
-                "clip \"v\" 2:3 v_rec1_take001 beats=2.75 fade_in=0ms fade_out=0ms mute",
-                "clip \"v\" 3 v_rec1_take002 beats=4 fade_in=0ms fade_out=0ms mute",
-                "clip \"v\" 3:3 v_rec1_take003 beats=0.5 fade_in=0ms fade_out=0ms",
+                "clip \"v\" 2:3 v_rec1_take001 beats=2.75 fade_in=0ms fade_out=0ms take=v_rec1:1 mute",
+                "clip \"v\" 3 v_rec1_take002 beats=4 fade_in=0ms fade_out=0ms take=v_rec1:2 mute",
+                "clip \"v\" 3:3 v_rec1_take003 beats=0.5 fade_in=0ms fade_out=0ms take=v_rec1:3",
             ]
         );
         // the places read back to the same beats on the timing
