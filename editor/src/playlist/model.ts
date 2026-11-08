@@ -3,6 +3,13 @@
 // in node (tests/playlist.test.ts). Every edit is a list of command lines from docs/daw_commands.md;
 // the timeline sends them as one batch (`edit`), and the command layer makes a batch from the
 // window one undo step.
+//
+// Places follow the song's tempo changes and time signatures through `timing.ts` (a copy of the
+// model's timing math): pass the song's timing (`timingOf(song)`) to the helpers that take a
+// clip or a place alone; without it they count plain 4/4 bars.
+import { PLAIN, timingOf, type Timing, type TempoMark, type SigMark, type Marker } from "./timing.ts";
+export { timingOf, PLAIN };
+export type { Timing, TempoMark, SigMark, Marker };
 
 export type Section = { name: string; bars: [number, number] };
 export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[]; instrument?: string };
@@ -20,6 +27,8 @@ export type Automation = {
 export type Song = {
   song: { name: string; bpm: number; key: string; bars: number; sections: Section[] };
   tracks: Track[]; clips: Clip[]; automation?: Automation[];
+  /** `[[tempo]]`, `[[signature]]` and `[[marker]]`, sorted by bar; none in most songs. */
+  tempo?: TempoMark[]; signature?: SigMark[]; marker?: Marker[];
 };
 
 /// A song with no BPM yet plays and draws at this tempo (song.rs DEFAULT_BPM).
@@ -27,14 +36,18 @@ export const DEFAULT_BPM = 120;
 export const tempo = (s: Song) => s.song.bpm || DEFAULT_BPM;
 /// Seconds a beat.
 export const beatSec = (s: Song) => 60 / tempo(s);
+/// Seconds a beat at place p (the tempo there): what a clip starting at p plays its sample at.
+export const beatSecAt = (s: Song, p: number) => (timingOf(s).steady ? beatSec(s) : 60 / timingOf(s).bpmAtBeat(p));
 
 // ------------------------------------------------------------------ places in beats
-// A place is beats from the song start: bar 1 beat 1 is 0, bar 2 is 4. The song file says
-// `bars = [first, last]`, `beat` (1 to 4.99) and `beats` (the length; none = to the end of `last`).
+// A place is beats from the song start: bar 1 beat 1 is 0, bar 2 is 4 (in 4/4). The song file says
+// `bars = [first, last]`, `beat` (quarter notes from the bar start, 1 on) and `beats` (the length;
+// none = to the end of `last`).
 
-export const clipStart = (c: Clip) => (c.bars[0] - 1) * 4 + (c.beat - 1);
-export const clipLen = (c: Clip) => (c.beats != null ? c.beats : (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1));
-export const clipEnd = (c: Clip) => clipStart(c) + clipLen(c);
+export const clipStart = (c: Clip, t: Timing = PLAIN) => t.beatAt(c.bars[0]) + (c.beat - 1);
+export const clipLen = (c: Clip, t: Timing = PLAIN) =>
+  c.beats != null ? c.beats : t.steady ? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1) : t.beatAt(c.bars[1] + 1) - clipStart(c, t);
+export const clipEnd = (c: Clip, t: Timing = PLAIN) => clipStart(c, t) + clipLen(c, t);
 export const isNote = (c: Clip) => c.notes != null;
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
@@ -42,18 +55,17 @@ const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 export const num = (x: number) => String(round6(x) === 0 ? 0 : round6(x));
 
 /// Beats from the start -> `bar` or `bar:beat` (the model's `at`: rounded to a millionth).
-export function pointText(p: number): string {
+export function pointText(p: number, t: Timing = PLAIN): string {
   p = Math.max(0, round6(p));
-  let bar = Math.floor(p / 4 + 1e-9) + 1;
-  let beat = round6(p - (bar - 1) * 4 + 1);
-  if (beat >= 5 - 1e-9) {
+  let [bar, beat] = t.at(p);
+  if (beat >= t.barBeats(bar) + 1 - 1e-9) {
     bar += 1;
     beat = 1;
   }
   return beat === 1 ? String(bar) : `${bar}:${num(beat)}`;
 }
 /// The bar a place is in (1-based).
-export const barOf = (p: number) => Math.floor(round6(p) / 4 + 1e-9) + 1;
+export const barOf = (p: number, t: Timing = PLAIN) => t.at(p)[0];
 
 // ------------------------------------------------------------------ snap
 export type Snap = "bar" | "beat" | "1/2" | "1/4" | "1/8" | "1/16" | "none";
@@ -78,24 +90,39 @@ export function snapStep(s: Snap): number {
     default: return 0;
   }
 }
-/// The place on the grid nearest to p (p itself with no snap, or with Alt held: `off`).
-export function snapTo(p: number, s: Snap, off = false): number {
+/// The bar p is in under timing t: its first beat and its length in beats.
+function barSpan(t: Timing, p: number): [number, number] {
+  const bar = Math.floor(t.barAtBeat(p + 1e-9));
+  return [t.beatAt(bar), t.barBeats(bar)];
+}
+/// The place on the grid nearest to p (p itself with no snap, or with Alt held: `off`). With
+/// tempo changes or signatures (`t`), the grid starts again at each bar line.
+export function snapTo(p: number, s: Snap, off = false, t: Timing = PLAIN): number {
   const g = snapStep(s);
   if (off || !g) return p;
-  return Math.round(p / g) * g;
+  if (t.steady) return Math.round(p / g) * g;
+  const [b0, len] = barSpan(t, p);
+  if (s === "bar") return p - b0 < len / 2 ? b0 : b0 + len;
+  // the nearest line in this bar, or the next bar line when that is nearer
+  const q = Math.min(b0 + len, b0 + Math.round((p - b0) / g) * g);
+  return b0 + len - p < Math.abs(p - q) ? b0 + len : q;
 }
 /// The grid line at or before p (where a click on the grid places a clip).
-export function snapDown(p: number, s: Snap, off = false): number {
+export function snapDown(p: number, s: Snap, off = false, t: Timing = PLAIN): number {
   const g = snapStep(s);
   if (off || !g) return p;
-  return Math.floor(p / g + 1e-9) * g;
+  if (t.steady) return Math.floor(p / g + 1e-9) * g;
+  const [b0] = barSpan(t, p);
+  if (s === "bar") return b0;
+  return b0 + Math.floor((p - b0) / g + 1e-9) * g;
 }
-/// The shortest clip a trim leaves: one grid step, or 1/16 beat with no snap.
-export const minLen = (s: Snap, off = false) => (off ? 0 : snapStep(s)) || 0.0625;
+/// The shortest clip a trim leaves: one grid step, or 1/16 beat with no snap. With signatures a
+/// bar grid has bars of several lengths: the shortest bar a signature can make.
+export const minLen = (s: Snap, off = false, t: Timing = PLAIN) => (!off && s === "bar" && !t.steady ? 0.125 : (off ? 0 : snapStep(s)) || 0.0625);
 
 /// A drag of `raw` beats that keeps the grabbed place `anchor` on the grid.
-export function snapDelta(anchor: number, raw: number, s: Snap, off = false): number {
-  return snapTo(anchor + raw, s, off) - anchor;
+export function snapDelta(anchor: number, raw: number, s: Snap, off = false, t: Timing = PLAIN): number {
+  return snapTo(anchor + raw, s, off, t) - anchor;
 }
 
 // ------------------------------------------------------------------ rows
@@ -190,11 +217,12 @@ function byTrack(song: Song, ids: number[]): Map<string, number[]> {
 /// `<first place>-<last start bar>`: the place every clip in `ids` starts at or after, through the
 /// bar the last one starts in. With clip= the command takes exactly those clips.
 function span(song: Song, ids: number[]): { where: string; origin: number } {
-  const starts = ids.map((i) => clipStart(song.clips[i]));
+  const t = timingOf(song);
+  const starts = ids.map((i) => clipStart(song.clips[i], t));
   const origin = Math.min(...starts);
   const last = Math.max(...ids.map((i) => song.clips[i].bars[0]));
-  const head = pointText(origin);
-  return { where: barOf(origin) === last ? head : `${head}-${last}`, origin };
+  const head = pointText(origin, t);
+  return { where: barOf(origin, t) === last ? head : `${head}-${last}`, origin };
 }
 
 /// Move (or copy) clips `ids` by `delta` beats, each to `dest(track)` (the same track, or the one
@@ -214,7 +242,7 @@ export function moveLines(song: Song, ids: number[], delta: number, dest: (track
     const { where, origin } = span(song, list);
     const target = origin + delta;
     if (target < -1e-9) continue;
-    out.push(`clip ${copy ? "copy" : "move"} ${quote(from)} ${where} to ${pointText(target)} clip=${list.join(",")}${to !== from ? ` track=${quote(to)}` : ""}`);
+    out.push(`clip ${copy ? "copy" : "move"} ${quote(from)} ${where} to ${pointText(target, timingOf(song))} clip=${list.join(",")}${to !== from ? ` track=${quote(to)}` : ""}`);
   }
   return out;
 }
@@ -237,61 +265,63 @@ export function removeLines(song: Song, ids: number[]): string[] {
 /// `clip set` for one clip, named by its place and index.
 export function setLine(song: Song, i: number, opts: string): string {
   const c = song.clips[i];
-  return `clip set ${quote(c.track)} ${pointText(clipStart(c))} ${opts} clip=${i}`;
+  const t = timingOf(song);
+  return `clip set ${quote(c.track)} ${pointText(clipStart(c, t), t)} ${opts} clip=${i}`;
 }
 
 /// Split clip i at place p. A split replaces the clip with its parts at the same index, so lines for
 /// several clips go from the highest index down.
 export function splitLine(song: Song, i: number, p: number): string {
-  const c = song.clips[i];
+  const c = song.clips[i], t = timingOf(song);
   // a note clip splits on its own quarter-beat grid (the model's 1/12-beat grid, in places a
   // command can write exactly)
-  if (isNote(c)) p = clipStart(c) + Math.round((p - clipStart(c)) * 4) / 4;
-  return `clip split ${quote(c.track)} ${pointText(p)} clip=${i}`;
+  if (isNote(c)) p = clipStart(c, t) + Math.round((p - clipStart(c, t)) * 4) / 4;
+  return `clip split ${quote(c.track)} ${pointText(p, t)} clip=${i}`;
 }
 
 /// Split every clip in `ids` that plays across p, highest index first.
 export function splitLines(song: Song, ids: number[], p: number): string[] {
+  const t = timingOf(song);
   return [...new Set(ids)]
-    .filter((i) => song.clips[i] && clipStart(song.clips[i]) < p - 1e-6 && clipEnd(song.clips[i]) > p + 1e-6)
+    .filter((i) => song.clips[i] && clipStart(song.clips[i], t) < p - 1e-6 && clipEnd(song.clips[i], t) > p + 1e-6)
     .sort((a, b) => b - a)
     .map((i) => splitLine(song, i, p));
 }
 
 /// Move the right edge of clip i to `end` (beats from the start).
 export function trimRightLine(song: Song, i: number, end: number): string | null {
-  const c = song.clips[i];
-  const len = round6(end - clipStart(c));
-  if (len <= 0 || Math.abs(len - clipLen(c)) < 1e-6) return null;
+  const c = song.clips[i], t = timingOf(song);
+  const len = round6(end - clipStart(c, t));
+  if (len <= 0 || Math.abs(len - clipLen(c, t)) < 1e-6) return null;
   return setLine(song, i, `beats=${num(len)}`);
 }
 
 /// How far left the left edge of clip i can go (beats, <= 0): an audio clip that does not loop can
 /// show the part of its sample before `start`; others only shrink.
 export function leftRoom(song: Song, i: number): number {
-  const c = song.clips[i];
+  const c = song.clips[i], p = clipStart(c, timingOf(song));
   if (isNote(c) || c.loop) return 0;
-  return 0 - Math.min(clipStart(c), c.start / beatSec(song));
+  return 0 - Math.min(p, c.start / beatSecAt(song, p));
 }
 
 /// Move the left edge of clip i by d beats (positive: shorter), keeping what plays where it plays.
 /// Shorter: split at the new edge and remove the part before it. Longer (audio that doesn't loop):
 /// move the clip and start that much earlier in the sample.
 export function trimLeftLines(song: Song, i: number, d: number): string[] {
-  const c = song.clips[i];
-  const p0 = clipStart(c);
+  const c = song.clips[i], t = timingOf(song);
+  const p0 = clipStart(c, t);
   if (Math.abs(d) < 1e-6) return [];
   if (d > 0) {
-    if (d >= clipLen(c) - 1e-6) return [];
+    if (d >= clipLen(c, t) - 1e-6) return [];
     return [splitLine(song, i, p0 + d), `clip remove ${quote(c.track)} ${c.bars[0]} clip=${i}`];
   }
   d = Math.max(d, leftRoom(song, i));
   if (Math.abs(d) < 1e-6) return [];
   const p1 = p0 + d;
-  const start = Math.max(0, c.start + d * beatSec(song));
+  const start = Math.max(0, c.start + d * beatSecAt(song, p0));
   return [
-    `clip move ${quote(c.track)} ${pointText(p0)} to ${pointText(p1)} clip=${i}`,
-    `clip set ${quote(c.track)} ${pointText(p1)} beats=${num(clipLen(c) - d)} start=${num(start)} clip=${i}`,
+    `clip move ${quote(c.track)} ${pointText(p0, t)} to ${pointText(p1, t)} clip=${i}`,
+    `clip set ${quote(c.track)} ${pointText(p1, t)} beats=${num(clipLen(c, t) - d)} start=${num(start)} clip=${i}`,
   ];
 }
 
@@ -299,13 +329,17 @@ export function trimLeftLines(song: Song, i: number, d: number): string[] {
 export function slipLine(song: Song, i: number, d: number): string | null {
   const c = song.clips[i];
   if (isNote(c)) return null;
-  const start = Math.max(0, round6(c.start - d * beatSec(song)));
+  const start = Math.max(0, round6(c.start - d * beatSecAt(song, clipStart(c, timingOf(song)))));
   if (Math.abs(start - c.start) < 1e-6) return null;
   return setLine(song, i, `start=${num(start)}`);
 }
 
 /// The longest fade a clip takes, in ms (its whole length).
-export const maxFadeMs = (song: Song, i: number) => clipLen(song.clips[i]) * beatSec(song) * 1000;
+export function maxFadeMs(song: Song, i: number): number {
+  const c = song.clips[i], t = timingOf(song);
+  if (t.steady) return clipLen(c) * beatSec(song) * 1000;
+  return (t.beatTime(clipEnd(c, t)) - t.beatTime(clipStart(c, t))) * 1000;
+}
 
 export function fadeLine(song: Song, i: number, which: "in" | "out", ms: number): string | null {
   const c = song.clips[i];
@@ -336,8 +370,9 @@ export function gainLine(song: Song, i: number, db: number): string | null {
 
 /// A new clip like `c` (all it plays, its length) at place p on `track`: the `clip` line that adds
 /// it. Draw and paste use it.
-export function addLine(c: Clip, track: string, p: number): string {
-  const parts = ["clip", quote(track), pointText(p), quote(c.sample)];
+/// `t`: the song's timing; `len`: the clip's length in beats (as `c` has it in its own song).
+export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, len = clipLen(c, t)): string {
+  const parts = ["clip", quote(track), pointText(p, t), quote(c.sample)];
   if (c.notes != null) {
     parts.push("notes", quote(c.notes));
     if (c.octave != null && c.octave !== 1) parts.push(`octave=${c.octave}`);
@@ -351,20 +386,25 @@ export function addLine(c: Clip, track: string, p: number): string {
     if (c.fade_in_ms !== 2) parts.push(`fade_in=${num(c.fade_in_ms)}ms`);
     if (c.fade_out_ms !== 2) parts.push(`fade_out=${num(c.fade_out_ms)}ms`);
   }
-  parts.push(`beats=${num(clipLen(c))}`);
+  parts.push(`beats=${num(len)}`);
   if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);
   if (c.mute) parts.push("mute");
   return parts.join(" ");
 }
 
 /// Copied clips: each clip's data, its track and its place from the first one's start.
-export type Copied = { clips: { clip: Clip; track: string; at: number }[]; len: number };
+/// `beats`: each clip's length in beats when copied.
+export type Copied = { clips: { clip: Clip; track: string; at: number; beats?: number }[]; len: number };
 export function copyOf(song: Song, ids: number[]): Copied | null {
   const list = [...new Set(ids)].filter((i) => song.clips[i]).sort((a, b) => a - b);
   if (!list.length) return null;
-  const origin = Math.min(...list.map((i) => clipStart(song.clips[i])));
-  const end = Math.max(...list.map((i) => clipEnd(song.clips[i])));
-  return { clips: list.map((i) => ({ clip: { ...song.clips[i] }, track: song.clips[i].track, at: clipStart(song.clips[i]) - origin })), len: end - origin };
+  const t = timingOf(song);
+  const origin = Math.min(...list.map((i) => clipStart(song.clips[i], t)));
+  const end = Math.max(...list.map((i) => clipEnd(song.clips[i], t)));
+  return {
+    clips: list.map((i) => ({ clip: { ...song.clips[i] }, track: song.clips[i].track, at: clipStart(song.clips[i], t) - origin, beats: clipLen(song.clips[i], t) })),
+    len: end - origin,
+  };
 }
 /// The selected track: the plain track every selected clip is on, else null (nothing selected, or
 /// clips on several tracks).
@@ -380,15 +420,24 @@ export function pasteLines(song: Song, cp: Copied, p: number, onto: string | nul
   const plain = new Set(song.tracks.filter((t) => t.kind === "track").map((t) => t.name));
   const one = new Set(cp.clips.map((x) => x.track)).size === 1;
   const to = (t: string) => (onto != null && one && plain.has(onto) ? onto : t);
-  return cp.clips.filter((x) => plain.has(to(x.track))).map((x) => addLine(x.clip, to(x.track), p + x.at));
+  const t = timingOf(song);
+  return cp.clips.filter((x) => plain.has(to(x.track))).map((x) => addLine(x.clip, to(x.track), p + x.at, t, x.beats ?? clipLen(x.clip, t)));
 }
 /// Duplicate: copies of the clips right after them, on the grid (whole bars when the clips span bars).
 export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
   const cp = copyOf(song, ids);
   if (!cp) return [];
-  const g = snapStep(s) || 0;
-  const step = g ? Math.max(g, Math.ceil(cp.len / g - 1e-9) * g) : cp.len;
-  return moveLines(song, ids, step, (t) => t, true);
+  const g = snapStep(s) || 0, t = timingOf(song);
+  let step = g ? Math.max(g, Math.ceil(cp.len / g - 1e-9) * g) : cp.len;
+  if (s === "bar" && !t.steady) {
+    // whole bars from the first clip's place: the first bar count that clears the clips
+    const origin = Math.min(...ids.filter((i) => song.clips[i]).map((i) => clipStart(song.clips[i], t)));
+    const at = t.barAtBeat(origin);
+    let k = 1;
+    while (t.beatAt(at + k) - origin < cp.len - 1e-9 && k < 10000) k++;
+    step = t.beatAt(at + k) - origin;
+  }
+  return moveLines(song, ids, step, (tr) => tr, true);
 }
 
 /// The bars Loop selection plays: from the bar the first selected clip starts in through the bar the
@@ -397,10 +446,11 @@ export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
 export function selectionLoop(song: Song, ids: number[]): [number, number] | null {
   const list = [...new Set(ids)].filter((i) => song.clips[i]);
   if (!list.length) return null;
-  const a = Math.min(...list.map((i) => clipStart(song.clips[i])));
-  const b = Math.max(...list.map((i) => clipEnd(song.clips[i])));
-  const first = Math.floor(a / 4 + 1e-9) + 1;
-  const after = Math.ceil(b / 4 - 1e-9) + 1;
+  const t = timingOf(song);
+  const a = Math.min(...list.map((i) => clipStart(song.clips[i], t)));
+  const b = Math.max(...list.map((i) => clipEnd(song.clips[i], t)));
+  const first = t.steady ? Math.floor(a / 4 + 1e-9) + 1 : Math.floor(t.barAtBeat(a + 1e-9));
+  const after = t.steady ? Math.ceil(b / 4 - 1e-9) + 1 : Math.ceil(t.barAtBeat(b - 1e-9));
   const end = song.song.bars + 1;
   if (first >= end) return null;
   return [first, Math.max(first + 1, Math.min(after, end))];

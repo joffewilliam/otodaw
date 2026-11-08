@@ -746,6 +746,22 @@ double-click it to rename it and double-click an empty spot to add one. Right-cl
 section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`. The tempo shows
 in the top bar and the time signature (4/4) in the corner.
 
+**Tempo, signature and marker row:** the row above the ruler shows each tempo change, time
+signature and marker (`[[tempo]]`, `[[signature]]`, `[[marker]]`) at its bar. Double-click an
+empty spot (or right-click) to add a tempo, a time signature or a marker at the nearest bar;
+double-click an item to change it; right-click it for Change and Remove; drag it to another bar.
+A click on a marker moves the playhead there. Each edit is one command (`tempo 17 150`,
+`signature 9 7/8`, `marker 9 Drop`, `... off`, `... move 9 to 13`), so one Undo step.
+
+**Tempo and signatures in the playlist:** the playlist places everything in beats, so a 7/8 bar
+is 3.5 beats wide and a tempo change keeps the bar widths. Bar lines, bar numbers, beat ticks,
+the snap grid (it starts again at each bar line), clip places, drags, seek, loops, the playhead
+and the piano roll's bar lines follow `src/playlist/timing.ts`, a copy of the model's
+`music_model::timing` (checked against a table the model writes:
+`editor/model/tests/timing_table.rs` -> `editor/tests/timing_table.json`). A song without
+changes uses the old formulas. A sample's waveform and fades are drawn at the tempo where its
+clip starts.
+
 **Drawing:** note clips show their notes; automation shows in lanes under its track (a hidden
 lane shows as a line over the track); fades show as slopes in the clip's corners; a clip with gain
 shows it after its name; a muted clip is grey and faded (`clip set ... mute`, which both renderers
@@ -812,9 +828,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 
 **Not done:**
 
-- Markers apart from sections: the song file has no field for them.
-- Tempo and time signature changes: the song has one BPM and plays in 4/4 (the grid, seek, notes
-  and export all assume it), so the ruler has no tempo or signature track.
+- The channel rack's "place at the playhead" bar still counts 4/4 bars at the song BPM.
 - Making groups from the playlist: it shows, folds and reorders groups, and **Add track** on a
   member joins its group, but there is no gesture to group tracks or move a track into or out of
   a group (`group` and `track set <t> group=` do it).

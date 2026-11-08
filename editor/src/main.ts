@@ -131,10 +131,8 @@ logEl.addEventListener("click", (ev) => {
 function showState() {
   playBtn.innerHTML = st.playing ? "&#9632;" : "&#9654;";
   playBtn.classList.toggle("on", !!st.playing);
-  if (st.pos != null && song) {
-    const beats = st.pos / (tl.view.barFrames() / 4);
-    posEl.textContent = `${Math.floor(beats / 4) + 1} : ${Math.floor(beats % 4) + 1}`;
-  }
+  const at = song ? tl.view.playPlace() : null;
+  if (at) posEl.textContent = `${at[0]} : ${at[1]}`;
   let bad = st.problem || st.error || "";
   let text = bad;
   if (!bad && st.playback === "rust") {
