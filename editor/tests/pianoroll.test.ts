@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CHORDS, LANES, SCALES, TPB, TPBAR, atText, auditionWay, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
+  AMOUNTS, CHORDS, LANES, NOTE_TOOLS, followTool, SCALES, TPB, TPBAR, atText, auditionWay, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
   laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
   snapToScale, sortNotes, tickAt, xOf, yOf, type Note, type View,
 } from "../src/pianoroll/model.ts";
@@ -312,4 +312,35 @@ test("sample previews connect to the speakers unless the window is muted", async
   assert.deepEqual(connections, ["gain>speakers"]);
   delete g.AudioContext;
   delete g.window;
+});
+
+test("note tools: each entry is one roll command, on the selection or on all", () => {
+  const c = { track: "pad", where: "25" };
+  const line = (label: string, ids: number[] | "all", more: Partial<{ grid: number; amount: number; seed: number }> = {}) =>
+    gestureLine(c, NOTE_TOOLS.find((n) => n.label === label)!.gesture({ ids, grid: 12, amount: 1, seed: 7, ...more }));
+  assert.equal(line("Chop in 4", [0, 1]), "roll pad 25 chop 1,2 parts=4");
+  assert.equal(line("Chop by snap", "all"), "roll pad 25 chop all grid=0.25b");
+  assert.equal(line("Arp up", "all"), "roll pad 25 arp all dir=up rate=0.25b");
+  assert.equal(line("Arp up-down", [2, 3, 4], { grid: 6 }), "roll pad 25 arp 3-5 dir=updown rate=0.125b");
+  assert.equal(line("Arp random", "all"), "roll pad 25 arp all dir=random rate=0.25b seed=7");
+  assert.equal(line("Strum down", "all"), "roll pad 25 strum all by=0.125 dir=down");
+  assert.equal(line("Strum up", "all", { amount: 0 }), "roll pad 25 strum all by=0.0625 dir=up");
+  assert.equal(line("Legato", [0, 2]), "roll pad 25 legato 1,3");
+  assert.equal(line("Humanize", "all"), "roll pad 25 humanize all time=0.041667 vel=10 seed=7");
+  assert.equal(line("Up an octave", "all"), "roll pad 25 transpose all oct=1");
+  assert.equal(line("Down a semitone", [1]), "roll pad 25 transpose 2 pitch=-1");
+  assert.equal(line("Flip pitch", "all"), "roll pad 25 flip all pitch");
+  assert.equal(line("Flip time", [0, 1, 2]), "roll pad 25 flip 1-3 time");
+  assert.equal(gestureLine(c, { kind: "transpose", ids: "all", semis: 0, octs: 0 }), null);
+  assert.equal(gestureLine({ ...c, index: 2 }, { kind: "legato", ids: "all" }), "roll pad 25 clip=2 legato all");
+  assert.equal(AMOUNTS.length, 3);
+});
+
+test("note tools: the selection follows notes that keep their place", () => {
+  const notes = [note(0, 48, 60), note(48, 24, 64), note(96, 48, 67)];
+  assert.deepEqual(followTool(notes, [0, 1], { kind: "transpose", ids: [0, 1], semis: 2, octs: -1 }), [{ start: 0, midi: 50 }, { start: 48, midi: 54 }]);
+  assert.deepEqual(followTool(notes, [0, 2], { kind: "flip", ids: [0, 2], axis: "pitch" }), [{ start: 0, midi: 67 }, { start: 96, midi: 60 }]);
+  assert.deepEqual(followTool(notes, [0, 1], { kind: "flip", ids: [0, 1], axis: "time" }), [{ start: 24, midi: 60 }, { start: 0, midi: 64 }]);
+  assert.deepEqual(followTool(notes, [1], { kind: "legato", ids: [1] }), [{ start: 48, midi: 64 }]);
+  assert.equal(followTool(notes, [0], { kind: "chop", ids: [0], parts: 2 }), null);
 });

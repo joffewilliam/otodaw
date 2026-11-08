@@ -152,8 +152,27 @@ roll sub 25 set 2 len=0.75 note=G1 mute        also at=, unmute, slide, noslide
 roll sub 25 slice 1 1:2.5                      cuts note 1 in two at 1:2.5
 roll sub 25 remove 3                           (or delete)
 roll lead 9 quantize all grid=1/16 strength=50%  starts only; len moves the ends too
+roll lead 9 chop all parts=4                   each note in 4 equal parts (2 to 64); or grid=1/8 cuts at every grid line
+roll lead 9 arp 1-3 dir=updown rate=1/8        a chord (notes that start together) as a run; up, down, updown, random
+roll lead 9 arp all dir=random seed=7          the same seed always gives the same run (seed defaults to 1)
+roll lead 9 strum all by=0.125 dir=down        chord notes start 0.125 beat apart, high to low; up is low to high
+roll lead 9 legato all                         each note runs to the start of the next one that starts later
+roll lead 9 humanize all time=0.0625 vel=10 seed=3  starts move up to 0.0625 beat, velocities up to 10, either way
+roll lead 9 transpose all pitch=2 oct=-1       semitones and octaves; one of the two is required
+roll lead 9 flip all pitch                     mirror around the middle of the pitches; flip all time mirrors in time
 roll lead 9 bars 4                             how many bars the text has before it repeats
 ```
+
+`chop`, `arp`, `strum`, `legato`, `humanize`, `transpose` and `flip` work on the notes you name
+(`all` for every note), and each is one command, so one undo step. `arp` and `strum` only touch
+chords: picked notes that start at the same place. `arp` fills the chord's length with notes
+`rate=` apart (default 1/16, the same values as quantize `grid=`); the last note is cut short at
+the chord's end. `strum` keeps each note's end, so the later notes get shorter, and refuses an
+offset longer than a note. `legato` also shortens a note that overlaps the next one. `humanize`
+and `arp ... dir=random` use a seeded generator: the same line and seed give the same notes, and
+the result is written into the note text (velocities as `v` marks), not played live. Notes end
+inside the clip: `humanize` keeps starts in the clip, and the others refuse a result that would
+leave it or the MIDI range.
 
 Notes are numbered from 1 in time order, low to high, as the list shows them. Places are
 `bar:beat` in the clip (1:1 is its start); lengths and moves are beats. A note past the end of the

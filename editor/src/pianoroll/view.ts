@@ -11,7 +11,7 @@ import { mountPanel, onPanelShown, panelShown, togglePanel } from "../layout";
 import { altUsedByMouse, showError } from "../shell";
 import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
-  CHORDS, LANES, SNAPS, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
+  AMOUNTS, CHORDS, LANES, NOTE_TOOLS, SNAPS, followTool, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
   laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
   bendAdd, bendAt, bendBeatAt, bendHit, bendMid, bendMidHit, bendMove, bendRangeOf, bendRemove, bendSame, bendSegAt, bendSetShape, bendShapeFor,
   bendToggleHold, bendValueAt, bendX, bendY, readBend, BEND_RANGE_MAX,
@@ -53,6 +53,8 @@ body.innerHTML = `
     <button class="prq" title="Quantize (Q)">Quantize</button>
     <select class="prstr" title="Strength"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
     <button class="prends" title="Quantize ends too">Ends</button>
+    <select class="prfx" title="Tools"><option value="">Tools</option>${NOTE_TOOLS.map((n, i) => `<option value="${i}">${n.label}</option>`).join("")}</select>
+    <select class="prfxamt" title="Amount">${AMOUNTS.map((a, i) => `<option value="${i}">${a.label}</option>`).join("")}</select>
     <label class="prbars" title="Bars before the notes repeat">Bars <input type="number" min="1" step="1"></label>
     <button class="prghost" title="Notes of other clips">Ghosts</button>
     <button class="prfollow" title="Follow playhead">Follow</button>
@@ -65,6 +67,7 @@ const g = cv.getContext("2d")!;
 const clipSel = $<HTMLSelectElement>(".prclip"), snapSel = $<HTMLSelectElement>(".prsnap"), chordSel = $<HTMLSelectElement>(".prchord");
 const strSel = $<HTMLSelectElement>(".prstr"), barsIn = $<HTMLInputElement>(".prbars input"), empty = $<HTMLElement>(".prempty");
 const keyBtn = $<HTMLButtonElement>(".prkey"), ghostBtn = $<HTMLButtonElement>(".prghost"), followBtn = $<HTMLButtonElement>(".prfollow");
+const fxSel = $<HTMLSelectElement>(".prfx"), amountSel = $<HTMLSelectElement>(".prfxamt");
 const endsBtn = $<HTMLButtonElement>(".prends"), rangeIn = $<HTMLInputElement>(".prrange");
 snapSel.value = "4"; // 1/4 beat
 
@@ -1165,6 +1168,18 @@ function doQuantize() {
   send({ kind: "quantize", ids: sel.size ? ids : "all", grid: snap(), strength, ends }, next);
 }
 
+/** One of the Tools list on the selected notes (all notes when none is selected). */
+function doNoteTool(i: number) {
+  const entry = NOTE_TOOLS[i];
+  if (!clip || clip.error || !clip.notes.length || !entry) return;
+  const ids = sel.size ? [...sel].sort((a, b) => a - b) : null;
+  const g = entry.gesture({ ids: ids ?? "all", grid: snap(), amount: Number(amountSel.value), seed: 1 + Math.floor(Math.random() * 999_999) });
+  const after = followTool(clip.notes, ids ?? clip.notes.map((_, k) => k), g);
+  pendingSelect = ids && after ? after : null;
+  if (!ids || !after) sel.clear();
+  send(g, null);
+}
+
 // ------------------------------------------------------------------ toolbar
 function setTool(t: Tool) {
   tool = t;
@@ -1188,6 +1203,11 @@ ghostBtn.addEventListener("click", () => {
 followBtn.addEventListener("click", () => toggle(followBtn, (follow = !follow)));
 endsBtn.addEventListener("click", () => toggle(endsBtn, (ends = !ends)));
 $(".prq").addEventListener("click", doQuantize);
+fxSel.addEventListener("change", () => {
+  if (fxSel.value !== "") doNoteTool(Number(fxSel.value));
+  fxSel.value = "";
+  cv.focus();
+});
 snapSel.addEventListener("change", () => {
   lastLen = Math.max(1, snap());
   dirty = true;
