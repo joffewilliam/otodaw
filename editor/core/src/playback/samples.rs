@@ -540,7 +540,9 @@ impl Work {
                 None => song_in,
             };
             // a stretched clip's sample (`Clip::build_name`) is its sample's, stretched
-            let (plain, stretch) = music_model::song::stretch_parts(sname);
+            // and a pitched clip's (`^`) is that, pitched
+            let (unpitched, pitch) = music_model::song::pitch_parts(sname);
+            let (plain, stretch) = music_model::song::stretch_parts(unpitched);
             let base = plain.split_once('.').map(|(b, _)| b).unwrap_or(plain);
             let key = match self.ed.build_key(song, sname) {
                 Ok(k) => k,
@@ -581,7 +583,7 @@ impl Work {
                 match res {
                     Ok((b, root)) => {
                         // the waveform shows the sample at the song tempo
-                        let file = if at_bpm.is_none() && stretch.is_none() { self.ed.cache_file(song, base).ok() } else { None };
+                        let file = if at_bpm.is_none() && stretch.is_none() && pitch.is_none() { self.ed.cache_file(song, base).ok() } else { None };
                         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
                         let mut r = self.ready.lock().unwrap();
                         if let Some(f) = file {

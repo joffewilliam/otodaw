@@ -10,10 +10,10 @@ import "./rack.css";
 import { openInstrument } from "./instrument";
 import {
   GRIDS, MAX_BARS, PAN, SWING_MAX, SWING_MIN, VOLUME, addRowFromSample as rowFromSample, barAtFrame, cellAt, cloneRow,
-  clonePattern, dragKnob, deletePattern, deleteRow, fmtBars, fromJson, hitsOf, isOdd, knobAngle, layout, lineKind, modeFor, nameOk, newPattern,
-  paintRange, placeLines, renamePattern, songSigs, stepAt, renameTrack, round, routes, rowVel, setBars, setMute, setPan, setRoute,
-  setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName,
-  type Knob, type Mode, type Pattern, type RackSong, type SamplePayload,
+  clonePattern, dragKnob, deletePattern, deleteRow, fmtRow, fromJson, hitsOf, isOdd, knobAngle, layout, lineKind, modeFor, nameOk, newPattern,
+  paintRange, placeLines, renamePattern, songSigs, stepAt, renameTrack, round, routes, rowSteps, setBars, setMute, setPan, setRoute,
+  setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName, LANES, laneAtFy, laneFy, setLaneRange,
+  type Knob, type Lane, type Mode, type RowSteps, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
 
 const CELL_W = 26, ROW_H = 32;
@@ -25,8 +25,11 @@ type State = {
   version: number;
   current: string;
   velMode: boolean;
+  /** The graph editor is showing, for the row `graphRow`. */
+  graph: boolean;
+  graphRow: string;
   /** Rows being painted or sent, by track, until the song they belong to comes back. */
-  draft: Map<string, number[]>;
+  draft: Map<string, RowSteps>;
   busy: boolean;
   playBar: number;
   placeBar: number | null;
@@ -238,6 +241,11 @@ function render() {
       vel.classList.toggle("on", s.velMode);
     }, s.velMode ? "on" : "");
     bar.append(vel);
+    const gr = button("Graph", "Bars for velocity, pan and pitch of each step", () => {
+      s.graph = !s.graph;
+      render();
+    }, s.graph ? "on" : "");
+    bar.append(gr);
     bar.append(h("span", "rk-sep"));
     bar.append(placeControls(p));
   }
@@ -261,6 +269,7 @@ function render() {
     if (!t) continue;
     rows.append(rowEl(song, p, r.track, r.sample, t, colors.get(t.name) ?? "#5b8def"));
   }
+  if (s.graph && p.rows.length) rows.append(graphEl(p, colors));
   rows.scrollTop = keepScroll;
   rows.scrollLeft = keepLeft;
 }
@@ -332,9 +341,10 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   row.append(head);
 
   const cv = h("canvas", "rk-grid");
-  const vel = s.draft.get(track) ?? rowVel(p, p.rows.find((r) => r.track === track)!);
-  drawRow(cv, p, vel, color, t.mute);
+  const steps = s.draft.get(track) ?? rowSteps(p, p.rows.find((r) => r.track === track)!);
+  drawRow(cv, p, steps.vel, color, t.mute);
   gridInput(cv, p, track, color, t.mute);
+  rowCanvas.set(track, cv);
   const wrap = h("div", "rk-gridwrap");
   wrap.append(cv);
   row.append(wrap);
@@ -355,12 +365,15 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
     // Edits still on their way count: a quick second click starts from the first one's result.
     const prev = s.draft.get(track);
     const now = pattern(s) ?? p;
-    const start = prev ?? rowVel(now, now.rows.find((x) => x.track === track)!);
+    const startRow = prev ?? rowSteps(now, now.rows.find((x) => x.track === track)!);
+    const start = startRow.vel;
     let vel = start;
+    // a step that is erased loses its pan and pitch; one that is set starts with none
+    const row = (v: number[]): RowSteps => ({ vel: v, pan: startRow.pan.map((x, i) => (v[i] > 0 && start[i] > 0 ? x : 0)), pit: startRow.pit.map((x, i) => (v[i] > 0 && start[i] > 0 ? x : 0)) });
     const mode: Mode = modeFor(vel[hit.step], e.button, s.velMode || e.altKey);
     let last = hit.step;
     vel = paintRange(vel, last, last, mode, hit.fy);
-    s.draft.set(track, vel);
+    s.draft.set(track, row(vel));
     s.dragging = true;
     cv.setPointerCapture(e.pointerId);
     drawRow(cv, p, vel, color, muted);
@@ -371,7 +384,7 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
       // a velocity drag keeps the cell it started in until the pointer crosses into the next
       vel = paintRange(vel, last, step, mode, fy);
       last = step;
-      s.draft.set(track, vel);
+      s.draft.set(track, row(vel));
       drawRow(cv, p, vel, color, muted);
     };
     const up = () => {
@@ -379,13 +392,136 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
       cv.removeEventListener("pointerup", up);
       cv.removeEventListener("pointercancel", up);
       s.dragging = false;
-      if (vel === start || fmtBars(vel, layout(p)) === fmtBars(start, layout(p))) {
+      const end = row(vel);
+      if (vel === start || fmtRow(end, layout(p)) === fmtRow(startRow, layout(p))) {
         if (prev) s.draft.set(track, prev);
         else s.draft.delete(track);
         drawRow(cv, p, start, color, muted);
         return;
       }
-      void edit([setRowSteps(p, track, vel)]);
+      void edit([setRowSteps(p, track, end.vel, end)]);
+    };
+    cv.addEventListener("pointermove", move);
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", up);
+  });
+}
+
+// ---------------------------------------------------------------- the graph
+const GRAPH_H = 56;
+const rowCanvas = new Map<string, HTMLCanvasElement>();
+
+/** The graph editor: for one row, a lane each of bars for the velocity, pan and pitch of its steps,
+ * under the grid, on the same columns. */
+function graphEl(p: Pattern, colors: Map<string, string>): HTMLElement {
+  const s = S!;
+  if (!p.rows.some((r) => r.track === s.graphRow)) s.graphRow = p.rows[0].track;
+  const track = s.graphRow;
+  const color = colors.get(track) ?? "#5b8def";
+  const box = h("div", "rk-graph");
+  const head = h("div", "rk-head rk-ghead");
+  const pick = h("select", "rk-route", "", { title: "Row" });
+  for (const r of p.rows) pick.append(new Option(r.track, r.track, false, r.track === track));
+  pick.addEventListener("change", () => {
+    s.graphRow = pick.value;
+    render();
+  });
+  const lanes = h("div", "rk-lanes");
+  const gw = h("div", "rk-gridwrap");
+  const canvases = new Map<Lane, HTMLCanvasElement>();
+  const labels = h("div", "rk-lanelabels");
+  for (const l of LANES) {
+    labels.append(h("span", "", l.label, { style: `height:${GRAPH_H}px` }));
+    const cv = h("canvas", "rk-grid");
+    canvases.set(l.id, cv);
+    gw.append(cv);
+  }
+  head.append(labels, pick);
+  const current = (): RowSteps => s.draft.get(track) ?? rowSteps(pattern(s) ?? p, (pattern(s) ?? p).rows.find((r) => r.track === track)!);
+  const paintAll = (r: RowSteps) => {
+    for (const l of LANES) drawLane(canvases.get(l.id)!, p, r, l.id, color);
+    const rc = rowCanvas.get(track);
+    if (rc) drawRow(rc, p, r.vel, color, false);
+  };
+  paintAll(current());
+  for (const l of LANES) laneInput(canvases.get(l.id)!, p, track, l.id, current, paintAll);
+  lanes.append(gw);
+  box.append(head, lanes);
+  return box;
+}
+
+function drawLane(c: HTMLCanvasElement, p: Pattern, r: RowSteps, lane: Lane, color: string) {
+  const steps = stepCount(p);
+  const w = steps * CELL_W;
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(GRAPH_H * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(GRAPH_H * dpr);
+    c.style.width = `${w}px`;
+    c.style.height = `${GRAPH_H}px`;
+  }
+  const g = c.getContext("2d")!;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, GRAPH_H);
+  g.fillStyle = "#23262c";
+  g.fillRect(0, 0, w, GRAPH_H);
+  const mid = lane === "vel" ? GRAPH_H : GRAPH_H / 2;
+  if (lane !== "vel") {
+    g.fillStyle = "#434955";
+    g.fillRect(0, GRAPH_H / 2, w, 1);
+  }
+  for (let i = 0; i < steps; i++) {
+    const k = lineKind(p, i);
+    if (k !== "step") {
+      g.fillStyle = k === "bar" ? "#7d8594" : "#434955";
+      g.fillRect(i * CELL_W, 0, 1, GRAPH_H);
+    }
+    if (r.vel[i] <= 0) continue;
+    const y = laneFy(lane, r[lane][i]) * (GRAPH_H - 4) + 2;
+    g.fillStyle = color;
+    const top = Math.min(y, mid), bottom = Math.max(y, mid);
+    g.fillRect(i * CELL_W + 4, top, CELL_W - 8, Math.max(2, bottom - top));
+  }
+}
+
+/** A drag in a lane sets the value of every hit it crosses from the pointer's height, like a
+ * velocity drag in the grid. The drag is one command, sent when the pointer lets go. */
+function laneInput(cv: HTMLCanvasElement, p: Pattern, track: string, lane: Lane, current: () => RowSteps, paintAll: (r: RowSteps) => void) {
+  const s = S!;
+  cv.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const m = { cellW: CELL_W, rowH: GRAPH_H, steps: stepCount(p), rows: 1 };
+    const prev = s.draft.get(track);
+    const startRow = current();
+    let row = startRow;
+    let last = -1;
+    const at = (ev: PointerEvent) => {
+      const rr = cv.getBoundingClientRect();
+      const step = stepNear(m, ev.clientX - rr.left);
+      const v = laneAtFy(lane, (ev.clientY - rr.top) / GRAPH_H);
+      row = setLaneRange(row, lane, last < 0 ? step : last, step, v);
+      last = step;
+      s.draft.set(track, row);
+      paintAll(row);
+    };
+    s.dragging = true;
+    cv.setPointerCapture(e.pointerId);
+    at(e);
+    const move = (ev: PointerEvent) => at(ev);
+    const up = () => {
+      cv.removeEventListener("pointermove", move);
+      cv.removeEventListener("pointerup", up);
+      cv.removeEventListener("pointercancel", up);
+      s.dragging = false;
+      const lay = layout(p);
+      if (fmtRow(row, lay) === fmtRow(startRow, lay)) {
+        if (prev) s.draft.set(track, prev);
+        else s.draft.delete(track);
+        paintAll(startRow);
+        return;
+      }
+      void edit([setRowSteps(p, track, row.vel, row)]);
     };
     cv.addEventListener("pointermove", move);
     cv.addEventListener("pointerup", up);
@@ -595,7 +731,7 @@ export async function addRowFromSample(payload: SamplePayload): Promise<void> {
 const root = h("div", "rack");
 mountPanel("rack", root);
 S = {
-  root, song: null, version: -1, current: "", velMode: false, draft: new Map(), busy: false,
+  root, song: null, version: -1, current: "", velMode: false, graph: false, graphRow: "", draft: new Map(), busy: false,
   playBar: 1, placeBar: null, times: 1, msg: null, timer: 0, dragging: false, pending: 0, hold: 0,
 };
 

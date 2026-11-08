@@ -117,6 +117,12 @@ pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (
                 if c.stretched() {
                     d.push(("stretch".into(), c.field("stretch")));
                 }
+                // and only a panned or pitched clip has these
+                for k in ["pan", "pitch"] {
+                    if c.field(k) != music_model::song::Clip::default_of(k) {
+                        d.push((k.into(), c.field(k)));
+                    }
+                }
                 PyVal::Dict(d.into_iter().collect())
             })
             .collect();

@@ -59,7 +59,7 @@ PATTERN_DESC = (
     "Place a repeated pattern over bars from one line. Steps:",
     "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid "
     "(1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one "
-    "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain), - is a "
+    "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), as in x@80p-40t7), - is a "
     "rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every "
     "second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
     "changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you "

@@ -101,19 +101,118 @@ fn fail<T>(w: &str, m: &str) -> R<T> {
 }
 
 // ---------------------------------------------------------------- the step line
-/// One row's step line -> a velocity per step (0 = no hit). Tokens: `x` (velocity 127), `x@80`,
-/// `-`; `|` between bars is allowed anywhere and ignored.
-pub fn parse_steps(text: &str, want: usize) -> R<Vec<u8>> {
+/// One step of a row: a velocity (0 = no hit), and for a hit its pan and pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Step {
+    pub vel: u8,
+    /// Percent, -100 (left) to 100 (right); 0 is centred.
+    pub pan: i16,
+    /// Hundredths of a semitone; 0 plays the sample as it is.
+    pub pitch: i32,
+}
+
+impl Step {
+    pub const REST: Step = Step { vel: 0, pan: 0, pitch: 0 };
+    pub fn hit(vel: u8) -> Step {
+        Step { vel, pan: 0, pitch: 0 }
+    }
+}
+
+pub const PAN_MAX: i16 = 100;
+/// Most a step's pitch goes either way, in hundredths of a semitone.
+pub const PITCH_MAX: i32 = 2400;
+
+/// `-40`, `7`, `-3.5` after a `p` or `t` mark: a signed number with an optional `+`. Pitch may
+/// have up to two decimals and comes back in hundredths.
+fn mark_num(text: &str, what: &str, tk: &str) -> R<i32> {
+    let bad = || format!("bad step '{tk}': {what} is a number like {}", if what == "pan" { "p-40" } else { "t7 or t-3.5" });
+    let t = text.strip_prefix('+').unwrap_or(text);
+    if what == "pan" {
+        return t.parse::<i32>().map_err(|_| bad());
+    }
+    let (sign, body) = match t.strip_prefix('-') {
+        Some(b) => (-1, b),
+        None => (1, t),
+    };
+    let (whole, frac) = body.split_once('.').unwrap_or((body, ""));
+    if whole.is_empty() || !whole.bytes().all(|c| c.is_ascii_digit()) || frac.len() > 2 || !frac.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let w: i32 = whole.parse().map_err(|_| bad())?;
+    let f: i32 = if frac.is_empty() { 0 } else { format!("{frac:0<2}").parse().map_err(|_| bad())? };
+    Ok(sign * (w * 100 + f))
+}
+
+/// One step token: `-`, `x`, `x@80`, and after the velocity the marks `p<-100..100>` (pan, percent)
+/// and `t<semitones>` (pitch), in that order: `x@80p-40t7`. A zero mark is the same as none.
+fn parse_step(tk: &str) -> R<Step> {
+    if tk == "-" {
+        return Ok(Step::REST);
+    }
+    let bad = || format!("bad step '{tk}': use x, x@<1-127>, - or marks after it like x@90p-40t7");
+    let rest = tk.strip_prefix('x').ok_or_else(bad)?;
+    let (vel, marks) = match rest.strip_prefix('@') {
+        Some(r) => {
+            let n = r.bytes().take_while(|c| c.is_ascii_digit()).count();
+            match r[..n].parse::<u8>() {
+                Ok(v) if (1..=127).contains(&v) => (v, &r[n..]),
+                _ => return Err(bad()),
+            }
+        }
+        None => (FULL, rest),
+    };
+    let mut st = Step::hit(vel);
+    let mut m = marks;
+    if let Some(r) = m.strip_prefix('p') {
+        let end = r.find('t').unwrap_or(r.len());
+        let v = mark_num(&r[..end], "pan", tk)?;
+        if !(-(PAN_MAX as i32)..=PAN_MAX as i32).contains(&v) {
+            return Err(format!("bad step '{tk}': pan is -100 to 100"));
+        }
+        st.pan = v as i16;
+        m = &r[end..];
+    }
+    if let Some(r) = m.strip_prefix('t') {
+        let v = mark_num(r, "pitch", tk)?;
+        if !(-PITCH_MAX..=PITCH_MAX).contains(&v) {
+            return Err(format!("bad step '{tk}': pitch is -24 to 24 semitones"));
+        }
+        st.pitch = v;
+        m = "";
+    }
+    if !m.is_empty() {
+        return Err(bad());
+    }
+    Ok(st)
+}
+
+/// The step as the line writes it: `x`, `x@80`, `x@80p-40t7`, `-`. Marks of 0 are left out.
+fn fmt_step(s: &Step) -> String {
+    if s.vel == 0 {
+        return "-".to_string();
+    }
+    let mut t = if s.vel == FULL { "x".to_string() } else { format!("x@{}", s.vel) };
+    if s.pan != 0 {
+        t.push_str(&format!("p{}", s.pan));
+    }
+    if s.pitch != 0 {
+        let a = s.pitch.abs();
+        t.push_str(&format!("t{}{}", if s.pitch < 0 { "-" } else { "" }, a / 100));
+        match (a % 100, a % 10) {
+            (0, _) => {}
+            (f, 0) => t.push_str(&format!(".{}", f / 10)),
+            (f, _) => t.push_str(&format!(".{f:02}")),
+        }
+    }
+    t
+}
+
+/// One row's step line -> a step each. Tokens: `x` (velocity 127), `x@80`, `-`, each hit with
+/// optional pan and pitch marks (`x@80p-40t7`); `|` between bars is allowed anywhere and ignored.
+pub fn parse_steps(text: &str, want: usize) -> R<Vec<Step>> {
     let mut out = vec![];
     for tk in py::split(&text.replace('|', " ")) {
-        out.push(match tk {
-            "-" => 0,
-            "x" => FULL,
-            _ => match tk.strip_prefix("x@").and_then(|n| n.parse::<u8>().ok()) {
-                Some(v) if (1..=127).contains(&v) => v,
-                _ => return Err(format!("bad step '{tk}': use x, x@<1-127> or -")),
-            },
-        });
+        out.push(parse_step(tk)?);
     }
     if out.len() != want {
         return Err(format!("the row has {} steps; the pattern has {want}", out.len()));
@@ -121,30 +220,23 @@ pub fn parse_steps(text: &str, want: usize) -> R<Vec<u8>> {
     Ok(out)
 }
 
-/// A velocity per step -> the step line, one bar per `|`.
-pub fn fmt_steps(vel: &[u8], per_bar: usize) -> String {
-    vel.chunks(per_bar.max(1))
-        .map(|bar| {
-            bar.iter()
-                .map(|&v| match v {
-                    0 => "-".to_string(),
-                    FULL => "x".to_string(),
-                    n => format!("x@{n}"),
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect::<Vec<_>>()
-        .join(" | ")
+/// A step each -> the step line, one bar per `|`.
+pub fn fmt_steps(steps: &[Step], per_bar: usize) -> String {
+    steps.chunks(per_bar.max(1)).map(|bar| bar.iter().map(fmt_step).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(" | ")
 }
 
-/// A velocity per step -> the step line, one bar per `|`, with `layout` steps in each bar.
-pub fn fmt_bars(vel: &[u8], layout: &[usize]) -> String {
+/// Velocities -> the step line (hits with no marks).
+pub fn fmt_vels(vel: &[u8], per_bar: usize) -> String {
+    fmt_steps(&vel.iter().map(|&v| if v == 0 { Step::REST } else { Step::hit(v) }).collect::<Vec<_>>(), per_bar)
+}
+
+/// A step each -> the step line, one bar per `|`, with `layout` steps in each bar.
+pub fn fmt_bars(steps: &[Step], layout: &[usize]) -> String {
     let mut at = 0;
     let bars: Vec<String> = layout
         .iter()
         .map(|&n| {
-            let bar = fmt_steps(&vel[at..at + n], n);
+            let bar = fmt_steps(&steps[at..at + n], n);
             at += n;
             bar
         })
@@ -154,16 +246,16 @@ pub fn fmt_bars(vel: &[u8], layout: &[usize]) -> String {
 
 /// A line of rests as long as the pattern.
 pub fn empty_steps(bars: i64, step: &str) -> String {
-    fmt_steps(&vec![0; steps_per_bar(step).unwrap_or(16) * bars as usize], steps_per_bar(step).unwrap_or(16))
+    fmt_steps(&vec![Step::REST; steps_per_bar(step).unwrap_or(16) * bars as usize], steps_per_bar(step).unwrap_or(16))
 }
 
 /// A line of rests laid out as the pattern's bars.
 pub fn empty_line(p: &Pattern) -> String {
     let l = layout(p);
-    fmt_bars(&vec![0; l.iter().sum()], &l)
+    fmt_bars(&vec![Step::REST; l.iter().sum()], &l)
 }
 
-pub fn row_velocities(p: &Pattern, r: &PatternRow) -> R<Vec<u8>> {
+pub fn row_steps(p: &Pattern, r: &PatternRow) -> R<Vec<Step>> {
     parse_steps(&r.steps, step_count(p)).map_err(|e| format!("pattern {} row {}: {e}", p.name, r.track))
 }
 
@@ -175,6 +267,8 @@ pub struct Hit {
     pub start: f64,
     pub len: f64,
     pub vel: u8,
+    pub pan: i16,
+    pub pitch: i32,
 }
 
 /// The swing delay of step `step` of a bar, in beats: every second step plays late, `swing` percent of the way
@@ -203,15 +297,15 @@ pub fn hits(p: &Pattern) -> R<Vec<Hit>> {
     }
     let mut out = vec![];
     for (ri, r) in p.rows.iter().enumerate() {
-        let vel = row_velocities(p, r)?;
-        let on: Vec<usize> = (0..vel.len()).filter(|&i| vel[i] > 0).collect();
+        let vel = row_steps(p, r)?;
+        let on: Vec<usize> = (0..vel.len()).filter(|&i| vel[i].vel > 0).collect();
         for (k, &i) in on.iter().enumerate() {
             let start = at[i];
             let stop = match on.get(k + 1) {
                 Some(&j) => at[j],
                 None => end,
             };
-            out.push(Hit { row: ri, start, len: stop - start, vel: vel[i] });
+            out.push(Hit { row: ri, start, len: stop - start, vel: vel[i].vel, pan: vel[i].pan, pitch: vel[i].pitch });
         }
     }
     Ok(out)
@@ -243,6 +337,8 @@ pub fn clips_at(p: &Pattern, at: i64) -> R<Vec<Clip>> {
         c.beat = Num::f(py::round(1.0 + beat, 6));
         c.beats = Some(Num::f(py::round(h.len, 6)));
         c.gain_db = Num::f(gain_of(h.vel));
+        c.pan = Num::f(py::round(h.pan as f64 / 100.0, 6));
+        c.pitch = Num::f(py::round(h.pitch as f64 / 100.0, 6));
         out.push(c);
     }
     Ok(out)
@@ -260,6 +356,8 @@ fn same(a: &Clip, b: &Clip) -> bool {
             _ => false,
         }
         && (a.gain_db.v - b.gain_db.v).abs() < 0.006
+        && (a.pan.v - b.pan.v).abs() < 1e-5
+        && (a.pitch.v - b.pitch.v).abs() < 1e-5
 }
 
 /// Take the clips of one placement out of the song. -> how many were found. A clip the user
@@ -381,7 +479,7 @@ pub fn check_all(song: &Song) -> R<()> {
                 return fail(&w, &format!("sample '{}': a row plays a whole sample, not a slice", r.sample));
             }
             song.sample(&r.sample).map_err(|e| format!("{w}: {e}"))?;
-            row_velocities(p, r)?;
+            row_steps(p, r)?;
         }
     }
     Ok(())
@@ -494,13 +592,13 @@ pub fn convert(p: &Pattern, step: &str, bars: i64, sig: &[(i64, i64)]) -> R<Vec<
     let new_len = 4.0 / steps_per_bar(step).unwrap() as f64;
     let mut out = vec![];
     for r in &p.rows {
-        let vel = row_velocities(p, r)?;
-        let mut new = vec![0u8; to.iter().sum()];
+        let vel = row_steps(p, r)?;
+        let mut new = vec![Step::REST; to.iter().sum()];
         let mut at = 0;
         for (bar, &n) in from.iter().enumerate() {
             for j in 0..n {
                 let v = vel[at + j];
-                if v == 0 || bar >= to.len() {
+                if v.vel == 0 || bar >= to.len() {
                     continue;
                 }
                 let pos = j as f64 * old_len; // beats into the bar
@@ -539,7 +637,7 @@ mod tests {
                 let rows = convert(&p, to, 1, &[]).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
                 let mut want = vec![0u8; m];
                 want[0] = 127;
-                assert_eq!(rows[0].1, fmt_steps(&want, m), "{from} to {to}");
+                assert_eq!(rows[0].1, fmt_vels(&want, m), "{from} to {to}");
             }
         }
         // a hit on the 3rd eighth is beat 2: fine on 1/32, not on 1/4T
@@ -562,19 +660,45 @@ mod tests {
 
     #[test]
     fn step_lines() {
-        assert_eq!(parse_steps("x - x@64 - | - - - x", 8).unwrap(), vec![127, 0, 64, 0, 0, 0, 0, 127]);
+        let vels = |t: &str, n: usize| parse_steps(t, n).unwrap().iter().map(|s| s.vel).collect::<Vec<_>>();
+        assert_eq!(vels("x - x@64 - | - - - x", 8), vec![127, 0, 64, 0, 0, 0, 0, 127]);
         assert!(parse_steps("x - y", 3).unwrap_err().contains("bad step 'y'"));
         assert!(parse_steps("x@0", 1).is_err() && parse_steps("x@128", 1).is_err());
         assert!(parse_steps("x -", 3).unwrap_err().contains("2 steps"));
-        assert_eq!(fmt_steps(&[127, 0, 64, 0, 0, 0, 0, 1], 4), "x - x@64 - | - - - x@1");
+        assert_eq!(fmt_vels(&[127, 0, 64, 0, 0, 0, 0, 1], 4), "x - x@64 - | - - - x@1");
         assert_eq!(empty_steps(1, "1/8"), "- - - - - - - -");
+    }
+
+    #[test]
+    fn pan_and_pitch_marks() {
+        let one = |t: &str| parse_steps(t, 1).unwrap()[0];
+        assert_eq!(one("x@80p-40t7"), Step { vel: 80, pan: -40, pitch: 700 });
+        assert_eq!(one("xp+40"), Step { vel: 127, pan: 40, pitch: 0 });
+        assert_eq!(one("xt-3.5"), Step { vel: 127, pan: 0, pitch: -350 });
+        assert_eq!(one("x@9t0.25"), Step { vel: 9, pan: 0, pitch: 25 });
+        // a zero mark is no mark, and the line is written the short way
+        assert_eq!(fmt_steps(&[one("x@80p0t0.0"), one("xp100t-24"), one("xt1.05"), one("xt0.5")], 4), "x@80 xp100t-24 xt1.05 xt0.5");
+        assert_eq!(parse_steps(&fmt_steps(&[one("x@3p-7t-11.2")], 1), 1).unwrap(), vec![one("x@3p-7t-11.2")]);
+        for bad in ["xp101", "xp-101", "xt24.01", "xt-25", "xt1.234", "xt", "xp", "xpt3", "xt3p4", "x@5q", "-p3", "xt.5", "xtx"] {
+            assert!(parse_steps(bad, 1).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn marks_reach_the_clips() {
+        let mut p = pat("1/4", 1, 50.0, vec![("k", "x@100p-50t7 - x -")]);
+        p.rows[0].sample = "kick".into();
+        let c = clips_at(&p, 1).unwrap();
+        assert_eq!((c[0].pan.v, c[0].pitch.v), (-0.5, 7.0));
+        assert_eq!((c[1].pan.v, c[1].pitch.v), (0.0, 0.0));
+        assert!(!same(&c[0], &c[1]));
     }
 
     #[test]
     fn hits_hold_until_the_next_hit() {
         let p = pat("1/4", 1, 50.0, vec![("k", "x - x@64 -")]);
         let h = hits(&p).unwrap();
-        assert_eq!(h, vec![Hit { row: 0, start: 0.0, len: 2.0, vel: 127 }, Hit { row: 0, start: 2.0, len: 2.0, vel: 64 }]);
+        assert_eq!(h, vec![Hit { row: 0, start: 0.0, len: 2.0, vel: 127, pan: 0, pitch: 0 }, Hit { row: 0, start: 2.0, len: 2.0, vel: 64, pan: 0, pitch: 0 }]);
     }
 
     #[test]

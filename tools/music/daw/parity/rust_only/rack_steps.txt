@@ -1,0 +1,38 @@
+# channel rack step marks: pan p and pitch t on a hit (x@80p-40t7); errors; the clips they make; help pattern
+#song rkst
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+track add kick
+track add hat
+pattern new beat bars=1 step=1/8
+pattern row beat kick sample=kick "x@100p-100t12 - xp+40 - xt-3.5 - x@64p0t0 -"
+pattern row beat hat sample=hat "xp100 x@80p-20t0.25 - - - - - x"
+pattern row beat kick "xp101 - - - - - - -"
+pattern row beat kick "xp-101 - - - - - - -"
+pattern row beat kick "xt24.01 - - - - - - -"
+pattern row beat kick "xt-25 - - - - - - -"
+pattern row beat kick "xt1.234 - - - - - - -"
+pattern row beat kick "x@80t7p3 - - - - - - -"
+pattern row beat kick "xp - - - - - - -"
+pattern row beat kick "-p3 - - - - - - -"
+pattern
+pattern place beat 1 times=2
+clip kick 1-2
+clip hat 1
+show 1-2
+pattern row beat kick "x - - - - - - -"
+clip kick 1-2
+pattern row beat hat sample=hat "x@127p-0t-0 - - - - - - -"
+pattern
+undo 2
+pattern
+clip hat 1
+redo
+pattern set beat step=1/4
+pattern set beat step=1/16
+pattern
+pattern clone beat copy
+pattern
+help pattern

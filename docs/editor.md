@@ -650,8 +650,8 @@ What the rack maps to in the song file:
 |---|---|
 | Pattern | A `[[patterns]]` entry: `name`, `bars` (1 to 64), `step` (`1/4` to `1/32`, triplets `1/8T`), `swing` (50 to 80), `placed` (bars), `rows` |
 | Row | A track plus the sample it plays, in every pattern (a pattern's row has a `steps` line). The UI adds and removes a row in all patterns together |
-| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest |
-| Hit | An audio clip, not a note clip: it plays the sample at its own pitch, so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
+| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest; marks after a hit set its pan and pitch: `x@80p-40t7` (pan -100 to 100 percent, pitch -24 to 24 semitones) |
+| Hit | An audio clip, not a note clip: it plays the sample at its own pitch unless the step has a `t` mark (the clip's `pitch`), so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
 | Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
 | Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
 | Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
@@ -662,6 +662,15 @@ How it works:
 - Click a cell to toggle it. Drag to paint (a drag that starts on a set cell erases). Right-click
   and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
   it.
+- **Graph** shows, under the rows, a lane each of bars for the velocity, pan and pitch of the steps
+  of one row (the list at its left picks the row). A drag in a lane sets every hit it crosses from
+  the pointer's height; a rest has no bar and a drag leaves it alone. Pan and pitch run from the top
+  (right, up) through the middle (0, which the pointer sticks to) to the bottom, in whole percent
+  and whole semitones. It reuses the velocity drag: `laneAtFy` and `setLaneRange` in
+  `rack_model.ts` are `velAtFy` and `paintRange` for a lane, the row is a `RowSteps` (`vel`, `pan`,
+  `pit` per step) and the draft, the redraw and the send are the grid's. One drag is one
+  `pattern row` command, so one undo step. Painting a cell keeps the marks of the cells it does not
+  touch, and an erased cell loses its marks.
 - A gesture is one batch of commands sent with `edit`, on mouse-up: one undo step. The grid
   draws the change at once and keeps it until the app has read the changed song; a second gesture
   in between starts from what the grid shows, and batches go in the order the gestures ended. An
