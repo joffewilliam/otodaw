@@ -381,6 +381,10 @@ impl Work {
     /// -> whether there was one.
     fn take_kept(&mut self, song: &Song, name: &str, base: &str, key: &str) -> bool {
         let file = self.ed.cache_file(song, base).ok();
+        // cache_file keeps the chain keys of `song` (at the song tempo) for the rest of the
+        // request; a sample built next at another tempo must not take them, or it builds as at
+        // the song tempo (a stretch edit after a tempo change)
+        self.ed.new_request();
         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
         let mut r = self.ready.lock().unwrap();
         let Some(i) = r.kept.iter().position(|k| k.key == key) else { return false };
