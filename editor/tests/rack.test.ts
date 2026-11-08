@@ -16,7 +16,7 @@ const pat = (step: string, bars: number, swing: number, rows: [string, string, s
 });
 
 const song = (patterns: Pattern[] = [], extra: Partial<RackSong> = {}): RackSong => ({
-  name: "t", bpm: 120, bars: 8, samples: ["kick", "hat"], clips: [],
+  name: "t", bpm: 120, bars: 8, tempo: [], signature: [], samples: ["kick", "hat"], clips: [],
   tracks: [
     { name: "kick", kind: "track", group: "drums", volume_db: -3, pan: 0.25, mute: false },
     { name: "hat", kind: "track", group: "", volume_db: 0, pan: 0, mute: true },
@@ -261,4 +261,28 @@ test("the playhead's bar", () => {
   assert.equal(barAtFrame(96000, 120, 48000), 2);
   assert.equal(barAtFrame(95999, 120, 48000), 1);
   assert.equal(barAtFrame(5, 0, 48000), 1);
+});
+
+test("the playhead's bar follows tempo changes and signatures", () => {
+  // 3/4 from bar 1 at 120: a bar is 1.5 s
+  const three = [{ bar: 1, num: 3, den: 4 }];
+  assert.equal(barAtFrame(Math.round(1.49 * 48000), 120, 48000, [], three), 1);
+  assert.equal(barAtFrame(Math.round(1.51 * 48000), 120, 48000, [], three), 2);
+  // 120 bpm, 240 from bar 3: bars 1 and 2 are 2 s each, then bars are 1 s
+  const fast = [{ bar: 3, bpm: 240 }];
+  assert.equal(barAtFrame(4 * 48000 - 1, 120, 48000, fast), 2);
+  assert.equal(barAtFrame(4 * 48000 + 1, 120, 48000, fast), 3);
+  assert.equal(barAtFrame(8 * 48000 + 1, 120, 48000, fast), 7);
+  assert.equal(barAtFrame(8 * 48000 + 1, 120, 48000), 5);
+  // 6/8 in bar 2 (3 beats, 1.5 s), 4/4 from bar 3
+  const sigs = [{ bar: 2, num: 6, den: 8 }, { bar: 3, num: 4, den: 4 }];
+  assert.equal(barAtFrame(Math.round(3.4 * 48000), 120, 48000, [], sigs), 2);
+  assert.equal(barAtFrame(Math.round(3.6 * 48000), 120, 48000, [], sigs), 3);
+});
+
+test("the rack reads tempo and signature rows", () => {
+  const s = fromJson({ song: { bpm: 100 }, tempo: [{ bar: 5, bpm: 90 }, { bar: 2, bpm: 110 }, { bar: "x" }], signature: [{ bar: 3, num: 3, den: 4 }, { bar: 4 }] })!;
+  assert.deepEqual(s.tempo, [{ bar: 2, bpm: 110 }, { bar: 5, bpm: 90 }]);
+  assert.deepEqual(s.signature, [{ bar: 3, num: 3, den: 4 }]);
+  assert.deepEqual([fromJson({ song: {} })!.tempo, fromJson({ song: {} })!.signature], [[], []]);
 });

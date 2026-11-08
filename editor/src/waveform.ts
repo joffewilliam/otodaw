@@ -106,6 +106,8 @@ export type WavePlace = {
   color: string;
   /// the clip's length in seconds
   clipSec: number;
+  /// seconds of the clip before `x` (a piece of a clip that crosses a tempo change); 0 for the whole clip
+  skipSec?: number;
 };
 
 /// Draw the waveform of an audio clip over its block, mirrored around the middle of the row. Returns
@@ -125,7 +127,7 @@ export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: Wave
   if (n <= 0) return true;
   if (scratch.length < n * 2) scratch = new Float32Array(Math.max(n * 2, scratch.length * 2));
   const audio: ClipAudio = { start: c.start / k, loop: c.loop, reverse: c.reverse, gainDb: c.gain_db, fadeInMs: c.fade_in_ms / k, fadeOutMs: c.fade_out_ms / k };
-  waveColumns(pk, audio, p.clipSec / k, (p0 - p.x) * spc, spc, n, scratch);
+  waveColumns(pk, audio, p.clipSec / k, (p0 - p.x) * spc + (p.skipSec ?? 0) / k, spc, n, scratch);
   let shade = shades.get(p.color);
   if (!shade) shades.set(p.color, (shade = lighten(p.color)));
   const mid = p.y + p.h / 2, half = p.h / 2 - 0.5;

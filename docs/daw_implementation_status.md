@@ -148,10 +148,12 @@ Open items reported with the merges:
 - T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
   path is untested in an installed copy.
 - T17: sound options are not prebuilt in the background.
-- T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
-  change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
+- T10: no tempo ramps. (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and
+  signatures; a clip crossing a tempo change draws its waveform and fades along the tempo map;
+  `time delete` and `insert` refit a cut curved automation segment.)
 - T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
-  command) not tried in the app; no gesture moves one track into an existing group.
+  command, Move to group) not tried in the app. (Fixed 2026-11-08: the track menu's Move to group
+  and No group, one `track set <t> group=` line.)
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
@@ -159,8 +161,10 @@ Open items reported with the merges:
   the piano roll audition); a double-click to add a slice line previews twice.
   (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when
   muted; the second press of a double-click no longer previews.)
-- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app); the piano roll can't set the bend
-  range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
+- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app).
+  (Fixed 2026-11-08: playlist paste keeps a note clip's bend and bend range; the piano roll's bend
+  lane has a range field and curved segments, drag a segment's middle or Alt-drag; not tried in the
+  app.)
 
 ## Evidence so far
 

@@ -118,7 +118,7 @@ async function poll(force = false) {
   if (!s || s.dragging) return;
   try {
     const st = await invoke<{ sr?: number; song_version?: number; pos?: number }>("state");
-    if (st.pos != null && s.song) s.playBar = barAtFrame(st.pos, s.song.bpm, st.sr ?? 48000);
+    if (st.pos != null && s.song) s.playBar = barAtFrame(st.pos, s.song.bpm, st.sr ?? 48000, s.song.tempo, s.song.signature);
     const changed = st.song_version != null && st.song_version !== s.version;
     if (force || changed || (s.hold > 0 && performance.now() > s.hold)) {
       const r = await invoke<{ version: number; song: unknown }>("song");

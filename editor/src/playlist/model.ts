@@ -19,6 +19,8 @@ export type Clip = {
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
   /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
   stretch?: number;
+  /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
+  bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
 /// A lane as the song file has it: points are [bar, value] or [bar, value, curve -1..1 | "hold"].
 export type Automation = {
@@ -51,6 +53,24 @@ export const clipLen = (c: Clip, t: Timing = PLAIN) =>
   c.beats != null ? c.beats : t.steady ? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1) : t.beatAt(c.bars[1] + 1) - clipStart(c, t);
 export const clipEnd = (c: Clip, t: Timing = PLAIN) => clipStart(c, t) + clipLen(c, t);
 export const isNote = (c: Clip) => c.notes != null;
+
+/// A clip of audio plays its sample at its natural speed, so under tempo changes its waveform is
+/// drawn in pieces, one for each tempo it crosses. `a`..`b` are beats, `sec0` the seconds of the
+/// clip before `a`, `secPerBar` the seconds of a bar at that piece's tempo.
+export type WavePiece = { a: number; b: number; sec0: number; secPerBar: number };
+export function wavePieces(t: Timing, p: number, len: number): WavePiece[] {
+  const cuts = [p, ...t.tempoBreaks(p, p + len), p + len];
+  const out: WavePiece[] = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    out.push({ a: cuts[i], b: cuts[i + 1], sec0: t.beatTime(cuts[i]) - t.beatTime(p), secPerBar: 240 / t.bpmAtBeat(cuts[i]) });
+  }
+  return out;
+}
+/// Seconds a clip at place `p`, `len` beats long, lasts.
+export const clipSeconds = (t: Timing, p: number, len: number) => t.beatTime(p + len) - t.beatTime(p);
+/// The beat `sec` seconds after place `p`.
+export const beatAfter = (t: Timing, p: number, sec: number) => t.timeBeat(t.beatTime(p) + sec);
+
 
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /// Numbers as the commands take them: up to 6 decimals, no trailing zeros.
@@ -505,8 +525,32 @@ export function pasteLines(song: Song, cp: Copied, p: number, onto: string | nul
   const one = new Set(cp.clips.map((x) => x.track)).size === 1;
   const to = (t: string) => (onto != null && one && plain.has(onto) ? onto : t);
   const t = timingOf(song);
-  return cp.clips.filter((x) => plain.has(to(x.track))).map((x) => addLine(x.clip, to(x.track), p + x.at, t, x.beats ?? clipLen(x.clip, t)));
+  // a pasted clip is added at the end of the song's clips, so its index is known for the bend line
+  let next = song.clips.length;
+  const out: string[] = [];
+  for (const x of cp.clips) {
+    if (!plain.has(to(x.track))) continue;
+    out.push(addLine(x.clip, to(x.track), p + x.at, t, x.beats ?? clipLen(x.clip, t)));
+    const b = bendLine(x.clip, to(x.track), p + x.at, next, t);
+    if (b) out.push(b);
+    next++;
+  }
+  return out;
 }
+
+/// The `roll ... bend` line that gives the clip at index `index` (just added at place p on
+/// `track`) the bend curve and range of `c`. Null for a clip with the default range and no bend.
+export function bendLine(c: Clip, track: string, p: number, index: number, t: Timing = PLAIN): string | null {
+  const pts = c.notes != null ? c.bend ?? [] : [];
+  const range = c.notes != null && c.bend_range ? c.bend_range : DEFAULT_BEND_RANGE;
+  if (!pts.length && range === DEFAULT_BEND_RANGE) return null;
+  const head = `roll ${quote(track)} ${pointText(p, t)} clip=${index} bend`;
+  const rangeText = range !== DEFAULT_BEND_RANGE ? ` range=${range}` : "";
+  if (!pts.length) return `${head}${rangeText}`;
+  return `${head} points ${pts.map(([b, v, s]) => `${num(b)},${num(v)}${s === "hold" ? ",hold" : typeof s === "number" && s !== 0 ? `,${num(s)}` : ""}`).join(" ")}${rangeText}`;
+}
+/// The bend range a note clip has when the song file says none.
+export const DEFAULT_BEND_RANGE = 2;
 /// Duplicate: copies of the clips right after them, on the grid (whole bars when the clips span bars).
 export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
   const cp = copyOf(song, ids);
@@ -723,6 +767,26 @@ export function groupLines(song: Song, names: string[], name = freeName(song, "g
   if (parents.size === 1 && p) lines.push(`track set ${quote(name)} group=${quote(p)}`);
   return lines;
 }
+
+/// The groups a track can move into from the menu: every group but the one it is in, itself and
+/// the groups under it. Empty for a return.
+export function groupTargets(song: Song, name: string): string[] {
+  const t = song.tracks.find((x) => x.name === name);
+  if (!t || t.kind === "return") return [];
+  const under = (g: string): boolean => {
+    const seen = new Set<string>();
+    for (let n: string | undefined = g; n && !seen.has(n); n = song.tracks.find((x) => x.name === n)?.group) {
+      if (n === name) return true;
+      seen.add(n);
+    }
+    return false;
+  };
+  return song.tracks.filter((g) => g.kind === "group" && g.name !== t.group && !under(g.name)).map((g) => g.name);
+}
+
+/// The line that moves a track into a group (`""`: out of its group, to the master). One line, so
+/// one undo step.
+export const moveToGroupLine = (name: string, group: string) => `track set ${quote(name)} group=${group ? quote(group) : "none"}`;
 
 /// The line that takes a group's tracks out to where it fed and removes it.
 export const ungroupLine = (group: string) => `ungroup ${quote(group)}`;

@@ -315,7 +315,8 @@ export type Gesture =
   | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
   | { kind: "quantize"; ids: number[] | "all"; grid: number; strength: number; ends: boolean }
   | { kind: "bars"; bars: number }
-  | { kind: "bend"; points: BendPoint[] };
+  | { kind: "bend"; points: BendPoint[] }
+  | { kind: "bendrange"; range: number };
 
 const list = (xs: (string | number)[]) => (xs.every((x) => x === xs[0]) ? String(xs[0]) : xs.join(","));
 
@@ -352,6 +353,8 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return rollLine(c, `bars ${g.bars}`);
     case "bend":
       return bendLine(c, g.points);
+    case "bendrange":
+      return rollLine(c, `bend range=${g.range}`);
   }
 }
 
@@ -442,6 +445,59 @@ export const bendRemove = (points: BendPoint[], i: number): BendPoint[] => point
 /** Point `i`'s segment switched: a line (or curve) becomes a hold, a hold a line. */
 export const bendToggleHold = (points: BendPoint[], i: number): BendPoint[] =>
   points.map((p, k) => (k === i ? { ...p, shape: p.shape === "hold" ? "line" : "hold" } : p));
+
+/** The widest bend range a clip can have, in semitones (the model's BEND_RANGE_MAX). */
+export const BEND_RANGE_MAX = 48;
+/** The range a typed value means: a whole number of semitones, 1 to 48; null for anything else. */
+export function bendRangeOf(text: string): number | null {
+  const n = Number(text.trim());
+  return text.trim() !== "" && Number.isFinite(n) ? Math.max(1, Math.min(BEND_RANGE_MAX, Math.round(n))) : null;
+}
+
+/** The middle of segment `k` (from point k to point k+1): its beat and the curve's value there. */
+export function bendMid(points: BendPoint[], k: number): { beat: number; semis: number } | null {
+  const a = points[k], b = points[k + 1];
+  if (!a || !b || b.beat <= a.beat) return null;
+  const beat = (a.beat + b.beat) / 2;
+  return { beat, semis: bendAt(points, beat) };
+}
+
+/** The segment whose middle handle is within `r` px of (x, y), or -1. */
+export function bendMidHit(points: BendPoint[], v: View, l: BendLane, x: number, y: number, r = 5): number {
+  let best = -1, bd = Infinity;
+  for (let k = 0; k + 1 < points.length; k++) {
+    const m = bendMid(points, k);
+    if (!m) continue;
+    const d = Math.hypot(bendX(v, m.beat) - x, bendY(l, m.semis) - y);
+    if (d <= r && d < bd) [best, bd] = [k, d];
+  }
+  return best;
+}
+
+/** The segment a beat is in (from point k to point k+1), or -1 before the first point, after the
+ * last and across a gap of no length. */
+export function bendSegAt(points: BendPoint[], beat: number): number {
+  for (let k = 0; k + 1 < points.length; k++) {
+    if (beat >= points[k].beat && beat <= points[k + 1].beat && points[k + 1].beat > points[k].beat) return k;
+  }
+  return -1;
+}
+
+/** The shape that puts segment `k`'s middle at `mid` semitones (a drag of its handle): a curve
+ * -1..1 to 0.01, a line near straight. A hold becomes a curve when dragged. */
+export function bendShapeFor(points: BendPoint[], k: number, mid: number): BendShape {
+  const v0 = points[k].semis, v1 = points[k + 1].semis;
+  if (v0 === v1) return "line";
+  const f = Math.min(0.9999, Math.max(0.0001, (mid - v0) / (v1 - v0)));
+  // f = 0.5 ** (8 ** t)  =>  t = log8(ln f / ln 0.5)
+  const t = Math.log(Math.log(f) / Math.log(0.5)) / Math.log(8);
+  const r = Math.round(Math.min(1, Math.max(-1, t)) * 100) / 100;
+  return Math.abs(r) < 0.03 ? "line" : r;
+}
+
+/** Segment `k` with this shape. */
+export const bendSetShape = (points: BendPoint[], k: number, shape: BendShape): BendPoint[] =>
+  points.map((p, i) => (i === k ? { ...p, shape } : p));
 
 /** Same points: places, values and shapes. */
 export const bendSame = (a: BendPoint[], b: BendPoint[]) =>

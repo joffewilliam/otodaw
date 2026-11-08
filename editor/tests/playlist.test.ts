@@ -193,6 +193,27 @@ test("paste goes on the selected track, clips from several tracks keep theirs", 
   assert.deepEqual(M.pasteLines(s, two, 16, "pad"), ["clip kick 5 hit beats=1", "clip bass 5:3 hit beats=1"]);
 });
 
+test("paste keeps a note clip's bend and bend range", () => {
+  const bent = clip("bass", 1, 1, 4, { sample: "808", notes: "1 . . .", bend: [[0, 0], [1, 1.5, "hold"], [2, -2, -0.5]], bend_range: 12 });
+  const rangeOnly = clip("bass", 2, 1, 4, { sample: "808", notes: "1 . . .", bend_range: 5 });
+  const plain = clip("bass", 3, 1, 4, { sample: "808", notes: "1 . . .", bend: [], bend_range: 2 });
+  const audio = clip("kick", 1, 1, 1, { bend: [[0, 1]], bend_range: 7 });
+  const s = songOf([bent, rangeOnly, plain, audio]);
+  const lines = M.pasteLines(s, M.copyOf(s, [0, 1, 2, 3])!, 16);
+  // pasted clips are added after the 4 in the song: indexes 4, 5, 6, 7
+  assert.deepEqual(lines.filter((l) => l.startsWith("roll")), [
+    "roll bass 5 clip=4 bend points 0,0 1,1.5,hold 2,-2,-0.5 range=12",
+    "roll bass 6 clip=5 bend range=5",
+  ]);
+  // each bend line comes right after its clip line, and nothing for the default or an audio clip
+  assert.deepEqual(lines.map((l) => l.split(" ")[0] + " " + l.split(" ")[1]), ["clip bass", "roll bass", "clip bass", "roll bass", "clip bass", "clip kick"]);
+  // a track that is gone leaves out its bend too, and the next clip takes the next index
+  const gone = M.pasteLines({ ...s, tracks: tracks("bass") }, M.copyOf(s, [3, 0])!, 16);
+  assert.deepEqual(gone.filter((l) => l.startsWith("roll")), ["roll bass 5 clip=4 bend points 0,0 1,1.5,hold 2,-2,-0.5 range=12"]);
+  // pasting on another track
+  assert.ok(M.pasteLines(s, M.copyOf(s, [0])!, 16, "pad")[1].startsWith("roll pad 5 clip=4 bend points"));
+});
+
 test("cut, split and delete lines for the Edit menu", () => {
   const s = songOf([clip("kick", 1, 1, 4), clip("bass", 1, 3, 4), clip("pad", 3, 1, 8)]);
   // cut = copy, then remove the same clips

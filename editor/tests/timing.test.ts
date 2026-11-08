@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Timing, timingOf, PLAIN } from "../src/playlist/timing.ts";
+import { beatAfter, clipSeconds, wavePieces } from "../src/playlist/model.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 type Row = {
@@ -70,4 +71,24 @@ test("a song's timing is made once and follows its tables", () => {
   assert.equal(t.bpm, 120);
   assert.equal(t.bpmAtBeat(16), 90);
   assert.ok(timingOf({ song: { bpm: 140 } }).steady);
+});
+
+test("a clip that crosses a tempo change is drawn in pieces at each tempo", () => {
+  // 120 bpm to bar 3 (beat 8), then 60 bpm to bar 5 (beat 16), then 240
+  const t = new Timing(120, [{ bar: 3, bpm: 60 }, { bar: 5, bpm: 240 }]);
+  // a clip from beat 4 to beat 20 crosses both
+  const pieces = wavePieces(t, 4, 16);
+  assert.deepEqual(pieces.map((x) => [x.a, x.b]), [[4, 8], [8, 16], [16, 20]]);
+  assert.deepEqual(pieces.map((x) => x.secPerBar), [2, 4, 1]);
+  assert.deepEqual(pieces.map((x) => x.sec0), [0, 2, 10]);
+  // 2 s + 8 s + 1 s
+  assert.equal(clipSeconds(t, 4, 16), 11);
+  // 3 s after beat 4 is 1 s into the 60 bpm part: beat 9
+  assert.equal(beatAfter(t, 4, 3), 9);
+  assert.equal(beatAfter(t, 4, 10.5), 18);
+  // a clip inside one tempo, and a song with no changes, are one piece at the start tempo
+  assert.equal(wavePieces(t, 9, 3).length, 1);
+  assert.deepEqual(wavePieces(new Timing(100), 0, 8), [{ a: 0, b: 8, sec0: 0, secPerBar: 2.4 }]);
+  // a clip that starts on a change does not get an empty piece
+  assert.deepEqual(wavePieces(t, 8, 4).map((x) => [x.a, x.b]), [[8, 12]]);
 });
