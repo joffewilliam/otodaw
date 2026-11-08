@@ -84,6 +84,12 @@ export function slopes(song: Song): Slope[] {
   return out;
 }
 export const removeLine = (it: Item) => `${it.kind} ${it.bar} off`;
+/// The line that turns a tempo change's ramp on or off at the same BPM, or null for a signature
+/// or a marker.
+export function rampLine(it: Item): string | null {
+  if (it.kind !== "tempo") return null;
+  return `tempo ${it.bar} ${it.text}${it.ramp ? "" : " ramp"}`;
+}
 
 /// The lowest bar an item of this kind goes on.
 export const firstBar = (kind: Kind) => (kind === "tempo" ? 2 : 1);

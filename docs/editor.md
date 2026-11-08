@@ -792,6 +792,8 @@ clears it. With no clips selected, the Edit menu works on it:
   placements. The selection goes.
 - **Insert time** (Ctrl+Insert) puts as many empty bars in before the selection and pushes
   everything from its first bar right.
+- A tempo ramp keeps its start and end BPM: Insert time inside it makes it longer, Delete time
+  inside it or across one end makes it shorter, and deleting all of it takes it out.
 - **Split at selection** cuts every clip at both edges.
 - **Copy** takes the clips in the bars, cut at the edges; **Cut** also takes them out; **Paste**
   puts them at the playhead as for copied clips (keeping their places from the selection's
@@ -810,8 +812,10 @@ in the top bar and the time signature (4/4) in the corner.
 signature and marker (`[[tempo]]`, `[[signature]]`, `[[marker]]`) at its bar. Double-click an
 empty spot (or right-click) to add a tempo, a time signature or a marker at the nearest bar;
 double-click an item to change it; right-click it for Change and Remove; drag it to another bar.
-A click on a marker moves the playhead there. Each edit is one command (`tempo 17 150`,
-`signature 9 7/8`, `marker 9 Drop`, `... off`, `... move 9 to 13`), so one Undo step.
+A tempo change's right-click menu also has Ramp (No ramp when it ramps), which turns the ramp on
+or off at the same BPM. A click on a marker moves the playhead there. Each edit is one command
+(`tempo 17 150`, `tempo 17 150 ramp`, `signature 9 7/8`, `marker 9 Drop`, `... off`,
+`... move 9 to 13`), so one Undo step.
 
 **Tempo and signatures in the playlist:** the playlist places everything in beats, so a 7/8 bar
 is 3.5 beats wide and a tempo change keeps the bar widths. Bar lines, bar numbers, beat ticks,

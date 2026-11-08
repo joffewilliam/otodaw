@@ -6,9 +6,11 @@
 //!
 //! - `delete` takes the bars out and pulls everything after them left: clips (cut at the edges),
 //!   automation points, tempo changes, time signatures, markers, sections and pattern placements.
-//!   The tempo and signature that bar b had are kept from bar a on.
+//!   The tempo and signature that bar b had are kept from bar a on. A tempo ramp keeps its start
+//!   and end BPM and spans fewer bars (`tempos_after_delete`).
 //! - `insert <a> bars=<n>` puts n empty bars in before bar a and pushes everything from bar a on
-//!   right. The new bars take the tempo and signature that play before bar a.
+//!   right. The new bars take the tempo and signature that play before bar a; inside a tempo ramp
+//!   the ramp keeps its start and end BPM and stretches over them.
 //! - `split` cuts every clip that plays across either edge; `clear` takes out the clips in the
 //!   range (cut at the edges) and leaves the time; `clips` lists the clips in the range, cut at
 //!   the edges, as JSON (it changes nothing: the playlist copies a time selection with it).
@@ -198,6 +200,50 @@ fn cut_bar(x: i64, a: i64, b: i64, end: bool) -> i64 {
     }
 }
 
+/// The tempo changes after bars a .. b-1 are taken out. The bars from bar b on keep their tempo:
+/// bar a takes the tempo bar b had. A ramp keeps its start and end BPM and spans fewer bars:
+///
+/// - cut inside a ramp, or across its start: what is left of it ramps from its start BPM to its
+///   end BPM; a ramp that started in the cut starts at bar a;
+/// - cut across its end: it ends at bar a and reaches the tempo that plays after the cut (its own
+///   end BPM unless another change was in the cut). When the cut runs to the end of the song, it
+///   ends on the last bar at its end BPM instead (it goes when only its first bar is left);
+/// - the whole ramp in the cut: it goes, and the change after it plays as before.
+fn tempos_after_delete(song: &Song, a: i64, b: i64) -> Vec<TempoMark> {
+    let k = b - a;
+    let bars = song.info.bars;
+    let tb = tempo_at(song, b);
+    let song_bpm = song.info.bpm.unwrap_or(Num::f(song.tempo()));
+    let mut out: Vec<TempoMark> = song.tempos.iter().filter(|m| m.bar < a).copied().collect();
+    let right: Vec<TempoMark> = song.tempos.iter().filter(|m| m.bar > b).map(|m| TempoMark { bar: m.bar - k, ..*m }).collect();
+    if a == 1 {
+        // bar 1 plays at the song BPM (set by the caller); a ramp that started in the cut runs
+        // from bar 1
+        out.extend(right);
+        return out;
+    }
+    let before = out.last().map(|m| m.bpm).unwrap_or(song_bpm);
+    // a ramp that starts before the cut and ends in it (or on bar b)
+    let cut_end = ramps(song).into_iter().find(|&(x, y)| x < a && y >= a && y <= b);
+    if b > bars {
+        // nothing after the cut: a ramp cut at its end ends on the last bar
+        if let Some((x, y)) = cut_end {
+            let end = song.tempos.iter().find(|m| m.bar == y).unwrap();
+            if a - 1 > x {
+                out.push(TempoMark { bar: a - 1, bpm: end.bpm, ramp: true });
+            }
+        }
+        return out;
+    }
+    // the first change after the cut ramps from a bar in the cut (or bar b): it starts at bar a
+    let starts_in_cut = right.first().map(|m| m.ramp && song.tempos.iter().rev().find(|t| t.bar < m.bar + k).map(|t| t.bar).unwrap_or(1) >= a).unwrap_or(false);
+    if before != tb || starts_in_cut {
+        out.push(TempoMark { bar: a, bpm: tb, ramp: cut_end.is_some() && before != tb });
+    }
+    out.extend(right);
+    out
+}
+
 /// The tempo ramps of a song as (start bar, end bar): each runs from the previous change's bar
 /// (bar 1 for the first) to its own.
 fn ramps(song: &Song) -> Vec<(i64, i64)> {
@@ -217,9 +263,6 @@ fn time_delete(s: &mut Session, a: i64, b: i64) -> CR<Vec<String>> {
     let bars = s.need()?.info.bars;
     if a == 1 && b == bars + 1 {
         return bad("time delete: that is the whole song; a song keeps at least one bar");
-    }
-    if let Some((x, y)) = ramps(s.need()?).into_iter().find(|&(x, y)| a < y && b > x) {
-        return bad(format!("time delete: bars {a}-{} cut into the tempo ramp over bars {x}-{y}; time delete can't change a ramp yet, so make it a step first: tempo {y} <bpm>", b - 1));
     }
     split_at(s, a)?;
     split_at(s, b)?;
@@ -247,25 +290,15 @@ fn time_delete(s: &mut Session, a: i64, b: i64) -> CR<Vec<String>> {
         }
     }
     // tempo changes and signatures
-    let mut tempos: Vec<TempoMark> = song.tempos.iter().filter(|m| m.bar < a || m.bar >= b).map(|m| TempoMark { bar: if m.bar >= b { m.bar - k } else { m.bar }, ..*m }).collect();
+    let tempos = tempos_after_delete(song, a, b);
     let mut sigs: Vec<SigMark> = song.sigs.iter().filter(|m| m.bar < a || m.bar >= b).map(|m| SigMark { bar: if m.bar >= b { m.bar - k } else { m.bar }, ..*m }).collect();
-    if a == 1 {
+    if a == 1 && song.info.bpm.is_some() && song.info.bpm != Some(tb) {
         // bar 1 plays at the song BPM: it takes bar b's tempo
-        tempos.retain(|m| m.bar != 1);
-        if song.info.bpm.is_some() && song.info.bpm != Some(tb) {
-            song.info.bpm = Some(tb);
-        }
-    } else {
-        let before = tempos.iter().rev().find(|m| m.bar < a).map(|m| m.bpm).unwrap_or_else(|| song.info.bpm.unwrap_or(Num::f(song.tempo())));
-        tempos.retain(|m| m.bar != a);
-        if before != tb {
-            tempos.push(TempoMark { bar: a, bpm: tb, ramp: false });
-        }
+        song.info.bpm = Some(tb);
     }
-    tempos.sort_by_key(|m| m.bar);
     let sig_before = sigs.iter().rev().find(|m| m.bar < a).map(|m| (m.num, m.den)).unwrap_or((4, 4));
     sigs.retain(|m| m.bar != a);
-    if sig_before != sb {
+    if sig_before != sb && b <= bars {
         sigs.push(SigMark { bar: a, num: sb.0, den: sb.1 });
     }
     sigs.sort_by_key(|m| m.bar);
@@ -295,9 +328,6 @@ fn time_delete(s: &mut Session, a: i64, b: i64) -> CR<Vec<String>> {
 }
 
 fn time_insert(s: &mut Session, a: i64, k: i64) -> CR<Vec<String>> {
-    if let Some((x, y)) = ramps(s.need()?).into_iter().find(|&(x, y)| a > x && a <= y) {
-        return bad(format!("time insert: bar {a} is inside the tempo ramp over bars {x}-{y}; time insert can't change a ramp yet, so make it a step first: tempo {y} <bpm>"));
-    }
     split_at(s, a)?;
     let song = s.need_mut()?;
     let t = song.timing();
@@ -316,10 +346,18 @@ fn time_insert(s: &mut Session, a: i64, k: i64) -> CR<Vec<String>> {
             l.points = lane_insert(&l.points, a, k);
         }
     }
+    // a ramp with bar a inside it (after its first bar, up to its end) stretches over the new
+    // bars: its end moves right and its start stays. One that runs from bar 1 keeps its start
+    // when the bars go in before bar 1: bar 1 + k takes the song BPM.
+    let first_ramps_from_1 = a == 1 && song.tempos.first().map(|m| m.ramp).unwrap_or(false);
     for m in &mut song.tempos {
         if m.bar >= a {
             m.bar += k;
         }
+    }
+    if first_ramps_from_1 {
+        let bpm = song.info.bpm.unwrap_or(Num::f(song.tempo()));
+        song.tempos.insert(0, TempoMark { bar: 1 + k, bpm, ramp: false });
     }
     for m in &mut song.sigs {
         if m.bar >= a {

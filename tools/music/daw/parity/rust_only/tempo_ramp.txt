@@ -1,4 +1,4 @@
-# tempo ramps: tempo <bar> <bpm> ramp, listed by tempo, kept by move, refused inside time insert and delete; help tempo
+# tempo ramps: tempo <bar> <bpm> ramp, listed by tempo, kept by move, stretched and shrunk by time insert and delete; help tempo
 #song ramp
 new key="D# minor" bpm=140 bars=16 genre=riddim
 sample kick kick_56

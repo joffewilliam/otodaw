@@ -2124,6 +2124,7 @@ function markMenu(it: K.Item, x: number, y: number) {
   menu(
     [
       { label: "Change", run: () => editMark(it) },
+      ...(it.kind === "tempo" ? [{ label: it.ramp ? "No ramp" : "Ramp", run: () => send([K.rampLine(it)!]) }] : []),
       { label: "Remove", run: () => send([K.removeLine(it)]) },
     ],
     x,

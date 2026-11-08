@@ -91,6 +91,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | App-check 2 fixes | `cb7e932` | The page now gets each clip's stretch (no label, paste lost it, stretch drags started from 1x); the slice panel keeps an earlier change while open (a second field reset the first) |
 | Slice panel recheck fix | `f710f6f` | App check 3 found the panel still lost changes: it was rebuilt from a song read before the engine reloaded. Each slice edit now waits for the song version to move (up to 2 s), the panel key includes the slices, and the engine stores the song before its version |
 | T10 tempo ramps | `0838c63` | `tempo <bar> <bpm> ramp` (`ramp = true`): linear BPM over beats, exact integral; render, live (0 difference), metronome, loop, seek, recording, LFOs, stretch, sync, grid and slope follow; `time` refuses inside a ramp; Python refuses to render (not tried in the app) |
+| T10 ramp follow-ups | branch `feat/ramp-followups` (`87aa6d8`, `3367be6`) | `time insert` inside a ramp stretches it and `time delete` shrinks it, start and end BPM kept; cut across its end ends it at the cut at the tempo after the cut; a ramp wholly cut goes; Ramp / No ramp on a tempo change's right-click menu (one `tempo` line); `time_ramp` parity script (not tried in the app) |
 | T17 sound options in the background | `d27a3a9` | Offers build in the sample builder when no song job waits; play reuses or joins the build; pick and re-offer cancel; a failed build marks its option (not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
@@ -181,9 +182,13 @@ Open items reported with the merges:
   need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
   SampleRadar samples, which can't be redistributed).
 - T17: sound options build in the background when an offer lands; not yet tried in the app window.
-- T10: tempo ramps are made with the `tempo` command; the playlist shows them but has no ramp
-  switch yet. `time insert` inside a ramp and `time delete` across one are refused; a tempo-synced
-  delay on a ramp reads the BPM once per block. (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
+- T10: a tempo-synced delay on a ramp reads the BPM once per block. Splitting a loop clip that
+  runs to the song's last bar can fail, with or without tempo changes ("bars [3, 25] run past the
+  song's 24 bars": `place` rounds `beats` to a millionth but tests the bar end to 1e-9); under a
+  ramp a split can also leave a piece under 1/64 beat and fail. `time delete` and `time split` hit
+  both through the split. Found on main, not fixed. (Fixed 2026-11-08 on
+  `feat/ramp-followups`: `time insert` and `time delete` keep a ramp's start and end BPM; the
+  playlist's tempo menu has Ramp and No ramp. Not tried in the app.) (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
   of each bar's length (3/4, 6/8, 7/8, across a change), hits land on the right beats, the one-shot
   `pattern` follows the song's bars; Python only keeps `sig` and refuses such songs. Not tried in the
   app.) (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and
