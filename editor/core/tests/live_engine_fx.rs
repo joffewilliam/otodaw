@@ -148,3 +148,22 @@ fn a_bypassed_engine_effect_is_the_dry_sound_live_and_offline() {
     assert_eq!(a[0].len(), dry[0].len());
     assert!(a[0] == dry[0] && a[1] == dry[1], "the bypassed chain is not the dry render");
 }
+
+#[test]
+fn plate_nulls_live_and_offline_with_automated_values() {
+    // the tone is steady, so the reverb changes the sound little in level; the wet part still shows
+    // as a difference to the dry render
+    let lanes = lane(1, "wet", "[1.0, 0.1], [3.0, 0.9]") + &lane(1, "decay", "[1.0, 0.3], [3.0, 0.8]") + &lane(1, "damping", "[1.0, 0.0], [3.0, 1.0]");
+    let db = check("efx_plate", "\"plate decay=60% wet=50%\"", &lanes);
+    assert!(db > -40.0, "the plate reverb changed the sound by {db} dB");
+}
+
+#[test]
+fn convolution_nulls_live_and_offline_with_automated_wet() {
+    // a made impulse response, then the song's own sample as the impulse response
+    let lanes = lane(1, "wet", "[1.0, 0.1], [3.0, 1.0]");
+    let db = check("efx_conv", "\"convolution ir=hall wet=40%\"", &lanes);
+    assert!(db > -40.0, "the convolution reverb changed the sound by {db} dB");
+    let db = check("efx_conv_sample", "\"convolution sample=t wet=60% predelay=20ms\"", "");
+    assert!(db > -40.0, "the convolution reverb with the song's sample changed the sound by {db} dB");
+}

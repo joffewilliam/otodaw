@@ -10,6 +10,8 @@ license = "MIT"
 name = "dsp"
 
 [dependencies]
+# the FFT of the convolution reverb and the spectrum analyser (MIT OR Apache-2.0, already used by the library and songrender crates)
+rustfft = "6"
 # the Device trait, the true-peak limiter and the vendored Signalsmith Stretch (MIT)
 music-engine = { path = "../engine" }
 

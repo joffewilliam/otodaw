@@ -5,6 +5,7 @@
 pub mod biquad;
 pub mod bitcrush;
 pub mod common;
+pub mod convolution;
 pub mod delay;
 pub mod distortion;
 pub mod dynamics;
@@ -16,6 +17,7 @@ pub mod modfx;
 pub mod multiband;
 pub mod oversample;
 pub mod pitch;
+pub mod plate;
 pub mod reverb;
 mod reverb_gain;
 pub mod spec;
@@ -25,6 +27,7 @@ pub mod transient;
 
 pub use bitcrush::BitcrushFx;
 pub use common::{Bank, Core, Fx, PDef};
+pub use convolution::ConvolutionFx;
 pub use delay::DelayFx;
 pub use distortion::{Clipper, Saturation};
 pub use dynamics::{Compressor, Gate};
@@ -34,6 +37,7 @@ pub use limiter::LimiterFx;
 pub use modfx::{ChorusFx, FlangerFx, PhaserFx};
 pub use multiband::MultibandFx;
 pub use pitch::PitchShiftFx;
+pub use plate::PlateFx;
 pub use reverb::ReverbFx;
 pub use stereo::{UtilityFx, WidthFx};
 pub use transient::TransientFx;
@@ -60,6 +64,8 @@ pub fn catalog() -> Vec<(&'static str, Ctor)> {
         ("phaser", || Box::new(PhaserFx::new())),
         ("delay", || Box::new(DelayFx::new())),
         ("reverb", || Box::new(ReverbFx::new())),
+        ("plate", || Box::new(PlateFx::new())),
+        ("convolution", || Box::new(ConvolutionFx::new())),
         ("width", || Box::new(WidthFx::new())),
         ("crush", || Box::new(BitcrushFx::new())),
         ("pitch", || Box::new(PitchShiftFx::new())),

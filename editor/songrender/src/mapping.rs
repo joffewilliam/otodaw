@@ -587,6 +587,33 @@ pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String
     Curve::new(pts)
 }
 
+/// The `sample=<name>` of a convolution reverb's effect string.
+fn convolution_sample(spec: &str) -> Option<&str> {
+    let mut t = spec.split_whitespace();
+    if t.next() != Some("convolution") {
+        return None;
+    }
+    t.find_map(|x| x.strip_prefix("sample="))
+}
+
+/// The key of a built-in effect in the device list: its string, and for a convolution reverb with a
+/// song sample, what that sample holds now, so a changed sample builds the device again.
+fn fx_key(song: &Song, samples: &mut dyn SampleSource, f: &str) -> String {
+    match convolution_sample(f) {
+        Some(n) => match samples.content_key(song, n) {
+            Ok(k) => format!("fx:{f}:{k}"),
+            Err(e) => format!("fx:{f}:{e}"),
+        },
+        None => format!("fx:{f}"),
+    }
+}
+
+/// The audio of a song sample as an impulse response for the convolution reverb.
+fn load_ir(song: &Song, samples: &mut dyn SampleSource, name: &str) -> Result<dsp::convolution::Ir, String> {
+    let b = samples.get(song, name).map_err(|e| format!("convolution sample={name}: {e}"))?;
+    Ok(dsp::convolution::Ir { left: b.data.left().to_vec(), right: b.data.right().to_vec(), rate: crate::samples::SR as f64 })
+}
+
 /// Map a song onto a graph. `keep(id)`: the engine that will play the graph has device `id`
 /// playing (`Engine::has_device`); an unchanged device with such an id is kept, not rebuilt.
 pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts: &MapOptions, keep: &dyn Fn(DeviceId) -> bool) -> Result<Mapped, String> {
@@ -662,7 +689,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         for f in chain {
             match plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
                 Some(p) => keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass"))),
-                None => keys.push(format!("fx:{f}")),
+                None => keys.push(fx_key(song, samples, f)),
             }
         }
         let duck = if !t.sidechain.is_empty() {
@@ -751,7 +778,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             // the rest and the engine passes the audio by it (with none of its latency)
             let bypass = f.ends_with(" bypass");
             let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
-            let dev = dsp::spec::parse(spec).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
+            let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n)).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
             let mut s = slot(dev, &mut slot_i);
             s.bypass = bypass;

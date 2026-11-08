@@ -340,6 +340,10 @@ impl<C: Core> Fx<C> {
     pub fn core(&self) -> &C {
         &self.core
     }
+    /// The core, for what the parameters can't set (the convolution's impulse response). Before `prepare`.
+    pub fn core_mut(&mut self) -> &mut C {
+        &mut self.core
+    }
 }
 
 impl<C: Core> Default for Fx<C> {

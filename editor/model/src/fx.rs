@@ -27,10 +27,10 @@ impl P {
     }
     /// The value takes whole numbers only (`set` refuses a fraction; the page's knob snaps to them).
     pub fn whole(&self) -> bool {
-        matches!(self.name, "lookahead" | "stages")
+        matches!(self.name, "lookahead" | "stages" | "bands")
     }
     pub fn default_val(&self) -> Val {
-        if self.unit == "choice" {
+        if self.unit == "choice" || self.unit == "text" {
             Val::S(self.default.to_string())
         } else {
             Val::F(num_of(self.default))
@@ -60,6 +60,16 @@ const fn p(name: &'static str, default: &'static str, lo: &'static str, hi: &'st
 
 const fn choice(name: &'static str, default: &'static str, choices: &'static [&'static str]) -> P {
     P { name, default, lo: None, hi: None, unit: "choice", auto: false, choices }
+}
+
+/// A text value: a name from the song, like the sample a convolution reverb takes its impulse response from.
+const fn text(name: &'static str) -> P {
+    P { name, default: "", lo: None, hi: None, unit: "text", auto: false, choices: &[] }
+}
+
+/// A text value is a name of 1 to 64 letters, digits, `_` or `-`; `none` clears it.
+fn text_ok(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 #[derive(Debug)]
@@ -226,6 +236,29 @@ pub static EFFECTS: &[Kind] = &[
         ],
         positional: &["semitones"],
     },
+    Kind {
+        name: "plate",
+        params: &[
+            p("decay", "0.5", "0.05", "0.85", "frac", true),
+            p("damping", "0.4", "0", "1", "frac", true),
+            p("wet", "0.25", "0", "1", "frac", true),
+            p("predelay", "0.0", "0", "200", "ms", false),
+            p("lowcut", "100.0", "20", "2000", "Hz", false),
+            p("highcut", "10000.0", "1000", "20000", "Hz", false),
+            p("width", "1.0", "0", "1", "frac", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "convolution",
+        params: &[
+            choice("ir", "hall", &["room", "chamber", "hall", "cathedral", "plate"]),
+            text("sample"),
+            p("wet", "0.3", "0", "1", "frac", true),
+            p("predelay", "0.0", "0", "200", "ms", false),
+        ],
+        positional: &[],
+    },
 ];
 
 pub fn kind(name: &str) -> Option<&'static Kind> {
@@ -273,6 +306,15 @@ pub fn parse_value(text: &str, p: &P) -> Result<Val, String> {
     if p.unit == "choice" {
         if !p.choices.contains(&text) {
             return Err(format!("{} '{}': use one of {}", p.name, text, p.choices.join(", ")));
+        }
+        return Ok(Val::S(text.to_string()));
+    }
+    if p.unit == "text" {
+        if text == "none" {
+            return Ok(Val::S(String::new()));
+        }
+        if !text_ok(text) {
+            return Err(format!("{} '{}': use a name of letters, digits, _ and -, or none", p.name, text));
         }
         return Ok(Val::S(text.to_string()));
     }
@@ -387,7 +429,18 @@ impl Effect {
     /// Effect._set.
     pub fn set(&mut self, k: &str, val: Val) -> Result<(), String> {
         let p = self.param(k)?;
-        let val = if p.unit == "choice" {
+        let val = if p.unit == "text" {
+            match &val {
+                Val::S(t) if t.is_empty() || text_ok(t) => val,
+                _ => {
+                    let shown = match &val {
+                        Val::S(s) => s.clone(),
+                        Val::F(f) => py::repr_f(*f),
+                    };
+                    return Err(format!("{} {} '{}': use a name of letters, digits, _ and -, or none", self.name(), k, shown));
+                }
+            }
+        } else if p.unit == "choice" {
             match &val {
                 Val::S(s) if p.choices.contains(&s.as_str()) => val,
                 _ => {
@@ -421,7 +474,7 @@ impl Effect {
                 return Err(format!("{} {} {}: use whole milliseconds, 0 to 10", self.name(), k, fmt_value(&Val::F(x), p)));
             }
             if p.whole() && x.fract() != 0.0 {
-                return Err(format!("{} {} {}: use a whole number, 2 to 12", self.name(), k, fmt_value(&Val::F(x), p)));
+                return Err(format!("{} {} {}: use a whole number, {} to {}", self.name(), k, fmt_value(&Val::F(x), p), p.lo.unwrap_or("0"), p.hi.unwrap_or("0")));
             }
             Val::F(x)
         };
@@ -581,6 +634,8 @@ pub fn describe() -> Vec<String> {
                 .map(|p| {
                     let rng = if p.unit == "choice" {
                         p.choices.join("|")
+                    } else if p.unit == "text" {
+                        "name".to_string()
                     } else {
                         format!("{}..{}", fmt_value(&Val::F(p.lo_f().unwrap()), p), fmt_value(&Val::F(p.hi_f().unwrap()), p))
                     };
@@ -627,6 +682,8 @@ mod tests {
         // whole-number values (the page's knob snaps to them)
         let whole: Vec<&str> = EFFECTS.iter().flat_map(|k| k.params.iter()).filter(|p| p.whole()).map(|p| p.name).collect();
         assert_eq!(whole, ["lookahead", "lookahead", "stages"]);
+        assert_eq!(parse("convolution sample=hall_ir").unwrap().spec(), "convolution sample=hall_ir");
+        assert_eq!(parse("convolution ir=plate sample=none wet=50%").unwrap().spec(), "convolution ir=plate wet=50%");
         assert_eq!(parse("pitch 30").unwrap_err(), "pitch semitones 30 is outside -24 .. 24");
         assert_eq!(describe()[0],"eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
     }
