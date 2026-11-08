@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CHORDS, LANES, SCALES, TPB, TPBAR, atText, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
+  CHORDS, LANES, SCALES, TPB, TPBAR, atText, auditionWay, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
   laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
   snapToScale, sortNotes, tickAt, xOf, yOf, type Note, type View,
 } from "../src/pianoroll/model.ts";
@@ -239,4 +239,13 @@ test("audition level: a sample's peak plays at AUDITION_PEAK_DB", async () => {
   // two notes at once stay under -20 dBFS
   assert.ok(20 * Math.log10(2 * 0.9 * g) < -20);
   assert.equal(peakGain([new Float32Array(4)], -27), 1);
+});
+
+test("a key plays through the track's instrument, else the clip's sample", () => {
+  const song = { tracks: [{ name: "keys", instrument: "a1" }, { name: "pad" }, { name: "bass", instrument: "" }] };
+  assert.equal(auditionWay(song, "keys"), "instrument");
+  assert.equal(auditionWay(song, "pad"), "sample");
+  assert.equal(auditionWay(song, "bass"), "sample");
+  assert.equal(auditionWay(song, "gone"), "sample");
+  assert.equal(auditionWay(null, "keys"), "sample");
 });

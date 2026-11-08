@@ -35,6 +35,8 @@ pub struct Ids {
     /// Per node: (slot key, device id) of the last mapping, in chain order.
     slots: HashMap<u64, Vec<(String, u64)>>,
     plugin_params: HashMap<u64, Vec<u32>>,
+    /// Per built-in instrument device: the value of every parameter it was last given.
+    builtin_values: HashMap<u64, Vec<(u32, f64)>>,
     next_node: u64,
     next_dev: u64,
 }
@@ -115,6 +117,10 @@ pub struct Mapped {
     pub spec: GraphSpec,
     /// Track name -> node id, in song order.
     pub nodes: IndexMap<String, NodeId>,
+    /// New values for kept devices: (device, parameter, value). A built-in instrument keeps
+    /// its device when only its values change, so the notes it plays go on; the player sets
+    /// these (`Engine::set_param`).
+    pub params: Vec<(DeviceId, u32, f64)>,
 }
 
 fn db2a32(db: f64) -> f32 {
@@ -413,6 +419,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
     let tempo = TempoMap::constant(sr, song.tempo());
     let mut spec = GraphSpec::new(sr, opts.max_block, tempo);
     spec.master = MasterStage { gain_db: 0.0, ceiling_dbtp: None };
+    let mut set_values: Vec<(DeviceId, u32, f64)> = vec![];
     let soloed_out = solo_mutes(song, &opts.solo)?;
     let mut names = IndexMap::new();
     for t in &song.tracks {
@@ -500,14 +507,24 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             let (did, kept) = dev_ids[slot_i];
             let s = if kept && keep(did) {
                 slot_i += 1;
-                // the playing device has the same plugin, state and values
+                // the playing device has the same plugin and state (a hosted plugin: and values)
                 inst_dev = Some((did, ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
+                if p.is_builtin() {
+                    let now = music_model::builtin::values(p);
+                    let before = ids.builtin_values.insert(did.0, now.clone()).unwrap_or_default();
+                    for (i, (id, v)) in now.iter().enumerate() {
+                        if before.get(i).map(|b| b.0 != *id || b.1.to_bits() != v.to_bits()).unwrap_or(true) {
+                            set_values.push((did, *id, *v));
+                        }
+                    }
+                }
                 DeviceSlot::keep(did.0)
             } else {
                 let (dev, pids) = if p.is_builtin() {
                     match crate::builtins::device(song, p, samples, sr) {
                         Ok(d) => {
                             let pids = d.params().iter().map(|q| q.id).collect();
+                            ids.builtin_values.insert(did.0, music_model::builtin::values(p));
                             (d, pids)
                         }
                         Err(e) => {
@@ -600,5 +617,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         spec.nodes.push(n);
     }
     spec.nodes.push(NodeSpec::master());
-    Ok(Mapped { spec, nodes: names })
+    // devices that are gone forget their values
+    let live: std::collections::HashSet<u64> = ids.slots.values().flatten().map(|(_, d)| *d).collect();
+    ids.builtin_values.retain(|d, _| live.contains(d));
+    Ok(Mapped { spec, nodes: names, params: set_values })
 }

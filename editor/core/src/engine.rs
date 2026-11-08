@@ -268,6 +268,12 @@ impl Engine {
         self.player_live.as_ref().and_then(|p| p.audition_state())
     }
 
+    /// Play or let go of a key on a track's instrument (the piano roll's keyboard). False when
+    /// the track has no instrument playing in the live engine.
+    pub fn play_key(&self, track: &str, key: u8, velocity: f32, on: bool) -> bool {
+        self.player_live.as_ref().map(|p| p.play_key(track, key, velocity, on)).unwrap_or(false)
+    }
+
     /// "rust" when the live engine plays the song, "python" when the render worker's files do.
     pub fn playback(&self) -> &'static str {
         if self.player_live.is_some() {

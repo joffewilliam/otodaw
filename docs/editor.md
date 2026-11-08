@@ -556,7 +556,8 @@ as `roll` lists them, so the line names notes by number.
 **What it shows:**
 
 - Rows: the notes C-1 to G9. Notes of the song key are lighter and the root note bluer,
-  and the keys have a blue mark. Click or drag along the keys to hear the clip's sample.
+  and the keys have a blue mark. Click or drag along the keys to hear the clip's sample, or the
+  track's instrument when it has one.
 - The ruler gives song bars. Past the clip end is dark.
 - The note text repeats over the clip when it is shorter: the repeats are dim, and a line marks
   where the first repeat starts. Edit the first copy; **Bars** sets how long the text is.
@@ -612,6 +613,11 @@ the first build a key plays at once. The sample builds again when its definition
 changes. Every sample plays with its peak at -27 dBFS at full velocity (`AUDITION_PEAK_DB`), so
 keys sound about as loud for any sample, and a key with the fade of the key before it stays under
 -20 dBFS.
+
+On a track with an instrument (a built-in instrument or a plugin), a key plays on that instrument
+in the live engine instead: `audition_key` sends a note on and, when the key is let go, a note off
+(`Player::play_key`). It plays stopped or playing, through the track's fader and the master, so it
+sounds as the song does. It needs the live engine (playback = "rust").
 
 **Not done:** the scale-aware arpeggio, and pattern hits (the piano roll is for note clips).
 The keyboard sound (`audition_sample`) plays a clicked note without its pan or fine pitch.

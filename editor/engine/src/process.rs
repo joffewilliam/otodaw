@@ -392,16 +392,17 @@ impl Processor {
         self.metro.level = db2a(db.clamp(-60.0, 0.0));
     }
 
-    /// A set value for a device in the playing graph (smoothed by the device).
+    /// A set value for a device in the playing graph, or new in the graph waiting to switch in
+    /// (smoothed by the device).
     pub fn set_param(&mut self, dev: crate::graph::DeviceId, id: u32, value: f64) {
-        let Some(g) = &self.graph else { return };
-        if let Some((n, s)) = g.device_at(dev) {
-            let slot = unsafe { &mut g.node_mut(n).slots[s] };
-            if slot.ui.len() < slot.ui.capacity() {
-                slot.ui.push(Event::Param { offset: 0, id, value });
-            } else {
-                self.shared.events_dropped.fetch_add(1, Ordering::Relaxed);
-            }
+        let playing = self.graph.as_ref().and_then(|g| g.device_at(dev).map(|(n, s)| (g, n, s)));
+        let waiting = || self.pending.as_ref().and_then(|g| g.device_at(dev).map(|(n, s)| (g, n, s)));
+        let Some((g, n, s)) = playing.or_else(waiting) else { return };
+        let slot = unsafe { &mut g.node_mut(n).slots[s] };
+        if slot.ui.len() < slot.ui.capacity() {
+            slot.ui.push(Event::Param { offset: 0, id, value });
+        } else {
+            self.shared.events_dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -465,6 +466,13 @@ impl Processor {
                             let od = unsafe { old.node_mut(on).slots[os].dev.take() };
                             if slot.keep {
                                 slot.dev = od;
+                                // set values that arrived for the old graph and weren't played yet
+                                let oui = unsafe { &mut old.node_mut(on).slots[os].ui };
+                                for e in oui.drain(..) {
+                                    if slot.ui.len() < slot.ui.capacity() {
+                                        slot.ui.push(e);
+                                    }
+                                }
                             } else if od.is_some() {
                                 slot.fading = od;
                                 slot.fading_started = false;

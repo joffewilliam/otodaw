@@ -11,15 +11,16 @@ use music_model::song::{PluginInst, Song};
 use std::sync::Arc;
 
 /// What sets a built-in device: the mapping keeps the playing device while this stays the same.
-/// The samples' content keys are in it, so a changed sample rebuilds the device.
+/// The samples' content keys are in it, so a changed sample rebuilds the device. The values are
+/// not: a kept device takes changed values as set values (`Mapped::params`), so a held note
+/// goes on sounding.
 pub fn slot_key(song: &Song, p: &PluginInst, samples: &mut dyn SampleSource) -> String {
-    let vals: Vec<String> = p.params.iter().map(|q| format!("{}={}", q.id, q.value.v.to_bits())).collect();
     let smp: Vec<String> = p
         .samples
         .iter()
         .map(|n| if n.is_empty() { String::new() } else { samples.content_key(song, n).unwrap_or_else(|e| format!("error {e}")) })
         .collect();
-    format!("builtin:{}:{}:{}:{}:{}", p.key, p.id, p.preset, vals.join(","), smp.join(","))
+    format!("builtin:{}:{}:{}:{}", p.key, p.id, p.preset, smp.join(","))
 }
 
 fn buf(song: &Song, name: &str, samples: &mut dyn SampleSource, sr: f64) -> Result<(Arc<SampleBuf>, Vec<(usize, usize)>), String> {

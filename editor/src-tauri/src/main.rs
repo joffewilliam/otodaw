@@ -299,7 +299,7 @@ fn main() {
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params,
-            audition::audition_sample,
+            audition::audition_sample, audition::audition_key,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
             record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,

@@ -429,7 +429,7 @@ impl RenderCache {
     /// Turn the mapped song into the graph to render: nodes with a kept signal under their key
     /// replay it; the others render and are recorded.
     pub fn prepare(&mut self, mapped: Mapped, keys: &Keys) -> Result<Prepared, String> {
-        let Mapped { spec, nodes } = mapped;
+        let Mapped { spec, nodes, .. } = mapped;
         let GraphSpec { sample_rate, max_block, tempo, nodes: specs, master } = spec;
         let name_of: HashMap<engine::NodeId, String> = nodes.iter().map(|(n, id)| (*id, n.clone())).collect();
         let replay: HashSet<engine::NodeId> = nodes

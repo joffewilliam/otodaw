@@ -111,3 +111,14 @@ pub async fn audition_sample(app: State<'_, App>, sample: String) -> Result<taur
     let bytes = r.map_err(|_| "The audition thread stopped".to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
 }
+
+/// Play (`on`) or let go of `key` (MIDI 0-127) at `velocity` (1-127) on the instrument of
+/// `track` in the live engine: a built-in instrument or a hosted plugin. False when the track
+/// has no instrument playing there.
+#[tauri::command]
+pub fn audition_key(app: State<App>, track: String, key: u8, velocity: u8, on: bool) -> bool {
+    match &app.engine {
+        Some(e) => e.play_key(&track, key, velocity.min(127) as f32 / 127.0, on),
+        None => false,
+    }
+}
