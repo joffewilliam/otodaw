@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { lend, refreshChat, signIn, watchChat, type ChatState } from "../chat";
 import {
-  AGENTS, actionLabel, builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, checks, firstFailing, isBuiltin, startAgent, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
+  AGENTS, actionLabel, builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, checks, firstFailing, isBuiltin, startAgent, installText, effortChoices, effortPatch, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, TRANSPORT_SWITCHES, transportPatch, updateOffer,
   type AgentFacts, type AgentId, type BuiltinFacts, type BuiltinId, type Check, type Latest,
 } from "./model";
 import { loadSettings, saveSettings, settings } from "./store";
@@ -92,6 +92,15 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
       + `<span class="${over ? "bad" : "dim"}">${esc(spentLine(spent, limit))}</span></div>`;
   }
 
+  /// What the agent may do with the transport: two switches, the same for every agent.
+  function transportRows(): string {
+    return TRANSPORT_SWITCHES.map((t) => {
+      const on = settings().agent[t.key];
+      return `<div class="aset"><label for="${t.id}">${esc(t.label)}</label><select class="text" id="${t.id}">`
+        + `<option value="on"${on ? " selected" : ""}>On</option><option value="off"${on ? "" : " selected"}>Off</option></select></div>`;
+    }).join("");
+  }
+
   /// A built-in provider: the key (OpenRouter), the model, one check line with one button.
   function drawBuiltin(id: BuiltinId) {
     const f = bfacts[id];
@@ -161,6 +170,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
       setRows += `<div class="aset"><label for="aeffort">Effort</label><select class="text" id="aeffort">${eopts}</select></div>`;
     }
     if (key) setRows += limitRow(f.spent_today, f.daily_limit);
+    setRows += transportRows();
     const buttons: string[] = [];
     let state = "";
     if (!failing) {
@@ -310,6 +320,15 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
           await check(id);
           break;
         }
+        case "aplay":
+        case "arecord": {
+          const t = TRANSPORT_SWITCHES.find((x) => x.id === what)!;
+          const on = bodyEl.querySelector<HTMLSelectElement>(`#${t.id}`)?.value === "on";
+          busy = true;
+          draw();
+          await saveSettings(transportPatch(t.key, on));
+          break;
+        }
         case "restart": await invoke("chat_restart"); break;
         case "check": await checkAll(); break;
       }
@@ -416,6 +435,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     if (id === "aeffort") act("effort");
     if (id === "alimit") act("limit");
     if (id === "amodeltext") act("model-text");
+    if (id === "aplay" || id === "arecord") act(id);
   });
   bodyEl.addEventListener("keydown", (e) => {
     const id = (e.target as HTMLElement).id;

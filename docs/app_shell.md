@@ -586,6 +586,11 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
   limit is raised or the day changes. Claude's adapter reports cost; Codex's reports tokens only,
   so the limit can't stop Codex yet. Code: `editor/core/src/spend.rs`,
   `editor/core/src/mcp/halt.rs`, `src-tauri/src/acp_chat.rs`, `src/settings/agents.ts`.
+- **Can play** and **Can record** (`[agent] play`, default on; `[agent] record`, default off) are
+  On/Off lists under the model, the same for every agent. They let the agent start playing and
+  recording from its tools, during its turn only, and never over the user's own playback or
+  recording (docs/editor.md, Transport and levels). Code: `editor/core/src/mcp/transport.rs`,
+  `src/settings/agents.ts`.
 - Built-in agent (first slice, 2026-11-08, branch `feat/builtin-agent`): OpenRouter, Ollama and LM Studio follow
   Codex and Claude in the list. OpenRouter has a key (Credential Manager, `music-editor/openrouter`),
   a model box and the limit per day; Ollama and LM Studio pick from their server's `/v1/models`.
@@ -828,7 +833,7 @@ measure each in the background, or the first time a song uses it.
 | Audio | Output device, **Test sound** | `[audio] output` |
 | Sounds | Sample folders, counts, **Rescan** | `sample_folders` |
 | Plugins | Plugin folders, the plugin list with each plugin's state (works, failed, not measured yet), **Scan** | `plugin_folders` |
-| Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]` (`use`, `daily_limit`, `[agent.<agent>] auth, model`), `[mcp] port`. Keys: Windows Credential Manager |
+| Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]` (`use`, `daily_limit`, `play`, `record`, `[agent.<agent>] auth, model`), `[mcp] port`. Keys: Windows Credential Manager |
 | Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2); backups kept (10, 0 turns them off) | `[versions]` (`idle_minutes`, `backups`) |
 | Render | Worker memory limit (4 GB); export defaults | `[worker]`, `[export]` |
 | Keyboard | Every shortcut. Read-only at first | |

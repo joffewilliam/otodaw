@@ -129,9 +129,13 @@ impl Auth {
 /// spending limit per day in US dollars for an agent on an API key. `[agent.claude]` and
 /// `[agent.codex]` hold `auth`, `model` and `effort`; `[agent.openrouter]`, `[agent.ollama]` and
 /// `[agent.lmstudio]` (the built-in agent) hold `model`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Agent {
     pub use_: Option<String>,
+    /// May the agent start, stop and move the playback while its turn runs (`play`, default on).
+    pub play: bool,
+    /// May the agent start a recording while its turn runs (`record`, default off).
+    pub record: bool,
     pub claude: Auth,
     pub codex: Auth,
     /// The model the next chat uses; None: the agent's default (`default_model`).
@@ -144,6 +148,24 @@ pub struct Agent {
     pub daily_limit: Option<f64>,
     /// The built-in agent's model per provider (`openrouter`, `ollama`, `lmstudio`).
     pub builtin_models: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for Agent {
+    fn default() -> Agent {
+        Agent {
+            use_: None,
+            play: true,
+            record: false,
+            claude: Auth::default(),
+            codex: Auth::default(),
+            claude_model: None,
+            codex_model: None,
+            claude_effort: None,
+            codex_effort: None,
+            daily_limit: None,
+            builtin_models: Default::default(),
+        }
+    }
 }
 
 /// The built-in agent's providers, as `[agent.<id>]` names them.
@@ -387,7 +409,14 @@ fn auth_of(t: Option<&toml::Table>, which: &str, name: &str) -> Result<(Auth, Op
 
 fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
     let Some(t) = table(d, "agent", name)? else { return Ok(Agent::default()) };
-    only_keys(t, "agent", &["use", "daily_limit", "claude", "codex", "openrouter", "ollama", "lmstudio"], name)?;
+    only_keys(t, "agent", &["use", "daily_limit", "play", "record", "claude", "codex", "openrouter", "ollama", "lmstudio"], name)?;
+    let flag = |key: &str, default: bool| -> Result<bool, String> {
+        match t.get(key) {
+            None => Ok(default),
+            Some(v) => v.as_bool().ok_or_else(|| format!("{name}: agent.{key} must be true or false")),
+        }
+    };
+    let (play, record) = (flag("play", true)?, flag("record", false)?);
     let use_ = match t.get("use").map(|v| v.as_str()) {
         None => None,
         Some(Some(s)) if AGENT_IDS.contains(&s) => Some(s.to_string()),
@@ -414,7 +443,7 @@ fn agent_of(d: &toml::Table, name: &str) -> Result<Agent, String> {
     };
     let (claude, claude_model, claude_effort) = auth_of(table(t, "claude", name)?, "claude", name)?;
     let (codex, codex_model, codex_effort) = auth_of(table(t, "codex", name)?, "codex", name)?;
-    Ok(Agent { use_, claude, codex, claude_model, codex_model, claude_effort, codex_effort, daily_limit, builtin_models })
+    Ok(Agent { use_, play, record, claude, codex, claude_model, codex_model, claude_effort, codex_effort, daily_limit, builtin_models })
 }
 
 fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
@@ -641,6 +670,8 @@ impl Settings {
             "agent": {
                 "use": self.agent.use_.clone().unwrap_or_else(|| "claude".into()),
                 "daily_limit": self.agent.daily_limit,
+                "play": self.agent.play,
+                "record": self.agent.record,
                 "claude": { "auth": self.agent.claude.id(), "model": self.agent.model("claude"), "effort": self.agent.effort("claude") },
                 "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex"), "effort": self.agent.effort("codex") },
                 "openrouter": { "model": self.agent.model("openrouter") },
@@ -715,12 +746,15 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                 tidy(doc.as_table_mut(), "audio");
             }
             "agent" => {
-                let o = sub(k, v, &["use", "daily_limit", "claude", "codex", "openrouter", "ollama", "lmstudio"])?;
+                let o = sub(k, v, &["use", "daily_limit", "play", "record", "claude", "codex", "openrouter", "ollama", "lmstudio"])?;
                 for (kk, vv) in o {
                     match (kk.as_str(), vv) {
                         ("use", J::Null) => put(child(doc.as_table_mut(), "agent"), "use", None),
                         ("use", J::String(s)) if AGENT_IDS.contains(&s.as_str()) => put(child(doc.as_table_mut(), "agent"), "use", Some(toml_edit::value(s.as_str()))),
                         ("use", _) => return Err("No such agent.".into()),
+                        ("play" | "record", J::Null) => put(child(doc.as_table_mut(), "agent"), kk, None),
+                        ("play" | "record", J::Bool(b)) => put(child(doc.as_table_mut(), "agent"), kk, Some(toml_edit::value(*b))),
+                        ("play" | "record", _) => return Err(format!("agent.{kk} must be true or false.")),
                         ("daily_limit", J::Null) => put(child(doc.as_table_mut(), "agent"), "daily_limit", None),
                         ("daily_limit", J::Number(n)) if n.as_f64().is_some_and(limit_ok) => {
                             put(child(doc.as_table_mut(), "agent"), "daily_limit", Some(toml_edit::value(n.as_f64().unwrap())))
@@ -985,6 +1019,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    #[test]
+    fn the_agent_may_play_by_default_and_not_record() {
+        let d = dir("transport");
+        let f = d.join("settings.toml");
+        let s = load(&f);
+        assert!(s.agent.play && !s.agent.record);
+        let j = s.to_json(&f);
+        assert_eq!(j["agent"]["play"], true);
+        assert_eq!(j["agent"]["record"], false);
+        write_patch(&f, Path::new("C:/code"), &json!({ "agent": { "record": true, "play": false } })).unwrap();
+        let s = load(&f);
+        assert!(!s.agent.play && s.agent.record);
+        // null puts the defaults back and leaves no empty table
+        write_patch(&f, Path::new("C:/code"), &json!({ "agent": { "record": null, "play": null } })).unwrap();
+        let s = load(&f);
+        assert!(s.agent.play && !s.agent.record);
+        assert!(!std::fs::read_to_string(&f).unwrap().contains("[agent]"));
+        assert!(write_patch(&f, Path::new("C:/code"), &json!({ "agent": { "record": "yes" } })).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     /// Every key: write it through the settings window's path, read it back with the reader.
     #[test]
     fn every_key_round_trips() {
@@ -999,7 +1054,7 @@ mod tests {
             "song_folders": ["D:/Songs/loose"],
             "mcp_port": 7500,
             "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
-            "agent": { "use": "codex", "daily_limit": 2.5, "claude": { "auth": "key", "model": "claude-sonnet-5-5", "effort": "high" }, "codex": { "auth": "subscription" } },
+            "agent": { "use": "codex", "daily_limit": 2.5, "play": false, "record": true, "claude": { "auth": "key", "model": "claude-sonnet-5-5", "effort": "high" }, "codex": { "auth": "subscription" } },
             "versions": { "git": false, "idle_minutes": 5, "backups": 3 },
         });
         write_patch(&f, Path::new("C:/code"), &patch).unwrap();
@@ -1016,6 +1071,8 @@ mod tests {
             s.agent,
             Agent {
                 use_: Some("codex".into()),
+                play: false,
+                record: true,
                 claude: Auth::Key,
                 codex: Auth::Subscription,
                 claude_model: Some("claude-sonnet-5-5".into()),
@@ -1047,7 +1104,7 @@ mod tests {
         let clear = json!({
             "sample_folders": null, "plugin_folders": null, "mcp_port": null,
             "audio": { "output": null, "buffer": null },
-            "agent": { "use": null, "daily_limit": null, "claude": { "auth": null, "model": null, "effort": null }, "codex": { "auth": null } },
+            "agent": { "use": null, "daily_limit": null, "play": null, "record": null, "claude": { "auth": null, "model": null, "effort": null }, "codex": { "auth": null } },
             "versions": { "git": null, "idle_minutes": null, "backups": null },
         });
         write_patch(&f, Path::new("C:/code"), &clear).unwrap();
