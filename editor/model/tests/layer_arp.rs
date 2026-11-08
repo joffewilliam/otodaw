@@ -256,3 +256,23 @@ fn a_song_without_them_reads_and_writes_as_before() {
     let err = Song::loads(&sy, None).and_then(|s| s.validate()).unwrap_err();
     assert!(err.contains("unknown key speed"), "{err}");
 }
+
+#[test]
+fn a_layer_track_takes_note_clips_like_an_instrument_track() {
+    let mut e = T::new("layer_clip");
+    ready(&mut e);
+    e.run("track add lay");
+    e.run("track layer lay add beat");
+    // the same line as on an instrument track: no sample, the note text in quotes
+    let out = e.run("clip lay 3-4 notes \"1 3 5 -\"");
+    assert!(out[0].contains("notes \"1 3 5 -\""), "{out:?}");
+    e.run("clip beat 3-4 notes \"1 3 5 -\"");
+    let song = e.song();
+    let on = |t: &str| song.clips.iter().filter(|c| c.track == t && c.notes.as_deref() == Some("1 3 5 -")).count();
+    assert_eq!((on("lay"), on("beat")), (1, 1));
+    assert!(song.clips.iter().find(|c| c.track == "lay").unwrap().sample.is_empty());
+    round_trips(&e.text());
+    // a sample on a layer track says what the track plays
+    let err = e.fails("clip lay 5-6 kick notes \"1\"", "lay plays its layer");
+    assert!(!err.contains("plugin instrument"), "{err}");
+}

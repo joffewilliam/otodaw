@@ -272,6 +272,8 @@ test("a key plays through the track's instrument, else the clip's sample", () =>
   assert.equal(auditionWay(song, "bass"), "sample");
   assert.equal(auditionWay(song, "gone"), "sample");
   assert.equal(auditionWay(null, "keys"), "sample");
+  // a layer track sounds through its children
+  assert.equal(auditionWay({ tracks: [{ name: "lay", layer: [{ track: "keys" }] }] }, "lay"), "instrument");
 });
 
 test("sample previews connect to the speakers unless the window is muted", async () => {

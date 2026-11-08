@@ -363,6 +363,7 @@ Rust only (`daw-rs`, `daw-rs-rust`, the editor). A layer track has no sound of i
 clips, and the keys played live while it is armed, go to other instrument tracks (its children).
 A split is a layer whose children have key ranges. Python reads and writes the `layer` key and
 refuses to render it ("render with --engine rust (daw-rs-rust) or the editor").
+Note clips go on a layer track the way they go on an instrument track: `clip lay 1-4 notes "1 3 5"`, with no sample.
 
 | Command | Does |
 |---|---|

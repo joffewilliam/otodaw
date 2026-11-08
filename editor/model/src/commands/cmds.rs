@@ -1996,7 +1996,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         return bad(format!("'{track}' is a {kind} track; clips go on plain tracks (track add <name> group={track})"));
     }
     let mut x = split_args(&a[1..], &["loop", "reverse", "notes", "mute"], None)?;
-    let plays_plugin = !song.track(&track)?.instrument.is_empty();
+    let plays_plugin = { let t = song.track(&track)?; !t.instrument.is_empty() || !t.layer.is_empty() };
     if plays_plugin && x.fl.contains("notes") && x.pos.len() == 2 {
         // a note clip on a plugin instrument's track has no sample
         x.pos.insert(1, String::new());

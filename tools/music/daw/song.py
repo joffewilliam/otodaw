@@ -1153,7 +1153,8 @@ class Song:
             _bars(c.bars, w, i.bars)
             if c.is_note and any(t.name == c.track and (t.instrument or t.layer) for t in self.tracks):
                 if c.sample:
-                    _fail(w, f"{c.track} plays its plugin instrument; its note clips have no sample (sample = \"\")")
+                    layered = any(t.name == c.track and not t.instrument for t in self.tracks)
+                    _fail(w, f"{c.track} plays {'its layer' if layered else 'its plugin instrument'}; its note clips have no sample (sample = \"\")")
             elif c.sample == "" and c.is_note:
                 _fail(w, f"a note clip needs a sample, or a plugin instrument on {c.track} "
                          f"(track set {c.track} instrument=plugin:\"<name>\")")
