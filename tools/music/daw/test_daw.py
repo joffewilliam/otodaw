@@ -358,7 +358,7 @@ def test_plugin_errors():
     def bad(old, new, match):
         raises(lambda: Song.loads(PLUGIN_SONG.replace(old, new, 1)), match)
 
-    bad("[plugins.lead-1]", "[plugins.lead-1]\ncolour = 1", "plugins.lead-1: unknown key colour; allowed: name, id, format, vendor, version, state, params")
+    bad("[plugins.lead-1]", "[plugins.lead-1]\ncolour = 1", "plugins.lead-1: unknown key colour; allowed: name, id, format, vendor, version, state, preset, samples, params")
     bad('name = "Vital"\n', "", "plugins.lead-1: missing name")
     bad('id = "clap:audio.vital.synth"\n', "", "plugins.lead-1: missing id")
     bad('format = "clap"\n', "", "plugins.lead-1: missing format")
