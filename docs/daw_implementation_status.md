@@ -88,6 +88,9 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T10 patterns under any signature | `0fe0a72` | Pattern `sig=`, steps per bar from its beats, hits and clips across signature changes; one-shot `pattern` spreads over each song bar; step grid by bar length (not tried in the app, not rendered) |
 | T08 per-slice settings | `85cc143` | `slice <sample> set <n> pitch= gain= reverse`; stored on the sample (`slices = [...]`); slice clips and the sampler play them live = offline; slice editor controls (not tried in the app); Python refuses to render |
 | T04 built-in agent | `e13444a` | OpenRouter, Ollama, LM Studio through the OpenAI-compatible chat API; MCP tool list and run path, 40-round cap, Stop, OpenRouter cost into the daily limit; setup panels with one check line (mock server only: no real provider tried, not tried in the app) |
+| App-check 2 fixes | `cb7e932` | The page now gets each clip's stretch (no label, paste lost it, stretch drags started from 1x); the slice panel keeps an earlier change while open (a second field reset the first) |
+| T10 tempo ramps | `0838c63` | `tempo <bar> <bpm> ramp` (`ramp = true`): linear BPM over beats, exact integral; render, live (0 difference), metronome, loop, seek, recording, LFOs, stretch, sync, grid and slope follow; `time` refuses inside a ramp; Python refuses to render (not tried in the app) |
+| T17 sound options in the background | `d27a3a9` | Offers build in the sample builder when no song job waits; play reuses or joins the build; pick and re-offer cancel; a failed build marks its option (not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -158,9 +161,15 @@ passed; Python and parity clean. Full suite after the effects merge: Rust and ap
 347 passed; type check, Python and parity clean. After the pattern merge: model, songrender, core
 487, frontend 355 passed; type check, Python and parity (16 Rust-only) clean. Full suite after the
 built-in agent merge: Rust and app 932, frontend 363 passed; type check, Python and parity (17
-Rust-only) clean.
+Rust-only) clean. Full suite after the ramps and prebuild merges: Rust and app 948, frontend 366
+passed; type check, Python and parity (18 Rust-only) clean.
 
-Active: sound options built in the background; tempo ramps; app check of untried features.
+App check 2 on main after `d311214` (isolated app): step grid under 3/4 and 7/8, groups from the
+playlist, LFO lanes, piano roll bend range and curves (paste keeps them), whole-number knobs, Pre
+sends, Help > Check for updates and the update address, the agent setup list, automation lanes
+work. Broken then, fixed in `cb7e932`: slice panel second change, stretch label and paste.
+
+Active: app recheck of the slice panel, stretch label and paste, tempo ramps and sound options.
 
 Open items reported with the merges:
 
