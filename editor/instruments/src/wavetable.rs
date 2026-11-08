@@ -194,26 +194,6 @@ impl FramePair<'_> {
         va + (vb - va) * self.ff
     }
 
-    /// Asks the CPU to start loading the samples `read(phase)` will need (changes no value).
-    #[inline]
-    pub fn prefetch(&self, phase: f64) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
-            let len = self.a.len() - 1;
-            let i = (((phase * len as f64) as i32).max(0) as usize).min(len - 1);
-            // SAFETY: a prefetch never faults, and the index is inside both frames
-            unsafe {
-                _mm_prefetch::<_MM_HINT_T0>(self.a.as_ptr().add(i) as *const i8);
-                if !self.one {
-                    _mm_prefetch::<_MM_HINT_T0>(self.b.as_ptr().add(i) as *const i8);
-                }
-            }
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        let _ = phase;
-    }
-
     /// `read` at four phases at once, with the same operations lane by lane. Phases in 0..1
     /// give the values `read` gives; any other lane reads somewhere inside the frame.
     ///

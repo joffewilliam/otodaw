@@ -971,17 +971,6 @@ impl Synth {
         }
     }
 
-    /// Starts loading the wavetable samples voice `i` reads first (changes no value).
-    fn prefetch(&self, i: usize) {
-        let v = &self.voices[i];
-        for os in v.osc.iter().filter(|os| os.active && os.wavetable) {
-            let fr = self.tables[os.table].frames_at(os.mip, os.pos);
-            for u in 0..os.n {
-                fr.prefetch(os.e[u]);
-            }
-        }
-    }
-
     /// Renders voice `i` into frames `from..to`, with AVX2 when `simd` is on.
     fn render(&mut self, i: usize, ol: &mut [f32], or: &mut [f32], from: usize, to: usize) {
         #[cfg(target_arch = "x86_64")]
@@ -1340,20 +1329,10 @@ impl Device for Synth {
             }
             let to_ctrl = CONTROL - (self.frame % CONTROL as u64) as usize;
             let end = (i + to_ctrl).min(frames).min(cur.next_offset(events, frames).max(i + 1));
-            // voices in order; each voice's table reads are prefetched while the voice before it
-            // renders
-            let mut pending = None;
             for k in 0..self.voices.len() {
                 if self.voices[k].on {
-                    self.prefetch(k);
-                    if let Some(p) = pending {
-                        self.render(p, ol, or, i, end);
-                    }
-                    pending = Some(k);
+                    self.render(k, ol, or, i, end);
                 }
-            }
-            if let Some(p) = pending {
-                self.render(p, ol, or, i, end);
             }
             self.frame += (end - i) as u64;
             i = end;
