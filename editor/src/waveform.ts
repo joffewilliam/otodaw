@@ -5,7 +5,8 @@
 // the timeline shows its plain block.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { baseName, lighten, levelFor, sampleRange, waveColumns, type Asset, type ClipAudio, type Peaks } from "./waveform_model";
+import { baseName, lighten, levelFor, sampleRange, waveColumns, warpColumns, type Asset, type ClipAudio, type Peaks } from "./waveform_model";
+import { beatAt, firstBeat, isWarped, sampleAt, type WarpClip } from "./playlist/warp";
 
 type Info = { version: number; samples: Record<string, { id: string; ready: boolean; frames?: number; sr?: number; slices?: [number, number][]; levels?: number[] }> };
 
@@ -14,7 +15,7 @@ export type WaveClip = {
   sample: string; notes: string | null; start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
   /** Plays the sample this many times as long (1 or none: as it is). */
   stretch?: number;
-};
+} & Partial<WarpClip>;
 
 /// A sample's asset with the levels fetched so far (by level) and the ones on their way.
 type Held = Asset & { data: (Float32Array | undefined)[]; asking: boolean[] };
@@ -114,6 +115,7 @@ export type WavePlace = {
 /// false (nothing drawn) for a note clip or while its peaks are not here.
 export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: WavePlace): boolean {
   if (c.notes != null) return false;
+  if (isWarped(c as WarpClip)) return drawWarped(ctx, c, p);
   // seconds of the sample a pixel: a stretched clip plays its sample `k` times as long, so its
   // times (start, fades, length) are seconds of the stretched sample
   const k = c.stretch && c.stretch > 0 ? c.stretch : 1;
@@ -128,6 +130,35 @@ export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: Wave
   if (scratch.length < n * 2) scratch = new Float32Array(Math.max(n * 2, scratch.length * 2));
   const audio: ClipAudio = { start: c.start / k, loop: c.loop, reverse: c.reverse, gainDb: c.gain_db, fadeInMs: c.fade_in_ms / k, fadeOutMs: c.fade_out_ms / k };
   waveColumns(pk, audio, p.clipSec / k, (p0 - p.x) * spc + (p.skipSec ?? 0) / k, spc, n, scratch);
+  paintColumns(ctx, p, p0, n);
+  return true;
+}
+
+/// A warped clip's waveform: pixels are beats, and each reads the sample through the warp map.
+function drawWarped(ctx: CanvasRenderingContext2D, c: WaveClip, p: WavePlace): boolean {
+  const w = c as WaveClip & WarpClip;
+  const bpp = 4 / p.ppb;
+  const per = 60 / w.warp_bpm!;
+  const a = assets.get(baseName(c.sample));
+  const pk = peaksFor(c.sample, bpp * per * (a ? a.sr : 48000));
+  if (!pk) return false;
+  const p0 = Math.max(Math.floor(p.from), Math.floor(p.x));
+  const p1 = Math.min(Math.ceil(p.to), Math.ceil(p.x + p.w));
+  const n = p1 - p0;
+  if (n <= 0) return true;
+  if (scratch.length < n * 2) scratch = new Float32Array(Math.max(n * 2, scratch.length * 2));
+  const first = firstBeat(w);
+  const total = sampleSec(c.sample);
+  const pass = c.loop && total != null ? beatAt(w, total) - first : 0;
+  const len = p.w * bpp;
+  const beatSec = p.secPerBar / 4;
+  warpColumns(pk, { sampleAt: (b) => sampleAt(w, b), first, pass, start: c.start, len, fadeIn: c.fade_in_ms / 1000 / beatSec, fadeOut: c.fade_out_ms / 1000 / beatSec, reverse: c.reverse, gainDb: c.gain_db }, (p0 - p.x) * bpp, bpp, n, scratch);
+  paintColumns(ctx, p, p0, n);
+  return true;
+}
+
+/// Draw the columns in `scratch`, mirrored around the middle of the row.
+function paintColumns(ctx: CanvasRenderingContext2D, p: WavePlace, p0: number, n: number): void {
   let shade = shades.get(p.color);
   if (!shade) shades.set(p.color, (shade = lighten(p.color)));
   const mid = p.y + p.h / 2, half = p.h / 2 - 0.5;
@@ -145,5 +176,4 @@ export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: Wave
     ctx.rect(p0 + i, top, 1, bot - top);
   }
   ctx.fill();
-  return true;
 }

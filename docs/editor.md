@@ -798,6 +798,14 @@ Esc cancels a drag, or clears the selection.
   shorter with its pitch kept (0.25 to 4 times its length). The edge snaps to the grid (Alt: no
   snap); the new stretch shows while dragging and a stretched clip shows it after its name
   (`1.5x`). The drag sends one `clip stretch` line, so it is one Undo step.
+- The selected audio clip has **Warp**, **Detect** and pitch buttons at its top right. **Warp**
+  turns tempo following on and off (`clip warp`). **Detect** puts a marker on each transient. The
+  pitch button shows semitones: drag it up or down (a semitone per 6 pixels; Alt: a cent per
+  pixel), or click it and type a value. The clip keeps its length.
+- A warped clip draws its warp markers on the strip along its top. Drag a marker to move its beat;
+  the drag snaps to the grid (Alt: no snap) and sends one `clip warp` line, so it is one Undo step.
+  Double-click the strip to add a marker, and right-click a marker to remove it. The waveform
+  follows the markers while dragging. Docs: `docs/model.md`, "Clip warp".
 - Drop an audio clip so it overlaps another audio clip on the same track and the two crossfade:
   the earlier clip fades out and the later one fades in over the overlap, on an equal-power curve.
   The drag sends the move and one `clip crossfade` line in the same batch, so it is one Undo step.
@@ -1082,6 +1090,10 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/stretch.test.ts` | `npm test` | Shift-drag stretch: the snapped edge, the stretch under tempo changes and signatures, the `clip stretch` line, the clip's stretch text, a stretch through `daw-rs` and its undo; where the drop marker for files from Explorer shows |
 | `model/tests/commands.rs` (`clip_stretch_*`) | `cargo test -p music-model --test commands clip_stretch` | `clip stretch` to and from: length, stretch, start, bar-long clips, tempo changes, signatures, errors, undo; the `stretch` key in the song file |
 | `core/tests/live_player.rs` (`..._with_stretched_clips`) | `cargo test -p music-editor-core --test live_player stretched` | Three clips of one sample at different stretches (one after a tempo change) null live against offline |
+| `tests/warp.test.ts` | `npm test` | Clip warp on the page: the map, a marker's range, the lines it sends, pasted keys, the waveform following the markers, one undo step per line through the Rust model. |
+| `model/tests/commands.rs` (`clip_warp_*`, `clip_set_transpose_*`, `a_warped_clip_*`) | `cargo test -p music-model --test commands clip_warp` | `clip warp` forms, turning `stretch` and `pitch` into tempo and `transpose`, marker limits, split, stretch, undo, and the file reading back to the same text. |
+| `core/tests/live_clip_warp.rs` | `cargo test --release -p music-editor-core --test live_clip_warp` | Measured from the render: bursts land on their marked beats, a clip keeps its beats through a tempo change and a ramp, `transpose` moves the frequency and keeps the length; the live player equals the offline render to the sample. |
+| `parity/rust_only/clip_warp.txt` | `python daw/parity/parity.py --rust-only --only clip_warp` | `clip warp` output and errors, `help clip`, and the Python renderer's refusal. |
 | `model/tests/commands.rs` (`time_*`) | `cargo test -p music-model --test commands time_` | `time delete`, `insert`, `split`, `clear` and `clips`: clips cut at the edges, automation, tempo changes, signatures, markers, sections; errors; one undo step |
 
 ### The mixer view

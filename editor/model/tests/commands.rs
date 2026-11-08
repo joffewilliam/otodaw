@@ -2540,7 +2540,7 @@ fn raises<T: std::fmt::Debug>(r: Result<T, String>, m: &str) {
 fn song_keys() {
     let mut s = make_song();
     raises(Song::loads(&s.dumps().replace("bpm = 120.0", "bpm = 120.0\ntempo = 3"), None), "unknown key tempo");
-    raises(Song::loads(&s.dumps().replacen("loop = true", "loop = true\nwarp = 1", 1), None), "unknown key warp");
+    raises(Song::loads(&s.dumps().replacen("loop = true", "loop = true\nwobble = 1", 1), None), "unknown key wobble");
     let mut t = music_model::song::Track::new("x");
     t.group = "pad".into();
     raises(s.add_track(t), "not a group track");
@@ -2963,6 +2963,154 @@ fn clip_stretch_moves_an_edge_and_stretches_the_sample() {
     e.fails("clip stretch pad 7 to 8", "no pad clip starts at 7");
     e.run("clip bass_a 7 bass notes \"1 . . .\"");
     e.fails("clip stretch bass_a 7 to 8", "stretch is for audio clips");
+}
+
+fn warp_marks(c: &Clip) -> Vec<(f64, f64)> {
+    c.warp_markers.iter().map(|m| (m.sample.v, m.beat.v)).collect()
+}
+
+#[test]
+fn clip_warp_turns_on_and_off_and_keeps_what_the_clip_plays() {
+    let mut e = T::new("warp_on").basic(8);
+    e.run("clip pad 1 pad beats=4 start=0.5");
+    let before = e.text().unwrap();
+    assert!(!before.contains("warp ="), "{before}");
+    let out = e.run("clip warp pad 1 on");
+    assert!(out[0].contains("warp on at 120 bpm, 0 markers"), "{out:?}");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.warp && c.warp_bpm.v == 120.0 && c.start.v == 0.5, "{c:?}");
+    assert!(e.text().unwrap().contains("warp = true"));
+    // one command, one undo step: the song text is back byte for byte
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    e.run("redo");
+    e.run("clip warp pad 1 bpm 140");
+    assert_eq!(e.clips("pad")[0].warp_bpm.v, 140.0);
+    // off keeps the tempo so on brings the warp back
+    e.run("clip warp pad 1 off");
+    let c = e.clips("pad")[0].clone();
+    assert!(!c.warp && c.warp_bpm.v == 140.0, "{c:?}");
+    e.fails("clip warp pad 1 bpm 130", "warp is off");
+    e.run("clip warp pad 1 on");
+    assert_eq!(e.clips("pad")[0].warp_bpm.v, 140.0);
+    e.fails("clip warp pad 1 bpm 5", "");
+    e.fails("clip warp pad 7 on", "no pad clip starts at 7");
+    e.run("clip bass_a 7 bass notes \"1 . . .\"");
+    e.fails("clip warp bass_a 7 on", "warp is for audio clips");
+}
+
+#[test]
+fn clip_warp_on_turns_stretch_and_pitch_into_tempo_and_transpose() {
+    let mut e = T::new("warp_conv").basic(8);
+    e.run("clip pad 1 pad beats=4 start=0.5 stretch=2");
+    let text = e.text().unwrap().replace("stretch = 2", "stretch = 2
+pitch = 12");
+    std::fs::write(&e.path, text).unwrap();
+    e.s = e.other("claude");
+    e.run("clip warp pad 1 on");
+    let c = e.clips("pad")[0].clone();
+    // twice as long, an octave up (so twice as fast): the sample's tempo is 120 * 2 / 2
+    assert!(c.warp && c.stretch.v == 1.0 && c.pitch.v == 0.0 && c.transpose.v == 12.0, "{c:?}");
+    assert!((c.warp_bpm.v - 120.0).abs() < 1e-9 && (c.start.v - 0.5).abs() < 1e-9, "{c:?}");
+}
+
+#[test]
+fn clip_warp_adds_moves_and_removes_markers() {
+    let mut e = T::new("warp_marks").basic(8);
+    e.run("clip pad 1 pad beats=4 start=0.5");
+    e.fails("clip warp pad 1 add 1s 2", "never been warped");
+    e.run("clip warp pad 1 on");
+    let out = e.run("clip warp pad 1 add 1s 2");
+    assert!(out[1].contains("1: 1 s on beat 2"), "{out:?}");
+    // 2:1 is song beat 4; the clip starts at bar 1 on map beat 1 (0.5 s), so that is map beat 5
+    e.run("clip warp pad 1 add 1.5s 2:1");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.0, 2.0), (1.5, 5.0)]);
+    let text = e.text().unwrap();
+    assert!(text.contains("warp_markers ="), "{text}");
+    e.run("undo");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.0, 2.0)]);
+    e.run("redo");
+    e.fails("clip warp pad 1 add 1s 7", "already a marker at 1 s");
+    e.run("clip warp pad 1 move 2 4");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.0, 2.0), (1.5, 4.0)]);
+    e.run("clip warp pad 1 move 2 4.5 sample=1.25s");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.0, 2.0), (1.25, 4.5)]);
+    let list = e.run("clip warp pad 1");
+    assert_eq!(list[1..], ["  1: 1 s on beat 2".to_string(), "  2: 1.25 s on beat 4.5".to_string()], "{list:?}");
+    // a marker out of order or stretching too far leaves the clip as it was
+    e.fails("clip warp pad 1 move 2 1", "rise");
+    e.fails("clip warp pad 1 move 2 300", "more than 16 times");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.0, 2.0), (1.25, 4.5)]);
+    e.fails("clip warp pad 1 remove 3", "the clip has 2");
+    e.run("clip warp pad 1 remove 1");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(1.25, 4.5)]);
+    e.run("clip warp pad 1 clear");
+    assert!(e.clips("pad")[0].warp_markers.is_empty());
+    assert!(!e.text().unwrap().contains("warp_markers"));
+}
+
+#[test]
+fn clip_warp_detect_marks_each_transient() {
+    let mut e = T::new("warp_detect").basic(8);
+    e.run("clip pad 1 pad beats=6");
+    e.run("clip warp pad 1 on");
+    // the fake finds a hit every 0.75 s of the 3 s sample: 1.5, 3 and 4.5 beats at 120 bpm
+    e.run("clip warp pad 1 detect");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(0.75, 1.5), (1.5, 3.0), (2.25, 4.5)]);
+    // detect replaces the markers in one undo step and reads the beats of the map it replaces
+    e.run("clip warp pad 1 move 1 1.25");
+    e.run("clip warp pad 1 detect snap=1/4");
+    assert_eq!(warp_marks(&e.clips("pad")[0]), vec![(0.75, 1.0), (1.5, 3.0), (2.25, 5.0)]);
+    e.run("undo");
+    assert_eq!(warp_marks(&e.clips("pad")[0])[0], (0.75, 1.25));
+    e.fails("clip warp pad 1 detect snap=bad", "snap 'bad'");
+}
+
+#[test]
+fn clip_set_transpose_keeps_the_length_and_the_pitch_key_apart() {
+    let mut e = T::new("transpose").basic(8);
+    e.run("clip pad 1 pad beats=4 transpose=-3.5");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.transpose.v == -3.5 && c.pitch.v == 0.0, "{c:?}");
+    assert!(e.text().unwrap().contains("transpose = -3.5"));
+    assert_eq!(c.build_name(), "pad%-3500000");
+    e.run("clip set pad 1 transpose=0.25");
+    assert_eq!(e.clips("pad")[0].build_name(), "pad%250000");
+    e.run("clip set pad 1 transpose=0");
+    assert!(!e.text().unwrap().contains("transpose ="));
+    e.fails("clip set pad 1 transpose=25", "transpose");
+    // a warped clip has one way to change its speed
+    e.run("clip warp pad 1 on");
+    let text = e.text().unwrap().replace("warp = true", "warp = true
+pitch = 2");
+    assert!(Song::loads(&text, None).is_err_and(|m| m.to_string().contains("can't also have stretch or pitch")));
+}
+
+#[test]
+fn a_warped_clip_stretches_splits_and_saves() {
+    let mut e = T::new("warp_edit").basic(8);
+    e.run("clip pad 1 pad beats=4");
+    e.run("clip warp pad 1 on");
+    e.run("clip warp pad 1 add 1s 2");
+    // twice as long: the map's beats double, the sample tempo halves, the seconds stay
+    e.run("clip stretch pad 1 to 3");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.warp && c.stretch.v == 1.0 && (c.warp_bpm.v - 60.0).abs() < 1e-9, "{c:?}");
+    assert_eq!(warp_marks(&c), vec![(1.0, 4.0)]);
+    // a split keeps the markers on both pieces and moves the right one's start along the map
+    e.run("clip split pad 2:1");
+    let on = e.clips("pad");
+    assert_eq!(on.len(), 2);
+    assert_eq!(warp_marks(&on[0]), warp_marks(&on[1]));
+    assert!(on[0].start.v == 0.0 && (on[1].start.v - 1.0).abs() < 1e-9, "{:?}", on[1]);
+    // the file reads back to the same text
+    let text = e.text().unwrap();
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // a new clip can carry all of it
+    e.run("clip pad 5 pad beats=4 warp=128 warp_markers=0.5:2,1:4 transpose=2");
+    let c = e.clips("pad").last().unwrap().clone();
+    assert!(c.warp && c.warp_bpm.v == 128.0 && c.transpose.v == 2.0, "{c:?}");
+    assert_eq!(warp_marks(&c), vec![(0.5, 2.0), (1.0, 4.0)]);
 }
 
 #[test]

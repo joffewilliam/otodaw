@@ -113,6 +113,18 @@ pub fn folder(tag: &str) -> PathBuf {
     write_wav(&d.join("click.wav"), [&click, &click], 32).unwrap();
     let tone = wave(&|t| 0.1 * (pi2 * 220.0 * t).sin());
     write_wav(&d.join("tone.wav"), [&tone, &tone], 32).unwrap();
+    // eight 5 ms bursts, -20 dBFS, a half second apart from 0.05 s (the warp tests)
+    let mut bursts = vec![0f32; 4 * n];
+    for b in 0..8 {
+        for k in 0..240 {
+            bursts[2400 + b * 24000 + k] = 0.1 * (pi2 * 3000.0 * k as f64 / SR).sin() as f32;
+        }
+    }
+    write_wav(&d.join("bursts.wav"), [&bursts, &bursts], 32).unwrap();
+    // the bursts over a steady 220 Hz, -26 dBFS: the warp tests' live against offline check, where
+    // the master has a normal level to find (bursts alone are so sparse it finds over 400 dB)
+    let bed: Vec<f32> = bursts.iter().enumerate().map(|(i, v)| v + 0.05 * (pi2 * 220.0 * i as f64 / SR).sin() as f32).collect();
+    write_wav(&d.join("bed.wav"), [&bed, &bed], 32).unwrap();
     d
 }
 

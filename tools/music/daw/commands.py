@@ -1364,7 +1364,7 @@ def c_automate(s: Session, a):
 
 # ---------------------------------------------------------------- clips
 CLIP_KEYS = {"beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity",
-             "release", "stretch", "fade_curve", "take"}
+             "release", "stretch", "fade_curve", "take", "transpose", "warp", "warp_markers"}
 
 
 def _clip_kw(kv, fl):
@@ -1392,6 +1392,24 @@ def _clip_kw(kv, fl):
             kw["release_ms"] = num(v, "release", units=("ms", "s"))
         elif k == "stretch":                     # the Rust editor plays it; the Python renderer refuses
             kw["stretch"] = num(v, "stretch", units=("x",))
+        elif k == "transpose":                   # the Rust editor plays it; the Python renderer refuses
+            kw["transpose"] = num(v, "transpose", units=("st",))
+        elif k == "warp":                        # <sample's bpm> or off; the Python renderer refuses
+            if v == "off":
+                kw["warp"] = False
+            else:
+                kw["warp"] = True
+                kw["warp_bpm"] = num(v, "warp", units=("bpm",))
+        elif k == "warp_markers":                # <sample seconds>:<beat>,...; the Python renderer refuses
+            pairs = []
+            for p in v.split(","):
+                if not p:
+                    continue
+                a, sep, b = p.partition(":")
+                if not sep:
+                    raise CommandError(f"warp_markers '{p}': write <sample seconds>:<beat>,...")
+                pairs.append([num(a, "marker seconds", units=("s",)), num(b, "marker beat", units=("b",))])
+            kw["warp_markers"] = pairs
         elif k == "fade_curve":                  # the Rust editor plays it; the Python renderer refuses
             if v not in ("linear", "equal_power"):
                 raise CommandError("fade_curve= takes linear or equal_power")
@@ -1503,7 +1521,7 @@ def c_clip(s: Session, a):
     kw["beat"] = beat
     bars = _place(first, last, beat, kw.get("beats"))
     if "notes" in kw:
-        for k in ("loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch", "fade_curve"):
+        for k in ("loop", "reverse", "start", "fade_in_ms", "fade_out_ms", "stretch", "fade_curve", "transpose", "warp", "warp_markers"):
             if k in kw:
                 raise CommandError(f"{k.split('_')[0]} is for audio clips, not note clips")
     idx = song.add_clip(track, bars, sample, **kw)
@@ -1533,6 +1551,10 @@ def _clip_text(c: Clip) -> str:
             bits.append("reversed")
         if c.stretch != 1.0:
             bits.append(f"stretched {c.stretch:g}x")
+        if c.transpose != 0.0:
+            bits.append(f"transposed {c.transpose:+g} st")
+        if c.warp:
+            bits.append(f"warped at {c.warp_bpm:g} bpm")
         if c.fade_curve != "linear":
             bits.append(f"fades {c.fade_curve}")
         if c.pan != 0.0:
@@ -1655,7 +1677,7 @@ def _clip_move(s: Session, a, keep: bool):
 
 def _clip_set(s: Session, a):
     song = s.need()
-    keys = {"beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "octave", "glide", "vel",
+    keys = {"beats", "len", "gain", "start", "notes", "sample", "fade_in", "fade_out", "transpose", "octave", "glide", "vel",
             "velocity", "release", "clip"}
     kv, fl, pos = split_args(a, flags={"loop", "noloop", "reverse", "noreverse"}, keys=keys)
     if len(pos) != 2:
@@ -1691,7 +1713,7 @@ def _clip_set(s: Session, a):
     if sample is not None:
         song.sample(sample)
         kw["sample"] = sample
-    audio_only = ("start", "loop", "reverse", "fade_in_ms", "fade_out_ms")
+    audio_only = ("start", "loop", "reverse", "fade_in_ms", "fade_out_ms", "transpose")
     note_only = ("notes", "octave", "glide_ms", "velocity", "release_ms")
     for k in kw:
         if c.is_note and k in audio_only:

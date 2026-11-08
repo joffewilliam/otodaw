@@ -32,7 +32,8 @@ use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
 use music_model::edit::{note_number, parse_edit, Edit, Time};
 use music_model::py::PyVal;
 use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
-use music_model::song::{pitch_parts, stretch_parts, Song};
+use music_model::song::{pitch_parts, stretch_parts, transpose_parts, Song};
+use music_model::warp::{warp_parts, WarpPlan};
 use ops::Smp;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -331,10 +332,20 @@ impl Editor {
     /// The key a build name's audio is kept under: the sample's chain key, with `.<slice>` for
     /// a slice and `~<stretch>` for a stretched clip's (`Clip::build_name`).
     pub fn build_key(&mut self, song: &Song, name: &str) -> BR<String> {
+        // a warped clip's sample (`<name>#<hash>`) is its sample's key with the hash
+        if let Some(rest) = warp_parts(name) {
+            let k = self.build_key(song, rest)?;
+            return Ok(format!("{k}#{}", name.rsplit_once('#').map(|x| x.1).unwrap_or_default()));
+        }
         // a pitched clip's sample (`<name>^<millionths>`) is the key of its sample, pitched
         if let (rest, Some(_)) = pitch_parts(name) {
             let k = self.build_key(song, rest)?;
             return Ok(format!("{k}^{}", name.rsplit_once('^').map(|x| x.1).unwrap_or_default()));
+        }
+        // a transposed clip's sample (`<name>%<millionths>`) is its sample's key with the shift
+        if let (rest, Some(_)) = transpose_parts(name) {
+            let k = self.build_key(song, rest)?;
+            return Ok(format!("{k}%{}", name.rsplit_once('%').map(|x| x.1).unwrap_or_default()));
         }
         let (plain, r) = stretch_parts(name);
         let (base, sl) = match plain.split_once('.') {
@@ -363,9 +374,48 @@ impl Editor {
         Ok(k)
     }
 
-    /// A sample or slice played stretched (`<name>~<millionths>`, `Clip::build_name`): the built
-    /// sample through the engine's stretcher, pitch kept, `r` times as long.
-    fn stretched(&mut self, song: &Song, name: &str, plain: &str, r: f64) -> BR<Arc<Built>> {
+    /// A warped clip's audio (`<name>#<hash>`, `music_model::warp`): its sample read along the
+    /// clip's warp map, as long as the clip. The clip is the one in `song` with this name.
+    fn warped(&mut self, song: &Song, name: &str, plain: &str) -> BR<Arc<Built>> {
+        let key = self.build_key(song, name)?;
+        if let Some(b) = self.mem.get(&key) {
+            return Ok(b.clone());
+        }
+        let t = song.timing();
+        let Some(c) = song.clips.iter().find(|c| c.warped() && song.clip_build_name(&t, c) == name) else {
+            return Err(internal(format!("no warped clip builds as {name}")));
+        };
+        let base = plain.split_once('.').map(|x| x.0).unwrap_or(plain);
+        let ck = self.chain_key(song, base)?;
+        let f = self.cfg.edit_cache.join(format!("{name}_{ck}.npz"));
+        if self.cfg.disk_cache && f.is_file() {
+            if let Ok(c) = npz::read(&f) {
+                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                self.mem.insert(key, b.clone());
+                return Ok(b);
+            }
+        }
+        let src = self.sample(song, plain)?;
+        let sr = SR as f64;
+        let data = if c.reverse { src.data.reversed() } else { (*src.data).clone() };
+        let plan = WarpPlan::new(&t, c, data.frames() as f64 / sr, sr);
+        let (t0, t1) = song.clip_span(c);
+        // two frames over: a clip's frame count can differ by one with its place
+        let n = ops::round_i((t1 - t0) * sr).max(0) as usize + 2;
+        let y = ops::warp(&data, n, plan.looped(), &|j| plan.frame_at(j), c.transpose.v).map_err(internal)?;
+        let b = Arc::new(built_of(y, vec![]));
+        if self.cfg.disk_cache {
+            npz::write(&f, b.data.left(), b.data.right(), &b.slices).map_err(internal)?;
+        }
+        self.built.push(name.to_string());
+        self.mem.insert(key, b.clone());
+        Ok(b)
+    }
+
+    /// A sample or slice played stretched (`<name>~<millionths>`, `Clip::build_name`) or
+    /// transposed (`<name>%<millionths of a semitone>`): the built sample through the engine's
+    /// stretcher, `r` times as long and `semis` semitones up.
+    fn stretched(&mut self, song: &Song, name: &str, plain: &str, r: f64, semis: f64) -> BR<Arc<Built>> {
         let key = self.build_key(song, name)?;
         if let Some(b) = self.mem.get(&key) {
             return Ok(b.clone());
@@ -381,7 +431,7 @@ impl Editor {
             }
         }
         let src = self.sample(song, plain)?;
-        let y = ops::shift(&smp_of(&src), 0.0, 1.0 / r).map_err(internal)?;
+        let y = ops::shift(&smp_of(&src), semis, 1.0 / r).map_err(internal)?;
         let slices = src.slices.iter().map(|(a, b)| (ops::round_i(*a as f64 * r) as usize, (ops::round_i(*b as f64 * r) as usize).min(y.frames()))).collect();
         let b = Arc::new(built_of(y, slices));
         if self.cfg.disk_cache {
@@ -414,11 +464,16 @@ impl Editor {
     /// A sample or one slice of it (`bass.3`), or either stretched (`bass~1500000`) or pitched
     /// (`bass^3000000`).
     pub fn sample(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        if let Some(plain) = warp_parts(name) {
+            return self.warped(song, name, plain);
+        }
         if let (rest, Some(semis)) = pitch_parts(name) {
             return self.pitched(song, name, rest, semis);
         }
-        if let (plain, Some(r)) = stretch_parts(name) {
-            return self.stretched(song, name, plain, r);
+        let (rest, semis) = transpose_parts(name);
+        let (plain, r) = stretch_parts(rest);
+        if semis.is_some() || r.is_some() {
+            return self.stretched(song, name, plain, r.unwrap_or(1.0), semis.unwrap_or(0.0));
         }
         match name.split_once('.') {
             Some((base, i)) => {

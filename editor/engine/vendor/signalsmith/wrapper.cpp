@@ -5,7 +5,8 @@
 extern "C" {
 
 struct engine_stretch {
-    signalsmith::stretch::SignalsmithStretch<float> s;
+    // a fixed seed: above 2x the library randomises phases, and the same input must give the same audio
+    signalsmith::stretch::SignalsmithStretch<float> s{20241108};
 };
 
 engine_stretch *engine_stretch_new(int channels, float sample_rate) {
@@ -21,6 +22,12 @@ void engine_stretch_transpose(engine_stretch *h, float factor) { h->s.setTranspo
 int engine_stretch_input_latency(engine_stretch *h) { return h->s.inputLatency(); }
 
 int engine_stretch_output_latency(engine_stretch *h) { return h->s.outputLatency(); }
+
+void engine_stretch_seek(engine_stretch *h, const float *const *in, int in_frames, double rate) { h->s.seek(in, in_frames, rate); }
+
+void engine_stretch_process(engine_stretch *h, const float *const *in, int in_frames, float **out, int out_frames) {
+    h->s.process(in, in_frames, out, out_frames);
+}
 
 // in/out: arrays of `channels` pointers to planar buffers.
 int engine_stretch_exact(engine_stretch *h, const float *const *in, int in_frames, float **out, int out_frames) {

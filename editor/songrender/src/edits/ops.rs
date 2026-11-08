@@ -80,6 +80,22 @@ pub fn shift(x: &Smp, semis: f64, speed: f64) -> Result<Smp, String> {
     Ok(out)
 }
 
+/// `n` frames of a clip's sample read along a warp map (`at`: output frame -> source frame), and
+/// `semis` semitones up, by the same route as `shift`: a stretch, then a resample back to length.
+pub fn warp(x: &AudioData, n: usize, looped: Option<(usize, usize)>, at: &dyn Fn(f64) -> f64, semis: f64) -> Result<Smp, String> {
+    if semis.abs() < 1e-6 {
+        let y = engine::stretch::warp(x, n, looped, at, SR)?;
+        return Ok(Smp::new(y.left().to_vec(), y.right().to_vec()));
+    }
+    let p = 2f64.powf(semis / 12.0);
+    let long = round_i(n as f64 * p).max(1) as usize;
+    let y = engine::stretch::warp(x, long, looped, &|j| at(j / p), SR)?;
+    let mut out = Smp::new(varispeed(y.left(), p, n), varispeed(y.right(), p, n));
+    out.l.resize(n, 0.0);
+    out.r.resize(n, 0.0);
+    Ok(out)
+}
+
 /// Zero crossings of the varispeed kernel on each side, at the lower of the two rates.
 const VS_HALF: usize = 32;
 /// Table points per zero crossing (linear between them).

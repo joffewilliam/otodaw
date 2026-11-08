@@ -1,0 +1,52 @@
+# clip warp: pitch with the length kept, a clip following the tempo, markers by hand and detected; errors; help clip
+#song wrp
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample tune 3_150_asharp/chorus_saw_bass stretch 150 140
+track add kick
+track add sub
+track add tune
+clip kick 1 kick beats=2 transpose=-3.5
+clip set kick 1 transpose=7.25
+clip kick 1
+clip kick 3 kick beats=2
+clip warp kick 3
+clip warp kick 3 add 0.1s 1
+clip warp kick 3 on
+clip warp kick 3 on bpm=128
+clip warp kick 3 add 0.1s 0.5
+clip warp kick 3 add 0.15s 3:2
+clip warp kick 3
+clip warp kick 3 move 1 0.75
+clip warp kick 3 move 1 0.75 sample=0.08s
+undo
+redo
+clip warp kick 3 add 0.08s 3
+clip warp kick 3 move 1 900
+clip warp kick 3 move 9 1
+clip warp kick 3 remove 2
+clip warp kick 3 clear
+clip tune 11-12 tune
+clip warp tune 11 on
+clip warp tune 11 detect
+clip warp tune 11 detect 6 snap=1/16
+clip warp tune 11
+clip warp tune 11 detect snap=bad
+clip warp kick 3 bpm 150
+clip warp kick 3 bpm 5
+clip stretch kick 3 to 4
+clip split kick 3:3
+clip kick 3-8
+clip warp kick 3:1 off
+clip warp kick 3:1 bpm 150
+clip kick 9 kick beats=2 warp=128 warp_markers=0.05:0.5,0.1:1 transpose=2
+clip kick 10 kick beats=2 transpose=25
+clip kick 10 kick beats=2 warp_markers=0.1
+clip kick 10 kick beats=2 warp=5
+clip warp kick 15 on
+clip warp nosuch 1 on
+clip sub 5 kick notes "1 . . ."
+clip warp sub 5 on
+help clip
+show 1-4

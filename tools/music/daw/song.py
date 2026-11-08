@@ -75,7 +75,13 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  pan (-1 to 1, default 0: a balance like a track's) and pitch (-24 to 24 semitones,
                  default 0: speed and pitch change together); a channel rack step writes them
                  (docs/daw_commands.md, "Named patterns"); the Rust editor plays them, the Python
-                 renderer refuses a song that has one
+                 renderer refuses a song that has one,
+                 transpose (-24 to 24 semitones, default 0: the pitch moves and the length stays;
+                 0.25 is 25 cents; `pitch` above changes the speed as well) and warp (default false:
+                 the clip keeps its length in beats through tempo changes) with warp_bpm (20 to 999,
+                 the tempo of the sample) and warp_markers ([ [sample seconds, beat], ... ], both
+                 rising: beat 0 is the sample's first frame; docs/model.md "Clip warp"); the Rust
+                 editor plays them, the Python renderer refuses a song that has one
                  (a note clip on a track with an instrument has sample = "")
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
@@ -246,6 +252,10 @@ class Clip:
     fade_curve: str = "linear"     # audio clip: "linear" or "equal_power" fades (a crossfade is two of the latter)
     pan: float = 0.0               # audio clip: balance, -1 (left) to 1 (right); the Rust editor plays it
     pitch: float = 0.0             # audio clip: semitones, speed and pitch together; the Rust editor plays it
+    transpose: float = 0.0         # audio clip: semitones, length kept; the Rust editor plays it
+    warp: bool = False             # audio clip: keeps its length in beats through tempo changes; the Rust editor plays it
+    warp_bpm: float = 0.0          # audio clip: the tempo of its sample (0: never warped)
+    warp_markers: list = field(default_factory=list)   # audio clip: [sample seconds, beat], both rising
     take_group: str = ""           # the recording pass this clip is a take of ("" for none); changes no sound
     take: int = 0                  # which take of its group (1 or more; 0 when take_group is empty)
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
@@ -257,7 +267,8 @@ class Clip:
 
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
-                   "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "pan", "pitch", "take_group", "take")
+                   "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm",
+                   "warp_markers", "take_group", "take")
 
 
 def clip_fields(c: Clip) -> dict:
@@ -268,9 +279,13 @@ def clip_fields(c: Clip) -> dict:
         d.pop("stretch")
     if d.get("fade_curve") == "linear":
         d.pop("fade_curve")
-    for k in ("pan", "pitch"):
+    for k in ("pan", "pitch", "transpose", "warp_bpm"):
         if d.get(k) == 0.0:
             d.pop(k)
+    if not d.get("warp"):
+        d.pop("warp", None)
+    if not d.get("warp_markers"):
+        d.pop("warp_markers", None)
     if not d.get("take"):
         d.pop("take_group", None)
         d.pop("take", None)
@@ -598,6 +613,9 @@ class Song:
                         "render with --engine rust (daw-rs-rust) or the editor")
             if not c.is_note and (c.pan != 0.0 or c.pitch != 0.0):
                 return (f"a clip on {c.track} has a pan or a pitch (a channel rack step mark); the Python renderer doesn't play them: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if not c.is_note and (c.transpose != 0.0 or c.warp):
+                return (f"a clip on {c.track} is transposed or warped; the Python renderer doesn't play that: "
                         "render with --engine rust (daw-rs-rust) or the editor")
             if not c.is_note and c.fade_curve != "linear":
                 return (f"a clip on {c.track} has an equal-power fade (a crossfade); the Python renderer fades in a straight line: "
@@ -1187,6 +1205,25 @@ class Song:
                 _num(c.stretch, f"{w} stretch", 0.25, 4)
                 _num(c.pan, f"{w} pan", -1, 1)
                 _num(c.pitch, f"{w} pitch", -24, 24)
+                _num(c.transpose, f"{w} transpose", -24, 24)
+                _bool(c.warp, f"{w} warp")
+                if c.warp_bpm != 0.0 or c.warp:
+                    _num(c.warp_bpm, f"{w} warp_bpm", 20, 999)
+                if c.warp and (c.stretch != 1.0 or c.pitch != 0.0):
+                    _fail(w, "a warped clip can't also have stretch or pitch: use warp_bpm, markers and transpose")
+                if not isinstance(c.warp_markers, list):
+                    _fail(w, "warp_markers must be a list of [sample seconds, beat]")
+                ls, lb = 0.0, 0.0
+                for p in c.warp_markers:
+                    if not isinstance(p, list) or len(p) != 2:
+                        _fail(w, f"warp marker {p!r}: use [sample seconds, beat]")
+                    _num(p[0], f"{w} warp marker seconds", 0, 36000)
+                    _num(p[1], f"{w} warp marker beat", 0, 100000)
+                    if p[0] <= ls or p[1] <= lb:
+                        _fail(w, "warp markers must rise in both sample seconds and beats")
+                    if c.warp_bpm != 0.0 and not 1 / 16 <= (p[0] - ls) / (p[1] - lb) * c.warp_bpm / 60 <= 16:
+                        _fail(w, "a warp marker stretches the sample more than 16 times from its tempo")
+                    ls, lb = p[0], p[1]
                 if c.fade_curve not in ("linear", "equal_power"):
                     _fail(f"{w} fade_curve", f"{c.fade_curve!r} is not one of linear, equal_power")
         for k, a in enumerate(self.automation):

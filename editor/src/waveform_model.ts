@@ -113,3 +113,53 @@ export function lighten(hex: string, amount = 0.55): string {
   const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * amount));
   return `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
 }
+
+/// A warped clip's waveform (docs/model.md "Clip warp"): each column shows the sample frames its
+/// beats read through the warp map.
+export type WarpWave = {
+  /** Seconds of the sample at a beat of the map. */
+  sampleAt: (beat: number) => number;
+  /** The map's beat at the clip start. */
+  first: number;
+  /** Beats of the map a looped clip takes for one pass; 0 when it doesn't loop. */
+  pass: number;
+  /** Seconds of the sample a pass starts from. */
+  start: number;
+  /** The clip's length and its fades, in beats. */
+  len: number; fadeIn: number; fadeOut: number;
+  reverse: boolean; gainDb: number;
+};
+
+/// The min and max of `n` columns from `b0` beats after the clip start, `bpp` beats a column.
+export function warpColumns(p: Peaks, w: WarpWave, b0: number, bpp: number, n: number, out: Float32Array): void {
+  const sr = p.sr, m = p.b - p.a, gain = dbToGain(w.gainDb), spp = p.spp, mm = p.mm, np = mm.length >> 1;
+  for (let j = 0; j < n; j++) {
+    out[2 * j] = 0;
+    out[2 * j + 1] = 0;
+    let a = b0 + j * bpp, b = a + bpp;
+    if (a < 0) a = 0;
+    if (b > w.len) b = w.len;
+    if (b <= a || m <= 0) continue;
+    const wrap = w.pass > 0 ? Math.floor(a / w.pass) * w.pass : 0;
+    let f0 = Math.floor(w.sampleAt(w.first + a - wrap) * sr);
+    let f1 = Math.max(f0 + 1, Math.ceil(w.sampleAt(w.first + Math.min(b - wrap, w.pass > 0 ? w.pass : Infinity)) * sr));
+    if (f0 >= m) continue;
+    f1 = Math.min(f1, m);
+    if (w.reverse) [f0, f1] = [m - f1, m - f0];
+    let i0 = Math.floor((f0 + p.a) / spp), i1 = Math.ceil((f1 + p.a) / spp);
+    if (i1 <= i0) i1 = i0 + 1;
+    if (i0 < 0) i0 = 0;
+    if (i1 > np) i1 = np;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = i0; i < i1; i++) {
+      if (mm[2 * i] < lo) lo = mm[2 * i];
+      if (mm[2 * i + 1] > hi) hi = mm[2 * i + 1];
+    }
+    if (lo === Infinity) continue;
+    let g = gain;
+    if (w.fadeIn > 0 && a < w.fadeIn) g *= a / w.fadeIn;
+    if (w.fadeOut > 0 && w.len - b < w.fadeOut) g *= (w.len - b) / w.fadeOut;
+    out[2 * j] = lo * g;
+    out[2 * j + 1] = hi * g;
+  }
+}

@@ -7,6 +7,7 @@
 // Places follow the song's tempo changes and time signatures through `timing.ts` (a copy of the
 // model's timing math): pass the song's timing (`timingOf(song)`) to the helpers that take a
 // clip or a place alone; without it they count plain 4/4 bars.
+import { firstBeat, isWarped, markersText, startAfter } from "./warp.ts";
 import { PLAIN, timingOf, type Timing, type TempoMark, type SigMark, type Marker } from "./timing.ts";
 export { timingOf, PLAIN };
 export type { Timing, TempoMark, SigMark, Marker };
@@ -19,6 +20,10 @@ export type Clip = {
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
   /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
   stretch?: number;
+  /** An audio clip's pitch shift in semitones, length kept (none: 0). */
+  transpose?: number;
+  /** An audio clip keeps its beats through tempo changes: on or off, its sample's tempo, its markers as [sample seconds, beat]. */
+  warp?: boolean; warp_bpm?: number; warp_markers?: [number, number][];
   /** An audio clip's fades: "linear" (none) or "equal_power" (a crossfade's quarter sine). */
   fade_curve?: string;
   /** The loop recording pass this clip is a take of, and which take it is (none: not a take). */
@@ -385,7 +390,14 @@ export function trimRightLine(song: Song, i: number, end: number): string | null
 export function leftRoom(song: Song, i: number): number {
   const c = song.clips[i], p = clipStart(c, timingOf(song));
   if (isNote(c) || c.loop) return 0;
+  if (isWarped(c)) return 0 - Math.min(p, firstBeat(c));
   return 0 - Math.min(p, c.start / beatSecAt(song, p));
+}
+
+/// The clip's `start` with its left edge `d` beats later (at place p): along the warp map for a
+/// warped clip, else in seconds of the sample at the tempo there.
+export function startMoved(song: Song, c: Clip, d: number, p: number): number {
+  return isWarped(c) ? startAfter(c, d) : Math.max(0, c.start + d * beatSecAt(song, p));
 }
 
 /// Move the left edge of clip i by d beats (positive: shorter), keeping what plays where it plays.
@@ -402,7 +414,7 @@ export function trimLeftLines(song: Song, i: number, d: number): string[] {
   d = Math.max(d, leftRoom(song, i));
   if (Math.abs(d) < 1e-6) return [];
   const p1 = p0 + d;
-  const start = Math.max(0, c.start + d * beatSecAt(song, p0));
+  const start = startMoved(song, c, d, p0);
   return [
     `clip move ${quote(c.track)} ${pointText(p0, t)} to ${pointText(p1, t)} clip=${i}`,
     `clip set ${quote(c.track)} ${pointText(p1, t)} beats=${num(clipLen(c, t) - d)} start=${num(start)} clip=${i}`,
@@ -413,7 +425,7 @@ export function trimLeftLines(song: Song, i: number, d: number): string[] {
 export function slipLine(song: Song, i: number, d: number): string | null {
   const c = song.clips[i];
   if (isNote(c)) return null;
-  const start = Math.max(0, round6(c.start - d * beatSecAt(song, clipStart(c, timingOf(song)))));
+  const start = round6(startMoved(song, c, -d, clipStart(c, timingOf(song))));
   if (Math.abs(start - c.start) < 1e-6) return null;
   return setLine(song, i, `start=${num(start)}`);
 }
@@ -497,6 +509,10 @@ export function stretchPreview(song: Song, i: number, side: "left" | "right", ed
   const r = stretchAt(song, i, side, edge);
   if (r == null) return { p: p0, len: p1 - p0, clip: c };
   const [n0, n1] = side === "right" ? [p0, edge] : [edge, p1];
+  if (isWarped(c)) {
+    const k = (n1 - n0) / (p1 - p0);
+    return { p: n0, len: n1 - n0, clip: { ...c, stretch: r, warp_bpm: c.warp_bpm! / k, warp_markers: c.warp_markers?.map(([s, b]) => [s, b * k]) } };
+  }
   return { p: n0, len: n1 - n0, clip: { ...c, stretch: r, start: (c.start * r) / stretchOf(c) } };
 }
 
@@ -560,6 +576,9 @@ export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, le
     if (c.fade_out_ms !== 2) parts.push(`fade_out=${num(c.fade_out_ms)}ms`);
     if (stretchOf(c) !== 1) parts.push(`stretch=${num(stretchOf(c))}`);
     if (c.fade_curve && c.fade_curve !== "linear") parts.push(`fade_curve=${c.fade_curve}`);
+    if (c.transpose) parts.push(`transpose=${num(c.transpose)}`);
+    if (c.warp && c.warp_bpm) parts.push(`warp=${num(c.warp_bpm)}`);
+    if (c.warp_markers?.length) parts.push(`warp_markers=${markersText(c.warp_markers)}`);
   }
   parts.push(`beats=${num(len)}`);
   if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);
