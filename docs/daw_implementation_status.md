@@ -230,7 +230,15 @@ App check 8 (2026-11-08): 9 of 11 items worked as built. Fixed from it: Delete o
 clip and the factory templates in New project (also added to the installer). Those two fixes and a
 vocoder followed by a spectrum on a sounding track still need a look in the app.
 
-Active: audio warp, shortcuts and themes, layer channels and the channel arpeggiator (`reports/fl-parity/gaps.md`). Agents: only
+Third set, merged 2026-11-08 (`a9419ac`): rebindable shortcuts, Dark and Light themes, pop-out panels, layer
+and split channels, channel arpeggiator, audio warp (transpose, tempo sync, markers), one master gain
+limit of -60 to +24 dB for live and offline. Full suite on main: 1144 Rust tests, 455 page tests, Python
+suites, parity 8 scripts and 34 Rust-only scripts, 0 failures. App check 9 found the Layer and Arp panels
+blind to their state, layer tracks refusing note clips, and Light theme text problems; fixed. Not yet seen
+in the app: the Arp panel after a change, and the Light fixes on the playlist, warp buttons and slice view.
+
+Active: second FL Studio audit (`reports/fl-parity/gaps2.md`): note patterns and pattern clips, sample editor
+and clip menu, agent transport, mixer routing and multi-output plugins; then EQ, effects and small gaps. (`reports/fl-parity/gaps.md`). Agents: only
 Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
 keyboard, demo song.
 
