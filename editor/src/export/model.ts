@@ -1,13 +1,15 @@
 // The Export audio dialog's choices, its states and its text (docs/app_shell.md, File > Export
 // audio...). No DOM and no Tauri here, so the tests run it as it is (tests/export.test.ts).
 
-export type FormatId = "wav24" | "wav32f" | "mp3" | "midi";
+export type FormatId = "wav24" | "wav32f" | "mp3" | "flac" | "ogg" | "midi";
 export type StemsId = "none" | "outputs" | "tracks";
 
 export const FORMATS: { id: FormatId; label: string }[] = [
   { id: "wav24", label: "WAV 24-bit" },
   { id: "wav32f", label: "WAV 32-bit float" },
   { id: "mp3", label: "MP3 320 kbps" },
+  { id: "flac", label: "FLAC 24-bit" },
+  { id: "ogg", label: "Ogg Vorbis" },
   { id: "midi", label: "MIDI file" },
 ];
 

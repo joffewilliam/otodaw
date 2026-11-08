@@ -1,0 +1,164 @@
+=== output
+[batch --who claude exa from line 1, exit 1]
+1: new song exa: riddim, 140 BPM, D# minor, 4 bars (6.9 s) -> <ROOT>\songs\exa.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added bass: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, 1 beats, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on bass: bar 1, to the end of bar 4, sub, notes "1 . 3 . | 5 . . . | 1 . 3 . | 5 . . ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+line 8 failed: export flac
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude exa from line 9, exit 1]
+line 1 failed: export ogg 1-2
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 10, exit 1]
+line 1 failed: export wav stems=tracks
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 11, exit 1]
+line 1 failed: export wav32f 3 folder=exa_out
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 12, exit 1]
+line 1 failed: export mp3 stems=outputs
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 13, exit 1]
+line 1 failed: export mp4
+  error: export mp4: the formats are midi, wav, wav32f, mp3, flac and ogg
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 14, exit 1]
+line 1 failed: export flac 9
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 15, exit 1]
+line 1 failed: export flac 1 2
+  error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 16, exit 1]
+line 1 failed: export flac stems=all
+  error: stems= is none, outputs or tracks
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 17, exit 1]
+line 1 failed: export
+  error: export midi <file> [<bars>] | export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 18, exit 0]
+1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav is 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars.
+1:   export midi <file> [<bars>]
+1:   export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+1: examples:
+1:   export midi riddim.mid
+1:   export midi C:/music/drop.mid 9-24
+1:   export flac
+1:   export ogg 9-24 stems=outputs
+ok: 1 command
+(<T> s)
+=== file reports/exa/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=4 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 4 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add bass", "changed": [{"subject": "track bass", "detail": "added", "text": "track bass added", "touched": ["track:bass"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop beats=1", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip bass 1-4 sub notes \"1 . 3 . | 5 . . . | 1 . 3 . | 5 . . .\"", "changed": [{"subject": "bass clips", "detail": "added 1 in bar 1", "text": "added 1 bass clip in bar 1", "touched": ["track:bass"]}]}
+=== file reports/exa/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=4 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add bass
+<TIME>	claude	ok	clip kick 1-4 kick loop beats=1
+<TIME>	claude	ok	clip bass 1-4 sub notes "1 . 3 . | 5 . . . | 1 . 3 . | 5 . . ."
+<TIME>	claude	error: this build has no audio engine or sample library	export flac
+<TIME>	claude	error: this build has no audio engine or sample library	export ogg 1-2
+<TIME>	claude	error: this build has no audio engine or sample library	export wav stems=tracks
+<TIME>	claude	error: this build has no audio engine or sample library	export wav32f 3 folder=exa_out
+<TIME>	claude	error: this build has no audio engine or sample library	export mp3 stems=outputs
+<TIME>	claude	error: export mp4: the formats are midi, wav, wav32f, mp3, flac and ogg	export mp4
+<TIME>	claude	error: this build has no audio engine or sample library	export flac 9
+<TIME>	claude	error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks]	export flac 1 2
+<TIME>	claude	error: stems= is none, outputs or tracks	export flac stems=all
+<TIME>	claude	error: export midi <file> [<bars>] | export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]	export
+<TIME>	claude	ok	help export
+=== file songs/.history/exa/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/exa/000002.toml
+sha256 f770ead2a85478ffab3897abe9112672ee228243884f06500add3bbec14134e7
+=== file songs/.history/exa/000003.toml
+sha256 c6d7c135ea3dc781a328f0a2dfee54baaa25e59690257c5fe87c8bf151d039cb
+=== file songs/.history/exa/000004.toml
+sha256 95d02b44dabb705dd099cd9df485b534ed4bc68bda5efbc6afa7b2383148d2d5
+=== file songs/.history/exa/000005.toml
+sha256 a4455153c500dd0cd15085e36a18b2aa7dcc987da7095930b3c9990c34ac0a9e
+=== file songs/.history/exa/000006.toml
+sha256 5298b2a1d8d1c81dff297d71db0842448f977b5c46c32d9d39d9f17ae8b3632b
+=== file songs/.history/exa/000007.toml
+sha256 6f952689a013b455ea0383f65fb19bd27a4efa06cfcbd4c120daadec6fbeaf00
+=== file songs/exa.song.toml
+[song]
+name = "exa"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 4
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "bass"
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+beats = 1.0
+loop = true
+
+[[clips]]
+track = "bass"
+bars = [1, 4]
+sample = "sub"
+notes = "1 . 3 . | 5 . . . | 1 . 3 . | 5 . . ."
+=== file <git log songs>
+start

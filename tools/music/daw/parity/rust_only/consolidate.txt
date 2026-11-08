@@ -1,0 +1,31 @@
+# consolidate: audio clips of one track become one sample and one clip; gain, fades, stretch and reverse are in the render, the track's effects are not; refusals; undo; help consolidate
+#song con
+#pyrender 1-2
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add a
+track add b
+clip a 1 kick beats=1 gain=-3
+clip a 2 kick beats=1 fade_in=10ms fade_out=30ms
+clip a 3 kick beats=1 reverse
+clip a 4 kick beats=1 gain=2 fade_out=20ms
+clip a 6 kick beats=1
+clip b 1 kick beats=1
+clip b 2 sub notes "1 . 3 ."
+fx a add eq lowcut 120Hz
+clip a
+consolidate clip=0,5
+consolidate clip=5,6
+consolidate clip=1,9
+consolidate clip=x
+consolidate
+consolidate clip=6
+consolidate clip=0,1,2,3
+clip a
+track a
+undo
+clip a
+redo
+sample
+help consolidate

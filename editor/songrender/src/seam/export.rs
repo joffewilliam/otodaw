@@ -5,7 +5,7 @@
 //! its final name only after all of them were written, so a cancel or an error leaves no half
 //! written file under a final name. The work folder is removed on every way out.
 
-use super::{mp3, RustRenderer};
+use super::{flac, mp3, ogg, RustRenderer};
 use crate::measure::measure_lines;
 use crate::render::{render_song_ctl, RenderRequest, Rendered, CANCELLED};
 use crate::samples::{write_wav, SR};
@@ -71,7 +71,7 @@ impl Drop for Work {
     }
 }
 
-/// The channels as WAV or MP3 bytes in `path`.
+/// The channels as an audio file in `path`.
 fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, stop: &dyn Fn() -> bool) -> Result<(), ExportError> {
     let at = |e: String| ExportError::Failed(format!("Can't write {}: {e}", path.display()));
     match format {
@@ -79,6 +79,14 @@ fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, stop: &dyn Fn() -> b
         Format::Wav32f => write_wav_float(path, y).map_err(at),
         Format::Mp3 => {
             let bytes = mp3::encode_with(y[0], y[1], SR, mp3::KBPS, stop).map_err(|e| if e == mp3::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+            std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
+        }
+        Format::Flac => {
+            let bytes = flac::encode(y[0], y[1], SR, stop).map_err(|e| if e == flac::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+            std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
+        }
+        Format::Ogg => {
+            let bytes = ogg::encode(y[0], y[1], SR, stop).map_err(|e| if e == ogg::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
         // a MIDI file is written from the song (core session), never from rendered audio
@@ -165,11 +173,11 @@ fn put(from: &Path, to: &Path) -> Result<(), ExportError> {
     std::fs::rename(from, to).map_err(|e| ExportError::Failed(format!("Can't replace {}: {e}. Close it in the program that has it open.", to.display())))
 }
 
-/// Make `dir/<stems folder>` the folder with the new stems. An old folder of ours (only WAV and
-/// MP3 files) goes first, so stems of tracks the song no longer has don't stay.
+/// Make `dir/<stems folder>` the folder with the new stems. An old folder of ours (only audio
+/// files) goes first, so stems of tracks the song no longer has don't stay.
 fn put_stems(from: &Path, to: &Path) -> Result<(), ExportError> {
     if to.is_dir() {
-        let ours = std::fs::read_dir(to).map(|d| d.flatten().all(|e| e.path().extension().is_some_and(|x| x == "wav" || x == "mp3"))).unwrap_or(false);
+        let ours = std::fs::read_dir(to).map(|d| d.flatten().all(|e| e.path().extension().is_some_and(|x| ["wav", "mp3", "flac", "ogg"].iter().any(|k| x == *k)))).unwrap_or(false);
         if ours {
             let _ = std::fs::remove_dir_all(to);
         }
@@ -185,7 +193,7 @@ fn put_stems(from: &Path, to: &Path) -> Result<(), ExportError> {
 }
 
 impl RustRenderer {
-    /// Export bars `spec.first..=spec.last` to `spec.dir`: the mix as `<base>.wav` (or `.mp3`),
+    /// Export bars `spec.first..=spec.last` to `spec.dir`: the mix as `<base>.wav` (or `.mp3`, `.flac`, `.ogg`),
     /// the stems in `<base>_stems\`, and the measure report as `<base>_report.txt`. See
     /// `music_model::export`.
     pub fn export_audio(&mut self, song: &Song, spec: &ExportSpec, ctl: &mut dyn ExportCtl) -> Result<ExportReport, ExportError> {

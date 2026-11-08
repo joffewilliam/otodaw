@@ -14,6 +14,8 @@ mod roll;
 mod slice;
 mod time;
 mod freeze;
+mod consolidate;
+pub mod templates;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};

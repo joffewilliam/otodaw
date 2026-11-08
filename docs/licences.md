@@ -17,6 +17,8 @@ C libraries compiled in by `-sys` crates (the crate licence above covers only th
 |---|---|---|
 | libgit2-sys | libgit2 | GPL-2.0 WITH GCC-exception-2.0 |
 | libz-sys | zlib | Zlib |
+| aotuv_lancer_vorbis_sys | libvorbis (aoTuV) | BSD-3-Clause |
+| ogg_next_sys | libogg | BSD-3-Clause |
 
 Outside the code, also before sale:
 
@@ -47,7 +49,7 @@ Outside the code, also before sale:
 | @xterm/addon-fit | 0.11.0 | MIT |
 | @xterm/xterm | 6.0.0 | MIT |
 
-## Rust crates (303)
+## Rust crates (313)
 
 Normal dependencies of `music-editor` and `music-plughost` for `x86_64-pc-windows-msvc`;
 build tools and dev dependencies aren't shipped and aren't listed.
@@ -60,6 +62,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | alloc-no-stdlib | 3.0.0 | BSD-3-Clause |
 | alloc-stdlib | 0.3.0 | BSD-3-Clause |
 | anyhow | 1.0.104 | MIT OR Apache-2.0 |
+| aotuv_lancer_vorbis_sys | 0.1.6 | BSD-3-Clause |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | axum | 0.8.9 | MIT |
 | axum-core | 0.5.6 | MIT |
@@ -92,6 +95,8 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | cpal | 0.15.3 | Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
+| crc | 3.4.0 | MIT OR Apache-2.0 |
+| crc-catalog | 2.5.0 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.4 | MIT OR Apache-2.0 |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
@@ -111,11 +116,13 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | erased-serde | 0.4.11 | MIT OR Apache-2.0 |
+| errno | 0.3.14 | MIT OR Apache-2.0 |
 | extended | 0.1.0 | MIT |
 | fancy-regex | 0.20.0 | MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | filedescriptor | 0.8.3 | MIT |
 | fixedbitset | 0.5.7 | MIT OR Apache-2.0 |
+| flacenc | 0.5.1 | Apache-2.0 |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
 | foldhash | 0.2.0 | Zlib |
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
@@ -135,7 +142,9 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | git2 | 0.20.4 | MIT OR Apache-2.0 |
 | glob | 0.3.4 | MIT OR Apache-2.0 |
+| hash32 | 0.3.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
+| heapless | 0.8.0 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | hound | 3.5.1 | Apache-2.0 |
 | http | 1.5.0 | MIT OR Apache-2.0 |
@@ -173,6 +182,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | matchit | 0.8.4 | MIT AND BSD-3-Clause |
+| md-5 | 0.10.6 | MIT OR Apache-2.0 |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
 | midir | 0.10.4 | MIT |
@@ -189,6 +199,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| ogg_next_sys | 0.1.5 | BSD-3-Clause |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | MPL-2.0 |
 | parking | 2.2.1 | Apache-2.0 OR MIT |
@@ -313,6 +324,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | uuid | 1.29.0 | Apache-2.0 OR MIT |
+| vorbis_rs | 0.5.6 | BSD-3-Clause |
 | vst3 | 0.3.0 | MIT OR Apache-2.0 |
 | walkdir | 2.5.0 | Unlicense/MIT |
 | want | 0.3.2 | MIT |

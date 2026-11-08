@@ -22,27 +22,30 @@
 16: wrote 4 notes on 2 tracks, bars 3-4: <ROOT>\reports\mid\export\mid_part.mid
 line 17 failed: export midi mid_none.txt 20
   error: bars 20-20 are not in the song (1-16)
-  usage: export midi <file> [<bars>]
+  usage: export midi <file> [<bars>]  (help export)
 stopped: 16 commands before line 17 are saved; line 17 and after were not run (the song is as it was before line 17)
 (<T> s)
 [batch --who claude mid from line 18, exit 1]
 line 1 failed: export midi
   error: export midi <file> [<bars>]
-  usage: export midi <file> [<bars>]
+  usage: export midi <file> [<bars>]  (help export)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude mid from line 19, exit 1]
 line 1 failed: export wav x
-  error: export midi <file> [<bars>]
-  usage: export midi <file> [<bars>]
+  error: 'x' is not bars (9-16, 9, 9:2.5, all) or a section (sections: none yet)
+  usage: export midi <file> [<bars>]  (help export)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude mid from line 20, exit 0]
-1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is.
+1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav is 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars.
 1:   export midi <file> [<bars>]
+1:   export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
 1: examples:
 1:   export midi riddim.mid
 1:   export midi C:/music/drop.mid 9-24
+1:   export flac
+1:   export ogg 9-24 stems=outputs
 ok: 1 command
 (<T> s)
 === file reports/mid/changes.jsonl
@@ -80,7 +83,7 @@ ok: 1 command
 <TIME>	claude	ok	export midi mid_part 3-4
 <TIME>	claude	error: bars 20-20 are not in the song (1-16)	export midi mid_none.txt 20
 <TIME>	claude	error: export midi <file> [<bars>]	export midi
-<TIME>	claude	error: export midi <file> [<bars>]	export wav x
+<TIME>	claude	error: 'x' is not bars (9-16, 9, 9:2.5, all) or a section (sections: none yet)	export wav x
 <TIME>	claude	ok	help export
 === file reports/mid/export/mid_all.mid
 sha256 60e1d3c67e8bf923241813748a8c83656eb6a8d14e444ccb25933143ab3cb9d7

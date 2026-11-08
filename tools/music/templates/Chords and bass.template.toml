@@ -1,0 +1,41 @@
+[song]
+name = "chords"
+genre = "deep_house"
+bpm = 90.0
+key = "A minor"
+bars = 4
+
+[plugins.synth_chords]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pad"
+
+[plugins.synth_bass]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Sub"
+
+[[tracks]]
+name = "chords"
+volume_db = -5.0
+instrument = "synth_chords"
+
+[[tracks]]
+name = "bass"
+volume_db = -4.0
+instrument = "synth_bass"
+
+[[clips]]
+track = "chords"
+bars = [1, 4]
+sample = ""
+notes = "1 | b6 | b3 | b7 ; 3 | 1' | 5 | 2' ; 5 | 3' | 7 | 4'"
+octave = 3
+
+[[clips]]
+track = "bass"
+bars = [1, 4]
+sample = ""
+notes = "1 . . . | b6 . . . | b3 . . . | b7 . . ."

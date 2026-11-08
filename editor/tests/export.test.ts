@@ -13,8 +13,8 @@ const info: ExportInfo = {
 const FOLDER = "D:/Music/riddim_01/renders/export";
 
 test("the formats and stems are the spec's", () => {
-  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps", "MIDI file"]);
-  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3", "midi"]);
+  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps", "FLAC 24-bit", "Ogg Vorbis", "MIDI file"]);
+  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3", "flac", "ogg", "midi"]);
   assert.deepEqual(STEMS.map((s) => s.label), ["None", "Per output", "Per track"]);
   assert.deepEqual(STEMS.map((s) => s.id), ["none", "outputs", "tracks"]);
 });

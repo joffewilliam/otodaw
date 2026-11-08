@@ -137,6 +137,10 @@ OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | mov
 # ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
 OVERVIEW_UNGROUP = "  ungroup <group>"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
+# consolidate: audio clips of one track rendered into one sample and one clip
+OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
+# template: songs kept as starting points
+OVERVIEW_TEMPLATE = "  template save <name> [force]"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
@@ -295,6 +299,12 @@ RULES: list[Rule] = [
     Rule("help-list-export", "export", "overview", "drop",
          "The `help` list has `export` (the song's notes as a MIDI file), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_EXPORT,)),
+    Rule("help-list-consolidate", "consolidate", "overview", "drop",
+         "The `help` list has `consolidate` (audio clips of one track rendered into one sample and one clip), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_CONSOLIDATE,)),
+    Rule("help-list-template", "template", "overview", "drop",
+         "The `help` list has `template` (save the song as a template, start a song from one), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_TEMPLATE,)),
     Rule("help-list-ungroup", "ungroup", "overview", "drop",
          "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_UNGROUP,)),

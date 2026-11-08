@@ -13,6 +13,10 @@ pub enum Format {
     Wav32f,
     /// MP3, 320 kbps.
     Mp3,
+    /// FLAC, 24-bit: the same numbers as the 24-bit WAV.
+    Flac,
+    /// Ogg Vorbis, variable bit rate (quality 0.6, about 192 kbps).
+    Ogg,
     /// A Standard MIDI file of the note clips and patterns (`midifile`); no audio, no stems.
     Midi,
 }
@@ -22,6 +26,8 @@ impl Format {
         match self {
             Format::Wav24 | Format::Wav32f => "wav",
             Format::Mp3 => "mp3",
+            Format::Flac => "flac",
+            Format::Ogg => "ogg",
             Format::Midi => "mid",
         }
     }
