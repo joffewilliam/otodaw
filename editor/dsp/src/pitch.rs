@@ -1,7 +1,9 @@
 //! Pitch shift in real time with Signalsmith Stretch (MIT, the engine's vendored copy, wrapped
 //! in `pitch_wrapper.cpp`). `semitones` shifts the pitch, `formant` moves the vowel colour
 //! separately (with `formant_comp` 1 the shifted pitch is kept while the formants move), `mix`
-//! blends with the dry signal.
+//! blends with the dry signal. `formant_base` is the rough pitch the formant envelope is smoothed
+//! over (default 150 Hz). 0 leaves it to the stretcher's own guess, which on a test vowel moved a
+//! 1 kHz formant by under a semitone when 5 were asked (tests/regression.rs).
 //!
 //! The stretcher works on fixed 32-frame chunks; the device collects input into a chunk and plays
 //! the chunk before it, so the output does not depend on how the engine splits blocks. The
@@ -23,6 +25,7 @@ extern "C" {
     fn dsp_pitch_reset(h: *mut RawPitch);
     fn dsp_pitch_set_semitones(h: *mut RawPitch, semitones: c_float);
     fn dsp_pitch_set_formant(h: *mut RawPitch, semitones: c_float, compensate: c_int);
+    fn dsp_pitch_set_formant_base(h: *mut RawPitch, base_hz: c_float, sample_rate: c_float);
     fn dsp_pitch_input_latency(h: *mut RawPitch) -> c_int;
     fn dsp_pitch_output_latency(h: *mut RawPitch) -> c_int;
     fn dsp_pitch_process(h: *mut RawPitch, inp: *const *const f32, out: *const *mut f32, frames: c_int);
@@ -44,12 +47,14 @@ pub const SEMITONES: usize = 0;
 pub const FORMANT: usize = 1;
 pub const FORMANT_COMP: usize = 2;
 pub const MIX: usize = 3;
+pub const FORMANT_BASE: usize = 4;
 
-static DEFS: [PDef; 4] = [
+static DEFS: [PDef; 5] = [
     PDef::new("semitones", "st", -24.0, 24.0, 0.0).smooth(30.0),
     PDef::new("formant", "st", -12.0, 12.0, 0.0).smooth(30.0),
     PDef::new("formant_comp", "", 0.0, 1.0, 0.0).stepped(2),
     PDef::new("mix", "frac", 0.0, 1.0, 1.0),
+    PDef::new("formant_base", "Hz", 0.0, 1000.0, 150.0),
 ];
 
 const CHUNK: usize = 32;
@@ -137,6 +142,7 @@ impl Core for PitchCore {
                 unsafe {
                     dsp_pitch_set_semitones(h, bank.get(SEMITONES));
                     dsp_pitch_set_formant(h, bank.get(FORMANT), bank.get(FORMANT_COMP) as c_int);
+                    dsp_pitch_set_formant_base(h, bank.get(FORMANT_BASE), self.sr as f32);
                     let inp = [self.inb[0].as_ptr(), self.inb[1].as_ptr()];
                     let out = [self.outb[0].as_mut_ptr(), self.outb[1].as_mut_ptr()];
                     dsp_pitch_process(h, inp.as_ptr(), out.as_ptr(), CHUNK as c_int);
