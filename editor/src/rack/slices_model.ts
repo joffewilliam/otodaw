@@ -85,3 +85,30 @@ export function removeLine(sample: string, i: number): string {
 export function autoLine(sample: string, how: "onsets" | number): string {
   return how === "onsets" ? `slice ${word(sample)} onsets` : `slice ${word(sample)} equal ${how}`;
 }
+
+/** A slice's own settings as the song file keeps them (`slices` on the sample); a missing key is the default. */
+export type SliceSetting = { slice: number; pitch?: number; gain_db?: number; reverse?: boolean };
+export type SliceValues = { pitch: number; gain: number; reverse: boolean };
+export const PITCH_RANGE: [number, number] = [-24, 24];
+export const GAIN_RANGE: [number, number] = [-60, 12];
+
+/** The values slice `i` plays with: its entry in the song, else the defaults. */
+export function valuesOf(list: SliceSetting[] | undefined, i: number): SliceValues {
+  const e = list?.find((x) => x.slice === i);
+  return { pitch: e?.pitch ?? 0, gain: e?.gain_db ?? 0, reverse: e?.reverse ?? false };
+}
+
+/** A typed number inside `[lo, hi]`, or null (empty, not a number, outside). */
+export function fieldValue(text: string, [lo, hi]: [number, number]): number | null {
+  const t = text.trim();
+  if (t === "") return null;
+  const v = Number(t);
+  return Number.isFinite(v) && v >= lo && v <= hi ? v : null;
+}
+
+const numText = (v: number) => String(Math.round(v * 1e6) / 1e6);
+
+/** `slice <sample> set <n> pitch= gain= reverse|forward`: all three, so the slice plays exactly these. */
+export function setLine(sample: string, i: number, v: SliceValues): string {
+  return `slice ${word(sample)} set ${i} pitch=${numText(v.pitch)} gain=${numText(v.gain)} ${v.reverse ? "reverse" : "forward"}`;
+}

@@ -7,6 +7,7 @@ import { touch, type Touch } from "../mixer/autorec";
 import { learnControl } from "../recording/midi";
 import { fillKnobs, onWindowDone } from "../mixer/knobs";
 import { sliceEditor } from "./slices";
+import type { SliceSetting } from "./slices_model";
 import {
   KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, panelKey, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
@@ -150,7 +151,11 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     // the sampler's slices: a whole sample (not one slice of it)
     const smp = cur.kind === "sampler" ? cur.samples[0] ?? "" : "";
     if (smp && !smp.includes(".")) {
-      const ed = sliceEditor(smp, edit, fill);
+      const ed = sliceEditor(smp, edit, fill, () => {
+        const d = song?.samples;
+        const e = d && !Array.isArray(d) ? (d[smp] as { slices?: SliceSetting[] } | undefined) : undefined;
+        return e?.slices;
+      });
       slicer = ed;
       box.append(ed.box);
     }
