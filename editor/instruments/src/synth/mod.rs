@@ -14,10 +14,10 @@ pub mod presets;
 mod unison;
 
 use crate::alloc::{self, NoteStack, VoiceSlot};
-use crate::blep::{Ring, DELAY};
+use crate::blep::{Ring, DELAY, RING};
 use crate::env::{Adsr, AdsrTimes};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
-use crate::filter::{g_of, Mode, StereoFilter};
+use crate::filter::{g_of, Mode, StereoFilter, Svf};
 use crate::lfo::{self, LfoState};
 use crate::params::{Params, CONTROL};
 use crate::util::{db2a, fast_tanh, flush, key_hz, pan_gains, Cursor, Rng};
@@ -978,6 +978,7 @@ impl Synth {
         // then puts them into the ring in the same order as running them frame by frame.
         let stretch = v.osc.iter().all(|os| !os.active || (os.fm_from == 0 && (os.wavetable || os.shape == 2)));
         let blk = &mut self.blk;
+        let frames = to - from;
         if stretch {
             let mut outs = [0f32; 3];
             for (o, os) in v.osc.iter_mut().enumerate() {
@@ -986,32 +987,51 @@ impl Synth {
                 }
                 let steps = &mut blk.steps[o];
                 steps.count = 0;
-                for k in 0..to - from {
+                let add = &mut blk.add[o];
+                #[cfg(target_arch = "x86_64")]
+                if SIMD {
+                    // SAFETY: SIMD is true only inside `render_avx2`
+                    let mono = unsafe {
+                        if os.wavetable {
+                            unison::avx2::wavetable_stretch(os, &tables[os.table], frames, add)
+                        } else {
+                            unison::avx2::saw_stretch(os, steps, frames, add)
+                        }
+                    };
+                    outs[o] = mono / os.n as u32 as f32;
+                    continue;
+                }
+                let mut mono = 0.0;
+                for (k, slot) in add[..frames].iter_mut().enumerate() {
                     let pm = 0.0;
                     let dpm = pm - os.pm_prev;
                     os.pm_prev = pm;
                     let lev = os.level;
-                    // SAFETY: SIMD is true only inside `render_avx2`
-                    let (al, ar, mono) = if os.wavetable {
+                    let (al, ar, mo) = if os.wavetable {
                         let fr = tables[os.table].frames_at(os.mip, os.pos);
-                        unsafe { unison::wavetable_with::<SIMD>(os, &fr, dpm) }
+                        unison::wavetable(os, &fr, dpm)
                     } else {
                         steps.k = k as u32;
-                        unsafe { unison::saw_with::<SIMD>(os, steps, dpm, lev) }
+                        unison::saw(os, steps, dpm, lev)
                     };
-                    blk.add[o][k] = [al * lev, ar * lev];
-                    outs[o] = mono / os.n as u32 as f32;
+                    *slot = [al * lev, ar * lev];
+                    mono = mo;
                     os.level += os.level_step;
                     os.pos += os.pos_step;
                     os.fm += os.fm_step;
                 }
+                outs[o] = mono / os.n as u32 as f32;
             }
             v.last = outs;
         }
+        // Everything that writes into the ring, for the whole stretch; then every frame is taken
+        // from the ring and goes through the filters and the amp (`late`). Each ring frame gets
+        // the same additions in the same order as when each frame is taken right after its
+        // writes (see `Ring::next`).
+        let w0 = v.ring.now();
         let mut next = [0usize; 3];
-        for k in from..to {
+        for j in 0..frames {
             if stretch {
-                let j = k - from;
                 for o in 0..3 {
                     if !v.osc[o].active {
                         continue;
@@ -1042,9 +1062,9 @@ impl Synth {
                 v.ring.add(val * g, val * g);
                 v.sub.e = q;
             } else {
-                // fract without a library call
+                // fract without a library call, and without conversions inside 0..1
                 let e1 = v.sub.e + v.sub.inc;
-                v.sub.e = e1 - e1 as i64 as f64;
+                v.sub.e = if (0.0..1.0).contains(&e1) { e1 } else { e1 - e1 as i64 as f64 };
             }
             v.sub.inc += v.sub.inc_step;
             v.sub_level += v.sub_step;
@@ -1058,71 +1078,112 @@ impl Synth {
                 v.ring.add(x * g, x * g);
             }
             v.noise += v.noise_step;
-            let (xl, xr) = v.ring.take();
-            // the late clock: note offs and steals
-            if v.off_in > 0 {
-                v.off_in -= 1;
-                if v.off_in == 0 {
-                    for e in 0..3 {
-                        v.env[e].gate_off(&et[e]);
-                    }
+            v.ring.next();
+        }
+        // the filter set-ups of the factory presets get their own copies of the loop, with the
+        // mode choices worked out once
+        let lt = Late { et: &et, steal, from, to, w0 };
+        match (m1, m2, parallel, shaper) {
+            (Mode::Low12, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Low12, Mode::Off, false, 0),
+            (Mode::Band12, Mode::Band12, true, 0) => late(v, ol, or, &lt, Mode::Band12, Mode::Band12, true, 0),
+            (Mode::Low24, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Low24, Mode::Off, false, 0),
+            (Mode::Band12, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Band12, Mode::Off, false, 0),
+            _ => late(v, ol, or, &lt, m1, m2, parallel, shaper),
+        }
+    }
+}
+
+/// What `late` needs besides the voice: envelope times, the steal fade, the frames and the ring
+/// index of the first frame.
+struct Late<'a> {
+    et: &'a [AdsrTimes; 3],
+    steal: f32,
+    from: usize,
+    to: usize,
+    w0: usize,
+}
+
+/// Frames `from..to` of a voice after the ring: the late clock, envelopes, filters, shaper and
+/// amp, added into the output. The ring must hold the stretch's writes (`render_with`).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool, shaper: i32) {
+    let et = lt.et;
+    // a state variable filter whose g holds still over the stretch gets its coefficients once,
+    // the same values `StereoFilter::tick` works out at each frame
+    let svf1 = StereoFilter::is_svf(m1) && v.g1s == 0.0;
+    let svf2 = StereoFilter::is_svf(m2) && v.g2s == 0.0;
+    let k1 = Svf::k_of(v.res1);
+    let k2 = Svf::k_of(v.res2);
+    let a1 = if svf1 { Svf::coefs(v.g1, k1) } else { (0.0, 0.0, 0.0) };
+    let a2 = if svf2 { Svf::coefs(v.g2, k2) } else { (0.0, 0.0, 0.0) };
+    for (j, k) in (lt.from..lt.to).enumerate() {
+        let (xl, xr) = v.ring.take_at((lt.w0 + j) % RING);
+        // the late clock: note offs and steals
+        if v.off_in > 0 {
+            v.off_in -= 1;
+            if v.off_in == 0 {
+                for e in 0..3 {
+                    v.env[e].gate_off(&et[e]);
                 }
             }
-            if v.steal_in > 0 {
-                v.steal_in -= 1;
-                if v.steal_in == 0 {
-                    v.env[0].fast_release(steal);
-                }
+        }
+        if v.steal_in > 0 {
+            v.steal_in -= 1;
+            if v.steal_in == 0 {
+                v.env[0].fast_release(lt.steal);
             }
-            if v.pre > 0 {
-                v.pre -= 1;
-                continue;
+        }
+        if v.pre > 0 {
+            v.pre -= 1;
+            continue;
+        }
+        let a = v.env[0].next(&et[0]);
+        v.env[1].next(&et[1]);
+        v.env[2].next(&et[2]);
+        let x = [xl, xr];
+        let f1 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32, drive: f32| if svf1 { f.tick_svf(m1, x, k1, a1, drive) } else { f.tick(m1, x, g, res, drive) };
+        let f2 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| if svf2 { f.tick_svf(m2, x, k2, a2, 1.0) } else { f.tick(m2, x, g, res, 1.0) };
+        let mut y;
+        if parallel {
+            let s = if shaper > 0 { [mix(shaper, x[0], v.sh, v.sh_mix), mix(shaper, x[1], v.sh, v.sh_mix)] } else { x };
+            y = f1(&mut v.f1, s, v.g1, v.res1, v.drive1);
+            if m2 != Mode::Off {
+                let z = f2(&mut v.f2, s, v.g2, v.res2);
+                y = [y[0] + z[0], y[1] + z[1]];
             }
-            let a = v.env[0].next(&et[0]);
-            v.env[1].next(&et[1]);
-            v.env[2].next(&et[2]);
-            let x = [xl, xr];
-            let mut y;
-            if parallel {
-                let s = if shaper > 0 { [mix(shaper, x[0], v.sh, v.sh_mix), mix(shaper, x[1], v.sh, v.sh_mix)] } else { x };
-                y = v.f1.tick(m1, s, v.g1, v.res1, v.drive1);
-                if m2 != Mode::Off {
-                    let z = v.f2.tick(m2, s, v.g2, v.res2, 1.0);
-                    y = [y[0] + z[0], y[1] + z[1]];
-                }
-            } else {
-                y = v.f1.tick(m1, x, v.g1, v.res1, v.drive1);
-                if shaper > 0 {
-                    y = [mix(shaper, y[0], v.sh, v.sh_mix), mix(shaper, y[1], v.sh, v.sh_mix)];
-                }
-                if m2 != Mode::Off {
-                    y = v.f2.tick(m2, y, v.g2, v.res2, 1.0);
-                }
+        } else {
+            y = f1(&mut v.f1, x, v.g1, v.res1, v.drive1);
+            if shaper > 0 {
+                y = [mix(shaper, y[0], v.sh, v.sh_mix), mix(shaper, y[1], v.sh, v.sh_mix)];
             }
-            if shaper == 4 {
-                // DC blocker after the asymmetric shaper (one pole at about 10 Hz)
-                for c in 0..2 {
-                    let out = y[c] - v.dc[c] + 0.9987 * v.dc[2 + c];
-                    v.dc[c] = y[c];
-                    v.dc[2 + c] = out;
-                    y[c] = out;
-                }
+            if m2 != Mode::Off {
+                y = f2(&mut v.f2, y, v.g2, v.res2);
             }
-            v.g1 += v.g1s;
-            v.g2 += v.g2s;
-            v.sh += v.sh_s;
-            let g = a * v.amp;
-            v.amp += v.amp_s;
-            ol[k] += y[0] * g * v.pl;
-            or[k] += y[1] * g * v.pr;
-            if v.env[0].is_off() {
-                v.on = false;
-                v.fade = false;
-                v.ring.clear();
-                v.f1.reset();
-                v.f2.reset();
-                break;
+        }
+        if shaper == 4 {
+            // DC blocker after the asymmetric shaper (one pole at about 10 Hz)
+            for c in 0..2 {
+                let out = y[c] - v.dc[c] + 0.9987 * v.dc[2 + c];
+                v.dc[c] = y[c];
+                v.dc[2 + c] = out;
+                y[c] = out;
             }
+        }
+        v.g1 += v.g1s;
+        v.g2 += v.g2s;
+        v.sh += v.sh_s;
+        let g = a * v.amp;
+        v.amp += v.amp_s;
+        ol[k] += y[0] * g * v.pl;
+        or[k] += y[1] * g * v.pr;
+        if v.env[0].is_off() {
+            v.on = false;
+            v.fade = false;
+            v.ring.clear();
+            v.f1.reset();
+            v.f2.reset();
+            break;
         }
     }
 }

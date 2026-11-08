@@ -155,19 +155,32 @@ impl StereoFilter {
             }
             _ => {
                 let k = Svf::k_of(res);
-                let a = Svf::coefs(g, k);
-                for c in 0..2 {
-                    let xi = if drive > 1.0 { fast_tanh(x[c] * drive) } else { x[c] };
-                    let (l, b, h) = self.svf[c].tick_with(xi, k, a);
-                    y[c] = match mode {
-                        Mode::Low12 => l,
-                        // band pass with unity peak gain
-                        Mode::Band12 => b * k,
-                        Mode::High12 => h,
-                        _ => l + h,
-                    };
-                }
+                y = self.tick_svf(mode, x, k, Svf::coefs(g, k), drive);
             }
+        }
+        y
+    }
+
+    /// Whether `mode` runs the state variable filter once (the modes `tick_svf` takes).
+    pub fn is_svf(mode: Mode) -> bool {
+        matches!(mode, Mode::Low12 | Mode::Band12 | Mode::High12 | Mode::Notch)
+    }
+
+    /// `tick` for the modes of `is_svf`, with k from `Svf::k_of(res)` and the coefficients from
+    /// `Svf::coefs(g, k)` worked out by the caller (once for many frames when g holds still).
+    #[inline(always)]
+    pub fn tick_svf(&mut self, mode: Mode, x: [f32; 2], k: f32, a: (f32, f32, f32), drive: f32) -> [f32; 2] {
+        let mut y = x;
+        for c in 0..2 {
+            let xi = if drive > 1.0 { fast_tanh(x[c] * drive) } else { x[c] };
+            let (l, b, h) = self.svf[c].tick_with(xi, k, a);
+            y[c] = match mode {
+                Mode::Low12 => l,
+                // band pass with unity peak gain
+                Mode::Band12 => b * k,
+                Mode::High12 => h,
+                _ => l + h,
+            };
         }
         y
     }

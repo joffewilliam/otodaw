@@ -171,6 +171,31 @@ impl Ring {
         out
     }
 
+    /// The index of the current frame, for `take_at`.
+    #[inline]
+    pub fn now(&self) -> usize {
+        self.w
+    }
+
+    /// Move on to the next frame without taking one. Writing a stretch of frames with `next`
+    /// and then taking each with `take_at` gives the same values as `take` after each frame,
+    /// for stretches up to `DELAY` frames: a frame's writes reach `DELAY` frames back at most,
+    /// so no frame of the stretch writes into a frame taken before it.
+    #[inline]
+    pub fn next(&mut self) {
+        self.w = (self.w + 1) % RING;
+    }
+
+    /// `take` for the frame that was current at index `w` (from `now`), after `next` moved on.
+    #[inline]
+    pub fn take_at(&mut self, w: usize) -> (f32, f32) {
+        let i = (w + RING - DELAY) % RING;
+        let out = (self.l[i], self.r[i]);
+        self.l[i] = 0.0;
+        self.r[i] = 0.0;
+        out
+    }
+
     pub fn clear(&mut self) {
         *self = Ring::default();
     }

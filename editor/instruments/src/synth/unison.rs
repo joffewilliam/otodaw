@@ -215,6 +215,146 @@ pub(super) mod avx2 {
         split(acc)
     }
 
+    /// Phases, rates and ramps of an oscillator's 8 unison voices in registers.
+    struct Lanes {
+        e: [__m256d; 2],
+        inc: [__m256d; 2],
+        step: [__m256d; 2],
+    }
+
+    impl Lanes {
+        #[inline(always)]
+        unsafe fn load(os: &OscV) -> Lanes {
+            let l = |a: &[f64; 8], c: usize| _mm256_loadu_pd(a.as_ptr().add(4 * c));
+            Lanes { e: [l(&os.e, 0), l(&os.e, 1)], inc: [l(&os.inc, 0), l(&os.inc, 1)], step: [l(&os.inc_step, 0), l(&os.inc_step, 1)] }
+        }
+        #[inline(always)]
+        unsafe fn store(&self, os: &mut OscV) {
+            for c in 0..2 {
+                _mm256_storeu_pd(os.e.as_mut_ptr().add(4 * c), self.e[c]);
+                _mm256_storeu_pd(os.inc.as_mut_ptr().add(4 * c), self.inc[c]);
+            }
+        }
+    }
+
+    /// `super::wavetable` over a stretch of `frames` frames, with the oscillator's per-frame
+    /// steps of the stretch loop in `Synth::render_with` (phase modulation 0, level, position and
+    /// FM ramps): writes (left, right) times the level for each frame into `add` and returns the
+    /// mono sum of the last frame. The phases stay in registers; every value is the one
+    /// `wavetable` gives frame by frame.
+    #[inline(always)]
+    pub unsafe fn wavetable_stretch(os: &mut OscV, table: &crate::wavetable::Wavetable, frames: usize, add: &mut [[f32; 2]]) -> f32 {
+        let n = os.n;
+        let want = (1u32 << n) - 1;
+        let groups = n.div_ceil(4);
+        let mut s = Lanes::load(os);
+        let mut mono = 0.0;
+        for slot in add[..frames].iter_mut() {
+            let pm = 0.0;
+            let dpm = pm - os.pm_prev;
+            os.pm_prev = pm;
+            let lev = os.level;
+            let fr = table.frames_at(os.mip, os.pos);
+            let dv = _mm256_set1_pd(dpm);
+            let x = [_mm256_add_pd(_mm256_add_pd(s.e[0], s.inc[0]), dv), _mm256_add_pd(_mm256_add_pd(s.e[1], s.inc[1]), dv)];
+            let (al, ar, mo);
+            if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
+                s.store(os);
+                (al, ar, mo) = super::wavetable(os, &fr, dpm);
+                s = Lanes::load(os);
+            } else {
+                let mut acc = _mm_setzero_ps();
+                for c in 0..groups {
+                    let lanes = (n - 4 * c).min(4);
+                    let q = wrap2(x[c]);
+                    s.e[c] = q;
+                    s.inc[c] = _mm256_add_pd(s.inc[c], s.step[c]);
+                    if lanes == 1 {
+                        // a single voice is quicker the plain way, with the same operations
+                        let val = fr.read(_mm256_cvtsd_f64(q));
+                        acc = _mm_add_ps(acc, _mm_mul_ps(_mm_set1_ps(val), _mm_loadu_ps(os.g[4 * c].as_ptr())));
+                    } else {
+                        acc = sum(os, c, lanes, fr.read4(q), acc);
+                    }
+                }
+                (al, ar, mo) = split(acc);
+            }
+            *slot = [al * lev, ar * lev];
+            mono = mo;
+            os.level += os.level_step;
+            os.pos += os.pos_step;
+            os.fm += os.fm_step;
+        }
+        s.store(os);
+        mono
+    }
+
+    /// `super::saw` over a stretch, like `wavetable_stretch`; the band-limited steps go into
+    /// `steps` in the order the frame-by-frame code makes them.
+    #[inline(always)]
+    pub unsafe fn saw_stretch(os: &mut OscV, steps: &mut super::Steps, frames: usize, add: &mut [[f32; 2]]) -> f32 {
+        let n = os.n;
+        let want = (1u32 << n) - 1;
+        let groups = n.div_ceil(4);
+        let mut s = Lanes::load(os);
+        let mut mono = 0.0;
+        for (k, slot) in add[..frames].iter_mut().enumerate() {
+            let pm = 0.0;
+            let dpm = pm - os.pm_prev;
+            os.pm_prev = pm;
+            let lev = os.level;
+            steps.k = k as u32;
+            let dv = _mm256_set1_pd(dpm);
+            let d = [_mm256_add_pd(s.inc[0], dv), _mm256_add_pd(s.inc[1], dv)];
+            let x = [_mm256_add_pd(s.e[0], d[0]), _mm256_add_pd(s.e[1], d[1])];
+            let (al, ar, mo);
+            if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
+                s.store(os);
+                (al, ar, mo) = super::saw(os, steps, dpm, lev);
+                s = Lanes::load(os);
+            } else {
+                let mut acc = _mm_setzero_ps();
+                for c in 0..groups {
+                    let lanes = (n - 4 * c).min(4);
+                    let check = !(within(s.e[c], 0.0, 1.0) & within(x[c], 0.0, 1.0)) & ((1u32 << lanes) - 1);
+                    if check != 0 {
+                        let (mut ev, mut xv, mut dvv) = ([0f64; 4], [0f64; 4], [0f64; 4]);
+                        _mm256_storeu_pd(ev.as_mut_ptr(), s.e[c]);
+                        _mm256_storeu_pd(xv.as_mut_ptr(), x[c]);
+                        _mm256_storeu_pd(dvv.as_mut_ptr(), d[c]);
+                        for j in 0..lanes {
+                            if check & (1 << j) == 0 {
+                                continue;
+                            }
+                            let d = dvv[j];
+                            if d.abs() < 0.5 && d != 0.0 {
+                                if let Some(a) = cross(ev[j], xv[j], d, 0.0) {
+                                    let sgn = if d > 0.0 { 1.0 } else { -1.0 };
+                                    let g = &os.g[4 * c + j];
+                                    steps.step(a, -2.0 * sgn, g[0] * lev, g[1] * lev);
+                                }
+                            }
+                        }
+                    }
+                    let q = wrap2(x[c]);
+                    s.e[c] = q;
+                    s.inc[c] = _mm256_add_pd(s.inc[c], s.step[c]);
+                    // 2 * (q as f32) - 1
+                    let vals = _mm_sub_ps(_mm_mul_ps(_mm256_cvtpd_ps(q), _mm_set1_ps(2.0)), _mm_set1_ps(1.0));
+                    acc = sum(os, c, lanes, vals, acc);
+                }
+                (al, ar, mo) = split(acc);
+            }
+            *slot = [al * lev, ar * lev];
+            mono = mo;
+            os.level += os.level_step;
+            os.pos += os.pos_step;
+            os.fm += os.fm_step;
+        }
+        s.store(os);
+        mono
+    }
+
     /// `super::saw`, four voices at a time; the band-limited steps go into `ring` in voice order.
     #[inline(always)]
     pub unsafe fn saw(os: &mut OscV, ring: &mut impl StepSink, dpm: f64, lev: f32) -> (f32, f32, f32) {
