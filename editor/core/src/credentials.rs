@@ -20,6 +20,20 @@ mod native {
         Entry::new_with_target(&format!("{service}/{name}"), service, name).map_err(|e| e.to_string())
     }
 
+    /// Every Credential Manager call of this process runs under this lock.
+    ///
+    /// Found by experiment (2026-11-08): with several threads of one process calling `CredWrite`
+    /// and `CredDelete` at once, on different targets, a deleted credential sometimes came back.
+    /// The delete reported success, or "not found", a read saw nothing, and the credential
+    /// appeared a moment later, so `cmdkey` kept listing it. Calls made one after another never
+    /// did this (0 of 200 rounds). Session persistence did not do it either, but `keyring` always
+    /// writes `CRED_PERSIST_ENTERPRISE`. The app changes one key at a time, so the lock costs
+    /// nothing there; the parallel tests get the same lock through `Store`.
+    pub fn lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn missing(e: &keyring::Error) -> bool {
         matches!(e, keyring::Error::NoEntry)
     }
@@ -54,6 +68,7 @@ impl Store {
         if secret.trim().is_empty() {
             return Err("The key is empty.".into());
         }
+        let _one_at_a_time = native::lock();
         native::entry(&self.service, name)?
             .set_password(secret.trim())
             .map_err(|e| format!("Windows Credential Manager: {e}"))
@@ -62,6 +77,7 @@ impl Store {
     /// The secret under `name`, or None when there is none.
     #[cfg(windows)]
     pub fn get(&self, name: &str) -> Result<Option<String>, String> {
+        let _one_at_a_time = native::lock();
         match native::entry(&self.service, name)?.get_password() {
             Ok(s) => Ok(Some(s)),
             Err(e) if native::missing(&e) => Ok(None),
@@ -69,13 +85,27 @@ impl Store {
         }
     }
 
-    /// Remove the secret under `name`. Nothing there is not an error.
+    /// Remove the secret under `name`. Nothing there is not an error. It deletes again, for up to
+    /// 2 s, while a read still finds the key, and fails if the key stays.
     #[cfg(windows)]
     pub fn delete(&self, name: &str) -> Result<(), String> {
-        match native::entry(&self.service, name)?.delete_credential() {
-            Ok(()) => Ok(()),
-            Err(e) if native::missing(&e) => Ok(()),
-            Err(e) => Err(format!("Windows Credential Manager: {e}")),
+        let _one_at_a_time = native::lock();
+        let entry = native::entry(&self.service, name)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            match entry.delete_credential() {
+                Ok(()) => {}
+                Err(e) if native::missing(&e) => {}
+                Err(e) => return Err(format!("Windows Credential Manager: {e}")),
+            }
+            match entry.get_password() {
+                Err(e) if native::missing(&e) => return Ok(()),
+                Err(e) => return Err(format!("Windows Credential Manager: {e}")),
+                Ok(_) if std::time::Instant::now() >= deadline => {
+                    return Err("Windows Credential Manager kept the key after a delete.".into());
+                }
+                Ok(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+            }
         }
     }
 
@@ -158,6 +188,36 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+    }
+
+    /// Threads of one process set and delete at once; every deleted key must be gone from the API
+    /// and from `cmdkey`. Without the lock in `Store` this left keys behind.
+    #[test]
+    fn parallel_deletes_leave_nothing_behind() {
+        let left: Vec<String> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|k| {
+                    scope.spawn(move || {
+                        let mut left = Vec::new();
+                        for i in 0..15 {
+                            let (s, service) = store(&format!("par{k}x{i}"));
+                            let target = format!("{service}/claude");
+                            s.set("claude", "sk-test-p").unwrap();
+                            s.delete("claude").unwrap();
+                            if s.get("claude").unwrap().is_some() {
+                                left.push(format!("{target} (API)"));
+                            } else if !cmdkey_until(&target, |t| t.contains("NONE")).contains("NONE") {
+                                left.push(format!("{target} (cmdkey)"));
+                            }
+                            s.delete("claude").unwrap();
+                        }
+                        left
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        assert!(left.is_empty(), "keys left after delete: {left:?}");
     }
 
     /// The credential is in Windows Credential Manager under the target name, not in a file.
