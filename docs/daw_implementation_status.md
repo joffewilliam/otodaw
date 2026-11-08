@@ -68,6 +68,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T15 pitch bend | `d9a9c34` | Note clips keep `bend` and `bend_range`; `roll ... bend` commands (Rust only); piano roll bend lane; MIDI takes record the wheel; live = offline (lane not tried in the app) |
 | Live tempo build key | `10c08d8` | A stretched sample with clips before and after a tempo change plays the right build live (was off from about 18 frames before the later clip) |
 | T10/T12 groups, LFO lanes, Smooth | `ff466c5` | Group and ungroup picked tracks, collapse from the playlist; LFO lanes switch and edit in the playlist; Smooth LFO shape live = offline (0 difference) (not tried in the app) |
+| Clip bend, page mute, slice preview | `25ff693` | Built-in instruments play a clip's bend in its own semitones (range 12 on a synth at 2 measured +7/-5); page previews silent with `MUSIC_EDITOR_MUTE`; double-click adds a slice line with one preview |
+| Mixer audit | `f7d1745` | Routing, sends, sidechain and latency already live = offline (new click-alignment tests); a plugin that changes latency while playing realigns live; sidechain Depth, Attack, Release on the strip (not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -111,9 +113,12 @@ Tests on main after `10c08d8`: model, songrender, engine, core, recording, instr
 711 passed; app 45 passed; frontend 299 passed; type check clean; Python test_daw and
 test_commands pass; parity 7 scripts 0 differences, 12 Rust-only scripts 0 failures.
 
-Active: clip bend range on built-in instruments, page previews and the mute switch, slice
-double-click; mixer routing and latency audit. Merged tree of `ff466c5` is the tested branch tree
-(model and songrender 226, core 215, app 45, frontend 306 passed; parity 7/0 and 13/0).
+Tests on main after the mixer merge: 715 Rust passed; `live_plugin` 3 of 5 failed under CPU load
+(missed blocks) and passes 5/5 alone three times; app 45, frontend 310 passed; type check clean;
+Python pass; parity 7 scripts 0 differences, 13 Rust-only scripts 0 failures.
+
+Active: metronome on MIDI-only takes; pre-fader and group sends, comp and gate look-ahead; agent
+setup providers, model choice and budget; `live_plugin` under load.
 
 Open items reported with the merges:
 
