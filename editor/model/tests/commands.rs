@@ -79,9 +79,20 @@ fn fake_build(song: &Song, name: &str) -> SR<Built> {
             "pitch" => root = root.map(|r| r + w[1].parse::<f64>().unwrap()),
             "trim" => secs = time_s(w[2], song.beat_s(), secs) - time_s(w[1], song.beat_s(), secs),
             "stretch" => secs *= w[1].parse::<f64>().unwrap() / w.get(2).map(|x| x.parse::<f64>().unwrap()).unwrap_or(song.tempo()),
-            "chop" => {
+            "chop" if w[1] == "beats" => {
                 let step = w[2].parse::<f64>().unwrap() * song.beat_s();
                 slices = (0..(secs / step).round() as usize).map(|i| (i as f64 * step, ((i + 1) as f64 * step).min(secs))).collect();
+            }
+            "chop" => {
+                // `chop at` keeps its times; the fake `chop onsets` finds a hit every 0.75 s
+                let mut starts: Vec<f64> = if w[1] == "at" {
+                    w[2..].iter().map(|t| time_s(t, song.beat_s(), secs)).filter(|&t| t > 0.0 && t < secs).collect()
+                } else {
+                    (1..).map(|i| i as f64 * 0.75).take_while(|&t| t < secs).collect()
+                };
+                starts.insert(0, 0.0);
+                starts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                slices = starts.iter().enumerate().map(|(i, &a)| (a, starts.get(i + 1).copied().unwrap_or(secs))).collect();
             }
             _ => {}
         }
@@ -350,6 +361,75 @@ fn sample_edits() {
     assert!(!e.song().samples.contains_key("b3"));
     let out = e.run("audition bass.3");
     assert!(e.dir.join("reports/t/audition/bass_3.wav").exists() && out[0].contains("0.25 s"), "{out:?}");
+}
+
+#[test]
+fn slice_points() {
+    let mut e = T::new("slices").basic(8);
+    // bass is 4 s at 120 BPM with chop beats 0.5: 16 slices of 0.25 s
+    let out = e.run("slice bass");
+    assert!(out[0].starts_with("bass: 16 slices (0-15) at 0.000, 0.250, 0.500"), "{out:?}");
+    // the chop edit becomes explicit points in its place; edits after it stay after it
+    e.run("sample bass + normalize -3");
+    e.run("slice bass equal 4");
+    assert_eq!(e.song().samples["bass"].edits, v(&["chop at 1 2 3", "normalize -3"]));
+    e.run("slice bass add 2.5s");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 1 2 2.5 3");
+    e.run("slice bass move 3 2.75");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 1 2 2.75 3");
+    // beats are kept as seconds: 3b at 120 BPM is 1.5 s
+    e.run("slice bass move 1 3b");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 1.5 2 2.75 3");
+    e.run("slice bass remove 2");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 1.5 2.75 3");
+    let out = e.run("slice bass onsets");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 0.75 1.5 2.25 3 3.75");
+    assert!(out[0].starts_with("bass: 6 slices (0-5)"), "{out:?}");
+    // the points survive save and reopen, and the file reads back byte for byte
+    let text = e.text().unwrap();
+    assert!(text.contains("\"chop at 0.75 1.5 2.25 3 3.75\""), "{text}");
+    let back = Song::loads(&text, Some(&e.path)).unwrap();
+    assert_eq!(back.samples["bass"].edits[0], "chop at 0.75 1.5 2.25 3 3.75");
+    assert_eq!(back.dumps(), text);
+    // a sample without a chop edit gets one at the end
+    e.run("slice pad add 1s");
+    assert_eq!(e.song().samples["pad"].edits, v(&["chop at 1"]));
+    e.run("slice pad clear");
+    assert!(e.song().samples["pad"].edits.is_empty());
+    // each change is one undo step
+    e.run("slice pad equal 3");
+    e.run("slice pad remove 1");
+    assert_eq!(e.song().samples["pad"].edits, v(&["chop at 2"]));
+    e.run("undo");
+    assert_eq!(e.song().samples["pad"].edits, v(&["chop at 1 2"]));
+    e.run("undo");
+    assert!(e.song().samples["pad"].edits.is_empty());
+    e.run("redo");
+    assert_eq!(e.song().samples["pad"].edits, v(&["chop at 1 2"]));
+    // errors leave the song as it was
+    e.fails("slice bass.3", "not a slice");
+    e.fails("slice nope", "nope");
+    e.fails("slice bass move 0 1s", "slice 0 starts the sample");
+    e.fails("slice bass remove 0", "slice 0 starts the sample");
+    e.fails("slice bass remove 9", "the sample has 6 slices (0-5)");
+    e.fails("slice bass move 2 0.5s", "stays between slice 1 and slice 3");
+    e.fails("slice bass add 9s", "outside the sample");
+    e.fails("slice bass add 0", "outside the sample");
+    e.fails("slice bass add 1.5s", "within 1 ms");
+    e.fails("slice bass add fast", "not a time");
+    e.fails("slice bass equal 0", "from 1 to 128");
+    e.fails("slice bass equal x", "from 1 to 128");
+    e.fails("slice hit clear", "has no slices");
+    e.fails("slice bass split", "use: slice <sample>");
+    // a clip on a slice past the last one stops the change
+    e.run("clip bass_a 1 bass.5");
+    e.fails("slice bass remove 2", "bass.5 would be past the last slice (0-4)");
+    e.fails("slice bass clear", "bass.5 would be past the last slice (no slices)");
+    e.run("slice bass move 5 3.9s");
+    assert_eq!(e.song().samples["bass"].edits[0], "chop at 0.75 1.5 2.25 3 3.9");
+    // help
+    let h = e.run("help slice");
+    assert!(h.iter().any(|l| l.contains("slice <sample> [onsets")), "{h:?}");
 }
 
 #[test]
