@@ -421,13 +421,19 @@ impl Work {
         data.need_tempo().map_err(|e| e.to_string())?;
         let t0 = Instant::now();
         let req = RenderRequest { first: 1, last: data.info.bars, stems: false, master: true };
-        match render_song(data, &mut self.ed, &self.render, &req) {
+        let rendered = render_song(data, &mut self.ed, &self.render, &req);
+        // the plugin problems of this render (made on this thread): they say why a render came
+        // out silent, and taking them lets this thread forget the plugin devices it freed (the
+        // live player reports the problems of its own devices)
+        let plugin_notes = songrender::plugins::take_notes();
+        match rendered {
             Ok(r) => match r.master_params {
                 Some(p) => {
                     let _ = self.notes.send(Note::Master(MasterFound { song, version, gain_db: p.gain_db, ceiling_db: p.ceiling_db, seconds: t0.elapsed().as_secs_f64() }));
                     Ok(())
                 }
-                None => Err("the render gave no master level".into()),
+                None if plugin_notes.is_empty() => Err("the render gave no master level".into()),
+                None => Err(format!("the render gave no master level ({})", plugin_notes.join("; "))),
             },
             Err(e) => Err(e.to_string()),
         }

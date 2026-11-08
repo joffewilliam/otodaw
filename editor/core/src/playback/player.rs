@@ -559,10 +559,6 @@ impl Player {
     pub fn tick(&self) -> Vec<String> {
         let mut s = self.lock();
         s.engine.poll();
-        for note in songrender::plugins::take_notes() {
-            s.error = note.clone();
-            s.events.push(format!("live: {note}"));
-        }
         // a playing plugin changed its latency: record it and build the graph again, keeping the
         // device, so the delay compensation lines it up as an offline render does
         for (dev, lat) in songrender::plugins::take_latency_changes() {
@@ -570,6 +566,12 @@ impl Player {
                 s.events.push(format!("live: device {} latency now {lat} frames", dev.0));
                 s.needs_map = true;
             }
+        }
+        // after the latency changes: both check the plugin devices, and the notes that check
+        // finds show in this tick, not one tick late together with the next tick's
+        for note in songrender::plugins::take_notes() {
+            s.error = note.clone();
+            s.events.push(format!("live: {note}"));
         }
         while let Ok(n) = self.notes.try_recv() {
             match n {

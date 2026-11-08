@@ -58,6 +58,9 @@ required-features = ["rt-check"]
 [dev-dependencies]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
 reqwest = { version = "0.13", default-features = false }
+# tests of the live player with hosted plugins wait for a slow plugin host on a busy machine
+# (`songrender::plugins::set_test_waits`; a dev-dependency feature, so never in the app)
+music-songrender = { path = "../songrender", features = ["test-deadline"] }
 
 [target."cfg(windows)".dev-dependencies]
 # the plugin host's built-in test plugins, for tests/live_plugin.rs
