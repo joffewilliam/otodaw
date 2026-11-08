@@ -171,3 +171,112 @@ fn a_curved_lane_plays_live_as_the_offline_render() {
     println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
     assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
 }
+
+/// RMS in dB of frames a..b of planar audio.
+fn span_db(x: &[Vec<f32>; 2], a: usize, b: usize) -> f64 {
+    let mut s = 0f64;
+    for ch in x {
+        for v in &ch[a..b] {
+            s += (*v as f64).powi(2);
+        }
+    }
+    10.0 * (s / (2 * (b - a)) as f64).max(1e-24).log10()
+}
+
+/// An LFO lane: the live player plays the offline render of the song sample for sample, and the
+/// render follows the wave (a square a bar long: -20 dB for the first half of each bar, -50 dB for
+/// the second). The lane changes bar 1 on, so the player opens the new song before it plays.
+#[test]
+fn an_lfo_lane_plays_live_as_the_offline_render() {
+    let v1 = text();
+    let mut rig = Rig::new("auto_lfo", &v1);
+    rig.ready(1);
+    let said = run(&rig, "automate lead volume lfo square 1 depth=15dB center=-35");
+    assert_eq!(said, ["automated lead volume_db: lfo square 1 depth=15 center=-35"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    assert!(v2.contains("lfo = { shape = \"square\", rate = \"1\", depth = 15.0, center = -35.0 }"), "{v2}");
+    rig.change(&v2);
+    rig.ready(2);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = rig.run(480, &[480]);
+
+    let mut ed = rig.editor();
+    let r1 = render(&rig.song(&v1), &mut ed, false);
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    let bar = (2.0 * SR) as usize;
+    for b in 0..8 {
+        let flat = span_db(&r1.premaster, b * bar + bar / 10, b * bar + bar * 4 / 10);
+        let hi = span_db(&r2.premaster, b * bar + bar / 10, b * bar + bar * 4 / 10);
+        let lo = span_db(&r2.premaster, b * bar + bar * 6 / 10, b * bar + bar * 9 / 10);
+        println!("bar {}: flat {flat:.2}, first half {hi:.2}, second half {lo:.2} dB", b + 1);
+        assert!((flat - hi).abs() < 0.05, "bar {}: the first half is at -20 dB", b + 1);
+        assert!((hi - lo - 30.0).abs() < 0.5, "bar {}: the second half is 30 dB down", b + 1);
+    }
+
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, &[480, 17, 1024, 333]));
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}
+
+/// A recorded fader pass (the moves a held fader sends at 60 a second, bars 5 to 6: down from
+/// -20 dB to -50 dB, held, then let go) goes into the song as one thinned `automate` line; the
+/// live player plays the offline render of the new song sample for sample, and bar 7 is back at
+/// the lane's old -20 dB.
+#[test]
+fn a_recorded_pass_plays_live_as_the_offline_render() {
+    use editor_core::autorec::{Lane, Recorder};
+    let v1 = text();
+    let mut rig = Rig::new("auto_rec", &v1);
+    rig.ready(1);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = vec![];
+    while rig.timeline() < (2.6 * SR) as i64 {
+        out.extend(rig.run(480, &[480]));
+    }
+    let song = rig.song(&v1);
+    let lane = Lane { track: "lead".into(), param: "volume".into(), fx: None };
+    let mut rec = Recorder::new();
+    rec.touch(lane.clone(), 5.0, -20.0, 0.33);
+    let moves = 120; // two seconds at 60 a second: one bar
+    for i in 1..=moves {
+        let x = i as f64 / moves as f64;
+        let db = if x < 0.5 { -20.0 - 60.0 * x } else { -50.0 };
+        rec.moved(&lane, 5.0 + x, db);
+    }
+    let line = rec.release(&lane, &song, 6.0).unwrap().unwrap();
+    assert_eq!(line, "automate lead volume 1:-20 5:-20 5.5:-50 6:-50 6:-20 9:-20", "a held move is a few points");
+    let said = run(&rig, &line);
+    assert_eq!(said, ["automated lead volume_db: 1:-20, 5:-20, 5.5:-50, 6:-50, 6:-20, 9:-20"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    rig.change(&v2);
+    out.extend(rig.run(480, &[480]));
+
+    let mut ed = rig.editor();
+    let r1 = render(&rig.song(&v1), &mut ed, false);
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    for bar in [1, 2, 3, 4, 7, 8] {
+        assert!((bar_db(&r1.premaster, bar) - bar_db(&r2.premaster, bar)).abs() < 0.05, "bar {bar} keeps the old lane");
+    }
+    let half = (SR as usize) * 2 / 2;
+    let bar5 = 4 * (2.0 * SR) as usize;
+    let held = span_db(&r2.premaster, bar5 + half + half / 10, bar5 + 2 * half - half / 10);
+    assert!((bar_db(&r1.premaster, 5) - held - 30.0).abs() < 0.5, "the held half bar is at -50 dB: {held:.2}");
+
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, &[480, 17, 1024, 333]));
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}
