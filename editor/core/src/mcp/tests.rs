@@ -514,7 +514,8 @@ async fn a_long_batch_goes_on_in_the_background() {
         }
     }
     assert!(last.contains("batch: ended after") && last.contains("by agent:codex"), "{last}");
-    for want in ["long_a", "measured bars 1-4", "measured bars 5-8", "long_b", "ok: 4 commands"] {
+    // the output lines themselves: a status line can name the line it is on ("track add long_b")
+    for want in ["added long_a", "measured bars 1-4", "measured bars 5-8", "added long_b", "ok: 4 commands"] {
         assert_eq!(seen.iter().filter(|l| l.contains(want)).count(), 1, "{want}: {seen:?}");
     }
     // the hand edit made during the batch is in its waiting line
