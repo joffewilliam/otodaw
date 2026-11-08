@@ -11,6 +11,8 @@ import * as W from "./warp.ts";
 import * as M from "./model";
 import * as A from "./automation";
 import * as K from "./marks";
+import * as CM from "./clip_menu_model";
+import { openSampleEditor, songChanged as sampleEditorSong } from "../sample_editor";
 import { PLAIN, type Timing } from "./timing";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
@@ -541,7 +543,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const on = sel.has(i);
   const owner = song!.tracks.find((t) => t.name === c.track);
   const muted = r.mute || (owner?.mute ?? false) || !!owner?.frozen;
-  const fill = c.mute ? C.clipOff : r.color;
+  const fill = c.mute ? C.clipOff : c.color || r.color;
   ctx.globalAlpha = ghost ? 0.55 : muted || c.mute ? 0.45 : 1;
   ctx.fillStyle = fill;
   ctx.fillRect(cx, cy, cw, ch);
@@ -615,19 +617,28 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.rect(cx, cy, cw - 3, ch);
     ctx.clip();
     const sx = M.stretchText(c);
-    const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
+    const shownName = c.name || c.sample;
+    const label = (c.gain_db ? `${shownName}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : shownName) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
+    const lx = M.hasMenu(cw, ch, c.notes == null) ? cx + M.MENU + 4 : cx + 4;
     const ty = cy + Math.min(ch / 2, 9);
     const tag = onColour(fill);
     if (waved || c.notes != null) {
       ctx.lineWidth = 3;
       ctx.strokeStyle = alpha(tag === C.onClip ? C.shade : C.onClip, 0.7);
-      ctx.strokeText(label, cx + 4, ty);
+      ctx.strokeText(label, lx, ty);
     }
     ctx.fillStyle = alpha(tag, 0.9);
-    ctx.fillText(label, cx + 4, ty);
+    ctx.fillText(label, lx, ty);
     ctx.restore();
   }
   ctx.globalAlpha = 1;
+  if (!ghost && M.hasMenu(cw, ch, c.notes == null)) {
+    // the menu icon: three bars on a dark square at the top-left corner
+    ctx.fillStyle = alpha(C.shade, 0.55);
+    ctx.fillRect(cx + 1, cy + 1, M.MENU - 2, M.MENU - 2);
+    ctx.fillStyle = C.onClip;
+    for (let k = 0; k < 3; k++) ctx.fillRect(cx + 4, cy + 4 + k * 3, M.MENU - 8, 1);
+  }
   const who = marks.clips.get(i);
   if (who != null && !ghost) {
     ctx.strokeStyle = marks.whoColor(who);
@@ -1231,7 +1242,13 @@ cv.addEventListener("mousedown", (e) => {
   }
   if (h.at !== "clip") return;
   const c = song.clips[h.i];
+  if (h.part === "menu") return clipMenu(h.i, e.clientX, e.clientY);
   brush = { ...c };
+  if (e.detail === 2 && !M.isNote(c) && h.part === "body") {
+    // the sample editor shows the clip's sample
+    openSampleEditor(h.i);
+    return;
+  }
   if (e.detail === 2 && M.isNote(c) && h.part === "body") {
     // the piano roll shows the clip (by its index in the song's clips) and opens its panel
     openPianoRoll(c.track, h.i);
@@ -2014,7 +2031,7 @@ function closeMenu() {
   menuEl?.remove();
   menuEl = null;
 }
-type MItem = { label: string; run?: () => void; off?: boolean } | "-" | { swatches: string[]; pick: (c: string) => void };
+type MItem = { label: string; run?: () => void; off?: boolean; on?: boolean } | "-" | { swatches: string[]; pick: (c: string) => void };
 function menu(items: MItem[], x: number, y: number) {
   closeMenu();
   const m = document.createElement("div");
@@ -2023,7 +2040,7 @@ function menu(items: MItem[], x: number, y: number) {
     .map((it, k) => {
       if (it === "-") return `<div class="msep"></div>`;
       if ("swatches" in it) return `<div class="plswatches">${it.swatches.map((c) => `<i data-k="${k}" data-c="${c}" style="background:${c}"></i>`).join("")}</div>`;
-      return `<div class="mitem${it.off ? " off" : ""}" data-k="${k}"><span>${it.label}</span></div>`;
+      return `<div class="mitem${it.off ? " off" : ""}${it.on ? " on" : ""}" data-k="${k}"><span>${it.label}</span></div>`;
     })
     .join("");
   document.body.append(m);
@@ -2123,6 +2140,58 @@ function addSection(at: number) {
   if (!bars) return;
   const name = M.freeSection(song);
   send([M.sectionLine(name, bars[0], bars[1])]).then((ok) => ok && setTimeout(() => renameSection(name, 0), 300));
+}
+
+/// The menu of an audio clip's top-left icon: every item is one batch (one undo step).
+function clipMenu(i: number, x: number, y: number) {
+  if (!song || !song.clips[i]) return;
+  sel.clear();
+  sel.add(i);
+  const run = (id: CM.ClipAction) => {
+    const s = song;
+    if (!s || !s.clips[i]) return;
+    switch (id) {
+      case "editor":
+        return openSampleEditor(i);
+      case "rename":
+        return renameClip(i);
+      case "colour":
+        return menu(
+          [
+            { swatches: PALETTE, pick: (c) => send(CM.colourLines(s, i, c)) },
+            { label: "Default colour", off: !s.clips[i].color, run: () => send(CM.colourLines(s, i, "")) },
+          ],
+          x,
+          y,
+        );
+      case "reverse":
+        return void send(CM.reverseLines(s, i));
+      case "loop":
+        return void send(CM.loopLines(s, i));
+      case "normalize":
+        return void send(CM.normalizeLines(s, i));
+      case "split":
+        return void send(CM.splitLines(s, i, playBeat()));
+      case "duplicate":
+        return void send(CM.duplicateClipLines(s, i, snap), null, { from: s.clips.length });
+      case "unique":
+        return void send(CM.uniqueLines(s, i));
+      case "consolidate":
+        return void send(CM.consolidateClipLines(i));
+      case "delete":
+        sel.clear();
+        return void send(CM.deleteLines(s, i));
+    }
+  };
+  menu(CM.clipMenuItems(song, i, playBeat()).map((it) => ({ label: it.label, off: it.off, on: it.on, run: () => run(it.id) })), x, y);
+}
+
+/// A text box over the clip for its name.
+function renameClip(i: number) {
+  const b = shown.find((s) => s.i === i);
+  const c = song?.clips[i];
+  if (!b || !c) return;
+  textBox(Math.max(HEAD, b.x), b.y, Math.max(120, Math.min(260, b.w)), c.name || c.sample, (typed) => void send(CM.renameLines(song!, i, typed)), true);
 }
 
 function headMenu(row: number, x: number, y: number) {
@@ -2515,6 +2584,7 @@ function sectionMenu(name: string | null, bar: number, x: number, y: number) {
 /// A new song from the player (or the same song, changed).
 export function setSong(s: Song | null, version: number) {
   const old = song;
+  sampleEditorSong(s);
   const was = old?.song.name;
   // the selection follows the clips: the same indexes after our own edit, else by what they are
   let keep: number[] = [];

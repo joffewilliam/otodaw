@@ -835,11 +835,57 @@ the selected clips; **Play > Loop selection** loops their bars. Each goes throug
 commands (`clip` to add, `clip copy`, `clip remove` and `clip split`, with `clip=<index>` naming the clips), so it
 saves to the song file and is one Undo step.
 
+**Clip menu.** An audio clip that is wide and tall enough has a small menu icon (three bars) at its
+top-left corner; the fade-in handle sits just right of it. A click opens a menu in the same style as
+the other playlist menus. Each item is one batch, so one Undo step:
+
+| Item | Sends |
+|---|---|
+| Sample editor | opens the sample editor on the clip's sample (below) |
+| Rename | asks for a name, then `clip set ... name="<text>"`; an empty name takes it off |
+| Colour | a swatch picker, then `clip set ... color=#rrggbb` |
+| Reverse, Loop | `clip set ... reverse` / `noreverse`, `loop` / `noloop` (ticked when on) |
+| Normalize | `sample <name> + normalize` when only this clip plays the sample, else a copy first (`sample <name>_copy <name> normalize` and the clip pointed at it), so other clips keep their sound |
+| Split | `clip split` at the playhead when it is inside the clip, else in the middle (off for a clip too short to cut) |
+| Duplicate | the same lines as Edit > Duplicate |
+| Make unique | `sample <name>_copy <name>` and the clip pointed at the copy (a slice is kept) |
+| Consolidate | `consolidate clip=<index>` |
+| Delete | the same lines as the right-click |
+
+A clip with a name shows it instead of its sample name; a clip with a colour draws in it. Lines:
+`clip_menu_model.ts`.
+
+**Sample editor.** A double-click on an audio clip, or Sample editor in the clip menu, opens a
+window over the playlist with the clip's sample as it plays after its edits. Drag in the waveform to
+select; drag a selection edge to move it; the wheel zooms around the pointer, Shift+wheel or a middle
+drag pans. The buttons work on the selection, or on the whole sample when there is none (Trim and
+Silence need a selection):
+
+| Button | Adds the edit |
+|---|---|
+| Trim | `trim <from> <to>` |
+| Fade in, Fade out | `part <from> <to> fade in` / `fade out` |
+| Reverse | `part <from> <to> reverse` (`reverse` for the whole sample) |
+| Normalize | `part <from> <to> normalize` (`normalize` for the whole sample) |
+| Gain | `part <from> <to> gain <dB>` (`gain <dB>` for the whole sample); the dB box takes -96 to 24 |
+| Silence | `silence <from> <to>` |
+| Tune | `tune <note>` |
+| Apply | `apply <sample>` and the clip pointed at the new sample, in one batch |
+
+Each button is one `sample <name> + <edit>` line, so the edit is non-destructive and one Undo step
+takes it back, and the waveform shows the result. The edits belong to the song sample, so every clip
+that plays it changes with it. Apply writes the edits into a new file and sample and points this
+clip at it; the original sample and its file are never changed. Apply is off while the sample has no
+edits. Keys (Settings > Shortcuts, Sample editor): Esc closes, Ctrl+Shift+A selects all, T trim,
+S silence, Shift+R reverse, N normalize, Z zooms to the selection, 0 shows it all. The maths and
+lines are in `sample_editor_model.ts`; the window is `sample_editor.ts`. The edits `gain`,
+`silence` and `part` and the command `apply` are `daw-rs` only: Python's `daw.py` reads and writes
+them and refuses to render a sample that has one.
+
 **Consolidate** (Edit menu, on when the selected clips are audio clips) sends `consolidate clip=<ids>`:
 the selected clips of one track become one new sample and one clip, as one Undo step. The render has
 each clip's gain, fades, stretch and reverse, not the track's effects. Clips on more than one track,
-and note clips, are refused with the reason. A right-click on a clip deletes it (FL Studio), so
-there is no clip context menu to put it in. Line: `consolidateLine` in `model.ts`; command:
+and note clips, are refused with the reason. A right-click on a clip still deletes it (FL Studio); the clip menu below has Delete too. Line: `consolidateLine` in `model.ts`; command:
 `daw_commands.md`.
 
 - Paste puts the copied clips at the playhead, snapped (Snap in the corner), keeping their places
@@ -1053,6 +1099,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | File | Run | Covers |
 |---|---|---|
 | `tests/playlist.test.ts` | `npm test` | Snapping, hit-testing, drag math, names, note previews and the command lines of each gesture |
+| `tests/clip_menu.test.ts` | `npm test` | The clip menu's items and the lines each sends |
+| `tests/sample_editor.test.ts` | `npm test` | Selection and zoom maths, the edit each button sends, Apply's lines |
 | `tests/playlist_model.test.ts` | `npm run test:model` | Runs those lines through `daw-rs` on a scratch copy of riddim_01 and checks the song file |
 | `tests/playlist_app.mjs` | `node tests/playlist_app.mjs [port]` | Drives the running app over WebView2's DevTools port; see the file's top comment |
 | `model/tests/commands.rs` | `cargo test -p music-model` | `clip=` and `track move` |
@@ -1285,7 +1333,7 @@ and `editor/core/src/recording.rs` (see docs/recording.md, "In the app").
 ### Shortcuts, themes and panel windows
 
 **Shortcuts.** Edit > Settings > Shortcuts lists every command by area (File, Edit, View, Play,
-Agent, Help, Timeline, Piano roll, Sound slices, Browser, Recording). Click a key, press the new
+Agent, Help, Timeline, Piano roll, Sound slices, Browser, Recording, Sample editor). Click a key, press the new
 one. **None** takes the key off, **Reset** puts one back, **Reset all** puts all back. A key that
 another command has where both would work (the app's commands work everywhere, a panel's only
 in that panel) is refused with the name of the command, and **Swap** gives the two commands each
