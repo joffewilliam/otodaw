@@ -240,7 +240,9 @@ in the app: the Arp panel after a change, and the Light fixes on the playlist, w
 Active: second FL Studio audit (`reports/fl-parity/gaps2.md`). Merged on main at `c0754cb`: note patterns and
 pattern clips, sample editor and clip menu, agent transport with the `levels` tool, mixer routing and multi-output
 plugins. Building: multi-band EQ with graph, tremolo, autopan, midside, stepgate, tape, multiband, splitter,
-pitchfix, triplet and 1/32 snap, chord tools, the agent's 13 missing page actions.
+pitchfix, triplet and 1/32 snap, chord tools, the agent's 13 missing page actions. Agents: only
+Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
+keyboard, demo song.
 
 Open items reported with the merges:
 
