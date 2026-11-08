@@ -17,7 +17,9 @@ use crate::alloc::{self, NoteStack, VoiceSlot};
 use crate::blep::{Ring, DELAY, RING};
 use crate::env::{Adsr, AdsrTimes};
 use crate::expr::{self, ChannelAction, Channels, Ranges, VoiceExpr};
-use crate::filter::{g_of, Mode, StereoFilter, Svf};
+use crate::filter::{g_of, CoefRun, Mode, StereoFilter, Svf};
+#[cfg(target_arch = "x86_64")]
+use crate::filter::{lanes2, SvfPair};
 use crate::lfo::{self, LfoState};
 use crate::params::{Params, CONTROL};
 use crate::util::{db2a, fast_tanh, flush, key_hz, pan_gains, Cursor, Rng};
@@ -1020,10 +1022,12 @@ impl Synth {
                 if SIMD {
                     // SAFETY: SIMD is true only inside `render_avx2`
                     let mono = unsafe {
-                        if os.wavetable {
-                            unison::avx2::wavetable_stretch(os, &tables[os.table], frames, add)
-                        } else {
-                            unison::avx2::saw_stretch(os, steps, frames, add)
+                        // from 4 voices on, the voices are summed after the stretch (`WIDE`)
+                        match (os.wavetable, os.n >= 4) {
+                            (true, true) => unison::avx2::wavetable_stretch::<true>(os, &tables[os.table], frames, add),
+                            (true, false) => unison::avx2::wavetable_stretch::<false>(os, &tables[os.table], frames, add),
+                            (false, true) => unison::avx2::saw_stretch::<true>(os, steps, frames, add),
+                            (false, false) => unison::avx2::saw_stretch::<false>(os, steps, frames, add),
                         }
                     };
                     outs[o] = mono / os.n as u32 as f32;
@@ -1112,11 +1116,11 @@ impl Synth {
         // mode choices worked out once
         let lt = Late { et: &et, steal, from, to, w0 };
         match (m1, m2, parallel, shaper) {
-            (Mode::Low12, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Low12, Mode::Off, false, 0),
-            (Mode::Band12, Mode::Band12, true, 0) => late(v, ol, or, &lt, Mode::Band12, Mode::Band12, true, 0),
-            (Mode::Low24, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Low24, Mode::Off, false, 0),
-            (Mode::Band12, Mode::Off, false, 0) => late(v, ol, or, &lt, Mode::Band12, Mode::Off, false, 0),
-            _ => late(v, ol, or, &lt, m1, m2, parallel, shaper),
+            (Mode::Low12, Mode::Off, false, 0) => late::<SIMD>(v, ol, or, &lt, Mode::Low12, Mode::Off, false, 0),
+            (Mode::Band12, Mode::Band12, true, 0) => late::<SIMD>(v, ol, or, &lt, Mode::Band12, Mode::Band12, true, 0),
+            (Mode::Low24, Mode::Off, false, 0) => late::<SIMD>(v, ol, or, &lt, Mode::Low24, Mode::Off, false, 0),
+            (Mode::Band12, Mode::Off, false, 0) => late::<SIMD>(v, ol, or, &lt, Mode::Band12, Mode::Off, false, 0),
+            _ => late::<SIMD>(v, ol, or, &lt, m1, m2, parallel, shaper),
         }
     }
 }
@@ -1135,7 +1139,7 @@ struct Late<'a> {
 /// amp, added into the output. The ring must hold the stretch's writes (`render_with`).
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool, shaper: i32) {
+fn late<const SIMD: bool>(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: Mode, parallel: bool, shaper: i32) {
     let et = lt.et;
     // a state variable filter whose g holds still over the stretch gets its coefficients once,
     // the same values `StereoFilter::tick` works out at each frame
@@ -1145,6 +1149,20 @@ fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: 
     let k2 = Svf::k_of(v.res2);
     let a1 = if svf1 { Svf::coefs(v.g1, k1) } else { (0.0, 0.0, 0.0) };
     let a2 = if svf2 { Svf::coefs(v.g2, k2) } else { (0.0, 0.0, 0.0) };
+    // SIMD: a state variable filter runs both channels in one SSE register (`SvfPair`), with
+    // the coefficients of every frame of the stretch worked out together first (`CoefRun`,
+    // g moving as the frame loop moves it)
+    #[cfg(target_arch = "x86_64")]
+    let (lane1, lane2) = (SIMD && StereoFilter::is_svf(m1), SIMD && StereoFilter::is_svf(m2));
+    #[cfg(target_arch = "x86_64")]
+    let (mut p1, mut p2) = (v.f1.svf_pair(), v.f2.svf_pair());
+    #[cfg(target_arch = "x86_64")]
+    let c1 = if lane1 { CoefRun::new(v.g1, v.g1s, k1) } else { CoefRun::ZERO };
+    #[cfg(target_arch = "x86_64")]
+    let c2 = if lane2 { CoefRun::new(v.g2, v.g2s, k2) } else { CoefRun::ZERO };
+    // frames that reached the filters so far (the index into `c1` and `c2`)
+    #[cfg(target_arch = "x86_64")]
+    let mut fi = 0usize;
     for (j, k) in (lt.from..lt.to).enumerate() {
         let (xl, xr) = v.ring.take_at((lt.w0 + j) % RING);
         // the late clock: note offs and steals
@@ -1170,7 +1188,30 @@ fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: 
         v.env[1].next(&et[1]);
         v.env[2].next(&et[2]);
         let x = [xl, xr];
+        #[cfg(target_arch = "x86_64")]
+        let mut f1 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32, drive: f32| {
+            if lane1 {
+                let xi = if drive > 1.0 { [fast_tanh(x[0] * drive), fast_tanh(x[1] * drive)] } else { x };
+                lane_tick(&mut p1, m1, xi, k1, &c1, fi)
+            } else if svf1 {
+                f.tick_svf(m1, x, k1, a1, drive)
+            } else {
+                f.tick(m1, x, g, res, drive)
+            }
+        };
+        #[cfg(target_arch = "x86_64")]
+        let mut f2 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| {
+            if lane2 {
+                lane_tick(&mut p2, m2, x, k2, &c2, fi)
+            } else if svf2 {
+                f.tick_svf(m2, x, k2, a2, 1.0)
+            } else {
+                f.tick(m2, x, g, res, 1.0)
+            }
+        };
+        #[cfg(not(target_arch = "x86_64"))]
         let f1 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32, drive: f32| if svf1 { f.tick_svf(m1, x, k1, a1, drive) } else { f.tick(m1, x, g, res, drive) };
+        #[cfg(not(target_arch = "x86_64"))]
         let f2 = |f: &mut StereoFilter, x: [f32; 2], g: f32, res: f32| if svf2 { f.tick_svf(m2, x, k2, a2, 1.0) } else { f.tick(m2, x, g, res, 1.0) };
         let mut y;
         if parallel {
@@ -1200,6 +1241,10 @@ fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: 
         }
         v.g1 += v.g1s;
         v.g2 += v.g2s;
+        #[cfg(target_arch = "x86_64")]
+        {
+            fi += 1;
+        }
         v.sh += v.sh_s;
         let g = a * v.amp;
         v.amp += v.amp_s;
@@ -1211,9 +1256,34 @@ fn late(v: &mut Voice, ol: &mut [f32], or: &mut [f32], lt: &Late, m1: Mode, m2: 
             v.ring.clear();
             v.f1.reset();
             v.f2.reset();
+            #[cfg(target_arch = "x86_64")]
+            {
+                (p1, p2) = (SvfPair::zero(), SvfPair::zero());
+            }
             break;
         }
     }
+    #[cfg(target_arch = "x86_64")]
+    {
+        if lane1 {
+            v.f1.set_svf_pair(p1);
+        }
+        if lane2 {
+            v.f2.set_svf_pair(p2);
+        }
+    }
+}
+
+/// One frame of `SvfPair` with the coefficients of frame `fi` of the stretch.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn lane_tick(p: &mut SvfPair, mode: Mode, x: [f32; 2], k: f32, c: &CoefRun, fi: usize) -> [f32; 2] {
+    use std::arch::x86_64::{_mm_set1_ps, _mm_set_ps};
+    // SAFETY: SSE is part of x86_64
+    let y = unsafe {
+        p.tick(mode, _mm_set_ps(0.0, 0.0, x[1], x[0]), _mm_set1_ps(k), _mm_set1_ps(c.a1[fi]), _mm_set1_ps(c.a2[fi]), _mm_set1_ps(c.a3[fi]))
+    };
+    lanes2(y)
 }
 
 /// One frame of the three oscillators, one after another (needed when one modulates another).

@@ -317,6 +317,57 @@ of each round's after-to-before ratio, which follows the load better than either
   filter channels in one SIMD register; an FMA or a reordered unison sum would be quicker but
   changes the output by rounding, and was neither made nor measured.
 
+Pad and Choir lead a fourth time on 2026-11-07 (branch `perf/synth-pad-35`), with the output
+unchanged bit for bit. "Before" is commit 2544e08. Measured as in the third pass: 8 rounds at
+high process priority, each round runs every build once (`cpu Pad Choir`). The machine was at
+96% load (70% to 100%) from other work. "Filters only" is the first change below on its own.
+"After" here is the build before the rule for 1 to 3 voices (below); Pad runs the same code in
+both.
+
+| Instrument, 32 voices | Before, median (range) | Filters only, median | After, median (range) | After / before, median (range) |
+| --- | --- | --- | --- | --- |
+| Synth Pad (12 oscillator voices) | 36.0% (26.2 to 38.0) | 35.5% | 32.2% (21.4 to 33.9) | 0.885 (0.817 to 1.211) |
+| Synth Choir lead | 34.5% (30.1 to 35.2) | 33.9% | 31.8% (25.8 to 32.3) | 0.909 (0.843 to 1.039) |
+
+- **What changed.**
+  - With AVX2 on, a state variable filter runs both channels in one SSE register
+    (`filter::SvfPair`). The coefficients of every frame of the stretch are worked out together
+    first (`filter::CoefRun`, g moved one frame after another as before), so Pad's moving
+    cutoff no longer divides at every frame.
+  - The wavetable and saw stretch code stores each unison voice's value at each frame, then
+    sums the voices eight frames at a time (`unison::avx2::sums`): value times gain, added voice
+    after voice onto 0, then times the level, the same operations in the same order as the
+    per-frame sum it replaces.
+- **Sound.** `hash_check`: all 96 hashes are the same as 2544e08, with AVX2 and with
+  `--plain`. The new `simd_filters_match_the_plain_code_bit_for_bit` test compares the SIMD
+  filters with the plain code for low, band, high and notch on both filters, serial and
+  parallel, with drive, with the cutoffs moving and holding still.
+  - Oscillators with 1 to 3 voices keep summing each frame as before: with so few voices the
+    transposes cost more than they save (Reese was about 8% slower without this).
+- **Every row.** The whole `cpu` example, before and after in turn, 4 rounds at high priority,
+  machine at 83% to 100% load. Medians, 32 voices with the range:
+
+| Instrument | Before, 1 voice | Before, 32 voices | After, 1 voice | After, 32 voices |
+| --- | --- | --- | --- | --- |
+| Synth, one saw | 0.95% | 27.1% (24.2 to 28.8) | 0.78% | 26.9% (23.1 to 27.8) |
+| Synth Sub | 0.79% | 24.5% (21.1 to 24.9) | 0.93% | 25.0% (20.0 to 26.8) |
+| Synth Reese | 1.38% | 41.2% (37.2 to 44.2) | 1.14% | 39.0% (33.8 to 41.5) |
+| Synth Growl | 1.65% | 52.1% (47.7 to 53.2) | 1.53% | 52.6% (47.5 to 54.2) |
+| Synth Pad (12 oscillator voices) | 1.25% | 39.0% (38.0 to 40.3) | 1.03% | 34.9% (27.8 to 36.6) |
+| Synth Pluck | 1.40% | 40.2% (38.2 to 41.2) | 1.15% | 38.2% (31.8 to 39.8) |
+| Synth Lead | 1.36% | 40.2% (38.3 to 41.1) | 1.19% | 38.0% (32.8 to 39.7) |
+| Synth Choir lead | 1.25% | 34.1% (31.6 to 35.7) | 0.89% | 31.9% (28.2 to 32.8) |
+| Synth Noise riser | 0.66% | 24.2% (19.9 to 25.1) | 0.65% | 23.9% (19.4 to 25.0) |
+| Sampler, sinc, pitched up | 1.14% | 33.6% (30.6 to 35.6) | 1.22% | 33.0% (29.1 to 35.8) |
+| Sampler, sinc, pitched down | 0.96% | 29.6% (25.7 to 30.7) | 1.01% | 29.2% (24.1 to 30.6) |
+| Sampler, sinc, stereo, pitched up | 1.17% | 36.2% (32.4 to 37.1) | 1.18% | 35.6% (31.0 to 37.4) |
+| Sampler, linear | 0.69% | 18.8% (16.3 to 19.1) | 0.79% | 19.5% (15.3 to 20.1) |
+
+  The sampler rows do not run the changed code; their differences show the noise.
+- **Target.** Pad meets 35%: median 32.2% over the 8 rounds (11% cheaper), 34.9% in the
+  whole-example rounds, which ran while the load was higher (before 39.0% there). Choir lead
+  stays under it (31.8% and 31.9%).
+
 ## Tests
 
 From `editor/`:
@@ -337,7 +388,7 @@ rounding helpers for every f32 up to 2^24:
 | `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT, rounding helpers (`util.rs`) |
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
 | `tests/drums.rs` | `drums.rs` |
-| `tests/synth.rs` | `synth/` (including the AVX2 unison code against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
+| `tests/synth.rs` | `synth/` (including the AVX2 unison code and the SIMD filters of `filter.rs` against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
 | `tests/expression.rs` | `expr.rs`, and expression in `sampler.rs` and `synth/` |
 | `tests/rt_alloc.rs` | all instruments, alone and in an engine graph, with expression events |
 
@@ -350,7 +401,5 @@ The sampler and drum tests read real samples from the sample library
 - Velocity layers switch hard; there is no crossfade between layers.
 - Loop points stored in a WAV file's `smpl` chunk are not read.
 - Synth LFOs that are not retriggered ignore the LFO rate targets of the mod matrix.
-- 32 voices of Pad take more than the 35% target of a core at 96 kHz on a loaded machine
-  (about 37%); Choir lead is at about 34%. See "Measured".
 - The sampler's pressure and brightness move the filter; with the filter off they only move
   the level (`Aftertouch to level`).

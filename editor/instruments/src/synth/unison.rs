@@ -89,17 +89,25 @@ pub(super) unsafe fn saw_with<const SIMD: bool>(os: &mut OscV, sink: &mut impl S
 #[inline(always)]
 pub(super) fn wavetable(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f32) {
     let (mut al, mut ar, mut mono) = (0f32, 0f32, 0f32);
+    wavetable_each(os, fr, dpm, |_, val, g| {
+        al += val * g[0];
+        ar += val * g[1];
+        mono += val;
+    });
+    (al, ar, mono)
+}
+
+/// `wavetable`'s phase steps, handing each voice's (index, value, gains) to `f` in voice order.
+#[inline(always)]
+pub(super) fn wavetable_each(os: &mut OscV, fr: &FramePair, dpm: f64, mut f: impl FnMut(usize, f32, &[f32; 4])) {
     for u in 0..os.n {
         let e1 = os.e[u] + os.inc[u] + dpm;
         let q = wrap(e1);
         let val = fr.read(q);
         os.e[u] = q;
         os.inc[u] += os.inc_step[u];
-        al += val * os.g[u][0];
-        ar += val * os.g[u][1];
-        mono += val;
+        f(u, val, &os.g[u]);
     }
-    (al, ar, mono)
 }
 
 /// Saw oscillator (`classic_fix` and `classic` for shape 2, written out): moves the phases one
@@ -107,6 +115,18 @@ pub(super) fn wavetable(os: &mut OscV, fr: &FramePair, dpm: f64) -> (f32, f32, f
 #[inline(always)]
 pub(super) fn saw(os: &mut OscV, ring: &mut impl StepSink, dpm: f64, lev: f32) -> (f32, f32, f32) {
     let (mut al, mut ar, mut mono) = (0f32, 0f32, 0f32);
+    saw_each(os, ring, dpm, lev, |_, val, g| {
+        al += val * g[0];
+        ar += val * g[1];
+        mono += val;
+    });
+    (al, ar, mono)
+}
+
+/// `saw`'s phase steps and band-limited steps, handing each voice's (index, value, gains) to
+/// `f` in voice order.
+#[inline(always)]
+pub(super) fn saw_each(os: &mut OscV, ring: &mut impl StepSink, dpm: f64, lev: f32, mut f: impl FnMut(usize, f32, &[f32; 4])) {
     for u in 0..os.n {
         let d = os.inc[u] + dpm;
         let e0 = os.e[u];
@@ -121,11 +141,8 @@ pub(super) fn saw(os: &mut OscV, ring: &mut impl StepSink, dpm: f64, lev: f32) -
         let val = 2.0 * q as f32 - 1.0;
         os.e[u] = q;
         os.inc[u] += os.inc_step[u];
-        al += val * os.g[u][0];
-        ar += val * os.g[u][1];
-        mono += val;
+        f(u, val, &os.g[u]);
     }
-    (al, ar, mono)
 }
 
 /// The AVX2 versions. Every function here is `unsafe`: call it only from code compiled with
@@ -134,6 +151,7 @@ pub(super) fn saw(os: &mut OscV, ring: &mut impl StepSink, dpm: f64, lev: f32) -
 pub(super) mod avx2 {
     use super::super::{cross, OscV};
     use super::StepSink;
+    use crate::params::CONTROL;
     use crate::wavetable::FramePair;
     use std::arch::x86_64::*;
 
@@ -241,23 +259,26 @@ pub(super) mod avx2 {
     /// steps of the stretch loop in `Synth::render_with` (phase modulation 0, level, position and
     /// FM ramps): writes (left, right) times the level for each frame into `add` and returns the
     /// mono sum of the last frame. The phases stay in registers; every value is the one
-    /// `wavetable` gives frame by frame.
+    /// `wavetable` gives frame by frame. WIDE: keep each voice's values and sum them at the end
+    /// (`sums`), quicker from 4 voices on; otherwise sum each frame as it is made.
     #[inline(always)]
-    pub unsafe fn wavetable_stretch(os: &mut OscV, table: &crate::wavetable::Wavetable, frames: usize, add: &mut [[f32; 2]]) -> f32 {
+    pub unsafe fn wavetable_stretch<const WIDE: bool>(os: &mut OscV, table: &crate::wavetable::Wavetable, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
         let n = os.n;
         let want = (1u32 << n) - 1;
         let groups = n.div_ceil(4);
         let mut s = Lanes::load(os);
+        let mut fb = [[0f32; 8]; CONTROL];
+        let mut levs = [0f32; CONTROL];
         let mut mono = 0.0;
         // a position that holds still reads the same two frames all stretch (adding a zero step
         // can only turn -0 into 0, which picks the same frame)
         let still = os.pos_step == 0.0;
         let fr_still = table.frames_at(os.mip, os.pos);
-        for slot in add[..frames].iter_mut() {
+        for k in 0..frames {
             let pm = 0.0;
             let dpm = pm - os.pm_prev;
             os.pm_prev = pm;
-            let lev = os.level;
+            levs[k] = os.level;
             let fr_moving;
             let fr = if still {
                 &fr_still
@@ -267,10 +288,16 @@ pub(super) mod avx2 {
             };
             let dv = _mm256_set1_pd(dpm);
             let x = [_mm256_add_pd(_mm256_add_pd(s.e[0], s.inc[0]), dv), _mm256_add_pd(_mm256_add_pd(s.e[1], s.inc[1]), dv)];
-            let (al, ar, mo);
             if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
                 s.store(os);
-                (al, ar, mo) = super::wavetable(os, fr, dpm);
+                if WIDE {
+                    let row = &mut fb[k];
+                    super::wavetable_each(os, fr, dpm, |u, val, _| row[u] = val);
+                } else {
+                    let (al, ar, mo) = super::wavetable(os, fr, dpm);
+                    add[k] = [al * levs[k], ar * levs[k]];
+                    mono = mo;
+                }
                 s = Lanes::load(os);
             } else {
                 let mut acc = _mm_setzero_ps();
@@ -282,45 +309,66 @@ pub(super) mod avx2 {
                     if lanes == 1 {
                         // a single voice is quicker the plain way, with the same operations
                         let val = fr.read(_mm256_cvtsd_f64(q));
-                        acc = _mm_add_ps(acc, _mm_mul_ps(_mm_set1_ps(val), _mm_loadu_ps(os.g[4 * c].as_ptr())));
+                        if WIDE {
+                            fb[k][4 * c] = val;
+                        } else {
+                            acc = _mm_add_ps(acc, _mm_mul_ps(_mm_set1_ps(val), _mm_loadu_ps(os.g[4 * c].as_ptr())));
+                        }
+                    } else if WIDE {
+                        _mm_storeu_ps(fb[k].as_mut_ptr().add(4 * c), fr.read4(q));
                     } else {
                         acc = sum(os, c, lanes, fr.read4(q), acc);
                     }
                 }
-                (al, ar, mo) = split(acc);
+                if !WIDE {
+                    let (al, ar, mo) = split(acc);
+                    add[k] = [al * levs[k], ar * levs[k]];
+                    mono = mo;
+                }
             }
-            *slot = [al * lev, ar * lev];
-            mono = mo;
             os.level += os.level_step;
             os.pos += os.pos_step;
             os.fm += os.fm_step;
         }
         s.store(os);
-        mono
+        if WIDE {
+            sums(os, &fb, &levs, frames, add)
+        } else {
+            mono
+        }
     }
 
     /// `super::saw` over a stretch, like `wavetable_stretch`; the band-limited steps go into
     /// `steps` in the order the frame-by-frame code makes them.
     #[inline(always)]
-    pub unsafe fn saw_stretch(os: &mut OscV, steps: &mut super::Steps, frames: usize, add: &mut [[f32; 2]]) -> f32 {
+    pub unsafe fn saw_stretch<const WIDE: bool>(os: &mut OscV, steps: &mut super::Steps, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
         let n = os.n;
         let want = (1u32 << n) - 1;
         let groups = n.div_ceil(4);
         let mut s = Lanes::load(os);
+        let mut fb = [[0f32; 8]; CONTROL];
+        let mut levs = [0f32; CONTROL];
         let mut mono = 0.0;
-        for (k, slot) in add[..frames].iter_mut().enumerate() {
+        for k in 0..frames {
             let pm = 0.0;
             let dpm = pm - os.pm_prev;
             os.pm_prev = pm;
             let lev = os.level;
+            levs[k] = lev;
             steps.k = k as u32;
             let dv = _mm256_set1_pd(dpm);
             let d = [_mm256_add_pd(s.inc[0], dv), _mm256_add_pd(s.inc[1], dv)];
             let x = [_mm256_add_pd(s.e[0], d[0]), _mm256_add_pd(s.e[1], d[1])];
-            let (al, ar, mo);
             if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
                 s.store(os);
-                (al, ar, mo) = super::saw(os, steps, dpm, lev);
+                if WIDE {
+                    let row = &mut fb[k];
+                    super::saw_each(os, steps, dpm, lev, |u, val, _| row[u] = val);
+                } else {
+                    let (al, ar, mo) = super::saw(os, steps, dpm, lev);
+                    add[k] = [al * lev, ar * lev];
+                    mono = mo;
+                }
                 s = Lanes::load(os);
             } else {
                 let mut acc = _mm_setzero_ps();
@@ -351,18 +399,81 @@ pub(super) mod avx2 {
                     s.inc[c] = _mm256_add_pd(s.inc[c], s.step[c]);
                     // 2 * (q as f32) - 1
                     let vals = _mm_sub_ps(_mm_mul_ps(_mm256_cvtpd_ps(q), _mm_set1_ps(2.0)), _mm_set1_ps(1.0));
-                    acc = sum(os, c, lanes, vals, acc);
+                    if WIDE {
+                        _mm_storeu_ps(fb[k].as_mut_ptr().add(4 * c), vals);
+                    } else {
+                        acc = sum(os, c, lanes, vals, acc);
+                    }
                 }
-                (al, ar, mo) = split(acc);
+                if !WIDE {
+                    let (al, ar, mo) = split(acc);
+                    add[k] = [al * lev, ar * lev];
+                    mono = mo;
+                }
             }
-            *slot = [al * lev, ar * lev];
-            mono = mo;
             os.level += os.level_step;
             os.pos += os.pos_step;
             os.fm += os.fm_step;
         }
         s.store(os);
-        mono
+        if WIDE {
+            sums(os, &fb, &levs, frames, add)
+        } else {
+            mono
+        }
+    }
+
+    /// The sums of a stretch from each voice's value at each frame (`fb[k][u]`, voice u at frame
+    /// k): for each frame, value times left gain and value times right gain of voices 0..n
+    /// added one voice after another onto 0, times the frame's level (`levs`), into `add`.
+    /// Returns the mono sum of the last frame. Each frame gets the operations of `sum`, `split`
+    /// and the level, in the same order; the frames run eight at a time.
+    #[inline(always)]
+    unsafe fn sums(os: &OscV, fb: &[[f32; 8]; CONTROL], levs: &[f32; CONTROL], frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
+        let n = os.n;
+        if frames == 0 {
+            return 0.0;
+        }
+        // voice by voice: vb[u][k], from 4 x 4 transposes of fb
+        let mut vb = [[0f32; CONTROL]; 8];
+        for c in 0..n.div_ceil(4) {
+            for b in 0..frames.div_ceil(4) {
+                let r = |i: usize| _mm_loadu_ps(fb[4 * b + i].as_ptr().add(4 * c));
+                let (r0, r1, r2, r3) = (r(0), r(1), r(2), r(3));
+                let t0 = _mm_unpacklo_ps(r0, r1);
+                let t1 = _mm_unpacklo_ps(r2, r3);
+                let t2 = _mm_unpackhi_ps(r0, r1);
+                let t3 = _mm_unpackhi_ps(r2, r3);
+                _mm_storeu_ps(vb[4 * c].as_mut_ptr().add(4 * b), _mm_movelh_ps(t0, t1));
+                _mm_storeu_ps(vb[4 * c + 1].as_mut_ptr().add(4 * b), _mm_movehl_ps(t1, t0));
+                _mm_storeu_ps(vb[4 * c + 2].as_mut_ptr().add(4 * b), _mm_movelh_ps(t2, t3));
+                _mm_storeu_ps(vb[4 * c + 3].as_mut_ptr().add(4 * b), _mm_movehl_ps(t3, t2));
+            }
+        }
+        let out = add.as_mut_ptr() as *mut f32;
+        for h in 0..frames.div_ceil(8) {
+            let mut l = _mm256_setzero_ps();
+            let mut r = _mm256_setzero_ps();
+            for u in 0..n {
+                let x = _mm256_loadu_ps(vb[u].as_ptr().add(8 * h));
+                l = _mm256_add_ps(l, _mm256_mul_ps(x, _mm256_set1_ps(os.g[u][0])));
+                r = _mm256_add_ps(r, _mm256_mul_ps(x, _mm256_set1_ps(os.g[u][1])));
+            }
+            let lv = _mm256_loadu_ps(levs.as_ptr().add(8 * h));
+            l = _mm256_mul_ps(l, lv);
+            r = _mm256_mul_ps(r, lv);
+            // (l, r) pairs of the 8 frames; frames past `frames` are written but not used
+            let lo = _mm256_unpacklo_ps(l, r);
+            let hi = _mm256_unpackhi_ps(l, r);
+            _mm256_storeu_ps(out.add(16 * h), _mm256_permute2f128_ps::<0x20>(lo, hi));
+            _mm256_storeu_ps(out.add(16 * h + 8), _mm256_permute2f128_ps::<0x31>(lo, hi));
+        }
+        let last = &fb[frames - 1];
+        let mut m = 0f32;
+        for u in 0..n {
+            m += last[u] * os.g[u][2];
+        }
+        m
     }
 
     /// `super::saw`, four voices at a time; the band-limited steps go into `ring` in voice order.
