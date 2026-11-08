@@ -1438,6 +1438,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         }
         "clear" => {
             song.automation.retain(|x| !(x.track == track && x.fx.is_some()));
+            song.automation_clips.retain(|x| !(x.track == track && x.fx.is_some()));
             song.set_fx(&track, vec![])?;
         }
         _ => return bad(format!("fx {track} {sub}: use add, set, remove, bypass, enable, move or clear")),
@@ -1538,8 +1539,11 @@ pub(super) fn lfo_reply(l: &Lfo, fmt: &dyn std::ops::Fn(f64) -> String) -> Strin
     s
 }
 
-fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.need_mut()?;
+    if a.len() > 1 && py::lower(&a[0]) == "clip" && super::autoclip::WORDS.contains(&py::lower(&a[1]).as_str()) {
+        return super::autoclip::c_automate_clip(s, &a[1..]);
+    }
     let is_lfo = a.len() > 2 && py::lower(&a[2]) == "lfo";
     let x = if is_lfo { split_args(a, &[], Some(&["fx", "depth", "center", "phase", "seed"]))? } else { split_args(a, &["off"], Some(&["fx"]))? };
     let lt = if is_lfo { Some(lfo_text(&x)?) } else { None };
@@ -1561,28 +1565,9 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if ["volume", "vol", "volume_db"].contains(&param.as_str()) {
         param = st("volume_db");
     } else if param != "pan" {
-        let cand: Vec<usize> = if let Some(f) = x.kv.get("fx") {
-            vec![cmd_fx_index(&chain, f)?]
-        } else {
-            let mut c = vec![];
-            for (j, sp) in chain.iter().enumerate() {
-                if fx::parse(sp)?.kind.params.iter().any(|q| q.name == param) {
-                    c.push(j);
-                }
-            }
-            if c.is_empty() {
-                return bad(format!("no effect on {track} has '{param}'; track params: volume, pan (fx {track} lists the chain)"));
-            }
-            if c.len() > 1 {
-                return bad(format!(
-                    "effects {} on {track} both have '{param}'; add fx=<n>",
-                    c.iter().map(|j| (j + 1).to_string()).collect::<Vec<_>>().join(", ")
-                ));
-            }
-            c
-        };
-        fxsel = Some(cand[0] as i64 + 1);
-        p = Some(fx::parse(&chain[cand[0]])?.param(&param)?);
+        let j = builtin_fx(&chain, &track, &param, x.kv.get("fx").map(|f| f.as_str()))?;
+        fxsel = Some(j as i64 + 1);
+        p = Some(fx::parse(&chain[j])?.param(&param)?);
     }
     if x.fl.contains("off") {
         song.remove_automation(&track, &param, fxsel.map(FxRef::N))?;
@@ -1650,6 +1635,30 @@ fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         .collect::<Vec<_>>()
         .join(", ");
     Ok(vec![format!("automated {track} {param}{where_}: {shown}")])
+}
+
+/// The place in the chain of the effect a built-in `automate` lane means: `fx=<n>`, or the one
+/// effect on the track with the parameter.
+pub(super) fn builtin_fx(chain: &[String], track: &str, param: &str, fx_sel: Option<&str>) -> CR<usize> {
+    if let Some(f) = fx_sel {
+        return cmd_fx_index(chain, f);
+    }
+    let mut c = vec![];
+    for (j, sp) in chain.iter().enumerate() {
+        if fx::parse(sp)?.kind.params.iter().any(|q| q.name == param) {
+            c.push(j);
+        }
+    }
+    if c.is_empty() {
+        return bad(format!("no effect on {track} has '{param}'; track params: volume, pan (fx {track} lists the chain)"));
+    }
+    if c.len() > 1 {
+        return bad(format!(
+            "effects {} on {track} both have '{param}'; add fx=<n>",
+            c.iter().map(|j| (j + 1).to_string()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    Ok(c[0])
 }
 
 /// Split the curve off an `automate` point: `9:-10~0.5` bends the line to the next point
@@ -3647,9 +3656,10 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
         ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4"],
         "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
-    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off"],
-        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees.", true, false, c_automate),
+    cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off",
+        "automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]", "automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]", "automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip list [<track>]"],
+        ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90", "automate clip new lead volume 5 9", "automate clip new lead volume 5 9 5:-20 9:-40", "automate clip move lead volume 5 to 9", "automate clip copy lead volume 5 to 13 track=pad", "automate clip stretch lead volume 5 to 11"],
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",

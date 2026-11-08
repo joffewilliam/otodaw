@@ -17,6 +17,7 @@
 
 use super::cmds::{clip_len, clip_split, clip_start};
 use super::*;
+use crate::autoclip::AutoClip;
 use crate::song::{AutoPoint, Bend, Clip, Num, CLIP_FIELDS};
 use crate::timing::{SigMark, TempoMark};
 use indexmap::IndexMap;
@@ -178,6 +179,44 @@ fn lane_insert(pts: &[AutoPoint], a: i64, k: i64) -> Vec<AutoPoint> {
     out
 }
 
+/// A clip's points in song bars, with the window's last point straight again.
+fn clip_points(c: &AutoClip) -> Vec<AutoPoint> {
+    let mut w = c.window(crate::autoclip::CUT_PIECES);
+    if let Some(l) = w.last_mut() {
+        l.bend = Bend::Line;
+    }
+    w
+}
+
+/// An automation clip after bars a .. b-1 go: cut at the edges, as a lane is; None when it's all
+/// in them.
+fn clip_delete(c: AutoClip, a: i64, b: i64) -> Option<AutoClip> {
+    let (af, bf, k) = (a as f64, b as f64, (b - a) as f64);
+    let (s, e) = (c.start.v, c.end());
+    if e <= af {
+        return Some(c);
+    }
+    if s >= bf {
+        return Some(AutoClip { start: Num::f(crate::autoclip::round_bar(s - k)), ..c });
+    }
+    let (s2, e2) = (s.min(af), if e <= bf { af } else { e - k });
+    if e2 <= s2 {
+        return None;
+    }
+    Some(c.with_window(s2, e2, &lane_delete(&clip_points(&c), a, b)))
+}
+
+/// An automation clip after `k` bars are put in before bar a: it moves, or holds through them.
+fn clip_insert(c: &mut AutoClip, a: i64, k: i64) {
+    let af = a as f64;
+    let (s, e) = (c.start.v, c.end());
+    if s >= af {
+        c.start = Num::f(crate::autoclip::round_bar(s + k as f64));
+    } else if e > af {
+        *c = c.with_window(s, e + k as f64, &lane_insert(&clip_points(c), a, k));
+    }
+}
+
 /// The tempo bar `bar` plays at, and the signature it has.
 fn tempo_at(song: &Song, bar: i64) -> Num {
     song.tempos.iter().rev().find(|t| t.bar <= bar).map(|t| t.bpm).unwrap_or_else(|| song.info.bpm.unwrap_or(Num::f(song.tempo())))
@@ -289,6 +328,7 @@ fn time_delete(s: &mut Session, a: i64, b: i64) -> CR<Vec<String>> {
             l.points = lane_delete(&l.points, a, b);
         }
     }
+    song.automation_clips = std::mem::take(&mut song.automation_clips).into_iter().filter_map(|c| clip_delete(c, a, b)).collect();
     // tempo changes and signatures
     let tempos = tempos_after_delete(song, a, b);
     let mut sigs: Vec<SigMark> = song.sigs.iter().filter(|m| m.bar < a || m.bar >= b).map(|m| SigMark { bar: if m.bar >= b { m.bar - k } else { m.bar }, ..*m }).collect();
@@ -345,6 +385,9 @@ fn time_insert(s: &mut Session, a: i64, k: i64) -> CR<Vec<String>> {
         if l.lfo.is_none() && !l.points.is_empty() {
             l.points = lane_insert(&l.points, a, k);
         }
+    }
+    for c in &mut song.automation_clips {
+        clip_insert(c, a, k);
     }
     // a ramp with bar a inside it (after its first bar, up to its end) stretches over the new
     // bars: its end moves right and its start stays. One that runs from bar 1 keeps its start

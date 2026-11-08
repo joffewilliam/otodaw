@@ -3362,3 +3362,95 @@ fn track_bounce_replaces_the_clips() {
     e.run("undo");
     assert_eq!(e.text(), before);
 }
+
+#[test]
+fn automate_clip_commands() {
+    let mut e = T::new("automate_clip").basic(8);
+    // draw a new clip
+    let out = e.run("automate clip new pad volume 3 5 3:-6 5:-12");
+    assert_eq!(out, v(&["automation clip on pad volume_db: bars 3 to 5"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[automation_clips]]\ntrack = \"pad\"\nparam = \"volume_db\"\nstart = 3.0\nlen = 2.0\npoints = [[0.0, -6.0], [2.0, -12.0]]\n"), "{text}");
+    assert_eq!(e.song().dumps(), text, "read and written back unchanged");
+    // each form is one undo step
+    e.run("undo");
+    assert!(!e.text().unwrap().contains("automation_clips"));
+    e.run("redo");
+    assert_eq!(e.text().unwrap(), text);
+    // move, copy, trim and stretch
+    assert_eq!(e.run("automate clip move pad volume 3 to 6"), v(&["moved to pad volume_db: bars 6 to 8"]));
+    assert_eq!(e.run("automate clip copy pad volume 6 to 1"), v(&["copied to pad volume_db: bars 1 to 3"]));
+    assert_eq!(e.song().automation_clips.len(), 2);
+    assert_eq!(e.run("automate clip trim pad volume 1 from 2"), v(&["trimmed pad volume_db bars 2 to 3"]));
+    {
+        let s = e.song();
+        let c = &s.automation_clips[1];
+        assert_eq!((c.start.v, c.len.v, c.offset.v), (2.0, 1.0, 1.0));
+        assert_eq!(c.points.len(), 2, "trim keeps the points outside");
+    }
+    assert!(e.text().unwrap().contains("start = 2.0\nlen = 1.0\noffset = 1.0\npoints = [[0.0, -6.0], [2.0, -12.0]]\n"));
+    assert_eq!(e.run("automate clip stretch pad volume 6 to 9"), v(&["stretched pad volume_db bars 6 to 9"]));
+    assert_eq!(e.song().automation_clips[0].points[1].bar.v, 3.0);
+    // copying with another target: a track, then a track and a parameter
+    assert_eq!(e.run("automate clip copy pad volume 6 to 1 track=kick"), v(&["copied to kick volume_db: bars 1 to 4"]));
+    e.run("fx bass_a add filter lp 3kHz");
+    e.fails("automate clip copy kick volume 1 to 4 track=bass_a param=cutoff", "outside");
+    e.run("automate clip delete kick volume 1");
+    // the list shows indexes, clip= picks one
+    assert_eq!(e.run("automate clip list pad")[0], "0: pad volume_db, bars 6 to 9");
+    e.run("automate clip move pad volume 6 to 5 clip=0");
+    // a lane's range made into a clip: the lane keeps its shape outside
+    e.run("automate kick volume 1:0 5:-8 9:-16");
+    assert_eq!(e.run("automate clip new kick volume 3 7"), v(&["automation clip on kick volume_db: bars 3 to 7"]));
+    let s = e.song();
+    let got: Vec<(f64, f64)> = s.automation[0].points.iter().map(|p| (p.bar.v, p.value.v)).collect();
+    assert_eq!(got, [(1.0, 0.0), (3.0, -4.0), (7.0, -12.0), (9.0, -16.0)]);
+    let c = s.automation_clips.last().unwrap();
+    let inside: Vec<(f64, f64)> = c.points.iter().map(|p| (p.bar.v, p.value.v)).collect();
+    assert_eq!(inside, [(0.0, -4.0), (2.0, -8.0), (4.0, -12.0)]);
+    e.run("undo");
+    // the whole lane: the lane goes
+    e.run("automate clip new kick volume 1 9");
+    assert!(e.song().automation.is_empty());
+    // errors leave the song as it was
+    e.fails("automate clip new pad volume 5 3 5:-1", "must be after its start");
+    e.fails("automate clip new pad volume 7 12 7:-1", "after the song's end");
+    e.fails("automate clip new pad volume 3 5 1:-1", "must be between bars 3 and 5");
+    e.fails("automate clip new bass_a volume 1 2", "has no lane to make a clip from");
+    e.fails("automate clip move pad volume 4 to 3", "no automation clip on pad volume_db at bar 4");
+    e.fails("automate clip delete pad volume 5 clip=9", "clip=9: no such automation clip");
+    e.fails("automate clip trim pad volume 5 to 4", "a clip's start must stay before its end");
+    e.fails("automate clip new pad volume 3 5 3:40", "outside");
+    // a track called clip keeps working
+    e.run("track add clip");
+    e.run("automate clip volume 1:0 2:-3");
+}
+
+#[test]
+fn automate_clip_follows_the_song() {
+    let mut e = T::new("automate_clip_song").basic(8);
+    e.run("fx bass_a add filter lp 3kHz");
+    e.run("fx bass_a add gain 0dB");
+    e.run("automate clip new bass_a cutoff 1 3 1:300Hz 3:2kHz");
+    assert_eq!(e.song().automation_clips[0].fx, Some(music_model::song::FxRef::N(1)));
+    e.run("fx bass_a move filter to 2");
+    assert_eq!(e.song().automation_clips[0].fx, Some(music_model::song::FxRef::N(2)));
+    e.run("track rename bass_a bass");
+    assert_eq!(e.song().automation_clips[0].track, "bass");
+    e.run("fx bass remove filter");
+    assert!(e.song().automation_clips.is_empty(), "the clip goes with its effect");
+    e.run("automate clip new pad volume 3 7 3:0 7:-8");
+    // bars inserted inside it: it holds through them; deleted: it's cut
+    e.run("time insert 5 bars=1");
+    let c = e.song().automation_clips[0].clone();
+    assert_eq!((c.start.v, c.len.v), (3.0, 5.0));
+    let vals: Vec<(f64, f64)> = c.points.iter().map(|p| (p.bar.v, p.value.v)).collect();
+    assert_eq!(vals, [(0.0, 0.0), (2.0, -4.0), (3.0, -4.0), (5.0, -8.0)]);
+    e.run("time delete 6 to 7");
+    let c = e.song().automation_clips[0].clone();
+    assert_eq!((c.start.v, c.len.v), (3.0, 4.0));
+    e.run("time delete 1 to 2");
+    assert_eq!(e.song().automation_clips[0].start.v, 2.0);
+    e.run("time delete 2 to 6");
+    assert!(e.song().automation_clips.is_empty(), "all of it in the bars that go");
+}

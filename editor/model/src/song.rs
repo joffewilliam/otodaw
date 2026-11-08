@@ -4,6 +4,7 @@
 //! leaves out keys at their default, byte for byte as song.py writes them, so a small edit makes a
 //! small diff and the Python and Rust tools can take turns on one file.
 
+use crate::autoclip::AutoClip;
 use crate::py::{self, PyVal};
 use crate::timing::{SigMark, TempoMark, Timing, SIG_DENS};
 use crate::{edit, fx, theory};
@@ -981,6 +982,36 @@ fn num_of(v: &PyVal, where_: &str, integer: bool) -> R<Num> {
     }
 }
 
+/// The `fx` of an `[[automation]]` or `[[automation_clips]]` table.
+fn fx_of(a: &PyVal, w: &str) -> R<Option<FxRef>> {
+    match a.get("fx") {
+        None => Ok(None),
+        Some(PyVal::Int(n)) => Ok(Some(FxRef::N(*n))),
+        Some(PyVal::Str(s)) => Ok(Some(FxRef::Name(s.clone()))),
+        Some(o) => fail(w, &format!("fx '{}': not in the chain", o.str())),
+    }
+}
+
+/// The `points` of an `[[automation]]` or `[[automation_clips]]` table.
+fn points_of(pl: &[PyVal], w: &str) -> R<Vec<AutoPoint>> {
+    let mut points = Vec::new();
+    for p in pl {
+        let PyVal::List(xy) = p else { return fail(w, &format!("point {}: use [bar, value]", p.repr())) };
+        if xy.len() != 2 && xy.len() != 3 {
+            return fail(w, &format!("point {}: use [bar, value]", p.repr()));
+        }
+        let bar = num_of(&xy[0], &format!("{w} bar"), false)?;
+        let value = num_of(&xy[1], &format!("{w} value"), false)?;
+        let bend = match xy.get(2) {
+            None => Bend::Line,
+            Some(PyVal::Str(h)) if h == "hold" => Bend::Hold,
+            Some(t) => Bend::Curve(num_of(t, &format!("{w} curve"), false)?),
+        };
+        points.push(AutoPoint { bar, value, bend });
+    }
+    Ok(points)
+}
+
 fn str_chk(v: &str, where_: &str, name: bool) -> R<()> {
     if v.is_empty() {
         return fail(where_, "must be a non-empty string, got ''");
@@ -1147,6 +1178,8 @@ pub struct Song {
     pub tracks: Vec<Track>,
     pub clips: Vec<Clip>,
     pub automation: Vec<Automation>,
+    /// Automation clips (`[[automation_clips]]`), in file order.
+    pub automation_clips: Vec<AutoClip>,
     pub patterns: Vec<Pattern>,
     /// Hosted plugins by key, in file order.
     pub plugins: IndexMap<String, PluginInst>,
@@ -1167,6 +1200,7 @@ impl Song {
             tracks: vec![],
             clips: vec![],
             automation: vec![],
+            automation_clips: vec![],
             patterns: vec![],
             plugins: IndexMap::new(),
             tempos: vec![],
@@ -1626,6 +1660,9 @@ impl Song {
                 a.track = new.into();
             }
         }
+        for c in self.automation_clips.iter_mut().filter(|c| c.track == name) {
+            c.track = new.into();
+        }
         for p in self.patterns.iter_mut() {
             for r in p.rows.iter_mut().filter(|r| r.track == name) {
                 r.track = new.into();
@@ -1657,6 +1694,7 @@ impl Song {
         self.tracks.retain(|t| t.name != name);
         self.clips.retain(|c| c.track != name);
         self.automation.retain(|a| a.track != name);
+        self.automation_clips.retain(|c| c.track != name);
         self.drop_unused_plugins();
         if !frozen.is_empty() {
             self.samples.shift_remove(&frozen);
@@ -1677,19 +1715,17 @@ impl Song {
             Some(a) => (a - 1).clamp(0, ch.len() as i64) as usize,
         };
         ch.insert(pos, spec.into());
-        let old = self.automation.clone();
-        for a in self.automation.iter_mut() {
-            if a.track == track {
-                if let Some(FxRef::N(n)) = &mut a.fx {
-                    if *n - 1 >= pos as i64 {
-                        *n += 1;
-                    }
+        let old = (self.automation.clone(), self.automation_clips.clone());
+        for f in self.fx_refs(track) {
+            if let Some(FxRef::N(n)) = f {
+                if *n - 1 >= pos as i64 {
+                    *n += 1;
                 }
             }
         }
         let r = self.set_fx(track, ch);
         if r.is_err() {
-            self.automation = old;
+            (self.automation, self.automation_clips) = old;
         }
         r
     }
@@ -1724,10 +1760,37 @@ impl Song {
             keep.push(a);
         }
         self.automation = keep;
+        let old_clips = self.automation_clips.clone();
+        let mut keep = Vec::new();
+        for mut c in std::mem::take(&mut self.automation_clips) {
+            if c.track == track {
+                if let Some(f) = &c.fx {
+                    let j = match fx_index(&ch, f, "") {
+                        Ok(j) => j,
+                        Err(e) => {
+                            self.automation = old;
+                            self.automation_clips = old_clips;
+                            return Err(e);
+                        }
+                    };
+                    if j == i {
+                        continue;
+                    }
+                    if let Some(FxRef::N(n)) = &mut c.fx {
+                        if j > i {
+                            *n -= 1;
+                        }
+                    }
+                }
+            }
+            keep.push(c);
+        }
+        self.automation_clips = keep;
         ch.remove(i);
         let r = self.set_fx(track, ch);
         if r.is_err() {
             self.automation = old;
+            self.automation_clips = old_clips;
         }
         r
     }
@@ -1741,27 +1804,25 @@ impl Song {
         }
         let spec = ch.remove(from);
         ch.insert(to, spec);
-        let old = self.automation.clone();
-        for a in self.automation.iter_mut() {
-            if a.track == track {
-                if let Some(FxRef::N(n)) = &mut a.fx {
-                    let j = (*n - 1) as usize;
-                    let k = if j == from {
-                        to
-                    } else if from < to && j > from && j <= to {
-                        j - 1
-                    } else if to < from && j >= to && j < from {
-                        j + 1
-                    } else {
-                        j
-                    };
-                    *n = k as i64 + 1;
-                }
+        let old = (self.automation.clone(), self.automation_clips.clone());
+        for f in self.fx_refs(track) {
+            if let Some(FxRef::N(n)) = f {
+                let j = (*n - 1) as usize;
+                let k = if j == from {
+                    to
+                } else if from < to && j > from && j <= to {
+                    j - 1
+                } else if to < from && j >= to && j < from {
+                    j + 1
+                } else {
+                    j
+                };
+                *n = k as i64 + 1;
             }
         }
         let r = self.set_fx(track, ch);
         if r.is_err() {
-            self.automation = old;
+            (self.automation, self.automation_clips) = old;
         }
         r
     }
@@ -1811,6 +1872,26 @@ impl Song {
         }
     }
 
+    /// The `fx` of each lane and automation clip on a track, to renumber when the chain changes.
+    fn fx_refs(&mut self, track: &str) -> impl Iterator<Item = &mut Option<FxRef>> {
+        let (t, t2) = (track.to_string(), track.to_string());
+        self.automation.iter_mut().filter(move |a| a.track == t).map(|a| &mut a.fx).chain(self.automation_clips.iter_mut().filter(move |c| c.track == t2).map(|c| &mut c.fx))
+    }
+
+    pub fn add_auto_clip(&mut self, c: AutoClip) -> R<()> {
+        self.checked(|s| {
+            s.automation_clips.push(c);
+            Ok(())
+        })
+    }
+
+    pub fn set_auto_clip(&mut self, index: usize, c: AutoClip) -> R<()> {
+        self.checked(|s| {
+            s.automation_clips[index] = c;
+            Ok(())
+        })
+    }
+
     fn put_lane(&mut self, a: Automation) -> R<()> {
         let (track, param, fx) = (a.track.clone(), a.param.clone(), a.fx.clone());
         self.checked(|s| {
@@ -1848,7 +1929,7 @@ impl Song {
     }
 
     pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
-        keys(d, &["song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
+        keys(d, &["song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "automation_clips", "patterns"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
         for k in ["name", "bars"] {
@@ -2243,12 +2324,7 @@ impl Song {
             let track = a.get("track").unwrap().str();
             let param = a.get("param").unwrap().str();
             let w = format!("automation[{i}] ({track} {param})");
-            let fx = match a.get("fx") {
-                None => None,
-                Some(PyVal::Int(n)) => Some(FxRef::N(*n)),
-                Some(PyVal::Str(s)) => Some(FxRef::Name(s.clone())),
-                Some(o) => return fail(&w, &format!("fx '{}': not in the chain", o.str())),
-            };
+            let fx = fx_of(a, &w)?;
             if let Some(l) = a.get("lfo") {
                 if a.get("points").is_some() {
                     return fail(&w, "an LFO lane has no points");
@@ -2261,28 +2337,39 @@ impl Song {
             if pl.is_empty() {
                 return fail(&w, "points must be a list of [bar, value]");
             }
-            let mut points = Vec::new();
-            for p in pl {
-                let PyVal::List(xy) = p else { return fail(&w, &format!("point {}: use [bar, value]", p.repr())) };
-                if xy.len() != 2 && xy.len() != 3 {
-                    return fail(&w, &format!("point {}: use [bar, value]", p.repr()));
-                }
-                let bar = num_of(&xy[0], &format!("{w} bar"), false)?;
-                let value = num_of(&xy[1], &format!("{w} value"), false)?;
-                let bend = match xy.get(2) {
-                    None => Bend::Line,
-                    Some(PyVal::Str(h)) if h == "hold" => Bend::Hold,
-                    Some(t) => Bend::Curve(num_of(t, &format!("{w} curve"), false)?),
-                };
-                points.push(AutoPoint { bar, value, bend });
-            }
+            let points = points_of(pl, &w)?;
             autos.push(Automation { track, param, points, fx, lfo: None });
+        }
+        let mut auto_clips = Vec::new();
+        for (i, a) in list(d.get("automation_clips")).iter().enumerate() {
+            keys(a, &["track", "param", "fx", "start", "len", "offset", "points"], &format!("automation_clips[{i}]"))?;
+            for k in ["track", "param", "start", "len", "points"] {
+                if a.get(k).is_none() {
+                    return fail(&format!("automation_clips[{i}]"), &format!("missing {k}"));
+                }
+            }
+            let track = a.get("track").unwrap().str();
+            let param = a.get("param").unwrap().str();
+            let w = format!("automation_clips[{i}] ({track} {param})");
+            let fx = fx_of(a, &w)?;
+            let start = num_of(a.get("start").unwrap(), &format!("{w} start"), false)?;
+            let len = num_of(a.get("len").unwrap(), &format!("{w} len"), false)?;
+            let offset = match a.get("offset") {
+                None => Num::f(0.0),
+                Some(o) => num_of(o, &format!("{w} offset"), false)?,
+            };
+            let PyVal::List(pl) = a.get("points").unwrap() else { return fail(&w, "points must be a list of [bar, value]") };
+            if pl.is_empty() {
+                return fail(&w, "points must be a list of [bar, value]");
+            }
+            let points = points_of(pl, &w)?;
+            auto_clips.push(AutoClip { track, param, fx, start, len, offset, points });
         }
         let mut patterns = Vec::new();
         for (i, p) in list(d.get("patterns")).iter().enumerate() {
             patterns.push(crate::pattern::from_value(p, i)?);
         }
-        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, tempos, sigs, markers, path: path.map(|p| p.to_path_buf()) };
+        let s = Song { info, samples, tracks, clips, automation: autos, automation_clips: auto_clips, patterns, plugins, tempos, sigs, markers, path: path.map(|p| p.to_path_buf()) };
         s.validate()?;
         Ok(s)
     }
@@ -2563,8 +2650,18 @@ impl Song {
             }
         }
         crate::pattern::check_all(self)?;
-        for (k, a) in self.automation.iter().enumerate() {
-            let w = format!("automation[{k}] ({} {})", a.track, a.param);
+        // a clip's target and values get a lane's checks; its bars are checked after the loop
+        let clip_lanes: Vec<(String, Automation)> = self
+            .automation_clips
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                let points = c.points.iter().map(|p| AutoPoint { bar: Num::i(1), ..*p }).collect();
+                (format!("automation_clips[{k}] ({} {})", c.track, c.param), Automation { track: c.track.clone(), param: c.param.clone(), points, fx: c.fx.clone(), lfo: None })
+            })
+            .collect();
+        let lanes = self.automation.iter().enumerate().map(|(k, a)| (format!("automation[{k}] ({} {})", a.track, a.param), a));
+        for (w, a) in lanes.chain(clip_lanes.iter().map(|(w, a)| (w.clone(), a))) {
             if kind_of(&a.track).is_none() {
                 return fail(&w, &format!("no track '{}'", a.track));
             }
@@ -2628,6 +2725,25 @@ impl Song {
                         return fail(&w, &e);
                     }
                 }
+            }
+        }
+        for (k, c) in self.automation_clips.iter().enumerate() {
+            let w = format!("automation_clips[{k}] ({} {})", c.track, c.param);
+            num_chk(c.start, &format!("{w} start"), bi(1), bi(i.bars + 1))?;
+            num_chk(c.len, &format!("{w} len"), None, None)?;
+            if c.len.v <= 0.0 {
+                return fail(&format!("{w} len"), "must be above 0");
+            }
+            if c.end() > (i.bars + 1) as f64 + 1e-9 {
+                return fail(&w, &format!("ends at bar {}, after the song's end", py::g(c.end())));
+            }
+            num_chk(c.offset, &format!("{w} offset"), bi(0), None)?;
+            let mut last = -1.0;
+            for p in &c.points {
+                if !p.bar.v.is_finite() || p.bar.v < 0.0 || p.bar.v < last {
+                    return fail(&w, "points must be in bar order, from 0");
+                }
+                last = p.bar.v;
             }
         }
         Ok(())
@@ -2798,6 +2914,22 @@ impl Song {
                     out.push(format!("points = {}", val(&pts)));
                 }
             }
+        }
+        for c in &self.automation_clips {
+            out.push(String::new());
+            out.push("[[automation_clips]]".into());
+            out.push(format!("track = {}", py::json_str(&c.track, false)));
+            out.push(format!("param = {}", py::json_str(&c.param, false)));
+            if let Some(f) = &c.fx {
+                out.push(format!("fx = {}", val(&f.pyval())));
+            }
+            out.push(format!("start = {}", val(&c.start.pyval())));
+            out.push(format!("len = {}", val(&c.len.pyval())));
+            if c.offset.v != 0.0 {
+                out.push(format!("offset = {}", val(&c.offset.pyval())));
+            }
+            let pts = PyVal::List(c.points.iter().map(|p| p.pyval()).collect());
+            out.push(format!("points = {}", val(&pts)));
         }
         for p in &self.patterns {
             out.push(String::new());

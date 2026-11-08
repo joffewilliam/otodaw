@@ -10,6 +10,7 @@
 //!
 //! See docs/model.md.
 
+pub mod autoclip;
 pub mod builtin;
 pub mod changes;
 pub mod cli;

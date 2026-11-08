@@ -476,6 +476,30 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
         let param = if k.1 == "volume_db" { "volume" } else { k.1.as_str() };
         out.push(ch(format!("{} {param} automation", k.0), d, format!("{} {param} automation {d}", k.0), vec![format!("track:{}", k.0)]));
     }
+    // automation clips: what changed on each target
+    let aclips = |list: &[crate::autoclip::AutoClip]| -> IndexMap<AKey, Vec<String>> {
+        let mut m: IndexMap<AKey, Vec<String>> = IndexMap::new();
+        for c in list {
+            let k = (c.track.clone(), c.param.clone(), c.fx.as_ref().map(|f| f.pyval()).unwrap_or(PyVal::None).json(false));
+            m.entry(k).or_default().push(format!("{c:?}"));
+        }
+        m
+    };
+    let (oc, nc) = (aclips(&old.automation_clips), aclips(&new.automation_clips));
+    let mut ks: Vec<&AKey> = vec![];
+    for k in oc.keys().chain(nc.keys()) {
+        if !ks.contains(&k) {
+            ks.push(k);
+        }
+    }
+    for k in ks {
+        if oc.get(k) == nc.get(k) {
+            continue;
+        }
+        let d = if !oc.contains_key(k) { "added" } else if !nc.contains_key(k) { "removed" } else { "changed" };
+        let param = if k.1 == "volume_db" { "volume" } else { k.1.as_str() };
+        out.push(ch(format!("{} {param} automation clip", k.0), d, format!("{} {param} automation clip {d}", k.0), vec![format!("track:{}", k.0)]));
+    }
     out
 }
 
