@@ -91,7 +91,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | App-check 2 fixes | `cb7e932` | The page now gets each clip's stretch (no label, paste lost it, stretch drags started from 1x); the slice panel keeps an earlier change while open (a second field reset the first) |
 | Slice panel recheck fix | `f710f6f` | App check 3 found the panel still lost changes: it was rebuilt from a song read before the engine reloaded. Each slice edit now waits for the song version to move (up to 2 s), the panel key includes the slices, and the engine stores the song before its version |
 | T10 tempo ramps | `0838c63` | `tempo <bar> <bpm> ramp` (`ramp = true`): linear BPM over beats, exact integral; render, live (0 difference), metronome, loop, seek, recording, LFOs, stretch, sync, grid and slope follow; `time` refuses inside a ramp; Python refuses to render (not tried in the app) |
-| T10 ramp follow-ups | branch `feat/ramp-followups` (`87aa6d8`, `3367be6`) | `time insert` inside a ramp stretches it and `time delete` shrinks it, start and end BPM kept; cut across its end ends it at the cut at the tempo after the cut; a ramp wholly cut goes; Ramp / No ramp on a tempo change's right-click menu (one `tempo` line); `time_ramp` parity script (not tried in the app) |
+| T10 ramp follow-ups | `87aa6d8`, `3367be6` | `time insert` inside a ramp stretches it and `time delete` shrinks it, start and end BPM kept; cut across its end ends it at the cut at the tempo after the cut; a ramp wholly cut goes; Ramp / No ramp on a tempo change's right-click menu (one `tempo` line); `time_ramp` parity script; app check 5: menu both ways, slope redraw, undo, insert and delete on a ramp work |
 | T17 sound options in the background | `d27a3a9` | Offers build in the sample builder when no song job waits; play reuses or joins the build; pick and re-offer cancel; a failed build marks its option (not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
@@ -174,7 +174,10 @@ work. Broken then, fixed in `cb7e932`: slice panel second change, stretch label 
 App check 3 on main: stretch label, paste and stretch drags, tempo ramps (playhead within 1 px) and
 sound option prebuild (70 ms) work; the slice panel still lost changes, fixed in `f710f6f`.
 
-Active: app recheck of the slice panel after `f710f6f`.
+App check 4 on main: the slice panel keeps gain, pitch and reverse at slow and fast speed; reopen and
+undo are right (`f710f6f`).
+
+Active: app check of features still marked not tried in the app.
 
 Open items reported with the merges:
 
