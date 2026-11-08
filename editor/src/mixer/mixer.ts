@@ -11,8 +11,8 @@ import { touch, type Touch } from "./autorec";
 import { onWindowDone, openKnobs } from "./knobs";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
-  Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, freeReturns, keys, lufsText, meterPos, moveTarget,
-  panText, posToDb, routes, strips, type SongFile, type Strip,
+  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeReturns, keys,
+  lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
 } from "./model";
 import "./mixer.css";
 
@@ -377,6 +377,47 @@ function routing(s: Strip): HTMLElement {
   sc.value = s.sidechain?.from ?? "";
   sc.addEventListener("change", () => void edit([cmd.sidechain(s.name, sc.value || null, s.sidechain)]));
   box.append(to, sc);
+  if (s.sidechain) box.append(duckValues(s, s.sidechain));
+  return box;
+}
+
+/** Depth, attack and release of the strip's sidechain: drag; double-click for the default. One
+ *  `sidechain` line on release, so one undo step. */
+function duckValues(s: Strip, sc: Sidechain): HTMLElement {
+  const box = div("mx-sends mx-duck");
+  for (const v of DUCK_VALUES) {
+    const now = duckValue(sc, v);
+    const row = div("mx-send");
+    const rail = div("mx-send-rail");
+    const fill = div("mx-send-fill");
+    const thumb = div("mx-thumb");
+    const val = div("mx-send-val", duckText(v, now));
+    rail.append(fill, thumb);
+    row.append(div("mx-send-name", v.label), rail, val);
+    const show = (p: number) => {
+      fill.style.width = thumb.style.left = `${p * 100}%`;
+    };
+    show(duckToPos(v, now));
+    drag(row, {
+      rail,
+      axis: "x",
+      start: () => duckToPos(v, now),
+      move: (p) => {
+        show(p);
+        val.textContent = duckText(v, posToDuck(v, p));
+      },
+      end: (p, moved) => {
+        const x = posToDuck(v, p);
+        void commit(moved && x !== now ? [cmd.sidechainValue(s.name, sc, v.key, x)] : []);
+        if (!moved || x === now) {
+          show(duckToPos(v, now));
+          val.textContent = duckText(v, now);
+        }
+      },
+      reset: () => void commit(now === v.def ? [] : [cmd.sidechainValue(s.name, sc, v.key, v.def)]),
+    });
+    box.append(row);
+  }
   return box;
 }
 

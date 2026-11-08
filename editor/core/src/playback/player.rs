@@ -563,6 +563,14 @@ impl Player {
             s.error = note.clone();
             s.events.push(format!("live: {note}"));
         }
+        // a playing plugin changed its latency: record it and build the graph again, keeping the
+        // device, so the delay compensation lines it up as an offline render does
+        for (dev, lat) in songrender::plugins::take_latency_changes() {
+            if s.engine.device_latency(dev).is_some_and(|l| l != lat) && s.engine.set_device_latency(dev, lat) {
+                s.events.push(format!("live: device {} latency now {lat} frames", dev.0));
+                s.needs_map = true;
+            }
+        }
         while let Ok(n) = self.notes.try_recv() {
             match n {
                 Note::Samples => s.needs_map = true,

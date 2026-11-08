@@ -309,3 +309,69 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     assert!(rig.timeline() > p0, "the player plays on");
     assert!(out.iter().chain(&a).all(|v| v.is_finite() && v.abs() <= 0.1));
 }
+
+fn delay_entry() -> plugdev::PluginEntry {
+    plugdev::PluginEntry {
+        id: "vst3:internal:delay".into(),
+        name: "Test delay".into(),
+        kind: Kind::Effect,
+        path: "internal:delay".into(),
+        class_id: "internal.delay".into(),
+        inputs: 2,
+        ..sine_entry()
+    }
+}
+
+/// A click at the start of bar 2 on two tracks, one through the test delay (its delay is its
+/// latency; `delay` = parameter 0 in frames, or its own 64 frames).
+fn clicks_through_delay(delay: Option<f64>) -> String {
+    let params = delay.map(|v| format!("params = [\n  {{ id = 0, name = \"Delay\", value = {v} }},\n]\n")).unwrap_or_default();
+    format!(
+        "[song]\nname = \"live\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n[samples.c]\nfrom = \"click.wav\"\n\n[samples.t]\nfrom = \"tone.wav\"\n\n[plugins.d1]\nname = \"Test delay\"\nid = \"vst3:internal:delay\"\nformat = \"vst3\"\n{params}\n[[tracks]]\nname = \"a\"\nfx = [\"plugin d1\"]\n\n[[tracks]]\nname = \"b\"\n\n[[tracks]]\nname = \"bed\"\n\n[[clips]]\ntrack = \"bed\"\nbars = [4, 4]\nsample = \"t\"\n\n[[clips]]\ntrack = \"a\"\nbars = [2, 2]\nsample = \"c\"\n\n[[clips]]\ntrack = \"b\"\nbars = [2, 2]\nsample = \"c\"\n"
+    )
+}
+
+/// Both clicks land on the start of bar 2 in the offline render, and nowhere else.
+fn clicks_line_up(rig: &Rig, text: &str, tag: &str) {
+    let sg = rig.song(text);
+    let mut ed = rig.editor();
+    let cfg = songrender::render::RenderConfig { threads: 2, ..songrender::render::RenderConfig::new(&repo()) };
+    let r = songrender::render_song(&sg, &mut ed, &cfg, &songrender::render::RenderRequest { first: 1, last: 4, stems: false, master: false }).unwrap();
+    for c in 0..2 {
+        let hits: Vec<usize> = r.premaster[c][..288000].iter().enumerate().filter(|(_, v)| v.abs() > 1e-9).map(|(i, _)| i).collect();
+        assert_eq!(hits, vec![96240], "{tag}: channel {c}: the clicks land on {hits:?}");
+    }
+}
+
+/// The playing test delay changes its delay from the plugin side (as a plugin does when its
+/// window changes a mode): it reports its new latency, and the player builds the graph again with
+/// the device kept, so the dry track waits for it as in the offline render of a song with that
+/// delay.
+#[test]
+fn a_plugin_latency_change_while_playing_is_compensated_as_offline() {
+    songrender::plugins::add_plugins(vec![sine_entry(), delay_entry()]).unwrap();
+    let v1 = clicks_through_delay(None);
+    let mut rig = Rig::new("plug_latency", &v1);
+    rig.ready(1);
+    assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
+    let notes = songrender::plugins::take_notes();
+    assert!(notes.is_empty(), "{notes:?}");
+    let (live, _) = songrender::plugins::live("d1").expect("the live test delay");
+    clicks_line_up(&rig, &v1, "v1 (64 frames)");
+    rig.player.set_output_gain(-30.0);
+    rig.player.set_loop(0, 0);
+    plays_as_offline(&mut rig, &v1, "v1 (64 frames)");
+    let lat1 = rig.latency();
+    // the song with 200 frames lines up offline too (a fresh device reads its latency)
+    let v2 = clicks_through_delay(Some(200.0));
+    clicks_line_up(&rig, &v2, "v2 (200 frames)");
+    // the playing plugin goes to 200 frames on its own side
+    live.lock().unwrap().remote().set_param(0, 200.0 / 1024.0).unwrap();
+    rig.player.seek(0);
+    rig.player.play();
+    rig.wait("the new latency", |p| p.eng.live_latency.load(std::sync::atomic::Ordering::Relaxed) as usize == lat1 + 136);
+    rig.player.stop();
+    rig.align(4);
+    plays_as_offline(&mut rig, &v2, "v2 (200 frames)");
+    assert_eq!(rig.latency(), lat1 + 136, "the graph latency follows the plugin");
+}

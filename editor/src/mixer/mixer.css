@@ -38,6 +38,7 @@
   background: #d6d9de; }
 
 .mx-route { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 0 4px; }
+.mx-route .mx-duck { padding: 0; }
 .mx-route select { width: 100%; height: 22px; padding: 0 3px; font-size: 11px; font-weight: 400; background: #2a2d34; border-color: #3a3f48;
   text-overflow: ellipsis; }
 

@@ -702,7 +702,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     }
                 } else {
                     ids.builtin_values.insert(did.0, crate::plugins::values(p));
-                    let (dev, pids, base) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline);
+                    let (dev, pids, base) = crate::plugins::device_as(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline, Some(did));
                     ids.plugin_base.insert(did.0, base);
                     (dev, pids)
                 };
@@ -725,7 +725,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     DeviceSlot::keep(did.0)
                 } else {
                     ids.builtin_values.insert(did.0, crate::plugins::values(p));
-                    let (dev, pids, base) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
+                    let (dev, pids, base) = crate::plugins::device_as(song, &t.name, p, engine::DeviceKind::Effect, opts.offline, Some(did));
                     ids.plugin_base.insert(did.0, base);
                     ids.plugin_params.insert(did.0, pids.clone());
                     fx_plug.push(Some(pids));

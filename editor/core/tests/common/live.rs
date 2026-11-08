@@ -107,6 +107,12 @@ pub fn folder(tag: &str) -> PathBuf {
     let hat_r: Vec<f32> = hat.iter().map(|v| v * 0.9).collect();
     write_wav(&d.join("hat.wav"), [&hat, &hat_r], 32).unwrap();
     write_wav(&d.join("lead.wav"), [&lead, &lead], 32).unwrap();
+    // a click at -20 dBFS 5 ms in (past any declick fade), and a steady -20 dBFS tone (the routing tests)
+    let mut click = vec![0f32; n];
+    click[240] = 0.1;
+    write_wav(&d.join("click.wav"), [&click, &click], 32).unwrap();
+    let tone = wave(&|t| 0.1 * (pi2 * 220.0 * t).sin());
+    write_wav(&d.join("tone.wav"), [&tone, &tone], 32).unwrap();
     d
 }
 

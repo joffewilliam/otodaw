@@ -34,6 +34,18 @@ pub fn take_notes() -> Vec<String> {
     NOTES.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
 
+thread_local! { static LATENCY: std::cell::RefCell<Vec<(engine::DeviceId, u32)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+
+/// The live plugin devices (made on this thread with `device_as`) that reported a new latency
+/// since the last call, with the latency, newest last. The engine reads a device's latency only
+/// when it builds a graph, so the player records each one (`Engine::set_device_latency`) and maps
+/// the song again to redo the delay compensation. Clears the list.
+pub fn take_latency_changes() -> Vec<(engine::DeviceId, u32)> {
+    #[cfg(windows)]
+    imp::check_devices();
+    LATENCY.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
 /// `%LOCALAPPDATA%\music-editor\plugin-scan.json`, or `MUSIC_PLUGIN_SCAN`.
 pub fn scan_cache_path() -> PathBuf {
     if let Some(p) = std::env::var_os("MUSIC_PLUGIN_SCAN") {
@@ -212,7 +224,13 @@ impl engine::Device for Silent {
 /// loaded and took its state, before the song's values were set: what a value the song stops
 /// setting goes back to.
 pub fn device(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> (Box<dyn engine::Device>, Vec<u32>, Vec<(u32, f64)>) {
-    match imp::launch(song, track, p, kind, offline) {
+    device_as(song, track, p, kind, offline, None)
+}
+
+/// `device`, for the engine slot `id`: a live device that reports a new latency while it plays is
+/// listed by `take_latency_changes` under this id.
+pub fn device_as(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool, id: Option<engine::DeviceId>) -> (Box<dyn engine::Device>, Vec<u32>, Vec<(u32, f64)>) {
+    match imp::launch(song, track, p, kind, offline, id) {
         Ok((d, base)) => {
             let ids = engine::Device::params(&*d).iter().map(|q| q.id).collect();
             (d, ids, base)
@@ -302,6 +320,8 @@ mod imp {
         restart: Option<Arc<Mutex<Option<Result<(), String>>>>>,
         /// Live: crashed too often or failed to start again; stays silent.
         given_up: bool,
+        /// Live: the engine slot it plays in, for its latency changes.
+        id: Option<engine::DeviceId>,
     }
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
@@ -334,12 +354,14 @@ mod imp {
     /// tests). An entry with the id of a scanned one replaces it.
     pub fn add_plugins(entries: Vec<PluginEntry>) -> Result<(), String> {
         let reg = registry()?;
-        let mut r = (*reg).clone();
+        // read and write under one lock, so two threads adding plugins keep both lists
+        let mut g = REGISTRY.lock().unwrap();
+        let mut r = (*g.clone().unwrap_or(reg)).clone();
         for e in entries {
             r.entries.retain(|x| x.id != e.id);
             r.entries.push(e);
         }
-        *REGISTRY.lock().unwrap() = Some(Arc::new(r));
+        *g = Some(Arc::new(r));
         Ok(())
     }
 
@@ -494,7 +516,7 @@ mod imp {
         r.map_err(|x| format!("{}: {x}", path.display()))
     }
 
-    pub fn launch(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
+    pub fn launch(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool, id: Option<engine::DeviceId>) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
         let e = registry()?.find(&p.id).cloned().ok_or_else(|| "is not installed".to_string())?;
         let ek = if e.kind == Kind::Instrument { engine::DeviceKind::Instrument } else { engine::DeviceKind::Effect };
         if ek != kind {
@@ -529,7 +551,7 @@ mod imp {
         if !offline {
             keep_live(&p.key, handle.clone());
         }
-        let w = Watched { place: where_text(track, p), key: p.key.clone(), handle, offline, dead: 0, missed: 0, reported_start: false, crashes: vec![], restart: None, given_up: false };
+        let w = Watched { place: where_text(track, p), key: p.key.clone(), handle, offline, dead: 0, missed: 0, reported_start: false, crashes: vec![], restart: None, given_up: false, id: if offline { None } else { id } };
         DEVICES.with(|devices| devices.borrow_mut().push(w));
         Ok((Box::new(dev), base))
     }
@@ -634,6 +656,13 @@ mod imp {
             Err(_) => return false,
         };
         let notices = h.poll();
+        if let Some(id) = d.id {
+            for n in &notices {
+                if let plugdev::Notice::LatencyChanged { latency } = n {
+                    LATENCY.with(|l| l.borrow_mut().push((id, *latency)));
+                }
+            }
+        }
         let st = h.stats();
         let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
         if d.offline {
@@ -695,7 +724,7 @@ mod imp {
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {
         Err(NO.into())
     }
-    pub fn launch(_: &Song, _: &str, _: &PluginInst, _: engine::DeviceKind, _: bool) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
+    pub fn launch(_: &Song, _: &str, _: &PluginInst, _: engine::DeviceKind, _: bool, _: Option<engine::DeviceId>) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
         Err(NO.into())
     }
 }
