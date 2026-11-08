@@ -17,6 +17,8 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  that bar on; 4/4 until the first. A beat stays a quarter note. The Rust editor
                  plays both; this Python code reads, checks and writes them and its renderer
                  refuses a song that has them (Song.plugin_refusal).
+[[marker]]       bar (1 or later), name (text): a named bar of the song. In bar order, one per
+                 bar. Markers only mark places; they change nothing in the sound or the timing.
 [samples.<name>] from   a file path (absolute, or relative to the song file or the repo) or a
                         library id (resolved through daw.library when it can be imported)
                  edits  list of edit strings, applied in order at render time (daw/edit.py)
@@ -388,6 +390,9 @@ class Song:
         # written as the Rust model does; the Python renderer refuses a song that has them
         self.tempos: list[dict] = []
         self.signatures: list[dict] = []
+        # [[marker]] (named bars) are read, checked and written as the Rust model does; they change
+        # nothing in the sound, so the Python renderer plays a song that has them
+        self.markers: list[dict] = []
         self.path = Path(path) if path else None
 
     # ------------------------------------------------ timing
@@ -691,7 +696,7 @@ class Song:
 
     @classmethod
     def from_dict(cls, d: dict, path=None) -> "Song":
-        _keys(d, ("song", "tempo", "signature", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
+        _keys(d, ("song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
         if "song" not in d:
             _fail("file", "needs a [song] table")
         sd = d["song"]
@@ -759,6 +764,17 @@ class Song:
                 for n in need:
                     _num(r[n], f"{k}[{i}] {n}", integer=n != "bpm")
             (s.tempos if k == "tempo" else s.signatures).extend(dict(r) for r in rows)
+        rows = d.get("marker") or []
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            _fail("marker", "must be [[marker]] tables")
+        for i, r in enumerate(rows):
+            _keys(r, ("bar", "name"), f"marker[{i}]")
+            if "bar" not in r or "name" not in r:
+                _fail(f"marker[{i}]", "needs bar and name")
+            _num(r["bar"], f"marker[{i}] bar", integer=True)
+            if not isinstance(r["name"], str):
+                _fail(f"marker[{i}] name", f"must be text, got {r['name']!r}")
+        s.markers.extend(dict(r) for r in rows)
         s.validate()
         return s
 
@@ -788,6 +804,15 @@ class Song:
             last = s["bar"]
             if not 1 <= s["num"] <= 64 or s["den"] not in (1, 2, 4, 8, 16, 32):
                 _fail(w, f"{s['num']}/{s['den']} is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32")
+        last = 0
+        for m in self.markers:
+            w = f"marker at bar {m['bar']}"
+            if m["bar"] < 1:
+                _fail(w, f"bar {m['bar']} is before bar 1")
+            if m["bar"] <= last:
+                _fail(w, "markers go in bar order, one per bar")
+            last = m["bar"]
+            _str(m["name"], f"{w} name")
 
     def validate(self):
         """Check every value and every cross-reference. Raises SongError with the place and the fix."""
@@ -1005,6 +1030,8 @@ class Song:
             out += ["", "[[tempo]]", f"bar = {_val(t['bar'])}", f"bpm = {_val(t['bpm'])}"]
         for s in self.signatures:
             out += ["", "[[signature]]"] + [f"{k} = {_val(s[k])}" for k in ("bar", "num", "den")]
+        for m in self.markers:
+            out += ["", "[[marker]]", f"bar = {_val(m['bar'])}", f"name = {_val(m['name'])}"]
         for n, s in d["samples"].items():
             out += ["", f"[samples.{n}]", f"from = {_val(s['from'])}"]
             out.append(_list_lines("edits", s["edits"]))

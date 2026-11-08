@@ -122,6 +122,26 @@ placement, automation, the metronome and the next-bar switch. Python `daw/song.p
 and writes both tables; the Python renderer refuses a song that has them
 (`Song.plugin_refusal`).
 
+### Markers
+
+A marker names a bar of the song. The song file lists them after the `[[signature]]` tables; a
+song without markers has no table and reads and writes as before:
+
+```toml
+[[marker]]
+bar = 9
+name = "Drop"
+```
+
+- `[[marker]]`: `bar` is 1 or later, `name` is any non-empty text. In bar order, one per bar.
+- A marker only marks a place. It changes nothing in the sound or the timing, and the Python
+  renderer plays a song that has markers.
+
+Commands: `marker <bar> <name>` (adds the marker, or renames the one at that bar),
+`marker <bar> off`, `marker move <bar> to <bar>` (refused when the target bar has a marker) and
+`marker` (the list). Each is one undo step. Python `daw/song.py` reads, checks and writes the
+table.
+
 ## The `daw-rs` command line
 
 `daw-rs` runs like `daw.py`, so the same scripts run on both:

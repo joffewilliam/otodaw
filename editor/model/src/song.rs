@@ -931,6 +931,13 @@ pub fn clip_span_on(t: &Timing, c: &Clip) -> (f64, f64) {
 }
 
 // ---------------------------------------------------------------- the song
+/// A named bar of the song (`[[marker]]`). It only marks a place; it changes nothing in the sound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    pub bar: i64,
+    pub name: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Song {
     pub info: SongInfo,
@@ -945,6 +952,8 @@ pub struct Song {
     pub tempos: Vec<TempoMark>,
     /// Time signatures (`[[signature]]`), sorted by bar; 4/4 until the first.
     pub sigs: Vec<SigMark>,
+    /// Song markers (`[[marker]]`), sorted by bar, one per bar. They change nothing in the sound.
+    pub markers: Vec<Marker>,
     pub path: Option<PathBuf>,
 }
 
@@ -960,6 +969,7 @@ impl Song {
             plugins: IndexMap::new(),
             tempos: vec![],
             sigs: vec![],
+            markers: vec![],
             path,
         }
     }
@@ -1223,6 +1233,36 @@ impl Song {
                 s.sigs.push(SigMark { bar, num, den });
                 s.sigs.sort_by_key(|t| t.bar);
             }
+            Ok(())
+        })
+    }
+
+    // ------------------------------------------------ edits: markers
+    /// Name bar `bar` (Some), or take that bar's marker out (None).
+    pub fn set_marker(&mut self, bar: i64, name: Option<String>) -> R<()> {
+        if name.is_none() && !self.markers.iter().any(|m| m.bar == bar) {
+            return Err(format!("no marker at bar {bar}"));
+        }
+        self.checked(|s| {
+            s.markers.retain(|m| m.bar != bar);
+            if let Some(name) = name {
+                s.markers.push(Marker { bar, name });
+                s.markers.sort_by_key(|m| m.bar);
+            }
+            Ok(())
+        })
+    }
+
+    /// Move the marker at bar `from` to bar `to`.
+    pub fn move_marker(&mut self, from: i64, to: i64) -> R<()> {
+        let Some(m) = self.markers.iter().find(|m| m.bar == from).cloned() else { return Err(format!("no marker at bar {from}")) };
+        if from != to && self.markers.iter().any(|m| m.bar == to) {
+            return Err(format!("bar {to} already has a marker"));
+        }
+        self.checked(|s| {
+            s.markers.retain(|m| m.bar != from);
+            s.markers.push(Marker { bar: to, name: m.name });
+            s.markers.sort_by_key(|m| m.bar);
             Ok(())
         })
     }
@@ -1528,7 +1568,7 @@ impl Song {
     }
 
     pub fn from_value(d: &PyVal, path: Option<&Path>) -> R<Song> {
-        keys(d, &["song", "tempo", "signature", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
+        keys(d, &["song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "patterns"], "file")?;
         let Some(sd) = d.get("song") else { return fail("file", "needs a [song] table") };
         keys(sd, &["name", "genre", "bpm", "key", "bars", "sections"], "song")?;
         for k in ["name", "bars"] {
@@ -1617,6 +1657,14 @@ impl Song {
                 num: num_of(n, &format!("{w} num"), true)?.v as i64,
                 den: num_of(dn, &format!("{w} den"), true)?.v as i64,
             });
+        }
+        let mut markers = vec![];
+        for (i, t) in tables("marker")?.iter().enumerate() {
+            let w = format!("marker[{i}]");
+            keys(t, &["bar", "name"], &w)?;
+            let (Some(b), Some(n)) = (t.get("bar"), t.get("name")) else { return fail(&w, "needs bar and name") };
+            let PyVal::Str(name) = n else { return fail(&format!("{w} name"), &format!("must be text, got {}", n.repr())) };
+            markers.push(Marker { bar: num_of(b, &format!("{w} bar"), true)?.v as i64, name: name.clone() });
         }
         let mut plugins = IndexMap::new();
         match d.get("plugins") {
@@ -1874,7 +1922,7 @@ impl Song {
         for (i, p) in list(d.get("patterns")).iter().enumerate() {
             patterns.push(crate::pattern::from_value(p, i)?);
         }
-        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, tempos, sigs, path: path.map(|p| p.to_path_buf()) };
+        let s = Song { info, samples, tracks, clips, automation: autos, patterns, plugins, tempos, sigs, markers, path: path.map(|p| p.to_path_buf()) };
         s.validate()?;
         Ok(s)
     }
@@ -1913,6 +1961,18 @@ impl Song {
             if !(1..=64).contains(&s.num) || !SIG_DENS.contains(&s.den) {
                 return fail(&w, &format!("{}/{} is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32", s.num, s.den));
             }
+        }
+        let mut last = 0;
+        for m in &self.markers {
+            let w = format!("marker at bar {}", m.bar);
+            if m.bar < 1 {
+                return fail(&w, &format!("bar {} is before bar 1", m.bar));
+            }
+            if m.bar <= last {
+                return fail(&w, "markers go in bar order, one per bar");
+            }
+            last = m.bar;
+            str_chk(&m.name, &format!("{w} name"), false)?;
         }
         Ok(())
     }
@@ -2211,6 +2271,12 @@ impl Song {
             out.push(format!("num = {}", s.num));
             out.push(format!("den = {}", s.den));
         }
+        for m in &self.markers {
+            out.push(String::new());
+            out.push("[[marker]]".into());
+            out.push(format!("bar = {}", m.bar));
+            out.push(format!("name = {}", py::json_str(&m.name, false)));
+        }
         for (n, s) in &self.samples {
             out.push(String::new());
             out.push(format!("[samples.{n}]"));
@@ -2377,6 +2443,49 @@ mod tests {
         assert_eq!(Song::loads(&bad, None).unwrap_err(), "song.bpm: 500 is outside 40 .. 300");
         let bad = SONG.replace("beat = 2.5", "beat = 5.0");
         assert_eq!(Song::loads(&bad, None).unwrap_err(), "clips[0] beat: 5.0 is outside 1 .. 4.999999");
+    }
+
+    #[test]
+    fn markers_round_trip_and_checks() {
+        let plain = Song::loads(SONG, None).unwrap();
+        assert!(plain.markers.is_empty() && !SONG.contains("[[marker]]"));
+        assert_eq!(plain.dumps(), SONG);
+        let at = SONG.find("
+[samples.").expect("SONG has samples");
+        let marks = "
+[[marker]]
+bar = 1
+name = \"Intro\"
+
+[[marker]]
+bar = 5
+name = \"Big \\\"Drop\\\"\"
+";
+        let sig = "
+[[signature]]
+bar = 3
+num = 7
+den = 8
+";
+        let text = format!("{}{sig}{marks}{}", &SONG[..at], &SONG[at..]);
+        let s = Song::loads(&text, None).unwrap();
+        assert_eq!(s.markers, vec![Marker { bar: 1, name: "Intro".into() }, Marker { bar: 5, name: "Big \"Drop\"".into() }]);
+        assert_eq!(s.dumps(), text);
+        // markers change nothing in the timing
+        assert!(s.timing().bar_time(5.0) > 0.0 && Song::loads(&format!("{}{sig}{}", &SONG[..at], &SONG[at..]), None).unwrap().timing().bar_time(5.0) == s.timing().bar_time(5.0));
+        let err = |t: String| Song::loads(&t, None).unwrap_err();
+        assert_eq!(err(text.replace("bar = 1
+", "bar = 0
+")), "marker at bar 0: bar 0 is before bar 1");
+        assert_eq!(err(text.replace("bar = 5
+", "bar = 1
+")), "marker at bar 1: markers go in bar order, one per bar");
+        assert!(err(text.replace("name = \"Intro\"", "name = \"\"")).contains("must be a non-empty string"));
+        assert!(err(text.replace("name = \"Intro\"", "name = 3")).contains("must be text"));
+        assert!(err(text.replace("name = \"Intro\"
+", "")).contains("needs bar and name"));
+        assert!(err(text.replace("name = \"Intro\"", "name = \"Intro\"
+foo = 1")).contains("unknown key foo"));
     }
 
     #[test]

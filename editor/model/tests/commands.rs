@@ -750,6 +750,56 @@ fn tempo_and_signature_changes() {
 }
 
 #[test]
+fn song_markers() {
+    let mut e = T::new("marker").basic(32);
+    let plain = e.text().unwrap();
+    assert!(!plain.contains("[[marker]]"));
+    assert_eq!(e.run("marker"), v(&["markers: none"]));
+    assert_eq!(e.run("marker 17 \"Build\""), v(&["markers: bar 17 \"Build\""]));
+    assert_eq!(e.run("marker 9 Drop"), v(&["markers: bar 9 \"Drop\", bar 17 \"Build\""]));
+    // naming a bar again renames it
+    assert_eq!(e.run("marker 9 \"Big Drop\""), v(&["markers: bar 9 \"Big Drop\", bar 17 \"Build\""]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[marker]]
+bar = 9
+name = \"Big Drop\"
+
+[[marker]]
+bar = 17
+name = \"Build\"
+"), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // markers change nothing in the timing
+    assert!((e.song().bar_time(17.0) - 32.0).abs() < 1e-9);
+    // move
+    e.run("marker move 9 to 13");
+    assert_eq!(e.song().markers.iter().map(|m| (m.bar, m.name.as_str())).collect::<Vec<_>>(), [(13, "Big Drop"), (17, "Build")]);
+    e.fails("marker move 13 to 17", "bar 17 already has a marker");
+    e.fails("marker move 5 to 6", "no marker at bar 5");
+    e.fails("marker 5 off", "no marker at bar 5");
+    e.fails("marker zero Drop", "is not a bar number");
+    e.fails("marker 0 Drop", "is not a bar number");
+    e.fails("marker 5", "use: marker");
+    assert_eq!(e.song().markers.len(), 2);
+    assert_eq!(e.run("marker 13 off"), v(&["markers: bar 17 \"Build\""]));
+    // one undo step each
+    e.run("undo");
+    assert_eq!(e.song().markers.len(), 2);
+    e.run("undo");
+    assert_eq!(e.song().markers[0].bar, 9);
+    e.run("redo");
+    assert_eq!(e.song().markers[0].bar, 13);
+    // the change list names them
+    let a = e.song();
+    let mut b = a.clone();
+    b.set_marker(17, Some("Final".into())).unwrap();
+    b.set_marker(25, Some("Out".into())).unwrap();
+    b.set_marker(13, None).unwrap();
+    let texts: Vec<String> = music_model::changes::diff(Some(&a), Some(&b)).into_iter().map(|c| c.text).collect();
+    assert_eq!(texts, v(&["marker at bar 17 Build -> Final", "marker at bar 25 added: Out", "marker at bar 13 removed (Big Drop)"]));
+}
+
+#[test]
 fn pattern() {
     let mut e = T::new("pattern").basic(8);
     let out = e.run("pattern bass_a 1-4 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop");

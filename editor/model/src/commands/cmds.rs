@@ -311,6 +311,36 @@ fn c_signature(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     Ok(vec![signature_line(song)])
 }
 
+// ---------------------------------------------------------------- song markers
+pub(crate) fn marker_line(song: &Song) -> String {
+    if song.markers.is_empty() {
+        return "markers: none".to_string();
+    }
+    let parts: Vec<String> = song.markers.iter().map(|m| format!("bar {} {}", m.bar, py::json_str(&m.name, false))).collect();
+    format!("markers: {}", parts.join(", "))
+}
+
+fn c_marker(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    match a {
+        [] => {}
+        [m, from, to, b] if m == "move" && to == "to" => {
+            let (from, b) = (bar_arg(from, "marker move")?, bar_arg(b, "marker move")?);
+            song.move_marker(from, b)?;
+        }
+        [bar, v] => {
+            let bar = bar_arg(bar, "marker")?;
+            if py::lower(v) == "off" {
+                song.set_marker(bar, None)?;
+            } else {
+                song.set_marker(bar, Some(v.clone()))?;
+            }
+        }
+        _ => return bad("use: marker <bar> <name>, marker <bar> off or marker move <bar> to <bar>"),
+    }
+    Ok(vec![marker_line(song)])
+}
+
 // ---------------------------------------------------------------- library
 fn empty_val(v: &PyVal) -> bool {
     matches!(v, PyVal::None) || matches!(v, PyVal::List(l) if l.is_empty()) || matches!(v, PyVal::Str(x) if x.is_empty())
@@ -3243,6 +3273,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("signature", ["signature <bar> <n>/<d>", "signature <bar> off", "signature move <bar> to <bar>", "signature"],
         ["signature 9 7/8", "signature 1 3/4", "signature 9 off"],
         "Change the time signature from the start of a bar on (4/4 until the first change): n beats of 1/d notes a bar, n from 1 to 64, d 1, 2, 4, 8, 16 or 32. A beat in clips and automation stays a quarter note, so a 7/8 bar is 3.5 beats long. off takes the change at that bar out; move puts it on another bar. signature alone lists the changes.", true, false, c_signature),
+    cmd!("marker", ["marker <bar> <name>", "marker <bar> off", "marker move <bar> to <bar>", "marker"],
+        ["marker 9 \"Drop\"", "marker 9 off", "marker move 9 to 13"],
+        "Name a bar of the song. off takes the marker out; move puts it on another bar. Markers only mark places; they change nothing in the sound. marker alone lists them.", true, false, c_marker),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),

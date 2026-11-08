@@ -616,8 +616,33 @@ def test_tempo_marks():
     raises(lambda: t.set_song(bars=6), "outside the song's bars")
 
 
+def test_markers():
+    """[[marker]] reads, checks and writes back as the Rust model writes it; a song without markers
+    writes as before; the renderer plays a song that has them."""
+    s = make_song()
+    plain = s.dumps()
+    assert "[[marker]]" not in plain
+    marks = '\n[[marker]]\nbar = 1\nname = "Intro"\n\n[[marker]]\nbar = 5\nname = "Big \\"Drop\\""\n'
+    at = plain.index("\n[samples.")
+    text = plain[:at] + marks + plain[at:]
+    t = Song.loads(text)
+    assert t.markers == [{"bar": 1, "name": "Intro"}, {"bar": 5, "name": 'Big "Drop"'}]
+    assert t.dumps() == text, t.dumps()
+    assert t.plugin_refusal() is None
+    sig = "\n[[signature]]\nbar = 3\nnum = 7\nden = 8\n"
+    both = plain[:at] + sig + marks + plain[at:]
+    assert Song.loads(both).dumps() == both
+    raises(lambda: Song.loads(text.replace("bar = 1\n", "bar = 0\n")), "is before bar 1")
+    raises(lambda: Song.loads(text.replace("bar = 5\n", "bar = 1\n")), "in bar order, one per bar")
+    raises(lambda: Song.loads(text.replace('name = "Intro"', 'name = ""')), "non-empty string")
+    raises(lambda: Song.loads(text.replace('name = "Intro"', "name = 3")), "must be text")
+    raises(lambda: Song.loads(text.replace('name = "Intro"', 'name = "Intro"\nfoo = 1')), "unknown key foo")
+    raises(lambda: Song.loads(text.replace('name = "Intro"\n', "")), "needs bar and name")
+    raises(lambda: Song.loads(plain.replace("bars = ", 'marker = 3\nbars = ', 1)), "unknown key marker")
+
+
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_markers]
 
 if __name__ == "__main__":
     bad = 0

@@ -9,11 +9,14 @@ import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as M from "./model";
 import * as A from "./automation";
+import * as K from "./marks";
+import { PLAIN, type Timing } from "./timing";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
 
-export const HEAD = 190, RULER = 20, SECT = 22;
-const TOP = RULER + SECT;
+/// The tempo, signature and marker row, the ruler and the sections row, top down.
+export const HEAD = 190, MARKS = 18, RULER = 20, SECT = 22;
+const TOP = MARKS + RULER + SECT;
 /// A muted clip's fill.
 const CLIP_OFF = "#575c64";
 const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
@@ -49,7 +52,10 @@ let spans = new Map<string, Span[]>();
 let closed = new Set<string>();
 let st: State = { sr: 48000 };
 let barFrames = 1;
-// view: first visible bar (1 = song start), pixels a bar, vertical scroll in px
+/// The song's timing (tempo changes and time signatures).
+let T: Timing = PLAIN;
+// view: first visible place and pixels a place unit, vertical scroll in px. A place unit is 4
+// beats (1 = song start), so it is a bar in 4/4; with signatures a bar can be shorter or longer.
 let x0 = 1, ppb = 24, yScroll = 0;
 let fitted = false, lastLanesW = 0;
 let follow = true;
@@ -162,11 +168,12 @@ function build() {
   };
   s.tracks.filter((t) => !t.group || !idx.has(t.group)).sort(byFirst).forEach((t, i) => add(t, 0, PALETTE[i % PALETTE.length]));
   boxes = M.rowBoxes(rows, heightOf);
+  T = M.timingOf(s);
   spans = new Map();
   s.clips.forEach((c, i) => {
-    const a = 1 + M.clipStart(c) / 4;
+    const a = 1 + M.clipStart(c, T) / 4;
     const list = spans.get(c.track) || [];
-    list.push({ a, b: a + M.clipLen(c) / 4, i });
+    list.push({ a, b: a + M.clipLen(c, T) / 4, i });
     spans.set(c.track, list);
   });
   barFrames = (240 / M.tempo(s)) * st.sr;
@@ -178,13 +185,19 @@ const rowOfTrack = (t: string) => rows.findIndex((r) => r.tracks.includes(t));
 
 // ------------------------------------------------------------------ positions
 const lanesW = () => cv.clientWidth - HEAD;
-const xOf = (bar: number) => HEAD + (bar - x0) * ppb;
+// `u`: a place in place units (1 + beats / 4); the same as the bar in a steady 4/4 song
+const xOf = (u: number) => HEAD + (u - x0) * ppb;
 const barAt = (x: number) => x0 + (x - HEAD) / ppb;
 const beatAt = (x: number) => (barAt(x) - 1) * 4;
 const xOfBeat = (p: number) => xOf(1 + p / 4);
-const frameOf = (bar: number) => Math.round((bar - 1) * barFrames);
-const barOfFrame = (f: number) => 1 + f / barFrames;
-const songEnd = () => (song ? song.song.bars + 1 : 2);
+/// A bar position of the song (1-based, fractional) as a place, and back.
+const uOf = (bar: number) => (T.steady ? bar : 1 + T.beatAt(bar) / 4);
+const barOfU = (u: number) => (T.steady ? u : T.barAtBeat((u - 1) * 4));
+const xOfBar = (bar: number) => xOf(uOf(bar));
+const barAtX = (x: number) => barOfU(barAt(x));
+const frameOf = (u: number) => (T.steady ? Math.round((u - 1) * barFrames) : Math.round(T.beatTime((u - 1) * 4) * st.sr));
+const barOfFrame = (f: number) => (T.steady ? 1 + f / barFrames : 1 + T.timeBeat(f / st.sr) / 4);
+const songEnd = () => (song ? uOf(song.song.bars + 1) : 2);
 const playBeat = () => (st.pos != null ? (barOfFrame(st.pos) - 1) * 4 : 0);
 
 function clampView() {
@@ -199,6 +212,7 @@ function clampView() {
 // ------------------------------------------------------------------ the drag in progress
 type Drag =
   | { kind: "ruler"; x: number; cur: number; moved: boolean }
+  | { kind: "mark"; item: K.Item; x: number; to: number; moved: boolean }
   | { kind: "band"; x: number; y: number; cx: number; cy: number; base: Set<number> }
   | { kind: "move"; ids: number[]; grab: number; x: number; y: number; row: number; delta: number; drow: number; copy: boolean; moved: boolean; click: number | null; ctrl: boolean }
   | { kind: "trim"; side: "left" | "right"; ids: number[]; grab: number; x: number; delta: number }
@@ -223,21 +237,22 @@ const live = () => drag ?? (pending && performance.now() < pending.until ? pendi
 /// Where clip i shows now: its place and length in beats, its row and the clip as drawn.
 function placeOf(i: number, d: Drag | null): { p: number; len: number; row: number; clip: Clip } | null {
   const c = song!.clips[i];
-  let p = M.clipStart(c), len = M.clipLen(c), row = rowOfTrack(c.track), clip = c;
+  let p = M.clipStart(c, T), len = M.clipLen(c, T), row = rowOfTrack(c.track), clip = c;
+  const bs = M.beatSecAt(song!, p);
   if (!d) return { p, len, row, clip };
   if (d.kind === "move" && d.ids.includes(i) && !d.copy) {
     p += d.delta;
     row = moveRow(row, d.drow);
   } else if (d.kind === "trim" && d.ids.includes(i)) {
-    if (d.side === "right") len = Math.max(M.minLen(snap, true), len + d.delta);
+    if (d.side === "right") len = Math.max(M.minLen(snap, true, T), len + d.delta);
     else {
-      const dd = Math.max(M.leftRoom(song!, i), Math.min(d.delta, len - M.minLen(snap, true)));
+      const dd = Math.max(M.leftRoom(song!, i), Math.min(d.delta, len - M.minLen(snap, true, T)));
       p += dd;
       len -= dd;
-      if (!M.isNote(c)) clip = { ...c, start: Math.max(0, c.start + dd * M.beatSec(song!)) };
+      if (!M.isNote(c)) clip = { ...c, start: Math.max(0, c.start + dd * bs) };
     }
   } else if (d.kind === "slip" && d.ids.includes(i) && !M.isNote(c)) {
-    clip = { ...c, start: Math.max(0, c.start - d.delta * M.beatSec(song!)) };
+    clip = { ...c, start: Math.max(0, c.start - d.delta * bs) };
   } else if (d.kind === "fade" && d.i === i) {
     clip = { ...c, [d.which === "in" ? "fade_in_ms" : "fade_out_ms"]: d.ms };
   } else if (d.kind === "gain" && d.ids.includes(i)) {
@@ -316,19 +331,19 @@ function drawAutomation(track: string, y: number, h: number, last: number) {
     let started = false;
     for (let k = 0; k < pts.length; k++) {
       const [bar, v] = pts[k];
-      if (k < pts.length - 1 && pts[k + 1][0] < x0) continue;
-      const px = xOf(bar), py = yv(v);
+      if (k < pts.length - 1 && uOf(pts[k + 1][0]) < x0) continue;
+      const px = xOfBar(bar), py = yv(v);
       if (!started) {
         ctx.moveTo(Math.max(HEAD, xOf(Math.max(1, x0))), py);
         ctx.lineTo(px, py);
         started = true;
       }
-      if (bar > last) break;
-      if (k + 1 < pts.length) for (const [b, w] of A.segmentPath(pts, k).slice(1)) ctx.lineTo(xOf(b), yv(w));
+      if (uOf(bar) > last) break;
+      if (k + 1 < pts.length) for (const [b, w] of A.segmentPath(pts, k).slice(1)) ctx.lineTo(xOfBar(b), yv(w));
     }
     if (started) {
       const lastV = pts[pts.length - 1];
-      if (lastV[0] <= last) ctx.lineTo(HEAD + lanesW(), yv(lastV[1]));
+      if (uOf(lastV[0]) <= last) ctx.lineTo(HEAD + lanesW(), yv(lastV[1]));
       ctx.stroke();
     }
   }
@@ -343,13 +358,13 @@ function lanePoints(row: number, d: Drag | null): A.Point[] {
   return (d?.kind === "apoint" || d?.kind === "abend") && d.key === l.key ? d.pts : l.points;
 }
 /// A lane's bar and value to px.
-const laneXY = (t: A.Target, y: number, h: number) => (p: A.Point | [number, number]): [number, number] => [xOf(p[0]), laneY(t, p[1], y, h)];
+const laneXY = (t: A.Target, y: number, h: number) => (p: A.Point | [number, number]): [number, number] => [xOfBar(p[0]), laneY(t, p[1], y, h)];
 
 function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) {
   const l = rows[row].lane!;
   const t = l.target, pts = lanePoints(row, d);
   if (!pts.length) return;
-  const xs = pts.map((p) => xOf(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
+  const xs = pts.map((p) => xOfBar(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
   const right = HEAD + lanesW();
   // the line and a faint fill under it: the first value before the first point, the last after
   const xy = laneXY(t, y, h);
@@ -400,7 +415,7 @@ function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) 
   }
   if (d?.kind === "apoint" && d.key === l.key && d.moved && pts[d.i]) {
     const [b, v] = pts[d.i];
-    tag(`${A.valueText(t, v)}  ${M.pointText((b - 1) * 4)}`, Math.max(HEAD + 60, xs[d.i]), Math.max(y + 10, ys[d.i] - 14));
+    tag(`${A.valueText(t, v)}  ${M.pointText(T.beatAt(b), T)}`, Math.max(HEAD + 60, xs[d.i]), Math.max(y + 10, ys[d.i] - 14));
   }
 }
 
@@ -424,7 +439,8 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.fillStyle = "rgba(255,255,255,0.16)";
     ctx.fillRect(cx, cy, cw, ch);
   }
-  const secBar = 240 / M.tempo(song!);
+  // a sample plays at the tempo where its clip starts
+  const secBar = 4 * M.beatSecAt(song!, pl.p);
   const waved = cw >= 3 && ch >= 6 && drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec: pl.len * (secBar / 4) });
   if (c.notes != null && cw >= 4 && ch >= 10) drawNotes(c, cx, cw, cy, ch, pl.len);
   if (marks.striped.has(i) && stripe) {
@@ -516,7 +532,7 @@ export function draw() {
   shown = [];
   if (!song) return;
   const lw = lanesW();
-  if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= song.song.bars) ppb = lw / (song.song.bars + 1);
+  if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= songEnd() - 1) ppb = lw / songEnd();
   if (lw > 0) lastLanesW = lw;
   clampView();
   const d = live();
@@ -540,16 +556,33 @@ export function draw() {
   // grid: beats when there is room, bars, section starts brighter
   const sectStarts = new Set(song.song.sections.map((s) => s.bars[0]));
   const g = M.snapStep(snap);
-  if (g && g < 4 && ppb * (g / 4) >= 10) {
-    ctx.fillStyle = "#202329";
-    for (let p = Math.max(0, Math.floor((x0 - 1) * 4 / g) * g); 1 + p / 4 <= Math.min(last, songEnd()); p += g) {
-      if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), TOP, 1, h - TOP);
+  if (T.steady) {
+    if (g && g < 4 && ppb * (g / 4) >= 10) {
+      ctx.fillStyle = "#202329";
+      for (let p = Math.max(0, Math.floor((x0 - 1) * 4 / g) * g); 1 + p / 4 <= Math.min(last, songEnd()); p += g) {
+        if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), TOP, 1, h - TOP);
+      }
     }
-  }
-  for (let b = Math.max(1, Math.floor(x0)); b <= Math.min(last, songEnd()); b++) {
-    if (ppb < 6 && !sectStarts.has(b)) continue;
-    ctx.fillStyle = sectStarts.has(b) ? "#353a44" : "#2a2d34";
-    ctx.fillRect(Math.round(xOf(b)), TOP, 1, h - TOP);
+    for (let b = Math.max(1, Math.floor(x0)); b <= Math.min(last, songEnd()); b++) {
+      if (ppb < 6 && !sectStarts.has(b)) continue;
+      ctx.fillStyle = sectStarts.has(b) ? "#353a44" : "#2a2d34";
+      ctx.fillRect(Math.round(xOf(b)), TOP, 1, h - TOP);
+    }
+  } else {
+    // the grid starts again at each bar line
+    const b0 = Math.max(1, Math.floor(barOfU(x0))), b1 = song.song.bars + 1;
+    if (g && g < 4 && ppb * (g / 4) >= 10) {
+      ctx.fillStyle = "#202329";
+      for (let b = b0; b < b1 && uOf(b) <= last; b++) {
+        const p0 = T.beatAt(b), len = T.barBeats(b);
+        for (let k = 1; k * g < len - 1e-9; k++) ctx.fillRect(Math.round(xOfBeat(p0 + k * g)), TOP, 1, h - TOP);
+      }
+    }
+    for (let b = b0; b <= b1 && uOf(b) <= last; b++) {
+      if (ppb < 6 && !sectStarts.has(b)) continue;
+      ctx.fillStyle = sectStarts.has(b) ? "#353a44" : "#2a2d34";
+      ctx.fillRect(Math.round(xOfBar(b)), TOP, 1, h - TOP);
+    }
   }
   if (!wholeLoop) {
     ctx.fillStyle = "rgba(61, 111, 216, 0.08)";
@@ -600,11 +633,11 @@ export function draw() {
   if (d?.kind === "move" && d.copy && d.moved) {
     for (const i of d.ids) {
       const c = song.clips[i];
-      drawClip(i, { p: M.clipStart(c) + d.delta, len: M.clipLen(c), row: moveRow(rowOfTrack(c.track), d.drow), clip: c }, w, last, true);
+      drawClip(i, { p: M.clipStart(c, T) + d.delta, len: M.clipLen(c, T), row: moveRow(rowOfTrack(c.track), d.drow), clip: c }, w, last, true);
     }
   }
   if (d?.kind === "paint") {
-    for (const p of d.places) drawClip(-1, { p, len: M.clipLen(d.clip), row: d.row, clip: d.clip }, w, last, true);
+    for (const p of d.places) drawClip(-1, { p, len: M.clipLen(d.clip, T), row: d.row, clip: d.clip }, w, last, true);
   }
   if (d?.kind === "band") {
     ctx.fillStyle = "rgba(61, 111, 216, 0.15)";
@@ -745,10 +778,14 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
   ctx.fillRect(0, 0, w, TOP);
   ctx.fillStyle = "#30343c";
   ctx.fillRect(0, TOP - 1, w, 1);
+  ctx.fillStyle = "#1f2227";
+  ctx.fillRect(HEAD, 0, w - HEAD, MARKS);
+  drawMarks(w, d);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(HEAD, 0, w - HEAD, TOP);
+  ctx.rect(HEAD, MARKS, w - HEAD, RULER + SECT);
   ctx.clip();
+  ctx.translate(0, MARKS);
   let la = loop[0], lb = loop[1], showLoop = !wholeLoop;
   if (d?.kind === "ruler" && d.moved) {
     [la, lb] = rulerRange(d);
@@ -760,9 +797,9 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
   }
   const step = [1, 2, 4, 8, 16, 32].find((s) => s * ppb >= 34) || 64;
   ctx.font = "10px 'Segoe UI', system-ui, sans-serif";
-  for (let b = 1; b <= Math.min(last, songEnd() - 1); b++) {
+  for (let b = 1; b <= song!.song.bars && uOf(b) <= last; b++) {
     if ((b - 1) % step) continue;
-    const x = xOf(b);
+    const x = xOfBar(b);
     ctx.fillStyle = "#4a505b";
     ctx.fillRect(Math.round(x), RULER - 6, 1, 6);
     ctx.fillStyle = "#9aa1ab";
@@ -770,7 +807,13 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
   }
   if (ppb >= 60) {
     ctx.fillStyle = "#3a3f48";
-    for (let p = Math.floor((x0 - 1) * 4); 1 + p / 4 <= Math.min(last, songEnd()); p++) if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), RULER - 3, 1, 3);
+    if (T.steady) for (let p = Math.floor((x0 - 1) * 4); 1 + p / 4 <= Math.min(last, songEnd()); p++) if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), RULER - 3, 1, 3);
+    else {
+      for (let b = Math.max(1, Math.floor(barOfU(x0))); b <= song!.song.bars && uOf(b) <= last; b++) {
+        const p0 = T.beatAt(b), len = T.barBeats(b);
+        for (let k = 1; k < len - 1e-9; k++) ctx.fillRect(Math.round(xOfBeat(p0 + k)), RULER - 3, 1, 3);
+      }
+    }
   }
   for (const s of song!.song.sections) {
     let a = s.bars[0], b = s.bars[1] + 1;
@@ -778,9 +821,10 @@ function drawRuler(w: number, last: number, loop: number[], wholeLoop: boolean, 
       a += d.da;
       b += d.db;
     }
-    if (b < x0 || a > last) continue;
-    const on = !wholeLoop && Math.abs(loop[0] - a) < BAR_EPS && Math.abs(loop[1] - b) < BAR_EPS;
-    const x = xOf(a) + 1, sw = (b - a) * ppb - 2;
+    const ua = uOf(a), ub = uOf(b);
+    if (ub < x0 || ua > last) continue;
+    const on = !wholeLoop && Math.abs(loop[0] - ua) < BAR_EPS && Math.abs(loop[1] - ub) < BAR_EPS;
+    const x = xOf(ua) + 1, sw = (ub - ua) * ppb - 2;
     ctx.fillStyle = on ? "#3d6fd8" : "#343944";
     roundRect(x, RULER + 3, sw, SECT - 6, 3);
     const who = marks.sections.get(s.name);
@@ -876,16 +920,18 @@ type Hit =
   | { at: "below"; p: number }
   | { at: "head"; row: number; zone: "mute" | "solo" | "fold" | "name" | "edge" }
   | { at: "ruler" }
+  | { at: "marks"; item: K.ItemBox | null; bar: number }
   | { at: "section"; name: string | null; zone: "left" | "right" | "body" | null; bar: number }
   | { at: "corner" };
 
 function hitAt(x: number, y: number): Hit {
   if (y < TOP && x < HEAD) return { at: "corner" };
-  if (y < RULER) return { at: "ruler" };
+  if (y < MARKS) return { at: "marks", item: K.itemAt(markBoxes, x), bar: barAtX(x) };
+  if (y < MARKS + RULER) return { at: "ruler" };
   if (y < TOP) {
-    const bar = barAt(x);
+    const bar = barAtX(x);
     for (const s of song!.song.sections) {
-      const xa = xOf(s.bars[0]), xb = xOf(s.bars[1] + 1);
+      const xa = xOfBar(s.bars[0]), xb = xOfBar(s.bars[1] + 1);
       if (x >= xa && x <= xb) {
         const e = Math.min(6, (xb - xa) / 4);
         return { at: "section", name: s.name, zone: x <= xa + e ? "left" : x >= xb - e ? "right" : "body", bar };
@@ -953,6 +999,10 @@ cv.addEventListener("mousedown", (e) => {
     case "ruler":
       drag = { kind: "ruler", x, cur: x, moved: false };
       return;
+    case "marks":
+      if (e.detail === 2) return h.item ? editMark(h.item) : addMarkMenu(nearestBar(h.bar), e.clientX, e.clientY);
+      if (h.item) drag = { kind: "mark", item: h.item, x, to: h.item.bar, moved: false };
+      return;
     case "section":
       if (h.name) {
         const s = song.song.sections.find((s) => s.name === h.name)!;
@@ -983,7 +1033,7 @@ cv.addEventListener("mousedown", (e) => {
   }
   if (tool === "slice") {
     if (h.at === "clip") {
-      const p = M.snapTo(beatAt(x), snap, e.altKey);
+      const p = M.snapTo(beatAt(x), snap, e.altKey, T);
       send(M.splitLines(song, [h.i], p));
     }
     return;
@@ -1060,7 +1110,8 @@ function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge",
 /// Snapped bar and value under the mouse in a lane row.
 function laneAt(row: number, x: number, y: number, free: boolean): [number, number] {
   const t = rows[row].lane!.target;
-  const bar = A.clampBar(song!, 1 + M.snapTo(beatAt(x), snap, free) / 4);
+  const q = M.snapTo(beatAt(x), snap, free, T);
+  const bar = A.clampBar(song!, T.steady ? 1 + q / 4 : T.barAtBeat(q));
   return [Math.round(bar * 1e6) / 1e6, A.fromPos(t, lanePos(y, rowY(row), boxes[row].h))];
 }
 
@@ -1152,7 +1203,7 @@ function paintDown(row: number, x: number, alt: boolean) {
     showError("Click a clip first: the draw tool places copies of the last clip you clicked.");
     return;
   }
-  const at = M.snapDown(beatAt(x), snap, alt);
+  const at = M.snapDown(beatAt(x), snap, alt, T);
   drag = { kind: "paint", track, row, clip: b, at, places: [at] };
 }
 function lastClipOn(track: string): Clip | null {
@@ -1170,6 +1221,7 @@ function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
   if (h.at === "auto") return removePointAt(h.row, h.i);
   if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
+  if (h.at === "marks") return h.item ? markMenu(h.item, e.clientX, e.clientY) : addMarkMenu(nearestBar(h.bar), e.clientX, e.clientY);
   if (h.at === "lane" || h.at === "below") {
     drag = { kind: "erase", ids: new Set() };
     return;
@@ -1193,6 +1245,10 @@ window.addEventListener("mousemove", (e) => {
       d.cur = x;
       if (Math.abs(x - d.x) > 4) d.moved = true;
       break;
+    case "mark":
+      if (Math.abs(x - d.x) > 4) d.moved = true;
+      if (d.moved) d.to = Math.max(K.firstBar(d.item.kind), Math.min(song.song.bars, d.item.bar + Math.round(barAtX(x) - barAtX(d.x))));
+      break;
     case "band": {
       d.cx = x;
       d.cy = y;
@@ -1203,10 +1259,10 @@ window.addEventListener("mousemove", (e) => {
       if (!d.moved && Math.abs(x - d.x) < 3 && Math.abs(y - d.y) < 3) return;
       if (!d.moved) d.copy = d.ctrl;
       d.moved = true;
-      const anchor = M.clipStart(song.clips[d.grab]);
-      d.delta = M.snapDelta(anchor, (x - d.x) / ppb * 4, snap, alt);
+      const anchor = M.clipStart(song.clips[d.grab], T);
+      d.delta = M.snapDelta(anchor, (x - d.x) / ppb * 4, snap, alt, T);
       // not before the song start
-      const first = Math.min(...d.ids.map((i) => M.clipStart(song!.clips[i])));
+      const first = Math.min(...d.ids.map((i) => M.clipStart(song!.clips[i], T)));
       if (first + d.delta < 0) d.delta = -first;
       const row = M.rowAt(boxes, y - TOP + yScroll);
       if (row >= 0) {
@@ -1219,11 +1275,11 @@ window.addEventListener("mousemove", (e) => {
       const c = song.clips[d.grab];
       const raw = (x - d.x) / ppb * 4;
       if (d.side === "right") {
-        const end = M.snapTo(M.clipEnd(c) + raw, snap, alt);
-        d.delta = Math.max(M.minLen(snap, alt) - M.clipLen(c), end - M.clipEnd(c));
+        const end = M.snapTo(M.clipEnd(c, T) + raw, snap, alt, T);
+        d.delta = Math.max(M.minLen(snap, alt, T) - M.clipLen(c, T), end - M.clipEnd(c, T));
       } else {
-        const p = M.snapTo(M.clipStart(c) + raw, snap, alt);
-        d.delta = Math.min(p - M.clipStart(c), M.clipLen(c) - M.minLen(snap, alt));
+        const p = M.snapTo(M.clipStart(c, T) + raw, snap, alt, T);
+        d.delta = Math.min(p - M.clipStart(c, T), M.clipLen(c, T) - M.minLen(snap, alt, T));
         d.delta = Math.max(d.delta, M.leftRoom(song, d.grab));
       }
       break;
@@ -1233,7 +1289,7 @@ window.addEventListener("mousemove", (e) => {
       break;
     case "fade": {
       const c = song.clips[d.i];
-      const msPx = (240 / M.tempo(song)) * 1000 / ppb;
+      const msPx = 4 * M.beatSecAt(song, M.clipStart(c, T)) * 1000 / ppb;
       const start = d.which === "in" ? c.fade_in_ms : c.fade_out_ms;
       const dx = d.which === "in" ? x - d.x : d.x - x;
       d.ms = Math.max(0, Math.min(M.maxFadeMs(song, d.i), start + dx * msPx));
@@ -1243,7 +1299,7 @@ window.addEventListener("mousemove", (e) => {
       d.db = Math.round(((d.y - y) / 4) * (e.shiftKey ? 0.25 : 1) * 2) / 2;
       break;
     case "paint": {
-      const len = M.clipLen(d.clip);
+      const len = M.clipLen(d.clip, T);
       const to = beatAt(x);
       d.places = [];
       if (to >= d.at) for (let p = d.at; p <= to && d.places.length < 512; p += len) d.places.push(p);
@@ -1283,7 +1339,7 @@ window.addEventListener("mousemove", (e) => {
       break;
     }
     case "section": {
-      const db = Math.round((x - d.x) / ppb);
+      const db = Math.round(T.steady ? (x - d.x) / ppb : barAtX(x) - barAtX(d.x));
       if (db) d.moved = true;
       const len = d.b - d.a;
       if (d.mode === "move") {
@@ -1348,13 +1404,22 @@ window.addEventListener("mouseup", (e) => {
     case "ruler": {
       const { x } = pos(e);
       if (!d.moved) {
-        const bar = Math.max(1, Math.min(barAt(x), s.song.bars + 0.999));
-        const p = M.snapTo((bar - 1) * 4, snap === "none" ? "none" : "beat", e.altKey);
-        invoke("seek", { frame: frameOf(Math.min(1 + p / 4, s.song.bars + 0.75)) });
+        const bar = Math.max(1, Math.min(barAt(x), uOf(s.song.bars + 0.999)));
+        const p = M.snapTo((bar - 1) * 4, snap === "none" ? "none" : "beat", e.altKey, T);
+        invoke("seek", { frame: frameOf(Math.min(1 + p / 4, uOf(s.song.bars + 0.75))) });
       } else {
         const [a, b] = rulerRange(d);
         if (b > a) invoke("set_loop", { a: frameOf(a), b: frameOf(b) });
       }
+      return;
+    }
+    case "mark": {
+      if (!d.moved) {
+        if (d.item.kind === "marker") invoke("seek", { frame: frameOf(uOf(d.item.bar)) });
+        return;
+      }
+      const l = K.moveLine(s, d.item, d.to);
+      if (l) send([l], d);
       return;
     }
     case "move": {
@@ -1377,11 +1442,11 @@ window.addEventListener("mouseup", (e) => {
       for (const i of ids) {
         if (d.side === "right") {
           const c = s.clips[i];
-          const l = M.trimRightLine(s, i, M.clipEnd(c) + Math.max(M.minLen(snap, true) - M.clipLen(c), d.delta));
+          const l = M.trimRightLine(s, i, M.clipEnd(c, T) + Math.max(M.minLen(snap, true, T) - M.clipLen(c, T), d.delta));
           if (l) lines.push(l);
         } else {
           const c = s.clips[i];
-          const dd = Math.max(M.leftRoom(s, i), Math.min(d.delta, M.clipLen(c) - M.minLen(snap, true)));
+          const dd = Math.max(M.leftRoom(s, i), Math.min(d.delta, M.clipLen(c, T) - M.minLen(snap, true, T)));
           lines.push(...M.trimLeftLines(s, i, dd));
         }
       }
@@ -1400,7 +1465,7 @@ window.addEventListener("mouseup", (e) => {
       send(d.ids.map((i) => M.gainLine(s, i, s.clips[i].gain_db + d.db)).filter((l): l is string => !!l), d, { same: d.ids });
       return;
     case "paint":
-      send(d.places.filter((p) => p >= 0).sort((a, b) => a - b).map((p) => M.addLine(d.clip, d.track, p)), d, { from: s.clips.length });
+      send(d.places.filter((p) => p >= 0).sort((a, b) => a - b).map((p) => M.addLine(d.clip, d.track, p, T)), d, { from: s.clips.length });
       return;
     case "erase":
       if (d.ids.size) {
@@ -1434,7 +1499,7 @@ window.addEventListener("mouseup", (e) => {
     }
     case "section": {
       if (!d.moved) {
-        invoke("set_loop", { a: frameOf(d.a), b: frameOf(d.b + 1) });
+        invoke("set_loop", { a: frameOf(uOf(d.a)), b: frameOf(uOf(d.b + 1)) });
         return;
       }
       if (d.da || d.db) send([M.sectionLine(d.name, d.a + d.da, d.b + d.db)], d);
@@ -1443,10 +1508,11 @@ window.addEventListener("mouseup", (e) => {
   }
 });
 
+/// The bars a ruler drag loops, as places.
 function rulerRange(d: { x: number; cur: number }): [number, number] {
-  const a = Math.max(1, Math.floor(barAt(Math.min(d.cur, d.x))));
-  const b = Math.min(songEnd(), Math.ceil(barAt(Math.max(d.cur, d.x))));
-  return [a, Math.max(a + 1, b)];
+  const a = Math.max(1, Math.floor(barAtX(Math.min(d.cur, d.x))));
+  const b = Math.min(song ? song.song.bars + 1 : 2, Math.ceil(barAtX(Math.max(d.cur, d.x))));
+  return [uOf(a), uOf(Math.max(a + 1, b))];
 }
 
 cv.addEventListener("dblclick", (e) => e.preventDefault());
@@ -1575,7 +1641,7 @@ window.addEventListener("blur", closeMenu);
 
 /// A text box over the canvas at (x, y) that edits `value`; Enter keeps it, Esc or a click away
 /// drops it.
-function textBox(x: number, y: number, w: number, value: string, done: (v: string) => void) {
+function textBox(x: number, y: number, w: number, value: string, done: (v: string) => void, fresh = false) {
   const inp = document.createElement("input");
   inp.className = "text plrename";
   inp.value = value;
@@ -1592,7 +1658,7 @@ function textBox(x: number, y: number, w: number, value: string, done: (v: strin
     over = true;
     const v = inp.value.trim();
     inp.remove();
-    if (keep && v && v !== value) done(v);
+    if (keep && v && (fresh || v !== value)) done(v);
   };
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation();
@@ -1619,8 +1685,8 @@ function renameTrack(name: string, row: number) {
 function renameSection(name: string, x: number) {
   const s = song!.song.sections.find((s) => s.name === name);
   if (!s) return;
-  const xa = Math.max(HEAD, xOf(s.bars[0]));
-  textBox(xa, RULER, Math.max(90, Math.min(220, xOf(s.bars[1] + 1) - xa)), name, (typed) => {
+  const xa = Math.max(HEAD, xOfBar(s.bars[0]));
+  textBox(xa, MARKS + RULER, Math.max(90, Math.min(220, xOfBar(s.bars[1] + 1) - xa)), name, (typed) => {
     const v = named(typed);
     if (v && v !== name) send(M.renameSectionLines(s, v));
   });
@@ -1776,6 +1842,83 @@ function moveTrack(name: string, dir: number) {
   }
 }
 
+// ------------------------------------------------------------------ tempo, signature and marker row
+/// Where the row's items drew last (for clicks).
+let markBoxes: K.ItemBox[] = [];
+const MARK_COLOR: Record<K.Kind, string> = { tempo: "#d4b13f", signature: "#4fb6c4", marker: "#e06374" };
+
+/// The bar line nearest a bar position.
+const nearestBar = (bar: number) => Math.max(1, Math.min(song ? song.song.bars : 1, Math.round(bar)));
+
+function drawMarks(w: number, d: Drag | null) {
+  if (!song) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(HEAD, 0, w - HEAD, MARKS);
+  ctx.clip();
+  ctx.font = "10px 'Segoe UI', system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  let list = K.items(song);
+  if (d?.kind === "mark" && d.moved) list = list.map((it) => (it.kind === d.item.kind && it.bar === d.item.bar ? { ...it, bar: d.to } : it)).sort((a, b) => a.bar - b.bar);
+  markBoxes = K.layout(list, (b) => xOfBar(b), (it) => Math.min(140, ctx.measureText(it.text).width + 9));
+  for (const b of markBoxes) {
+    if (b.x > w || b.x + b.w < HEAD) continue;
+    ctx.fillStyle = MARK_COLOR[b.kind];
+    ctx.fillRect(Math.round(b.x), 2, 2, MARKS - 4);
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(Math.round(b.x), 2, b.w, MARKS - 4);
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(b.x, 0, b.w, MARKS);
+    ctx.clip();
+    ctx.fillStyle = "#e4e7ec";
+    ctx.fillText(b.text, b.x + 5, MARKS / 2);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/// Type a new value for an item (Enter sets it).
+function editMark(it: K.Item) {
+  const b = markBoxes.find((o) => o.kind === it.kind && o.bar === it.bar);
+  const x = Math.max(HEAD, b ? b.x : xOfBar(it.bar));
+  textBox(x, 0, it.kind === "marker" ? 140 : 70, it.text, (typed) => {
+    const l = K.setLine(it.kind, it.bar, typed);
+    if (l) send([l]);
+    else showError(it.kind === "tempo" ? "Type a tempo from 40 to 300." : it.kind === "signature" ? "Type a time signature like 7/8." : "Type a name.");
+  });
+}
+/// Add a tempo change, a time signature or a marker at a bar.
+function addMark(kind: K.Kind, bar: number) {
+  if (!song) return;
+  const it = { kind, bar, text: K.valueAt(song, kind, bar) };
+  textBox(Math.max(HEAD, xOfBar(bar)), 0, kind === "marker" ? 140 : 70, it.text, (typed) => {
+    const l = K.setLine(kind, bar, typed);
+    if (l) send([l]);
+    else showError(kind === "tempo" ? "Type a tempo from 40 to 300." : kind === "signature" ? "Type a time signature like 7/8." : "Type a name.");
+  }, true);
+}
+function addMarkMenu(bar: number, x: number, y: number) {
+  if (!song) return;
+  const has = (k: K.Kind) => K.items(song!).some((o) => o.kind === k && o.bar === bar);
+  menu(
+    (["tempo", "signature", "marker"] as K.Kind[]).map((k) => ({ label: K.KIND_LABEL[k], off: has(k) || bar < K.firstBar(k), run: () => addMark(k, bar) })),
+    x,
+    y,
+  );
+}
+function markMenu(it: K.Item, x: number, y: number) {
+  menu(
+    [
+      { label: "Change", run: () => editMark(it) },
+      { label: "Remove", run: () => send([K.removeLine(it)]) },
+    ],
+    x,
+    y,
+  );
+}
+
 function sectionMenu(name: string | null, bar: number, x: number, y: number) {
   if (!song) return;
   if (!name) {
@@ -1785,7 +1928,7 @@ function sectionMenu(name: string | null, bar: number, x: number, y: number) {
   menu(
     [
       { label: "Rename", run: () => renameSection(name, 0) },
-      { label: "Loop", run: () => { const s = song!.song.sections.find((s) => s.name === name)!; invoke("set_loop", { a: frameOf(s.bars[0]), b: frameOf(s.bars[1] + 1) }); } },
+      { label: "Loop", run: () => { const s = song!.song.sections.find((s) => s.name === name)!; invoke("set_loop", { a: frameOf(uOf(s.bars[0])), b: frameOf(uOf(s.bars[1] + 1)) }); } },
       "-",
       { label: "Delete section", run: () => send([`section remove ${M.quote(name)}`]) },
     ],
@@ -1863,7 +2006,7 @@ export function clear() {
 /// Fit the whole song to the timeline's width, once per song (and on View > Whole song).
 export function fitView(force = false) {
   if (!song || (fitted && !force) || lanesW() <= 0) return;
-  ppb = lanesW() / (song.song.bars + 1);
+  ppb = lanesW() / songEnd();
   x0 = 1;
   fitted = true;
 }
@@ -1882,7 +2025,7 @@ export function zoom(f: number) {
 export function zoomToSelection() {
   if (!song || !sel.size) return;
   const ids = [...sel].filter((i) => song!.clips[i]);
-  const a = Math.min(...ids.map((i) => M.clipStart(song!.clips[i]))), b = Math.max(...ids.map((i) => M.clipEnd(song!.clips[i])));
+  const a = Math.min(...ids.map((i) => M.clipStart(song!.clips[i], T))), b = Math.max(...ids.map((i) => M.clipEnd(song!.clips[i], T)));
   const pad = (b - a) * 0.05 + 0.25;
   ppb = lanesW() / ((b - a + 2 * pad) / 4);
   clampView();
@@ -1906,7 +2049,7 @@ export function showPicked(p: Picked) {
   const bars: number[] = [];
   for (const r of rows) for (const t of r.tracks) for (const c of spans.get(t) || []) if (p.clips.includes(c.i)) bars.push(c.a);
   bars.push(...p.removed.map((g) => g.a));
-  for (const s of song.song.sections) if (p.sections.includes(s.name)) bars.push(s.bars[0]);
+  for (const s of song.song.sections) if (p.sections.includes(s.name)) bars.push(uOf(s.bars[0]));
   if (bars.length) {
     const a = Math.min(...bars), vis = lanesW() / ppb;
     if (a < x0 || a > x0 + vis * 0.95) x0 = a - vis * 0.1;
@@ -1934,7 +2077,7 @@ export const edits = {
   paste() {
     if (!song || !clipboard) return;
     // at the playhead, on the grid
-    const p = M.snapDown(playBeat(), snap);
+    const p = M.snapDown(playBeat(), snap, false, T);
     send(M.pasteLines(song, clipboard, p, M.selectedTrack(song, selIds())), null, { from: song.clips.length });
   },
   duplicate() {
@@ -1959,20 +2102,30 @@ export const edits = {
   /// Loop the bars of the selected clips (Play > Loop selection).
   loopSelection() {
     const r = song && M.selectionLoop(song, selIds());
-    if (r) invoke("set_loop", { a: frameOf(r[0]), b: frameOf(r[1]) });
+    if (r) invoke("set_loop", { a: frameOf(uOf(r[0])), b: frameOf(uOf(r[1])) });
   },
   /// The clip keys (Ctrl+X, C, V, D, E, A and Del) belong to the timeline unless the last click
   /// was in another panel.
   live: () => !elsewhere,
 };
 
+/// For main.ts: frames and bar positions of the song (1-based bars, fractional).
 export const view = {
   following: () => follow,
   setFollow: (on: boolean) => (follow = on),
-  frameOf,
-  barOfFrame,
-  songEnd,
-  barFrames: () => barFrames,
+  frameOf: (bar: number) => frameOf(uOf(bar)),
+  barOfFrame: (f: number) => barOfU(barOfFrame(f)),
+  songEnd: () => (song ? song.song.bars + 1 : 2),
+  /// The bar the playhead is in and the beat in that bar (both from 1, whole).
+  playPlace(): [number, number] | null {
+    if (st.pos == null || !song) return null;
+    if (T.steady) {
+      const beats = st.pos / (barFrames / 4);
+      return [Math.floor(beats / 4) + 1, Math.floor(beats % 4) + 1];
+    }
+    const p = playBeat(), bar = Math.floor(T.barAtBeat(p + 1e-9));
+    return [bar, Math.floor(p - T.beatAt(bar) + 1e-9) + 1];
+  },
 };
 
 /// Resolves when the edits sent so far have answered.
@@ -1987,10 +2140,10 @@ export function timelineSpotAt(clientX: number, clientY: number): Placed | null 
   const r = cv.getBoundingClientRect();
   const x = clientX - r.left, y = clientY - r.top;
   if (x < HEAD || x > r.width || y < TOP || y > r.height) return null;
-  const p = Math.max(0, M.snapDown(beatAt(x), snap));
-  if (p >= song.song.bars * 4) return null;
-  const bar = Math.floor(p / 4) + 1;
-  const at = { bar, beat: Math.round((p - (bar - 1) * 4) * 10000) / 10000 + 1, x: r.left + xOfBeat(p) };
+  const p = Math.max(0, M.snapDown(beatAt(x), snap, false, T));
+  if (p >= T.beatAt(song.song.bars + 1)) return null;
+  const bar = T.steady ? Math.floor(p / 4) + 1 : Math.floor(T.barAtBeat(p + 1e-9));
+  const at = { bar, beat: Math.round((p - T.beatAt(bar)) * 10000) / 10000 + 1, x: r.left + xOfBeat(p) };
   const row = M.rowAt(boxes, y - TOP + yScroll);
   if (row >= 0) {
     if (!plainRow(row)) return null;
@@ -2010,18 +2163,18 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
   const r = cv.getBoundingClientRect();
   const x = clientX - r.left, y = clientY - r.top;
   if (x < HEAD || x > r.width || y < TOP || y > r.height) return Promise.resolve(false);
-  const p = Math.max(0, M.snapDown(beatAt(x), snap));
+  const p = Math.max(0, M.snapDown(beatAt(x), snap, false, T));
   const row = M.rowAt(boxes, y - TOP + yScroll);
   const sec = sampleSec(sampleRef);
-  const len = sec ? Math.max(M.minLen(snap), Math.ceil((sec / M.beatSec(song)) / (M.snapStep(snap) || 0.0625) - 1e-6) * (M.snapStep(snap) || 0.0625)) : 4;
+  const len = sec ? Math.max(M.minLen(snap), Math.ceil((sec / M.beatSecAt(song, p)) / (M.snapStep(snap) || 0.0625) - 1e-6) * (M.snapStep(snap) || 0.0625)) : 4;
   const clip = { ...emptyClip(sampleRef), beats: len };
   let lines: string[];
   if (row >= 0) {
     if (!plainRow(row)) return Promise.resolve(false);
-    lines = [...before, M.addLine(clip, rows[row].tracks[0], p)];
+    lines = [...before, M.addLine(clip, rows[row].tracks[0], p, T)];
   } else {
     const name = M.freeName(song, M.cleanName(sampleRef.split(".")[0].replace(/[^A-Za-z0-9_-]/g, "_")) || "track");
-    lines = [...before, `track add ${name}`, M.addLine(clip, name, p)];
+    lines = [...before, `track add ${name}`, M.addLine(clip, name, p, T)];
   }
   return send(lines, null, { from: song.clips.length });
 }
