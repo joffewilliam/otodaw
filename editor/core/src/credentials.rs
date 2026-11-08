@@ -141,18 +141,41 @@ mod tests {
         s.delete("codex").unwrap();
     }
 
+    /// What `cmdkey /list:<target>` prints. It is another process, and its list can trail the
+    /// API by a moment when the machine is busy, so a caller that expects a change polls.
+    fn cmdkey_list(target: &str) -> String {
+        let out = std::process::Command::new("cmdkey").arg(format!("/list:{target}")).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    /// Poll `cmdkey` until its text satisfies `ok`, up to 30 s; the last text either way.
+    fn cmdkey_until(target: &str, ok: impl Fn(&str) -> bool) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let text = cmdkey_list(target);
+            if ok(&text) || std::time::Instant::now() >= deadline {
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
     /// The credential is in Windows Credential Manager under the target name, not in a file.
     #[test]
     fn the_target_name_is_service_slash_agent() {
         let (s, service) = store("target");
+        let target = format!("{service}/claude");
         s.set("claude", "sk-test-c").unwrap();
-        let out = std::process::Command::new("cmdkey").arg(format!("/list:{service}/claude")).output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        assert!(text.contains(&format!("{service}/claude")), "{text}");
-        assert!(!text.contains("sk-test-c"), "cmdkey never shows the secret");
+        let text = cmdkey_until(&target, |t| t.contains(&target));
+        let kept = text.contains(&target);
+        let leaked = text.contains("sk-test-c");
+        // remove it before any assertion, so a failure leaves nothing behind
         s.delete("claude").unwrap();
-        let out = std::process::Command::new("cmdkey").arg(format!("/list:{service}/claude")).output().unwrap();
-        let after = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(kept, "cmdkey never listed {target}: {text}");
+        assert!(!leaked, "cmdkey never shows the secret");
+        // the API sees the delete at once; cmdkey's list may trail it, so it is polled
+        assert_eq!(s.get("claude").unwrap(), None);
+        let after = cmdkey_until(&target, |t| t.contains("NONE"));
         assert!(after.contains("NONE"), "{after}");
     }
 }
