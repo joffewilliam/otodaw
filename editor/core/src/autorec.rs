@@ -255,6 +255,8 @@ pub fn pass_line(song: &Song, lane: &Lane, segments: &[Segment], tol: f64) -> Re
             Bend::Line => String::new(),
             Bend::Curve(t) => format!("~{}", num(t.v)),
             Bend::Hold => "~hold".into(),
+            // `unsmooth` left none: the line has no smooth segment
+            Bend::Smooth => String::new(),
         };
         words.push(format!("{}:{}{bend}", bar_text(p.bar.v), num(p.value.v)));
     }
