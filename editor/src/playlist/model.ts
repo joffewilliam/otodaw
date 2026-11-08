@@ -9,6 +9,7 @@
 // clip or a place alone; without it they count plain 4/4 bars.
 import { firstBeat, isWarped, markersText, startAfter } from "./warp.ts";
 import { PLAIN, timingOf, type Timing, type TempoMark, type SigMark, type Marker } from "./timing.ts";
+import { barStarts, hitsOf, rowSteps, type Pattern } from "../rack/rack_model.ts";
 export { timingOf, PLAIN };
 export type { Timing, TempoMark, SigMark, Marker };
 
@@ -28,6 +29,8 @@ export type Clip = {
   fade_curve?: string;
   /** The loop recording pass this clip is a take of, and which take it is (none: not a take). */
   take_group?: string; take?: number;
+  /** A pattern clip: the pattern it plays as one block, and the beat of the pattern where it starts. */
+  pattern?: string; pattern_start?: number;
   /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
   bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
@@ -48,6 +51,7 @@ export type Song = {
   tracks: Track[]; clips: Clip[]; automation?: Automation[]; automation_clips?: AutomationClip[];
   /** `[[tempo]]`, `[[signature]]` and `[[marker]]`, sorted by bar; none in most songs. */
   tempo?: TempoMark[]; signature?: SigMark[]; marker?: Marker[];
+  patterns?: Pattern[];
 };
 
 /// A song with no BPM yet plays and draws at this tempo (song.rs DEFAULT_BPM).
@@ -68,6 +72,58 @@ export const clipLen = (c: Clip, t: Timing = PLAIN) =>
   c.beats != null ? c.beats : t.steady ? (c.bars[1] - c.bars[0] + 1) * 4 - (c.beat - 1) : t.beatAt(c.bars[1] + 1) - clipStart(c, t);
 export const clipEnd = (c: Clip, t: Timing = PLAIN) => clipStart(c, t) + clipLen(c, t);
 export const isNote = (c: Clip) => c.notes != null;
+/** A pattern clip: one block that plays a pattern. */
+export const isPattern = (c: Clip) => !!c.pattern;
+/** An audio clip: fades, gain, stretch and a waveform apply to it, not to a note or pattern clip. */
+export const isAudio = (c: Clip) => c.notes == null && !c.pattern;
+
+/** The pattern's length in beats; 0 when the song has no such pattern. */
+export function patternBeats(song: Song, name: string): number {
+  const p = song.patterns?.find((x) => x.name === name);
+  return p ? barStarts(p)[p.bars] : 0;
+}
+
+/** A pattern clip to paint: one pass of the pattern, looping when stretched longer. */
+export function patternBrush(song: Song, track: string, name: string): Clip {
+  const len = patternBeats(song, name);
+  return { track, bars: [1, 1], sample: "", beat: 1, beats: len, notes: null, start: 0, loop: true, reverse: false, gain_db: 0, fade_in_ms: 2, fade_out_ms: 2, pattern: name };
+}
+
+export type PatternMark = { at: number; len: number; y: number };
+
+/** What a pattern clip plays, for its preview: each hit and note in beats from the clip's start, `y`
+ * its height from 0 (bottom) to 1, through trim and repeats. Rows sit above notes. */
+export function patternPreview(song: Song, c: Clip, len: number): PatternMark[] {
+  const p = song.patterns?.find((x) => x.name === c.pattern);
+  if (!p) return [];
+  const L = barStarts(p)[p.bars];
+  const from = c.pattern_start ?? 0;
+  const end = c.loop ? len : Math.min(len, L - from);
+  const out: PatternMark[] = [];
+  const add = (start: number, sl: number, y: number, held = false) => {
+    for (let k = 0; k * L < from + end; k++) {
+      const a = start + k * L - from, b = Math.min(end, a + sl);
+      // a hit before the left edge does not play; a note held across it starts there
+      if ((a >= -1e-9 || (held && b > 1e-9)) && a < end) out.push({ at: Math.max(a, 0), len: b - Math.max(a, 0), y });
+      if (!c.loop) break;
+    }
+  };
+  const parts = (p.notes ?? []).length ? (p.notes ?? []).map((n) => noteShapes(n.notes)) : [];
+  const pitches = parts.flat().map((s) => s.pitch);
+  const lo = pitches.length ? Math.min(...pitches) : 0, hi = pitches.length ? Math.max(...pitches) : 0;
+  const hasRows = p.rows.length > 0, hasNotes = pitches.length > 0;
+  p.rows.forEach((r, i) => {
+    const y = hasNotes ? 0.62 + (0.33 * (i + 0.5)) / p.rows.length : (i + 0.5) / p.rows.length;
+    for (const h of hitsOf(p, rowSteps(p, r).vel)) add(h.start, Math.min(h.len, 0.2), y);
+  });
+  for (const part of parts) {
+    for (const s of part) {
+      const y = 0.08 + (((s.pitch - lo + 0.5) / (hi - lo + 1)) * (hasRows ? 0.5 : 0.84));
+      add(s.at / 12, s.len / 12, y, true);
+    }
+  }
+  return out;
+}
 
 /// A clip of audio plays its sample at its natural speed, so under tempo changes its waveform is
 /// drawn in pieces, one for each tempo it crosses. `a`..`b` are beats, `sec0` the seconds of the
@@ -309,11 +365,11 @@ export function moveLines(song: Song, ids: number[], delta: number, dest: (track
 export function crossfadeLines(song: Song, ids: number[], delta: number, dest: (track: string) => string, copy = false): string[] {
   const t = timingOf(song);
   const EPS = 1e-6;
-  const moved = new Set(ids.filter((i) => song.clips[i] && !isNote(song.clips[i])));
+  const moved = new Set(ids.filter((i) => song.clips[i] && isAudio(song.clips[i])));
   type Box = { track: string; a: number; b: number; i: number; moved: boolean };
   const boxes: Box[] = [];
   song.clips.forEach((c, i) => {
-    if (isNote(c)) return;
+    if (!isAudio(c)) return;
     const a = clipStart(c, t), b = clipEnd(c, t);
     if (moved.has(i)) {
       const to = dest(c.track);
@@ -382,6 +438,7 @@ export function trimRightLine(song: Song, i: number, end: number): string | null
   const c = song.clips[i], t = timingOf(song);
   const len = round6(end - clipStart(c, t));
   if (len <= 0 || Math.abs(len - clipLen(c, t)) < 1e-6) return null;
+  if (isPattern(c)) return patternTrim(song, i, `beats=${num(len)}`);
   return setLine(song, i, `beats=${num(len)}`);
 }
 
@@ -389,6 +446,7 @@ export function trimRightLine(song: Song, i: number, end: number): string | null
 /// show the part of its sample before `start`; others only shrink.
 export function leftRoom(song: Song, i: number): number {
   const c = song.clips[i], p = clipStart(c, timingOf(song));
+  if (isPattern(c)) return c.loop ? -p : 0 - Math.min(p, c.pattern_start ?? 0);
   if (isNote(c) || c.loop) return 0;
   if (isWarped(c)) return 0 - Math.min(p, firstBeat(c));
   return 0 - Math.min(p, c.start / beatSecAt(song, p));
@@ -407,6 +465,11 @@ export function trimLeftLines(song: Song, i: number, d: number): string[] {
   const c = song.clips[i], t = timingOf(song);
   const p0 = clipStart(c, t);
   if (Math.abs(d) < 1e-6) return [];
+  if (isPattern(c)) {
+    if (d >= clipLen(c, t) - 1e-6) return [];
+    d = Math.max(d, leftRoom(song, i));
+    return Math.abs(d) < 1e-6 ? [] : [patternTrim(song, i, `left=${num(d)}`)];
+  }
   if (d > 0) {
     if (d >= clipLen(c, t) - 1e-6) return [];
     return [splitLine(song, i, p0 + d), `clip remove ${quote(c.track)} ${c.bars[0]} clip=${i}`];
@@ -424,6 +487,11 @@ export function trimLeftLines(song: Song, i: number, d: number): string[] {
 /// Slide what an audio clip plays inside it by d beats (positive: later), the clip stays put.
 export function slipLine(song: Song, i: number, d: number): string | null {
   const c = song.clips[i];
+  if (isPattern(c)) {
+    const L = patternBeats(song, c.pattern!);
+    if (!L) return null;
+    return patternTrim(song, i, `start=${num(round6(((((c.pattern_start ?? 0) - d) % L) + L) % L))}`);
+  }
   if (isNote(c)) return null;
   const start = round6(startMoved(song, c, -d, clipStart(c, timingOf(song))));
   if (Math.abs(start - c.start) < 1e-6) return null;
@@ -473,6 +541,7 @@ export const stretchText = (c: Clip) => (stretchOf(c) === 1 ? "" : `${num(Math.r
 /// The stretch clip i gets with its `side` edge at place `edge` (beats): its stretch times the new
 /// length over the old, both in seconds. Null when the clip would be shorter than 1/64 beat.
 export function stretchAt(song: Song, i: number, side: "left" | "right", edge: number): number | null {
+  if (isPattern(song.clips[i])) return null;
   const c = song.clips[i], t = timingOf(song);
   const p0 = clipStart(c, t), p1 = clipEnd(c, t);
   const [n0, n1] = side === "right" ? [p0, edge] : [edge, p1];
@@ -496,7 +565,7 @@ export function stretchEdge(song: Song, i: number, side: "left" | "right", raw: 
 /// The `clip stretch` line for clip i with its `side` edge at `edge`; null when nothing changes.
 export function stretchLine(song: Song, i: number, side: "left" | "right", edge: number): string | null {
   const c = song.clips[i], t = timingOf(song);
-  if (isNote(c)) return null;
+  if (!isAudio(c)) return null;
   if (Math.abs(edge - (side === "right" ? clipEnd(c, t) : clipStart(c, t))) < 1e-6) return null;
   return `clip stretch ${quote(c.track)} ${pointText(clipStart(c, t), t)} ${side === "right" ? "to" : "from"} ${pointText(edge, t)} clip=${i}`;
 }
@@ -531,6 +600,7 @@ export function maxFadeMs(song: Song, i: number): number {
 }
 
 export function fadeLine(song: Song, i: number, which: "in" | "out", ms: number): string | null {
+  if (isPattern(song.clips[i])) return null;
   const c = song.clips[i];
   if (isNote(c)) return null;
   const v = Math.round(Math.max(0, Math.min(ms, maxFadeMs(song, i))) * 10) / 10;
@@ -552,6 +622,7 @@ export function colorLine(track: string, color: string): string {
 }
 
 export function gainLine(song: Song, i: number, db: number): string | null {
+  if (isPattern(song.clips[i])) return null;
   const v = clampGain(db);
   if (Math.abs(v - song.clips[i].gain_db) < 0.05) return null;
   return setLine(song, i, `gain=${num(v)}`);
@@ -560,7 +631,20 @@ export function gainLine(song: Song, i: number, db: number): string | null {
 /// A new clip like `c` (all it plays, its length) at place p on `track`: the `clip` line that adds
 /// it. Draw and paste use it.
 /// `t`: the song's timing; `len`: the clip's length in beats (as `c` has it in its own song).
+/// `pattern trim` for clip i: left=, beats=, start= or loop=.
+export function patternTrim(song: Song, i: number, opts: string): string {
+  const c = song.clips[i], t = timingOf(song);
+  return `pattern trim ${quote(c.track)} ${pointText(clipStart(c, t), t)} ${opts} clip=${i}`;
+}
+
 export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, len = clipLen(c, t)): string {
+  if (isPattern(c)) {
+    const parts = ["pattern clip", quote(c.pattern!), quote(track), pointText(p, t), `beats=${num(len)}`];
+    if (c.loop) parts.push("loop");
+    if (c.pattern_start) parts.push(`start=${num(c.pattern_start)}`);
+    if (c.mute) parts.push("mute");
+    return parts.join(" ");
+  }
   const parts = ["clip", quote(track), pointText(p, t), quote(c.sample)];
   if (c.notes != null) {
     parts.push("notes", quote(c.notes));

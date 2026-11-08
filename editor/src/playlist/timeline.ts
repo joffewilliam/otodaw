@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
 import { everyTrack, soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
+import { currentPattern, onCurrentPattern, setCurrentPattern } from "../rack/current";
+import { panelShown, togglePanel } from "../layout";
 import { drawClipWave, sampleSec } from "../waveform";
 import * as W from "./warp.ts";
 import * as M from "./model";
@@ -528,6 +530,18 @@ function drawPointMarks(pts: A.Point[], xy: (p: A.Point) => [number, number], t:
   }
 }
 
+/// A pattern clip's preview: its hits and notes, through trim and repeats.
+function drawPattern(c: Clip, x: number, w: number, y: number, h: number, len: number) {
+  const per = ppb / 4; // px a beat
+  const nh = Math.max(1.5, Math.min(4, (h - 6) / 8));
+  ctx.fillStyle = alpha(C.onClip, 0.82);
+  for (const s of M.patternPreview(song!, c, len)) {
+    const sx = x + s.at * per, sw = Math.max(1, s.len * per - 0.5);
+    if (sx + sw < HEAD || sx > x + w) continue;
+    ctx.fillRect(sx, y + h - 3 - s.y * (h - 6) - nh / 2, sw, nh);
+  }
+}
+
 function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Clip }, w: number, last: number, ghost: boolean) {
   const r = rows[pl.row];
   if (!r) return;
@@ -553,7 +567,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const secBar = 4 * M.beatSecAt(song!, pl.p);
   const clipSec = T.steady ? pl.len * (secBar / 4) : M.clipSeconds(T, pl.p, pl.len);
   let waved = false;
-  if (cw >= 3 && ch >= 6) {
+  if (cw >= 3 && ch >= 6 && M.isAudio(c)) {
     const pieces = c.notes != null || W.isWarped(c) ? [] : M.wavePieces(T, pl.p, pl.len);
     if (pieces.length < 2) waved = drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec });
     else {
@@ -565,12 +579,13 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     }
   }
   if (c.notes != null && cw >= 4 && ch >= 10) drawNotes(c, cx, cw, cy, ch, pl.len);
+  if (M.isPattern(c) && cw >= 4 && ch >= 10) drawPattern(c, cx, cw, cy, ch, pl.len);
   if (marks.striped.has(i) && stripe) {
     ctx.fillStyle = stripe;
     ctx.fillRect(cx, cy, cw, ch);
   }
   // fades: the part a fade covers is darker, its edge a line
-  if (c.notes == null && cw > 8) {
+  if (M.isAudio(c) && cw > 8) {
     // a fade lasts seconds, so across tempo changes its width follows the tempo map
     const pxMs = ppb / (secBar * 1000);
     const fi = T.steady ? Math.min(cw, c.fade_in_ms * pxMs) : Math.min(cw, xOfBeat(M.beatAfter(T, pl.p, c.fade_in_ms / 1000)) - cx);
@@ -615,10 +630,10 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.rect(cx, cy, cw - 3, ch);
     ctx.clip();
     const sx = M.stretchText(c);
-    const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
+    const label = c.pattern ? c.pattern : (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
     const ty = cy + Math.min(ch / 2, 9);
     const tag = onColour(fill);
-    if (waved || c.notes != null) {
+    if (waved || !M.isAudio(c)) {
       ctx.lineWidth = 3;
       ctx.strokeStyle = alpha(tag === C.onClip ? C.shade : C.onClip, 0.7);
       ctx.strokeText(label, cx + 4, ty);
@@ -640,7 +655,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.strokeRect(cx - 0.75, cy - 0.75, cw + 1.5, ch + 1.5);
   }
   // the fade and gain handles of the clip under the mouse
-  if (hover?.i === i && !ghost && c.notes == null && ch >= 24 && cw >= 4 * M.HANDLE) {
+  if (hover?.i === i && !ghost && M.isAudio(c) && ch >= 24 && cw >= 4 * M.HANDLE) {
     ctx.fillStyle = C.onClip;
     const pxMs = ppb / (secBar * 1000);
     const fi = Math.min(cw - M.HANDLE, c.fade_in_ms * pxMs), fo = Math.min(cw - M.HANDLE, c.fade_out_ms * pxMs);
@@ -648,7 +663,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.fillRect(cx + cw - Math.max(6, fo + 3), cy, 6, 6);
     ctx.fillRect(cx + cw / 2 - 3, cy, 6, 6);
   }
-  if (!ghost && c.notes == null) drawWarpParts(i, c, pl, cx, cy, cw, ch, on);
+  if (!ghost && M.isAudio(c)) drawWarpParts(i, c, pl, cx, cy, cw, ch, on);
   if (!ghost) shown.push({ i, x: cx, w: cw, y: cy, h: ch, row: pl.row });
 }
 
@@ -1134,7 +1149,7 @@ function hitAt(x: number, y: number): Hit {
   for (let k = shown.length - 1; k >= 0; k--) {
     const b = shown[k];
     if (b.row !== row) continue;
-    const part = M.clipPart(b.x, b.w, b.y, b.h, x, y, song!.clips[b.i].notes == null);
+    const part = M.clipPart(b.x, b.w, b.y, b.h, x, y, M.isAudio(song!.clips[b.i]));
     if (part) return { at: "clip", i: b.i, part, row };
   }
   return { at: "lane", row, p: beatAt(x) };
@@ -1232,6 +1247,12 @@ cv.addEventListener("mousedown", (e) => {
   if (h.at !== "clip") return;
   const c = song.clips[h.i];
   brush = { ...c };
+  if (e.detail === 2 && M.isPattern(c) && h.part === "body") {
+    // the channel rack shows the clip's pattern
+    setCurrentPattern(c.pattern!);
+    if (!panelShown("rack")) togglePanel("rack");
+    return;
+  }
   if (e.detail === 2 && M.isNote(c) && h.part === "body") {
     // the piano roll shows the clip (by its index in the song's clips) and opens its panel
     openPianoRoll(c.track, h.i);
@@ -1430,7 +1451,8 @@ function removePointAt(ed: PointEdit, i: number) {
 function paintDown(row: number, x: number, alt: boolean) {
   if (!song || !plainRow(row)) return;
   const track = rows[row].tracks[0];
-  const b = brush ?? lastClipOn(track);
+  const pick = patSel.value;
+  const b = pick && song.patterns?.some((p) => p.name === pick) ? M.patternBrush(song, track, pick) : brush ?? lastClipOn(track);
   if (!b) {
     showError("Click a clip first: the draw tool places copies of the last clip you clicked.");
     return;
@@ -1911,6 +1933,30 @@ bar.addEventListener("mousedown", (e) => {
   e.stopPropagation();
 });
 bar.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool as Tool)));
+// the current pattern: the draw tool paints it on the track it is dragged over
+const patSel = document.createElement("select");
+patSel.id = "plpattern";
+patSel.title = "Pattern to paint";
+patSel.addEventListener("mousedown", (e) => e.stopPropagation());
+patSel.addEventListener("change", () => {
+  setCurrentPattern(patSel.value);
+  if (patSel.value) setTool("draw");
+});
+bar.append(patSel);
+onCurrentPattern((n) => {
+  patSel.value = song?.patterns?.some((p) => p.name === n) ? n : "";
+});
+/** The pattern list follows the song; the pick stays on its name while it exists. */
+function fillPatterns() {
+  const names = song?.patterns?.map((p) => p.name) ?? [];
+  const html = ['<option value="">Clip</option>', ...names.map((n) => `<option value="${n}">${n}</option>`)].join("");
+  if (patSel.dataset.html !== html) {
+    patSel.innerHTML = html;
+    patSel.dataset.html = html;
+  }
+  patSel.value = names.includes(currentPattern()) ? currentPattern() : "";
+  patSel.hidden = names.length === 0;
+}
 function setTool(t: Tool) {
   tool = t;
   bar.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
@@ -2525,6 +2571,7 @@ export function setSong(s: Song | null, version: number) {
   }
   selectAfter = null;
   song = s;
+  fillPatterns();
   songVersion = version;
   if (pending && pending.version !== version) pending = null;
   if (!s) return clear();
