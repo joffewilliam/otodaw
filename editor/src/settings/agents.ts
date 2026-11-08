@@ -5,7 +5,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { lend, refreshChat, signIn, watchChat, type ChatState } from "../chat";
-import { AGENTS, actionLabel, checks, firstFailing, installText, rowStatus, updateOffer, type AgentFacts, type AgentId, type Check, type Latest } from "./model";
+import {
+  AGENTS, actionLabel, checks, firstFailing, installText, limitReached, limitText, limitValue, modelChoices, modelPatch, rowStatus, spentLine, updateOffer,
+  type AgentFacts, type AgentId, type Check, type Latest,
+} from "./model";
 import { loadSettings, saveSettings, settings } from "./store";
 import { errText, esc, type Mounted } from "./ui";
 import "./settings.css";
@@ -32,6 +35,8 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   let chat: ChatState | null = null;
   let msg = "";
   let keyText = "";
+  /** What is typed in the limit box and not saved yet; null shows the saved limit. */
+  let limitInput: string | null = null;
   let busy = false;
   let signing = false;
   let wasConnected: boolean | null = null;
@@ -63,11 +68,12 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
 
   function drawBody() {
     // the key box keeps the cursor when the page is drawn again
-    const typing = document.activeElement?.id === "akey" ? (document.activeElement as HTMLInputElement) : null;
+    const active = document.activeElement?.id;
+    const typing = active === "akey" || active === "alimit" ? (document.activeElement as HTMLInputElement) : null;
     const at = typing ? [typing.selectionStart, typing.selectionEnd] as const : null;
     drawBodyHtml();
     if (at) {
-      const again = bodyEl.querySelector<HTMLInputElement>("#akey");
+      const again = bodyEl.querySelector<HTMLInputElement>(`#${active}`);
       again?.focus();
       again?.setSelectionRange(at[0], at[1]);
     }
@@ -89,6 +95,17 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
       keyRow = `<div class="keyrow"><input class="text" id="akey" type="password" placeholder="API key" spellcheck="false" autocomplete="off" value="${esc(keyText)}">`
         + `<button class="main" data-do="save-key">Save key</button></div>`;
     }
+    // the model the next chat uses, and on a key the spending limit per day
+    const picked = f.model ?? "";
+    const choices = modelChoices(sel, chat?.models?.[sel], f.model);
+    const opts = choices.map((c) => `<option value="${esc(c.value)}"${c.value === picked ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+    let setRows = `<div class="aset"><label for="amodel">Model</label><select class="text" id="amodel">${opts}</select></div>`;
+    if (key) {
+      const over = limitReached(f.spent_today, f.daily_limit);
+      setRows += `<div class="aset"><label for="alimit">Limit per day</label>`
+        + `<input class="text" id="alimit" inputmode="decimal" placeholder="No limit" spellcheck="false" autocomplete="off" value="${esc(limitInput ?? limitText(f.daily_limit))}">`
+        + `<span class="${over ? "bad" : "dim"}">${esc(spentLine(f.spent_today, f.daily_limit))}</span></div>`;
+    }
     const buttons: string[] = [];
     let state = "";
     if (!failing) {
@@ -109,7 +126,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
         ? `<div class="prog"><div class="bar"><i></i></div><div class="pl">${esc(last)}</div></div>`
         : install.error ? `<div class="aerr">${esc(install.error)}</div>` : "";
     }
-    bodyEl.innerHTML = `<div class="ahead"><h3>${esc(f.name)}</h3>${seg}</div><div class="achecks">${rows}</div>${keyRow}${progress}`
+    bodyEl.innerHTML = `<div class="ahead"><h3>${esc(f.name)}</h3>${seg}</div><div class="achecks">${rows}</div>${keyRow}${setRows}${progress}`
       + `<div class="abtns">${state}${buttons.join("")}</div><div class="aerr" id="amsg">${esc(msg)}</div>`;
     bodyEl.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.disabled = busy || !!install?.running));
     bodyEl.querySelector<HTMLButtonElement>('[data-do="cancel"]')?.removeAttribute("disabled");
@@ -193,6 +210,28 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
           await saveSettings({ agent: { use: id } });
           await invoke("chat_use", { agent: id });
           break;
+        case "model": {
+          const v = bodyEl.querySelector<HTMLSelectElement>("#amodel")?.value ?? "";
+          busy = true;
+          draw();
+          await saveSettings(modelPatch(id, v));
+          await check(id);
+          break;
+        }
+        case "limit": {
+          if (limitInput == null) break;
+          const r = limitValue(limitInput);
+          if ("error" in r) {
+            msg = r.error;
+            break;
+          }
+          busy = true;
+          draw();
+          await saveSettings({ agent: { daily_limit: r.value } });
+          limitInput = null;
+          await check(id);
+          break;
+        }
         case "restart": await invoke("chat_restart"); break;
         case "check": await checkAll(); break;
       }
@@ -276,6 +315,7 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
     if (!b) return;
     sel = b.dataset.a as AgentId;
     msg = "";
+    limitInput = null;
     draw();
   });
   bodyEl.addEventListener("click", (e) => {
@@ -288,11 +328,22 @@ export function mountAgents(host: HTMLElement, opts: AgentOptions = {}): Mounted
   bodyEl.addEventListener("input", (e) => {
     const t = e.target as HTMLInputElement;
     if (t.id === "akey") keyText = t.value;
+    if (t.id === "alimit") limitInput = t.value;
+  });
+  bodyEl.addEventListener("change", (e) => {
+    const id = (e.target as HTMLElement).id;
+    if (id === "amodel") act("model");
+    if (id === "alimit") act("limit");
   });
   bodyEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.target as HTMLElement).id === "akey") {
+    const id = (e.target as HTMLElement).id;
+    if (e.key === "Enter" && id === "akey") {
       e.preventDefault();
       act("save-key");
+    }
+    if (e.key === "Enter" && id === "alimit") {
+      e.preventDefault();
+      act("limit");
     }
   });
 

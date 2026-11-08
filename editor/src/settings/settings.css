@@ -92,6 +92,12 @@ input.num { width: 90px; }
 .chk.ok span { color: #d6d9de; }
 .keyrow { display: flex; gap: 8px; margin: 10px 0 0; }
 .keyrow input { flex: 1; max-width: 340px; }
+.aset { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; }
+.aset label { width: 96px; color: #aeb3bb; }
+.aset select { min-width: 180px; }
+.aset input { width: 90px; }
+.aset .bad { color: #e5745f; }
+.aset .dim { color: #8b9099; }
 .abtns { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .abtns .ok, .abtns .dim, .abtns .bad { margin-right: auto; }
 .abtns span ~ button:first-of-type { margin-left: 0; }

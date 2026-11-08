@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
-  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber,
+  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, limitValue, limitText, spentLine, limitReached, dollars,
   type AgentFacts, type Device, type PluginsInfo,
 } from "../src/settings/model.ts";
 
@@ -83,6 +83,9 @@ const facts = (over: Partial<AgentFacts> = {}): AgentFacts => ({
   auth: "subscription",
   has_key: false,
   signed_in: true,
+  model: "claude-opus-5-5",
+  daily_limit: null,
+  spent_today: 0,
   ...over,
 });
 
@@ -171,4 +174,51 @@ test("the plugin list sorts by name and puts failed files last", () => {
 test("Surge XT is found by its name, not by Surge XT Effects", () => {
   assert.ok(hasSurge(info()));
   assert.ok(!hasSurge({ ...info(), plugins: info().plugins.filter((p) => p.name !== "Surge XT") }));
+});
+
+// ------------------------------------------------------------------ model and spending limit
+
+test("Claude's model list starts on its best model and keeps what the adapter adds", () => {
+  assert.deepEqual(CLAUDE_MODELS.map((m) => m.value), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(modelChoices("claude", null, "claude-opus-5-5"), CLAUDE_MODELS);
+  const reported = {
+    id: "model",
+    current: "default",
+    options: [{ value: "default", name: "Default" }, { value: "claude-sonnet-5-5", name: "Sonnet" }, { value: "claude-opus-5-5[1m]", name: "Opus 1M" }],
+  };
+  assert.deepEqual(modelChoices("claude", reported, null).map((m) => m.value), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5[1m]"]);
+  // a saved model no list has stays, so the picker shows what the next chat uses
+  assert.equal(modelChoices("claude", null, "claude-old-1").at(-1)!.value, "claude-old-1");
+});
+
+test("Codex's list is its own default, then what the adapter reported", () => {
+  assert.deepEqual(modelChoices("codex", null, null), [{ value: "", name: "Default" }]);
+  const reported = { id: "model", current: "gpt-x", options: [{ value: "gpt-x", name: "GPT X" }, { value: "gpt-y", name: "" }] };
+  assert.deepEqual(modelChoices("codex", reported, null), [{ value: "", name: "Default" }, { value: "gpt-x", name: "GPT X" }, { value: "gpt-y", name: "gpt-y" }]);
+});
+
+test("picking a model writes it; Default takes it out", () => {
+  assert.deepEqual(modelPatch("claude", "claude-haiku-5-5"), { agent: { claude: { model: "claude-haiku-5-5" } } });
+  assert.deepEqual(modelPatch("codex", ""), { agent: { codex: { model: null } } });
+});
+
+test("the limit box takes dollars, empty is no limit", () => {
+  assert.deepEqual(limitValue(""), { value: null });
+  assert.deepEqual(limitValue(" 5 "), { value: 5 });
+  assert.deepEqual(limitValue("$2.50"), { value: 2.5 });
+  assert.deepEqual(limitValue(".5"), { value: 0.5 });
+  for (const bad of ["five", "1.234", "-1", "1e3"]) assert.ok("error" in limitValue(bad), bad);
+  assert.deepEqual(limitValue("0"), { error: "Use an amount from 0.01 to 10000." });
+  assert.deepEqual(limitValue("10001"), { error: "Use an amount from 0.01 to 10000." });
+  assert.equal(limitText(null), "");
+  assert.equal(limitText(5), "5.00");
+});
+
+test("today's spend line and when the limit is reached", () => {
+  assert.equal(spentLine(0.4249, 5), "Today: $0.42 of $5.00");
+  assert.equal(spentLine(1.5, null), "Today: $1.50");
+  assert.equal(dollars(-1), "$0.00");
+  assert.equal(limitReached(5, 5), true);
+  assert.equal(limitReached(4.99, 5), false);
+  assert.equal(limitReached(100, null), false);
 });

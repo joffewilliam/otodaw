@@ -25,7 +25,7 @@ export type Settings = {
   plugin_folders: string[];
   mcp_port: number;
   audio: { output: string | null; buffer: number | null };
-  agent: { use: string; claude: { auth: string }; codex: { auth: string } };
+  agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null }; codex: { auth: string; model: string | null } };
   versions: { git: boolean | null; idle_minutes: number };
 };
 
@@ -137,6 +137,10 @@ export type AgentFacts = {
   auth: "subscription" | "key";
   has_key: boolean;
   signed_in: boolean | null;
+  /** The model the next chat uses; null: the agent's own default. */
+  model: string | null;
+  daily_limit: number | null;
+  spent_today: number;
 };
 export type Latest = { latest: string | null; update: boolean; error: string | null };
 
@@ -223,6 +227,67 @@ export function rowStatus(f: AgentFacts | null, inUse: boolean, connected: boole
   if (inUse && connected) return { text: "In use", tone: "ok" };
   return { text: "Ready", tone: "ok" };
 }
+
+// ------------------------------------------------------------------ model and spending limit
+
+/** A session's model option as the adapter reports it (acp.rs `model_option`). */
+export type ModelOption = { id: string; current: string | null; options: { value: string; name: string }[] };
+export type ModelChoice = { value: string; name: string };
+
+/** Claude's models, best first. A chat with no model picked starts on the first. */
+export const CLAUDE_MODELS: ModelChoice[] = [
+  { value: "claude-opus-5-5", name: "Opus 5.5" },
+  { value: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+  { value: "claude-haiku-5-5", name: "Haiku 5.5" },
+];
+
+/**
+ * The model list of an agent. Claude: its three models, then any other the adapter reported.
+ * Codex: `Default` (the adapter's own pick, the empty value), then what the adapter reported. A
+ * saved model that is in neither list stays in it, so the picker shows what the next chat uses.
+ */
+export function modelChoices(id: AgentId, reported: ModelOption | null | undefined, saved: string | null): ModelChoice[] {
+  const rows: ModelChoice[] = id === "claude" ? [...CLAUDE_MODELS] : [{ value: "", name: "Default" }];
+  const has = (v: string) => rows.some((r) => r.value === v);
+  for (const o of reported?.options ?? []) {
+    // Claude's adapter offers `default` too; here the default is a named model
+    if (!o.value || has(o.value) || (id === "claude" && o.value === "default")) continue;
+    rows.push({ value: o.value, name: o.name || o.value });
+  }
+  if (saved && !has(saved)) rows.push({ value: saved, name: saved });
+  return rows;
+}
+
+/** The settings change for a picked model: the empty value takes the setting out. */
+export function modelPatch(id: AgentId, value: string) {
+  return { agent: { [id]: { model: value || null } } };
+}
+
+export const LIMIT_MAX = 10000;
+
+/** The limit box: empty is no limit, else US dollars above 0. */
+export function limitValue(text: string): { value: number | null } | { error: string } {
+  const t = text.trim().replace(/^\$/, "");
+  if (!t) return { value: null };
+  if (!/^\d+(\.\d{1,2})?$|^\.\d{1,2}$/.test(t)) return { error: "Type an amount in dollars, like 5 or 2.50." };
+  const n = Number(t);
+  if (n <= 0 || n > LIMIT_MAX) return { error: `Use an amount from 0.01 to ${LIMIT_MAX}.` };
+  return { value: n };
+}
+
+/** `$0.42` */
+export const dollars = (n: number) => `$${Math.max(0, n).toFixed(2)}`;
+
+/** The limit as the box shows it: `5.00`, or empty for no limit. */
+export const limitText = (n: number | null) => (n == null ? "" : n.toFixed(2));
+
+/** `Today: $0.42 of $5.00`, or `Today: $0.42` with no limit. */
+export function spentLine(spent: number, limit: number | null): string {
+  return limit == null ? `Today: ${dollars(spent)}` : `Today: ${dollars(spent)} of ${dollars(limit)}`;
+}
+
+/** Today's spend has reached the limit. */
+export const limitReached = (spent: number, limit: number | null) => limit != null && spent >= limit;
 
 // ------------------------------------------------------------------ npm and scan lines
 
