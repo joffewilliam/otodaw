@@ -48,7 +48,7 @@ test("no style sheet keeps a colour of its own", () => {
 
 test("the canvas code takes its colours from the theme, not from its own", () => {
   // the drawn parts: playlist, piano roll, channel rack, mixer meters, slice view
-  for (const f of ["playlist/timeline.ts", "pianoroll/view.ts", "rack/rack.ts", "rack/slices.ts", "mixer/mixer.ts", "mixer/knobs.ts"]) {
+  for (const f of ["playlist/timeline.ts", "pianoroll/view.ts", "rack/rack.ts", "rack/slices.ts", "mixer/mixer.ts", "mixer/knobs.ts", "mixer/eq_panel.ts"]) {
     const text = readFileSync(join(src, f), "utf8");
     // track colours (PALETTE lists) are the song's data and the same in both themes
     const own = text.split("\n").filter((l) => /["'`]#[0-9a-fA-F]{3,8}["'`]|rgba?\(\s*\d/.test(l) && !/PALETTE|MARK_COLOR|WHO_COLORS/.test(l));

@@ -1299,6 +1299,38 @@ effect). The effect writes the levels into a row of atomics (`Device::tap`), whi
 audio thread never waits for a read. Tests: `editor/dsp/tests/spectrum.rs`,
 `editor/core/tests/live_engine_fx.rs` and `editor/tests/knobs.test.ts`.
 
+
+#### The eq graph
+
+An `eq` effect opens as a graph instead of knobs. The curve is the eq's response, 20 Hz to
+20 kHz on a log axis, -30 to +12 dB. Each band that is in use has a handle on the curve; a band
+that is off is drawn hollow.
+
+| Gesture | Command |
+|---|---|
+| Drag a handle | `eq <t> set <band> freq=<f> gain=<g> [fx=<n>]`, one command when the drag ends (one undo step); a cut or notch moves in frequency only |
+| Wheel on a handle | `eq <t> set <band> q=<q>`, sent 300 ms after the last tick |
+| Click on empty space | `eq <t> add <mode> <f> <g>`: a bell at that frequency and gain, in the first band not in use; "All 8 bands are in use" when there is none |
+| Type list in the bar | `eq <t> set <band> mode=<mode>` |
+| Slope list (a cut) | `eq <t> set <band> slope=<12\|24\|48>`; a band that has 36 shows 36 |
+| On and Off | `eq <t> on <band>`, `eq <t> off <band>` |
+| Remove, or Delete on the selected band | `eq <t> remove <band>` |
+
+While automation record is on and the song plays, a drag records the band's frequency and gain
+into their lanes instead (`b3_freq`, `b3_gain`; band 1 is `freq`, `gain`).
+
+The spectrum of the track's first `spectrum` effect is drawn behind the curve, polled the way the
+spectrum effect polls it (above). A track with no `spectrum` effect shows the grid only.
+
+The gain axis ends at +3 dB because the eq's gain range is -24 to +3 dB (the design rule that an
+eq boosts at most 3 dB). The curve is computed in `editor/src/mixer/eq_model.ts` (no DOM), from
+the same band maths as the engine: the test `editor/tests/eq.test.ts` compares it with the
+response `editor/dsp/tests/eq.rs` measures from the real device (17 settings, 41 frequencies,
+fixture `editor/tests/eq_response.json`; the largest difference is 0.001 dB). The canvas is
+`editor/src/mixer/eq_panel.ts`, opened from `knobs.ts`. Colours come from `C.*`.
+Tests: `editor/tests/eq.test.ts` (curve, geometry, hit testing, command lines) and
+`editor/dsp/tests/eq.rs`.
+
 #### Plugin presets
 
 A hosted plugin that reports presets has a preset bar at the top of its knobs, on an insert and in

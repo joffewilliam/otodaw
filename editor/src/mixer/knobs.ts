@@ -12,6 +12,7 @@ import {
   choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
   type Dial, type Knobs, type Place,
 } from "./knobs_model";
+import { eqPanel } from "./eq_panel";
 import { presetBar } from "./presets";
 import "./knobs.css";
 import { C } from "../theme";
@@ -146,7 +147,7 @@ function spectrumView(track: string, place: number, floor: () => number): HTMLCa
 }
 
 /** The knobs of the values at `place` on `track`, in `box` (filled again after each change). */
-export async function fillKnobs(box: HTMLElement, track: string, place: Place, edit: Edit, state: { group: string | null } = { group: null }) {
+export async function fillKnobs(box: HTMLElement, track: string, place: Place, edit: Edit, state: { group: string | null; band?: number } = { group: null }) {
   let k: Knobs;
   try {
     k = await invoke<Knobs>("knob_params", { track, fx: String(place) });
@@ -188,6 +189,10 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
       parts.push(s);
     } else state.group = null;
     dials = pluginDials(k, state.group);
+  } else if (k.name === "eq" && typeof place === "number") {
+    // the eq is a graph with a handle per band, not a grid of knobs
+    parts.push(eqPanel(track, place, k.params, edit, state, again));
+    dials = [];
   } else {
     // an effect's choices (eq mode, filter mode) are lists beside its knobs
     for (const p of k.params.filter((x) => x.unit === "choice")) {
@@ -208,9 +213,11 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
     const fl = k.params.find((p) => p.name === "floor");
     parts.push(spectrumView(track, place, () => (typeof fl?.value === "number" ? fl.value : -90)));
   }
-  const grid = el("div", "kn-grid");
-  for (const d of dials) grid.append(knob(track, place, k, d, (v) => void run([setLine(track, place, d, v)])));
-  parts.push(grid);
+  if (dials.length) {
+    const grid = el("div", "kn-grid");
+    for (const d of dials) grid.append(knob(track, place, k, d, (v) => void run([setLine(track, place, d, v)])));
+    parts.push(grid);
+  }
   box.replaceChildren(...parts);
 }
 
@@ -224,7 +231,7 @@ export async function openKnobs(anchor: HTMLElement, track: string, place: numbe
     if (!box.contains(e.target as Node)) close();
   };
   const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-  const group: { group: string | null } = { group: null };
+  const group: { group: string | null; band?: number } = { group: null };
   type Followed = { tracks: { name: string; fx?: string[] }[]; plugins?: unknown };
   let shown = "";
   let shownVersion = -1;
