@@ -19,6 +19,8 @@ export type Clip = {
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
   /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
   stretch?: number;
+  /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
+  bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
 /// A lane as the song file has it: points are [bar, value] or [bar, value, curve -1..1 | "hold"].
 export type Automation = {
@@ -523,8 +525,32 @@ export function pasteLines(song: Song, cp: Copied, p: number, onto: string | nul
   const one = new Set(cp.clips.map((x) => x.track)).size === 1;
   const to = (t: string) => (onto != null && one && plain.has(onto) ? onto : t);
   const t = timingOf(song);
-  return cp.clips.filter((x) => plain.has(to(x.track))).map((x) => addLine(x.clip, to(x.track), p + x.at, t, x.beats ?? clipLen(x.clip, t)));
+  // a pasted clip is added at the end of the song's clips, so its index is known for the bend line
+  let next = song.clips.length;
+  const out: string[] = [];
+  for (const x of cp.clips) {
+    if (!plain.has(to(x.track))) continue;
+    out.push(addLine(x.clip, to(x.track), p + x.at, t, x.beats ?? clipLen(x.clip, t)));
+    const b = bendLine(x.clip, to(x.track), p + x.at, next, t);
+    if (b) out.push(b);
+    next++;
+  }
+  return out;
 }
+
+/// The `roll ... bend` line that gives the clip at index `index` (just added at place p on
+/// `track`) the bend curve and range of `c`. Null for a clip with the default range and no bend.
+export function bendLine(c: Clip, track: string, p: number, index: number, t: Timing = PLAIN): string | null {
+  const pts = c.notes != null ? c.bend ?? [] : [];
+  const range = c.notes != null && c.bend_range ? c.bend_range : DEFAULT_BEND_RANGE;
+  if (!pts.length && range === DEFAULT_BEND_RANGE) return null;
+  const head = `roll ${quote(track)} ${pointText(p, t)} clip=${index} bend`;
+  const rangeText = range !== DEFAULT_BEND_RANGE ? ` range=${range}` : "";
+  if (!pts.length) return `${head}${rangeText}`;
+  return `${head} points ${pts.map(([b, v, s]) => `${num(b)},${num(v)}${s === "hold" ? ",hold" : typeof s === "number" && s !== 0 ? `,${num(s)}` : ""}`).join(" ")}${rangeText}`;
+}
+/// The bend range a note clip has when the song file says none.
+export const DEFAULT_BEND_RANGE = 2;
 /// Duplicate: copies of the clips right after them, on the grid (whole bars when the clips span bars).
 export function duplicateLines(song: Song, ids: number[], s: Snap): string[] {
   const cp = copyOf(song, ids);

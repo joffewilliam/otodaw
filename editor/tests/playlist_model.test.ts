@@ -415,3 +415,29 @@ test("groups: make one from picked tracks, rename it, ungroup it, through daw-rs
   s.run(["undo", `undo ${g2.length}`]);
   assert.deepEqual(s.song().tracks.map((t) => [t.name, t.group]), a.tracks.map((t) => [t.name, t.group]), "the song is as it was");
 });
+
+test("pasting a note clip keeps its bend and bend range, through daw-rs", () => {
+  const s = scratch();
+  const a = s.song();
+  const i = a.clips.findIndex((c) => c.notes != null && c.beats == null);
+  const c = a.clips[i];
+  const where = M.pointText(M.clipStart(c));
+  s.run([`roll ${c.track} ${where} clip=${i} bend points 0,0 1,1.5,hold 2,-2,-0.5 range=12`]);
+  const text = () => fs.readFileSync(s.file, "utf8");
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  // what the page holds after the song is read back: the clip with its bend
+  const bent = { ...c, bend: [[0, 0], [1, 1.5, "hold"], [2, -2, -0.5]] as [number, number, (number | "hold")?][], bend_range: 12 };
+  const song = { ...s.song(), clips: s.song().clips.map((x, k) => (k === i ? bent : x)) };
+  const lines = M.pasteLines(song, M.copyOf(song, [i])!, 200);
+  assert.equal(lines.length, 2);
+  s.run(lines);
+  const t = text();
+  assert.equal(t.match(/bend_range = 12/g)?.length, 2, "the pasted clip has the range");
+  const bends = t.match(/^bend = .*$/gm) ?? [];
+  assert.equal(bends.length, 2);
+  assert.equal(bends[0], bends[1], "and the same curve");
+  // undoing the lines takes the clip and its bend away
+  s.run([`undo ${lines.length}`]);
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  assert.equal(s.song().clips.length, a.clips.length);
+});
