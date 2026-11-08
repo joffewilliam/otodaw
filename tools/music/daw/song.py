@@ -602,6 +602,17 @@ class Song:
             if a.fx is None and a.param in ("polarity", "stereo_sep"):
                 return (f"track {a.track} has {a.param} automation; the Python renderer doesn't play it: "
                         "render with --engine rust (daw-rs-rust) or the editor")
+        for a in self.automation:
+            if a.fx is None or a.fx == INSTRUMENT_FX or a.param in ("freq", "gain"):
+                continue
+            try:
+                chain = self.track(a.track).fx
+                spec = chain[_fx_index(chain, a.fx, "")]
+            except Exception:
+                continue
+            if spec.split()[:1] == ["eq"]:
+                return (f"track {a.track} has {a.param} automation on an eq; the Python renderer automates only "
+                        "an eq's freq and gain: render with --engine rust (daw-rs-rust) or the editor")
         if self.automation_clips:
             return ("the song has automation clips; the Python renderer doesn't play them: "
                     "render with --engine rust (daw-rs-rust) or the editor")
@@ -661,6 +672,9 @@ class Song:
                             "render with --engine rust (daw-rs-rust) or the editor")
                 if getattr(eff, "RUST_ONLY", False):
                     return (f"track {t.name} has {eff.NAME}; the Python renderer has no {eff.NAME} effect: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
+                if eff.plugin is None and eff.NAME == "eq" and eff.rust_only():
+                    return (f"track {t.name} has an eq with a notch, an off band 1 or bands 2 to 8; the Python renderer plays one band: "
                             "render with --engine rust (daw-rs-rust) or the editor")
                 if eff.plugin is None and eff.v.get("lookahead", 1.0) != 1.0:
                     return (f"track {t.name} has {eff.NAME} with a look-ahead of {eff.v['lookahead']:g} ms; the Python renderer "

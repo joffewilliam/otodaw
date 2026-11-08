@@ -28,5 +28,7 @@ rt-check = []
 music-dsp = { path = ".", features = ["rt-check"] }
 # the example programs write WAV files
 hound = "3.5"
+# the eq response fixture the page reads too
+serde_json = "1"
 # the allocation test marks audio code with the engine's counter
 music-engine = { path = "../engine", features = ["rt-check"] }

@@ -153,6 +153,9 @@ OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | mov
 OVERVIEW_UNGROUP = "  ungroup <group>"
 # outputs: a plugin's extra output buses as mixer strips
 OVERVIEW_OUTPUTS = "  outputs <track> [<n|effect|instrument>] on|off"
+
+# eq: the bands of a track's eq
+OVERVIEW_EQ = "  eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 # consolidate: audio clips of one track rendered into one sample and one clip
 OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
@@ -401,6 +404,9 @@ RULES: list[Rule] = [
     Rule("help-list-ungroup", "ungroup", "overview", "drop",
          "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_UNGROUP,)),
+    Rule("help-list-eq", "eq", "overview", "drop",
+         "The `help` list has `eq` (the bands of a track's eq), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_EQ,)),
     Rule("help-list-outputs", "outputs", "overview", "drop",
          "The `help` list has `outputs` (a plugin's extra output buses as mixer strips), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_OUTPUTS,)),

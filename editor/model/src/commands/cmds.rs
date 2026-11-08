@@ -1553,6 +1553,214 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     fx_lines(song, &track)
 }
 
+// ---------------------------------------------------------------- eq bands
+// The eq has 8 bands in one effect (fx.rs, docs/model.md "The eq's bands"). Band 1 has the bare
+// value names and bands 2 to 8 repeat them as b2_ to b8_. These commands work on a band by its number.
+
+/// The name of band `n`'s value `field` in the eq.
+fn eq_key(n: usize, field: &str) -> String {
+    if n == 1 {
+        field.to_string()
+    } else {
+        format!("b{n}_{field}")
+    }
+}
+
+const EQ_GAINLESS: [&str; 3] = ["lowcut", "highcut", "notch"];
+
+fn eq_mode(e: &fx::Effect, n: usize) -> String {
+    match e.get(&eq_key(n, "mode")) {
+        fx::Val::S(m) => m.clone(),
+        fx::Val::F(_) => String::new(),
+    }
+}
+
+fn eq_on(e: &fx::Effect, n: usize) -> bool {
+    matches!(e.get(&eq_key(n, "on")), fx::Val::F(x) if *x > 0.0)
+}
+
+/// A band is in use when it is on, or its type, frequency, gain, Q or slope is not the default.
+fn eq_used(e: &fx::Effect, n: usize) -> bool {
+    eq_on(e, n)
+        || ["mode", "freq", "gain", "q", "slope"].iter().any(|f| {
+            let k = eq_key(n, f);
+            *e.get(&k) != e.kind.param(&k).unwrap().default_val()
+        })
+}
+
+/// Band `n` back to its defaults; band 1 is then off, since a lone `eq` has band 1 on.
+fn eq_clear(e: &mut fx::Effect, n: usize) -> CR<()> {
+    for f in ["mode", "freq", "gain", "q", "slope", "on"] {
+        let k = eq_key(n, f);
+        let d = e.kind.param(&k)?.default_val();
+        e.set(&k, d)?;
+    }
+    if n == 1 {
+        e.set("on", fx::Val::F(0.0))?;
+    }
+    Ok(())
+}
+
+/// Set band `n`'s value `field` from command text. An error names the band and the value as the
+/// command does, not the effect's `b3_freq`.
+fn eq_put(e: &mut fx::Effect, n: usize, field: &str, text: &str) -> CR<()> {
+    let k = eq_key(n, field);
+    let fix = |m: String| CmdError::Bad(format!("band {n}: {}", m.replace(&k, field)));
+    let v = fx::parse_value(text, e.param(&k)?).map_err(fix)?;
+    e.set(&k, v).map_err(fix)?;
+    Ok(())
+}
+
+/// One line for a band: `2. bell 250Hz -3dB q=2 on`.
+fn eq_text(e: &fx::Effect, n: usize) -> String {
+    let show = |f: &str| {
+        let k = eq_key(n, f);
+        fx::fmt_value(e.get(&k), e.kind.param(&k).unwrap())
+    };
+    let mode = eq_mode(e, n);
+    let mut parts = vec![format!("{n}."), mode.clone(), show("freq")];
+    if !EQ_GAINLESS.contains(&mode.as_str()) {
+        parts.push(show("gain"));
+    }
+    if mode == "lowcut" || mode == "highcut" {
+        parts.push(format!("slope={}", show("slope")));
+    } else {
+        parts.push(format!("q={}", show("q")));
+    }
+    parts.push(if eq_on(e, n) { "on".into() } else { "off".into() });
+    parts.join(" ")
+}
+
+fn eq_band_no(w: &str) -> CR<usize> {
+    match w.parse::<usize>() {
+        Ok(n) if (1..=fx::EQ_BANDS).contains(&n) => Ok(n),
+        _ => bad(format!("band '{w}': use a number from 1 to {}", fx::EQ_BANDS)),
+    }
+}
+
+/// A cut has no gain and no Q, a notch no gain, and only a cut has a slope: a value the band's type
+/// would ignore is refused rather than kept.
+fn eq_check(e: &fx::Effect, n: usize, given: &[&str]) -> CR<()> {
+    let mode = eq_mode(e, n);
+    let cut = mode == "lowcut" || mode == "highcut";
+    if given.contains(&"gain") && EQ_GAINLESS.contains(&mode.as_str()) {
+        return bad(format!("band {n} is a {mode}: it has no gain"));
+    }
+    if given.contains(&"q") && cut {
+        return bad(format!("band {n} is a {mode}: it has no q; slope= sets how steep it is (12, 24, 36 or 48)"));
+    }
+    if given.contains(&"slope") && !cut {
+        return bad(format!("band {n} is a {mode}: slope is for lowcut and highcut"));
+    }
+    Ok(())
+}
+
+fn c_eq(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.is_empty() {
+        return bad("name a track, like: eq bass add bell 250Hz -3dB");
+    }
+    let track = a[0].clone();
+    let x = split_args(&a[1..], &[], Some(&["fx", "mode", "freq", "gain", "q", "slope"]))?;
+    let chain = song.track(&track)?.fx.clone();
+    let j = match x.kv.get("fx") {
+        Some(w) => {
+            let i = cmd_fx_index(&chain, w)?;
+            if first_word(&chain[i])? != "eq" {
+                return bad(format!("effect {w} on {track} is not an eq"));
+            }
+            i
+        }
+        None => {
+            let hits: Vec<usize> = chain.iter().enumerate().filter(|(_, sp)| py::split(sp).first() == Some(&"eq")).map(|(i, _)| i).collect();
+            match hits.len() {
+                0 => return bad(format!("{track} has no eq (fx {track} add eq)")),
+                1 => hits[0],
+                n => return bad(format!("{track} has {n} eq effects: name one with fx=<n>")),
+            }
+        }
+    };
+    let mut e = fx::parse(&chain[j])?;
+    let sub = x.pos.first().map(|w| py::lower(w)).unwrap_or_default();
+    let mut done = vec![];
+    match sub.as_str() {
+        "" => {
+            let lines: Vec<String> = (1..=fx::EQ_BANDS).filter(|n| eq_used(&e, *n)).map(|n| eq_text(&e, n)).collect();
+            return Ok(if lines.is_empty() {
+                vec![format!("{track} eq {}: no bands (eq {track} add bell 1kHz)", j + 1)]
+            } else {
+                std::iter::once(format!("{track} eq {}:", j + 1)).chain(lines).collect()
+            });
+        }
+        "add" => {
+            if x.pos.len() < 3 || x.pos.len() > 4 || x.kv.contains_key("mode") || x.kv.contains_key("freq") {
+                return bad("eq <track> add <mode> <freq> [<gain>] [q=] [slope=]; mode: lowcut, highcut, bell, lowshelf, highshelf or notch");
+            }
+            if x.pos.len() == 4 && x.kv.contains_key("gain") {
+                return bad("eq add: gain is given twice");
+            }
+            let Some(n) = (1..=fx::EQ_BANDS).find(|n| !eq_used(&e, *n)) else {
+                return bad(format!("{track}'s eq has all {} bands in use: remove one first (eq {track} remove <band>)", fx::EQ_BANDS));
+            };
+            eq_clear(&mut e, n)?;
+            let mut vals: Vec<(&str, String)> = vec![("mode", x.pos[1].clone()), ("freq", x.pos[2].clone())];
+            if let Some(g) = x.pos.get(3) {
+                vals.push(("gain", g.clone()));
+            }
+            for f in ["gain", "q", "slope"] {
+                if let Some(v) = x.kv.get(f) {
+                    vals.push((f, v.clone()));
+                }
+            }
+            for (f, v) in &vals {
+                eq_put(&mut e, n, f, v)?;
+            }
+            eq_check(&e, n, &vals.iter().map(|(f, _)| *f).collect::<Vec<_>>())?;
+            eq_put(&mut e, n, "on", "1")?;
+            done.push(format!("added band {}", eq_text(&e, n)));
+        }
+        "set" => {
+            if x.pos.len() != 2 {
+                return bad("eq <track> set <band> [mode=] [freq=] [gain=] [q=] [slope=]");
+            }
+            let n = eq_band_no(&x.pos[1])?;
+            if !eq_used(&e, n) {
+                return bad(format!("band {n} is not in use: eq {track} add makes a band"));
+            }
+            let given: Vec<&str> = ["mode", "freq", "gain", "q", "slope"].into_iter().filter(|f| x.kv.contains_key(*f)).collect();
+            if given.is_empty() {
+                return bad("nothing to set: give mode=, freq=, gain=, q= or slope=");
+            }
+            for f in &given {
+                eq_put(&mut e, n, f, &x.kv[*f])?;
+            }
+            eq_check(&e, n, &given)?;
+            done.push(format!("band {}", eq_text(&e, n)));
+        }
+        "on" | "off" | "remove" => {
+            if x.pos.len() != 2 || !x.kv.keys().all(|k| k == "fx") {
+                return bad(format!("eq <track> {sub} <band> [fx=<n>]"));
+            }
+            let n = eq_band_no(&x.pos[1])?;
+            if !eq_used(&e, n) {
+                return bad(format!("band {n} is not in use"));
+            }
+            if sub == "remove" {
+                eq_clear(&mut e, n)?;
+                done.push(format!("removed band {n}"));
+            } else {
+                eq_put(&mut e, n, "on", if sub == "on" { "1" } else { "0" })?;
+                done.push(format!("band {}", eq_text(&e, n)));
+            }
+        }
+        _ => return bad(format!("eq {track} {sub}: use add, set, on, off or remove")),
+    }
+    let mut ch = chain;
+    ch[j] = e.spec();
+    song.set_fx(&track, ch)?;
+    Ok(done)
+}
+
 /// The words of `automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=]`.
 pub(super) struct LfoText {
     pub shape: String,
@@ -4079,6 +4287,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
         "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),
+    cmd!("eq", ["eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]", "eq <track> set <band> [mode=] [freq=] [gain=] [q=] [slope=] [fx=<n>]", "eq <track> on|off|remove <band> [fx=<n>]", "eq <track> [fx=<n>]"],
+        ["eq bass add lowcut 40Hz slope=48", "eq lead add bell 2.5kHz -3dB q=2", "eq lead set 2 freq=3kHz gain=-4dB", "eq lead off 2", "eq lead remove 2", "eq lead"],
+        "The bands of a track's eq: up to 8 in one effect. add puts a band in the first free place and switches it on. Mode is lowcut, highcut, bell, lowshelf, highshelf or notch; a cut has a slope of 12, 24, 36 or 48 dB per octave and no gain or q; a notch has no gain. set changes the values you give and keeps the rest. on and off switch a band; remove takes it out. A band is in use when it is on or any of its values is not the default. The eq is the track's only eq, or the one named by fx=<n>; band 1 is the eq's first band. Every change is one undo step. Each value of a band can be automated, but mode and slope: automate <track> b2_freq ... fx=<n> (band 1: freq). Rust only.", true, false, c_eq),
     cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> key <n|effect|instrument> <key track|off>", "fx <track> clear", "fx <track>", "fx list"],
         ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4", "fx pad key comp kick"],
         "Effects on a track, in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track (Rust only). bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),

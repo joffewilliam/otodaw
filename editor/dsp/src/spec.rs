@@ -28,13 +28,25 @@ struct Entry {
     choices: &'static [(&'static str, &'static [&'static str])],
 }
 
+/// The names of the eq band types, in the order of the `mode` values.
+const EQ_MODES: &[&str] = &["lowcut", "highcut", "bell", "lowshelf", "highshelf", "notch"];
+
 const ENTRIES: &[Entry] = &[
     Entry {
         name: "eq",
         device: "eq",
         positional: &["mode", "freq", "gain"],
         preset: &[],
-        choices: &[("mode", &["lowcut", "highcut", "bell", "lowshelf", "highshelf", "notch"])],
+        choices: &[
+            ("mode", EQ_MODES),
+            ("b2_mode", EQ_MODES),
+            ("b3_mode", EQ_MODES),
+            ("b4_mode", EQ_MODES),
+            ("b5_mode", EQ_MODES),
+            ("b6_mode", EQ_MODES),
+            ("b7_mode", EQ_MODES),
+            ("b8_mode", EQ_MODES),
+        ],
     },
     Entry { name: "comp", device: "comp", positional: &[], preset: &[], choices: &[("detect", &["peak", "rms"])] },
     Entry { name: "clip", device: "clip", positional: &["drive"], preset: &[], choices: &[] },
