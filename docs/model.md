@@ -249,6 +249,10 @@ Design decisions:
   lane can't be turned into a clip, because it has no points. Points are copied, not linked: `copy`
   makes an independent clip. Linked copies need shared point storage and a window on each copy,
   and edits that reach through to every copy, which is much larger.
+- `automate clip points` replaces a clip's whole point list, as `automate` does a lane's, and the
+  page sends one such line for each point edit. Its positions are the file's own numbers, bars from
+  the clip's point 0, so a clip's points stay relative to it when it moves and the points past a
+  trimmed edge survive the edit.
 - A clip targets one parameter of one track. `move` and `copy` take `track=`, `param=`, and `to_fx=`
   to change the target (the values must fit the new parameter's range).
 - Recording automation writes to the lane, so a recorded pass under a clip is heard only outside
@@ -499,7 +503,7 @@ All seven shared scripts matched, 0 differences. The skip counts, summed over th
 | `help-clip-text`, `help-clip-usage`, `help-clip-examples` | 3, 18, 3 |
 | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples` | 1, 1, 2, 3 |
 | `error-automate-usage` | 9 |
-| `help-automate-clip-usage`, `help-automate-clip-examples` | 5, 5 |
+| `help-automate-clip-usage`, `help-automate-clip-examples` | 6, 6 |
 | `error-fx-subcommands` (output and `commands.log`) | 2 |
 | `error-usage-help-suffix` | 9 |
 | `error-track-options` | 4 |

@@ -886,8 +886,16 @@ a new flat clip at the height pressed); on a lane with no points a Shift+drag al
 a clip to move it, Ctrl+drag to copy it, and drag it onto another lane row to give it that lane's
 parameter. Drag an edge to trim it (Shift+drag an edge to stretch it, the points scale with it).
 Right-click or Delete removes it. Each edit sends one `automate clip` line, so it is one Undo step.
-A clip's target with no lane still gets a lane row. Editing the points inside a clip isn't in the
-page; delete it and draw another.
+A clip's target with no lane still gets a lane row.
+
+The points inside a clip edit as a lane's do, with the same code: drag a point, drag a segment's
+middle to bend it (Alt-click for hold, right-click for the menu), right-click or Delete removes a
+point. Removing a clip's last point removes the clip. A point can't leave the clip's bars, and the
+points past a trimmed edge stay. Because a press on the clip's body moves the clip, a new point is
+added by pressing on the clip's line; on a lane a press anywhere adds one. A press looks in this
+order: a point, a segment's middle, an edge, the line, the body. Ctrl and Shift skip the first
+two and the line, so Ctrl+drag always copies and Shift+drag on an edge always stretches. One drag
+is one `automate clip points` line, so it is one Undo step.
 
 **Recording knob moves:** **Automation** in the top bar switches automation record on. While it
 is on and the song plays, a mixer fader or pan, a channel rack volume or pan knob, or an instrument panel slider that is
@@ -973,7 +981,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/src/session/tests.rs` (`a_user_batch_is_one_undo_step...`) | `cargo test -p music-editor-core` | A batch from the window is one undo step and one redo step; an agent's batch is not |
 | `tests/playlist.test.ts` (paste, cut/split, loop selection, menu items) | `npm test` | The Edit menu's lines, the selected track, the bars of Loop selection, and that no Edit or Play item is switched off |
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
-| `tests/automation.test.ts` (clip tests) | `npm test` | The lane a clip's target gets, a clip's window and path, the hit test (edges, later clip on top), trim keeps the points, stretch scales them, each `automate clip` line |
+| `tests/automation.test.ts` (clip tests) | `npm test` | The lane a clip's target gets, a clip's window and path, the hit test (edges, later clip on top, a point before an edge before the line before the body), the point math with `offset` and a trimmed clip, trim keeps the points, stretch scales them, each `automate clip` line |
 | `model/tests/commands.rs` (`automate_clip_*`) | `cargo test -p music-model --test commands automate_clip` | Every `automate clip` form, undo, errors, a lane's range made into a clip, `track rename`, the `fx` commands and `time` edits on clips |
 | `core/tests/automation_edit.rs` (clip tests) | `cargo test -p music-editor-core --test automation_edit` | A clip drawn while playing and a moved clip with no lane: live equals the offline render, and the clip wins inside its bars |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
