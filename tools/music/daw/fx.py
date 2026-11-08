@@ -57,7 +57,7 @@ class P:
     default: object
     lo: float | None = None
     hi: float | None = None
-    unit: str = ""            # Hz, dB, ms, frac, x, beats, choice
+    unit: str = ""            # Hz, dB, ms, frac, x, beats, choice, text
     auto: bool = False        # can be automated
     choices: tuple = ()
 
@@ -75,7 +75,18 @@ _NUM = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+))\s*(khz|hz|db|ms|s|%|x)?", re.I)
 _NOTE = re.compile(r"1/(\d+)([tTdD]?)")
 
 
+def text_ok(t) -> bool:
+    """A text value is a name of 1 to 64 letters, digits, _ and -."""
+    return isinstance(t, str) and bool(re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", t))
+
+
 def parse_value(text: str, p: P):
+    if p.unit == "text":
+        if text == "none":
+            return ""
+        if not text_ok(text):
+            raise FxError(f"{p.name} '{text}': use a name of letters, digits, _ and -, or none")
+        return text
     if p.unit == "choice":
         if text not in p.choices:
             raise FxError(f"{p.name} '{text}': use one of {', '.join(p.choices)}")
@@ -105,7 +116,7 @@ def parse_value(text: str, p: P):
 
 
 def fmt_value(v, p: P) -> str:
-    if p.unit == "choice":
+    if p.unit in ("choice", "text"):
         return str(v)
     if p.unit == "frac":
         return f"{_g(v * 100)}%"
@@ -275,7 +286,10 @@ class Effect:
 
     def _set(self, k, val):
         p = self.param(k)
-        if p.unit == "choice":
+        if p.unit == "text":
+            if val != "" and not text_ok(val):
+                raise FxError(f"{self.NAME} {k} '{val}': use a name of letters, digits, _ and -, or none")
+        elif p.unit == "choice":
             if val not in p.choices:
                 raise FxError(f"{self.NAME} {k} '{val}': use one of {', '.join(p.choices)}")
         else:
@@ -285,8 +299,8 @@ class Effect:
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)} is outside {fmt_value(p.lo, p)} .. {fmt_value(p.hi, p)}")
             if k == "lookahead" and val != int(val):
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use whole milliseconds, 0 to 10")
-            if k == "stages" and val != int(val):
-                raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use a whole number, 2 to 12")
+            if k in ("stages", "bands") and val != int(val):
+                raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use a whole number, {_g(p.lo)} to {_g(p.hi)}")
             val = float(val)
         self.v[k] = val
 
@@ -757,6 +771,36 @@ class Pitch(RustOnly):
     POSITIONAL = ["semitones"]
 
 
+class Convolution(RustOnly):
+    NAME = "convolution"
+    PARAMS = [P("ir", "hall", unit="choice", choices=("room", "chamber", "hall", "cathedral", "plate")),
+              P("sample", "", unit="text"), P("wet", 0.3, 0, 1, "frac", auto=True), P("predelay", 0.0, 0, 200, "ms")]
+    TIME_FX = True
+
+
+class Vocoder(RustOnly):
+    NAME = "vocoder"
+    PARAMS = [P("bands", 16.0, 4, 32, ""), P("low", 100.0, 50, 500, "Hz"), P("high", 8000.0, 2000, 16000, "Hz"),
+              P("attack", 3.0, 0.5, 50, "ms"), P("release", 40.0, 5, 500, "ms"),
+              P("sibilance", 0.25, 0, 1, "frac", auto=True), P("gain", 18.0, -12, 30, "dB", auto=True),
+              P("mix", 1.0, 0, 1, "frac", auto=True)]
+    TIME_FX = True
+
+
+class Spectrum(RustOnly):
+    NAME = "spectrum"
+    PARAMS = [P("floor", -90.0, -120, -30, "dB", auto=True), P("fall", 400.0, 50, 3000, "ms", auto=True)]
+
+
+class Plate(RustOnly):
+    NAME = "plate"
+    PARAMS = [P("decay", 0.5, 0.05, 0.85, "frac", auto=True), P("damping", 0.4, 0, 1, "frac", auto=True),
+              P("wet", 0.25, 0, 1, "frac", auto=True), P("predelay", 0.0, 0, 200, "ms"),
+              P("lowcut", 100.0, 20, 2000, "Hz"), P("highcut", 10000.0, 1000, 20000, "Hz"),
+              P("width", 1.0, 0, 1, "frac", auto=True)]
+    TIME_FX = True
+
+
 PLUGIN_KEY_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 
 
@@ -793,7 +837,7 @@ class PluginFx(Effect):
 
 
 EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
-                                Transient, Gain, Limiter, Flanger, Phaser, Pitch)}
+                                Transient, Gain, Limiter, Flanger, Phaser, Pitch, Plate, Convolution, Vocoder, Spectrum)}
 
 
 # ---------------------------------------------------------------- parse
@@ -858,7 +902,8 @@ def describe() -> str:
     for n, c in EFFECTS.items():
         ps = []
         for p in c.PARAMS:
-            rng = "|".join(p.choices) if p.unit == "choice" else f"{fmt_value(p.lo, p)}..{fmt_value(p.hi, p)}"
+            rng = ("|".join(p.choices) if p.unit == "choice" else "name" if p.unit == "text"
+                   else f"{fmt_value(p.lo, p)}..{fmt_value(p.hi, p)}")
             ps.append(f"{p.name} {rng} ({fmt_value(p.default, p)}){' auto' if p.auto else ''}")
         lines.append(f"{n}: {', '.join(ps)}")
     return "\n".join(lines)

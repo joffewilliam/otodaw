@@ -588,6 +588,38 @@ pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String
     Curve::new(pts)
 }
 
+/// A vocoder effect string: its modulator is the track's side-chain key.
+pub fn is_vocoder(spec: &str) -> bool {
+    spec.split_whitespace().next() == Some("vocoder")
+}
+
+/// The `sample=<name>` of a convolution reverb's effect string.
+fn convolution_sample(spec: &str) -> Option<&str> {
+    let mut t = spec.split_whitespace();
+    if t.next() != Some("convolution") {
+        return None;
+    }
+    t.find_map(|x| x.strip_prefix("sample="))
+}
+
+/// The key of a built-in effect in the device list: its string, and for a convolution reverb with a
+/// song sample, what that sample holds now, so a changed sample builds the device again.
+fn fx_key(song: &Song, samples: &mut dyn SampleSource, f: &str) -> String {
+    match convolution_sample(f) {
+        Some(n) => match samples.content_key(song, n) {
+            Ok(k) => format!("fx:{f}:{k}"),
+            Err(e) => format!("fx:{f}:{e}"),
+        },
+        None => format!("fx:{f}"),
+    }
+}
+
+/// The audio of a song sample as an impulse response for the convolution reverb.
+fn load_ir(song: &Song, samples: &mut dyn SampleSource, name: &str) -> Result<dsp::convolution::Ir, String> {
+    let b = samples.get(song, name).map_err(|e| format!("convolution sample={name}: {e}"))?;
+    Ok(dsp::convolution::Ir { left: b.data.left().to_vec(), right: b.data.right().to_vec(), rate: crate::samples::SR as f64 })
+}
+
 /// Map a song onto a graph. `keep(id)`: the engine that will play the graph has device `id`
 /// playing (`Engine::has_device`); an unchanged device with such an id is kept, not rebuilt.
 pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts: &MapOptions, keep: &dyn Fn(DeviceId) -> bool) -> Result<Mapped, String> {
@@ -665,10 +697,12 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         for f in chain {
             match plugin_key_of(f).and_then(|k| song.plugins.get(k)) {
                 Some(p) => keys.push(format!("{}:{}", crate::plugins::slot_key(p, opts.offline), f.ends_with(" bypass"))),
-                None => keys.push(format!("fx:{f}")),
+                None => keys.push(fx_key(song, samples, f)),
             }
         }
-        let duck = if !t.sidechain.is_empty() {
+        // a track with a vocoder takes its side-chain as the modulator; it is ducked only when the depth is above 0 dB
+        let vocoder = chain.iter().any(|f| is_vocoder(f));
+        let duck = if !t.sidechain.is_empty() && !(vocoder && t.sc_num("depth_db") == 0.0) {
             let from = t.sc_from().unwrap_or_default();
             let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
             let v = |k: &str| t.sc_num(k);
@@ -727,6 +761,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             n.instrument = Some(s);
         }
         let mut fx_dev: Vec<(DeviceId, Vec<engine::device::ParamInfo>)> = vec![];
+        if !opts.offline {
+            crate::taps::clear_track(&t.name);
+        }
         // per chain place: the plugin parameter ids (None for a built-in effect)
         let mut fx_plug: Vec<Option<Vec<u32>>> = vec![];
         for f in chain {
@@ -754,10 +791,22 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             // the rest and the engine passes the audio by it (with none of its latency)
             let bypass = f.ends_with(" bypass");
             let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
-            let dev = dsp::spec::parse(spec).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
+            let dev = dsp::spec::parse_with(spec, &mut |n| load_ir(song, samples, n)).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
+            // the live engine's analysers are read by the editor (taps.rs)
+            let row = if opts.offline { None } else { dev.tap() };
+            let (did, kept) = dev_ids[slot_i];
+            let fresh = !(kept && keep(did));
             let mut s = slot(dev, &mut slot_i);
+            if !opts.offline {
+                crate::taps::place(&t.name, fx_dev.len() + 1, did.0, if fresh { row } else { None });
+            }
             s.bypass = bypass;
+            if is_vocoder(spec) && !t.sidechain.is_empty() {
+                let from = t.sc_from().unwrap_or_default();
+                let key_id = *names.get(&from).ok_or_else(|| format!("track {}: sidechain from '{from}', which is not a track", t.name))?;
+                s = s.sidechain(key_id, Tap::PreFader);
+            }
             fx_dev.push((s.id, params));
             fx_plug.push(None);
             n.inserts.push(s);

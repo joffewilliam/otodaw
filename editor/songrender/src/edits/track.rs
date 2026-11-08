@@ -26,7 +26,14 @@ pub fn feeding_song(song: &Song, name: &str) -> Result<Song, String> {
         for c in song.children(&n) {
             todo.push(c.name.clone());
         }
-        // the target's own duck is not part of its effects output
+        // the target's own duck is not part of its effects output; a vocoder on it still hears its key
+        if n == name && t.fx.iter().any(|f| crate::mapping::is_vocoder(f)) {
+            if let Some(from) = t.sc_from() {
+                if !t.sidechain.is_empty() {
+                    todo.push(from);
+                }
+            }
+        }
         if n != name {
             if let Some(from) = t.sc_from() {
                 if !t.sidechain.is_empty() {
@@ -47,7 +54,12 @@ pub fn feeding_song(song: &Song, name: &str) -> Result<Song, String> {
             t.volume_db = Num::f(0.0);
             t.pan = Num::f(0.0);
             t.mute = false;
-            t.sidechain.clear();
+            if t.fx.iter().any(|f| crate::mapping::is_vocoder(f)) && !t.sidechain.is_empty() {
+                // the key stays for the vocoder, without a duck
+                t.sidechain.insert("depth_db".to_string(), music_model::py::PyVal::Float(0.0));
+            } else {
+                t.sidechain.clear();
+            }
             t.group = String::new();
         }
     }

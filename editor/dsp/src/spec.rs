@@ -13,6 +13,7 @@
 //! settings. Every name the Python side has is built here.
 
 use crate::catalog;
+use crate::convolution::{ConvolutionFx, Ir};
 use engine::device::{Device, ParamInfo};
 
 struct Entry {
@@ -53,6 +54,10 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "width", device: "width", positional: &["amount"], preset: &[], choices: &[] },
     Entry { name: "delay", device: "delay", positional: &["time"], preset: &[], choices: &[] },
     Entry { name: "reverb", device: "reverb", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "plate", device: "plate", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "convolution", device: "convolution", positional: &[], preset: &[], choices: &[("ir", &["room", "chamber", "hall", "cathedral", "plate"])] },
+    Entry { name: "vocoder", device: "vocoder", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "spectrum", device: "spectrum", positional: &[], preset: &[], choices: &[] },
     Entry { name: "gate", device: "gate", positional: &["threshold"], preset: &[], choices: &[] },
     Entry { name: "crush", device: "crush", positional: &["bits"], preset: &[], choices: &[] },
     Entry { name: "gain", device: "gain", positional: &["db"], preset: &[], choices: &[] },
@@ -116,16 +121,44 @@ fn check(v: f64, p: &ParamInfo, effect: &str) -> Result<f64, String> {
     Ok(v)
 }
 
-/// Parse a spec such as `"comp threshold=-20dB ratio=4"` and build the device.
+/// What the song gives the `convolution` effect for `sample=<name>`: the built audio of that song sample.
+pub type IrLoader<'a> = &'a mut dyn FnMut(&str) -> Result<Ir, String>;
+
+/// Parse a spec such as `"comp threshold=-20dB ratio=4"` and build the device. A `convolution` spec with
+/// `sample=<name>` is an error here: the sample is the song's (use `parse_with`).
 pub fn parse(spec: &str) -> Result<Box<dyn Device>, String> {
-    let toks: Vec<&str> = spec.split_whitespace().collect();
+    parse_with(spec, &mut |n| Err(format!("convolution sample={n}: a sample is the song's; there is no song here")))
+}
+
+/// `parse`, with `load` giving the audio of a song sample for the `convolution` effect's `sample=`.
+pub fn parse_with(spec: &str, load: IrLoader) -> Result<Box<dyn Device>, String> {
+    let mut toks: Vec<&str> = spec.split_whitespace().collect();
+    // `sample=<name>` is text, not a number: the song's sample is the impulse response
+    let mut sample: Option<&str> = None;
+    if toks.first() == Some(&"convolution") {
+        toks.retain(|t| match t.strip_prefix("sample=") {
+            Some(n) => {
+                sample = Some(n);
+                false
+            }
+            None => true,
+        });
+    }
     let Some(name) = toks.first() else { return Err("empty effect".into()) };
     let entry = ENTRIES.iter().find(|e| e.name == *name).ok_or_else(|| {
         let known: Vec<&str> = ENTRIES.iter().map(|e| e.name).collect();
         format!("unknown effect '{name}'; effects: {}", known.join(", "))
     })?;
     let (_, ctor) = catalog().into_iter().find(|(n, _)| *n == entry.device).expect("catalog entry");
-    let mut dev = ctor();
+    let mut dev: Box<dyn Device> = match sample {
+        Some(n) => {
+            let ir = load(n)?;
+            let mut c = ConvolutionFx::new();
+            c.core_mut().set_ir(ir);
+            Box::new(c)
+        }
+        None => ctor(),
+    };
     let params = dev.params();
     for (k, v) in entry.preset {
         let p = params.iter().find(|p| p.name == *k).expect("preset parameter");

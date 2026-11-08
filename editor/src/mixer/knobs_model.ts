@@ -154,3 +154,13 @@ export function dialLearn(place: Place, d: Dial): { control: string; fx: string 
 export function followKey(song: { tracks: { name: string; fx?: string[] }[]; plugins?: unknown } | null, track: string): string {
   return JSON.stringify([song?.tracks.find((t) => t.name === track)?.fx ?? [], song?.plugins ?? null]);
 }
+
+/** The analyser's bands as points on a `w` by `h` canvas: left to right 20 Hz to 20 kHz, `floor` dB
+ *  at the bottom edge and 0 dB at the top. Values outside that range stop at the edges. */
+export function spectrumPoints(bands: number[], floor: number, w: number, h: number): [number, number][] {
+  const span = Math.max(1, -floor);
+  return bands.map((db, i) => {
+    const v = Number.isFinite(db) ? Math.min(1, Math.max(0, (db - floor) / span)) : 0;
+    return [((i + 0.5) / bands.length) * w, (1 - v) * h];
+  });
+}

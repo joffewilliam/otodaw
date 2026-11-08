@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, valueText,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
   type EffectKnobs, type PluginKnobs,
 } from "../src/mixer/knobs_model.ts";
 
@@ -118,4 +118,11 @@ test("the open knobs follow the track's chain and the plugins, not other tracks"
   assert.equal(followKey(song("x", []), "a"), followKey(song("x", ["eq"]), "a"));
   assert.notEqual(followKey(song("x", []), "a"), followKey(song("y", []), "a"));
   assert.equal(followKey(null, "a"), followKey({ tracks: [] }, "a"));
+});
+
+test("the analyser's bands are points from the floor up to 0 dB across the width", () => {
+  const p = spectrumPoints([-90, -45, 0, 12, Number.NaN], -90, 100, 50);
+  assert.deepEqual(p.map((q) => q[1]), [50, 25, 0, 0, 50]);
+  assert.deepEqual(p.map((q) => q[0]), [10, 30, 50, 70, 90]);
+  assert.deepEqual(spectrumPoints([], -90, 100, 50), []);
 });

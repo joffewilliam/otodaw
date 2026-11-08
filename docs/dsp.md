@@ -9,7 +9,7 @@ same. Ranges can be wider only where the table below says so.
 
 ## Effects
 
-`dsp::catalog()` lists all 18. `dsp::make(name, &[(param, value)])` builds one by name.
+`dsp::catalog()` lists all 22. `dsp::make(name, &[(param, value)])` builds one by name.
 `dsp::spec::parse("comp threshold=-20dB ratio=4x")` builds one from an fx.py spec string.
 
 | Name | What it does | Parameters (default) | Latency |
@@ -31,6 +31,10 @@ same. Ranges can be wider only where the table below says so.
 | `width` | Stereo width with a mono-low crossover. | `amount`, `above`, `mono_low` | 0 |
 | `crush` | Bit depth and sample rate reduction. | `bits`, `rate`, `mix` | 0 |
 | `pitch` | Pitch shift with formant control (Signalsmith Stretch, the engine's). | `semitones`, `formant`, `formant_comp`, `mix`, `formant_base` (150 Hz) | 5792 frames at 48 kHz |
+| `plate` | Plate reverb (Dattorro tank: four input diffusers, two modulated all-pass loops with damping). Wet level is matched to the input for noise. | `decay` (0.5), `damping` (0.4), `wet` (0.25), `predelay`, `lowcut` (100 Hz), `highcut` (10 kHz), `width` | 0 |
+| `convolution` | Convolution reverb: uniform partitioned FFT (512-frame blocks, `rustfft`, MIT or Apache-2.0), the first block directly, so no added latency. Five impulse responses made in code (`room`, `chamber`, `hall`, `cathedral`, `plate`) or a song sample (`sample=<name>`, any WAV, resampled linearly, cut at 10 s, scaled to unit energy). | `ir` (hall), `sample`, `wet` (0.3), `predelay` | 0 |
+| `vocoder` | Channel vocoder. The track is the carrier; the modulator is the track named by the track's `sidechain` table (with no key the input is its own modulator). 4th-order band-pass bank, equal log widths. | `bands` (16), `low` (100 Hz), `high` (8 kHz), `attack` (3 ms), `release` (40 ms), `sibilance` (0.25), `gain` (18 dB), `mix` (1) | 0 |
+| `spectrum` | Spectrum analyser. The sound passes unchanged (bit for bit); 64 log bands from 20 Hz to 20 kHz are published through the device `tap` for the editor's display. | `floor` (-90 dB), `fall` (400 ms) | 0 |
 | `gain` | Utility. | `db`, `pan`, `mono`, `invert_l`, `invert_r`, `swap` | 0 |
 
 Latency is reported to the engine, does not change with the settings (except `lookahead`), and is
@@ -53,12 +57,14 @@ checked against the real delay of the sound in `tests/all.rs`.
   - `gate`: `lookahead`, `sc_hp`.
   - `delay`: `pingpong`.
   - `gain`: `pan`, `mono`, `invert_l`, `invert_r`, `swap`.
-- Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`. Song `fx` strings name
+- Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`, `plate`, `convolution`,
+  `vocoder`, `spectrum`. Song `fx` strings name
   them (`limiter gain=6dB ceiling=-1dB`, `flanger rate=0.5Hz feedback=-40%`, `phaser stages=6`,
   `pitch -5 formant=2 formant_comp=on formant_base=110Hz`). The model (`editor/model/src/fx.rs`)
   checks and writes them, and fx.py reads and writes them byte for byte but refuses to render
-  them (render with `--engine rust` or the editor). `stages` takes whole numbers only, as
-  `lookahead` does; the editor's knob snaps to them.
+  them (render with `--engine rust` or the editor). `stages` and `bands` take whole numbers only, as
+  `lookahead` does; the editor's knob snaps to them. `convolution` has a text value, `sample`
+  (`sample=none` clears it). A multiband compressor is `ott` (its `low` and `high` set the splits).
 - Everything in fx.py is here. `filter` maps to the `ladder` type, so a song that used fx.py's
   `filter` sounds the same; `type=svf` gives the old Butterworth filter. `ladder` takes `lp`,
   `hp`, `bp`, `lp12`, `hp12` and `bp12`. The two notch modes have no ladder form, so they always
@@ -132,6 +138,10 @@ limiter's look-ahead from the signal that just went out, so there is no click.
 | `tests/reverb.rs` | 3 | The reverb against numbers printed from the Python effect by `tools/reverb_golden.py`: impulse response samples (1%) and energy per window (0.1 dB), decay time at 5 sizes (3%), wet level for white noise at 4 settings (0.3 dB). |
 | `tests/transient.rs` | 5 | Unity at rest, attack moves the start of a note and not the decay, sustain moves the decay and not the start, gain stays inside the range, state. |
 | `tests/misc_fx.rs` | 18 | Chorus delay against 11 delays measured on Pedalboard's Chorus (0.35 frames, up to 8 s in), the 1 ms floor, negative feedback one frame late, one LFO for both channels; modulation sidebands and notches, width, mono-low, utility, bitcrush, OTT, pitch shift latency and block-size independence. |
+| `tests/plate.rs` | 7 | Plate: decay time, damping on the tail, wet level against white noise (0 dB), width 0 is mono, pre-delay, silent-safe reset. |
+| `tests/convolution.rs` | 10 | Convolution against a direct f64 convolution (2e-5), the impulse returns the IR, no latency, block sizes 1 to 4096 identical, made IR reverb times and level, resampling, 10 s cut, reset and bad IR values. |
+| `tests/vocoder.rs` | 9 | Vocoder output sits in the modulator's band with the carrier's fine structure, follows the band envelope over time (6 dB in, 6 dB out), band counts, sibilance, `mix=0` bit exact, block sizes, bad input. |
+| `tests/spectrum.rs` | 6 | Analyser: sound passes bit for bit, band of a tone, level in dB, fall time, floor, reset. |
 | `tests/all.rs` | 14 | Every effect: silence, no NaN or infinity on DC, full-scale noise, impulses and bad values; block-size independence; random parameter jumps; each parameter at its limits; other sample rates; state; latency; reset; tails. |
 | `tests/rt_alloc.rs` | 2 | Zero allocations while processing, including C++. The two tests take a lock, because their counters are global. |
 | `tests/regression.rs` | 6 | T09 fixtures in `tests/refs`, written by `tools/regression_refs.py` (Python references) or by the test with `MUSIC_WRITE_REFS=1` (Rust references): `reverb` against fx.py at blocks of 32, 256 and 1000 (level 0.005 dB, null -110 dB; -55 dB for `width` 30%), `ott` level against fx.py (0.7 dB) and its stored Rust output, `pitch` stored Rust outputs, and the `formant` shift measured on a one-formant vowel. T10 added the basic effects: `eq`, `comp`, `clip`, `sat`, `drive`, `width`, `gate`, `crush` and `gain` against fx.py on the same input (17 settings, blocks of 32, 256 and 1000, latency taken out); the limits are in the test (`BASIC`). Rows marked "differs" in the inventory also compare to a stored Rust output (`*.rs.f32`, level 0.001 dB, null -100 dB), and `width` checks the mid and side level apart. |

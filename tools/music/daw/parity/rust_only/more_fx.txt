@@ -1,0 +1,42 @@
+# plate reverb, convolution reverb, vocoder and spectrum analyser in song fx strings (add, set,
+# list, text value, bypass, automation, range errors, the vocoder's side-chain); the Python renderer
+# refuses the song
+#song morefx
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-4 kick loop
+clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+fx list plate
+fx list convolution
+fx list vocoder
+fx list spectrum
+fx sub add plate decay=0.6 damping=50% wet=30%
+fx sub add convolution ir=cathedral wet=40%
+fx sub add vocoder bands=24 attack=2ms
+fx sub add spectrum floor=-80dB
+fx sub
+fx sub set plate predelay=20ms lowcut=200Hz width=80%
+fx sub set convolution ir=room sample=kick
+fx sub set convolution sample=none
+fx sub set vocoder bands=12 sibilance=50%
+fx sub set spectrum fall=800ms
+fx sub
+fx sub set vocoder bands=20.5
+fx sub set vocoder bands=33
+fx sub set convolution ir=church
+fx sub set plate decay=0.95
+fx sub set spectrum floor=-10dB
+sidechain kick from sub depth=0dB
+automate sub wet 1:10% 4:60% fx=1
+automate sub ir 1:0 4:4 fx=2
+automate sub bands 1:4 4:32 fx=3
+automate sub floor 1:-100dB 4:-40dB fx=4
+fx sub bypass vocoder
+fx sub
+fx sub enable vocoder
+fx kick add vocoder
+show tracks

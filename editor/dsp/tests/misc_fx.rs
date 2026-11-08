@@ -373,6 +373,35 @@ fn ott_bands_add_back_flat() {
     assert!(all_finite(&y));
 }
 
+#[test]
+fn ott_bands_sum_flat_at_unity_for_any_split() {
+    // The three bands add back to the input when the compressor is at unity (depth 0): measured as the
+    // gain of tones around and on each split point, for the default splits and for others, and as the
+    // energy of white noise through the effect. Within 0.15 dB.
+    let n = (SR * 4.0) as usize;
+    let x = noise(0.3, 21, n);
+    for (low, high) in [(120.0, 2500.0), (60.0, 8000.0), (300.0, 1000.0), (200.0, 400.0), (500.0, 16000.0)] {
+        let set = [("depth", 0.0), ("low", low), ("high", high)];
+        let mut worst = 0f64;
+        for split in [low, high] {
+            for k in [-1.0, -0.5, -0.2, 0.0, 0.2, 0.5, 1.0] {
+                let hz = split * 2f64.powf(k / 3.0);
+                let t = sine(hz, 0.1, SR, (SR * 0.6) as usize);
+                let mut o = MultibandFx::new().with(&set);
+                let z = run_fresh(&mut o, &t);
+                let g = db(tone_amp(&z[0][14000..], hz, SR) / 0.1);
+                worst = worst.max(g.abs());
+                assert!(g.abs() < 0.15, "splits {low}/{high}: {hz:.0} Hz gain {g:.3} dB");
+            }
+        }
+        let mut o = MultibandFx::new().with(&set);
+        let y = run_fresh(&mut o, &x);
+        let d = db(rms(&y[0][24000..]) / rms(&x[0][24000..]));
+        println!("splits {low}/{high} Hz: largest tone gain error {worst:.3} dB, noise level {d:+.3} dB");
+        assert!(d.abs() < 0.1, "splits {low}/{high}: white noise level {d} dB");
+    }
+}
+
 // ---------------------------------------------------------------------------------- pitch
 
 #[test]

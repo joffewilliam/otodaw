@@ -87,6 +87,19 @@ pub fn lane_params(app: State<App>, track: String) -> Result<Value, String> {
     Ok(json!({ "params": params, "errors": errors }))
 }
 
+/// The bands of the spectrum analyser at `fx` (its place in the chain, from 1) on `track`, as the live
+/// engine publishes them: `{ bands: [dB, ...], count }`, 64 values from 20 Hz to 20 kHz; `count` grows
+/// with every update. Null when the engine is not playing that effect (no project, no live engine, or
+/// the effect is not an analyser).
+#[tauri::command]
+pub fn spectrum(track: String, fx: String) -> Value {
+    let Ok(place) = fx.parse::<usize>() else { return Value::Null };
+    match songrender::taps::read(&track, place) {
+        Some((bands, count)) => json!({ "bands": bands, "count": count }),
+        None => Value::Null,
+    }
+}
+
 /// The effects the song model knows, in its order.
 #[tauri::command]
 pub fn effect_names() -> Vec<&'static str> {

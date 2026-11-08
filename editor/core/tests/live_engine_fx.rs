@@ -148,3 +148,166 @@ fn a_bypassed_engine_effect_is_the_dry_sound_live_and_offline() {
     assert_eq!(a[0].len(), dry[0].len());
     assert!(a[0] == dry[0] && a[1] == dry[1], "the bypassed chain is not the dry render");
 }
+
+#[test]
+fn plate_nulls_live_and_offline_with_automated_values() {
+    // the tone is steady, so the reverb changes the sound little in level; the wet part still shows
+    // as a difference to the dry render
+    let lanes = lane(1, "wet", "[1.0, 0.1], [3.0, 0.9]") + &lane(1, "decay", "[1.0, 0.3], [3.0, 0.8]") + &lane(1, "damping", "[1.0, 0.0], [3.0, 1.0]");
+    let db = check("efx_plate", "\"plate decay=60% wet=50%\"", &lanes);
+    assert!(db > -40.0, "the plate reverb changed the sound by {db} dB");
+}
+
+#[test]
+fn convolution_nulls_live_and_offline_with_automated_wet() {
+    // a made impulse response, then the song's own sample as the impulse response
+    let lanes = lane(1, "wet", "[1.0, 0.1], [3.0, 1.0]");
+    let db = check("efx_conv", "\"convolution ir=hall wet=40%\"", &lanes);
+    assert!(db > -40.0, "the convolution reverb changed the sound by {db} dB");
+    let db = check("efx_conv_sample", "\"convolution sample=t wet=60% predelay=20ms\"", "");
+    assert!(db > -40.0, "the convolution reverb with the song's sample changed the sound by {db} dB");
+}
+
+/// The vocoder track `a` (a hat as the carrier) takes track `k` (the lead) as its modulator through
+/// the side-chain. `k` is a little quieter in the mix, and the vocoder still hears it at full level (the key is pre-fader).
+fn vocoder_song(fx: &str, lanes: &str) -> String {
+    format!(
+        r#"[song]
+name = "engine_fx_vocoder"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[samples.h]
+from = "hat.wav"
+
+[samples.l]
+from = "lead.wav"
+
+[[tracks]]
+name = "k"
+volume_db = -12.0
+
+[[tracks]]
+name = "a"
+fx = [{fx}]
+sidechain = {{ from = "k", depth_db = 0.0 }}
+
+[[clips]]
+track = "k"
+bars = [1, 3]
+sample = "l"
+loop = true
+
+[[clips]]
+track = "a"
+bars = [1, 3]
+sample = "h"
+loop = true
+{lanes}"#
+    )
+}
+
+#[test]
+fn vocoder_takes_the_side_chain_track_as_modulator_live_and_offline() {
+    let lanes = lane(1, "gain", "[1.0, 12.0], [3.0, 24.0]");
+    let text = vocoder_song("\"vocoder bands=20\"", &lanes);
+    let mut rig = Rig::new("efx_vocoder", &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("vocoder: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 5 * 48000, "only {n} frames compared");
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    let level = rms(&r.audio[0][48000..5 * 48000]);
+    assert!(level > 1e-4, "the output is silent ({level:e})");
+    // the modulator matters: with the key track silent the vocoder track is silent, and with a
+    // different key track the sound differs
+    let quiet = vocoder_song("\"vocoder bands=20\"", &lanes).replace("sample = \"l\"", "sample = \"h\"");
+    let q = render(&rig.song(&quiet), &mut rig.editor(), true).audio;
+    let diff: Vec<f32> = (48000..5 * 48000).map(|i| q[0][i] - r.audio[0][i]).collect();
+    assert!(rms(&diff) > 0.05 * level, "another modulator gave the same sound");
+    // the key is the side-chain track: no side-chain, the track is its own modulator (a different sound again)
+    let own = vocoder_song("\"vocoder bands=20\"", &lanes).replace("sidechain = { from = \"k\", depth_db = 0.0 }\n", "");
+    let o = render(&rig.song(&own), &mut rig.editor(), true).audio;
+    let diff: Vec<f32> = (48000..5 * 48000).map(|i| o[0][i] - r.audio[0][i]).collect();
+    assert!(rms(&diff) > 0.05 * level, "the side-chain made no difference");
+}
+
+#[test]
+fn spectrum_passes_the_sound_unchanged_live_and_offline() {
+    let lanes = lane(1, "floor", "[1.0, -100.0], [3.0, -60.0]");
+    let db = check("efx_spectrum", "\"spectrum fall=200ms\"", &lanes);
+    assert!(db < -120.0, "the analyser changed the sound ({db} dB against the dry render)");
+}
+
+#[test]
+fn the_live_analyser_publishes_the_bands_of_the_playing_sound() {
+    // the tone is 220 Hz: the loudest band is the one that holds 220 Hz, and the page reads it by the
+    // track and the place of the effect in the chain (the `spectrum` command)
+    // its own track name: the tap registry is shared by the tests of this file, which run together
+    let text = song("\"spectrum\"", "").replace("name = \"a\"", "name = \"scope\"").replace("track = \"a\"", "track = \"scope\"");
+    let mut rig = Rig::new("efx_spectrum_tap", &text);
+    rig.ready(1);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let _ = rig.run(48000, SIZES);
+    let (bands, count) = songrender::taps::read("scope", 1).expect("the analyser has no tap");
+    assert_eq!(bands.len(), 64);
+    assert!(count > 10, "only {count} updates");
+    let top = (0..64).fold(0, |m, i| if bands[i] > bands[m] { i } else { m });
+    let (lo, hi) = (20.0 * 1000f64.powf(top as f64 / 64.0), 20.0 * 1000f64.powf((top + 1) as f64 / 64.0));
+    println!("loudest band {top}: {lo:.0} to {hi:.0} Hz at {:.1} dB", bands[top]);
+    assert!(lo <= 220.0 * 1.06 && hi >= 220.0 / 1.06, "the loudest band is {lo} to {hi} Hz");
+    // 0.1 amplitude: -20 dB; the master stage may add gain, so only the order of size is checked
+    assert!(bands[top] > -40.0 && bands[top] < 10.0, "{} dB", bands[top]);
+    assert!(songrender::taps::read("scope", 2).is_none() && songrender::taps::read("nope", 1).is_none());
+}
+
+#[test]
+fn a_very_quiet_key_track_differs_live_only_by_the_live_master_gain_clamp() {
+    // The key track is at -60 dB. The vocoder follows the key's level (the key is pre-fader, so the
+    // fader does not matter), the output is far under the song's loudness target, and the offline
+    // master stage brings it up by more than the live player allows (it clamps the master gain at
+    // +24 dB). So live and offline differ here, and only for that reason: the live output equals
+    // the offline premaster with the clamped gain.
+    let lanes = lane(1, "gain", "[1.0, 12.0], [3.0, 24.0]");
+    let text = vocoder_song("\"vocoder bands=20\"", &lanes).replace("volume_db = -12.0", "volume_db = -60.0");
+    let mut rig = Rig::new("efx_vocoder_quiet", &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    let mp = r.master_params.expect("the master has parameters");
+    println!("offline master gain {:.1} dB, ceiling {:.2} dB", mp.gain_db, mp.ceiling_db);
+    assert!(mp.gain_db > 24.0, "the master gain is only {:.1} dB: this is not the clamp case", mp.gain_db);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    // against the offline master: different (the clamp)
+    let (worst, _, n) = compare(&out, lat, &r.audio);
+    println!("against the offline master: {n} frames, largest difference {worst:e}");
+    assert!(worst > 1e-3, "live and offline agree, so the clamp is not what the other test hit");
+    // against the offline premaster with the live gain (clamped at +24 dB): equal
+    let want = master_fixed(&r.premaster, 24.0, mp.ceiling_db);
+    let n = (out.len() / 2).saturating_sub(lat).min(want[0].len().saturating_sub(editor_core::playback::master::LATENCY));
+    let mut worst = 0f32;
+    for i in 48000..n {
+        for c in 0..2 {
+            worst = worst.max((out[2 * (lat + i) + c] - want[c][i]).abs());
+        }
+    }
+    println!("against the premaster at +24 dB: largest difference {worst:e}");
+    assert!(worst < 1e-5, "live differs from the clamped-gain render by {worst:e}");
+    assert!(rms(&r.premaster[0][48000..5 * 48000]) > 1e-9, "the premaster is silent");
+}

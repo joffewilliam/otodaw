@@ -2623,6 +2623,7 @@ dependencies = [
  "hound",
  "music-dsp",
  "music-engine",
+ "rustfft",
 ]
 
 [[package]]
