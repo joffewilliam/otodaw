@@ -1,0 +1,187 @@
+=== output
+[batch --who claude slst from line 1, exit 1]
+1: new song slst: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\slst.song.toml
+2: sample drum = chorus_saw_bass | stretch 150 140, chop beats 1
+2: drum: 15.24 s (35.56 beats), 36 slices (0-35), no clear key, peak -3.9 dBFS
+3: added cut: vol +0 dB, -> master, 0 clips
+4: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+5: drum.2: pitch 3 st, gain -2 dB, reverse
+6: drum.5: pitch -5.5 st, gain 0 dB, forward
+7: drum.5: pitch 0 st, gain 0 dB, forward
+8: drum.2: pitch 3 st, gain -2 dB, forward
+9: drum.2: pitch 3 st, gain -2 dB, reverse
+10: drum: 9 slices (0-8) at 0.000, 0.100, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+11: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+12: drum.3: pitch 0 st, gain 0 dB, forward
+13: clip [0] on cut: bar 1, to the end of bar 1, drum.2
+13:   drum.2: 1.90 s (4.44 beats), root D#1 +14c, peak -4.9 dBFS
+14: clip [1] on cut: bar 2, to the end of bar 2, drum.3
+14:   drum.3: 1.90 s (4.44 beats), root F1 +14c, peak -4.8 dBFS
+line 15 failed: slice drum set 9 pitch=1
+  error: slice '9': the sample has 8 slices (0-7)
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 14 commands before line 15 are saved; line 15 and after were not run (the song is as it was before line 15)
+(<T> s)
+[batch --who claude slst from line 16, exit 1]
+line 1 failed: slice drum set 2 pitch=25
+  error: slice set: pitch '25' should be a number from -24 to 24
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 17, exit 1]
+line 1 failed: slice drum set 2 gain=13
+  error: slice set: gain '13' should be a number from -60 to 12
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 18, exit 1]
+line 1 failed: slice drum set 2 gain=-61
+  error: slice set: gain '-61' should be a number from -60 to 12
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 19, exit 1]
+line 1 failed: slice drum set 2 pitch=x
+  error: slice set: pitch 'x' should be a number from -24 to 24
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 20, exit 1]
+line 1 failed: slice drum set 2 loud
+  error: slice set: 'loud' is not pitch=<semitones>, gain=<dB>, reverse or forward
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 21, exit 1]
+line 1 failed: slice drum set 2
+  error: slice set: give pitch=<semitones>, gain=<dB>, reverse or forward
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 22, exit 1]
+line 1 failed: slice drum set
+  error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n>, slice <sample> clear or slice <sample> set <n> pitch=<semitones> gain=<dB> reverse
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 23, exit 1]
+line 1 failed: slice drum.2 set 1 pitch=1
+  error: slice: give the sample ('drum'), not a slice
+  usage: slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude slst from line 24, exit 0]
+1: undid 1 change: 1 tracks, 1 samples, 1 clips, 8 bars (12 more can be undone, 1 can be redone)
+2: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+3: redid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (0 more can be redone)
+4: drum: 8 slices (0-7) at 0.000, 1.905, 3.810, 5.714, 7.619, 9.524, 11.429, 13.333 s
+5: slice: Show or change where a sample's slices start (the sampler's slice editor). The starts are kept as a chop at edit on the sample, in seconds; slice n starts at point n and slice 0 at the start. onsets finds the hits (lower dB finds more, default 9); equal cuts n slices of the same length; add, move and remove change one start (the settings of the slices after an added or removed one move with them); clear takes the slices out (onsets, equal and clear also drop the slice settings). set n sets what slice n plays with: pitch= (-24 to 24 semitones), gain= (-60 to 12 dB), reverse or forward; 0, 0 and forward are the defaults and aren't stored. A clip plays slice n (with its settings) as <sample>.n; the sampler in slice mode plays slice n on the key n above its first slice key. Times: 0.5s, 200ms, 2b (beats).
+5:   slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]
+5: examples:
+5:   slice loop onsets
+5:   slice loop equal 16
+5:   slice loop add 1.25s
+5:   slice loop move 3 0.8s
+5:   slice loop remove 3
+5:   slice loop set 3 pitch=3 gain=-2 reverse
+ok: 5 commands
+(<T> s)
+=== file reports/slst/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1", "changed": [{"subject": "sample drum", "detail": "added", "text": "sample drum added: chorus_saw_bass | stretch 150 140, chop beats 1", "touched": ["sample:drum"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add cut", "changed": [{"subject": "track cut", "detail": "added", "text": "track cut added", "touched": ["track:cut"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "slice drum equal 8", "changed": [{"subject": "sample drum edits", "detail": "2. chop beats 1 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop beats 1 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "slice drum add 0.1s", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "slice drum remove 1", "changed": [{"subject": "sample drum edits", "detail": "2. chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "text": "sample drum edits: 2. chop at 0.1 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333 -> chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333", "touched": ["sample:drum"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip cut 1 drum.2", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 1", "text": "added 1 cut clip in bar 1", "touched": ["track:cut"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip cut 2 drum.3", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 2", "text": "added 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "cut clips", "detail": "removed 1 in bar 2", "text": "removed 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "cut clips", "detail": "added 1 in bar 2", "text": "added 1 cut clip in bar 2", "touched": ["track:cut"]}]}
+=== file reports/slst/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1
+<TIME>	claude	ok	track add cut
+<TIME>	claude	ok	slice drum equal 8
+<TIME>	claude	ok	slice drum set 2 pitch=3 gain=-2 reverse
+<TIME>	claude	ok	slice drum set 5 pitch=-5.5
+<TIME>	claude	ok	slice drum set 5 pitch=0
+<TIME>	claude	ok	slice drum set 2 forward
+<TIME>	claude	ok	slice drum set 2 reverse
+<TIME>	claude	ok	slice drum add 0.1s
+<TIME>	claude	ok	slice drum remove 1
+<TIME>	claude	ok	slice drum set 3 gain=0 forward pitch=0
+<TIME>	claude	ok	clip cut 1 drum.2
+<TIME>	claude	ok	clip cut 2 drum.3
+<TIME>	claude	error: slice '9': the sample has 8 slices (0-7)	slice drum set 9 pitch=1
+<TIME>	claude	error: slice set: pitch '25' should be a number from -24 to 24	slice drum set 2 pitch=25
+<TIME>	claude	error: slice set: gain '13' should be a number from -60 to 12	slice drum set 2 gain=13
+<TIME>	claude	error: slice set: gain '-61' should be a number from -60 to 12	slice drum set 2 gain=-61
+<TIME>	claude	error: slice set: pitch 'x' should be a number from -24 to 24	slice drum set 2 pitch=x
+<TIME>	claude	error: slice set: 'loud' is not pitch=<semitones>, gain=<dB>, reverse or forward	slice drum set 2 loud
+<TIME>	claude	error: slice set: give pitch=<semitones>, gain=<dB>, reverse or forward	slice drum set 2
+<TIME>	claude	error: use: slice <sample>, slice <sample> onsets [<dB>], slice <sample> equal <n>, slice <sample> add <time>, slice <sample> move <n> <time>, slice <sample> remove <n>, slice <sample> clear or slice <sample> set <n> pitch=<semitones> gain=<dB> reverse	slice drum set
+<TIME>	claude	error: slice: give the sample ('drum'), not a slice	slice drum.2 set 1 pitch=1
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	slice drum
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	slice drum
+<TIME>	claude	ok	help slice
+=== file songs/.history/slst/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/slst/000002.toml
+sha256 bd62dfe6c7ed71ebbfb7c7a4d43b4a8ce894739fc0d23c39ea86c18f2a47bec8
+=== file songs/.history/slst/000003.toml
+sha256 bd086649858c3dd2f2c03b95690e8bcce0f678e6b330045ce1b1120e5969aa41
+=== file songs/.history/slst/000004.toml
+sha256 d721d75428bee8f8f6ee44d90f57318fd5e24f7be1824fcc1cdc793ab7e5df61
+=== file songs/.history/slst/000005.toml
+sha256 8c44e9dec79bcdcb9a7d33d4eefb9275725893c30069706a894f2480a17dae1d
+=== file songs/.history/slst/000006.toml
+sha256 5eb9ffa346ecd0edfeab78b28c9b21a90d5c2a223954bb769a76f56e6d6d33cc
+=== file songs/.history/slst/000007.toml
+sha256 3cf73c3a773164c5a23a044eb4d63739345674471ad04145932dbca45f3ebcba
+=== file songs/.history/slst/000008.toml
+sha256 5eb9ffa346ecd0edfeab78b28c9b21a90d5c2a223954bb769a76f56e6d6d33cc
+=== file songs/.history/slst/000009.toml
+sha256 9a8b47106c69fd830f62cab86933e072094e5f9ffb56bd8ff9a1d9d34607ef47
+=== file songs/.history/slst/000010.toml
+sha256 5eb9ffa346ecd0edfeab78b28c9b21a90d5c2a223954bb769a76f56e6d6d33cc
+=== file songs/.history/slst/000011.toml
+sha256 c5ec11a00e254ea334d71bbd1797518fcc9138ed11b95dd18d089876b5362bb3
+=== file songs/.history/slst/000012.toml
+sha256 5eb9ffa346ecd0edfeab78b28c9b21a90d5c2a223954bb769a76f56e6d6d33cc
+=== file songs/.history/slst/000013.toml
+sha256 dda87747d2f81a582f5f28946426867c998fd3e404c9670ebd51ff0e01306259
+=== file songs/slst.song.toml
+[song]
+name = "slst"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.drum]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/3_150_asharp/chorus_saw_bass"
+edits = [
+  "stretch 150 140",
+  "chop at 1.904771 3.809521 5.714292 7.619063 9.523813 11.428583 13.333333",
+]
+slices = [
+  { slice = 2, pitch = 3, gain_db = -2, reverse = true },
+]
+
+[[tracks]]
+name = "cut"
+
+[[clips]]
+track = "cut"
+bars = [1, 1]
+sample = "drum.2"
+
+[[clips]]
+track = "cut"
+bars = [2, 2]
+sample = "drum.3"
+=== file <git log songs>
+start

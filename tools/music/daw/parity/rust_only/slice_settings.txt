@@ -1,0 +1,33 @@
+# slice set: per-slice pitch, gain and reverse stored on the sample (slices = [...]); add and remove
+# move them with the slices, onsets, equal and clear drop them; errors, undo and redo; help slice.
+# Python reads the song back byte for byte and refuses to render it.
+#song slst
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1
+track add cut
+slice drum equal 8
+slice drum set 2 pitch=3 gain=-2 reverse
+slice drum set 5 pitch=-5.5
+slice drum set 5 pitch=0
+slice drum set 2 forward
+slice drum set 2 reverse
+slice drum add 0.1s
+slice drum remove 1
+slice drum set 3 gain=0 forward pitch=0
+clip cut 1 drum.2
+clip cut 2 drum.3
+slice drum set 9 pitch=1
+slice drum set 2 pitch=25
+slice drum set 2 gain=13
+slice drum set 2 gain=-61
+slice drum set 2 pitch=x
+slice drum set 2 loud
+slice drum set 2
+slice drum set
+slice drum.2 set 1 pitch=1
+undo
+slice drum
+redo
+slice drum
+help slice

@@ -270,6 +270,7 @@ slice n on the key n above `First slice key` (60, C4, by default).
 | `slice <sample> move <n> <time>` | Moves the start of slice n (not 0), between its neighbours. |
 | `slice <sample> remove <n>` | Joins slice n to the one before it. |
 | `slice <sample> clear` | Takes the `chop` edit out. |
+| `slice <sample> set <n> [pitch=<semitones>] [gain=<dB>] [reverse\|forward]` | What slice n plays with: pitch -24 to 24, gain -60 to 12 dB, reverse. Stored on the sample as `slices = [{ slice = 2, pitch = 3.0, gain_db = -2.5, reverse = true }]`; the defaults (0, 0, forward) are never written. A clip on `<sample>.n` and the sampler in slice mode play them. `add` and `remove` move the settings of the slices after them; `onsets`, `equal` and `clear` drop them. The Python renderer refuses a song that plays them. |
 
 A change that would leave a clip or an instrument on a slice past the last one is refused.
 

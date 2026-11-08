@@ -771,8 +771,42 @@ def test_pre_fader_sends_and_look_ahead():
     raises(lambda: Song.loads(fxs.replace("lookahead=4ms", "lookahead=11ms")), "outside")
 
 
+def test_slice_settings():
+    """Per-slice pitch, gain and reverse: read and written byte for byte, checked on load, defaults
+    left out, and the Python renderer refuses a song that plays them."""
+    s = make_song()
+    name = next(iter(s.samples))
+    text = s.dumps()
+    assert "slices" not in text
+    head = text.index(f"[samples.{name}]")
+    end = text.index("\n\n", head)                  # the sample's table ends at the blank line
+    add = "\nslices = [\n  { slice = 2, pitch = 3.0, gain_db = -2.5, reverse = true },\n  { slice = 5, pitch = -5 },\n]"
+    with_s = text[:end] + add + text[end:]
+    t = Song.loads(with_s)
+    assert t.samples[name].slices == [{"slice": 2, "pitch": 3.0, "gain_db": -2.5, "reverse": True}, {"slice": 5, "pitch": -5}]
+    assert t.dumps() == with_s, "slice settings write back as they were read"
+    # default values are not written; an all-default entry drops out; entries come out sorted
+    d = with_s.replace("{ slice = 5, pitch = -5 }", "{ slice = 5, pitch = 0, gain_db = 0.0, reverse = false },\n  { slice = 1, gain_db = 4 }")
+    u = Song.loads(d)
+    assert u.samples[name].slices == [{"slice": 1, "gain_db": 4}, {"slice": 2, "pitch": 3.0, "gain_db": -2.5, "reverse": True}]
+    assert "slice = 5" not in u.dumps()
+    # ranges and keys are checked on load
+    raises(lambda: Song.loads(with_s.replace("pitch = 3.0", "pitch = 25")), "outside")
+    raises(lambda: Song.loads(with_s.replace("gain_db = -2.5", "gain_db = 13")), "outside")
+    raises(lambda: Song.loads(with_s.replace("slice = 5", "slice = 128")), "outside 0 .. 127")
+    raises(lambda: Song.loads(with_s.replace("slice = 5", "slice = 2")), "appears twice")
+    raises(lambda: Song.loads(with_s.replace("reverse = true", "reverse = 1")), "true or false")
+    raises(lambda: Song.loads(with_s.replace("reverse = true", "loop = true")), "unknown key")
+    # the Python renderer stops when a clip plays the sample
+    want = (f"sample {name} has slice settings (pitch, gain or reverse); the Python renderer doesn't play them: "
+            "render with --engine rust (daw-rs-rust) or the editor")
+    assert t.plugin_refusal() == want, t.plugin_refusal()
+    raises(lambda: R.Renderer(t, disk_cache=False).render(), want)
+    assert make_song().plugin_refusal() is None
+
+
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_pre_fader_sends_and_look_ahead]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_pre_fader_sends_and_look_ahead, test_slice_settings]
 
 if __name__ == "__main__":
     bad = 0
