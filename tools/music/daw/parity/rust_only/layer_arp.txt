@@ -1,0 +1,69 @@
+# layer and split tracks (`track layer`) and the channel arpeggiator (`track arp`): every form,
+# the errors, undo and redo, a rename, help track. Python reads the song back byte for byte and
+# refuses to render it (`#pyrender 1-2 refused`).
+#song lay
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+track add stack
+track add bass
+track add lead
+track add plain
+clip stack 1-2 kick notes "1 3 5 - | 1 . 4 7"
+track set bass instrument=synth preset=pluck
+track set lead instrument=synth preset=pad
+track arp lead
+track arp lead updown rate=1/8 octaves=2
+track arp lead gate=50%
+track arp lead random seed=3 rate=1/8t
+track arp lead played rate=1/4d
+track arp lead down gate=0.25
+track arp lead up
+track arp lead off
+track layer stack add bass keys=0-59 db=-3
+track layer stack add lead keys=C4-127 vel=20-100
+track layer stack set bass vel=1-127 keys=all
+track layer stack
+track stack
+track bass
+track layer stack remove lead
+undo
+redo
+undo
+undo
+undo
+undo
+track layer stack add lead
+track arp lead octaves=3
+track rename lead melody
+track layer stack
+track layer stack off
+track layer stack add nosuch
+track layer stack add stack
+track layer stack add plain
+track layer stack set lead db=-3
+track layer stack remove lead
+track layer stack add bass keys=70-60
+track layer stack add bass keys=0-200
+track layer stack add bass vel=0-300
+track layer stack add bass db=loud
+track layer stack add bass db=40
+track layer stack sideways bass
+track layer stack add bass
+track layer stack add bass
+track layer bass add melody
+track arp stack up
+track arp plain up
+track arp nosuch up
+track arp melody sideways
+track arp melody rate=1/5
+track arp melody octaves=5
+track arp melody octaves=1.5
+track arp melody gate=0
+track arp melody seed=-1
+track arp melody tempo=3
+track remove bass
+track layer stack remove bass
+clip remove stack 1-2
+track layer stack off
+help track

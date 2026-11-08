@@ -803,7 +803,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         return;
     }
-    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, sends, lanes, vol_lane, pan_lane, volume_db, pan, gain_l, gain_r, mute, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, .. } = node;
+    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, sends, lanes, vol_lane, pan_lane, volume_db, pan, gain_l, gain_r, mute, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, arp, .. } = node;
     let ts = b.t - *in_lat as i64;
     // inputs
     a[0][..n].fill(0.0);
@@ -851,8 +851,21 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
                 }
                 clips.note_events(ts, n, sounding, &mut push);
             }
-            for e in slot.ui.drain(..) {
-                push(e);
+            match arp.as_mut() {
+                Some(ap) => {
+                    // live input goes through the arpeggiator; everything else passes
+                    for e in slot.ui.drain(..) {
+                        if !ap.input(&e) || matches!(e, Event::AllNotesOff { .. }) {
+                            push(e);
+                        }
+                    }
+                    ap.run(&*b.tempo, if b.playing && !jumped { Some(ts) } else { None }, n, &mut push);
+                }
+                None => {
+                    for e in slot.ui.drain(..) {
+                        push(e);
+                    }
+                }
             }
         }
         *jump = false;

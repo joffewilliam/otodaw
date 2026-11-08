@@ -15,6 +15,7 @@ mod samplemarks;
 mod slice;
 mod time;
 mod freeze;
+mod layer;
 mod autoclip;
 mod consolidate;
 pub mod templates;

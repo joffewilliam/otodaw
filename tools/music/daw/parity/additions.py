@@ -269,6 +269,9 @@ SEND_ERROR = ("send <track> <return or group> <dB or off> [pre|post]", "send <tr
 TRACK_FREEZE_TEXT = (
     " freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each."
 )
+TRACK_LAYER_TEXT = (
+    " layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them."
+)
 TRACK_DESC = (
     ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
     ("to a group track. remove",
@@ -280,7 +283,7 @@ TRACK_DESC = (
      "first). remove"),
     ("also removes its clips.",
      "also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the "
-     "order among its tracks)." + TRACK_FREEZE_TEXT),
+     "order among its tracks)." + TRACK_FREEZE_TEXT + TRACK_LAYER_TEXT),
 )
 TRACK_USAGES_REWRITE = (
     ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] "
@@ -293,6 +296,12 @@ TRACK_USAGES_DROP = (
     "  track freeze <name>",
     "  track unfreeze <name>",
     "  track bounce <name>",
+    "  track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]",
+    "  track layer <track> remove <child>",
+    "  track layer <track> off",
+    "  track layer <track>",
+    "  track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]",
+    "  track arp <track> off",
 )
 TRACK_EXAMPLES = (
     "  track set kick color=#e0703a",
@@ -305,6 +314,13 @@ TRACK_EXAMPLES = (
     # built-in instruments (feat/builtin-instruments)
     "  track set pad instrument=synth preset=Pad",
     "  track set beat instrument=drums pads=kick,snare,hat",
+    # layer and arpeggiator
+    "  track layer stack add pad db=-3",
+    "  track layer split add bass keys=0-59",
+    "  track layer split add lead keys=C4-127",
+    "  track arp lead updown rate=1/8 octaves=2",
+    "  track arp lead random seed=3",
+    "  track arp lead off",
 )
 
 
@@ -398,7 +414,7 @@ RULES: list[Rule] = [
     Rule("help-clip-usage-stretch", "clip", "help:clip", "drop",
          "`help clip`: the usage of clip stretch, clip crossfade and clip take.", lines=CLIP_STRETCH_USAGE),
     Rule("help-track-text", "track", "help:track", "desc",
-         "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
+         "`help track`: the description has passages on color=, instrument=, move, freeze, layer and arp.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",
          "`help track`: the usage of `track set` has color=.", lines=TRACK_USAGES_REWRITE),
     Rule("help-track-usage-move", "track", "help:track", "drop",

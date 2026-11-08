@@ -1,0 +1,406 @@
+=== output
+[batch --who claude lay from line 1, exit 1]
+1: new song lay: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\lay.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added stack: vol +0 dB, -> master, 0 clips
+4: added bass: vol +0 dB, -> master, 0 clips
+5: added lead: vol +0 dB, -> master, 0 clips
+6: added plain: vol +0 dB, -> master, 0 clips
+7: clip [0] on stack: bar 1, to the end of bar 2, kick, notes "1 3 5 - | 1 . 4 7"
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: bass: vol +0 dB, -> master, instrument Synth (built-in, preset Pluck), 0 clips
+8: bass instrument: Synth (built-in, preset Pluck)
+8:   preset Pluck
+8:   plugin synth_bass: Synth (built-in, preset Pluck)
+9: lead: vol +0 dB, -> master, instrument Synth (built-in, preset Pad), 0 clips
+9: lead instrument: Synth (built-in, preset Pad)
+9:   preset Pad
+9:   plugin synth_lead: Synth (built-in, preset Pad)
+10: lead: arpeggiator off
+11: lead: arpeggiator updown, 1/8, gate 0.8, 2 octaves
+12: lead: arpeggiator updown, 1/8, gate 0.5, 2 octaves
+13: lead: arpeggiator random, 1/8t, gate 0.5, 2 octaves, seed 3
+14: lead: arpeggiator played, 1/4d, gate 0.5, 2 octaves
+15: lead: arpeggiator down, 1/4d, gate 0.25, 2 octaves
+16: lead: arpeggiator up, 1/4d, gate 0.25, 2 octaves
+17: lead: arpeggiator off
+18: stack layer: bass (-3 dB, keys 0-59)
+18: 1 note clip now plays through the layer
+19: stack layer: bass (-3 dB, keys 0-59), lead (keys 60-127, vel 20-100)
+20: stack layer: bass (-3 dB), lead (keys 60-127, vel 20-100)
+21: stack layer: bass (-3 dB), lead (keys 60-127, vel 20-100)
+22: stack: vol +0 dB, -> master, layer bass (-3 dB), lead (keys 60-127, vel 20-100), 1 clip
+23: bass: vol +0 dB, -> master, instrument Synth (built-in, preset Pluck), 0 clips
+24: stack layer: bass (-3 dB)
+25: undid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (19 more can be undone, 1 can be redone)
+26: redid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (0 more can be redone)
+27: undid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (19 more can be undone, 1 can be redone)
+28: undid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (18 more can be undone, 2 can be redone)
+29: undid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (17 more can be undone, 3 can be redone)
+30: undid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (16 more can be undone, 4 can be redone)
+31: stack layer: lead
+31: 1 note clip now plays through the layer
+32: lead: arpeggiator up, 1/16, gate 0.8, 3 octaves
+33: renamed track lead to melody
+34: stack layer: melody
+line 35 failed: track layer stack off
+  error: stack has note clips that play only through the layer; remove them first (clip remove stack) or keep a child in the layer
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 34 commands before line 35 are saved; line 35 and after were not run (the song is as it was before line 35)
+(<T> s)
+[batch --who claude lay from line 36, exit 1]
+line 1 failed: track layer stack add nosuch
+  error: no track 'nosuch'; tracks: stack, bass, melody, plain
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 37, exit 1]
+line 1 failed: track layer stack add stack
+  error: track stack: can't layer a track on itself
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 38, exit 1]
+line 1 failed: track layer stack add plain
+  error: track stack: layer: plain has no instrument; only instrument tracks can be layered (track set plain instrument=synth)
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 39, exit 1]
+line 1 failed: track layer stack set lead db=-3
+  error: no track 'lead'; tracks: stack, bass, melody, plain
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 40, exit 1]
+line 1 failed: track layer stack remove lead
+  error: no track 'lead'; tracks: stack, bass, melody, plain
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 41, exit 1]
+line 1 failed: track layer stack add bass keys=70-60
+  error: keys=70-60: low is above high
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 42, exit 1]
+line 1 failed: track layer stack add bass keys=0-200
+  error: key 200 is outside 0..127
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 43, exit 1]
+line 1 failed: track layer stack add bass vel=0-300
+  error: velocity '300': use a whole number from 0 to 127
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 44, exit 1]
+line 1 failed: track layer stack add bass db=loud
+  error: db=loud: use a number of dB, like -3
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 45, exit 1]
+line 1 failed: track layer stack add bass db=40
+  error: track stack layer[2] db: must be a number from -60 to 12
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 46, exit 1]
+line 1 failed: track layer stack sideways bass
+  error: track layer stack: use add, set, remove or off (got 'sideways')
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 47, exit 1]
+1: stack layer: melody, bass
+line 2 failed: track layer stack add bass
+  error: bass is already in the layer of stack; change it with: track layer stack set bass ...
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude lay from line 49, exit 1]
+line 1 failed: track layer bass add melody
+  error: track stack: layer: bass is a layer itself; layers don't nest
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 50, exit 1]
+line 1 failed: track arp stack up
+  error: track stack: a layer track has no arpeggiator; put it on the tracks it plays
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 51, exit 1]
+line 1 failed: track arp plain up
+  error: track plain: the arpeggiator is for instrument tracks (track set <name> instrument=synth)
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 52, exit 1]
+line 1 failed: track arp nosuch up
+  error: no track 'nosuch'; tracks: stack, bass, melody, plain
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 53, exit 1]
+line 1 failed: track arp melody sideways
+  error: arpeggiator mode 'sideways': use up, down, updown, random, played, or off
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 54, exit 1]
+line 1 failed: track arp melody rate=1/5
+  error: track melody arp: rate '1/5': use a note value like 1/16, 1/8t (triplet) or 1/4d (dotted); 1/1 to 1/64
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 55, exit 1]
+line 1 failed: track arp melody octaves=5
+  error: track melody arp: octaves must be a whole number from 1 to 4
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 56, exit 1]
+line 1 failed: track arp melody octaves=1.5
+  error: octaves and seed are whole numbers
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 57, exit 1]
+line 1 failed: track arp melody gate=0
+  error: track melody arp: gate must be a number from 0.05 to 1
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 58, exit 1]
+line 1 failed: track arp melody seed=-1
+  error: seed is a whole number from 0 to 4294967295
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 59, exit 1]
+line 1 failed: track arp melody tempo=3
+  error: unknown option 'tempo='; options: gate, octaves, rate, seed
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 60, exit 1]
+line 1 failed: track remove bass
+  error: track bass: is in the layer of stack; take it out first: track layer stack remove bass
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lay from line 61, exit 0]
+1: stack layer: melody
+2: removed 1 clip from stack in bars 1-2
+3: stack is not a layer
+4: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.
+4:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
+4:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
+4:   track mute <name>
+4:   track unmute <name>
+4:   track remove <name> [clips]
+4:   track rename <old> <new>
+4:   track move <name> before|after <track>
+4:   track move <name> first|last
+4:   track freeze <name>
+4:   track unfreeze <name>
+4:   track bounce <name>
+4:   track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]
+4:   track layer <track> remove <child>
+4:   track layer <track> off
+4:   track layer <track>
+4:   track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]
+4:   track arp <track> off
+4:   track [<name>]
+4: examples:
+4:   track add kick group=drums vol=-4
+4:   track set bass_b vol=-6
+4:   track set kick color=#e0703a
+4:   track set lead instrument=plugin:"Surge XT"
+4:   track set pad instrument=synth preset=Pad
+4:   track set beat instrument=drums pads=kick,snare,hat
+4:   track remove fx2 clips
+4:   track move hat before clap
+4:   track freeze bass
+4:   track unfreeze bass
+4:   track bounce bass
+4:   track layer stack add pad db=-3
+4:   track layer split add bass keys=0-59
+4:   track layer split add lead keys=C4-127
+4:   track arp lead updown rate=1/8 octaves=2
+4:   track arp lead random seed=3
+4:   track arp lead off
+ok: 4 commands
+(<T> s)
+=== file reports/lay/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add stack", "changed": [{"subject": "track stack", "detail": "added", "text": "track stack added", "touched": ["track:stack"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add bass", "changed": [{"subject": "track bass", "detail": "added", "text": "track bass added", "touched": ["track:bass"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add plain", "changed": [{"subject": "track plain", "detail": "added", "text": "track plain added", "touched": ["track:plain"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip stack 1-2 kick notes \"1 3 5 - | 1 . 4 7\"", "changed": [{"subject": "stack clips", "detail": "added 1 in bar 1", "text": "added 1 stack clip in bar 1", "touched": ["track:stack"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "track set bass instrument=synth preset=pluck", "changed": [{"subject": "bass instrument", "detail": "samples -> Synth", "text": "bass instrument samples -> Synth", "touched": ["track:bass"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "track set lead instrument=synth preset=pad", "changed": [{"subject": "lead instrument", "detail": "samples -> Synth", "text": "lead instrument samples -> Synth", "touched": ["track:lead"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "track layer stack add bass keys=0-59 db=-3", "changed": [{"subject": "stack clip in bar 1", "detail": "sample kick -> ", "text": "stack clip in bar 1: sample kick -> ", "touched": ["track:stack"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "stack clip in bar 1", "detail": "sample  -> kick", "text": "stack clip in bar 1: sample  -> kick", "touched": ["track:stack"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "track layer stack add lead", "changed": [{"subject": "stack clip in bar 1", "detail": "sample kick -> ", "text": "stack clip in bar 1: sample kick -> ", "touched": ["track:stack"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "track rename lead melody", "changed": [{"subject": "track melody", "detail": "added", "text": "track melody added", "touched": ["track:melody"]}, {"subject": "track lead", "detail": "removed", "text": "track lead removed", "touched": ["track:lead"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "clip remove stack 1-2", "changed": [{"subject": "stack clips", "detail": "removed 1 in bar 1", "text": "removed 1 stack clip in bar 1", "touched": ["track:stack"]}]}
+=== file reports/lay/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add stack
+<TIME>	claude	ok	track add bass
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	track add plain
+<TIME>	claude	ok	clip stack 1-2 kick notes "1 3 5 - | 1 . 4 7"
+<TIME>	claude	ok	track set bass instrument=synth preset=pluck
+<TIME>	claude	ok	track set lead instrument=synth preset=pad
+<TIME>	claude	ok	track arp lead
+<TIME>	claude	ok	track arp lead updown rate=1/8 octaves=2
+<TIME>	claude	ok	track arp lead gate=50%
+<TIME>	claude	ok	track arp lead random seed=3 rate=1/8t
+<TIME>	claude	ok	track arp lead played rate=1/4d
+<TIME>	claude	ok	track arp lead down gate=0.25
+<TIME>	claude	ok	track arp lead up
+<TIME>	claude	ok	track arp lead off
+<TIME>	claude	ok	track layer stack add bass keys=0-59 db=-3
+<TIME>	claude	ok	track layer stack add lead keys=C4-127 vel=20-100
+<TIME>	claude	ok	track layer stack set bass vel=1-127 keys=all
+<TIME>	claude	ok	track layer stack
+<TIME>	claude	ok	track stack
+<TIME>	claude	ok	track bass
+<TIME>	claude	ok	track layer stack remove lead
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	track layer stack add lead
+<TIME>	claude	ok	track arp lead octaves=3
+<TIME>	claude	ok	track rename lead melody
+<TIME>	claude	ok	track layer stack
+<TIME>	claude	error: stack has note clips that play only through the layer; remove them first (clip remove stack) or keep a child in the layer	track layer stack off
+<TIME>	claude	error: no track 'nosuch'; tracks: stack, bass, melody, plain	track layer stack add nosuch
+<TIME>	claude	error: track stack: can't layer a track on itself	track layer stack add stack
+<TIME>	claude	error: track stack: layer: plain has no instrument; only instrument tracks can be layered (track set plain instrument=synth)	track layer stack add plain
+<TIME>	claude	error: no track 'lead'; tracks: stack, bass, melody, plain	track layer stack set lead db=-3
+<TIME>	claude	error: no track 'lead'; tracks: stack, bass, melody, plain	track layer stack remove lead
+<TIME>	claude	error: keys=70-60: low is above high	track layer stack add bass keys=70-60
+<TIME>	claude	error: key 200 is outside 0..127	track layer stack add bass keys=0-200
+<TIME>	claude	error: velocity '300': use a whole number from 0 to 127	track layer stack add bass vel=0-300
+<TIME>	claude	error: db=loud: use a number of dB, like -3	track layer stack add bass db=loud
+<TIME>	claude	error: track stack layer[2] db: must be a number from -60 to 12	track layer stack add bass db=40
+<TIME>	claude	error: track layer stack: use add, set, remove or off (got 'sideways')	track layer stack sideways bass
+<TIME>	claude	ok	track layer stack add bass
+<TIME>	claude	error: bass is already in the layer of stack; change it with: track layer stack set bass ...	track layer stack add bass
+<TIME>	claude	error: track stack: layer: bass is a layer itself; layers don't nest	track layer bass add melody
+<TIME>	claude	error: track stack: a layer track has no arpeggiator; put it on the tracks it plays	track arp stack up
+<TIME>	claude	error: track plain: the arpeggiator is for instrument tracks (track set <name> instrument=synth)	track arp plain up
+<TIME>	claude	error: no track 'nosuch'; tracks: stack, bass, melody, plain	track arp nosuch up
+<TIME>	claude	error: arpeggiator mode 'sideways': use up, down, updown, random, played, or off	track arp melody sideways
+<TIME>	claude	error: track melody arp: rate '1/5': use a note value like 1/16, 1/8t (triplet) or 1/4d (dotted); 1/1 to 1/64	track arp melody rate=1/5
+<TIME>	claude	error: track melody arp: octaves must be a whole number from 1 to 4	track arp melody octaves=5
+<TIME>	claude	error: octaves and seed are whole numbers	track arp melody octaves=1.5
+<TIME>	claude	error: track melody arp: gate must be a number from 0.05 to 1	track arp melody gate=0
+<TIME>	claude	error: seed is a whole number from 0 to 4294967295	track arp melody seed=-1
+<TIME>	claude	error: unknown option 'tempo='; options: gate, octaves, rate, seed	track arp melody tempo=3
+<TIME>	claude	error: track bass: is in the layer of stack; take it out first: track layer stack remove bass	track remove bass
+<TIME>	claude	ok	track layer stack remove bass
+<TIME>	claude	ok	clip remove stack 1-2
+<TIME>	claude	ok	track layer stack off
+<TIME>	claude	ok	help track
+=== file songs/.history/lay/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/lay/000002.toml
+sha256 fe33dc78c669bbce1acb2d6e0c27a6688ea3b9363739442f6c58fe07868c0af4
+=== file songs/.history/lay/000003.toml
+sha256 c72bda630c18e2dde089f399ef8c441aa617420c1c3901c21094694f81f74c6d
+=== file songs/.history/lay/000004.toml
+sha256 0cee5e12cb46a8140d9860b6bb8f0b6aea883424509b18ac018761b3155ab71e
+=== file songs/.history/lay/000005.toml
+sha256 674ffa7202397115f85c0fbb4e7a3d7bcdaad8d75a9ef2354d0d59eb3c456bb1
+=== file songs/.history/lay/000006.toml
+sha256 7d975cd21e8370e6e70a0ed20ce5621b884faa9ff173897267fc318ea362ce35
+=== file songs/.history/lay/000007.toml
+sha256 4ee4861f0dad623932f89667cd93a6cfcdf8f09cba69f497c495eb7c0af01a62
+=== file songs/.history/lay/000008.toml
+sha256 d5ef405661df61746a98e9ac04f91addd1d33801c00b3286fbcb909cad2960be
+=== file songs/.history/lay/000009.toml
+sha256 9575d506fca84bf83b643cd05bcc7e72d9022fed05cc343e4f047c1fbeb1f9d2
+=== file songs/.history/lay/000010.toml
+sha256 d453753ceabc163ebfa79f47545ec4a00a299ca36f34665c9384bab811b2fd95
+=== file songs/.history/lay/000011.toml
+sha256 35109d7312df8a7487206801aecaeb3adc3fe8a96ea5f7c7871f5a1be18a063f
+=== file songs/.history/lay/000012.toml
+sha256 bc64be570ca2d230abbc4f4506a0986466046ac929f95d233c3e22c4d2fd2c25
+=== file songs/.history/lay/000013.toml
+sha256 e698707a452a7777089b1983d0ad67357a1f0d5282843506c2d25690a076f5b1
+=== file songs/.history/lay/000014.toml
+sha256 9aa7faad55bffa535b13581a1498b249675437d727ed0add2dbbc6ecbb0bcfc5
+=== file songs/.history/lay/000015.toml
+sha256 14f0bdb35af0fe1bc131145aea394fafd8ab08318e89990bd2047c80b4ffabff
+=== file songs/.history/lay/000016.toml
+sha256 732c2aef61ae47aa659b4c8f69c267048abdb02dd8645daec3402cdfdb414174
+=== file songs/.history/lay/000017.toml
+sha256 d453753ceabc163ebfa79f47545ec4a00a299ca36f34665c9384bab811b2fd95
+=== file songs/.history/lay/000018.toml
+sha256 b3bd2f2d4a0e29e09c02680d79ff03d4a9945053145f3df105324c6ef5b7bdc1
+=== file songs/.history/lay/000019.toml
+sha256 5fde92e595b25f7f1b4e4c122a0b3ade114735ba496a3d4b2669be9bf60805cf
+=== file songs/.history/lay/000020.toml
+sha256 d29501c99440a4501d9c7be102a5de2a64662823af39ba2127b553281d50def3
+=== file songs/.history/lay/000021.toml
+sha256 b8486adda9a857b01732bd7bfe4636d8310245f0591454e7d70ebdd8b58c8f33
+=== file songs/.history/lay/000022.toml
+sha256 d29501c99440a4501d9c7be102a5de2a64662823af39ba2127b553281d50def3
+=== file songs/.history/lay/000023.toml
+sha256 40a8f99786422006ea4cb8b92984ff33ff8b0b09e6d50bdfafaa471dc4119dbd
+=== file songs/lay.song.toml
+[song]
+name = "lay"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[plugins.synth_bass]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pluck"
+
+[plugins.synth_lead]
+name = "Synth"
+id = "builtin:synth"
+format = "builtin"
+preset = "Pad"
+
+[[tracks]]
+name = "stack"
+
+[[tracks]]
+name = "bass"
+instrument = "synth_bass"
+
+[[tracks]]
+name = "melody"
+instrument = "synth_lead"
+arp = { mode = "up", rate = "1/16", gate = 0.8, octaves = 3 }
+
+[[tracks]]
+name = "plain"
+=== file <git log songs>
+start

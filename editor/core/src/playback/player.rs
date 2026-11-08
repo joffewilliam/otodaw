@@ -749,22 +749,43 @@ impl Player {
     pub fn play_key(&self, track: &str, key: u8, velocity: f32, on: bool) -> bool {
         use engine::device::Event;
         let mut s = self.lock();
-        let Some(dev) = s.instruments.get(track).copied() else { return false };
+        // the track's own instrument, or the children of a layer track with their ranges
+        let targets: Vec<(DeviceId, Option<music_model::layer::Link>)> = match s.instruments.get(track).copied() {
+            Some(d) => vec![(d, None)],
+            None => layer_of(&s, track).into_iter().map(|(d, l)| (d, Some(l))).collect(),
+        };
+        if targets.is_empty() {
+            return false;
+        }
         let key = key.min(127);
         // ids above the clip notes' range, one per key
         let id = KEY_NOTE_ID + key as u32;
-        if on {
-            if s.keys_down.contains(&(dev, key)) {
-                s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
+        let velocity = velocity.clamp(0.0, 1.0);
+        for (dev, link) in targets {
+            if on {
+                let v = match &link {
+                    Some(l) if !l.accepts(key, velocity) => continue,
+                    Some(l) => l.velocity(velocity),
+                    None => velocity,
+                };
+                if s.keys_down.contains(&(dev, key)) {
+                    s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
+                } else {
+                    s.keys_down.push((dev, key));
+                }
+                s.engine.send_event(dev, Event::NoteOn { offset: 0, key, velocity: v, channel: 0, id });
             } else {
-                s.keys_down.push((dev, key));
+                s.keys_down.retain(|k| *k != (dev, key));
+                s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
             }
-            s.engine.send_event(dev, Event::NoteOn { offset: 0, key, velocity: velocity.clamp(0.0, 1.0), channel: 0, id });
-        } else {
-            s.keys_down.retain(|k| *k != (dev, key));
-            s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
         }
         true
+    }
+
+    /// The instruments a layer track plays in the playing graph, with the range each takes
+    /// (empty: the track is not a layer).
+    pub fn layer_devices(&self, track: &str) -> Vec<(DeviceId, music_model::layer::Link)> {
+        layer_of(&self.lock(), track)
     }
 
     /// The instrument device of a track in the playing graph (None: the track plays samples, or
@@ -960,4 +981,12 @@ pub fn song_end(song: &Song) -> i64 {
         return (SR * 60.0) as i64;
     }
     (song.bar_time((song.info.bars + 1) as f64) * SR).round() as i64
+}
+
+/// The children of a layer track that have an instrument in the playing graph.
+fn layer_of(s: &Inner, track: &str) -> Vec<(DeviceId, music_model::layer::Link)> {
+    let Some(song) = s.song.as_ref() else { return vec![] };
+    let Ok(t) = song.track(track) else { return vec![] };
+    let Ok(links) = music_model::layer::links(t) else { return vec![] };
+    links.into_iter().filter_map(|l| s.instruments.get(&l.track).copied().map(|d| (d, l))).collect()
 }

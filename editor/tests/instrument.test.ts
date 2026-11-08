@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  arpLine, arpOf, arpOffLine, layerAddLine, layerChoices, layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links,
   chooseLine, current, fromPos, groups, num, padLine, panelKey, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
   word, type Info, type InstSong, type Param,
 } from "../src/rack/instrument_model.ts";
@@ -108,4 +109,61 @@ test("the panel's key follows the track's instrument, sample, values and the sam
   const other = sampler("growl_fm");
   other.samples = { riddim_bass: { slices: [{ slice: 1, gain_db: -3 }] }, growl_fm: {} };
   assert.equal(panelKey(other, "bass"), panelKey(sampler("growl_fm"), "bass"));
+});
+
+const lay: InstSong = {
+  tracks: [
+    { name: "bass", instrument: "a1", arp: { mode: "random", rate: "1/8t", seed: 3 } },
+    { name: "lead", instrument: "a1" },
+    { name: "frozen", instrument: "a1", frozen: { file: "x.wav" } },
+    { name: "keys", layer: [{ track: "bass", db: -3, high: 59 }, { track: "lead", low: 60, vel_low: 20 }] },
+    { name: "plain" },
+  ],
+  plugins: { a1: { name: "Synth", id: "builtin:synth", format: "builtin" } },
+};
+
+test("a layer track and an arpeggiator are read with the song file's defaults", () => {
+  assert.deepEqual(current(lay, "keys"), { kind: "layer" });
+  assert.equal(current(lay, "bass").kind, "synth");
+  assert.deepEqual(links(lay, "keys"), [
+    { track: "bass", db: -3, low: 0, high: 59, velLow: 1, velHigh: 127 },
+    { track: "lead", db: 0, low: 60, high: 127, velLow: 20, velHigh: 127 },
+  ]);
+  assert.deepEqual(arpOf(lay, "bass"), { mode: "random", rate: "1/8t", gate: 0.8, octaves: 1, seed: 3 });
+  assert.equal(arpOf(lay, "lead"), null);
+  assert.equal(arpOf(null, "lead"), null);
+  // a child can be an unfrozen instrument track that is not a layer and not in the layer yet
+  assert.deepEqual(layerChoices(lay, "keys"), []);
+  assert.deepEqual(layerChoices(lay, "plain"), ["bass", "lead"]);
+});
+
+test("the layer and arpeggiator lines are the commands in docs/daw_commands.md", () => {
+  assert.equal(arpLine("bass", { mode: "updown" }), "track arp bass updown");
+  assert.equal(arpLine("bass", { rate: "1/16t" }), "track arp bass rate=1/16t");
+  assert.equal(arpLine("bass", { gate: 0.5 }), "track arp bass gate=0.5");
+  assert.equal(arpLine("bass", { octaves: 2 }), "track arp bass octaves=2");
+  assert.equal(arpLine("my bass", { seed: 7 }), 'track arp "my bass" seed=7');
+  assert.equal(arpOffLine("bass"), "track arp bass off");
+  assert.equal(layerAddLine("keys", "bass"), "track layer keys add bass");
+  assert.equal(layerRemoveLine("keys", "bass"), "track layer keys remove bass");
+  assert.equal(layerOffLine("keys"), "track layer keys off");
+  assert.equal(layerSetLine("keys", "bass", { db: -6 }), "track layer keys set bass db=-6");
+  assert.equal(layerSetLine("keys", "bass", { keys: [0, 59], vel: [20, 100] }), "track layer keys set bass keys=0-59 vel=20-100");
+  // a track with an instrument gives it up before it takes its first child
+  assert.deepEqual(layerStartLines(lay, "bass", "lead"), ["track set bass instrument=none", "track layer bass add lead"]);
+  assert.deepEqual(layerStartLines(lay, "plain", "lead"), ["track layer plain add lead"]);
+});
+
+test("the panel's key follows the layer and the arpeggiator", () => {
+  const base = panelKey(lay, "keys");
+  const moved = structuredClone(lay);
+  moved.tracks[3].layer![0].db = -6;
+  assert.notEqual(panelKey(moved, "keys"), base);
+  const arp = structuredClone(lay);
+  arp.tracks[0].arp!.gate = 0.5;
+  assert.notEqual(panelKey(arp, "bass"), panelKey(lay, "bass"));
+  const off = structuredClone(lay);
+  delete off.tracks[0].arp;
+  assert.notEqual(panelKey(off, "bass"), panelKey(lay, "bass"));
+  assert.equal(panelKey(lay, "bass"), panelKey(structuredClone(lay), "bass"));
 });

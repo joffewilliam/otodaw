@@ -64,6 +64,9 @@ impl Live for Spy<'_> {
     fn instrument(&self, track: &str) -> Option<DeviceId> {
         self.p.instrument(track)
     }
+    fn layer_targets(&self, track: &str) -> Vec<(DeviceId, music_model::layer::Link)> {
+        self.p.layer_devices(track)
+    }
     fn send(&self, device: DeviceId, event: EngineEvent) {
         self.sent.borrow_mut().push((device, event));
         self.p.send(device, event);
@@ -289,6 +292,53 @@ fn thru_plays_the_armed_tracks_instrument_and_releases_it() {
     m.run(BLOCK * 400);
     let tail = rms(&m.played[m.played.len() - 2 * BLOCK * 40..]);
     assert!(tail < heard * 0.01, "the note did not stop: {tail} against {heard}");
+}
+
+#[test]
+fn thru_on_a_split_layer_sends_each_key_to_the_children_that_take_it_and_releases_them() {
+    // `stack` is a layer: keys up to B3 on `keys`, C4 up on `pad` at -6 dB
+    let text = song_text().replace("[[tracks]]
+name = \"keys\"", "[plugins.i2]
+name = \"Synth\"
+id = \"builtin:synth\"
+format = \"builtin\"
+
+[[tracks]]
+name = \"pad\"
+instrument = \"i2\"
+
+[[tracks]]
+name = \"stack\"
+layer = [{ track = \"keys\", high = 59 }, { track = \"pad\", low = 60, db = -6.0 }]
+
+[[tracks]]
+name = \"keys\"");
+    let mut m = M::with_song("midi_thru_layer", &text);
+    let keys = m.rig.player.instrument_device("keys").unwrap();
+    m.rig.wait("both synths in the graph", |p| p.instrument_device("pad").is_some());
+    let pad = m.rig.player.instrument_device("pad").unwrap();
+    let spy = Spy { p: &m.rig.player, sent: RefCell::new(vec![]) };
+    m.ctl.arm(&spy, Some("stack".into()));
+    m.run(BLOCK * 2);
+    m.sent.clear();
+    m.send(&[0x90, 48, 100]);
+    m.send(&[0x90, 72, 100]);
+    m.run(BLOCK * 8);
+    let ons: Vec<(DeviceId, u8, f32, u32)> = m.sent.iter().filter_map(|(d, e)| if let EngineEvent::NoteOn { key, velocity, id, .. } = e { Some((*d, *key, *velocity, *id)) } else { None }).collect();
+    assert_eq!(ons.len(), 2, "{ons:?}");
+    let low = ons.iter().find(|o| o.1 == 48).unwrap();
+    let high = ons.iter().find(|o| o.1 == 72).unwrap();
+    assert_eq!(low.0, keys, "a low key goes to the bass child only");
+    assert_eq!(high.0, pad, "a high key goes to the lead child only");
+    assert!((low.2 - 100.0 / 127.0).abs() < 1e-6);
+    assert!((high.2 - 100.0 / 127.0 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-5, "the child's level scales the velocity: {}", high.2);
+    // releasing ends each note on the child that took it, with its id
+    m.sent.clear();
+    m.send(&[0x80, 48, 0]);
+    m.send(&[0x80, 72, 0]);
+    m.run(BLOCK * 8);
+    let offs: Vec<(DeviceId, u8, u32)> = m.sent.iter().filter_map(|(d, e)| if let EngineEvent::NoteOff { key, id, .. } = e { Some((*d, *key, *id)) } else { None }).collect();
+    assert!(offs.contains(&(keys, 48, low.3)) && offs.contains(&(pad, 72, high.3)), "{offs:?}");
 }
 
 #[test]

@@ -564,6 +564,22 @@ def test_plugin_render_refusal():
     assert sf.plugin_refusal() == ("track kick is frozen; the Python renderer doesn't play frozen tracks: "
                                    "render with --engine rust (daw-rs-rust) or the editor"), sf.plugin_refusal()
     raises(lambda: R.Renderer(sf, disk_cache=False).render(), sf.plugin_refusal())
+    # layer and arp keys: read and written back byte for byte, a rename follows, the renderer refuses them
+    lay = ('[[tracks]]\nname = "lead"\ninstrument = "s"\narp = { mode = "random", rate = "1/8t", gate = 0.5, octaves = 2, seed = 3 }\n\n'
+           '[[tracks]]\nname = "keys"\nlayer = [{ track = "lead", db = -3.0, high = 59 }, { track = "lead2", low = 60, vel_low = 20 }]\n')
+    base = ('[song]\nname = "t"\nbpm = 120.0\nkey = "C minor"\nbars = 2\n\n'
+            '[plugins.s]\nname = "Synth"\nid = "builtin:synth"\nformat = "builtin"\n\n'
+            '[plugins.s2]\nname = "Synth"\nid = "builtin:synth"\nformat = "builtin"\n\n')
+    lay = base + lay.replace('[[tracks]]\nname = "keys"', '[[tracks]]\nname = "lead2"\ninstrument = "s2"\n\n[[tracks]]\nname = "keys"')
+    sl = Song.loads(lay)
+    sl.validate()
+    assert sl.dumps() == lay, "layer and arp round trip"
+    assert "arpeggiator" in sl.plugin_refusal() or "layer" in sl.plugin_refusal(), sl.plugin_refusal()
+    sl.rename_track("lead2", "pad")
+    assert 'track = "pad", low = 60' in sl.dumps(), sl.dumps()
+    for bad in (lay.replace('{ track = "lead", db', '{ trak = "lead", db'), lay.replace('mode = "random"', 'speed = 3, mode = "random"'),
+                lay.replace('{ track = "lead", db', '{ track = "nobody", db')):
+        raises(lambda b=bad: Song.loads(b).validate(), "")
     # a song with no plugin renders as before
     assert make_song().plugin_refusal() is None
     # the command line prints it as a normal error (no traceback)

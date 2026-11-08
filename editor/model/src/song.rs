@@ -36,7 +36,7 @@ pub const NOTE_CLIP_KEYS: [&str; 16] = [
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-const TRACK_KEYS: [&str; 12] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "frozen", "sends", "sidechain", "fx"];
+const TRACK_KEYS: [&str; 14] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx"];
 const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
 /// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
@@ -52,7 +52,7 @@ pub fn color_ok(s: &str) -> bool {
 }
 
 pub type SongError = String;
-type R<T> = Result<T, SongError>;
+pub(crate) type R<T> = Result<T, SongError>;
 
 pub fn name_ok(s: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -270,6 +270,13 @@ pub struct Track {
     /// The key of the plugin in `[plugins]` that plays this track's note clips; empty = the
     /// note clips play their samples.
     pub instrument: String,
+    /// The instrument tracks this track plays its note clips on (`layer.rs`); each entry is the
+    /// table the file holds (`track`, `db`, `low`, `high`, `vel_low`, `vel_high`). Empty = not a
+    /// layer track.
+    pub layer: Vec<IndexMap<String, PyVal>>,
+    /// The arpeggiator on this instrument track (`mode`, `rate`, `gate`, `octaves`, `seed`);
+    /// empty = off.
+    pub arp: IndexMap<String, PyVal>,
     /// The song sample this track plays instead of its clips, instrument and effects (`track
     /// freeze`); empty = the track plays live.
     pub frozen: String,
@@ -384,6 +391,8 @@ impl Track {
             sidechain: IndexMap::new(),
             fx: Vec::new(),
             instrument: String::new(),
+            layer: Vec::new(),
+            arp: IndexMap::new(),
             frozen: String::new(),
         }
     }
@@ -950,7 +959,7 @@ fn lfo_chk(l: &Lfo, w: &str) -> R<()> {
 }
 
 // ---------------------------------------------------------------- checks
-fn fail<T>(where_: &str, msg: &str) -> R<T> {
+pub(crate) fn fail<T>(where_: &str, msg: &str) -> R<T> {
     Err(format!("{where_}: {msg}"))
 }
 
@@ -1686,6 +1695,11 @@ impl Song {
             if o.sidechain.get("from").and_then(|v| v.as_str()) == Some(name) {
                 o.sidechain.insert("from".into(), PyVal::Str(new.into()));
             }
+            for l in o.layer.iter_mut() {
+                if l.get("track").and_then(|v| v.as_str()) == Some(name) {
+                    l.insert("track".into(), PyVal::Str(new.into()));
+                }
+            }
         }
         for c in self.clips.iter_mut() {
             if c.track == name {
@@ -1722,6 +1736,10 @@ impl Song {
             .collect();
         if !users.is_empty() {
             return fail(&format!("track {name}"), &format!("used by {} (group, send or sidechain)", users.join(", ")));
+        }
+        let layers: Vec<&str> = self.tracks.iter().filter(|t| t.layer.iter().any(|l| l.get("track").and_then(|v| v.as_str()) == Some(name))).map(|t| t.name.as_str()).collect();
+        if !layers.is_empty() {
+            return fail(&format!("track {name}"), &format!("is in the layer of {}; take it out first: track layer {} remove {name}", layers.join(", "), layers[0]));
         }
         let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.track == name)).map(|p| p.name.as_str()).collect();
         if !rows.is_empty() {
@@ -2205,6 +2223,17 @@ impl Song {
                     o => return fail(&format!("{w} instrument"), &format!("must be the key of a [plugins] table, got {}", o.repr())),
                 };
             }
+            if let Some(v) = t.get("layer") {
+                let PyVal::List(l) = v else { return fail(&format!("{w} layer"), "must be a list of tables [{ track = <name> }, ...]") };
+                for (j, e) in l.iter().enumerate() {
+                    let PyVal::Dict(d) = e else { return fail(&format!("{w} layer[{}]", j + 1), "must be a table { track = <name> }") };
+                    tr.layer.push(d.clone());
+                }
+            }
+            if let Some(v) = t.get("arp") {
+                let PyVal::Dict(d) = v else { return fail(&format!("{w} arp"), "must be a table { mode = \"up\", rate = \"1/16\" }") };
+                tr.arp = d.clone();
+            }
             if let Some(v) = t.get("frozen") {
                 tr.frozen = match v {
                     PyVal::Str(s) => s.clone(),
@@ -2537,6 +2566,13 @@ impl Song {
                     return fail(&format!("{w} instrument"), &format!("'{}': no [plugins.{}] table", t.instrument, t.instrument));
                 }
             }
+            crate::layer::check_layer(self, t)?;
+            if !t.arp.is_empty() {
+                if t.kind != "track" || t.instrument.is_empty() {
+                    return fail(&w, "the arpeggiator is for instrument tracks (track set <name> instrument=synth)");
+                }
+                crate::layer::arp_of(t)?;
+            }
             if !t.frozen.is_empty() {
                 if t.kind != "track" {
                     return fail(&w, &format!("a {} track can't be frozen; only plain tracks can", t.kind));
@@ -2643,7 +2679,7 @@ impl Song {
                 return fail(&w, &format!("'{}' is a {} track; clips go on plain tracks", c.track, kind));
             }
             bars_chk(c.bars, &w, Some(i.bars))?;
-            let plays_plugin = c.is_note() && self.tracks.iter().any(|t| t.name == c.track && !t.instrument.is_empty());
+            let plays_plugin = c.is_note() && self.tracks.iter().any(|t| t.name == c.track && (!t.instrument.is_empty() || !t.layer.is_empty()));
             if plays_plugin {
                 if !c.sample.is_empty() {
                     return fail(&w, &format!("{} plays its plugin instrument; its note clips have no sample (sample = \"\")", c.track));
@@ -2915,6 +2951,12 @@ impl Song {
             }
             if !t.instrument.is_empty() {
                 out.push(format!("instrument = {}", py::json_str(&t.instrument, false)));
+            }
+            if !t.layer.is_empty() {
+                out.push(format!("layer = {}", val(&PyVal::List(t.layer.iter().map(|d| PyVal::Dict(d.clone())).collect()))));
+            }
+            if !t.arp.is_empty() {
+                out.push(format!("arp = {}", val(&PyVal::Dict(t.arp.clone()))));
             }
             if !t.sends.is_empty() {
                 let d: IndexMap<String, PyVal> = t

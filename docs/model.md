@@ -38,6 +38,38 @@ preset. It reads them from `editor/instruments`, so the model depends on `music-
 the new keys `preset` and `samples`; `PluginInst::is_builtin` tells them apart. `HOSTED_FORMATS`
 is the VST3 and CLAP list the plugin commands take.
 
+## Layer tracks and the arpeggiator
+
+`layer.rs` (model) reads and checks the two track keys; they stay plain tables on the track, so
+the Python twin reads and writes them untouched. `Track.layer` is a list of tables (`track`, `db`,
+`low`, `high`, `vel_low`, `vel_high`) and `Track.arp` a table (`mode`, `rate`, `gate`, `octaves`,
+`seed`). `layer::links` and `layer::arp_of` read them as `Link` and `engine::arp::ArpSpec`;
+`check_layer` and the song check refuse unknown keys, a child that is missing, frozen, without an
+instrument or a layer itself, and an arpeggiator on a track without an instrument. The track key
+order is `instrument, layer, arp, frozen`. Commands are in `commands/layer.rs`
+(`docs/daw_commands.md`). A song with neither key is written exactly as before.
+
+The arpeggiator's rules live in the engine crate (`engine/src/arp.rs`) and both paths use them:
+
+- Clips: `songrender/src/mapping.rs` turns the note clips of an arpeggiated track into the run at
+  map time (`arpeggiate`). Steps sit on `TempoMap::frame_of_beat(k * rate)`, so tempo steps and
+  ramps are exact. A layer's notes go through the child's arpeggiator.
+- Live input: `ArpLive` in the node (`process.rs`) takes the live note events of an instrument
+  with an arpeggiator and plays the same run. Clip notes bypass it.
+- `ArpSpec::pick` chooses the note of a step; `random` uses splitmix64 on the seed and the step
+  number, so a seed gives the same order every time.
+
+Layers are mapped, not run: `mapping.rs` copies the layer track's notes into each child's note
+clips (key range, velocity range, level as a velocity scale), so live and offline are the same
+notes. Live keys (`Player::play_key`, MIDI thru in `core/src/midi.rs`) do the same fan-out through
+`Live::layer_targets`. The render cache key adds layer and arp data only when present.
+
+Tests: `engine/tests/arp_live.rs` (3), `songrender/tests/layer_arp.rs` (12: beats and pitches
+through a tempo change and a ramp, every mode, seeded repeat, split keys, velocity range and level,
+a layer null test against the same clip on the child, the live arpeggiator equal to the mapped
+one), `core/tests/live_layer_arp.rs` (3: live equals offline, 30 dB down) and the thru fan-out
+test in `core/tests/midi.rs`.
+
 ## The crate
 
 | Module | Holds |
@@ -345,7 +377,7 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 
 ## Tests
 
-`cargo test -p music-model` runs 83 tests (count of 2026-11-07):
+`cargo test -p music-model` runs 89 tests (count of 2026-11-07):
 
 - `tests/commands.rs` (43): the command tests of `test_commands.py` and the song tests of
   `test_daw.py`, six for the named patterns of the channel rack (`pattern.rs`; commands in
@@ -360,6 +392,8 @@ memory cache between requests. The Python used is `DAW_RS_PYTHON`, else the musi
 - `tests/plugins.rs` (9): the plugin commands and the plugin parts of the song file.
 - `tests/builtin.rs` (4): the built-in instruments: `track set ... instrument=synth|drums|sampler`,
   presets, values, pads, samples, automation, undo and redo, errors, and the song file checks.
+- `tests/layer_arp.rs` (6): `track layer` and `track arp`: every form, the errors, undo and redo,
+  rename, removing a child or a track that is in a layer, and the file round trip.
 - `tests/song_files.rs` (1): every song in `tools/music/songs` reads and writes back
   byte for byte as `song.py` writes it.
 - Unit tests (26): Python number formats, path rules, keys and notes, effect specs, edit names,
@@ -438,7 +472,7 @@ until `additions.py` says so; that is the point of the list.
 | `pattern` | named patterns (`new`, `clone`, `rename`, `set`, `row`, `place`, `unplace`, `remove`, `list`) and the reworded description | `help-pattern-text`, `help-pattern-usage`, `help-pattern-examples`, `error-usage-help-suffix` |
 | `fx` | `bypass`, `enable`, `move`; `add plugin` and `set` on a plugin (commit `fc1b9cc`); `limiter`, `flanger`, `phaser` and `pitch` in the effect list of `help fx` (Python reads and writes them and refuses to render them) | `help-fx-text`, `help-fx-usage`, `help-fx-examples`, `error-fx-subcommands` |
 | `clip` | `mute`, `unmute`, `clip=<index,...>` on `remove`, `move`, `copy`, `split`; note clips on a plugin track take no sample (`fc1b9cc`) | `help-list-clip`, `help-clip-text`, `help-clip-usage`, `help-clip-examples`, `error-clip-options`, `error-clip-usage` |
-| `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`) | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
+| `track` | `color=`, `track move`; `instrument=plugin:` and `format=` (`fc1b9cc`); `track layer`, `track arp` | `help-track-text`, `help-track-usage`, `help-track-usage-move`, `help-track-examples`, `error-track-options` |
 | `plugins` | the whole command (`fc1b9cc`) | `help-list-plugins` |
 | `find` | `find plugin <words>` (`fc1b9cc`) | `help-find-text` |
 | `automate` | `fx=<n>\|instrument` and plugin parameters (`fc1b9cc`); `~<curve>` and `~hold` on a point; `automate clip ...` | `help-list-automate`, `help-automate-text`, `help-automate-usage`, `help-automate-examples`, `help-automate-clip-usage`, `help-automate-clip-examples`, `error-automate-usage` |
@@ -479,6 +513,7 @@ with Python:
 | `patterns.txt` | named patterns: `new` (and `from=`), `clone`, `rename`, `set` (swing, step, bars, with placements), `row` (new, change, remove, velocities), `place`, `unplace`, `remove` (with `clips`), `list`; a hand-moved clip; `track rename|remove` and `sample remove` with rows; undo and redo; `help pattern` |
 | `fx.txt` | `fx bypass`, `enable`, `move` by number and by name, the errors, automation that follows a moved effect, undo and redo; `help fx` |
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
+| `layer_arp.txt` | `track layer` (add, set, remove, off, list) and `track arp` (every mode, rate, gate, octaves, seed, off), every error, undo and redo, a rename, `help track`. Python reads the song back byte for byte and refuses to render it |
 | `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
