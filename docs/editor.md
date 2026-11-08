@@ -726,6 +726,18 @@ How it works:
   at a time. A slider sends `fx <track> set instrument <param>=<value>` on release; a double
   click sends `=default`. Each change is one undo step. The panel reads the parameters from the
   `builtin_instrument` command (`src-tauri/src/main.rs`).
+- The same panel has an **Arp** row for an instrument track (a built-in instrument or a plugin):
+  Off or a mode (up, down, updown, random, played), the rate, and when on a gate, octaves and,
+  for random, a seed. A change sends one `track arp` command (`arpLine` in `instrument_model.ts`),
+  so one undo step. **Layer** (last button of the row) shows the children of a layer track with
+  level in dB, lowest and highest key, lowest and highest velocity, and Remove; **Add** picks
+  another instrument track (`track layer ... add`). A track with an instrument gives it up when
+  its first child is added; a layer track goes back to samples or an instrument with the other
+  buttons. Layer and arp state is part of the panel's key, so changes made elsewhere (undo, the
+  agent) show.
+- While a layer track is armed for MIDI (and when its keys are played from the app), each key goes
+  to the children whose key and velocity ranges take it, at the child's level. A track with an
+  arpeggiator arpeggiates live input: held keys play as a run on the song's beat grid.
 
 #### Slice editor
 

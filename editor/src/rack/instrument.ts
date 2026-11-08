@@ -89,26 +89,24 @@ function arpSection(song: InstSong | null, track: string, run: (lines: string[])
 /** The children of a layer track: level, keys and velocities of each, and one more to add. */
 function layerSection(song: InstSong | null, track: string, run: (lines: string[]) => Promise<void>): HTMLElement {
   const box = el("div", "in-layer");
-  if (links(song, track).length) {
-    const h = el("div", "in-head in-cols");
-    h.append(el("span", "in-name"), el("span", "in-num", "dB"), el("span", "in-num2", "Keys"), el("span", "in-num2", "Velocity"));
-    box.append(h);
-  }
   for (const l of links(song, track)) {
-    const row = el("div", "in-head");
     const set = (c: Parameters<typeof layerSetLine>[2]) => void run([layerSetLine(track, l.track, c)]);
     const gone = el("button", "in-kind", "Remove");
     gone.addEventListener("click", () => void run([layerRemoveLine(track, l.track)]));
-    row.append(
-      el("span", "in-name", l.track),
-      number(l.db, -60, 12, 0.5, (v) => set({ db: v }), "Level in dB"),
+    const top = el("div", "in-head");
+    top.append(el("span", "in-name", l.track), number(l.db, -60, 12, 0.5, (v) => set({ db: v }), "Level in dB"), gone);
+    const keys = el("div", "in-head");
+    keys.append(
+      el("span", "in-label", "Keys"),
       number(l.low, 0, 127, 1, (v) => set({ keys: [Math.round(v), Math.max(l.high, Math.round(v))] }), "Lowest key"),
       number(l.high, 0, 127, 1, (v) => set({ keys: [Math.min(l.low, Math.round(v)), Math.round(v)] }), "Highest key"),
+      el("span", "in-label", "Velocity"),
       number(l.velLow, 1, 127, 1, (v) => set({ vel: [Math.round(v), Math.max(l.velHigh, Math.round(v))] }), "Lowest velocity"),
       number(l.velHigh, 1, 127, 1, (v) => set({ vel: [Math.min(l.velLow, Math.round(v)), Math.round(v)] }), "Highest velocity"),
-      gone,
     );
-    box.append(row);
+    const item = el("div", "in-link");
+    item.append(top, keys);
+    box.append(item);
   }
   const more = layerChoices(song, track);
   if (more.length) {
