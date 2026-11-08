@@ -59,6 +59,11 @@ required-features = ["rt-check"]
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
 reqwest = { version = "0.13", default-features = false }
 
+[target."cfg(windows)".dev-dependencies]
+# the plugin host's built-in test plugins, for tests/live_plugin.rs
+music-plugdev = { path = "../plugdev" }
+music-plughost = { path = "../plughost" }
+
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation"] }
 # API keys go in Windows Credential Manager (MIT or Apache 2.0): src/credentials.rs

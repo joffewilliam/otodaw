@@ -2632,6 +2632,8 @@ dependencies = [
  "music-engine",
  "music-library",
  "music-model",
+ "music-plugdev",
+ "music-plughost",
  "music-recording",
  "music-songrender",
  "notify",

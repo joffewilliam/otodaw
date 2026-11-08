@@ -79,9 +79,18 @@ pub fn where_text(track: &str, p: &PluginInst) -> String {
 }
 
 /// What sets a plugin device: the mapping keeps a device while this stays the same.
+///
+/// The ids of the set values are in it, the values are not: a kept device takes changed values
+/// as set values (`Mapped::params`), so the notes it plays go on and it isn't launched again. A
+/// value taken out of the song changes the key, and the new device has the state's value.
 pub fn slot_key(p: &PluginInst, offline: bool) -> String {
-    let vals: Vec<String> = p.params.iter().map(|q| format!("{}={}", q.id, q.value.v.to_bits())).collect();
-    format!("plugin:{}:{}:{}:{}:{}", p.key, p.id, p.state, vals.join(","), offline)
+    let ids: Vec<String> = p.params.iter().map(|q| q.id.to_string()).collect();
+    format!("plugin:{}:{}:{}:{}:{}", p.key, p.id, p.state, ids.join(","), offline)
+}
+
+/// The values the song sets on plugin `p`: (parameter id, plain value).
+pub fn values(p: &PluginInst) -> Vec<(u32, f64)> {
+    p.params.iter().map(|q| (q.id, q.value.v)).collect()
 }
 
 // ---------------------------------------------------------------- VST3 presets and Surge patches

@@ -35,7 +35,7 @@ pub struct Ids {
     /// Per node: (slot key, device id) of the last mapping, in chain order.
     slots: HashMap<u64, Vec<(String, u64)>>,
     plugin_params: HashMap<u64, Vec<u32>>,
-    /// Per built-in instrument device: the value of every parameter it was last given.
+    /// Per built-in instrument or hosted plugin device: the values it was last given.
     builtin_values: HashMap<u64, Vec<(u32, f64)>>,
     next_node: u64,
     next_dev: u64,
@@ -121,6 +121,17 @@ pub struct Mapped {
     /// its device when only its values change, so the notes it plays go on; the player sets
     /// these (`Engine::set_param`).
     pub params: Vec<(DeviceId, u32, f64)>,
+}
+
+/// A kept device's values `now` against the ones it was last given: the changed ones go to
+/// `out` as set values.
+fn changed_values(ids: &mut Ids, did: DeviceId, now: Vec<(u32, f64)>, out: &mut Vec<(DeviceId, u32, f64)>) {
+    let before = ids.builtin_values.insert(did.0, now.clone()).unwrap_or_default();
+    for (i, (id, v)) in now.iter().enumerate() {
+        if before.get(i).map(|b| b.0 != *id || b.1.to_bits() != v.to_bits()).unwrap_or(true) {
+            out.push((did, *id, *v));
+        }
+    }
 }
 
 fn db2a32(db: f64) -> f32 {
@@ -519,15 +530,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 slot_i += 1;
                 // the playing device has the same plugin and state (a hosted plugin: and values)
                 inst_dev = Some((did, ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
-                if p.is_builtin() {
-                    let now = music_model::builtin::values(p);
-                    let before = ids.builtin_values.insert(did.0, now.clone()).unwrap_or_default();
-                    for (i, (id, v)) in now.iter().enumerate() {
-                        if before.get(i).map(|b| b.0 != *id || b.1.to_bits() != v.to_bits()).unwrap_or(true) {
-                            set_values.push((did, *id, *v));
-                        }
-                    }
-                }
+                let now = if p.is_builtin() { music_model::builtin::values(p) } else { crate::plugins::values(p) };
+                changed_values(ids, did, now, &mut set_values);
                 DeviceSlot::keep(did.0)
             } else {
                 let (dev, pids) = if p.is_builtin() {
@@ -543,6 +547,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                         }
                     }
                 } else {
+                    ids.builtin_values.insert(did.0, crate::plugins::values(p));
                     crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline)
                 };
                 ids.plugin_params.insert(did.0, pids.clone());
@@ -560,8 +565,10 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 let mut s = if kept && keep(did) {
                     slot_i += 1;
                     fx_plug.push(Some(ids.plugin_params.get(&did.0).cloned().unwrap_or_default()));
+                    changed_values(ids, did, crate::plugins::values(p), &mut set_values);
                     DeviceSlot::keep(did.0)
                 } else {
+                    ids.builtin_values.insert(did.0, crate::plugins::values(p));
                     let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
                     ids.plugin_params.insert(did.0, pids.clone());
                     fx_plug.push(Some(pids));
