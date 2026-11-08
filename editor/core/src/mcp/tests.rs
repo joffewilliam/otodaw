@@ -461,41 +461,51 @@ async fn changes_and_picks_run_the_commands() {
 
 /// A batch longer than the call's wait: `run` returns the output so far and says it goes on,
 /// a new run is refused while it runs, hand edits still go through, and `status` gives its
-/// progress and then the rest of its output, once.
+/// progress and then the rest of its output, once. The batch's measures hold at a gate, so the
+/// batch cannot end before the test lets it: nothing here depends on how fast the machine is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_batch_goes_on_in_the_background() {
+    use crate::session::tests::{gated_sessions_on, Gate};
     let s = Scratch::new("long");
     let model = crate::session::model_settings(&s.settings, &s.file);
-    let ss = Arc::new(crate::session::tests::slow_sessions_on(model, std::time::Duration::from_millis(700)));
+    let gate = Gate::new();
+    let ss = Arc::new(gated_sessions_on(model, gate.clone()));
     let (srv, _) = start_with(&s, ss.clone(), std::time::Duration::from_millis(300));
     let (c, _g) = connect_as(&srv, "codex").await;
     call(&c, "open_song", json!({"name": SONG})).await;
     let song = s.dir.join("songs").join(format!("{SONG}.song.toml"));
 
-    let t0 = std::time::Instant::now();
+    // `run` gives up waiting and returns while the batch is held at its first measure
     let (t, err) = call(&c, "run", json!({"commands": "track add long_a\nmeasure 1-4\nmeasure 5-8\ntrack add long_b"})).await;
-    assert!(t0.elapsed() < std::time::Duration::from_millis(650), "run waited {:?}", t0.elapsed());
     assert!(!err, "{t}");
-    assert!(t.contains("1: ") && t.contains("long_a"), "{t}");
-    assert!(t.contains("The batch is still running (line 2 of 4: measure 1-4") && t.contains("by agent:codex"), "{t}");
-    assert!(!t.contains("long_b"), "{t}");
+    assert!(t.contains("The batch is still running (line ") && t.contains("by agent:codex"), "{t}");
+    assert!(!t.contains("long_b") && !t.contains("measured bars"), "{t}");
+    // every output line shows once across `run` and the `status` calls
+    let mut seen: Vec<String> = t.lines().map(String::from).collect();
+    gate.wait_started(1);
 
     // batches stay in order: a new run, changes or picks is refused while it runs
     for (tool, args) in [("run", json!({"commands": "track add never_c"})), ("changes", json!({})), ("picks", json!({}))] {
         let (t, err) = call(&c, tool, args).await;
         assert!(err && t.contains("The last batch is still running") && t.contains("call status"), "{tool}: {t}");
     }
-    // a hand edit runs between the batch's lines
-    let e = ss.edit(&song, &["track add hand_d".to_string()]).await;
-    assert!(e.ok, "{e:?}");
+    // a hand edit queues behind the measure at the gate and runs before the batch's next line
+    let hand = ss.batch(&song, "user", "track add hand_d");
+    gate.open(1);
+    let (out, ok) = hand.finish().await;
+    assert!(ok, "{out:?}");
 
+    // the batch is held at its second measure, so it is still going
     let (t, _) = call(&c, "status", json!({})).await;
     assert!(t.contains("batch: still running, line "), "{t}");
-    // follow it to the end; across the status calls, each output line shows once
-    let mut seen: Vec<String> = t.lines().map(String::from).collect();
-    let mut last = String::new();
-    for _ in 0..100 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    seen.extend(t.lines().map(String::from));
+    // follow it to the end
+    gate.open(1);
+    let mut last;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        assert!(std::time::Instant::now() < deadline, "the batch never ended: {seen:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         last = call(&c, "status", json!({})).await.0;
         seen.extend(last.lines().map(String::from));
         if last.contains("batch: ended") {
@@ -503,7 +513,7 @@ async fn a_long_batch_goes_on_in_the_background() {
         }
     }
     assert!(last.contains("batch: ended after") && last.contains("by agent:codex"), "{last}");
-    for want in ["measured bars 1-4", "measured bars 5-8", "long_b", "ok: 4 commands"] {
+    for want in ["long_a", "measured bars 1-4", "measured bars 5-8", "long_b", "ok: 4 commands"] {
         assert_eq!(seen.iter().filter(|l| l.contains(want)).count(), 1, "{want}: {seen:?}");
     }
     // the hand edit made during the batch is in its waiting line
