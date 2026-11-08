@@ -10,24 +10,11 @@
 // goes into the song as one `fx ... set` command (one undo step): the changed values, and a new
 // state file when the plugin's state changed (songrender::plugins::editor_changes).
 use crate::App;
-use music_model::song::{plugin_key_of, Song, INSTRUMENT_FX};
+use music_model::song::Song;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
-/// The `[plugins]` key of the plugin at `fx` ("instrument", or the effect's place from 1) on
-/// `track`.
-pub fn plugin_key(song: &Song, track: &str, fx: &str) -> Result<String, String> {
-    let t = song.track(track)?;
-    if fx == INSTRUMENT_FX {
-        if t.instrument.is_empty() {
-            return Err(format!("{track} has no plugin instrument"));
-        }
-        return Ok(t.instrument.clone());
-    }
-    let n: usize = fx.parse().map_err(|_| format!("effect '{fx}': use its place in the chain"))?;
-    let spec = t.fx.get(n.wrapping_sub(1)).ok_or_else(|| format!("{track} has no effect {fx}"))?;
-    plugin_key_of(spec).map(|k| k.to_string()).ok_or_else(|| format!("effect {fx} on {track} is not a plugin"))
-}
+pub use editor_core::presets::plugin_key;
 
 /// Open the plugin's window (or bring it up when it is open already).
 #[tauri::command]

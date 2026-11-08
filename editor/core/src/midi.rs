@@ -962,6 +962,24 @@ pub fn import_line(track: &str, song_key: &str, notes: &[BeatNote], at_bar: i64)
     clip_line_from(track, song_key, &moved, shift, false)
 }
 
+/// The track plays an instrument (built-in or plugin): its note clips need no sample.
+pub fn note_track(song: &music_model::song::Song, track: &str) -> Result<(), String> {
+    let t = song.tracks.iter().find(|t| t.name == track).ok_or_else(|| format!("There is no track {track}."))?;
+    if t.instrument.is_empty() {
+        return Err(format!("{track} has no instrument. Pick one in its rack first."));
+    }
+    Ok(())
+}
+
+/// The command that adds the MIDI file at `path` to `track` from bar `at_bar`. The page's
+/// `midi_import_file` and the agent's `import_midi` both run this line as one song change.
+pub fn file_line(song: &music_model::song::Song, track: &str, path: &std::path::Path, at_bar: i64) -> Result<String, String> {
+    note_track(song, track)?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let notes = read_mid(&bytes)?;
+    import_line(track, &song.info.key, &notes, at_bar)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

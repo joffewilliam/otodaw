@@ -137,8 +137,29 @@ pub fn audio_test(b: State<crate::browser::Browser>) -> Result<(), String> {
 /// events; the last one has `done`. The browser reads the new index afterwards.
 #[tauri::command]
 pub fn samples_rescan(handle: AppHandle) -> Result<(), String> {
+    rescan_in(&handle)
+}
+
+static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How the last scan ended: (ok, the error line).
+static LAST: std::sync::Mutex<Option<(bool, String)>> = std::sync::Mutex::new(None);
+
+/// Where the scan is: running, the last one's end, or never run.
+pub fn scan_state() -> editor_core::mcp::Scan {
+    use editor_core::mcp::Scan;
+    if RUNNING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Scan::Running;
+    }
+    match LAST.lock().unwrap().clone() {
+        Some((ok, error)) => Scan::Done { ok, error },
+        None => Scan::Idle,
+    }
+}
+
+/// Start the scan, the page's Rescan and the agent's `rescan_samples`.
+pub fn rescan_in(handle: &AppHandle) -> Result<(), String> {
     use std::io::{BufRead, BufReader};
-    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let handle = handle.clone();
     let app = handle.state::<App>();
     let s = load(&app)?;
     let python = s.python();
@@ -164,6 +185,7 @@ pub fn samples_rescan(handle: AppHandle) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(crate::acp::CREATE_NO_WINDOW);
     }
+    *LAST.lock().unwrap() = None;
     let mut child = cmd.spawn().map_err(|e| {
         RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
         format!("{}: {e}", python.display())
@@ -193,11 +215,12 @@ pub fn samples_rescan(handle: AppHandle) -> Result<(), String> {
             let _ = h.emit("samples-scan", json!({ "line": line }));
         }
         let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
         if ok {
             h.state::<crate::browser::Browser>().forget_library();
         }
         let error = if ok { String::new() } else { tail.lock().unwrap().iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_else(|| "The scan failed.".into()) };
+        *LAST.lock().unwrap() = Some((ok, error.clone()));
+        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
         let _ = h.emit("samples-scan", json!({ "done": true, "ok": ok, "error": error }));
     });
     Ok(())

@@ -22,6 +22,7 @@
 //! measured levels of the live output or the last render (levels.rs). While the user records,
 //! every tool except `status` and `guide` refuses.
 
+mod gaps;
 mod halt;
 mod inbox;
 pub mod levels;
@@ -33,6 +34,9 @@ pub use inbox::Inbox;
 pub use tools::Direct;
 pub use transport::{AgentTransport, RecordPass, Transport, Turn, TurnGuard};
 
+use crate::settings::Settings as AppSettings;
+use crate::versions::Restored;
+
 use crate::engine::Engine;
 use crate::mixer::BarGrid;
 use crate::session::Sessions;
@@ -43,7 +47,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -181,6 +185,64 @@ pub trait Host: Send + Sync + 'static {
     fn live_levels(&self) -> Option<serde_json::Value> {
         None
     }
+
+    // The project and library actions the page has and the agent's gap tools (gaps.rs) share. Each
+    // runs the page's own handler body; the tool has checked the rules before it calls.
+
+    /// The settings as the file has them now (a change in the settings window applies at once).
+    /// None: the ones the server started with.
+    fn settings_now(&self) -> Option<AppSettings> {
+        None
+    }
+    /// The settings file the plugin stars are kept in.
+    fn settings_file(&self) -> PathBuf {
+        crate::settings::settings_file()
+    }
+    /// The plugin host the presets are read from.
+    fn plugins(&self) -> Box<dyn music_model::seams::Plugins> {
+        music_model::seams::make_plugins()
+    }
+    /// Save as: copy the open project to `parent/name` and open the copy. Returns its song file.
+    fn save_as(&self, _name: &str, _parent: &Path) -> Result<PathBuf, String> {
+        Err(NO_APP.into())
+    }
+    /// Rename the open project and open it again. Returns its song file.
+    fn rename(&self, _name: &str) -> Result<PathBuf, String> {
+        Err(NO_APP.into())
+    }
+    /// Copy audio files into the open project and add them to the song. Returns the sample names.
+    fn import_audio(&self, _files: Vec<PathBuf>) -> Result<Vec<String>, String> {
+        Err(NO_APP.into())
+    }
+    /// Open a backup as `who` (`agent:<name>`): a version of the song first. Returns that version
+    /// (None: the song matched the last one) and whether the song changed.
+    fn open_backup(&self, _sessions: &Sessions, _name: &str, _who: &str) -> Result<(Option<String>, bool), String> {
+        Err(NO_APP.into())
+    }
+    /// Restore a version as `who`.
+    fn restore_version(&self, _sessions: &Sessions, _hash: &str, _who: &str) -> Result<Restored, String> {
+        Err(NO_APP.into())
+    }
+    /// Start the sample folder scan.
+    fn samples_rescan(&self) -> Result<(), String> {
+        Err(NO_APP.into())
+    }
+    /// Where the sample folder scan is.
+    fn samples_scan(&self) -> Scan {
+        Scan::Idle
+    }
+}
+
+const NO_APP: &str = "This editor can't do that.";
+
+/// The sample folder scan.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scan {
+    /// None has run.
+    Idle,
+    Running,
+    /// The last scan ended; `error` is its last line when it failed.
+    Done { ok: bool, error: String },
 }
 
 /// The editor's state for the `status` tool and for finding the open song.

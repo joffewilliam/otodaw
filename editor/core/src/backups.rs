@@ -124,10 +124,26 @@ pub fn read(song: &Path, name: &str) -> Result<String, String> {
 /// as it is now is backed up first (when `keep` allows), so opening a backup loses nothing.
 /// -> whether the song changed.
 pub async fn open(sessions: &Sessions, song: &Path, name: &str, keep_n: u32) -> Result<bool, String> {
+    open_as(sessions, song, name, keep_n, crate::session::USER).await
+}
+
+/// `open` by `who` (`agent:claude`), as the logs show it.
+pub async fn open_as(sessions: &Sessions, song: &Path, name: &str, keep_n: u32, who: &str) -> Result<bool, String> {
     let text = read(song, name)?;
     let _ = keep(song, keep_n.max(1)).map_err(|e| format!("The song wasn't changed. {e}"))?;
     let what = ["open".to_string(), "backup".to_string(), name.to_string()];
-    sessions.replace(song, &text, &what).await
+    sessions.replace_as(song, who, &text, &what).await
+}
+
+/// Open a backup the way the agent does: first a version of the song as it is now (so the song can
+/// always be gone back to from the Versions list), then `open`, which is one undo step. A song with
+/// no versions (a plain folder) is refused, since nothing but the rolling backup would hold it.
+/// -> the version made (None: the song matched the last version) and whether the song changed.
+pub async fn open_after_version(sessions: &Sessions, song: &Path, name: &str, keep_n: u32, who: &str) -> Result<(Option<String>, bool), String> {
+    read(song, name)?;
+    let before = crate::versions::snapshot(song, &format!("Saved before opening the backup {name}"))?;
+    let changed = open_as(sessions, song, name, keep_n, who).await?;
+    Ok((before, changed))
 }
 
 #[cfg(test)]

@@ -210,7 +210,7 @@ async fn a_streamed_text_turn() {
     let names: Vec<&str> = b["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
     let listed: Vec<String> = d.list().into_iter().map(|(n, _, _)| n).collect();
     assert_eq!(names, listed);
-    assert_eq!(names, ["open_song", "run", "changes", "picks", "status", "guide", "play", "stop", "seek", "loop", "record", "levels"]);
+    assert_eq!(names, ["open_song", "run", "changes", "picks", "status", "guide", "play", "stop", "seek", "loop", "record", "levels", "save_as", "rename_project", "import_audio", "import_midi", "rescan_samples", "plugin_presets", "plugin_favourite", "backups", "open_backup", "versions", "restore_version"]);
     assert_eq!(b["tools"][1]["function"]["parameters"]["required"], json!(["commands"]));
 }
 

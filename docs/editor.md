@@ -458,6 +458,56 @@ and peak figures come from the code `render` and `measure` use (`songrender::ana
 momentary loudness. The page's meters read the same peaks, so a live read can miss a peak the
 page already took.
 
+#### Project, version and library tools
+
+These tools do what the File menu, the Versions list, Open backup, the plugin presets list and the
+sample folders do. The code is the page's: each tool calls the same function the page's handler
+calls (`project::save_as`, `project::rename`, `project::import_audio`, `backups::open`,
+`versions::restore`, `presets::preset_list`, `midi::file_line`, and the app's `samples_rescan`), and
+`Host` (`core/src/mcp/mod.rs`) carries the parts that need the window: opening the copy, the
+renamed project, the scan. The rules are in `core/src/mcp/gaps.rs`.
+
+| Tool | Page action |
+|---|---|
+| `save_as` | File > Save as |
+| `rename_project` | Rename |
+| `import_audio` | Import audio, and audio dropped on the window |
+| `import_midi` | Import MIDI, with the file given |
+| `rescan_samples` | Rescan in the sample folder settings |
+| `plugin_presets`, `plugin_favourite` | The preset list of a plugin and its stars |
+| `backups`, `open_backup` | File > Open backup |
+| `versions`, `restore_version` | The Versions list and Restore |
+
+Rules:
+
+- A tool that changes something works only while an agent turn runs, never while a recording is
+  going (the user's, or the agent's own pass), and logs as `agent:<name>` (`commands.log` and the
+  changes log). `plugin_presets`, `backups` and `versions` only read, and are marked read-only. The
+  others are marked like `run`: neither destructive nor open-world, because the rules below are
+  their approval.
+- `restore_version` and `open_backup` first save the song as it is now as a version (the page's
+  restore does too; open backup saves only a rolling backup, so the agent's version is stricter).
+  The change is one undo step. The tool says the version it saved, and `restore_version` with that
+  hash goes back. A song with no versions (a plain folder) is refused, because nothing would hold
+  what it was.
+- `save_as` and `rename_project` stay inside the projects folder and refuse a name that exists.
+  They refuse while the song plays (opening the copy or reloading the renamed project would stop
+  the user's playback) and while a batch still runs.
+- `import_audio` and `import_midi` take files from the open project's folder and the user's sample
+  folders (`sample_folders` in the settings), by real path, so `..` and links don't get out. The
+  page takes any audio or MIDI file the user picks or drops; it has no path rule, only the file
+  type (audio extensions, `.mid` or `.midi`). The agent has no file dialog, so the folders the user
+  has already named stand in for the pick. A loose song takes no imports, as on the page.
+- `import_midi` runs its line through the song sessions as the agent, so it is one undo step, takes
+  the spending limit and waits for a running batch like `run`.
+- `plugin_favourite` writes the star to the settings file, as the page does. It takes only a name
+  that `plugin_presets` lists.
+- A change shows in the page the way the page's own actions do: `save_as` and `rename_project`
+  open the project (the title bar and project state update), a restore or an opened backup changes
+  the song file and the page's `versions` event fires, `import_audio` and `import_midi` are song
+  changes the timeline and rack pick up, and `rescan_samples` emits the same `samples-scan`
+  events as the Rescan button.
+
 #### What the agent can't do that you can
 
 `editor/tools/agent_gaps.ts` lists every command the page can call (the list in

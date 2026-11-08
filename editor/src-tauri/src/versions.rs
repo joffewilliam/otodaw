@@ -38,11 +38,16 @@ pub async fn versions_changes(app: State<'_, App>, hash: String) -> Result<Vec<S
 /// does; the agent's batch goes on around it, one command at a time.
 #[tauri::command]
 pub async fn versions_restore(handle: AppHandle, hash: String) -> Result<Restored, String> {
+    restore_in(&handle, hash, editor_core::session::USER).await
+}
+
+/// Restore a version, the page's and the agent's.
+pub async fn restore_in(handle: &AppHandle, hash: String, who: &str) -> Result<Restored, String> {
     let app = handle.state::<App>();
     let _alone = app.ops.write().await;
     let song = open_song(&app)?;
     let ss = app.sessions.clone().ok_or_else(|| app.problem.lock().unwrap().clone())?;
-    let r = versions::restore(&ss, &song, &hash).await?;
+    let r = versions::restore_as(&ss, &song, &hash, who).await?;
     let _ = handle.emit("versions", ());
     Ok(r)
 }
