@@ -122,6 +122,13 @@ Tests on main after the sends merge: model, songrender, engine, core, recording,
 plughost 735 passed; app 48 passed; frontend 318 passed; type check clean; Python test_daw and
 test_commands pass; parity 7 scripts 0 differences, 14 Rust-only scripts 0 failures.
 
+App check on main after `c029af0` (isolated app, CDP mouse and keys, `riddim_01` copy): rack knobs,
+tempo and marker row, ruler time selection, clip stretch, Automation record, LFO lanes, groups, send
+Pre, sidechain sliders and the pitch bend lane work. Not checked: slice editor (sample not found in
+the scratch setup), plugin window (no hosted plugin in the song), file drop from Explorer. Seen:
+Ctrl+N did nothing; File menu kept keys until Escape twice; sampler panel kept its old sample after
+the sample changed; status stayed on "Loading samples 55 of 56" with a missing sample.
+
 Real agent in the app (2026-11-08, Claude Sonnet 5.5, subscription, isolated and muted): one brief
 made a 16-bar lo-fi loop (6 tracks, 5 library samples, EQ, sidechain); 28 agent commands in the
 change log; plays; export -14.05 LUFS, -1.25 dBTP. Three commands failed and the agent fixed them;
