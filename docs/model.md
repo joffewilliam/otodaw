@@ -110,6 +110,25 @@ den = 8
   edits) builds at the tempo where its clip starts. A clip that plays across a tempo
   change keeps the tempo of its start.
 
+### Clip stretch
+
+An audio clip's `stretch` (default 1, 0.25 to 4) plays its sample that many times as long, pitch
+kept: the sample as its edits build it (at the tempo where the clip starts), then the engine's
+stretcher (Signalsmith, `songrender::edits::ops::shift`). It is a clip key, not a sample edit, so
+one sample serves clips at several stretches. The clip's `start` counts seconds of the stretched
+sample, so a split or slip keeps working as for any clip.
+
+The clip builds its sample under `<sample>~<stretch in millionths>` (`Clip::build_name`,
+`song::stretch_parts`); the live player keeps it as `<build name>@<bpm>` after a tempo change, as
+for any sample, and the offline render builds the same name, so the two play the same audio.
+
+`clip stretch <track> <bar[:beat]> to <bar[:beat]>` moves the clip's end, `from` its start; the
+new stretch is the old one times the new length over the old, in seconds, so it follows tempo
+changes and signatures, and `start` scales with it so the clip starts on the same sound. One
+command, one undo step. The playlist's Shift-drag on an edge sends it. Python `daw/song.py` reads,
+checks and writes the key; its renderer refuses a song with a stretched clip
+(`Song.plugin_refusal`).
+
 Commands: `tempo <bar> <bpm>`, `tempo <bar> off`, `tempo move <bar> to <bar>` and `tempo`
 (the list); `signature <bar> <n>/<d>`, `signature <bar> off`, `signature move <bar> to <bar>`
 and `signature`. Each is one undo step. `clip` placement, `clip move`, `clip copy` and

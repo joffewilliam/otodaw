@@ -2147,3 +2147,74 @@ fn roll_pan_and_fine_pitch() {
     let c = e.clips("pad");
     assert_eq!(c[1].notes.as_deref(), Some("5c15"), "{:?}", c[1]);
 }
+
+#[test]
+fn clip_stretch_moves_an_edge_and_stretches_the_sample() {
+    let mut e = T::new("stretch").basic(8);
+    e.run("clip pad 1 pad beats=4 start=0.5");
+    // the right edge from 4 beats to 6: the sample plays 1.5 times as long, and so does the
+    // part before the clip start
+    let out = e.run("clip stretch pad 1 to 2:3");
+    let c = e.clips("pad")[0].clone();
+    assert_eq!(place(&c), ([1, 2], 1.0, Some(6.0)));
+    assert!((c.stretch.v - 1.5).abs() < 1e-9 && (c.start.v - 0.75).abs() < 1e-9, "{c:?}");
+    assert!(out[0].contains("stretched 1.5x"), "{out:?}");
+    assert!(e.text().unwrap().contains("stretch = 1.5"));
+    assert_eq!(c.build_name(), "pad~1500000");
+    assert_eq!(music_model::song::stretch_parts("pad~1500000"), ("pad", Some(1.5)));
+    assert_eq!(music_model::song::stretch_parts("bass.3~250000"), ("bass.3", Some(0.25)));
+    assert_eq!(music_model::song::stretch_parts("bass.3"), ("bass.3", None));
+    // one command, one undo step
+    e.run("undo");
+    let c = e.clips("pad")[0].clone();
+    assert!(c.stretch.v == 1.0 && c.start.v == 0.5 && place(&c) == ([1, 1], 1.0, Some(4.0)), "{c:?}");
+    e.run("redo");
+    // the left edge from 1:1 to 1:3: 6 beats to 4, back to the sample's own length; the end stays
+    e.run("clip stretch pad 1 from 1:3");
+    let c = e.clips("pad")[0].clone();
+    assert_eq!(place(&c), ([1, 2], 3.0, Some(4.0)));
+    assert!((c.stretch.v - 1.0).abs() < 1e-9 && (c.start.v - 0.5).abs() < 1e-9, "{c:?}");
+    assert!(!e.text().unwrap().contains("stretch ="));
+    // a bar-long clip stays bar-long when its end lands on a bar line
+    e.run("clip kick 3 hit");
+    e.run("clip stretch kick 3 to 5");
+    let k = e.clips("kick")[0].clone();
+    assert!(place(&k) == ([3, 4], 1.0, None) && (k.stretch.v - 2.0).abs() < 1e-9, "{k:?}");
+    e.fails("clip stretch pad 1:3 to 9", "a clip stretches 0.25 to 4 times");
+    e.fails("clip stretch pad 1:3 from 2:3", "end before it starts");
+    e.fails("clip stretch pad 1:3 to 2:3", "already ends at 2:3");
+    e.fails("clip stretch pad 1:3 by 2", "clip stretch <track>");
+    e.fails("clip stretch pad 7 to 8", "no pad clip starts at 7");
+    e.run("clip bass_a 7 bass notes \"1 . . .\"");
+    e.fails("clip stretch bass_a 7 to 8", "stretch is for audio clips");
+}
+
+#[test]
+fn clip_stretch_counts_seconds_across_tempo_changes() {
+    // 120 BPM, 60 BPM from bar 3: bar 2 lasts 2 s, bar 3 lasts 4 s
+    let mut e = T::new("stretch_tempo").basic(8);
+    e.run("tempo 3 60");
+    e.run("clip pad 2 pad beats=4");
+    // to 3:3: 2 s of bar 2 and 2 s of bar 3, twice the clip's 2 s
+    e.run("clip stretch pad 2 to 3:3");
+    let c = e.clips("pad")[0].clone();
+    assert!(place(&c) == ([2, 3], 1.0, Some(6.0)) && (c.stretch.v - 2.0).abs() < 1e-9, "{c:?}");
+    // under 3/4 a bar is 3 beats: from bar 5 to bar 7 is two bars, twice one bar
+    e.run("signature 5 3/4");
+    e.run("clip kick 5 hit beats=3");
+    e.run("clip stretch kick 5 to 7");
+    let k = e.clips("kick")[0].clone();
+    assert!(place(&k) == ([5, 6], 1.0, Some(6.0)) && (k.stretch.v - 2.0).abs() < 1e-9, "{k:?}");
+}
+
+#[test]
+fn clip_stretch_reads_and_checks_the_song_file() {
+    let mut e = T::new("stretch_file").basic(4);
+    e.run("clip pad 1 pad beats=4");
+    let text = e.text().unwrap().replace("sample = \"pad\"\n", "sample = \"pad\"\nstretch = 5\n");
+    let err = Song::loads(&text, None).unwrap_err();
+    assert!(err.contains("stretch"), "{err}");
+    let s = Song::loads(&text.replace("stretch = 5\n", "stretch = 0.5\n"), None).unwrap();
+    assert!((s.clips[0].stretch.v - 0.5).abs() < 1e-9);
+    assert_eq!(Song::loads(&s.dumps(), None).unwrap().clips[0].stretch.v, 0.5);
+}

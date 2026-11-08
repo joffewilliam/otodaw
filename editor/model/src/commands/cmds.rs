@@ -2119,9 +2119,10 @@ fn clip_stretch(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let track = pos[0].clone();
     song.track(&track)?;
-    let (bar, beat) = point(&pos[1], "where")?;
+    let tm = song.timing();
+    let (bar, beat) = point(&pos[1], "where", &tm)?;
     let has_beat = pos[1].contains(':');
-    let (tbar, tbeat) = point(&pos[3], "edge")?;
+    let (tbar, tbeat) = point(&pos[3], "edge", &tm)?;
     let mut on: Vec<usize> = song
         .clips_on(&track)
         .into_iter()
@@ -2144,7 +2145,6 @@ fn clip_stretch(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if c.is_note() {
         return bad("stretch is for audio clips; this is a note clip");
     }
-    let tm = song.timing();
     let (p0, p1) = (clip_start(&tm, &c), clip_start(&tm, &c) + clip_len(&tm, &c));
     let q = beat_pos(&tm, tbar, tbeat);
     let (n0, n1) = if pos[2] == "to" { (p0, q) } else { (q, p1) };

@@ -71,6 +71,47 @@ fn live_output_nulls_against_the_offline_render_with_tempo_changes() {
 }
 
 #[test]
+fn live_output_nulls_against_the_offline_render_with_stretched_clips() {
+    // one sample (with a stretch edit) played by three clips: as built in bar 2, 1.5 times as
+    // long from 0.1 s in at bar 3, and half as long in bar 7. One tempo: a song with a tempo
+    // change and a lead clip before it does not null yet, stretched or not (it differs from 17
+    // frames before the clip after the change), so that is left out here.
+    let text = song_text(2, "\"stretch 120\"", 0.0)
+        + "\n[[clips]]\ntrack = \"lead\"\nbars = [3, 4]\nsample = \"l\"\nstart = 0.1\nstretch = 1.5\n"
+        + "\n[[clips]]\ntrack = \"lead\"\nbars = [7, 7]\nsample = \"l\"\nstretch = 0.5\n";
+    let mut rig = Rig::new("null_stretch", &text);
+    rig.ready(1);
+    let st = rig.player.status();
+    // k, h, l and the two stretched builds of l
+    assert_eq!((st.samples_done, st.samples_total), (5, 5));
+    assert!(st.error.is_empty(), "{}", st.error);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    // the stretched builds keep the sample's pitch and change its length
+    let plain = ed.sample(&song, "l").unwrap().data.frames() as f64;
+    let long = ed.sample(&song, "l~1500000").unwrap().data.frames() as f64;
+    assert!((long - 1.5 * plain).abs() <= 1.0, "{long} frames for {plain} stretched 1.5 times");
+    let r = render(&song, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null with stretched clips: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    // the stretched clip at bar 3 sounds past where the plain sample (1 s, less 0.1 s) ends
+    let cfg = RenderConfig { threads: 2, ..RenderConfig::new(&repo()) };
+    let stems = render_song(&song, &mut ed, &cfg, &RenderRequest { first: 1, last: 8, stems: true, master: false }).unwrap();
+    let lead = &stems.stems["lead"][0];
+    let at = |s: f64| (s * SR) as usize;
+    let b3 = song.bar_time(3.0);
+    let tail = rms(&lead[at(b3 + 0.95)..at(b3 + 1.2)]);
+    assert!(tail > 1e-3, "the stretched clip still plays 1 s in: {tail}");
+}
+
+#[test]
 fn live_output_nulls_against_the_offline_render() {
     let text = v1();
     let mut rig = Rig::new("null", &text);

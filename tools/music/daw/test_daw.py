@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from daw import edit as ed  # noqa: E402
 from daw import fx  # noqa: E402
 from daw import render as R  # noqa: E402
-from daw.song import Song, SongError  # noqa: E402
+from daw.song import Song, SongError, clip_fields  # noqa: E402
 
 SR = 48000
 TMP = Path(tempfile.mkdtemp(prefix="daw_test_"))
@@ -674,9 +674,28 @@ def test_markers():
     raises(lambda: Song.loads(text.replace('name = "Intro"\n', "")), "needs bar and name")
     raises(lambda: Song.loads(plain.replace("bars = ", 'marker = 3\nbars = ', 1)), "unknown key marker")
 
+def test_clip_stretch():
+    """An audio clip's stretch reads, checks and writes back as the Rust model writes it; it stays
+    out of the render and change keys when it is 1; the renderer refuses a stretched clip."""
+    s = make_song()
+    plain = s.dumps()
+    assert "stretch =" not in plain
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].stretch = 1.5
+    text = s.dumps()
+    assert "stretch = 1.5" in text, text
+    t = Song.loads(text)
+    assert t.clips[i].stretch == 1.5 and t.dumps() == text
+    assert "is stretched" in t.plugin_refusal()
+    assert "stretch" not in clip_fields(make_song().clips[i]) and clip_fields(t.clips[i])["stretch"] == 1.5
+    raises(lambda: Song.loads(text.replace("stretch = 1.5", "stretch = 5")), "stretch")
+    assert make_song().plugin_refusal() is None
+
+
+
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_markers]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_markers, test_clip_stretch]
 
 if __name__ == "__main__":
     bad = 0

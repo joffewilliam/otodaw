@@ -129,7 +129,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat", "mute",
+                "velocity", "release_ms", "bars", "beat", "mute", "stretch",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
                 if va != vb && k == "mute" {
