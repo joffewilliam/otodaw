@@ -153,7 +153,7 @@ pub fn midi_start(app: State<App>, m: State<Midi>, track: String, from_bar: i64,
             return Err("A bar range is first-last, from bar 1.".into());
         }
     }
-    let tempo = rec::Tempo::constant(RATE as f64, song.tempo());
+    let tempo = song.tempo_map(RATE as f64);
     let req = Request {
         track: track.clone(),
         tempo: tempo.clone(),
@@ -429,7 +429,7 @@ pub fn start_poll(handle: AppHandle) {
 
 fn add_takes(app: &App, track: &str, takes: &[::recording::MidiTake]) -> Result<(), String> {
     let (_, song) = song_now(app)?;
-    let tempo = rec::Tempo::constant(RATE as f64, song.tempo());
+    let tempo = song.tempo_map(RATE as f64);
     let lines = midi::take_lines(track, &song.info.key, &tempo, takes)?;
     if lines.is_empty() {
         return Err("No notes were played.".into());

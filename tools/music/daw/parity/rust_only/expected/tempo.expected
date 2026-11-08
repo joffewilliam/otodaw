@@ -1,0 +1,246 @@
+=== output
+[batch --who claude tmpo from line 1, exit 1]
+1: new song tmpo: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\tmpo.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 8, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 9, to the end of bar 10, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: tempo: bar 1 140 BPM
+9: time signature: bar 1 4/4
+10: tempo: bar 1 140 BPM, bar 9 150 BPM
+11: tempo: bar 1 140 BPM, bar 5 120 BPM, bar 9 150 BPM
+line 12 failed: tempo 1 130
+  error: tempo at bar 1: bar 1 plays at the song BPM; set it with song bpm=
+  usage: tempo <bar> <bpm>  (help tempo)
+stopped: 11 commands before line 12 are saved; line 12 and after were not run (the song is as it was before line 12)
+(<T> s)
+[batch --who claude tmpo from line 13, exit 1]
+line 1 failed: tempo 20 130
+  error: tempo at bar 20: bar 20 is outside the song's bars 1 .. 16
+  usage: tempo <bar> <bpm>  (help tempo)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tmpo from line 14, exit 1]
+line 1 failed: tempo 5 500
+  error: tempo at bar 5 bpm: 500.0 is outside 40 .. 300
+  usage: tempo <bar> <bpm>  (help tempo)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tmpo from line 15, exit 1]
+line 1 failed: tempo 5 fast
+  error: bpm: 'fast' is not a number (units: bpm)
+  usage: tempo <bar> <bpm>  (help tempo)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tmpo from line 16, exit 1]
+line 1 failed: tempo 6 off
+  error: no tempo change at bar 6
+  usage: tempo <bar> <bpm>  (help tempo)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tmpo from line 17, exit 1]
+1: tempo: bar 1 140 BPM, bar 7 120 BPM, bar 9 150 BPM
+2: tempo: bar 1 140 BPM, bar 9 150 BPM
+3: time signature: bar 1 4/4, bar 9 7/8
+line 4 failed: signature 9 7/9
+  error: signature at bar 9: 7/9 is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32
+  usage: signature <bar> <n>/<d>  (help signature)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude tmpo from line 21, exit 1]
+line 1 failed: signature 9 seven
+  error: signature: 'seven' should be like 7/8
+  usage: signature <bar> <n>/<d>  (help signature)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tmpo from line 22, exit 1]
+1: time signature: bar 1 3/4, bar 9 7/8
+2: time signature: bar 1 4/4, bar 9 7/8
+3: song tmpo: riddim, 140 BPM, D# minor, 16 bars (24.9 s), 2 tracks, 2 samples, 2 clips
+4: clip [2] on kick: bar 9, 5 beats, kick
+4:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+5: moved 1 kick clip: now bars 9-11
+6: kick: 2 clips in bars 1-16
+6:   [0] bar 1, to the end of bar 8, kick, loop
+6:   [2] bar 9 beat 3.5, 5 beats, kick
+7: bar 1     |234|678|012|456   ('|' = bars 1, 5, ...)
+7: kick      1=======1==.....
+7: sub       ........1=......
+7: layers    1111111122100000
+7: (from clips; add sound to check what is audible; M = muted)
+8: undid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (15 more can be undone, 1 can be redone)
+9: time signature: bar 1 4/4, bar 9 7/8
+10: redid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (0 more can be redone)
+line 11 failed: song bars=8
+  error: tempo at bar 9: bar 9 is outside the song's bars 1 .. 8
+  usage: song [bpm=] [key="F minor"] [bars=] [genre=]
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude tmpo from line 33, exit 0]
+1: tempo: Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.
+1:   tempo <bar> <bpm>
+1:   tempo <bar> off
+1:   tempo move <bar> to <bar>
+1:   tempo
+1: examples:
+1:   tempo 17 150
+1:   tempo 17 off
+1:   tempo move 17 to 21
+2: signature: Change the time signature from the start of a bar on (4/4 until the first change): n beats of 1/d notes a bar, n from 1 to 64, d 1, 2, 4, 8, 16 or 32. A beat in clips and automation stays a quarter note, so a 7/8 bar is 3.5 beats long. off takes the change at that bar out; move puts it on another bar. signature alone lists the changes.
+2:   signature <bar> <n>/<d>
+2:   signature <bar> off
+2:   signature move <bar> to <bar>
+2:   signature
+2: examples:
+2:   signature 9 7/8
+2:   signature 1 3/4
+2:   signature 9 off
+ok: 2 commands
+(<T> s)
+=== file reports/tmpo/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-8 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 9-10 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 9", "text": "added 1 sub clip in bar 9", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "tempo 9 150", "changed": [{"subject": "tempo at bar 9", "detail": "added: 150 BPM", "text": "tempo at bar 9 added: 150 BPM", "touched": ["song"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "tempo 5 120", "changed": [{"subject": "tempo at bar 5", "detail": "added: 120 BPM", "text": "tempo at bar 5 added: 120 BPM", "touched": ["song"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "tempo move 5 to 7", "changed": [{"subject": "tempo at bar 7", "detail": "added: 120 BPM", "text": "tempo at bar 7 added: 120 BPM", "touched": ["song"]}, {"subject": "tempo at bar 5", "detail": "removed", "text": "tempo at bar 5 removed (120 BPM)", "touched": ["song"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "tempo 7 off", "changed": [{"subject": "tempo at bar 7", "detail": "removed", "text": "tempo at bar 7 removed (120 BPM)", "touched": ["song"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "signature 9 7/8", "changed": [{"subject": "time signature at bar 9", "detail": "added: 7/8", "text": "time signature at bar 9 added: 7/8", "touched": ["song"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "signature 1 3/4", "changed": [{"subject": "time signature at bar 1", "detail": "added: 3/4", "text": "time signature at bar 1 added: 3/4", "touched": ["song"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "signature 1 off", "changed": [{"subject": "time signature at bar 1", "detail": "removed", "text": "time signature at bar 1 removed (3/4)", "touched": ["song"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip kick 9 kick beats=5", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 9", "text": "added 1 kick clip in bar 9", "touched": ["track:kick"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "clip move kick 9 to 9:3.5", "changed": [{"subject": "kick clips", "detail": "moved to bars 9-11", "text": "kick clip now bars 9-11", "touched": ["track:kick"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick clips", "detail": "moved to bars 9-10", "text": "kick clip now bars 9-10", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "kick clips", "detail": "moved to bars 9-11", "text": "kick clip now bars 9-11", "touched": ["track:kick"]}]}
+=== file reports/tmpo/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-8 kick loop
+<TIME>	claude	ok	clip sub 9-10 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	tempo
+<TIME>	claude	ok	signature
+<TIME>	claude	ok	tempo 9 150
+<TIME>	claude	ok	tempo 5 120
+<TIME>	claude	error: tempo at bar 1: bar 1 plays at the song BPM; set it with song bpm=	tempo 1 130
+<TIME>	claude	error: tempo at bar 20: bar 20 is outside the song's bars 1 .. 16	tempo 20 130
+<TIME>	claude	error: tempo at bar 5 bpm: 500.0 is outside 40 .. 300	tempo 5 500
+<TIME>	claude	error: bpm: 'fast' is not a number (units: bpm)	tempo 5 fast
+<TIME>	claude	error: no tempo change at bar 6	tempo 6 off
+<TIME>	claude	ok	tempo move 5 to 7
+<TIME>	claude	ok	tempo 7 off
+<TIME>	claude	ok	signature 9 7/8
+<TIME>	claude	error: signature at bar 9: 7/9 is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32	signature 9 7/9
+<TIME>	claude	error: signature: 'seven' should be like 7/8	signature 9 seven
+<TIME>	claude	ok	signature 1 3/4
+<TIME>	claude	ok	signature 1 off
+<TIME>	claude	ok	song
+<TIME>	claude	ok	clip kick 9 kick beats=5
+<TIME>	claude	ok	clip move kick 9 to 9:3.5
+<TIME>	claude	ok	clip kick
+<TIME>	claude	ok	show
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	signature
+<TIME>	claude	ok	redo
+<TIME>	claude	error: tempo at bar 9: bar 9 is outside the song's bars 1 .. 8	song bars=8
+<TIME>	claude	ok	help tempo
+<TIME>	claude	ok	help signature
+=== file songs/.history/tmpo/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/tmpo/000002.toml
+sha256 7b218672e52bc587867d44a8ecbd4b1979dbef593560f8c71b054099e2a7a496
+=== file songs/.history/tmpo/000003.toml
+sha256 d34cf0eda1c22d6da0f638b3b00b1808db18d1ce430b05847eb8ee6679a817a6
+=== file songs/.history/tmpo/000004.toml
+sha256 63e49df83177cde46cbcb2b738da8c16ba71e1bf8096bf2dbefa9752a262be2b
+=== file songs/.history/tmpo/000005.toml
+sha256 b4222244133c76e104af16e9d7ef29447d2a33a07f0175a1b9691e7a177229fb
+=== file songs/.history/tmpo/000006.toml
+sha256 b34294ee57c5745987a93e0e4cd42b2ec65d538377dc96bae12780e42bae7243
+=== file songs/.history/tmpo/000007.toml
+sha256 89805a73aa9fbbdf032968adebc7170e90e908dec5f55fac2e95d57802a03730
+=== file songs/.history/tmpo/000008.toml
+sha256 266b55fcefebfc0a242fec30fefa813735fe8fc461e13d75df025aa6ccb50f03
+=== file songs/.history/tmpo/000009.toml
+sha256 78996de2c753a5792f139c6e2c5e57bdc685395df12d34581bd436c2ec1b7576
+=== file songs/.history/tmpo/000010.toml
+sha256 16fc475e18f0b4c2392cfeed87a5dec94d0c7d81af5de36b3209cd94cb370889
+=== file songs/.history/tmpo/000011.toml
+sha256 eac4a68e1c646a743d159c10c63524a3ff1e9d5ee9a2a5e7b2585ddedeecbe6b
+=== file songs/.history/tmpo/000012.toml
+sha256 78996de2c753a5792f139c6e2c5e57bdc685395df12d34581bd436c2ec1b7576
+=== file songs/.history/tmpo/000013.toml
+sha256 78f3dfb4cdfaa75d0b75424053b95b3b4a5ef688410e0000eec05b18249d1a70
+=== file songs/.history/tmpo/000014.toml
+sha256 f7d16eaf652b1a6383bdbc0f0386a185ecc08744167f581422764938980b7d57
+=== file songs/.history/tmpo/000015.toml
+sha256 78f3dfb4cdfaa75d0b75424053b95b3b4a5ef688410e0000eec05b18249d1a70
+=== file songs/.history/tmpo/000016.toml
+sha256 b9c2e99cf3226473a34a736c63b0f5d744bcbb49e16bccb562ca31d622d2fc54
+=== file songs/tmpo.song.toml
+[song]
+name = "tmpo"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[[tempo]]
+bar = 9
+bpm = 150.0
+
+[[signature]]
+bar = 9
+num = 7
+den = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "kick"
+bars = [1, 8]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [9, 10]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "kick"
+bars = [9, 11]
+sample = "kick"
+beat = 3.5
+beats = 5.0
+=== file <git log songs>
+start

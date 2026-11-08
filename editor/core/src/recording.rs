@@ -133,22 +133,22 @@ pub struct GraphParts {
     /// A new input's monitor ring, put on a new monitor device at the next mapping.
     pub monitor_ring: Option<FrameConsumer>,
     pub has_monitor: bool,
-    /// The tempo the metronome device was made with.
-    metro_bpm: f64,
+    /// The tempo map the metronome device was made with.
+    metro_tempo: Option<TempoMap>,
 }
 
 impl GraphParts {
     /// Add the nodes to a mapped graph. `has` says which devices the engine has now.
-    pub fn add_nodes(&mut self, spec: &mut GraphSpec, bpm: f64, has: &dyn Fn(DeviceId) -> bool) {
+    pub fn add_nodes(&mut self, spec: &mut GraphSpec, has: &dyn Fn(DeviceId) -> bool) {
         if !self.on {
             return;
         }
         let mut c = NodeSpec::new(METRO_NODE, "metronome");
-        let keep = has(METRO_DEV) && self.metro_bpm == bpm;
+        let keep = has(METRO_DEV) && self.metro_tempo.as_ref() == Some(&spec.tempo);
         c.instrument = Some(if keep {
             DeviceSlot::keep(METRO_DEV.0)
         } else {
-            self.metro_bpm = bpm;
+            self.metro_tempo = Some(spec.tempo.clone());
             DeviceSlot::new(METRO_DEV.0, Metronome::new(spec.tempo.clone()))
         });
         spec.nodes.push(c);
