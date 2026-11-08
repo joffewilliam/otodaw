@@ -153,6 +153,17 @@ def test_edits():
     assert e.get("pad1").x.shape[1] == 2 * SR, "trim past the end pads to 4 beats at 120 bpm"
     s.set_sample("ch", s.samples["tone"].from_, ["chop beats 1"])
     assert len(e.get("ch").slices) == 4 and e.get("ch.3").x.shape[1] == SR // 2
+    # stored slice points: seconds, ms and beats, out of order, one twice, one past the end
+    s.set_sample("cat", s.samples["tone"].from_, ["chop at 1.5 250ms 2b 0.25 9s"])
+    assert e.get("cat").slices == [(0, SR // 4), (SR // 4, SR), (SR, SR * 3 // 2), (SR * 3 // 2, 2 * SR)], e.get("cat").slices
+    assert (e.get("cat.2").x == e.get("cat").x[:, SR:SR * 3 // 2]).all()
+    for bad, msg in (("chop at", "needs 2 values"), ("chop at 0", "a time after 0"), ("chop at end", "a time after 0"),
+                     ("chop x", "chop at <time>")):
+        try:
+            ed.parse_edit(bad)
+            raise AssertionError(f"{bad} must fail")
+        except ed.EditError as x:
+            assert msg in str(x), f"{bad}: {x}"
     s.set_sample("tu", s.samples["tone"].from_, ["tune D4"])
     r = ed.measure_root(e.get("tu").x)
     assert abs(r - 62) < 0.15, f"tune D4 measured {r:.2f}"

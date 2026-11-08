@@ -269,6 +269,20 @@ pub fn beat_starts(n: usize, beats: f64, bpm: f64) -> Vec<usize> {
     (0..n).step_by(step).collect()
 }
 
+/// `chop at`: 0 and the given times as frames, in order, each once, inside the sample.
+pub fn starts_at(ts: &[Time], n: usize, bpm: f64) -> Vec<usize> {
+    let mut v: Vec<usize> = vec![0];
+    for t in ts {
+        let f = round_i(seconds(t, bpm) * SR);
+        if f > 0 && (f as usize) < n {
+            v.push(f as usize);
+        }
+    }
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
 /// Slices from their starts: [start, next start), longer than 32 frames.
 pub fn slices_from(starts: &[usize], n: usize) -> Vec<(usize, usize)> {
     let mut out = vec![];

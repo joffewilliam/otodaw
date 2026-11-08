@@ -106,7 +106,7 @@ Open items reported with the merges:
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
-- T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
+- T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
   MIDI-only takes; real keyboard untested.
 - T12: the engine's Smooth shape isn't offered in the song format or UI.

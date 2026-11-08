@@ -1,0 +1,34 @@
+# slice: stored slice points as a chop at edit (onsets, equal, add, move, remove, clear), clips on
+# slices, their errors, undo and redo; help slice. Python reads the song back byte for byte and
+# renders the slice clips from the stored points.
+#song slic
+#pyrender 1-2
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample drum 3_150_asharp/chorus_saw_bass stretch 150 140 chop beats 1
+track add cut
+slice drum
+slice drum equal 8
+slice drum add 0.1s
+slice drum move 1 0.05s
+slice drum move 1 2b
+slice drum remove 1
+slice drum onsets
+slice drum equal 4
+sample drum
+clip cut 1 drum.3
+clip cut 2 drum.0
+slice drum remove 3
+slice drum clear
+slice drum move 0 1s
+slice drum remove 9
+slice drum add 99s
+slice drum add 0
+slice drum equal 0
+slice drum frob
+slice drum.2
+slice nosuch
+undo
+slice drum
+redo
+slice drum
+help slice

@@ -161,6 +161,18 @@ Commands: `marker <bar> <name>` (adds the marker, or renames the one at that bar
 `marker` (the list). Each is one undo step. Python `daw/song.py` reads, checks and writes the
 table.
 
+### Slice points
+
+`slice <sample> ...` keeps where a sample's slices start as a `chop at <seconds> ...` edit in the
+sample's `edits`, so the points are part of the edit chain: Python's `edit.py` reads, caches and
+plays them like any edit, and songs without one read and write as before. Times are seconds with
+up to 6 decimals (a frame at 48 kHz comes back as itself). The command replaces the sample's
+last `chop` edit in its place, so the edits before it shape the audio the points refer to.
+`onsets` and `equal` build the sample through the `SampleBuilder` seam to find the hits or the
+length. Rust only (`commands/slice.rs`; `daw/parity/additions.py` lists it,
+`parity/rust_only/slices.txt` checks it). The commands are in `docs/daw_commands.md`,
+"Built-in instruments".
+
 ### Song time
 
 `time` edits whole bars of song time (the playlist's time selection uses it). A range
@@ -369,6 +381,7 @@ with Python:
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
 | `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
+| `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results
