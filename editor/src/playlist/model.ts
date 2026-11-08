@@ -494,6 +494,53 @@ export function copiedOfTime(out: string[] | string): Copied | null {
 /// keep it (insert: the new empty bars).
 export const timeSelAfter = (what: "delete" | "insert" | "split" | "clear", s: TimeSel): TimeSel | null => (what === "delete" ? null : s);
 
+// ------------------------------------------------------------------ files dropped from Explorer
+/// The length of a dropped sample's clip: the sample's length at the tempo where it lands,
+/// rounded up to the snap step (4 beats when the length is not known).
+export function dropLen(song: Song, sec: number | null, p: number, s: Snap): number {
+  const step = snapStep(s) || 0.0625;
+  return sec ? Math.max(minLen(s), Math.ceil(sec / beatSecAt(song, p) / step - 1e-6) * step) : 4;
+}
+
+/// One imported audio file (core/src/project.rs `Imported`): its sample name, the `sample` line
+/// that adds it and its length in seconds.
+export type Imported = { name: string; line: string; seconds: number };
+
+/// The lines of a drop of audio files on the playlist at place p, as one batch (one undo step):
+/// the `sample` lines, then a clip of each file. The first goes on `tracks[0]`, the next on
+/// `tracks[1]` and so on (the plain tracks from the drop row down); past them each gets a new
+/// track named after its sample.
+export function fileDropLines(song: Song, files: Imported[], tracks: string[], p: number, s: Snap): string[] {
+  const t = timingOf(song);
+  const out = files.map((f) => f.line);
+  const taken = new Set(song.tracks.map((x) => x.name));
+  files.forEach((f, k) => {
+    let track = tracks[k];
+    if (track == null) {
+      const base = cleanName(f.name) || "track";
+      track = base;
+      for (let n = 2; taken.has(track); n++) track = `${base}_${n}`;
+      taken.add(track);
+      out.push(`track add ${track}`);
+    }
+    const clip: Clip = {
+      track, bars: [1, 1], sample: f.name, beat: 1, beats: null, notes: null, start: 0, loop: false, reverse: false, gain_db: 0, fade_in_ms: 2, fade_out_ms: 2,
+    };
+    out.push(addLine(clip, track, p, t, dropLen(song, f.seconds, p, s)));
+  });
+  return out;
+}
+
+const MIDI_EXT = ["mid", "midi"];
+const AUDIO_EXT = ["wav", "flac", "aif", "aiff", "mp3", "ogg"];
+/// What a drop of files from Explorer is: all audio, one MIDI file, or something else (a project).
+export function dropKind(paths: string[]): "audio" | "midi" | "other" {
+  const ext = (p: string) => (p.split(/[\\/]/).pop() || "").split(".").pop()!.toLowerCase();
+  if (paths.length && paths.every((p) => AUDIO_EXT.includes(ext(p)))) return "audio";
+  if (paths.length === 1 && MIDI_EXT.includes(ext(paths[0]))) return "midi";
+  return "other";
+}
+
 // ------------------------------------------------------------------ tracks and sections
 /// A typed name as the song takes names (letters, digits, `_` and `-`): spaces become `_`. Null
 /// when something else is left.

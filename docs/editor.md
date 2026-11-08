@@ -837,6 +837,19 @@ into points from bar 1 to the end (`Lfo::points`), so they play the same values.
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
 
+**Files from Explorer:** drop audio files (WAV, MP3, FLAC, Ogg, AIFF) on the playlist and each
+is copied into the project's `samples` folder and added as a song sample, as **Import audio**
+does (`project::import_audio_lines`, the Tauri command `project_import_lines`). The first file's
+clip goes on the track under the drop at the snapped place, the next ones on the plain tracks
+below it, and past the last track each gets a new track named after its sample. A clip lasts its
+sample, rounded up to the snap step. The `sample`, `track add` and `clip` lines go in one batch,
+so the whole drop is one Undo step. A `.mid` file dropped on a track becomes a note clip from the
+bar it was dropped in, as **Import MIDI file** does (`midi_import_file`; the track needs an
+instrument). A drop anywhere else in the window works as before (audio is imported, a song
+opens). The logic is `fileDropLines`, `dropLen` and `dropKind` in `src/playlist/model.ts`; the
+drop handler is in `src/shell.ts` and `dropFilesOnTimeline` in `timeline.ts`. There is no marker
+under the pointer while dragging files in yet.
+
 **For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
 `timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
 returns `false` when the point is not over a plain track or the space under the last track.
@@ -875,6 +888,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random |
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
+| `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |
 | `model/tests/commands.rs` (`time_*`) | `cargo test -p music-model --test commands time_` | `time delete`, `insert`, `split`, `clear` and `clips`: clips cut at the edges, automation, tempo changes, signatures, markers, sections; errors; one undo step |
 
 ### The mixer view

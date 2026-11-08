@@ -15,6 +15,7 @@ import { openSettings, settingsOpen } from "./settings/window";
 import { LICENCES_COMMAND } from "./licences/model";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
+import { dropKind } from "./playlist/model";
 import "./shell.css";
 
 type Summary = {
@@ -699,11 +700,32 @@ el("winmax").addEventListener("mousedown", () => clearTimeout(snapTimer));
 // ------------------------------------------------------------------ drop a project or audio files
 
 const AUDIO = ["wav", "flac", "aif", "aiff", "mp3", "ogg"];
+/// The playlist's drop of files (main.ts puts it on window).
+type FileDrops = {
+  landAt: (x: number, y: number) => boolean;
+  audio: (paths: string[], x: number, y: number) => Promise<boolean>;
+  midi: (path: string, x: number, y: number) => Promise<boolean>;
+};
 quiet(
   getCurrentWebview().onDragDropEvent(async (ev) => {
     if (ev.payload.type !== "drop") return;
     const paths = ev.payload.paths;
     if (!paths.length) return;
+    // on the playlist: audio becomes samples and clips there, a .mid file a note clip
+    // (playlist/timeline.ts); the position is in physical pixels
+    const files = (window as unknown as { dropFiles?: FileDrops }).dropFiles;
+    const kind = dropKind(paths);
+    const dpr = window.devicePixelRatio || 1;
+    const x = ev.payload.position.x / dpr, y = ev.payload.position.y / dpr;
+    if (files && proj.open && kind !== "other" && files.landAt(x, y)) {
+      if (kind === "audio" && !isProject()) return showError("Only a project folder takes imported audio. Save as makes one.");
+      try {
+        await (kind === "audio" ? files.audio(paths, x, y) : files.midi(paths[0], x, y));
+      } catch (err) {
+        showError(String(err));
+      }
+      return;
+    }
     const audio = paths.filter((p) => AUDIO.includes(p.split(".").pop()!.toLowerCase()));
     if (audio.length === paths.length) {
       if (!proj.open) return showError("Open a project first.");

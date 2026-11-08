@@ -2239,8 +2239,7 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
   if (x < HEAD || x > r.width || y < TOP || y > r.height) return Promise.resolve(false);
   const p = Math.max(0, M.snapDown(beatAt(x), snap, false, T));
   const row = M.rowAt(boxes, y - TOP + yScroll);
-  const sec = sampleSec(sampleRef);
-  const len = sec ? Math.max(M.minLen(snap), Math.ceil((sec / M.beatSecAt(song, p)) / (M.snapStep(snap) || 0.0625) - 1e-6) * (M.snapStep(snap) || 0.0625)) : 4;
+  const len = M.dropLen(song, sampleSec(sampleRef), p, snap);
   const clip = { ...emptyClip(sampleRef), beats: len };
   let lines: string[];
   if (row >= 0) {
@@ -2252,6 +2251,49 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
   }
   return send(lines, null, { from: song.clips.length });
 }
+/// Where files dropped from Explorer land: the snapped place under the point and the plain tracks
+/// from the row under it down (none below the last track: new tracks then). Null over a group,
+/// the headers or outside the lanes.
+function fileSpot(clientX: number, clientY: number): { p: number; bar: number; tracks: string[] } | null {
+  if (!song) return null;
+  const r = cv.getBoundingClientRect();
+  const x = clientX - r.left, y = clientY - r.top;
+  if (x < HEAD || x > r.width || y < TOP || y > r.height) return null;
+  const p = Math.max(0, M.snapDown(beatAt(x), snap, false, T));
+  if (p >= T.beatAt(song.song.bars + 1)) return null;
+  const row = M.rowAt(boxes, y - TOP + yScroll);
+  if (row >= 0 && !plainRow(row)) return null;
+  const tracks = row < 0 ? [] : [...new Set(rows.slice(row).filter((_, k) => plainRow(row + k)).map((r) => r.tracks[0]))];
+  return { p, bar: T.steady ? Math.floor(p / 4) + 1 : Math.floor(T.barAtBeat(p + 1e-9)), tracks };
+}
+/// Whether files dropped at a client point would land on the playlist.
+export const filesLandAt = (clientX: number, clientY: number) => !!fileSpot(clientX, clientY);
+
+/// Audio files dropped from Explorer: copy them into the project and add them as samples (as
+/// Import audio does), then a clip of each where they were dropped, the next ones on the tracks
+/// below (new tracks past the last). One batch, so one undo step. False when the point is not on
+/// the playlist.
+export async function dropFilesOnTimeline(paths: string[], clientX: number, clientY: number): Promise<boolean> {
+  const spot = fileSpot(clientX, clientY);
+  if (!spot || !song) return false;
+  const files = await invoke<M.Imported[]>("project_import_lines", { files: paths });
+  if (!files.length || !song) return false;
+  return send(M.fileDropLines(song, files, spot.tracks, spot.p, snap), null, { from: song.clips.length });
+}
+
+/// A .mid file dropped from Explorer: its notes as one note clip on the track under the point,
+/// from the bar it was dropped in (as Import MIDI file does).
+export async function dropMidiOnTimeline(path: string, clientX: number, clientY: number): Promise<boolean> {
+  const spot = fileSpot(clientX, clientY);
+  if (!spot) return false;
+  if (!spot.tracks.length) {
+    showError("Drop a MIDI file on a track with an instrument.");
+    return true;
+  }
+  await invoke("midi_import_file", { track: spot.tracks[0], path, atBar: spot.bar });
+  return true;
+}
+
 /// What the timeline shows, for driving the app in tests (tests/playlist_app.mjs).
 (window as unknown as { __playlist: unknown }).__playlist = {
   clips: () => shown.map((b) => ({ ...b, track: song?.clips[b.i]?.track })),
