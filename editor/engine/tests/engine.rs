@@ -300,7 +300,7 @@ fn held_notes_sound_after_a_seek_into_them() {
 
 #[test]
 fn tempo_change_moves_bars_and_the_metronome() {
-    let tempo = TempoMap::new(SR, &[TempoChange { beat: 0.0, bpm: 120.0 }, TempoChange { beat: 4.0, bpm: 60.0 }], &[SigChange { bar: 0, num: 4, den: 4 }]).unwrap();
+    let tempo = TempoMap::new(SR, &[TempoChange::step(0.0, 120.0), TempoChange::step(4.0, 60.0)], &[SigChange { bar: 0, num: 4, den: 4 }]).unwrap();
     assert_eq!(tempo.frame_of_bar(1), 96000);
     assert_eq!(tempo.frame_of_bar(2), 96000 + 192000);
     let mut s = GraphSpec::new(SR, BLOCK, tempo);

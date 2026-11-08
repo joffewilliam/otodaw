@@ -604,7 +604,7 @@ fn bar_and_loop_text_follow_tempo_and_signature_changes() {
     let text = "[song]\nname = \"t\"\nbpm = 120.0\nbars = 8\nsections = [{ name = \"a\", bars = [1, 2] }, { name = \"b\", bars = [3, 8] }]\n\n[[tempo]]\nbar = 3\nbpm = 60.0\n\n[[signature]]\nbar = 2\nnum = 7\nden = 8\n";
     let song = Song::parse(text).unwrap();
     let g = song.grid(48000);
-    let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: music_model::song::Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+    let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: music_model::song::Num::i(60), ramp: false }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
     assert_eq!(bar_beat(0, &g), "1:1");
     assert_eq!(bar_beat(96000, &g), "2:1");
     assert_eq!(bar_beat(96000 + 3 * 24000, &g), "2:4");

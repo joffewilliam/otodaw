@@ -692,7 +692,7 @@ mod tests {
         use music_model::timing::{SigMark, TempoMark};
         // 120 bpm; a 7/8 bar from bar 2 (3.5 beats, 1.75 s); 60 bpm from bar 3 (3.5 s a bar):
         // bar 2 starts at 2 s (beat 4), bar 3 at 3.75 s (beat 7.5)
-        let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+        let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: Num::i(60), ramp: false }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
         let take = |id: u32, start: i64, frames: u64| Take {
             id,
             path: PathBuf::from(format!("C:/p/samples/v_rec1_take{id:03}.wav")),
@@ -731,6 +731,36 @@ mod tests {
         // a steady song is the plain places
         let steady = Timing::new(120.0, &[], &[]).unwrap();
         assert_eq!(point_text_on(5.5, &steady), "2:2.5");
+    }
+
+    #[test]
+    fn take_lines_follow_a_tempo_ramp() {
+        use music_model::song::Num;
+        use music_model::timing::TempoMark;
+        // 60 -> 120 bpm over bars 1-2 (8 beats, k = 7.5 BPM a beat): beat b is at
+        // 60 / k ln(1 + k b / 60) s, and the beat at t s is 60 / k (exp(k t / 60) - 1)
+        let t = Timing::new(60.0, &[TempoMark { bar: 3, bpm: Num::i(120), ramp: true }], &[]).unwrap();
+        let k = 7.5;
+        let secs = |b: f64| 60.0 / k * (k * b / 60.0).ln_1p();
+        let beat = |s: f64| 60.0 / k * (k * s / 60.0).exp_m1();
+        // a take from the bar 2 line (beat 4), 1 s long
+        let start = (secs(4.0) * 48000.0).round() as i64;
+        let take = Take {
+            id: 1,
+            path: PathBuf::from("C:/p/samples/v_rec1_take001.wav"),
+            timeline_start: start,
+            frames: 48000,
+            sample_rate: 48000,
+            channels: 2,
+            pass: 0,
+            latency_frames: 0,
+            damaged: false,
+            padded_frames: 0,
+        };
+        let l = take_lines("v", true, &t, 48000, &[take], &|_| false);
+        let s0 = start as f64 / 48000.0;
+        let want = format!("clip \"v\" 2 v_rec1_take001 beats={} fade_in=0ms fade_out=0ms", num(beat(s0 + 1.0) - beat(s0)));
+        assert_eq!(l.iter().find(|x| x.starts_with("clip")).unwrap(), &want);
     }
 
     #[test]

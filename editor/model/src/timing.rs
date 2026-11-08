@@ -15,6 +15,9 @@ pub struct TempoMark {
     /// 1-based bar, 2 or later (bar 1 plays at the song bpm).
     pub bar: i64,
     pub bpm: crate::song::Num,
+    /// The tempo ramps to `bpm` from the start of the previous change's bar (bar 1 for the
+    /// first change), linear in BPM over beats, and is `bpm` from this bar on (`ramp = true`).
+    pub ramp: bool,
 }
 
 /// One time signature from the start of a bar on.
@@ -153,8 +156,13 @@ impl Timing {
     pub fn bpm_at_beat(&self, beat: f64) -> f64 {
         match &self.map {
             None => self.bpm,
-            Some(m) => m.bpm_at_frame(m.frame_of_beat(beat)),
+            Some(m) => m.bpm_at_beat(beat),
         }
+    }
+
+    /// Whether any tempo change ramps.
+    pub fn has_ramps(&self) -> bool {
+        self.map.as_ref().map(|m| m.has_ramps()).unwrap_or(false)
     }
 
     /// Seconds from the song start to `beat` beats after a clip start at `t0` / `b0`: the plain
@@ -182,10 +190,10 @@ pub fn engine_map(sr: f64, bpm: f64, tempos: &[TempoMark], sigs: &[SigMark]) -> 
         }
     }
     // beats of the tempo marks: from the signatures alone
-    let beats = TempoMap::new(1.0, &[TempoChange { beat: 0.0, bpm }], &sc)?;
-    let mut tc = vec![TempoChange { beat: 0.0, bpm }];
+    let beats = TempoMap::new(1.0, &[TempoChange::step(0.0, bpm)], &sc)?;
+    let mut tc = vec![TempoChange::step(0.0, bpm)];
     for t in tempos {
-        tc.push(TempoChange { beat: beats.beat_of_bar(t.bar - 1), bpm: t.bpm.v });
+        tc.push(TempoChange { beat: beats.beat_of_bar(t.bar - 1), bpm: t.bpm.v, ramp: t.ramp });
     }
     TempoMap::new(sr, &tc, &sc)
 }
@@ -206,7 +214,7 @@ mod tests {
     #[test]
     fn a_tempo_change_moves_later_bars() {
         // 8 bars at 120 (16 s), then 60 bpm: bar 9 at 16 s, bar 10 at 20 s
-        let t = Timing::new(120.0, &[TempoMark { bar: 9, bpm: Num::i(60) }], &[]).unwrap();
+        let t = Timing::new(120.0, &[TempoMark { bar: 9, bpm: Num::i(60), ramp: false }], &[]).unwrap();
         assert_eq!(t.bar_time(9.0), 16.0);
         assert_eq!(t.bar_time(10.0), 20.0);
         assert_eq!(t.bar_time(9.5), 18.0);
@@ -224,9 +232,42 @@ mod tests {
         assert_eq!(t.beat_at(4.0), 11.5);
         assert_eq!(t.sig_at_bar(5), (7, 8));
         // a tempo mark after a signature sits at that bar's beat
-        let t = Timing::new(120.0, &[TempoMark { bar: 4, bpm: Num::i(60) }], &[SigMark { bar: 1, num: 3, den: 4 }]).unwrap();
+        let t = Timing::new(120.0, &[TempoMark { bar: 4, bpm: Num::i(60), ramp: false }], &[SigMark { bar: 1, num: 3, den: 4 }]).unwrap();
         assert_eq!(t.beat_at(4.0), 9.0);
         assert_eq!(t.bar_time(4.0), 4.5);
         assert_eq!(t.bar_time(5.0), 7.5);
+    }
+
+    #[test]
+    fn a_ramp_runs_from_the_previous_change_to_its_bar() {
+        // bar 1-4 at 120; bar 5 steps to 100; bar 9 ramps 100 -> 140 over bars 5-8 (16 beats)
+        let marks = [TempoMark { bar: 5, bpm: Num::i(100), ramp: false }, TempoMark { bar: 9, bpm: Num::i(140), ramp: true }];
+        let t = Timing::new(120.0, &marks, &[]).unwrap();
+        assert!(t.has_ramps());
+        assert_eq!(t.bar_time(5.0), 8.0);
+        assert!((t.bpm_at_beat(t.beat_at(7.0)) - 120.0).abs() < 1e-12);
+        assert_eq!(t.bpm_at_beat(t.beat_at(9.0)), 140.0);
+        // 60 / k ln(140 / 100), k = 40 / 16 BPM a beat
+        let ramp_s = 60.0 / (40.0 / 16.0) * (1.4f64).ln();
+        assert!((t.bar_time(9.0) - (8.0 + ramp_s)).abs() < 1e-12);
+        // a fine sum over the ramp
+        let n = 200_000;
+        let mut sum = 0.0;
+        for i in 0..n {
+            let x = (i as f64 + 0.5) * 16.0 / n as f64;
+            sum += 60.0 / (100.0 + 2.5 * x) * 16.0 / n as f64;
+        }
+        assert!((ramp_s - sum).abs() < 1e-8);
+        // bar position <-> seconds both ways, through the ramp
+        for i in 0..300 {
+            let bar = 1.0 + i as f64 * 0.041;
+            assert!((t.time_bar(t.bar_time(bar)) - bar).abs() < 1e-9, "bar {bar}");
+            let s = i as f64 * 0.09;
+            assert!((t.bar_time(t.time_bar(s)) - s).abs() < 1e-9, "s {s}");
+        }
+        // the first change ramps from bar 1
+        let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: Num::i(60), ramp: true }], &[]).unwrap();
+        let k = -60.0 / 8.0;
+        assert!((t.bar_time(3.0) - 60.0 / k * 0.5f64.ln()).abs() < 1e-12);
     }
 }

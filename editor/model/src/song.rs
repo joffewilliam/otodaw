@@ -1423,14 +1423,15 @@ impl Song {
 
     // ------------------------------------------------ edits: tempo and time signatures
     /// Set the tempo from bar `bar` on (Some), or take that bar's tempo change out (None).
-    pub fn set_tempo(&mut self, bar: i64, bpm: Option<Num>) -> R<()> {
+    /// `ramp`: it ramps to the tempo from the start of the previous change's bar.
+    pub fn set_tempo(&mut self, bar: i64, bpm: Option<Num>, ramp: bool) -> R<()> {
         if bpm.is_none() && !self.tempos.iter().any(|t| t.bar == bar) {
             return Err(format!("no tempo change at bar {bar}"));
         }
         self.checked(|s| {
             s.tempos.retain(|t| t.bar != bar);
             if let Some(b) = bpm {
-                s.tempos.push(TempoMark { bar, bpm: b });
+                s.tempos.push(TempoMark { bar, bpm: b, ramp });
                 s.tempos.sort_by_key(|t| t.bar);
             }
             Ok(())
@@ -1928,9 +1929,14 @@ impl Song {
         let mut tempos = vec![];
         for (i, t) in tables("tempo")?.iter().enumerate() {
             let w = format!("tempo[{i}]");
-            keys(t, &["bar", "bpm"], &w)?;
+            keys(t, &["bar", "bpm", "ramp"], &w)?;
             let (Some(b), Some(v)) = (t.get("bar"), t.get("bpm")) else { return fail(&w, "needs bar and bpm") };
-            tempos.push(TempoMark { bar: num_of(b, &format!("{w} bar"), true)?.v as i64, bpm: num_of(v, &format!("{w} bpm"), false)? });
+            let ramp = match t.get("ramp") {
+                None => false,
+                Some(PyVal::Bool(r)) => *r,
+                Some(o) => return fail(&format!("{w} ramp"), &format!("must be true or false, not {}", o.repr())),
+            };
+            tempos.push(TempoMark { bar: num_of(b, &format!("{w} bar"), true)?.v as i64, bpm: num_of(v, &format!("{w} bpm"), false)?, ramp });
         }
         let mut sigs = vec![];
         for (i, t) in tables("signature")?.iter().enumerate() {
@@ -2617,6 +2623,9 @@ impl Song {
             out.push("[[tempo]]".into());
             out.push(format!("bar = {}", t.bar));
             out.push(format!("bpm = {}", val(&t.bpm.pyval())));
+            if t.ramp {
+                out.push("ramp = true".into());
+            }
         }
         for s in &self.sigs {
             out.push(String::new());

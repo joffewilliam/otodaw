@@ -187,11 +187,14 @@ fn pattern_bars() -> u32 {
     1
 }
 
-/// A `[[tempo]]` row: the tempo from the start of a bar on.
+/// A `[[tempo]]` row: the tempo from the start of a bar on. `ramp`: it ramps there from the
+/// start of the previous change's bar (sent to the window only when set).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TempoRow {
     pub bar: i64,
     pub bpm: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ramp: bool,
 }
 
 /// A `[[signature]]` row: the time signature from the start of a bar on.
@@ -262,7 +265,7 @@ impl Song {
         if self.tempos.is_empty() && self.sigs.is_empty() {
             return BarGrid::new(self.tempo(), self.song.bars, sr);
         }
-        let tempos: Vec<TempoMark> = self.tempos.iter().map(|t| TempoMark { bar: t.bar, bpm: Num::f(t.bpm) }).collect();
+        let tempos: Vec<TempoMark> = self.tempos.iter().map(|t| TempoMark { bar: t.bar, bpm: Num::f(t.bpm), ramp: t.ramp }).collect();
         let sigs: Vec<SigMark> = self.sigs.iter().map(|g| SigMark { bar: g.bar, num: g.num, den: g.den }).collect();
         match engine_map(sr as f64, self.tempo(), &tempos, &sigs) {
             Ok(m) => BarGrid::with_map(self.tempo(), self.song.bars, m),
