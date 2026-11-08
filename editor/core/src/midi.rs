@@ -19,6 +19,7 @@
 
 use crate::recording::{HookItem, Tempo};
 use ::engine::{DeviceId, Engine, Event as EngineEvent};
+use music_model::layer::Link;
 use music_model::roll::{self, Key, Note as RollNote, TICKS_PER_BEAT};
 use recording::learn::{Binding, MidiLearn};
 use recording::midi::{list_input_ports, MidiEvent, MidiInput, MidiMessage, MidiStats, CC_ALL_NOTES_OFF, CC_ALL_SOUND_OFF};
@@ -88,6 +89,10 @@ pub fn open_port(name: &str) -> Result<MidiParts, String> {
 pub trait Live {
     /// The instrument device a track plays now (None: it has none, or isn't in the graph).
     fn instrument(&self, track: &str) -> Option<DeviceId>;
+    /// The instruments a layer track plays, with the range each takes (empty: not a layer).
+    fn layer_targets(&self, _track: &str) -> Vec<(DeviceId, Link)> {
+        vec![]
+    }
     fn send(&self, device: DeviceId, event: EngineEvent);
     fn position(&self) -> i64;
     fn playing(&self) -> bool;
@@ -96,6 +101,9 @@ pub trait Live {
 impl Live for crate::playback::Player {
     fn instrument(&self, track: &str) -> Option<DeviceId> {
         self.instrument_device(track)
+    }
+    fn layer_targets(&self, track: &str) -> Vec<(DeviceId, Link)> {
+        self.layer_devices(track)
     }
     fn send(&self, device: DeviceId, event: EngineEvent) {
         self.send_event(device, event)
@@ -322,7 +330,9 @@ pub struct MidiController {
     rec_rx: rtrb::Consumer<MidiEvent>,
     /// The armed track, and the device thru last played on it.
     thru: Option<String>,
-    thru_dev: Option<DeviceId>,
+    /// The instruments thru plays: the armed track's own, or a layer track's children with
+    /// their ranges.
+    thru_dev: Vec<(DeviceId, Option<Link>)>,
     /// Notes sounding through thru: channel, key, note id.
     held: Vec<(u8, u8, u32)>,
     next_id: u32,
@@ -338,7 +348,7 @@ impl MidiController {
         let (sync, reader) = sync_channel(Arc::new(AtomicU64::new(0)), 1 << 14, engine_block);
         let rec = MidiRecorder::new(MidiClock::new(reader, rate), latency.clone(), Tempo::constant(rate as f64, 120.0));
         let (rec_tx, rec_rx) = rtrb::RingBuffer::new(QUEUE * 4);
-        let c = MidiController { port: None, latency: latency.clone(), rec, rec_tx, rec_rx, thru: None, thru_dev: None, held: vec![], next_id: FIRST_NOTE_ID, session: None, learn: Learn::new() };
+        let c = MidiController { port: None, latency: latency.clone(), rec, rec_tx, rec_rx, thru: None, thru_dev: vec![], held: vec![], next_id: FIRST_NOTE_ID, session: None, learn: Learn::new() };
         (c, HookItem { sync, latency })
     }
 
@@ -375,8 +385,8 @@ impl MidiController {
 
     /// Release every note thru is playing.
     fn release(&mut self, live: &dyn Live) {
-        if let Some(d) = self.thru_dev.take() {
-            for (channel, key, id) in self.held.drain(..) {
+        for (d, _) in std::mem::take(&mut self.thru_dev) {
+            for &(channel, key, id) in &self.held {
                 live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
             }
             for ch in 0..16 {
@@ -522,12 +532,18 @@ impl MidiController {
         if self.port.is_none() {
             return;
         }
-        let dev = self.thru.as_deref().and_then(|t| live.instrument(t));
+        let dev: Vec<(DeviceId, Option<Link>)> = match self.thru.as_deref() {
+            None => vec![],
+            Some(t) => match live.instrument(t) {
+                Some(d) => vec![(d, None)],
+                None => live.layer_targets(t).into_iter().map(|(d, l)| (d, Some(l))).collect(),
+            },
+        };
         if dev != self.thru_dev {
             // the track's instrument changed (or thru moved): its notes stop on the old one
-            if let Some(old) = self.thru_dev {
-                for (channel, key, id) in self.held.drain(..) {
-                    live.send(old, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
+            for (old, _) in &self.thru_dev {
+                for &(channel, key, id) in &self.held {
+                    live.send(*old, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
                 }
             }
             self.held.clear();
@@ -567,24 +583,49 @@ impl MidiController {
                     continue;
                 }
             }
-            if let Some(d) = dev {
-                self.thru_event(live, d, &e.message);
+            for (d, link) in self.thru_dev.clone() {
+                self.thru_event(live, d, link.as_ref(), &e.message);
+            }
+            // the notes are held once, whoever took them
+            if let MidiMessage::NoteOff { .. } = e.message {
+                self.held_done(&e.message);
             }
         }
     }
 
-    fn thru_event(&mut self, live: &dyn Live, d: DeviceId, m: &MidiMessage) {
+    /// Forget the oldest held note a note off ends (after every target has had it).
+    fn held_done(&mut self, m: &MidiMessage) {
+        if let MidiMessage::NoteOff { channel, key, .. } = *m {
+            if let Some(i) = self.held.iter().position(|(c, k, _)| *c == channel && *k == key) {
+                self.held.remove(i);
+            }
+        }
+    }
+
+    fn thru_event(&mut self, live: &dyn Live, d: DeviceId, link: Option<&Link>, m: &MidiMessage) {
         match *m {
             MidiMessage::NoteOn { channel, key, velocity } => {
-                let id = self.next_id;
-                self.next_id = self.next_id.wrapping_add(1).max(FIRST_NOTE_ID);
-                self.held.push((channel, key, id));
-                live.send(d, EngineEvent::NoteOn { offset: 0, key, velocity: velocity as f32 / 127.0, channel, id });
+                // one id for the note on every target; the first target holds it
+                let id = match self.held.iter().rev().find(|(c, k, _)| *c == channel && *k == key) {
+                    Some(&(_, _, id)) if self.thru_dev.first().map(|f| f.0) != Some(d) => id,
+                    _ => {
+                        let id = self.next_id;
+                        self.next_id = self.next_id.wrapping_add(1).max(FIRST_NOTE_ID);
+                        self.held.push((channel, key, id));
+                        id
+                    }
+                };
+                let v = velocity as f32 / 127.0;
+                match link {
+                    // a layer child takes the notes in its ranges, at its level
+                    Some(l) if !l.accepts(key, v) => {}
+                    Some(l) => live.send(d, EngineEvent::NoteOn { offset: 0, key, velocity: l.velocity(v), channel, id }),
+                    None => live.send(d, EngineEvent::NoteOn { offset: 0, key, velocity: v, channel, id }),
+                }
             }
             MidiMessage::NoteOff { channel, key, .. } => {
                 // the oldest sounding note with that key
-                if let Some(i) = self.held.iter().position(|(c, k, _)| *c == channel && *k == key) {
-                    let (_, _, id) = self.held.remove(i);
+                if let Some(&(_, _, id)) = self.held.iter().find(|(c, k, _)| *c == channel && *k == key) {
                     live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
                 }
             }
@@ -593,8 +634,12 @@ impl MidiController {
             }
             MidiMessage::ControlChange { channel, controller, value } => {
                 if controller == CC_ALL_NOTES_OFF || controller == CC_ALL_SOUND_OFF {
-                    for (c, key, id) in std::mem::take(&mut self.held) {
+                    // every target ends the notes; the last one clears the list
+                    for &(c, key, id) in &self.held {
                         live.send(d, EngineEvent::NoteOff { offset: 0, key, channel: c, id, velocity: 0.0 });
+                    }
+                    if self.thru_dev.last().map(|l| l.0) == Some(d) {
+                        self.held.clear();
                     }
                 }
                 live.send(d, EngineEvent::Cc { offset: 0, channel, cc: controller, value: value as f32 / 127.0 });
