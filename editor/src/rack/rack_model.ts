@@ -89,51 +89,94 @@ export function stepAt(p: Shape, step: number): { bar: number; j: number; beat: 
 }
 
 // ---------------------------------------------------------------- the step line
-/** A row's step line -> a velocity per step (0 = no hit). `x`, `x@80`, `-`; `|` is ignored. */
-export function parseSteps(text: string, want: number): number[] {
-  const out: number[] = [];
+/** A row's steps: a velocity per step (0 = no hit), and for a hit its pan (percent, -100 to 100) and
+ * pitch (semitones, -24 to 24, two decimals). */
+export type RowSteps = { vel: number[]; pan: number[]; pit: number[] };
+
+export const PAN_MAX = 100;
+export const PITCH_MAX = 24;
+
+const STEP_RE = /^x(?:@(\d+))?(?:p([+-]?\d+))?(?:t([+-]?\d+(?:\.\d{1,2})?))?$/;
+
+/** A row's step line -> a step each. `x`, `x@80`, `-`, and after a hit the marks `p-40` (pan) and
+ * `t7` (pitch): `x@80p-40t7`; `|` is ignored. Mirrors pattern.rs. */
+export function parseRow(text: string, want: number): RowSteps {
+  const out: RowSteps = { vel: [], pan: [], pit: [] };
   for (const tk of text.replace(/\|/g, " ").split(/\s+/).filter(Boolean)) {
-    if (tk === "-") out.push(0);
-    else if (tk === "x") out.push(FULL);
-    else {
-      const m = /^x@(\d+)$/.exec(tk);
-      const v = m ? Number(m[1]) : 0;
-      if (!m || v < 1 || v > 127) throw new Error(`bad step '${tk}'`);
-      out.push(v);
+    if (tk === "-") {
+      out.vel.push(0), out.pan.push(0), out.pit.push(0);
+      continue;
     }
+    const m = tk.startsWith("x@") || tk.startsWith("x") ? STEP_RE.exec(tk) : null;
+    const v = m ? (m[1] === undefined ? FULL : Number(m[1])) : 0;
+    const pan = m && m[2] !== undefined ? Number(m[2]) + 0 : 0;
+    const pit = m && m[3] !== undefined ? Number(m[3]) + 0 : 0;
+    if (!m || v < 1 || v > 127 || Math.abs(pan) > PAN_MAX || Math.abs(pit) > PITCH_MAX) throw new Error(`bad step '${tk}'`);
+    out.vel.push(v), out.pan.push(pan), out.pit.push(pit);
   }
-  if (out.length !== want) throw new Error(`the row has ${out.length} steps; the pattern has ${want}`);
+  if (out.vel.length !== want) throw new Error(`the row has ${out.vel.length} steps; the pattern has ${want}`);
   return out;
 }
 
-/** A velocity per step -> the step line, one bar per `|`, `per` steps in every bar. */
-export function fmtSteps(vel: number[], per: number): string {
+/** A row's step line -> a velocity per step. */
+export function parseSteps(text: string, want: number): number[] {
+  return parseRow(text, want).vel;
+}
+
+/** A semitone count as the line writes it: `7`, `-3.5`, `1.05`. */
+const pitchText = (v: number): string => String(Math.round(v * 100) / 100);
+
+/** A velocity per step -> the step line, one bar per `|`, `per` steps in every bar. With `marks`,
+ * a hit also writes its pan and pitch (the arrays run alongside `vel`). */
+export function fmtSteps(vel: number[], per: number, marks?: Pick<RowSteps, "pan" | "pit">, from = 0): string {
   const bars: string[] = [];
   for (let i = 0; i < vel.length; i += per) {
-    bars.push(vel.slice(i, i + per).map((v) => (v <= 0 ? "-" : v >= FULL ? "x" : `x@${v}`)).join(" "));
+    bars.push(
+      vel
+        .slice(i, i + per)
+        .map((v, k) => {
+          if (v <= 0) return "-";
+          let t = v >= FULL ? "x" : `x@${v}`;
+          const pan = marks?.pan[from + i + k] ?? 0;
+          const pit = marks?.pit[from + i + k] ?? 0;
+          if (pan) t += `p${pan}`;
+          if (pit) t += `t${pitchText(pit)}`;
+          return t;
+        })
+        .join(" "),
+    );
   }
   return bars.join(" | ");
 }
 
 /** The same with each bar of the pattern's own length. */
-export function fmtBars(vel: number[], lay: number[]): string {
+export function fmtBars(vel: number[], lay: number[], marks?: Pick<RowSteps, "pan" | "pit">): string {
   const bars: string[] = [];
   let at = 0;
   for (const n of lay) {
-    bars.push(fmtSteps(vel.slice(at, at + n), Math.max(1, n)));
+    bars.push(fmtSteps(vel.slice(at, at + n), Math.max(1, n), marks, at));
     at += n;
   }
   return bars.join(" | ");
 }
 
+/** A row's steps as its step line. */
+export const fmtRow = (r: RowSteps, lay: number[]): string => fmtBars(r.vel, lay, r);
+
 export const emptyVel = (p: Shape): number[] => new Array(stepCount(p)).fill(0);
 
 /** The rows of a pattern as velocities. A row the file has wrong decodes as all rests. */
 export function rowVel(p: Pattern, r: PatternRow): number[] {
+  return rowSteps(p, r).vel;
+}
+
+/** A row of a pattern with its pan and pitch. A row the file has wrong decodes as all rests. */
+export function rowSteps(p: Pattern, r: PatternRow): RowSteps {
   try {
-    return parseSteps(r.steps, stepCount(p));
+    return parseRow(r.steps, stepCount(p));
   } catch {
-    return emptyVel(p);
+    const n = stepCount(p);
+    return { vel: new Array(n).fill(0), pan: new Array(n).fill(0), pit: new Array(n).fill(0) };
   }
 }
 
@@ -265,8 +308,52 @@ export const refArg = (ref: string): string => q(ref.replace(/\\/g, "/"));
 export const rowLine = (pattern: string, track: string, steps: string): string => `pattern row ${pattern} ${track} ${q(steps)}`;
 
 /** The edit of one row after a gesture: one line. */
-export function setRowSteps(p: Pattern, track: string, vel: number[]): string {
-  return rowLine(p.name, track, fmtBars(vel, layout(p)));
+export function setRowSteps(p: Pattern, track: string, vel: number[], marks?: Pick<RowSteps, "pan" | "pit">): string {
+  return rowLine(p.name, track, fmtBars(vel, layout(p), marks));
+}
+
+// ---------------------------------------------------------------- the graph
+/** What the graph edits: bars for each step's velocity, pan and pitch. */
+export type Lane = "vel" | "pan" | "pit";
+export const LANES: { id: Lane; label: string }[] = [
+  { id: "vel", label: "Velocity" },
+  { id: "pan", label: "Pan" },
+  { id: "pit", label: "Pitch" },
+];
+
+/** A lane's value from how far down the lane the pointer is (0 top, 1 bottom). Velocity as in a
+ * cell; pan and pitch run from the top (right, up) through the middle (0) to the bottom, in whole
+ * percent and whole semitones, and stick to 0 near the middle. */
+export function laneAtFy(lane: Lane, fy: number): number {
+  const f = Math.min(1, Math.max(0, fy));
+  if (lane === "vel") return velAtFy(f);
+  const x = 1 - 2 * f;
+  if (Math.abs(x) < 0.04) return 0;
+  return Math.round(x * (lane === "pan" ? PAN_MAX : PITCH_MAX)) + 0;
+}
+
+/** Where a lane's value sits, 0 at the top to 1 at the bottom. */
+export function laneFy(lane: Lane, v: number): number {
+  if (lane === "vel") return 1 - v / 127;
+  return 0.5 - v / (2 * (lane === "pan" ? PAN_MAX : PITCH_MAX));
+}
+
+/** The row with one step's lane value set. Only a hit has a lane value; a rest is left alone.
+ * Returns the same row when nothing changes. */
+export function setLane(r: RowSteps, lane: Lane, step: number, v: number): RowSteps {
+  if (step < 0 || step >= r.vel.length || r.vel[step] <= 0 || r[lane][step] === v) return r;
+  const out: RowSteps = { vel: r.vel, pan: r.pan, pit: r.pit };
+  out[lane] = r[lane].slice();
+  out[lane][step] = v;
+  return out;
+}
+
+/** `setLane` over every step from one to another, as `paintRange` does for cells. */
+export function setLaneRange(r: RowSteps, lane: Lane, from: number, to: number, v: number): RowSteps {
+  let out = r;
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  for (let i = a; i <= b; i++) out = setLane(out, lane, i, v);
+  return out;
 }
 
 export const setSwing = (p: string, swing: number): string => `pattern set ${p} swing=${swing}`;

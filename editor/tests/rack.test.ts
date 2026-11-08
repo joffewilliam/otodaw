@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   GRIDS, addRowFromSample, barAtFrame, cellAt, cleanName, cloneRow, clipCount, deleteRow, delayOf, dragKnob, emptyVel,
-  fmtSteps, fromJson, gainOf, hitsOf, knobAngle, lineKind, modeFor, newPattern, paint, paintRange, parseSteps, perBar, PAN,
+  fmtRow, fmtSteps, fromJson, gainOf, laneAtFy, laneFy, parseRow, setLaneRange, hitsOf, knobAngle, lineKind, modeFor, newPattern, paint, paintRange, parseSteps, perBar, PAN,
   q, rowLine, rowVel, setRoute, setRowSteps, setSwing, stepCount, stepNear, trackColors, uniqueName, velAtFy, velOf, VOLUME,
   type Pattern, type RackSong,
 } from "../src/rack/rack_model.ts";
@@ -285,4 +285,39 @@ test("the rack reads tempo and signature rows", () => {
   assert.deepEqual(s.tempo, [{ bar: 2, bpm: 110 }, { bar: 5, bpm: 90 }]);
   assert.deepEqual(s.signature, [{ bar: 3, num: 3, den: 4 }]);
   assert.deepEqual([fromJson({ song: {} })!.tempo, fromJson({ song: {} })!.signature], [[], []]);
+});
+
+test("step lines carry pan and pitch marks and write them back the short way", () => {
+  const r = parseRow("x@80p-40t7 - xp+40 xt-3.5 x@9t0.25 xp0t0.0", 6);
+  assert.deepEqual(r.vel, [80, 0, 127, 127, 9, 127]);
+  assert.deepEqual(r.pan, [-40, 0, 40, 0, 0, 0]);
+  assert.deepEqual(r.pit, [7, 0, 0, -3.5, 0.25, 0]);
+  const line = fmtRow(r, [6]);
+  assert.equal(line, "x@80p-40t7 - xp40 xt-3.5 x@9t0.25 x");
+  assert.deepEqual(parseRow(line, 6).pit, [7, 0, 0, -3.5, 0.25, 0]);
+  // a line with no marks is written as before
+  assert.equal(fmtRow(parseRow("x - x@64 - | - - - x@1", 8), [4, 4]), "x - x@64 - | - - - x@1");
+  for (const bad of ["xp101", "xp-101", "xt24.01", "xt-25", "xt1.234", "xt", "xp", "xt3p4", "x@5q", "-p3", "xt.5"]) {
+    assert.throws(() => parseRow(bad, 1), /bad step/, bad);
+  }
+  assert.equal(setRowSteps(pat("1/4", 1, 50), "k", [127, 0, 0, 0], { pan: [-100, 0, 0, 0], pit: [12, 0, 0, 0] }), 'pattern row p k "xp-100t12 - - -"');
+});
+
+test("the graph sets a lane from the pointer height, on hits only", () => {
+  assert.equal(laneAtFy("vel", 0), 127);
+  assert.equal(laneAtFy("pan", 0), 100);
+  assert.equal(laneAtFy("pan", 1), -100);
+  assert.equal(laneAtFy("pan", 0.5), 0);
+  assert.equal(laneAtFy("pan", 0.51), 0, "sticks to the middle");
+  assert.equal(laneAtFy("pit", 0.25), 12);
+  assert.equal(laneAtFy("pit", 1), -24);
+  assert.equal(laneFy("pit", 12), 0.25);
+  assert.equal(laneFy("vel", 127), 0);
+  const r = parseRow("x - x x", 4);
+  const out = setLaneRange(r, "pan", 0, 3, -50);
+  assert.deepEqual(out.pan, [-50, 0, -50, -50], "the rest keeps none");
+  assert.equal(setLaneRange(out, "pan", 0, 3, -50), out, "nothing changes, the same row comes back");
+  assert.equal(r.pan[0], 0, "the row it came from is not touched");
+  assert.deepEqual(setLaneRange(r, "vel", 2, 3, 40).vel, [127, 0, 40, 40]);
+  assert.equal(fmtRow(setLaneRange(r, "pit", 3, 2, 7), [4]), "x - xt7 xt7");
 });
