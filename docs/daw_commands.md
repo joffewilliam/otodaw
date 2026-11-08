@@ -55,6 +55,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `synth <name> <part> [recipe=] [note=] [seed=] [words]` | `synth growl1 growl seed=3 chop beats 1` | Builds a Surge sound from the genre recipes and keeps it as a sample. `synth` lists parts and recipes. The first build of a sound takes about 2 minutes; then it is cached. |
 | `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. |
 | `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (see "Built-in instruments"). |
+| `track mute <name>` | `track mute drums` | Mutes a track; `track unmute <name>` unmutes it. The same as `track set <name> mute`. A track called `mute` or `unmute` keeps the name unless a track follows. |
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
 | `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
 | `group <name> <tracks...> [vol=]` | `group bass bass_a bass_b sub` | Makes a group bus and routes tracks into it. |

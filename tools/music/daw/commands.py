@@ -1035,7 +1035,7 @@ def _track_line(song, t):
 
 
 @command("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [mute|unmute]",
-                   "track remove <name> [clips]", "track rename <old> <new>", "track [<name>]"],
+                   "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track [<name>]"],
          ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track remove fx2 clips"],
          "Add, change, remove or list tracks. vol is the fader in dB; group= sends it to a group track. "
          "remove ... clips also removes its clips.")
@@ -1044,11 +1044,17 @@ def c_track(s: Session, a):
     if not a:
         return [_track_line(song, t) for t in song.tracks] or ["no tracks yet"]
     sub = a[0]
+    # `track mute <track>` and `track unmute <track>` are `track set <track> mute|unmute`; a
+    # track called mute keeps the name when the next word isn't a track
+    if sub in ("mute", "unmute") and len(a) >= 2 and (not song.has_track(sub) or song.has_track(a[1])):
+        sub, a = "set", ["set", a[1], sub] + a[2:]
     if sub not in ("add", "set", "remove", "rename"):
         if song.has_track(sub):
             if len(a) == 1:
                 return [_track_line(song, song.track(sub))]
             sub, a = "set", ["set"] + a
+        elif sub in ("mute", "unmute"):
+            raise CommandError(f"track {sub} needs a track name: track {sub} <track>")
         else:
             raise CommandError(f"no track '{sub}'; add it with: track add {sub}")
     if len(a) < 2:

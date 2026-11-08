@@ -157,6 +157,13 @@ def main():
             fails.append(f"'{bad}' was accepted")
         except fx.FxError:
             pass
+    # a second filter in one eq says to add another eq
+    try:
+        fx.parse("eq lowcut 200Hz highcut 5kHz")
+        fails.append("'eq lowcut 200Hz highcut 5kHz' was accepted")
+    except fx.FxError as e:
+        if "'highcut' is a second mode" not in str(e) or "Add another eq for it: eq highcut 5kHz" not in str(e):
+            fails.append(f"two eq filters in one: wrong error: {e}")
     # plugin effects: "plugin <key>" [bypass] parses to a plugin with no parameters and writes back as it was
     for spec in ("plugin a1b2c3d4", "plugin a1b2c3d4 bypass", "plugin lead-1", "plugin " + "k" * 64):
         e = fx.parse(spec)

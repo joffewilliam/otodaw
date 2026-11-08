@@ -174,6 +174,12 @@ def test_tracks_groups_returns():
     assert (t.volume_db, t.pan, t.mute) == (-6.0, 0.3, True)
     e.run("track pad unmute")                                   # forgiving form of track set
     assert not Song.load(e.path).track("pad").mute
+    e.run("track mute pad")                                     # the natural form
+    assert Song.load(e.path).track("pad").mute
+    e.run("track unmute pad")
+    assert not Song.load(e.path).track("pad").mute
+    e.fails("track mute", "track mute <track>")
+    e.fails("track unmute nosuch", "no track 'nosuch'")
     e.fails("track add kick", "already exists")
     e.fails("track set pad vol=20", "outside")
     e.fails("send pad nowhere -3", "not a return")
