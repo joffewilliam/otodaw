@@ -17,31 +17,31 @@
 11: tempo: bar 1 140 BPM, bar 5 120 BPM, bar 9 150 BPM
 line 12 failed: tempo 1 130
   error: tempo at bar 1: bar 1 plays at the song BPM; set it with song bpm=
-  usage: tempo <bar> <bpm>  (help tempo)
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
 stopped: 11 commands before line 12 are saved; line 12 and after were not run (the song is as it was before line 12)
 (<T> s)
 [batch --who claude tmpo from line 13, exit 1]
 line 1 failed: tempo 20 130
   error: tempo at bar 20: bar 20 is outside the song's bars 1 .. 16
-  usage: tempo <bar> <bpm>  (help tempo)
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude tmpo from line 14, exit 1]
 line 1 failed: tempo 5 500
   error: tempo at bar 5 bpm: 500.0 is outside 40 .. 300
-  usage: tempo <bar> <bpm>  (help tempo)
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude tmpo from line 15, exit 1]
 line 1 failed: tempo 5 fast
   error: bpm: 'fast' is not a number (units: bpm)
-  usage: tempo <bar> <bpm>  (help tempo)
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude tmpo from line 16, exit 1]
 line 1 failed: tempo 6 off
   error: no tempo change at bar 6
-  usage: tempo <bar> <bpm>  (help tempo)
+  usage: tempo <bar> <bpm> [ramp]  (help tempo)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude tmpo from line 17, exit 1]
@@ -83,13 +83,14 @@ line 11 failed: song bars=8
 stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
 (<T> s)
 [batch --who claude tmpo from line 33, exit 0]
-1: tempo: Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.
-1:   tempo <bar> <bpm>
+1: tempo: Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). ramp moves the tempo smoothly to the new BPM from the start of the previous change's bar (bar 1 if there is none), so it reaches the new BPM at the bar given. off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.
+1:   tempo <bar> <bpm> [ramp]
 1:   tempo <bar> off
 1:   tempo move <bar> to <bar>
 1:   tempo
 1: examples:
 1:   tempo 17 150
+1:   tempo 25 170 ramp
 1:   tempo 17 off
 1:   tempo move 17 to 21
 2: signature: Change the time signature from the start of a bar on (4/4 until the first change): n beats of 1/d notes a bar, n from 1 to 64, d 1, 2, 4, 8, 16 or 32. A beat in clips and automation stays a quarter note, so a 7/8 bar is 3.5 beats long. off takes the change at that bar out; move puts it on another bar. signature alone lists the changes.

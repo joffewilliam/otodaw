@@ -1,0 +1,25 @@
+# tempo ramps: tempo <bar> <bpm> ramp, listed by tempo, kept by move, refused inside time insert and delete; help tempo
+#song ramp
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+track add kick
+clip kick 1-8 kick loop
+tempo 5 120
+tempo 9 160 ramp
+tempo
+tempo 9 160 fast
+tempo 2 90 ramp
+tempo move 9 to 11
+tempo
+time insert 8 bars=2
+time delete 10 to 12
+time insert 13 bars=1
+tempo
+tempo 12 160
+tempo 12 170 ramp
+undo
+tempo
+show
+help tempo
+# the saved song ends with a ramp that Python has to read and refuse to render
+#pyrender 1-2 refused
