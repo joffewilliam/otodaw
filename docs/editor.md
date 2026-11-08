@@ -754,6 +754,10 @@ Esc cancels a drag, or clears the selection.
   A clip dropped inside another, or on the same start, does not crossfade. Both fades are drawn on
   their clips as a curve in place of the straight fade line; the fade handles still drag the
   length (the curve stays until `clip set ... fade_curve=linear`).
+- Right-click a track's name and choose Takes when the track has the takes of a loop recording.
+  Each take is a line; the one that plays the whole range has a check. Choosing one sends a
+  `clip take` line (that take plays, the others mute). With a time selection, each take also has a
+  line "in selection" that comps the selected bars from that take. Each choice is one Undo step.
 - The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
@@ -986,6 +990,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
 | `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |
 | `tests/crossfade.test.ts` | `npm test` | Which moves get a `clip crossfade` line (partial overlaps on the destination track, copies, no clip inside another), the fade curve's gain and power, a pasted clip keeping its curve, and the lines through `daw-rs` |
+| `tests/takes.test.ts` | `npm test` | The take groups read from a song, the pick and comp lines, and those lines through `daw-rs` with undo |
+| `model/tests/commands.rs` (`clip_take_*`, `a_clip_takes_*`, `a_comp_of_note_takes_*`) | `cargo test -p music-model --test commands take` | `take=` on a clip and in the song file, `clip take` list, pick and comp (pieces, mutes, seam fades, notes, undo, errors) |
 | `engine/src/clip.rs` (`equal_power_crossfade_keeps_the_power`) | `cargo test -p music-engine equal_power` | An equal-power fade out and fade in over the same frames add to a power of 1; a straight fade dips |
 | `model/tests/commands.rs` (`clip_crossfade_*`, `a_clips_fade_curve_*`) | `cargo test -p music-model --test commands crossfade` | `clip crossfade`: the pair, the fade lengths under tempo changes, undo, `fade_curve` in the song file, errors |
 | `core/tests/live_player.rs` (`..._with_a_crossfade`) | `cargo test -p music-editor-core --test live_player crossfade` | Two overlapping looped clips with equal-power fades null live against offline across a tempo change, and differ from straight fades |

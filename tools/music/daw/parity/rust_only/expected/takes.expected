@@ -1,0 +1,406 @@
+=== output
+[batch --who claude tak from line 1, exit 1]
+1: new song tak: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\tak.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample hat = hats
+3: hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+4: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+4: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+5: added vox: vol +0 dB, -> master, 0 clips
+6: added sub: vol +0 dB, -> master, 0 clips
+7: clip [0] on vox: bar 1, to the end of bar 2, kick, loop, take 1 of vox_rec1, muted
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [1] on vox: bar 1, to the end of bar 2, hat, loop, take 2 of vox_rec1, muted
+8:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+9: clip [2] on vox: bar 1, to the end of bar 2, kick, loop, gain -6 dB, take 3 of vox_rec1
+9:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+10: clip [3] on vox: bar 5, 2 beats, hat
+10:   hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+11: clip [4] on sub: bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, .", take 1 of sub_midi1, muted
+11:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+12: clip [5] on sub: bar 1, to the end of bar 2, sub, notes "5 . . - | 5 . 1 .", take 2 of sub_midi1
+12:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+13: vox_rec1: 3 takes, 1 to 3
+14: vox_rec1: 3 takes
+14:   take 1: muted
+14:   take 2: muted
+14:   take 3: plays 1 to 3
+15: vox_rec1: take 2 plays 1 to 3
+16: vox_rec1: 3 takes
+16:   take 1: muted
+16:   take 2: plays 1 to 3
+16:   take 3: muted
+17: undid 1 change: 2 tracks, 3 samples, 6 clips, 16 bars (12 more can be undone, 1 can be redone)
+18: vox_rec1: take 1 plays 1:3 to 2
+19: vox_rec1: 3 takes
+19:   take 1: plays 1:3 to 2
+19:   take 2: muted
+19:   take 3: plays 1 to 1:3, plays 2 to 3
+20: vox: 16 clips in bars 1-16
+20:   [0] bar 1, 2 beats, kick, loop, take 1 of vox_rec1, muted
+20:   [1] bar 1 beat 3, 0.333326 beats, kick, start 0.357146 s, take 1 of vox_rec1
+20:   [2] bar 1 beat 3.33333, 1.66667 beats, kick, loop, take 1 of vox_rec1
+20:   [3] bar 2, 0.666653 beats, kick, start 0.214292 s, take 1 of vox_rec1, muted
+20:   [4] bar 2 beat 1.66665, 3.33335 beats, kick, loop, take 1 of vox_rec1, muted
+20:   [5] bar 1, 2 beats, hat, loop, take 2 of vox_rec1, muted
+20:   [6] bar 1 beat 3, 0.334104 beats, hat, start 0.106896 s, take 2 of vox_rec1, muted
+20:   [7] bar 1 beat 3.3341, 1.6659 beats, hat, loop, take 2 of vox_rec1, muted
+20:   [8] bar 2, 0.084681 beats, hat, start 0.213792 s, take 2 of vox_rec1, muted
+20:   [9] bar 2 beat 1.08468, 3.91532 beats, hat, loop, take 2 of vox_rec1, muted
+20:   [10] bar 1, 2 beats, kick, loop, gain -6 dB, take 3 of vox_rec1
+20:   [11] bar 1 beat 3, 0.333326 beats, kick, start 0.357146 s, gain -6 dB, take 3 of vox_rec1, muted
+20:   [12] bar 1 beat 3.33333, 1.66667 beats, kick, loop, gain -6 dB, take 3 of vox_rec1, muted
+20:   [13] bar 2, 0.666653 beats, kick, start 0.214292 s, gain -6 dB, take 3 of vox_rec1
+20:   [14] bar 2 beat 1.66665, 3.33335 beats, kick, loop, gain -6 dB, take 3 of vox_rec1
+20:   [15] bar 5, 2 beats, hat
+21: vox_rec1: take 3 plays 1 to 1:3, plays 2 to 3
+22: vox_rec1: 3 takes
+22:   take 1: plays 1:3 to 2
+22:   take 2: muted
+22:   take 3: plays 1 to 1:3, plays 2 to 3
+23: undid 1 change: 2 tracks, 3 samples, 18 clips, 16 bars (13 more can be undone, 1 can be redone)
+24: undid 1 change: 2 tracks, 3 samples, 6 clips, 16 bars (12 more can be undone, 2 can be redone)
+25: sub_midi1: take 1 plays 1:3 to 2
+26: sub_midi1: 2 takes
+26:   take 1: plays 1:3 to 2
+26:   take 2: plays 1 to 1:3, plays 2 to 3
+line 27 failed: clip take kick
+  error: no track 'kick'; tracks: vox, sub
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 26 commands before line 27 are saved; line 27 and after were not run (the song is as it was before line 27)
+(<T> s)
+[batch --who claude tak from line 28, exit 1]
+line 1 failed: clip take vox nosuch
+  error: no takes named nosuch on vox (clip take vox lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 29, exit 1]
+line 1 failed: clip take vox vox_rec1 4
+  error: vox_rec1 has takes 1, 2, 3; '4' is not one of them
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 30, exit 1]
+line 1 failed: clip take vox vox_rec1 x
+  error: vox_rec1 has takes 1, 2, 3; 'x' is not one of them
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 31, exit 1]
+line 1 failed: clip take vox vox_rec1 2 2 to 1
+  error: 1 must come after 2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 32, exit 1]
+line 1 failed: clip take vox vox_rec1 2 9 to 10
+  error: take 2 has nothing between 9 and 10
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 33, exit 1]
+line 1 failed: clip take vox vox_rec1 2 1
+  error: clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 34, exit 1]
+line 1 failed: clip take nosuch
+  error: no track 'nosuch'; tracks: vox, sub
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 35, exit 1]
+line 1 failed: clip take
+  error: clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 36, exit 1]
+line 1 failed: clip vox 9 kick take=vox_rec2
+  error: take= is <group>:<number>, like vox_rec1:2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 37, exit 1]
+line 1 failed: clip vox 9 kick take=vox_rec2:0
+  error: take= is <group>:<number>, like vox_rec1:2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 38, exit 1]
+line 1 failed: clip vox 9 kick take=:1
+  error: take= is <group>:<number>, like vox_rec1:2
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude tak from line 39, exit 0]
+1: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes "<note text>"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take.
+1:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
+1:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
+1:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
+1:   clip <track> [<bars>]
+1:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
+1:   clip split <track> <bar:beat> [clip=<index,...>]
+1:   clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]
+1:   clip crossfade <track> <bar[:beat]> [clip=<index>]
+1:   clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]
+1: examples:
+1:   clip kick 9-16 kick_bar loop
+1:   clip bass_a 9:1.5 bass.1 beats=0.5
+1:   clip sub 9-16 sub notes "1 . . - | 1 . 5, ." glide=80ms
+1:   clip remove bass_a 9-16
+1:   clip move growlhold 36 to 37
+1:   clip copy hat 33-40 to 9
+1:   clip move zap 34:3 to 35:1 track=zap2
+1:   clip set hat 9:2.5 gain=-3
+1:   clip set bass_a 9:1.5 sample=bass.4
+1:   clip set pad 13 mute
+1:   clip split pad 13:3
+1:   clip stretch loop 9 to 11
+1:   clip crossfade pad 13:3
+1:   clip take vox
+1:   clip take vox vox_rec1 2
+1:   clip take vox vox_rec1 3 5 to 7
+2: bar 1     |234   ('|' = bars 1, 5, ...)
+2: vox       3=..
+2: sub       62..
+2: layers    2200
+2: (from clips; add sound to check what is audible; M = muted)
+ok: 2 commands
+(<T> s)
+=== file reports/tak/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample hat casiotone_mt_70/hats", "changed": [{"subject": "sample hat", "detail": "added", "text": "sample hat added: hats", "touched": ["sample:hat"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add vox", "changed": [{"subject": "track vox", "detail": "added", "text": "track vox added", "touched": ["track:vox"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip vox 1-2 kick loop take=vox_rec1:1 mute", "changed": [{"subject": "vox clips", "detail": "added 1 in bar 1", "text": "added 1 vox clip in bar 1", "touched": ["track:vox"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip vox 1-2 hat loop take=vox_rec1:2 mute", "changed": [{"subject": "vox clips", "detail": "added 1 in bar 1", "text": "added 1 vox clip in bar 1", "touched": ["track:vox"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip vox 1-2 kick loop gain=-6 take=vox_rec1:3", "changed": [{"subject": "vox clips", "detail": "added 1 in bar 1", "text": "added 1 vox clip in bar 1", "touched": ["track:vox"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "clip vox 5 hat beats=2", "changed": [{"subject": "vox clips", "detail": "added 1 in bar 5", "text": "added 1 vox clip in bar 5", "touched": ["track:vox"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"1 . . - | 1 . 5, .\" take=sub_midi1:1 mute", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"5 . . - | 5 . 1 .\" take=sub_midi1:2", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip take vox vox_rec1 2", "changed": [{"subject": "vox clips", "detail": "changed 2 in bar 1", "text": "changed 2 vox clips in bar 1", "touched": ["track:vox"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "vox clips", "detail": "changed 2 in bar 1", "text": "changed 2 vox clips in bar 1", "touched": ["track:vox"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip take vox vox_rec1 1 1:3 to 2", "changed": [{"subject": "vox clips", "detail": "removed 3 in bar 1", "text": "removed 3 vox clips in bar 1", "touched": ["track:vox"]}, {"subject": "vox clips", "detail": "added 15 in bars 1-2", "text": "added 15 vox clips in bars 1-2", "touched": ["track:vox"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "clip take vox vox_rec1 3 2 to 2:3", "changed": [{"subject": "vox clips", "detail": "removed 3 in bar 2", "text": "removed 3 vox clips in bar 2", "touched": ["track:vox"]}, {"subject": "vox clips", "detail": "added 9 in bar 2", "text": "added 9 vox clips in bar 2", "touched": ["track:vox"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "vox clips", "detail": "removed 15 in bars 1-2", "text": "removed 15 vox clips in bars 1-2", "touched": ["track:vox"]}, {"subject": "vox clips", "detail": "added 9 in bars 1-2", "text": "added 9 vox clips in bars 1-2", "touched": ["track:vox"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "vox clips", "detail": "removed 15 in bars 1-2", "text": "removed 15 vox clips in bars 1-2", "touched": ["track:vox"]}, {"subject": "vox clips", "detail": "added 3 in bar 1", "text": "added 3 vox clips in bar 1", "touched": ["track:vox"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "clip take sub sub_midi1 1 1:3 to 2", "changed": [{"subject": "sub clips", "detail": "removed 2 in bar 1", "text": "removed 2 sub clips in bar 1", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "added 8 in bars 1-2", "text": "added 8 sub clips in bars 1-2", "touched": ["track:sub"]}]}
+=== file reports/tak/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample hat casiotone_mt_70/hats
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add vox
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip vox 1-2 kick loop take=vox_rec1:1 mute
+<TIME>	claude	ok	clip vox 1-2 hat loop take=vox_rec1:2 mute
+<TIME>	claude	ok	clip vox 1-2 kick loop gain=-6 take=vox_rec1:3
+<TIME>	claude	ok	clip vox 5 hat beats=2
+<TIME>	claude	ok	clip sub 1-2 sub notes "1 . . - | 1 . 5, ." take=sub_midi1:1 mute
+<TIME>	claude	ok	clip sub 1-2 sub notes "5 . . - | 5 . 1 ." take=sub_midi1:2
+<TIME>	claude	ok	clip take vox
+<TIME>	claude	ok	clip take vox vox_rec1
+<TIME>	claude	ok	clip take vox vox_rec1 2
+<TIME>	claude	ok	clip take vox vox_rec1
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip take vox vox_rec1 1 1:3 to 2
+<TIME>	claude	ok	clip take vox vox_rec1
+<TIME>	claude	ok	clip vox
+<TIME>	claude	ok	clip take vox vox_rec1 3 2 to 2:3
+<TIME>	claude	ok	clip take vox vox_rec1
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip take sub sub_midi1 1 1:3 to 2
+<TIME>	claude	ok	clip take sub sub_midi1
+<TIME>	claude	error: no track 'kick'; tracks: vox, sub	clip take kick
+<TIME>	claude	error: no takes named nosuch on vox (clip take vox lists them)	clip take vox nosuch
+<TIME>	claude	error: vox_rec1 has takes 1, 2, 3; '4' is not one of them	clip take vox vox_rec1 4
+<TIME>	claude	error: vox_rec1 has takes 1, 2, 3; 'x' is not one of them	clip take vox vox_rec1 x
+<TIME>	claude	error: 1 must come after 2	clip take vox vox_rec1 2 2 to 1
+<TIME>	claude	error: take 2 has nothing between 9 and 10	clip take vox vox_rec1 2 9 to 10
+<TIME>	claude	error: clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]	clip take vox vox_rec1 2 1
+<TIME>	claude	error: no track 'nosuch'; tracks: vox, sub	clip take nosuch
+<TIME>	claude	error: clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]	clip take
+<TIME>	claude	error: take= is <group>:<number>, like vox_rec1:2	clip vox 9 kick take=vox_rec2
+<TIME>	claude	error: take= is <group>:<number>, like vox_rec1:2	clip vox 9 kick take=vox_rec2:0
+<TIME>	claude	error: take= is <group>:<number>, like vox_rec1:2	clip vox 9 kick take=:1
+<TIME>	claude	ok	help clip
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/tak/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/tak/000002.toml
+sha256 534bf2d1aeb7da82754d42d7b241f8e6a71cd308bdf4165fb5dc28482fed77e7
+=== file songs/.history/tak/000003.toml
+sha256 0d72c3f476121e714a00b94c04ec4510562e83eba9b27db7ef759e4fccaf2c12
+=== file songs/.history/tak/000004.toml
+sha256 c0eae59c6e63365a59006e64c62dc08419c3f623f12224f9d148cbe30f46da03
+=== file songs/.history/tak/000005.toml
+sha256 4c0b0d8936d220a38ff35428c87f4734b23fe73cd559e20db8e893ef48f67052
+=== file songs/.history/tak/000006.toml
+sha256 8191f2b2e6b42ab10df4d7bcd214ad12148a8922de488db3958d2cc2880e5b10
+=== file songs/.history/tak/000007.toml
+sha256 bebb62e534a23605355f5b72f247719eedb6391b1d193a0f735eabc7caac177b
+=== file songs/.history/tak/000008.toml
+sha256 14c1fbc3af7bee155ad8df75c519a63b9ee0941b61df72e50d46813b52423e37
+=== file songs/.history/tak/000009.toml
+sha256 72eda462e180a3334e46dc9d507d1a96f86dad9a1f671cf04f40f439bf7f7e45
+=== file songs/.history/tak/000010.toml
+sha256 477d9eb76c5d1587ba4b40b0ca7997eb44c3029b74c83ce85f1c37cb27ace9e4
+=== file songs/.history/tak/000011.toml
+sha256 8b860c15d6a26a29c97880915b1dfb6cd42d1d84b54a7946c6ba5c0407115288
+=== file songs/.history/tak/000012.toml
+sha256 05ca0ce846dd00129b7b14c672063ec76e16cc498db816dd1e35da6babd87b78
+=== file songs/.history/tak/000013.toml
+sha256 037b68c6bd10f83a8eb8e80ce1214786c6271f3fdb5a739bb6c9ffe7785111f4
+=== file songs/tak.song.toml
+[song]
+name = "tak"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.hat]
+from = "edmprod_analog/casiotone_mt_70/hats"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "vox"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "vox"
+bars = [1, 2]
+sample = "kick"
+loop = true
+mute = true
+take_group = "vox_rec1"
+take = 1
+
+[[clips]]
+track = "vox"
+bars = [1, 2]
+sample = "hat"
+loop = true
+mute = true
+take_group = "vox_rec1"
+take = 2
+
+[[clips]]
+track = "vox"
+bars = [1, 2]
+sample = "kick"
+loop = true
+gain_db = -6.0
+take_group = "vox_rec1"
+take = 3
+
+[[clips]]
+track = "vox"
+bars = [5, 5]
+sample = "hat"
+beats = 2.0
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beats = 2.0
+notes = "1 . . - | 1 . 5, ."
+mute = true
+take_group = "sub_midi1"
+take = 1
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beat = 3.0
+beats = 1.0
+notes = "1"
+take_group = "sub_midi1"
+take = 1
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beat = 4.0
+beats = 1.0
+notes = "- 1 . 5, | . 1 . ."
+take_group = "sub_midi1"
+take = 1
+
+[[clips]]
+track = "sub"
+bars = [2, 2]
+sample = "sub"
+beats = 4.0
+notes = "1 5, | 1 . . -"
+mute = true
+take_group = "sub_midi1"
+take = 1
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beats = 2.0
+notes = "5 . . - | 5 . 1 ."
+take_group = "sub_midi1"
+take = 2
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beat = 3.0
+beats = 1.0
+notes = "5"
+mute = true
+take_group = "sub_midi1"
+take = 2
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+beat = 4.0
+beats = 1.0
+notes = "- 5 . 1 | . 5 . ."
+mute = true
+take_group = "sub_midi1"
+take = 2
+
+[[clips]]
+track = "sub"
+bars = [2, 2]
+sample = "sub"
+beats = 4.0
+notes = "5 1 | 5 . . -"
+take_group = "sub_midi1"
+take = 2
+=== file <git log songs>
+start

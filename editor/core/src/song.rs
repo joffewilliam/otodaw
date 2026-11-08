@@ -128,6 +128,15 @@ pub struct Clip {
     /// Audio clips: "linear" or "equal_power" fades (a crossfade is two equal-power fades).
     #[serde(default = "linear")]
     pub fade_curve: String,
+    /// The recording pass this clip is a take of ("" for no group) and which take it is (0: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub take_group: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub take: i64,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 fn linear() -> String {

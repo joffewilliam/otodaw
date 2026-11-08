@@ -447,7 +447,13 @@ pub fn start_poll(handle: AppHandle) {
 fn add_takes(app: &App, track: &str, takes: &[::recording::MidiTake]) -> Result<(), String> {
     let (_, song) = song_now(app)?;
     let tempo = song.tempo_map(RATE as f64);
-    let lines = midi::take_lines(track, &song.info.key, &tempo, takes, song.clips.len())?;
+    // a group name the song has not used on this track: `<track>_midi<n>`
+    let base: String = track.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let group = (1..)
+        .map(|n| format!("{}_midi{n}", base.trim_matches('_')))
+        .find(|g| !song.clips.iter().any(|c| c.track == track && &c.take_group == g))
+        .unwrap();
+    let lines = midi::take_lines(track, &song.info.key, &tempo, takes, song.clips.len(), &group)?;
     if lines.is_empty() {
         return Err("No notes were played.".into());
     }

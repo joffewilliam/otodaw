@@ -270,6 +270,25 @@ The output callback's part does not allocate or lock: `editor/core/tests/live_rt
 runs the port with an input clock and a MIDI clock in the hook, and the MIDI port callback,
 inside the allocation counter.
 
+### Takes and comping
+
+The passes of a loop recording are takes of one range. The song file marks them: each clip has
+`take_group` (the session, `<track>_rec<n>`; for MIDI `<track>_midi<n>`) and `take` (1, 2, ... in the
+order played). A session with one take has neither key. The keys change no sound; the last pass
+plays and the earlier ones are muted, as before.
+
+- **Pick.** `clip take <track> <group> <take>` plays that take over the whole range and mutes the
+  others. One undo step.
+- **Comp.** `clip take <track> <group> <take> <from> to <to>` cuts every take at both places (the
+  `clip split` rules, so a note clip splits its notes), then plays that take between them and
+  mutes the others there. Pieces keep `take_group` and `take`, so the next comp, or a pick of one
+  take, works on the pieces. The result is plain clips and mutes, so the engine plays it the same
+  live and offline. Where audio pieces of different takes meet, both get a 5 ms fade so the cut does
+  not click; pieces of one take have no fade at their joins.
+- **In the app.** Right-click a track's name and choose Takes. Each take is a line (a check
+  marks the one that plays the whole range). With a time selection (ruler drag), each take also has
+  a line "in selection" that comps those bars.
+
 ## Latency and timing
 
 The engine's audible position is the position of the frame the speakers play now. The input

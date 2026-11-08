@@ -1364,7 +1364,7 @@ def c_automate(s: Session, a):
 
 # ---------------------------------------------------------------- clips
 CLIP_KEYS = {"beat", "beats", "len", "start", "gain", "fade_in", "fade_out", "notes", "octave", "glide", "vel", "velocity",
-             "release", "stretch", "fade_curve"}
+             "release", "stretch", "fade_curve", "take"}
 
 
 def _clip_kw(kv, fl):
@@ -1396,6 +1396,12 @@ def _clip_kw(kv, fl):
             if v not in ("linear", "equal_power"):
                 raise CommandError("fade_curve= takes linear or equal_power")
             kw["fade_curve"] = v
+        elif k == "take":                        # <group>:<number>: a take of a loop recording; no sound changes
+            g, _, n = v.rpartition(":")
+            if not g or any(ch.isspace() for ch in g) or not n.isascii() or not n.isdigit() or int(n) < 1:
+                raise CommandError("take= is <group>:<number>, like vox_rec1:2")
+            kw["take_group"] = g
+            kw["take"] = int(n)
     if "loop" in fl:
         kw["loop"] = True
     if "reverse" in fl:
@@ -1535,6 +1541,10 @@ def _clip_text(c: Clip) -> str:
             bits.append(f"pitch {c.pitch:+g} st")
     if c.gain_db:
         bits.append(f"gain {c.gain_db:+g} dB")
+    if c.take:
+        bits.append(f"take {c.take} of {c.take_group}")
+    if c.mute:
+        bits.append("muted")
     return ", ".join(bits)
 
 

@@ -1834,6 +1834,7 @@ function headMenu(row: number, x: number, y: number) {
             { label: "Bounce", off: !!t.frozen, run: () => send([`track bounce ${M.quote(r.name)}`]) },
           ]
         : []),
+      ...(r.tracks.length === 1 && M.takeGroups(song, r.name).length ? [{ label: "Takes", run: () => takesMenu(r.name, x, y) }] : []),
       "-",
       { label: "Add lane", off: r.tracks.length !== 1, run: () => addLaneMenu(r.name, x, y) },
       { label: "Show lanes", off: !hiddenOn(r.name).length, run: () => showLanes(r.name) },
@@ -1850,6 +1851,28 @@ function headMenu(row: number, x: number, y: number) {
     x,
     y,
   );
+}
+/// The takes of a track's loop recordings: a take plays the whole pass (the others mute), or, with
+/// a time selection, only the bars selected (a comp). Each is one `clip take` line, one undo step.
+function takesMenu(track: string, x: number, y: number) {
+  if (!song) return;
+  const groups = M.takeGroups(song, track);
+  const ts = timeSel();
+  const items: MItem[] = [];
+  for (const g of groups) {
+    if (items.length) items.push("-");
+    if (groups.length > 1) items.push({ label: g.group, off: true });
+    for (const k of g.takes) {
+      const on = M.takeIsPicked(song, g, k.take);
+      items.push({ label: `${on ? "✓ " : ""}Take ${k.take}`, run: () => send([M.takeLine(g, k.take)]) });
+    }
+    if (ts) {
+      for (const k of g.takes) {
+        items.push({ label: `Take ${k.take} in selection`, run: () => send([M.compLine(g, k.take, T.beatAt(ts.a), T.beatAt(ts.b), T)]) });
+      }
+    }
+  }
+  menu(items, x, y);
 }
 /// The groups a track can move into, and no group.
 function groupMenu(name: string, x: number, y: number) {

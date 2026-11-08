@@ -3386,3 +3386,109 @@ fn track_bounce_replaces_the_clips() {
     e.run("undo");
     assert_eq!(e.text(), before);
 }
+
+fn take_song(name: &str) -> T {
+    // three takes of one 4-bar pass on pad; the last plays, like a recording leaves them
+    let mut e = T::new(name).basic(8);
+    e.run("clip pad 1 pad beats=16 take=vox_rec1:1 mute");
+    e.run("clip pad 1 pad beats=16 take=vox_rec1:2 mute");
+    e.run("clip pad 1 pad beats=16 take=vox_rec1:3");
+    e
+}
+
+#[test]
+fn a_clip_takes_a_group_and_a_number_and_the_song_file_checks_them() {
+    let e = take_song("take_keys");
+    let c = e.clips("pad");
+    assert!(c[0].take_group == "vox_rec1" && c[0].take == 1 && c[2].take == 3, "{:?}", c[0]);
+    let text = e.text().unwrap();
+    assert_eq!(text.matches("take_group = \"vox_rec1\"").count(), 3, "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // a clip that is no take writes neither key
+    let mut e = take_song("take_keys2");
+    e.run("clip pad 6 pad beats=2");
+    assert_eq!(e.text().unwrap().matches("take = ").count(), 3);
+    let one = text.replacen("take = 1\n", "", 1);
+    assert!(Song::loads(&one, None).unwrap_err().contains("take"), "a group without a number");
+    let zero = text.replacen("take = 1\n", "take = -1\n", 1);
+    assert!(Song::loads(&zero, None).is_err());
+    e.fails("clip pad 7 pad take=vox:0", "take= is <group>:<number>");
+    e.fails("clip pad 7 pad take=vox", "take= is <group>:<number>");
+}
+
+#[test]
+fn clip_take_lists_and_picks_a_take_as_one_undo_step() {
+    let mut e = take_song("take_pick");
+    let out = e.run("clip take pad");
+    assert_eq!(out, ["vox_rec1: 3 takes, 1 to 5"], "{out:?}");
+    let out = e.run("clip take pad vox_rec1");
+    assert_eq!(out, ["vox_rec1: 3 takes", "  take 1: muted", "  take 2: muted", "  take 3: plays 1 to 5"], "{out:?}");
+    e.run("clip take pad vox_rec1 2");
+    let m: Vec<bool> = e.clips("pad").iter().map(|c| c.mute).collect();
+    assert_eq!(m, [true, false, true]);
+    e.run("undo");
+    let m: Vec<bool> = e.clips("pad").iter().map(|c| c.mute).collect();
+    assert_eq!(m, [true, true, false]);
+    e.fails("clip take pad vox_rec1 4", "has takes 1, 2, 3");
+    e.fails("clip take pad nope", "no takes named nope on pad");
+    e.fails("clip take pad vox_rec1 x", "is not one of them");
+    e.fails("clip take pad vox_rec1 2 3", "clip take <track>");
+    assert_eq!(e.run("clip take kick"), ["no takes on kick"]);
+}
+
+#[test]
+fn clip_take_comps_parts_of_different_takes_from_plain_clips_and_mutes() {
+    let mut e = take_song("take_comp");
+    e.run("clip take pad vox_rec1 1");
+    let before = e.text().unwrap();
+    // take 2 plays bar 2 to 3:3, take 1 plays the rest
+    let out = e.run("clip take pad vox_rec1 2 2 to 3:3");
+    assert_eq!(out, ["vox_rec1: take 2 plays 2 to 3:3"], "{out:?}");
+    let out = e.run("clip take pad vox_rec1");
+    assert_eq!(out, ["vox_rec1: 3 takes", "  take 1: plays 1 to 2, plays 3:3 to 5", "  take 2: plays 2 to 3:3", "  take 3: muted"], "{out:?}");
+    let c = e.clips("pad");
+    assert_eq!(c.len(), 9, "each take split twice");
+    // every piece keeps its group and number; cut edges between takes get a short fade
+    assert!(c.iter().all(|x| x.take_group == "vox_rec1" && (1..=3).contains(&x.take)));
+    let audible: Vec<_> = c.iter().filter(|x| !x.mute).collect();
+    assert_eq!(audible.len(), 3);
+    let mid = audible.iter().find(|x| x.take == 2).unwrap();
+    assert!(mid.fade_in_ms.v == 5.0 && mid.fade_out_ms.v == 5.0, "{mid:?}");
+    let first = audible.iter().find(|x| x.take == 1 && x.bars[0] == 1).unwrap();
+    assert_eq!(first.fade_out_ms.v, 5.0);
+    // the song file reads back the same
+    let text = e.text().unwrap();
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // a second comp over part of that: take 3 for bar 3 only
+    e.run("clip take pad vox_rec1 3 3 to 3:3");
+    let out = e.run("clip take pad vox_rec1");
+    assert_eq!(out[1..], ["  take 1: plays 1 to 2, plays 3:3 to 5", "  take 2: plays 2 to 3", "  take 3: plays 3 to 3:3"], "{out:?}");
+    // picking a whole take puts the pieces back to one sound: no fades at the cuts
+    e.run("clip take pad vox_rec1 1");
+    let out = e.run("clip take pad vox_rec1");
+    assert_eq!(out[1], "  take 1: plays 1 to 5", "{out:?}");
+    let c = e.clips("pad");
+    let on: Vec<_> = c.iter().filter(|x| !x.mute).collect();
+    assert!(on.len() == 4 && on.iter().all(|x| x.take == 1), "{on:?}");
+    let inner = on.iter().find(|x| x.bars[0] == 2).unwrap();
+    assert!(inner.fade_in_ms.v == 0.0 && inner.fade_out_ms.v == 0.0, "{inner:?}");
+    // one command, one undo step
+    e.run("undo");
+    e.run("undo");
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    // errors leave the song as it was
+    e.fails("clip take pad vox_rec1 2 3 to 2", "must come after");
+    e.fails("clip take pad vox_rec1 2 9 to 12", "take 2 has nothing between 9 and 12");
+    assert_eq!(e.text().unwrap(), before);
+}
+
+#[test]
+fn a_comp_of_note_takes_splits_the_notes() {
+    let mut e = T::new("take_notes").basic(8);
+    e.run("clip bass_a 1-2 bass notes \"1 2 3 4 | 5 4 3 2\" take=keys_rec1:1 mute");
+    e.run("clip bass_a 1-2 bass notes \"5 5 5 5 | 1 1 1 1\" take=keys_rec1:2");
+    e.run("clip take bass_a keys_rec1 1 2 to 2:3");
+    let out = e.run("clip take bass_a keys_rec1");
+    assert_eq!(out[1..], ["  take 1: plays 2 to 2:3", "  take 2: plays 1 to 2, plays 2:3 to 3"], "{out:?}");
+}

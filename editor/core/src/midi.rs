@@ -771,22 +771,31 @@ fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mu
 }
 
 /// The commands that add a session's takes to the song as note clips, one command each. With
-/// several loop passes the last one plays and the earlier ones are muted under it.
+/// several loop passes the last one plays and the earlier ones are muted under it, and the clips
+/// are takes `take=<group>:<number>` of `group` (a name the song has not used on the track).
 ///
 /// A take's pitch wheel moves go on its clip as the bend curve (`take_bend`), with a `roll ...
 /// bend points` line after its clip line. The song has `clips` clips before the lines run (a new
 /// clip goes at the end), so the line names its clip by index: loop passes start at one bar.
-pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake], clips: usize) -> Result<Vec<String>, String> {
-    let mut out = vec![];
-    let mut made = 0;
+pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake], clips: usize, group: &str) -> Result<Vec<String>, String> {
+    let mut made: Vec<(String, Vec<(f64, f64)>, f64)> = vec![];
     let last = takes.len().saturating_sub(1);
     for (k, t) in takes.iter().enumerate() {
         if let Some((l, from)) = clip_line_at(track, song_key, &take_notes(t, tempo), k != last)? {
-            out.push(l);
-            if let Some(b) = bend_line(track, from, clips + made, &take_bend(t, tempo, from)) {
-                out.push(b);
-            }
-            made += 1;
+            let bend = take_bend(t, tempo, from);
+            made.push((l, bend, from));
+        }
+    }
+    // several passes are takes of one group, numbered in the order they were played
+    let several = made.len() > 1;
+    let mut out = vec![];
+    for (n, (mut l, bend, from)) in made.into_iter().enumerate() {
+        if several {
+            l.push_str(&format!(" take={group}:{}", n + 1));
+        }
+        out.push(l);
+        if let Some(b) = bend_line(track, from, clips + n, &bend) {
+            out.push(b);
         }
     }
     Ok(out)

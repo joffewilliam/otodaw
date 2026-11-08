@@ -19,7 +19,7 @@ pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
 pub const AUDIO_CLIP_KEYS: [&str; 16] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
-    "fade_curve", "pan", "pitch",
+    "fade_curve", "pan", "pitch", "take_group", "take",
 ];
 /// An audio clip's `pitch` range, in semitones.
 pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
@@ -27,9 +27,9 @@ pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
 pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
 pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
-pub const NOTE_CLIP_KEYS: [&str; 14] = [
+pub const NOTE_CLIP_KEYS: [&str; 16] = [
     "track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute", "bend",
-    "bend_range",
+    "bend_range", "take_group", "take",
 ];
 /// A note clip's pitch bend range when the clip doesn't give one: semitones at full bend.
 pub const BEND_RANGE: i64 = 2;
@@ -429,6 +429,12 @@ pub struct Clip {
     /// An audio clip's pitch in semitones, speed and pitch together (the sample plays faster or
     /// slower); 0 plays it as built.
     pub pitch: Num,
+    /// The recording pass this clip is a take of: clips on a track with the same `take_group` are
+    /// takes of the same range ("" when the clip is not a take). It changes no sound.
+    pub take_group: String,
+    /// Which take of its group this clip is (1, 2, ...; 0 when `take_group` is empty). A clip
+    /// split for a comp keeps both, so the pieces of one take share the number.
+    pub take: i64,
     /// A note clip's pitch bend curve (empty: no bend), in beat order.
     pub bend: Vec<BendPoint>,
     /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
@@ -515,6 +521,8 @@ impl Clip {
             fade_curve: "linear".into(),
             pan: Num::f(0.0),
             pitch: Num::f(0.0),
+            take_group: String::new(),
+            take: 0,
             bend: Vec::new(),
             bend_range: BEND_RANGE,
         }
@@ -546,6 +554,8 @@ impl Clip {
             "fade_curve" => PyVal::Str(self.fade_curve.clone()),
             "pan" => self.pan.pyval(),
             "pitch" => self.pitch.pyval(),
+            "take_group" => PyVal::Str(self.take_group.clone()),
+            "take" => PyVal::Int(self.take),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
             _ => PyVal::None,
@@ -2228,6 +2238,12 @@ impl Song {
             if let Some(v) = c.get("fade_curve") {
                 cl.fade_curve = str_of(v, &format!("{w} fade_curve"))?;
             }
+            if let Some(v) = c.get("take_group") {
+                cl.take_group = str_of(v, &format!("{w} take_group"))?;
+            }
+            if let Some(v) = n("take", true)? {
+                cl.take = v.v as i64;
+            }
             if let Some(v) = c.get("loop") {
                 cl.r#loop = bool_of(v, &format!("{w} loop"))?;
             }
@@ -2563,6 +2579,9 @@ impl Song {
                 num_chk(b, &format!("{w} beats"), bf(1.0 / 64.0), hi)?;
             }
             num_chk(c.gain_db, &format!("{w} gain_db"), bi(-60), bi(12))?;
+            if c.take_group.is_empty() != (c.take == 0) || c.take < 0 {
+                return fail(&format!("{w} take"), "take_group and take (1 or more) go together");
+            }
             if let Some(notes) = &c.notes {
                 if let Err(e) = crate::roll::parse(notes) {
                     return fail(&w, &format!("notes: {e}"));

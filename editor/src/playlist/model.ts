@@ -21,6 +21,8 @@ export type Clip = {
   stretch?: number;
   /** An audio clip's fades: "linear" (none) or "equal_power" (a crossfade's quarter sine). */
   fade_curve?: string;
+  /** The loop recording pass this clip is a take of, and which take it is (none: not a take). */
+  take_group?: string; take?: number;
   /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
   bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
@@ -848,3 +850,66 @@ export const moveToGroupLine = (name: string, group: string) => `track set ${quo
 
 /// The line that takes a group's tracks out to where it fed and removes it.
 export const ungroupLine = (group: string) => `ungroup ${quote(group)}`;
+
+// ------------------------------------------------------------------ takes
+/// One take of a loop recording: its number and the places it plays (beats from the song start,
+/// its unmuted clips joined where they touch; none: it is muted).
+export type TakeInfo = { take: number; plays: [number, number][] };
+/// The takes of one pass of a loop recording on a track.
+export type TakeGroup = { track: string; group: string; takes: TakeInfo[] };
+
+/// The take groups on a track, in the order their first clip appears, each with its takes.
+export function takeGroups(song: Song, track: string): TakeGroup[] {
+  const t = timingOf(song);
+  const out: TakeGroup[] = [];
+  for (const c of song.clips) {
+    if (c.track !== track || !c.take_group || !c.take) continue;
+    let g = out.find((x) => x.group === c.take_group);
+    if (!g) out.push((g = { track, group: c.take_group, takes: [] }));
+    let k = g.takes.find((x) => x.take === c.take);
+    if (!k) g.takes.push((k = { take: c.take, plays: [] }));
+    if (c.mute) continue;
+    const a = clipStart(c, t);
+    const b = clipEnd(c, t);
+    k.plays.push([a, b]);
+  }
+  for (const g of out) {
+    g.takes.sort((x, y) => x.take - y.take);
+    for (const k of g.takes) {
+      k.plays.sort((x, y) => x[0] - y[0]);
+      const joined: [number, number][] = [];
+      for (const [a, b] of k.plays) {
+        const l = joined[joined.length - 1];
+        if (l && a <= l[1] + 1e-6) l[1] = Math.max(l[1], b);
+        else joined.push([a, b]);
+      }
+      k.plays = joined;
+    }
+  }
+  return out;
+}
+
+/// The places a whole group covers: from its earliest clip start to its latest clip end.
+export function takeRange(song: Song, g: TakeGroup): [number, number] {
+  const t = timingOf(song);
+  const cs = song.clips.filter((c) => c.track === g.track && c.take_group === g.group);
+  return [Math.min(...cs.map((c) => clipStart(c, t))), Math.max(...cs.map((c) => clipEnd(c, t)))];
+}
+
+/// Whether a take is the only one that plays, across the whole range of its group.
+export function takeIsPicked(song: Song, g: TakeGroup, take: number): boolean {
+  const [a, b] = takeRange(song, g);
+  const k = g.takes.find((x) => x.take === take);
+  const others = g.takes.some((x) => x.take !== take && x.plays.length);
+  return !!k && !others && k.plays.length === 1 && k.plays[0][0] <= a + 1e-6 && k.plays[0][1] >= b - 1e-6;
+}
+
+/// `clip take ...`: this take plays the whole range of its group and the others mute. One command,
+/// so one undo step.
+export const takeLine = (g: TakeGroup, take: number) => `clip take ${quote(g.track)} ${quote(g.group)} ${take}`;
+
+/// A comp: this take plays from place `a` to place `b` (beats) and the others mute there. The
+/// command splits the takes at both places and only changes mutes after that.
+export function compLine(g: TakeGroup, take: number, a: number, b: number, t: Timing = PLAIN): string {
+  return `${takeLine(g, take)} ${pointText(a, t)} to ${pointText(b, t)}`;
+}
