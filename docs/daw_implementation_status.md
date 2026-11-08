@@ -70,6 +70,11 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T10/T12 groups, LFO lanes, Smooth | `ff466c5` | Group and ungroup picked tracks, collapse from the playlist; LFO lanes switch and edit in the playlist; Smooth LFO shape live = offline (0 difference) (not tried in the app) |
 | Clip bend, page mute, slice preview | `25ff693` | Built-in instruments play a clip's bend in its own semitones (range 12 on a synth at 2 measured +7/-5); page previews silent with `MUSIC_EDITOR_MUTE`; double-click adds a slice line with one preview |
 | Mixer audit | `f7d1745` | Routing, sends, sidechain and latency already live = offline (new click-alignment tests); a plugin that changes latency while playing realigns live; sidechain Depth, Attack, Release on the strip (not tried in the app) |
+| T15 metronome on MIDI takes | `e8b492e` | Metronome and count-in on MIDI-only takes follow the tempo map; never in the take or the render (not heard in the app) |
+| Load-proof plugin tests | `e2924e8` | Test-only plugin waits; master-level render says why a plugin was silent; plugin notes in the tick they're found; 5/5 under full CPU load |
+| T04 agent model and limit | `c42e367` | Model per agent, daily spending limit with today's spend, the limit refuses whole batches (mocks only) |
+| Sends and look-ahead | `aab5505` | Pre-fader sends, sends to groups (loops refused), `lookahead` on comp and gate; live = offline (Pre toggle not tried in the app) |
+| Credential store lock | `c1d338e` | Parallel CredWrite/CredDelete in one process lost deletes (keys left behind); every Store call now runs under one lock; 10/10 runs; 460 leftover test entries removed |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -113,12 +118,17 @@ Tests on main after `10c08d8`: model, songrender, engine, core, recording, instr
 711 passed; app 45 passed; frontend 299 passed; type check clean; Python test_daw and
 test_commands pass; parity 7 scripts 0 differences, 12 Rust-only scripts 0 failures.
 
-Tests on main after the mixer merge: 715 Rust passed; `live_plugin` 3 of 5 failed under CPU load
-(missed blocks) and passes 5/5 alone three times; app 45, frontend 310 passed; type check clean;
-Python pass; parity 7 scripts 0 differences, 13 Rust-only scripts 0 failures.
+Tests on main after the sends merge: model, songrender, engine, core, recording, instruments,
+plughost 735 passed; app 48 passed; frontend 318 passed; type check clean; Python test_daw and
+test_commands pass; parity 7 scripts 0 differences, 14 Rust-only scripts 0 failures.
 
-Active: metronome on MIDI-only takes; pre-fader and group sends, comp and gate look-ahead; agent
-setup providers, model choice and budget; `live_plugin` under load.
+Real agent in the app (2026-11-08, Claude Sonnet 5.5, subscription, isolated and muted): one brief
+made a 16-bar lo-fi loop (6 tracks, 5 library samples, EQ, sidechain); 28 agent commands in the
+change log; plays; export -14.05 LUFS, -1.25 dBTP. Three commands failed and the agent fixed them;
+the chat didn't say which line failed; effort can't be set.
+
+Active: chat shows the failed line, clearer `track unmute` and `eq` errors, Effort setting;
+in-app check of the features not tried in the app.
 
 Open items reported with the merges:
 
@@ -130,7 +140,6 @@ Open items reported with the merges:
 - T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
   command) not tried in the app; no gesture moves one track into an existing group.
 - T12: a note held during a plugin crash doesn't come back after the restart.
-- `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
