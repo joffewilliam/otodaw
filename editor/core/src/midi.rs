@@ -1,0 +1,919 @@
+//! MIDI in the app (docs/recording.md, "In the app"): the input port, live thru to the armed
+//! track's instrument, recording takes into note clips, MIDI learn and MIDI file import. The
+//! `recording` crate parses and time-stamps the messages and builds the takes; this module ties
+//! them to the live player and to the song commands.
+//!
+//! - `open_port` opens a port by name. The port's callback (`recording::midi::MidiSink`) queues
+//!   each message without allocating; `MidiController::poll` (every 2 ms on a thread of its own in
+//!   the app) takes them from the queue.
+//! - Thru: each message for the armed track becomes an engine event for the track's instrument
+//!   (`Live::send`). It plays at the start of the next engine block.
+//! - Recording: the MIDI clock ticks in the output callback (`HookControl::set_midi`), so the
+//!   messages land on the timeline as the player heard it. A session ends in `Event::Finished`;
+//!   `take_lines` writes one `clip ... notes` command per take, so a take is one undo step.
+//!   Quantize is off: notes keep their time to 1/48 beat, the finest place the note text holds.
+//! - Learn: a controller drives a track's volume or a built-in instrument value. The move plays
+//!   at once (`Event::Moved`) and goes into the song when the knob rests (`Event::Commit`).
+//!   Bindings name the track and the control, so they survive a restart; soft takeover is on.
+//! - `import_mid` reads a Standard MIDI File (format 0 or 1) into notes on the song's beats.
+
+use crate::recording::{HookItem, Tempo};
+use ::engine::{DeviceId, Engine, Event as EngineEvent};
+use music_model::roll::{self, Key, Note as RollNote, TICKS_PER_BEAT};
+use recording::learn::{Binding, MidiLearn};
+use recording::midi::{list_input_ports, MidiEvent, MidiInput, MidiMessage, MidiStats, CC_ALL_NOTES_OFF, CC_ALL_SOUND_OFF};
+use recording::{sync_channel, LatencyState, MidiClock, MidiRecorder, MidiRecorderEvent, MidiTake, RecordPlan};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Messages each queue holds.
+const QUEUE: usize = 4096;
+/// A learned control goes into the song once the knob has rested this long.
+pub const REST: Duration = Duration::from_millis(400);
+const FIRST_NOTE_ID: u32 = 0x5000_0000;
+
+// ------------------------------------------------------------------ the port
+
+/// The MIDI input ports, by name.
+pub fn ports() -> Result<Vec<String>, String> {
+    Ok(list_input_ports().map_err(|e| format!("The MIDI inputs can't be listed: {e}"))?.into_iter().map(|p| p.name).collect())
+}
+
+enum Source {
+    Port(MidiInput),
+    /// A test's queue (`recording::midi::midi_queues`).
+    Queue(rtrb::Consumer<MidiEvent>),
+}
+
+/// An open port, or a test's queue.
+pub struct MidiParts {
+    pub name: String,
+    pub stats: Arc<MidiStats>,
+    source: Source,
+}
+
+impl MidiParts {
+    /// A simulated port: messages pushed into `events` by `recording::midi::MidiSink`.
+    pub fn simulated(name: &str, events: rtrb::Consumer<MidiEvent>, stats: Arc<MidiStats>) -> MidiParts {
+        MidiParts { name: name.to_string(), stats, source: Source::Queue(events) }
+    }
+
+    fn events(&mut self) -> &mut rtrb::Consumer<MidiEvent> {
+        match &mut self.source {
+            Source::Port(p) => &mut p.events,
+            Source::Queue(q) => q,
+        }
+    }
+}
+
+/// Open the port with this name (exactly, else the first whose name contains it).
+pub fn open_port(name: &str) -> Result<MidiParts, String> {
+    let list = list_input_ports().map_err(|e| format!("The MIDI inputs can't be listed: {e}"))?;
+    let want = name.to_lowercase();
+    let hit = list
+        .iter()
+        .find(|p| p.name == name)
+        .or_else(|| list.iter().find(|p| p.name.to_lowercase().contains(&want)))
+        .ok_or_else(|| format!("{name} is not connected."))?;
+    let input = MidiInput::open(hit.index, 0, QUEUE).map_err(|e| format!("{name} didn't open: {e}"))?;
+    Ok(MidiParts { name: input.name.clone(), stats: input.stats.clone(), source: Source::Port(input) })
+}
+
+// ------------------------------------------------------------------ the player side
+
+/// What the controller needs from the live player.
+pub trait Live {
+    /// The instrument device a track plays now (None: it has none, or isn't in the graph).
+    fn instrument(&self, track: &str) -> Option<DeviceId>;
+    fn send(&self, device: DeviceId, event: EngineEvent);
+    fn position(&self) -> i64;
+    fn playing(&self) -> bool;
+}
+
+impl Live for crate::playback::Player {
+    fn instrument(&self, track: &str) -> Option<DeviceId> {
+        self.instrument_device(track)
+    }
+    fn send(&self, device: DeviceId, event: EngineEvent) {
+        self.send_event(device, event)
+    }
+    fn position(&self) -> i64 {
+        self.eng.position.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn playing(&self) -> bool {
+        self.eng.playing.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+// ------------------------------------------------------------------ learn
+
+/// What a learned controller moves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Target {
+    pub track: String,
+    /// "volume", or the name of a built-in instrument value.
+    pub control: String,
+    /// The instrument value's id (0 for volume).
+    #[serde(default)]
+    pub param: u32,
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Target {
+    pub fn is_volume(&self) -> bool {
+        self.control == "volume"
+    }
+
+    /// The song command that sets it.
+    pub fn line(&self, value: f64) -> String {
+        if self.is_volume() {
+            format!("track set {} vol={}", crate::daw::quote(&self.track), num(value))
+        } else {
+            format!("fx {} set instrument {}={}", crate::daw::quote(&self.track), word(&self.control), num(value))
+        }
+    }
+}
+
+/// The volume range a fader binding sweeps, in dB.
+pub const VOLUME_RANGE: (f64, f64) = (-60.0, 6.0);
+
+/// One saved binding: the controller and what it moves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mapping {
+    #[serde(default)]
+    pub port: String,
+    /// 1 to 16; 0 for any channel.
+    #[serde(default)]
+    pub channel: u8,
+    pub controller: u8,
+    #[serde(flatten)]
+    pub target: Target,
+    #[serde(default = "yes")]
+    pub pickup: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `midi.toml` beside the settings file: the input port and the learned controls.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MidiFile {
+    #[serde(default = "version")]
+    pub version: u32,
+    /// The input port's name (None: no MIDI input).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(default, rename = "mapping")]
+    pub mappings: Vec<Mapping>,
+}
+
+fn version() -> u32 {
+    1
+}
+
+impl MidiFile {
+    pub fn path() -> PathBuf {
+        crate::settings::settings_file().with_file_name("midi.toml")
+    }
+
+    /// The file, or the defaults when there is none. A file that doesn't read says why.
+    pub fn load(path: &Path) -> Result<MidiFile, String> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => toml::from_str(&t).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(MidiFile { version: 1, ..MidiFile::default() }),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Write it whole (a temp file, then a rename).
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let text = toml::to_string_pretty(&MidiFile { version: 1, ..self.clone() }).map_err(|e| e.to_string())?;
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+/// The learned controls: `recording::MidiLearn` with soft takeover, on targets by name. The
+/// learn's device id is the target's place in `targets`, plus 1.
+struct Learn {
+    learn: MidiLearn,
+    targets: Vec<Target>,
+    waiting: Option<Target>,
+    /// Moved values not yet in the song: target index, value, when.
+    unsaved: Vec<(usize, f64, Instant)>,
+}
+
+impl Learn {
+    fn new() -> Learn {
+        Learn { learn: MidiLearn::new(), targets: vec![], waiting: None, unsaved: vec![] }
+    }
+
+    fn target_id(&mut self, t: &Target) -> u64 {
+        match self.targets.iter().position(|x| x == t) {
+            Some(i) => i as u64 + 1,
+            None => {
+                self.targets.push(t.clone());
+                self.targets.len() as u64
+            }
+        }
+    }
+
+    fn set(&mut self, maps: &[Mapping]) {
+        self.learn.clear();
+        self.targets.clear();
+        for m in maps {
+            let device = self.target_id(&m.target);
+            let _ = self.learn.add(Binding { port: m.port.clone(), channel: m.channel, controller: m.controller, device, param: m.target.param, min: m.target.min, max: m.target.max, invert: false, pickup: m.pickup });
+        }
+    }
+
+    fn mappings(&self) -> Vec<Mapping> {
+        self.learn
+            .bindings()
+            .iter()
+            .filter_map(|b| {
+                let t = self.targets.get((b.device as usize).checked_sub(1)?)?;
+                Some(Mapping { port: b.port.clone(), channel: b.channel, controller: b.controller, target: t.clone(), pickup: b.pickup })
+            })
+            .collect()
+    }
+}
+
+// ------------------------------------------------------------------ the controller
+
+/// What to record. Frames are on the audible timeline (bar 1 starts at 0).
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub track: String,
+    pub tempo: Tempo,
+    pub play_from: i64,
+    pub punch: Option<(i64, i64)>,
+    pub loop_range: Option<(i64, i64)>,
+    pub count_in_bars: u32,
+    pub metronome: Option<DeviceId>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A take of a loop pass is complete.
+    TakeDone { pass: u32, notes: usize },
+    /// The session ended; add these takes to the song (`take_lines`).
+    Finished { track: String, takes: Vec<MidiTake> },
+    /// The port went away. A take in progress ended there.
+    PortLost(String),
+    /// A controller is bound now (save the mappings).
+    Learned(Mapping),
+    /// A learned control moved: play it now.
+    Moved { target: Target, value: f64 },
+    /// A learned control rested: put the value in the song.
+    Commit { target: Target, value: f64 },
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Status {
+    pub input: Option<String>,
+    pub thru: Option<String>,
+    pub recording: bool,
+    pub track: String,
+    pub takes: usize,
+    /// Notes in the take so far are not known until it ends; this counts messages received.
+    pub received: u64,
+    pub learning: Option<Target>,
+    pub mappings: Vec<Mapping>,
+}
+
+struct Session {
+    track: String,
+    takes: Vec<MidiTake>,
+    seen_playing: bool,
+    stop_at: Option<i64>,
+}
+
+pub struct MidiController {
+    port: Option<MidiParts>,
+    latency: Arc<LatencyState>,
+    rec: MidiRecorder,
+    rec_tx: rtrb::Producer<MidiEvent>,
+    rec_rx: rtrb::Consumer<MidiEvent>,
+    /// The armed track, and the device thru last played on it.
+    thru: Option<String>,
+    thru_dev: Option<DeviceId>,
+    /// Notes sounding through thru: channel, key, note id.
+    held: Vec<(u8, u8, u32)>,
+    next_id: u32,
+    session: Option<Session>,
+    learn: Learn,
+}
+
+impl MidiController {
+    /// A controller and the MIDI clock for the output callback (`HookControl::set_midi`).
+    pub fn new(rate: u32, engine_block: usize) -> (MidiController, HookItem) {
+        let latency = LatencyState::new(rate as f64);
+        // the MIDI clock needs no input stream: its received count stays 0
+        let (sync, reader) = sync_channel(Arc::new(AtomicU64::new(0)), 1 << 14, engine_block);
+        let rec = MidiRecorder::new(MidiClock::new(reader, rate), latency.clone(), Tempo::constant(rate as f64, 120.0));
+        let (rec_tx, rec_rx) = rtrb::RingBuffer::new(QUEUE * 4);
+        let c = MidiController { port: None, latency: latency.clone(), rec, rec_tx, rec_rx, thru: None, thru_dev: None, held: vec![], next_id: FIRST_NOTE_ID, session: None, learn: Learn::new() };
+        (c, HookItem { sync, latency })
+    }
+
+    /// The latency state of the MIDI clock (the manual offset moves notes earlier).
+    pub fn latency(&self) -> Arc<LatencyState> {
+        self.latency.clone()
+    }
+
+    /// Use this port from now on (None closes it). A take in progress ends first.
+    pub fn attach(&mut self, live: &dyn Live, parts: Option<MidiParts>) {
+        self.release(live);
+        self.port = parts;
+    }
+
+    pub fn port_name(&self) -> Option<String> {
+        self.port.as_ref().map(|p| p.name.clone())
+    }
+
+    /// Play the controller through this track's instrument (None: thru off).
+    pub fn arm(&mut self, live: &dyn Live, track: Option<String>) {
+        if self.thru != track {
+            self.release(live);
+            self.thru = track;
+        }
+    }
+
+    pub fn armed(&self) -> Option<&str> {
+        self.thru.as_deref()
+    }
+
+    pub fn recording(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// Release every note thru is playing.
+    fn release(&mut self, live: &dyn Live) {
+        if let Some(d) = self.thru_dev.take() {
+            for (channel, key, id) in self.held.drain(..) {
+                live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id });
+            }
+            for ch in 0..16 {
+                live.send(d, EngineEvent::Cc { offset: 0, channel: ch, cc: ::engine::device::cc::SUSTAIN, value: 0.0 });
+                live.send(d, EngineEvent::PitchBend { offset: 0, channel: ch, value: 0.0 });
+            }
+        }
+        self.held.clear();
+    }
+
+    /// Seek to the count-in, arm and play. The track must play an instrument.
+    pub fn start(&mut self, eng: &mut Engine, req: Request) -> Result<(), String> {
+        if self.session.is_some() {
+            return Err("Already recording.".into());
+        }
+        if self.port.is_none() {
+            return Err("Pick a MIDI input first.".into());
+        }
+        let plan = RecordPlan::from_frames(&req.tempo, req.play_from, req.punch, req.loop_range, req.count_in_bars, Path::new(""), "midi");
+        self.rec.set_tempo(req.tempo.clone());
+        while self.rec_rx.pop().is_ok() {}
+        if let Some(m) = req.metronome {
+            eng.set_param(m, recording::metronome::PARAM_COUNT_IN_END, plan.play_from as f64);
+        }
+        eng.set_loop(plan.loop_range);
+        eng.seek(plan.transport_start);
+        self.rec.arm(&plan);
+        eng.play();
+        self.session = Some(Session { track: req.track, takes: vec![], seen_playing: false, stop_at: None });
+        Ok(())
+    }
+
+    /// Stop the transport; the takes go to the song at the next `poll`.
+    pub fn stop(&mut self, eng: &mut Engine) {
+        if let Some(s) = self.session.as_mut() {
+            s.stop_at = Some(eng.position());
+            eng.stop();
+        }
+    }
+
+    /// Stop and keep nothing.
+    pub fn cancel(&mut self, eng: &mut Engine) {
+        if self.session.take().is_some() {
+            let end = eng.position();
+            eng.stop();
+            let _ = self.rec.finish(&mut self.rec_rx, end);
+        }
+    }
+
+    /// Wait for the next controller and bind it to `target`.
+    pub fn learn(&mut self, target: Target) {
+        let device = self.learn.target_id(&target);
+        self.learn.learn.learn(DeviceId(device), target.param, target.min, target.max);
+        self.learn.waiting = Some(target);
+    }
+
+    pub fn cancel_learn(&mut self) {
+        self.learn.learn.cancel_learn();
+        self.learn.waiting = None;
+    }
+
+    pub fn set_mappings(&mut self, maps: &[Mapping]) {
+        self.learn.set(maps);
+    }
+
+    pub fn mappings(&self) -> Vec<Mapping> {
+        self.learn.mappings()
+    }
+
+    /// Forget the mapping at `index` of `mappings`.
+    pub fn forget(&mut self, index: usize) {
+        let mut m = self.mappings();
+        if index < m.len() {
+            m.remove(index);
+            self.learn.set(&m);
+        }
+    }
+
+    /// The song or the screen set a learned value: its knob picks it up again (soft takeover).
+    pub fn value_set(&mut self, target: &Target, value: f64) {
+        if let Some(i) = self.learn.targets.iter().position(|t| t == target) {
+            self.learn.learn.note_param_set(DeviceId(i as u64 + 1), target.param, value);
+        }
+    }
+
+    /// Take the port's messages: thru, learn and recording. Call every few milliseconds.
+    /// `ports`: the connected port names when the caller listed them (about once a second); a
+    /// port missing from it is gone. `value` gives a learned target's value now, for the
+    /// takeover.
+    pub fn poll(&mut self, now: Instant, live: &dyn Live, ports: Option<&[String]>, value: &dyn Fn(&Target) -> Option<f64>) -> Vec<Event> {
+        let mut out = vec![];
+        if let (Some(list), Some(p)) = (ports, self.port.as_ref()) {
+            if !list.iter().any(|n| *n == p.name) {
+                let name = p.name.clone();
+                self.drain(now, live, value, &mut out);
+                self.release(live);
+                self.port = None;
+                if let Some(s) = self.session.as_mut() {
+                    s.stop_at.get_or_insert(live.position());
+                }
+                out.push(Event::PortLost(format!("{name} was disconnected.")));
+            }
+        }
+        self.drain(now, live, value, &mut out);
+        // learned values that rested go into the song
+        let rested: Vec<(usize, f64)> = self.learn.unsaved.iter().filter(|(_, _, at)| now.duration_since(*at) >= REST).map(|(i, v, _)| (*i, *v)).collect();
+        self.learn.unsaved.retain(|(_, _, at)| now.duration_since(*at) < REST);
+        for (i, v) in rested {
+            if let Some(t) = self.learn.targets.get(i) {
+                out.push(Event::Commit { target: t.clone(), value: v });
+            }
+        }
+        let Some(s) = self.session.as_mut() else { return out };
+        let playing = live.playing();
+        s.seen_playing |= playing;
+        // stopped from elsewhere (the transport bar, the port going away)
+        if s.stop_at.is_none() && s.seen_playing && !playing {
+            s.stop_at = Some(live.position());
+        }
+        let mut events = self.rec.poll(&mut self.rec_rx);
+        if let Some(end) = s.stop_at {
+            events.extend(self.rec.finish(&mut self.rec_rx, end));
+        }
+        for e in events {
+            if let MidiRecorderEvent::TakeFinished(t) = e {
+                out.push(Event::TakeDone { pass: t.pass, notes: t.clip.notes.len() });
+                s.takes.push(t);
+            }
+        }
+        if s.stop_at.is_some() {
+            let s = self.session.take().unwrap();
+            let mut takes = s.takes;
+            takes.sort_by_key(|t| (t.pass, t.id));
+            for t in &takes {
+                self.rec.remove_take(t.id);
+            }
+            out.push(Event::Finished { track: s.track, takes });
+        }
+        out
+    }
+
+    fn drain(&mut self, now: Instant, live: &dyn Live, value: &dyn Fn(&Target) -> Option<f64>, out: &mut Vec<Event>) {
+        if self.port.is_none() {
+            return;
+        }
+        let dev = self.thru.as_deref().and_then(|t| live.instrument(t));
+        if dev != self.thru_dev {
+            // the track's instrument changed (or thru moved): its notes stop on the old one
+            if let Some(old) = self.thru_dev {
+                for (channel, key, id) in self.held.drain(..) {
+                    live.send(old, EngineEvent::NoteOff { offset: 0, key, channel, id });
+                }
+            }
+            self.held.clear();
+            self.thru_dev = dev;
+        }
+        let p = self.port.as_mut().unwrap();
+        let port_name = p.name.clone();
+        let mut batch = vec![];
+        let q = p.events();
+        while let Ok(e) = q.pop() {
+            batch.push(e);
+        }
+        for e in batch {
+            if self.session.is_some() {
+                let _ = self.rec_tx.push(e);
+            }
+            if let MidiMessage::ControlChange { .. } = e.message {
+                let Learn { learn, targets, waiting, unsaved } = &mut self.learn;
+                let h = learn.handle(&port_name, &e.message, &mut |d, _| targets.get((d.0 as usize).checked_sub(1)?).and_then(value));
+                if let Some(b) = h.learned {
+                    *waiting = None;
+                    if let Some(t) = targets.get((b.device as usize).wrapping_sub(1)) {
+                        out.push(Event::Learned(Mapping { port: b.port, channel: b.channel, controller: b.controller, target: t.clone(), pickup: b.pickup }));
+                    }
+                    continue;
+                }
+                if !h.changes.is_empty() {
+                    for c in h.changes {
+                        let i = c.device.0 as usize - 1;
+                        if let Some(t) = targets.get(i) {
+                            out.push(Event::Moved { target: t.clone(), value: c.value });
+                            unsaved.retain(|(j, _, _)| *j != i);
+                            unsaved.push((i, c.value, now));
+                        }
+                    }
+                    // a learned controller does not reach the instrument
+                    continue;
+                }
+            }
+            if let Some(d) = dev {
+                self.thru_event(live, d, &e.message);
+            }
+        }
+    }
+
+    fn thru_event(&mut self, live: &dyn Live, d: DeviceId, m: &MidiMessage) {
+        match *m {
+            MidiMessage::NoteOn { channel, key, velocity } => {
+                let id = self.next_id;
+                self.next_id = self.next_id.wrapping_add(1).max(FIRST_NOTE_ID);
+                self.held.push((channel, key, id));
+                live.send(d, EngineEvent::NoteOn { offset: 0, key, velocity: velocity as f32 / 127.0, channel, id });
+            }
+            MidiMessage::NoteOff { channel, key, .. } => {
+                // the oldest sounding note with that key
+                if let Some(i) = self.held.iter().position(|(c, k, _)| *c == channel && *k == key) {
+                    let (_, _, id) = self.held.remove(i);
+                    live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id });
+                }
+            }
+            MidiMessage::PitchBend { channel, value } => {
+                live.send(d, EngineEvent::PitchBend { offset: 0, channel, value: (value as f32 / 8192.0).clamp(-1.0, 1.0) });
+            }
+            MidiMessage::ControlChange { channel, controller, value } => {
+                if controller == CC_ALL_NOTES_OFF || controller == CC_ALL_SOUND_OFF {
+                    for (c, key, id) in std::mem::take(&mut self.held) {
+                        live.send(d, EngineEvent::NoteOff { offset: 0, key, channel: c, id });
+                    }
+                }
+                live.send(d, EngineEvent::Cc { offset: 0, channel, cc: controller, value: value as f32 / 127.0 });
+            }
+            MidiMessage::ChannelPressure { channel, pressure } => {
+                live.send(d, EngineEvent::ChannelPressure { offset: 0, channel, value: pressure as f32 / 127.0 });
+            }
+            MidiMessage::PolyPressure { channel, key, pressure } => {
+                if let Some(&(_, _, id)) = self.held.iter().find(|(c, k, _)| *c == channel && *k == key) {
+                    live.send(d, EngineEvent::PolyPressure { offset: 0, key, channel, id, value: pressure as f32 / 127.0 });
+                }
+            }
+            MidiMessage::ProgramChange { .. } => {}
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        let mut st = Status {
+            input: self.port_name(),
+            thru: self.thru.clone(),
+            learning: self.learn.waiting.clone(),
+            mappings: self.mappings(),
+            received: self.port.as_ref().map(|p| p.stats.received.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(0),
+            ..Status::default()
+        };
+        if let Some(s) = self.session.as_ref() {
+            st.recording = true;
+            st.track = s.track.clone();
+            st.takes = s.takes.len();
+        }
+        st
+    }
+}
+
+// ------------------------------------------------------------------ into the song
+
+/// A note on the song's beats (beat 0 is bar 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeatNote {
+    pub start: f64,
+    pub len: f64,
+    pub key: u8,
+    /// 1 to 127.
+    pub vel: u8,
+}
+
+fn num(x: f64) -> String {
+    let s = format!("{:.6}", (x * 1e6).round() / 1e6);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
+fn word(s: &str) -> String {
+    if s.chars().any(|c| c.is_whitespace() || c == '"' || c == '=') {
+        crate::daw::quote(s)
+    } else {
+        s.to_string()
+    }
+}
+
+/// A take's notes on the song's beats.
+pub fn take_notes(take: &MidiTake, tempo: &Tempo) -> Vec<BeatNote> {
+    let c = &take.clip;
+    c.notes
+        .iter()
+        .map(|n| {
+            let a = tempo.beat_of_frame((c.start + n.start as i64) as f64);
+            let b = tempo.beat_of_frame((c.start + (n.start + n.length) as i64) as f64);
+            BeatNote { start: a, len: b - a, key: n.key, vel: ((n.velocity * 127.0).round() as i64).clamp(1, 127) as u8 }
+        })
+        .collect()
+}
+
+/// The `clip` command for notes: a note clip from the bar that holds the first note, as long as
+/// the bars the notes reach, with the notes at 1/48 beat. None when there are no notes.
+pub fn clip_line(track: &str, song_key: &str, notes: &[BeatNote], mute: bool) -> Result<Option<String>, String> {
+    let first = notes.iter().filter(|n| n.len > 0.0 && n.start >= 0.0).map(|n| n.start).fold(f64::INFINITY, f64::min);
+    if !first.is_finite() {
+        return Ok(None);
+    }
+    clip_line_from(track, song_key, notes, (first / 4.0 + 1e-9).floor() * 4.0, mute).map(Some)
+}
+
+/// The same with the clip starting at beat `from` (a bar line at or before the first note).
+fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mute: bool) -> Result<String, String> {
+    let notes: Vec<&BeatNote> = notes.iter().filter(|n| n.len > 0.0 && n.start >= from).collect();
+    if notes.is_empty() {
+        return Err("There are no notes.".into());
+    }
+    let key = Key::parse(song_key)?;
+    let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+    let bars = (((end - from) / 4.0 - 1e-9).ceil() as i64).max(1);
+    let low = notes.iter().map(|n| n.key as i64).min().unwrap();
+    let octave = low.div_euclid(12) - 1;
+    let tick = |beat: f64| ((beat - from) * TICKS_PER_BEAT as f64).round() as i64;
+    let rn: Vec<RollNote> = notes
+        .iter()
+        .map(|n| {
+            let s = tick(n.start);
+            let e = tick(n.start + n.len).max(s + 1);
+            let mut r = RollNote::plain(s, e - s, key.spell(n.key as i64, octave));
+            r.vel = n.vel.clamp(1, 127);
+            r
+        })
+        .collect();
+    let text = roll::write(bars, &roll::sorted(&rn, &key, octave));
+    let mut line = format!("clip {} {} notes {} beats={}", crate::daw::quote(track), (from / 4.0).round() as i64 + 1, crate::daw::quote(&text), bars * 4);
+    if octave != 1 {
+        line.push_str(&format!(" octave={octave}"));
+    }
+    if mute {
+        line.push_str(" mute");
+    }
+    Ok(line)
+}
+
+/// The commands that add a session's takes to the song as note clips, one command each. With
+/// several loop passes the last one plays and the earlier ones are muted under it.
+pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake]) -> Result<Vec<String>, String> {
+    let mut out = vec![];
+    let last = takes.len().saturating_sub(1);
+    for (k, t) in takes.iter().enumerate() {
+        if let Some(l) = clip_line(track, song_key, &take_notes(t, tempo), k != last)? {
+            out.push(l);
+        }
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ MIDI files
+
+/// The notes of a Standard MIDI File, on its beats (quarter notes), every track and channel.
+/// A note still held at the end of its track ends there.
+pub fn read_mid(bytes: &[u8]) -> Result<Vec<BeatNote>, String> {
+    let bad = |w: &str| format!("Not a MIDI file it can read: {w}.");
+    if bytes.len() < 14 || &bytes[0..4] != b"MThd" {
+        return Err(bad("no MThd header"));
+    }
+    let be32 = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+    let hlen = be32(&bytes[4..8]);
+    if hlen < 6 || bytes.len() < 8 + hlen {
+        return Err(bad("short header"));
+    }
+    let format = u16::from_be_bytes([bytes[8], bytes[9]]);
+    let division = u16::from_be_bytes([bytes[12], bytes[13]]);
+    if format > 1 {
+        return Err(bad("format 2 (separate songs)"));
+    }
+    if division & 0x8000 != 0 || division == 0 {
+        return Err(bad("time in SMPTE frames"));
+    }
+    let ppq = division as f64;
+    let mut notes = vec![];
+    let mut at = 8 + hlen;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let len = be32(&bytes[at + 4..at + 8]);
+        let body = bytes.get(at + 8..at + 8 + len).ok_or_else(|| bad("a track runs past the end"))?;
+        at += 8 + len;
+        if id != b"MTrk" {
+            continue;
+        }
+        read_track(body, ppq, &mut notes).map_err(|e| bad(&e))?;
+    }
+    notes.sort_by(|a: &BeatNote, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)));
+    Ok(notes)
+}
+
+fn read_track(b: &[u8], ppq: f64, out: &mut Vec<BeatNote>) -> Result<(), String> {
+    let mut i = 0;
+    let mut tick: u64 = 0;
+    let mut status: u8 = 0;
+    // (channel, key) -> (start tick, velocity), oldest first
+    let mut held: Vec<(u8, u8, u64, u8)> = vec![];
+    let varlen = |i: &mut usize| -> Result<u64, String> {
+        let mut v: u64 = 0;
+        for _ in 0..4 {
+            let x = *b.get(*i).ok_or("a time runs past the track")?;
+            *i += 1;
+            v = (v << 7) | (x & 0x7F) as u64;
+            if x & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err("a time longer than 4 bytes".into())
+    };
+    let end = |held: &mut Vec<(u8, u8, u64, u8)>, ch: u8, key: u8, t: u64, out: &mut Vec<BeatNote>| {
+        if let Some(k) = held.iter().position(|h| h.0 == ch && h.1 == key) {
+            let (_, _, s, v) = held.remove(k);
+            out.push(BeatNote { start: s as f64 / ppq, len: (t.saturating_sub(s)) as f64 / ppq, key, vel: v.max(1) });
+        }
+    };
+    while i < b.len() {
+        tick += varlen(&mut i)?;
+        let first = *b.get(i).ok_or("an event runs past the track")?;
+        if first == 0xFF {
+            let kind = *b.get(i + 1).ok_or("a meta event runs past the track")?;
+            i += 2;
+            let n = varlen(&mut i)? as usize;
+            i += n;
+            if kind == 0x2F {
+                break;
+            }
+            continue;
+        }
+        if first == 0xF0 || first == 0xF7 {
+            i += 1;
+            let n = varlen(&mut i)? as usize;
+            i += n;
+            continue;
+        }
+        if first & 0x80 != 0 {
+            status = first;
+            i += 1;
+        } else if status == 0 {
+            return Err("data before any status".into());
+        }
+        let kind = status >> 4;
+        let ch = status & 0x0F;
+        let need = if kind == 0xC || kind == 0xD { 1 } else { 2 };
+        let d = b.get(i..i + need).ok_or("an event runs past the track")?;
+        i += need;
+        match kind {
+            0x9 if d[1] > 0 => held.push((ch, d[0], tick, d[1])),
+            0x8 | 0x9 => end(&mut held, ch, d[0], tick, out),
+            _ => {}
+        }
+    }
+    for (ch, key, _, _) in held.clone() {
+        end(&mut held, ch, key, tick, out);
+    }
+    Ok(())
+}
+
+/// The command that adds a MIDI file's notes to `track` from bar `at_bar` (1-based). The file's
+/// beat 0 lands on that bar, so a file that starts with a rest keeps it.
+pub fn import_line(track: &str, song_key: &str, notes: &[BeatNote], at_bar: i64) -> Result<String, String> {
+    let shift = (at_bar.max(1) - 1) as f64 * 4.0;
+    let moved: Vec<BeatNote> = notes.iter().map(|n| BeatNote { start: n.start + shift, ..*n }).collect();
+    if !moved.iter().any(|n| n.len > 0.0) {
+        return Err("The MIDI file has no notes.".into());
+    }
+    clip_line_from(track, song_key, &moved, shift, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A format 1 file: a tempo track and one note track at 96 ticks a beat.
+    pub(crate) fn tiny_mid() -> Vec<u8> {
+        let mut f = b"MThd".to_vec();
+        f.extend(6u32.to_be_bytes());
+        f.extend(1u16.to_be_bytes());
+        f.extend(2u16.to_be_bytes());
+        f.extend(96u16.to_be_bytes());
+        let track = |ev: &[u8]| {
+            let mut t = b"MTrk".to_vec();
+            t.extend((ev.len() as u32).to_be_bytes());
+            t.extend(ev);
+            t
+        };
+        // tempo 120 BPM, end
+        f.extend(track(&[0, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20, 0, 0xFF, 0x2F, 0]));
+        // C4 at beat 0 for a beat (v100); E4 at beat 0.5 for 1.5 beats with running status
+        // (v80); a second C4 overlapping the first at beat 0.75
+        f.extend(track(&[
+            0, 0x90, 60, 100, // C4 on
+            48, 64, 80, // E4 on (running status), beat 0.5
+            24, 60, 90, // C4 again, beat 0.75
+            24, 0x80, 60, 0, // C4 off (the first), beat 1
+            0x60, 0x90, 60, 0, // C4 off (the second, as a zero-velocity on), beat 2
+            0, 64, 0, // E4 off, beat 2
+            0, 0xFF, 0x2F, 0,
+        ]));
+        f
+    }
+
+    #[test]
+    fn a_midi_file_reads_into_notes_with_velocity_and_overlaps() {
+        let n = read_mid(&tiny_mid()).unwrap();
+        assert_eq!(
+            n,
+            vec![
+                BeatNote { start: 0.0, len: 1.0, key: 60, vel: 100 },
+                BeatNote { start: 0.5, len: 1.5, key: 64, vel: 80 },
+                BeatNote { start: 0.75, len: 1.25, key: 60, vel: 90 },
+            ]
+        );
+        assert!(read_mid(b"RIFF....").is_err());
+        assert!(read_mid(&tiny_mid()[..30]).is_err());
+    }
+
+    #[test]
+    fn notes_write_one_clip_command_with_voices_velocity_and_fine_places() {
+        let n = read_mid(&tiny_mid()).unwrap();
+        let l = clip_line("keys", "C major", &n, false).unwrap().unwrap();
+        // C4 is octave 4 in the text's octave numbering (12 * (octave + 1))
+        assert!(l.starts_with("clip \"keys\" 1 notes \""), "{l}");
+        assert!(l.ends_with("beats=4 octave=4"), "{l}");
+        let text = l.split('"').nth(3).unwrap();
+        let r = roll::parse(text).unwrap();
+        let key = Key::parse("C major").unwrap();
+        let got: Vec<(i64, i64, i64, u8)> = roll::sorted(&r.notes, &key, 4).iter().map(|x| (x.start, x.len, key.midi(&x.pitch, 4), x.vel)).collect();
+        assert_eq!(got, vec![(0, 48, 60, 100), (24, 72, 64, 80), (36, 60, 60, 90)]);
+        assert!(text.contains(';'), "overlapping notes need voices: {text}");
+        // a muted loop pass
+        assert!(clip_line("keys", "C major", &n, true).unwrap().unwrap().ends_with(" mute"));
+        assert_eq!(clip_line("keys", "C major", &[], false).unwrap(), None);
+    }
+
+    #[test]
+    fn the_mappings_file_round_trips() {
+        let d = std::env::temp_dir().join(format!("midi_file_{}", std::process::id()));
+        let p = d.join("midi.toml");
+        assert_eq!(MidiFile::load(&p).unwrap().input, None);
+        let f = MidiFile {
+            version: 1,
+            input: Some("Keystation 49".into()),
+            mappings: vec![Mapping { port: "Keystation 49".into(), channel: 1, controller: 7, target: Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0 }, pickup: true }],
+        };
+        f.save(&p).unwrap();
+        assert_eq!(MidiFile::load(&p).unwrap(), f);
+        std::fs::write(&p, "version = \"x\"").unwrap();
+        assert!(MidiFile::load(&p).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn targets_write_the_song_commands() {
+        let v = Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0 };
+        assert_eq!(v.line(-3.5), "track set \"lead\" vol=-3.5");
+        let c = Target { track: "lead".into(), control: "Cutoff".into(), param: 3, min: 0.0, max: 1.0 };
+        assert_eq!(c.line(0.25), "fx \"lead\" set instrument Cutoff=0.25");
+        let c = Target { control: "Filter env".into(), ..c };
+        assert_eq!(c.line(1.0), "fx \"lead\" set instrument \"Filter env\"=1");
+    }
+}

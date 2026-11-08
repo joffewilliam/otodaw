@@ -11,6 +11,7 @@ pub mod export;
 pub mod live;
 pub mod master;
 pub mod mcp;
+pub mod midi;
 pub mod mixer;
 pub mod onboarding;
 pub mod options;
