@@ -75,6 +75,8 @@ pub struct View {
     pub samples_done: usize,
     pub samples_total: usize,
     pub building: String,
+    /// Samples whose source file is missing.
+    pub missing: Vec<String>,
     pub error: String,
     pub master_db: Option<f32>,
     pub target_lufs: f64,
@@ -600,6 +602,7 @@ impl Control {
             v.samples_done = st.samples_done;
             v.samples_total = st.samples_total;
             v.building = st.building;
+            v.missing = st.missing;
             v.master_db = st.master_db.map(|d| d as f32);
             if !st.error.is_empty() {
                 v.error = format!("live: {}", st.error);

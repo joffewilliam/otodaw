@@ -192,6 +192,8 @@ pub struct Status {
     pub samples_done: usize,
     pub samples_total: usize,
     pub building: String,
+    /// Samples whose source file is missing.
+    pub missing: Vec<String>,
     /// The last finished pass: samples it built (not read from the cache), and its seconds.
     pub last_built: usize,
     pub last_pass_s: f64,
@@ -875,6 +877,7 @@ impl Player {
             samples_done: if mine { r.done } else { 0 },
             samples_total: if mine { r.total } else { 0 },
             building: if mine { r.building.clone() } else { String::new() },
+            missing: if mine { r.missing.clone() } else { vec![] },
             last_built: if mine { r.last_built } else { 0 },
             last_pass_s: if mine { r.last_pass_s } else { 0.0 },
             master_db: s.master_known.then_some(s.master_gain_db),

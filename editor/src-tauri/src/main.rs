@@ -146,6 +146,7 @@ fn state(app: State<App>) -> Value {
         "samples_done": v.samples_done,
         "samples_total": v.samples_total,
         "building": v.building,
+        "missing": v.missing,
         "error": v.error,
         "problem": problem,
     })
