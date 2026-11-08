@@ -134,6 +134,46 @@ command, one undo step. The playlist's Shift-drag on an edge sends it. Python `d
 checks and writes the key; its renderer refuses a song with a stretched clip
 (`Song.plugin_refusal`).
 
+### Clip warp
+
+Three audio clip keys change how a clip follows pitch and tempo. They stay out of the file at their
+defaults, so a song that doesn't use them saves and plays as before.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `transpose` | -24 to 24 semitones, default 0 | Shifts the pitch and keeps the length. 0.25 is 25 cents. |
+| `warp` | true or false, default false | The clip keeps its length in beats through tempo changes and ramps. |
+| `warp_bpm` | 20 to 999, 0 until the clip is first warped | The tempo of the sample. Kept while warp is off. |
+| `warp_markers` | `[[sample seconds, beat], ...]`, both strictly rising | Pins a place in the sample to a beat. |
+
+`pitch` and `transpose` differ. `pitch` changes speed and pitch together, as a tape does, so the
+clip's content runs shorter or longer. `transpose` changes the pitch and leaves the timing alone.
+
+A warped clip reads the sample through a map of (sample seconds, beat) points. Beat 0 is the
+sample's first frame and is an implied point. The map is linear between points, and after the last
+marker it runs at `60 / warp_bpm` seconds a beat. On a warped clip, `start` is in seconds of the
+sample, and the clip starts at the map's beat for that time. Moving, trimming or splitting a clip
+changes `start` and leaves the markers alone. `clip stretch` scales `warp_bpm` and the marker beats.
+Each stretch of the map must run within 1/16 to 16 times `warp_bpm`. A warped clip can't also have
+`stretch` or `pitch`: `clip warp on` converts them, with `warp_bpm = tempo * stretch / f`,
+`start * f / stretch`, and `transpose + pitch`, where `f` is `2^(pitch / 12)`.
+
+The render builds a transposed or warped clip off the audio thread as one piece of audio, the same
+way it builds a stretched clip. The build's name carries what makes it different:
+`<sample>%<millionths of a semitone>` for transpose, and `<sample>#<16 hex digits>` for a warped
+clip, a hash of the sample, `start`, `warp_bpm`, `transpose`, loop, reverse, markers, length, and
+the tempo data the clip plays through. The live player and the offline render read the same built
+audio, so they match to the sample and the audio thread does no extra work.
+
+The stretch engine is Signalsmith Stretch (MIT, `engine/vendor/signalsmith`). One instance runs
+through the whole clip in 256-frame blocks. The library randomizes phases above a 2x time factor
+with `std::random_device`, so `wrapper.cpp` seeds it with a fixed value; two builds of the same clip
+are identical.
+
+`clip warp` sets all of this (`docs/daw_commands.md`). `clip set ... transpose=` sets the pitch
+shift. Python `daw/song.py` reads, checks and writes the keys byte for byte; its renderer refuses a
+transposed or warped clip (`Song.plugin_refusal`).
+
 ### Fade curve and crossfades
 
 An audio clip's `fade_curve` is `"linear"` (the default, left out of the file) or `"equal_power"`.
