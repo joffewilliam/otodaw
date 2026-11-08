@@ -1063,6 +1063,16 @@ default; a knob the song doesn't set has a grey pointer.
 While automation record is on and the song plays, a knob with a lane (every plugin value, and the
 effect values `automate` takes) records into its lane instead, as the rack knobs do.
 
+The **spectrum** effect shows its bands above the knobs: 64 bars from 20 Hz to 20 kHz, 0 dB at the
+top and `floor` at the bottom. The display reads the playing sound only; it changes nothing in the
+song. It reads the engine the way the meters do: the page polls the `spectrum` command
+(`editor/src-tauri/src/mixer.rs`) every 50 ms with the track and the effect's place, and the
+command returns the 64 levels in dB and an update count (null when the song isn't playing that
+effect). The effect writes the levels into a row of atomics (`Device::tap`), which
+`editor/songrender/src/taps.rs` keeps by track and place while the live engine maps the song; the
+audio thread never waits for a read. Tests: `editor/dsp/tests/spectrum.rs`,
+`editor/core/tests/live_engine_fx.rs` and `editor/tests/knobs.test.ts`.
+
 #### Plugin presets
 
 A hosted plugin that reports presets has a preset bar at the top of its knobs, on an insert and in

@@ -1,0 +1,247 @@
+=== output
+[batch --who claude morefx from line 1, exit 1]
+1: new song morefx: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\morefx.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 1, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: plate: decay 5%..85% (50%) auto, damping 0%..100% (40%) auto, wet 0%..100% (25%) auto, predelay 0ms..200ms (0ms), lowcut 20Hz..2kHz (100Hz), highcut 1kHz..20kHz (10kHz), width 0%..100% (100%) auto
+9: convolution: ir room|chamber|hall|cathedral|plate (hall), sample name (), wet 0%..100% (30%) auto, predelay 0ms..200ms (0ms)
+10: vocoder: bands 4..32 (16), low 50Hz..500Hz (100Hz), high 2kHz..16kHz (8kHz), attack 0.5ms..50ms (3ms), release 5ms..500ms (40ms), sibilance 0%..100% (25%) auto, gain -12dB..30dB (18dB) auto, mix 0%..100% (100%) auto
+11: spectrum: floor -120dB..-30dB (-90dB) auto, fall 50ms..3000ms (400ms) auto
+12: sub fx: 1. plate decay=0.6 damping=50% wet=30%
+13: sub fx: 1. plate decay=0.6 damping=50% wet=30% | 2. convolution ir=cathedral wet=40%
+14: sub fx: 1. plate decay=0.6 damping=50% wet=30% | 2. convolution ir=cathedral wet=40% | 3. vocoder bands=24 attack=2ms
+15: sub fx: 1. plate decay=0.6 damping=50% wet=30% | 2. convolution ir=cathedral wet=40% | 3. vocoder bands=24 attack=2ms | 4. spectrum floor=-80dB
+16: sub fx: 1. plate decay=0.6 damping=50% wet=30% | 2. convolution ir=cathedral wet=40% | 3. vocoder bands=24 attack=2ms | 4. spectrum floor=-80dB
+17: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=cathedral wet=40% | 3. vocoder bands=24 attack=2ms | 4. spectrum floor=-80dB
+18: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room sample=kick wet=40% | 3. vocoder bands=24 attack=2ms | 4. spectrum floor=-80dB
+19: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=24 attack=2ms | 4. spectrum floor=-80dB
+20: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% | 4. spectrum floor=-80dB
+21: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% | 4. spectrum floor=-80dB fall=800ms
+22: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% | 4. spectrum floor=-80dB fall=800ms
+line 23 failed: fx sub set vocoder bands=20.5
+  error: vocoder bands 20.5: use a whole number, 4 to 32
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 22 commands before line 23 are saved; line 23 and after were not run (the song is as it was before line 23)
+(<T> s)
+[batch --who claude morefx from line 24, exit 1]
+line 1 failed: fx sub set vocoder bands=33
+  error: vocoder bands 33 is outside 4 .. 32
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude morefx from line 25, exit 1]
+line 1 failed: fx sub set convolution ir=church
+  error: ir 'church': use one of room, chamber, hall, cathedral, plate
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude morefx from line 26, exit 1]
+line 1 failed: fx sub set plate decay=0.95
+  error: plate decay 95% is outside 5% .. 85%
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude morefx from line 27, exit 1]
+line 1 failed: fx sub set spectrum floor=-10dB
+  error: spectrum floor -10dB is outside -120dB .. -30dB
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude morefx from line 28, exit 1]
+1: kick duck 0 dB when sub hits (attack 1 ms, release 120 ms)
+2: automated sub wet (effect 1: plate): 1:10%, 4:60%
+line 3 failed: automate sub ir 1:0 4:4 fx=2
+  error: ir '0': use one of room, chamber, hall, cathedral, plate
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude morefx from line 31, exit 1]
+line 1 failed: automate sub bands 1:4 4:32 fx=3
+  error: automation[1] (sub bands): vocoder bands can't be automated; these can: sibilance, gain, mix
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude morefx from line 32, exit 0]
+1: automated sub floor (effect 4: spectrum): 1:-100dB, 4:-40dB
+2: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% bypass | 4. spectrum floor=-80dB fall=800ms
+3: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% bypass | 4. spectrum floor=-80dB fall=800ms
+4: sub fx: 1. plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | 2. convolution ir=room wet=40% | 3. vocoder bands=12 attack=2ms sibilance=50% | 4. spectrum floor=-80dB fall=800ms
+5: kick fx: 1. vocoder
+6: kick: vol +0 dB, -> master, ducked by sub 0 dB, fx: vocoder, 1 clip
+6: sub: vol +0 dB, -> master, fx: plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80% | convolution ir=room wet=40% | vocoder bands=12 attack=2ms sibilance=50% | spectrum floor=-80dB fall=800ms, 1 clip
+ok: 6 commands
+(<T> s)
+=== file reports/morefx/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 1-4 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "fx sub add plate decay=0.6 damping=50% wet=30%", "changed": [{"subject": "sub effects", "detail": "added plate decay=0.6 damping=50% wet=30%", "text": "sub effects: added plate decay=0.6 damping=50% wet=30%", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "fx sub add convolution ir=cathedral wet=40%", "changed": [{"subject": "sub effects", "detail": "added convolution ir=cathedral wet=40%", "text": "sub effects: added convolution ir=cathedral wet=40%", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx sub add vocoder bands=24 attack=2ms", "changed": [{"subject": "sub effects", "detail": "added vocoder bands=24 attack=2ms", "text": "sub effects: added vocoder bands=24 attack=2ms", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx sub add spectrum floor=-80dB", "changed": [{"subject": "sub effects", "detail": "added spectrum floor=-80dB", "text": "sub effects: added spectrum floor=-80dB", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx sub set plate predelay=20ms lowcut=200Hz width=80%", "changed": [{"subject": "sub effects", "detail": "1. plate decay=0.6 damping=50% wet=30% -> plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80%", "text": "sub effects: 1. plate decay=0.6 damping=50% wet=30% -> plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80%", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx sub set convolution ir=room sample=kick", "changed": [{"subject": "sub effects", "detail": "2. convolution ir=cathedral wet=40% -> convolution ir=room sample=kick wet=40%", "text": "sub effects: 2. convolution ir=cathedral wet=40% -> convolution ir=room sample=kick wet=40%", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "fx sub set convolution sample=none", "changed": [{"subject": "sub effects", "detail": "2. convolution ir=room sample=kick wet=40% -> convolution ir=room wet=40%", "text": "sub effects: 2. convolution ir=room sample=kick wet=40% -> convolution ir=room wet=40%", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "fx sub set vocoder bands=12 sibilance=50%", "changed": [{"subject": "sub effects", "detail": "3. vocoder bands=24 attack=2ms -> vocoder bands=12 attack=2ms sibilance=50%", "text": "sub effects: 3. vocoder bands=24 attack=2ms -> vocoder bands=12 attack=2ms sibilance=50%", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "fx sub set spectrum fall=800ms", "changed": [{"subject": "sub effects", "detail": "4. spectrum floor=-80dB -> spectrum floor=-80dB fall=800ms", "text": "sub effects: 4. spectrum floor=-80dB -> spectrum floor=-80dB fall=800ms", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "sidechain kick from sub depth=0dB", "changed": [{"subject": "kick sidechain", "detail": "ducked by sub", "text": "kick sidechain ducked by sub", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "automate sub wet 1:10% 4:60% fx=1", "changed": [{"subject": "sub wet automation", "detail": "added", "text": "sub wet automation added", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "automate sub floor 1:-100dB 4:-40dB fx=4", "changed": [{"subject": "sub floor automation", "detail": "added", "text": "sub floor automation added", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "fx sub bypass vocoder", "changed": [{"subject": "sub effects", "detail": "3. vocoder bands=12 attack=2ms sibilance=50% -> vocoder bands=12 attack=2ms sibilance=50% bypass", "text": "sub effects: 3. vocoder bands=12 attack=2ms sibilance=50% -> vocoder bands=12 attack=2ms sibilance=50% bypass", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "fx sub enable vocoder", "changed": [{"subject": "sub effects", "detail": "3. vocoder bands=12 attack=2ms sibilance=50% bypass -> vocoder bands=12 attack=2ms sibilance=50%", "text": "sub effects: 3. vocoder bands=12 attack=2ms sibilance=50% bypass -> vocoder bands=12 attack=2ms sibilance=50%", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "fx kick add vocoder", "changed": [{"subject": "kick effects", "detail": "added vocoder", "text": "kick effects: added vocoder", "touched": ["track:kick"]}]}
+=== file reports/morefx/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	fx list plate
+<TIME>	claude	ok	fx list convolution
+<TIME>	claude	ok	fx list vocoder
+<TIME>	claude	ok	fx list spectrum
+<TIME>	claude	ok	fx sub add plate decay=0.6 damping=50% wet=30%
+<TIME>	claude	ok	fx sub add convolution ir=cathedral wet=40%
+<TIME>	claude	ok	fx sub add vocoder bands=24 attack=2ms
+<TIME>	claude	ok	fx sub add spectrum floor=-80dB
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub set plate predelay=20ms lowcut=200Hz width=80%
+<TIME>	claude	ok	fx sub set convolution ir=room sample=kick
+<TIME>	claude	ok	fx sub set convolution sample=none
+<TIME>	claude	ok	fx sub set vocoder bands=12 sibilance=50%
+<TIME>	claude	ok	fx sub set spectrum fall=800ms
+<TIME>	claude	ok	fx sub
+<TIME>	claude	error: vocoder bands 20.5: use a whole number, 4 to 32	fx sub set vocoder bands=20.5
+<TIME>	claude	error: vocoder bands 33 is outside 4 .. 32	fx sub set vocoder bands=33
+<TIME>	claude	error: ir 'church': use one of room, chamber, hall, cathedral, plate	fx sub set convolution ir=church
+<TIME>	claude	error: plate decay 95% is outside 5% .. 85%	fx sub set plate decay=0.95
+<TIME>	claude	error: spectrum floor -10dB is outside -120dB .. -30dB	fx sub set spectrum floor=-10dB
+<TIME>	claude	ok	sidechain kick from sub depth=0dB
+<TIME>	claude	ok	automate sub wet 1:10% 4:60% fx=1
+<TIME>	claude	error: ir '0': use one of room, chamber, hall, cathedral, plate	automate sub ir 1:0 4:4 fx=2
+<TIME>	claude	error: automation[1] (sub bands): vocoder bands can't be automated; these can: sibilance, gain, mix	automate sub bands 1:4 4:32 fx=3
+<TIME>	claude	ok	automate sub floor 1:-100dB 4:-40dB fx=4
+<TIME>	claude	ok	fx sub bypass vocoder
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub enable vocoder
+<TIME>	claude	ok	fx kick add vocoder
+<TIME>	claude	ok	show tracks
+=== file songs/.history/morefx/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/morefx/000002.toml
+sha256 e6a66c7800e07361a267274f898bad62be7666680c2cbe250195f9c1ab7b6638
+=== file songs/.history/morefx/000003.toml
+sha256 a2c54a901750588d757a5f9c932a09ffaece2f2390cfa778d855bdfeea87c1f3
+=== file songs/.history/morefx/000004.toml
+sha256 0a3647c5dd0d5395e517af73c1e2fa0d07f6dd5f096ee3ab565753efb22e6b83
+=== file songs/.history/morefx/000005.toml
+sha256 7ae795dd0cd77c35fe5dfd989ab4b81d5528ba658df3d23353da701fac1f2da0
+=== file songs/.history/morefx/000006.toml
+sha256 9a0a7405f39c6b8087686bac0063210c4f8fe20c02c54ed8ace44ffd9558a8b7
+=== file songs/.history/morefx/000007.toml
+sha256 d2dc6d91cce5082133405579d125ffc633dfdc14d360894dd07904c12bb3d59f
+=== file songs/.history/morefx/000008.toml
+sha256 2c36b007fbcd2737621e2ef57004689894247337977cd736f0a84c75cb45280b
+=== file songs/.history/morefx/000009.toml
+sha256 9fcb8a94e41a44037290ee53542546a17bf060c972de41ea85a04fd6b6fdcd23
+=== file songs/.history/morefx/000010.toml
+sha256 b7aebad30458171a182bde5c6843c9c94b50f752c311500df1eee7bb3975f60d
+=== file songs/.history/morefx/000011.toml
+sha256 d05a19cc71537ed5b2ba82272e1bca9bf9ab039901cfdab5618a15decdd46de2
+=== file songs/.history/morefx/000012.toml
+sha256 2e25c8a496b2c1db8ff1bcaacc21c8e444b571b60d0327507273be330de86e54
+=== file songs/.history/morefx/000013.toml
+sha256 a2f20e1d96f58fb01d7dc5de811cd4b28f44f1840ad44aa9d7825bfb2c3beaad
+=== file songs/.history/morefx/000014.toml
+sha256 7242c8dd7eca1372c21ec3a2fe552880f8c30e6200eb64aa39567433e1f8bb0a
+=== file songs/.history/morefx/000015.toml
+sha256 9f63faffb65bacdcc5796f8dce6bd11a8ed9acfccce9d0465745ff9540884bb3
+=== file songs/.history/morefx/000016.toml
+sha256 5fb1a3e05681516ceb0317ff990c2cbf25a287a02a9ccf4b147ec83b70c2a933
+=== file songs/.history/morefx/000017.toml
+sha256 cc7ec06de3def7d49ea0368136b78dc5b8745713bf62e8027c891fc13fa8a8bc
+=== file songs/.history/morefx/000018.toml
+sha256 d70984e7b116a0ca05143b0fc3302d00b237a4cb0710317b441ab1be1f65e861
+=== file songs/.history/morefx/000019.toml
+sha256 4566e29b2de41bd47c2cac1d3d61ede4527350cb5c669ddedd54142afc55be7c
+=== file songs/.history/morefx/000020.toml
+sha256 16454667b0268f9408832eca14aab0061cbef037934dd175d3df22781d57c32a
+=== file songs/.history/morefx/000021.toml
+sha256 5afd56866ed9a87bf0e52ab0c17371e9b6e750cbcc383f6462e17cae42ff60bc
+=== file songs/.history/morefx/000022.toml
+sha256 16454667b0268f9408832eca14aab0061cbef037934dd175d3df22781d57c32a
+=== file songs/morefx.song.toml
+[song]
+name = "morefx"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+sidechain = { from = "sub", depth_db = 0.0 }
+fx = [
+  "vocoder",
+]
+
+[[tracks]]
+name = "sub"
+fx = [
+  "plate decay=60% damping=50% wet=30% predelay=20ms lowcut=200Hz width=80%",
+  "convolution ir=room wet=40%",
+  "vocoder bands=12 attack=2ms sibilance=50%",
+  "spectrum floor=-80dB fall=800ms",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [1, 4]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[automation]]
+track = "sub"
+param = "wet"
+fx = 1
+points = [[1.0, 0.1], [4.0, 0.6]]
+
+[[automation]]
+track = "sub"
+param = "floor"
+fx = 4
+points = [[1.0, -100.0], [4.0, -40.0]]
+=== file <git log songs>
+start
