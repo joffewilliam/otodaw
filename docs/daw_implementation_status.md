@@ -61,7 +61,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T10 tempo map, last four places | `5b34311` | Measure report, genre check, file mixer bar grid, MCP status and take lines follow tempo and signatures |
 | MCP long-batch test | `cb1e2b7` | Counts output lines, not status lines that name the current command |
 | T12 plugin hosting fixes | `ee3a74d` | Plugin kept when a value is added or removed (live = offline, 0 difference); crashed plugin restarts with state and values, gives up after 3 in a minute; Surge XT editor opened through the live window path |
-| T12 held notes after a plugin crash | (this branch) | Notes and the pedal held at a restart start again in the plugin with the first block that reaches it; a note-off during the restart leaves none stuck (3 tests in plugdev/tests/internal.rs) |
+| T12 held notes after a plugin crash | `4341722` | Notes and the pedal held at a restart start again in the plugin with the first block that reaches it; a note-off during the restart leaves none stuck (3 tests in plugdev/tests/internal.rs) |
 | T10 time selection, drop import | `9e407f4` | Ruler drag selects whole bars; delete/insert time, split, copy/cut/paste; `time` command (Rust only); audio and .mid files dropped from Explorer (not tried in the app) |
 | Clip beats follow the bar | `6f777f2` | Clip start and length limits follow each bar's length in Rust and Python; 4/4 messages unchanged |
 | Signature fits clips | `8257394` | A signature that shortens a bar moves clips past its end on to the next bar |
@@ -82,6 +82,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Playlist and piano roll leftovers | `19052b2` | Place at playhead and waveforms follow the tempo map; `time` refits curves; Move to group; paste keeps bend; piano roll bend range and curves (not tried in the app) |
 | Paste keeps stretch | `5c98cef` | `clip ... stretch=<times>` on a new audio clip (Python writes it, refuses to render it); playlist paste and drawn copies keep a clip's stretch; `crash_kill` test times from after the spawn and follows the load (was 53 kills under load, now about 100 of 200) |
 | T18 updates, demo song action, installed copy | `c22378b` | Signed Tauri updater; Settings > Update address (empty = never checks; https, or http to this PC only); 0.1.0 to 0.1.1 update and a bad signature refused, tested installed; Help > Demo song (greyed out: no song can be redistributed); installed copy runs plughost and licences from its folder |
+| T09 stored refs, 8 effects | `85ee3a8` | eq, comp, clip, sat/drive, width, gate, crush, gain against Python references (17 settings, 3 block sizes); crush 12 kHz sample-and-hold was a frame late (null -1.4 dB, now -159 dB); comp 10:1 1 ms differs +0.84 dB (null -17.8 dB), cause not found |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -147,9 +148,10 @@ clean. After the app-check fixes: songrender and core 348, app 52, frontend 333 
 Tests on main after the leftovers merge and paste stretch: model and core 359, app 52, frontend 343
 passed; type check clean; Python clean; parity 7 scripts 0 differences, 14 Rust-only 0 failures.
 Full suite on main after the T18 merge: Rust and app 798, frontend 346 passed; type check, Python and
-parity clean.
+parity clean. After the held-note and stored-refs merges: plugdev, dsp, songrender, engine 301
+passed; Python and parity clean.
 
-Active: pitch, limiter, flanger and phaser in songs; stored refs for 8 effects; held notes after a plugin crash; pattern grid under any signature.
+Active: pitch, limiter, flanger and phaser in songs (built-in bypass, pitch live = offline); pattern grid under any signature.
 
 Open items reported with the merges:
 
