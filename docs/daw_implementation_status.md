@@ -181,10 +181,19 @@ App check 6 on main after `d7ea777`: real Surge XT window (opens on the left mon
 change and close give one `fx ... set` line, one undo step), instrument knobs, note pan and fine pitch
 lanes, time selection (copy, cut, paste, split, delete, insert), drop import and marker (Tauri drop
 events, not a real Explorer drag), sidechain Depth, Attack and Release, automation recording all work.
-MIDI learn not tried: no MIDI device. Open: a real click on the plugin window's close button did
-nothing (WM_CLOSE works) and the window was slow to answer real clicks; being measured.
+MIDI learn not tried: no MIDI device. Measured after that: a real click on the close button closes the
+window (8 of 8), and the window paints in 9 to 39 ms; the earlier miss was a test script's scaled
+coordinates.
 
-Active: plugin window close button and input delay.
+Plugin windows (`7a5924b`, then this change): the host is per-monitor DPI aware from its manifest,
+editors get the window's scale (VST3 and CLAP), the client area equals the editor and the window
+stays in the monitor's work area. Moving between monitors at different scales and plugins that can't
+resize were not tried. Reading a plugin from its window's thread now handles window messages (it
+could hang 20 s and lose the host), and the state is compared from after the editor opens, so opening
+and closing with no edit changes nothing (real Surge XT, VST3 and CLAP).
+
+Active: none. Left: items that need the user (listening, a model or API key, signing certificate,
+update host, MIDI keyboard, demo song).
 
 Open items reported with the merges:
 

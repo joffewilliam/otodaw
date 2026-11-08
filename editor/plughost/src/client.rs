@@ -235,8 +235,12 @@ impl HostProcess {
     fn call_on(conn: &mut Conn, req: &Request, bin: &[u8], timeout: Duration, what: &'static str) -> Result<(Reply, Vec<u8>)> {
         // Opening or closing an editor creates or destroys a child of the app's window from the
         // host's thread. Windows sends the parent a message for that and waits for it, so the
-        // calling thread keeps handling its window messages while it waits for these replies.
-        let pump = matches!(req, Request::OpenEditor { .. } | Request::FitEditor { .. } | Request::CloseEditor { .. } | Request::Unload { .. } | Request::Shutdown);
+        // calling thread keeps handling its window messages while it waits for these replies. The
+        // same goes for reading a plugin from its window's thread while its editor is open.
+        let pump = matches!(
+            req,
+            Request::OpenEditor { .. } | Request::FitEditor { .. } | Request::CloseEditor { .. } | Request::Unload { .. } | Request::Shutdown | Request::GetState { .. } | Request::Values { .. }
+        );
         if !conn.alive.load(Ordering::Acquire) {
             return Err(Error::HostDied { exit_code: wait_exit_code(&conn.process) });
         }

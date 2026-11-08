@@ -277,9 +277,10 @@ mod win {
 
     fn open_editor(live: &Live, hwnd: HWND) -> Result<(EditorStart, (u32, u32)), String> {
         let h = live.lock().unwrap();
-        let start = editor_start(&h);
         let size = h.open_editor(hwnd as u64, unsafe { editor_fit(hwnd) }).map_err(|e| e.to_string())?;
-        Ok((start, size))
+        // read after the editor opens: a plugin may rewrite its state while opening (window size,
+        // scale), and that isn't an edit
+        Ok((editor_start(&h), size))
     }
 
     fn song_path(app: &AppHandle) -> Option<PathBuf> {

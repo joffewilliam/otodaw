@@ -320,3 +320,57 @@ fn a_real_plugin_editor_opens_in_a_window_and_closes() {
     drop(h);
     drop(dev);
 }
+
+/// Opening a plugin's window and closing it with no edit must not change the song. Plugins may
+/// rewrite their state while the editor opens (window size, scale), so this shows what moves when.
+/// Run: cargo test -p music-songrender --test plugin_window -- --ignored --nocapture no_edit
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn a_real_editor_closed_with_no_edit_changes_nothing() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    setup();
+    let vst3 = surge_vst3();
+    let clap = vst3.replace(".vst3", ".clap");
+    for (bundle, format, word) in [(vst3, Format::Vst3, "vst3"), (clap, Format::Clap, "clap")] {
+        let opts = plughost::scan::ScanOptions { exe: songrender::edits::surge::host_exe(), ..Default::default() };
+        let report = plughost::scan::scan(&scratch(&format!("surge-scan-{word}")).join("scan.json"), &[], &[(bundle.clone(), format)], &opts).expect("the scan runs");
+        let reg = plugdev::PluginRegistry::from_scan(&report.entries);
+        let entry = reg.entries.iter().find(|e| e.name == "Surge XT" && e.format == format).cloned().unwrap_or_else(|| panic!("no Surge XT at {bundle}: {:?}", reg.entries));
+        let id = entry.id.clone();
+        add_plugins(vec![entry]).unwrap();
+        let path = scratch(&format!("no-edit-{word}")).join("w.song.toml");
+        let text = format!("[song]\nname = \"w\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n[plugins.sx]\nname = \"Surge XT\"\nid = \"{id}\"\nformat = \"{word}\"\n\n[[tracks]]\nname = \"keys\"\ninstrument = \"sx\"\n");
+        std::fs::write(&path, &text).unwrap();
+        let song = Song::load(&path).unwrap();
+        let (mut dev, ids, _) = songrender::plugins::device(&song, "keys", &song.plugins["sx"], engine::DeviceKind::Instrument, false);
+        assert!(!ids.is_empty(), "Surge XT launched: {:?}", songrender::plugins::take_notes());
+        dev.prepare(48000.0, 256);
+        let (h, _) = live("sx").expect("the live device is kept by its key");
+        let h = h.lock().unwrap();
+        let parent = window::create(-3840 + 80, 80, 400, 300);
+        let before_open = editor_start(&h);
+        let (w, hgt) = h.open_editor(parent as u64, plughost::EditorFit::default()).expect("the editor opens");
+        window::fit(parent, w, hgt);
+        let after_open = editor_start(&h);
+        println!("{word}: opened {w} x {hgt}, after-open state {:?} bytes, alive {}", after_open.state.as_ref().map(|s| s.len()), h.is_alive());
+        window::pump_for(1500);
+        println!("{word}: pumped, alive {}", h.is_alive());
+        let after_pump = match h.save_state() { Ok(x) => x, Err(e) => panic!("{word}: state: {e:?}; host log: {:#?}", h.remote().host().log_tail()) };
+        println!(
+            "{word}: state before open {:?} bytes, after open same: {}, after 1.5 s same as after open: {}",
+            before_open.state.as_ref().map(|s| s.len()),
+            before_open.state == after_open.state,
+            after_open.state.as_deref() == Some(&after_pump[..]),
+        );
+        let from_before = editor_changes(&song, Some(&path), "sx", &h, &before_open).unwrap();
+        let from_after = editor_changes(&song, Some(&path), "sx", &h, &after_open).unwrap();
+        println!("{word}: baseline before open: {from_before:?}");
+        println!("{word}: baseline after open: {from_after:?}");
+        h.close_editor().expect("the editor closes");
+        window::pump_for(200);
+        window::destroy(parent);
+        assert_eq!(from_after, None, "{word}: no edit, so no change");
+        drop(h);
+        drop(dev);
+    }
+}
