@@ -1,0 +1,24 @@
+.kn-pop { position: fixed; z-index: 60; min-width: 180px; max-width: 420px; max-height: 70vh; overflow: auto; padding: 8px;
+  background: #23262d; border: 1px solid #3a3f48; border-radius: 5px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: #e3e6ea; font-size: 11px; }
+.kn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.kn-title { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kn-window { height: 20px; padding: 0 8px; font-size: 11px; color: #e3e6ea; background: #31353e; border: 1px solid #4a505b;
+  border-radius: 3px; cursor: pointer; }
+.kn-window:hover { background: #3a3f48; }
+.kn-group, .kn-choice { margin: 0 6px 6px 0; font-size: 11px; color: #e3e6ea; background: #2a2e36; border: 1px solid #4a505b; }
+.kn-grid { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.kn-knob { display: flex; flex-direction: column; align-items: center; width: 52px; cursor: ns-resize; user-select: none;
+  touch-action: none; }
+.kn-dial { position: relative; width: 24px; height: 24px; border-radius: 50%; background: #2a2e36; border: 1px solid #4a505b; }
+.kn-tick { position: absolute; left: 50%; top: 2px; width: 2px; height: 9px; margin-left: -1px; background: #e8eaee;
+  border-radius: 1px; transform-origin: 50% 10px; }
+.kn-knob:hover .kn-dial { border-color: #5b8def; }
+.kn-knob.unset .kn-tick { background: #8a909c; }
+.kn-name { max-width: 52px; margin-top: 2px; font-size: 10px; color: #aeb4bd; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.kn-val { font-size: 9px; line-height: 10px; color: #8a909c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kn-note { color: #aeb4bd; }
+.mx-more { flex: none; margin-left: auto; width: 14px; height: 16px; padding: 0; font-size: 9px; line-height: 16px;
+  color: #8a909c; background: transparent; border: none; cursor: pointer; }
+.mx-more:hover { color: #e3e6ea; }
