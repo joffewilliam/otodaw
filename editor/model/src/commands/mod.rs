@@ -10,6 +10,7 @@ mod cmds;
 mod plugins;
 mod patterns;
 mod roll;
+mod time;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};

@@ -1,0 +1,402 @@
+//! The `time` command: edits of whole bars of song time, for the playlist's time selection
+//! (docs/editor.md, "Time selection"). Rust only (tools/music/daw/parity/additions.py).
+//!
+//! A range is `<a> to <b>`: from the start of bar a to the start of bar b. Everything works on
+//! whole bars, so the bars after the range keep their time signature, tempo and beat grid:
+//!
+//! - `delete` takes the bars out and pulls everything after them left: clips (cut at the edges),
+//!   automation points, tempo changes, time signatures, markers, sections and pattern placements.
+//!   The tempo and signature that bar b had are kept from bar a on.
+//! - `insert <a> bars=<n>` puts n empty bars in before bar a and pushes everything from bar a on
+//!   right. The new bars take the tempo and signature that play before bar a.
+//! - `split` cuts every clip that plays across either edge; `clear` takes out the clips in the
+//!   range (cut at the edges) and leaves the time; `clips` lists the clips in the range, cut at
+//!   the edges, as JSON (it changes nothing: the playlist copies a time selection with it).
+
+use super::cmds::{clip_len, clip_split, clip_start};
+use super::*;
+use crate::song::{AutoPoint, Bend, Clip, Num, CLIP_FIELDS};
+use crate::timing::{SigMark, TempoMark};
+use indexmap::IndexMap;
+
+const EPS: f64 = 1e-6;
+
+fn bar_no(t: &str, what: &str) -> CR<i64> {
+    match t.parse::<i64>() {
+        Ok(b) if b >= 1 => Ok(b),
+        _ => bad(format!("{what}: '{t}' is not a bar number (1, 2, 3 ...)")),
+    }
+}
+
+/// `<a> to <b>` -> (a, b), inside the song (b at most the bar after the last).
+fn range(s: &Session, a: &[String], what: &str) -> CR<(i64, i64)> {
+    let [x, to, y] = a else { return bad(format!("use: time {what} <bar> to <bar>")) };
+    if to != "to" {
+        return bad(format!("use: time {what} <bar> to <bar>"));
+    }
+    let (x, y) = (bar_no(x, &format!("time {what}"))?, bar_no(y, &format!("time {what}"))?);
+    let bars = s.need()?.info.bars;
+    if y <= x {
+        return bad(format!("time {what}: bar {y} is not after bar {x}"));
+    }
+    if y > bars + 1 {
+        return bad(format!("time {what}: the song has {bars} bars; the range ends at bar {} at the latest", bars + 1));
+    }
+    Ok((x, y))
+}
+
+/// Split every clip that plays across the start of bar `bar`.
+fn split_at(s: &mut Session, bar: i64) -> CR<()> {
+    let song = s.need()?;
+    let t = song.timing();
+    let p = t.beat_at(bar as f64);
+    let mut tracks: Vec<String> = vec![];
+    for c in &song.clips {
+        if clip_start(&t, c) < p - EPS && clip_start(&t, c) + clip_len(&t, c) > p + EPS && !tracks.contains(&c.track) {
+            tracks.push(c.track.clone());
+        }
+    }
+    for tr in tracks {
+        clip_split(s, &[tr, bar.to_string()])?;
+    }
+    Ok(())
+}
+
+/// Clips that start at or after beat `p`.
+fn starts_from(t: &crate::timing::Timing, c: &Clip, p: f64) -> bool {
+    clip_start(t, c) >= p - EPS
+}
+
+/// The value of a lane's points at bar position `bar` (the engine's shapes: a curve t is x^(8^t)).
+fn value_at(pts: &[AutoPoint], bar: f64) -> f64 {
+    let i = pts.partition_point(|p| p.bar.v <= bar);
+    if i == 0 {
+        return pts[0].value.v;
+    }
+    if i == pts.len() {
+        return pts[i - 1].value.v;
+    }
+    let (a, b) = (&pts[i - 1], &pts[i]);
+    let len = b.bar.v - a.bar.v;
+    if len <= 0.0 {
+        return b.value.v;
+    }
+    let x = ((bar - a.bar.v) / len).clamp(0.0, 1.0);
+    let k = match a.bend {
+        Bend::Line => x,
+        Bend::Hold => 0.0,
+        Bend::Curve(t) => x.powf(8f64.powf(t.v)),
+    };
+    a.value.v + (b.value.v - a.value.v) * k
+}
+
+/// The shape of the segment that plays across bar position `bar`.
+fn bend_across(pts: &[AutoPoint], bar: f64) -> Bend {
+    let i = pts.partition_point(|p| p.bar.v < bar);
+    if i == 0 || i == pts.len() {
+        Bend::Line
+    } else {
+        pts[i - 1].bend
+    }
+}
+
+fn pt(bar: f64, value: f64, bend: Bend) -> AutoPoint {
+    AutoPoint { bar: Num::f(py::round(bar, 6)), value: Num::f(value), bend }
+}
+
+/// Shift a bar position by `k` bars, keeping an int an int.
+fn shifted(n: Num, k: i64) -> Num {
+    Num { v: n.v + k as f64, int: n.int }
+}
+
+/// A lane's points after bars a .. b-1 are taken out.
+fn lane_delete(pts: &[AutoPoint], a: i64, b: i64) -> Vec<AutoPoint> {
+    let (af, bf, k) = (a as f64, b as f64, b - a);
+    let left: Vec<AutoPoint> = pts.iter().filter(|p| p.bar.v < af).copied().collect();
+    let mid = pts.iter().any(|p| p.bar.v >= af && p.bar.v < bf);
+    let right: Vec<AutoPoint> = pts.iter().filter(|p| p.bar.v >= bf).map(|p| AutoPoint { bar: shifted(p.bar, -k), ..*p }).collect();
+    let (va, vb) = (value_at(pts, af), value_at(pts, bf));
+    let mut out = left.clone();
+    // the left part ends at the value it had at bar a
+    if !left.is_empty() && (mid || !right.is_empty()) {
+        out.push(pt(af, va, Bend::Line));
+    }
+    // the right part starts at the value it had at bar b, with the shape it had there
+    let starts_at_a = right.first().map(|p| (p.bar.v - af).abs() < EPS).unwrap_or(false);
+    if (mid || (!left.is_empty() && !right.is_empty())) && !starts_at_a {
+        let bend = bend_across(pts, bf);
+        match out.last_mut() {
+            Some(l) if (l.bar.v - af).abs() < EPS && l.value.v == vb => l.bend = bend,
+            _ => out.push(pt(af, vb, bend)),
+        }
+    }
+    out.extend(right);
+    if out.is_empty() {
+        out.push(pt(af, vb, Bend::Line));
+    }
+    out
+}
+
+/// A lane's points after `k` bars are put in before bar a: the lane holds its value at bar a
+/// through the new bars.
+fn lane_insert(pts: &[AutoPoint], a: i64, k: i64) -> Vec<AutoPoint> {
+    let af = a as f64;
+    let left: Vec<AutoPoint> = pts.iter().filter(|p| p.bar.v < af).copied().collect();
+    let right: Vec<AutoPoint> = pts.iter().filter(|p| p.bar.v >= af).map(|p| AutoPoint { bar: shifted(p.bar, k), ..*p }).collect();
+    let mut out = left.clone();
+    if !left.is_empty() && !right.is_empty() {
+        let va = value_at(pts, af);
+        out.push(pt(af, va, Bend::Line));
+        if (right[0].bar.v - (af + k as f64)).abs() > EPS {
+            out.push(pt(af + k as f64, va, bend_across(pts, af)));
+        }
+    }
+    out.extend(right);
+    out
+}
+
+/// The tempo bar `bar` plays at, and the signature it has.
+fn tempo_at(song: &Song, bar: i64) -> Num {
+    song.tempos.iter().rev().find(|t| t.bar <= bar).map(|t| t.bpm).unwrap_or_else(|| song.info.bpm.unwrap_or(Num::f(song.tempo())))
+}
+fn sig_at(song: &Song, bar: i64) -> (i64, i64) {
+    song.sigs.iter().rev().find(|t| t.bar <= bar).map(|t| (t.num, t.den)).unwrap_or((4, 4))
+}
+
+/// Bar `x` of a section edge after bars a .. b-1 go: a start in the range moves to a, an end in
+/// the range to a - 1.
+fn cut_bar(x: i64, a: i64, b: i64, end: bool) -> i64 {
+    if x < a {
+        x
+    } else if x >= b {
+        x - (b - a)
+    } else if end {
+        a - 1
+    } else {
+        a
+    }
+}
+
+fn time_delete(s: &mut Session, a: i64, b: i64) -> CR<Vec<String>> {
+    let k = b - a;
+    let bars = s.need()?.info.bars;
+    if a == 1 && b == bars + 1 {
+        return bad("time delete: that is the whole song; a song keeps at least one bar");
+    }
+    split_at(s, a)?;
+    split_at(s, b)?;
+    let song = s.need_mut()?;
+    let t = song.timing();
+    let (pa, pb) = (t.beat_at(a as f64), t.beat_at(b as f64));
+    // the tempo and signature from bar b on, kept from bar a on
+    let (tb, sb) = (tempo_at(song, b), sig_at(song, b));
+    let before = song.clips.len();
+    song.clips.retain(|c| !(starts_from(&t, c, pa) && !starts_from(&t, c, pb)));
+    let gone = before - song.clips.len();
+    for c in &mut song.clips {
+        if starts_from(&t, c, pb) {
+            c.bars = [c.bars[0] - k, c.bars[1] - k];
+        }
+    }
+    // pattern placements: one that overlaps the range is cut, so it is plain clips now
+    for p in &mut song.patterns {
+        let n = p.bars;
+        p.placed = p.placed.iter().filter(|&&x| x + n <= a || x >= b).map(|&x| if x >= b { x - k } else { x }).collect();
+    }
+    for l in &mut song.automation {
+        if l.lfo.is_none() && !l.points.is_empty() {
+            l.points = lane_delete(&l.points, a, b);
+        }
+    }
+    // tempo changes and signatures
+    let mut tempos: Vec<TempoMark> = song.tempos.iter().filter(|m| m.bar < a || m.bar >= b).map(|m| TempoMark { bar: if m.bar >= b { m.bar - k } else { m.bar }, bpm: m.bpm }).collect();
+    let mut sigs: Vec<SigMark> = song.sigs.iter().filter(|m| m.bar < a || m.bar >= b).map(|m| SigMark { bar: if m.bar >= b { m.bar - k } else { m.bar }, ..*m }).collect();
+    if a == 1 {
+        // bar 1 plays at the song BPM: it takes bar b's tempo
+        tempos.retain(|m| m.bar != 1);
+        if song.info.bpm.is_some() && song.info.bpm != Some(tb) {
+            song.info.bpm = Some(tb);
+        }
+    } else {
+        let before = tempos.iter().rev().find(|m| m.bar < a).map(|m| m.bpm).unwrap_or_else(|| song.info.bpm.unwrap_or(Num::f(song.tempo())));
+        tempos.retain(|m| m.bar != a);
+        if before != tb {
+            tempos.push(TempoMark { bar: a, bpm: tb });
+        }
+    }
+    tempos.sort_by_key(|m| m.bar);
+    let sig_before = sigs.iter().rev().find(|m| m.bar < a).map(|m| (m.num, m.den)).unwrap_or((4, 4));
+    sigs.retain(|m| m.bar != a);
+    if sig_before != sb {
+        sigs.push(SigMark { bar: a, num: sb.0, den: sb.1 });
+    }
+    sigs.sort_by_key(|m| m.bar);
+    song.tempos = tempos;
+    song.sigs = sigs;
+    song.markers = std::mem::take(&mut song.markers)
+        .into_iter()
+        .filter(|m| m.bar < a || m.bar >= b)
+        .map(|mut m| {
+            if m.bar >= b {
+                m.bar -= k;
+            }
+            m
+        })
+        .collect();
+    let mut secs = vec![];
+    for sec in std::mem::take(&mut song.info.sections) {
+        let (x, y) = (cut_bar(sec.bars[0], a, b, false), cut_bar(sec.bars[1], a, b, true));
+        if y >= x {
+            secs.push(crate::song::Section { bars: [x, y], ..sec });
+        }
+    }
+    song.info.sections = secs;
+    song.info.bars -= k;
+    song.validate()?;
+    Ok(vec![format!("deleted bars {a}-{} ({k} bar{}, {gone} clip{}); the song has {} bars", b - 1, pl(k), pl(gone as i64), song.info.bars)])
+}
+
+fn time_insert(s: &mut Session, a: i64, k: i64) -> CR<Vec<String>> {
+    split_at(s, a)?;
+    let song = s.need_mut()?;
+    let t = song.timing();
+    let pa = t.beat_at(a as f64);
+    for c in &mut song.clips {
+        if starts_from(&t, c, pa) {
+            c.bars = [c.bars[0] + k, c.bars[1] + k];
+        }
+    }
+    for p in &mut song.patterns {
+        let n = p.bars;
+        p.placed = p.placed.iter().filter(|&&x| x >= a || x + n <= a).map(|&x| if x >= a { x + k } else { x }).collect();
+    }
+    for l in &mut song.automation {
+        if l.lfo.is_none() && !l.points.is_empty() {
+            l.points = lane_insert(&l.points, a, k);
+        }
+    }
+    for m in &mut song.tempos {
+        if m.bar >= a {
+            m.bar += k;
+        }
+    }
+    for m in &mut song.sigs {
+        if m.bar >= a {
+            m.bar += k;
+        }
+    }
+    for m in &mut song.markers {
+        if m.bar >= a {
+            m.bar += k;
+        }
+    }
+    for sec in &mut song.info.sections {
+        for x in &mut sec.bars {
+            if *x >= a {
+                *x += k;
+            }
+        }
+    }
+    song.info.bars += k;
+    song.validate()?;
+    Ok(vec![format!("put {k} empty bar{} in at bar {a}; the song has {} bars", pl(k), song.info.bars)])
+}
+
+/// The clips in a range (each cut at the edges) as JSON: `{"len": beats, "clips": [{"at": beats
+/// from bar a, "beats": length, "clip": {...}}]}`.
+fn clips_json(song: &Song, a: i64, b: i64) -> String {
+    let t = song.timing();
+    let (pa, pb) = (t.beat_at(a as f64), t.beat_at(b as f64));
+    let mut list = vec![];
+    for c in &song.clips {
+        let p = clip_start(&t, c);
+        if p >= pa - EPS && p < pb - EPS {
+            let mut d = IndexMap::new();
+            for k in CLIP_FIELDS {
+                d.insert(k.to_string(), c.field(k));
+            }
+            let mut one = IndexMap::new();
+            one.insert("at".to_string(), py::PyVal::Float(py::round(p - pa, 6)));
+            one.insert("beats".to_string(), py::PyVal::Float(py::round(clip_len(&t, c), 6)));
+            one.insert("clip".to_string(), py::PyVal::Dict(d));
+            list.push(py::PyVal::Dict(one));
+        }
+    }
+    let mut top = IndexMap::new();
+    top.insert("len".to_string(), py::PyVal::Float(py::round(pb - pa, 6)));
+    top.insert("clips".to_string(), py::PyVal::List(list));
+    py::PyVal::Dict(top).json(false)
+}
+
+pub(super) fn c_time(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    s.need()?;
+    let Some(sub) = a.first().map(|w| py::lower(w)) else {
+        return bad("use: time delete <bar> to <bar>, time insert <bar> bars=<n>, time split|clear|clips <bar> to <bar>");
+    };
+    let rest = &a[1..];
+    match sub.as_str() {
+        "delete" => {
+            let (x, y) = range(s, rest, "delete")?;
+            time_delete(s, x, y)
+        }
+        "insert" => {
+            let x = split_args(rest, &[], Some(&["bars"]))?;
+            let [at] = &x.pos[..] else { return bad("use: time insert <bar> bars=<n>") };
+            let at = bar_no(at, "time insert")?;
+            let Some(n) = x.kv.get("bars") else { return bad("time insert: say how many bars: bars=<n>") };
+            let n = match n.parse::<i64>() {
+                Ok(n) if n >= 1 => n,
+                _ => return bad(format!("time insert: bars='{n}' is not a whole number of bars (1, 2, 3 ...)")),
+            };
+            let bars = s.need()?.info.bars;
+            if at > bars + 1 {
+                return bad(format!("time insert: the song has {bars} bars; insert at bar {} at the latest", bars + 1));
+            }
+            time_insert(s, at, n)
+        }
+        "split" => {
+            let (x, y) = range(s, rest, "split")?;
+            let n0 = s.need()?.clips.len();
+            split_at(s, x)?;
+            split_at(s, y)?;
+            let n = s.need()?.clips.len() - n0;
+            Ok(vec![format!("split {n} clip{} at bars {x} and {y}", pl(n as i64))])
+        }
+        "clear" => {
+            let (x, y) = range(s, rest, "clear")?;
+            split_at(s, x)?;
+            split_at(s, y)?;
+            let song = s.need_mut()?;
+            let t = song.timing();
+            let (pa, pb) = (t.beat_at(x as f64), t.beat_at(y as f64));
+            let n0 = song.clips.len();
+            song.clips.retain(|c| !(starts_from(&t, c, pa) && !starts_from(&t, c, pb)));
+            let n = n0 - song.clips.len();
+            for p in &mut song.patterns {
+                let len = p.bars;
+                p.placed.retain(|&at| at + len <= x || at >= y);
+            }
+            song.validate()?;
+            Ok(vec![format!("took {n} clip{} out of bars {x}-{}", pl(n as i64), y - 1)])
+        }
+        "clips" => {
+            let (x, y) = range(s, rest, "clips")?;
+            // cut on a copy: the song stays as it is
+            let keep = s.need()?.clone();
+            let r = split_at(s, x).and_then(|_| split_at(s, y));
+            let cut = s.need()?.clone();
+            *s.need_mut()? = keep;
+            r?;
+            Ok(vec![clips_json(&cut, x, y)])
+        }
+        _ => bad(format!("time: no '{sub}'; use delete, insert, split, clear or clips")),
+    }
+}
+
+fn pl(n: i64) -> &'static str {
+    if n != 1 {
+        "s"
+    } else {
+        ""
+    }
+}

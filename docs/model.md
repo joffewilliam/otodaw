@@ -142,6 +142,33 @@ Commands: `marker <bar> <name>` (adds the marker, or renames the one at that bar
 `marker` (the list). Each is one undo step. Python `daw/song.py` reads, checks and writes the
 table.
 
+### Song time
+
+`time` edits whole bars of song time (the playlist's time selection uses it). A range
+`<a> to <b>` runs from the start of bar a to the start of bar b, so `9 to 13` is bars 9-12.
+Rust only (`commands/time.rs`; `daw/parity/additions.py` lists it, `parity/rust_only/time.txt`
+checks it).
+
+- `time delete <a> to <b>` takes the bars out and pulls everything after them left: clips are cut
+  at both edges and the parts inside go; automation points, tempo changes, time signatures,
+  markers, section edges and pattern placements after the range move left by the bar count.
+  Bar a takes the tempo and signature bar b had (from bar 1, the song BPM changes). A lane gets a
+  point at bar a with its old value there and one with its old value at bar b. A section inside
+  the range goes; one across an edge gets shorter. A pattern placement that overlaps the range
+  stops being a placement (its clips stay as plain clips).
+- `time insert <a> bars=<n>` puts n empty bars in before bar a and pushes everything from bar a on
+  right (clips across bar a are cut there). The new bars take the tempo and signature that play
+  before bar a, and each lane holds its value at bar a through them.
+- `time split <a> to <b>` cuts every clip that plays across either edge.
+- `time clear <a> to <b>` takes out the clips in the range (cut at the edges) and keeps the bars.
+- `time clips <a> to <b>` prints the range's clips, cut at the edges, as one JSON line
+  (`{"len": beats, "clips": [{"at", "beats", "clip"}]}`, `at` in beats from bar a). It changes
+  nothing; the playlist copies a time selection with it.
+
+Each change is one undo step. Bend shapes are kept for the segments that go on past an edge, but
+a curved segment cut at an edge is not refitted, and lane values at the cut are worked out in
+bars, not seconds (they differ a little when a tempo change falls inside the segment).
+
 ## The `daw-rs` command line
 
 `daw-rs` runs like `daw.py`, so the same scripts run on both:
