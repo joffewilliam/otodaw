@@ -1721,15 +1721,23 @@ fn apply_clip(c: &mut Clip, kw: &IndexMap<String, KV>) {
     }
 }
 
+/// A clip's `beat` and `beats` are each rounded to a millionth, so their sum can sit up to a
+/// millionth past the true end. A bar end this close past a bar line still ends in that bar.
+const PLACE_EPS: f64 = 2e-6;
+
+/// The shortest clip, in beats (the song file's lower limit for `beats`). A split drops a piece
+/// shorter than this: the gap it leaves is under 1/64 beat.
+const MIN_PIECE_BEATS: f64 = 1.0 / 64.0;
+
 /// A clip at bar `first` beat `beat` lasting `beats` -> bars [first, end bar].
 fn place(t: &Timing, first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
     match beats {
         None => [first, last],
         Some(b) => {
             let end = if t.steady() {
-                first + ((beat - 1.0 + b - 1e-9) / 4.0).floor() as i64
+                first + ((beat - 1.0 + b - PLACE_EPS) / 4.0).floor() as i64
             } else {
-                t.bar_at_beat(t.beat_at(first as f64) + beat - 1.0 + b - 1e-9).floor() as i64
+                t.bar_at_beat(t.beat_at(first as f64) + beat - 1.0 + b - PLACE_EPS).floor() as i64
             };
             [first, end.max(if last > first { last } else { first })]
         }
@@ -2438,6 +2446,10 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     }
                 }
             }
+        }
+        pieces.retain(|c| c.beats.map_or(true, |b| b.v >= MIN_PIECE_BEATS - 1e-9));
+        if pieces.is_empty() {
+            pieces.push(c.clone());
         }
         new_clips.insert(i, pieces);
     }

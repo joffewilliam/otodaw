@@ -730,6 +730,21 @@ def _stem(e, track, bars):
     return r.stems[track]
 
 
+def test_clip_split_loop_to_the_last_bar():
+    # a loop that runs to the song's last bar, split at two bars: the last piece starts off the grid
+    # (its beat and length are each rounded to a millionth) and must still end at bar 24, not 25.
+    # At 91 BPM the first pass left after bar 3 is 0.008 beat: a piece under 1/64 beat is dropped.
+    for bpm in (91, 102, 108, 116, 153):
+        e = Env(f"split_end{bpm}").basic(24)
+        e.run(f"song bpm={bpm}")
+        e.run("clip kick 1-24 hit loop")
+        e.run("clip split kick 3")
+        e.run("clip split kick 7")
+        k = _clips(e.path, "kick")
+        assert k[-1].bars[1] == 24 and all(c.bars[1] <= 24 for c in k), (bpm, [c.bars for c in k])
+        assert all(c.beats is None or c.beats >= 1 / 64 - 1e-9 for c in k), (bpm, [(c.bars, c.beat, c.beats) for c in k])
+
+
 def test_clip_split_plays_the_same():
     e = Env("split").basic()
     e.run("clip kick 1-2 bass")                               # 4 s sample, no loop: bars 1-2 at 120 BPM
@@ -1111,7 +1126,7 @@ TESTS = [test_tokenize, test_new_song_section, test_new_without_key_or_genre, te
          test_render_writes_files, test_measure_flags_on_generated_song, test_measure_test_song,
          test_resample_track_and_group, test_synth,
          test_join_tokens_round_trip, test_log_who_column, test_reload_and_lock, test_redo, test_clip_move_copy,
-         test_clip_positions_follow_the_bar, test_clip_set, test_clip_split_plays_the_same, test_changes_and_hand_edits, test_notes, test_offer_and_pick,
+         test_clip_positions_follow_the_bar, test_clip_set, test_clip_split_plays_the_same, test_clip_split_loop_to_the_last_bar, test_changes_and_hand_edits, test_notes, test_offer_and_pick,
          test_done_commits_only_the_song_files, test_settings_and_song_folders]
 
 if __name__ == "__main__":

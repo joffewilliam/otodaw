@@ -182,11 +182,12 @@ Open items reported with the merges:
   need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
   SampleRadar samples, which can't be redistributed).
 - T17: sound options build in the background when an offer lands; not yet tried in the app window.
-- T10: a tempo-synced delay on a ramp reads the BPM once per block. Splitting a loop clip that
-  runs to the song's last bar can fail, with or without tempo changes ("bars [3, 25] run past the
-  song's 24 bars": `place` rounds `beats` to a millionth but tests the bar end to 1e-9); under a
-  ramp a split can also leave a piece under 1/64 beat and fail. `time delete` and `time split` hit
-  both through the split. Found on main, not fixed. (Fixed 2026-11-08 on
+- T10: a tempo-synced delay on a ramp reads the BPM once per block. (Fixed 2026-11-08 on `fix/loop-split-end`: a split of a loop clip that runs to the song's last bar
+  no longer fails with "bars [3, 25] run past the song's 24 bars". Cause: `place` rounds `beat` and
+  `beats` to a millionth each but tested the bar end to 1e-9, so a piece ending on the last bar line
+  could land up to a millionth past it. `place` now allows 2e-6, in Rust and Python. A split also
+  drops any piece shorter than 1/64 beat, the song file's lowest `beats`, so `time split` and `time
+  delete` no longer fail on it. Not tried in the app.) (Fixed 2026-11-08 on
   `feat/ramp-followups`: `time insert` and `time delete` keep a ramp's start and end BPM; the
   playlist's tempo menu has Ramp and No ramp. Not tried in the app.) (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
   of each bar's length (3/4, 6/8, 7/8, across a change), hits land on the right beats, the one-shot

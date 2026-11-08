@@ -3049,3 +3049,35 @@ fn named_pattern_across_a_signature_change() {
     // hit 1: the whole 3/4 bar up to the next hit at bar 4 beat 1 = 3 beats; hit 2 holds to the last step
     assert_eq!(k, [([3, 3], 1.0, 2.75), ([3, 3], 3.75, 0.25), ([4, 4], 1.0, 3.75), ([4, 4], 4.75, 0.25)].map(|(b, x, l)| (b, x, l)));
 }
+
+#[test]
+fn splitting_a_loop_that_runs_to_the_last_bar() {
+    // 24 bars, no tempo changes. The hit loops with a pass that is not a whole number of beats, so
+    // the last piece starts off the grid; its rounded start and length must still end at bar 24.
+    for bpm in [102, 108, 116, 153] {
+        let mut e = T::new("loop_split_end").basic(24);
+        e.run(&format!("song bpm={bpm}"));
+        e.run("clip kick 1-24 hit loop");
+        e.run("time split 3 to 7");
+        let k = e.clips("kick");
+        assert!(k.iter().all(|c| c.bars[1] <= 24), "{bpm}: {:?}", k.iter().map(|c| c.bars).collect::<Vec<_>>());
+        assert_eq!(k.last().unwrap().bars[1], 24, "{bpm}");
+        e.run("undo");
+        e.run("time delete 3 to 7");
+        assert!(e.clips("kick").iter().all(|c| c.bars[1] <= 20), "{bpm}");
+    }
+}
+
+#[test]
+fn a_split_drops_a_piece_under_a_64th_of_a_beat() {
+    // at 91 BPM the first pass of the loop after bar 3 has 0.008 beat left: that piece is dropped
+    let mut e = T::new("loop_split_tiny").basic(24);
+    e.run("song bpm=91");
+    e.run("clip kick 1-24 hit loop");
+    e.run("time split 3 to 7");
+    let k = e.clips("kick");
+    assert!(k.iter().all(|c| c.beats.map_or(true, |b| b.v >= 1.0 / 64.0)), "{:?}", k.iter().map(|c| (c.bars, c.beat.v, c.beats.map(|b| b.v))).collect::<Vec<_>>());
+    e.run("undo");
+    e.run("time delete 3 to 7");
+    assert!(e.clips("kick").iter().all(|c| c.bars[1] <= 20));
+}

@@ -1399,11 +1399,19 @@ def _clip_kw(kv, fl):
     return kw
 
 
+# A clip's beat and beats are each rounded to a millionth, so their sum can sit up to a millionth past
+# the true end. A bar end this close past a bar line still ends in that bar.
+_PLACE_EPS = 2e-6
+# The shortest clip, in beats (the song file's lower limit for beats). A split drops a piece shorter
+# than this: the gap it leaves is under 1/64 beat.
+_MIN_PIECE_BEATS = 1.0 / 64.0
+
+
 def _place(first, last, beat, beats):
     """A clip at bar `first` beat `beat` lasting `beats` -> bars [first, end bar]."""
     if beats is None:
         return [first, last]
-    end = first + int(math.floor((beat - 1 + beats - 1e-9) / 4.0))
+    end = first + int(math.floor((beat - 1 + beats - _PLACE_EPS) / 4.0))
     return [first, max(end, last if last > first else first)]
 
 
@@ -1796,6 +1804,7 @@ def _clip_split(s: Session, a):
                         three.fade_in_ms = 0.0
                         _set_place(three, p + left, rest - left, keep_to_bar_end=False)
                         pieces += [two, three]
+        pieces = [q for q in pieces if q.beats is None or q.beats >= _MIN_PIECE_BEATS - 1e-9] or [copy.deepcopy(c)]
         new_clips[i] = pieces
     out = []
     for i, c in enumerate(song.clips):
