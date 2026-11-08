@@ -1,7 +1,9 @@
 //! The MCP tools and the server's instructions.
 
 use super::inbox::wrote_while_you_worked;
-use super::{status_text, Agent, Host, Inbox};
+use super::levels;
+use super::transport::{Transports, TOOLS as TRANSPORT_TOOLS};
+use super::{status_text, Agent, Host, Inbox, Turn};
 use crate::session::{RunState, Sessions};
 use crate::settings::Settings;
 use rmcp::model::{
@@ -37,7 +39,13 @@ the rest again.
 - A run still going after 4 minutes returns what it has so far and goes on in the background: \
 call status until it says the batch ended, then go on.
 - The user talks to you in the chat; skip the guide's notes commands. Messages the user sends \
-while you work come after run's output.";
+while you work come after run's output.
+- You can't hear. After a render, call levels: it measures the last render per track and the \
+master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
+section renders it first; levels with source live measures what plays now.
+- play, stop, seek, loop and record move the editor's playhead. They work in your turn only, and \
+only when the user allows them in Settings. If the user is playing or recording, they refuse: \
+leave the transport to the user. Don't play to check the song; use levels.";
 
 #[derive(Clone)]
 pub(super) struct Tools {
@@ -51,6 +59,7 @@ struct Inner {
     run_wait: Duration,
     inbox: Inbox,
     halt: super::Halt,
+    transports: Arc<Transports>,
     list: Vec<Tool>,
 }
 
@@ -125,12 +134,94 @@ fn tool_list() -> Vec<Tool> {
             no_args(),
         )
         .with_annotations(read_only()),
+        Tool::new(
+            "play",
+            "Starts playing the open song, from a bar or section when given, else from the play position. Only \
+             from a stop, and only when the user allows the agent to play (Settings, Agent).",
+            schema(json!({
+                "type": "object",
+                "properties": {"from": {"type": ["integer", "string"], "description": "A bar number (1-based) or a section name"}},
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
+        Tool::new("stop", "Stops playback that this agent started. Playback the user started is left alone.", no_args()).with_annotations(song_edit()),
+        Tool::new(
+            "seek",
+            "Moves the play position to a bar or the start of a section. Refused while the user plays.",
+            schema(json!({
+                "type": "object",
+                "properties": {"to": {"type": ["integer", "string"], "description": "A bar number (1-based) or a section name"}},
+                "required": ["to"],
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
+        Tool::new(
+            "loop",
+            "Sets the loop range: a section, all (the whole song), or bars from..to (both included). Refused while the user plays.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "section": {"type": "string", "description": "A section name"},
+                    "all": {"type": "boolean", "description": "Loop the whole song"},
+                    "from": {"type": ["integer", "string"], "description": "First bar"},
+                    "to": {"type": ["integer", "string"], "description": "Last bar"}
+                },
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
+        Tool::new(
+            "record",
+            "Starts or stops a recording pass on a track, as the record panel does (needs an input set up there). \
+             Off unless the user allows the agent to record (Settings, Agent). stop keeps the takes; cancel drops them.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["start", "stop", "cancel"]},
+                    "track": {"type": "string", "description": "Track to record on (start)"},
+                    "from": {"type": ["integer", "string"], "description": "Bar to start at (default 1)"},
+                    "count_in": {"type": "integer", "description": "Count-in bars, 0 to 4 (default 1)"},
+                    "punch_from": {"type": "integer"}, "punch_to": {"type": "integer"},
+                    "loop_from": {"type": "integer"}, "loop_to": {"type": "integer"}
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
+        Tool::new(
+            "levels",
+            "What the song measures, in place of hearing: per track and for the master, peak, true peak, loudness \
+             (LUFS), energy by band, stereo width and clipping. By default it reads the last render in the song's \
+             renders folder. With render (a bar range, a section or all) it renders that first, with stems. With \
+             source live it measures what plays now for a few seconds (the song must be playing).",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "render": {"type": "string", "description": "Bars like 9-16, a section name or all: render these first"},
+                    "source": {"type": "string", "enum": ["render", "live"]},
+                    "seconds": {"type": "number", "description": "Live: how long to listen, 0.5 to 10 (default 3)"}
+                },
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
     ]
 }
 
 impl Tools {
-    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox, halt: super::Halt) -> Tools {
-        Tools { inner: Arc::new(Inner { host, settings, sessions, run_wait, inbox, halt, list: tool_list() }) }
+    pub(super) fn new(host: Arc<dyn Host>, settings: Settings, sessions: Arc<Sessions>, run_wait: Duration, inbox: Inbox, halt: super::Halt, turn: Turn) -> Tools {
+        let transports = Arc::new(Transports::new(turn.clone()));
+        // a recording pass the agent started stops with its turn
+        let (weak, h) = (Arc::downgrade(&transports), host.clone());
+        turn.on_end(Arc::new(move || {
+            if let Some(t) = weak.upgrade() {
+                t.turn_ended(&*h);
+            }
+        }));
+        Tools { inner: Arc::new(Inner { host, settings, sessions, run_wait, inbox, halt, transports, list: tool_list() }) }
     }
 }
 
@@ -217,11 +308,107 @@ impl Inner {
         Some(out.join("\n"))
     }
 
+    /// `levels`: the last render's figures, a render first when asked, or a few seconds of the
+    /// live meters.
+    async fn levels(&self, args: &JsonObject, who: &str, ct: &CancellationToken) -> Result<CallToolResponse, ErrorData> {
+        let song = match self.open_song_path() {
+            Ok(p) => p,
+            Err(e) => return fail(e),
+        };
+        let source = args.get("source").and_then(Value::as_str).unwrap_or("render");
+        if source == "live" {
+            let secs = args.get("seconds").and_then(Value::as_f64).unwrap_or(3.0).clamp(0.5, 10.0);
+            return self.live(secs, ct).await;
+        }
+        if source != "render" {
+            return fail("source is render or live");
+        }
+        if let Some(range) = args.get("render").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(busy) = self.busy() {
+                return fail(busy);
+            }
+            let _running = match self.halt.start() {
+                Ok(r) => r,
+                Err(line) => return fail(line),
+            };
+            let toks: Vec<String> = ["render", range, "nomp3", "stems"].iter().map(|s| s.to_string()).collect();
+            let (lines, ok) = tokio::select! {
+                r = self.sessions.one(&song, who, &toks) => r,
+                _ = ct.cancelled() => return fail("Stopped."),
+            };
+            if !ok {
+                return fail(lines.join("\n"));
+            }
+        }
+        let renders = crate::project::Layout::of(&song, &self.settings).renders;
+        let Some((mix, stems)) = levels::last_render(&renders) else {
+            return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
+        };
+        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+            Ok(t) => text(t),
+            Err(e) => fail(e),
+        }
+    }
+
+    /// The live meters over `secs`: the highest peak of each output and the loudest momentary
+    /// loudness.
+    async fn live(&self, secs: f64, ct: &CancellationToken) -> Result<CallToolResponse, ErrorData> {
+        if self.host.live_levels().is_none() {
+            return fail("The editor has no live engine to measure.");
+        }
+        let mut peaks: indexmap::IndexMap<String, f64> = Default::default();
+        let (mut master, mut lufs) = (0f64, f64::NEG_INFINITY);
+        let end = std::time::Instant::now() + Duration::from_secs_f64(secs);
+        loop {
+            if let Some(v) = self.host.live_levels() {
+                if let Some(o) = v["outputs"].as_object() {
+                    for (k, p) in o {
+                        let e = peaks.entry(k.clone()).or_insert(0.0);
+                        *e = e.max(p.as_f64().unwrap_or(0.0));
+                    }
+                }
+                master = master.max(v["master"].as_f64().unwrap_or(0.0));
+                lufs = lufs.max(v["lufs"].as_f64().unwrap_or(f64::NEG_INFINITY));
+            }
+            if std::time::Instant::now() >= end {
+                break;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(40)) => {}
+                _ = ct.cancelled() => return fail("Stopped."),
+            }
+        }
+        if master <= 0.0 && peaks.values().all(|p| *p <= 0.0) {
+            return text(format!("live, {secs:.1} s: silent. The song is not playing; play it first, or use the last render."));
+        }
+        let db = |p: f64| if p > 0.0 { format!("{:.1}", 20.0 * p.log10()) } else { "silent".to_string() };
+        let mut out = vec![format!(
+            "live, {secs:.1} s: master peak {} dBFS, loudest momentary {} LUFS",
+            db(master),
+            if lufs.is_finite() { format!("{lufs:.1}") } else { "none".into() }
+        )];
+        out.push(format!("outputs, peak dBFS: {}", peaks.iter().map(|(k, p)| format!("{k} {}", db(*p))).collect::<Vec<_>>().join(", ")));
+        text(out.join("\n"))
+    }
+
     /// One tool call by `agent:<agent>`. `ct` is the caller's cancel: the MCP request's, or the
     /// built-in agent's Stop.
     async fn call(&self, name: &str, args: &JsonObject, agent: &str, ct: &CancellationToken) -> Result<CallToolResponse, ErrorData> {
         let who = format!("agent:{agent}");
+        // while the user records, only status and guide answer (the transport tools say so themselves)
+        if !matches!(name, "status" | "guide") && !TRANSPORT_TOOLS.contains(&name) && self.transports.user_recording(&*self.host) {
+            return fail("The user is recording. Nothing runs until they stop; try again then.");
+        }
         match name {
+            n if TRANSPORT_TOOLS.contains(&n) => {
+                let (host, tr, args) = (self.host.clone(), self.transports.clone(), args.clone());
+                let n = n.to_string();
+                match tokio::task::spawn_blocking(move || tr.call(&*host, &n, &args)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+                    Ok(t) => text(t),
+                    Err(e) => fail(e),
+                }
+            }
+            "levels" => self.levels(args, &who, ct).await,
             "open_song" => {
                 let Some(song) = args.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
                     let open = self.host.status().song_name;

@@ -159,8 +159,13 @@ pub fn rec_set(app: State<App>, r: State<Rec>, monitor: Option<bool>, metronome:
 /// bar `fromBar`; `punch` and `loopBars` are first and last bar, both included.
 #[tauri::command]
 pub fn rec_start(app: State<App>, r: State<Rec>, track: String, from_bar: i64, punch: Option<(i64, i64)>, loop_bars: Option<(i64, i64)>, count_in: u32) -> Result<(), String> {
-    let p = player(&app)?;
-    let song_file = song_path(&app)?;
+    start_pass(&app, &r, track, from_bar, punch, loop_bars, count_in)
+}
+
+/// The record panel's Record, and the agent's `record` tool.
+pub fn start_pass(app: &App, r: &Rec, track: String, from_bar: i64, punch: Option<(i64, i64)>, loop_bars: Option<(i64, i64)>, count_in: u32) -> Result<(), String> {
+    let p = player(app)?;
+    let song_file = song_path(app)?;
     let settings = app.settings_now().ok_or_else(|| app.problem.lock().unwrap().clone())?;
     let folder = Layout::of(&song_file, &settings).samples.ok_or("Only a project folder takes recordings. Save as makes one.")?;
     let song = music_model::song::Song::load(&song_file).map_err(|e| e.to_string())?;
@@ -200,7 +205,11 @@ pub fn rec_start(app: State<App>, r: State<Rec>, track: String, from_bar: i64, p
 /// `invoke('rec_stop')`: stop; the takes go into the song once their files are complete.
 #[tauri::command]
 pub fn rec_stop(app: State<App>, r: State<Rec>) -> Result<(), String> {
-    let p = player(&app)?;
+    stop_pass(&app, &r)
+}
+
+pub fn stop_pass(app: &App, r: &Rec) -> Result<(), String> {
+    let p = player(app)?;
     let mut ctl = r.ctl.lock().unwrap();
     p.with_engine(|e| ctl.stop(e));
     Ok(())
@@ -209,10 +218,19 @@ pub fn rec_stop(app: State<App>, r: State<Rec>) -> Result<(), String> {
 /// `invoke('rec_cancel')`: stop and keep nothing.
 #[tauri::command]
 pub fn rec_cancel(app: State<App>, r: State<Rec>) -> Result<(), String> {
-    let p = player(&app)?;
+    cancel_pass(&app, &r)
+}
+
+pub fn cancel_pass(app: &App, r: &Rec) -> Result<(), String> {
+    let p = player(app)?;
     let mut ctl = r.ctl.lock().unwrap();
     p.with_engine(|e| ctl.cancel(e));
     Ok(())
+}
+
+/// A take session is going (the panel's Record is pressed).
+pub fn is_recording(r: &Rec) -> bool {
+    r.ctl.lock().unwrap().recording()
 }
 
 /// Poll the takes every 20 ms; add finished sessions to the song and tell the window.

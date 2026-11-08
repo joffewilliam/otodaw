@@ -86,6 +86,30 @@ impl Drop for Scratch {
 pub(crate) struct FakeHost {
     settings: Settings,
     open: Mutex<Option<PathBuf>>,
+    /// The transport the tests watch: what the editor was asked to do, and whether it plays or records.
+    calls: Mutex<Vec<Transport>>,
+    playing: std::sync::atomic::AtomicBool,
+    recording: std::sync::atomic::AtomicBool,
+    may: Mutex<AgentTransport>,
+}
+
+impl FakeHost {
+    fn new(settings: Settings) -> FakeHost {
+        FakeHost {
+            settings,
+            open: Mutex::new(None),
+            calls: Mutex::new(vec![]),
+            playing: Default::default(),
+            recording: Default::default(),
+            may: Mutex::new(AgentTransport::default()),
+        }
+    }
+    fn calls(&self) -> Vec<Transport> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn set_may(&self, play: bool, record: bool) {
+        *self.may.lock().unwrap() = AgentTransport { play, record };
+    }
 }
 
 impl Host for FakeHost {
@@ -108,7 +132,7 @@ impl Host for FakeHost {
             key: s.song.key.clone(),
             bars: s.song.bars,
             sections: s.song.sections.iter().map(|x| (x.name.clone(), x.bars)).collect(),
-            playing: false,
+            playing: self.playing.load(Ordering::SeqCst),
             pos: 0,
             loop_frames: (0, g.end()),
             sr: 48000,
@@ -116,6 +140,32 @@ impl Host for FakeHost {
             rendering: false,
             error: String::new(),
         }
+    }
+    fn agent_transport(&self) -> AgentTransport {
+        *self.may.lock().unwrap()
+    }
+    fn recording(&self) -> bool {
+        self.recording.load(Ordering::SeqCst)
+    }
+    fn transport(&self, a: Transport) -> Result<(), String> {
+        match &a {
+            Transport::Play => self.playing.store(true, Ordering::SeqCst),
+            Transport::Stop => self.playing.store(false, Ordering::SeqCst),
+            Transport::RecordStart(_) => {
+                self.recording.store(true, Ordering::SeqCst);
+                self.playing.store(true, Ordering::SeqCst);
+            }
+            Transport::RecordStop { .. } => {
+                self.recording.store(false, Ordering::SeqCst);
+                self.playing.store(false, Ordering::SeqCst);
+            }
+            _ => {}
+        }
+        self.calls.lock().unwrap().push(a);
+        Ok(())
+    }
+    fn live_levels(&self) -> Option<Value> {
+        Some(json!({ "outputs": { "kick": 0.5, "bass": 0.25 }, "master": 0.8, "lufs": -14.0 }))
     }
 }
 
@@ -130,7 +180,7 @@ pub(crate) fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
 }
 
 fn start_with(s: &Scratch, sessions: Arc<Sessions>, run_wait: std::time::Duration) -> (McpServer, Arc<FakeHost>) {
-    let host = Arc::new(FakeHost { settings: s.settings.clone(), open: Mutex::new(None) });
+    let host = Arc::new(FakeHost::new(s.settings.clone()));
     let mut cfg = McpConfig::new(s.settings.clone(), host.clone(), sessions);
     cfg.port = 0;
     cfg.run_wait = run_wait;
@@ -282,7 +332,7 @@ async fn a_taken_port_gives_a_free_one() {
     let s = Scratch::new("port");
     let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = taken.local_addr().unwrap().port();
-    let host = Arc::new(FakeHost { settings: s.settings.clone(), open: Mutex::new(None) });
+    let host = Arc::new(FakeHost::new(s.settings.clone()));
     let mut cfg = McpConfig::new(s.settings.clone(), host, sessions(&s));
     cfg.port = port;
     let srv = McpServer::start(cfg).unwrap();
@@ -306,7 +356,7 @@ async fn lists_the_tools_with_instructions() {
     let tools = c.list_all_tools().await.unwrap();
     let mut names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
     names.sort();
-    assert_eq!(names, ["changes", "guide", "open_song", "picks", "run", "status"]);
+    assert_eq!(names, ["changes", "guide", "levels", "loop", "open_song", "picks", "play", "record", "run", "seek", "status", "stop"]);
     // Codex's `auto` approval mode asks before a tool unless it is read-only, or neither
     // destructive nor open-world (codex-rs core/src/mcp_tool_call.rs, requires_mcp_tool_approval)
     for t in &tools {
@@ -661,4 +711,307 @@ fn bar_and_loop_text() {
     assert!(status_text(&st).ends_with("loop: bar 3\nrender worker: busy\nerror: bad clip"));
     st.loop_frames = (12000, 96000);
     assert!(status_text(&st).contains("loop: 1:1.5 to 2:1\n"));
+}
+
+// ------------------------------------------------------------------ transport and levels
+
+use std::sync::atomic::Ordering as AtomicOrdering;
+
+/// A client on a server whose editor has the scratch song open, with a turn running.
+async fn with_turn(tag: &str) -> (Scratch, McpServer, Arc<FakeHost>, Client, Grant, TurnGuard) {
+    let s = Scratch::new(tag);
+    let (srv, host) = start(&s);
+    let (c, g) = connect_as(&srv, "claude").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let turn = srv.turn().enter();
+    (s, srv, host, c, g, turn)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_transport_tools_play_seek_loop_and_stop() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_basic").await;
+    // the scratch song: 24 bars at 140 bpm, a section named intro
+    let (t, err) = call(&c, "seek", json!({"to": 9})).await;
+    assert!(!err && t == "At bar 9.", "{t}");
+    let (t, err) = call(&c, "loop", json!({"from": 9, "to": 12})).await;
+    assert!(!err && t == "Looping bars 9-12.", "{t}");
+    let (t, err) = call(&c, "loop", json!({"section": "INTRO"})).await;
+    assert!(!err && t.starts_with("Looping bars 1-"), "{t}");
+    let (t, err) = call(&c, "loop", json!({"all": true})).await;
+    assert!(!err && t == "Looping the whole song.", "{t}");
+    let (t, err) = call(&c, "play", json!({"from": "intro"})).await;
+    assert!(!err && t == "Playing from bar 1.", "{t}");
+    let (t, err) = call(&c, "stop", json!({})).await;
+    assert!(!err && t == "Stopped.", "{t}");
+    let (t, _) = call(&c, "stop", json!({})).await;
+    assert_eq!(t, "Already stopped.");
+    let calls = host.calls();
+    let g = |b: u64| BarGrid::new(140.0, 24, 48000).line(b);
+    assert_eq!(
+        calls,
+        [
+            Transport::Seek(g(8)),
+            Transport::Loop(g(8), g(12)),
+            Transport::Loop(g(0), calls_loop_end(&calls)),
+            Transport::Loop(0, g(24)),
+            Transport::Seek(g(0)),
+            Transport::Play,
+            Transport::Stop
+        ]
+    );
+}
+
+/// The end frame of the intro section's loop, as the server sent it.
+fn calls_loop_end(calls: &[Transport]) -> u64 {
+    match calls[2] {
+        Transport::Loop(_, b) => b,
+        _ => panic!("{calls:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_positions_are_refused_in_plain_words() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_bad").await;
+    let (t, err) = call(&c, "seek", json!({"to": 99})).await;
+    assert!(err && t == "Bar 99 is outside the song: bars 1-24.", "{t}");
+    let (t, err) = call(&c, "seek", json!({"to": "nowhere"})).await;
+    assert!(err && t.starts_with("No section nowhere. The sections:"), "{t}");
+    let (t, err) = call(&c, "seek", json!({})).await;
+    assert!(err && t.contains("seek takes to"), "{t}");
+    let (t, err) = call(&c, "loop", json!({"from": 5})).await;
+    assert!(err && t.contains("Give both from and to"), "{t}");
+    let (t, err) = call(&c, "loop", json!({"from": 9, "to": 5})).await;
+    assert!(err && t.contains("from comes after to"), "{t}");
+    let (t, err) = call(&c, "loop", json!({})).await;
+    assert!(err && t.contains("loop takes section, all, or from and to"), "{t}");
+    assert!(host.calls().is_empty(), "a refused call does nothing: {:?}", host.calls());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_transport_needs_a_song_and_a_running_turn() {
+    let s = Scratch::new("tr_turn");
+    let (srv, host) = start(&s);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    let (t, err) = call(&c, "play", json!({})).await;
+    assert!(err && t.contains("No song is open"), "{t}");
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let (t, err) = call(&c, "play", json!({})).await;
+    assert!(err && t == "The transport works only during your turn.", "{t}");
+    for (tool, args) in [("seek", json!({"to": 2})), ("loop", json!({"all": true})), ("stop", json!({})), ("record", json!({"action": "start", "track": "x"}))] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.contains("during your turn"), "{tool}: {t}");
+    }
+    assert!(host.calls().is_empty());
+    {
+        let _turn = srv.turn().enter();
+        let (t, err) = call(&c, "play", json!({})).await;
+        assert!(!err, "{t}");
+    }
+    // the turn is over: the playback stays, and the agent can no longer touch it
+    assert!(host.playing.load(AtomicOrdering::SeqCst));
+    let (t, err) = call(&c, "stop", json!({})).await;
+    assert!(err && t.contains("during your turn"), "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_play_setting_gates_play_seek_and_loop() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_set").await;
+    host.set_may(false, false);
+    for (tool, args) in [("play", json!({})), ("seek", json!({"to": 2})), ("loop", json!({"all": true}))] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.starts_with("The user has not allowed the agent to play."), "{tool}: {t}");
+    }
+    assert!(host.calls().is_empty());
+    host.set_may(true, false);
+    let (t, err) = call(&c, "play", json!({})).await;
+    assert!(!err, "the setting is read at each call: {t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_never_takes_over_the_users_playback() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_user").await;
+    host.playing.store(true, AtomicOrdering::SeqCst); // the user pressed play
+    for (tool, args) in [("play", json!({})), ("play", json!({"from": 3})), ("stop", json!({})), ("seek", json!({"to": 2})), ("loop", json!({"all": true}))] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.starts_with("The user is playing the song"), "{tool}: {t}");
+    }
+    assert!(host.calls().is_empty(), "{:?}", host.calls());
+    // once the user stops, the agent may start, and then stop what it started
+    host.playing.store(false, AtomicOrdering::SeqCst);
+    assert!(!call(&c, "play", json!({})).await.1);
+    let (t, err) = call(&c, "stop", json!({})).await;
+    assert!(!err && t == "Stopped.", "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn record_is_off_until_the_user_allows_it() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_rec").await;
+    let start = json!({"action": "start", "track": "vox"});
+    let (t, err) = call(&c, "record", start.clone()).await;
+    assert!(err && t.starts_with("The user has not allowed the agent to record."), "{t}");
+    assert!(host.calls().is_empty() && !host.recording.load(AtomicOrdering::SeqCst));
+    host.set_may(true, true);
+    let (t, err) = call(&c, "record", json!({"action": "start"})).await;
+    assert!(err && t.contains("record start takes track"), "{t}");
+    let (t, err) = call(&c, "record", json!({"action": "start", "track": "vox", "from": 5, "count_in": 9})).await;
+    assert!(err && t.contains("count_in is 0 to 4"), "{t}");
+    let (t, err) = call(&c, "record", json!({"action": "pause"})).await;
+    assert!(err && t.contains("start, stop or cancel"), "{t}");
+    let (t, err) = call(&c, "record", json!({"action": "stop"})).await;
+    assert!(err && t.contains("no recording pass running"), "{t}");
+    let (t, err) = call(&c, "record", json!({"action": "start", "track": "vox", "from": 5, "punch_from": 6, "punch_to": 7})).await;
+    assert!(!err && t.starts_with("Recording on vox from bar 5."), "{t}");
+    assert_eq!(
+        host.calls(),
+        [Transport::RecordStart(RecordPass { track: "vox".into(), from_bar: 5, punch: Some((6, 7)), loop_bars: None, count_in: 1 })]
+    );
+    // while the pass runs the transport is busy, and a second pass is refused
+    for (tool, args) in [("play", json!({})), ("stop", json!({})), ("seek", json!({"to": 2})), ("loop", json!({"all": true})), ("record", start.clone())] {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.starts_with("A recording pass is running."), "{tool}: {t}");
+    }
+    // the setting may be switched off meanwhile; the agent can still end its own pass
+    host.set_may(false, false);
+    let (t, err) = call(&c, "record", json!({"action": "cancel"})).await;
+    assert!(!err && t.starts_with("Cancelled."), "{t}");
+    assert_eq!(host.calls().last(), Some(&Transport::RecordStop { keep: false }));
+    assert!(!host.recording.load(AtomicOrdering::SeqCst));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn record_does_not_start_over_playback() {
+    let (_s, _srv, host, c, _g, _turn) = with_turn("tr_rec_play").await;
+    host.set_may(true, true);
+    host.playing.store(true, AtomicOrdering::SeqCst);
+    let (t, err) = call(&c, "record", json!({"action": "start", "track": "vox"})).await;
+    assert!(err && t == "Stop playing before you record.", "{t}");
+    assert!(host.calls().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_recording_pass_ends_with_its_turn() {
+    let (_s, srv, host, c, _g, turn) = with_turn("tr_rec_end").await;
+    host.set_may(true, true);
+    assert!(!call(&c, "record", json!({"action": "start", "track": "vox"})).await.1);
+    assert!(host.recording.load(AtomicOrdering::SeqCst));
+    drop(turn);
+    assert!(!srv.turn().running());
+    assert!(!host.recording.load(AtomicOrdering::SeqCst), "the pass stops with the turn");
+    assert_eq!(host.calls().last(), Some(&Transport::RecordStop { keep: true }), "and keeps its takes");
+}
+
+/// While the user records, no tool runs except status and guide.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_tool_runs_while_the_user_records() {
+    let (s, _srv, host, c, _g, _turn) = with_turn("tr_user_rec").await;
+    host.set_may(true, true);
+    host.recording.store(true, AtomicOrdering::SeqCst); // the user pressed record
+    let log_before = s.log().len();
+    let cases = [
+        ("play", json!({})),
+        ("stop", json!({})),
+        ("seek", json!({"to": 2})),
+        ("loop", json!({"all": true})),
+        ("record", json!({"action": "start", "track": "vox"})),
+        ("record", json!({"action": "stop"})),
+        ("run", json!({"commands": "track add rec_blocked"})),
+        ("changes", json!({})),
+        ("picks", json!({})),
+        ("levels", json!({"render": "all"})),
+        ("levels", json!({"source": "live"})),
+        ("open_song", json!({"name": SONG})),
+        ("open_song", json!({})),
+    ];
+    for (tool, args) in cases {
+        let (t, err) = call(&c, tool, args).await;
+        assert!(err && t.starts_with("The user is recording."), "{tool}: {t}");
+    }
+    assert!(host.calls().is_empty(), "{:?}", host.calls());
+    assert_eq!(s.log().len(), log_before, "no command ran");
+    let (t, err) = call(&c, "status", json!({})).await;
+    assert!(!err && t.contains("song:"), "{t}");
+    let (g, err) = call(&c, "guide", json!({})).await;
+    assert!(!err && g.starts_with("# Music creator app"));
+    // and everything works again once the user stops
+    host.recording.store(false, AtomicOrdering::SeqCst);
+    let (t, err) = call(&c, "run", json!({"commands": "show tracks"})).await;
+    assert!(!err, "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_levels_report_the_loudest_peak_of_each_output() {
+    let (_s, _srv, _host, c, _g, _turn) = with_turn("lv_live").await;
+    let (t, err) = call(&c, "levels", json!({"source": "live", "seconds": 0.5})).await;
+    assert!(!err, "{t}");
+    assert!(t.starts_with("live, 0.5 s: master peak -1.9 dBFS, loudest momentary -14.0 LUFS"), "{t}");
+    assert!(t.contains("kick -6.0") && t.contains("bass -12.0"), "{t}");
+    let (t, err) = call(&c, "levels", json!({"source": "later"})).await;
+    assert!(err && t == "source is render or live", "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn levels_read_the_last_render_and_say_when_there_is_none() {
+    let (s, _srv, _host, c, _g, _turn) = with_turn("lv_file").await;
+    let (t, err) = call(&c, "levels", json!({})).await;
+    assert!(err && t.starts_with("This song has no render yet."), "{t}");
+    // a render as `render <bars> stems` leaves it: the mix and a stems folder beside it
+    let renders = crate::project::Layout::of(&s.settings.songs().into_iter().find(|(n, _)| n == SONG).unwrap().1, &s.settings).renders;
+    std::fs::create_dir_all(renders.join(format!("{SONG}_all_stems"))).unwrap();
+    let wav = |p: PathBuf, amp: f32, f: f64| {
+        let spec = hound::WavSpec { channels: 2, sample_rate: 48000, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(p, spec).unwrap();
+        for i in 0..96000 {
+            let v = (amp * (2.0 * std::f64::consts::PI * f * i as f64 / 48000.0).sin() as f32 * 8388607.0) as i32;
+            w.write_sample(v).unwrap();
+            w.write_sample(v).unwrap();
+        }
+        w.finalize().unwrap();
+    };
+    wav(renders.join(format!("{SONG}_all.wav")), 0.5, 1000.0);
+    wav(renders.join(format!("{SONG}_all_stems")).join("bass.wav"), 0.25, 80.0);
+    let (t, err) = call(&c, "levels", json!({})).await;
+    assert!(!err, "{t}");
+    assert!(t.contains("master: peak -6.0 dBFS") && t.contains("bass: peak -12.0 dBFS"), "{t}");
+    assert!(t.contains("no clipping") && t.contains("energy by band, %:") && t.contains("width 0%"), "{t}");
+}
+
+/// Opt-in: the agent asks for a render, with the real Rust renderer and the test riddim's plugins,
+/// and reads the figures of the master and its tracks.
+/// `cargo test --release -p music-editor-core mcp::tests::levels_render_and_measure -- --ignored`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "renders the test riddim with the real plugins"]
+async fn levels_render_and_measure() {
+    let s = Scratch::without_python_check("lv_render");
+    let ss = Arc::new(Sessions::start(crate::session::model_settings(&s.settings, &s.file), crate::session::Audio::rust(&s.settings), None).unwrap());
+    let (srv, _) = start_with(&s, ss, RUN_WAIT);
+    let (c, _g) = connect_as(&srv, "claude").await;
+    call(&c, "open_song", json!({"name": SONG})).await;
+    let (t, err) = call(&c, "levels", json!({"render": "1-2"})).await;
+    assert!(!err, "{t}");
+    assert!(t.contains("master: peak") && t.contains("LUFS") && t.contains("energy by band"), "{t}");
+    assert!(t.lines().filter(|l| l.contains(": peak") || l.ends_with(": silent")).count() > 1, "tracks follow the master: {t}");
+    c.cancel().await.unwrap();
+}
+
+/// The guide and the server's instructions tell the agent about the transport tools, `levels` and
+/// the newer commands.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_guide_covers_the_new_tools_and_commands() {
+    let s = Scratch::new("guide_new");
+    let (srv, _) = start(&s);
+    let (c, _g) = connect_as(&srv, "codex").await;
+    let (g, err) = call(&c, "guide", json!({})).await;
+    assert!(!err);
+    for word in [
+        "## The editor's tools: transport and levels", "levels render=", "levels source=live", "`play`", "`seek`", "`loop`", "`record`",
+        "clip take", "automate clip", "clip warp", "track layer", "track arp", "consolidate", "template new", "plate", "convolution", "vocoder", "spectrum", "x@80p-40t7",
+    ] {
+        assert!(g.contains(word), "the guide lacks {word}");
+    }
+    let info = c.peer_info().unwrap();
+    let ins = info.instructions.as_deref().unwrap();
+    for word in ["levels", "play, stop, seek, loop and record", "leave the transport to the user"] {
+        assert!(ins.contains(word), "the instructions lack {word}");
+    }
+    c.cancel().await.unwrap();
 }
