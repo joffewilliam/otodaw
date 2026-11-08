@@ -130,7 +130,7 @@ Open items reported with the merges:
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
-- T15: no metronome on MIDI-only takes; real keyboard untested; the piano roll can't set the bend
+- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app); the piano roll can't set the bend
   range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
 
 ## Evidence so far

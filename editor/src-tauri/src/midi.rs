@@ -84,6 +84,13 @@ fn note_track(song: &Song, track: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The metronome as the panel's switch has it once a MIDI take is over; with no sound input
+/// open it leaves the graph.
+fn click_off(p: &Player, r: &crate::record::Rec) {
+    p.click_after_take(crate::record::metronome_on(r));
+    p.set_take_click(false);
+}
+
 /// Give the player the MIDI clock once (the metronome comes with it).
 fn hook_up(p: &Player, m: &Midi) {
     if let Some(h) = m.hook.lock().unwrap().take() {
@@ -143,7 +150,7 @@ pub fn midi_arm(app: State<App>, m: State<Midi>, track: Option<String>) -> Resul
 /// `invoke('midi_start', { track, fromBar, punch, loopBars, countIn })`: record MIDI on a track
 /// that plays an instrument. Bars as `rec_start` takes them.
 #[tauri::command]
-pub fn midi_start(app: State<App>, m: State<Midi>, track: String, from_bar: i64, punch: Option<(i64, i64)>, loop_bars: Option<(i64, i64)>, count_in: u32) -> Result<(), String> {
+pub fn midi_start(app: State<App>, m: State<Midi>, r: State<crate::record::Rec>, track: String, from_bar: i64, punch: Option<(i64, i64)>, loop_bars: Option<(i64, i64)>, count_in: u32) -> Result<(), String> {
     let p = player(&app)?;
     hook_up(&p, &m);
     let (_, song) = song_now(&app)?;
@@ -166,7 +173,14 @@ pub fn midi_start(app: State<App>, m: State<Midi>, track: String, from_bar: i64,
     let mut ctl = m.ctl.lock().unwrap();
     // the keyboard plays the track it records on
     ctl.arm(&*p, Some(track));
-    p.with_engine(|e| ctl.start(e, req))?;
+    // the metronome and the count-in, as an audio take has them (no sound input is needed)
+    p.set_take_click(true);
+    p.click_for_take(crate::record::metronome_on(&r), count_in);
+    if let Err(e) = p.with_engine(|e| ctl.start(e, req)) {
+        drop(ctl);
+        click_off(&p, &r);
+        return Err(e);
+    }
     drop(ctl);
     m.say("");
     Ok(())
@@ -181,11 +195,12 @@ pub fn midi_stop(app: State<App>, m: State<Midi>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn midi_cancel(app: State<App>, m: State<Midi>) -> Result<(), String> {
+pub fn midi_cancel(app: State<App>, m: State<Midi>, r: State<crate::record::Rec>) -> Result<(), String> {
     let p = player(&app)?;
     let mut ctl = m.ctl.lock().unwrap();
     p.with_engine(|e| ctl.cancel(e));
     drop(ctl);
+    click_off(&p, &r);
     p.restore_loop();
     Ok(())
 }
@@ -381,10 +396,12 @@ pub fn start_poll(handle: AppHandle) {
                     Event::TakeDone { .. } => {}
                     Event::Finished { track, takes } => {
                         p.restore_loop();
+                        click_off(&p, &handle.state::<crate::record::Rec>());
                         let msg = if takes.iter().all(|t| t.clip.notes.is_empty()) { "No notes were played.".to_string() } else { add_takes(&app, &track, &takes).err().unwrap_or_default() };
                         m.say(msg);
                     }
                     Event::PortLost(s) => {
+                        click_off(&p, &handle.state::<crate::record::Rec>());
                         m.say(s);
                     }
                     Event::Learned(_) => m.save(),

@@ -372,8 +372,11 @@ app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channe
 - The app's thru goes through the engine's event queue, so a note sounds up to 2 ms (the poll)
   plus one engine block after the key. It waits for the player's lock while the song is being
   mapped.
-- A MIDI take with no sound input open has no metronome: the metronome joins the graph when a
-  sound input opens.
+- A MIDI take with no sound input open still has the metronome and the count-in: the player
+  puts the metronome in the graph for the take (`Player::set_take_click`) and takes it out when
+  the take ends, is canceled or fails. The panel's metronome switch decides, as for an audio
+  take; with it off only the count-in clicks. The click follows the song's tempo map and time
+  signatures, and is in the live output only, never in the take or a render.
 - Note places are kept to 1/48 beat (about 5 ms at 120 BPM): the finest the note text holds.
 - A graph with a high-latency plugin on another track delays the monitor track with the rest
   (plugin delay compensation). Bypass slow plugins while recording.

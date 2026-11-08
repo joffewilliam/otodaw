@@ -730,6 +730,34 @@ impl Player {
         self.lock().engine.position()
     }
 
+    /// The metronome joins the graph for a take that has no sound input (a MIDI take), or goes
+    /// again (`on` false) unless a sound input keeps it. Maps again at once.
+    pub fn set_take_click(&self, on: bool) {
+        let mut s = self.lock();
+        if s.rec.take_click == on {
+            return;
+        }
+        s.rec.take_click = on;
+        let _ = self.map_now(&mut s);
+    }
+
+    /// The click for a take, audio or MIDI: with the metronome on it clicks all through; off,
+    /// only the count-in clicks (nothing without a count-in).
+    pub fn click_for_take(&self, metronome: bool, count_in_bars: u32) {
+        use ::recording::metronome::{PARAM_COUNT_IN_ONLY, PARAM_ON};
+        let mut s = self.lock();
+        s.engine.set_param(crate::recording::METRO_DEV, PARAM_COUNT_IN_ONLY, if metronome { 0.0 } else { 1.0 });
+        s.engine.set_param(crate::recording::METRO_DEV, PARAM_ON, if metronome || count_in_bars > 0 { 1.0 } else { 0.0 });
+    }
+
+    /// The click as the panel's metronome switch has it, after a take.
+    pub fn click_after_take(&self, metronome: bool) {
+        use ::recording::metronome::{PARAM_COUNT_IN_ONLY, PARAM_ON};
+        let mut s = self.lock();
+        s.engine.set_param(crate::recording::METRO_DEV, PARAM_COUNT_IN_ONLY, 0.0);
+        s.engine.set_param(crate::recording::METRO_DEV, PARAM_ON, if metronome { 1.0 } else { 0.0 });
+    }
+
     /// Set a metronome or monitor parameter.
     pub fn set_device_param(&self, device: DeviceId, param: u32, value: f64) {
         self.lock().engine.set_param(device, param, value);
