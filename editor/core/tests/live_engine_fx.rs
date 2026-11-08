@@ -252,14 +252,15 @@ fn spectrum_passes_the_sound_unchanged_live_and_offline() {
 fn the_live_analyser_publishes_the_bands_of_the_playing_sound() {
     // the tone is 220 Hz: the loudest band is the one that holds 220 Hz, and the page reads it by the
     // track and the place of the effect in the chain (the `spectrum` command)
-    let text = song("\"spectrum\"", "");
+    // its own track name: the tap registry is shared by the tests of this file, which run together
+    let text = song("\"spectrum\"", "").replace("name = \"a\"", "name = \"scope\"").replace("track = \"a\"", "track = \"scope\"");
     let mut rig = Rig::new("efx_spectrum_tap", &text);
     rig.ready(1);
     rig.player.set_loop(0, 0);
     rig.player.seek(0);
     rig.player.play();
     let _ = rig.run(48000, SIZES);
-    let (bands, count) = songrender::taps::read("a", 1).expect("the analyser has no tap");
+    let (bands, count) = songrender::taps::read("scope", 1).expect("the analyser has no tap");
     assert_eq!(bands.len(), 64);
     assert!(count > 10, "only {count} updates");
     let top = (0..64).fold(0, |m, i| if bands[i] > bands[m] { i } else { m });
@@ -268,5 +269,45 @@ fn the_live_analyser_publishes_the_bands_of_the_playing_sound() {
     assert!(lo <= 220.0 * 1.06 && hi >= 220.0 / 1.06, "the loudest band is {lo} to {hi} Hz");
     // 0.1 amplitude: -20 dB; the master stage may add gain, so only the order of size is checked
     assert!(bands[top] > -40.0 && bands[top] < 10.0, "{} dB", bands[top]);
-    assert!(songrender::taps::read("a", 2).is_none() && songrender::taps::read("nope", 1).is_none());
+    assert!(songrender::taps::read("scope", 2).is_none() && songrender::taps::read("nope", 1).is_none());
+}
+
+#[test]
+fn a_very_quiet_key_track_differs_live_only_by_the_live_master_gain_clamp() {
+    // The key track is at -60 dB. The vocoder follows the key's level (the key is pre-fader, so the
+    // fader does not matter), the output is far under the song's loudness target, and the offline
+    // master stage brings it up by more than the live player allows (it clamps the master gain at
+    // +24 dB). So live and offline differ here, and only for that reason: the live output equals
+    // the offline premaster with the clamped gain.
+    let lanes = lane(1, "gain", "[1.0, 12.0], [3.0, 24.0]");
+    let text = vocoder_song("\"vocoder bands=20\"", &lanes).replace("volume_db = -12.0", "volume_db = -60.0");
+    let mut rig = Rig::new("efx_vocoder_quiet", &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    let mp = r.master_params.expect("the master has parameters");
+    println!("offline master gain {:.1} dB, ceiling {:.2} dB", mp.gain_db, mp.ceiling_db);
+    assert!(mp.gain_db > 24.0, "the master gain is only {:.1} dB: this is not the clamp case", mp.gain_db);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    // against the offline master: different (the clamp)
+    let (worst, _, n) = compare(&out, lat, &r.audio);
+    println!("against the offline master: {n} frames, largest difference {worst:e}");
+    assert!(worst > 1e-3, "live and offline agree, so the clamp is not what the other test hit");
+    // against the offline premaster with the live gain (clamped at +24 dB): equal
+    let want = master_fixed(&r.premaster, 24.0, mp.ceiling_db);
+    let n = (out.len() / 2).saturating_sub(lat).min(want[0].len().saturating_sub(editor_core::playback::master::LATENCY));
+    let mut worst = 0f32;
+    for i in 48000..n {
+        for c in 0..2 {
+            worst = worst.max((out[2 * (lat + i) + c] - want[c][i]).abs());
+        }
+    }
+    println!("against the premaster at +24 dB: largest difference {worst:e}");
+    assert!(worst < 1e-5, "live differs from the clamped-gain render by {worst:e}");
+    assert!(rms(&r.premaster[0][48000..5 * 48000]) > 1e-9, "the premaster is silent");
 }

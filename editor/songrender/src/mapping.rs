@@ -795,11 +795,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
             let (did, kept) = dev_ids[slot_i];
             let fresh = !(kept && keep(did));
             let mut s = slot(dev, &mut slot_i);
-            if let (Some(row), true) = (row, fresh) {
-                crate::taps::add(did.0, row);
-            }
             if !opts.offline {
-                crate::taps::place(&t.name, fx_dev.len() + 1, did.0);
+                crate::taps::place(&t.name, fx_dev.len() + 1, did.0, if fresh { row } else { None });
             }
             s.bypass = bypass;
             if is_vocoder(spec) && !t.sidechain.is_empty() {
