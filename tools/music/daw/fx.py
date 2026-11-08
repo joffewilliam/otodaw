@@ -285,6 +285,8 @@ class Effect:
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)} is outside {fmt_value(p.lo, p)} .. {fmt_value(p.hi, p)}")
             if k == "lookahead" and val != int(val):
                 raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use whole milliseconds, 0 to 10")
+            if k == "stages" and val != int(val):
+                raise FxError(f"{self.NAME} {k} {fmt_value(val, p)}: use a whole number, 2 to 12")
             val = float(val)
         self.v[k] = val
 
@@ -717,6 +719,44 @@ class Gain(Effect):
         return (x * db2a(self.curve("db", ctx, x.shape[1]))[None].astype(np.float32)).astype(np.float32)
 
 
+class RustOnly(Effect):
+    """An effect only the Rust engine plays: this module reads, checks and writes its line as the Rust model
+    does, and the renderer refuses a song that has one (Song.plugin_refusal)."""
+    RUST_ONLY = True
+
+    def process(self, x, ctx):
+        raise FxError(f"{self.NAME}: the Python renderer has no {self.NAME} effect: "
+                      "render with --engine rust (daw-rs-rust) or the editor")
+
+
+class Limiter(RustOnly):
+    NAME = "limiter"
+    PARAMS = [P("gain", 0.0, 0, 24, "dB", auto=True), P("ceiling", -1.0, -24, 0, "dB")]
+
+
+class Flanger(RustOnly):
+    NAME = "flanger"
+    PARAMS = [P("rate", 0.25, 0.02, 5, "Hz"), P("depth", 0.7, 0, 1, "frac", auto=True), P("delay", 2.0, 0.1, 10, "ms"),
+              P("feedback", 0.5, -0.9, 0.9, "frac"), P("mix", 0.5, 0, 1, "frac", auto=True)]
+    TIME_FX = True
+
+
+class Phaser(RustOnly):
+    NAME = "phaser"
+    PARAMS = [P("rate", 0.4, 0.05, 5, "Hz"), P("depth", 0.6, 0, 1, "frac", auto=True),
+              P("center", 1000.0, 100, 8000, "Hz", auto=True), P("feedback", 0.3, -0.9, 0.9, "frac"),
+              P("stages", 4.0, 2, 12, ""), P("mix", 0.5, 0, 1, "frac", auto=True)]
+    TIME_FX = True
+
+
+class Pitch(RustOnly):
+    NAME = "pitch"
+    PARAMS = [P("semitones", 0.0, -24, 24, "st", auto=True), P("formant", 0.0, -12, 12, "st", auto=True),
+              P("formant_comp", "off", unit="choice", choices=("off", "on")), P("mix", 1.0, 0, 1, "frac", auto=True),
+              P("formant_base", 150.0, 0, 1000, "Hz")]
+    POSITIONAL = ["semitones"]
+
+
 PLUGIN_KEY_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 
 
@@ -753,7 +793,7 @@ class PluginFx(Effect):
 
 
 EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
-                                Transient, Gain)}
+                                Transient, Gain, Limiter, Flanger, Phaser, Pitch)}
 
 
 # ---------------------------------------------------------------- parse
