@@ -39,7 +39,7 @@ fn sfizz_vst3() -> String {
 
 fn launch(r: PluginRef, offline: bool) -> Plugin {
     let mut p = Plugin::launch(opts(), r).unwrap();
-    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline, sidechain: false, multi_out: false }).unwrap();
     p
 }
 
@@ -530,7 +530,7 @@ fn bench(name: &str, r: PluginRef, blocks: usize, cpu_mhz: f64) -> Bench {
     let n = 256usize;
     let budget = Duration::from_secs_f64(n as f64 / sr);
     let mut p = Plugin::launch(opts(), r).unwrap();
-    p.prepare(ProcessSetup { sample_rate: sr, max_block: n as u32, offline: false, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: sr, max_block: n as u32, offline: false, sidechain: false, multi_out: false }).unwrap();
     let pid = p.host().pid();
     let (_, oc) = p.channels().unwrap();
     let mut bufs = vec![vec![0f32; n]; oc as usize];

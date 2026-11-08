@@ -18,7 +18,7 @@ use std::time::Duration;
 use common::*;
 use engine::automation::{Curve, Point, Shape};
 use engine::devices::{Gain, TestSynth, Wave};
-use engine::{cc, ClipSet, Control, ControlKind, DeviceId, DeviceSlot, Engine, EngineConfig, Event, Expression, GraphSpec, Lane, NodeSpec, Note, NoteClip, Target, TempoMap};
+use engine::{cc, BusInput, ClipSet, Control, ControlKind, DeviceId, DeviceSlot, Engine, EngineConfig, Event, Expression, GraphSpec, Lane, NodeId, NodeSpec, Note, NoteClip, Target, TempoMap};
 use plughost::PluginRef;
 use plugdev::{DeviceOptions, Notice, PluginDevice, PluginHandle};
 
@@ -210,5 +210,50 @@ fn plugin_devices_never_touch_the_heap_on_audio_threads() {
     let allocs = after.0 - base.0;
     let frees = after.1 - base.1;
     // the sanity test above may run at the same time and add its own single vec
+    assert!(allocs <= 1 && frees <= 1, "audio threads allocated {allocs} times and freed {frees} times");
+}
+
+#[test]
+fn a_plugin_with_extra_outputs_never_touches_the_heap_on_audio_threads() {
+    let (multi, mut h) = PluginDevice::launch(host_opts(), PluginRef::internal("multi"), DeviceOptions { multi_out: true, deadline: Some(Duration::from_millis(50)), ..DeviceOptions::default() }).unwrap();
+    let (mut eng, mut audio) = Engine::new(EngineConfig { sample_rate: SR, block: BLOCK, threads: 3 });
+    let shared = audio.shared();
+    let build = |first: Option<PluginDevice>, variant: u32| {
+        let mut s = GraphSpec::new(SR, BLOCK, TempoMap::constant(SR, 120.0));
+        let mut n1 = NodeSpec::new(1, "multi");
+        n1.instrument = Some(match first {
+            Some(d) => DeviceSlot::boxed(10, Box::new(d)),
+            None => DeviceSlot::keep(10),
+        });
+        n1.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 200 * 9600, notes())] });
+        s.nodes.push(n1);
+        for bus in 0..2 {
+            let mut n = NodeSpec::new(2 + bus as u64, "strip");
+            n.bus_input = Some(BusInput { node: NodeId(1), device: DeviceId(10), bus });
+            n.polarity = variant == 1;
+            n.stereo_sep = variant as f32 * 50.0;
+            n.inserts.push(DeviceSlot::new(30 + bus as u64 + 10 * variant as u64, Gain::new(-3.0)));
+            s.nodes.push(n);
+        }
+        s
+    };
+    eng.submit(build(Some(multi), 0)).unwrap();
+    let sizes = [256, 480, 17, 1024, 333, 64, 960, 1];
+    let mut seen = vec![];
+    let base = counts();
+    eng.set_loop(Some((0, (SR * 6.0) as i64)));
+    eng.play();
+    run(&mut audio, &mut eng, &mut [&mut h], 96000, &sizes, &mut seen);
+    // a switch that keeps the plugin
+    eng.submit(build(None, 1)).unwrap();
+    run(&mut audio, &mut eng, &mut [&mut h], 3 * 96000, &sizes, &mut seen);
+    assert!(eng.settled(), "the new graph must have switched in");
+    eng.seek(12345);
+    run(&mut audio, &mut eng, &mut [&mut h], 48000, &sizes, &mut seen);
+    let after = counts();
+    assert!(h.stats().blocks > 100);
+    assert_eq!(shared.devices_missing.load(Ordering::Relaxed), 0);
+    let (allocs, frees) = (after.0 - base.0, after.1 - base.1);
+    // the sanity test may run at the same time and add its own single vec
     assert!(allocs <= 1 && frees <= 1, "audio threads allocated {allocs} times and freed {frees} times");
 }

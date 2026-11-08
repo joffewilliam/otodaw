@@ -339,11 +339,11 @@ impl Host {
                 }
                 ok(Reply::Ok)
             }
-            Request::Prepare { inst, sample_rate, max_block, offline, sidechain, shm, req_event, done_event } => {
+            Request::Prepare { inst, sample_rate, max_block, offline, sidechain, multi_out, shm, req_event, done_event } => {
                 let i = self.inst(inst)?;
                 i.stop_audio()?;
                 let block = Arc::new(Shm::open(&shm).map_err(|e| format!("open shared memory: {e}"))?);
-                let buses = ActiveBuses::new(&i.backend.info(), sidechain);
+                let buses = ActiveBuses::new(&i.backend.info(), sidechain, multi_out);
                 if block.layout().in_channels != buses.in_channels() || block.layout().out_channels != buses.out_channels() {
                     return Err("shared memory channel counts don't match the plugin's buses".into());
                 }

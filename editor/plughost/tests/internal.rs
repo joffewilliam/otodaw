@@ -13,7 +13,7 @@ const SR: f64 = 48000.0;
 
 fn sine() -> Plugin {
     let mut p = Plugin::launch(opts(), PluginRef::internal("sine")).unwrap();
-    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false, multi_out: false }).unwrap();
     p
 }
 
@@ -87,7 +87,7 @@ fn state_round_trip_restores_the_sound() {
     let b0 = render_note(&mut q, SR, 256, 0.2, 60, 0.9, 1.0, &[]);
     assert!(max_diff(&a[0], &b0[0]) > 0.05, "a fresh plugin should sound different");
     q.load_state(&state).unwrap();
-    q.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false }).unwrap();
+    q.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false, multi_out: false }).unwrap();
     let b = render_note(&mut q, SR, 256, 0.2, 60, 0.9, 1.0, &[]);
     assert!(max_diff(&a[0], &b[0]) < 1e-6);
     assert!(q.load_state(b"junk").is_err());
@@ -96,7 +96,7 @@ fn state_round_trip_restores_the_sound() {
 #[test]
 fn effect_input_and_latency() {
     let mut p = Plugin::launch(opts(), PluginRef::internal("delay")).unwrap();
-    p.prepare(ProcessSetup { sample_rate: SR, max_block: 128, offline: false, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: SR, max_block: 128, offline: false, sidechain: false, multi_out: false }).unwrap();
     assert_eq!(p.latency(), 64);
     assert_eq!(p.channels(), Some((2, 2)));
     let mut l = vec![0f32; 128];
@@ -116,7 +116,7 @@ fn effect_input_and_latency() {
 #[test]
 fn latency_change_is_reported_and_heard() {
     let mut p = Plugin::launch(opts(), PluginRef::internal("delay")).unwrap();
-    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: false, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: false, sidechain: false, multi_out: false }).unwrap();
     assert_eq!(p.latency(), 64);
     p.set_param(0, 100.0 / 1024.0).unwrap();
     let inst = p.instance_id();
@@ -173,7 +173,7 @@ fn crash_is_reported_and_restart_restores() {
 #[test]
 fn hung_plugin_misses_deadlines_without_blocking() {
     let mut p = Plugin::launch(opts(), PluginRef::internal("sine")).unwrap();
-    p.prepare(ProcessSetup { sample_rate: 96000.0, max_block: 256, offline: false, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: 96000.0, max_block: 256, offline: false, sidechain: false, multi_out: false }).unwrap();
     let mut l = vec![1f32; 256];
     let mut r = vec![1f32; 256];
     let budget = Duration::from_micros(2000);
@@ -227,7 +227,7 @@ fn shared_host_runs_two_plugins_and_crashes_together() {
     let mut a = Plugin::load(&host, PluginRef::internal("sine")).unwrap();
     let mut b = Plugin::load(&host, PluginRef::internal("sine")).unwrap();
     for p in [&mut a, &mut b] {
-        p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false }).unwrap();
+        p.prepare(ProcessSetup { sample_rate: SR, max_block: 256, offline: true, sidechain: false, multi_out: false }).unwrap();
     }
     b.set_param(1, 0.75).unwrap();
     let oa = render_note(&mut a, SR, 256, 0.2, 69, 0.8, 1.0, &[]);

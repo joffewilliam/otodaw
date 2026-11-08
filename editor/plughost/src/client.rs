@@ -496,6 +496,8 @@ pub struct ProcessSetup {
     pub offline: bool,
     /// Also activate the first aux input bus (sidechain).
     pub sidechain: bool,
+    /// Also activate the plugin's other output buses.
+    pub multi_out: bool,
 }
 
 /// How long `process` may wait for the host.
@@ -772,7 +774,7 @@ impl Plugin {
     /// Activates the plugin for processing. Call again to change settings.
     pub fn prepare(&mut self, setup: ProcessSetup) -> Result<()> {
         self.prepared = None;
-        let buses = ActiveBuses::new(&self.info, setup.sidechain);
+        let buses = ActiveBuses::new(&self.info, setup.sidechain, setup.multi_out);
         let base = format!(r"Local\{}", win::unique_name("blk"));
         let shm = Shm::create(&base, Layout::new(setup.max_block.max(1), buses.in_channels(), buses.out_channels())).map_err(io_err)?;
         let req = win::create_event(&format!("{base}-req")).map_err(io_err)?;
@@ -784,6 +786,7 @@ impl Plugin {
                 max_block: setup.max_block,
                 offline: setup.offline,
                 sidechain: setup.sidechain,
+                multi_out: setup.multi_out,
                 shm: base.clone(),
                 req_event: format!("{base}-req"),
                 done_event: format!("{base}-done"),
