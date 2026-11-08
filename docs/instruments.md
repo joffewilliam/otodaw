@@ -274,6 +274,49 @@ priority, with the machine at 100% load from other work; each cell is the fastes
   something other than the instruction count. Prefetching the table reads did not help. The
   cause is not found yet; finding it needs a sampling profiler.
 
+Pad and Choir lead a third time on 2026-11-07 (branch `perf/synth-35`), with the output
+unchanged bit for bit. "Before" is commit 045fb83. The machine was at 97% load from other work
+and the load moved a lot from minute to minute, so the builds ran in turn, at high process
+priority, 8 rounds; each round runs every build once (`cpu Pad Choir`, each cell the fastest
+of 5 runs as usual). The table gives the median and the range over the rounds, and the median
+of each round's after-to-before ratio, which follows the load better than either column alone.
+
+| Instrument, 32 voices | Before, median (range) | After, median (range) | After / before, median (range) |
+| --- | --- | --- | --- |
+| Synth Pad (12 oscillator voices) | 37.8% (35.9 to 38.2) | 37.0% (35.4 to 38.1) | 0.983 (0.963 to 1.021) |
+| Synth Choir lead | 42.2% (39.6 to 43.6) | 34.2% (31.7 to 35.9) | 0.811 (0.781 to 0.848) |
+
+- **What changed.**
+  - Wavetable and saw oscillators run the whole stretch with their AVX2 phases and rates in
+    registers (`unison::avx2::wavetable_stretch`, `saw_stretch`); a table position that holds
+    still reads its two frames once per stretch.
+  - The voice writes the ring for the whole stretch (oscillators, band-limited steps, sub,
+    noise), then a second loop takes each frame through the late clock, envelopes, filters and
+    amp (`late`). Each ring frame gets the same additions in the same order as before, because a
+    frame's writes reach at most 16 frames back (`Ring::next`). The filter set-ups of the
+    factory presets get their own copies of that loop, and a state variable filter whose g holds
+    still works out its coefficients once per stretch.
+  - `voice_control` runs compiled with AVX2 when the SIMD path is on. `Params::int` rounds with
+    compares (`util::round_i32`) instead of calling `roundf`, and the triangle LFO's fract skips
+    `truncf` (`util::fract_f32`). A new oscillator rate keeps its wavetable copy when
+    `Wavetable::level_holds` shows `level_for` would pick the same one.
+- **Sound.** The 6 `null_check` files are byte-identical to 045fb83, with AVX2 and with
+  `--plain`. The new `hash_check` example renders all 8 presets in 4 set-ups (as shipped, poly
+  with 32 voices, FM, and a set-up with a triangle oscillator, square sub, noise, shaper, drive
+  and a second filter) at 3 rates and block sizes: all 96 hashes are the same as 045fb83, with
+  AVX2 and with `--plain`. `round_and_fract_every_value` checks `round_i32` and `fract_f32`
+  against the library for every f32 up to 2^24.
+- **Target.** Choir lead meets 35% (median 34.2%, 19% cheaper). Most of that comes from its
+  second oscillator, whose table position holds still, reading its two frames once per
+  stretch. Pad misses it: 37.0%, 2% to 9% cheaper over three such series (round ratios 0.983,
+  0.941 and 0.915 for the same or nearly the same code). Prefetching each voice's table
+  samples while the voice before it renders was tried again and made both presets slower
+  (ratio 1.020 for Pad and 0.844 for Choir lead, against 0.983 and 0.811 without it), so it is
+  not in. Pad's LFO moves its cutoff at every control point, so its filter still works out its
+  coefficients (one division) at every frame. Further cuts with the same samples would need the
+  filter channels in one SIMD register; an FMA or a reordered unison sum would be quicker but
+  changes the output by rounding, and was neither made nor measured.
+
 ## Tests
 
 From `editor/`:
@@ -283,9 +326,15 @@ cargo test -p music-instruments --release
 cargo test -p music-instruments --release --features rt-check --test rt_alloc
 ```
 
+After a change that must not change the sound, compare two builds with
+`cargo run -p music-instruments --release --example hash_check > a.txt` (and `-- --plain`); the
+lists must be the same. The ignored `round_and_fract_every_value` test (about 30 s) checks the
+rounding helpers for every f32 up to 2^24:
+`cargo test -p music-instruments --release --lib round_and_fract_every_value -- --ignored`.
+
 | Test file | Covers |
 | --- | --- |
-| `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT |
+| `src/*` unit tests | filters, envelopes, allocation, sinc reading, slices, BLEP tables, wavetables, FFT, rounding helpers (`util.rs`) |
 | `tests/sampler.rs` | `sampler.rs`, `sample.rs`, `slices.rs` |
 | `tests/drums.rs` | `drums.rs` |
 | `tests/synth.rs` | `synth/` (including the AVX2 unison code against the plain code), `blep.rs`, `wavetable.rs`, `lfo.rs` |
@@ -301,7 +350,7 @@ The sampler and drum tests read real samples from the sample library
 - Velocity layers switch hard; there is no crossfade between layers.
 - Loop points stored in a WAV file's `smpl` chunk are not read.
 - Synth LFOs that are not retriggered ignore the LFO rate targets of the mod matrix.
-- 32 voices of Pad or Choir lead take more than the 35% target of a core at 96 kHz. See
-  "Measured".
+- 32 voices of Pad take more than the 35% target of a core at 96 kHz on a loaded machine
+  (about 37%); Choir lead is at about 34%. See "Measured".
 - The sampler's pressure and brightness move the filter; with the filter off they only move
   the level (`Aftertouch to level`).
