@@ -7,6 +7,7 @@ import { showError } from "../shell";
 import { everyTrack, soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
 import { drawClipWave, sampleSec } from "../waveform";
+import * as W from "./warp.ts";
 import * as M from "./model";
 import * as A from "./automation";
 import * as K from "./marks";
@@ -228,6 +229,8 @@ type Drag =
   | { kind: "trim"; side: "left" | "right"; ids: number[]; grab: number; x: number; delta: number }
   | { kind: "stretch"; side: "left" | "right"; ids: number[]; grab: number; x: number; edge: number }
   | { kind: "slip"; ids: number[]; x: number; delta: number }
+  | { kind: "warp-marker"; i: number; k: number; x: number; beat: number; moved: boolean }
+  | { kind: "transpose"; i: number; y: number; from: number; value: number; moved: boolean }
   | { kind: "fade"; i: number; which: "in" | "out"; x: number; ms: number }
   | { kind: "gain"; ids: number[]; y: number; db: number }
   | { kind: "paint"; track: string; row: number; clip: Clip; at: number; places: number[] }
@@ -262,12 +265,16 @@ function placeOf(i: number, d: Drag | null): { p: number; len: number; row: numb
       const dd = Math.max(M.leftRoom(song!, i), Math.min(d.delta, len - M.minLen(snap, true, T)));
       p += dd;
       len -= dd;
-      if (!M.isNote(c)) clip = { ...c, start: Math.max(0, c.start + dd * bs) };
+      if (!M.isNote(c)) clip = { ...c, start: M.startMoved(song!, c, dd, p - dd) };
     }
   } else if (d.kind === "stretch" && d.grab === i) {
     ({ p, len, clip } = M.stretchPreview(song!, i, d.side, d.edge));
   } else if (d.kind === "slip" && d.ids.includes(i) && !M.isNote(c)) {
-    clip = { ...c, start: Math.max(0, c.start - d.delta * bs) };
+    clip = { ...c, start: M.startMoved(song!, c, -d.delta, p) };
+  } else if (d.kind === "warp-marker" && d.i === i) {
+    clip = { ...c, warp_markers: W.withMarker(c, d.k, d.beat) };
+  } else if (d.kind === "transpose" && d.i === i) {
+    clip = { ...c, transpose: d.value };
   } else if (d.kind === "fade" && d.i === i) {
     clip = { ...c, [d.which === "in" ? "fade_in_ms" : "fade_out_ms"]: d.ms };
   } else if (d.kind === "gain" && d.ids.includes(i)) {
@@ -546,7 +553,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   const clipSec = T.steady ? pl.len * (secBar / 4) : M.clipSeconds(T, pl.p, pl.len);
   let waved = false;
   if (cw >= 3 && ch >= 6) {
-    const pieces = c.notes != null ? [] : M.wavePieces(T, pl.p, pl.len);
+    const pieces = c.notes != null || W.isWarped(c) ? [] : M.wavePieces(T, pl.p, pl.len);
     if (pieces.length < 2) waved = drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec });
     else {
       waved = true;
@@ -607,7 +614,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.rect(cx, cy, cw - 3, ch);
     ctx.clip();
     const sx = M.stretchText(c);
-    const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "");
+    const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
     const ty = cy + Math.min(ch / 2, 9);
     if (waved || c.notes != null) {
       ctx.lineWidth = 3;
@@ -639,6 +646,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.fillRect(cx + cw - Math.max(6, fo + 3), cy, 6, 6);
     ctx.fillRect(cx + cw / 2 - 3, cy, 6, 6);
   }
+  if (!ghost && c.notes == null) drawWarpParts(i, c, pl, cx, cy, cw, ch, on);
   if (!ghost) shown.push({ i, x: cx, w: cw, y: cy, h: ch, row: pl.row });
 }
 
@@ -653,6 +661,7 @@ export function draw() {
   ctx.fillStyle = "#1b1d22";
   ctx.fillRect(0, 0, w, h);
   shown = [];
+  warpBoxes = [];
   if (!song) return;
   const lw = lanesW();
   if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= songEnd() - 1) ppb = lw / songEnd();
@@ -1059,6 +1068,7 @@ export function errorLine(out: string[] | string): string {
 // ------------------------------------------------------------------ hit-testing
 type Hit =
   | { at: "clip"; i: number; part: Part; row: number }
+  | { at: "warp"; i: number; part: WarpPart; k: number; row: number }
   | { at: "lane"; row: number; p: number }
   | { at: "auto"; row: number; i: number; seg: number }
   | ({ at: "aclip"; row: number } & A.ClipHit)
@@ -1114,6 +1124,10 @@ function hitAt(x: number, y: number): Hit {
     const i = A.pointAt(pts, xy, x, y);
     return { at: "auto", row, i, seg: i < 0 && t.editable ? A.segmentAt(pts, xy, x, y) : -1 };
   }
+  for (let k = warpBoxes.length - 1; k >= 0; k--) {
+    const b = warpBoxes[k];
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { at: "warp", i: b.i, part: b.part, k: b.k, row };
+  }
   // the topmost drawn clip under the mouse
   for (let k = shown.length - 1; k >= 0; k--) {
     const b = shown[k];
@@ -1142,8 +1156,13 @@ cv.addEventListener("mousedown", (e) => {
     return;
   }
   const h = hitAt(x, y);
+  if (h.at === "warp" && e.button === 2) {
+    if (h.part === "marker") warpSend(h.i, `remove ${h.k + 1}`);
+    return;
+  }
   if (e.button === 2) return rightDown(h, e, x, y);
   if (e.button !== 0) return;
+  if (h.at === "warp") return warpDown(h, x, y);
   switch (h.at) {
     case "ruler":
       drag = { kind: "ruler", x, cur: x, moved: false };
@@ -1513,6 +1532,20 @@ window.addEventListener("mousemove", (e) => {
     case "slip":
       d.delta = M.snapDelta(0, (x - d.x) / ppb * 4, e.altKey ? "none" : snap === "bar" ? "beat" : snap, false);
       break;
+    case "warp-marker": {
+      const c = song.clips[d.i], first = W.firstBeat(c), p0 = M.clipStart(c, T);
+      const place = M.snapTo(beatAt(x), snap, alt, T);
+      d.beat = W.withMarker(c, d.k, first + place - p0)[d.k][1];
+      d.moved = true;
+      break;
+    }
+    case "transpose": {
+      // a semitone every 6 pixels; Alt: a cent a pixel
+      const moved = d.y - y;
+      d.value = Math.max(-24, Math.min(24, Math.round((d.from + (alt ? moved / 100 : Math.round(moved / 6))) * 100) / 100));
+      if (moved !== 0) d.moved = true;
+      break;
+    }
     case "fade": {
       const c = song.clips[d.i];
       const msPx = 4 * M.beatSecAt(song, M.clipStart(c, T)) * 1000 / ppb;
@@ -1712,6 +1745,13 @@ window.addEventListener("mouseup", (e) => {
     case "slip":
       send(d.ids.map((i) => M.slipLine(s, i, d.delta)).filter((l): l is string => !!l), d, { same: d.ids });
       return;
+    case "warp-marker":
+      if (d.moved && d.beat !== s.clips[d.i].warp_markers?.[d.k][1]) send([warpLine(s, d.i, W.moveArgs(d.k, d.beat))], d, { same: [d.i] });
+      return;
+    case "transpose":
+      if (!d.moved) pitchBox(d.i);
+      else if (d.value !== (s.clips[d.i].transpose ?? 0)) send([M.setLine(s, d.i, `transpose=${M.num(d.value)}`)], d, { same: [d.i] });
+      return;
     case "fade": {
       const l = M.fadeLine(s, d.i, d.which, d.ms);
       if (l) send([l], d, { same: [...sel] });
@@ -1875,6 +1915,97 @@ function setTool(t: Tool) {
   bar.querySelectorAll<HTMLElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
 }
 setTool("select");
+
+// ------------------------------------------------------------------ warp on a clip
+type WarpPart = "marker" | "strip" | "toggle" | "detect" | "pitch";
+/// What the mouse can take on a clip that is drawn: its markers and, when selected, its controls.
+let warpBoxes: { i: number; part: WarpPart; k: number; x: number; y: number; w: number; h: number }[] = [];
+const MARKER_STRIP = 10;
+
+const warpLine = (s: M.Song, i: number, args: string) => {
+  const c = s.clips[i];
+  return `clip warp ${M.quote(c.track)} ${M.pointText(M.clipStart(c, T), T)} ${args} clip=${i}`;
+};
+const warpSend = (i: number, args: string) => send([warpLine(song!, i, args)], null, { same: [i] });
+
+/// The warp markers of a clip and, on the selected clip, the Warp, Detect and pitch controls.
+function drawWarpParts(i: number, c: M.Clip, pl: { p: number; len: number }, cx: number, cy: number, cw: number, ch: number, on: boolean) {
+  if (W.isWarped(c) && ch >= MARKER_STRIP) {
+    warpBoxes.push({ i, part: "strip", k: -1, x: cx, y: cy, w: cw, h: MARKER_STRIP });
+    ctx.fillStyle = ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = 1;
+    for (const [k, d] of W.shownMarkers(c, pl.len)) {
+      const x = Math.round(xOfBeat(pl.p + d)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, cy);
+      ctx.lineTo(x, cy + ch);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 4, cy);
+      ctx.lineTo(x + 4, cy);
+      ctx.lineTo(x, cy + 6);
+      ctx.closePath();
+      ctx.fill();
+      warpBoxes.push({ i, part: "marker", k, x: x - 4, y: cy, w: 8, h: MARKER_STRIP });
+    }
+  }
+  if (!on || ch < 18 || cw < 120) return;
+  const warped = W.isWarped(c);
+  ctx.save();
+  ctx.font = "500 10px 'Segoe UI', system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  const y = cy + ch - 15, h = 13;
+  let x = cx + cw - 3;
+  const button = (text: string, part: WarpPart, lit: boolean, w: number) => {
+    x -= w;
+    ctx.fillStyle = lit ? "rgba(255,255,255,0.85)" : "rgba(20,22,26,0.7)";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = lit ? "rgba(20,22,26,1)" : "rgba(255,255,255,0.9)";
+    ctx.textAlign = "center";
+    ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    warpBoxes.push({ i, part, k: -1, x, y, w, h });
+    x -= 3;
+  };
+  button(W.pitchText(c.transpose ?? 0), "pitch", !!c.transpose, 34);
+  if (warped) button("Detect", "detect", false, 38);
+  button("Warp", "toggle", warped, 32);
+  ctx.restore();
+}
+
+function warpDown(h: Extract<Hit, { at: "warp" }>, x: number, y: number) {
+  const s = song!, c = s.clips[h.i];
+  sel.clear();
+  sel.add(h.i);
+  if (h.part === "toggle") return void warpSend(h.i, W.isWarped(c) ? "off" : "on");
+  if (h.part === "detect") return void warpSend(h.i, "detect");
+  if (h.part === "pitch") {
+    drag = { kind: "transpose", i: h.i, y, from: c.transpose ?? 0, value: c.transpose ?? 0, moved: false };
+    return;
+  }
+  if (h.part === "marker") {
+    drag = { kind: "warp-marker", i: h.i, k: h.k, x, beat: c.warp_markers![h.k][1], moved: false };
+    return;
+  }
+  // a click on the strip is nothing yet; a double click puts a marker there
+  if (lastStrip && lastStrip.i === h.i && performance.now() - lastStrip.t < 400) {
+    lastStrip = null;
+    const d = beatAt(x) - M.clipStart(c, T);
+    const [sample, beat] = W.markerAt(c, d);
+    return void warpSend(h.i, W.addArgs(sample, beat));
+  }
+  lastStrip = { i: h.i, t: performance.now() };
+}
+let lastStrip: { i: number; t: number } | null = null;
+
+/// Type a pitch for the clip.
+function pitchBox(i: number) {
+  const c = song!.clips[i], b = warpBoxes.find((w) => w.i === i && w.part === "pitch");
+  if (!b) return;
+  textBox(b.x, b.y - 4, 60, W.pitchText(c.transpose ?? 0), (typed) => {
+    const v = W.pitchOf(typed);
+    if (v != null && v !== (c.transpose ?? 0)) send([M.setLine(song!, i, `transpose=${M.num(v)}`)], null, { same: [i] });
+  });
+}
 
 // ------------------------------------------------------------------ menus and text boxes
 let menuEl: HTMLElement | null = null;
