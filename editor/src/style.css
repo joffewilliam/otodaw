@@ -23,6 +23,10 @@ button:hover, select:hover { background: #3a3f48; }
 #recmeter { height: 100%; width: 0; background: #5fb86a; }
 #reclat { color: #aeb4bd; }
 #recmsg { color: #e5745f; }
+#recmaps { display: grid; gap: 4px; }
+#recmaps:empty { display: none; }
+#recmaps div { display: flex; align-items: center; gap: 8px; }
+#recmaps span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 select { padding: 0 6px; font-weight: 600; }
 .field { padding: 4px 8px; border-radius: 4px; background: #17191d; color: #e3e6ea; font-variant-numeric: tabular-nums; }
 #pos { min-width: 54px; text-align: center; }
