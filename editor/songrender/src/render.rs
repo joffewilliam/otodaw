@@ -89,7 +89,7 @@ pub fn genre_target_lufs(cfg: &RenderConfig, genre: &str) -> Result<f64, String>
 /// render._window: (a0 window start, aout range start, a1 end) in frames.
 pub fn window(song: &Song, first: i64, last: i64) -> (i64, i64, i64) {
     let t_out = song.bar_time(first as f64);
-    let t0 = (t_out - PREROLL_BARS * song.bar_s()).max(0.0);
+    let t0 = if song.steady() { (t_out - PREROLL_BARS * song.bar_s()).max(0.0) } else { song.bar_time((first as f64 - PREROLL_BARS).max(1.0)) };
     let t1 = song.bar_time((last + 1) as f64) + if last == song.info.bars { TAIL_S } else { 0.0 };
     ((t0 * SR).round() as i64, (t_out * SR).round() as i64, (t1 * SR).round() as i64)
 }
@@ -108,6 +108,40 @@ pub fn history_start(song: &Song, a0: i64) -> i64 {
         }
     }
     s.max(0)
+}
+
+/// Per-bar levels of audio that starts at bar `first`: render.bar_levels for a steady song, and
+/// each bar's own length under tempo changes and time signatures.
+pub fn song_bar_levels(song: &Song, y: [&[f32]; 2], first: i64) -> Vec<BarLevel> {
+    if song.steady() {
+        return bar_levels(y, song.bar_s(), first);
+    }
+    let t0 = song.bar_time(first as f64);
+    let len = y[0].len();
+    let mut out = vec![];
+    let mut bar = first;
+    loop {
+        let i = ((song.bar_time(bar as f64) - t0) * SR).round() as usize;
+        let n = ((song.bar_time((bar + 1) as f64) - t0) * SR).round() as usize - i;
+        if i >= len {
+            break;
+        }
+        let e = (i + n).min(len);
+        if e - i < n / 4 {
+            break;
+        }
+        let (mut s, mut pk) = (0f64, 0f32);
+        for ch in y {
+            for v in &ch[i..e] {
+                s += (*v as f64) * (*v as f64);
+                pk = pk.max(v.abs());
+            }
+        }
+        let mean = s / (2 * (e - i)) as f64;
+        out.push(BarLevel { bar, rms_db: ((10.0 * mean.max(1e-24).log10()) * 100.0).round() / 100.0, peak_db: (a2db(pk as f64) * 100.0).round() / 100.0 });
+        bar += 1;
+    }
+    out
 }
 
 /// render.bar_levels.
@@ -249,7 +283,7 @@ fn render_with(
     out.lufs = lufs([&out.audio[0], &out.audio[1]]);
     out.true_peak = true_peak_db([&out.audio[0], &out.audio[1]]);
     out.master_s = t_m.elapsed().as_secs_f64();
-    out.bars = bar_levels([&out.audio[0], &out.audio[1]], song.bar_s(), first);
+    out.bars = song_bar_levels(song, [&out.audio[0], &out.audio[1]], first);
     out.seconds = t_start.elapsed().as_secs_f64();
     Ok(out)
 }

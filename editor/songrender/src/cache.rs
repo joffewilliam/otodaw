@@ -254,14 +254,28 @@ pub struct Keys {
     pub out: HashMap<String, String>,
 }
 
+/// The tempo changes and time signatures in the render key ("" for a steady song, so its keys
+/// stay as they were).
+fn tempo_marks_key(song: &Song) -> String {
+    let mut s = String::new();
+    for t in &song.tempos {
+        s.push_str(&format!(" t{}={}", t.bar, t.bpm.v));
+    }
+    for g in &song.sigs {
+        s.push_str(&format!(" s{}={}/{}", g.bar, g.num, g.den));
+    }
+    s
+}
+
 /// Work out the keys. `content(sample)`: the content key of a clip's sample.
 pub fn keys(song: &Song, w: &Window, content: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<Keys, String> {
     let global = format!(
-        "v{CACHE_VERSION}|sr {}|block {}|bpm {:?}|tempo {}|key {:?}|bars {}|range {}-{}|win {} {} {} {}",
+        "v{CACHE_VERSION}|sr {}|block {}|bpm {:?}|tempo {}{}|key {:?}|bars {}|range {}-{}|win {} {} {} {}",
         w.sample_rate,
         w.max_block,
         song.info.bpm.map(|b| b.v),
         song.tempo(),
+        tempo_marks_key(song),
         song.info.key,
         song.info.bars,
         w.first,

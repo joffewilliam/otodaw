@@ -70,12 +70,21 @@ fn io(path: &Path, e: String) -> SeamError {
 /// Per plain track, per bar: is the stem above `floor_db` RMS in that bar (`rs_bridge.op_sounding`).
 pub fn sounding_of(song: &Song, res: &Rendered, first: i64, last: i64, floor_db: f64) -> IndexMap<String, Vec<bool>> {
     let n = (song.bar_s() * SR as f64).round_ties_even() as usize;
+    let t0 = song.bar_time(first as f64);
+    // a bar's frames from the window start: steady songs keep whole-bar steps
+    let edge = |i: usize| {
+        if song.steady() {
+            i * n
+        } else {
+            ((song.bar_time((first + i as i64) as f64) - t0) * SR as f64).round_ties_even() as usize
+        }
+    };
     let mut out = IndexMap::new();
     for t in song.tracks.iter().filter(|t| t.kind == "track") {
         let row = (0..=(last - first) as usize)
             .map(|i| {
                 let Some(x) = res.stems.get(&t.name) else { return false };
-                let (a, b) = ((i * n).min(x[0].len()), ((i + 1) * n).min(x[0].len()));
+                let (a, b) = (edge(i).min(x[0].len()), edge(i + 1).min(x[0].len()));
                 let mut s = 0f64;
                 for ch in x {
                     for v in &ch[a..b] {

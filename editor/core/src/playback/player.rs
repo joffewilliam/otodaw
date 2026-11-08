@@ -98,14 +98,26 @@ struct Sent {
 /// What the mapping takes from the builder: only what is ready.
 struct ReadySource<'a> {
     ready: &'a Ready,
+    /// The tempo of the song being mapped: a sample asked for with the song at another tempo
+    /// (a clip after a tempo change, `SampleSongs`) is the one built at that tempo.
+    bpm: f64,
+}
+
+impl ReadySource<'_> {
+    fn name(&self, song: &Song, name: &str) -> String {
+        let b = song.tempo();
+        super::samples::ready_name(name, (b != self.bpm).then_some(b))
+    }
 }
 
 impl SampleSource for ReadySource<'_> {
-    fn get(&mut self, _: &Song, name: &str) -> Result<Arc<Built>, String> {
-        self.ready.samples.get(name).map(|s| s.built.clone()).ok_or_else(|| format!("sample {name} is not built yet"))
+    fn get(&mut self, song: &Song, name: &str) -> Result<Arc<Built>, String> {
+        let n = self.name(song, name);
+        self.ready.samples.get(&n).map(|s| s.built.clone()).ok_or_else(|| format!("sample {name} is not built yet"))
     }
-    fn root(&mut self, _: &Song, name: &str) -> Result<Option<f64>, String> {
-        self.ready.samples.get(name).and_then(|s| s.root).ok_or_else(|| format!("sample {name} is not built yet"))
+    fn root(&mut self, song: &Song, name: &str) -> Result<Option<f64>, String> {
+        let n = self.name(song, name);
+        self.ready.samples.get(&n).and_then(|s| s.root).ok_or_else(|| format!("sample {name} is not built yet"))
     }
 }
 
@@ -441,8 +453,11 @@ impl Player {
         // clips whose sample isn't built yet stay silent
         let mut play = (*song).clone();
         let mut silent = 0;
+        let timing = song.timing();
         for c in play.clips.iter_mut() {
-            if !c.mute && !c.sample.is_empty() && ready.get(&c.sample, c.is_note()).is_none() {
+            let bpm = song.clip_bpm(&timing, c);
+            let name = super::samples::ready_name(&c.sample, (bpm != song.tempo()).then_some(bpm));
+            if !c.mute && !c.sample.is_empty() && ready.get(&name, c.is_note()).is_none() {
                 c.mute = true;
                 silent += 1;
             }
@@ -463,7 +478,7 @@ impl Player {
         let opts = MapOptions { sample_rate: SR, max_block: BLOCK, origin: 0, solo, offline: false };
         let Inner { engine, ids, .. } = s;
         let keep = |id: DeviceId| engine.has_device(id);
-        let mapped = map_song(&play, ids, &mut ReadySource { ready }, &opts, &keep);
+        let mapped = map_song(&play, ids, &mut ReadySource { ready, bpm: play.tempo() }, &opts, &keep);
         drop(guard);
         let mut mapped = match mapped {
             Ok(m) => m,
@@ -484,7 +499,7 @@ impl Player {
         }
         {
             let Inner { engine, rec, .. } = &mut *s;
-            rec.add_nodes(&mut mapped.spec, song.tempo(), &|id| engine.has_device(id));
+            rec.add_nodes(&mut mapped.spec, &|id| engine.has_device(id));
         }
         let map_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let instruments: HashMap<String, DeviceId> = mapped

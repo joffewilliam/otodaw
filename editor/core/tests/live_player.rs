@@ -7,6 +7,7 @@
 
 mod common;
 use common::live::*;
+use songrender::render::{render_song, RenderConfig, RenderRequest};
 use std::sync::atomic::Ordering;
 
 const SIZES: &[usize] = &[480, 17, 1024, 333, 1, 256, 960];
@@ -30,6 +31,43 @@ fn clips_wait_for_their_samples_then_play() {
     rig.player.play();
     let out = rig.run(48000, SIZES);
     assert!(rms(&out) > 1e-3, "the song plays once its samples are built");
+}
+
+#[test]
+fn live_output_nulls_against_the_offline_render_with_tempo_changes() {
+    // 90 bpm from bar 5 and 3/4 from bar 6; the lead (stretched to the tempo where it plays)
+    // in bar 7, after both
+    let text = song_text(7, "\"stretch 120\"", 0.0).replacen(
+        "bars = 8\n",
+        "bars = 8\n\n[[tempo]]\nbar = 5\nbpm = 90.0\n\n[[signature]]\nbar = 6\nnum = 3\nden = 4\n",
+        1,
+    );
+    let mut rig = Rig::new("null_tempo", &text);
+    rig.ready(1);
+    let song = rig.song(&text);
+    assert!(!song.steady());
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    // bars 1-4 at 120 (8 s), bar 5 at 90 in 4/4 (2.667 s), bars 6-8 in 3/4 (2 s each)
+    assert_eq!(r.audio[0].len() as f64 / SR > 8.0 + 8.0 / 3.0 + 6.0, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null with tempo changes: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+    // the lead sounds in bar 7 (from 12.667 s), at the bar the tempo map puts it
+    let at = |s: f64| (s * SR) as usize;
+    let lead0 = song.bar_time(7.0);
+    let cfg = RenderConfig { threads: 2, ..RenderConfig::new(&repo()) };
+    let st = render_song(&song, &mut ed, &cfg, &RenderRequest { first: 1, last: 8, stems: true, master: false }).unwrap();
+    let lead = &st.stems["lead"][0];
+    let pre = rms(&lead[at(lead0 - 0.5)..at(lead0 - 0.05)]);
+    let on = rms(&lead[at(lead0 + 0.05)..at(lead0 + 0.5)]);
+    assert!(pre < 1e-6 && on > 1e-2, "the lead starts at bar 7: {pre} before, {on} after");
 }
 
 #[test]
