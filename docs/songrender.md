@@ -47,6 +47,50 @@ master gains nothing there, and pushing a mix to a louder genre level made the b
 `daw_test_riddim` at riddim's -7 LUFS clipped 21% of its samples, and at -14 none. Genres quieter
 than -14 keep their own level.
 
+## Mixer routing
+
+Findings from the routing audit (2026-11-08). The live player (`core/src/playback`) and the
+offline render both build their graph with `mapping::map_song` and `engine::graph::build`, so
+routing and delay compensation are the same code in both. What differs is the device each one
+builds: a fresh device offline, a kept device live.
+
+| Routing | Song format | Model command | Offline | Live | Mixer UI |
+|---|---|---|---|---|---|
+| Track to group, group to group, group to master | `group = "<group>"` | `track set <t> group=` | Works | Works | Output menu |
+| Send to a return | `sends = { <return> = <dB> }`, post-fader only | `send <t> <return> <dB>` or `off` | Works | Works | Send rows, **+** |
+| Pre-fader send, send to a group | Not in the format (Python has neither) | None | The engine supports pre-fader (`SendSpec::pre_fader`); the mapping never sets it | Same | None |
+| Sidechain | `sidechain = { from, depth_db, attack_ms, release_ms }` | `sidechain <t> from <key> [depth= attack= release=]` or `off` | The duck after the track's effects, keyed on the key's effects output (pre-fader); a track or a group can key | Same | Key menu; depth, attack and release since 2026-11-08 |
+| Delay compensation | Not stored | None | Every input, send and sidechain key is delayed to the latest path (`graph.rs`), automation lanes lag by the latency before their point | Same, but see the next row | None |
+| A hosted plugin that changes its latency while playing | | | A fresh device reads its latency at build | Before 2026-11-08 the notice was dropped: the graph kept the old compensation and the track played early or late against the rest | |
+
+Of the song's effects, `clip` and `sat` (oversampled) and the sidechain duck (32 frames) have
+latency. The engine's `comp` and `gate` have a look-ahead that sets their latency, but the song
+format doesn't offer it (`fx.rs`), so it stays at its default. A changed effect line makes a new
+device, so its latency is read again.
+
+Fixed:
+
+- A live plugin's `LatencyChanged` notice now reaches the player: `plugins::device_as` ties the
+  plugin to its engine slot, `plugins::take_latency_changes` lists the changes, and the player
+  records each one (`Engine::set_device_latency`) and maps the song again with the device kept.
+- The mixer strip shows Depth, Attack and Release under the sidechain key. A drag sends one
+  `sidechain` line on release (one undo step); a double-click sets the default (6 dB, 1 ms,
+  120 ms).
+
+Tests (each live = offline to the frame, and the clicks on one frame at the master):
+
+| File | Run | What |
+|---|---|---|
+| `core/tests/live_routing.rs` | `cargo test -p music-editor-core --test live_routing` | A click on two tracks at bar 2, one behind `sat 6dB mix=0` (a pure delay of the oversampler latency): track to master, a latent group inside a group, sends from a latent and a plain track into a return, a latent return against dry tracks. Offline, cached and live renders. A sidechain key behind a latency (and the ducked track's group behind one) ducks bit for bit as without it. |
+| `core/tests/live_plugin.rs` (`a_plugin_latency_change_...`) | `cargo test -p music-editor-core --test live_plugin latency` (`cargo build --release -p music-plughost` first, `MUSIC_PLUGHOST_EXE` pointing at it) | The test delay on one click track goes from 64 to 200 frames on the plugin side while playing: the graph latency follows (+136 frames), the clicks line up offline at 64 and 200, live nulls against offline before and after (0 difference). |
+
+`plugins::add_plugins` now reads and writes the plugin list under one lock: two tests adding
+plugins at once could lose one list, and that test's plugin then played silence.
+
+Still missing: pre-fader sends and sends to groups (a format change; the Python renderer has
+neither, so they would be Rust-only), and a plugin that changes its latency during an offline
+render (the render keeps the compensation it started with).
+
 ## The render cache
 
 `render::render_song_cached` takes a `RenderCache` (`cache.rs`). Each track, group and return
