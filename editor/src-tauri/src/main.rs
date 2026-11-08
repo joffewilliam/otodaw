@@ -284,7 +284,7 @@ fn main() {
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
         .invoke_handler(tauri::generate_handler![
-            browser::browser_load, browser::browser_search, browser::browser_preview, browser::browser_stop,
+            browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
             browser::browser_preview_state, browser::browser_plugins,
             song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,

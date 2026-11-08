@@ -6,6 +6,7 @@ use crate::App;
 use editor_core::browser::library::Library;
 use editor_core::browser::preview::{self, Event, Fit, Previewer, Request, SongRef, PREVIEW_GAIN_DB};
 use editor_core::browser::{search, tree};
+use music_model::userlib::{self, UserLib};
 use plugdev::PluginRegistry;
 use plughost::scan::{ScanCache, ScanOptions};
 use serde_json::{json, Value};
@@ -73,6 +74,16 @@ fn scan_cache() -> PathBuf {
     editor_core::settings::cache_folder().parent().map(|p| p.to_path_buf()).unwrap_or_default().join("plugin-scan.json")
 }
 
+/// The user's starred and tagged samples: a file beside the settings file.
+fn marks_file() -> PathBuf {
+    userlib::file_in(editor_core::settings::settings_file().parent().unwrap_or(std::path::Path::new("")))
+}
+
+/// The marks, or none when the file doesn't read (the panel shows the problem on a change).
+fn marks() -> UserLib {
+    UserLib::load(&marks_file()).unwrap_or_default()
+}
+
 /// Read the sample index (once) and build the tree.
 #[tauri::command]
 pub async fn browser_load(app: State<'_, App>, b: State<'_, Browser>) -> Result<Value, String> {
@@ -83,7 +94,7 @@ pub async fn browser_load(app: State<'_, App>, b: State<'_, Browser>) -> Result<
     let path = Library::index_path(&tools);
     let t0 = Instant::now();
     let lib = tauri::async_runtime::spawn_blocking(move || Library::load(&path)).await.map_err(|e| e.to_string())??;
-    let nodes = tree::samples_tree(&lib);
+    let nodes = tree::samples_tree(&lib, &marks());
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let n = lib.samples().count();
     let built = lib.built.clone();
@@ -95,10 +106,49 @@ pub async fn browser_load(app: State<'_, App>, b: State<'_, Browser>) -> Result<
 
 /// The search box's text (the `find` syntax and plain words) inside a node's scope.
 #[tauri::command]
-pub async fn browser_search(b: State<'_, Browser>, text: String, scope: Option<String>, key: Option<String>, limit: usize) -> Result<Value, String> {
+pub async fn browser_search(b: State<'_, Browser>, text: String, scope: Option<String>, key: Option<String>, limit: usize, starred: Option<bool>) -> Result<Value, String> {
     let lib = b.library()?;
-    let r = tauri::async_runtime::spawn_blocking(move || search(&lib, &text, scope.as_deref(), key.as_deref(), limit)).await.map_err(|e| e.to_string())??;
+    let r = tauri::async_runtime::spawn_blocking(move || search(&lib, &text, scope.as_deref(), key.as_deref(), limit, &marks(), starred.unwrap_or(false)))
+        .await
+        .map_err(|e| e.to_string())??;
     serde_json::to_value(r).map_err(|e| e.to_string())
+}
+
+/// Star (`on`) or unstar a sample. Returns the tree, whose counts changed.
+#[tauri::command]
+pub fn browser_favourite(b: State<Browser>, id: String, on: bool) -> Result<Value, String> {
+    change_marks(&b, &id, |u| {
+        u.set_favourite(&id, on);
+        Ok(())
+    })
+}
+
+/// Give a sample one of the user's tags (`on`) or take it off. Returns the tree.
+#[tauri::command]
+pub fn browser_tag(b: State<Browser>, id: String, tag: String, on: bool) -> Result<Value, String> {
+    let tag = userlib::clean_tag(&tag)?;
+    change_marks(&b, &id, |u| {
+        if on {
+            u.add_tag(&id, &tag);
+        } else {
+            u.remove_tag(&id, &tag);
+        }
+        Ok(())
+    })
+}
+
+fn change_marks(b: &Browser, id: &str, f: impl FnOnce(&mut UserLib) -> Result<(), String>) -> Result<Value, String> {
+    let lib = b.library()?;
+    if lib.get(id).is_none() {
+        return Err(format!("No sample {id}."));
+    }
+    let file = marks_file();
+    let mut u = UserLib::load(&file)?;
+    f(&mut u)?;
+    u.save(&file)?;
+    let tree_json = serde_json::to_value(tree::samples_tree(&lib, &u)).map_err(|e| e.to_string())?;
+    *b.tree.lock().unwrap() = Some(tree_json.clone());
+    Ok(json!({ "tree": tree_json }))
 }
 
 /// The preview level in dB: PREVIEW_GAIN_DB, or MUSIC_EDITOR_PREVIEW_DB when it is set (testing

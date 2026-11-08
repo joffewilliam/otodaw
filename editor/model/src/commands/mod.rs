@@ -11,6 +11,7 @@ mod plugins;
 mod patterns;
 mod bend;
 mod roll;
+mod samplemarks;
 mod slice;
 mod time;
 mod freeze;
@@ -100,16 +101,24 @@ pub struct Env {
     pub repo: PathBuf,
     /// The player's output files of projects (settings::cache_folder).
     pub cache: PathBuf,
+    /// The folder of the user's own files beside the settings file (the starred and tagged
+    /// samples, `userlib`).
+    pub user_data: PathBuf,
 }
 
 impl Env {
     pub fn new(settings: Settings) -> Env {
         let repo = settings.code.clone();
-        Env { settings, repo, cache: crate::settings::cache_folder() }
+        let user_data = settings.file.as_ref().and_then(|f| f.parent().map(|p| p.to_path_buf())).or_else(|| crate::settings::settings_file().parent().map(|p| p.to_path_buf())).unwrap_or_default();
+        Env { settings, repo, cache: crate::settings::cache_folder(), user_data }
     }
     /// Read the settings file (MUSIC_SETTINGS or %APPDATA%\music-editor\settings.toml).
     pub fn load() -> Result<Env, String> {
         Ok(Env::new(crate::settings::load(None)?))
+    }
+    /// The file of the user's starred and tagged samples.
+    pub fn user_lib_file(&self) -> PathBuf {
+        crate::userlib::file_in(&self.user_data)
     }
     pub fn music(&self) -> PathBuf {
         self.repo.join("tools").join("music")

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DRAG_EVENTS, extraNodes, filterPlugins, filterProjects, findNode, fmtBpm, fmtLength, moveIndex, pluginPayload, pressAction,
+  DRAG_EVENTS, cleanTag, extraNodes, filterPlugins, filterProjects, findNode, fmtBpm, fmtLength, moveIndex, pluginPayload, pressAction,
   sampleCells, samplePayload, searchText, songFit, visibleLines,
   type Plugin, type Project, type SampleRow, type TreeNode,
 } from "../src/browser/model.ts";
@@ -146,4 +146,19 @@ test("a dragged plugin carries its id and kind", () => {
 
 test("the drag events are named once", () => {
   assert.deepEqual(DRAG_EVENTS, { over: "browser-dragover", leave: "browser-dragleave", drop: "browser-drop" });
+});
+
+test("a tag is kept as one lower-case word", () => {
+  assert.equal(cleanTag("  Punchy Kick "), "punchy-kick");
+  assert.equal(cleanTag("dark"), "dark");
+  assert.equal(cleanTag("   "), null);
+  assert.equal(cleanTag("a=b"), null);
+  assert.equal(cleanTag("x".repeat(33)), null);
+});
+
+test("the result line leaves room for the star and keeps the user's marks on the row", () => {
+  const r = row({ fav: true, tags: ["mine"] });
+  assert.equal(r.fav, true);
+  assert.deepEqual(r.tags, ["mine"]);
+  assert.equal(sampleCells(r).name, "kick_01");
 });

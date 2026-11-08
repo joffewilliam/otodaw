@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import "./browser.css";
 import {
   DRAG_EVENTS, DRAG_START, extraNodes, filterPlugins, filterProjects, findNode, ghostLabel, moveIndex, pluginPayload,
-  pressAction, sampleCells, samplePayload, searchText, songFit, visibleLines,
+  cleanTag, pressAction, sampleCells, samplePayload, searchText, songFit, visibleLines,
   type DragDetail, type DragPayload, type Plugin, type Project, type SampleRow, type TreeNode,
 } from "./model";
 
@@ -32,7 +32,7 @@ type Mode = "samples" | "plugins" | "projects";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 const COLS: Record<Mode, Col[]> = {
-  samples: [{ label: "Name", w: "1fr" }, { label: "Type", w: "86px" }, { label: "Key", w: "44px" }, { label: "BPM", w: "38px" }, { label: "Length", w: "46px" }],
+  samples: [{ label: "", w: "14px" }, { label: "Name", w: "1fr" }, { label: "Type", w: "86px" }, { label: "Key", w: "44px" }, { label: "BPM", w: "38px" }, { label: "Length", w: "46px" }],
   plugins: [{ label: "Name", w: "1fr" }, { label: "Maker", w: "96px" }, { label: "Type", w: "70px" }, { label: "Format", w: "46px" }],
   projects: [{ label: "Name", w: "1fr" }, { label: "Key", w: "64px" }, { label: "BPM", w: "38px" }, { label: "Bars", w: "40px" }],
 };
@@ -40,7 +40,7 @@ const COLS: Record<Mode, Col[]> = {
 function cells(mode: Mode, it: Item): string[] {
   if (mode === "samples") {
     const c = sampleCells(it as SampleRow);
-    return [c.name, c.type, c.key, c.bpm, c.length];
+    return ["", c.name, c.type, c.key, c.bpm, c.length];
   }
   if (mode === "plugins") {
     const p = it as Plugin;
@@ -62,10 +62,11 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     <div class="bw-split"></div>
     <div class="bw-head"></div>
     <div class="bw-list" tabindex="0"><div class="bw-space"></div></div>
+    <div class="bw-tags" hidden></div>
     <div class="bw-foot"></div>`;
   const q = <T extends HTMLElement>(s: string) => host.querySelector(s) as T;
   const searchEl = q<HTMLInputElement>(".bw-search"), followEl = q<HTMLButtonElement>(".bw-follow");
-  const treeEl = q(".bw-tree"), splitEl = q(".bw-split"), headEl = q(".bw-head"), listEl = q(".bw-list"), spaceEl = q(".bw-space"), footEl = q(".bw-foot");
+  const treeEl = q(".bw-tree"), splitEl = q(".bw-split"), headEl = q(".bw-head"), listEl = q(".bw-list"), spaceEl = q(".bw-space"), footEl = q(".bw-foot"), tagsEl = q(".bw-tags");
 
   let tree: TreeNode[] = [];
   let samplesTree: TreeNode[] = [];
@@ -106,6 +107,8 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
 
   function setTree() {
     tree = [...samplesTree, ...extraNodes(plugins, projects)];
+    // a tag or the stars may be gone from the tree after a change: go back to the types
+    if (!findNode(tree, selected)) selected = "types";
     drawTree();
   }
 
@@ -151,6 +154,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     const cols = COLS[mode];
     const t = cols.map((c) => c.w).join(" ");
     host.style.setProperty("--cols", t);
+    host.dataset.mode = mode;
     headEl.innerHTML = cols.map((c) => `<span>${c.label}</span>`).join("");
   }
 
@@ -165,7 +169,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
       const cs = cells(mode, it);
       const tip = mode === "samples" ? ((it as SampleRow).note || (it as SampleRow).pack) : mode === "projects" ? (it as Project).folder : "";
       html += `<div class="bw-row${i === sel ? " sel" : ""}${on ? " playing" : ""}${mode === "samples" && (it as SampleRow).kind === "instrument" ? " dim" : ""}" data-i="${i}" style="top:${i * ROW}px" title="${esc(tip)}">`
-        + cs.map((c, k) => `<span class="c${k}">${esc(c)}</span>`).join("")
+        + cs.map((c, k) => (mode === "samples" && k === 0 ? `<span class="c0 bw-star${(it as SampleRow).fav ? " on" : ""}" title="Favourite">${(it as SampleRow).fav ? "★" : "☆"}</span>` : `<span class="c${k}">${esc(c)}</span>`)).join("")
         + `${on ? '<i class="bw-prog"></i>' : ""}</div>`;
     }
     // keep the spacer; replace the rows after it
@@ -213,7 +217,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     } else {
       try {
         const r = await invoke<{ total: number; rows: SampleRow[] }>("browser_search", {
-          text: searchText(node, typed), scope: node?.scope ?? null, key: null, limit: MAX_ROWS,
+          text: searchText(node, typed), scope: node?.scope ?? null, key: null, limit: MAX_ROWS, starred: !!node?.starred,
         });
         if (my !== seq) return;
         items = r.rows;
@@ -230,7 +234,61 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     drawHead();
     drawList();
     drawFoot();
+    drawTags();
   }
+
+  // ---------------------------------------------------------------- the user's stars and tags
+  const chosen = (): SampleRow | null => {
+    const it = sel >= 0 ? items[sel] : undefined;
+    return mode === "samples" && it && (it as SampleRow).kind !== "instrument" ? (it as SampleRow) : null;
+  };
+
+  /** The chosen sample's own tags, and a box to add one. */
+  function drawTags() {
+    const r = chosen();
+    tagsEl.hidden = !r;
+    if (!r) return;
+    const typedNow = tagsEl.querySelector<HTMLInputElement>("input")?.value ?? "";
+    const had = document.activeElement === tagsEl.querySelector("input");
+    tagsEl.innerHTML = r.tags.map((t) => `<span class="bw-chip" data-t="${esc(t)}">${esc(t)}<b title="Remove">×</b></span>`).join("")
+      + `<input class="bw-tag-in" placeholder="Add tag" spellcheck="false" autocomplete="off" value="${esc(typedNow)}">`;
+    if (had) tagsEl.querySelector<HTMLInputElement>("input")!.focus();
+  }
+
+  async function marked(call: Promise<{ tree: TreeNode[] }>) {
+    try {
+      samplesTree = (await call).tree;
+      setTree();
+      await refresh();
+    } catch (e) {
+      error = String(e);
+      drawFoot();
+    }
+  }
+
+  function setFav(r: SampleRow, on: boolean) {
+    return marked(invoke("browser_favourite", { id: r.id, on }));
+  }
+
+  tagsEl.addEventListener("click", (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>(".bw-chip");
+    const r = chosen();
+    if (chip && r && (e.target as HTMLElement).tagName === "B") marked(invoke("browser_tag", { id: r.id, tag: chip.dataset.t, on: false }));
+  });
+  tagsEl.addEventListener("keydown", (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.tagName !== "INPUT") return;
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      input.value = "";
+      listEl.focus();
+    } else if (e.key === "Enter") {
+      const r = chosen(), tag = cleanTag(input.value);
+      if (!r || !tag) return;
+      input.value = "";
+      marked(invoke("browser_tag", { id: r.id, tag, on: true }));
+    }
+  });
 
   function later() {
     if (timer) clearTimeout(timer);
@@ -311,6 +369,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
       }
     }
     drawList();
+    drawTags();
   }
 
   function moveSel(by: number, playIt: boolean) {
@@ -321,6 +380,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     if (top < listEl.scrollTop) listEl.scrollTop = top;
     else if (top + ROW > listEl.scrollTop + listEl.clientHeight) listEl.scrollTop = top + ROW - listEl.clientHeight;
     drawList();
+    drawTags();
     const it = items[j];
     if (playIt && mode === "samples" && (it as SampleRow).kind !== "instrument") play(it as SampleRow);
   }
@@ -397,6 +457,13 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     const row = (e.target as HTMLElement).closest<HTMLElement>(".bw-row");
     if (!row) return;
     const i = Number(row.dataset.i);
+    if (mode === "samples" && (e.target as HTMLElement).closest(".bw-star")) {
+      const r = items[i] as SampleRow;
+      sel = i;
+      e.preventDefault();
+      setFav(r, !r.fav);
+      return;
+    }
     const sx = e.clientX, sy = e.clientY;
     const payload = payloadOf(i);
     let on = false;
