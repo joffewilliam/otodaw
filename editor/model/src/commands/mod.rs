@@ -13,6 +13,7 @@ mod bend;
 mod roll;
 mod slice;
 mod time;
+mod freeze;
 
 pub use cmds::{lookup, split_edits, Cmd, OptionSong, ALIASES, COMMANDS};
 pub use plugins::{lane_params, LaneParam};
@@ -902,6 +903,13 @@ impl Session {
             }
         };
         let mut snapped = false;
+        if let (true, false, Some(o), Some(n)) = (cmd.mutates, ["new", "undo", "redo"].contains(&cmd.name), old.as_ref(), self.song.as_ref()) {
+            if let Err(m) = freeze::guard(o, n) {
+                self.song = old;
+                self.post.clear();
+                return Err(m);
+            }
+        }
         if cmd.mutates && self.song.is_some() {
             // one dumps of the new song; the old one is the text this session last wrote when
             // the file still holds it (a song reads back to the same text: tests/song_files.rs)

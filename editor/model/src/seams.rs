@@ -64,6 +64,8 @@ pub trait SampleBuilder {
     fn chroma_key(&mut self, song: &Song, name: &str) -> SR<KeyRead>;
     /// Write the built sample as a 24-bit WAV.
     fn write_wav(&mut self, song: &Song, name: &str, path: &Path) -> SR<()>;
+    /// Write the built sample as a 32-bit float WAV (nothing is rounded or clipped).
+    fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()>;
 }
 
 /// The figures of one render.
@@ -146,6 +148,9 @@ impl SampleBuilder for NoAudio {
         no()
     }
     fn write_wav(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
+        no()
+    }
+    fn write_wav32(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
         no()
     }
 }

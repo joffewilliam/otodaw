@@ -36,6 +36,9 @@ impl SampleBuilder for SharedEditor {
     fn write_wav(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
         self.0.borrow_mut().write_wav(song, name, path)
     }
+    fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
+        self.0.borrow_mut().write_wav32(song, name, path)
+    }
 }
 
 impl SampleSource for SharedEditor {

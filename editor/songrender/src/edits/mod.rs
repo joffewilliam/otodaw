@@ -687,4 +687,9 @@ impl SampleBuilder for Editor {
         let b = self.sample(song, name).map_err(seam)?;
         crate::samples::write_wav(path, [b.data.left(), b.data.right()], 24).map_err(|e| SeamError::Internal(e))
     }
+    fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SeamResult<()> {
+        self.new_request();
+        let b = self.sample(song, name).map_err(seam)?;
+        crate::samples::write_wav(path, [b.data.left(), b.data.right()], 32).map_err(|e| SeamError::Internal(e))
+    }
 }

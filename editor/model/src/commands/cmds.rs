@@ -618,7 +618,7 @@ pub fn split_edits(tokens: &[String]) -> Vec<String> {
 /// A sample source: a file or a library id. A file inside a project folder is kept relative to it
 /// (`samples/scream.wav`), so the project still plays when the folder moves; other files get
 /// their full path.
-fn resolve_from(s: &Session, text: &str) -> CR<String> {
+pub(super) fn resolve_from(s: &Session, text: &str) -> CR<String> {
     if text == "resample" {
         return Ok(text.into());
     }
@@ -842,6 +842,9 @@ fn track_line(song: &Song, t: &Track) -> String {
             bits.push(format!("instrument {}", super::plugins::desc_text(p)));
         }
     }
+    if !t.frozen.is_empty() {
+        bits.push("frozen".to_string());
+    }
     if !t.fx.is_empty() {
         bits.push(format!("fx: {}", t.fx.iter().map(|f| super::plugins::chain_entry(song, f)).collect::<Vec<_>>().join(" | ")));
     }
@@ -868,6 +871,10 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         a = b;
         sub = st("set");
     }
+    if super::freeze::WORDS.contains(&sub.as_str()) && a.len() == 2 && (!song.has_track(&sub) || song.has_track(&a[1])) {
+        let name = a[1].clone();
+        return super::freeze::run(s, &sub, &name);
+    }
     if !["add", "set", "remove", "rename", "move"].contains(&sub.as_str()) {
         if song.has_track(&sub) {
             if a.len() == 1 {
@@ -875,7 +882,7 @@ fn c_track(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             }
             sub = st("set");
             a.insert(0, st("set"));
-        } else if sub == "mute" || sub == "unmute" {
+        } else if sub == "mute" || sub == "unmute" || super::freeze::WORDS.contains(&sub.as_str()) {
             return bad(format!("track {sub} needs a track name: track {sub} <track>"));
         } else {
             return bad(format!("no track '{sub}'; add it with: track add {sub}"));
@@ -3493,9 +3500,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track [<name>]"],
-        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap"],
-        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).", true, false, c_track),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap", "track freeze bass", "track unfreeze bass", "track bounce bass"],
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each.", true, false, c_track),
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),

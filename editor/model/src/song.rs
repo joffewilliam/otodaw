@@ -29,7 +29,7 @@ pub const NOTE_CLIP_KEYS: [&str; 14] = [
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-const TRACK_KEYS: [&str; 11] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "sends", "sidechain", "fx"];
+const TRACK_KEYS: [&str; 12] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "frozen", "sends", "sidechain", "fx"];
 const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
 /// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
@@ -263,6 +263,9 @@ pub struct Track {
     /// The key of the plugin in `[plugins]` that plays this track's note clips; empty = the
     /// note clips play their samples.
     pub instrument: String,
+    /// The song sample this track plays instead of its clips, instrument and effects (`track
+    /// freeze`); empty = the track plays live.
+    pub frozen: String,
 }
 
 /// One parameter value a command set on a plugin (`fx set`, or an edit in the plugin's window),
@@ -374,6 +377,7 @@ impl Track {
             sidechain: IndexMap::new(),
             fx: Vec::new(),
             instrument: String::new(),
+            frozen: String::new(),
         }
     }
     /// The sidechain value with its default (depth_db, attack_ms, release_ms).
@@ -1536,6 +1540,10 @@ impl Song {
 
     pub fn remove_sample(&mut self, name: &str) -> R<()> {
         self.sample(name)?;
+        let frozen: Vec<&str> = self.tracks.iter().filter(|t| t.frozen == name).map(|t| t.name.as_str()).collect();
+        if !frozen.is_empty() {
+            return fail(&format!("samples.{name}"), &format!("it is the frozen sound of {}; unfreeze it first", frozen.join(", ")));
+        }
         let used: Vec<usize> =
             self.clips.iter().enumerate().filter(|(_, c)| c.sample.split('.').next().unwrap() == name).map(|(i, _)| i).collect();
         if !used.is_empty() {
@@ -1636,10 +1644,14 @@ impl Song {
         if !rows.is_empty() {
             return fail(&format!("track {name}"), &format!("has a row in pattern {}; remove the row first: pattern row <pattern> {name} remove", rows.join(", ")));
         }
+        let frozen = self.track(name)?.frozen.clone();
         self.tracks.retain(|t| t.name != name);
         self.clips.retain(|c| c.track != name);
         self.automation.retain(|a| a.track != name);
         self.drop_unused_plugins();
+        if !frozen.is_empty() {
+            self.samples.shift_remove(&frozen);
+        }
         Ok(())
     }
 
@@ -2066,6 +2078,12 @@ impl Song {
                     o => return fail(&format!("{w} instrument"), &format!("must be the key of a [plugins] table, got {}", o.repr())),
                 };
             }
+            if let Some(v) = t.get("frozen") {
+                tr.frozen = match v {
+                    PyVal::Str(s) => s.clone(),
+                    o => return fail(&format!("{w} frozen"), &format!("must be the name of a song sample, got {}", o.repr())),
+                };
+            }
             if let Some(v) = t.get("fx") {
                 let PyVal::List(l) = v else { return fail(&w, "fx must be a list of effect strings") };
                 for (j, e) in l.iter().enumerate() {
@@ -2370,6 +2388,12 @@ impl Song {
                 if !self.plugins.contains_key(&t.instrument) {
                     return fail(&format!("{w} instrument"), &format!("'{}': no [plugins.{}] table", t.instrument, t.instrument));
                 }
+            }
+            if !t.frozen.is_empty() {
+                if t.kind != "track" {
+                    return fail(&w, &format!("a {} track can't be frozen; only plain tracks can", t.kind));
+                }
+                self.sample(&t.frozen).map_err(|e| format!("{w} frozen: {e}"))?;
             }
         }
         for p in self.plugins.values() {
@@ -2700,6 +2724,9 @@ impl Song {
             }
             if !t.color.is_empty() {
                 out.push(format!("color = {}", py::json_str(&t.color, false)));
+            }
+            if !t.frozen.is_empty() {
+                out.push(format!("frozen = {}", py::json_str(&t.frozen, false)));
             }
             if !t.instrument.is_empty() {
                 out.push(format!("instrument = {}", py::json_str(&t.instrument, false)));
