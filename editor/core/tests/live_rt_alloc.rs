@@ -93,6 +93,16 @@ fn the_recording_parts_never_touch_the_heap() {
     let (item2, _reader2, _mon2, _mon_p2) = rec_input();
     rig.player.rec_hook.set(Some(item2));
     run(&mut rig, 48000);
+    // the MIDI clock in its own slot, and the MIDI port's callback (editor_core::midi)
+    let (midi_item, _midi_reader, _m, _mp) = rec_input();
+    rig.player.rec_hook.set_midi(Some(midi_item));
+    let mut q = recording::midi_queues(0, 64);
+    for k in 0..32u8 {
+        q.sink.handle_at(k as u64, 0, &[0x90, 60 + k % 12, 100]);
+        q.sink.handle_at(k as u64, 0, &[0xE0, 0, 0x40 + k]);
+    }
+    run(&mut rig, 48000);
+    rig.player.rec_hook.set_midi(None);
     rig.player.rec_hook.set(None);
     run(&mut rig, 48000);
     rig.player.rec_hook.collect();

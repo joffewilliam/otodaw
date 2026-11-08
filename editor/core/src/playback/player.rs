@@ -127,6 +127,8 @@ struct Inner {
     read_at: Instant,
     /// Track name -> node, from the last mapping.
     nodes: IndexMap<String, NodeId>,
+    /// Track name -> its instrument device, from the last mapping (MIDI thru plays it).
+    instruments: HashMap<String, DeviceId>,
     sent: VecDeque<Sent>,
     /// The newest version playing, and the newest playing with all its samples.
     live_version: u64,
@@ -209,6 +211,7 @@ impl Player {
             version: 0,
             read_at: Instant::now(),
             nodes: IndexMap::new(),
+            instruments: HashMap::new(),
             sent: VecDeque::new(),
             live_version: 0,
             complete_version: 0,
@@ -475,12 +478,21 @@ impl Player {
             rec.add_nodes(&mut mapped.spec, song.tempo(), &|id| engine.has_device(id));
         }
         let map_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let instruments: HashMap<String, DeviceId> = mapped
+            .nodes
+            .iter()
+            .filter_map(|(name, id)| {
+                let n = mapped.spec.nodes.iter().find(|n| n.id == *id)?;
+                Some((name.clone(), n.instrument.as_ref()?.id))
+            })
+            .collect();
         if let Err(e) = s.engine.submit(mapped.spec) {
             s.error = e.0.clone();
             s.events.push(format!("live: the graph doesn't build: {}", e.0));
             return Err(e.0);
         }
         s.error.clear();
+        s.instruments = instruments;
         s.nodes = mapped.nodes;
         let generation = s.engine.generation();
         let sent = Sent { generation, version: s.version, complete, read_at: s.read_at, sent_at: Instant::now(), map_ms };
@@ -648,6 +660,22 @@ impl Player {
             s.rec.has_monitor = false;
         }
         let _ = self.map_now(&mut s);
+    }
+
+    /// The instrument device of a track in the playing graph (None: the track plays samples, or
+    /// is not in the graph).
+    pub fn instrument_device(&self, track: &str) -> Option<DeviceId> {
+        self.lock().instruments.get(track).copied()
+    }
+
+    /// Play a live event on a device (MIDI thru). It sounds at the start of the next block.
+    pub fn send_event(&self, device: DeviceId, event: engine::Event) {
+        self.lock().engine.send_event(device, event);
+    }
+
+    /// The engine's audible position, in frames.
+    pub fn position(&self) -> i64 {
+        self.lock().engine.position()
     }
 
     /// Set a metronome or monitor parameter.
