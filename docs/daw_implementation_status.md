@@ -78,6 +78,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Credential store lock | `c1d338e` | Parallel CredWrite/CredDelete in one process lost deletes (keys left behind); every Store call now runs under one lock; 10/10 runs; 460 leftover test entries removed |
 | Smoke-test fixes | `1969622` | Chat shows the failed line and its error; `track mute|unmute <t>`; eq names its one-mode rule; Effort per agent from the adapter's levels (shown after the first chat) |
 | App-check fixes | `0c504b9` | Ctrl shortcuts close an open menu and run (Ctrl+N not confirmed in the app); instrument panel follows the song; sample count finishes and names missing samples |
+| Playlist and piano roll leftovers | `19052b2` | Place at playhead and waveforms follow the tempo map; `time` refits curves; Move to group; paste keeps bend; piano roll bend range and curves (not tried in the app) |
+| Paste keeps stretch | `5c98cef` | `clip ... stretch=<times>` on a new audio clip (Python writes it, refuses to render it); playlist paste and drawn copies keep a clip's stretch; `crash_kill` test times from after the spawn and follows the load (was 53 kills under load, now about 100 of 200) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -140,18 +142,23 @@ the chat didn't say which line failed; effort can't be set.
 Tests on main after the smoke-test fixes: 738 Rust, app 52, frontend 325 passed; Python and parity
 clean. After the app-check fixes: songrender and core 348, app 52, frontend 333 passed; type check clean.
 
-Active: playlist and piano roll leftovers (place at playhead, waveform across tempo, curve refit,
-move into group, bend copy, bend range and curve); rest of T09; T18 installed copy, demo songs, updates.
+Tests on main after the leftovers merge and paste stretch: model and core 359, app 52, frontend 343
+passed; type check clean; Python clean; parity 7 scripts 0 differences, 14 Rust-only 0 failures.
+
+Active: pitch, limiter, flanger and phaser in songs (rest of T09); T18 installed copy, demo songs, updates.
 
 Open items reported with the merges:
 
-- T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
-  path is untested in an installed copy.
+- T18: no code signing (needs a certificate the user buys; `docs/app_shell.md`, part 9); updates
+  need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
+  SampleRadar samples, which can't be redistributed).
 - T17: sound options are not prebuilt in the background.
-- T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
-  change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
+- T10: no tempo ramps. (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and
+  signatures; a clip crossing a tempo change draws its waveform and fades along the tempo map;
+  `time delete` and `insert` refit a cut curved automation segment.)
 - T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
-  command) not tried in the app; no gesture moves one track into an existing group.
+  command, Move to group) not tried in the app. (Fixed 2026-11-08: the track menu's Move to group
+  and No group, one `track set <t> group=` line.)
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
@@ -159,8 +166,10 @@ Open items reported with the merges:
   the piano roll audition); a double-click to add a slice line previews twice.
   (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when
   muted; the second press of a double-click no longer previews.)
-- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app); the piano roll can't set the bend
-  range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
+- T15: real keyboard untested; MIDI-only takes click as audio takes do (not heard in the app).
+  (Fixed 2026-11-08: playlist paste keeps a note clip's bend and bend range; the piano roll's bend
+  lane has a range field and curved segments, drag a segment's middle or Alt-drag; not tried in the
+  app.)
 
 ## Evidence so far
 

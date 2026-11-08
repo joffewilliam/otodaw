@@ -47,7 +47,7 @@ Outside the code, also before sale:
 | @xterm/addon-fit | 0.11.0 | MIT |
 | @xterm/xterm | 6.0.0 | MIT |
 
-## Rust crates (282)
+## Rust crates (303)
 
 Normal dependencies of `music-editor` and `music-plughost` for `x86_64-pc-windows-msvc`;
 build tools and dev dependencies aren't shipped and aren't listed.
@@ -87,6 +87,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | claxon | 0.4.3 | Apache-2.0 |
 | com-scrape-types | 0.1.1 | MIT OR Apache-2.0 |
 | const-oid | 0.10.2 | Apache-2.0 OR MIT |
+| constant_time_eq | 0.6.1 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | cookie | 0.18.2 | MIT OR Apache-2.0 |
 | cpal | 0.15.3 | Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
@@ -129,6 +130,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | generic-array | 0.14.7 | MIT |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | git2 | 0.20.4 | MIT OR Apache-2.0 |
@@ -143,6 +145,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | httpdate | 1.0.3 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
 | hyper | 1.12.0 | MIT |
+| hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT |
 | hyper-util | 0.1.21 | MIT |
 | icu_collections | 2.4.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
@@ -155,6 +158,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | infer | 0.22.0 | MIT |
+| ipnet | 2.12.2 | MIT OR Apache-2.0 |
 | itoa | 1.0.18 | MIT OR Apache-2.0 |
 | json-patch | 4.2.0 | MIT/Apache-2.0 |
 | jsonptr | 0.7.1 | MIT OR Apache-2.0 |
@@ -173,6 +177,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
 | midir | 0.10.4 | MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
+| minisign-verify | 0.3.0 | MIT |
 | mio | 1.2.4 | MIT |
 | muda | 0.20.0 | Apache-2.0 OR MIT |
 | nanomp3 | 0.2.0 | MIT OR Apache-2.0 |
@@ -208,11 +213,17 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 |
 | regex-lite | 0.1.9 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.11 | MIT OR Apache-2.0 |
+| reqwest | 0.13.5 | MIT OR Apache-2.0 |
 | rfd | 0.17.2 | MIT |
+| ring | 0.17.14 | Apache-2.0 AND ISC |
 | rmcp | 3.9.0 | Apache-2.0 |
 | rtrb | 0.3.6 | MIT OR Apache-2.0 |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rustfft | 6.4.1 | MIT OR Apache-2.0 |
+| rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
+| rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
+| rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 |
+| rustls-webpki | 0.103.16 | ISC |
 | rusty_mp3 | 1.0.5 | Apache-2.0 |
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT |
 | same-file | 1.0.6 | Unlicense/MIT |
@@ -258,9 +269,11 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | tauri | 2.12.5 | Apache-2.0 OR MIT |
 | tauri-plugin-dialog | 2.8.4 | Apache-2.0 OR MIT |
 | tauri-plugin-fs | 2.7.1 | Apache-2.0 OR MIT |
+| tauri-plugin-updater | 2.14.1 | Apache-2.0 OR MIT |
 | tauri-runtime | 2.12.2 | Apache-2.0 OR MIT |
 | tauri-runtime-wry | 2.12.3 | Apache-2.0 OR MIT |
 | tauri-utils | 2.10.2 | Apache-2.0 OR MIT |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
@@ -268,6 +281,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | tinystr | 0.8.5 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | tokio | 1.54.1 | MIT |
+| tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
 | tokio-stream | 0.1.19 | MIT |
 | tokio-util | 0.7.20 | MIT |
 | toml | 0.8.23 | MIT OR Apache-2.0 |
@@ -281,15 +295,19 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | toml_write | 0.1.2 | MIT OR Apache-2.0 |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | tower | 0.5.3 | MIT |
+| tower-http | 0.6.11 | MIT |
 | tower-layer | 0.3.3 | MIT |
 | tower-service | 0.3.3 | MIT |
 | tracing | 0.1.44 | MIT |
 | tracing-core | 0.1.36 | MIT |
 | transpose | 0.2.3 | MIT OR Apache-2.0 |
+| try-lock | 0.2.5 | MIT |
+| typed-path | 0.13.0 | MIT OR Apache-2.0 |
 | typeid | 1.0.3 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
+| untrusted | 0.9.0 | ISC |
 | url | 2.5.8 | MIT OR Apache-2.0 |
 | urlpattern | 0.6.0 | MIT |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
@@ -297,6 +315,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | uuid | 1.29.0 | Apache-2.0 OR MIT |
 | vst3 | 0.3.0 | MIT OR Apache-2.0 |
 | walkdir | 2.5.0 | Unlicense/MIT |
+| want | 0.3.2 | MIT |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
 | webview2-com | 0.39.1 | MIT |
 | webview2-com-sys | 0.39.1 | MIT |
@@ -314,6 +333,7 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
+| windows-registry | 0.6.1 | MIT OR Apache-2.0 |
 | windows-result | 0.1.2 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
@@ -335,4 +355,5 @@ build tools and dev dependencies aren't shipped and aren't listed.
 | zeroize | 1.9.1 | Apache-2.0 OR MIT |
 | zerotrie | 0.2.5 | Unicode-3.0 |
 | zerovec | 0.11.9 | Unicode-3.0 |
+| zip | 9.4.2 | MIT |
 | zmij | 1.0.23 | MIT |

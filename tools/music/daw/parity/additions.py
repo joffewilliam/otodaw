@@ -183,7 +183,8 @@ CLIP_DESC = (
     ("into two that play the same.",
      "into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, "
      "remove and split to those clips; each must be one the command would take without it. stretch moves an "
-     "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept."),
+     "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
+     "(0.25 to 4) on a new audio clip plays its sample that many times as long."),
     # plugins (fc1b9cc): a note clip on a track with an instrument plugin
     ("plays the sample as an instrument: note text",
      "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "

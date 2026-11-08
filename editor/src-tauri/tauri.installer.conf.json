@@ -3,6 +3,7 @@
     "beforeBuildCommand": "npm run build && cargo build --release -p music-plughost"
   },
   "bundle": {
+    "createUpdaterArtifacts": true,
     "resources": {
       "../target/release/music-plughost.exe": "music-plughost.exe",
       "../../docs/daw_commands.md": "docs/daw_commands.md",

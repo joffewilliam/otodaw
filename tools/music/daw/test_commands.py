@@ -245,6 +245,11 @@ def test_clips():
     assert c.is_note and c.glide_ms == 60 and c.notes == "1 . . - | 3 . 5, ."
     e.run("clip pad 5-8 pad start=0.5")
     assert Song.load(e.path).clips[4].start == 0.5
+    out = e.run("clip kick 5 hit stretch=1.5")                  # the Rust editor plays it
+    assert Song.load(e.path).clips[5].stretch == 1.5 and "stretched 1.5x" in out[0], out
+    e.run("undo")
+    e.fails("clip kick 5 hit stretch=5", "stretch")
+    e.fails('clip pad 1-2 bass notes "1 2 3" stretch=2', "for audio clips")
     e.fails("clip bass_a 1 bass.99", "slice 99")
     e.fails("clip bass_a 1-9 bass", "run past")
     e.fails("clip bass_a 1 nosuch", "no sample")

@@ -13,7 +13,8 @@ import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
   CHORDS, LANES, SNAPS, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
   laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
-  bendAdd, bendAt, bendBeatAt, bendHit, bendMove, bendRemove, bendSame, bendToggleHold, bendValueAt, bendX, bendY, readBend,
+  bendAdd, bendAt, bendBeatAt, bendHit, bendMid, bendMidHit, bendMove, bendRangeOf, bendRemove, bendSame, bendSegAt, bendSetShape, bendShapeFor,
+  bendToggleHold, bendValueAt, bendX, bendY, readBend, BEND_RANGE_MAX,
   type BendLane, type BendPoint, type BendRaw,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
@@ -56,7 +57,7 @@ body.innerHTML = `
     <button class="prghost" title="Notes of other clips">Ghosts</button>
     <button class="prfollow" title="Follow playhead">Follow</button>
   </div>
-  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><div class="prempty">Double-click a note clip</div></div>`;
+  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><input class="prrange" type="number" min="1" max="${BEND_RANGE_MAX}" step="1" title="Bend range (semitones)" hidden><div class="prempty">Double-click a note clip</div></div>`;
 mountPanel("piano", body);
 const $ = <T extends HTMLElement>(sel: string) => body.querySelector(sel) as T;
 const cv = $<HTMLCanvasElement>(".prcv");
@@ -64,7 +65,7 @@ const g = cv.getContext("2d")!;
 const clipSel = $<HTMLSelectElement>(".prclip"), snapSel = $<HTMLSelectElement>(".prsnap"), chordSel = $<HTMLSelectElement>(".prchord");
 const strSel = $<HTMLSelectElement>(".prstr"), barsIn = $<HTMLInputElement>(".prbars input"), empty = $<HTMLElement>(".prempty");
 const keyBtn = $<HTMLButtonElement>(".prkey"), ghostBtn = $<HTMLButtonElement>(".prghost"), followBtn = $<HTMLButtonElement>(".prfollow");
-const endsBtn = $<HTMLButtonElement>(".prends");
+const endsBtn = $<HTMLButtonElement>(".prends"), rangeIn = $<HTMLInputElement>(".prrange");
 snapSel.value = "4"; // 1/4 beat
 
 // ------------------------------------------------------------------ state
@@ -334,6 +335,7 @@ function draw() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = "#1b1d22";
   g.fillRect(0, 0, w, h);
+  placeRange();
   if (!clip || w <= KEYS_W) return;
   clampView();
   const v = view, key = clip.key;
@@ -574,6 +576,28 @@ function drawBend(w: number) {
     if (x < KEYS_W - 4 || x > w + 4) continue;
     g.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
   }
+  // each segment's middle: drag it to curve the segment (hollow; filled while curved or held)
+  g.strokeStyle = "#66aaff";
+  g.fillStyle = "#66aaff";
+  g.lineWidth = 1;
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const m = bendMid(pts, k);
+    if (!m) continue;
+    const x = bendX(view, m.beat), y = bendY(l, m.semis);
+    if (x < KEYS_W - 4 || x > w + 4) continue;
+    if (pts[k].shape === "line") g.strokeRect(Math.round(x) - 2.5, Math.round(y) - 2.5, 5, 5);
+    else g.fillRect(Math.round(x) - 2.5, Math.round(y) - 2.5, 5, 5);
+  }
+}
+
+/** The range field sits in the lane's top right corner while the bend lane shows. */
+function placeRange() {
+  const show = laneId === "bend" && !!clip;
+  rangeIn.hidden = !show;
+  if (!show) return;
+  rangeIn.style.left = `${Math.max(KEYS_W + 4, W() - 56)}px`;
+  rangeIn.style.top = `${velTop() + 3}px`;
+  if (document.activeElement !== rangeIn) rangeIn.value = String(clip!.c.bend_range ?? 2);
 }
 
 /** The playhead in ticks from the clip start, or null. */
@@ -621,6 +645,7 @@ type Drag =
   | { kind: "erase"; ids: Set<number> }
   | { kind: "lane"; vals: Map<number, number>; px: number; sx: number; sy: number; moved: boolean }
   | { kind: "bend"; base: BendPoint[]; i: number; sx: number; sy: number; moved: boolean; added: boolean }
+  | { kind: "bendseg"; base: BendPoint[]; k: number; sx: number; sy: number; moved: boolean }
   | { kind: "slice"; t: number; y1: number; y2: number }
   | { kind: "keys" };
 let drag: Drag | null = null;
@@ -831,6 +856,12 @@ function bendDown(e: MouseEvent, x: number, y: number) {
     drag = { kind: "bend", base: pts, i: hit, sx: x, sy: y, moved: false, added: false };
     return;
   }
+  // a segment's middle handle, or Alt on the segment: drag up or down to curve it
+  const seg = e.altKey ? bendSegAt(pts, bendBeatAt(view, x)) : bendMidHit(pts, view, l, x, y);
+  if (seg >= 0) {
+    drag = { kind: "bendseg", base: pts, k: seg, sx: x, sy: y, moved: false };
+    return;
+  }
   const r = bendAdd(pts, { beat: bendBeat(x, e.shiftKey), semis: bendValueAt(l, y, e.ctrlKey), shape: "line" });
   bendPreview = r.points;
   drag = { kind: "bend", base: r.points, i: r.i, sx: x, sy: y, moved: false, added: true };
@@ -843,6 +874,16 @@ function bendDrag(e: MouseEvent, x: number, y: number) {
   if (Math.abs(x - drag.sx) > 2 || Math.abs(y - drag.sy) > 2) drag.moved = true;
   if (!drag.moved) return;
   bendPreview = bendMove(drag.base, drag.i, bendBeat(x, e.shiftKey), bendValueAt(bendLane(), y, e.ctrlKey)).points;
+  dirty = true;
+}
+
+/** Drag a segment's middle: the curve that puts the middle where the pointer is. */
+function bendSegDrag(x: number, y: number) {
+  if (drag?.kind !== "bendseg") return;
+  if (Math.abs(x - drag.sx) > 2 || Math.abs(y - drag.sy) > 2) drag.moved = true;
+  if (!drag.moved) return;
+  const mid = bendValueAt(bendLane(), y);
+  bendPreview = bendSetShape(drag.base, drag.k, bendShapeFor(drag.base, drag.k, mid));
   dirty = true;
 }
 
@@ -922,6 +963,9 @@ window.addEventListener("mousemove", (e) => {
       }
       break;
     }
+    case "bendseg":
+      bendSegDrag(x, y);
+      break;
     case "bend":
       bendDrag(e, x, y);
       break;
@@ -987,6 +1031,10 @@ window.addEventListener("mouseup", () => {
       break;
     case "bend":
       if (d.moved || d.added) void sendBend(bendPreview ?? d.base);
+      else bendPreview = null;
+      break;
+    case "bendseg":
+      if (d.moved) void sendBend(bendPreview ?? d.base);
       else bendPreview = null;
       break;
     case "lane": {
@@ -1166,6 +1214,24 @@ barsIn.addEventListener("change", () => {
     return;
   }
   send({ kind: "bars", bars: n }, null);
+});
+
+rangeIn.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") rangeIn.blur();
+  if (e.key === "Escape") {
+    rangeIn.value = String(clip?.c.bend_range ?? 2);
+    rangeIn.blur();
+  }
+});
+rangeIn.addEventListener("change", () => {
+  const n = bendRangeOf(rangeIn.value);
+  if (!clip || n == null || n === (clip.c.bend_range ?? 2)) {
+    rangeIn.value = String(clip?.c.bend_range ?? 2);
+    return;
+  }
+  rangeIn.value = String(n);
+  send({ kind: "bendrange", range: n }, null);
 });
 
 // ------------------------------------------------------------------ the loop

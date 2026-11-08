@@ -606,6 +606,8 @@ without a drag waits 280 ms before it is sent, so a double-click makes one edit,
 values are the note text's `v`, `p` and `c` marks (`docs/daw_commands.md`, "Note text"); the
 offline render and live playback both play them (`editor/songrender/src/notes.rs`).
 
+**The bend lane.** **Pitch bend** edits the clip's bend curve (`bend`, `bend_range`): click to add a point, drag a point to move it (Shift: off the grid; Ctrl: whole semitones), double-click it to delete it, right-click it to switch its segment between line and hold. Each segment between two points has a small square at its middle: drag it up or down to curve the segment (-1 to 1, the middle follows the mouse), or Alt-drag anywhere on the segment; a filled square is a curved or held segment, and a held segment becomes a curve when dragged. The number field in the lane's top right corner is the range in semitones (1 to 48); a range too small for the points is refused with the reason. A curve edit sends the whole curve as one `roll ... bend points ...` line, a range edit sends `roll ... bend range=<n>`; each is one undo step (`bendShapeFor`, `bendRangeOf` in `model.ts`).
+
 **Keyboard sound.** `audition_sample` builds the clip's sample after its edits once, through the
 model's audition seam (the Python bridge until the Rust engine has one), and sends it with its
 root note. The page pitches it the way a note clip plays it (resampled from the root), so after
@@ -768,7 +770,7 @@ which feeds the group they all shared, else the master (`groupLines`: `group <g>
 `track set <g> group=<parent>`). Right-click a group for **Ungroup** (`ungroup <g>`: its tracks go
 to where it fed, the group goes with its effects and lanes; a group used as a sidechain key
 stays), and **Collapse** or **Expand** (as its arrow). Rename (double-click) renames a group; its
-tracks follow. Each is one batch, so one Undo step. Which groups are collapsed is kept per song
+tracks follow. **Move to group** in a track's menu lists the groups it can go into (not the one it is in, itself or the groups under it; not for a return) and **No group** (`track set <t> group=<g>` or `group=none`, `groupTargets` and `moveToGroupLine`). Each is one batch, so one Undo step. Which groups are collapsed is kept per song
 on this PC, not in the song. Esc clears the picked tracks.
 
 **Ruler and sections:** a click in the ruler moves the playhead, and a drag makes a time
@@ -809,8 +811,7 @@ the snap grid (it starts again at each bar line), clip places, drags, seek, loop
 and the piano roll's bar lines follow `src/playlist/timing.ts`, a copy of the model's
 `music_model::timing` (checked against a table the model writes:
 `editor/model/tests/timing_table.rs` -> `editor/tests/timing_table.json`). A song without
-changes uses the old formulas. A sample's waveform and fades are drawn at the tempo where its
-clip starts.
+changes uses the old formulas. A sample plays at its own speed, so a clip that crosses a tempo change draws its waveform in pieces, one for each tempo, and its fades follow the tempo map.
 
 **Drawing:** note clips show their notes; automation shows in lanes under its track (a hidden
 lane shows as a line over the track); fades show as slopes in the clip's corners; a clip with gain

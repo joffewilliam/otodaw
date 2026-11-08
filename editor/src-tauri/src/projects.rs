@@ -464,6 +464,27 @@ pub fn open_guide(app: State<App>) -> Result<(), String> {
     explorer(&f)
 }
 
+/// Help > Demo song and the start screen's button: the name of the demo song the app ships
+/// (`<install>\demo`), or null when there is none.
+#[tauri::command]
+pub fn demo_name(app: State<App>) -> Option<String> {
+    let s = app.settings_now()?;
+    project::demos(&s.code).into_iter().next().map(|(n, _)| n)
+}
+
+/// Open the demo song: a copy in the projects folder, so the bundled one is never changed.
+#[tauri::command]
+pub async fn demo_open(handle: AppHandle) -> Result<(), String> {
+    let s = settings(&handle.state::<App>())?;
+    let song = blocking(move || {
+        let (_, demo) = project::demos(&s.code).into_iter().next().ok_or("No demo song.")?;
+        project::copy_demo(&s, &demo, &s.projects)
+    })
+    .await?;
+    open_path(&handle, &song)?;
+    Ok(())
+}
+
 /// Help > Licences: the text of docs/licences.txt (shipped with the app, made by tools/licences.py).
 #[tauri::command]
 pub fn licences_text(app: State<App>) -> Result<String, String> {

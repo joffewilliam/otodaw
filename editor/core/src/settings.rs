@@ -3,7 +3,7 @@
 //! same defaults, and writes it from the settings window (`write_patch`).
 //!
 //! Keys (docs/app_shell.md, part 8): `tools`, `projects`, `sample_folders`, `plugin_folders`,
-//! `song_folders`, `reports`, `mcp_port`, and the tables `[audio]`, `[agent]` (with `[agent.claude]`
+//! `song_folders`, `reports`, `mcp_port`, `update_url`, and the tables `[audio]`, `[agent]` (with `[agent.claude]`
 //! and `[agent.codex]`) and `[versions]`. `tools/music/settings.py` and `editor/model/src/settings.rs`
 //! accept the same keys.
 
@@ -32,6 +32,9 @@ pub struct Settings {
     pub agent: Agent,
     /// `[versions]`: Git repository or plain folder, and the idle time before a version.
     pub versions: Versions,
+    /// Where Help > Check for updates looks (`update_url`): the address of the update file
+    /// (`latest.json`). None: the app never checks, so it calls nothing on the internet.
+    pub update_url: Option<String>,
 }
 
 /// Playback backend.
@@ -109,6 +112,35 @@ pub fn model_ok(s: &str) -> bool {
 /// `_`, at most 32 characters.
 pub fn effort_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+}
+
+/// An update address the app may call: `https://`, or `http://` to this PC only (127.0.0.1,
+/// localhost, [::1]) for a local test server. The download is checked against the app's
+/// signing key either way.
+pub fn update_url_ok(s: &str) -> bool {
+    let s = s.trim();
+    if s.contains(char::is_whitespace) {
+        return false;
+    }
+    let host_part = |rest: &str| -> bool {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        !rest[..end].is_empty() && !rest[..end].contains('@')
+    };
+    if let Some(rest) = s.strip_prefix("https://") {
+        return host_part(rest);
+    }
+    if let Some(rest) = s.strip_prefix("http://") {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let auth = &rest[..end];
+        let host = if auth.starts_with("[::1]") { "[::1]" } else { auth.split(':').next().unwrap_or("") };
+        let port_ok = match auth.strip_prefix(host) {
+            Some("") => true,
+            Some(p) => p.strip_prefix(':').is_some_and(|n| n.parse::<u16>().is_ok()),
+            None => false,
+        };
+        return matches!(host, "127.0.0.1" | "localhost" | "[::1]") && port_ok;
+    }
+    false
 }
 
 pub fn limit_ok(n: f64) -> bool {
@@ -383,7 +415,14 @@ impl Settings {
                 _ => return Err(format!("{}: playback must be \"rust\" or \"python\"", file.display())),
             },
         };
+        let update_url = match d.get("update_url") {
+            None => None,
+            Some(toml::Value::String(u)) if u.trim().is_empty() => None,
+            Some(toml::Value::String(u)) if update_url_ok(u) => Some(u.trim().to_string()),
+            Some(_) => return Err(format!("{name}: update_url must be an https:// address (or http:// to 127.0.0.1)")),
+        };
         Ok(Settings {
+            update_url,
             tools,
             projects,
             song_folders,
@@ -463,6 +502,7 @@ impl Settings {
                 "codex": { "auth": self.agent.codex.id(), "model": self.agent.model("codex"), "effort": self.agent.effort("codex") },
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes },
+            "update_url": self.update_url,
         })
     }
 }
@@ -495,6 +535,16 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                     J::Null => None,
                     J::Number(n) if n.as_i64().is_some_and(|n| (1..=65535).contains(&n)) => Some(toml_edit::value(n.as_i64().unwrap())),
                     _ => return Err("mcp_port must be a port number from 1 to 65535.".into()),
+                },
+            ),
+            "update_url" => put(
+                doc.as_table_mut(),
+                k,
+                match v {
+                    J::Null => None,
+                    J::String(u) if u.trim().is_empty() => None,
+                    J::String(u) if update_url_ok(u) => Some(toml_edit::value(u.trim())),
+                    _ => return Err("That is not an https:// address.".into()),
                 },
             ),
             "audio" => {
@@ -792,6 +842,9 @@ mod tests {
             json!({ "versions": { "git": "yes" } }),
             json!({ "plugin_folders": ["ok", ""] }),
             json!({ "plugin_folders": "D:/p" }),
+            json!({ "update_url": "http://example.com/latest.json" }),
+            json!({ "update_url": "ftp://example.com/latest.json" }),
+            json!({ "update_url": 5 }),
             json!({ "nope": 1 }),
             json!({ "audio": { "nope": 1 } }),
             json!(["not", "an", "object"]),
@@ -822,6 +875,30 @@ mod tests {
             let e = Settings::load_from(&f, Path::new("C:/code")).unwrap_err();
             assert!(e.contains(want), "{text:?}: {e}");
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_update_address_is_off_by_default_and_only_https_or_this_pc() {
+        let d = dir("update");
+        let f = d.join("settings.toml");
+        let s = Settings::load_from(&f, Path::new("C:/code")).unwrap();
+        assert_eq!(s.update_url, None);
+        assert_eq!(s.to_json(&f)["update_url"], serde_json::Value::Null);
+        for ok in ["https://updates.example.com/music/latest.json", "http://127.0.0.1:8765/latest.json", "http://localhost/latest.json", "http://[::1]:9000/x"] {
+            assert!(update_url_ok(ok), "{ok}");
+        }
+        for bad in ["http://example.com/latest.json", "http://127.0.0.1.example.com/x", "http://127.0.0.1:99999/x", "https://", "https://a b", "file:///C:/x", "https://u@host/x"] {
+            assert!(!update_url_ok(bad), "{bad}");
+        }
+        write_patch(&f, Path::new("C:/code"), &json!({ "update_url": "http://127.0.0.1:8765/latest.json" })).unwrap();
+        let s = Settings::load_from(&f, Path::new("C:/code")).unwrap();
+        assert_eq!(s.update_url.as_deref(), Some("http://127.0.0.1:8765/latest.json"));
+        // an empty address removes the key
+        write_patch(&f, Path::new("C:/code"), &json!({ "update_url": "" })).unwrap();
+        assert!(!std::fs::read_to_string(&f).unwrap().contains("update_url"));
+        std::fs::write(&f, "update_url = \"http://example.com/x\"\n").unwrap();
+        assert!(Settings::load_from(&f, Path::new("C:/code")).unwrap_err().contains("update_url"));
         let _ = std::fs::remove_dir_all(d);
     }
 }

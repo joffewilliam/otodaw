@@ -415,3 +415,89 @@ test("groups: make one from picked tracks, rename it, ungroup it, through daw-rs
   s.run(["undo", `undo ${g2.length}`]);
   assert.deepEqual(s.song().tracks.map((t) => [t.name, t.group]), a.tracks.map((t) => [t.name, t.group]), "the song is as it was");
 });
+
+test("pasting a note clip keeps its bend and bend range, through daw-rs", () => {
+  const s = scratch();
+  const a = s.song();
+  const i = a.clips.findIndex((c) => c.notes != null && c.beats == null);
+  const c = a.clips[i];
+  const where = M.pointText(M.clipStart(c));
+  s.run([`roll ${c.track} ${where} clip=${i} bend points 0,0 1,1.5,hold 2,-2,-0.5 range=12`]);
+  const text = () => fs.readFileSync(s.file, "utf8");
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  // what the page holds after the song is read back: the clip with its bend
+  const bent = { ...c, bend: [[0, 0], [1, 1.5, "hold"], [2, -2, -0.5]] as [number, number, (number | "hold")?][], bend_range: 12 };
+  const song = { ...s.song(), clips: s.song().clips.map((x, k) => (k === i ? bent : x)) };
+  const lines = M.pasteLines(song, M.copyOf(song, [i])!, 200);
+  assert.equal(lines.length, 2);
+  s.run(lines);
+  const t = text();
+  assert.equal(t.match(/bend_range = 12/g)?.length, 2, "the pasted clip has the range");
+  const bends = t.match(/^bend = .*$/gm) ?? [];
+  assert.equal(bends.length, 2);
+  assert.equal(bends[0], bends[1], "and the same curve");
+  // undoing the lines takes the clip and its bend away
+  s.run([`undo ${lines.length}`]);
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  assert.equal(s.song().clips.length, a.clips.length);
+});
+
+test("the piano roll's bend range and curved segment lines, through daw-rs, one undo step each", async () => {
+  const R = await import("../src/pianoroll/model.ts");
+  const s = scratch();
+  const a = s.song();
+  const i = a.clips.findIndex((c) => c.notes != null && c.beats == null);
+  const c = a.clips[i];
+  const at = { track: c.track, where: M.pointText(M.clipStart(c)), index: i };
+  const text = () => fs.readFileSync(s.file, "utf8");
+  const base = [{ beat: 0, semis: 0, shape: "line" as const }, { beat: 2, semis: 2, shape: "line" as const }];
+  s.run([R.gestureLine(at, { kind: "bend", points: base })!]);
+  // the range: one line
+  s.run([R.gestureLine(at, { kind: "bendrange", range: 12 })!]);
+  assert.equal(text().match(/bend_range = 12/g)?.length, 1);
+  // a curved segment: a drag of the middle to 0.5 semitones
+  const curved = R.bendSetShape(base, 0, R.bendShapeFor(base, 0, 0.5));
+  const line = R.gestureLine(at, { kind: "bend", points: curved })!;
+  s.run([line]);
+  assert.deepEqual(text().match(/^bend = .*$/gm), ["bend = [[0.0, 0.0, 0.33], [2.0, 2.0]]"]);
+  s.run(["undo"]);
+  assert.deepEqual(text().match(/^bend = .*$/gm), ["bend = [[0.0, 0.0], [2.0, 2.0]]"]);
+  s.run(["undo"]);
+  assert.doesNotMatch(text(), /bend_range = 12/);
+  // a range too small for the points that are there is refused, with the reason, and nothing changes
+  assert.throws(() => s.run([R.gestureLine(at, { kind: "bendrange", range: 1 })!]), /range=1 is too small/);
+  assert.doesNotMatch(text(), /bend_range = 1\b/);
+});
+
+test("move to group: the menu's choices and the one line, through daw-rs, one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const group = (n: string) => s.song().tracks.find((t) => t.name === n)?.group;
+  const groups = a.tracks.filter((t) => t.kind === "group").map((t) => t.name);
+  assert.ok(groups.includes("drums"));
+  // a track on the master can go into any group
+  const top = a.tracks.find((t) => t.kind === "track" && !t.group)!.name;
+  assert.deepEqual(M.groupTargets(a, top), groups);
+  const line = M.moveToGroupLine(top, "drums");
+  assert.equal(line, `track set ${top} group=drums`);
+  s.run([line]);
+  assert.equal(group(top), "drums");
+  assert.ok(!M.groupTargets(s.song(), top).includes("drums"), "not the group it is in");
+  s.run(["undo"]);
+  assert.equal(group(top), "", "one undo step");
+  // out of a group
+  const kid = a.tracks.find((t) => t.kind === "track" && t.group === "drums")!.name;
+  s.run([M.moveToGroupLine(kid, "")]);
+  assert.equal(group(kid), "");
+  s.run(["undo"]);
+  assert.equal(group(kid), "drums");
+  // a group can't go into itself or a group under it
+  s.run([`group inner ${kid}`]);
+  s.run(["track set inner group=drums"]);
+  const b = s.song();
+  assert.ok(!M.groupTargets(b, "drums").includes("inner") && !M.groupTargets(b, "drums").includes("drums"));
+  assert.ok(M.groupTargets(b, "inner").every((g) => g !== "inner" && g !== "drums"));
+  // a return can't be grouped
+  const ret = b.tracks.find((t) => t.kind === "return");
+  if (ret) assert.deepEqual(M.groupTargets(b, ret.name), []);
+});

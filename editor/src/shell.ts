@@ -13,6 +13,7 @@ import type { ExportInfo } from "./export/model";
 import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
 import { LICENCES_COMMAND } from "./licences/model";
+import { noAddress, updateDialog, type UpdateCheck } from "./updates/model";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import { dropKind } from "./playlist/model";
@@ -361,13 +362,13 @@ const MENUS: Menu[] = [
   {
     title: "&Help",
     items: () => [
-      { label: "&Demo song", can: NEVER },
+      { label: "&Demo song", run: openDemo, can: () => demoName !== null },
       { label: "&Keyboard shortcuts", key: "Ctrl+/", run: shortcutsDialog },
       { label: "&Agent command guide", run: () => quiet(run("open_guide")) },
       { label: "Run &setup again...", run: () => openWizard(wizardActions, true) },
       { label: "Open &log folder", run: () => quiet(run("open_logs")) },
       "-",
-      { label: "Check for &updates", can: NEVER },
+      { label: "Check for &updates...", run: checkUpdates },
       { label: "L&icences", run: licencesDialog },
       { label: "A&bout", run: aboutDialog },
     ],
@@ -817,6 +818,19 @@ el("startlist").addEventListener("click", (e) => {
 });
 el("startnew").addEventListener("click", newDialog);
 el("startopen").addEventListener("click", pickProject);
+el("startdemo").addEventListener("click", () => openDemo());
+
+/// The demo song the app ships (`<install>\demo`), or null: then Demo song stays greyed out.
+let demoName: string | null = null;
+invoke<string | null>("demo_name").then((n) => {
+  demoName = n;
+  (el("startdemo") as HTMLButtonElement).disabled = n === null;
+}, (err) => console.error(err));
+
+/// Open the demo song as a copy in the projects folder (the bundled one is never changed).
+function openDemo() {
+  invoke("demo_open").catch((err) => showError(String(err)));
+}
 el("startagentchange").addEventListener("click", () => openSettings("agent"));
 
 // ------------------------------------------------------------------ settings and the first-run wizard
@@ -977,6 +991,25 @@ async function licencesDialog() {
   } catch (err) {
     showError(String(err));
   }
+}
+
+/// Help > Check for updates: the address is the `update_url` setting; Install closes the app and
+/// the installer starts the new version (src-tauri/src/updates.rs).
+async function checkUpdates() {
+  let r: UpdateCheck;
+  try {
+    r = await invoke<UpdateCheck>("update_check");
+  } catch (err) {
+    const e = String(err).replace(/^Error:\s*/, "");
+    if (noAddress(e)) dialog("Check for updates", `<p>No update address.</p>`, "Open settings", async () => { void openSettings("general"); });
+    else showError(e);
+    return;
+  }
+  const d = updateDialog(r);
+  if (!d.install) return dialog(d.title, `<p>${esc(d.text)}</p>`, null, null);
+  dialog(d.title, `<p>${esc(d.text)}</p>`, "Install", async () => {
+    await invoke("update_install");
+  });
 }
 
 async function aboutDialog() {

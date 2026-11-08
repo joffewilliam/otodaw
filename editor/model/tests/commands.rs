@@ -1153,6 +1153,86 @@ fn time_insert_pushes_everything_right() {
     e.fails("time insert 40 bars=2", "at bar 33 at the latest");
 }
 
+/// A lane's value at a bar, with the engine's shapes (a curve of tension t is x^(8^t)).
+fn lane_value(e: &T, bar: f64) -> f64 {
+    use music_model::song::Bend;
+    let pts = e.song().automation[0].points.clone();
+    let i = pts.partition_point(|p| p.bar.v <= bar);
+    if i == 0 {
+        return pts[0].value.v;
+    }
+    if i == pts.len() {
+        return pts[i - 1].value.v;
+    }
+    let (a, b) = (&pts[i - 1], &pts[i]);
+    let x = (bar - a.bar.v) / (b.bar.v - a.bar.v);
+    let k = match a.bend {
+        Bend::Line => x,
+        Bend::Hold => 0.0,
+        Bend::Curve(t) => x.powf(8f64.powf(t.v)),
+        Bend::Smooth => unreachable!(),
+    };
+    a.value.v + (b.value.v - a.value.v) * k
+}
+
+fn lane_bends(e: &T) -> Vec<String> {
+    e.song().automation[0].points.iter().map(|p| format!("{:?}", p.bend)).collect()
+}
+
+#[test]
+fn time_delete_and_insert_refit_a_curved_lane() {
+    for tension in ["0.6", "-0.5"] {
+        // one curved segment from bar 1 to bar 17
+        let mut e = T::new("time_curve").basic(16);
+        e.run(&format!("automate pad volume 1:0~{tension} 17:-20"));
+        let original = |bar: f64| {
+            let x = (bar - 1.0) / 16.0;
+            -20.0 * x.powf(8f64.powf(tension.parse::<f64>().unwrap()))
+        };
+        // take out bars 5-8 (inside the segment): the part before the cut is the same curve
+        // cut short; the part after it is a refitted curve over the bars left
+        e.run("time delete 5 to 9");
+        assert_eq!(e.song().automation[0].points.len(), 4);
+        for bar in [1.0, 2.0, 3.0, 4.0, 4.99] {
+            assert!((lane_value(&e, bar) - original(bar)).abs() < 1e-3, "tension {tension} before the cut, bar {bar}");
+        }
+        let mut worst: f64 = 0.0;
+        for k in 0..=16 {
+            let bar = 5.0 + k as f64 / 2.0;
+            worst = worst.max((lane_value(&e, bar) - original(bar + 4.0)).abs());
+        }
+        assert!((lane_value(&e, 9.0) - original(13.0)).abs() < 1e-3, "tension {tension}: the middle of the rest");
+        assert!(worst < 0.8, "tension {tension}: the rest keeps its shape (off by {worst} dB at most)");
+        assert!(lane_bends(&e)[2].starts_with("Curve"), "the rest is still a curve");
+        e.run("undo");
+        // put four bars in at bar 9: the curve before bar 9 is whole, the rest is refitted, and the
+        // lane holds its value through the new bars
+        e.run("time insert 9 bars=4");
+        for bar in [3.0, 6.0, 9.0] {
+            assert!((lane_value(&e, bar) - original(bar)).abs() < 1e-3, "tension {tension} before the insert, bar {bar}");
+        }
+        assert!((lane_value(&e, 11.0) - original(9.0)).abs() < 1e-3);
+        assert!((lane_value(&e, 21.0) - original(17.0)).abs() < 1e-3);
+        let mut worst: f64 = 0.0;
+        for k in 0..=16 {
+            let bar = 13.0 + k as f64 / 2.0;
+            worst = worst.max((lane_value(&e, bar) - original(bar - 4.0)).abs());
+        }
+        assert!(worst < 0.8, "tension {tension}: the rest after the insert keeps its shape (off by {worst} dB at most)");
+    }
+    // lines and holds are not changed, and a curve past the cut keeps its tension
+    let mut e = T::new("time_curve_kept").basic(16);
+    e.run("automate pad volume 1:0 5:-10~hold 9:-20~0.3 17:0");
+    e.run("time delete 3 to 4");
+    assert_eq!(lane_bends(&e), ["Line", "Line", "Line", "Hold", "Curve(Num { v: 0.3, int: false })", "Line"]);
+    e.run("undo");
+    // a cut inside the curve: the point before it stays, the rest is a refitted curve
+    e.run("time delete 9 to 13");
+    assert_eq!(lane(&e)[2], (9.0, -20.0));
+    assert!(lane_bends(&e)[3].starts_with("Curve"), "{:?}", lane_bends(&e));
+    assert_ne!(lane_bends(&e)[3], "Curve(Num { v: 0.3, int: false })");
+}
+
 #[test]
 fn time_split_clear_and_clips() {
     let mut e = timed();
@@ -2569,6 +2649,20 @@ fn clip_stretch_counts_seconds_across_tempo_changes() {
     e.run("clip stretch kick 5 to 7");
     let k = e.clips("kick")[0].clone();
     assert!(place(&k) == ([5, 6], 1.0, Some(6.0)) && (k.stretch.v - 2.0).abs() < 1e-9, "{k:?}");
+}
+
+#[test]
+fn a_new_clip_takes_a_stretch() {
+    let mut e = T::new("stretch_add").basic(4);
+    let out = e.run("clip pad 1 pad beats=6 start=0.75 stretch=1.5");
+    let c = e.clips("pad")[0].clone();
+    assert!((c.stretch.v - 1.5).abs() < 1e-9 && (c.start.v - 0.75).abs() < 1e-9 && place(&c) == ([1, 2], 1.0, Some(6.0)), "{c:?}");
+    assert!(out[0].contains("stretched 1.5x"), "{out:?}");
+    assert!(e.text().unwrap().contains("stretch = 1.5"));
+    e.run("clip kick 3 hit stretch=2x");
+    assert!((e.clips("kick")[0].stretch.v - 2.0).abs() < 1e-9);
+    e.fails("clip kick 4 hit stretch=5", "stretch");
+    e.fails("clip bass_a 4 bass notes \"1 . . .\" stretch=2", "stretch is for audio clips");
 }
 
 #[test]

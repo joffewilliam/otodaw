@@ -208,9 +208,12 @@ checks it).
   (`{"len": beats, "clips": [{"at", "beats", "clip"}]}`, `at` in beats from bar a). It changes
   nothing; the playlist copies a time selection with it.
 
-Each change is one undo step. Bend shapes are kept for the segments that go on past an edge, but
-a curved segment cut at an edge is not refitted, and lane values at the cut are worked out in
-bars, not seconds (they differ a little when a tempo change falls inside the segment).
+Each change is one undo step. Bend shapes are kept for the segments that go on past an edge. A
+curved segment cut by `delete` or `insert` keeps its tension for the part before the cut (a power
+curve cut short is the same curve); the part after the cut starts part way up the curve, so its
+tension is refitted to pass through the original value half way along the bars left. Lane values
+at the cut are worked out in bars, not seconds (they differ a little when a tempo change falls
+inside the segment).
 
 ## The `daw-rs` command line
 

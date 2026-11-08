@@ -73,12 +73,14 @@ fn killed_commands_never_break_the_song() {
     // how long one command takes, so the kills land before, during and after its write
     let mut times = vec![];
     for i in 0..5 {
+        // timed from after the spawn: the kill wait starts there too
+        let mut child = daw(&dir, &song, &["track", "add", &format!("warm{i}")]).spawn().unwrap();
         let t0 = Instant::now();
-        assert!(daw(&dir, &song, &["track", "add", &format!("warm{i}")]).status().unwrap().success());
+        assert!(child.wait().unwrap().success());
         times.push(t0.elapsed());
     }
     times.sort();
-    let typical = times[2];
+    let mut typical = times[2];
 
     let seed: u64 = std::env::var("CRASH_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64 | 1
@@ -88,13 +90,29 @@ fn killed_commands_never_break_the_song() {
     let mut rng = Rng(seed);
     let mut done: Vec<String> = (0..5).map(|i| format!("warm{i}")).collect();
     let (mut killed, mut finished, mut applied_before_kill) = (0, 0, 0);
-    for i in 0..runs {
+    // the usual time follows the machine's load: the middle of the last full runs. Under load the
+    // first guess can be far off, so the test also runs on (up to three times as many runs) until
+    // enough commands were killed to test anything.
+    let mut recent: Vec<Duration> = times.clone();
+    let mut i = 0;
+    while i < runs || (killed <= runs / 3 && i < runs * 3) {
         let name = format!("t{i:04}");
         let mut child = daw(&dir, &song, &["track", "add", &name]).spawn().unwrap();
+        let t0 = Instant::now();
         // a quarter run to the end; the rest are killed somewhere in 0..1.5x the usual time
         let wait = if rng.below(4) == 0 { None } else { Some(Duration::from_micros(rng.below(typical.as_micros() as u64 * 3 / 2))) };
         let ok = match wait {
-            None => child.wait().unwrap().success(),
+            None => {
+                let ok = child.wait().unwrap().success();
+                recent.push(t0.elapsed());
+                if recent.len() > 9 {
+                    recent.remove(0);
+                }
+                let mut r = recent.clone();
+                r.sort();
+                typical = r[r.len() / 2];
+                ok
+            }
             Some(w) => {
                 std::thread::sleep(w);
                 match child.try_wait().unwrap() {
@@ -120,13 +138,14 @@ fn killed_commands_never_break_the_song() {
             assert!(tracks.contains(t), "run {i} (seed {seed}): finished command 'track add {t}' is missing from the song");
         }
         check_history(&project.join(".history"));
+        i += 1;
     }
     // after all that, a plain command still works at once (no lock left behind)
     let t0 = Instant::now();
     assert!(daw(&dir, &song, &["track", "add", "after"]).status().unwrap().success());
     assert!(t0.elapsed() < Duration::from_secs(10), "the last command waited {:?} for a lock", t0.elapsed());
     assert!(song_tracks(&song).contains(&"after".to_string()));
-    eprintln!("crash_kill: {killed} killed ({applied_before_kill} of them after their write), {finished} finished");
+    eprintln!("crash_kill: {i} runs, {killed} killed ({applied_before_kill} of them after their write), {finished} finished");
     assert!(killed > runs / 3, "too few kills ({killed}) to test anything; the timing guess is off");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -468,9 +468,21 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.fillStyle = "rgba(255,255,255,0.16)";
     ctx.fillRect(cx, cy, cw, ch);
   }
-  // a sample plays at the tempo where its clip starts
+  // a sample plays at its own speed: across tempo changes the waveform is drawn in pieces
   const secBar = 4 * M.beatSecAt(song!, pl.p);
-  const waved = cw >= 3 && ch >= 6 && drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec: pl.len * (secBar / 4) });
+  const clipSec = T.steady ? pl.len * (secBar / 4) : M.clipSeconds(T, pl.p, pl.len);
+  let waved = false;
+  if (cw >= 3 && ch >= 6) {
+    const pieces = c.notes != null ? [] : M.wavePieces(T, pl.p, pl.len);
+    if (pieces.length < 2) waved = drawClipWave(ctx, c, { x: cx, w: cw, y: cy, h: ch, ppb, secPerBar: secBar, from: HEAD, to: w, color: fill, clipSec });
+    else {
+      waved = true;
+      for (let k = 0; k < pieces.length; k++) {
+        const x1 = k === 0 ? cx : xOfBeat(pieces[k].a), x2 = k === pieces.length - 1 ? cx + cw : xOfBeat(pieces[k].b);
+        if (!drawClipWave(ctx, c, { x: x1, w: x2 - x1, y: cy, h: ch, ppb, secPerBar: pieces[k].secPerBar, from: HEAD, to: w, color: fill, clipSec, skipSec: pieces[k].sec0 })) waved = false;
+      }
+    }
+  }
   if (c.notes != null && cw >= 4 && ch >= 10) drawNotes(c, cx, cw, cy, ch, pl.len);
   if (marks.striped.has(i) && stripe) {
     ctx.fillStyle = stripe;
@@ -478,8 +490,10 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
   }
   // fades: the part a fade covers is darker, its edge a line
   if (c.notes == null && cw > 8) {
+    // a fade lasts seconds, so across tempo changes its width follows the tempo map
     const pxMs = ppb / (secBar * 1000);
-    const fi = Math.min(cw, c.fade_in_ms * pxMs), fo = Math.min(cw, c.fade_out_ms * pxMs);
+    const fi = T.steady ? Math.min(cw, c.fade_in_ms * pxMs) : Math.min(cw, xOfBeat(M.beatAfter(T, pl.p, c.fade_in_ms / 1000)) - cx);
+    const fo = T.steady ? Math.min(cw, c.fade_out_ms * pxMs) : Math.min(cw, cx + cw - xOfBeat(M.beatAfter(T, pl.p, Math.max(0, clipSec - c.fade_out_ms / 1000))));
     ctx.strokeStyle = "rgba(255,255,255,0.7)";
     ctx.fillStyle = "rgba(15,17,20,0.35)";
     ctx.lineWidth = 1;
@@ -1789,6 +1803,7 @@ function headMenu(row: number, x: number, y: number) {
   // Group takes the picked tracks when this row is one of them, else this row's track
   const picked = trackSel.has(r.name) ? [...trackSel] : [r.name];
   const grouping = M.groupLines(song, picked);
+  const groupTo = M.groupTargets(song, r.name);
   menu(
     [
       { label: "Add track", run: () => send([`track add ${M.freeName(song!)}${t.group ? ` group=${M.quote(t.group)}` : ""}`]) },
@@ -1808,10 +1823,25 @@ function headMenu(row: number, x: number, y: number) {
       { swatches: PALETTE, pick: (c) => send([M.colorLine(r.name, c)]) },
       { label: "Default color", off: !t.color, run: () => send([M.colorLine(r.name, "")]) },
       "-",
+      { label: "Move to group", off: !groupTo.length && !t.group, run: () => groupMenu(r.name, x, y) },
       { label: "Move up", off: !sibs.length || row === 0, run: () => moveTrack(r.name, -1) },
       { label: "Move down", off: !sibs.length, run: () => moveTrack(r.name, 1) },
       "-",
       { label: "Delete track", run: () => send([`track remove ${M.quote(r.name)} clips`]) },
+    ],
+    x,
+    y,
+  );
+}
+/// The groups a track can move into, and no group.
+function groupMenu(name: string, x: number, y: number) {
+  if (!song) return;
+  const t = song.tracks.find((o) => o.name === name);
+  if (!t) return;
+  menu(
+    [
+      ...M.groupTargets(song, name).map((g) => ({ label: g, run: () => void send([M.moveToGroupLine(name, g)]) })),
+      ...(t.group ? [{ label: "No group", run: () => void send([M.moveToGroupLine(name, "")]) }] : []),
     ],
     x,
     y,
