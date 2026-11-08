@@ -91,13 +91,33 @@ fn value_at(pts: &[AutoPoint], bar: f64) -> f64 {
     a.value.v + (b.value.v - a.value.v) * k
 }
 
-/// The shape of the segment that plays across bar position `bar`.
-fn bend_across(pts: &[AutoPoint], bar: f64) -> Bend {
+/// The shape for the part of the segment across bar position `bar` that is left from `bar` on.
+/// A line or a hold keeps its shape. A curve cut at its start is the same curve over the shorter
+/// span, so the point before the cut keeps its tension; the part after a cut starts part way up the
+/// curve, so its tension is refitted: the new curve goes through the same value half way along the
+/// remaining span.
+fn bend_from(pts: &[AutoPoint], bar: f64) -> Bend {
     let i = pts.partition_point(|p| p.bar.v < bar);
     if i == 0 || i == pts.len() {
-        Bend::Line
-    } else {
-        pts[i - 1].bend
+        return Bend::Line;
+    }
+    let (a, b) = (&pts[i - 1], &pts[i]);
+    let len = b.bar.v - a.bar.v;
+    match a.bend {
+        Bend::Curve(t) if len > 0.0 && bar - a.bar.v > EPS => {
+            let x0 = ((bar - a.bar.v) / len).clamp(0.0, 1.0);
+            let e = 8f64.powf(t.v);
+            // the original curve, rescaled to the remaining span, at its middle
+            let mid = x0 + (1.0 - x0) / 2.0;
+            let h = (mid.powf(e) - x0.powf(e)) / (1.0 - x0.powf(e));
+            if !(h > 0.0 && h < 1.0) {
+                return a.bend;
+            }
+            let t2 = (h.ln() / 0.5f64.ln()).ln() / 8f64.ln();
+            let t2 = py::round(t2.clamp(-1.0, 1.0), 4);
+            if t2 == 0.0 { Bend::Line } else { Bend::Curve(Num::f(t2)) }
+        }
+        other => other,
     }
 }
 
@@ -125,7 +145,7 @@ fn lane_delete(pts: &[AutoPoint], a: i64, b: i64) -> Vec<AutoPoint> {
     // the right part starts at the value it had at bar b, with the shape it had there
     let starts_at_a = right.first().map(|p| (p.bar.v - af).abs() < EPS).unwrap_or(false);
     if (mid || (!left.is_empty() && !right.is_empty())) && !starts_at_a {
-        let bend = bend_across(pts, bf);
+        let bend = bend_from(pts, bf);
         match out.last_mut() {
             Some(l) if (l.bar.v - af).abs() < EPS && l.value.v == vb => l.bend = bend,
             _ => out.push(pt(af, vb, bend)),
@@ -149,7 +169,7 @@ fn lane_insert(pts: &[AutoPoint], a: i64, k: i64) -> Vec<AutoPoint> {
         let va = value_at(pts, af);
         out.push(pt(af, va, Bend::Line));
         if (right[0].bar.v - (af + k as f64)).abs() > EPS {
-            out.push(pt(af + k as f64, va, bend_across(pts, af)));
+            out.push(pt(af + k as f64, va, bend_from(pts, af)));
         }
     }
     out.extend(right);
