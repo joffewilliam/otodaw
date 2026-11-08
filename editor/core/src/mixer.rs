@@ -11,6 +11,7 @@ use crate::limiter::{db2a, Limiter};
 use crate::loudness::Momentary;
 use crate::wav::WavFile;
 use crossbeam_channel::Sender;
+use engine::time::TempoMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -65,22 +66,51 @@ pub fn live_gain(o: &Output, volume_db: f32, pan: f32, mute: bool) -> [f32; 2] {
     [g * ratio(-1.0), g * ratio(1.0)]
 }
 
-/// Bar lines in frames: bar i (0-based) starts at round(i * bar_frames).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Bar lines in frames. A song with one tempo and 4/4: bar i (0-based) starts at
+/// round(i * bar_frames). A song with tempo or signature changes: at the frame its tempo map
+/// gives for the bar.
+#[derive(Clone, Debug)]
 pub struct BarGrid {
+    /// Frames of one bar at the song tempo in 4/4 (bar 1 of a song without signatures).
     pub bar_frames: f64,
     pub bars: u32,
+    /// The song's tempo map at the mixer's sample rate; None: the plain formulas.
+    map: Option<Arc<TempoMap>>,
+}
+
+impl PartialEq for BarGrid {
+    fn eq(&self, o: &BarGrid) -> bool {
+        self.bar_frames == o.bar_frames && self.bars == o.bars && self.map == o.map
+    }
 }
 
 impl BarGrid {
     pub fn new(bpm: f64, bars: u32, sr: u32) -> BarGrid {
-        BarGrid { bar_frames: 4.0 * 60.0 / bpm * sr as f64, bars }
+        BarGrid { bar_frames: 4.0 * 60.0 / bpm * sr as f64, bars, map: None }
     }
+
+    /// A song with tempo changes or signatures. `bpm`: the song tempo (bar 1).
+    pub fn with_map(bpm: f64, bars: u32, map: TempoMap) -> BarGrid {
+        let sr = map.sample_rate();
+        BarGrid { bar_frames: 4.0 * 60.0 / bpm * sr, bars, map: Some(Arc::new(map)) }
+    }
+
+    /// One tempo and 4/4 throughout.
+    pub fn steady(&self) -> bool {
+        self.map.is_none()
+    }
+
     pub fn line(&self, i: u64) -> u64 {
-        (i as f64 * self.bar_frames).round() as u64
+        match &self.map {
+            None => (i as f64 * self.bar_frames).round() as u64,
+            Some(m) => m.frame_of_bar(i as i64).max(0) as u64,
+        }
     }
     /// The first bar line at or after frame f.
     pub fn first_at_or_after(&self, f: u64) -> u64 {
+        if let Some(m) = &self.map {
+            return m.bar_line_at_or_after(f as i64).max(0) as u64;
+        }
         let mut i = (f as f64 / self.bar_frames).floor().max(0.0) as u64;
         i = i.saturating_sub(1);
         loop {
@@ -93,6 +123,40 @@ impl BarGrid {
     }
     pub fn end(&self) -> u64 {
         self.line(self.bars as u64)
+    }
+
+    /// Quarter-note beats from the song start to a frame.
+    pub fn beats_at(&self, frame: u64) -> f64 {
+        match &self.map {
+            None => frame as f64 / (self.bar_frames / 4.0),
+            Some(m) => m.beat_of_frame(frame as f64),
+        }
+    }
+
+    /// The bar (0-based) a beat position is in, and the beats into it.
+    pub fn bar_of_beats(&self, beats: f64) -> (u64, f64) {
+        match &self.map {
+            None => {
+                let bar = (beats / 4.0).floor();
+                (bar as u64, beats - bar * 4.0)
+            }
+            Some(m) => {
+                let (bar, in_bar) = m.bar_of_beat(beats);
+                (bar.max(0) as u64, in_bar)
+            }
+        }
+    }
+
+    /// The bar (0-based) that starts nearest to a frame.
+    pub fn nearest_bar(&self, frame: u64) -> u64 {
+        match &self.map {
+            None => (frame as f64 / self.bar_frames).round() as u64,
+            Some(m) => {
+                let (bar, in_bar) = m.bar_of_beat(m.beat_of_frame(frame as f64));
+                let len = m.beat_of_bar(bar + 1) - m.beat_of_bar(bar);
+                (if in_bar * 2.0 >= len { bar + 1 } else { bar }).max(0) as u64
+            }
+        }
     }
 }
 
@@ -118,6 +182,7 @@ pub enum Msg {
 pub enum Garbage {
     Slot(Retired),
     Gains(Gains),
+    Grid(BarGrid),
 }
 
 /// A set the mixer no longer plays, with its gain ramps.
@@ -307,9 +372,9 @@ impl Mixer {
             cur: None,
             fading: [None; FADING],
             pending: None,
-            grid,
             loop_a: 0,
             loop_b: grid.end(),
+            grid,
             wraps: 0,
             playing: false,
             transport: Ramp::fixed(0.0),
@@ -528,8 +593,9 @@ impl Mixer {
                 self.reschedule();
             }
             Msg::Grid(g) => {
-                self.grid = g;
                 let end = g.end();
+                let old = std::mem::replace(&mut self.grid, g);
+                self.throw(Garbage::Grid(old));
                 if self.loop_b > end || self.loop_b == 0 {
                     self.loop_b = end;
                 }
@@ -977,7 +1043,7 @@ mod tests {
         let b = signal(n, sine(330.0, 0.5));
         let sa = set(&d, 1, &[src(a.clone())], 0.0);
         let sb = set(&d, 2, &[src(b.clone())], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(100_000);
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
@@ -1013,7 +1079,7 @@ mod tests {
         let a = signal(n, sine(1234.5, 0.7));
         let sa = set(&d, 1, &[src(a.clone())], -1.5);
         let sb = set(&d, 2, &[src(a.clone())], -1.5);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(50_000);
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
@@ -1037,7 +1103,7 @@ mod tests {
         let n = g.end() as usize;
         let sa = set(&d, 1, &[src(vec![0.5; 2 * n])], 0.0);
         let sb = set(&d, 2, &[src(vec![-0.5; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(30_000);
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
@@ -1059,13 +1125,13 @@ mod tests {
         let n = g.end() as usize;
         let sa = set(&d, 1, &[src(vec![0.1; 2 * n])], 0.0);
         let sb = set(&d, 2, &[src(vec![0.2; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         start(&mut r, &sa, 0);
         r.run_to(g.line(1) - 4799); // 4799 frames < 100 ms
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
         assert_eq!(r.m.pending_at(), Some(g.line(2)));
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) }); // a newer one replaces it
-        let mut r2 = Rig::new(g);
+        let mut r2 = Rig::new(g.clone());
         start(&mut r2, &sa, 0);
         r2.run_to(g.line(1) - 4800); // exactly 100 ms
         r2.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
@@ -1083,7 +1149,7 @@ mod tests {
         let sb = set(&d, 2, &[src(b.clone())], 0.0);
         let xf = 240u64;
         // the loop start is the next bar line in playback order, far enough away: switch at the wrap
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         r.m.handle(Msg::Loop(0, g.line(2)));
         let i0 = start(&mut r, &sa, 0);
         let before = g.line(2) - 10_000;
@@ -1106,7 +1172,7 @@ mod tests {
             assert!(close(got, want, 1e-6), "k {k}: {got:?} vs {want:?}");
         }
         // the loop end is under 100 ms away: the next bar line after the loop start
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         r.m.handle(Msg::Loop(0, g.line(2)));
         start(&mut r, &sa, 0);
         r.run_to(g.line(2) - 2000);
@@ -1125,7 +1191,7 @@ mod tests {
         let sa = set(&d, 1, &[src(a.clone())], 0.0);
         let (la, lb) = (g.line(1), g.line(3));
         let len = lb - la;
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         r.m.handle(Msg::Loop(la, lb));
         let from = lb - 1000;
         let i0 = start(&mut r, &sa, from);
@@ -1158,7 +1224,7 @@ mod tests {
         let g = grid(4);
         let n = g.end() as usize;
         let sa = set(&d, 1, &[src(vec![0.1; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         start(&mut r, &sa, g.line(3));
         r.m.handle(Msg::Loop(g.line(0), g.line(1)));
         r.run(10);
@@ -1171,7 +1237,7 @@ mod tests {
         let g = grid(4);
         let n = g.end() as usize;
         let sa = set(&d, 1, &[src(vec![0.4; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(10_000);
         r.m.handle(Msg::Stop);
@@ -1193,7 +1259,7 @@ mod tests {
         let g = grid(4);
         let n = g.end() as usize;
         let sa = set(&d, 7, &[src(vec![0.5; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(5000);
         r.m.handle(Msg::Gains { set: 7, gains: vec![[0.0, 2.0]] });
@@ -1215,7 +1281,7 @@ mod tests {
         let n = g.end() as usize;
         let sa = set(&d, 1, &[src(vec![0.1; 2 * n])], 0.0);
         let sb = set(&d, 2, &[src(vec![0.2; 2 * n])], 0.0);
-        let mut r = Rig::new(g);
+        let mut r = Rig::new(g.clone());
         let i0 = start(&mut r, &sa, 0);
         r.run_to(1000);
         r.m.handle(Msg::Load { set: sb.clone(), gains: unity(&sb) });
@@ -1313,5 +1379,43 @@ mod tests {
         assert_eq!(g.first_at_or_after(82_286), 82_286);
         assert_eq!(g.first_at_or_after(82_287), 164_571);
         assert_eq!(g.end(), (86.0f64 * 240.0 / 140.0 * 48000.0).round() as u64);
+    }
+
+    /// 120 bpm; a 7/8 bar from bar 2 (3.5 beats); 60 bpm from bar 3.
+    fn changing_grid(bars: u32) -> BarGrid {
+        use music_model::song::Num;
+        use music_model::timing::{engine_map, SigMark, TempoMark};
+        let m = engine_map(SR as f64, 120.0, &[TempoMark { bar: 3, bpm: Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+        BarGrid::with_map(120.0, bars, m)
+    }
+
+    #[test]
+    fn bar_grid_follows_tempo_and_signature_changes() {
+        use music_model::timing::Timing;
+        let g = changing_grid(8);
+        assert!(!g.steady());
+        // 2 s, 1.75 s, then 3.5 s bars
+        assert_eq!([g.line(0), g.line(1), g.line(2), g.line(3)], [0, 96000, 180000, 348000]);
+        assert_eq!(g.first_at_or_after(1), 96000);
+        assert_eq!(g.first_at_or_after(96000), 96000);
+        assert_eq!(g.first_at_or_after(96001), 180000);
+        assert_eq!(g.first_at_or_after(180001), 348000);
+        assert_eq!(changing_grid(3).end(), 348000);
+        // the same bar lines as the song's timing
+        let t = Timing::new(
+            120.0,
+            &[music_model::timing::TempoMark { bar: 3, bpm: music_model::song::Num::i(60) }],
+            &[music_model::timing::SigMark { bar: 2, num: 7, den: 8 }],
+        )
+        .unwrap();
+        for bar in 1..=6 {
+            let want = (t.bar_time(bar as f64) * SR as f64).round() as u64;
+            assert_eq!(g.line(bar as u64 - 1), want, "bar {bar}");
+        }
+        assert_eq!(g.nearest_bar(100000), 1);
+        assert_eq!(g.nearest_bar(170000), 2);
+        // a steady grid is still the plain one
+        assert!(grid(4).steady());
+        assert_eq!(grid(4).nearest_bar(82_286), 1);
     }
 }

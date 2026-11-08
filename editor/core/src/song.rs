@@ -3,6 +3,8 @@
 //! leaves the rest (samples, effects, sends).
 
 use crate::mixer::BarGrid;
+use music_model::song::Num;
+use music_model::timing::{engine_map, SigMark, TempoMark};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -175,6 +177,21 @@ fn pattern_bars() -> u32 {
     1
 }
 
+/// A `[[tempo]]` row: the tempo from the start of a bar on.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TempoRow {
+    pub bar: i64,
+    pub bpm: f64,
+}
+
+/// A `[[signature]]` row: the time signature from the start of a bar on.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SigRow {
+    pub bar: i64,
+    pub num: i64,
+    pub den: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub song: Info,
@@ -194,6 +211,12 @@ pub struct Song {
     /// panel reads a track's instrument here.
     #[serde(default)]
     pub plugins: std::collections::BTreeMap<String, toml::Value>,
+    /// Tempo changes (`[[tempo]]`), sorted by bar.
+    #[serde(default, rename = "tempo", skip_serializing)]
+    pub tempos: Vec<TempoRow>,
+    /// Time signatures (`[[signature]]`), sorted by bar; 4/4 until the first.
+    #[serde(default, rename = "signature", skip_serializing)]
+    pub sigs: Vec<SigRow>,
 }
 
 impl Song {
@@ -219,8 +242,19 @@ impl Song {
         Song::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// The bar lines: with tempo changes and signatures from the song's tempo map, else equal
+    /// 4/4 bars.
     pub fn grid(&self, sr: u32) -> BarGrid {
-        BarGrid::new(self.tempo(), self.song.bars, sr)
+        if self.tempos.is_empty() && self.sigs.is_empty() {
+            return BarGrid::new(self.tempo(), self.song.bars, sr);
+        }
+        let tempos: Vec<TempoMark> = self.tempos.iter().map(|t| TempoMark { bar: t.bar, bpm: Num::f(t.bpm) }).collect();
+        let sigs: Vec<SigMark> = self.sigs.iter().map(|g| SigMark { bar: g.bar, num: g.num, den: g.den }).collect();
+        match engine_map(sr as f64, self.tempo(), &tempos, &sigs) {
+            Ok(m) => BarGrid::with_map(self.tempo(), self.song.bars, m),
+            // marks the player can't use (the song file is being edited): one tempo
+            Err(_) => BarGrid::new(self.tempo(), self.song.bars, sr),
+        }
     }
 
     pub fn track(&self, name: &str) -> Option<&Track> {
