@@ -51,10 +51,14 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Pad synth CPU | `ad9937c` | SIMD stereo filter, 8-frame unison sums: Pad 32.2%, Choir lead 31.8%; bit-identical (96 hashes) |
 | T12.2 knob recording, T12.3 LFOs | `b848359` | LFO lanes (5 shapes, synced or Hz) live = offline; Automation button records faders, pans, MIDI-learned controls as one undo step (button not tried in the app) |
 | T10 tempo and time signatures | `9c31887` | `[[tempo]]` and `[[signature]]` per bar; render, live player, metronome, loop, seek, recording, Hz LFOs follow them; live = offline (0 difference); playlist ruler and grid still one tempo, 4/4 |
+| T12/T15 every knob records and learns | `794fb5f` | Rack knobs and instrument sliders record; right-click learns pan, effect and plugin values (effect and plugin values have no on-screen knobs yet; no real MIDI device) |
+| Changes list | `d2938d0` | Only commands that changed the song (and failed ones) show; double-click opens a note clip on purpose |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
 dialog), a real MIDI keyboard, drum and sampler previews.
+
+Tests on main after `794fb5f`: core 200, app 41, frontend 251 passed; type check clean.
 
 Tests on main after `9c31887`: model, songrender, engine, core, recording 558 passed, 2 timing
 tests failed under load (pass alone); app 39 passed; frontend 246 passed; type check clean;
@@ -77,7 +81,7 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: knob recording and MIDI learn for every knob; Changes list and note clip click fixes.
+Active: plugin windows and effect knobs; playlist tempo, signature and markers; load-proof timing tests.
 
 Open items reported with the merges:
 
@@ -89,7 +93,8 @@ Open items reported with the merges:
 - Timing tests `a_long_batch_goes_on_in_the_background` and
   `hand_edits_run_between_the_lines_of_an_agent_batch` fail under load and pass alone.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
-- T12: on-screen recording for effect, built-in and plugin knobs; switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
+- `live_e2e` (opt-in) is being rerun: its settings use `playback = "python"`.
+- T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
   MIDI-only takes; learn covers track volume and built-in values only; real keyboard untested.
