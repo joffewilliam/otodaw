@@ -42,7 +42,7 @@ test("places and point text", () => {
 });
 
 test("snap", () => {
-  assert.deepEqual(M.SNAPS.map((s) => M.snapStep(s.id)), [4, 1, 0.5, 0.25, 0.125, 0.0625, 0]);
+  assert.deepEqual(M.SNAPS.map((s) => M.snapStep(s.id)), [4, 1, 2 / 3, 0.5, 1 / 3, 0.25, 1 / 6, 0.125, 0.0625, 0.03125, 0]);
   assert.equal(M.snapTo(5.4, "beat"), 5);
   assert.equal(M.snapTo(5.6, "beat"), 6);
   assert.equal(M.snapTo(5.6, "bar"), 4);

@@ -649,9 +649,27 @@ as `roll` lists them, so the line names notes by number.
 
 **Toolbar:** the clip, the tools, **Snap** (Bar, Beat, 1/2 to 1/12 beat, None; the same values as
 the playlist), **Key** (new and moved notes land on the song's scale), the chord list (Major,
-Minor, 7, Major 7, Minor 7, Sus2, Sus4, In key: stacked thirds of the scale), **Quantize** with a
+Minor, 7, Major 7, Minor 7, Sus2, Sus4, Dim, Aug, Add9, 6, Minor 6, 9, In key: stacked thirds of
+the scale), **Invert up** and **Invert down**, the riff list with **Save riff** and **Delete riff**,
+**Quantize** with a
 strength (100%, 75%, 50%, 25%) and **Ends** (the ends move to the grid too), the **Tools**
 list and its **Amount**, **Bars**, **Ghosts** and **Follow**.
+
+**Chord inversions.** Invert up lifts the lowest note of each selected chord (notes that start
+together) over its highest; Invert down drops the highest under the lowest. Up then down gives the
+chord back. Each press is one `roll ... set ... note=` line, so one undo step. The logic is in
+`src/pianoroll/chords.ts`.
+
+**Riffs.** Save riff keeps the selected notes under a name: their places and lengths from the first
+note, and their pitches as semitones from it (as scale steps too when the song has a key and every
+note is in it). Riffs are kept in the window's own storage (`localStorage`, as the theme and the
+snap are), not in the song: a riff is for reuse in other songs, and the song file and its render
+do not change. Saving a name that exists replaces it. Pick a riff in the list and click the grid
+to stamp it with its first note on the clicked pitch; in a song with a key, a riff saved in a key
+follows it (the same scale steps from the clicked note). Notes past the clip's end are left out.
+The stamp is a few `roll add` lines sent as one batch, so one undo step (notes that start
+together are one line). An agent has no riff list: it adds a chord with `roll ... add` and the
+note names, and inverts by `roll ... set <note> note=` (`docs/daw_commands.md`).
 
 **Tools list.** Picking an entry runs it on the selected notes, or on every note when none is
 selected; each is one `roll` line, so one undo step. Chop in 2, 4 or 8, or by the snap. Arp up,
@@ -880,8 +898,15 @@ Esc cancels a drag, or clears the selection.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
 - Double-click a note clip to open it in the piano roll (`openPianoRoll(track, clip)` from
   `pianoroll/view.ts`, with the clip's index in the song's clips). A single click only selects, as for audio clips: no clip type loads an editor on one click, so this is the rule, not a gap.
-- Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
-  or None. Note clips split on quarter beats at the finest.
+- Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/4T (2/3 beat),
+  1/2 beat, 1/8T (1/3 beat), 1/4 beat, 1/16T (1/6 beat), 1/8 beat, 1/16 beat, 1/32 beat or None.
+  Every clip gesture uses it: move, trim, paint, split, duplicate, paste, drops, the ruler click and
+  the loop drag. A grid line is `k * step`, computed in one step so a third of a beat is exact in the
+  page; the song file keeps places to a millionth of a beat, so a triplet is stored as 1.333333.
+  Moves go the whole distance from where the clip is stored to the line, so repeated moves never
+  add up that rounding; paint puts copies on the line when their length is a stored triplet.
+  The loop drag snaps both ends (any place with Alt); the time selection stays whole bars.
+  Note clips split on their 1/12-beat grid (thirds and sixths of a beat), else on quarter beats.
 
 **View:** Ctrl+wheel zooms around the mouse, wheel scrolls tracks, Shift+wheel scrolls in time,
 Alt+wheel changes every track's height. View > Zoom to selection (Ctrl+Shift+0). While playing,
@@ -1196,6 +1221,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/tests/consolidate.rs` | `cargo test -p music-editor-core --test consolidate` | `consolidate` on the Rust renderer: the new sample matches the clips on the track (gain, fades, reverse, stretch, start), the track's effect is not in it |
 | `parity/rust_only/export_audio.txt`, `consolidate.txt`, `templates.txt` | `python daw/parity/parity.py --rust-only --only templates` | `export` errors, `consolidate` and `template` through `daw-rs`, then the Python twin reads and writes the songs back unchanged and refuses to render what it can't |
 | `tests/stretch.test.ts` | `npm test` | Shift-drag stretch: the snapped edge, the stretch under tempo changes and signatures, the `clip stretch` line, the clip's stretch text, a stretch through `daw-rs` and its undo; where the drop marker for files from Explorer shows |
+| `tests/snap.test.ts` | `npm test` | Every playlist snap value on its grid, through tempo changes, ramps and signatures; move, trim, paint, split, duplicate, ruler and loop; triplet places saved to the song file and read back without drift |
+| `tests/chords.test.ts` | `npm test` | Every chord type, inversions up and down, riffs saved and stamped (in a key and out), and each action's lines through `daw-rs` as one undo step |
 | `model/tests/commands.rs` (`clip_stretch_*`) | `cargo test -p music-model --test commands clip_stretch` | `clip stretch` to and from: length, stretch, start, bar-long clips, tempo changes, signatures, errors, undo; the `stretch` key in the song file |
 | `core/tests/live_player.rs` (`..._with_stretched_clips`) | `cargo test -p music-editor-core --test live_player stretched` | Three clips of one sample at different stretches (one after a tempo change) null live against offline |
 | `tests/warp.test.ts` | `npm test` | Clip warp on the page: the map, a marker's range, the lines it sends, pasted keys, the waveform following the markers, one undo step per line through the Rust model. |

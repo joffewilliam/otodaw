@@ -2855,7 +2855,8 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             // plays written out from the split point (a note held across the point starts there)
             let r = crate::roll::parse(notes).map_err(CmdError::Bad)?;
             let j = d * crate::roll::TICKS_PER_BEAT as f64;
-            if (j - j.round()).abs() > 1e-6 {
+            // a place is kept to a millionth of a beat, so a third of a beat is a few 100000ths of a step off
+            if (j - j.round()).abs() > 2e-4 {
                 return bad(format!("a note clip splits on its 1/48-beat grid; bar {bar} beat {} is between steps", py::g(beat)));
             }
             let len = (rest * crate::roll::TICKS_PER_BEAT as f64).round() as i64;
@@ -2872,7 +2873,8 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 steps[0] = st("-");
             }
             let j = d * 12.0;
-            if (j - j.round_ties_even()).abs() > 1e-6 {
+            // a place is kept to a millionth of a beat, so a third of a beat is a few 100000ths of a step off
+            if (j - j.round_ties_even()).abs() > 5e-5 {
                 return bad(format!("a note clip splits on its 1/12-beat grid; bar {bar} beat {} is between steps", py::g(beat)));
             }
             let n = steps.len() as i64;

@@ -2225,6 +2225,11 @@ fn clip_split() {
         ]
     );
     e.fails("clip split pad 6:1.1", "1/12-beat grid");
+    // a place is kept to a millionth of a beat, so a third (1.333333) and a sixth (1.166667) of a
+    // beat still count as on the 1/12-beat grid; a 1/32 beat (1.03125) does not
+    e.run("clip split pad 6:1.333333");
+    e.run("clip split pad 7:1.166667");
+    e.fails("clip split pad 8:1.03125", "1/12-beat grid");
 }
 
 #[test]

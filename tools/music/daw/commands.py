@@ -1787,7 +1787,7 @@ def _clip_split(s: Session, a):
             if steps[0] == ".":                     # a hold at the very start of the text holds nothing: a rest
                 steps[0] = "-"
             j = d * 12.0
-            if abs(j - round(j)) > 1e-6:
+            if abs(j - round(j)) > 5e-5:
                 raise CommandError(f"a note clip splits on its 1/12-beat grid; bar {bar} beat {beat:g} is between steps")
             j = int(round(j)) % len(steps)
             held = next((steps[k] for k in range(j - 1, -1, -1) if steps[k] != "."), "-") if steps[j] == "." else "-"

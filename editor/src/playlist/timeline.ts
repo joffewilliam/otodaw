@@ -214,6 +214,7 @@ const barAtX = (x: number) => barOfU(barAt(x));
 const frameOf = (u: number) => (T.steady ? Math.round((u - 1) * barFrames) : Math.round(T.beatTime((u - 1) * 4) * st.sr));
 const barOfFrame = (f: number) => (T.steady ? 1 + f / barFrames : 1 + T.timeBeat(f / st.sr) / 4);
 const songEnd = () => (song ? uOf(song.song.bars + 1) : 2);
+const songBeats = () => (song ? T.beatAt(song.song.bars + 1) : 0);
 const playBeat = () => (st.pos != null ? (barOfFrame(st.pos) - 1) * 4 : 0);
 
 function clampView() {
@@ -227,7 +228,7 @@ function clampView() {
 
 // ------------------------------------------------------------------ the drag in progress
 type Drag =
-  | { kind: "ruler"; x: number; cur: number; moved: boolean }
+  | { kind: "ruler"; x: number; cur: number; moved: boolean; alt: boolean }
   | { kind: "mark"; item: K.Item; x: number; to: number; moved: boolean }
   | { kind: "band"; x: number; y: number; cx: number; cy: number; base: Set<number> }
   | { kind: "move"; ids: number[]; grab: number; x: number; y: number; row: number; delta: number; drow: number; copy: boolean; moved: boolean; click: number | null; ctrl: boolean }
@@ -719,8 +720,9 @@ export function draw() {
   if (T.steady) {
     if (g && g < 4 && ppb * (g / 4) >= 10) {
       ctx.fillStyle = C.panel;
-      for (let p = Math.max(0, Math.floor((x0 - 1) * 4 / g) * g); 1 + p / 4 <= Math.min(last, songEnd()); p += g) {
-        if (p % 4) ctx.fillRect(Math.round(xOfBeat(p)), TOP, 1, h - TOP);
+      const per = M.stepsPerBar(snap);
+      for (let k = Math.max(0, Math.floor((x0 - 1) * 4 / g)); 1 + M.gridAt(snap, k) / 4 <= Math.min(last, songEnd()); k++) {
+        if (k % per) ctx.fillRect(Math.round(xOfBeat(M.gridAt(snap, k))), TOP, 1, h - TOP);
       }
     }
     for (let b = Math.max(1, Math.floor(x0)); b <= Math.min(last, songEnd()); b++) {
@@ -735,7 +737,7 @@ export function draw() {
       ctx.fillStyle = C.panel;
       for (let b = b0; b < b1 && uOf(b) <= last; b++) {
         const p0 = T.beatAt(b), len = T.barBeats(b);
-        for (let k = 1; k * g < len - 1e-9; k++) ctx.fillRect(Math.round(xOfBeat(p0 + k * g)), TOP, 1, h - TOP);
+        for (let k = 1; M.gridAt(snap, k) < len - 1e-9; k++) ctx.fillRect(Math.round(xOfBeat(p0 + M.gridAt(snap, k))), TOP, 1, h - TOP);
       }
     }
     for (let b = b0; b <= b1 && uOf(b) <= last; b++) {
@@ -1193,7 +1195,7 @@ cv.addEventListener("mousedown", (e) => {
   if (h.at === "warp") return warpDown(h, x, y);
   switch (h.at) {
     case "ruler":
-      drag = { kind: "ruler", x, cur: x, moved: false };
+      drag = { kind: "ruler", x, cur: x, moved: false, alt: e.altKey };
       return;
     case "marks":
       if (e.detail === 2) return h.item ? editMark(h.item) : addMarkMenu(nearestBar(h.bar), e.clientX, e.clientY);
@@ -1524,6 +1526,7 @@ window.addEventListener("mousemove", (e) => {
       break;
     case "ruler":
       d.cur = x;
+      d.alt = alt;
       if (Math.abs(x - d.x) > 4) d.moved = true;
       break;
     case "mark":
@@ -1599,12 +1602,7 @@ window.addEventListener("mousemove", (e) => {
       d.db = Math.round(((d.y - y) / 4) * (e.shiftKey ? 0.25 : 1) * 2) / 2;
       break;
     case "paint": {
-      const len = M.clipLen(d.clip, T);
-      const to = beatAt(x);
-      d.places = [];
-      if (to >= d.at) for (let p = d.at; p <= to && d.places.length < 512; p += len) d.places.push(p);
-      else for (let p = d.at; p >= Math.max(0, to - len) && d.places.length < 512; p -= len) d.places.push(p);
-      if (!d.places.length) d.places = [d.at];
+      d.places = M.paintPlaces(d.at, beatAt(x), M.clipLen(d.clip, T), alt ? "none" : snap, T);
       break;
     }
     case "aclip": {
@@ -1726,12 +1724,13 @@ window.addEventListener("mouseup", (e) => {
       const { x } = pos(e);
       if (!d.moved) {
         const bar = Math.max(1, Math.min(barAt(x), uOf(s.song.bars + 0.999)));
-        const p = M.snapTo((bar - 1) * 4, snap === "none" ? "none" : "beat", e.altKey, T);
+        const p = M.snapTo((bar - 1) * 4, snap === "bar" ? "beat" : snap, e.altKey, T);
         invoke("seek", { frame: frameOf(Math.min(1 + p / 4, uOf(s.song.bars + 0.75))) });
       } else {
         // a time selection, looped as FL Studio does
         tsel = rulerSel(d);
-        invoke("set_loop", { a: frameOf(uOf(tsel.a)), b: frameOf(uOf(tsel.b)) });
+        const [la, lb] = rulerRange({ ...d, alt: e.altKey });
+        invoke("set_loop", { a: frameOf(la), b: frameOf(lb) });
       }
       return;
     }
@@ -1870,9 +1869,9 @@ function rulerSel(d: { x: number; cur: number }): M.TimeSel {
   return M.timeSel(barAtX(d.x), barAtX(d.cur), song ? song.song.bars : 1);
 }
 /// The same bars as places.
-function rulerRange(d: { x: number; cur: number }): [number, number] {
-  const s = rulerSel(d);
-  return [uOf(s.a), uOf(s.b)];
+function rulerRange(d: { x: number; cur: number; alt: boolean }): [number, number] {
+  const [a, b] = M.loopRange(beatAt(d.x), beatAt(d.cur), snap, d.alt, songBeats(), T);
+  return [1 + a / 4, 1 + b / 4];
 }
 
 cv.addEventListener("dblclick", (e) => e.preventDefault());
