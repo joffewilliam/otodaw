@@ -249,6 +249,15 @@ def test_clips():
     assert Song.load(e.path).clips[5].stretch == 1.5 and "stretched 1.5x" in out[0], out
     e.run("undo")
     e.fails("clip kick 5 hit stretch=5", "stretch")
+    out = e.run("clip kick 6 hit transpose=-3.5 warp=128 warp_markers=0.05:1,0.1:2")   # the Rust editor plays it
+    c = Song.load(e.path).clips[-1]
+    assert (c.transpose, c.warp, c.warp_bpm, c.warp_markers) == (-3.5, True, 128.0, [[0.05, 1.0], [0.1, 2.0]]), c
+    assert "transposed -3.5 st" in out[0] and "warped at 128 bpm" in out[0], out
+    e.run("clip set kick 6 transpose=2")
+    assert [x for x in Song.load(e.path).clips if x.track == "kick" and x.bars[0] == 6][0].transpose == 2.0
+    e.fails("clip kick 7 hit transpose=25", "transpose")
+    e.fails("clip kick 7 hit warp_markers=0.05", "warp_markers '0.05'")
+    e.run("clip remove kick 6")
     e.fails('clip pad 1-2 bass notes "1 2 3" stretch=2', "for audio clips")
     e.fails("clip bass_a 1 bass.99", "slice 99")
     e.fails("clip bass_a 1-9 bass", "run past")

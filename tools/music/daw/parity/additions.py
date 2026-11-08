@@ -223,7 +223,15 @@ CLIP_DESC = (
      "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a "
      "loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> "
      "<take> <from> to <to> plays that take between the two places and mutes the others there (the takes are "
-     "split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take."),
+     "split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take."
+     " transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cent"
+     "s). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays"
+     " now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that t"
+     "empo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a"
+     " plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move ("
+     "sample= moves it in the sample too), remove and clear change them; detect puts one on each transient"
+     " of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note "
+     "value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same."),
     # plugins (fc1b9cc): a note clip on a track with an instrument plugin
     ("plays the sample as an instrument: note text",
      "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "
@@ -246,10 +254,15 @@ CLIP_USAGES = (
      "  clip split <track> <bar:beat>"),
 )
 CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
+                 "  clip set loop 9 transpose=-3.5", "  clip warp loop 9 on bpm=128", "  clip warp loop 9 detect snap=1/16",
+                 "  clip warp loop 9 add 1.25s 9:3", "  clip warp loop 9 move 2 6.5",
                  "  clip take vox", "  clip take vox vox_rec1 2", "  clip take vox vox_rec1 3 5 to 7")
 # clip stretch: an audio clip's edge moved with its sample stretched (Shift+drag on the playlist)
 CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",
                       "  clip crossfade <track> <bar[:beat]> [clip=<index>]",
+                      "  clip warp <track> <bar[:beat]> [on [bpm=<n>]|off|bpm <n>] [clip=<index>]",
+                      "  clip warp <track> <bar[:beat]> add <time> <beat>|move <n> <beat> [sample=<time>]|remove <n>|clear [clip=<index>]",
+                      "  clip warp <track> <bar[:beat]> detect [<dB>] [snap=<note>] [clip=<index>]",
                       "  clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]")
 
 # send: pre-fader sends, sends to groups (the loop refusal)
@@ -396,7 +409,7 @@ RULES: list[Rule] = [
     Rule("help-clip-examples", "clip", "help:clip", "drop",
          "`help clip`: the examples for mute, stretch, crossfade and take.", lines=CLIP_EXAMPLES),
     Rule("help-clip-usage-stretch", "clip", "help:clip", "drop",
-         "`help clip`: the usage of clip stretch, clip crossfade and clip take.", lines=CLIP_STRETCH_USAGE),
+         "`help clip`: the usage of clip stretch, clip crossfade, clip warp and clip take.", lines=CLIP_STRETCH_USAGE),
     Rule("help-track-text", "track", "help:track", "desc",
          "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",

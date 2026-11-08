@@ -119,7 +119,7 @@ def raises(fn, match):
 def test_song_keys():
     s = make_song()
     raises(lambda: Song.loads(s.dumps().replace('bpm = 120.0', 'bpm = 120.0\ntempo = 3')), "unknown key tempo")
-    raises(lambda: Song.loads(s.dumps().replace('loop = true', 'loop = true\nwarp = 1', 1)), "unknown key warp")
+    raises(lambda: Song.loads(s.dumps().replace('loop = true', 'loop = true\nwobble = 1', 1)), "unknown key wobble")
     raises(lambda: s.add_track("x", group="pad"), "not a group track")
     raises(lambda: s.add_clip("pad", [7, 9], "tone"), "run past")
     raises(lambda: s.add_track("y", fx=["eq bell 1kHz 9dB"]), "outside")
@@ -813,6 +813,38 @@ def test_clip_stretch():
 
 
 
+def test_clip_warp():
+    """An audio clip's transpose and warp keys read, check and write back as the Rust model writes
+    them; they stay out of the file and the change keys at their defaults; the renderer refuses
+    them; a song without them writes as before."""
+    s = make_song()
+    plain = s.dumps()
+    for k in ("transpose =", "warp =", "warp_bpm =", "warp_markers ="):
+        assert k not in plain, plain
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].transpose = -3.5
+    s.clips[i].warp = True
+    s.clips[i].warp_bpm = 128.0
+    s.clips[i].warp_markers = [[0.5, 2.0], [1.0, 3.5]]
+    text = s.dumps()
+    assert "transpose = -3.5" in text and "warp = true" in text and "warp_bpm = 128.0" in text, text
+    assert "warp_markers = [" in text, text
+    t = Song.loads(text)
+    c = t.clips[i]
+    assert (c.transpose, c.warp, c.warp_bpm, c.warp_markers) == (-3.5, True, 128.0, [[0.5, 2.0], [1.0, 3.5]])
+    assert t.dumps() == text
+    assert t.plugin_refusal() == (f"a clip on {c.track} is transposed or warped; the Python renderer doesn't play that: "
+                                  "render with --engine rust (daw-rs-rust) or the editor")
+    assert clip_fields(t.clips[i])["warp_bpm"] == 128.0
+    assert not {"transpose", "warp", "warp_bpm", "warp_markers"} & set(clip_fields(make_song().clips[i]))
+    assert make_song().dumps() == plain and make_song().plugin_refusal() is None
+    raises(lambda: Song.loads(text.replace("transpose = -3.5", "transpose = 25")), "transpose")
+    raises(lambda: Song.loads(text.replace("warp_bpm = 128.0", "warp_bpm = 5.0")), "warp_bpm")
+    raises(lambda: Song.loads(text.replace("[1.0, 3.5]", "[0.25, 3.5]")), "rise")
+    raises(lambda: Song.loads(text.replace("[1.0, 3.5]", "[1.0, 200.0]")), "more than 16 times")
+    raises(lambda: Song.loads(text.replace("warp = true", "warp = true\npitch = 2.0")), "can't also have stretch or pitch")
+
+
 def test_clip_pan_and_pitch():
     """An audio clip's pan and pitch (a channel rack step's marks) read, check and write back as the
     Rust model writes them; they stay out of the change keys when 0; the renderer refuses them. A
@@ -911,7 +943,7 @@ def test_slice_settings():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes]
 
 if __name__ == "__main__":
     bad = 0

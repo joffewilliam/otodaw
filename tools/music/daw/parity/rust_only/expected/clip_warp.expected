@@ -1,0 +1,395 @@
+=== output
+[batch --who claude wrp from line 1, exit 1]
+1: new song wrp: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\wrp.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample tune = chorus_saw_bass | stretch 150 140
+3: tune: 15.24 s (35.56 beats), no clear key, peak -3.9 dBFS
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: added tune: vol +0 dB, -> master, 0 clips
+7: clip [0] on kick: bar 1, 2 beats, kick, transposed -3.5 st
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [0] on kick: bar 1, 2 beats, kick, transposed +7.25 st
+9: kick: 1 clips in bars 1-1
+9:   [0] bar 1, 2 beats, kick, transposed +7.25 st
+10: clip [1] on kick: bar 3, 2 beats, kick
+10:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+11: clip [1] on kick: warp off, 0 markers
+line 12 failed: clip warp kick 3 add 0.1s 1
+  error: the clip has never been warped: clip warp kick 3 on
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 11 commands before line 12 are saved; line 12 and after were not run (the song is as it was before line 12)
+(<T> s)
+[batch --who claude wrp from line 13, exit 1]
+1: clip [1] on kick: warp on at 140 bpm, 0 markers
+2: clip [1] on kick: warp on at 128 bpm, 0 markers
+3: clip [1] on kick: warp on at 128 bpm, 1 marker
+3:   1: 0.1 s on beat 0.5
+4: clip [1] on kick: warp on at 128 bpm, 2 markers
+4:   2: 0.15 s on beat 1
+5: clip [1] on kick: warp on at 128 bpm, 2 markers
+5:   1: 0.1 s on beat 0.5
+5:   2: 0.15 s on beat 1
+6: clip [1] on kick: warp on at 128 bpm, 2 markers
+6:   1: 0.1 s on beat 0.75
+7: clip [1] on kick: warp on at 128 bpm, 2 markers
+7:   1: 0.08 s on beat 0.75
+8: undid 1 change: 3 tracks, 2 samples, 2 clips, 16 bars (14 more can be undone, 1 can be redone)
+9: redid 1 change: 3 tracks, 2 samples, 2 clips, 16 bars (0 more can be redone)
+line 10 failed: clip warp kick 3 add 0.08s 3
+  error: there is already a marker at 0.08 s
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 9 commands before line 10 are saved; line 10 and after were not run (the song is as it was before line 10)
+(<T> s)
+[batch --who claude wrp from line 23, exit 1]
+line 1 failed: clip warp kick 3 move 1 900
+  error: clips[1]: a warp marker stretches the sample more than 16 times from its tempo
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 24, exit 1]
+line 1 failed: clip warp kick 3 move 9 1
+  error: marker '9': the clip has 2 (clip warp lists them)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 25, exit 1]
+1: clip [1] on kick: warp on at 128 bpm, 1 marker
+2: clip [1] on kick: warp on at 128 bpm, 0 markers
+3: clip [2] on tune: bar 11, to the end of bar 12, tune
+3:   tune: 15.24 s (35.56 beats), no clear key, peak -3.9 dBFS
+4: clip [2] on tune: warp on at 140 bpm, 0 markers
+5: clip [2] on tune: warp on at 140 bpm, 7 markers
+6: clip [2] on tune: warp on at 140 bpm, 7 markers
+7: clip [2] on tune: warp on at 140 bpm, 7 markers
+7:   1: 2.36 s on beat 5.5
+7:   2: 3.78 s on beat 8.75
+7:   3: 6.17 s on beat 14.5
+7:   4: 7.59 s on beat 17.75
+7:   5: 9.98 s on beat 23.25
+7:   6: 11.4 s on beat 26.5
+7:   7: 12.83 s on beat 30
+line 8 failed: clip warp tune 11 detect snap=bad
+  error: snap 'bad': write a note value (1/16, 1/8T) or beats (0.5b)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 7 commands before line 8 are saved; line 8 and after were not run (the song is as it was before line 8)
+(<T> s)
+[batch --who claude wrp from line 33, exit 1]
+1: clip [1] on kick: warp on at 150 bpm, 0 markers
+line 2 failed: clip warp kick 3 bpm 5
+  error: bpm: 5 is outside 20 .. 999
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude wrp from line 35, exit 1]
+1: clip [1] on kick: bar 3, 4 beats, kick, warped at 75 bpm
+2: split 1 kick clip at bar 3 beat 3
+3: kick: 2 clips in bars 3-8
+3:   [1] bar 3, 2 beats, kick, warped at 75 bpm
+3:   [2] bar 3 beat 3, 2 beats, kick, start 1.6 s, warped at 75 bpm
+4: clip [1] on kick: warp off, 0 markers
+line 5 failed: clip warp kick 3:1 bpm 150
+  error: warp is off: clip warp kick 3:1 on bpm=150
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 4 commands before line 5 are saved; line 5 and after were not run (the song is as it was before line 5)
+(<T> s)
+[batch --who claude wrp from line 40, exit 1]
+1: clip [4] on kick: bar 9, 2 beats, kick, transposed +2 st, warped at 128 bpm
+1:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+line 2 failed: clip kick 10 kick beats=2 transpose=25
+  error: clips[5] transpose: 25.0 is outside -24.0 .. 24.0
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude wrp from line 42, exit 1]
+line 1 failed: clip kick 10 kick beats=2 warp_markers=0.1
+  error: warp_markers '0.1': write <sample seconds>:<beat>,...
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 43, exit 1]
+line 1 failed: clip kick 10 kick beats=2 warp=5
+  error: clips[5] warp_bpm: 5.0 is outside 20.0 .. 999.0
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 44, exit 1]
+line 1 failed: clip warp kick 15 on
+  error: no kick clip starts at 15
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 45, exit 1]
+line 1 failed: clip warp nosuch 1 on
+  error: no track 'nosuch'; tracks: kick, sub, tune
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude wrp from line 46, exit 1]
+1: clip [5] on sub: bar 5, to the end of bar 5, kick, notes "1 . . ."
+1:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+line 2 failed: clip warp sub 5 on
+  error: warp is for audio clips; this is a note clip
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude wrp from line 48, exit 0]
+1: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes "<note text>"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> <take> <from> to <to> plays that take between the two places and mutes the others there (the takes are split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take. transpose=<semitones> shifts an audio clip's pitch and keeps its length (-24 to 24, 0.25 is 25 cents). warp makes an audio clip keep its length in beats when the tempo changes: on keeps what it plays now (bpm= names the tempo of the sample), off plays the sample at its own speed, bpm changes that tempo. Markers pin seconds of the sample to a beat; between markers the sample stretches. A beat is a plain number of beats after the sample's first frame, or bar:beat, a place in the song. add, move (sample= moves it in the sample too), remove and clear change them; detect puts one on each transient of the sample in place of the old ones (lower dB finds more, default 9; snap= moves each to a note value). warp=<bpm> and warp_markers=<seconds>:<beat>,... on a new clip set the same.
+1:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
+1:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
+1:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
+1:   clip <track> [<bars>]
+1:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
+1:   clip split <track> <bar:beat> [clip=<index,...>]
+1:   clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]
+1:   clip crossfade <track> <bar[:beat]> [clip=<index>]
+1:   clip warp <track> <bar[:beat]> [on [bpm=<n>]|off|bpm <n>] [clip=<index>]
+1:   clip warp <track> <bar[:beat]> add <time> <beat>|move <n> <beat> [sample=<time>]|remove <n>|clear [clip=<index>]
+1:   clip warp <track> <bar[:beat]> detect [<dB>] [snap=<note>] [clip=<index>]
+1:   clip take <track> [<group> [<take> [<bar[:beat]> to <bar[:beat]>]]]
+1: examples:
+1:   clip kick 9-16 kick_bar loop
+1:   clip bass_a 9:1.5 bass.1 beats=0.5
+1:   clip sub 9-16 sub notes "1 . . - | 1 . 5, ." glide=80ms
+1:   clip remove bass_a 9-16
+1:   clip move growlhold 36 to 37
+1:   clip copy hat 33-40 to 9
+1:   clip move zap 34:3 to 35:1 track=zap2
+1:   clip set hat 9:2.5 gain=-3
+1:   clip set bass_a 9:1.5 sample=bass.4
+1:   clip set pad 13 mute
+1:   clip split pad 13:3
+1:   clip stretch loop 9 to 11
+1:   clip set loop 9 transpose=-3.5
+1:   clip warp loop 9 on bpm=128
+1:   clip warp loop 9 detect snap=1/16
+1:   clip warp loop 9 add 1.25s 9:3
+1:   clip warp loop 9 move 2 6.5
+1:   clip crossfade pad 13:3
+1:   clip take vox
+1:   clip take vox vox_rec1 2
+1:   clip take vox vox_rec1 3 5 to 7
+2: bar 1     |234   ('|' = bars 1, 5, ...)
+2: kick      1.2.
+2: sub       ....
+2: tune      ....
+2: layers    1010
+2: (from clips; add sound to check what is audible; M = muted)
+ok: 2 commands
+(<T> s)
+=== file reports/wrp/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample tune 3_150_asharp/chorus_saw_bass stretch 150 140", "changed": [{"subject": "sample tune", "detail": "added", "text": "sample tune added: chorus_saw_bass | stretch 150 140", "touched": ["sample:tune"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add tune", "changed": [{"subject": "track tune", "detail": "added", "text": "track tune added", "touched": ["track:tune"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip kick 1 kick beats=2 transpose=-3.5", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip set kick 1 transpose=7.25", "changed": [{"subject": "kick clip in bar 1", "detail": "transpose -3.5 -> 7.25", "text": "kick clip in bar 1: transpose -3.5 -> 7.25", "touched": ["track:kick"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip kick 3 kick beats=2", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 3", "text": "added 1 kick clip in bar 3", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 on", "changed": [{"subject": "kick clip in bar 3", "detail": "warp False -> True, warp bpm 0 -> 140", "text": "kick clip in bar 3: warp False -> True, warp bpm 0 -> 140", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 on bpm=128", "changed": [{"subject": "kick clip in bar 3", "detail": "warp bpm 140 -> 128", "text": "kick clip in bar 3: warp bpm 140 -> 128", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 add 0.1s 0.5", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [] -> [[0.1, 0.5]]", "text": "kick clip in bar 3: warp markers [] -> [[0.1, 0.5]]", "touched": ["track:kick"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 add 0.15s 3:2", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.1, 0.5]] -> [[0.1, 0.5], [0.15, 1.0]]", "text": "kick clip in bar 3: warp markers [[0.1, 0.5]] -> [[0.1, 0.5], [0.15, 1.0]]", "touched": ["track:kick"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 move 1 0.75", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.1, 0.5], [0.15, 1.0]] -> [[0.1, 0.75], [0.15, 1.0]]", "text": "kick clip in bar 3: warp markers [[0.1, 0.5], [0.15, 1.0]] -> [[0.1, 0.75], [0.15, 1.0]]", "touched": ["track:kick"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 move 1 0.75 sample=0.08s", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.1, 0.75], [0.15, 1.0]] -> [[0.08, 0.75], [0.15, 1.0]]", "text": "kick clip in bar 3: warp markers [[0.1, 0.75], [0.15, 1.0]] -> [[0.08, 0.75], [0.15, 1.0]]", "touched": ["track:kick"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.08, 0.75], [0.15, 1.0]] -> [[0.1, 0.75], [0.15, 1.0]]", "text": "kick clip in bar 3: warp markers [[0.08, 0.75], [0.15, 1.0]] -> [[0.1, 0.75], [0.15, 1.0]]", "touched": ["track:kick"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.1, 0.75], [0.15, 1.0]] -> [[0.08, 0.75], [0.15, 1.0]]", "text": "kick clip in bar 3: warp markers [[0.1, 0.75], [0.15, 1.0]] -> [[0.08, 0.75], [0.15, 1.0]]", "touched": ["track:kick"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 remove 2", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.08, 0.75], [0.15, 1.0]] -> [[0.08, 0.75]]", "text": "kick clip in bar 3: warp markers [[0.08, 0.75], [0.15, 1.0]] -> [[0.08, 0.75]]", "touched": ["track:kick"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 clear", "changed": [{"subject": "kick clip in bar 3", "detail": "warp markers [[0.08, 0.75]] -> []", "text": "kick clip in bar 3: warp markers [[0.08, 0.75]] -> []", "touched": ["track:kick"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "clip tune 11-12 tune", "changed": [{"subject": "tune clips", "detail": "added 1 in bar 11", "text": "added 1 tune clip in bar 11", "touched": ["track:tune"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "clip warp tune 11 on", "changed": [{"subject": "tune clip in bar 11", "detail": "warp False -> True, warp bpm 0 -> 140", "text": "tune clip in bar 11: warp False -> True, warp bpm 0 -> 140", "touched": ["track:tune"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "clip warp tune 11 detect", "changed": [{"subject": "tune clip in bar 11", "detail": "warp markers [] -> [[2.36, 5.506667], [3.78, 8.82], [6.17, 14.396667], [7.59, 17.71], [9.98, 23.286667], [11.4, 26.6], [12.83, 29.936667]]", "text": "tune clip in bar 11: warp markers [] -> [[2.36, 5.506667], [3.78, 8.82], [6.17, 14.396667], [7.59, 17.71], [9.98, 23.286667], [11.4, 26.6], [12.83, 29.936667]]", "touched": ["track:tune"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "clip warp tune 11 detect 6 snap=1/16", "changed": [{"subject": "tune clip in bar 11", "detail": "warp markers [[2.36, 5.506667], [3.78, 8.82], [6.17, 14.396667], [7.59, 17.71], [9.98, 23.286667], [11.4, 26.6], [12.83, 29.936667]] -> [[2.36, 5.5], [3.78, 8.75], [6.17, 14.5], [7.59, 17.75], [9.98, 23.25], [11.4, 26.5], [12.83, 30.0]]", "text": "tune clip in bar 11: warp markers [[2.36, 5.506667], [3.78, 8.82], [6.17, 14.396667], [7.59, 17.71], [9.98, 23.286667], [11.4, 26.6], [12.83, 29.936667]] -> [[2.36, 5.5], [3.78, 8.75], [6.17, 14.5], [7.59, 17.75], [9.98, 23.25], [11.4, 26.5], [12.83, 30.0]]", "touched": ["track:tune"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3 bpm 150", "changed": [{"subject": "kick clip in bar 3", "detail": "warp bpm 128 -> 150", "text": "kick clip in bar 3: warp bpm 128 -> 150", "touched": ["track:kick"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "clip stretch kick 3 to 4", "changed": [{"subject": "kick clip in bar 3", "detail": "length 2 -> 4, warp bpm 150 -> 75", "text": "kick clip in bar 3: length 2 -> 4, warp bpm 150 -> 75", "touched": ["track:kick"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "clip split kick 3:3", "changed": [{"subject": "kick clips", "detail": "removed 1 in bar 3", "text": "removed 1 kick clip in bar 3", "touched": ["track:kick"]}, {"subject": "kick clips", "detail": "added 2 in bar 3", "text": "added 2 kick clips in bar 3", "touched": ["track:kick"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "clip warp kick 3:1 off", "changed": [{"subject": "kick clip in bar 3", "detail": "warp True -> False", "text": "kick clip in bar 3: warp True -> False", "touched": ["track:kick"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "clip kick 9 kick beats=2 warp=128 warp_markers=0.05:0.5,0.1:1 transpose=2", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 9", "text": "added 1 kick clip in bar 9", "touched": ["track:kick"]}]}
+{"n": 29, "time": "<TIME>", "who": "claude", "command": "clip sub 5 kick notes \"1 . . .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 5", "text": "added 1 sub clip in bar 5", "touched": ["track:sub"]}]}
+=== file reports/wrp/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample tune 3_150_asharp/chorus_saw_bass stretch 150 140
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	track add tune
+<TIME>	claude	ok	clip kick 1 kick beats=2 transpose=-3.5
+<TIME>	claude	ok	clip set kick 1 transpose=7.25
+<TIME>	claude	ok	clip kick 1
+<TIME>	claude	ok	clip kick 3 kick beats=2
+<TIME>	claude	ok	clip warp kick 3
+<TIME>	claude	error: the clip has never been warped: clip warp kick 3 on	clip warp kick 3 add 0.1s 1
+<TIME>	claude	ok	clip warp kick 3 on
+<TIME>	claude	ok	clip warp kick 3 on bpm=128
+<TIME>	claude	ok	clip warp kick 3 add 0.1s 0.5
+<TIME>	claude	ok	clip warp kick 3 add 0.15s 3:2
+<TIME>	claude	ok	clip warp kick 3
+<TIME>	claude	ok	clip warp kick 3 move 1 0.75
+<TIME>	claude	ok	clip warp kick 3 move 1 0.75 sample=0.08s
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	redo
+<TIME>	claude	error: there is already a marker at 0.08 s	clip warp kick 3 add 0.08s 3
+<TIME>	claude	error: clips[1]: a warp marker stretches the sample more than 16 times from its tempo	clip warp kick 3 move 1 900
+<TIME>	claude	error: marker '9': the clip has 2 (clip warp lists them)	clip warp kick 3 move 9 1
+<TIME>	claude	ok	clip warp kick 3 remove 2
+<TIME>	claude	ok	clip warp kick 3 clear
+<TIME>	claude	ok	clip tune 11-12 tune
+<TIME>	claude	ok	clip warp tune 11 on
+<TIME>	claude	ok	clip warp tune 11 detect
+<TIME>	claude	ok	clip warp tune 11 detect 6 snap=1/16
+<TIME>	claude	ok	clip warp tune 11
+<TIME>	claude	error: snap 'bad': write a note value (1/16, 1/8T) or beats (0.5b)	clip warp tune 11 detect snap=bad
+<TIME>	claude	ok	clip warp kick 3 bpm 150
+<TIME>	claude	error: bpm: 5 is outside 20 .. 999	clip warp kick 3 bpm 5
+<TIME>	claude	ok	clip stretch kick 3 to 4
+<TIME>	claude	ok	clip split kick 3:3
+<TIME>	claude	ok	clip kick 3-8
+<TIME>	claude	ok	clip warp kick 3:1 off
+<TIME>	claude	error: warp is off: clip warp kick 3:1 on bpm=150	clip warp kick 3:1 bpm 150
+<TIME>	claude	ok	clip kick 9 kick beats=2 warp=128 warp_markers=0.05:0.5,0.1:1 transpose=2
+<TIME>	claude	error: clips[5] transpose: 25.0 is outside -24.0 .. 24.0	clip kick 10 kick beats=2 transpose=25
+<TIME>	claude	error: warp_markers '0.1': write <sample seconds>:<beat>,...	clip kick 10 kick beats=2 warp_markers=0.1
+<TIME>	claude	error: clips[5] warp_bpm: 5.0 is outside 20.0 .. 999.0	clip kick 10 kick beats=2 warp=5
+<TIME>	claude	error: no kick clip starts at 15	clip warp kick 15 on
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, sub, tune	clip warp nosuch 1 on
+<TIME>	claude	ok	clip sub 5 kick notes "1 . . ."
+<TIME>	claude	error: warp is for audio clips; this is a note clip	clip warp sub 5 on
+<TIME>	claude	ok	help clip
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/wrp/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/wrp/000002.toml
+sha256 3b375007de26ad17a256f94faeae01295a4858255054a7087463572c686a843a
+=== file songs/.history/wrp/000003.toml
+sha256 c67606a9de12b1e205772a7982a25225f2fd9fd1f1ab144719f04cd728cf5640
+=== file songs/.history/wrp/000004.toml
+sha256 81aacba14018c86f6b99bf9f3aef9ce0eb6f43b556a694ce16711c0c0255227f
+=== file songs/.history/wrp/000005.toml
+sha256 29f046bbaf50df069a2b8c29c642f4d5a95e7a903cedecc3044366e9fb97de23
+=== file songs/.history/wrp/000006.toml
+sha256 c08569bec1c82f043e1a28f930ad9577c4350d84829e78cade525f5e891c3f35
+=== file songs/.history/wrp/000007.toml
+sha256 ac73d21cb0ec09d002744bb6d6a8fa97f3e607f0a3e2a17ac78f604cd428a2ef
+=== file songs/.history/wrp/000008.toml
+sha256 8c835bb5b293f17f7abe7ae2d31668e19cdc131df38437abe81879073d9bc3e7
+=== file songs/.history/wrp/000009.toml
+sha256 bec6c377a5c05325eb375c7435f49fe8b423443e7801dda687db4ec238513c54
+=== file songs/.history/wrp/000010.toml
+sha256 ecf0057135d969e668bccc8ec44541688d8b40c2943b6f8e59e7d7aee41c80a9
+=== file songs/.history/wrp/000011.toml
+sha256 0cdff4b14526ec779c261ffdb8ebadeec873faee5a0840d6ea997aec2406dbc0
+=== file songs/.history/wrp/000012.toml
+sha256 c2ae0fa7557447018b4d014d43292ecffd4dfe75ef62427805a0c2b6c8afc253
+=== file songs/.history/wrp/000013.toml
+sha256 e57dace2fe857a7a0e43c9fa499a672692871b80b8d7568cbe63f1b1d9b63200
+=== file songs/.history/wrp/000014.toml
+sha256 05662c344f642a1453b71af0e17af0f5a38b94c87f883b0d59f48866a26908ca
+=== file songs/.history/wrp/000015.toml
+sha256 bb4f4e97771ee678563cfecc07cd5ad49a8da351514e8f6fee8d16cc144c8e07
+=== file songs/.history/wrp/000016.toml
+sha256 f3a840054094a39bea7fec17f9f047b688644fae5303e6a9cf3a3c3bf349cdd8
+=== file songs/.history/wrp/000017.toml
+sha256 111d64b618f458a30f51fc2206ff1caee6283e03dc0200fab3c59dd0c647ff1d
+=== file songs/.history/wrp/000018.toml
+sha256 c2ae0fa7557447018b4d014d43292ecffd4dfe75ef62427805a0c2b6c8afc253
+=== file songs/.history/wrp/000019.toml
+sha256 f2061507d0a9c48ee3797e0fc9b8f2b001af04b38e38c6acf07e017ef9aff68c
+=== file songs/.history/wrp/000020.toml
+sha256 a5826b2b3e5add5bdbe9c4285158f00046f41e006b4ac4eda351d458e8b9d027
+=== file songs/.history/wrp/000021.toml
+sha256 3b4bc7a9e98ef495df7a6370be0d829f2002523af78129f642f23a69f20f6b6c
+=== file songs/.history/wrp/000022.toml
+sha256 f37693f59775ade9959a0479399a27bcc2ccd0ea6956256da41d5dd9e2b719d2
+=== file songs/.history/wrp/000023.toml
+sha256 4c04109098df4991efe5414b457109ced011bd90dff1fa0a39c4140ab43b7a42
+=== file songs/.history/wrp/000024.toml
+sha256 e52a43c10aa7b976e1a30825865d57adba8e1b1a27e2f8034282f05708e5bc30
+=== file songs/.history/wrp/000025.toml
+sha256 9638d8733217339a34c8bbccc7b4d91ad83c49955356ec886f013b79681ef545
+=== file songs/.history/wrp/000026.toml
+sha256 6951ca298b71482241bfeb37d20faf5a597dc96ca3313c0b81e50d5c98cf01b2
+=== file songs/.history/wrp/000027.toml
+sha256 baf1c5603cce94b539d902d6f2d5e14fdccd55db6c5e069d5898f663bba62208
+=== file songs/wrp.song.toml
+[song]
+name = "wrp"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.tune]
+from = "edmprod_future_bass/other_samples_and_presets/future_bass_construction_kits/construction_kits/3_150_asharp/chorus_saw_bass"
+edits = [
+  "stretch 150 140",
+]
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "sub"
+
+[[tracks]]
+name = "tune"
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beats = 2.0
+transpose = 7.25
+
+[[clips]]
+track = "kick"
+bars = [3, 3]
+sample = "kick"
+beats = 2.0
+fade_out_ms = 0.0
+warp_bpm = 75.0
+
+[[clips]]
+track = "kick"
+bars = [3, 3]
+sample = "kick"
+beat = 3.0
+beats = 2.0
+start = 1.6
+fade_in_ms = 0.0
+warp = true
+warp_bpm = 75.0
+
+[[clips]]
+track = "tune"
+bars = [11, 12]
+sample = "tune"
+warp = true
+warp_bpm = 140.0
+warp_markers = [[2.36, 5.5], [3.78, 8.75], [6.17, 14.5], [7.59, 17.75], [9.98, 23.25], [11.4, 26.5], [12.83, 30.0]]
+
+[[clips]]
+track = "kick"
+bars = [9, 9]
+sample = "kick"
+beats = 2.0
+transpose = 2.0
+warp = true
+warp_bpm = 128.0
+warp_markers = [[0.05, 0.5], [0.1, 1.0]]
+
+[[clips]]
+track = "sub"
+bars = [5, 5]
+sample = "kick"
+notes = "1 . . ."
+=== file <git log songs>
+start
