@@ -49,11 +49,14 @@ impl Core for CrushCore {
             let rate = bank.get(RATE) as f64;
             let mut y = x;
             if rate < self.sr - 1.0 {
-                self.phase += rate / self.sr;
+                // the sample is taken before the phase moves on, so the first frame is held
+                // and, for a whole-number step, every step-th one after it (0, 4, 8 at 12 kHz),
+                // as the Python effect's floor(n / step) does
                 if self.phase >= 1.0 {
                     self.phase -= 1.0;
                     self.hold = x;
                 }
+                self.phase += rate / self.sr;
                 y = self.hold;
             }
             let bits = bank.get(BITS);
