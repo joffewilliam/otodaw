@@ -20,6 +20,20 @@ export function peakGain(chans: Float32Array[], db: number): number {
 }
 
 let ctx: AudioContext | null = null;
+let mutedAsk: Promise<boolean> | null = null;
+
+/** Whether the window is muted (MUSIC_EDITOR_MUTE: agents and tests running the app). Asked
+ *  once. If the ask fails the page stays silent rather than risk a sound. */
+export function isMuted(): Promise<boolean> {
+  mutedAsk ??= invoke<boolean>("audio_muted").catch(() => true);
+  return mutedAsk;
+}
+
+/** Send `node` to the speakers, unless muted: then it plays into nothing. Everything else
+ *  about the preview (nodes, start, stop) stays the same. */
+export function toSpeakers(node: AudioNode, destination: AudioNode, muted: boolean) {
+  if (!muted) node.connect(destination);
+}
 const cache = new Map<string, Promise<Built | null>>();
 
 /** Forget the built samples (another song, or the song's samples changed). */
@@ -74,15 +88,16 @@ export function playKey(track: string, midi: number, vel = 127): () => void {
 export function playSample(sample: string): () => void {
   let stop: (() => void) | null = null;
   let stopped = false;
-  built(sample)
-    .then((b) => {
+  Promise.all([built(sample), isMuted()])
+    .then(([b, muted]) => {
       if (!b || !ctx || stopped) return;
       if (ctx.state === "suspended") ctx.resume();
       const src = ctx.createBufferSource();
       src.buffer = b.buf;
       const g = ctx.createGain();
       g.gain.value = b.norm;
-      src.connect(g).connect(ctx.destination);
+      src.connect(g);
+      toSpeakers(g, ctx.destination, muted);
       src.start();
       stop = () => {
         const t = ctx!.currentTime;
@@ -101,8 +116,8 @@ export function playSample(sample: string): () => void {
 export function playNote(sample: string, midi: number, vel = 127): () => void {
   let stop: (() => void) | null = null;
   let released = false;
-  built(sample)
-    .then((b) => {
+  Promise.all([built(sample), isMuted()])
+    .then(([b, muted]) => {
       if (!b || !ctx || released) return;
       if (ctx.state === "suspended") ctx.resume();
       const src = ctx.createBufferSource();
@@ -110,7 +125,8 @@ export function playNote(sample: string, midi: number, vel = 127): () => void {
       src.playbackRate.value = 2 ** ((midi - b.root) / 12);
       const g = ctx.createGain();
       g.gain.value = (vel / 127) * b.norm;
-      src.connect(g).connect(ctx.destination);
+      src.connect(g);
+      toSpeakers(g, ctx.destination, muted);
       src.start();
       stop = () => {
         const t = ctx!.currentTime;

@@ -23,6 +23,8 @@ pub const MAX_HELD: usize = 128;
 #[derive(Clone, Copy, Debug)]
 pub struct Channels {
     pub bend: [f32; 16],
+    /// A note clip's bend in semitones, whatever `Bend range` is.
+    pub clip_bend: [f32; 16],
     pub wheel: [f32; 16],
     pub pressure: [f32; 16],
     pub bright: [f32; 16],
@@ -34,7 +36,7 @@ pub struct Channels {
 
 impl Default for Channels {
     fn default() -> Self {
-        Channels { bend: [0.0; 16], wheel: [0.0; 16], pressure: [0.0; 16], bright: [0.0; 16], sustain: [false; 16], held: [(0, 0); MAX_HELD], n_held: 0 }
+        Channels { bend: [0.0; 16], clip_bend: [0.0; 16], wheel: [0.0; 16], pressure: [0.0; 16], bright: [0.0; 16], sustain: [false; 16], held: [(0, 0); MAX_HELD], n_held: 0 }
     }
 }
 
@@ -61,6 +63,7 @@ impl Channels {
     pub fn apply(&mut self, e: &Event) -> ChannelAction {
         match *e {
             Event::PitchBend { channel, value, .. } => self.bend[channel as usize & 15] = value,
+            Event::ClipBend { channel, semis, .. } => self.clip_bend[channel as usize & 15] = semis,
             Event::ChannelPressure { channel, value, .. } => self.pressure[channel as usize & 15] = value,
             Event::Cc { channel, cc: c, value, .. } => {
                 let ch = channel as usize & 15;
@@ -207,6 +210,8 @@ impl VoiceExpr {
     fn targets(&self, ch: &Channels, channel: u8, r: Ranges) -> [f32; 7] {
         let c = channel as usize & 15;
         let n = &self.notes;
+        // the clip's bend is semitones as written; on an MPE track the master channel's adds to every note
+        let clip = if r.mpe && c != 0 { ch.clip_bend[c] + ch.clip_bend[0] } else { ch.clip_bend[c] };
         let (semis, bend, wheel) = if r.mpe && c != 0 {
             (ch.bend[c] * r.mpe_bend + ch.bend[0] * r.bend, (ch.bend[c] + ch.bend[0]).clamp(-1.0, 1.0), ch.wheel[c].max(ch.wheel[0]))
         } else {
@@ -214,7 +219,7 @@ impl VoiceExpr {
         };
         let pressure = n.pressure.unwrap_or(ch.pressure[c]);
         let bright = n.bright.unwrap_or(ch.bright[c]);
-        [semis + n.tuning, n.volume, n.pan, wheel, pressure, bright, bend]
+        [semis + clip + n.tuning, n.volume, n.pan, wheel, pressure, bright, bend]
     }
 
     /// One control step: glide toward the targets by `k` (from `coef`).

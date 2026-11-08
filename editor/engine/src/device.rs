@@ -109,6 +109,9 @@ impl Expression {
 }
 
 /// MIDI controller numbers with a set meaning for the built-in instruments.
+/// The largest `Event::ClipBend`, semitones either way.
+pub const CLIP_BEND_MAX: f32 = 96.0;
+
 pub mod cc {
     pub const MOD_WHEEL: u8 = 1;
     pub const VOLUME: u8 = 7;
@@ -138,6 +141,10 @@ pub enum Event {
     Param { offset: u32, id: u32, value: f64 },
     /// Pitch bend of a whole channel, -1..1. The device's bend range turns it into semitones.
     PitchBend { offset: u32, channel: u8, value: f32 },
+    /// A note clip's pitch bend of a whole channel in semitones (-96..96), whatever the device's
+    /// own bend range is. The built-in synth and sampler add it to the pitch; a hosted plugin
+    /// ignores it (the clip reaches a plugin as `PitchBend` at the clip's bend range).
+    ClipBend { offset: u32, channel: u8, semis: f32 },
     /// A MIDI controller (0..127) on a channel, 0..1. See `cc` for the ones with a set meaning.
     Cc { offset: u32, channel: u8, cc: u8, value: f32 },
     /// Channel pressure (aftertouch), 0..1.
@@ -156,6 +163,7 @@ impl Event {
             | Event::AllNotesOff { offset }
             | Event::Param { offset, .. }
             | Event::PitchBend { offset, .. }
+            | Event::ClipBend { offset, .. }
             | Event::Cc { offset, .. }
             | Event::ChannelPressure { offset, .. }
             | Event::PolyPressure { offset, .. }
@@ -170,6 +178,7 @@ impl Event {
             | Event::AllNotesOff { offset }
             | Event::Param { offset, .. }
             | Event::PitchBend { offset, .. }
+            | Event::ClipBend { offset, .. }
             | Event::Cc { offset, .. }
             | Event::ChannelPressure { offset, .. }
             | Event::PolyPressure { offset, .. }
@@ -183,7 +192,7 @@ impl Event {
             Event::AllNotesOff { .. } => 0,
             Event::NoteOff { .. } => 1,
             Event::Param { .. } => 2,
-            Event::PitchBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => 3,
+            Event::PitchBend { .. } | Event::ClipBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => 3,
             Event::NoteOn { .. } => 4,
             Event::PolyPressure { .. } | Event::NoteExpression { .. } => 5,
         }
@@ -193,6 +202,7 @@ impl Event {
         let unit = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
         match self {
             Event::PitchBend { offset, channel, value } => Event::PitchBend { offset, channel: channel & 15, value: if value.is_nan() { 0.0 } else { value.clamp(-1.0, 1.0) } },
+            Event::ClipBend { offset, channel, semis } => Event::ClipBend { offset, channel: channel & 15, semis: if semis.is_nan() { 0.0 } else { semis.clamp(-CLIP_BEND_MAX, CLIP_BEND_MAX) } },
             Event::Cc { offset, channel, cc, value } => Event::Cc { offset, channel: channel & 15, cc: cc & 127, value: unit(value) },
             Event::ChannelPressure { offset, channel, value } => Event::ChannelPressure { offset, channel: channel & 15, value: unit(value) },
             Event::PolyPressure { offset, key, channel, id, value } => Event::PolyPressure { offset, key: key & 127, channel: channel & 15, id, value: unit(value) },

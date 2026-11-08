@@ -95,11 +95,20 @@ fn held_bend_points_measure_their_semitones_on_the_built_in_synth() {
         let p = pitch(&y[0], k);
         assert!((p - want).abs() < 0.02, "beat {}: {p:.3}, want {want}", k + 1);
     }
-    // the bend range scales the value: range 12 makes the same points a sixth as wide on a
-    // synth left at its own range of 2
-    let y = render(&song(true, &format!("{HELD}bend_range = 12\n")));
-    let p = pitch(&y[0], 1);
-    assert!((p - (69.0 + 2.0 / 6.0)).abs() < 0.02, "range 12: {p:.3}");
+}
+
+/// The clip's bend plays its own semitones whatever `Bend range` the synth is set to: the synth
+/// stays at 2, the clip's range is 2, 12 or 48 and the points reach 7 semitones.
+#[test]
+fn a_built_in_synth_plays_the_clips_semitones_at_any_instrument_bend_range() {
+    const WIDE: &str = "bend = [[0.0, 0.0, \"hold\"], [1.0, 7.0, \"hold\"], [2.0, -5.0, \"hold\"], [3.0, 0.0]]\n";
+    for range in [12, 48] {
+        let y = render(&song(true, &format!("{WIDE}bend_range = {range}\n")));
+        for (k, want) in [(0, 69.0), (1, 76.0), (2, 64.0), (3, 69.0)] {
+            let p = pitch(&y[0], k);
+            assert!((p - want).abs() < 0.02, "clip range {range}, beat {}: {p:.3}, want {want}", k + 1);
+        }
+    }
 }
 
 #[test]
@@ -123,7 +132,7 @@ fn a_clip_without_bend_or_with_a_flat_bend_plays_as_before() {
 }
 
 #[test]
-fn the_mapping_writes_the_curve_as_pitch_bend_points() {
+fn the_mapping_writes_the_curve_as_bend_points_in_semitones() {
     let s = song(true, "bend = [[0.0, 0.0], [1.0, 1.0, \"hold\"], [2.0, -2.0]]\n");
     let m = map_song(&s, &mut Ids::default(), &mut Sine::new(), &MapOptions::default(), &|_| true).unwrap();
     let node = m.spec.nodes.iter().find(|n| n.id == m.nodes["lead"]).unwrap();
@@ -132,17 +141,17 @@ fn the_mapping_writes_the_curve_as_pitch_bend_points() {
         .controls
         .iter()
         .filter_map(|c| match c.kind {
-            ControlKind::PitchBend { channel: 0, value } => Some((c.at, value)),
+            ControlKind::ClipBend { channel: 0, semis } => Some((c.at, semis)),
             _ => None,
         })
         .collect();
-    // a line from 0 to +1 semitone over beat 1 (24000 frames) in BEND_STEP steps, held at 0.5
-    // (range 2), a jump to -1 at beat 3, back to 0 on the clip's last frame
+    // a line from 0 to +1 semitone over beat 1 (24000 frames) in BEND_STEP steps, held at 1,
+    // a jump to -2 at beat 3, back to 0 on the clip's last frame; the clip's range doesn't matter
     let line = (24000 / BEND_STEP as usize) - 1;
     assert_eq!(pb.len(), line + 3, "{:?}", &pb[..4]);
-    assert_eq!(pb[0], (BEND_STEP, (1.0 / 750.0 / 2.0) as f32));
-    assert_eq!(pb[line - 1], (line as u64 * BEND_STEP, (line as f64 / 750.0 / 2.0) as f32));
-    assert_eq!(pb[line], (24000, 0.5));
-    assert_eq!(pb[line + 1], (48000, -1.0));
+    assert_eq!(pb[0], (BEND_STEP, (1.0 / 750.0) as f32));
+    assert_eq!(pb[line - 1], (line as u64 * BEND_STEP, (line as f64 / 750.0) as f32));
+    assert_eq!(pb[line], (24000, 1.0));
+    assert_eq!(pb[line + 1], (48000, -2.0));
     assert_eq!(pb[line + 2], (95999, 0.0));
 }

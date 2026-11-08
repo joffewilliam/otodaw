@@ -7,6 +7,15 @@ import { word } from "./instrument_model.ts";
 export const MIN_GAP_S = 0.001;
 /** Pixels from a line that still grab it. */
 export const GRAB_PX = 4;
+/** Two presses this close in time (ms) and place (px) are a double-click: the second one only
+ *  adds a line, it doesn't play the slice again. */
+export const DOUBLE_CLICK_MS = 500;
+export const DOUBLE_CLICK_PX = 4;
+
+/** Whether a press at (`t` ms, `x` px) is the second press of a double-click after `prev`. */
+export function isRepeatPress(prev: { t: number; x: number } | null, t: number, x: number): boolean {
+  return prev !== null && t - prev.t <= DOUBLE_CLICK_MS && t >= prev.t && Math.abs(x - prev.x) <= DOUBLE_CLICK_PX;
+}
 
 /** Slice starts in frames from the peak cache's slices: 0 first, then each slice's start. */
 export function startsOf(slices: [number, number][]): number[] {

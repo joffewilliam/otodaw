@@ -249,3 +249,67 @@ test("a key plays through the track's instrument, else the clip's sample", () =>
   assert.equal(auditionWay(song, "gone"), "sample");
   assert.equal(auditionWay(null, "keys"), "sample");
 });
+
+test("sample previews connect to the speakers unless the window is muted", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const asked: string[] = [];
+  const connections: string[] = [];
+  const node = (name: string) => ({
+    name,
+    gain: { value: 1, setTargetAtTime() {} },
+    playbackRate: { value: 1 },
+    buffer: null as unknown,
+    connect(to: { name: string }) {
+      connections.push(`${name}>${to.name}`);
+      return to;
+    },
+    start() {
+      connections.push(`${name} start`);
+    },
+    stop() {},
+  });
+  class FakeContext {
+    state = "running";
+    currentTime = 0;
+    destination = node("speakers");
+    resume() {}
+    createBufferSource = () => node("source");
+    createGain = () => node("gain");
+    async decodeAudioData() {
+      return { numberOfChannels: 1, getChannelData: () => new Float32Array([0.5, -0.5]) };
+    }
+  }
+  g.AudioContext = FakeContext;
+  g.window = {
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd: string) => {
+        asked.push(cmd);
+        if (cmd === "audio_muted") return true;
+        const b = new ArrayBuffer(16);
+        new DataView(b).setFloat64(0, 60, true);
+        return b;
+      },
+    },
+  };
+  const a = await import("../src/pianoroll/audition.ts");
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  // muted: the preview is built and starts, but nothing reaches the speakers
+  a.playSample("kick");
+  a.playNote("kick", 60);
+  await settle();
+  assert.deepEqual(connections.filter((c) => c.includes("speakers")), []);
+  assert.equal(connections.filter((c) => c === "source start").length, 2);
+  assert.equal(asked.filter((c) => c === "audio_muted").length, 1, "the page asks once");
+
+  // the helper on its own
+  const out = node("speakers");
+  const src = node("gain");
+  connections.length = 0;
+  a.toSpeakers(src as unknown as AudioNode, out as unknown as AudioNode, true);
+  assert.deepEqual(connections, []);
+  a.toSpeakers(src as unknown as AudioNode, out as unknown as AudioNode, false);
+  assert.deepEqual(connections, ["gain>speakers"]);
+  delete g.AudioContext;
+  delete g.window;
+});
