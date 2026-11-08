@@ -750,6 +750,8 @@ fn load_ir(song: &Song, samples: &mut dyn SampleSource, name: &str) -> Result<ds
 /// Map a song onto a graph. `keep(id)`: the engine that will play the graph has device `id`
 /// playing (`Engine::has_device`); an unchanged device with such an id is kept, not rebuilt.
 pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts: &MapOptions, keep: &dyn Fn(DeviceId) -> bool) -> Result<Mapped, String> {
+    let flat = music_model::pattern::flat(song)?;
+    let song: &Song = &flat;
     song.need_tempo()?;
     let sr = opts.sample_rate;
     let mut spec = GraphSpec::new(sr, opts.max_block, song.tempo_map(sr));

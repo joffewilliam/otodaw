@@ -4,9 +4,10 @@
 
 use super::*;
 use crate::pattern::{self as pat, DEFAULT_STEP, MAX_BARS, SWING_MAX};
-use crate::song::{name_ok, Num, Pattern, PatternRow, Song};
+use crate::song::{name_ok, Clip, Num, Pattern, PatternNotes, PatternRow, Song};
+use super::cmds::{beat_pos, clip_ids, clip_len, clip_start, pick_ids, place, set_place};
 
-pub(super) const WORDS: [&str; 9] = ["list", "new", "clone", "rename", "set", "row", "place", "unplace", "remove"];
+pub(super) const WORDS: [&str; 13] = ["list", "new", "clone", "rename", "set", "row", "notes", "clip", "trim", "unique", "place", "unplace", "remove"];
 
 fn pl(n: usize) -> &'static str {
     if n == 1 {
@@ -51,9 +52,11 @@ fn describe(song: &Song, p: &Pattern) -> String {
         format!("placed at bar{} {}", pl(p.placed.len()), p.placed.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", "))
     };
     let hits = pat::hits(p).map(|h| h.len()).unwrap_or(0);
-    let _ = song;
+    let notes = if p.notes.is_empty() { String::new() } else { format!(", notes on {}", p.notes.iter().map(|n| n.track.as_str()).collect::<Vec<_>>().join(", ")) };
+    let clips = song.clips.iter().filter(|c| c.pattern == p.name).count();
+    let clips = if clips == 0 { String::new() } else { format!(", {clips} clip{}", pl(clips)) };
     format!(
-        "pattern {}: {} bar{}{}, step {}, swing {}, {} row{}, {} hit{}, {placed}",
+        "pattern {}: {} bar{}{}, step {}, swing {}, {} row{}, {} hit{}{notes}, {placed}{clips}",
         p.name,
         p.bars,
         pl(p.bars as usize),
@@ -74,6 +77,11 @@ fn edit(song: &mut Song, i: usize, f: impl FnOnce(&mut Song, &mut Pattern) -> CR
     f(song, &mut new)?;
     let (kept, dropped) = pat::restamp(song, &old, &mut new)?;
     let line = describe(song, &new);
+    // a shorter pattern: a clip's left edge past its end goes back to the start
+    let len = pat::length(&new);
+    for c in song.clips.iter_mut().filter(|c| c.pattern == new.name && c.pattern_start.v >= len) {
+        c.pattern_start = Num::f(0.0);
+    }
     song.patterns[i] = new;
     song.validate()?;
     let mut extra = String::new();
@@ -84,10 +92,52 @@ fn edit(song: &mut Song, i: usize, f: impl FnOnce(&mut Song, &mut Pattern) -> CR
     Ok(format!("{line}{extra}"))
 }
 
+/// A number of beats, 0 or more, from an option.
+fn opt_beats(v: Option<&String>, what: &str) -> CR<Option<f64>> {
+    match opt_beats_signed(v, what)? {
+        Some(x) if x < 0.0 => bad(format!("{what} is 0 or more beats")),
+        o => Ok(o),
+    }
+}
+
+fn opt_beats_signed(v: Option<&String>, what: &str) -> CR<Option<f64>> {
+    let Some(v) = v else { return Ok(None) };
+    match py::parse_float(v.trim_end_matches('b')) {
+        Some(x) if x.is_finite() => Ok(Some(x)),
+        _ => bad(format!("{what} is a number of beats, got '{v}'")),
+    }
+}
+
+/// The pattern clip the first two words name: the one that starts at `<bar[:beat]>` on the track,
+/// or clip=<index> when several start there.
+fn pick(song: &Song, x: &Args) -> CR<usize> {
+    let (track, where_) = (x.pos[0].clone(), x.pos[1].clone());
+    song.track(&track)?;
+    let tm = song.timing();
+    let (first, last, beat) = super::parse_where(&where_, song)?;
+    let has_beat = where_.contains(':');
+    let origin = beat_pos(&tm, first, beat);
+    let sel: Vec<usize> = song
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(_, c)| c.is_pattern() && first <= c.bars[0] && c.bars[0] <= last && (!has_beat || (clip_start(&tm, c) - origin).abs() < 1e-6))
+        .map(|(i, _)| i)
+        .collect();
+    if sel.is_empty() {
+        return bad(format!("no pattern clip on {track} starts at {where_}"));
+    }
+    let ids = x.kv.get("clip").map(|v| clip_ids(v)).transpose()?;
+    let sel = pick_ids(sel, ids.as_ref(), &track, &where_)?;
+    if sel.len() > 1 {
+        return bad(format!("{} pattern clips on {track} start at {where_}; say which with clip=<index>", sel.len()));
+    }
+    Ok(sel[0])
+}
+
 pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
     let word = a.first().map(|w| w.as_str()).unwrap_or("list");
-    let x = split_args(&a[a.len().min(1)..], &["clips", "remove"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample"]))?;
+    let x = split_args(&a[a.len().min(1)..], &["clips", "remove", "loop", "mute"], Some(&["bars", "step", "swing", "sig", "from", "times", "sample", "octave", "start", "beats", "left", "name", "loop", "clip"]))?;
     let need = |n: usize, usage: &str| -> CR<()> {
         if x.pos.len() < n {
             return bad(usage);
@@ -104,6 +154,9 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 out.push(describe(song, p));
                 for r in &p.rows {
                     out.push(format!("  {} ({}): {}", r.track, r.sample, r.steps));
+                }
+                for n in &p.notes {
+                    out.push(format!("  {} notes{}: {}", n.track, if n.sample.is_empty() { String::new() } else { format!(" ({})", n.sample) }, n.notes));
                 }
             }
             Ok(out)
@@ -131,7 +184,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     p.placed.clear();
                     p
                 }
-                None => Pattern { name: name.clone(), bars: 1, step: DEFAULT_STEP.into(), swing: Num::i(50), sig: vec![], placed: vec![], rows: vec![] },
+                None => Pattern { name: name.clone(), bars: 1, step: DEFAULT_STEP.into(), swing: Num::i(50), sig: vec![], placed: vec![], rows: vec![], notes: vec![] },
             };
             p.name = name;
             if let Some(v) = x.kv.get("bars") {
@@ -155,6 +208,10 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     r.steps = blank.clone();
                 }
             }
+            let (rests, shape) = (pat::empty_notes(&p), p.clone());
+            for n in p.notes.iter_mut() {
+                n.notes = if from.is_none() { rests.clone() } else { pat::fit_notes(&n.notes, &shape).map_err(CmdError::Bad)? };
+            }
             let line = describe(song, &p);
             song.patterns.push(p);
             song.validate()?;
@@ -171,6 +228,9 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 return bad(format!("pattern {new} already exists"));
             }
             song.patterns[i].name = new.clone();
+            for c in song.clips.iter_mut().filter(|c| c.pattern == x.pos[0]) {
+                c.pattern = new.clone();
+            }
             Ok(vec![format!("pattern {} is now {new}", x.pos[0])])
         }
         "set" => {
@@ -199,6 +259,10 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     p.bars = bars;
                     p.step = step;
                     p.sig = sig;
+                    let shape = p.clone();
+                    for n in p.notes.iter_mut() {
+                        n.notes = pat::fit_notes(&n.notes, &shape).map_err(CmdError::Bad)?;
+                    }
                 }
                 if let Some(v) = x.kv.get("swing") {
                     p.swing = parse_swing(v)?;
@@ -247,6 +311,137 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 Ok(())
             })?;
             Ok(vec![line])
+        }
+        "notes" => {
+            need(2, "pattern notes <name> <track> [\"<notes>\"] [sample=<sample>] [octave=1] [remove]")?;
+            let i = find(song, &x.pos[0])?;
+            let track = x.pos[1].clone();
+            let text = if x.pos.len() > 2 { Some(x.pos[2..].join(" ")) } else { None };
+            let line = edit(song, i, |song, p| {
+                let at = p.notes.iter().position(|n| n.track == track);
+                if x.fl.contains("remove") {
+                    let Some(at) = at else { return bad(format!("pattern {} has no notes on {track}", p.name)) };
+                    p.notes.remove(at);
+                    return Ok(());
+                }
+                let t = song.track(&track)?;
+                if t.kind != "track" {
+                    return bad(format!("'{track}' is a {} track; notes go on plain tracks", t.kind));
+                }
+                let plugin = !t.instrument.is_empty() || !t.layer.is_empty();
+                let sample = match (x.kv.get("sample"), at) {
+                    (_, _) if plugin => String::new(),
+                    (Some(sm), _) => sm.clone(),
+                    (None, Some(k)) => p.notes[k].sample.clone(),
+                    (None, None) => return bad(format!("notes on a track with no instrument need sample=<sample> (song samples: {})", song.samples.keys().cloned().collect::<Vec<_>>().join(", "))),
+                };
+                let octave = match x.kv.get("octave") {
+                    Some(v) => v.parse::<i64>().map_err(|_| CmdError::Bad(format!("octave= is a whole number, got '{v}'")))?,
+                    None => at.map(|k| p.notes[k].octave).unwrap_or(1),
+                };
+                let notes = match text {
+                    Some(t) => t,
+                    None => at.map(|k| p.notes[k].notes.clone()).unwrap_or_else(|| pat::empty_notes(p)),
+                };
+                let part = PatternNotes { track: track.clone(), sample, notes, octave };
+                match at {
+                    Some(k) => p.notes[k] = part,
+                    None => p.notes.push(part),
+                }
+                Ok(())
+            })?;
+            Ok(vec![line])
+        }
+        "clip" => {
+            need(3, "pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]")?;
+            let i = find(song, &x.pos[0])?;
+            let (name, track, where_) = (x.pos[0].clone(), x.pos[1].clone(), x.pos[2].clone());
+            let t = song.track(&track)?;
+            if t.kind != "track" {
+                return bad(format!("'{track}' is a {} track; clips go on plain tracks", t.kind));
+            }
+            let (first, last, beat) = super::parse_where(&where_, song)?;
+            let len = pat::length(&song.patterns[i]);
+            let start = opt_beats(x.kv.get("start"), "start=")?.unwrap_or(0.0);
+            let looped = x.fl.contains("loop");
+            // a bar alone: one pass; a range of bars: fills them
+            let beats = match opt_beats(x.kv.get("beats"), "beats=")? {
+                Some(b) => Some(b),
+                None if where_.contains('-') => None,
+                None => Some(len - start),
+            };
+            let tm = song.timing();
+            let mut c = Clip::new(&track, place(&tm, first, last, beat, beats), "");
+            c.pattern = name.clone();
+            c.pattern_start = Num::f(start);
+            c.beat = Num::f(beat);
+            c.beats = beats.map(Num::f);
+            c.r#loop = looped;
+            c.mute = x.fl.contains("mute");
+            let idx = song.add_clip(c.clone())?;
+            Ok(vec![format!("clip [{idx}] on {track}: pattern {name}, bars {}-{}{}", c.bars[0], c.bars[1], if looped { ", loop" } else { "" })])
+        }
+        "trim" => {
+            need(2, "pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]")?;
+            let k = pick(song, &x)?;
+            if x.kv.keys().all(|k| k == "clip") {
+                return bad("pattern trim needs left=, beats=, start= or loop=");
+            }
+            let tm = song.timing();
+            let mut c = song.clips[k].clone();
+            let len = pat::length(&song.patterns[find(song, &c.pattern)?]);
+            if let Some(v) = x.kv.get("loop") {
+                c.r#loop = match v.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return bad(format!("loop= is on or off, got '{v}'")),
+                };
+            }
+            if let Some(v) = opt_beats(x.kv.get("start"), "start=")? {
+                c.pattern_start = Num::f(v);
+            }
+            if let Some(left) = opt_beats_signed(x.kv.get("left"), "left=")? {
+                let (st, ln) = (clip_start(&tm, &c), clip_len(&tm, &c));
+                if left >= ln {
+                    return bad(format!("left= is {} beats; the clip is {} long", py::g(left), py::g(ln)));
+                }
+                let moved = c.pattern_start.v + left;
+                if !c.r#loop && !(0.0..len).contains(&moved) {
+                    return bad("the clip does not loop: its left edge stays inside the pattern");
+                }
+                c.pattern_start = Num::f(py::round(moved.rem_euclid(len), 6));
+                set_place(&tm, &mut c, st + left, ln - left, false)?;
+            }
+            if let Some(v) = opt_beats(x.kv.get("beats"), "beats=")? {
+                let st = clip_start(&tm, &c);
+                set_place(&tm, &mut c, st, v, false)?;
+            }
+            let line = format!("clip [{k}] on {}: pattern {}, starts {} beats in{}", c.track, c.pattern, py::g(c.pattern_start.v), if c.r#loop { ", loop" } else { "" });
+            song.set_clip(k, |o| *o = c)?;
+            Ok(vec![line])
+        }
+        "unique" => {
+            need(2, "pattern unique <track> <bar[:beat]> [clip=<index>] [name=<new name>]")?;
+            let k = pick(song, &x)?;
+            let from = song.clips[k].pattern.clone();
+            let i = find(song, &from)?;
+            let name = match x.kv.get("name") {
+                Some(n) => n.clone(),
+                None => (2..).map(|n| format!("{from}_{n}")).find(|n| !song.patterns.iter().any(|p| p.name == *n)).unwrap(),
+            };
+            if !name_ok(&name) {
+                return bad(format!("pattern name '{name}': use letters, digits, '_' and '-' only"));
+            }
+            if song.patterns.iter().any(|p| p.name == name) {
+                return bad(format!("pattern {name} already exists"));
+            }
+            let mut p = song.patterns[i].clone();
+            p.name = name.clone();
+            p.placed.clear();
+            song.patterns.push(p);
+            song.clips[k].pattern = name.clone();
+            song.validate()?;
+            Ok(vec![format!("clip [{k}] now plays its own pattern {name}")])
         }
         "place" => {
             need(2, "pattern place <name> <bar> [times=1]")?;
@@ -305,6 +500,12 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     n += pat::take_placed(song, &p, at)?;
                 }
             }
+            let blocks = song.clips.iter().filter(|c| c.pattern == p.name).count();
+            if blocks > 0 && !x.fl.contains("clips") {
+                return bad(format!("pattern {} has {blocks} clip{} on the playlist; delete them too with: pattern remove {} clips", p.name, pl(blocks), p.name));
+            }
+            song.clips.retain(|c| c.pattern != p.name);
+            n += blocks;
             song.patterns.remove(i);
             Ok(vec![format!(
                 "removed pattern {}{}",

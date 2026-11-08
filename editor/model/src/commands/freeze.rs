@@ -48,7 +48,7 @@ fn render(s: &mut Session, track: &str, verb: &str) -> CR<String> {
     if !t.frozen.is_empty() {
         return bad(format!("{track} is frozen; unfreeze it first: track unfreeze {track}"));
     }
-    if song.clips_on(track).is_empty() {
+    if crate::pattern::flat(song).map_err(CmdError::Bad)?.clips_on(track).is_empty() {
         return bad(format!("track {verb} {track}: it has no clips to render"));
     }
     let bars = song.info.bars;

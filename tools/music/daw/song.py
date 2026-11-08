@@ -260,15 +260,24 @@ class Clip:
     take: int = 0                  # which take of its group (1 or more; 0 when take_group is empty)
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
     bend_range: int = 2            # semitones at full bend
+    pattern: str = ""              # pattern clip: the [[patterns]] entry it plays as one block; the Rust editor plays it
+    pattern_start: float = 0.0     # pattern clip: the beat of the pattern it starts at
 
     @property
     def is_note(self) -> bool:
         return self.notes is not None
 
+    @property
+    def is_pattern(self) -> bool:
+        return bool(self.pattern)
+
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
                    "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm",
                    "warp_markers", "take_group", "take")
+
+
+PATTERN_CLIP_KEYS = ("track", "bars", "pattern", "beat", "beats", "pattern_start", "loop", "mute")
 
 
 def clip_fields(c: Clip) -> dict:
@@ -289,6 +298,11 @@ def clip_fields(c: Clip) -> dict:
     if not d.get("take"):
         d.pop("take_group", None)
         d.pop("take", None)
+    if not d.get("pattern"):
+        d.pop("pattern", None)
+        d.pop("pattern_start", None)
+    elif d.get("pattern_start") == 0.0:
+        d.pop("pattern_start")
     return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
                   "release_ms", "gain_db", "mute", "bend", "bend_range", "take_group", "take")
@@ -568,6 +582,9 @@ class Song:
     def plugin_refusal(self) -> str | None:
         """The message that stops the Python renderer when the song uses a plugin or has tempo
         changes or time signatures, else None."""
+        if any(c.pattern for c in self.clips):
+            return ("the song has pattern clips; the Python renderer doesn't play them: "
+                    "render with --engine rust (daw-rs-rust) or the editor")
         if self.automation_clips:
             return ("the song has automation clips; the Python renderer doesn't play them: "
                     "render with --engine rust (daw-rs-rust) or the editor")
@@ -909,12 +926,13 @@ class Song:
             tracks.append(Track(**t))
         clips = []
         for i, c in enumerate(d.get("clips") or []):
-            allowed = NOTE_CLIP_KEYS if "notes" in c else AUDIO_CLIP_KEYS
-            _keys(c, allowed, f"clips[{i}] ({'note' if 'notes' in c else 'audio'} clip)")
-            for k in ("track", "bars", "sample"):
+            pat = "pattern" in c
+            allowed = PATTERN_CLIP_KEYS if pat else NOTE_CLIP_KEYS if "notes" in c else AUDIO_CLIP_KEYS
+            _keys(c, allowed, f"clips[{i}] ({'pattern' if pat else 'note' if 'notes' in c else 'audio'} clip)")
+            for k in ("track", "bars") if pat else ("track", "bars", "sample"):
                 if k not in c:
                     _fail(f"clips[{i}]", f"missing {k}")
-            clips.append(Clip(**c))
+            clips.append(Clip(**({"sample": ""} | c if pat else c)))
         autos = []
         for i, a in enumerate(d.get("automation") or []):
             _keys(a, ("track", "param", "fx", "points", "lfo"), f"automation[{i}]")
@@ -1151,6 +1169,10 @@ class Song:
             if kinds[c.track] != "track":
                 _fail(w, f"'{c.track}' is a {kinds[c.track]} track; clips go on plain tracks")
             _bars(c.bars, w, i.bars)
+            if c.is_pattern:
+                if not any(p.get("name") == c.pattern for p in self.patterns):
+                    _fail(w, f"no pattern '{c.pattern}'")
+                continue
             if c.is_note and any(t.name == c.track and (t.instrument or t.layer) for t in self.tracks):
                 if c.sample:
                     layered = any(t.name == c.track and not t.instrument for t in self.tracks)
@@ -1282,7 +1304,7 @@ class Song:
         d["samples"] = {n: {"from": s.from_, "edits": list(s.edits), **({"slices": [dict(x) for x in s.slices]} if s.slices else {})}
                         for n, s in self.samples.items()}
         d["tracks"] = [_nondefault(t, Track) for t in self.tracks]
-        d["clips"] = [_nondefault(c, Clip, NOTE_CLIP_KEYS if c.is_note else AUDIO_CLIP_KEYS) for c in self.clips]
+        d["clips"] = [_nondefault(c, Clip, PATTERN_CLIP_KEYS if c.is_pattern else NOTE_CLIP_KEYS if c.is_note else AUDIO_CLIP_KEYS) for c in self.clips]
         d["automation"] = [{k: v for k, v in (("track", a.track), ("param", a.param), ("fx", a.fx),
                                               ("points", a.points if a.lfo is None else None), ("lfo", a.lfo))
                             if v is not None} for a in self.automation]
@@ -1342,6 +1364,10 @@ class Song:
             if p.get("rows"):
                 out.append("rows = [")
                 out += [f"  {_val(r)}," for r in p["rows"]]
+                out.append("]")
+            if p.get("notes"):
+                out.append("notes = [")
+                out += [f"  {_val(r)}," for r in p["notes"]]
                 out.append("]")
         return "\n".join(out) + "\n"
 

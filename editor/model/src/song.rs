@@ -22,6 +22,8 @@ pub const AUDIO_CLIP_KEYS: [&str; 22] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
     "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take",
 ];
+/// The keys of a pattern clip (`pattern` is set): one block that plays a pattern (docs/model.md).
+pub const PATTERN_CLIP_KEYS: [&str; 8] = ["track", "bars", "pattern", "beat", "beats", "pattern_start", "loop", "mute"];
 /// An audio clip's `pitch` and `transpose` range, in semitones.
 pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
 /// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
@@ -464,6 +466,11 @@ pub struct Clip {
     /// full pitch bend (MIDI 8191) for a hosted plugin: set the plugin's own bend range to match.
     /// The built-in synth and sampler play the points' semitones whatever their `Bend range` is.
     pub bend_range: i64,
+    /// The pattern this clip plays as one block (empty: not a pattern clip). The clip's `track`
+    /// is only where it is drawn; the hits and notes play on the tracks of the pattern's parts.
+    pub pattern: String,
+    /// The beat of the pattern this clip starts at (its left edge).
+    pub pattern_start: Num,
 }
 
 /// A warp marker: `sample` seconds into the sample play on `beat` beats after the sample's first
@@ -567,10 +574,16 @@ impl Clip {
             take: 0,
             bend: Vec::new(),
             bend_range: BEND_RANGE,
+            pattern: String::new(),
+            pattern_start: Num::f(0.0),
         }
     }
     pub fn is_note(&self) -> bool {
         self.notes.is_some()
+    }
+    /// A pattern clip: one block that plays a pattern (`crate::pattern::flat`).
+    pub fn is_pattern(&self) -> bool {
+        !self.pattern.is_empty()
     }
     /// A field as Python holds it (for the changes log and the clip keys).
     pub fn field(&self, k: &str) -> PyVal {
@@ -604,6 +617,8 @@ impl Clip {
             "take" => PyVal::Int(self.take),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
+            "pattern" => PyVal::Str(self.pattern.clone()),
+            "pattern_start" => self.pattern_start.pyval(),
             _ => PyVal::None,
         }
     }
@@ -692,6 +707,16 @@ pub struct PatternRow {
     pub steps: String,
 }
 
+/// One track's notes in a pattern, as note text (`crate::roll`). `sample` is empty on a track with
+/// an instrument or a layer, like a note clip's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatternNotes {
+    pub track: String,
+    pub sample: String,
+    pub notes: String,
+    pub octave: i64,
+}
+
 /// A named step pattern (the channel rack). `placed` lists the bars where it sits on the
 /// playlist; the clips there are made from the pattern (see `pattern.rs`).
 #[derive(Clone, Debug, PartialEq)]
@@ -707,6 +732,8 @@ pub struct Pattern {
     pub sig: Vec<(i64, i64)>,
     pub placed: Vec<i64>,
     pub rows: Vec<PatternRow>,
+    /// The notes of the instrument tracks, one part per track (docs/model.md).
+    pub notes: Vec<PatternNotes>,
 }
 
 /// An effect named by number (1-based) or by name.
@@ -1709,7 +1736,7 @@ impl Song {
                 &format!("still used by clips [{}]; remove them first", used.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")),
             );
         }
-        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.sample == name)).map(|p| p.name.as_str()).collect();
+        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.sample == name) || p.notes.iter().any(|n| n.sample == name)).map(|p| p.name.as_str()).collect();
         if !rows.is_empty() {
             return fail(&format!("samples.{name}"), &format!("still used by pattern {}; change or remove the row first", rows.join(", ")));
         }
@@ -1786,6 +1813,9 @@ impl Song {
             for r in p.rows.iter_mut().filter(|r| r.track == name) {
                 r.track = new.into();
             }
+            for n in p.notes.iter_mut().filter(|n| n.track == name) {
+                n.track = new.into();
+            }
         }
         self.validate()
     }
@@ -1809,7 +1839,7 @@ impl Song {
         if !layers.is_empty() {
             return fail(&format!("track {name}"), &format!("is in the layer of {}; take it out first: track layer {} remove {name}", layers.join(", "), layers[0]));
         }
-        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.track == name)).map(|p| p.name.as_str()).collect();
+        let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.track == name) || p.notes.iter().any(|n| n.track == name)).map(|p| p.name.as_str()).collect();
         if !rows.is_empty() {
             return fail(&format!("track {name}"), &format!("has a row in pattern {}; remove the row first: pattern row <pattern> {name} remove", rows.join(", ")));
         }
@@ -2350,10 +2380,11 @@ impl Song {
         }
         let mut clips = Vec::new();
         for (i, c) in list(d.get("clips")).iter().enumerate() {
+            let pat = c.get("pattern").is_some();
             let note = c.get("notes").is_some();
-            let allowed: &[&str] = if note { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
-            keys(c, allowed, &format!("clips[{i}] ({} clip)", if note { "note" } else { "audio" }))?;
-            for k in ["track", "bars", "sample"] {
+            let allowed: &[&str] = if pat { &PATTERN_CLIP_KEYS } else if note { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
+            keys(c, allowed, &format!("clips[{i}] ({} clip)", if pat { "pattern" } else if note { "note" } else { "audio" }))?;
+            for k in if pat { &["track", "bars"][..] } else { &["track", "bars", "sample"][..] } {
                 if c.get(k).is_none() {
                     return fail(&format!("clips[{i}]"), &format!("missing {k}"));
                 }
@@ -2363,9 +2394,10 @@ impl Song {
                 PyVal::Str(s) => s.clone(),
                 o => return fail(&w, &format!("no track '{}'", o.str())),
             };
-            let sample = match c.get("sample").unwrap() {
-                PyVal::Str(s) => s.clone(),
-                o => return fail(&w, &format!("sample {}: not a sample name", o.repr())),
+            let sample = match c.get("sample") {
+                None => String::new(),
+                Some(PyVal::Str(s)) => s.clone(),
+                Some(o) => return fail(&w, &format!("sample {}: not a sample name", o.repr())),
             };
             let mut cl = Clip::new(&track, bars_of(c.get("bars").unwrap(), &w)?, &sample);
             let n = |k: &str, int: bool| -> R<Option<Num>> {
@@ -2374,6 +2406,15 @@ impl Song {
                     Some(v) => num_of(v, &format!("{w} {k}"), int).map(Some),
                 }
             };
+            if pat {
+                match c.get("pattern") {
+                    Some(PyVal::Str(s)) if !s.is_empty() => cl.pattern = s.clone(),
+                    _ => return fail(&w, "pattern must be the name of a pattern"),
+                }
+                if let Some(v) = n("pattern_start", false)? {
+                    cl.pattern_start = v;
+                }
+            }
             if let Some(v) = n("beat", false)? {
                 cl.beat = v;
             }
@@ -2769,7 +2810,9 @@ impl Song {
             }
             bars_chk(c.bars, &w, Some(i.bars))?;
             let plays_plugin = c.is_note() && self.tracks.iter().any(|t| t.name == c.track && (!t.instrument.is_empty() || !t.layer.is_empty()));
-            if plays_plugin {
+            if c.is_pattern() {
+                crate::pattern::check_clip(self, &w, c)?;
+            } else if plays_plugin {
                 if !c.sample.is_empty() {
                     let what = if self.tracks.iter().any(|t| t.name == c.track && t.instrument.is_empty()) { "its layer" } else { "its plugin instrument" };
                     return fail(&w, &format!("{} plays {what}; its note clips have no sample (sample = \"\")", c.track));
@@ -3095,7 +3138,7 @@ impl Song {
         for c in &self.clips {
             out.push(String::new());
             out.push("[[clips]]".into());
-            let ks: &[&str] = if c.is_note() { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
+            let ks: &[&str] = if c.is_pattern() { &PATTERN_CLIP_KEYS } else if c.is_note() { &NOTE_CLIP_KEYS } else { &AUDIO_CLIP_KEYS };
             for k in ks {
                 let v = c.field(k);
                 if !["track", "bars", "sample"].contains(k) && v == Clip::default_of(k) && !matches!(v, PyVal::None) {

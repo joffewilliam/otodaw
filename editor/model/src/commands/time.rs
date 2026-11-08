@@ -437,6 +437,10 @@ fn clips_json(song: &Song, a: i64, b: i64) -> String {
             for k in CLIP_FIELDS {
                 d.insert(k.to_string(), c.field(k));
             }
+            if c.is_pattern() {
+                d.insert("pattern".to_string(), c.field("pattern"));
+                d.insert("pattern_start".to_string(), c.field("pattern_start"));
+            }
             let mut one = IndexMap::new();
             one.insert("at".to_string(), py::PyVal::Float(py::round(p - pa, 6)));
             one.insert("beats".to_string(), py::PyVal::Float(py::round(clip_len(&t, c), 6)));

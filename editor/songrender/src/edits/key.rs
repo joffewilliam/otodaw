@@ -91,6 +91,9 @@ fn plugin_key(song: &Song, name: &str) -> String {
 
 /// `Renderer._chain_key_of(name, win)`: everything a track's effects output depends on.
 pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (i64, i64)) -> Result<String, String> {
+    // a track's pattern hits and notes are its clips here, so an edit of the pattern changes the key
+    let flat = music_model::pattern::flat(song)?;
+    let song: &Song = &flat;
     let t = song.track(name)?;
     let mut parts = vec![
         ("v", PyVal::Int(RENDER_VERSION)),

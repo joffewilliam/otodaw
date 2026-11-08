@@ -198,6 +198,16 @@ fn pattern_notes(song: &Song, track: &str, win0: f64, win1: f64) -> Result<Vec<N
                 out.push(N { start, len: c.beats.map(|b| b.v).unwrap_or(h.len), key, vel: h.vel.max(1), rel: 0, chan: DRUMS });
             }
         }
+        for c in song.clips.iter().filter(|c| c.pattern == p.name) {
+            for (h, a) in pattern::hits_of_clip(song, &tm, c)? {
+                if p.rows[h.row].track != track {
+                    continue;
+                }
+                let key = drum_key(&p.rows[h.row].sample, &mut used);
+                let start = tm.beat_at(a.bars[0] as f64) + a.beat.v - 1.0 - win0;
+                out.push(N { start, len: a.beats.map(|b| b.v).unwrap_or(h.len), key, vel: h.vel.max(1), rel: 0, chan: DRUMS });
+            }
+        }
     }
     cut(out, win1 - win0)
 }
@@ -245,7 +255,8 @@ pub fn export(song: &Song, first: i64, last: i64) -> Result<Midi, String> {
     }
     let tm = song.timing();
     let (win0, win1) = (tm.beat_at(first as f64), tm.beat_at((last + 1) as f64));
-    let key = if song.clips.iter().any(|c| c.is_note() && !c.mute) { Some(roll::Key::parse(&song.info.key)?) } else { None };
+    let flat = pattern::flat(song)?;
+    let key = if flat.clips.iter().any(|c| c.is_note() && !c.mute) { Some(roll::Key::parse(&song.info.key)?) } else { None };
 
     // the first track: name, tempo, time signature, markers
     let mut head = Events(vec![]);
@@ -283,7 +294,7 @@ pub fn export(song: &Song, first: i64, last: i64) -> Result<Midi, String> {
             chan = (chan + 1) % 16;
             c
         };
-        let mut notes = clip_notes(song, &t.name, &key, ch, win0, win1)?;
+        let mut notes = clip_notes(&flat, &t.name, &key, ch, win0, win1)?;
         notes.extend(pattern_notes(song, &t.name, win0, win1)?);
         total += notes.len();
         let mut ev = Events(vec![]);

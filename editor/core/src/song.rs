@@ -88,6 +88,7 @@ fn declick() -> f64 {
 pub struct Clip {
     pub track: String,
     pub bars: [u32; 2],
+    #[serde(default)]
     pub sample: String,
     #[serde(default = "one")]
     pub beat: f64,
@@ -128,6 +129,12 @@ pub struct Clip {
     pub bend: Vec<Vec<toml::Value>>,
     #[serde(default = "bend_range")]
     pub bend_range: i64,
+    /// A pattern clip: the pattern it plays as one block, and the beat of the pattern where it
+    /// starts (editor/model `Clip`). Empty and 0 on every other clip.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pattern: String,
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub pattern_start: f64,
     /// Audio clips: how many times as long the clip plays its sample, pitch kept (1 = as
     /// recorded); the timeline labels it, and paste and stretch drags start from it.
     #[serde(default = "one")]
@@ -219,6 +226,21 @@ fn straight() -> f64 {
     50.0
 }
 
+/// One track's notes in a pattern (editor/model `PatternNotes`). `octave` is 1 when left out.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PatternNotes {
+    pub track: String,
+    #[serde(default)]
+    pub sample: String,
+    pub notes: String,
+    #[serde(default = "one_i")]
+    pub octave: i64,
+}
+
+fn one_i() -> i64 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Pattern {
     pub name: String,
@@ -228,10 +250,17 @@ pub struct Pattern {
     pub step: String,
     #[serde(default = "straight")]
     pub swing: f64,
+    /// Each bar's signature; the page needs it for a pattern's length.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sig: Vec<String>,
     #[serde(default)]
     pub placed: Vec<u32>,
     #[serde(default)]
     pub rows: Vec<PatternRow>,
+    /// The notes of the instrument tracks; the window needs them for the piano roll and the
+    /// clip previews.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<PatternNotes>,
 }
 
 fn pattern_bars() -> u32 {
@@ -440,7 +469,7 @@ warp_markers = [[1, 2], [1.5, 4]]
     /// Every key the song file allows (the model's key lists) is set here and must come back.
     #[test]
     fn the_window_gets_every_key_the_song_file_allows() {
-        use music_model::song::{AUDIO_CLIP_KEYS, NOTE_CLIP_KEYS, TRACK_KEYS};
+        use music_model::song::{AUDIO_CLIP_KEYS, NOTE_CLIP_KEYS, PATTERN_CLIP_KEYS, TRACK_KEYS};
         let text = "[song]
 name = \"x\"
 genre = \"g\"
@@ -533,6 +562,25 @@ transpose = 3.0
 warp = true
 warp_bpm = 100.0
 warp_markers = [[1.0, 2.0]]
+
+[[clips]]
+track = \"inst\"
+bars = [4, 4]
+pattern = \"p\"
+beat = 2.0
+beats = 3.0
+pattern_start = 1.0
+loop = true
+mute = true
+
+[[patterns]]
+name = \"p\"
+bars = 1
+step = \"1/4\"
+sig = [\"3/4\"]
+notes = [
+  { track = \"inst\", notes = \"1 - 5\", octave = 2 },
+]
 ";
         let v = serde_json::to_value(Song::parse(text).unwrap()).unwrap();
         let has = |o: &serde_json::Value, keys: &[&str], what: &str| {
@@ -552,6 +600,9 @@ warp_markers = [[1.0, 2.0]]
             assert!(v["clips"][0].get(k).is_some() || v["clips"][2].get(k).is_some(), "audio clip: the window never gets `{k}`");
         }
         has(&v["clips"][1], &NOTE_CLIP_KEYS, "note clip");
+        has(&v["clips"][3], &PATTERN_CLIP_KEYS, "pattern clip");
+        has(&v["patterns"][0], &["name", "bars", "step", "sig", "notes"], "pattern");
+        has(&v["patterns"][0]["notes"][0], &["track", "sample", "notes", "octave"], "pattern notes");
         assert_eq!(v["tracks"][3]["layer"][0]["vel_high"], 120);
         assert_eq!(v["tracks"][2]["arp"]["rate"], "1/16");
         assert_eq!(v["clips"][0]["pan"], 0.5);
