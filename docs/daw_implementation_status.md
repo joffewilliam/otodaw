@@ -49,10 +49,15 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Synth CPU | `2544e08` | Choir lead 34.2%, Pad 37.0% (target 35%); output bit-identical |
 | MIDI clip with no song key | `53489a2` | Says to set the key first instead of failing |
 | Pad synth CPU | `ad9937c` | SIMD stereo filter, 8-frame unison sums: Pad 32.2%, Choir lead 31.8%; bit-identical (96 hashes) |
+| T12.2 knob recording, T12.3 LFOs | `b848359` | LFO lanes (5 shapes, synced or Hz) live = offline; Automation button records faders, pans, MIDI-learned controls as one undo step (button not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
 dialog), a real MIDI keyboard, drum and sampler previews.
+
+Tests on main after the knob-record merge: model, songrender, engine, core, recording 551 passed;
+frontend 246 passed; type check and app check clean; Python test_daw and test_commands pass;
+parity 7 scripts 0 differences, 7 Rust-only scripts 0 failures.
 
 Tests on main after `35a4e62`: model, songrender, engine, core, recording, instruments 611
 passed; frontend 243 passed; type check clean; parity 7 scripts 0 differences, 7 Rust-only
@@ -66,8 +71,7 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: tempo and time-signature changes (`feat/tempo-changes`); knob recording and LFOs
-(`feat/knob-record-lfo`).
+Active: tempo and time-signature changes (`feat/tempo-changes`).
 
 Open items reported with the merges:
 
@@ -77,6 +81,7 @@ Open items reported with the merges:
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
 - A single click on a note clip doesn't load it into the piano roll.
 - Read-only commands show in the Changes list.
+- T12: on-screen recording for effect, built-in and plugin knobs; switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
   MIDI-only takes; learn covers track volume and built-in values only; real keyboard untested.
