@@ -363,9 +363,12 @@ app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channe
   instrument as engine events, on channel 0. A recorded `MidiTake` keeps its bends,
   controllers and pedal in its own lists; they are not yet turned into `NoteClip` control
   points (`engine::Control`), so they do not play back from the clip.
-- **Pitch bend is not saved in the song.** The note text has no place for a bend curve, so a
-  take's bend plays live through thru but is not in the note clip. The pedal is kept as note
-  lengths. Saving bend needs a song format addition (model, both renderers).
+- **Pitch bend is saved as the clip's bend curve.** A take's pitch wheel messages become the
+  note clip's `bend` points (beats from the clip start, semitones at `bend_range` 2, so the
+  wheel plays back as it was played), thinned as knob recording is (`autorec::thin`, 2 cents):
+  `midi::take_lines` adds a `roll <track> <bar> clip=<index> bend points ...` line after the
+  take's clip line, in the same batch (one undo step). Other controllers and channel pressure
+  are still not kept; the pedal is kept as note lengths.
 - The app's thru goes through the engine's event queue, so a note sounds up to 2 ms (the poll)
   plus one engine block after the key. It waits for the player's lock while the song is being
   mapped.

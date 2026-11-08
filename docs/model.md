@@ -350,6 +350,7 @@ with Python:
 | `playlist.txt` | `clip set ... mute|unmute`, `clip ... mute`, `track set ... color=`, `track move`, `clip=<index,...>` on `clip move`, `copy`, `remove` and `split`, every error; undo and redo; `help clip`, `help track` |
 | `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
+| `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
 
 ### Results

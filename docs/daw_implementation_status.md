@@ -107,8 +107,8 @@ Open items reported with the merges:
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
-- T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
-  MIDI-only takes; real keyboard untested.
+- T15: no metronome on MIDI-only takes; real keyboard untested. (Pitch bend is saved since
+  2026-11-08: note clips have `bend` and `bend_range`, see docs/recording.md.)
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far

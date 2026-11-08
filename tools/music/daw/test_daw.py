@@ -616,6 +616,27 @@ def test_tempo_marks():
     raises(lambda: t.set_song(bars=6), "outside the song's bars")
 
 
+def test_note_clip_bend():
+    """A note clip's bend and bend_range read, check and write back as the Rust model writes them;
+    the renderer refuses a song with bend; a clip without bend writes as before."""
+    s = make_song()
+    plain = s.dumps() + '\n[[clips]]\ntrack = "pad"\nbars = [1, 1]\nsample = "tone"\nnotes = "1"\noctave = 4\n'
+    assert Song.loads(plain, s.path).dumps() == plain
+    text = plain + 'bend = [[0.0, 0.0], [1.5, 2.0, -0.5], [2.0, -1.25, "hold"]]\nbend_range = 12\n'
+    t = Song.loads(text, s.path)
+    c = t.clips[-1]
+    assert c.bend == [[0.0, 0.0], [1.5, 2.0, -0.5], [2.0, -1.25, "hold"]] and c.bend_range == 12
+    assert t.dumps() == text, t.dumps()
+    assert "has pitch bend" in t.plugin_refusal()
+    raises(lambda: R.Renderer(t, disk_cache=False).render(), "has pitch bend")
+    raises(lambda: Song.loads(plain + "bend = [[0.0, 3.0]]\n", s.path), "bend semitones: 3.0 is outside -2 .. 2")
+    raises(lambda: Song.loads(plain + "bend = [[0.0, 0.0]]\nbend_range = 49\n", s.path), "bend_range: 49 is outside 1 .. 48")
+    raises(lambda: Song.loads(plain + "bend = [[-1.0, 0.0]]\n", s.path), "bend beat: -1.0 is outside 0 .. None")
+    raises(lambda: Song.loads(plain + "bend = [[2.0, 0.0], [1.0, 0.0]]\n", s.path), "bend points must be in beat order")
+    raises(lambda: Song.loads(plain + "bend = [[0.0, 0.0, 2]]\n", s.path), "bend curve: 2 is outside -1 .. 1")
+    raises(lambda: Song.loads(plain + "bend = [[0.0]]\n", s.path), "bend point [0.0]: use [beat, semitones]")
+
+
 def test_clip_limits_follow_the_bar():
     """A clip's beat and length limits use the real bar length (7/8 = 3.5 beats, 5/4 = 5, 12/8 = 6)."""
     plain = make_song().dumps()
@@ -676,7 +697,7 @@ def test_markers():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_markers]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_note_clip_bend, test_clip_limits_follow_the_bar, test_markers]
 
 if __name__ == "__main__":
     bad = 0
