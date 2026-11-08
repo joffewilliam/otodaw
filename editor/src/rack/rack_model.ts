@@ -1,10 +1,13 @@
 // The channel rack's logic (docs/editor.md, "Channel rack"): step lines, hit timing, hit testing,
 // painting, and the command lines each gesture sends. No DOM and no runtime imports (only types), so
-// the tests run in plain Node (tests/rack.test.ts). rack.ts puts it on screen.
+// the tests run in plain Node (tests/rack.test.ts). rack.ts puts it on screen. The only import is
+// the shared song timing (playlist/timing.ts), which has no DOM either.
 //
 // The step line and the timing mirror editor/model/src/pattern.rs: a hit plays from its step (plus
 // the swing delay on every second step) to the next hit of its row; its velocity is the clip's
 // gain, 127 = 0 dB.
+
+import { Timing, type SigMark, type TempoMark } from "../playlist/timing.ts";
 
 export type Grid = { id: string; perBar: number };
 export const GRIDS: Grid[] = [
@@ -22,6 +25,8 @@ export type Track = { name: string; kind: string; group: string; volume_db: numb
 export type Clip = { track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; gain_db: number; notes: string | null };
 export type RackSong = {
   name: string; bpm: number; bars: number;
+  /** `[[tempo]]` and `[[signature]]` rows, sorted by bar; empty in most songs. */
+  tempo: TempoMark[]; signature: SigMark[];
   tracks: Track[]; clips: Clip[]; patterns: Pattern[]; samples: string[];
 };
 
@@ -327,6 +332,19 @@ export function trackColors(tracks: Track[]): Map<string, string> {
 // ---------------------------------------------------------------- from the song JSON
 type Raw = Record<string, unknown>;
 
+/** Tempo or signature rows that have a bar and the right fields, sorted by bar. */
+function marks<T extends { bar: number }>(v: unknown, pick: (r: Raw) => T | null): T[] {
+  if (!Array.isArray(v)) return [];
+  const out: T[] = [];
+  for (const r of v as Raw[]) {
+    if (r && typeof r === "object" && typeof r.bar === "number" && Number.isFinite(r.bar)) {
+      const m = pick(r);
+      if (m) out.push(m);
+    }
+  }
+  return out.sort((a, b) => a.bar - b.bar);
+}
+
 /** The rack's view of the song JSON the app reads (`song` command). Missing parts read as empty. */
 export function fromJson(j: unknown): RackSong | null {
   if (!j || typeof j !== "object") return null;
@@ -340,6 +358,8 @@ export function fromJson(j: unknown): RackSong | null {
     name: str(info.name),
     bpm: num(info.bpm, 0),
     bars: num(info.bars, 1),
+    tempo: marks(o.tempo, (r) => typeof r.bpm === "number" ? { bar: r.bar as number, bpm: r.bpm } : null),
+    signature: marks(o.signature, (r) => typeof r.num === "number" && typeof r.den === "number" ? { bar: r.bar as number, num: r.num, den: r.den } : null),
     samples,
     tracks: arr(o.tracks).map((t) => ({
       name: str(t.name), kind: str(t.kind) || "track", group: str(t.group),
@@ -358,8 +378,9 @@ export function fromJson(j: unknown): RackSong | null {
   };
 }
 
-/** The bar the playhead is in (1-based), for placing a pattern there. */
-export function barAtFrame(frame: number, bpm: number, sr: number): number {
-  const barFrames = (240 / (bpm || 120)) * sr;
-  return Math.max(1, Math.floor(frame / barFrames) + 1);
+/** The bar the playhead is in (1-based), for placing a pattern there. Follows the song's tempo
+ * changes and time signatures. */
+export function barAtFrame(frame: number, bpm: number, sr: number, tempo: TempoMark[] = [], signature: SigMark[] = []): number {
+  const t = new Timing(bpm || 120, tempo, signature);
+  return Math.max(1, Math.floor(t.timeBar(Math.max(0, frame) / sr)));
 }
