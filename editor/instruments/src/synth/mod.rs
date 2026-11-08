@@ -646,7 +646,7 @@ impl Synth {
             }
             Event::AllNotesOff { .. } => self.all_off(),
             Event::Param { id, value, .. } => self.params.set_smooth(id, value),
-            Event::PitchBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => match self.ch.apply(e) {
+            Event::PitchBend { .. } | Event::ClipBend { .. } | Event::Cc { .. } | Event::ChannelPressure { .. } => match self.ch.apply(e) {
                 ChannelAction::PedalUp(c) => {
                     let mpe = self.params.on(p::MPE);
                     while let Some(id) = self.ch.take_released(c, mpe) {

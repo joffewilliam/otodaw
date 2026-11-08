@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  GRAB_PX, addLine, autoLine, canAdd, clampMove, frameToX, lineAt, moveLine, removeLine, secText, sliceAt, startsOf, xToFrame,
+  DOUBLE_CLICK_MS, DOUBLE_CLICK_PX, GRAB_PX, addLine, autoLine, canAdd, clampMove, frameToX, isRepeatPress, lineAt, moveLine, removeLine, secText, sliceAt, startsOf, xToFrame,
 } from "../src/rack/slices_model.ts";
 
 const SR = 48000;
@@ -77,4 +77,14 @@ test("command lines", () => {
   assert.equal(autoLine("loop", "onsets"), "slice loop onsets");
   assert.equal(autoLine("loop", 16), "slice loop equal 16");
   assert.equal(addLine("my loop", 6000, SR), 'slice "my loop" add 0.125s');
+});
+
+test("the second press of a double-click is not a new preview", () => {
+  assert.equal(isRepeatPress(null, 1000, 50), false);
+  assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1200, 51), true);
+  assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1000 + DOUBLE_CLICK_MS, 50), true);
+  // too late, too far away, or out of order: a new click
+  assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1000 + DOUBLE_CLICK_MS + 1, 50), false);
+  assert.equal(isRepeatPress({ t: 1000, x: 50 }, 1100, 50 + DOUBLE_CLICK_PX + 1), false);
+  assert.equal(isRepeatPress({ t: 1000, x: 50 }, 900, 50), false);
 });

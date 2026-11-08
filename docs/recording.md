@@ -369,6 +369,12 @@ app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channe
   `midi::take_lines` adds a `roll <track> <bar> clip=<index> bend points ...` line after the
   take's clip line, in the same batch (one undo step). Other controllers and channel pressure
   are still not kept; the pedal is kept as note lengths.
+- **A clip's bend plays its own semitones on the built-in instruments.** On a track with the
+  built-in synth or sampler the clip's `bend` goes out as `engine::Event::ClipBend` (semitones,
+  whatever the instrument's `Bend range` is); live and offline play it the same
+  (`core/tests/live_builtin.rs`, `songrender/tests/note_bend.rs`). On a hosted plugin it is MIDI
+  pitch bend with `bend_range` as full bend, so the plugin's own bend range must be set to the
+  same number. `Bend range` of the built-ins still applies to a live MIDI keyboard.
 - The app's thru goes through the engine's event queue, so a note sounds up to 2 ms (the poll)
   plus one engine block after the key. It waits for the player's lock while the song is being
   mapped.

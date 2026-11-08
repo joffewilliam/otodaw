@@ -218,6 +218,8 @@ pub struct Note {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ControlKind {
     PitchBend { channel: u8, value: f32 },
+    /// Pitch bend in semitones, for the built-in instruments (see `Event::ClipBend`).
+    ClipBend { channel: u8, semis: f32 },
     Cc { channel: u8, cc: u8, value: f32 },
     ChannelPressure { channel: u8, value: f32 },
     /// `note` is an index into the clip's `notes` (sorted, as `NoteClip::new` leaves them). The
@@ -271,6 +273,7 @@ impl NoteClip {
         for c in &self.controls {
             let bad = match c.kind {
                 ControlKind::PitchBend { channel, value } => channel > 15 || !(-1.0..=1.0).contains(&value),
+                ControlKind::ClipBend { channel, semis } => channel > 15 || !(-crate::device::CLIP_BEND_MAX..=crate::device::CLIP_BEND_MAX).contains(&semis),
                 ControlKind::Cc { channel, cc, value } => channel > 15 || cc > 127 || !(0.0..=1.0).contains(&value),
                 ControlKind::ChannelPressure { channel, value } => channel > 15 || !(0.0..=1.0).contains(&value),
                 ControlKind::PolyPressure { note, value } => note as usize >= self.notes.len() || !(0.0..=1.0).contains(&value),
@@ -298,6 +301,7 @@ impl NoteClip {
         };
         Some(match c.kind {
             ControlKind::PitchBend { channel, value } => Event::PitchBend { offset, channel, value },
+            ControlKind::ClipBend { channel, semis } => Event::ClipBend { offset, channel, semis },
             ControlKind::Cc { channel, cc, value } => Event::Cc { offset, channel, cc, value },
             ControlKind::ChannelPressure { channel, value } => Event::ChannelPressure { offset, channel, value },
             ControlKind::PolyPressure { note: j, value } => {
@@ -367,7 +371,7 @@ impl Clips {
         let mut ctl_channels = 0u16;
         for c in set.notes.iter().flat_map(|c| &c.controls) {
             match c.kind {
-                ControlKind::PitchBend { channel, .. } | ControlKind::Cc { channel, .. } | ControlKind::ChannelPressure { channel, .. } => ctl_channels |= 1 << channel,
+                ControlKind::PitchBend { channel, .. } | ControlKind::ClipBend { channel, .. } | ControlKind::Cc { channel, .. } | ControlKind::ChannelPressure { channel, .. } => ctl_channels |= 1 << channel,
                 _ => {}
             }
         }
@@ -458,6 +462,7 @@ impl Clips {
         for ch in 0..16u8 {
             if self.ctl_channels & (1 << ch) != 0 {
                 push(Event::PitchBend { offset: 0, channel: ch, value: 0.0 });
+                push(Event::ClipBend { offset: 0, channel: ch, semis: 0.0 });
                 push(Event::ChannelPressure { offset: 0, channel: ch, value: 0.0 });
                 push(Event::Cc { offset: 0, channel: ch, cc: crate::device::cc::MOD_WHEEL, value: 0.0 });
                 push(Event::Cc { offset: 0, channel: ch, cc: crate::device::cc::SUSTAIN, value: 0.0 });
@@ -480,6 +485,7 @@ impl Clips {
                 let key = match p.kind {
                     ControlKind::PitchBend { channel, .. } => Some(channel as usize),
                     ControlKind::ChannelPressure { channel, .. } => Some(16 + channel as usize),
+                    ControlKind::ClipBend { channel, .. } => Some(2080 + channel as usize),
                     ControlKind::Cc { channel, cc, .. } => Some(32 + channel as usize * 128 + cc as usize),
                     _ => None,
                 };

@@ -133,6 +133,8 @@ fn synth_clip_bend_plays_live_as_offline() {
     let plain = song("Synth", inst);
     let bent = format!("{plain}bend = [[0.0, 0.0], [1.5, 2.0, -0.5], [4.0, -1.0, \"hold\"], [6.0, 0.5]]\n");
     check("bi_synth_bend", &bent);
+    // the clip's own range (12), 7 semitones, on a synth left at its Bend range of 2
+    check("bi_synth_bend_wide", &format!("{plain}bend = [[0.0, 0.0], [1.5, 7.0, -0.5], [4.0, -5.0, \"hold\"], [6.0, 0.5]]\nbend_range = 12\n"));
     let rig = Rig::new("bi_synth_bend_cmp", &plain);
     let mut ed = rig.editor();
     let a = render(&rig.song(&plain), &mut ed, true);

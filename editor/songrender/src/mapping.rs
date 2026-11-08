@@ -320,7 +320,25 @@ pub const BEND_STEP: u64 = 32;
 /// a point at each bend point's frame and every BEND_STEP frames along a line or curve, where the
 /// value changes. The value is semitones / `scale` (-1..1). A clip that ends bent goes back to 0
 /// on its last frame, so its release and the clips after it play in tune.
-pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: f64, channels: &[u8]) -> Vec<Control> {
+/// How a bend in semitones goes to an instrument.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BendScale {
+    /// Channel pitch bend where `.0` semitones are full bend (the instrument's own range must match).
+    Range(f64),
+    /// `ControlKind::ClipBend`: the semitones themselves, whatever the instrument's range is.
+    Semitones,
+}
+
+impl BendScale {
+    fn control(self, channel: u8, semis: f64) -> ControlKind {
+        match self {
+            BendScale::Range(r) => ControlKind::PitchBend { channel, value: (semis / r).clamp(-1.0, 1.0) as f32 },
+            BendScale::Semitones => ControlKind::ClipBend { channel, semis: semis.clamp(-engine::device::CLIP_BEND_MAX as f64, engine::device::CLIP_BEND_MAX as f64) as f32 },
+        }
+    }
+}
+
+pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: BendScale, channels: &[u8]) -> Vec<Control> {
     let mut out = vec![];
     if c.bend.is_empty() || len == 0 || channels.is_empty() {
         return out;
@@ -364,9 +382,8 @@ pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: f64, chann
         }
         let (f, v) = at[j];
         if v != last && !(f == 0 && v == 0.0) {
-            let value = (v / scale).clamp(-1.0, 1.0) as f32;
             for &channel in channels {
-                out.push(Control { at: f, kind: ControlKind::PitchBend { channel, value } });
+                out.push(Control { at: f, kind: scale.control(channel, v) });
             }
         }
         last = v;
@@ -374,7 +391,7 @@ pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: f64, chann
     }
     if last != 0.0 && len > 1 && out.last().map(|c| c.at < len - 1).unwrap_or(false) {
         for &channel in channels {
-            out.push(Control { at: len - 1, kind: ControlKind::PitchBend { channel, value: 0.0 } });
+            out.push(Control { at: len - 1, kind: scale.control(channel, 0.0) });
         }
     }
     out
@@ -458,7 +475,7 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
                     *ch as usize + 1
                 ));
             }
-            controls.extend(bend_controls(song, c, len, sr, crate::notes::BEND_SCALE, &bch));
+            controls.extend(bend_controls(song, c, len, sr, BendScale::Range(crate::notes::BEND_SCALE), &bch));
         }
         let (ns, marks) = engine_notes(notes, |n| vch[n.voice]);
         controls.extend(marks);
@@ -471,10 +488,11 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
 /// Note clips of a track with a plugin instrument, for the plugin: the notes of each clip on
 /// channel 0, with the clip's velocity times each note's, and their pan and fine pitch as note
 /// expressions (a plugin that takes note expressions applies them), and the clip's pitch bend as
-/// channel pitch bend at its `bend_range` (the instrument's bend range). A slide note joins the note before it
+/// channel pitch bend at its `bend_range` (a hosted plugin's bend range must match), or, for the
+/// built-in synth and sampler (`builtin`), as semitones that ignore their `Bend range`. A slide note joins the note before it
 /// (that note is held to it), so a plugin set to legato or portamento glides. The clip's glide,
 /// release and gain are the sampler's; a plugin plays its own envelope and level.
-fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteClip>, String> {
+fn plugin_note_clips(song: &Song, clips: &[&Clip], builtin: bool, sr: f64) -> Result<Vec<NoteClip>, String> {
     let mut out = vec![];
     for c in clips {
         let (c0, c1) = clip_frames(song, c, sr);
@@ -483,7 +501,7 @@ fn plugin_note_clips(song: &Song, clips: &[&Clip], sr: f64) -> Result<Vec<NoteCl
         }
         let len = (c1 - c0) as u64;
         let (ns, mut marks) = engine_notes(clip_notes(song, c, len, sr)?, |_| 0);
-        marks.extend(bend_controls(song, c, len, sr, c.bend_range as f64, &[0]));
+        marks.extend(bend_controls(song, c, len, sr, if builtin { BendScale::Semitones } else { BendScale::Range(c.bend_range as f64) }, &[0]));
         out.push(NoteClip::new(c0, len, ns).with_controls(marks));
     }
     Ok(out)
@@ -613,7 +631,7 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 }
             }
             if !t.instrument.is_empty() {
-                set.notes = plugin_note_clips(song, &notes, sr)?;
+                set.notes = plugin_note_clips(song, &notes, song.instrument(&t.name).is_some_and(|p| p.is_builtin()), sr)?;
             } else if !notes.is_empty() {
                 let (progs, chan_prog, ncl, key) = note_clips(song, &notes, samples, &mut ss, sr)?;
                 set.notes = ncl;

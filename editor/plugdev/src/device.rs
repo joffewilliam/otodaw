@@ -470,6 +470,8 @@ impl PluginDevice {
                     let k = EventKind::PitchBend { channel, value };
                     Self::push_event(keyed, dropped, offset, CHANNEL, plughost::Event { offset, kind: k });
                 }
+                // the built-in instruments' bend in semitones; a plugin gets the clip's bend as PitchBend
+                Event::ClipBend { .. } => {}
                 Event::Cc { offset, channel, cc, value } => {
                     if cc == engine::cc::SUSTAIN {
                         let bit = 1u16 << (channel & 15);
