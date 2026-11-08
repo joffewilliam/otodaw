@@ -209,6 +209,7 @@ fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, ss: &mut Sa
     a.fade_out = (c.fade_out_ms.v / 1000.0 * sr).max(0.0) as u64;
     a.equal_power = c.fade_curve == "equal_power";
     a.reverse = c.reverse;
+    a.pan = c.pan.v as f32;
     Ok(Some(a))
 }
 

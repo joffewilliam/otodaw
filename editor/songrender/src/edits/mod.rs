@@ -32,7 +32,7 @@ use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
 use music_model::edit::{note_number, parse_edit, Edit, Time};
 use music_model::py::PyVal;
 use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
-use music_model::song::{stretch_parts, Song};
+use music_model::song::{pitch_parts, stretch_parts, Song};
 use ops::Smp;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -331,6 +331,11 @@ impl Editor {
     /// The key a build name's audio is kept under: the sample's chain key, with `.<slice>` for
     /// a slice and `~<stretch>` for a stretched clip's (`Clip::build_name`).
     pub fn build_key(&mut self, song: &Song, name: &str) -> BR<String> {
+        // a pitched clip's sample (`<name>^<millionths>`) is the key of its sample, pitched
+        if let (rest, Some(_)) = pitch_parts(name) {
+            let k = self.build_key(song, rest)?;
+            return Ok(format!("{k}^{}", name.rsplit_once('^').map(|x| x.1).unwrap_or_default()));
+        }
         let (plain, r) = stretch_parts(name);
         let (base, sl) = match plain.split_once('.') {
             Some((b, s)) => (b, Some(s)),
@@ -387,8 +392,31 @@ impl Editor {
         Ok(b)
     }
 
-    /// A sample or one slice of it (`bass.3`), or either stretched (`bass~1500000`).
+    /// A sample (or slice, or stretched sample) played pitched (`<name>^<millionths of a
+    /// semitone>`, `Clip::build_name`): speed and pitch change together, as a sampler's keys do,
+    /// so the sample is that much shorter or longer.
+    fn pitched(&mut self, song: &Song, name: &str, rest: &str, semis: f64) -> BR<Arc<Built>> {
+        let key = self.build_key(song, name)?;
+        if let Some(b) = self.mem.get(&key) {
+            return Ok(b.clone());
+        }
+        let src = self.sample(song, rest)?;
+        let f = 2f64.powf(semis / 12.0);
+        let data = src.data.resample_to((SR as f64 * f).round().max(1.0) as u32, SR as u32);
+        let n = data.frames();
+        let slices = src.slices.iter().map(|(a, b)| (ops::round_i(*a as f64 / f) as usize, (ops::round_i(*b as f64 / f) as usize).min(n))).collect();
+        let b = Arc::new(Built { data: Arc::new(data), slices });
+        self.built.push(name.to_string());
+        self.mem.insert(key, b.clone());
+        Ok(b)
+    }
+
+    /// A sample or one slice of it (`bass.3`), or either stretched (`bass~1500000`) or pitched
+    /// (`bass^3000000`).
     pub fn sample(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        if let (rest, Some(semis)) = pitch_parts(name) {
+            return self.pitched(song, name, rest, semis);
+        }
         if let (plain, Some(r)) = stretch_parts(name) {
             return self.stretched(song, name, plain, r);
         }

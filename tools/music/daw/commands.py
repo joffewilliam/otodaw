@@ -1529,6 +1529,10 @@ def _clip_text(c: Clip) -> str:
             bits.append(f"stretched {c.stretch:g}x")
         if c.fade_curve != "linear":
             bits.append(f"fades {c.fade_curve}")
+        if c.pan != 0.0:
+            bits.append(f"pan {round(c.pan * 100, 2):g}%")
+        if c.pitch != 0.0:
+            bits.append(f"pitch {c.pitch:+g} st")
     if c.gain_db:
         bits.append(f"gain {c.gain_db:+g} dB")
     return ", ".join(bits)

@@ -3008,6 +3008,30 @@ fn clip_stretch_reads_and_checks_the_song_file() {
     assert_eq!(Song::loads(&s.dumps(), None).unwrap().clips[0].stretch.v, 0.5);
 }
 
+#[test]
+fn clip_pan_and_pitch_read_and_check_the_song_file() {
+    let mut e = T::new("pan_pitch_file").basic(4);
+    e.run("clip pad 1 pad beats=4");
+    let plain = e.text().unwrap();
+    assert!(!plain.contains("pan =") && !plain.contains("pitch ="));
+    let with = |k: &str, v: &str| plain.replace("sample = \"pad\"
+", &format!("sample = \"pad\"
+{k} = {v}
+"));
+    assert!(Song::loads(&with("pan", "2"), None).unwrap_err().contains("pan"));
+    assert!(Song::loads(&with("pitch", "25"), None).unwrap_err().contains("pitch"));
+    let s = Song::loads(&with("pan", "-0.4").replace("pad\"
+pan", "pad\"
+pitch = 7
+pan"), None).unwrap();
+    assert_eq!((s.clips[0].pan.v, s.clips[0].pitch.v), (-0.4, 7.0));
+    let back = Song::loads(&s.dumps(), None).unwrap();
+    assert_eq!((back.clips[0].pan.v, back.clips[0].pitch.v), (-0.4, 7.0));
+    assert_eq!(back.clips[0].build_name(), "pad^7000000");
+    assert_eq!(music_model::song::pitch_parts("pad~1500000^-3500000"), ("pad~1500000", Some(-3.5)));
+    assert_eq!(music_model::song::pitch_parts("pad.3"), ("pad.3", None));
+}
+
 // ---------------------------------------------------------------- patterns under time signatures
 fn at(c: &Clip) -> (i64, f64) {
     (c.bars[0], c.beat.v)

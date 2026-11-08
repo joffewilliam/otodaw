@@ -225,6 +225,21 @@ is allowed and ignored):
 | `x` | a hit at full velocity (127, 0 dB) |
 | `x@80` | a hit at velocity 80 (1 to 127). The velocity is the clip's gain: `20*log10(v/127)` dB. |
 | `-` | no hit |
+| `x@80p-40t7` | marks after a hit set its pan and pitch (below) |
+
+Marks follow the velocity, pan first: `p<percent>` and `t<semitones>`. `p-40` pans the hit 40%
+left, `p100` is hard right (-100 to 100, whole numbers). `t7` plays the sample 7 semitones up, `t-3.5`
+3.5 down (-24 to 24, up to two decimals). Speed and pitch change together, as on a sampler key, so
+a hit pitched up is shorter. A `+` may come before the number (`xp+40`). A mark of 0 is the same
+as none and is written without it, so a row with no marks is written exactly as before, and a
+song file that has none is byte for byte the same. A rest takes no marks. The placed clip gets
+`pan` (-1 to 1) and `pitch` (semitones) in the song file, written only when they are not 0; the
+hit's velocity is still the clip's gain. The Python renderer refuses a song with a clip that has
+one ("render with --engine rust (daw-rs-rust) or the editor"); `daw.py` reads and writes the keys
+and the marks as they are.
+
+There is no per-step filter cutoff: a sample clip has no filter in the engine, and a cutoff per
+note would need a new filter in each clip's path, so it is not built.
 
 A hit plays until the next hit of its row, or the end of the pattern. `swing` is a percent from 50
 (straight) to 80: every second step plays later, so that step sits `swing` percent of the way

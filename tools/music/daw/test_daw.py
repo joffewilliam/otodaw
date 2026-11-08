@@ -773,6 +773,32 @@ def test_clip_stretch():
 
 
 
+def test_clip_pan_and_pitch():
+    """An audio clip's pan and pitch (a channel rack step's marks) read, check and write back as the
+    Rust model writes them; they stay out of the change keys when 0; the renderer refuses them. A
+    pattern's step marks pass through the song file untouched."""
+    s = make_song()
+    plain = s.dumps()
+    assert "pan =" not in plain and "pitch =" not in plain
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].pan = -0.4
+    s.clips[i].pitch = 7.0
+    text = s.dumps()
+    assert "pan = -0.4" in text and "pitch = 7.0" in text, text
+    t = Song.loads(text)
+    assert (t.clips[i].pan, t.clips[i].pitch) == (-0.4, 7.0) and t.dumps() == text
+    assert "pan or a pitch" in t.plugin_refusal() and "render with --engine rust (daw-rs-rust) or the editor" in t.plugin_refusal()
+    assert "pan" not in clip_fields(make_song().clips[i]) and clip_fields(t.clips[i])["pitch"] == 7.0
+    raises(lambda: Song.loads(text.replace("pan = -0.4", "pan = 2")), "pan")
+    raises(lambda: Song.loads(text.replace("pitch = 7.0", "pitch = 25")), "pitch")
+    assert make_song().plugin_refusal() is None
+    # step marks inside a pattern row are kept as they are
+    row = "  { track = \"%s\", sample = \"%s\", steps = \"x@80p-40t7 - xt-3.5 xp+40\" }," % (s.tracks[0].name, next(iter(s.samples)))
+    rows = "name = \"b\"\nbars = 1\nstep = \"1/4\"\nrows = [\n" + row + "\n]\n"
+    u = Song.loads(plain + "\n[[patterns]]\n" + rows)
+    assert "x@80p-40t7 - xt-3.5 xp+40" in u.dumps()
+
+
 def test_pre_fader_sends_and_look_ahead():
     """The keys of pre-fader sends, sends to groups and a look-ahead on comp and gate (all Rust
     only) read, check and write back byte for byte, and the renderer refuses the song."""
@@ -845,7 +871,7 @@ def test_slice_settings():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_pan_and_pitch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings]
 
 if __name__ == "__main__":
     bad = 0

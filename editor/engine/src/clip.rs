@@ -118,6 +118,9 @@ pub struct AudioClip {
     pub equal_power: bool,
     /// Read the sample backwards (offset counts from the end).
     pub reverse: bool,
+    /// Balance, -1 (left) to 1 (right): the far side keeps its level, the near side drops to
+    /// 1 - |pan|, as a track's pan does. 0 leaves the sample as it is.
+    pub pan: f32,
 }
 
 impl PartialEq for AudioClip {
@@ -132,13 +135,14 @@ impl PartialEq for AudioClip {
             && self.fade_out == o.fade_out
             && self.equal_power == o.equal_power
             && self.reverse == o.reverse
+            && self.pan == o.pan
     }
 }
 
 impl AudioClip {
     pub fn new(start: i64, data: Arc<AudioData>) -> AudioClip {
         let length = data.frames() as u64;
-        AudioClip { start, length, data, offset: 0, looped: None, gain: 1.0, fade_in: 0, fade_out: 0, equal_power: false, reverse: false }
+        AudioClip { start, length, data, offset: 0, looped: None, gain: 1.0, fade_in: 0, fade_out: 0, equal_power: false, reverse: false, pan: 0.0 }
     }
 
     pub fn end(&self) -> i64 {
@@ -208,6 +212,7 @@ impl AudioClip {
             return;
         }
         let (dl, dr) = (self.data.left(), self.data.right());
+        let (bl, br) = (1.0 - self.pan.max(0.0), 1.0 + self.pan.min(0.0));
         for t in lo..hi {
             let k = (t - self.start) as u64;
             // past the end of a sample that does not loop, nothing more plays
@@ -222,8 +227,8 @@ impl AudioClip {
             }
             let i = (t - t0) as usize;
             g *= weight(i);
-            l[i] += dl[s] * g;
-            r[i] += dr[s] * g;
+            l[i] += dl[s] * g * bl;
+            r[i] += dr[s] * g * br;
         }
     }
 }

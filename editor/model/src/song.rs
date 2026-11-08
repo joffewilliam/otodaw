@@ -17,10 +17,12 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 14] = [
+pub const AUDIO_CLIP_KEYS: [&str; 16] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
-    "fade_curve",
+    "fade_curve", "pan", "pitch",
 ];
+/// An audio clip's `pitch` range, in semitones.
+pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
 /// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
 pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
@@ -422,6 +424,11 @@ pub struct Clip {
     /// An audio clip's fades: "linear" or "equal_power" (a quarter sine, so a fade out and a fade
     /// in over the same frames keep the power: a crossfade).
     pub fade_curve: String,
+    /// An audio clip's pan, -1 (left) to 1 (right); 0 is centred. A balance like a track's.
+    pub pan: Num,
+    /// An audio clip's pitch in semitones, speed and pitch together (the sample plays faster or
+    /// slower); 0 plays it as built.
+    pub pitch: Num,
     /// A note clip's pitch bend curve (empty: no bend), in beat order.
     pub bend: Vec<BendPoint>,
     /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
@@ -506,6 +513,8 @@ impl Clip {
             mute: false,
             stretch: Num::f(1.0),
             fade_curve: "linear".into(),
+            pan: Num::f(0.0),
+            pitch: Num::f(0.0),
             bend: Vec::new(),
             bend_range: BEND_RANGE,
         }
@@ -535,12 +544,14 @@ impl Clip {
             "mute" => PyVal::Bool(self.mute),
             "stretch" => self.stretch.pyval(),
             "fade_curve" => PyVal::Str(self.fade_curve.clone()),
+            "pan" => self.pan.pyval(),
+            "pitch" => self.pitch.pyval(),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
             _ => PyVal::None,
         }
     }
-    fn default_of(k: &str) -> PyVal {
+    pub fn default_of(k: &str) -> PyVal {
         Clip::new("", [1, 1], "").field(k)
     }
     /// Whether the clip plays its sample stretched.
@@ -551,16 +562,32 @@ impl Clip {
     /// clip `<sample>~<stretch in millionths>` (`stretch_parts` takes it apart), so the live
     /// player and the render build the same stretch.
     pub fn build_name(&self) -> String {
-        if self.stretched() {
-            format!("{}~{}", self.sample, (self.stretch.v * 1e6).round() as i64)
-        } else {
-            self.sample.clone()
+        let mut n = if self.stretched() { format!("{}~{}", self.sample, (self.stretch.v * 1e6).round() as i64) } else { self.sample.clone() };
+        if self.pitched() {
+            n = format!("{n}^{}", (self.pitch.v * 1e6).round() as i64);
         }
+        n
+    }
+    /// Whether the clip plays its sample pitched (speed and pitch together).
+    pub fn pitched(&self) -> bool {
+        !self.is_note() && self.pitch.v != 0.0
+    }
+}
+
+/// A build name (`Clip::build_name`) -> (the name without a pitch, the pitch in semitones, None
+/// for an unpitched sample). A pitched stretched clip is `<sample>~<stretch>^<pitch>`.
+pub fn pitch_parts(name: &str) -> (&str, Option<f64>) {
+    match name.rsplit_once('^') {
+        Some((n, k)) => match k.parse::<i64>() {
+            Ok(k) => (n, Some(k as f64 / 1e6)),
+            Err(_) => (name, None),
+        },
+        None => (name, None),
     }
 }
 
 /// A build name (`Clip::build_name`) -> (sample or slice name, stretch), the stretch None for
-/// a plain sample.
+/// a plain sample. The name must not have a pitch (`pitch_parts` takes it off first).
 pub fn stretch_parts(name: &str) -> (&str, Option<f64>) {
     match name.rsplit_once('~') {
         Some((n, k)) => match k.parse::<i64>() {
@@ -2186,6 +2213,12 @@ impl Song {
             if let Some(v) = n("stretch", false)? {
                 cl.stretch = v;
             }
+            if let Some(v) = n("pan", false)? {
+                cl.pan = v;
+            }
+            if let Some(v) = n("pitch", false)? {
+                cl.pitch = v;
+            }
             if let Some(v) = n("octave", true)? {
                 cl.octave = v.v as i64;
             }
@@ -2557,6 +2590,8 @@ impl Song {
                 num_chk(c.fade_in_ms, &format!("{w} fade_in_ms"), bi(0), bi(60000))?;
                 num_chk(c.fade_out_ms, &format!("{w} fade_out_ms"), bi(0), bi(60000))?;
                 num_chk(c.stretch, &format!("{w} stretch"), bf(STRETCH_RANGE.0), bf(STRETCH_RANGE.1))?;
+                num_chk(c.pan, &format!("{w} pan"), bi(-1), bi(1))?;
+                num_chk(c.pitch, &format!("{w} pitch"), bf(CLIP_PITCH_RANGE.0), bf(CLIP_PITCH_RANGE.1))?;
                 if !FADE_CURVES.contains(&c.fade_curve.as_str()) {
                     return fail(&format!("{w} fade_curve"), &format!("{} is not one of {}", py::json_str(&c.fade_curve, false), FADE_CURVES.join(", ")));
                 }
