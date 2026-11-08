@@ -54,6 +54,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T12/T15 every knob records and learns | `794fb5f` | Rack knobs and instrument sliders record; right-click learns pan, effect and plugin values (effect and plugin values have no on-screen knobs yet; no real MIDI device) |
 | Changes list | `d2938d0` | Only commands that changed the song (and failed ones) show; double-click opens a note clip on purpose |
 | `playback` setting | `a7b4227` | The model and Python tools refused a settings file with `playback`, so every agent command failed; `live_e2e` passes again |
+| Load-proof timing tests | `0756d7e` | Session/MCP tests use a gate and order, the quick-edit test a same-run baseline, credentials polls cmdkey; 20/20 alone, 5/5 under CPU load; core 201 passed on main |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -82,7 +83,7 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: plugin windows and effect knobs; playlist tempo, signature and markers; load-proof timing tests.
+Active: plugin windows and effect knobs; playlist tempo, signature and markers.
 
 Open items reported with the merges:
 
@@ -91,8 +92,6 @@ Open items reported with the merges:
 - T17: sound options are not prebuilt in the background.
 - T10: the playlist ruler, grid and drags assume one tempo and 4/4; no tempo ramps; the MCP
   status bar, file mixer `BarGrid`, measure report and recording take lines still use one tempo.
-- Timing tests `a_long_batch_goes_on_in_the_background` and
-  `hand_edits_run_between_the_lines_of_an_agent_batch` fail under load and pass alone.
 - T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
