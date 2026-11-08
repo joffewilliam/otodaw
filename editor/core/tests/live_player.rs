@@ -71,18 +71,50 @@ fn live_output_nulls_against_the_offline_render_with_tempo_changes() {
 }
 
 #[test]
+fn live_output_nulls_with_one_sample_before_and_after_a_tempo_change() {
+    // the lead sample (with a stretch edit) in bar 3 at 120 bpm and in bar 7 after 90 bpm from
+    // bar 5 and 3/4 from bar 6: the clip in bar 7 plays the sample built at 90, not the one
+    // built at 120 for bar 3
+    let text = song_text(3, "\"stretch 120\"", 0.0).replacen(
+        "bars = 8\n",
+        "bars = 8\n\n[[tempo]]\nbar = 5\nbpm = 90.0\n\n[[signature]]\nbar = 6\nnum = 3\nden = 4\n",
+        1,
+    ) + "\n[[clips]]\ntrack = \"lead\"\nbars = [7, 7]\nsample = \"l\"\n";
+    let mut rig = Rig::new("null_tempo_two", &text);
+    rig.ready(1);
+    let st = rig.player.status();
+    // k, h, l and l built at 90 bpm
+    assert_eq!((st.samples_done, st.samples_total), (4, 4));
+    assert!(st.error.is_empty(), "{}", st.error);
+    let song = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&song, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("null with one sample before and after a tempo change: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 15 * 48000);
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
+}
+
+#[test]
 fn live_output_nulls_against_the_offline_render_with_stretched_clips() {
     // one sample (with a stretch edit) played by three clips: as built in bar 2, 1.5 times as
-    // long from 0.1 s in at bar 3, and half as long in bar 7. One tempo: a song with a tempo
-    // change and a lead clip before it does not null yet, stretched or not (it differs from 17
-    // frames before the clip after the change), so that is left out here.
-    let text = song_text(2, "\"stretch 120\"", 0.0)
-        + "\n[[clips]]\ntrack = \"lead\"\nbars = [3, 4]\nsample = \"l\"\nstart = 0.1\nstretch = 1.5\n"
+    // long from 0.1 s in at bar 3, and half as long in bar 7, after 90 bpm from bar 5 and 3/4
+    // from bar 6 (built at 90 bpm, then stretched)
+    let text = song_text(2, "\"stretch 120\"", 0.0).replacen(
+        "bars = 8\n",
+        "bars = 8\n\n[[tempo]]\nbar = 5\nbpm = 90.0\n\n[[signature]]\nbar = 6\nnum = 3\nden = 4\n",
+        1,
+    ) + "\n[[clips]]\ntrack = \"lead\"\nbars = [3, 4]\nsample = \"l\"\nstart = 0.1\nstretch = 1.5\n"
         + "\n[[clips]]\ntrack = \"lead\"\nbars = [7, 7]\nsample = \"l\"\nstretch = 0.5\n";
     let mut rig = Rig::new("null_stretch", &text);
     rig.ready(1);
     let st = rig.player.status();
-    // k, h, l and the two stretched builds of l
+    // k, h, l, l stretched at 120 bpm and l stretched at 90 bpm
     assert_eq!((st.samples_done, st.samples_total), (5, 5));
     assert!(st.error.is_empty(), "{}", st.error);
     let song = rig.song(&text);
@@ -91,6 +123,9 @@ fn live_output_nulls_against_the_offline_render_with_stretched_clips() {
     let plain = ed.sample(&song, "l").unwrap().data.frames() as f64;
     let long = ed.sample(&song, "l~1500000").unwrap().data.frames() as f64;
     assert!((long - 1.5 * plain).abs() <= 1.0, "{long} frames for {plain} stretched 1.5 times");
+    // the clip in bar 7: the sample's stretch edit at 90 bpm (4/3 as long), then half as long
+    let half = songrender::SampleSource::get(&mut ed, &song.at_bpm(90.0), "l~500000").unwrap().data.frames() as f64;
+    assert!((half - 0.5 * 4.0 / 3.0 * plain).abs() <= 2.0, "{half} frames for {plain} at 90 bpm, stretched 0.5 times");
     let r = render(&song, &mut ed, true);
     rig.player.set_loop(0, 0);
     rig.player.seek(0);
