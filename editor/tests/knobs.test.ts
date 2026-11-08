@@ -51,6 +51,39 @@ test("a drag goes the whole range in 160 px, fine is 5 times slower, stepped val
   assert.equal(dialAngle(gain, 0.5), 0);
 });
 
+test("a whole-number effect value (phaser stages, look-ahead) snaps to whole numbers on a drag", () => {
+  const phaser: EffectKnobs = {
+    kind: "effect",
+    name: "phaser",
+    params: [
+      { name: "center", lo: 100, hi: 8000, unit: "Hz", value: 1000, default: 1000, choices: [], auto: true, whole: false },
+      { name: "stages", lo: 2, hi: 12, unit: "", value: 4, default: 4, choices: [], auto: false, whole: true },
+    ],
+  };
+  const [center, stages] = effectDials(phaser);
+  assert.equal(center.steps, 0);
+  assert.equal(stages.steps, 10);
+  // every drag distance, coarse and fine, lands on a whole number inside 2..12
+  for (let dy = -200; dy <= 200; dy += 1) {
+    for (const fine of [false, true]) {
+      const v = dragValue(stages, 4, dy, fine);
+      assert.ok(Number.isInteger(v) && v >= 2 && v <= 12, `dy ${dy} fine ${fine}: ${v}`);
+      assert.doesNotMatch(setLine("pad", 3, stages, v), /\./);
+    }
+  }
+  assert.equal(dragValue(stages, 4, -40, false), 7);
+  // a look-ahead of 0..10 ms takes whole milliseconds
+  const comp: EffectKnobs = {
+    kind: "effect",
+    name: "comp",
+    params: [{ name: "lookahead", lo: 0, hi: 10, unit: "ms", value: 1, default: 1, choices: [], auto: false, whole: true }],
+  };
+  const [la] = effectDials(comp);
+  assert.equal(dragValue(la, 1, -7, false), 1);
+  assert.equal(dragValue(la, 1, -9, false), 2);
+  assert.equal(setLine("pad", 1, la, dragValue(la, 1, -100, true)), "fx pad set 1 lookahead=2");
+});
+
 test("a knob change is one fx set line; a double-click on a plugin value takes it out of the song", () => {
   const [freq] = effectDials(eq);
   assert.equal(setLine("bass a", 2, freq, 1234.5678912), 'fx "bass a" set 2 freq=1234.567891');

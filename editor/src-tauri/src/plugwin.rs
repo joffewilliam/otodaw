@@ -418,6 +418,7 @@ name = "dry"
         assert_eq!(get("mode")["choices"].as_array().unwrap().len(), 5);
         assert_eq!(get("freq")["value"], 2000.0);
         assert_eq!(get("freq")["auto"], true);
+        assert_eq!(get("freq")["whole"], false);
         assert_eq!(get("gain")["value"], -3.0);
         assert_eq!(get("q")["default"], 0.7071);
         // a bypassed effect still shows its values

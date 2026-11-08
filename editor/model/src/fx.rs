@@ -25,6 +25,10 @@ impl P {
     pub fn hi_f(&self) -> Option<f64> {
         self.hi.map(num_of)
     }
+    /// The value takes whole numbers only (`set` refuses a fraction; the page's knob snaps to them).
+    pub fn whole(&self) -> bool {
+        matches!(self.name, "lookahead" | "stages")
+    }
     pub fn default_val(&self) -> Val {
         if self.unit == "choice" {
             Val::S(self.default.to_string())
@@ -413,10 +417,10 @@ impl Effect {
                 ));
             }
             // the engine delays by whole milliseconds; a fraction would be rounded behind the user's back
-            if p.name == "lookahead" && x.fract() != 0.0 {
+            if p.whole() && p.name == "lookahead" && x.fract() != 0.0 {
                 return Err(format!("{} {} {}: use whole milliseconds, 0 to 10", self.name(), k, fmt_value(&Val::F(x), p)));
             }
-            if p.name == "stages" && x.fract() != 0.0 {
+            if p.whole() && x.fract() != 0.0 {
                 return Err(format!("{} {} {}: use a whole number, 2 to 12", self.name(), k, fmt_value(&Val::F(x), p)));
             }
             Val::F(x)
@@ -620,6 +624,9 @@ mod tests {
         assert_eq!(parse("pitch -5 formant_comp=on formant_base=110").unwrap().spec(), "pitch -5 formant_comp=on formant_base=110Hz");
         assert_eq!(parse("pitch").unwrap().spec(), "pitch 0");
         assert_eq!(parse("phaser stages=2.5").unwrap_err(), "phaser stages 2.5: use a whole number, 2 to 12");
+        // whole-number values (the page's knob snaps to them)
+        let whole: Vec<&str> = EFFECTS.iter().flat_map(|k| k.params.iter()).filter(|p| p.whole()).map(|p| p.name).collect();
+        assert_eq!(whole, ["lookahead", "lookahead", "stages"]);
         assert_eq!(parse("pitch 30").unwrap_err(), "pitch semitones 30 is outside -24 .. 24");
         assert_eq!(describe()[0],"eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
     }
