@@ -699,6 +699,22 @@ impl Player {
         true
     }
 
+    /// The instrument device of a track in the playing graph (None: the track plays samples, or
+    /// is not in the graph).
+    pub fn instrument_device(&self, track: &str) -> Option<DeviceId> {
+        self.lock().instruments.get(track).copied()
+    }
+
+    /// Play a live event on a device (MIDI thru). It sounds at the start of the next block.
+    pub fn send_event(&self, device: DeviceId, event: engine::Event) {
+        self.lock().engine.send_event(device, event);
+    }
+
+    /// The engine's audible position, in frames.
+    pub fn position(&self) -> i64 {
+        self.lock().engine.position()
+    }
+
     /// Set a metronome or monitor parameter.
     pub fn set_device_param(&self, device: DeviceId, param: u32, value: f64) {
         self.lock().engine.set_param(device, param, value);

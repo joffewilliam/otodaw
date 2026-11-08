@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { editor, showError } from "../shell";
+import { midiState, onMessage, openMidi, refreshMidi, trackChangedMidi, usesMidi } from "./midi";
 import { barAt, channelOptions, meterLevel, readPicks, startArgs, type Panel, type Pick } from "./model";
 
 type Device = { name: string; default: boolean; channels: number; rate: number };
@@ -97,6 +98,8 @@ async function useInput(device: string, channels: string) {
 async function trackChanged() {
   const t = trackSel.value;
   localStorage.setItem(`rec.track.${songName}`, t);
+  await trackChangedMidi();
+  if (usesMidi(t)) return;
   const p = picks[t] ?? { device: null, channels: "1" };
   inputSel.value = p.device ?? "";
   fillChannels(inputSel.value, p.channels);
@@ -130,8 +133,10 @@ async function refresh() {
     return;
   }
   const st = state.status;
-  recBtn.classList.toggle("on", st.recording);
-  cancelBtn.disabled = !st.recording;
+  await refreshMidi();
+  const midi = midiState()?.status.recording ?? false;
+  recBtn.classList.toggle("on", st.recording || midi);
+  cancelBtn.disabled = !st.recording && !midi;
   for (const c of [trackSel, inputSel, chanSel, countSel, loopChk, loopIn, punchChk, punchIn]) c.disabled = st.recording;
   monChk.checked = state.monitor;
   metChk.checked = state.metronome;
@@ -148,13 +153,19 @@ async function refresh() {
 async function record() {
   if (!editor.songName()) return;
   await refresh();
+  if (midiState()?.status.recording) {
+    await invoke("midi_stop").catch((e) => showError(String(e)));
+    await refresh();
+    return;
+  }
   if (state?.status.recording) {
     await invoke("rec_stop").catch((e) => showError(String(e)));
     await refresh();
     return;
   }
   if (!trackSel.options.length) await loadSong();
-  if (!state?.status.input) {
+  const midi = usesMidi(trackSel.value);
+  if (!midi && !state?.status.input) {
     if (!devices.length) await loadDevices();
     await trackChanged();
   }
@@ -167,7 +178,7 @@ async function record() {
     return;
   }
   try {
-    await invoke("rec_start", a.args);
+    await invoke(midi ? "midi_start" : "rec_start", a.args);
     setMessage("");
   } catch (e) {
     box.hidden = false;
@@ -177,7 +188,7 @@ async function record() {
 }
 
 async function cancel() {
-  await invoke("rec_cancel").catch((e) => showError(String(e)));
+  await invoke(midiState()?.status.recording ? "midi_cancel" : "rec_cancel").catch((e) => showError(String(e)));
   await refresh();
 }
 
@@ -185,10 +196,11 @@ async function openPanel() {
   box.hidden = !box.hidden;
   if (box.hidden) return;
   await Promise.all([loadSong(), loadDevices()]);
+  await openMidi();
   await refresh();
   if (state?.device !== undefined) inputSel.value = state.device ?? "";
   fillChannels(inputSel.value, state?.channels ?? "1");
-  if (!state?.status.input && trackSel.value) await trackChanged();
+  if (!state?.status.input && trackSel.value && !usesMidi(trackSel.value)) await trackChanged();
 }
 
 recBtn.addEventListener("click", () => void record());
@@ -204,14 +216,15 @@ offsetIn.addEventListener("change", () => {
   void invoke("rec_set", { offsetMs: v }).then(() => setMessage(""), (e) => setMessage(String(e)));
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state?.status.recording) {
+  if (e.key === "Escape" && (state?.status.recording || midiState()?.status.recording)) {
     e.preventDefault();
     void cancel();
   }
 });
 void listen("rec-changed", () => void refresh());
 setInterval(() => {
-  if (!box.hidden || state?.status.recording) void refresh();
+  if (!box.hidden || state?.status.recording || midiState()?.status.recording) void refresh();
 }, 100);
 
+onMessage(setMessage);
 editor.record = () => void record();

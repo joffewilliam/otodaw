@@ -18,6 +18,7 @@ mod options;
 mod projects;
 mod recovery;
 mod versions;
+mod midi;
 mod record;
 
 use editor_core::engine::{Engine, SR};
@@ -304,13 +305,17 @@ fn main() {
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
             record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,
             record::rec_start, record::rec_stop, record::rec_cancel,
+            midi::midi_state, midi::midi_input, midi::midi_arm, midi::midi_start, midi::midi_stop, midi::midi_cancel,
+            midi::midi_learn, midi::midi_learn_cancel, midi::midi_forget, midi::midi_import, midi::midi_import_file,
             // sound options (docs/editor.md part 6)
             options::options_state, options::options_play, options::options_stop, options::options_pick
         ])
         .manage(record::Rec::new())
+        .manage(midi::Midi::new())
         .setup(move |app| {
             acp_chat::Chat::set_app(app.handle().clone());
             record::start_poll(app.handle().clone());
+            midi::start_poll(app.handle().clone());
             browser::set_app(app.handle().clone());
             // a version after the [versions] idle minutes with no commands
             versions::start_idle(app.handle().clone());

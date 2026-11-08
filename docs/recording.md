@@ -2,11 +2,11 @@
 
 Recording is the `editor/recording` crate (`music-recording`, library name `recording`). It
 records audio and MIDI against the engine's timeline and adds the devices a recording session
-needs: a metronome, input monitoring and live MIDI thru. Audio recording is wired into the app
-([In the app](#in-the-app)); MIDI recording is not yet (task T15).
+needs: a metronome, input monitoring and live MIDI thru. Audio and MIDI recording are wired into
+the app ([In the app](#in-the-app)).
 
-Status: crate on `main` since 2026-11-06; app wiring on branch `feat/recording-app`,
-2026-11-07. Everything that does not need hardware has automated tests. One ignored test uses
+Status: crate on `main` since 2026-11-06; audio in the app since 2026-11-07
+(`feat/recording-app`); MIDI in the app on branch `feat/midi-app`, 2026-11-07 (T15). Everything that does not need hardware has automated tests. One ignored test uses
 the real default input (see [Tests](#tests)).
 
 ## What the crate does
@@ -221,8 +221,52 @@ has the window's commands; docs/editor.md, part 11 "Recording", has the panel.
   measurement (`LoopbackRun`) is in the crate and its sim tests, but the app has no button for
   it yet: it plays a chirp through the speakers and needs a cable from an output to the input.
 
+### MIDI in the app
+
+`editor/core/src/midi.rs` ties the MIDI parts to the live player; `editor/src-tauri/src/midi.rs`
+has the window's commands; `editor/src/recording/midi.ts` adds the MIDI rows to the recording
+panel.
+
+- **Input.** The panel's MIDI input list is the ports `midir` sees (`midi_ports`). The pick is
+  saved in `midi.toml` beside `settings.toml` (`MidiFile`, key `input`) and opens again at the
+  next start. A saved port that is not plugged in leaves the input closed and the panel says
+  "<name> is not connected." The poll thread reads the port list once a second; a port that
+  goes away closes the input, releases the notes thru is playing, ends a take where it is (its
+  notes are kept) and says "<name> was disconnected." The transport is not touched.
+- **Clock.** The MIDI clock has its own slot in `AudioHook` (`HookControl::set_midi`): an
+  `OutputSync` with no input stream, ticked after each engine block. So MIDI recording works
+  without a sound input open. Its `LatencyState` gets the output latency from the callback.
+- **Thru.** "Keyboard plays the track" arms the picked track when it plays an instrument
+  (built-in or plugin). `MidiController::poll` runs every 2 ms on the `midi` thread and turns
+  each message into an engine event for the track's instrument (`Player::instrument_device`,
+  `Player::send_event`): note on and off with velocity and note ids, pitch bend, controllers
+  (sustain included; the instrument holds the notes), channel and poly pressure. It plays at
+  the start of the next engine block. Disarming, a new instrument on the track or a lost port
+  sends note offs for the held notes, sustain up and bend to rest.
+- **Takes.** Record on a track that plays an instrument, with a MIDI input open, records MIDI
+  instead of sound (`midi_start`). It seeks, loops, plays and counts in as an audio take.
+  `MidiRecorder` keeps the time each note was played (quantize is off), its velocity, and a
+  sustained note's length to the pedal up; overlapping notes stay apart. At the end,
+  `midi::take_lines` writes one `clip <track> <bar> notes "<text>" beats=<n> [octave=<o>]`
+  command per take (velocity as `v` marks, overlapping notes as `;` voices, places at 1/48
+  beat, the finest the note text holds). Loop passes each make a take; earlier passes are
+  muted clips under the last. The commands go through `projects::edit_lines`, so a take is one
+  undo step and the song is saved.
+- **MIDI learn.** Pick a control in the panel's MIDI learn list (the track's volume, or a value
+  of its built-in instrument), press Learn and move a knob. `midi.toml` keeps each mapping as
+  port, channel, controller, track and control name (not engine ids), so it survives a restart.
+  Soft takeover is on: the knob does nothing until it reaches the song's value. A move plays at
+  once (volume through the fader preview, an instrument value through `Engine::set_param`) and
+  goes into the song (`track set <t> vol=`, `fx <t> set instrument <name>=`) after the knob
+  rests for 400 ms. A learned controller does not reach the instrument.
+- **MIDI files.** Import MIDI file reads a Standard MIDI File (format 0 or 1, our own reader in
+  `midi::read_mid`, no new dependency) and adds every note, from every track and channel, to
+  the picked track as one note clip from the playhead's bar, through the same command path.
+  The file's beats become song beats; its tempo is not used.
+
 The output callback's part does not allocate or lock: `editor/core/tests/live_rt_alloc.rs`
-runs the port with an input clock in the hook inside the allocation counter.
+runs the port with an input clock and a MIDI clock in the hook, and the MIDI port callback,
+inside the allocation counter.
 
 ## Latency and timing
 
@@ -284,6 +328,8 @@ cargo test -p music-recording --test hardware -- --ignored --nocapture
 | `tests/midi.rs` | Parsing and time stamps, placing events on the timeline (stop, seek, loop), recording note clips, quantize, pedal, bend and controllers, note text against `songrender`, thru, MIDI learn and its TOML file. |
 | `tests/rt_alloc.rs` | No allocation on the real-time paths (needs `--features rt-check`). |
 | `tests/hardware.rs` | The ignored hardware smoke test. |
+| `editor/core/tests/midi.rs` | MIDI in the app with a simulated port and clock: thru plays the armed track's synth live and releases it; a take keeps velocity, sustain and overlapping notes, goes into the song as one command, reopens, renders and undoes in one step; loop passes (a note held over the loop end is cut there, earlier passes muted); a port that goes away (take ends with its notes, thru stops, no crash); MIDI learn with soft takeover, the song command and a restart from `midi.toml`; a MIDI file import that renders. |
+| `editor/core/src/midi.rs` | Unit tests: the MIDI file reader (running status, zero-velocity note offs, overlaps), note text with voices and velocity, `midi.toml`, learn commands. |
 | `editor/core/tests/recording.rs` | The app's path: the live player's port and hook, the controller, a deterministic simulated input. Take at its bar, into the song through the command layer, reopened, rendered offline and undone; a one-channel input writes a mono file that plays on both sides; punch; loop passes (muted earlier passes, consecutive input); cancel (no song change, files deleted); latency offset per pass (exactly the offset); input that stops (take failed, files deleted, playback goes on). |
 
 The simulated sound card (`sim::SimDevice`) runs the real `Engine`, `OutputSync` and
@@ -315,13 +361,25 @@ app, muted (`MUSIC_EDITOR_MUTE=1`) with monitoring off, one 2.4 s take on channe
   instrument as engine events, on channel 0. A recorded `MidiTake` keeps its bends,
   controllers and pedal in its own lists; they are not yet turned into `NoteClip` control
   points (`engine::Control`), so they do not play back from the clip.
+- **Pitch bend is not saved in the song.** The note text has no place for a bend curve, so a
+  take's bend plays live through thru but is not in the note clip. The pedal is kept as note
+  lengths. Saving bend needs a song format addition (model, both renderers).
+- The app's thru goes through the engine's event queue, so a note sounds up to 2 ms (the poll)
+  plus one engine block after the key. It waits for the player's lock while the song is being
+  mapped.
+- A MIDI take with no sound input open has no metronome: the metronome joins the graph when a
+  sound input opens.
+- Note places are kept to 1/48 beat (about 5 ms at 120 BPM): the finest the note text holds.
 - A graph with a high-latency plugin on another track delays the monitor track with the rest
   (plugin delay compensation). Bypass slow plugins while recording.
 - The loopback measurement needs a physical or virtual cable from an output to the input.
 
 ## What is left
 
-- MIDI recording in the app (T15): port picker, `MidiTake` into note clips, thru and learn.
+- Pitch bend and controllers in note clips (a song format addition).
+- MIDI learn for plugin instrument values and effect values; a fader's right-click Learn.
+- Test on a real MIDI keyboard: playing through thru, a recorded take, and a learned control
+  after a restart. No MIDI device was connected when T15 was built (hardware gate pending).
 - A loopback calibration button (the crate's `LoopbackRun`), with a warning that it plays a
   sound; and a take list to pick a loop pass (now: unmute the clip you want).
 - Record parameter moves (automation) from MIDI learn.

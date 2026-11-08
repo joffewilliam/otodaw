@@ -53,44 +53,46 @@ pub struct HookItem {
 
 /// The output callback's side. Owned by `Port`.
 pub struct AudioHook {
-    rx: rtrb::Consumer<Option<HookItem>>,
+    rx: rtrb::Consumer<(usize, Option<HookItem>)>,
     back: rtrb::Producer<HookItem>,
-    cur: Option<HookItem>,
+    /// Slot 0: the audio input's clock. Slot 1: the MIDI input's clock (crate::midi).
+    cur: [Option<HookItem>; 2],
 }
 
 /// The control side of the hook.
 pub struct HookControl {
-    tx: Mutex<rtrb::Producer<Option<HookItem>>>,
+    tx: Mutex<rtrb::Producer<(usize, Option<HookItem>)>>,
     back: Mutex<rtrb::Consumer<HookItem>>,
 }
 
 pub fn hook_pair() -> (HookControl, AudioHook) {
     let (tx, rx) = rtrb::RingBuffer::new(8);
     let (btx, brx) = rtrb::RingBuffer::new(16);
-    (HookControl { tx: Mutex::new(tx), back: Mutex::new(brx) }, AudioHook { rx, back: btx, cur: None })
+    (HookControl { tx: Mutex::new(tx), back: Mutex::new(brx) }, AudioHook { rx, back: btx, cur: [None, None] })
 }
 
 impl AudioHook {
     /// After the engine filled `frames` frames. Never allocates, frees, locks or waits.
     pub fn after_block(&mut self, shared: &Shared, frames: usize) {
-        while let Ok(m) = self.rx.pop() {
-            if let Some(old) = self.cur.take() {
+        while let Ok((slot, m)) = self.rx.pop() {
+            let slot = slot.min(1);
+            if let Some(old) = self.cur[slot].take() {
                 if let Err(rtrb::PushError::Full(old)) = self.back.push(old) {
                     // the control side drains the queue before each change, so this does not
                     // happen; if it did, leaking beats freeing on the audio thread
                     std::mem::forget(old);
                 }
             }
-            self.cur = m;
+            self.cur[slot] = m;
         }
-        if let Some(c) = self.cur.as_mut() {
+        for c in self.cur.iter_mut().flatten() {
             c.sync.tick(shared, frames);
         }
     }
 
     /// The device's time from this callback to the speakers, and the buffer in engine frames.
     pub fn note_output(&self, callback_to_playback: Option<Duration>, frames: usize) {
-        if let Some(c) = self.cur.as_ref() {
+        for c in self.cur.iter().flatten() {
             c.latency.note_output_callback(callback_to_playback, frames);
         }
     }
@@ -99,11 +101,20 @@ impl AudioHook {
 impl HookControl {
     /// Give the callback a new input's clock pair (None: no input).
     pub fn set(&self, item: Option<HookItem>) {
+        self.set_slot(0, item);
+    }
+
+    /// Give the callback the MIDI input's clock pair (None: no MIDI clock).
+    pub fn set_midi(&self, item: Option<HookItem>) {
+        self.set_slot(1, item);
+    }
+
+    fn set_slot(&self, slot: usize, item: Option<HookItem>) {
         {
             let mut b = self.back.lock().unwrap();
             while b.pop().is_ok() {}
         }
-        let _ = self.tx.lock().unwrap().push(item);
+        let _ = self.tx.lock().unwrap().push((slot, item));
     }
 
     /// Drop what the callback handed back.
