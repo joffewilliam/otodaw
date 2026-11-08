@@ -1045,6 +1045,32 @@ fn c_group(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     )])
 }
 
+/// `ungroup <group>`: the group's tracks go to where the group fed (the master or its own group),
+/// keeping their places in the track list, and the group track goes with its effects and lanes.
+/// All of it or nothing: a group another track keys a sidechain on stays as it was.
+fn c_ungroup(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.len() != 1 {
+        return bad("ungroup <group>");
+    }
+    let name = a[0].clone();
+    let g = song.track(&name)?;
+    if g.kind != "group" {
+        return bad(format!("'{name}' is a {} track, not a group", g.kind));
+    }
+    let parent = g.group.clone();
+    let kids: Vec<String> = song.children(&name).iter().map(|t| t.name.clone()).collect();
+    let mut next = song.clone();
+    for k in &kids {
+        let p = parent.clone();
+        next.set_track(k, move |x| x.group = p)?;
+    }
+    next.remove_track(&name, true)?;
+    *song = next;
+    let to = if parent.is_empty() { "master".to_string() } else { format!("group {parent}") };
+    Ok(vec![if kids.is_empty() { format!("removed group {name}") } else { format!("ungrouped {name}: {} -> {to}", kids.join(", ")) }])
+}
+
 fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
     if a.is_empty() {
@@ -1545,6 +1571,7 @@ pub(super) fn bend_text(b: Bend) -> String {
         Bend::Line => String::new(),
         Bend::Curve(x) => format!("~{}", py::g(x.v)),
         Bend::Hold => "~hold".into(),
+        Bend::Smooth => "~smooth".into(),
     }
 }
 
@@ -3378,6 +3405,8 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
+    cmd!("ungroup", ["ungroup <group>"], ["ungroup drums"],
+        "Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.", true, false, c_ungroup),
     cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
         "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
     cmd!("send", ["send <track> <return> <dB | off>"], ["send clap verb -14", "send clap verb off"],
@@ -3390,7 +3419,7 @@ pub static COMMANDS: &[Cmd] = &[
         "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
     cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off"],
         ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90"],
-        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square or random wave (random holds a new value each cycle; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees.", true, false, c_automate),
+        "Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees.", true, false, c_automate),
     cmd!("clip", ["clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]",
                   "clip <track> <bars> <sample> notes \"<note text>\" [octave=1] [glide=60ms] [vel=127] [release=30ms]",
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",

@@ -120,16 +120,16 @@ Open items reported with the merges:
 - T17: sound options are not prebuilt in the background.
 - T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
   change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
-- T10: no groups from the playlist; beat-level time selection.
+- T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
+  command) not tried in the app; no gesture moves one track into an existing group.
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
-- T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
+- T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
 - T15: no metronome on MIDI-only takes; real keyboard untested; the piano roll can't set the bend
   range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
-- T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far
 

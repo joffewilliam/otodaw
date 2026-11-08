@@ -1,0 +1,207 @@
+=== output
+[batch --who claude ungr from line 1, exit 1]
+1: new song ungr: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\ungr.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added kick: vol +0 dB, -> master, 0 clips
+4: added hat: vol +0 dB, -> master, 0 clips
+5: added pad: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: made group bus: kick, hat, pad -> master, vol +0 dB
+8: made group drums: kick, hat -> master, vol +0 dB
+9: drums: group, vol +0 dB, -> bus
+10: drums fx: 1. filter lp 3kHz
+11: automated drums volume_db: 1:0, 5:-6
+12: bar 1     |234|678   ('|' = bars 1, 5, ...)
+12: bus (group)
+12:   pad     ........
+12:   drums (group)
+12:     kick  1===....
+12:     hat   ........
+12: layers    11110000
+12: (from clips; add sound to check what is audible; M = muted)
+13: ungrouped drums: kick, hat -> group bus
+14: bar 1     |234|678   ('|' = bars 1, 5, ...)
+14: bus (group)
+14:   kick    1===....
+14:   hat     ........
+14:   pad     ........
+14: layers    11110000
+14: (from clips; add sound to check what is audible; M = muted)
+line 15 failed: ungroup drums
+  error: no track 'drums'; tracks: kick, hat, pad, bus
+  usage: ungroup <group>
+stopped: 14 commands before line 15 are saved; line 15 and after were not run (the song is as it was before line 15)
+(<T> s)
+[batch --who claude ungr from line 16, exit 1]
+line 1 failed: ungroup kick
+  error: 'kick' is a track track, not a group
+  usage: ungroup <group>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude ungr from line 17, exit 1]
+line 1 failed: ungroup
+  error: ungroup <group>
+  usage: ungroup <group>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude ungr from line 18, exit 1]
+line 1 failed: ungroup nosuch
+  error: no track 'nosuch'; tracks: kick, hat, pad, bus
+  usage: ungroup <group>
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude ungr from line 19, exit 1]
+1: undid 1 change: 5 tracks, 1 samples, 1 clips, 8 bars (11 more can be undone, 1 can be redone)
+2: bar 1     |234|678   ('|' = bars 1, 5, ...)
+2: bus (group)
+2:   pad     ........
+2:   drums (group)
+2:     kick  1===....
+2:     hat   ........
+2: layers    11110000
+2: (from clips; add sound to check what is audible; M = muted)
+3: redid 1 change: 4 tracks, 1 samples, 1 clips, 8 bars (0 more can be redone)
+4: ungrouped bus: kick, hat, pad -> master
+5: bar 1     |234|678   ('|' = bars 1, 5, ...)
+5: kick      1===....
+5: hat       ........
+5: pad       ........
+5: layers    11110000
+5: (from clips; add sound to check what is audible; M = muted)
+6: made group empty: no tracks yet -> master, vol +0 dB
+7: removed group empty
+8: made group keyed: kick -> master, vol +0 dB
+9: pad duck 6 dB when keyed hits (attack 1 ms, release 120 ms)
+line 10 failed: ungroup keyed
+  error: track keyed: used by pad (group, send or sidechain)
+  usage: ungroup <group>
+stopped: 9 commands before line 10 are saved; line 10 and after were not run (the song is as it was before line 10)
+(<T> s)
+[batch --who claude ungr from line 29, exit 0]
+1: ungroup: Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.
+1:   ungroup <group>
+1: examples:
+1:   ungroup drums
+ok: 1 command
+(<T> s)
+=== file reports/ungr/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add hat", "changed": [{"subject": "track hat", "detail": "added", "text": "track hat added", "touched": ["track:hat"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "group bus kick hat pad", "changed": [{"subject": "kick output", "detail": "master -> bus", "text": "kick output master -> bus", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "master -> bus", "text": "hat output master -> bus", "touched": ["track:hat"]}, {"subject": "pad output", "detail": "master -> bus", "text": "pad output master -> bus", "touched": ["track:pad"]}, {"subject": "group bus", "detail": "added", "text": "group bus added", "touched": ["track:bus"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "group drums kick hat", "changed": [{"subject": "kick output", "detail": "bus -> drums", "text": "kick output bus -> drums", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "bus -> drums", "text": "hat output bus -> drums", "touched": ["track:hat"]}, {"subject": "group drums", "detail": "added", "text": "group drums added", "touched": ["track:drums"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "track set drums group=bus", "changed": [{"subject": "drums output", "detail": "master -> bus", "text": "drums output master -> bus", "touched": ["track:drums"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx drums add filter lp 3kHz", "changed": [{"subject": "drums effects", "detail": "added filter lp 3kHz", "text": "drums effects: added filter lp 3kHz", "touched": ["track:drums"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "automate drums volume 1:0 5:-6", "changed": [{"subject": "drums volume automation", "detail": "added", "text": "drums volume automation added", "touched": ["track:drums"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "ungroup drums", "changed": [{"subject": "kick output", "detail": "drums -> bus", "text": "kick output drums -> bus", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "drums -> bus", "text": "hat output drums -> bus", "touched": ["track:hat"]}, {"subject": "group drums", "detail": "removed", "text": "group drums removed", "touched": ["track:drums"]}, {"subject": "drums volume automation", "detail": "removed", "text": "drums volume automation removed", "touched": ["track:drums"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick output", "detail": "bus -> drums", "text": "kick output bus -> drums", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "bus -> drums", "text": "hat output bus -> drums", "touched": ["track:hat"]}, {"subject": "group drums", "detail": "added", "text": "group drums added", "touched": ["track:drums"]}, {"subject": "drums volume automation", "detail": "added", "text": "drums volume automation added", "touched": ["track:drums"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "kick output", "detail": "drums -> bus", "text": "kick output drums -> bus", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "drums -> bus", "text": "hat output drums -> bus", "touched": ["track:hat"]}, {"subject": "group drums", "detail": "removed", "text": "group drums removed", "touched": ["track:drums"]}, {"subject": "drums volume automation", "detail": "removed", "text": "drums volume automation removed", "touched": ["track:drums"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "ungroup bus", "changed": [{"subject": "kick output", "detail": "bus -> master", "text": "kick output bus -> master", "touched": ["track:kick"]}, {"subject": "hat output", "detail": "bus -> master", "text": "hat output bus -> master", "touched": ["track:hat"]}, {"subject": "pad output", "detail": "bus -> master", "text": "pad output bus -> master", "touched": ["track:pad"]}, {"subject": "group bus", "detail": "removed", "text": "group bus removed", "touched": ["track:bus"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "group empty", "changed": [{"subject": "group empty", "detail": "added", "text": "group empty added", "touched": ["track:empty"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "ungroup empty", "changed": [{"subject": "group empty", "detail": "removed", "text": "group empty removed", "touched": ["track:empty"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "group keyed kick", "changed": [{"subject": "kick output", "detail": "master -> keyed", "text": "kick output master -> keyed", "touched": ["track:kick"]}, {"subject": "group keyed", "detail": "added", "text": "group keyed added", "touched": ["track:keyed"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "sidechain pad from keyed", "changed": [{"subject": "pad sidechain", "detail": "ducked by keyed", "text": "pad sidechain ducked by keyed", "touched": ["track:pad"]}]}
+=== file reports/ungr/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add hat
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	group bus kick hat pad
+<TIME>	claude	ok	group drums kick hat
+<TIME>	claude	ok	track set drums group=bus
+<TIME>	claude	ok	fx drums add filter lp 3kHz
+<TIME>	claude	ok	automate drums volume 1:0 5:-6
+<TIME>	claude	ok	show
+<TIME>	claude	ok	ungroup drums
+<TIME>	claude	ok	show
+<TIME>	claude	error: no track 'drums'; tracks: kick, hat, pad, bus	ungroup drums
+<TIME>	claude	error: 'kick' is a track track, not a group	ungroup kick
+<TIME>	claude	error: ungroup <group>	ungroup
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, hat, pad, bus	ungroup nosuch
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	show
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	ungroup bus
+<TIME>	claude	ok	show
+<TIME>	claude	ok	group empty
+<TIME>	claude	ok	ungroup empty
+<TIME>	claude	ok	group keyed kick
+<TIME>	claude	ok	sidechain pad from keyed
+<TIME>	claude	error: track keyed: used by pad (group, send or sidechain)	ungroup keyed
+<TIME>	claude	ok	help ungroup
+=== file songs/.history/ungr/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/ungr/000002.toml
+sha256 d14b0e02a38b10b1b545642a1ceaf71c89f5187eca2418e9f8e72687b6c68fbb
+=== file songs/.history/ungr/000003.toml
+sha256 d3cf6ff1ae4954e320f10ef14cc46a182e8e4a61e4f5cf85b24fdf37db5cfd47
+=== file songs/.history/ungr/000004.toml
+sha256 f44bbc537519088814e2f3e6350d682bc7975b2d7dbcac09e8c54aefb77ea553
+=== file songs/.history/ungr/000005.toml
+sha256 dc711f93fb5b8469e2112e8ffb8de7ad90cb21047b172dc468a007ad5e0fe785
+=== file songs/.history/ungr/000006.toml
+sha256 64dc8b10ea13a7d37af2aae03c9c49bea6cde699686c09a8e0fa532928ea4b92
+=== file songs/.history/ungr/000007.toml
+sha256 e1890aaa93e361872a25b5c3db221c40988a88b96f4d6592c3d7ebc8d7591e6e
+=== file songs/.history/ungr/000008.toml
+sha256 fd44099c8a1a093856fa0389700b0bae0a6f9a29d6f8e9091ce876c720ac1f31
+=== file songs/.history/ungr/000009.toml
+sha256 c0c2ebc260d6cd3e51f3d4b38d5602d75c485f2286582e48185957f42b3e3dda
+=== file songs/.history/ungr/000010.toml
+sha256 4fd3d20ff4016eaab70ebdaa671a96df36093368a8c225f1dad2cd76d0cfbd3b
+=== file songs/.history/ungr/000011.toml
+sha256 521c238ac03148ad1b2bb0b61b10ea3a54c67c07251ba833a0d15201dd6a41e5
+=== file songs/.history/ungr/000012.toml
+sha256 70191abc52868b65b96978ed684606b0fb3b9689d28c1c874b0ccb4b1a086d16
+=== file songs/.history/ungr/000013.toml
+sha256 fd44099c8a1a093856fa0389700b0bae0a6f9a29d6f8e9091ce876c720ac1f31
+=== file songs/.history/ungr/000014.toml
+sha256 e1890aaa93e361872a25b5c3db221c40988a88b96f4d6592c3d7ebc8d7591e6e
+=== file songs/.history/ungr/000015.toml
+sha256 4748f96ae4718a9aa514a85fc72d0ebf1f17e3a6e7220f6d4cb0362dd713de9b
+=== file songs/.history/ungr/000016.toml
+sha256 e1890aaa93e361872a25b5c3db221c40988a88b96f4d6592c3d7ebc8d7591e6e
+=== file songs/.history/ungr/000017.toml
+sha256 2ad3529c9e01064a3a5766fc2d24c3877d92578f6ce30ecce4cd4612a22a4c01
+=== file songs/ungr.song.toml
+[song]
+name = "ungr"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[[tracks]]
+name = "kick"
+group = "keyed"
+
+[[tracks]]
+name = "hat"
+
+[[tracks]]
+name = "pad"
+sidechain = { from = "keyed" }
+
+[[tracks]]
+name = "keyed"
+kind = "group"
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+=== file <git log songs>
+start

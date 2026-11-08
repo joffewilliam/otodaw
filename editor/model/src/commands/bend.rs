@@ -69,6 +69,7 @@ fn shape_text(b: Bend) -> String {
         Bend::Line => String::new(),
         Bend::Hold => ", hold".into(),
         Bend::Curve(t) => format!(", curve {}", py::g(t.v)),
+        Bend::Smooth => ", smooth".into(),
     }
 }
 

@@ -131,6 +131,8 @@ OVERVIEW_TIME = "  time delete <bar> to <bar>"
 # slice: the sampler's slice editor; its points are a `chop at` sample edit, which daw.py's help
 # for `sample` does not list (edit.py reads and plays it)
 OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear]"
+# ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
+OVERVIEW_UNGROUP = "  ungroup <group>"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
@@ -150,8 +152,8 @@ AUTOMATE_DESC = (
     # LFO lanes (feat/knob-record-lfo): automate ... lfo
     ("Values take units (dB, Hz, kHz, %).",
      "Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way "
-     "around center (default: the value it has now) in a sine, triangle, saw, square or random wave (random "
-     "holds a new value each cycle; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
+     "around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave "
+     "(random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
      "like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its "
      "cycle, in degrees."),
 )
@@ -260,6 +262,9 @@ RULES: list[Rule] = [
     Rule("help-list-slice", "slice", "overview", "drop",
          "The `help` list has `slice` (the slice points of a sample), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_SLICE,)),
+    Rule("help-list-ungroup", "ungroup", "overview", "drop",
+         "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_UNGROUP,)),
     Rule("help-sample-text", "sample", "help:sample", "desc",
          "`help sample`: the list of edits has `chop at <time> ...` (stored slice points).", edits=SAMPLE_DESC),
     Rule("help-list-automate", "automate", "overview", "rewrite",

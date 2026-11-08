@@ -50,6 +50,9 @@ let rows: Row[] = [];
 let boxes: RowBox[] = [];
 let spans = new Map<string, Span[]>();
 let closed = new Set<string>();
+/// Track names picked in the track list (a click picks one, Ctrl-click adds or removes one), for
+/// Group.
+let trackSel = new Set<string>();
 let st: State = { sr: 48000 };
 let barFrames = 1;
 /// The song's timing (tempo changes and time signatures).
@@ -133,10 +136,13 @@ function loadView() {
   const lanes = read("lanes");
   lanesOpen = Array.isArray(lanes.get("open")) ? lanes.get("open") : [];
   lanesHidden = new Set(Array.isArray(lanes.get("hidden")) ? lanes.get("hidden") : []);
+  const folds = read("folds").get("closed");
+  closed = new Set(Array.isArray(folds) ? folds : []);
 }
 function saveView() {
   localStorage.setItem(viewKey("heights"), JSON.stringify(Object.fromEntries(heights)));
   localStorage.setItem(viewKey("lanes"), JSON.stringify({ open: lanesOpen, hidden: [...lanesHidden] }));
+  localStorage.setItem(viewKey("folds"), JSON.stringify({ closed: [...closed] }));
 }
 
 function build() {
@@ -163,7 +169,7 @@ function build() {
     if (!group || open) {
       for (const l of A.lanesOf(s, t.name, effects, lanesOpen, lanesHidden, paramsOf(t.name))) {
         const key = A.laneKey(l.target);
-        rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points } });
+        rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points, lfo: l.lfo } });
       }
     }
     if (group && open) for (const k of (kids.get(t.name) || []).sort(byFirst)) add(k, depth + 1, c);
@@ -365,9 +371,27 @@ function lanePoints(row: number, d: Drag | null): A.Point[] {
 /// A lane's bar and value to px.
 const laneXY = (t: A.Target, y: number, h: number) => (p: A.Point | [number, number]): [number, number] => [xOfBar(p[0]), laneY(t, p[1], y, h)];
 
+/// An LFO lane: its wave, one value every 2 px.
+function drawLfo(lfo: A.Lfo, t: A.Target, y: number, h: number) {
+  const right = HEAD + lanesW();
+  const at = (x: number) => laneY(t, A.lfoValue(lfo, barAtX(x), T.barS(), (b) => T.barTime(b)), y, h);
+  ctx.beginPath();
+  ctx.moveTo(HEAD, at(HEAD));
+  for (let x = HEAD + 2; x <= right; x += 2) ctx.lineTo(x, at(x));
+  ctx.strokeStyle = "rgba(255, 214, 110, 0.9)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(right, y + h - 1);
+  ctx.lineTo(HEAD, y + h - 1);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
+  ctx.fill();
+}
+
 function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) {
   const l = rows[row].lane!;
   const t = l.target, pts = lanePoints(row, d);
+  if (l.lfo) return drawLfo(l.lfo, t, y, h);
   if (!pts.length) return;
   const xs = pts.map((p) => xOfBar(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
   const right = HEAD + lanesW();
@@ -743,8 +767,8 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
       ctx.fillRect(0, y + rh - 1, HEAD, 1);
       continue;
     }
-    if (r.group) {
-      ctx.fillStyle = "#282b33";
+    if (r.group || trackSel.has(r.name)) {
+      ctx.fillStyle = trackSel.has(r.name) ? "#2c3546" : "#282b33";
       ctx.fillRect(0, y, HEAD, rh);
     }
     ctx.fillStyle = r.color;
@@ -1046,6 +1070,7 @@ cv.addEventListener("mousedown", (e) => {
       return;
     case "auto":
       if (h.seg >= 0) return bendDown(h.row, h.seg, x, y, e.altKey);
+      if (rows[h.row].lane?.lfo) return lfoPanel(h.row, e.clientX, e.clientY);
       return autoDown(h.row, h.i, x, y, e.altKey);
   }
   pointSel = null;
@@ -1124,13 +1149,11 @@ function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge",
     send([`track set ${M.quote(r.name)} ${muted ? "unmute" : "mute"}`]);
     return;
   }
-  if (zone === "fold" || (r.group && e.detail === 2)) {
-    closed.has(r.name) ? closed.delete(r.name) : closed.add(r.name);
-    build();
-    return;
-  }
+  if (zone === "fold" || (r.group && e.detail === 2)) return fold(r.name, !closed.has(r.name));
   if (e.detail === 2) return renameTrack(r.name, row);
-  // a click selects the row's clips (Ctrl adds them); a drag reorders the track
+  // a click picks the track and selects the row's clips (Ctrl adds them); a drag reorders it
+  if (e.ctrlKey) trackSel.has(r.name) ? trackSel.delete(r.name) : trackSel.add(r.name);
+  else trackSel = new Set([r.name]);
   if (!e.ctrlKey) sel.clear();
   for (const t of r.tracks) for (const c of spans.get(t) || []) sel.add(c.i);
   drag = { kind: "reorder", name: r.name, row, y, target: row, moved: false };
@@ -1247,6 +1270,7 @@ function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
     return;
   }
   if (h.at === "auto" && h.seg >= 0) return segMenu(h.row, h.seg, e.clientX, e.clientY);
+  if (h.at === "auto" && rows[h.row]?.lane?.lfo) return laneMenu(h.row, e.clientX, e.clientY);
   if (h.at === "auto") return removePointAt(h.row, h.i);
   if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
@@ -1604,6 +1628,7 @@ window.addEventListener("keydown", (e) => {
     } else {
       sel.clear();
       tsel = null;
+      trackSel.clear();
     }
     closeMenu();
   }
@@ -1722,6 +1747,8 @@ function renameTrack(name: string, row: number) {
     send([`track rename ${M.quote(name)} ${M.quote(v)}`]).then((ok) => {
       if (ok) {
         if (heights.has(name)) heights.set(v, heights.get(name)!);
+        if (closed.delete(name)) closed.add(v);
+        if (trackSel.delete(name)) trackSel.add(v);
       }
       saveView();
     });
@@ -1759,10 +1786,20 @@ function headMenu(row: number, x: number, y: number) {
   if (!r || !song) return;
   const t = song.tracks.find((t) => t.name === r.name)!;
   const sibs = song.tracks.filter((o) => o.group === t.group && o.name !== t.name);
+  // Group takes the picked tracks when this row is one of them, else this row's track
+  const picked = trackSel.has(r.name) ? [...trackSel] : [r.name];
+  const grouping = M.groupLines(song, picked);
   menu(
     [
       { label: "Add track", run: () => send([`track add ${M.freeName(song!)}${t.group ? ` group=${M.quote(t.group)}` : ""}`]) },
       { label: "Rename", run: () => renameTrack(r.name, row) },
+      { label: "Group", off: !grouping.length, run: () => send(grouping).then((ok) => { if (ok) trackSel.clear(); }) },
+      ...(r.group
+        ? [
+            { label: "Ungroup", run: () => send([M.ungroupLine(r.name)]) },
+            { label: closed.has(r.name) ? "Expand" : "Collapse", run: () => fold(r.name, !closed.has(r.name)) },
+          ]
+        : []),
       { label: r.mute ? "Unmute" : "Mute", run: () => send([`track set ${M.quote(r.name)} ${r.mute ? "unmute" : "mute"}`]) },
       "-",
       { label: "Add lane", off: r.tracks.length !== 1, run: () => addLaneMenu(r.name, x, y) },
@@ -1780,6 +1817,14 @@ function headMenu(row: number, x: number, y: number) {
     y,
   );
 }
+/// Fold (collapse) or open (expand) a group's rows; kept per song on this PC, not in the song.
+function fold(group: string, shut: boolean) {
+  if (shut) closed.add(group);
+  else closed.delete(group);
+  saveView();
+  build();
+}
+
 /// The hidden lanes of a track.
 const hiddenOn = (track: string) => [...lanesHidden].filter((k) => k.startsWith(`${track}|`));
 function showLanes(track: string) {
@@ -1857,6 +1902,11 @@ function laneMenu(row: number, x: number, y: number) {
   if (!l) return;
   menu(
     [
+      l.lfo
+        ? { label: "Points", off: !l.target.editable, run: () => sendLane(l.target, A.pointsFrom(l.lfo!), null) }
+        : { label: "LFO", off: !l.target.editable, run: () => send([A.lfoLine(l.target, A.lfoFrom(l.target, l.points))]) },
+      ...(l.lfo ? [{ label: "LFO settings", run: () => lfoPanel(row, x, y) }] : []),
+      "-",
       { label: "Hide lane", run: () => {
         lanesHidden.add(l.key);
         saveView();
@@ -1865,13 +1915,74 @@ function laneMenu(row: number, x: number, y: number) {
       { label: "Delete lane", off: !l.target.editable, run: () => {
         lanesOpen = lanesOpen.filter((k) => k !== l.key);
         saveView();
-        if (l.points.length) send([A.automateLine(l.target, [])]);
+        if (l.points.length || l.lfo) send([A.automateLine(l.target, [])]);
         else build();
       } },
     ],
     x,
     y,
   );
+}
+
+/// An LFO lane's settings by (x, y): shape, rate (bars a cycle or Hz), depth, center and phase.
+/// Each change sends one `automate ... lfo` line, so one undo step; a number goes on Enter or when
+/// its box loses focus.
+function lfoPanel(row: number, x: number, y: number) {
+  const l = rows[row]?.lane;
+  if (!l?.lfo || !l.target.editable) return;
+  closeMenu();
+  const t = l.target;
+  let cur = l.lfo;
+  const m = document.createElement("div");
+  m.className = "menu plmenu pllfo";
+  const field = (label: string, el: HTMLElement) => {
+    const r = document.createElement("label");
+    const s = document.createElement("span");
+    s.textContent = label;
+    r.append(s, el);
+    m.append(r);
+    return r;
+  };
+  const pick = (opts: [string, string][], value: string, key: A.LfoKey) => {
+    const sel = document.createElement("select");
+    for (const [v, text] of opts) sel.add(new Option(text, v, false, v === value));
+    sel.addEventListener("change", () => apply(key, sel.value));
+    return sel;
+  };
+  const box = (value: number, key: A.LfoKey) => {
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.value = String(value);
+    inp.step = "any";
+    inp.addEventListener("change", () => apply(key, inp.value));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMenu();
+      e.stopPropagation();
+    });
+    return inp;
+  };
+  const shapeName = (s: string) => s[0].toUpperCase() + s.slice(1);
+  field("Shape", pick(A.LFO_SHAPES.map((s) => [s, shapeName(s)]), cur.shape, "shape"));
+  field("Rate", pick([...A.LFO_RATES.map((r): [string, string] => [r, r.includes("/") || r === "1" ? `${r} bar` : `${r} bars`]), ["Hz", "Hz"]], cur.rate ?? "Hz", "rate"));
+  const hzRow = field("Hz", box(cur.hz ?? 1, "hz"));
+  hzRow.style.display = cur.rate ? "none" : "";
+  const unit = t.unit && t.kind !== "pan" && t.unit !== "frac" ? ` (${t.unit})` : "";
+  field(`Depth${unit}`, box(cur.depth, "depth"));
+  field(`Center${unit}`, box(cur.center, "center"));
+  field("Phase", box(cur.phase ?? 0, "phase"));
+  function apply(key: A.LfoKey, value: string) {
+    const next = A.lfoWith(cur, key, value);
+    if (key === "rate") hzRow.style.display = next.rate ? "none" : "";
+    const line = A.lfoLine(t, next);
+    if (line === A.lfoLine(t, cur)) return;
+    cur = next;
+    send([line]);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
+  m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
+  menuEl = m;
 }
 
 /// Move a track one place among the tracks it shares a group (or the top level) with.
@@ -2041,6 +2152,7 @@ export function clear() {
   boxes = [];
   spans = new Map();
   closed = new Set();
+  trackSel = new Set();
   sel = new Set();
   fitted = false;
   yScroll = 0;

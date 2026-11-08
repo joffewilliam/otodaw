@@ -26,13 +26,17 @@ function song(): Song {
   };
 }
 
-test("an LFO lane shows with its name and LFO, and can't be edited by hand", () => {
+test("an LFO lane shows with its name and LFO, editable, with its LFO", () => {
   const s = song();
   const a = { track: "bass", param: "cutoff", fx: 1, points: [], lfo: { shape: "sine", rate: "1/4", depth: 500, center: 1000 } };
   const t = A.targetOf(s, a, EFFECTS);
   assert.equal(t.label, "1 filter cutoff LFO");
-  assert.equal(t.editable, false);
-  assert.equal(A.targetOf(s, s.automation![0], EFFECTS).editable, true);
+  assert.equal(t.editable, true);
+  s.automation = [a];
+  const [l] = A.lanesOf(s, "bass", EFFECTS, [], new Set());
+  assert.deepEqual(l.lfo, { shape: "sine", rate: "1/4", depth: 500, center: 1000 });
+  assert.deepEqual(l.points, []);
+  assert.equal(A.lfoOf({ points: [] } as { lfo?: Record<string, unknown> }), undefined);
 });
 
 test("a track offers volume, pan and each effect's automatable parameters, in chain order", () => {
@@ -241,4 +245,72 @@ test("the lane picker's search keeps the labels with every word", () => {
   assert.deepEqual(A.filterTargets(t, "cut").map((x) => x.label), ["1 filter cutoff", "Fake Synth Filter 1 Cutoff"]);
   assert.deepEqual(A.filterTargets(t, "FAKE mix").map((x) => x.label), ["3 Fake Delay Mix"]);
   assert.equal(A.filterTargets(t, "  ").length, t.length);
+});
+
+// ------------------------------------------------------------------ LFO lanes
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+const lfo = (shape: string, k: Partial<A.Lfo> = {}): A.Lfo => ({ shape, depth: 6, center: -6, ...k });
+
+test("LFO values are the model's (editor/model/tests/commands.rs lfo_values_and_points)", () => {
+  assert.equal(A.lfoRandom(0, 0), 0.7666216164272852);
+  assert.equal(A.lfoRandom(7, 3), 0.9780946116157556);
+  const s = lfo("sine", { rate: "1/4" });
+  assert.ok(near(A.lfoValue(s, 1.0, 2), -6) && near(A.lfoValue(s, 1.0625, 2), 0) && near(A.lfoValue(s, 1.1875, 2), -12));
+  assert.ok(near(A.lfoValue(lfo("sine", { rate: "1/4", phase: 90 }), 1.0, 2), 0));
+  // Hz: 0.5 Hz at 2 s a bar is a cycle a bar; at 4 s a bar half a cycle
+  const h = lfo("saw", { hz: 0.5 });
+  assert.ok(near(A.lfoValue(h, 1.5, 2), -6) && near(A.lfoValue(h, 1.5, 4), -12));
+  // with tempo changes an Hz rate goes by seconds
+  assert.ok(near(A.lfoValue(h, 1.5, 2, (b) => (b - 1) * 4), -12));
+  const t = lfo("triangle", { rate: "1" });
+  assert.deepEqual([1, 1.25, 1.75, 2].map((b) => A.lfoValue(t, b, 2)), [-6, 0, -12, -6]);
+  const q = lfo("square", { rate: "1" });
+  assert.ok(A.lfoValue(q, 1.2, 2) === 0 && A.lfoValue(q, 1.7, 2) === -12);
+  const r = lfo("random", { rate: "1/4" });
+  assert.ok(near(A.lfoValue(r, 1.1, 2), -6 + 6 * A.lfoRandom(0, 0)) && near(A.lfoValue(r, 1.3, 2), -6 + 6 * A.lfoRandom(0, 1)));
+  // smooth: the random values at each cycle's start, half a cosine between
+  const m = lfo("smooth", { rate: "1/2" });
+  const rv = [0, 1].map((k) => -6 + 6 * A.lfoRandom(0, k));
+  assert.ok(near(A.lfoValue(m, 1, 2), rv[0]) && near(A.lfoValue(m, 1.25, 2), (rv[0] + rv[1]) / 2) && near(A.lfoValue(m, 1.5, 2), rv[1]));
+  assert.ok(near(A.lfoValue(m, 1.125, 2), rv[0] + (rv[1] - rv[0]) * (0.5 - 0.5 * Math.cos(Math.PI / 4))));
+  assert.deepEqual([...A.LFO_SHAPES], ["sine", "triangle", "saw", "square", "random", "smooth"]);
+});
+
+test("the automate lfo line of a lane", () => {
+  const [vol, pan, cutoff] = A.targets(song(), "bass", EFFECTS);
+  assert.equal(A.lfoLine(vol, lfo("sine", { rate: "1" })), "automate bass volume lfo sine 1 depth=6 center=-6");
+  assert.equal(A.lfoLine(pan, { shape: "smooth", hz: 0.5, depth: 0.25, center: 0, phase: 90, seed: 3 }), "automate bass pan lfo smooth 0.5Hz depth=0.25 center=0 phase=90 seed=3");
+  assert.equal(A.lfoLine(cutoff, { shape: "triangle", rate: "1/4", depth: 500, center: 1000 }), "automate bass cutoff lfo triangle 1/4 depth=500 center=1000 fx=1");
+});
+
+test("switching a lane: points to an LFO around its first value, an LFO to points at its center", () => {
+  const [vol, pan, cutoff] = A.targets(song(), "bass", EFFECTS);
+  assert.deepEqual(A.lfoFrom(vol, [[1, -3], [5, -10]]), { shape: "sine", rate: "1", depth: 6, center: -3 });
+  assert.deepEqual(A.lfoFrom(vol, []), { shape: "sine", rate: "1", depth: 6, center: -6 });
+  // kept inside the range: pan at 0.8 swings 0.2 each way
+  assert.deepEqual(A.lfoFrom(pan, [[1, 0.8]]), { shape: "sine", rate: "1", depth: 0.2, center: 0.8 });
+  assert.deepEqual(A.lfoFrom(pan, []), { shape: "sine", rate: "1", depth: 0.5, center: 0 });
+  const c = A.lfoFrom(cutoff, []);
+  assert.equal(c.center, A.fromPos(cutoff, 0.5));
+  assert.ok(c.depth > 0 && c.center - c.depth >= cutoff.lo && c.center + c.depth <= cutoff.hi);
+  assert.deepEqual(A.pointsFrom(lfo("sine", { rate: "1" })), [[1, -6]]);
+  assert.equal(A.automateLine(vol, A.pointsFrom(lfo("sine", { rate: "1" }))), "automate bass volume 1:-6");
+});
+
+test("the LFO panel's changes", () => {
+  const l = lfo("sine", { rate: "1/4" });
+  assert.deepEqual(A.lfoWith(l, "shape", "smooth"), { ...l, shape: "smooth" });
+  // to Hz and back: Hz starts at 1, a synced rate drops it
+  const hz = A.lfoWith(l, "rate", "Hz");
+  assert.deepEqual(hz, { shape: "sine", depth: 6, center: -6, hz: 1 });
+  assert.deepEqual(A.lfoWith(hz, "hz", "2.5"), { shape: "sine", depth: 6, center: -6, hz: 2.5 });
+  assert.equal(A.lfoWith(hz, "hz", "50").hz, 20);
+  assert.deepEqual(A.lfoWith(hz, "rate", "2"), { shape: "sine", depth: 6, center: -6, rate: "2" });
+  assert.equal(A.lfoWith(l, "depth", "3").depth, 3);
+  assert.equal(A.lfoWith(l, "depth", "-3").depth, 0);
+  assert.equal(A.lfoWith(l, "center", "-12").center, -12);
+  assert.equal(A.lfoWith(l, "phase", "450").phase, 90);
+  // not a number: no change
+  assert.equal(A.lfoWith(l, "depth", ""), l);
+  assert.equal(A.lfoWith(l, "center", "abc"), l);
 });

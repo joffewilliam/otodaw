@@ -224,7 +224,7 @@ def test_automation_curves():
 
 # The same tables and messages as editor/model/src/song.rs LFO_ERRORS.
 LFO_ERRORS = [
-    ('lfo = { shape = "wobble", rate = "1/4", depth = 3, center = -6 }', " lfo: shape 'wobble': use sine, triangle, saw, square, random"),
+    ('lfo = { shape = "wobble", rate = "1/4", depth = 3, center = -6 }', " lfo: shape 'wobble': use sine, triangle, saw, square, random, smooth"),
     ('lfo = { shape = "sine", depth = 3, center = -6 }', ' lfo: give rate (bars a cycle, like "1/4") or hz, one of them'),
     ('lfo = { shape = "sine", rate = "1/5", depth = 3, center = -6 }', " lfo: rate '1/5': use 1/16, 1/12, 1/8, 1/6, 1/4, 1/3, 1/2, 1, 2, 4"),
     ('lfo = { shape = "sine", hz = 30, depth = 3, center = -6 }', " lfo hz: 30 is outside 0.01 .. 20"),
@@ -276,6 +276,15 @@ def test_lfo_lanes():
     sp = lfo_points(sn, 4, 2.0)
     assert len(sp) == 17 * 32 + 1 and all(near(p[1], lfo_value(sn, p[0], 2.0)) for p in sp)
     assert lfo_random(0, 0) == 0.7666216164272852 and lfo_random(7, 3) == 0.9780946116157556
+    # smooth: a random value each cycle start, half a cosine to the next (as the Rust test)
+    sm = lf("smooth", rate="1/2")
+    rv = [-6.0 + 6.0 * lfo_random(0, k) for k in range(6)]
+    mp = lfo_points(sm, 2, 2.0)
+    assert mp == [[1.0 + k * 0.5, rv[k], "smooth"] for k in range(6)], mp
+    assert near(lfo_value(sm, 1.25, 2.0), (rv[0] + rv[1]) / 2)
+    assert near(lfo_value(sm, 1.125, 2.0), rv[0] + (rv[1] - rv[0]) * (0.5 - 0.5 * math.cos(math.pi * 0.25)))
+    tb = np.array([0.0, 1.0])
+    assert near(float(R.curve_values(np.array([0.25]), tb, np.array([0.0, 2.0]), ["smooth", 0])[0]), 1.0 - math.cos(math.pi * 0.25))
     # the render follows an LFO lane: a held square from -120 dB to 0 dB, half a bar each
     s.set_automation("pad", "volume_db", [], lfo={"shape": "square", "rate": "1", "depth": 60.0, "center": -60.0, "phase": 180})
     full = R.Renderer(s, disk_cache=False).render(master=False, stems=True).stems["pad"]

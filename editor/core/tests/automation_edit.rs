@@ -225,6 +225,46 @@ fn an_lfo_lane_plays_live_as_the_offline_render() {
     assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
 }
 
+/// A smooth LFO lane (a random value each half bar, half a cosine between them): the live player
+/// plays the offline render sample for sample, and the level glides (no step between two
+/// neighbouring short windows inside a cycle).
+#[test]
+fn a_smooth_lfo_lane_plays_live_as_the_offline_render() {
+    let v1 = text();
+    let mut rig = Rig::new("auto_lfo_smooth", &v1);
+    rig.ready(1);
+    let said = run(&rig, "automate lead volume lfo smooth 1/2 depth=15dB center=-35 seed=4");
+    assert_eq!(said, ["automated lead volume_db: lfo smooth 1/2 depth=15 center=-35 seed=4"]);
+    let v2 = std::fs::read_to_string(&rig.path).unwrap();
+    assert!(v2.contains("lfo = { shape = \"smooth\", rate = \"1/2\", depth = 15.0, center = -35.0, seed = 4 }"), "{v2}");
+    rig.change(&v2);
+    rig.ready(2);
+    let (gain, ceiling, _) = rig.player.master_settings();
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = rig.run(480, &[480]);
+
+    let mut ed = rig.editor();
+    let r2 = render(&rig.song(&v2), &mut ed, false);
+    let half = SR as usize; // half a bar at 2 s a bar
+    let w = half / 20;
+    for c in 0..4 {
+        let a = span_db(&r2.premaster, c * half + 4 * w, c * half + 5 * w);
+        let b = span_db(&r2.premaster, c * half + 5 * w, c * half + 6 * w);
+        println!("half bar {}: {a:.2} then {b:.2} dB", c + 1);
+        assert!((a - b).abs() < 2.0, "half bar {}: the level glides", c + 1);
+    }
+
+    let total = r2.premaster[0].len() + lat;
+    out.extend(rig.run(total - out.len() / 2, &[480, 17, 1024, 333]));
+    let want = master_fixed(&r2.premaster, gain, ceiling);
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("live vs offline: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live differs from the new render from frame {first:?}");
+}
+
 /// A recorded fader pass (the moves a held fader sends at 60 a second, bars 5 to 6: down from
 /// -20 dB to -50 dB, held, then let go) goes into the song as one thinned `automate` line; the
 /// live player plays the offline render of the new song sample for sample, and bar 7 is back at

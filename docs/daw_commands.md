@@ -58,6 +58,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
 | `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
 | `group <name> <tracks...> [vol=]` | `group bass bass_a bass_b sub` | Makes a group bus and routes tracks into it. |
+| `ungroup <group>` | `ungroup drums` | Takes a group's tracks out to where it fed and removes the group (Rust only). |
 | `return <name> <effect>` | `return verb reverb size=60% wet=100%` | Makes an effect bus. |
 | `send <track> <return> <dB\|off>` | `send clap verb -14` | Sends a track to a return. |
 | `sidechain <tracks...> from <key> [depth=] [release=]` | `sidechain bass from kick depth=6dB` | Ducks tracks or groups when the key track hits. `sidechain <track> off`. |

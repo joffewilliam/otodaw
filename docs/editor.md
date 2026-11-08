@@ -761,6 +761,16 @@ to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Def
 up, Move down and Delete track. The color is saved in the song (`track set <t> color=#rrggbb`); a
 group's tracks take its color unless they have their own.
 
+**Groups:** a click on a track name picks the track (its name is highlighted); Ctrl-click adds or
+removes one. Right-click a picked track for **Group**: the picked tracks and groups (not returns;
+a track whose group is picked too stays in it) go into a new group named `group` (`group_2`, ...),
+which feeds the group they all shared, else the master (`groupLines`: `group <g> <tracks...>`, and
+`track set <g> group=<parent>`). Right-click a group for **Ungroup** (`ungroup <g>`: its tracks go
+to where it fed, the group goes with its effects and lanes; a group used as a sidechain key
+stays), and **Collapse** or **Expand** (as its arrow). Rename (double-click) renames a group; its
+tracks follow. Each is one batch, so one Undo step. Which groups are collapsed is kept per song
+on this PC, not in the song. Esc clears the picked tracks.
+
 **Ruler and sections:** a click in the ruler moves the playhead, and a drag makes a time
 selection of those bars and loops them (**Whole song** in the top bar plays everything again).
 
@@ -854,7 +864,20 @@ the track's effect values and its plugins' values. Same learn, same soft takeove
 
 **LFO lanes:** `automate <track> <param> lfo <shape> <rate> ...` makes a lane that moves by
 itself (song format in `tools/music/daw/song.py`). Both renderers and the live player turn it
-into points from bar 1 to the end (`Lfo::points`), so they play the same values.
+into points from bar 1 to the end (`Lfo::points`), so they play the same values. Shapes: sine,
+triangle, saw, square, random (a new value each cycle, held) and smooth (a new value each cycle,
+reached by half a cosine: the engine's `Shape::Smooth`; only an LFO's points have that segment,
+so a recorded pass over a smooth lane writes it as 16 straight pieces a cycle).
+
+In the playlist an LFO lane draws its wave (the lane's name ends in `LFO`). Right-click the lane's
+name for **LFO** (a lane of points becomes a sine a bar long around its first value, a quarter of
+the range each way, 6 dB on volume, kept inside the range) or **Points** (an LFO lane becomes one
+point at its center at bar 1). A click on an LFO lane, or **LFO settings** in its menu, opens its
+settings: Shape, Rate (1/16 bar to 4 bars, or Hz with a speed box), Depth, Center and Phase. Each
+change sends one `automate ... lfo` line (`lfoLine`, `lfoWith`, `lfoFrom` and `pointsFrom` in
+`src/playlist/automation.ts`), so it is one Undo step; a number goes on Enter or when its box
+loses focus. The wave the lane draws is `lfoValue`, the model's `Lfo::value_at_on` (the same
+random values, bit for bit).
 
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
@@ -886,15 +909,14 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 **Not done:**
 
 - The channel rack's "place at the playhead" bar still counts 4/4 bars at the song BPM.
-- Making groups from the playlist: it shows, folds and reorders groups, and **Add track** on a
-  member joins its group, but there is no gesture to group tracks or move a track into or out of
-  a group (`group` and `track set <t> group=` do it).
+- Moving one track into or out of an existing group from the playlist (`track set <t> group=`
+  does it); a drag reorders only.
 - Recording from effect knobs, built-in instrument knobs and plugin parameters on screen (the
   recorder takes them, `src/mixer/autorec.ts` `touch`, but only the mixer's faders and pans and
   MIDI-learned controls call it so far).
-- Switching a lane between points and an LFO in the playlist, with the LFO's controls: an LFO
-  lane is set with `automate ... lfo` and plays, but the lane row does not draw or edit it yet.
-- The engine's smooth (half-cosine) shape: the song file has curve and hold only.
+- An LFO's seed has no control in the playlist (`automate ... lfo ... seed=` sets it).
+- Smooth (half-cosine) segments on drawn points: the song file's points have curve and hold
+  only; the smooth LFO shape uses it.
 
 **Tests:**
 
@@ -909,9 +931,14 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
-| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane and a recorded fader pass play live as the offline render |
+| `tests/playlist.test.ts` (Group test) | `npm test` | The tracks Group puts in a group, the group it feeds, returns left out, free names, the `ungroup` line |
+| `tests/playlist_model.test.ts` (groups test) | `npm run test:model` | Group from tracks on the master and in a group, rename, ungroup, each undone, through `daw-rs` |
+| `model/tests/commands.rs` (`ungroup_takes_tracks_out`) | `cargo test -p music-model --test commands ungroup` | `ungroup`: tracks to where the group fed, order kept, lanes go, errors, sidechain key, undo |
+| `tests/automation.test.ts` (LFO tests) | `npm test` | LFO values against the model's numbers (each shape, phase, Hz, tempo changes), the `automate ... lfo` line, points to LFO and back, each setting of the LFO panel |
+| `tests/playlist_model.test.ts` (LFO lanes test) | `npm run test:model` | Points to an LFO, each setting, undo and redo, back to points and Delete lane through `daw-rs` |
+| `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane (square and smooth) and a recorded fader pass play live as the offline render |
 | `core/src/autorec.rs` (tests) | `cargo test -p music-editor-core --lib autorec` | Thinning a move to a few points within the tolerance, a pass keeping the lane outside it (new lane, loop jump), the recorder's `automate` line |
-| `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random |
+| `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random, smooth |
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
 | `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |

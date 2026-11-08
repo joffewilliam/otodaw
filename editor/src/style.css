@@ -67,6 +67,12 @@ select { padding: 0 6px; font-weight: 600; }
 .pllanes input:focus { border-color: #3d6fd8; }
 .pllanelist { max-height: 360px; overflow-y: auto; }
 .pllanelist .mitem span { overflow: hidden; text-overflow: ellipsis; }
+/* an LFO lane's settings */
+.pllfo { width: 220px; padding: 4px 0; }
+.pllfo label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 10px; }
+.pllfo select, .pllfo input { width: 110px; box-sizing: border-box; height: 22px; padding: 0 4px; border: 1px solid #3a3f48;
+  border-radius: 3px; background: #1b1d22; color: #e3e6ea; font: inherit; outline: none; }
+.pllfo input:focus, .pllfo select:focus { border-color: #3d6fd8; }
 .divider { position: absolute; z-index: 5; }
 .divider::before { content: ""; position: absolute; inset: -3px; }
 .divider.v { cursor: col-resize; }

@@ -286,14 +286,57 @@ test("track move, sections", () => {
 });
 
 /// The song file's automation lanes: track, param, fx and points.
-function lanes(file: string): { track: string; param: string; fx: string | null; points: number[][] }[] {
-  const out: { track: string; param: string; fx: string | null; points: number[][] }[] = [];
+function lanes(file: string): { track: string; param: string; fx: string | null; points: number[][]; lfo?: string }[] {
+  const out: { track: string; param: string; fx: string | null; points: number[][]; lfo?: string }[] = [];
   for (const block of fs.readFileSync(file, "utf8").split("[[automation]]").slice(1)) {
     const get = (k: string) => block.match(new RegExp(`^${k} = (.*)$`, "m"))?.[1] ?? null;
-    out.push({ track: JSON.parse(get("track")!), param: JSON.parse(get("param")!), fx: get("fx"), points: JSON.parse(get("points")!) });
+    const lfo = get("lfo");
+    out.push({ track: JSON.parse(get("track")!), param: JSON.parse(get("param")!), fx: get("fx"), points: lfo ? [] : JSON.parse(get("points")!), ...(lfo ? { lfo } : {}) });
   }
   return out;
 }
+
+test("LFO lanes: switch points to an LFO and back, change its settings, through automate, each one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const before = lanes(s.file);
+  const track = a.tracks.find((t) => t.kind === "track" && !before.some((l) => l.track === t.name))!.name;
+  const vol = A.targets(a, track, [])[0];
+  const find = () => lanes(s.file).find((l) => l.track === track);
+  s.run([A.automateLine(vol, [[1, -3], [9, -10]])]);
+  // to an LFO around the first value
+  let l = A.lfoFrom(vol, find()!.points as A.Point[]);
+  s.run([A.lfoLine(vol, l)]);
+  assert.equal(find()!.lfo, '{ shape = "sine", rate = "1", depth = 6.0, center = -3.0 }');
+  // each setting from the panel
+  const steps: [A.LfoKey, string, string][] = [
+    ["shape", "smooth", '{ shape = "smooth", rate = "1", depth = 6.0, center = -3.0 }'],
+    ["rate", "1/4", '{ shape = "smooth", rate = "1/4", depth = 6.0, center = -3.0 }'],
+    ["rate", "Hz", '{ shape = "smooth", hz = 1.0, depth = 6.0, center = -3.0 }'],
+    ["hz", "2.5", '{ shape = "smooth", hz = 2.5, depth = 6.0, center = -3.0 }'],
+    ["depth", "3", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -3.0 }'],
+    ["center", "-9", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -9.0 }'],
+    ["phase", "90", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -9.0, phase = 90.0 }'],
+  ];
+  for (const [k, v, want] of steps) {
+    l = A.lfoWith(l, k, v);
+    s.run([A.lfoLine(vol, l)]);
+    assert.equal(find()!.lfo, want, `${k} ${v}`);
+  }
+  // one undo takes back one change
+  s.run(["undo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 2][2]);
+  s.run(["redo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 1][2]);
+  // back to points: flat at the center
+  s.run([A.automateLine(vol, A.pointsFrom(l))]);
+  assert.deepEqual(find(), { track, param: "volume_db", fx: null, points: [[1, -9]] });
+  s.run(["undo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 1][2]);
+  // Delete lane on an LFO lane
+  s.run([A.automateLine(vol, [])]);
+  assert.equal(find(), undefined);
+});
 
 test("automation lanes: draw, move and delete points, through automate, with undo", () => {
   const s = scratch();
@@ -334,4 +377,41 @@ test("automation lanes: draw, move and delete points, through automate, with und
   const got = after.find((l) => l.track === fxLane.track && l.param === "cutoff")!;
   assert.equal(got.fx, "1");
   assert.deepEqual(got.points[1], [fxLane.points[1][0], 1200]);
+});
+
+test("groups: make one from picked tracks, rename it, ungroup it, through daw-rs, each one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const group = (n: string) => s.song().tracks.find((t) => t.name === n)?.group;
+  const has = (n: string) => s.song().tracks.some((t) => t.name === n);
+  // two tracks on the master
+  const top = a.tracks.filter((t) => t.kind === "track" && !t.group).map((t) => t.name).slice(0, 2);
+  assert.equal(top.length, 2);
+  const g1 = M.groupLines(a, top);
+  assert.equal(g1.length, 1);
+  s.run(g1);
+  assert.equal(s.song().tracks.find((t) => t.name === "group")!.kind, "group");
+  assert.deepEqual(top.map(group), ["group", "group"]);
+  assert.equal(group("group"), "");
+  s.run([`undo ${g1.length}`]);
+  assert.ok(!has("group") && top.every((t) => group(t) === ""), "undo takes the group back");
+  // two tracks in drums: the new group feeds drums
+  const inDrums = a.tracks.filter((t) => t.group === "drums" && t.kind === "track").map((t) => t.name).slice(0, 2);
+  const g2 = M.groupLines(a, inDrums);
+  assert.equal(g2.length, 2);
+  s.run(g2);
+  assert.deepEqual(inDrums.map(group), ["group", "group"]);
+  assert.equal(group("group"), "drums");
+  // rename: the tracks follow
+  s.run(["track rename group hits"]);
+  assert.deepEqual(inDrums.map(group), ["hits", "hits"]);
+  // ungroup: back in drums, the group gone; undo brings it back
+  s.run([M.ungroupLine("hits")]);
+  assert.ok(!has("hits"));
+  assert.deepEqual(inDrums.map(group), ["drums", "drums"]);
+  s.run(["undo"]);
+  assert.deepEqual(inDrums.map(group), ["hits", "hits"]);
+  assert.equal(group("hits"), "drums");
+  s.run(["undo", `undo ${g2.length}`]);
+  assert.deepEqual(s.song().tracks.map((t) => [t.name, t.group]), a.tracks.map((t) => [t.name, t.group]), "the song is as it was");
 });
