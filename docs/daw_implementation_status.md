@@ -85,6 +85,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T09 stored refs, 8 effects | `85ee3a8` | eq, comp, clip, sat/drive, width, gate, crush, gain against Python references (17 settings, 3 block sizes); crush 12 kHz sample-and-hold was a frame late (null -1.4 dB, now -159 dB); comp 10:1 1 ms differs +0.84 dB (null -17.8 dB), cause not found |
 | T09 limiter, flanger, phaser, pitch in songs | `843e350` | Song fx strings take them (Python refuses to render); built-in `bypass` works (was "extra value"); live master restarts at frame 0 after the lead-in, so pitch and latency chains null live = offline (was 3.2e-2); `stages` and `lookahead` knobs move in whole steps |
 | T10 patterns under any signature | `0fe0a72` | Pattern `sig=`, steps per bar from its beats, hits and clips across signature changes; one-shot `pattern` spreads over each song bar; step grid by bar length (not tried in the app, not rendered) |
+| T08 per-slice settings | `85cc143` | `slice <sample> set <n> pitch= gain= reverse`; stored on the sample (`slices = [...]`); slice clips and the sampler play them live = offline; slice editor controls (not tried in the app); Python refuses to render |
+| T04 built-in agent | `e13444a` | OpenRouter, Ollama, LM Studio through the OpenAI-compatible chat API; MCP tool list and run path, 40-round cap, Stop, OpenRouter cost into the daily limit; setup panels with one check line (mock server only: no real provider tried, not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -153,9 +155,11 @@ Full suite on main after the T18 merge: Rust and app 798, frontend 346 passed; t
 parity clean. After the held-note and stored-refs merges: plugdev, dsp, songrender, engine 301
 passed; Python and parity clean. Full suite after the effects merge: Rust and app 910, frontend
 347 passed; type check, Python and parity clean. After the pattern merge: model, songrender, core
-487, frontend 355 passed; type check, Python and parity (16 Rust-only) clean.
+487, frontend 355 passed; type check, Python and parity (16 Rust-only) clean. Full suite after the
+built-in agent merge: Rust and app 932, frontend 363 passed; type check, Python and parity (17
+Rust-only) clean.
 
-Active: built-in agent for OpenRouter, Ollama and LM Studio; per-slice pitch, gain and reverse.
+Active: sound options built in the background; tempo ramps; app check of untried features.
 
 Open items reported with the merges:
 
