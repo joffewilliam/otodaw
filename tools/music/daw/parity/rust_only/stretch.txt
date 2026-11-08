@@ -1,0 +1,28 @@
+# clip stretch: an audio clip's end or start moved with its sample stretched to fill it; errors; help clip
+#song strt
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1 kick beats=2 start=0.1
+clip kick 3 kick
+clip sub 5-6 sub notes "1 . . - | 1 . 5, ."
+clip stretch kick 1 to 1:4
+clip kick 1
+clip stretch kick 1 from 1:2
+clip stretch kick 3 to 5
+clip kick 3-4
+undo
+clip kick 3
+redo
+clip stretch kick 1:2 to 16
+clip stretch kick 1:2 from 1:4
+clip stretch kick 1:2 to 1:4
+clip stretch kick 1:2 by 2
+clip stretch kick 9 to 10
+clip stretch sub 5 to 7
+clip stretch nosuch 1 to 2
+help clip
+show 1-4

@@ -1,0 +1,207 @@
+=== output
+[batch --who claude strt from line 1, exit 1]
+1: new song strt: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\strt.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, 2 beats, kick, start 0.1 s
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on kick: bar 3, to the end of bar 3, kick
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [2] on sub: bar 5, to the end of bar 6, sub, notes "1 . . - | 1 . 5, ."
+8:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+9: clip [0] on kick: bar 1, 3 beats, kick, start 0.15 s, stretched 1.5x
+10: kick: 1 clips in bars 1-1
+10:   [0] bar 1, 3 beats, kick, start 0.15 s, stretched 1.5x
+11: clip [0] on kick: bar 1 beat 2, 2 beats, kick, start 0.1 s
+12: clip [1] on kick: bar 3, to the end of bar 4, kick, stretched 2x
+13: kick: 1 clips in bars 3-4
+13:   [1] bar 3, to the end of bar 4, kick, stretched 2x
+14: undid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (10 more can be undone, 1 can be redone)
+15: kick: 1 clips in bars 3-3
+15:   [1] bar 3, to the end of bar 3, kick
+16: redid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (0 more can be redone)
+line 17 failed: clip stretch kick 1:2 to 16
+  error: that plays the sample 29.5 times as long; a clip stretches 0.25 to 4 times
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 16 commands before line 17 are saved; line 17 and after were not run (the song is as it was before line 17)
+(<T> s)
+[batch --who claude strt from line 18, exit 1]
+line 1 failed: clip stretch kick 1:2 from 1:4
+  error: the clip would end before it starts (it plays 1:2 to 1:4)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 19, exit 1]
+line 1 failed: clip stretch kick 1:2 to 1:4
+  error: the clip already ends at 1:4
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 20, exit 1]
+line 1 failed: clip stretch kick 1:2 by 2
+  error: clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=]
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 21, exit 1]
+line 1 failed: clip stretch kick 9 to 10
+  error: no kick clip starts at 9
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 22, exit 1]
+line 1 failed: clip stretch sub 5 to 7
+  error: stretch is for audio clips; this is a note clip
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 23, exit 1]
+line 1 failed: clip stretch nosuch 1 to 2
+  error: no track 'nosuch'; tracks: kick, sub
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude strt from line 24, exit 0]
+1: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes "<note text>"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept.
+1:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
+1:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
+1:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
+1:   clip <track> [<bars>]
+1:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
+1:   clip split <track> <bar:beat> [clip=<index,...>]
+1:   clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]
+1: examples:
+1:   clip kick 9-16 kick_bar loop
+1:   clip bass_a 9:1.5 bass.1 beats=0.5
+1:   clip sub 9-16 sub notes "1 . . - | 1 . 5, ." glide=80ms
+1:   clip remove bass_a 9-16
+1:   clip move growlhold 36 to 37
+1:   clip copy hat 33-40 to 9
+1:   clip move zap 34:3 to 35:1 track=zap2
+1:   clip set hat 9:2.5 gain=-3
+1:   clip set bass_a 9:1.5 sample=bass.4
+1:   clip set pad 13 mute
+1:   clip split pad 13:3
+1:   clip stretch loop 9 to 11
+2: bar 1     |234   ('|' = bars 1, 5, ...)
+2: kick      1.1=
+2: sub       ....
+2: layers    1011
+2: (from clips; add sound to check what is audible; M = muted)
+ok: 2 commands
+(<T> s)
+=== file reports/strt/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1 kick beats=2 start=0.1", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip kick 3 kick", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 3", "text": "added 1 kick clip in bar 3", "touched": ["track:kick"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip sub 5-6 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 5", "text": "added 1 sub clip in bar 5", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip stretch kick 1 to 1:4", "changed": [{"subject": "kick clip in bar 1", "detail": "length 2 -> 3, start 0.1 -> 0.15, stretch 1 -> 1.5", "text": "kick clip in bar 1: length 2 -> 3, start 0.1 -> 0.15, stretch 1 -> 1.5", "touched": ["track:kick"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "clip stretch kick 1 from 1:2", "changed": [{"subject": "kick clip in bar 1", "detail": "length 3 -> 2, start 0.15 -> 0.1, beat 1 -> 2, stretch 1.5 -> 1", "text": "kick clip in bar 1: length 3 -> 2, start 0.15 -> 0.1, beat 1 -> 2, stretch 1.5 -> 1", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "clip stretch kick 3 to 5", "changed": [{"subject": "kick clip in bar 3", "detail": "bars [3, 3] -> [3, 4], stretch 1 -> 2", "text": "kick clip in bar 3: bars [3, 3] -> [3, 4], stretch 1 -> 2", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "kick clip in bar 3", "detail": "bars [3, 4] -> [3, 3], stretch 2 -> 1", "text": "kick clip in bar 3: bars [3, 4] -> [3, 3], stretch 2 -> 1", "touched": ["track:kick"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "kick clip in bar 3", "detail": "bars [3, 3] -> [3, 4], stretch 1 -> 2", "text": "kick clip in bar 3: bars [3, 3] -> [3, 4], stretch 1 -> 2", "touched": ["track:kick"]}]}
+=== file reports/strt/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1 kick beats=2 start=0.1
+<TIME>	claude	ok	clip kick 3 kick
+<TIME>	claude	ok	clip sub 5-6 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip stretch kick 1 to 1:4
+<TIME>	claude	ok	clip kick 1
+<TIME>	claude	ok	clip stretch kick 1 from 1:2
+<TIME>	claude	ok	clip stretch kick 3 to 5
+<TIME>	claude	ok	clip kick 3-4
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip kick 3
+<TIME>	claude	ok	redo
+<TIME>	claude	error: that plays the sample 29.5 times as long; a clip stretches 0.25 to 4 times	clip stretch kick 1:2 to 16
+<TIME>	claude	error: the clip would end before it starts (it plays 1:2 to 1:4)	clip stretch kick 1:2 from 1:4
+<TIME>	claude	error: the clip already ends at 1:4	clip stretch kick 1:2 to 1:4
+<TIME>	claude	error: clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=]	clip stretch kick 1:2 by 2
+<TIME>	claude	error: no kick clip starts at 9	clip stretch kick 9 to 10
+<TIME>	claude	error: stretch is for audio clips; this is a note clip	clip stretch sub 5 to 7
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, sub	clip stretch nosuch 1 to 2
+<TIME>	claude	ok	help clip
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/strt/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/strt/000002.toml
+sha256 c6e8dfd4e6ddaaba08fce998fc2c5beb20269eb3f55abab6f603183460f921cc
+=== file songs/.history/strt/000003.toml
+sha256 ae3ea4d5e3042e904545611df95e5d75c538f584fef744d0d374430647074ec9
+=== file songs/.history/strt/000004.toml
+sha256 f500a548b8941b930f49a5c6fc06c4e220986abdc5b1d59c15869dfd809b43b9
+=== file songs/.history/strt/000005.toml
+sha256 d0d044bd78b0d07b17015f6288860ea6080ec9345cacdddc2d4971f32a8e33b2
+=== file songs/.history/strt/000006.toml
+sha256 be62e17e22f85520ee3996b507fca07a9640566e34689d9586eb3c5a719d0e7f
+=== file songs/.history/strt/000007.toml
+sha256 92f40c19c6f2c022d443f01c9584cc539c748e318d4cb0eeb97e7cbd9a82f22f
+=== file songs/.history/strt/000008.toml
+sha256 2fcb8cc755ebcce7c099c09c7197aefe52c13c6dd6c10798165d5ce779af8e42
+=== file songs/.history/strt/000009.toml
+sha256 3e70063b84f989e9ebdedba0093d7772a1e439588c8461726198176583e850ab
+=== file songs/.history/strt/000010.toml
+sha256 311c1de96433a84ba0c72aefa11e5ac9c42a31efa1755160c811bd57110ed3d6
+=== file songs/.history/strt/000011.toml
+sha256 0eb864b79152635aa662f6d62d784bc827c59aa26cb2e787de8a8054918958a6
+=== file songs/strt.song.toml
+[song]
+name = "strt"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 2.0
+beats = 2.0
+start = 0.1
+
+[[clips]]
+track = "kick"
+bars = [3, 4]
+sample = "kick"
+stretch = 2.0
+
+[[clips]]
+track = "sub"
+bars = [5, 6]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+=== file <git log songs>
+start

@@ -45,7 +45,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  default 1), beats (length in beats; default: to the end of the last bar),
                  start (seconds into the sample, default 0), loop (default false),
                  gain_db (default 0), fade_in_ms / fade_out_ms (default 2, a declick),
-                 reverse (default false), mute (default false: a muted clip doesn't play)
+                 reverse (default false), mute (default false: a muted clip doesn't play),
+                 stretch (default 1: the clip plays its sample this many times as long, pitch kept,
+                 0.25 to 4; start counts seconds of the stretched sample; the Rust editor plays it,
+                 the Python renderer refuses a song that has one)
                  (a note clip on a track with an instrument has sample = "")
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
@@ -198,6 +201,7 @@ class Clip:
     velocity: int = 127
     release_ms: float = 30.0
     mute: bool = False             # a muted clip stays in the song and doesn't play
+    stretch: float = 1.0           # audio clip: plays its sample this many times as long, pitch kept
 
     @property
     def is_note(self) -> bool:
@@ -205,7 +209,16 @@ class Clip:
 
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
-                   "fade_out_ms", "reverse", "mute")
+                   "fade_out_ms", "reverse", "mute", "stretch")
+
+
+def clip_fields(c: Clip) -> dict:
+    """asdict(c) for keys and the changes log: stretch only on a stretched clip, so the keys of
+    other clips stay as they were (the Rust model does the same)."""
+    d = asdict(c)
+    if d.get("stretch") == 1.0:
+        d.pop("stretch")
+    return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
                   "release_ms", "gain_db", "mute")
 
@@ -480,6 +493,10 @@ class Song:
         if self.tempos or self.signatures:
             return ("the song has tempo changes or time signatures; the Python renderer plays one tempo in 4/4: "
                     "render with --engine rust (daw-rs-rust) or the editor")
+        for c in self.clips:
+            if not c.is_note and c.stretch != 1.0:
+                return (f"a clip on {c.track} is stretched; the Python renderer can't stretch clips: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
         for key, track, _ in self.plugin_uses():
             p = self.plugins.get(key)
             if p is None:
@@ -974,6 +991,7 @@ class Song:
                 _bool(c.reverse, f"{w} reverse")
                 _num(c.fade_in_ms, f"{w} fade_in_ms", 0, 60000)
                 _num(c.fade_out_ms, f"{w} fade_out_ms", 0, 60000)
+                _num(c.stretch, f"{w} stretch", 0.25, 4)
         for k, a in enumerate(self.automation):
             w = f"automation[{k}] ({a.track} {a.param})"
             if a.track not in kinds:

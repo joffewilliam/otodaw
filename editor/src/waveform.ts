@@ -12,6 +12,8 @@ type Info = { version: number; samples: Record<string, { id: string; ready: bool
 /// The parts of a song clip the waveform needs.
 export type WaveClip = {
   sample: string; notes: string | null; start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
+  /** Plays the sample this many times as long (1 or none: as it is). */
+  stretch?: number;
 };
 
 /// A sample's asset with the levels fetched so far (by level) and the ones on their way.
@@ -94,7 +96,10 @@ export type WavePlace = {
 /// false (nothing drawn) for a note clip or while its peaks are not here.
 export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: WavePlace): boolean {
   if (c.notes != null) return false;
-  const spc = p.secPerBar / p.ppb; // seconds a pixel
+  // seconds of the sample a pixel: a stretched clip plays its sample `k` times as long, so its
+  // times (start, fades, length) are seconds of the stretched sample
+  const k = c.stretch && c.stretch > 0 ? c.stretch : 1;
+  const spc = p.secPerBar / p.ppb / k;
   const a = assets.get(baseName(c.sample));
   const pk = peaksFor(c.sample, spc * (a ? a.sr : 48000));
   if (!pk) return false;
@@ -103,8 +108,8 @@ export function drawClipWave(ctx: CanvasRenderingContext2D, c: WaveClip, p: Wave
   const n = p1 - p0;
   if (n <= 0) return true;
   if (scratch.length < n * 2) scratch = new Float32Array(Math.max(n * 2, scratch.length * 2));
-  const audio: ClipAudio = { start: c.start, loop: c.loop, reverse: c.reverse, gainDb: c.gain_db, fadeInMs: c.fade_in_ms, fadeOutMs: c.fade_out_ms };
-  waveColumns(pk, audio, p.clipSec, (p0 - p.x) * spc, spc, n, scratch);
+  const audio: ClipAudio = { start: c.start / k, loop: c.loop, reverse: c.reverse, gainDb: c.gain_db, fadeInMs: c.fade_in_ms / k, fadeOutMs: c.fade_out_ms / k };
+  waveColumns(pk, audio, p.clipSec / k, (p0 - p.x) * spc, spc, n, scratch);
   let shade = shades.get(p.color);
   if (!shade) shades.set(p.color, (shade = lighten(p.color)));
   const mid = p.y + p.h / 2, half = p.h / 2 - 0.5;

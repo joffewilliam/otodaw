@@ -32,7 +32,7 @@ use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
 use music_model::edit::{note_number, parse_edit, Edit, Time};
 use music_model::py::PyVal;
 use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
-use music_model::song::Song;
+use music_model::song::{stretch_parts, Song};
 use ops::Smp;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -298,8 +298,58 @@ impl Editor {
         Ok(b)
     }
 
-    /// A sample or one slice of it (`bass.3`).
+    /// The key a build name's audio is kept under: the sample's chain key, with `.<slice>` for
+    /// a slice and `~<stretch>` for a stretched clip's (`Clip::build_name`).
+    pub fn build_key(&mut self, song: &Song, name: &str) -> BR<String> {
+        let (plain, r) = stretch_parts(name);
+        let (base, sl) = match plain.split_once('.') {
+            Some((b, s)) => (b, Some(s)),
+            None => (plain, None),
+        };
+        let mut k = self.chain_key(song, base)?;
+        if let Some(s) = sl {
+            k = format!("{k}.{s}");
+        }
+        if r.is_some() {
+            k = format!("{k}~{}", name.rsplit_once('~').map(|x| x.1).unwrap_or_default());
+        }
+        Ok(k)
+    }
+
+    /// A sample or slice played stretched (`<name>~<millionths>`, `Clip::build_name`): the built
+    /// sample through the engine's stretcher, pitch kept, `r` times as long.
+    fn stretched(&mut self, song: &Song, name: &str, plain: &str, r: f64) -> BR<Arc<Built>> {
+        let key = self.build_key(song, name)?;
+        if let Some(b) = self.mem.get(&key) {
+            return Ok(b.clone());
+        }
+        let base = plain.split_once('.').map(|x| x.0).unwrap_or(plain);
+        let ck = self.chain_key(song, base)?;
+        let f = self.cfg.edit_cache.join(format!("{name}_{ck}.npz"));
+        if self.cfg.disk_cache && f.is_file() {
+            if let Ok(c) = npz::read(&f) {
+                let b = Arc::new(Built { data: Arc::new(AudioData::stereo(c.left, c.right)), slices: c.slices });
+                self.mem.insert(key, b.clone());
+                return Ok(b);
+            }
+        }
+        let src = self.sample(song, plain)?;
+        let y = ops::shift(&smp_of(&src), 0.0, 1.0 / r).map_err(internal)?;
+        let slices = src.slices.iter().map(|(a, b)| (ops::round_i(*a as f64 * r) as usize, (ops::round_i(*b as f64 * r) as usize).min(y.frames()))).collect();
+        let b = Arc::new(built_of(y, slices));
+        if self.cfg.disk_cache {
+            npz::write(&f, b.data.left(), b.data.right(), &b.slices).map_err(internal)?;
+        }
+        self.built.push(name.to_string());
+        self.mem.insert(key, b.clone());
+        Ok(b)
+    }
+
+    /// A sample or one slice of it (`bass.3`), or either stretched (`bass~1500000`).
     pub fn sample(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        if let (plain, Some(r)) = stretch_parts(name) {
+            return self.stretched(song, name, plain, r);
+        }
         match name.split_once('.') {
             Some((base, i)) => {
                 let whole = self.whole(song, base)?;
@@ -311,11 +361,7 @@ impl Editor {
 
     /// `edit.measure_root` of a sample or slice, kept per chain key.
     pub fn root_of(&mut self, song: &Song, name: &str) -> BR<Option<f64>> {
-        let (base, sl) = match name.split_once('.') {
-            Some((b, s)) => (b, Some(s)),
-            None => (name, None),
-        };
-        let k = format!("{}{}", self.chain_key(song, base)?, sl.map(|s| format!(".{s}")).unwrap_or_default());
+        let k = self.build_key(song, name)?;
         if let Some(r) = self.roots.get(&k) {
             return Ok(*r);
         }
@@ -540,15 +586,7 @@ impl SampleSource for Editor {
     /// The chain key (and the slice): it changes whenever the built sample can.
     fn content_key(&mut self, song: &Song, name: &str) -> Result<String, String> {
         self.new_request();
-        let (base, sl) = match name.split_once('.') {
-            Some((b, s)) => (b, Some(s)),
-            None => (name, None),
-        };
-        let k = self.chain_key(song, base).map_err(|e| e.text().to_string())?;
-        Ok(match sl {
-            Some(s) => format!("{k}.{s}"),
-            None => k,
-        })
+        self.build_key(song, name).map_err(|e| e.text().to_string())
     }
 }
 

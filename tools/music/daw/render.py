@@ -33,7 +33,7 @@ import soundfile as sf
 from . import MUSIC
 from . import edit as ed
 from . import fx as fxm
-from .song import SIDECHAIN_DEFAULTS, Song, SongError, auto_key, key_root_mode
+from .song import SIDECHAIN_DEFAULTS, Song, SongError, auto_key, clip_fields, key_root_mode
 
 SR = 48000
 RENDER_VERSION = 1
@@ -204,7 +204,7 @@ class Renderer:
         if t.kind == "track":
             # muted clips don't sound, so they stay out of the key (and keys of songs without
             # muted clips stay as they were before clips had a mute)
-            cl = [{k: v for k, v in asdict(c).items() if k != "mute"} for _, c in self.song.clips_on(name) if not c.mute]
+            cl = [{k: v for k, v in clip_fields(c).items() if k != "mute"} for _, c in self.song.clips_on(name) if not c.mute]
             parts["clips"] = cl
             parts["samples"] = sorted({self._sample_key(c["sample"]) for c in cl})
         elif t.kind == "group":

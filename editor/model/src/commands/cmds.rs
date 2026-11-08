@@ -1657,6 +1657,7 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         "move" | "copy" => return clip_move(s, &a[1..], a[0] == "copy"),
         "set" => return clip_set(s, &a[1..]),
         "split" => return clip_split(s, &a[1..]),
+        "stretch" => return clip_stretch(s, &a[1..]),
         _ => {}
     }
     let song = s.need_mut()?;
@@ -1810,6 +1811,9 @@ fn clip_text(c: &Clip) -> String {
         }
         if c.reverse {
             bits.push(st("reversed"));
+        }
+        if c.stretched() {
+            bits.push(format!("stretched {}x", py::g(c.stretch.v)));
         }
     }
     if c.gain_db.v != 0.0 {
@@ -2103,6 +2107,73 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     Ok(lines)
 }
 
+/// `clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=]`: move an audio clip's end
+/// (to) or start (from) and stretch its sample to fill the new length, pitch kept. The stretch
+/// counts seconds, so it follows tempo changes; what plays at the clip start stays there.
+fn clip_stretch(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    let x = split_args(a, &[], Some(&["clip"]))?;
+    let pos = &x.pos;
+    if pos.len() != 4 || (pos[2] != "to" && pos[2] != "from") {
+        return bad("clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=]");
+    }
+    let track = pos[0].clone();
+    song.track(&track)?;
+    let tm = song.timing();
+    let (bar, beat) = point(&pos[1], "where", &tm)?;
+    let has_beat = pos[1].contains(':');
+    let (tbar, tbeat) = point(&pos[3], "edge", &tm)?;
+    let mut on: Vec<usize> = song
+        .clips_on(&track)
+        .into_iter()
+        .filter(|(_, c)| c.bars[0] == bar && (!has_beat || (c.beat.v - beat).abs() < 1e-6))
+        .map(|(i, _)| i)
+        .collect();
+    if let Some(cv) = x.kv.get("clip") {
+        let ids = clip_ids(cv)?;
+        if ids.len() != 1 {
+            return bad("clip stretch takes one clip: clip=<index>");
+        }
+        on = pick_ids(on, Some(&ids), &track, &pos[1])?;
+    }
+    let idx = match on.len() {
+        0 => return bad(format!("no {track} clip starts at {}", pos[1])),
+        1 => on[0],
+        n => return bad(format!("{n} {track} clips start there; give bar:beat or clip=<index>")),
+    };
+    let c = song.clips[idx].clone();
+    if c.is_note() {
+        return bad("stretch is for audio clips; this is a note clip");
+    }
+    let (p0, p1) = (clip_start(&tm, &c), clip_start(&tm, &c) + clip_len(&tm, &c));
+    let q = beat_pos(&tm, tbar, tbeat);
+    let (n0, n1) = if pos[2] == "to" { (p0, q) } else { (q, p1) };
+    if n1 - n0 < 1.0 / 64.0 - 1e-9 {
+        return bad(format!("the clip would end before it starts (it plays {} to {})", pos[1], at_text(&tm, p1)));
+    }
+    if (n0 - p0).abs() < 1e-9 && (n1 - p1).abs() < 1e-9 {
+        return bad(format!("the clip already {} at {}", if pos[2] == "to" { "ends" } else { "starts" }, pos[3]));
+    }
+    let secs = |a: f64, b: f64| tm.beat_time(b) - tm.beat_time(a);
+    let r = py::round(c.stretch.v * secs(n0, n1) / secs(p0, p1), 6);
+    let (lo, hi) = crate::song::STRETCH_RANGE;
+    if !(lo - 1e-9..=hi + 1e-9).contains(&r) {
+        return bad(format!("that plays the sample {} times as long; a clip stretches {} to {} times", py::g(r), py::g(lo), py::g(hi)));
+    }
+    let mut n = c.clone();
+    n.start = Num::f(py::round(c.start.v * r / c.stretch.v, 9));
+    n.stretch = Num::f(r);
+    set_place(&tm, &mut n, n0, n1 - n0, c.beats.is_none())?;
+    song.set_clip(idx, |cl| *cl = n)?;
+    Ok(vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))])
+}
+
+/// Beats from the start -> `bar` or `bar:beat`.
+fn at_text(t: &Timing, p: f64) -> String {
+    let (bar, beat) = at(t, p);
+    if (beat - 1.0).abs() < 1e-9 { bar.to_string() } else { format!("{bar}:{}", py::g(beat)) }
+}
+
 /// Note text -> one token per 1/12 beat (48 per bar): each written step plus '.' holds.
 fn note_steps(text: &str) -> CR<Vec<String>> {
     let mut bars: Vec<&str> = text.split('|').collect();
@@ -2241,9 +2312,9 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     let song = s.need()?;
                     let bpm = song.clip_bpm(&tm, &c);
                     if bpm == song.tempo() {
-                        be.samples.build(song, &c.sample)?
+                        be.samples.build(song, &c.build_name())?
                     } else {
-                        be.samples.build(&song.at_bpm(bpm), &c.sample)?
+                        be.samples.build(&song.at_bpm(bpm), &c.build_name())?
                     }
                 };
                 let song = s.need()?;
@@ -3322,10 +3393,10 @@ pub static COMMANDS: &[Cmd] = &[
                   "clip remove <track> [<bars>] [<sample>] [clip=<index,...>]", "clip <track> [<bars>]",
                   "clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]", "clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
                   "clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
-                  "clip split <track> <bar:beat> [clip=<index,...>]"],
+                  "clip split <track> <bar:beat> [clip=<index,...>]", "clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]"],
         ["clip kick 9-16 kick_bar loop", "clip bass_a 9:1.5 bass.1 beats=0.5", "clip sub 9-16 sub notes \"1 . . - | 1 . 5, .\" glide=80ms", "clip remove bass_a 9-16",
-         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3"],
-        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it.", true, false, c_clip),
+         "clip move growlhold 36 to 37", "clip copy hat 33-40 to 9", "clip move zap 34:3 to 35:1 track=zap2", "clip set hat 9:2.5 gain=-3", "clip set bass_a 9:1.5 sample=bass.4", "clip set pad 13 mute", "clip split pad 13:3", "clip stretch loop 9 to 11"],
+        "Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes \"<note text>\"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept.", true, false, c_clip),
     cmd!("pattern", ["pattern <track> <bars> <sample> \"<steps>\" [loop] [gain=] [step=1/8] [add]",
                       "pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]", "pattern clone <name> <new name>", "pattern rename <old> <new>",
                       "pattern set <name> [bars=] [step=] [swing=]", "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",

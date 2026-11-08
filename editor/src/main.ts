@@ -313,7 +313,7 @@ Object.assign(editor, {
 // for the browser panel: drop a sample on the timeline (playlist/timeline.ts; browser/drops.ts)
 (window as unknown as { dropOnTimeline: typeof tl.dropOnTimeline; timelineSpotAt: typeof tl.timelineSpotAt }).dropOnTimeline = tl.dropOnTimeline;
 (window as unknown as { timelineSpotAt: typeof tl.timelineSpotAt }).timelineSpotAt = tl.timelineSpotAt;
-(window as unknown as { dropFiles: unknown }).dropFiles = { landAt: tl.filesLandAt, audio: tl.dropFilesOnTimeline, midi: tl.dropMidiOnTimeline };
+(window as unknown as { dropFiles: unknown }).dropFiles = { landAt: tl.filesLandAt, over: tl.showFileDrop, audio: tl.dropFilesOnTimeline, midi: tl.dropMidiOnTimeline };
 
 // ------------------------------------------------------------------ loop
 let busy = false;

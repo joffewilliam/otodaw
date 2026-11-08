@@ -55,12 +55,19 @@ fn clip_key(c: &Clip) -> Vec<(String, String)> {
         None => Num::f((c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0)),
     };
     d.push(("len".into(), len.json()));
+    if c.stretch.v != 1.0 {
+        d.push(("stretch".into(), c.stretch.json()));
+    }
     d.sort();
     d
 }
 
 fn clip_full(c: &Clip) -> Vec<(String, String)> {
     let mut d: Vec<(String, String)> = CLIP_FIELDS.iter().map(|k| (k.to_string(), c.field(k).json(false))).collect();
+    // not in CLIP_FIELDS (Python's clip fields): only a stretched clip has it
+    if c.stretch.v != 1.0 {
+        d.push(("stretch".into(), c.stretch.json()));
+    }
     d.sort();
     d
 }
@@ -122,7 +129,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat", "mute",
+                "velocity", "release_ms", "bars", "beat", "mute", "stretch",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
                 if va != vb && k == "mute" {
