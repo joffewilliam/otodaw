@@ -6,16 +6,26 @@
 // model's own code.
 //
 // A beat is a quarter note. Bars are 1-based (bar 1 starts at 0 s). A song with no tempo changes
-// and no signatures keeps the plain formulas (a bar is 4 beats of 60 / bpm seconds).
+// and no signatures keeps the plain formulas (a bar is 4 beats of 60 / bpm seconds). A tempo
+// change with `ramp` ramps to its BPM from the start of the previous change's bar (bar 1 for the
+// first), linear in BPM over beats; the seconds are the exact integral (engine/src/time.rs).
 
-export type TempoMark = { bar: number; bpm: number };
+export type TempoMark = { bar: number; bpm: number; ramp?: boolean };
 export type SigMark = { bar: number; num: number; den: number };
 export type Marker = { bar: number; name: string };
 
 /// The denominators a signature can have.
 export const SIG_DENS = [1, 2, 4, 8, 16, 32];
 
-type TempoSeg = { beat: number; frame: number; bpm: number };
+/// `slope`: BPM change per beat to the next change (0: steady; not 0: the next change ramps).
+type TempoSeg = { beat: number; frame: number; bpm: number; slope: number };
+
+/// Seconds from a segment's start to `d` beats in (as engine/src/time.rs TempoSeg::secs).
+const segSecs = (s: TempoSeg, d: number) => (s.slope === 0 || d <= 0 ? (d * 60.0) / s.bpm : (60.0 * Math.log1p((s.slope * d) / s.bpm)) / s.slope);
+/// Beats from a segment's start to `t` seconds in (TempoSeg::beats).
+const segBeats = (s: TempoSeg, t: number) => (s.slope === 0 || t <= 0 ? (t * s.bpm) / 60.0 : (s.bpm * Math.expm1((s.slope * t) / 60.0)) / s.slope);
+/// BPM `d` beats into a segment (TempoSeg::bpm_in).
+const segBpm = (s: TempoSeg, d: number) => (d <= 0 ? s.bpm : s.bpm + s.slope * d);
 type SigSeg = { bar: number; beat: number; num: number; den: number };
 
 const sigBeats = (s: { num: number; den: number }) => (s.num * 4) / s.den;
@@ -35,11 +45,12 @@ function partition<T>(list: T[], pred: (x: T) => boolean): number {
 class TempoMap {
   tempo: TempoSeg[] = [];
   sig: SigSeg[] = [];
-  constructor(tempo: { beat: number; bpm: number }[], sig: { bar: number; num: number; den: number }[]) {
+  constructor(tempo: { beat: number; bpm: number; ramp?: boolean }[], sig: { bar: number; num: number; den: number }[]) {
     for (const t of tempo) {
       const p = this.tempo[this.tempo.length - 1];
-      const frame = p ? p.frame + (((t.beat - p.beat) * 60.0) / p.bpm) * 1.0 : 0.0;
-      this.tempo.push({ beat: t.beat, frame, bpm: t.bpm });
+      if (p && t.ramp) p.slope = (t.bpm - p.bpm) / (t.beat - p.beat);
+      const frame = p ? p.frame + segSecs(p, t.beat - p.beat) * 1.0 : 0.0;
+      this.tempo.push({ beat: t.beat, frame, bpm: t.bpm, slope: 0 });
     }
     for (const s of sig) {
       const p = this.sig[this.sig.length - 1];
@@ -55,17 +66,30 @@ class TempoMap {
   }
   frameOfBeat(beat: number): number {
     const s = this.tempoAtBeat(beat);
-    return s.frame + (((beat - s.beat) * 60.0) / s.bpm) * 1.0;
+    return s.frame + segSecs(s, beat - s.beat) * 1.0;
   }
   beatOfFrame(frame: number): number {
     const s = this.tempoAtFrame(frame);
-    return s.beat + (((frame - s.frame) / 1.0) * s.bpm) / 60.0;
+    return s.beat + segBeats(s, (frame - s.frame) / 1.0);
   }
   tempoBeats(): number[] {
     return this.tempo.map((t) => t.beat);
   }
+  /// The ramps as [start beat, end beat].
+  ramps(): [number, number][] {
+    const out: [number, number][] = [];
+    this.tempo.forEach((s, i) => {
+      if (s.slope !== 0 && i + 1 < this.tempo.length) out.push([s.beat, this.tempo[i + 1].beat]);
+    });
+    return out;
+  }
   bpmAtFrame(frame: number): number {
-    return this.tempoAtFrame(frame).bpm;
+    const s = this.tempoAtFrame(frame);
+    return s.slope === 0 ? s.bpm : segBpm(s, segBeats(s, (frame - s.frame) / 1.0));
+  }
+  bpmAtBeat(beat: number): number {
+    const s = this.tempoAtBeat(beat);
+    return segBpm(s, beat - s.beat);
   }
   private sigAtBar(bar: number): SigSeg {
     return this.sig[Math.max(1, partition(this.sig, (s) => s.bar <= bar)) - 1];
@@ -107,8 +131,8 @@ export class Timing {
     }
     // beats of the tempo marks: from the signatures alone
     const beats = new TempoMap([{ beat: 0.0, bpm }], sc);
-    const tc = [{ beat: 0.0, bpm }];
-    for (const t of tempos) tc.push({ beat: beats.beatOfBar(t.bar - 1), bpm: t.bpm });
+    const tc: { beat: number; bpm: number; ramp?: boolean }[] = [{ beat: 0.0, bpm }];
+    for (const t of tempos) tc.push({ beat: beats.beatOfBar(t.bar - 1), bpm: t.bpm, ramp: !!t.ramp });
     this.map = new TempoMap(tc, sc);
   }
   /// One tempo and 4/4 throughout.
@@ -169,7 +193,12 @@ export class Timing {
   /// Tempo at a beat.
   bpmAtBeat(beat: number): number {
     const m = this.map;
-    return m ? m.bpmAtFrame(m.frameOfBeat(beat)) : this.bpm;
+    return m ? m.bpmAtBeat(beat) : this.bpm;
+  }
+
+  /// The tempo ramps as [start beat, end beat] (page only).
+  ramps(): [number, number][] {
+    return this.map ? this.map.ramps() : [];
   }
 
   /// The beats strictly between `a` and `b` where the tempo changes (page only; the model has no

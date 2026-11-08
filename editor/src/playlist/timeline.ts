@@ -2047,6 +2047,31 @@ function drawMarks(w: number, d: Drag | null) {
   ctx.textBaseline = "middle";
   let list = K.items(song);
   if (d?.kind === "mark" && d.moved) list = list.map((it) => (it.kind === d.item.kind && it.bar === d.item.bar ? { ...it, bar: d.to } : it)).sort((a, b) => a.bar - b.bar);
+  // tempo ramps: a slope from the previous change's bar line up (faster) or down (slower) to the
+  // ramp's bar line
+  for (const r of K.slopes(song)) {
+    const x0 = xOfBar(r.from), x1 = xOfBar(r.to);
+    if (x1 < HEAD || x0 > w) continue;
+    const top = 3, bot = MARKS - 3;
+    const y0 = r.bpm1 > r.bpm0 ? bot : r.bpm1 < r.bpm0 ? top : MARKS / 2;
+    const y1 = r.bpm1 > r.bpm0 ? top : r.bpm1 < r.bpm0 ? bot : MARKS / 2;
+    ctx.fillStyle = MARK_COLOR.tempo;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+    ctx.moveTo(x0, bot);
+    ctx.lineTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x1, bot);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = MARK_COLOR.tempo;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
   markBoxes = K.layout(list, (b) => xOfBar(b), (it) => Math.min(140, ctx.measureText(it.text).width + 9));
   for (const b of markBoxes) {
     if (b.x > w || b.x + b.w < HEAD) continue;
@@ -2071,7 +2096,7 @@ function editMark(it: K.Item) {
   const b = markBoxes.find((o) => o.kind === it.kind && o.bar === it.bar);
   const x = Math.max(HEAD, b ? b.x : xOfBar(it.bar));
   textBox(x, 0, it.kind === "marker" ? 140 : 70, it.text, (typed) => {
-    const l = K.setLine(it.kind, it.bar, typed);
+    const l = K.setLine(it.kind, it.bar, typed, it.ramp);
     if (l) send([l]);
     else showError(it.kind === "tempo" ? "Type a tempo from 40 to 300." : it.kind === "signature" ? "Type a time signature like 7/8." : "Type a name.");
   });

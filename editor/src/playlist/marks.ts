@@ -6,14 +6,15 @@ import { quote, num, type Song } from "./model.ts";
 import { timingOf } from "./timing.ts";
 
 export type Kind = "tempo" | "signature" | "marker";
-export type Item = { kind: Kind; bar: number; text: string };
+/// `ramp`: a tempo change that ramps there from the previous change's bar.
+export type Item = { kind: Kind; bar: number; text: string; ramp?: boolean };
 /// The order items at one bar show in, left to right.
 const ORDER: Kind[] = ["tempo", "signature", "marker"];
 
 /// Every change and marker, by bar, then tempo, signature, marker.
 export function items(song: Song): Item[] {
   const out: Item[] = [
-    ...(song.tempo || []).map((t) => ({ kind: "tempo" as const, bar: t.bar, text: num(t.bpm) })),
+    ...(song.tempo || []).map((t) => ({ kind: "tempo" as const, bar: t.bar, text: num(t.bpm), ...(t.ramp ? { ramp: true } : {}) })),
     ...(song.signature || []).map((s) => ({ kind: "signature" as const, bar: s.bar, text: `${s.num}/${s.den}` })),
     ...(song.marker || []).map((m) => ({ kind: "marker" as const, bar: m.bar, text: m.name })),
   ];
@@ -62,11 +63,25 @@ export function valueOf(kind: Kind, typed: string): string | null {
 }
 
 /// The line that sets `kind` at `bar` to a typed value, or null when the value doesn't read (or a
-/// tempo change at bar 1, which is the song BPM).
-export function setLine(kind: Kind, bar: number, typed: string): string | null {
+/// tempo change at bar 1, which is the song BPM). `ramp`: a tempo change stays a ramp.
+export function setLine(kind: Kind, bar: number, typed: string, ramp = false): string | null {
   const v = valueOf(kind, typed);
   if (v == null || bar < 1 || (kind === "tempo" && bar < 2)) return null;
-  return `${kind} ${bar} ${v}`;
+  return `${kind} ${bar} ${v}${kind === "tempo" && ramp ? " ramp" : ""}`;
+}
+
+/// The tempo ramps as slopes: from the start of the previous change's bar (bar 1 for the first)
+/// to the ramp's bar, from the tempo there to the ramp's.
+export type Slope = { from: number; to: number; bpm0: number; bpm1: number };
+export function slopes(song: Song): Slope[] {
+  const out: Slope[] = [];
+  let from = 1, bpm = song.song.bpm || 120;
+  for (const t of song.tempo || []) {
+    if (t.ramp) out.push({ from, to: t.bar, bpm0: bpm, bpm1: t.bpm });
+    from = t.bar;
+    bpm = t.bpm;
+  }
+  return out;
 }
 export const removeLine = (it: Item) => `${it.kind} ${it.bar} off`;
 
