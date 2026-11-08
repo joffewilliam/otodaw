@@ -150,7 +150,8 @@ AUTOMATE_CLIP_DESC = (" automate clip makes a piece of automation to place on th
                       "has no lane. new with points draws one; new with no points turns the lane's range into a clip. move "
                       "and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the "
                       "parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings "
-                      "the start; stretch moves an edge and scales the points with it. Pick a clip by a bar it plays at, or "
+                      "the start; stretch moves an edge and scales the points with it. points gives the clip a new point list, "
+                      "position:value with positions in bars from its point 0; with none it shows them. Pick a clip by a bar it plays at, or "
                       "clip=<index> (list shows them). A later clip wins where two overlap.")
 AUTOMATE_DESC = (
     # curves (feat/automation-curves): ~<curve> or ~hold after a point
@@ -181,6 +182,7 @@ AUTOMATE_CLIP_USAGE = (
     "  automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]",
     "  automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]",
     "  automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]",
+    "  automate clip points <track> <param> <bar> [<position:value> ...] [clip=<index>] [fx=<n>|instrument]",
     "  automate clip list [<track>]",
 )
 AUTOMATE_CLIP_EXAMPLES = (
@@ -189,6 +191,7 @@ AUTOMATE_CLIP_EXAMPLES = (
     "  automate clip move lead volume 5 to 9",
     "  automate clip copy lead volume 5 to 13 track=pad",
     "  automate clip stretch lead volume 5 to 11",
+    "  automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10",
 )
 AUTOMATE_LFO_USAGE = ("  automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]",)
 FIND_DESC = (

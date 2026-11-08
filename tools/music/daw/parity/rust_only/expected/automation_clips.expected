@@ -73,47 +73,61 @@ line 1 failed: automate clip trim pad volume 5 to 2
   usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude autoclips from line 31, exit 0]
+[batch --who claude autoclips from line 31, exit 1]
 1: sub fx: 1. filter lp 3kHz
 2: sub fx: 1. filter lp 3kHz | 2. gain 0dB
 3: automation clip on sub cutoff: bars 2 to 4
 4: sub fx: 1. gain 0dB | 2. filter lp 3kHz
 5: 0: sub volume_db, bars 5 to 9
 5: 3: sub cutoff fx=2, bars 2 to 4
-6: renamed track sub to bass
-7: 0: bass volume_db, bars 5 to 9
-7: 3: bass cutoff fx=2, bars 2 to 4
-8: bass fx: 1. gain 0dB
-9: 0: bass volume_db, bars 5 to 9
-10: automate: Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.
-10:   automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]
-10:   automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]
-10:   automate <track> <param> off
-10:   automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]
-10:   automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]
-10:   automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]
-10:   automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]
-10:   automate clip list [<track>]
-10: examples:
-10:   automate choir volume 1:0 8.9:0 9:-10
-10:   automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz
-10:   automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0
-10:   automate bass_a cutoff off
-10:   automate lead Mix 1:0 9:1 fx=2
-10:   automate lead "Filter 1 Cutoff" 1:20% 9:80% fx=instrument
-10:   automate lead cutoff lfo sine 1/4 depth=50% center=1kHz
-10:   automate pad volume lfo triangle 2 depth=3dB phase=90
-10:   automate clip new lead volume 5 9
-10:   automate clip new lead volume 5 9 5:-20 9:-40
-10:   automate clip move lead volume 5 to 9
-10:   automate clip copy lead volume 5 to 13 track=pad
-10:   automate clip stretch lead volume 5 to 11
-11: bar 1     |234   ('|' = bars 1, 5, ...)
-11: bass      1===
-11: pad       ....
-11: layers    1111
-11: (from clips; add sound to check what is audible; M = muted)
-ok: 11 commands
+6: points on sub cutoff, playing 0 to 2: 0:300, 2:2000
+7: points on sub cutoff, playing 0 to 2: 0:400, 1:1000~0.5, 2:3000
+8: points on sub volume_db, playing 0 to 4: 0:-3, 2:-6~hold, 4:-9
+9: undid 1 change: 2 tracks, 1 samples, 1 clips, 16 bars (21 more can be undone, 1 can be redone)
+10: points on sub volume_db, playing 0 to 4: 0:-5, 4:-10
+11: redid 1 change: 2 tracks, 1 samples, 1 clips, 16 bars (0 more can be redone)
+line 12 failed: automate clip points sub volume 7 2:-1 1:-2
+  error: a clip's points go in order, from position 0 up
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 11 commands before line 12 are saved; line 12 and after were not run (the song is as it was before line 12)
+(<T> s)
+[batch --who claude autoclips from line 43, exit 0]
+1: renamed track sub to bass
+2: 0: bass volume_db, bars 5 to 9
+2: 3: bass cutoff fx=2, bars 2 to 4
+3: bass fx: 1. gain 0dB
+4: 0: bass volume_db, bars 5 to 9
+5: automate: Draw an automation lane: points are bar positions (9 = start of bar 9, 9.5 = half way) and values, straight lines between them. ~ after a point bends the line to the next one (a curve from -1 to 1: 9:-10~0.5) or holds the value until it (9:-10~hold). volume and pan are the track's; any other name is an effect parameter on the track (fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way around center (default: the value it has now) in a sine, triangle, saw, square, random or smooth wave (random holds a new value each cycle, smooth glides to it; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its cycle, in degrees. automate clip makes a piece of automation to place on the playlist: it plays instead of the lane inside its bars, and holds its first value before it and its last value after it when the parameter has no lane. new with points draws one; new with no points turns the lane's range into a clip. move and copy put it at a new start; copies are independent, and track=, param= and to_fx= change the parameter it moves. trim moves an edge and keeps the points past it, to brings the end, from brings the start; stretch moves an edge and scales the points with it. points gives the clip a new point list, position:value with positions in bars from its point 0; with none it shows them. Pick a clip by a bar it plays at, or clip=<index> (list shows them). A later clip wins where two overlap.
+5:   automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]
+5:   automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]
+5:   automate <track> <param> off
+5:   automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]
+5:   automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]
+5:   automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]
+5:   automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]
+5:   automate clip points <track> <param> <bar> [<position:value> ...] [clip=<index>] [fx=<n>|instrument]
+5:   automate clip list [<track>]
+5: examples:
+5:   automate choir volume 1:0 8.9:0 9:-10
+5:   automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz
+5:   automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0
+5:   automate bass_a cutoff off
+5:   automate lead Mix 1:0 9:1 fx=2
+5:   automate lead "Filter 1 Cutoff" 1:20% 9:80% fx=instrument
+5:   automate lead cutoff lfo sine 1/4 depth=50% center=1kHz
+5:   automate pad volume lfo triangle 2 depth=3dB phase=90
+5:   automate clip new lead volume 5 9
+5:   automate clip new lead volume 5 9 5:-20 9:-40
+5:   automate clip move lead volume 5 to 9
+5:   automate clip copy lead volume 5 to 13 track=pad
+5:   automate clip stretch lead volume 5 to 11
+5:   automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10
+6: bar 1     |234   ('|' = bars 1, 5, ...)
+6: bass      1===
+6: pad       ....
+6: layers    1111
+6: (from clips; add sound to check what is audible; M = muted)
+ok: 6 commands
 (<T> s)
 === file reports/autoclips/changes.jsonl
 {"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
@@ -138,8 +152,12 @@ ok: 11 commands
 {"n": 20, "time": "<TIME>", "who": "claude", "command": "fx sub add gain 0dB", "changed": [{"subject": "sub effects", "detail": "added gain 0dB", "text": "sub effects: added gain 0dB", "touched": ["track:sub"]}]}
 {"n": 21, "time": "<TIME>", "who": "claude", "command": "automate clip new sub cutoff 2 4 2:300Hz 4:2kHz", "changed": [{"subject": "sub cutoff automation clip", "detail": "added", "text": "sub cutoff automation clip added", "touched": ["track:sub"]}]}
 {"n": 22, "time": "<TIME>", "who": "claude", "command": "fx sub move filter to 2", "changed": [{"subject": "sub effects", "detail": "filter lp 3kHz | gain 0dB -> gain 0dB | filter lp 3kHz", "text": "sub effects: filter lp 3kHz | gain 0dB -> gain 0dB | filter lp 3kHz", "touched": ["track:sub"]}, {"subject": "sub cutoff automation clip", "detail": "removed", "text": "sub cutoff automation clip removed", "touched": ["track:sub"]}, {"subject": "sub cutoff automation clip", "detail": "added", "text": "sub cutoff automation clip added", "touched": ["track:sub"]}]}
-{"n": 23, "time": "<TIME>", "who": "claude", "command": "track rename sub bass", "changed": [{"subject": "track bass", "detail": "added", "text": "track bass added", "touched": ["track:bass"]}, {"subject": "track sub", "detail": "removed", "text": "track sub removed", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "removed 1 in bar 1", "text": "removed 1 sub clip in bar 1", "touched": ["track:sub"]}, {"subject": "bass clips", "detail": "added 1 in bar 1", "text": "added 1 bass clip in bar 1", "touched": ["track:bass"]}, {"subject": "sub volume automation", "detail": "removed", "text": "sub volume automation removed", "touched": ["track:sub"]}, {"subject": "bass volume automation", "detail": "added", "text": "bass volume automation added", "touched": ["track:bass"]}, {"subject": "sub volume automation clip", "detail": "removed", "text": "sub volume automation clip removed", "touched": ["track:sub"]}, {"subject": "sub cutoff automation clip", "detail": "removed", "text": "sub cutoff automation clip removed", "touched": ["track:sub"]}, {"subject": "bass volume automation clip", "detail": "added", "text": "bass volume automation clip added", "touched": ["track:bass"]}, {"subject": "bass cutoff automation clip", "detail": "added", "text": "bass cutoff automation clip added", "touched": ["track:bass"]}]}
-{"n": 24, "time": "<TIME>", "who": "claude", "command": "fx bass remove filter", "changed": [{"subject": "bass effects", "detail": "removed filter lp 3kHz", "text": "bass effects: removed filter lp 3kHz", "touched": ["track:bass"]}, {"subject": "bass cutoff automation clip", "detail": "removed", "text": "bass cutoff automation clip removed", "touched": ["track:bass"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "automate clip points sub cutoff 2 0:400Hz 1:1kHz~0.5 2:3kHz", "changed": [{"subject": "sub cutoff automation clip", "detail": "changed", "text": "sub cutoff automation clip changed", "touched": ["track:sub"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "automate clip points sub volume 5 0:-3 2:-6~hold 4:-9", "changed": [{"subject": "sub volume automation clip", "detail": "changed", "text": "sub volume automation clip changed", "touched": ["track:sub"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub volume automation clip", "detail": "changed", "text": "sub volume automation clip changed", "touched": ["track:sub"]}]}
+{"n": 26, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "sub volume automation clip", "detail": "changed", "text": "sub volume automation clip changed", "touched": ["track:sub"]}]}
+{"n": 27, "time": "<TIME>", "who": "claude", "command": "track rename sub bass", "changed": [{"subject": "track bass", "detail": "added", "text": "track bass added", "touched": ["track:bass"]}, {"subject": "track sub", "detail": "removed", "text": "track sub removed", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "removed 1 in bar 1", "text": "removed 1 sub clip in bar 1", "touched": ["track:sub"]}, {"subject": "bass clips", "detail": "added 1 in bar 1", "text": "added 1 bass clip in bar 1", "touched": ["track:bass"]}, {"subject": "sub volume automation", "detail": "removed", "text": "sub volume automation removed", "touched": ["track:sub"]}, {"subject": "bass volume automation", "detail": "added", "text": "bass volume automation added", "touched": ["track:bass"]}, {"subject": "sub volume automation clip", "detail": "removed", "text": "sub volume automation clip removed", "touched": ["track:sub"]}, {"subject": "sub cutoff automation clip", "detail": "removed", "text": "sub cutoff automation clip removed", "touched": ["track:sub"]}, {"subject": "bass volume automation clip", "detail": "added", "text": "bass volume automation clip added", "touched": ["track:bass"]}, {"subject": "bass cutoff automation clip", "detail": "added", "text": "bass cutoff automation clip added", "touched": ["track:bass"]}]}
+{"n": 28, "time": "<TIME>", "who": "claude", "command": "fx bass remove filter", "changed": [{"subject": "bass effects", "detail": "removed filter lp 3kHz", "text": "bass effects: removed filter lp 3kHz", "touched": ["track:bass"]}, {"subject": "bass cutoff automation clip", "detail": "removed", "text": "bass cutoff automation clip removed", "touched": ["track:bass"]}]}
 === file reports/autoclips/commands.log
 [CRLF line endings]
 <TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
@@ -177,6 +195,13 @@ ok: 11 commands
 <TIME>	claude	ok	automate clip new sub cutoff 2 4 2:300Hz 4:2kHz
 <TIME>	claude	ok	fx sub move filter to 2
 <TIME>	claude	ok	automate clip list sub
+<TIME>	claude	ok	automate clip points sub cutoff 2
+<TIME>	claude	ok	automate clip points sub cutoff 2 0:400Hz 1:1kHz~0.5 2:3kHz
+<TIME>	claude	ok	automate clip points sub volume 5 0:-3 2:-6~hold 4:-9
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	automate clip points sub volume 5
+<TIME>	claude	ok	redo
+<TIME>	claude	error: a clip's points go in order, from position 0 up	automate clip points sub volume 7 2:-1 1:-2
 <TIME>	claude	ok	track rename sub bass
 <TIME>	claude	ok	automate clip list bass
 <TIME>	claude	ok	fx bass remove filter
@@ -226,7 +251,11 @@ sha256 41c68da246ee176365cda0025e794aa53f280ee5f06a4dd660bebe803381669d
 === file songs/.history/autoclips/000021.toml
 sha256 0ab47254c51c3097b6f8e6f3d0f371f0099d882ecfc17b30d7eca3dce205e97a
 === file songs/.history/autoclips/000022.toml
-sha256 fca3249fe1bdee3b2ffcccfe5b9ac66c105ce271e9c8012341388f8f72514151
+sha256 13d1bbe96637fa44ad85b31ec302e429fae4cc708b0ae01c949145aa0688d13d
+=== file songs/.history/autoclips/000023.toml
+sha256 289118a9848a53148f6d947a76da16f37916afd893f66eb9a5ec872048e65139
+=== file songs/.history/autoclips/000024.toml
+sha256 57511d9d46718cfc5be2a6c2ec6621bd62a83222879b252f04b66414bee8c9d4
 === file songs/autoclips.song.toml
 [song]
 name = "autoclips"
@@ -267,7 +296,7 @@ track = "bass"
 param = "volume_db"
 start = 5.0
 len = 4.0
-points = [[0.0, -5.0], [4.0, -10.0]]
+points = [[0.0, -3.0], [2.0, -6.0, "hold"], [4.0, -9.0]]
 
 [[automation_clips]]
 track = "pad"

@@ -36,6 +36,13 @@ fx sub add gain 0dB
 automate clip new sub cutoff 2 4 2:300Hz 4:2kHz
 fx sub move filter to 2
 automate clip list sub
+automate clip points sub cutoff 2
+automate clip points sub cutoff 2 0:400Hz 1:1kHz~0.5 2:3kHz
+automate clip points sub volume 5 0:-3 2:-6~hold 4:-9
+undo
+automate clip points sub volume 5
+redo
+automate clip points sub volume 7 2:-1 1:-2
 track rename sub bass
 automate clip list bass
 fx bass remove filter
