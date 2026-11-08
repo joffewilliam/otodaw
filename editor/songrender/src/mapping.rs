@@ -469,7 +469,8 @@ pub fn shape(b: Bend) -> Shape {
 
 /// An automation lane's points (bar, value, shape) as an engine curve on timeline frames.
 pub fn curve(song: &Song, points: &[AutoPoint], sr: f64) -> Result<Curve, String> {
-    let pts = points.iter().map(|p| Point { frame: (song.bar_time(p.bar.v) * sr).round() as i64, value: p.value.v as f32, shape: shape(p.bend) }).collect();
+    let t = song.timing();
+    let pts = points.iter().map(|p| Point { frame: (t.bar_time(p.bar.v) * sr).round() as i64, value: p.value.v as f32, shape: shape(p.bend) }).collect();
     Curve::new(pts)
 }
 

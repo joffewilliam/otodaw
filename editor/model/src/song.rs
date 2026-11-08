@@ -630,6 +630,29 @@ impl Lfo {
         }
         out
     }
+
+    /// The lane as points on a song's bars. An Hz rate keeps its speed in seconds across tempo
+    /// changes and time signatures: the points are made in seconds and each goes to its bar.
+    pub fn points_on(&self, bars: i64, t: &Timing) -> Vec<AutoPoint> {
+        if t.steady() || self.hz.is_none() {
+            return self.points(bars, t.bar_s());
+        }
+        let bar1 = t.bar_time(2.0);
+        let bar_of = |s: f64| if s < 0.0 { 1.0 + s / bar1 } else { t.time_bar(s) };
+        let mut out = self.points(t.bar_time((bars + 1) as f64).ceil() as i64, 1.0);
+        for p in &mut out {
+            p.bar = Num::f(bar_of(p.bar.v - 1.0));
+        }
+        out
+    }
+
+    /// The exact value at a bar position on a song's bars (as `points_on`).
+    pub fn value_at_on(&self, bar: f64, t: &Timing) -> f64 {
+        if t.steady() || self.hz.is_none() {
+            return self.value_at(bar, t.bar_s());
+        }
+        self.value_at(1.0 + t.bar_time(bar), 1.0)
+    }
 }
 
 /// The random shape's value for cycle `k`: splitmix64 of the seed and the cycle, -1..1.
@@ -1458,10 +1481,12 @@ impl Song {
         self.put_lane(Automation { track: track.into(), param: param.into(), points: vec![], fx, lfo: Some(lfo) })
     }
 
-    /// A lane's points; an LFO lane's made from the LFO over the song (`Lfo::points`).
+    /// A lane's points; an LFO lane's made from the LFO over the song (`Lfo::points`, or
+    /// `Lfo::points_on` for an Hz rate in a song with tempo changes or time signatures).
     pub fn lane_points(&self, a: &Automation) -> Vec<AutoPoint> {
         match &a.lfo {
-            Some(l) => l.points(self.info.bars, self.bar_s()),
+            Some(l) if self.steady() => l.points(self.info.bars, self.bar_s()),
+            Some(l) => l.points_on(self.info.bars, &self.timing()),
             None => a.points.clone(),
         }
     }

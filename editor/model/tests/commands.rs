@@ -648,6 +648,43 @@ fn clips() {
 }
 
 #[test]
+fn hz_lfo_keeps_its_speed_across_tempo_changes() {
+    // 120 BPM, 60 BPM from bar 3 (4 s), 3/4 from bar 5 (12 s): a 1 Hz saw starts a cycle each
+    // second wherever the bars fall; a synced rate stays in bars
+    let mut e = T::new("lfo_tempo").basic(8);
+    e.run("tempo 3 60");
+    e.run("signature 5 3/4");
+    let song = e.song();
+    assert!((song.bar_time(5.0) - 12.0).abs() < 1e-9);
+    let t = song.timing();
+    let hz = music_model::song::Lfo {
+        shape: "saw".into(),
+        rate: None,
+        hz: Some(music_model::song::Num::f(1.0)),
+        depth: music_model::song::Num::f(1.0),
+        center: music_model::song::Num::f(0.0),
+        phase: None,
+        seed: None,
+    };
+    let pts = hz.points_on(8, &t);
+    let starts: Vec<f64> = pts.iter().filter(|p| (p.value.v + 1.0).abs() < 1e-9).map(|p| song.bar_time(p.bar.v)).collect();
+    assert!(starts.len() >= 17, "{starts:?}");
+    for (k, s) in starts.iter().enumerate() {
+        assert!((s - k as f64).abs() < 1e-9, "cycle {k} starts at {s} s");
+    }
+    // halfway through a cycle at 4.5 s (bar 3 and an eighth of a 4 s bar) and 12.5 s (bar 5 plus
+    // a sixth of a 3 s bar)
+    assert!(hz.value_at_on(3.125, &t).abs() < 1e-9);
+    assert!(hz.value_at_on(5.0 + 1.0 / 6.0, &t).abs() < 1e-9);
+    // a song without tempo changes makes the points it made before
+    let steady = T::new("lfo_steady").basic(8).song();
+    assert_eq!(hz.points_on(8, &steady.timing()), hz.points(8, steady.bar_s()));
+    // a synced rate is in bars on any song
+    let bars = music_model::song::Lfo { rate: Some("1".into()), hz: None, ..hz.clone() };
+    assert_eq!(bars.points_on(8, &t), bars.points(8, 2.0));
+}
+
+#[test]
 fn tempo_and_signature_changes() {
     let mut e = T::new("tempo").basic(32);
     let plain = e.text().unwrap();
