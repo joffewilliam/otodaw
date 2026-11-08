@@ -46,6 +46,12 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T15 MIDI in the app | `7070886` | MIDI input, thru, takes into note clips, learn with soft takeover, .mid import (no real keyboard tried; panel not seen) |
 | Live open after a bad read | `39ae815` | A song that didn't read at open plays once a version reads |
 | Hosted plugin value change | `35a4e62` | A kept plugin takes changed values; held notes go on |
+| Synth CPU | `2544e08` | Choir lead 34.2%, Pad 37.0% (target 35%); output bit-identical |
+| MIDI clip with no song key | `53489a2` | Says to set the key first instead of failing |
+
+App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
+preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
+dialog), a real MIDI keyboard, drum and sampler previews.
 
 Tests on main after `35a4e62`: model, songrender, engine, core, recording, instruments 611
 passed; frontend 243 passed; type check clean; parity 7 scripts 0 differences, 7 Rust-only
@@ -59,19 +65,18 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: none.
+Active: tempo and time-signature changes (`feat/tempo-changes`); knob recording and LFOs
+(`feat/knob-record-lfo`).
 
 Open items reported with the merges:
 
-- T18: the installer needs the VC++ runtime (`+crt-static` or the redistributable); libgit2's
-  licence text must ship; Help > Licences is disabled; no update mechanism or code signing; demo
-  songs are not bundled.
+- T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
+  path is untested in an installed copy.
 - T17: sound options are not prebuilt in the background.
-- T08: a held note cuts when a parameter changes live; the piano roll does not preview through
-  built-ins; sampler slices can't be edited in the UI; not app-checked.
-- T10: no markers, tempo or time-signature changes, groups from the playlist, curved
-  automation, plugin parameter lanes, time selection, clip stretch or drop import.
-- Synth CPU: Pad and Choir lead are above the 35% target.
+- T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
+- Synth CPU: Pad is at 37.0% (target 35%); next idea is SIMD filter channels.
+- A single click on a note clip doesn't load it into the piano roll.
+- Read-only commands show in the Changes list.
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
   MIDI-only takes; learn covers track volume and built-in values only; real keyboard untested.
