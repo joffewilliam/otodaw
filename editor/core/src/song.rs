@@ -157,6 +157,11 @@ pub struct Clip {
     pub take_group: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub take: i64,
+    /// An audio clip's name and colour on the timeline ("" for the sample's name and the track's colour).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
 
 fn is_zero_f(n: &f64) -> bool {
@@ -506,6 +511,8 @@ pan = 0.5
 pitch = 2.0
 take_group = \"pass\"
 take = 2
+name = \"Loop A\"
+color = \"#e0a030\"
 
 [[clips]]
 track = \"inst\"

@@ -69,6 +69,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  stretch (default 1: the clip plays its sample this many times as long, pitch kept,
                  0.25 to 4; start counts seconds of the stretched sample; the Rust editor plays it,
                  the Python renderer refuses a song that has one),
+                 name and color ("" by default: the name the timeline shows and the colour it draws the
+                 clip in, "#rrggbb"; the sample's name and the track's colour when empty; they change
+                 no sound, so the Python renderer plays the clip as it is),
                  fade_curve ("linear" by default, or "equal_power": the fades follow a quarter sine,
                  so a fade out and a fade in over the same frames keep the power, a crossfade; the
                  Rust editor plays it, the Python renderer refuses a song that has one),
@@ -258,6 +261,8 @@ class Clip:
     warp_markers: list = field(default_factory=list)   # audio clip: [sample seconds, beat], both rising
     take_group: str = ""           # the recording pass this clip is a take of ("" for none); changes no sound
     take: int = 0                  # which take of its group (1 or more; 0 when take_group is empty)
+    name: str = ""                 # audio clip: the name the timeline shows ("" for the sample's); changes no sound
+    color: str = ""                # audio clip: "#rrggbb" the timeline draws it in ("" for the track's); changes no sound
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
     bend_range: int = 2            # semitones at full bend
 
@@ -268,7 +273,7 @@ class Clip:
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
                    "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm",
-                   "warp_markers", "take_group", "take")
+                   "warp_markers", "take_group", "take", "name", "color")
 
 
 def clip_fields(c: Clip) -> dict:
@@ -289,6 +294,9 @@ def clip_fields(c: Clip) -> dict:
     if not d.get("take"):
         d.pop("take_group", None)
         d.pop("take", None)
+    for k in ("name", "color"):
+        if d.get(k) == "":
+            d.pop(k)
     return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
                   "release_ms", "gain_db", "mute", "bend", "bend_range", "take_group", "take")
@@ -1227,6 +1235,10 @@ class Song:
                     ls, lb = p[0], p[1]
                 if c.fade_curve not in ("linear", "equal_power"):
                     _fail(f"{w} fade_curve", f"{c.fade_curve!r} is not one of linear, equal_power")
+                if not isinstance(c.name, str) or len(c.name) > 64 or any(ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in c.name):
+                    _fail(f"{w} name", "use one line of up to 64 characters")
+                if not isinstance(c.color, str) or (c.color and not COLOR_RE.fullmatch(c.color)):
+                    _fail(f"{w} color", f"{c.color!r}: use #rrggbb")
         for k, a in enumerate(self.automation):
             w = f"automation[{k}] ({a.track} {a.param})"
             if a.track not in kinds:
@@ -1509,9 +1521,10 @@ def _nondefault(obj, cls, order=None) -> dict:
     out = {}
     defaults = {f.name: (f.default if f.default_factory is _MISSING else f.default_factory()) for f in fields(cls)}
     names = order or [f.name for f in fields(cls)]
+    always = ("track", "bars", "sample") if cls is Clip else ("track", "bars", "sample", "name")
     for k in names:
         v = getattr(obj, k)
-        if k in defaults and defaults[k] is not _MISSING and v == defaults[k] and k not in ("track", "bars", "sample", "name"):
+        if k in defaults and defaults[k] is not _MISSING and v == defaults[k] and k not in always:
             continue
         if v is None:
             continue

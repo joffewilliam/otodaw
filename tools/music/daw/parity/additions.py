@@ -220,7 +220,7 @@ CLIP_DESC = (
      "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
      "(0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips "
      "that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on "
-     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. take lists the takes of a "
+     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve. name=<text> and color=<#rrggbb> (clip set; an empty value takes it off) name an audio clip and colour it on the timeline; they change no sound. take lists the takes of a "
      "loop recording on a track, picks one take for the whole range (the others mute), or comps: take <group> "
      "<take> <from> to <to> plays that take between the two places and mutes the others there (the takes are "
      "split at the places; later comps change only the mutes); take=<group>:<number> on a new clip makes it a take."
@@ -247,13 +247,13 @@ CLIP_USAGES = (
     ("  clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
      "  clip copy <track> <bars> to <bar[:beat]> [track=]"),
     ("  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
-     "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
+     "[glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
      "  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
      "[glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [clip=<index>]"),
     ("  clip split <track> <bar:beat> [clip=<index,...>]",
      "  clip split <track> <bar:beat>"),
 )
-CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
+CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip set loop 9 name=\"Verse loop\" color=#e0a030", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3",
                  "  clip set loop 9 transpose=-3.5", "  clip warp loop 9 on bpm=128", "  clip warp loop 9 detect snap=1/16",
                  "  clip warp loop 9 add 1.25s 9:3", "  clip warp loop 9 move 2 6.5",
                  "  clip take vox", "  clip take vox vox_rec1 2", "  clip take vox vox_rec1 3 5 to 7")

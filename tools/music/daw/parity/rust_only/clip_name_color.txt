@@ -1,0 +1,22 @@
+# clip set name= color=: a name and a colour for an audio clip; undo; empty takes them off; errors; help clip
+#song nmc
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+track add pad
+track add sub
+clip pad 1-2 kick loop
+clip pad 5-6 kick loop
+clip sub 9-10 kick notes "1 . . -"
+clip set pad 1 name="Verse loop" color=#e0a030
+clip pad
+undo
+clip pad
+redo
+clip set pad 5 color=#336699
+clip set pad 5 name="a b" color=
+clip pad
+clip set pad 1 name= color=
+clip pad
+clip set pad 1 color=red
+clip set sub 9 name=x
+show 1-4
