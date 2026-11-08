@@ -764,6 +764,13 @@ the selected clips; **Play > Loop selection** loops their bars. Each goes throug
 commands (`clip` to add, `clip copy`, `clip remove` and `clip split`, with `clip=<index>` naming the clips), so it
 saves to the song file and is one Undo step.
 
+**Consolidate** (Edit menu, on when the selected clips are audio clips) sends `consolidate clip=<ids>`:
+the selected clips of one track become one new sample and one clip, as one Undo step. The render has
+each clip's gain, fades, stretch and reverse, not the track's effects. Clips on more than one track,
+and note clips, are refused with the reason. A right-click on a clip deletes it (FL Studio), so
+there is no clip context menu to put it in. Line: `consolidateLine` in `model.ts`; command:
+`daw_commands.md`.
+
 - Paste puts the copied clips at the playhead, snapped (Snap in the corner), keeping their places
   around the first one. Clips copied from one track go on the selected track: the plain track all
   selected clips are on, else the track they came from. Clips copied from several tracks keep
@@ -982,6 +989,10 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/tests/live_player.rs` (`..._with_a_crossfade`) | `cargo test -p music-editor-core --test live_player crossfade` | Two overlapping looped clips with equal-power fades null live against offline across a tempo change, and differ from straight fades |
 | `core/tests/midi_export.rs` | `cargo test -p music-editor-core --test midi_export` | MIDI export read back by MIDI import: the same notes (note clips, a pattern, cut clips), tempo steps for a ramp, signatures, markers, one track per song track, ranges |
 | `model/tests/commands.rs` (`export_midi_*`) | `cargo test -p music-model --test commands export_midi` | `export midi`: the file, a range, a name with no extension, errors, the song file untouched |
+| `songrender/tests/export.rs` (`flac_*`, `ogg_*`) | `cargo test -p music-songrender --test export` | FLAC is the 24-bit WAV sample for sample (decoded with claxon), Ogg decodes (lewton) to the same length and within the measured error of the WAV (-38 dB under the signal on a render, -30 dB on loud noise), FLAC and Ogg stems, cancel |
+| `core/src/backups/tests.rs`, `core/src/versions/tests.rs` (idle backup) | `cargo test -p music-editor-core backups` | Backups: copy, keep N, remove the oldest, no copy when nothing changed, a failure never stops the save and gives the error, open a backup with Undo, the idle timer in a repository and in a plain folder |
+| `core/tests/consolidate.rs` | `cargo test -p music-editor-core --test consolidate` | `consolidate` on the Rust renderer: the new sample matches the clips on the track (gain, fades, reverse, stretch, start), the track's effect is not in it |
+| `parity/rust_only/export_audio.txt`, `consolidate.txt`, `templates.txt` | `python daw/parity/parity.py --rust-only --only templates` | `export` errors, `consolidate` and `template` through `daw-rs`, then the Python twin reads and writes the songs back unchanged and refuses to render what it can't |
 | `tests/stretch.test.ts` | `npm test` | Shift-drag stretch: the snapped edge, the stretch under tempo changes and signatures, the `clip stretch` line, the clip's stretch text, a stretch through `daw-rs` and its undo; where the drop marker for files from Explorer shows |
 | `model/tests/commands.rs` (`clip_stretch_*`) | `cargo test -p music-model --test commands clip_stretch` | `clip stretch` to and from: length, stretch, start, bar-long clips, tempo changes, signatures, errors, undo; the `stretch` key in the song file |
 | `core/tests/live_player.rs` (`..._with_stretched_clips`) | `cargo test -p music-editor-core --test live_player stretched` | Three clips of one sample at different stretches (one after a tempo change) null live against offline |

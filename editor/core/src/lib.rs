@@ -3,6 +3,7 @@
 //! all of it runs in tests; the Tauri app (`editor/src-tauri`) adds the window and the device.
 
 pub mod autorec;
+pub mod backups;
 pub mod browser;
 pub mod builtin;
 pub mod changelog;

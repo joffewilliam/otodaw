@@ -106,6 +106,31 @@ Versions also happen on their own (part 7 of the spec):
 In a plain folder (part 2) there are no versions: **Save version**, **Versions...** and the top
 bar's **Versions** button don't show, and the idle timer makes nothing. Undo still works.
 
+### Backups
+
+Every **Save version** and every automatic idle version also copies the song file to a `backups`
+folder beside the song, as `<song>_YYYY-MM-DD_HH-MM-SS.toml` (a `_2` follows when two copies fall in
+the same second). It keeps the newest `[versions] backups` copies (default 10, 0 to 200; 0 turns
+backups off) and removes the older ones. It works in a plain folder too, where the idle timer makes
+no versions but still makes backups. A copy identical to the newest one is not made.
+
+- A backup that fails (folder not writable, a file in the way) never stops the save. The error shows
+  in the status line (`Backup: can't make ...`).
+- **File > Open backup...** lists the copies. **Open** replaces the song with the copy as one change
+  (one Undo brings the song back) and backs the song up first, so opening a backup loses nothing.
+- Code: `editor/core/src/backups.rs` (copy, prune, list, open), `editor/src-tauri/src/backups.rs`
+  (`backups_list`, `backups_open`), `editor/src/backups/dialog.ts`.
+
+### Templates
+
+A template is a song kept as a starting point: `<name>.template.toml` in the `templates` folder
+beside `settings.toml`. **File > Save as template...** makes one from the open song. The **New
+project** dialog has a **Template** list (it shows when there are templates); **Empty** is the
+blank song. The new project keeps its own name. Factory templates ship in `tools\music	emplates`
+and use the built-in instruments only: **Empty beat** (a drum track and an empty pattern),
+**Four-track band** (drums, bass, keys, lead) and **Chords and bass** (a four-bar chord progression
+and a bass line). A template of yours with a factory name replaces it.
+
 ### After a crash
 
 A command is on disk when it finishes. The song file, each undo step, the notes and options files,
@@ -188,8 +213,10 @@ write, and the undo list skips it.
 | **Import audio...** | Ctrl+I | Copies audio files into the project's `samples` folder and adds each as a song sample (`sample <name> samples/<file>`), so the song still plays if the original file moves. A name that's taken gets `_2`. Dropping only audio files on the window does the same. Only for project folders. |
 | **Export audio...** | Ctrl+Shift+R | Opens the export dialog ([Export audio](#export-audio)). Writes to the project's `renders\export` folder unless you pick another. |
 | **Render and check** | Ctrl+R | The **Render** button in the top bar: `render all` and `measure all`. The status line shows `Checked. Problems: ...` from the measure. |
+| **Save as template...** | | Asks for a name and saves the song as a template: no audio is rendered, frozen tracks are thawed, and samples that are audio files of the project are left out with the clips that play them. See [Templates](#templates). |
 | **Project settings...** | | Name, BPM, key and length. A new name renames the project. |
 | **Versions...** | | The **Versions** dialog, also the **Versions** button in the top bar. Lists the song's versions, shows what each one changed, and restores one. |
+| **Open backup...** | | Lists the song's backups, newest first, with the time and size. **Open** loads one into the song as one change you can undo; the song as it was is backed up first. See [Backups](#backups). |
 | **Close project** | Ctrl+W | Goes back to the start screen. |
 | **Exit** | Alt+F4 | Closes the app. |
 
@@ -200,7 +227,7 @@ text: **Format**, **Range**, **Stems** and **Folder**, then **Cancel** and **Exp
 
 | Field | Choices |
 |---|---|
-| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
+| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps, FLAC 24-bit, Ogg Vorbis, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
 | **Range** | Whole song; **Loop**, only while part of the song loops (the bars the loop touches); then one entry per section. |
 | **Stems** | None; **Per output** (each track in no group, each group and each return); **Per track** (every track, group and return). Stems are the post-fader signal before the master, as `render ... stems`. |
 | **Folder** | The project's `renders\export` folder, or a flat song file's reports folder. **Change** opens a folder picker. The folder is made if it isn't there. |
@@ -802,7 +829,7 @@ measure each in the background, or the first time a song uses it.
 | Sounds | Sample folders, counts, **Rescan** | `sample_folders` |
 | Plugins | Plugin folders, the plugin list with each plugin's state (works, failed, not measured yet), **Scan** | `plugin_folders` |
 | Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]` (`use`, `daily_limit`, `[agent.<agent>] auth, model`), `[mcp] port`. Keys: Windows Credential Manager |
-| Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2) | `[versions]` |
+| Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2); backups kept (10, 0 turns them off) | `[versions]` (`idle_minutes`, `backups`) |
 | Render | Worker memory limit (4 GB); export defaults | `[worker]`, `[export]` |
 | Keyboard | Every shortcut. Read-only at first | |
 

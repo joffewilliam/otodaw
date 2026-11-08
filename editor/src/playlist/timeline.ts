@@ -2330,6 +2330,11 @@ export const edits = {
   hasSelection: () => selIds().length > 0 || pointRow() >= 0 || !!timeSel(),
   canPaste: () => !!clipboard && !!song,
   canSplit: () => !!song && selIds().some((i) => M.clipStart(song!.clips[i]) < playBeat() - 1e-6 && M.clipEnd(song!.clips[i]) > playBeat() + 1e-6),
+  /// Audio clips are selected (Consolidate; the command refuses clips on several tracks).
+  canConsolidate: () => !!song && selIds().length > 0 && selIds().every((i) => !song!.clips[i].notes),
+  consolidate() {
+    if (song) send([M.consolidateLine(selIds())]);
+  },
   hasClips: () => !!song && song.clips.length > 0,
   /// A time selection (a ruler drag) is on.
   hasTime: () => !!timeSel(),

@@ -190,25 +190,46 @@ pub fn recent_clear(handle: AppHandle) -> Result<(), String> {
 
 /// New project: make the folder and its empty song in the projects folder, then open it.
 #[tauri::command]
-pub async fn project_new(handle: AppHandle, name: String) -> Result<(), String> {
+pub async fn project_new(handle: AppHandle, name: String, template: Option<String>) -> Result<(), String> {
     let s = settings(&handle.state::<App>())?;
     let name = name.trim().to_string();
     let song = blocking(move || {
         std::fs::create_dir_all(&s.projects).map_err(|e| format!("{}: {e}", s.projects.display()))?;
-        project::create(&s, &s.projects, &name)
+        project::create(&s, &s.projects, &name, template.as_deref())
     })
     .await?;
     open_path(&handle, &song)?;
     Ok(())
 }
 
-/// Save version: Some(hash), or None when nothing changed since the last version.
+/// The templates a new project can start from: `[{ name, factory }]`.
 #[tauri::command]
-pub async fn project_save_version(app: State<'_, App>) -> Result<Option<String>, String> {
+pub fn template_list(handle: AppHandle) -> Result<Value, String> {
+    let s = settings(&handle.state::<App>())?;
+    Ok(Value::Array(daw::templates(&s).into_iter().map(|(name, factory)| json!({ "name": name, "factory": factory })).collect()))
+}
+
+/// File > Save as template: the open song as a template, nothing rendered.
+#[tauri::command]
+pub async fn template_save(app: State<'_, App>, name: String) -> Result<String, String> {
+    change(&app, format!("template save {}", daw::quote(name.trim()))).await
+}
+
+/// Save version: `{ version: hash or null when nothing changed since the last version,
+/// backupError: why the backup of the song failed, or null }`. A failed backup never stops the
+/// version.
+#[tauri::command]
+pub async fn project_save_version(app: State<'_, App>) -> Result<Value, String> {
     let _alone = app.ops.write().await;
     let s = settings(&app)?;
+    let keep = s.versions.backups;
     let song = open_song_path(&app)?;
-    blocking(move || project::save_version(&s, &song, "Saved")).await
+    blocking(move || {
+        let backup_error = editor_core::backups::keep(&song, keep).err();
+        let version = project::save_version(&s, &song, "Saved")?;
+        Ok(json!({ "version": version, "backupError": backup_error }))
+    })
+    .await
 }
 
 /// A folder picker (Save as's Change).

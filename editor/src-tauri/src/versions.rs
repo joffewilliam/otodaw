@@ -63,16 +63,22 @@ pub fn start_idle(handle: AppHandle) {
             };
             if auto.as_ref().is_none_or(|a| a.song != song) {
                 let Some(s) = app.settings_now() else { continue };
-                auto = Some(Auto::new(Layout::of(&song, &s), s.versions.idle_minutes));
+                auto = Some(Auto::new(Layout::of(&song, &s), s.versions.idle_minutes, s.versions.backups));
                 read_at = Instant::now();
             } else if read_at.elapsed() >= MINUTES_EVERY {
                 if let (Some(a), Some(s)) = (auto.as_mut(), app.settings_now()) {
                     a.set_minutes(s.versions.idle_minutes);
+                    a.backups = s.versions.backups;
                 }
                 read_at = Instant::now();
             }
             let Ok(_alone) = app.ops.try_write() else { continue };
-            match auto.as_mut().map(|a| a.step(Instant::now())) {
+            let stepped = auto.as_mut().map(|a| a.step(Instant::now()));
+            if let Some(e) = auto.as_mut().and_then(|a| a.take_backup_error()) {
+                eprintln!("backup: {e}");
+                let _ = handle.emit("backup-error", e);
+            }
+            match stepped {
                 Some(Ok(Some(h))) => {
                     eprintln!("idle version {h} of {}", song.display());
                     let _ = handle.emit("versions", ());

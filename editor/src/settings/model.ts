@@ -27,7 +27,7 @@ export type Settings = {
   audio: { output: string | null; buffer: number | null };
   agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null };
     openrouter?: { model: string | null }; ollama?: { model: string | null }; lmstudio?: { model: string | null } };
-  versions: { git: boolean | null; idle_minutes: number };
+  versions: { git: boolean | null; idle_minutes: number; backups: number };
   /** Where Help > Check for updates looks; null: the app never checks. */
   update_url: string | null;
 };

@@ -77,12 +77,14 @@ type RepoInfo = RepoStatus & { folder: string; command: string; git: boolean | n
 export function mountGit(host: HTMLElement, opts: { idle: boolean; onState?: (ready: boolean) => void }): Mounted {
   host.innerHTML = `<div class="choices"><button data-c="git">Git repository</button><button data-c="plain">Plain folder, no version control</button></div>`
     + `<div class="gitbody"></div><div class="serr" id="giterr"></div>`
-    + (opts.idle ? `<div class="srow"><label for="gidle">Idle minutes</label><input class="text num" id="gidle" inputmode="numeric"></div>` : "")
+    + (opts.idle ? `<div class="srow"><label for="gidle">Idle minutes</label><input class="text num" id="gidle" inputmode="numeric"></div>`
+      + `<div class="srow"><label for="gback">Backups kept</label><input class="text num" id="gback" inputmode="numeric"></div>` : "")
     + `<div class="gitchat" hidden></div>`;
   const body = host.querySelector<HTMLElement>(".gitbody")!;
   const err = host.querySelector<HTMLElement>("#giterr")!;
   const chatHost = host.querySelector<HTMLElement>(".gitchat")!;
   const idle = host.querySelector<HTMLInputElement>("#gidle");
+  const backups = host.querySelector<HTMLInputElement>("#gback");
   lend(chatHost);
 
   let status: (RepoInfo) | null = null;
@@ -200,6 +202,20 @@ export function mountGit(host: HTMLElement, opts: { idle: boolean; onState?: (re
       }
       await guarded(err, () => saveSettings({ versions: { idle_minutes: n.value } }));
       idle.value = String(settings().versions.idle_minutes);
+    });
+  }
+
+  if (backups) {
+    backups.value = String(settings().versions.backups);
+    backups.addEventListener("change", async () => {
+      const n = wholeNumber(backups.value, 0, 200);
+      if ("error" in n) {
+        err.textContent = n.error;
+        backups.value = String(settings().versions.backups);
+        return;
+      }
+      await guarded(err, () => saveSettings({ versions: { backups: n.value } }));
+      backups.value = String(settings().versions.backups);
     });
   }
 

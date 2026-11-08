@@ -52,3 +52,12 @@ pub fn quote(v: &str) -> String {
         format!("'{v}'")
     }
 }
+
+/// The templates a new song can start from, as (name, factory): the factory ones, then the
+/// user's (in the templates folder beside the settings file).
+pub fn templates(settings: &Settings) -> Vec<(String, bool)> {
+    let file = crate::settings::settings_file();
+    let env = Env::new(model_settings(settings, &file));
+    let user = file.parent().map(|p| p.to_path_buf()).unwrap_or_default().join("templates");
+    music_model::commands::templates::list_in(user, env.music()).into_iter().map(|(n, _, f)| (n, f)).collect()
+}

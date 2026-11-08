@@ -14,6 +14,7 @@ import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
 import { LICENCES_COMMAND } from "./licences/model";
 import { noAddress, updateDialog, type UpdateCheck } from "./updates/model";
+import { openBackups } from "./backups/dialog";
 import { openVersions } from "./versions/dialog";
 import { canHide, panelShown, resetLayout, togglePanel, type PanelId } from "./layout";
 import { dropKind } from "./playlist/model";
@@ -54,6 +55,8 @@ export const editor = {
     hasSelection: () => false,
     canPaste: () => false,
     canSplit: () => false,
+    canConsolidate: () => false,
+    consolidate: () => {},
     hasClips: () => false,
     cut: () => {},
     copy: () => {},
@@ -172,9 +175,10 @@ async function pickProject() {
 }
 
 async function saveVersion() {
-  const hash = await run("project_save_version").catch(() => undefined);
-  if (hash === undefined) return;
-  showNote(hash ? "Version saved" : "No changes since the last version");
+  const r = (await run("project_save_version").catch(() => undefined)) as { version: string | null; backupError: string | null } | undefined;
+  if (r === undefined) return;
+  if (r.backupError) showError(r.backupError);
+  else showNote(r.version ? "Version saved" : "No changes since the last version");
 }
 
 let rendering = false;
@@ -276,6 +280,7 @@ const MENUS: Menu[] = [
       "-",
       { label: "&Save version", key: "Ctrl+S", run: saveVersion, can: hasOpen, show: () => !proj.open || hasVersions() },
       { label: "Save &as...", key: "Ctrl+Shift+S", run: saveAsDialog, can: hasOpen },
+      { label: "Save as template...", run: templateDialog, can: hasOpen },
       { label: "Rena&me...", run: renameDialog, can: isProject },
       { label: "Show in &Explorer", run: () => quiet(run("project_show")), can: hasOpen },
       "-",
@@ -285,6 +290,7 @@ const MENUS: Menu[] = [
       "-",
       { label: "Project se&ttings...", run: settingsDialog, can: hasOpen },
       { label: "&Versions...", run: versionsDialog, can: hasVersions, show: () => !proj.open || hasVersions() },
+      { label: "Open &backup...", run: backupsDialog, can: hasOpen },
       "-",
       { label: "C&lose project", key: "Ctrl+W", run: () => quiet(run("project_close")), can: hasOpen },
       { label: "E&xit", key: "Alt+F4", run: () => quiet(win.close()) },
@@ -302,6 +308,7 @@ const MENUS: Menu[] = [
       { label: "&Duplicate", key: "Ctrl+D", run: () => editor.edits.duplicate(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
       { label: "De&lete", key: "Del", run: () => editor.edits.del(), can: () => hasOpen() && editor.edits.hasSelection(), kb: () => editor.edits.live() },
       { label: "&Split at playhead", key: "Ctrl+E", run: () => editor.edits.split(), can: () => hasOpen() && editor.edits.canSplit(), kb: () => editor.edits.live() },
+      { label: "Conso&lidate", run: () => editor.edits.consolidate(), can: () => hasOpen() && editor.edits.canConsolidate() },
       { label: "Select &all", key: "Ctrl+A", run: () => editor.edits.selectAll(), can: () => hasOpen() && editor.edits.hasClips(), kb: () => editor.edits.live() },
       "-",
       { label: "Delete ti&me", key: "Ctrl+Del", run: () => editor.edits.deleteTime(), can: () => hasOpen() && editor.edits.hasTime(), kb: () => editor.edits.live() },
@@ -906,10 +913,25 @@ function alertDialog(text: string) {
   dialog("Music editor", `<p>${esc(text)}</p>`, null, null);
 }
 
-function newDialog() {
-  dialog("New project", field("dname", "Name", proj.untitled), "Create", async (d) => {
-    await invoke("project_new", { name: val(d, "dname") });
+interface TemplateInfo { name: string; factory: boolean }
+
+async function newDialog() {
+  const templates = await invoke<TemplateInfo[]>("template_list").catch(() => [] as TemplateInfo[]);
+  const pick = templates.length
+    ? `<div class="row"><label for="dtemplate">Template</label><select id="dtemplate"><option value="">Empty</option>${templates.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}</select></div>`
+    : "";
+  dialog("New project", field("dname", "Name", proj.untitled) + pick, "Create", async (d) => {
+    const template = (d.querySelector("#dtemplate") as HTMLSelectElement | null)?.value || null;
+    await invoke("project_new", { name: val(d, "dname"), template });
     focusChatWhenEmpty();
+  });
+}
+
+function templateDialog() {
+  const o = proj.open;
+  if (!o) return;
+  dialog("Save as template", field("dname", "Name", o.name), "Save", async (d) => {
+    await invoke("template_save", { name: val(d, "dname") });
   });
 }
 
@@ -983,6 +1005,14 @@ function versionsDialog() {
   openVersions({ dialog, showNote }).catch((err) => showError(String(err)));
 }
 el("versionsbtn").addEventListener("click", versionsDialog);
+
+/// File > Open backup... (src/backups/dialog.ts).
+function backupsDialog() {
+  openBackups({ dialog, showNote }).catch((err) => showError(String(err)));
+}
+
+// the idle save's backup failed (src-tauri/src/versions.rs)
+void listen<string>("backup-error", (e) => showError(e.payload));
 
 async function licencesDialog() {
   try {

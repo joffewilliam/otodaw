@@ -250,6 +250,11 @@ function byTrack(song: Song, ids: number[]): Map<string, number[]> {
   return m;
 }
 
+/// The `consolidate` line for the clips `ids`: one new sample of them, one clip in their place.
+export function consolidateLine(ids: number[]): string {
+  return `consolidate clip=${[...ids].sort((a, b) => a - b).join(",")}`;
+}
+
 /// `<first place>-<last start bar>`: the place every clip in `ids` starts at or after, through the
 /// bar the last one starts in. With clip= the command takes exactly those clips.
 function span(song: Song, ids: number[]): { where: string; origin: number } {
