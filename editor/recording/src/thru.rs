@@ -95,7 +95,7 @@ impl Thru {
 
     fn release(&mut self, v: Voice) {
         if self.mine.len() < self.mine.capacity() {
-            self.mine.push(Event::NoteOff { offset: 0, key: v.sounding, channel: 0, id: v.id });
+            self.mine.push(Event::NoteOff { offset: 0, key: v.sounding, channel: 0, id: v.id, velocity: 0.0 });
         } else {
             self.dropped += 1;
         }

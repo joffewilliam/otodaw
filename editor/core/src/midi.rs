@@ -377,7 +377,7 @@ impl MidiController {
     fn release(&mut self, live: &dyn Live) {
         if let Some(d) = self.thru_dev.take() {
             for (channel, key, id) in self.held.drain(..) {
-                live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id });
+                live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
             }
             for ch in 0..16 {
                 live.send(d, EngineEvent::Cc { offset: 0, channel: ch, cc: ::engine::device::cc::SUSTAIN, value: 0.0 });
@@ -527,7 +527,7 @@ impl MidiController {
             // the track's instrument changed (or thru moved): its notes stop on the old one
             if let Some(old) = self.thru_dev {
                 for (channel, key, id) in self.held.drain(..) {
-                    live.send(old, EngineEvent::NoteOff { offset: 0, key, channel, id });
+                    live.send(old, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
                 }
             }
             self.held.clear();
@@ -585,7 +585,7 @@ impl MidiController {
                 // the oldest sounding note with that key
                 if let Some(i) = self.held.iter().position(|(c, k, _)| *c == channel && *k == key) {
                     let (_, _, id) = self.held.remove(i);
-                    live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id });
+                    live.send(d, EngineEvent::NoteOff { offset: 0, key, channel, id, velocity: 0.0 });
                 }
             }
             MidiMessage::PitchBend { channel, value } => {
@@ -594,7 +594,7 @@ impl MidiController {
             MidiMessage::ControlChange { channel, controller, value } => {
                 if controller == CC_ALL_NOTES_OFF || controller == CC_ALL_SOUND_OFF {
                     for (c, key, id) in std::mem::take(&mut self.held) {
-                        live.send(d, EngineEvent::NoteOff { offset: 0, key, channel: c, id });
+                        live.send(d, EngineEvent::NoteOff { offset: 0, key, channel: c, id, velocity: 0.0 });
                     }
                 }
                 live.send(d, EngineEvent::Cc { offset: 0, channel, cc: controller, value: value as f32 / 127.0 });
@@ -915,7 +915,7 @@ mod tests {
     /// A take at 120 BPM (24000 frames a beat) starting at bar 2, its pitch wheel messages
     /// (frame from the take start, value -8192..8191).
     fn bend_take(bends: &[(u64, i16)]) -> MidiTake {
-        let clip = ::engine::clip::NoteClip::new(4 * 24000, 8 * 24000, vec![::engine::clip::Note { start: 0, length: 24000, key: 60, velocity: 1.0, channel: 0 }]);
+        let clip = ::engine::clip::NoteClip::new(4 * 24000, 8 * 24000, vec![::engine::clip::Note { start: 0, length: 24000, key: 60, velocity: 1.0, release: 0.0, channel: 0 }]);
         MidiTake {
             id: 1,
             pass: 0,

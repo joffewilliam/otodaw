@@ -22,7 +22,7 @@ impl Script {
         self
     }
     pub fn off(mut self, frame: usize, key: u8, id: u32) -> Script {
-        self.0.push((frame, Event::NoteOff { offset: 0, key, channel: 0, id }));
+        self.0.push((frame, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 }));
         self
     }
     pub fn param(mut self, frame: usize, id: u32, value: f64) -> Script {
@@ -39,7 +39,7 @@ impl Script {
         self
     }
     pub fn off_ch(mut self, frame: usize, key: u8, id: u32, channel: u8) -> Script {
-        self.0.push((frame, Event::NoteOff { offset: 0, key, channel, id }));
+        self.0.push((frame, Event::NoteOff { offset: 0, key, channel, id, velocity: 0.0 }));
         self
     }
     pub fn bend(self, frame: usize, channel: u8, value: f32) -> Script {

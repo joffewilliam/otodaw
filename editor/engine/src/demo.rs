@@ -115,7 +115,7 @@ pub fn small_song(sr: f64, block: usize, bpm: f64, bars: i64, variant: u32, keep
     for bar in 0..bars {
         for &(s, l, k) in pattern {
             let b0 = (bar * 4) as f64 + s;
-            notes.push(Note { start: beat(b0) as u64, length: (beat(b0 + l) - beat(b0)) as u64, key: k, velocity: 0.9, channel: 0 });
+            notes.push(Note { start: beat(b0) as u64, length: (beat(b0 + l) - beat(b0)) as u64, key: k, velocity: 0.9, release: 0.0, channel: 0 });
         }
     }
     let mut bass = NodeSpec::new(ids::BASS, "bass");
@@ -166,14 +166,14 @@ pub fn big(sr: f64, block: usize, tracks: usize, inserts: usize, bars: i64, kit:
                 for bar in 0..bars {
                     for (j, k) in [48u8, 55, 60, 63].iter().enumerate() {
                         let b0 = (bar * 4) as f64 + j as f64 * 0.25;
-                        notes.push(Note { start: beat(b0) as u64, length: (beat(b0 + 3.0) - beat(b0)) as u64, key: k + (t % 5) as u8, velocity: 0.6, channel: 0 });
+                        notes.push(Note { start: beat(b0) as u64, length: (beat(b0 + 3.0) - beat(b0)) as u64, key: k + (t % 5) as u8, velocity: 0.6, release: 0.0, channel: 0 });
                     }
                 }
                 n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, end as u64, notes)] });
             }
             _ => {
                 n.instrument = Some(DeviceSlot::new(next(), Sampler::new(kit.bass.clone(), 36.0)));
-                let notes = (0..bars * 4).map(|b| Note { start: beat(b as f64) as u64, length: (beat(0.75)) as u64, key: 36 + (b % 7) as u8, velocity: 0.8, channel: 0 }).collect();
+                let notes = (0..bars * 4).map(|b| Note { start: beat(b as f64) as u64, length: (beat(0.75)) as u64, key: 36 + (b % 7) as u8, velocity: 0.8, release: 0.0, channel: 0 }).collect();
                 n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, end as u64, notes)] });
             }
         }

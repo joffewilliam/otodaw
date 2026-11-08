@@ -50,7 +50,7 @@ fn spec() -> GraphSpec {
 }
 
 fn note(start: u64, length: u64, key: u8, velocity: f32) -> Note {
-    Note { start, length, key, velocity, channel: 0 }
+    Note { start, length, key, velocity, release: 0.0, channel: 0 }
 }
 
 /// A node playing `notes` on a device in its instrument slot.
@@ -556,7 +556,7 @@ fn a_live_key_held_through_a_crash_sounds_again_after_the_restart_until_released
     let c = play(&mut eng, &mut audio, 9600, &[BLOCK], |_, e| {
         if !off {
             off = true;
-            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 69, channel: 0, id: 7 });
+            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 69, channel: 0, id: 7, velocity: 0.0 });
         }
     });
     assert_eq!(peak(&c[0][BLOCK * 4..]), 0.0, "released: silent");
@@ -580,7 +580,7 @@ fn e_off(eng: &mut Engine, audio: &mut engine::AudioSide) {
     let _ = play(eng, audio, 4800, &[BLOCK], |_, e| {
         if !off {
             off = true;
-            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 70, channel: 0, id: 8 });
+            e.send_event(DeviceId(SINE), engine::Event::NoteOff { offset: 0, key: 70, channel: 0, id: 8, velocity: 0.0 });
         }
     });
 }

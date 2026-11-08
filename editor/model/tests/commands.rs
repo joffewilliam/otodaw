@@ -203,6 +203,7 @@ fn env_for(dir: &Path) -> Rc<Env> {
     };
     let mut env = Env::new(st);
     env.cache = dir.join("cache");
+    env.user_data = dir.join("user");
     Rc::new(env)
 }
 
@@ -3385,4 +3386,107 @@ fn track_bounce_replaces_the_clips() {
     // one undo step
     e.run("undo");
     assert_eq!(e.text(), before);
+}
+
+#[test]
+fn roll_release_velocity() {
+    let mut e = T::new("roll_release").basic(8);
+    e.run("clip pad 1-2 bass notes \"1 . 3 . | 5 . . .\"");
+    let notes = |e: &T| e.clips("pad")[0].notes.clone().unwrap();
+    let out = e.run("roll pad 1 set 1,2 release=40,127");
+    assert_eq!(out, ["clip [0] on pad: set release on 2 notes; 3 notes"]);
+    assert_eq!(notes(&e), "1r40 3r127 | 5");
+    e.run("roll pad 1 set 1 vel=90 pan=-20 fine=5 release=64 mute");
+    assert_eq!(notes(&e), "1v90p-20c5r64m 3r127 | 5");
+    // the list shows it; release=0 puts it back to the default and writes no mark
+    let out = e.run("roll pad 1");
+    assert!(out[1].contains("release 64"), "{out:?}");
+    e.run("roll pad 1 set 2 release=0");
+    assert_eq!(notes(&e), "1v90p-20c5r64m 3 | 5");
+    e.run("roll pad 1 add 2:1 C1 len=1 release=10");
+    assert!(notes(&e).contains("r10"), "{}", notes(&e));
+    e.run("undo");
+    e.fails("roll pad 1 set 1 release=128", "release velocity runs 1 to 127");
+    e.fails("roll pad 1 set 1 release=soft", "release 'soft'");
+    e.fails("roll pad 1 quantize all release=4", "quantize takes no release=");
+    e.fails("clip pad 3 bass notes \"1r0\"", "release velocity runs 1 to 127");
+    // reads back byte for byte; a split writes the mark out
+    let s = e.song();
+    assert_eq!(s.dumps(), e.text().unwrap());
+    e.run("roll pad 1 set 3 release=33");
+    e.run("clip split pad 2:1");
+    assert_eq!(e.clips("pad")[1].notes.as_deref(), Some("5r33"));
+}
+
+#[test]
+fn export_midi_writes_the_release_velocity_as_the_note_off_velocity() {
+    let mut e = T::new("export_midi_rel").basic(8);
+    e.run("clip bass_a 1-2 bass notes \"1 . . . | 5r64 . . .\"");
+    let file = e.dir.join("rel.mid");
+    e.run(&format!("export midi \"{}\"", file.display().to_string().replace('\\', "/")));
+    let b =std::fs::read(&file).unwrap();
+    let off = |key: u8| b.windows(3).find(|w| w[0] == 0x81 && w[1] == key).map(|w| w[2]);
+    // the first note has no mark: velocity 0 as before; the second has r64
+    assert_eq!((off(24), off(31)), (Some(0), Some(64)), "{b:?}");
+}
+
+/// A library of two samples: `get` and `ids` are all the star and tag commands use.
+use music_model::py::PyVal;
+
+struct TwoSamples;
+
+impl music_model::seams::Library for TwoSamples {
+    fn parse_query(&mut self, _: &[String]) -> SR<IndexMap<String, PyVal>> {
+        Err(SeamError::User("no query".into()))
+    }
+    fn find(&mut self, _: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> {
+        Ok(vec![])
+    }
+    fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> {
+        Ok(String::new())
+    }
+    fn get(&mut self, id: &str) -> SR<Option<PyVal>> {
+        Ok(self.ids()?.iter().any(|i| i == id).then(|| PyVal::Dict(IndexMap::from([("id".to_string(), PyVal::Str(id.to_string()))]))))
+    }
+    fn ids(&mut self) -> SR<Vec<String>> {
+        Ok(vec!["packa/kick_one".into(), "packa/kick_two".into(), "packb/snare_x".into()])
+    }
+}
+
+#[test]
+fn favourite_and_tag_commands_keep_the_users_marks_outside_the_song() {
+    let mut e = T::new("user_marks").basic(4);
+    e.s.backends.borrow_mut().library = Box::new(TwoSamples);
+    let song_before = e.text().unwrap();
+    let file = e.env.user_lib_file();
+    assert_eq!(e.run("favourite"), ["no favourites"]);
+    assert_eq!(e.run("favourite snare_x"), ["packb/snare_x is a favourite"]);
+    assert_eq!(e.run("favourite snare_x"), ["packb/snare_x is already a favourite"]);
+    assert_eq!(e.run("favourites"), ["1 favourite:", "  packb/snare_x"]);
+    assert_eq!(e.run("tag add packa/kick_one Punchy \"my own\""), ["packa/kick_one: added punchy my-own"]);
+    assert_eq!(e.run("tag add kick_one punchy dark"), ["packa/kick_one: added dark (punchy already there)"]);
+    assert_eq!(e.run("tag add snare_x punchy"), ["packb/snare_x: added punchy"]);
+    assert_eq!(e.run("tag show snare_x"), ["packb/snare_x: punchy (favourite)"]);
+    assert_eq!(e.run("tag show kick_one"), ["packa/kick_one: dark my-own punchy"]);
+    assert_eq!(e.run("tag"), ["3 tags:", "  punchy  2 samples", "  dark  1 sample", "  my-own  1 sample"]);
+    assert_eq!(e.run("tag samples PUNCHY"), ["2 samples tagged punchy:", "  packa/kick_one", "  packb/snare_x"]);
+    assert_eq!(e.run("tag remove kick_one my-own nothing"), ["packa/kick_one: removed my-own (nothing not there)"]);
+    // a short end that matches two samples is refused; so is an unknown id
+    e.fails("favourite kick", "matches 2 library samples");
+    e.fails("tag add nosuch x", "is not a library id");
+    e.fails("tag add kick_one", "use: tag add");
+    e.fails("tag add kick_one a=b", "can't have =");
+    e.fails("favourite snare_x maybe", "use: favourite");
+    // the marks are in their own file: the song is as it was, and a new session reads them
+    assert_eq!(e.text().unwrap(), song_before);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("packb/snare_x") && text.contains("punchy"), "{text}");
+    assert_eq!(e.run("favourite snare_x off"), ["packb/snare_x is not a favourite any more"]);
+    assert_eq!(e.run("favourite"), ["no favourites"]);
+    let again = music_model::userlib::UserLib::load(&file).unwrap();
+    assert_eq!(again.tags_of("packa/kick_one"), ["dark", "punchy"]);
+    // undo does not touch them
+    e.run("clip pad 1 hit");
+    e.run("undo");
+    assert_eq!(e.run("tag samples dark"), ["1 sample tagged dark:", "  packa/kick_one"]);
 }

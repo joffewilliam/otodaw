@@ -27,7 +27,7 @@ fn render(d: &mut dyn Device, sr: f64, block: usize, frames: usize, events: &[(u
             let off = (events[k].0 - done) as u32;
             evs.push(match events[k].1 {
                 Event::NoteOn { key, velocity, channel, id, .. } => Event::NoteOn { offset: off, key, velocity, channel, id },
-                Event::NoteOff { key, channel, id, .. } => Event::NoteOff { offset: off, key, channel, id },
+                Event::NoteOff { key, channel, id, velocity, .. } => Event::NoteOff { offset: off, key, channel, id, velocity },
                 Event::PitchBend { channel, value, .. } => Event::PitchBend { offset: off, channel, value },
                 Event::Cc { channel, cc, value, .. } => Event::Cc { offset: off, channel, cc, value },
                 e => e,
@@ -48,7 +48,7 @@ fn notes(sr: f64, list: &[(f64, f64, u8, f32)]) -> Vec<(usize, Event)> {
     for (i, &(t, len, key, velocity)) in list.iter().enumerate() {
         let id = i as u32 + 1;
         ev.push(((t * sr) as usize, Event::NoteOn { offset: 0, key, velocity, channel: 0, id }));
-        ev.push((((t + len) * sr) as usize, Event::NoteOff { offset: 0, key, channel: 0, id }));
+        ev.push((((t + len) * sr) as usize, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 }));
     }
     ev.sort_by_key(|(f, e)| (*f, matches!(e, Event::NoteOn { .. })));
     ev

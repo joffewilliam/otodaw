@@ -608,17 +608,29 @@ Strum up or down. Legato. Humanize. Up or down a semitone or an octave. Flip pit
 **Amount** (Low, Mid, High) sets the strum offset (3, 6 or 12 ticks of 1/48 beat) and humanize
 size (1, 2 or 4 ticks of start, 5, 10 or 20 velocity). Random arp and humanize send a new seed
 each time; the result is saved in the note text. The selection stays on the notes after legato,
-transpose and flip. The release velocity lane is not built: it needs a new note-text mark.
+transpose and flip.
 
 **The lane under the notes.** The switch on its left picks what it edits: **Velocity** (1 to
-127, from the bottom), **Pan** (-100 left to 100 right) or **Fine pitch** (-100 to 100 cents);
-pan and fine pitch have 0 in the middle. One bar per note. Drag across the lane to set the
+127, from the bottom), **Pan** (-100 left to 100 right), **Fine pitch** (-100 to 100 cents) or
+**Release** (release velocity, 0 to 127, from the bottom); pan and fine pitch have 0 in the middle,
+and release has its default, 0, at the bottom. One bar per note. Drag across the lane to set the
 value of the notes under the pointer to its height (only the selected notes, when some are
-selected). Double-click a bar to set it back to the default (127, centred, in tune). Each drag or
-double-click is one `roll ... set <notes> vel=|pan=|fine=` line, so it is one undo step. A click
+selected). Double-click a bar to set it back to the default (127, centred, in tune, release 0). Each drag or
+double-click is one `roll ... set <notes> vel=|pan=|fine=|release=` line, so it is one undo step. A click
 without a drag waits 280 ms before it is sent, so a double-click makes one edit, not two. The
-values are the note text's `v`, `p` and `c` marks (`docs/daw_commands.md`, "Note text"); the
-offline render and live playback both play them (`editor/songrender/src/notes.rs`).
+values are the note text's `v`, `p`, `c` and `r` marks (`docs/daw_commands.md`, "Note text"); the
+offline render and live playback both play velocity, pan and fine pitch
+(`editor/songrender/src/notes.rs`).
+
+**Release velocity.** The `r<1-127>` mark (after `c`, before `m`) is the note's release velocity.
+No mark (0) is the default: the note off is sent with velocity 0, as before the mark existed, so a
+song without the mark plays and exports byte for byte as it did, and it is written to the song
+only when set. A note on a hosted plugin ends with a MIDI note off whose velocity is `r`/127: a
+VST3 note-off event's velocity, a CLAP note-off event's velocity, and the note off of a plugin
+running in the built-in host. `export midi` writes `r` as the velocity byte of the note off. The
+built-in synth and sampler have no release velocity, so for them the mark changes nothing. The
+Python renderer reads and writes the mark and, as the built-in instruments ignore it, renders such
+a song as before; a plugin that uses it is a plugin song, which it refuses.
 
 **The bend lane.** **Pitch bend** edits the clip's bend curve (`bend`, `bend_range`): click to add a point, drag a point to move it (Shift: off the grid; Ctrl: whole semitones), double-click it to delete it, right-click it to switch its segment between line and hold. Each segment between two points has a small square at its middle: drag it up or down to curve the segment (-1 to 1, the middle follows the mouse), or Alt-drag anywhere on the segment; a filled square is a curved or held segment, and a held segment becomes a curve when dragged. The number field in the lane's top right corner is the range in semitones (1 to 48); a range too small for the points is refused with the reason. A curve edit sends the whole curve as one `roll ... bend points ...` line, a range edit sends `roll ... bend range=<n>`; each is one undo step (`bendShapeFor`, `bendRangeOf` in `model.ts`).
 
@@ -637,6 +649,32 @@ sounds as the song does. It needs the live engine (playback = "rust").
 
 **Not done:** the scale-aware arpeggio, and pattern hits (the piano roll is for note clips).
 The keyboard sound (`audition_sample`) plays a clicked note without its pan or fine pitch.
+
+### The sample browser
+
+The browser panel lists the library's samples (code: `editor/src/browser/`, `editor/core/src/browser/`;
+more in `docs/app_shell.md`, "Browser"). Two things in it belong to the user, not to a song or to the
+library:
+
+- **Favourites.** The star at the left of a sample line (click it) keeps the sample. **Favourites**
+  at the top of the tree lists the starred ones; the search box works inside it.
+- **My tags.** With a sample selected, a bar under the list shows its tags and an **Add tag** box:
+  type a word and press Enter; click the x on a tag to take it off. A tag is one lower-case word
+  (spaces become `-`, at most 32 characters, no `=`, comma or quote). **My tags** in the tree lists
+  every tag with its count; a click filters to it. `tag=<word>` in the search box does the same
+  with the other words (more than one `tag=` need all of them), and it also matches the library's
+  own tags.
+
+They are kept in `sample-tags.json` beside the settings file (`%APPDATA%\music-editor\`, or the
+folder of `MUSIC_SETTINGS`), keyed by library id: `{ "favourites": [ids], "tags": { id: [tags] } }`
+(`music_model::userlib`). Plugin preset favourites are in `settings.toml` (`[preset_favourites]`);
+that file is written only by the app (`editor_core::settings`, with comment-keeping TOML editing),
+while the `favourite` and `tag` commands (`docs/daw_commands.md`) run in the model, which has no
+settings writer, so the library marks have a file of their own. The file is written whole through a
+temp file, so a kill leaves the old or the new one. It is not touched by a rescan of the library,
+a restart, or song undo; marks of a sample the index no longer has stay in the file and are not
+counted. A file that doesn't read is an error on the next change, not a blank list that would
+overwrite it.
 
 ### Channel rack
 

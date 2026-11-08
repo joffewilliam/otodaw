@@ -39,7 +39,7 @@ fn render(s: &mut Synth, sr: f64, block: usize, frames: usize) -> u64 {
             if f % 2000 == 1000 && f > 9000 {
                 let off_id = (f - 9000) / 2000 + 1;
                 let key = 36 + ((off_id - 1) * 7 % 40) as u8;
-                evs.push(Event::NoteOff { offset: (f - done) as u32, key, channel: 0, id: off_id as u32 });
+                evs.push(Event::NoteOff { offset: (f - done) as u32, key, channel: 0, id: off_id as u32, velocity: 0.0 });
             }
             if f % 7000 == 3500 {
                 evs.push(Event::PitchBend { offset: (f - done) as u32, channel: 0, value: ((f / 7000) as f32 * 0.37).sin() });

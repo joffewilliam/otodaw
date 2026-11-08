@@ -721,7 +721,7 @@ fn song_with(key: &str, text: &str, octave: i64) -> (music_model::song::Song, mu
 fn model_notes(key: &str, text: &str, octave: i64, len: u64) -> Vec<Note> {
     let (song, clip) = song_with(key, text, octave);
     let v = songrender::mapping::clip_notes(&song, &clip, len, 48000.0).unwrap();
-    v.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: 1.0, channel: 0 }).collect()
+    v.into_iter().map(|n| Note { start: n.start, length: n.len, key: n.key, velocity: 1.0, release: 0.0, channel: 0 }).collect()
 }
 
 fn take_of(start: i64, length: u64, notes: Vec<Note>) -> MidiTake {
@@ -763,7 +763,7 @@ fn the_exported_text_plays_the_notes_that_were_recorded() {
 #[test]
 fn off_grid_notes_snap_and_the_move_is_reported() {
     // an eighth-note grid (a bar of 8 steps = 12000 frames each); the note is 1200 frames late
-    let n = Note { start: 12000 + 1200, length: 20000, key: 57, velocity: 0.8, channel: 0 };
+    let n = Note { start: 12000 + 1200, length: 20000, key: 57, velocity: 0.8, release: 0.0, channel: 0 };
     let e = to_note_text(&take_of(0, BAR as u64, vec![n]), &ctx("A minor", 3, 8)).unwrap();
     assert_eq!(e.voices[0], "- 1 . - - - - -");
     assert!((e.max_snap_beats - 1200.0 / 24000.0).abs() < 1e-9, "{}", e.max_snap_beats);
@@ -771,7 +771,7 @@ fn off_grid_notes_snap_and_the_move_is_reported() {
 
 #[test]
 fn notes_that_sound_together_get_a_voice_each() {
-    let chord: Vec<Note> = [57u8, 60, 64].iter().map(|&key| Note { start: 0, length: 24000, key, velocity: 1.0, channel: 0 }).collect();
+    let chord: Vec<Note> = [57u8, 60, 64].iter().map(|&key| Note { start: 0, length: 24000, key, velocity: 1.0, release: 0.0, channel: 0 }).collect();
     let e = to_note_text(&take_of(0, BAR as u64, chord), &ctx("A minor", 3, 8)).unwrap();
     assert_eq!(e.voices.len(), 3);
     assert_eq!(e.voices[0], "1 . - - - - - -");
@@ -780,14 +780,14 @@ fn notes_that_sound_together_get_a_voice_each() {
     // fewer voices allowed: the rest are dropped and counted
     let mut c = ctx("A minor", 3, 8);
     c.max_voices = 2;
-    let chord: Vec<Note> = [57u8, 60, 64].iter().map(|&key| Note { start: 0, length: 24000, key, velocity: 1.0, channel: 0 }).collect();
+    let chord: Vec<Note> = [57u8, 60, 64].iter().map(|&key| Note { start: 0, length: 24000, key, velocity: 1.0, release: 0.0, channel: 0 }).collect();
     let e = to_note_text(&take_of(0, BAR as u64, chord), &c).unwrap();
     assert_eq!((e.voices.len(), e.notes, e.dropped), (2, 2, 1));
 }
 
 #[test]
 fn the_export_refuses_a_grid_or_a_key_the_model_does_not_have() {
-    let t = take_of(0, BAR as u64, vec![Note { start: 0, length: 6000, key: 60, velocity: 1.0, channel: 0 }]);
+    let t = take_of(0, BAR as u64, vec![Note { start: 0, length: 6000, key: 60, velocity: 1.0, release: 0.0, channel: 0 }]);
     let e = to_note_text(&t, &ctx("A minor", 3, 5)).unwrap_err();
     assert!(e.contains("steps"), "{e}");
     assert!(to_note_text(&t, &ctx("H major", 3, 8)).is_err());
@@ -1002,7 +1002,7 @@ fn live_events_merge_with_the_clip_events_in_the_engine_order() {
     let mut t = thru_rig(None);
     t.send(on(72, 100));
     let clip = [
-        Event::NoteOff { offset: 0, key: 70, channel: 0, id: 1 },
+        Event::NoteOff { offset: 0, key: 70, channel: 0, id: 1, velocity: 0.0 },
         Event::NoteOn { offset: 0, key: 71, velocity: 0.5, channel: 0, id: 2 },
         Event::NoteOn { offset: 10, key: 73, velocity: 0.5, channel: 0, id: 3 },
     ];

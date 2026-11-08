@@ -54,6 +54,10 @@ def _p(*pairs):
 # roll: a command only the Rust model has
 OVERVIEW_ROLL = "  roll <track> <bar[:beat]> [clip=<index>]"
 
+# favourite and tag: the user's own stars and tags on library samples
+OVERVIEW_FAVOURITE = "  favourite <library id> [off]"
+OVERVIEW_TAG = "  tag add <library id> <word> [<word> ...]"
+
 # pattern: named patterns (the channel rack)
 PATTERN_DESC = (
     "Place a repeated pattern over bars from one line. Steps:",
@@ -274,6 +278,12 @@ RULES: list[Rule] = [
     Rule("help-list-roll", "roll", "overview", "drop",
          "The `help` list has `roll`, a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_ROLL,)),
+    Rule("help-list-favourite", "favourite", "overview", "drop",
+         "The `help` list has `favourite` (the user's starred library samples), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_FAVOURITE,)),
+    Rule("help-list-tag", "tag", "overview", "drop",
+         "The `help` list has `tag` (the user's own tags on library samples), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_TAG,)),
     Rule("help-list-plugins", "plugins", "overview", "drop",
          "The `help` list has `plugins`, a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_PLUGINS,)),

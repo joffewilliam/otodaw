@@ -134,7 +134,8 @@ pub mod cc {
 pub enum Event {
     /// `id` names the note until its off (unique among sounding notes on this device).
     NoteOn { offset: u32, key: u8, velocity: f32, channel: u8, id: u32 },
-    NoteOff { offset: u32, key: u8, channel: u8, id: u32 },
+    /// `velocity` (0..1) is the release velocity; 0 when the note has none.
+    NoteOff { offset: u32, key: u8, channel: u8, id: u32, velocity: f32 },
     /// Release every sounding note (transport jump, stop, or a new graph).
     AllNotesOff { offset: u32 },
     /// A set value from the UI or the agent (not automation). The device smooths it.

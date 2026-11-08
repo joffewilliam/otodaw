@@ -755,14 +755,14 @@ impl Player {
         let id = KEY_NOTE_ID + key as u32;
         if on {
             if s.keys_down.contains(&(dev, key)) {
-                s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id });
+                s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
             } else {
                 s.keys_down.push((dev, key));
             }
             s.engine.send_event(dev, Event::NoteOn { offset: 0, key, velocity: velocity.clamp(0.0, 1.0), channel: 0, id });
         } else {
             s.keys_down.retain(|k| *k != (dev, key));
-            s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id });
+            s.engine.send_event(dev, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 });
         }
         true
     }

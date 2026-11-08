@@ -26,7 +26,7 @@ fn play(d: &mut dyn Device, phrase: &Phrase, secs: f64) -> (Vec<f32>, Vec<f32>) 
     for (i, &(b, len, key, vel)) in phrase.iter().enumerate() {
         let id = i as u32 + 1;
         ev.push(((b * spb) as usize, Event::NoteOn { offset: 0, key, velocity: vel, channel: 0, id }));
-        ev.push((((b + len) * spb) as usize, Event::NoteOff { offset: 0, key, channel: 0, id }));
+        ev.push((((b + len) * spb) as usize, Event::NoteOff { offset: 0, key, channel: 0, id, velocity: 0.0 }));
     }
     // offs before ons on the same frame, so legato overlaps stay legato only when they overlap
     ev.sort_by_key(|(f, e)| (*f, matches!(e, Event::NoteOn { .. })));
@@ -42,7 +42,7 @@ fn play(d: &mut dyn Device, phrase: &Phrase, secs: f64) -> (Vec<f32>, Vec<f32>) 
             let off = (ev[k].0 - done) as u32;
             evs.push(match ev[k].1 {
                 Event::NoteOn { key, velocity, channel, id, .. } => Event::NoteOn { offset: off, key, velocity, channel, id },
-                Event::NoteOff { key, channel, id, .. } => Event::NoteOff { offset: off, key, channel, id },
+                Event::NoteOff { key, channel, id, velocity, .. } => Event::NoteOff { offset: off, key, channel, id, velocity },
                 e => e,
             });
             k += 1;

@@ -80,7 +80,7 @@ fn spec() -> GraphSpec {
 }
 
 fn note(start: u64, length: u64, key: u8, velocity: f32) -> Note {
-    Note { start, length, key, velocity, channel: 0 }
+    Note { start, length, key, velocity, release: 0.0, channel: 0 }
 }
 
 /// Surge playing `notes` into Surge XT Effects, with `lanes` on the Surge device.
