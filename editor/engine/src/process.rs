@@ -335,8 +335,11 @@ impl Processor {
             for e in n.inputs.iter_mut() {
                 e.delay.clear();
             }
+            if let Some(b) = n.bus_in.as_mut() {
+                b.delay.clear();
+            }
             n.sounding.clear();
-            for r in [&mut n.gain_l, &mut n.gain_r, &mut n.mute] {
+            for r in [&mut n.gain_l, &mut n.gain_r, &mut n.mute, &mut n.pol, &mut n.width] {
                 let t = r.target;
                 r.jump(t);
             }
@@ -501,6 +504,11 @@ impl Processor {
                                 e.delay.carry(&oe.delay);
                             }
                         }
+                        if let (Some(b), Some(ob)) = (nn.bus_in.as_mut(), on.bus_in.as_ref()) {
+                            if new.node(b.src).id == old.node(ob.src).id && b.bus == ob.bus {
+                                b.delay.carry(&ob.delay);
+                            }
+                        }
                         for slot in nn.slots.iter_mut() {
                             let Some(sc) = slot.sc.as_mut() else { continue };
                             let src = new.node(sc.src).id;
@@ -520,6 +528,8 @@ impl Processor {
                         carry_ramp(&mut nn.gain_l, &on.gain_l);
                         carry_ramp(&mut nn.gain_r, &on.gain_r);
                         carry_ramp(&mut nn.mute, &on.mute);
+                        carry_ramp(&mut nn.pol, &on.pol);
+                        carry_ramp(&mut nn.width, &on.width);
                         if on.sends.len() == nn.sends.len() {
                             for (a, b) in nn.sends.iter_mut().zip(&on.sends) {
                                 carry_ramp(&mut a.level, &b.level);
@@ -749,6 +759,10 @@ unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph
         let [ol, or] = output;
         ol.copy_from_slice(input[0]);
         or.copy_from_slice(input[1]);
+        for e in slot.extra.iter_mut() {
+            e[0][..n].fill(0.0);
+            e[1][..n].fill(0.0);
+        }
         return;
     };
     let mut lanes: [ParamLane; MAX_LANES_PER_DEVICE] = [ParamLane { id: 0, values: &[] }; MAX_LANES_PER_DEVICE];
@@ -774,6 +788,10 @@ unsafe fn run_slot(slot: &mut Slot, g: &Graph, b: &Blk, lanes_rt: &[crate::graph
     tr.loop_range = b.loop_range;
     let [ol, or] = output;
     dev.process(ProcessCtx { frames: n, input, output: [&mut *ol, &mut *or], sidechain: sc, events: &slot.events, automation: lanes, transport: &tr });
+    for (k, e) in slot.extra.iter_mut().enumerate() {
+        let [l, r] = e;
+        dev.extra_output(k, [&mut l[..n], &mut r[..n]]);
+    }
     if let (Some(f), Some(x)) = (slot.fading.as_mut(), b.xf) {
         let off = [Event::AllNotesOff { offset: 0 }];
         let ev: &[Event] = if !slot.fading_started && notes_off_for_fading { &off } else { &[] };
@@ -803,7 +821,7 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         }
         return;
     }
-    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, sends, lanes, vol_lane, pan_lane, volume_db, pan, gain_l, gain_r, mute, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, arp, .. } = node;
+    let Node { in_lat, clips, clips_changed, has_instrument, slots, inputs, bus_in, sends, lanes, vol_lane, pan_lane, pol_lane, sep_lane, volume_db, pan, gain_l, gain_r, mute, pol, width, strip_stage, a, b: bb, pre, post, xf: xfb, zero, sounding, jump, ghost, id, meter, arp, .. } = node;
     let ts = b.t - *in_lat as i64;
     // inputs
     a[0][..n].fill(0.0);
@@ -815,6 +833,11 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
             From::Send(k) => &src.sends[k].buf,
         };
         e.delay.add(view(sb, n), split(a, n), 1.0);
+    }
+    if let Some(bi) = bus_in.as_mut() {
+        // the source is on an earlier level, and it filled this buffer in this block
+        let sb = &g.node(bi.src).slots[bi.slot].extra[bi.bus];
+        bi.delay.add(view(sb, n), split(a, n), 1.0);
     }
     // automation
     for ln in lanes.iter_mut() {
@@ -934,6 +957,18 @@ unsafe fn process_node(g: &Graph, i: usize, b: &Blk) {
         let cur = if in_b { &*bb } else { &*a };
         pre[0][..n].copy_from_slice(&cur[0][..n]);
         pre[1][..n].copy_from_slice(&cur[1][..n]);
+    }
+    // polarity and stereo separation, before the tap the sends and keys read
+    if *strip_stage {
+        let [pl, pr] = pre;
+        for k in 0..n {
+            let g_pol = pol_lane.map(|l| 1.0 - 2.0 * lanes[l].buf[k]).unwrap_or_else(|| pol.next());
+            let w = sep_lane.map(|l| 1.0 + lanes[l].buf[k] / 100.0).unwrap_or_else(|| width.next());
+            let m = 0.5 * (pl[k] + pr[k]);
+            let s = 0.5 * (pl[k] - pr[k]) * w;
+            pl[k] = (m + s) * g_pol;
+            pr[k] = (m - s) * g_pol;
+        }
     }
     // fader
     let ghost_fade = *ghost && xf.is_some();

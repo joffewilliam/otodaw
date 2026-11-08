@@ -14,13 +14,19 @@ export type SongTrack = {
   sends?: Record<string, number | { db: number; pre?: boolean }>;
   sidechain?: Record<string, unknown> | null;
   fx?: string[];
+  polarity?: boolean;
+  stereo_sep?: number;
+  output_of?: { plugin?: string; bus?: number } | null;
+  instrument?: string;
 };
-export type SongFile = { tracks: SongTrack[] };
+export type SongFile = { tracks: SongTrack[]; plugins?: Record<string, { name?: string; multi_out?: boolean; key_from?: string }> };
 
 /** The timeline's track colors (main.ts PALETTE): a strip has the color of its track's row. */
 export const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 
-export type Insert = { name: string; text: string; bypass: boolean };
+export type Insert = { name: string; text: string; bypass: boolean; key?: string };
+/** A plugin on a strip: `at` is the word the commands use for it (`instrument` or the effect's number). */
+export type PluginUse = { key: string; name: string; at: string; multi: boolean; keyFrom: string };
 export type Send = { to: string; db: number; pre: boolean };
 export type Sidechain = { from: string; depth_db?: number; attack_ms?: number; release_ms?: number };
 
@@ -38,6 +44,13 @@ export type Strip = {
   inserts: Insert[];
   sends: Send[];
   sidechain: Sidechain | null;
+  polarity: boolean;
+  stereo_sep: number;
+  plugins: PluginUse[];
+  /** The tracks this strip takes a key from: its sidechain, its comp or gate, its plugins. */
+  keysFrom: string[];
+  /** The track whose plugin this strip plays an extra output of ("" for any other strip). */
+  outputFrom: string;
   /** The player mixes this strip's sound as its own output: it has a meter and can be soloed. A
    *  track inside a group is mixed inside the group's output. */
   output: boolean;
@@ -65,6 +78,25 @@ export function strips(song: SongFile | null): Strip[] {
   const top = t.filter((x) => !x.group || !idx.has(x.group)).sort(byFirst);
   const out: Strip[] = [];
   const returns: Strip[] = [];
+  const pluginWord = (spec: string) => {
+    const w = spec.trim().split(/\s+/);
+    return w[0] === "plugin" ? w[1] || "" : "";
+  };
+  const usesOf = (x: SongTrack): PluginUse[] => {
+    const use = (key: string, at: string): PluginUse[] => {
+      const p = song.plugins?.[key];
+      return p ? [{ key, name: p.name || key, at, multi: p.multi_out === true, keyFrom: p.key_from || "" }] : [];
+    };
+    return [...(x.instrument ? use(x.instrument, "instrument") : []), ...(x.fx || []).flatMap((f, i) => (pluginWord(f) ? use(pluginWord(f), String(i + 1)) : []))];
+  };
+  const outputFrom = (x: SongTrack): string => {
+    const p = x.output_of?.plugin;
+    return (p && t.find((o) => usesOf(o).some((u) => u.key === p))?.name) || "";
+  };
+  const keysOf = (x: SongTrack): string[] => {
+    const sc = sidechainOf(x.sidechain);
+    return [...(sc ? [sc.from] : []), ...(x.fx || []).flatMap((f) => insert(f).key ?? []), ...usesOf(x).flatMap((u) => u.keyFrom || [])];
+  };
   const make = (x: SongTrack, depth: number, color: string): Strip => ({
     name: x.name,
     kind: x.kind === "group" || x.kind === "return" ? x.kind : "track",
@@ -78,6 +110,11 @@ export function strips(song: SongFile | null): Strip[] {
     inserts: (x.fx || []).map(insert),
     sends: Object.entries(x.sends || {}).map(([to, v]) => (typeof v === "object" && v ? { to, db: Number(v.db), pre: v.pre === true } : { to, db: Number(v), pre: false })),
     sidechain: sidechainOf(x.sidechain),
+    polarity: x.polarity === true,
+    stereo_sep: x.stereo_sep ?? 0,
+    plugins: usesOf(x),
+    keysFrom: keysOf(x),
+    outputFrom: outputFrom(x),
     output: depth === 0,
   });
   const add = (x: SongTrack, depth: number, color: string, into: Strip[], seen: Set<string>) => {
@@ -93,7 +130,7 @@ export function strips(song: SongFile | null): Strip[] {
 
 export const MASTER: Strip = {
   name: "Master", kind: "master", depth: 0, color: "#c9ced6", volume_db: 0, pan: 0, mute: false, frozen: false, group: "",
-  inserts: [], sends: [], sidechain: null, output: true,
+  inserts: [], sends: [], sidechain: null, polarity: false, stereo_sep: 0, plugins: [], keysFrom: [], outputFrom: "", output: true,
 };
 
 function sidechainOf(sc: SongTrack["sidechain"]): Sidechain | null {
@@ -141,7 +178,8 @@ export function duckText(v: DuckValue, x: number): string {
 export function insert(text: string): Insert {
   const w = text.trim().split(/\s+/);
   const bypass = w.length > 1 && w[w.length - 1] === "bypass";
-  return { name: w[0] || "", text: text.trim(), bypass };
+  const key = w.find((x) => x.startsWith("key="))?.slice(4);
+  return { name: w[0] || "", text: text.trim(), bypass, ...(key && key !== "none" ? { key } : {}) };
 }
 
 /** The groups track `name` can be routed to: not itself, nothing below it, and none for a return. */
@@ -169,7 +207,14 @@ export function freeReturns(list: Strip[], name: string): string[] {
   return list.filter((s) => s.kind === "return" && !has.has(s.name)).map((s) => s.name);
 }
 
-/** Whether `from` feeds `to`, through its output group or a send (a strip feeds itself). */
+/** The tracks that can key an effect on `name`: a keyed effect takes letters, digits, `_` and `-`
+ *  in a track name, and a track that `name` feeds would make a loop. */
+export function effectKeys(list: Strip[], name: string): string[] {
+  return keys(list, name).filter((k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !feeds(list, name, k));
+}
+
+/** Whether `from` feeds `to`, through its output group, a send, a key or a plugin output (a strip
+ *  feeds itself). */
 export function feeds(list: Strip[], from: string, to: string): boolean {
   const seen = new Set<string>();
   const walk = (n: string): boolean => {
@@ -177,18 +222,19 @@ export function feeds(list: Strip[], from: string, to: string): boolean {
     if (seen.has(n)) return false;
     seen.add(n);
     const s = list.find((x) => x.name === n);
-    return !!s && [...(s.group ? [s.group] : []), ...s.sends.map((x) => x.to)].some(walk);
+    const next = list.filter((x) => x.keysFrom.includes(n) || x.outputFrom === n).map((x) => x.name);
+    return !!s && [...(s.group ? [s.group] : []), ...s.sends.map((x) => x.to), ...next].some(walk);
   };
   return walk(from);
 }
 
-/** What `name` can still send to: the returns, and the groups that don't feed back into it (a send
- *  that would make a loop is refused by the model). */
+/** What `name` can still send to: every other track that doesn't feed back into it (a send that
+ *  would make a loop is refused by the model). */
 export function freeTargets(list: Strip[], name: string): string[] {
   const me = list.find((s) => s.name === name);
-  if (!me || me.kind === "return" || me.kind === "master") return [];
+  if (!me || me.kind === "master") return [];
   const has = new Set(me.sends.map((s) => s.to));
-  return list.filter((s) => (s.kind === "return" || (s.kind === "group" && !feeds(list, s.name, name))) && !has.has(s.name)).map((s) => s.name);
+  return list.filter((s) => s.kind !== "master" && !feeds(list, s.name, name) && !has.has(s.name)).map((s) => s.name);
 }
 
 // ------------------------------------------------------------------ faders
@@ -231,6 +277,10 @@ export function dbText(db: number): string {
   const r = Math.round(db * 10) / 10;
   return (r > 0 ? "+" : "") + r.toFixed(1);
 }
+
+export const stereoToPos = (percent: number) => (percent + 100) / 200;
+export const posToStereo = (p: number) => Math.round(p * 200 - 100);
+export const stereoText = (percent: number) => `${percent > 0 ? "+" : ""}${Math.round(percent)}%`;
 
 export function panText(pan: number): string {
   const p = Math.round(Math.abs(pan) * 100);
@@ -308,6 +358,11 @@ export const cmd = {
   volume: (track: string, db: number) => `track set ${word(track)} vol=${g(commitDb(db))}`,
   pan: (track: string, pan: number) => `track set ${word(track)} pan=${g(pan)}`,
   mute: (track: string, on: boolean) => `track set ${word(track)} ${on ? "mute" : "unmute"}`,
+  polarity: (track: string, on: boolean) => `track set ${word(track)} polarity=${on ? "on" : "off"}`,
+  stereo: (track: string, percent: number) => `track set ${word(track)} stereo=${g(Math.round(percent))}`,
+  /** `at` is the effect's number or `instrument`; no key takes it off. */
+  fxKey: (track: string, at: string | number, key: string | null) => `fx ${word(track)} key ${at} ${key ? word(key) : "off"}`,
+  outputs: (track: string, at: string, on: boolean) => `outputs ${word(track)} ${at} ${on ? "on" : "off"}`,
   route: (track: string, group: string) => `track set ${word(track)} group=${group ? word(group) : "none"}`,
   send: (track: string, to: string, db: number | null) =>
     `send ${word(track)} ${word(to)} ${db == null ? "off" : g(Math.min(6, Math.max(-120, Math.round(db * 10) / 10)))}`,

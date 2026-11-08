@@ -103,7 +103,7 @@ HELP_SUFFIX = "  (help pattern)"
 # fx: bypass, enable, move
 FX_DESC = (
     ("in chain order. Effects:",
-     "in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
+     "in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track (Rust only). bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
      "`... bypass`); enable undoes that. move puts an effect at another place; automation follows the "
      "effect. Effects:"),
     # the engine's own effects in song fx strings: Python reads and writes them, renders with --engine rust
@@ -118,6 +118,7 @@ FX_DESC = (
      "state file."),
 )
 FX_USAGES = (
+    "  fx <track> key <n|effect|instrument> <key track|off>",
     "  fx <track> bypass <n|effect>",
     "  fx <track> enable <n|effect>",
     "  fx <track> move <n|effect> to <n>",
@@ -126,6 +127,7 @@ FX_USAGES = (
     "  fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>",
 )
 FX_EXAMPLES = (
+    "  fx pad key comp kick",
     "  fx bass_a bypass 2",
     "  fx bass_a move ott to 1",
     # plugins (fc1b9cc)
@@ -149,6 +151,8 @@ OVERVIEW_TIME = "  time delete <bar> to <bar>"
 OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]"
 # ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
 OVERVIEW_UNGROUP = "  ungroup <group>"
+# outputs: a plugin's extra output buses as mixer strips
+OVERVIEW_OUTPUTS = "  outputs <track> [<n|effect|instrument>] on|off"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 # consolidate: audio clips of one track rendered into one sample and one clip
 OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
@@ -222,7 +226,7 @@ FIND_DESC = (
      "(as plugins <words>)."),
 )
 FX_SUBS_PY = "use add, set, remove or clear"
-FX_SUBS_RS = "use add, set, remove, bypass, enable, move or clear"
+FX_SUBS_RS = "use add, set, remove, bypass, enable, move, key or clear"
 
 # clip: mute, unmute, clip=<index,...>
 CLIP_DESC = (
@@ -284,12 +288,12 @@ SEND_DESC = (
     ("Send a track (post-fader) to a return track.",
      "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it "
      "keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes "
-     "a send that is there. A send can also go to a group track, as long as that group does not feed back into the "
-     "sending track (a loop is refused)."),
+     "a send that is there. A send can go to any other track, as long as that track does not feed back into the "
+     "sending track (a loop is refused). Rust only for a plain target and for a return that sends."),
 )
-SEND_USAGE = ("send <track> <return or group> <dB | off | pre | post> [pre|post]", "send <track> <return> <dB | off>")
-SEND_EXAMPLES = ("  send clap verb -14 pre", "  send clap verb post")
-SEND_ERROR = ("send <track> <return or group> <dB or off> [pre|post]", "send <track> <return> <dB or off>")
+SEND_USAGE = ("send <track> <target track> <dB | off | pre | post> [pre|post]", "send <track> <return> <dB | off>")
+SEND_EXAMPLES = ("  send clap verb -14 pre", "  send clap verb post", "  send drums bus -6")
+SEND_ERROR = ("send <track> <target track> <dB or off> [pre|post]", "send <track> <return> <dB or off>")
 
 # track: color=, move
 # track freeze, unfreeze and bounce: render a track in place
@@ -300,6 +304,9 @@ TRACK_LAYER_TEXT = (
     " layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them."
 )
 TRACK_DESC = (
+    ("vol is the fader in dB; group=",
+     "vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 "
+     "(wider), 0 leaves it alone (Rust only); group="),
     ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
     ("to a group track. remove",
      "to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays "
@@ -313,7 +320,7 @@ TRACK_DESC = (
      "order among its tracks)." + TRACK_FREEZE_TEXT + TRACK_LAYER_TEXT),
 )
 TRACK_USAGES_REWRITE = (
-    ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] "
+    ("  track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] "
      "[preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]",
      "  track set <name> [vol=] [pan=] [group=|none] [mute|unmute]"),
 )
@@ -394,6 +401,9 @@ RULES: list[Rule] = [
     Rule("help-list-ungroup", "ungroup", "overview", "drop",
          "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_UNGROUP,)),
+    Rule("help-list-outputs", "outputs", "overview", "drop",
+         "The `help` list has `outputs` (a plugin's extra output buses as mixer strips), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_OUTPUTS,)),
     Rule("help-sample-text", "sample", "help:sample", "desc",
          "`help sample`: the list of edits has `chop at <time> ...` (stored slice points).", edits=SAMPLE_DESC),
     Rule("help-list-automate", "automate", "overview", "rewrite",
@@ -411,7 +421,7 @@ RULES: list[Rule] = [
          "`help pattern`: example lines for named patterns.", lines=PATTERN_EXAMPLES),
     Rule("help-fx-text", "fx", "help:fx", "desc",
          "`help fx`: the description has a passage on bypass, enable and move, and one on plugins "
-         "(add plugin, set on a plugin), and the effect list has limiter, flanger, phaser, pitch, plate, convolution, vocoder and spectrum.", edits=FX_DESC),
+         "(add plugin, set on a plugin), one on key, and the effect list has limiter, flanger, phaser, pitch, plate, convolution, vocoder and spectrum.", edits=FX_DESC),
     Rule("help-automate-text", "automate", "help:automate", "desc",
          "`help automate`: the description has a passage on curves (~) and one on plugin parameters.",
          edits=AUTOMATE_DESC),
@@ -455,7 +465,7 @@ RULES: list[Rule] = [
          "`help send`: the description has passages on pre, post and sends to groups.", edits=SEND_DESC),
     Rule("usage-send", "send", "any", "replace",
          "The usage of send (the help list, `help send`, an error that quotes it): Rust's has the target "
-         "(return or group), pre, post and [pre|post].", lines=((SEND_USAGE[0], SEND_USAGE[1], "send <track>"),)),
+         "(any track), pre, post and [pre|post].", lines=((SEND_USAGE[0], SEND_USAGE[1], "send <track>"),)),
     Rule("help-send-examples", "send", "help:send", "drop",
          "`help send`: examples for pre and post.", lines=SEND_EXAMPLES),
     Rule("error-send-usage", "send", "any", "replace",

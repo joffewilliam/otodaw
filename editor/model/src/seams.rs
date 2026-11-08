@@ -225,6 +225,11 @@ pub trait Plugins {
     fn list(&mut self) -> SR<Vec<PluginDesc>>;
     /// A plugin's parameters (loads it once; cached after).
     fn params(&mut self, id: &str) -> SR<Vec<PluginParamDesc>>;
+    /// The names of the plugin's extra output buses (loads it).
+    fn output_buses(&mut self, id: &str) -> SR<Vec<String>> {
+        let _ = id;
+        Err(SeamError::User(NO_PLUGINS.into()))
+    }
     /// The factory presets the plugin's format exposes, by name.
     fn presets(&mut self, id: &str) -> SR<Vec<String>>;
     /// The plugin's whole state after loading a factory preset.

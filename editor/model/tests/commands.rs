@@ -512,7 +512,7 @@ fn tracks_groups_returns() {
     assert!(!e.song().track("pad").unwrap().mute);
     e.fails("track add kick", "already exists");
     e.fails("track set pad vol=20", "outside");
-    e.fails("send pad nowhere -3", "not a return");
+    e.fails("send pad nowhere -3", "no such track");
     e.fails("sidechain pad from nobody", "no such track");
     e.run("sidechain pad off");
     e.run("send pad verb off");
@@ -561,7 +561,11 @@ fn pre_fader_sends_and_sends_to_groups() {
     // sends to a group
     e.run("send pad drums -6");
     assert_eq!(e.song().track("pad").unwrap().sends["drums"].v, -6.0);
-    e.fails("send pad bass_a -6", "not a return or group");
+    // sends to a plain track, and the loop one back would make
+    e.run("send pad bass_a -6");
+    assert_eq!(e.song().track("pad").unwrap().sends["bass_a"].v, -6.0);
+    e.fails("send bass_a pad -6", "would make a loop (bass_a -> pad -> bass_a)");
+    e.run("send pad bass_a off");
     // loops: a group sent into its own child, and a group into itself
     e.run("group outer drums");
     e.fails("send outer drums -6", "would make a loop (outer -> drums -> outer)");
@@ -2556,7 +2560,7 @@ fn song_keys() {
     raises(s.remove_track("kick", false), "clips");
     let n = s.tracks.len();
     let mut t = music_model::song::Track::new("z");
-    t.sends.insert("pad".into(), music_model::song::Num::f(-3.0));
+    t.sends.insert("nowhere".into(), music_model::song::Num::f(-3.0));
     assert!(s.add_track(t).is_err());
     assert_eq!(s.tracks.len(), n, "a failed add must leave the song unchanged");
 }

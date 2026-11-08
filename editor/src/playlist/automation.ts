@@ -73,6 +73,10 @@ export function targets(song: Song, track: string, effects: EffectInfo[], plugin
     }
   });
   for (const q of plugins) out.push(pluginTarget(track, q));
+  out.push(
+    { track, param: "polarity", fx: null, label: "Polarity", kind: "other", lo: 0, hi: 1, unit: "", editable: true },
+    { track, param: "stereo_sep", fx: null, label: "Stereo", kind: "other", lo: -100, hi: 100, unit: "%", editable: true },
+  );
   return out;
 }
 

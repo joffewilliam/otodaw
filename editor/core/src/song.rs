@@ -71,6 +71,15 @@ pub struct Track {
     /// The arpeggiator (`mode`, `rate`, `gate`, `octaves`, `seed`); absent = off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arp: Option<toml::Table>,
+    /// Flip the polarity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub polarity: bool,
+    /// Stereo separation in percent, -100 to 100.
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub stereo_sep: f64,
+    /// `{ plugin, bus }`: the strip plays a plugin's extra output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_of: Option<toml::Table>,
     /// The song sample the track plays while frozen ("" = not frozen).
     #[serde(default)]
     pub frozen: String,
@@ -490,6 +499,7 @@ from = \"s.wav\"
 name = \"Synth\"
 id = \"builtin:synth\"
 format = \"builtin\"
+multi_out = true
 
 [[tracks]]
 name = \"g\"
@@ -513,6 +523,9 @@ pan = 0.25
 mute = true
 color = \"#336699\"
 layer = [{ track = \"inst\", db = -3.0, low = 10, high = 100, vel_low = 5, vel_high = 120 }]
+polarity = true
+stereo_sep = 40.0
+output_of = { plugin = \"syn\", bus = 1 }
 sends = { verb = -14.0 }
 sidechain = { from = \"inst\", depth_db = 6.0 }
 fx = [\"eq lowcut 120Hz\"]

@@ -9,6 +9,11 @@
 //! - `internal:crash`: a stereo effect that passes its input through and ends its host process
 //!   on its 20th processed block (`CRASH_AFTER`), the way a crashing plugin does (tests that a
 //!   crash mid-render leaves the rest of the render alone).
+//! - `internal:multi`: an instrument with three stereo output buses. A note plays on bus
+//!   `key % 3` as a sine, delayed by `MULTI_LATENCY` frames, which it reports as its latency
+//!   (tests multi-output plugins and their delay compensation).
+//! - `internal:keyed`: an effect with a main input and a stereo aux input. Its output is the aux
+//!   input (tests that the side-chain bus receives the key).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -20,6 +25,16 @@ use super::{notify, Backend, HResult, Processor, Setup, Shared};
 
 pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
     match path.strip_prefix("internal:") {
+        Some("multi") => {
+            let mut p = Internal::new(false, shared);
+            p.multi = true;
+            Ok(Box::new(p))
+        }
+        Some("keyed") => {
+            let mut p = Internal::new(false, shared);
+            p.keyed = true;
+            Ok(Box::new(p))
+        }
         Some("sine") => Ok(Box::new(Internal::new(false, shared))),
         Some("delay") => Ok(Box::new(Internal::new(true, shared))),
         Some("crash") => {
@@ -32,6 +47,8 @@ pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
 }
 
 pub const DELAY: usize = 64;
+/// The latency `internal:multi` reports and plays with.
+pub const MULTI_LATENCY: usize = 48;
 /// `internal:crash` ends its host on this processed block.
 pub const CRASH_AFTER: u32 = 20;
 /// Longest delay the test delay can be set to.
@@ -57,6 +74,8 @@ impl Values {
 struct Internal {
     delay: bool,
     crash: bool,
+    multi: bool,
+    keyed: bool,
     values: Arc<Values>,
     shared: Arc<Shared>,
 }
@@ -65,11 +84,11 @@ impl Internal {
     fn new(delay: bool, shared: Arc<Shared>) -> Internal {
         let d = DELAY as f64 / MAX_DELAY as f64;
         let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0), delay: AtomicU64::new(d.to_bits()) });
-        Internal { delay, crash: false, values, shared }
+        Internal { delay, crash: false, multi: false, keyed: false, values, shared }
     }
 
     fn slot(&self, id: u32) -> HResult<&AtomicU64> {
-        if self.crash {
+        if self.crash || self.multi || self.keyed {
             return Err(format!("no parameter {id}"));
         }
         if self.delay {
@@ -104,6 +123,31 @@ fn text(delay: bool, id: u32, v: f64) -> String {
 impl Backend for Internal {
     fn info(&self) -> PluginInfo {
         let stereo = |name: &str| BusInfo { name: name.into(), channels: 2, main: true };
+        let aux = |name: &str| BusInfo { name: name.into(), channels: 2, main: false };
+        if self.multi {
+            return PluginInfo {
+                name: "Test Multi".into(),
+                vendor: "music-plughost".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                kind: Kind::Instrument,
+                class_id: "internal.multi".into(),
+                inputs: vec![],
+                outputs: vec![stereo("Main"), aux("Aux 1"), aux("Aux 2")],
+                has_editor: false,
+            };
+        }
+        if self.keyed {
+            return PluginInfo {
+                name: "Test Keyed".into(),
+                vendor: "music-plughost".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                kind: Kind::Effect,
+                class_id: "internal.keyed".into(),
+                inputs: vec![stereo("Input"), aux("Key")],
+                outputs: vec![stereo("Output")],
+                has_editor: false,
+            };
+        }
         if self.crash {
             return PluginInfo {
                 name: "Test Crash".into(),
@@ -129,7 +173,7 @@ impl Backend for Internal {
     }
 
     fn params(&mut self) -> Vec<ParamInfo> {
-        if self.crash {
+        if self.crash || self.multi || self.keyed {
             return vec![];
         }
         if self.delay {
@@ -218,6 +262,21 @@ impl Backend for Internal {
         Ok(Box::new(InternalProc {
             delay: self.delay,
             crash: self.crash,
+            multi: self.multi,
+            keyed: self.keyed,
+            multi_line: [[0.0; 3]; MULTI_LATENCY],
+            multi_flat: {
+                let mut flat = [None; 3];
+                let mut at = 0;
+                for &(bus, channels) in &setup.buses.outputs {
+                    if bus < 3 {
+                        flat[bus] = Some(at);
+                    }
+                    at += channels;
+                }
+                flat
+            },
+            has_key: setup.buses.inputs.iter().map(|b| b.1).sum::<u32>() >= 4,
             blocks: 0,
             values: self.values.clone(),
             shared: self.shared.clone(),
@@ -232,6 +291,9 @@ impl Backend for Internal {
     fn deactivate(&mut self) {}
 
     fn latency(&mut self) -> (u32, u32) {
+        if self.multi {
+            return (MULTI_LATENCY as u32, 0);
+        }
         if self.delay {
             let d = delay_frames(Values::get(&self.values.delay)) as u32;
             (d, d)
@@ -269,6 +331,13 @@ const BEND_RANGE: f64 = 2.0;
 struct InternalProc {
     delay: bool,
     crash: bool,
+    multi: bool,
+    keyed: bool,
+    multi_line: [[f32; 3]; MULTI_LATENCY],
+    /// The first flat output channel of each of the `multi` plugin's buses, when the bus is active.
+    multi_flat: [Option<u32>; 3],
+    /// The aux input of the `keyed` plugin is active.
+    has_key: bool,
     blocks: u32,
     values: Arc<Values>,
     shared: Arc<Shared>,
@@ -288,6 +357,59 @@ impl Processor for InternalProc {
             for x in self.line.iter_mut() {
                 *x = [0.0; 2];
             }
+            self.multi_line = [[0.0; 3]; MULTI_LATENCY];
+            self.pos = 0;
+        }
+        if self.keyed {
+            for c in 0..2u32 {
+                let out = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(c), frames) };
+                if self.has_key {
+                    out.copy_from_slice(unsafe { std::slice::from_raw_parts(shm.input_ptr(2 + c), frames) });
+                } else {
+                    out.fill(0.0);
+                }
+            }
+            return true;
+        }
+        if self.multi {
+            let mut next = 0usize;
+            for i in 0..frames {
+                while next < events.len() && events[next].offset as usize <= i {
+                    let e = events[next];
+                    next += 1;
+                    match e.kind {
+                        ev::NOTE_ON => {
+                            if let Some(v) = self.voices.iter_mut().find(|v| !v.on) {
+                                *v = Voice { key: e.key, channel: e.channel & 15, id: e.note_id, on: true, phase: 0.0, vel: e.value, tuning: 0.0 };
+                            }
+                        }
+                        ev::NOTE_OFF => {
+                            for v in self.voices.iter_mut().filter(|v| v.on && v.key == e.key) {
+                                v.on = false;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let mut s = [0f32; 3];
+                for v in self.voices.iter_mut().filter(|v| v.on) {
+                    let f = 440.0 * 2f64.powf((v.key as f64 - 69.0) / 12.0);
+                    s[v.key.rem_euclid(3) as usize] += ((v.phase * std::f64::consts::TAU).sin() * v.vel * 0.1) as f32;
+                    v.phase = (v.phase + f / self.sr).fract();
+                }
+                let out = self.multi_line[self.pos];
+                self.multi_line[self.pos] = s;
+                self.pos = (self.pos + 1) % MULTI_LATENCY;
+                for (b, flat) in self.multi_flat.iter().enumerate() {
+                    if let Some(c) = *flat {
+                        unsafe {
+                            *shm.output_ptr(c).add(i) = out[b];
+                            *shm.output_ptr(c + 1).add(i) = out[b];
+                        }
+                    }
+                }
+            }
+            return true;
         }
         let out_l = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(0), frames) };
         let out_r = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(1), frames) };

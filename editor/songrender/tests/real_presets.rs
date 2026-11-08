@@ -37,7 +37,7 @@ fn run(path: &Path, line: &str) -> Result<Vec<String>, String> {
 
 fn launch(vst: &str, host: &Path) -> Plugin {
     let mut p = Plugin::launch(HostOptions { exe: host.to_path_buf(), ..Default::default() }, PluginRef::vst3(vst)).unwrap();
-    p.prepare(ProcessSetup { sample_rate: 48000.0, max_block: 256, offline: true, sidechain: false }).unwrap();
+    p.prepare(ProcessSetup { sample_rate: 48000.0, max_block: 256, offline: true, sidechain: false, multi_out: false }).unwrap();
     p
 }
 

@@ -100,6 +100,7 @@ Tests (each live = offline to the frame, and the clicks on one frame at the mast
 | File | Run | What |
 |---|---|---|
 | `core/tests/live_routing.rs` | `cargo test -p music-editor-core --test live_routing` | A click on two tracks at bar 2, one behind `sat 6dB mix=0` (a pure delay of the oversampler latency): track to master, a latent group inside a group, sends from a latent and a plain track into a return, a latent return against dry tracks. Offline, cached and live renders. A sidechain key behind a latency (and the ducked track's group behind one) ducks bit for bit as without it. |
+| `core/tests/live_mix_routes.rs` | `cargo test -p music-editor-core --test live_mix_routes` (build `music-plughost` first) | Sends to plain tracks, polarity, stereo separation, comp and gate keys, plugin aux keys, and plugin output strips, all measured from the render, with a latency on one path, live against offline, and the cached render against the full render. |
 | `core/tests/live_plugin.rs` (`a_plugin_latency_change_...`) | `cargo test -p music-editor-core --test live_plugin latency` (`cargo build --release -p music-plughost` first, `MUSIC_PLUGHOST_EXE` pointing at it) | The test delay on one click track goes from 64 to 200 frames on the plugin side while playing: the graph latency follows (+136 frames), the clicks line up offline at 64 and 200, live nulls against offline before and after (0 difference). |
 
 `plugins::add_plugins` now reads and writes the plugin list under one lock: two tests adding

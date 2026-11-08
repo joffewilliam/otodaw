@@ -279,6 +279,18 @@ pub trait Device: Send {
     fn tap(&self) -> Option<std::sync::Arc<[std::sync::atomic::AtomicU32]>> {
         None
     }
+    /// How many extra stereo outputs the device has after `prepare` (a multi-output plugin's
+    /// other buses). Off the audio thread.
+    fn extra_outputs(&self) -> usize {
+        0
+    }
+    /// Copy extra output `bus` of the last `process` into `out`. Called on the audio thread right
+    /// after `process`; must not allocate. The default is silence.
+    fn extra_output(&mut self, _bus: usize, out: [&mut [f32]; 2]) {
+        let [l, r] = out;
+        l.fill(0.0);
+        r.fill(0.0);
+    }
 }
 
 /// Save and load helpers for devices whose whole state is their parameter values: a short header

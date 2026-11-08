@@ -35,7 +35,7 @@ pub use automation::{Curve, Point, Shape};
 pub use clip::{AudioClip, AudioData, ClipSet, Control, ControlKind, Note, NoteClip};
 pub use device::{cc, Device, DeviceInfo, DeviceKind, Event, Expression, ParamInfo, ParamLane, ProcessCtx, Tail};
 pub use engine::{AudioSide, Engine, EngineConfig};
-pub use graph::{DeviceId, DeviceSlot, DeviceSource, Graph, GraphError, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, SidechainSpec, Tap, Target};
+pub use graph::{BusInput, DeviceId, DeviceSlot, DeviceSource, Graph, GraphError, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, SidechainSpec, Tap, Target};
 pub use process::{Garbage, Shared};
 pub use render::{render, render_graph, RenderOptions, RenderResult, Stem};
 pub use time::{SigChange, TempoChange, TempoMap, Transport};

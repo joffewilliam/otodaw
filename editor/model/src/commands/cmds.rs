@@ -888,6 +888,16 @@ fn track_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap
             "pan" => {
                 kw.insert("pan", TV::F(num(v, "pan", &[], Some(-1.0), Some(1.0))?));
             }
+            "polarity" => {
+                kw.insert("polarity", TV::B(match v.as_str() {
+                    "on" | "true" => true,
+                    "off" | "false" => false,
+                    _ => return bad(format!("polarity '{v}': use on or off")),
+                }));
+            }
+            "stereo" | "stereo_sep" => {
+                kw.insert("stereo_sep", TV::F(num(v.trim_end_matches('%'), "stereo", &[], Some(-100.0), Some(100.0))?));
+            }
             "group" => {
                 kw.insert("group", TV::S(if ["", "none", "master"].contains(&v.as_str()) { String::new() } else { v.clone() }));
             }
@@ -918,6 +928,8 @@ fn apply_track(t: &mut Track, kw: &IndexMap<&'static str, TV>) {
             ("group", TV::S(x)) => t.group = x.clone(),
             ("color", TV::S(x)) => t.color = x.clone(),
             ("mute", TV::B(x)) => t.mute = *x,
+            ("polarity", TV::B(x)) => t.polarity = *x,
+            ("stereo_sep", TV::F(x)) => t.stereo_sep = Num::f(*x),
             _ => {}
         }
     }
@@ -934,6 +946,15 @@ fn track_line(song: &Song, t: &Track) -> String {
     }
     if !t.color.is_empty() {
         bits.push(format!("color {}", t.color));
+    }
+    if t.polarity {
+        bits.push(st("polarity flipped"));
+    }
+    if t.stereo_sep.v != 0.0 {
+        bits.push(format!("stereo {}%", py::pg(t.stereo_sep.v)));
+    }
+    if let Some((p, b)) = t.output_source() {
+        bits.push(format!("plays {p} output {b}"));
     }
     bits.push(format!("-> {}", if t.group.is_empty() { "master" } else { &t.group }));
     if !t.sends.is_empty() {
@@ -1262,7 +1283,7 @@ fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
 fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
     if a.len() < 3 || a.len() > 4 {
-        return bad("send <track> <return or group> <dB or off> [pre|post]");
+        return bad("send <track> <target track> <dB or off> [pre|post]");
     }
     let (me, to) = (&a[0], &a[1]);
     let mut sends = song.track(me)?.sends.clone();
@@ -1270,7 +1291,7 @@ fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mode = |w: &str| w == "pre" || w == "post";
     if a[2] == "off" {
         if a.len() != 3 {
-            return bad("send <track> <return or group> off takes nothing after it");
+            return bad("send <track> <target track> off takes nothing after it");
         }
         if !sends.contains_key(to) {
             return bad(format!("{me} has no send to {to}"));
@@ -1281,7 +1302,7 @@ fn c_send(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         // `pre` or `post` alone changes the mode of the send there is; a level sets (or adds) it
         let (db, word) = if mode(&a[2]) {
             if a.len() != 3 {
-                return bad("send <track> <return or group> <dB or off> [pre|post]");
+                return bad("send <track> <target track> <dB or off> [pre|post]");
             }
             if !sends.contains_key(to) {
                 return bad(format!("{me} has no send to {to}; give a level: send {me} {to} <dB> {}", a[2]));
@@ -1431,6 +1452,9 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if sub == "add" && rest.first().map(|w| w == "plugin").unwrap_or(false) {
         return super::plugins::fx_add(s, &track, &rest[1..]);
     }
+    if sub == "key" {
+        return super::plugins::fx_key(s, &track, &rest);
+    }
     if sub == "set" && rest.len() >= 2 && rest[0] == crate::song::INSTRUMENT_FX {
         if song.track(&track)?.instrument.is_empty() {
             return bad(format!("{track} has no plugin instrument"));
@@ -1524,7 +1548,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             song.automation_clips.retain(|x| !(x.track == track && x.fx.is_some()));
             song.set_fx(&track, vec![])?;
         }
-        _ => return bad(format!("fx {track} {sub}: use add, set, remove, bypass, enable, move or clear")),
+        _ => return bad(format!("fx {track} {sub}: use add, set, remove, bypass, enable, move, key or clear")),
     }
     fx_lines(song, &track)
 }
@@ -1647,7 +1671,9 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let mut p: Option<&'static fx::P> = None;
     if ["volume", "vol", "volume_db"].contains(&param.as_str()) {
         param = st("volume_db");
-    } else if param != "pan" {
+    } else if param == "stereo" || param == "stereo_sep" {
+        param = st("stereo_sep");
+    } else if param != "pan" && param != "polarity" {
         let j = builtin_fx(&chain, &track, &param, x.kv.get("fx").map(|f| f.as_str()))?;
         fxsel = Some(j as i64 + 1);
         p = Some(fx::parse(&chain[j])?.param(&param)?);
@@ -1673,6 +1699,8 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 _ => 0.0,
             },
             _ if param == "volume_db" => t.volume_db.v,
+            _ if param == "polarity" => t.polarity as i64 as f64,
+            _ if param == "stereo_sep" => t.stereo_sep.v,
             _ => t.pan.v,
         };
         let lfo = make_lfo(lt, &parse, None, now)?;
@@ -4027,9 +4055,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]", "track layer <track> remove <child>", "track layer <track> off", "track layer <track>", "track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]", "track arp <track> off", "track [<name>]"],
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]", "track layer <track> remove <child>", "track layer <track> off", "track layer <track>", "track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]", "track arp <track> off", "track [<name>]"],
         ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap", "track freeze bass", "track unfreeze bass", "track bounce bass", "track layer stack add pad db=-3", "track layer split add bass keys=0-59", "track layer split add lead keys=C4-127", "track arp lead updown rate=1/8 octaves=2", "track arp lead random seed=3", "track arp lead off"],
-        "Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.", true, false, c_track),
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 (wider), 0 leaves it alone (Rust only); group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.", true, false, c_track),
     cmd!("consolidate", ["consolidate clip=<index,...>"], ["consolidate clip=3,4,7"],
         "Render audio clips of one track into one new sample and put one clip in their place, over the bars from the first clip's first bar to the last bar any of them reaches. The render has the clips' gain, fades, stretch, reverse, loop and start offset, and the tempo of those bars; it has none of the track's effects, fader, pan, sends or automation. Clips on the track that are not in the list stay as they are and are not in the render. clip= takes indexes from the clip list. It refuses clips on more than one track, and note clips. One undo step.", true, false, super::consolidate::c_consolidate),
     cmd!("apply", ["apply <sample> [<new name>]"], ["apply bass bass_final"],
@@ -4044,14 +4072,16 @@ pub static COMMANDS: &[Cmd] = &[
         "Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.", true, false, c_ungroup),
     cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
         "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
-    cmd!("send", ["send <track> <return or group> <dB | off | pre | post> [pre|post]"], ["send clap verb -14", "send clap verb off", "send clap verb -14 pre", "send clap verb post"],
-        "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can also go to a group track, as long as that group does not feed back into the sending track (a loop is refused).", true, false, c_send),
+    cmd!("send", ["send <track> <target track> <dB | off | pre | post> [pre|post]"], ["send clap verb -14", "send clap verb off", "send clap verb -14 pre", "send clap verb post", "send drums bus -6"],
+        "Send a track (post-fader) to a return track. pre takes the send before the fader (it ignores the fader, so it keeps playing when the fader is down; mute still silences it); post is the default. pre or post alone changes a send that is there. A send can go to any other track, as long as that track does not feed back into the sending track (a loop is refused). Rust only for a plain target and for a return that sends.", true, false, c_send),
+    cmd!("outputs", ["outputs <track> [<n|effect|instrument>] on|off", "outputs <track>"], ["outputs drums on", "outputs drums instrument off"],
+        "Turn on a plugin's extra output buses. Each one gets its own mixer strip, a new track named after the bus, with its own fader, effects, sends and delay compensation. off removes those strips. Off by default. Rust only.", true, false, super::plugins::c_outputs),
     cmd!("sidechain", ["sidechain <track> [<track> ...] from <key track> [depth=6dB] [release=120ms] [attack=1ms]", "sidechain <track> off"],
         ["sidechain bass sub from kick depth=6dB release=120ms", "sidechain sub off"],
         "Duck tracks or groups when the key track hits (the key's level after its effects).", true, false, c_sidechain),
-    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> clear", "fx <track>", "fx list"],
-        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4"],
-        "Effects on a track, in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
+    cmd!("fx", ["fx <track> add <effect ...> [at=<n>]", "fx <track> add plugin \"<name or id>\" [format=vst3|clap] [at=<n>]", "fx <track> set <n|effect> <values ...>", "fx <track> set <n|instrument> <param id or name>=<value|n%|default> ... | preset=<name> | state=<file>", "fx <track> remove <n|effect>", "fx <track> bypass <n|effect>", "fx <track> enable <n|effect>", "fx <track> move <n|effect> to <n>", "fx <track> key <n|effect|instrument> <key track|off>", "fx <track> clear", "fx <track>", "fx list"],
+        ["fx bass_a add eq lowcut 120Hz", "fx bass add clip 9dB trim=-4dB", "fx bass_a set ott depth=50%", "fx bass_a set 2 filter lp 2kHz", "fx bass_a remove sat", "fx bass_a bypass 2", "fx bass_a move ott to 1", "fx lead add plugin \"Surge XT Effects\"", "fx lead set 2 Mix=50%", "fx lead set instrument \"Filter 1 Cutoff\"=0.4", "fx pad key comp kick"],
+        "Effects on a track, in chain order. key takes a comp's or gate's key, or a plugin's aux input, from another track (Rust only). bypass keeps an effect in the chain but the audio passes it by (the chain shows it as `... bypass`); enable undoes that. move puts an effect at another place; automation follows the effect. Effects: eq, comp, clip, sat, drive, ott, filter, chorus, width, delay, reverb, gate, crush, transient, gain, limiter, flanger, phaser, pitch, plate, convolution, vocoder, spectrum. fx list shows every parameter and its range. set changes the given values and keeps the rest; a set that starts with an effect name replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; format= picks one when both are installed). set on a plugin (its place in the chain, or instrument for the track's instrument plugin) takes parameters by id or name with plain values (the plugin's own range) or n% of the range; default goes back to the value in its state. preset= loads a factory preset; state= a saved state file.", true, false, c_fx),
     cmd!("automate", ["automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]", "automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]", "automate <track> <param> off",
         "automate clip new <track> <param> <from> <to> [<bar:value> ...] [fx=<n>|instrument]", "automate clip move|copy <track> <param> <bar> to <bar> [clip=<index>] [fx=<n>|instrument] [track=] [param=] [to_fx=<n>|instrument]", "automate clip trim|stretch <track> <param> <bar> to|from <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip delete <track> <param> <bar> [clip=<index>] [fx=<n>|instrument]", "automate clip points <track> <param> <bar> [<position:value> ...] [clip=<index>] [fx=<n>|instrument]", "automate clip list [<track>]"],
         ["automate choir volume 1:0 8.9:0 9:-10", "automate bass_a cutoff 7:250Hz 8.9:1.2kHz 9:3kHz", "automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0", "automate bass_a cutoff off", "automate lead Mix 1:0 9:1 fx=2", "automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument", "automate lead cutoff lfo sine 1/4 depth=50% center=1kHz", "automate pad volume lfo triangle 2 depth=3dB phase=90", "automate clip new lead volume 5 9", "automate clip new lead volume 5 9 5:-20 9:-40", "automate clip move lead volume 5 to 9", "automate clip copy lead volume 5 to 13 track=pad", "automate clip stretch lead volume 5 to 11", "automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10"],

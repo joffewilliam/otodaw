@@ -11,7 +11,7 @@ import { touch, type Touch } from "./autorec";
 import { onWindowDone, openKnobs } from "./knobs";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
-  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, keys,
+  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, effectKeys, stereoText, stereoToPos, posToStereo, keys,
   lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
 } from "./model";
 import "./mixer.css";
@@ -222,7 +222,9 @@ function strip(s: Strip): HTMLElement {
   slots.append(inserts(s), sends(s));
   el.append(slots);
   if (s.kind !== "return") el.append(routing(s));
-  el.append(panner(s), faderRow(s), buttons(s));
+  const keyed = keyInputs(s);
+  if (keyed) el.append(keyed);
+  el.append(panner(s), stereo(s), faderRow(s), buttons(s));
   return el;
 }
 
@@ -365,6 +367,67 @@ function sends(s: Strip): HTMLElement {
     box.append(add);
   }
   return box;
+}
+
+/** Stereo separation: drag; double-click for 0. One `track set` line on release. */
+function stereo(s: Strip): HTMLElement {
+  const box = div("mx-sends mx-duck");
+  const row = div("mx-send");
+  const rail = div("mx-send-rail");
+  const fill = div("mx-send-fill");
+  const thumb = div("mx-thumb");
+  const val = div("mx-send-val", stereoText(s.stereo_sep));
+  rail.append(fill, thumb);
+  row.append(div("mx-send-name", "Stereo"), rail, val);
+  row.title = "Stereo separation";
+  const show = (p: number) => {
+    fill.style.width = thumb.style.left = `${p * 100}%`;
+  };
+  show(stereoToPos(s.stereo_sep));
+  drag(row, {
+    rail,
+    axis: "x",
+    start: () => stereoToPos(s.stereo_sep),
+    move: (p) => {
+      show(p);
+      val.textContent = stereoText(posToStereo(p));
+    },
+    end: (p, moved) => {
+      const v = posToStereo(p);
+      void commit(moved && v !== s.stereo_sep ? [cmd.stereo(s.name, v)] : []);
+      if (!moved || v === s.stereo_sep) {
+        show(stereoToPos(s.stereo_sep));
+        val.textContent = stereoText(s.stereo_sep);
+      }
+    },
+    reset: () => void commit(s.stereo_sep === 0 ? [] : [cmd.stereo(s.name, 0)]),
+  });
+  box.append(row);
+  return box;
+}
+
+/** A key track for each comp, gate and plugin on the strip, and each plugin's extra outputs. */
+function keyInputs(s: Strip): HTMLElement | null {
+  const box = div("mx-route");
+  const choose = (label: string, title: string, now: string, at: string | number) => {
+    const sel = document.createElement("select");
+    sel.title = title;
+    sel.append(new Option(`${label}: no key`, ""));
+    for (const k of effectKeys(list, s.name)) sel.append(new Option(`${label}: ${k}`, k));
+    sel.value = now;
+    sel.addEventListener("change", () => void edit([cmd.fxKey(s.name, at, sel.value || null)]));
+    box.append(sel);
+  };
+  s.inserts.forEach((ins, i) => {
+    if (ins.name === "comp" || ins.name === "gate") choose(`${i + 1} ${ins.name}`, "Key", ins.key ?? "", i + 1);
+  });
+  for (const p of s.plugins) {
+    choose(p.name, "Key", p.keyFrom, p.at);
+    const out = btn(`mx-outs${p.multi ? " on" : ""}`, "Outputs", `Extra outputs of ${p.name}`);
+    out.addEventListener("click", () => void edit([cmd.outputs(s.name, p.at, !p.multi)]));
+    box.append(out);
+  }
+  return box.childElementCount ? box : null;
 }
 
 function routing(s: Strip): HTMLElement {
@@ -545,7 +608,9 @@ function buttons(s: Strip): HTMLElement {
   so.disabled = !metered(s);
   so.dataset.solo = s.name;
   so.addEventListener("click", () => toggleSolo(s.name));
-  box.append(m, so);
+  const flip = btn(`mx-flip${s.polarity ? " on" : ""}`, "Ø", "Flip polarity");
+  flip.addEventListener("click", () => void edit([cmd.polarity(s.name, !s.polarity)]));
+  box.append(m, so, flip);
   return box;
 }
 

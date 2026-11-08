@@ -20,7 +20,7 @@ fn surge_song_scan_state_and_cli_export() {
     cache.entries.push(scan);
     cache.save(&cache_file).unwrap();
     let mut plugin = Plugin::launch(HostOptions { exe: host.clone(), ..Default::default() }, PluginRef::vst3(&vst)).unwrap();
-    plugin.prepare(ProcessSetup { sample_rate: 48000.0, max_block: 256, offline: true, sidechain: false }).unwrap();
+    plugin.prepare(ProcessSetup { sample_rate: 48000.0, max_block: 256, offline: true, sidechain: false, multi_out: false }).unwrap();
     let octave = plugin.params().unwrap().into_iter().find(|p| p.name == "A Osc 1 Octave").unwrap().id;
     plugin.set_param(octave, 2.0 / 6.0).unwrap();
     let state = plugin.save_state().unwrap();

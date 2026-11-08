@@ -45,6 +45,8 @@ pub struct DeviceOptions {
     pub deadline: Option<Duration>,
     /// Activate the plugin's first aux input as the device's sidechain (if it has one).
     pub sidechain: bool,
+    /// Activate the plugin's other output buses: each is an extra output of the device.
+    pub multi_out: bool,
     pub thinning: Thinning,
     /// Missed blocks in a row before a `Notice::Stalled`. None: 250 ms worth.
     pub stall_after: Option<u32>,
@@ -52,7 +54,7 @@ pub struct DeviceOptions {
 
 impl Default for DeviceOptions {
     fn default() -> DeviceOptions {
-        DeviceOptions { offline: false, deadline: None, sidechain: false, thinning: Thinning::default(), stall_after: None }
+        DeviceOptions { offline: false, deadline: None, sidechain: false, multi_out: false, thinning: Thinning::default(), stall_after: None }
     }
 }
 
@@ -283,6 +285,10 @@ pub struct PluginDevice {
     opts: DeviceOptions,
     kind: DeviceKind,
     takes_sidechain: bool,
+    /// The flat output channels bus by bus: (channels, is the main bus).
+    out_layout: Vec<(usize, bool)>,
+    /// One stereo buffer per active output bus other than the main one.
+    extra_bufs: Vec<[Vec<f32>; 2]>,
     deadline: Deadline,
     stall_after: u32,
     // audio-thread state, all sized before the device enters a graph
@@ -358,6 +364,8 @@ impl PluginDevice {
             opts,
             kind,
             takes_sidechain,
+            out_layout: vec![],
+            extra_bufs: vec![],
             deadline: Deadline::Offline,
             stall_after: u32::MAX,
             keyed: Vec::with_capacity(MAX_EVENTS),
@@ -587,7 +595,7 @@ impl Device for PluginDevice {
     }
 
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
-        let setup = ProcessSetup { sample_rate, max_block: max_block as u32, offline: self.opts.offline, sidechain: self.takes_sidechain };
+        let setup = ProcessSetup { sample_rate, max_block: max_block as u32, offline: self.opts.offline, sidechain: self.takes_sidechain, multi_out: self.opts.multi_out };
         let block_time = Duration::from_secs_f64(max_block as f64 / sample_rate);
         self.deadline = if self.opts.offline { Deadline::Offline } else { Deadline::Within(self.opts.deadline.unwrap_or(block_time / 2)) };
         self.stall_after = self.opts.stall_after.unwrap_or(((0.25 * sample_rate / max_block as f64).ceil() as u32).max(1));
@@ -614,10 +622,16 @@ impl Device for PluginDevice {
         } else {
             0
         };
-        let outs = info.outputs.iter().find(|b| b.main).or(info.outputs.first()).map(|b| b.channels as usize).unwrap_or(0);
+        let main_out = info.outputs.iter().position(|b| b.main).or(if info.outputs.is_empty() { None } else { Some(0) });
+        let outs = main_out.map(|m| info.outputs[m].channels as usize).unwrap_or(0);
         self.routing = Routing { main_in, aux_in, outs };
-        // scratch: two for mono mixes of the input and sidechain, the rest for extra outputs
-        self.scratch = (0..2 + outs.saturating_sub(2).min(MAX_CHANNELS)).map(|_| vec![0.0; max_block]).collect();
+        // the flat output channels bus by bus: (channels, is the main bus)
+        let active = plughost::protocol::ActiveBuses::new(info, self.takes_sidechain, self.opts.multi_out);
+        self.out_layout = active.outputs.iter().map(|b| (b.1 as usize, Some(b.0) == main_out)).collect();
+        self.extra_bufs = active.outputs.iter().filter(|b| Some(b.0) != main_out).map(|_| [vec![0.0; max_block], vec![0.0; max_block]]).collect();
+        // scratch: two for mono mixes of the input and sidechain, the rest for channels past the first two of a bus
+        let flat = (active.out_channels() as usize).min(MAX_CHANNELS);
+        self.scratch = (0..2 + flat).map(|_| vec![0.0; max_block]).collect();
         self.missed_run = 0;
         let mut c = self.shared.control.lock().unwrap();
         c.setup = Some(setup);
@@ -652,6 +666,10 @@ impl Device for PluginDevice {
 
     fn process(&mut self, ctx: ProcessCtx<'_>) {
         let ProcessCtx { frames: n, input, mut output, sidechain, events, automation, transport } = ctx;
+        for b in self.extra_bufs.iter_mut() {
+            b[0][..n].fill(0.0);
+            b[1][..n].fill(0.0);
+        }
         let shared = self.shared.clone();
         let sh = &*shared;
         let epoch = sh.epoch.load(Ordering::Acquire);
@@ -728,20 +746,32 @@ impl Device for PluginDevice {
             let mut outv: [&mut [f32]; MAX_CHANNELS] = Default::default();
             let mut extra_it = extra.iter_mut();
             let mut k = 0;
-            if oc > 0 {
-                outv[0] = &mut ol[..];
-                k = 1;
-            }
-            if oc > 1 {
-                outv[1] = &mut or[..];
-                k = 2;
-            }
-            while k < oc {
-                match extra_it.next() {
-                    Some(b) => outv[k] = &mut b[..n],
-                    None => break,
+            let (mut left, mut right) = (Some(&mut ol[..]), Some(&mut or[..]));
+            let mut buses = self.extra_bufs.iter_mut();
+            for &(channels, is_main) in self.out_layout.iter() {
+                let (mut a, mut b): (Option<&mut [f32]>, Option<&mut [f32]>) = if is_main {
+                    (left.take(), right.take())
+                } else {
+                    match buses.next() {
+                        Some([x, y]) => (Some(&mut x[..n]), Some(&mut y[..n])),
+                        None => (None, None),
+                    }
+                };
+                for c in 0..channels {
+                    if k == MAX_CHANNELS {
+                        break;
+                    }
+                    let dst = match c {
+                        0 => a.take(),
+                        1 => b.take(),
+                        _ => extra_it.next().map(|s| &mut s[..n]),
+                    };
+                    match dst {
+                        Some(d) => outv[k] = d,
+                        None => break,
+                    }
+                    k += 1;
                 }
-                k += 1;
             }
             p.process(&ins[..ic], &mut outv[..k], &self.events, &tr, self.deadline)
         };
@@ -752,6 +782,16 @@ impl Device for PluginDevice {
             }
             1 => or.copy_from_slice(ol),
             _ => {}
+        }
+        // a mono extra bus plays on both sides
+        let mut bus = 0;
+        for &(channels, is_main) in self.out_layout.iter().filter(|x| !x.1) {
+            let _ = is_main;
+            if channels == 1 {
+                let [x, y] = &mut self.extra_bufs[bus];
+                y[..n].copy_from_slice(&x[..n]);
+            }
+            bus += 1;
         }
         match status {
             Status::Ok => {
@@ -819,6 +859,25 @@ impl Device for PluginDevice {
             self.last_latency = lat;
             sh.latency.store(lat, Ordering::Relaxed);
             self.notice(Notice::LatencyChanged { latency: lat });
+        }
+    }
+
+    fn extra_outputs(&self) -> usize {
+        self.extra_bufs.len()
+    }
+
+    fn extra_output(&mut self, bus: usize, out: [&mut [f32]; 2]) {
+        let [l, r] = out;
+        match self.extra_bufs.get(bus) {
+            Some([x, y]) => {
+                let n = l.len();
+                l.copy_from_slice(&x[..n]);
+                r.copy_from_slice(&y[..n]);
+            }
+            None => {
+                l.fill(0.0);
+                r.fill(0.0);
+            }
         }
     }
 

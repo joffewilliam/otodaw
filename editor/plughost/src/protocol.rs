@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use serde::{Deserialize, Serialize};
 
 /// Bumped when a message or the shared memory layout changes. The client checks it on start.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// What the window around a plugin's editor allows.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
@@ -104,7 +104,11 @@ pub struct ParamInfo {
 /// Which buses are active for processing, and how many flat channels that gives. The client
 /// and the host both use this, so shared memory channel `n` means the same thing on both sides:
 /// the main input bus, then the first aux input when `sidechain` is on; the main output bus only
-/// (or the first output bus when none is flagged main).
+/// (or the first output bus when none is flagged main), or with `multi_out` every output bus in
+/// index order, up to `MAX_OUT_CHANNELS` flat channels.
+/// The most flat output channels a plugin runs with (the shared block's limit).
+pub const MAX_OUT_CHANNELS: u32 = 16;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveBuses {
     /// (bus index, channels) in shared-memory order.
@@ -113,7 +117,7 @@ pub struct ActiveBuses {
 }
 
 impl ActiveBuses {
-    pub fn new(info: &PluginInfo, sidechain: bool) -> ActiveBuses {
+    pub fn new(info: &PluginInfo, sidechain: bool, multi_out: bool) -> ActiveBuses {
         let mut inputs = Vec::new();
         // an instrument whose only input is a sidechain gets no input unless asked
         if let Some(m) = info.inputs.iter().position(|b| b.main) {
@@ -126,7 +130,17 @@ impl ActiveBuses {
         }
         // outputs: the main bus, or the first one when none is flagged main
         let out = info.outputs.iter().position(|b| b.main).or(if info.outputs.is_empty() { None } else { Some(0) });
-        let outputs = out.map(|m| vec![(m, info.outputs[m].channels)]).unwrap_or_default();
+        let mut outputs: Vec<(usize, u32)> = out.map(|m| vec![(m, info.outputs[m].channels)]).unwrap_or_default();
+        if multi_out {
+            let mut flat = outputs.iter().map(|b| b.1).sum::<u32>();
+            for (i, b) in info.outputs.iter().enumerate() {
+                if Some(i) != out && b.channels > 0 && flat + b.channels <= MAX_OUT_CHANNELS {
+                    outputs.push((i, b.channels));
+                    flat += b.channels;
+                }
+            }
+            outputs.sort_unstable_by_key(|b| b.0);
+        }
         ActiveBuses { inputs, outputs }
     }
     pub fn in_channels(&self) -> u32 {
@@ -149,6 +163,7 @@ pub enum Request {
         max_block: u32,
         offline: bool,
         sidechain: bool,
+        multi_out: bool,
         shm: String,
         req_event: String,
         done_event: String,
@@ -325,16 +340,22 @@ mod tests {
     fn active_buses_pick_main_and_sidechain() {
         // an effect with a sidechain
         let fx = info(vec![bus(2, true), bus(1, false)], vec![bus(2, true)]);
-        assert_eq!(ActiveBuses::new(&fx, false), ActiveBuses { inputs: vec![(0, 2)], outputs: vec![(0, 2)] });
-        let sc = ActiveBuses::new(&fx, true);
+        assert_eq!(ActiveBuses::new(&fx, false, false), ActiveBuses { inputs: vec![(0, 2)], outputs: vec![(0, 2)] });
+        let sc = ActiveBuses::new(&fx, true, false);
         assert_eq!(sc.inputs, vec![(0, 2), (1, 1)]);
         assert_eq!((sc.in_channels(), sc.out_channels()), (3, 2));
         // an instrument with only a sidechain input and three output buses (Surge XT)
         let synth = info(vec![bus(2, false)], vec![bus(2, true), bus(2, true), bus(2, true)]);
-        assert_eq!(ActiveBuses::new(&synth, false), ActiveBuses { inputs: vec![], outputs: vec![(0, 2)] });
-        assert_eq!(ActiveBuses::new(&synth, true).inputs, vec![(0, 2)]);
+        assert_eq!(ActiveBuses::new(&synth, false, false), ActiveBuses { inputs: vec![], outputs: vec![(0, 2)] });
+        assert_eq!(ActiveBuses::new(&synth, true, false).inputs, vec![(0, 2)]);
+        // with multi-output on, all three
+        assert_eq!(ActiveBuses::new(&synth, false, true).outputs, vec![(0, 2), (1, 2), (2, 2)]);
         // no output flagged main
         let odd = info(vec![], vec![bus(1, false), bus(2, false)]);
-        assert_eq!(ActiveBuses::new(&odd, false).outputs, vec![(0, 1)]);
+        assert_eq!(ActiveBuses::new(&odd, false, false).outputs, vec![(0, 1)]);
+        assert_eq!(ActiveBuses::new(&odd, false, true).outputs, vec![(0, 1), (1, 2)]);
+        // never more channels than the shared block has
+        let many = info(vec![], vec![bus(8, true), bus(8, false), bus(2, false)]);
+        assert_eq!(ActiveBuses::new(&many, false, true).out_channels(), 16);
     }
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, feeds, freeReturns, freeTargets, insert, keys,
+  DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, feeds, freeReturns, freeTargets, insert, keys, effectKeys, posToStereo, stereoText, stereoToPos,
   lufsText, meterPos, moveTarget, panText, posToDb, routes, strips, word, type SongFile, type SongTrack,
 } from "../src/mixer/model.ts";
 
@@ -115,12 +115,12 @@ test("a send can go to a group unless the group feeds back into the sender", () 
     ],
   });
   // a track can send into its own group; no group sends into a group below it or into itself
-  assert.deepEqual(freeTargets(s, "kick"), ["all", "drums", "side", "verb"]);
-  assert.deepEqual(freeTargets(s, "bass"), ["all", "drums", "side", "verb"]);
-  assert.deepEqual(freeTargets(s, "all"), ["verb"]);
-  assert.deepEqual(freeTargets(s, "drums"), ["all", "side", "verb"]);
-  assert.deepEqual(freeTargets(s, "side"), ["drums", "verb"]);
-  assert.deepEqual(freeTargets(s, "verb"), []);
+  assert.deepEqual(freeTargets(s, "kick"), ["all", "drums", "snare", "bass", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "bass"), ["all", "drums", "kick", "snare", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "all"), ["bass", "verb"]);
+  assert.deepEqual(freeTargets(s, "drums"), ["all", "bass", "side", "verb"]);
+  assert.deepEqual(freeTargets(s, "side"), ["drums", "kick", "snare", "bass", "verb"]);
+  assert.deepEqual(freeTargets(s, "verb"), ["all", "drums", "kick", "snare", "bass", "side"]);
   assert.equal(feeds(s, "drums", "kick"), false);
   assert.equal(feeds(s, "kick", "all"), true);
   assert.equal(feeds(s, "side", "all"), true);
@@ -134,6 +134,67 @@ test("a group that feeds another through a send can't be sent to by it", () => {
   });
   assert.deepEqual(freeTargets(s, "g1"), []);
   assert.deepEqual(freeTargets(s, "g2"), []);
+});
+
+test("a send can go to any track that doesn't feed back", () => {
+  const s = strips({ tracks: [t("a", { fx: ["comp -20dB key=b"] }), t("b"), t("c", { sends: { a: -6 } })] });
+  // b keys a's comp, so a can't send to b; c sends to a, so a can't send to c
+  assert.deepEqual(freeTargets(s, "a"), []);
+  assert.deepEqual(freeTargets(s, "b"), ["a", "c"]);
+  assert.equal(feeds(s, "b", "a"), true);
+  assert.deepEqual(s[0].keysFrom, ["b"]);
+});
+
+test("a key comes from a track the strip doesn't feed, with a plain name", () => {
+  const s = strips({ tracks: [t("a", { sends: { b: -6 } }), t("b"), t("c"), t("d e")] });
+  assert.deepEqual(effectKeys(s, "a"), ["c"]);
+  assert.deepEqual(effectKeys(s, "c"), ["a", "b"]);
+});
+
+test("a strip reads polarity, stereo separation and its plugins", () => {
+  const s = strips({
+    plugins: { m1: { name: "Synth", multi_out: true }, k1: { name: "Keyed", key_from: "b" } },
+    tracks: [t("a", { instrument: "m1", fx: ["plugin k1"], polarity: true, stereo_sep: -40 }), t("b"), t("a Aux", { output_of: { plugin: "m1", bus: 1 } })],
+  });
+  assert.equal(s[0].polarity, true);
+  assert.equal(s[0].stereo_sep, -40);
+  assert.deepEqual(s[0].plugins, [
+    { key: "m1", name: "Synth", at: "instrument", multi: true, keyFrom: "" },
+    { key: "k1", name: "Keyed", at: "1", multi: false, keyFrom: "b" },
+  ]);
+  assert.deepEqual(s[0].keysFrom, ["b"]);
+  assert.equal(s[2].outputFrom, "a");
+  assert.equal(s[1].polarity, false);
+  // the output strip plays from a, so it can't send back to a
+  assert.equal(feeds(s, "a", "a Aux"), true);
+  assert.equal(freeTargets(s, "a Aux").includes("a"), false);
+});
+
+test("the new controls send their command lines", () => {
+  assert.equal(cmd.polarity("a b", true), 'track set "a b" polarity=on');
+  assert.equal(cmd.polarity("a", false), "track set a polarity=off");
+  assert.equal(cmd.stereo("a", -40), "track set a stereo=-40");
+  assert.equal(cmd.fxKey("pad", 2, "kick"), "fx pad key 2 kick");
+  assert.equal(cmd.fxKey("pad", 2, null), "fx pad key 2 off");
+  assert.equal(cmd.fxKey("pad", "instrument", "kick"), "fx pad key instrument kick");
+  assert.equal(cmd.outputs("drums", "instrument", true), "outputs drums instrument on");
+  assert.equal(cmd.outputs("drums", "1", false), "outputs drums 1 off");
+});
+
+test("stereo separation maps to its rail both ways", () => {
+  assert.equal(stereoToPos(-100), 0);
+  assert.equal(stereoToPos(0), 0.5);
+  assert.equal(posToStereo(1), 100);
+  assert.equal(posToStereo(stereoToPos(35)), 35);
+  assert.equal(stereoText(40), "+40%");
+  assert.equal(stereoText(-40), "-40%");
+  assert.equal(stereoText(0), "0%");
+});
+
+test("inserts read the key word", () => {
+  assert.equal(insert("gate -30dB key=kick").key, "kick");
+  assert.equal(insert("gate -30dB key=none").key, undefined);
+  assert.equal(insert("comp -20dB").key, undefined);
 });
 
 test("inserts read the name and the bypass word", () => {

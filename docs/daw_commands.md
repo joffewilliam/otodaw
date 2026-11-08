@@ -66,8 +66,10 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `group <name> <tracks...> [vol=]` | `group bass bass_a bass_b sub` | Makes a group bus and routes tracks into it. |
 | `ungroup <group>` | `ungroup drums` | Takes a group's tracks out to where it fed and removes the group (Rust only). |
 | `return <name> <effect>` | `return verb reverb size=60% wet=100%` | Makes an effect bus. |
-| `send <track> <return> <dB\|off>` | `send clap verb -14` | Sends a track to a return. |
+| `send <track> <target track> <dB\|off> [pre\|post]` | `send clap verb -14` | Sends a track to any other track, as well as to its main output. A loop is refused. `pre` takes the send before the fader. |
+| `outputs <track> [<n\|effect\|instrument>] on\|off` | `outputs drums on` | Turns on a plugin's extra output buses: one new mixer strip per bus, named `<track> <bus name>`, with its own fader, effects, sends, and delay compensation. `off` removes those strips. `outputs <track>` shows the state. Off by default. A track with a plugin's outputs on can't be frozen. `daw-rs` only. |
 | `sidechain <tracks...> from <key> [depth=] [release=]` | `sidechain bass from kick depth=6dB` | Ducks tracks or groups when the key track hits. `sidechain <track> off`. |
+| `fx <track> key <n\|effect\|instrument> <key track\|off>` | `fx pad key comp kick` | Takes a comp's or gate's key, or a plugin's aux input, from another track. The song still plays that track. Comp and gate keys need a track name of letters, digits, `_`, and `-`. A plugin with no aux input ignores the key, and the render warns. Python renders refuse a keyed comp or gate. |
 | `fx <track> add <effect>` | `fx bass add clip 6dB trim=-3dB` | Adds an effect at the end (`at=1` puts it first). |
 | `fx <track> set <n\|effect> <values>` | `fx bass_a set ott depth=50%` | Changes values, keeps the rest. Starting with an effect name replaces it. |
 | `fx <track> remove <n\|effect>` | `fx bass_a remove sat` | Removes an effect. `fx <track>` lists the chain; `fx list` shows every effect and range. |

@@ -128,7 +128,7 @@ def test_song_keys():
     raises(lambda: s.remove_track("kick"), "clips")
     n = len(s.tracks)
     try:
-        s.add_track("z", sends={"pad": -3.0})
+        s.add_track("z", sends={"nowhere": -3.0})
     except SongError:
         pass
     assert len(s.tracks) == n, "a failed add must leave the song unchanged"
@@ -895,6 +895,16 @@ def test_clip_warp():
     assert clip_fields(t.clips[i])["warp_bpm"] == 128.0
     assert not {"transpose", "warp", "warp_bpm", "warp_markers"} & set(clip_fields(make_song().clips[i]))
     assert make_song().dumps() == plain and make_song().plugin_refusal() is None
+    # polarity, stereo separation, sends to plain tracks, keyed dynamics: read and written, refused
+    for extra, word in (
+        ('polarity = true', "polarity"),
+        ('stereo_sep = 40.0', "stereo separation"),
+    ):
+        with_key = plain.replace('name = "kick"', f'name = "kick"\n{extra}', 1)
+        u = Song.loads(with_key)
+        d = u.dumps()
+        assert extra in d and Song.loads(d).dumps() == d, extra
+        assert word in u.plugin_refusal() and u.plugin_refusal().endswith("render with --engine rust (daw-rs-rust) or the editor")
     raises(lambda: Song.loads(text.replace("transpose = -3.5", "transpose = 25")), "transpose")
     raises(lambda: Song.loads(text.replace("warp_bpm = 128.0", "warp_bpm = 5.0")), "warp_bpm")
     raises(lambda: Song.loads(text.replace("[1.0, 3.5]", "[0.25, 3.5]")), "rise")
@@ -951,7 +961,7 @@ def test_pre_fader_sends_and_look_ahead():
     g = plain.replace('name = "pad"\n', 'name = "pad"\nsends = { drums = -3.0 }\n')
     t = Song.loads(g)
     assert t.dumps() == g and "sends to the group drums" in t.plugin_refusal()
-    raises(lambda: Song.loads(g.replace("sends = { drums = -3.0 }", "sends = { pad = -3.0 }")), "not a return or group")
+    raises(lambda: Song.loads(g.replace("sends = { drums = -3.0 }", "sends = { nowhere = -3.0 }")), "no such track")
     # a look-ahead on comp and gate: the default (1 ms) is not written, anything else is
     fxs = plain.replace('name = "pad"\n', 'name = "pad"\nfx = ["comp threshold=-20dB lookahead=4ms", "gate -50dB lookahead=0ms"]\n')
     fxs = Song.loads(fxs).dumps()          # the writer puts the chain one effect to a line

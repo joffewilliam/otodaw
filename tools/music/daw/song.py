@@ -132,12 +132,12 @@ class SongError(ValueError):
 
 KINDS = ("track", "group", "return")
 DEFAULT_BPM = 120.0            # timing of a song whose bpm is not set yet
-TRACK_PARAMS = ("volume_db", "pan")
+TRACK_PARAMS = ("volume_db", "pan", "polarity", "stereo_sep")
 INSTRUMENT_FX = "instrument"   # what fx = "instrument" on an automation lane means
 LFO_SHAPES = ("sine", "triangle", "saw", "square", "random", "smooth")
 LFO_RATES = ("1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4")   # bars a cycle
 LFO_KEYS = ("shape", "rate", "hz", "depth", "center", "phase", "seed")
-PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "preset", "samples", "params")
+PLUGIN_KEYS = ("name", "id", "format", "vendor", "version", "state", "preset", "samples", "params", "key_from", "multi_out")
 PLUGIN_FORMATS = ("vst3", "clap", "builtin")
 BUILTIN_IDS = ("builtin:synth", "builtin:drums", "builtin:sampler")   # the Rust editor's instruments
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+")
@@ -179,6 +179,9 @@ class Track:
     mute: bool = False
     color: str = ""                # "#rrggbb"; "" = the editor's default
     frozen: str = ""               # the song sample a frozen track plays instead (Rust only)
+    polarity: bool = False         # flipped polarity (Rust only)
+    stereo_sep: float = 0.0        # stereo separation in percent, -100 to 100 (Rust only)
+    output_of: dict = field(default_factory=dict)   # { plugin, bus }: plays a plugin's extra output (Rust only)
     instrument: str = ""           # key of the [plugins] table that plays the note clips; "" = their samples
     layer: list = field(default_factory=list)   # [{ track, db, low, high, vel_low, vel_high }]: plays its notes on those tracks (Rust only)
     arp: dict = field(default_factory=dict)     # { mode, rate, gate, octaves, seed }: the arpeggiator (Rust only)
@@ -208,6 +211,8 @@ class PluginInst:
     params: list = field(default_factory=list)
     preset: str = ""               # a built-in synth's preset; "" = its defaults
     samples: list = field(default_factory=list)   # a built-in sampler's sample or drum pads
+    key_from: str = ""             # the track that feeds the plugin's aux input (Rust only)
+    multi_out: bool = False        # the plugin's extra output buses are on (Rust only)
 
 
 def plugin_key_of(spec) -> str | None:
@@ -593,6 +598,10 @@ class Song:
         if any(c.pattern for c in self.clips):
             return ("the song has pattern clips; the Python renderer doesn't play them: "
                     "render with --engine rust (daw-rs-rust) or the editor")
+        for a in self.automation:
+            if a.fx is None and a.param in ("polarity", "stereo_sep"):
+                return (f"track {a.track} has {a.param} automation; the Python renderer doesn't play it: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
         if self.automation_clips:
             return ("the song has automation clips; the Python renderer doesn't play them: "
                     "render with --engine rust (daw-rs-rust) or the editor")
@@ -614,6 +623,15 @@ class Song:
             if t.layer:
                 return (f"track {t.name} is a layer track; the Python renderer doesn't play layers: "
                         "render with --engine rust (daw-rs-rust) or the editor")
+            if t.polarity:
+                return (f"track {t.name} has its polarity flipped; the Python renderer doesn't play that: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if t.stereo_sep:
+                return (f"track {t.name} has a stereo separation; the Python renderer doesn't play it: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if t.output_of:
+                return (f"track {t.name} plays a plugin output; the Python renderer doesn't play that: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
             if t.arp:
                 return (f"track {t.name} has an arpeggiator; the Python renderer doesn't play it: "
                         "render with --engine rust (daw-rs-rust) or the editor")
@@ -627,11 +645,20 @@ class Song:
                 if kinds.get(r) == "group":
                     return (f"track {t.name} sends to the group {r}; the Python renderer sends only to returns: "
                             "render with --engine rust (daw-rs-rust) or the editor")
+                if kinds.get(r) == "track":
+                    return (f"track {t.name} sends to the plain track {r}; the Python renderer sends only to returns: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
+                if t.kind == "return":
+                    return (f"return {t.name} sends to {r}; the Python renderer sends only from tracks: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
             for j, spec in enumerate(t.fx if isinstance(t.fx, list) else []):
                 try:
                     eff = fx.parse(spec)
                 except fx.FxError:
                     continue
+                if eff.plugin is None and eff.v.get("key"):
+                    return (f"track {t.name} has {eff.NAME} keyed by {eff.v['key']}; the Python renderer has no key input on it: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
                 if getattr(eff, "RUST_ONLY", False):
                     return (f"track {t.name} has {eff.NAME}; the Python renderer has no {eff.NAME} effect: "
                             "render with --engine rust (daw-rs-rust) or the editor")
@@ -743,6 +770,7 @@ class Song:
                 o.sends = {(new if k == name else k): v for k, v in o.sends.items()}
             if o.sidechain.get("from") == name:
                 o.sidechain["from"] = new
+            o.fx = [" ".join(f"key={new}" if w == f"key={name}" else w for w in s.split()) if f"key={name}" in s.split() else s for s in o.fx]
             for l in o.layer:
                 if isinstance(l, dict) and l.get("track") == name:
                     l["track"] = new
@@ -1082,6 +1110,10 @@ class Song:
             _num(t.volume_db, f"{w} volume_db", -120, 12)
             _num(t.pan, f"{w} pan", -1, 1)
             _bool(t.mute, f"{w} mute")
+            _bool(t.polarity, f"{w} polarity")
+            _num(t.stereo_sep, f"{w} stereo_sep", -100, 100)
+            if not isinstance(t.output_of, dict):
+                _fail(f"{w} output_of", "must be a table { plugin = <key>, bus = <n> }")
             if not isinstance(t.color, str) or (t.color and not COLOR_RE.fullmatch(t.color)):
                 _fail(f"{w} color", f"{t.color!r}: use #rrggbb")
             if not isinstance(t.fx, list):
@@ -1143,12 +1175,10 @@ class Song:
                 if t.kind == "return":
                     _fail(w, "a return track feeds the master, not a group")
             if not isinstance(t.sends, dict):
-                _fail(w, "sends must be a table { <return or group> = <dB> }")
+                _fail(w, "sends must be a table { <track> = <dB> }")
             for r, db in t.sends.items():
-                if kinds.get(r) not in ("return", "group"):
-                    _fail(w, f"send to '{r}': not a return or group track")
-                if t.kind == "return":
-                    _fail(w, "a return track can't send")
+                if r not in kinds:
+                    _fail(w, f"send to '{r}': no such track")
                 if isinstance(db, dict):             # { db = -12.0, pre = true }: a pre-fader send (Rust only)
                     _keys(db, ("db", "pre"), f"{w} sends.{r}")
                     if "db" not in db:
@@ -1290,7 +1320,7 @@ class Song:
             if a.fx is None:
                 if a.param not in TRACK_PARAMS:
                     _fail(w, f"track param '{a.param}': use {', '.join(TRACK_PARAMS)}, or set fx")
-                lo, hi = (-120, 12) if a.param == "volume_db" else (-1, 1)
+                lo, hi = {"volume_db": (-120, 12), "polarity": (0, 1), "stereo_sep": (-100, 100)}.get(a.param, (-1, 1))
                 for v in vals:
                     _num(v, f"{w} value", lo, hi)
             else:
@@ -1357,6 +1387,10 @@ class Song:
                                                    ("preset", p.preset)) if v]
             if p.samples:
                 out.append(f"samples = {_val(list(p.samples))}")
+            if p.key_from:
+                out.append(f"key_from = {_val(p.key_from)}")
+            if p.multi_out:
+                out.append("multi_out = true")
             if p.params:
                 out.append("params = [")
                 out += [f"  {_val({'id': q.id, 'name': q.name, 'value': float(q.value)})}," for q in p.params]
@@ -1447,8 +1481,11 @@ def _read_plugin(key, p) -> PluginInst:
     samples = p.get("samples", [])
     if not isinstance(samples, list) or not all(isinstance(x, str) for x in samples):
         _fail(f"{w} samples", f"must be a list of sample names, got {samples!r}")
+    multi_out = p.get("multi_out", False)
+    _bool(multi_out, f"{w} multi_out")
     return PluginInst(key, text("name", True), text("id", True), text("format", True), text("vendor", False),
-                      text("version", False), text("state", False), params, text("preset", False), list(samples))
+                      text("version", False), text("state", False), params, text("preset", False), list(samples),
+                      text("key_from", False), multi_out)
 
 
 def _check_plugin(p: PluginInst):

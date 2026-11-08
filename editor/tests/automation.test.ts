@@ -41,8 +41,8 @@ test("an LFO lane shows with its name and LFO, editable, with its LFO", () => {
 
 test("a track offers volume, pan and each effect's automatable parameters, in chain order", () => {
   const t = A.targets(song(), "bass", EFFECTS);
-  assert.deepEqual(t.map((x) => x.label), ["Volume", "Pan", "1 filter cutoff", "1 filter mix", "2 eq freq", "2 eq gain"]);
-  assert.deepEqual(A.targets(song(), "lead", EFFECTS).map((x) => x.param), ["volume_db", "pan"]);
+  assert.deepEqual(t.map((x) => x.label), ["Volume", "Pan", "1 filter cutoff", "1 filter mix", "2 eq freq", "2 eq gain", "Polarity", "Stereo"]);
+  assert.deepEqual(A.targets(song(), "lead", EFFECTS).map((x) => x.param), ["volume_db", "pan", "polarity", "stereo_sep"]);
   assert.deepEqual(A.targets(song(), "nope", EFFECTS), []);
 });
 
@@ -223,7 +223,7 @@ const PLUGS: A.PluginParam[] = [
 
 test("a track offers its plugins' parameters after its effects', and their lanes can be edited", () => {
   const t = A.targets(song(), "bass", EFFECTS, PLUGS);
-  assert.deepEqual(t.slice(6).map((x) => x.label), ["3 Fake Delay Mix", "3 Fake Delay Mode", "Fake Synth Filter 1 Cutoff"]);
+  assert.deepEqual(t.slice(6).map((x) => x.label), ["3 Fake Delay Mix", "3 Fake Delay Mode", "Fake Synth Filter 1 Cutoff", "Polarity", "Stereo"]);
   const mix = t[6], mode = t[7], cut = t[8];
   assert.deepEqual([mix.param, mix.fx, mix.kind, mix.editable], ["1", 3, "plugin", true]);
   assert.deepEqual([cut.param, cut.fx], ["10", "instrument"]);

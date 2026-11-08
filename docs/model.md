@@ -702,3 +702,67 @@ editing the pattern changes every clip of it because nothing is copied.
 `pattern place` and its `placed` list stay as they are for existing songs: they still write plain
 clips. Make unique (`pattern unique`) clones the pattern under a new name and points that one clip
 at the clone.
+
+## Mixer routing, polarity, keyed dynamics and plugin outputs
+
+Status: Rust only (`daw-rs`, `daw-rs-rust`, the editor). Python reads and writes the keys byte for
+byte and refuses to render them. A song that uses none of them saves and renders as before.
+
+### Song keys
+
+| Key | Where | Meaning |
+|---|---|---|
+| `sends = { <track> = <dB> }` | track | The target can now be any other track. A return can send too. Plain-track targets, and sends from a return, are Rust only. |
+| `polarity = true` | track | Flips the track's polarity. Left out when off. |
+| `stereo_sep = <percent>` | track | -100 is mono, 0 leaves the signal alone, 100 doubles the side signal. Left out at 0. |
+| `key=<track>` in a `comp` or `gate` string | effect | The detector reads that track's chain output. `key=none` or no word: the effect's own input. |
+| `key_from = "<track>"` | `[plugins.<key>]` | The plugin's first aux input bus receives that track's chain output. A plugin with no aux input ignores it and the render warns. |
+| `multi_out = true` | `[plugins.<key>]` | Turns on the plugin's extra output buses. Off by default. |
+| `output_of = { plugin = "<key>", bus = <n> }` | track | This strip plays extra output `n` (1 is the first bus after the main one) of that plugin. |
+
+Automation of a track adds two parameters. `polarity` is 0 (normal) to 1 (flipped); the gain is
+`1 - 2 * value`, so a straight line between the two passes through silence and a held step
+switches at once. `stereo_sep` is -100 to 100.
+
+### Signal flow in a node
+
+Inputs + instrument + clips -> inserts -> polarity and stereo separation -> pre-fader tap -> fader
+-> post-fader tap -> main output and sends. Polarity and separation sit before the tap, so
+pre-fader sends and sidechain keys carry them. The stage runs only on a node that sets a value or
+has a lane, so a song without them runs the same code as before.
+
+Stereo separation in mid and side: `m = (L + R) / 2`, `s = (L - R) / 2`, `w = 1 + sep / 100`,
+`L = m + s * w`, `R = m - s * w`.
+
+### Routing rules
+
+- The edges are a track's group, its sends, `sidechain.from`, `key=`, `key_from` and `output_of`.
+  The graph must have no cycle. A song or a command that makes one is refused with the path:
+  `send to 'a' would make a loop (a -> b -> a)`.
+- The existing check keeps its place and its text for group and send edges. The check over all
+  edges runs only when a song uses one of the new edges, so a song that loaded before still loads.
+
+### Delay compensation
+
+`GraphSpec` carries `NodeSpec.bus_input` for a strip fed by a plugin's extra output. The strip's
+required input latency is the source node's input latency plus the latency of the chain up to and
+including that plugin. Everything downstream follows the existing longest-path rule. A strip's
+feed has its own delay line. Sends and keys use the existing delay-compensated edges.
+
+### Multi-output plugins
+
+`Device` gains two methods with defaults: `extra_outputs()` (0) and `extra_output(bus, out)`. The
+engine gives a slot one stereo buffer per extra output and copies them after `process`, without
+allocating. `ActiveBuses::new` takes `multi_out`: every output bus in index order, up to 16 flat
+channels (the host assigns flat channels in that order). Extra output buses are numbered 1 to 7. The protocol version is 5. A mono bus plays on both sides.
+A strip whose plugin is missing, bypassed or frozen is silent. A track with a multi-output plugin
+can't be frozen or bounced: the strips need the plugin running.
+
+The `outputs` command makes one plain track per extra bus, named `<track> <bus name>`, and removes
+them when turned off.
+
+### Render cache
+
+Polarity and separation count as part of the fader in a node's faded key, and a sidechain key adds
+them only when set. `key=` and `key_from` hash the key track's key. A plugin source with
+`multi_out` and its `output_of` strips are never replayed, because a replay doesn't run the plugin.

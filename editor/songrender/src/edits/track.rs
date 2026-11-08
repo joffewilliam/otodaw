@@ -26,6 +26,20 @@ pub fn feeding_song(song: &Song, name: &str) -> Result<Song, String> {
         for c in song.children(&n) {
             todo.push(c.name.clone());
         }
+        // what an effect or plugin on it keys on, and the plugin a strip plays (Rust routes only)
+        for f in &t.fx {
+            if let Some(k) = music_model::fx::key_of(f) {
+                todo.push(k.to_string());
+            }
+        }
+        for u in song.plugin_uses().into_iter().filter(|u| u.1 == n) {
+            if let Some(p) = song.plugins.get(&u.0).filter(|p| !p.key_from.is_empty()) {
+                todo.push(p.key_from.clone());
+            }
+        }
+        if let Some(src) = t.output_source().and_then(|(p, _)| song.plugin_track(&p)) {
+            todo.push(src);
+        }
         // the target's own duck is not part of its effects output; a vocoder on it still hears its key
         if n == name && t.fx.iter().any(|f| crate::mapping::is_vocoder(f)) {
             if let Some(from) = t.sc_from() {
