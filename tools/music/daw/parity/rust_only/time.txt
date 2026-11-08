@@ -1,0 +1,35 @@
+# time: delete, insert, split, clear and list whole bars; clips, markers, sections, automation and pattern placements follow; help time
+#song tim
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-16 kick loop
+clip sub 3-6 sub notes "1 . . - | 1 . 5, ."
+clip sub 9-10 sub
+marker 7 Gone
+marker 13 Drop
+section intro 1-4 drop 5-12 out 13-16
+automate sub volume 1:0 5:-6 9:-12 13:0
+pattern new beat bars=1
+pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
+pattern place beat 14
+time clips 5 to 7
+time split 5 to 7
+undo
+time delete 5 to 7
+show
+section
+marker
+time insert 3 bars=2
+show
+undo
+time clear 9 to 11
+time delete 5 to 5
+time delete 1 to 15
+time insert 30 bars=1
+time insert 3 bars=x
+time warp 1 to 2
+help time
+#pyrender 1-2

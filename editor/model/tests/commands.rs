@@ -799,6 +799,135 @@ name = \"Build\"
     assert_eq!(texts, v(&["marker at bar 17 Build -> Final", "marker at bar 25 added: Out", "marker at bar 13 removed (Big Drop)"]));
 }
 
+/// A song for the `time` tests: clips across the edges of bars 9-12, a tempo change and a
+/// signature inside and after them, markers, sections and a volume lane.
+fn timed() -> T {
+    let mut e = T::new("time").basic(32);
+    for l in [
+        "clip pad 5-12 pad",
+        "clip pad 13-16 pad start=1",
+        "clip bass_a 14:1 bass.1 beats=2",
+        "clip kick 11-16 hit",
+        "tempo 11 150",
+        "tempo 17 100",
+        "signature 15 7/8",
+        "marker 10 Gone",
+        "marker 20 Out",
+        "section intro 1-8 drop 9-24 out 25-32",
+        "automate pad volume 1:0 9:-10 13:-20 17:0",
+    ] {
+        e.run(l);
+    }
+    e
+}
+
+fn bars_of(e: &T, track: &str) -> Vec<([i64; 2], f64, Option<f64>, f64)> {
+    e.clips(track).iter().map(|c| (c.bars, c.beat.v, c.beats.map(|b| b.v), py_round(c.start.v))).collect()
+}
+
+fn py_round(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
+}
+
+fn lane(e: &T) -> Vec<(f64, f64)> {
+    e.song().automation[0].points.iter().map(|p| (p.bar.v, p.value.v)).collect()
+}
+
+#[test]
+fn time_delete_pulls_everything_left() {
+    let mut e = timed();
+    let before = e.text().unwrap();
+    let out = e.run("time delete 9 to 13");
+    assert_eq!(out, v(&["deleted bars 9-12 (4 bars, 2 clips); the song has 28 bars"]));
+    let s = e.song();
+    assert_eq!(s.info.bars, 28);
+    // the pad clip across bar 9 is cut there; the kick across bar 13 keeps its second half at bar 9
+    assert_eq!(bars_of(&e, "pad"), [([5, 8], 1.0, None, 0.0), ([9, 12], 1.0, None, 1.0)]);
+    assert_eq!(bars_of(&e, "bass_a"), [([10, 10], 1.0, Some(2.0), 0.0)]);
+    // kick 11-16 at 150 BPM from bar 11: the part from bar 13 starts 8 beats (3.2 s) into the hit
+    assert_eq!(bars_of(&e, "kick"), [([9, 12], 1.0, None, 3.2)]);
+    // bar 13's tempo (150) now starts at bar 9; the later tempo change and the signature move left
+    assert_eq!(s.tempos.iter().map(|t| (t.bar, t.bpm.v)).collect::<Vec<_>>(), [(9, 150.0), (13, 100.0)]);
+    assert_eq!(s.sigs.iter().map(|t| (t.bar, t.num, t.den)).collect::<Vec<_>>(), [(11, 7, 8)]);
+    assert_eq!(s.markers.iter().map(|m| (m.bar, m.name.as_str())).collect::<Vec<_>>(), [(16, "Out")]);
+    assert_eq!(s.info.sections.iter().map(|x| (x.name.as_str(), x.bars)).collect::<Vec<_>>(), [("intro", [1, 8]), ("drop", [9, 20]), ("out", [21, 28])]);
+    // the lane ends at -10 at bar 9, then goes on from bar 13's -20
+    assert_eq!(lane(&e), [(1.0, 0.0), (9.0, -10.0), (9.0, -20.0), (13.0, 0.0)]);
+    // the time after the cut plays as before: old bars 13-16 (two 4/4 and two 7/8 bars at 150) are new bars 9-12
+    let t = s.timing();
+    assert!((t.bar_time(13.0) - t.bar_time(9.0) - (4.0 + 4.0 + 3.5 + 3.5) * 0.4).abs() < 1e-9);
+    // one undo step
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    // from bar 1: the song BPM becomes bar b's tempo
+    e.run("time delete 1 to 13");
+    let s = e.song();
+    assert_eq!(s.info.bpm.unwrap().v, 150.0);
+    assert_eq!(s.tempos.iter().map(|t| (t.bar, t.bpm.v)).collect::<Vec<_>>(), [(5, 100.0)]);
+    assert_eq!(s.sigs.iter().map(|t| (t.bar, t.num, t.den)).collect::<Vec<_>>(), [(3, 7, 8)]);
+    e.run("undo");
+    e.fails("time delete 9 to 9", "is not after bar 9");
+    e.fails("time delete 1 to 33", "the whole song");
+    e.fails("time delete 9 to 40", "ends at bar 33 at the latest");
+    e.fails("time delete 9", "use: time delete");
+    e.fails("time stretch 9 to 13", "no 'stretch'");
+}
+
+#[test]
+fn time_insert_pushes_everything_right() {
+    let mut e = timed();
+    let before = e.text().unwrap();
+    assert_eq!(e.run("time insert 9 bars=4"), v(&["put 4 empty bars in at bar 9; the song has 36 bars"]));
+    let s = e.song();
+    assert_eq!(bars_of(&e, "pad"), [([5, 8], 1.0, None, 0.0), ([13, 16], 1.0, None, 8.0), ([17, 20], 1.0, None, 1.0)]);
+    assert_eq!(bars_of(&e, "bass_a"), [([18, 18], 1.0, Some(2.0), 0.0)]);
+    assert_eq!(bars_of(&e, "kick"), [([15, 20], 1.0, None, 0.0)]);
+    assert_eq!(s.tempos.iter().map(|t| (t.bar, t.bpm.v)).collect::<Vec<_>>(), [(15, 150.0), (21, 100.0)]);
+    assert_eq!(s.sigs.iter().map(|t| (t.bar, t.num, t.den)).collect::<Vec<_>>(), [(19, 7, 8)]);
+    assert_eq!(s.markers.iter().map(|m| (m.bar, m.name.as_str())).collect::<Vec<_>>(), [(14, "Gone"), (24, "Out")]);
+    assert_eq!(s.info.sections.iter().map(|x| (x.name.as_str(), x.bars)).collect::<Vec<_>>(), [("intro", [1, 8]), ("drop", [13, 28]), ("out", [29, 36])]);
+    // the lane holds its bar-9 value through the new bars
+    assert_eq!(lane(&e), [(1.0, 0.0), (9.0, -10.0), (13.0, -10.0), (17.0, -20.0), (21.0, 0.0)]);
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+    // inside a lane segment: the new bars hold the value there
+    e.run("time insert 11 bars=2");
+    assert_eq!(lane(&e), [(1.0, 0.0), (9.0, -10.0), (11.0, -15.0), (13.0, -15.0), (15.0, -20.0), (19.0, 0.0)]);
+    e.run("undo");
+    e.fails("time insert 9", "bars=<n>");
+    e.fails("time insert 9 bars=0", "not a whole number");
+    e.fails("time insert 40 bars=2", "at bar 33 at the latest");
+}
+
+#[test]
+fn time_split_clear_and_clips() {
+    let mut e = timed();
+    assert_eq!(e.run("time split 9 to 13"), v(&["split 2 clips at bars 9 and 13"]));
+    assert_eq!(bars_of(&e, "pad").len(), 3);
+    e.run("undo");
+    let before = e.text().unwrap();
+    // clips: the range's clips cut at its edges, as JSON; the song stays as it is
+    let out = e.run("time clips 11 to 15");
+    assert_eq!(e.text().unwrap(), before);
+    let j: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
+    // bars 11-12 at 150 then 13-14 at 150: 16 beats
+    assert_eq!(j["len"], 16.0);
+    let list = j["clips"].as_array().unwrap();
+    let got: Vec<(String, f64, f64, f64)> =
+        list.iter().map(|c| (c["clip"]["track"].as_str().unwrap().to_string(), c["at"].as_f64().unwrap(), c["beats"].as_f64().unwrap(), c["clip"]["start"].as_f64().unwrap())).collect();
+    assert_eq!(
+        got,
+        [("pad".to_string(), 0.0, 8.0, 12.0), ("pad".to_string(), 8.0, 8.0, 1.0), ("bass_a".to_string(), 12.0, 2.0, 0.0), ("kick".to_string(), 0.0, 16.0, 0.0)]
+    );
+    // clear: the clips go, the bars stay
+    assert_eq!(e.run("time clear 9 to 13"), v(&["took 2 clips out of bars 9-12"]));
+    assert_eq!(e.song().info.bars, 32);
+    assert_eq!(bars_of(&e, "pad"), [([5, 8], 1.0, None, 0.0), ([13, 16], 1.0, None, 1.0)]);
+    assert_eq!(bars_of(&e, "kick"), [([13, 16], 1.0, None, 3.2)]);
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before);
+}
+
 #[test]
 fn pattern() {
     let mut e = T::new("pattern").basic(8);

@@ -1856,12 +1856,12 @@ fn pick_ids(sel: Vec<usize>, ids: Option<&Vec<usize>>, track: &str, where_: &str
     Ok(ids.clone())
 }
 
-fn clip_start(t: &Timing, c: &Clip) -> f64 {
+pub(super) fn clip_start(t: &Timing, c: &Clip) -> f64 {
     beat_pos(t, c.bars[0], c.beat.v)
 }
 
 /// Clip length in beats (beats=, or to the end of its last bar).
-fn clip_len(t: &Timing, c: &Clip) -> f64 {
+pub(super) fn clip_len(t: &Timing, c: &Clip) -> f64 {
     match c.beats {
         Some(b) => b.v,
         None if t.steady() => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
@@ -2134,7 +2134,7 @@ fn note_text(steps: &[String]) -> String {
     bars.join(" | ")
 }
 
-fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(a, &[], Some(&["clip"]))?;
     let ids = x.kv.get("clip").map(|v| clip_ids(v)).transpose()?;
     let a = &x.pos[..];
@@ -3276,6 +3276,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("marker", ["marker <bar> <name>", "marker <bar> off", "marker move <bar> to <bar>", "marker"],
         ["marker 9 \"Drop\"", "marker 9 off", "marker move 9 to 13"],
         "Name a bar of the song. off takes the marker out; move puts it on another bar. Markers only mark places; they change nothing in the sound. marker alone lists them.", true, false, c_marker),
+    cmd!("time", ["time delete <bar> to <bar>", "time insert <bar> bars=<n>", "time split <bar> to <bar>", "time clear <bar> to <bar>", "time clips <bar> to <bar>"],
+        ["time delete 9 to 13", "time insert 9 bars=4", "time split 9 to 13", "time clear 9 to 13"],
+        "Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.", true, false, super::time::c_time),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),

@@ -269,6 +269,42 @@ fn decode_other(path: &Path, ext: &str, max_s: f64) -> Result<Decoded, String> {
     Ok(Decoded { sr, left, right })
 }
 
+/// The length of an audio file in seconds, from its header where it has one (WAV, and the
+/// containers that state their frame count), else by decoding it (up to 15 minutes).
+pub fn audio_seconds(path: &Path) -> Result<f64, String> {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext == "wav" || ext == "wave" {
+        if let Ok(r) = hound::WavReader::open(path) {
+            let sr = r.spec().sample_rate;
+            if sr > 0 {
+                return Ok(r.duration() as f64 / sr as f64);
+            }
+        }
+    } else {
+        use symphonia::core::formats::probe::Hint;
+        use symphonia::core::formats::{FormatOptions, TrackType};
+        use symphonia::core::io::MediaSourceStream;
+        use symphonia::core::meta::MetadataOptions;
+        if let Ok(file) = std::fs::File::open(path) {
+            let mss = MediaSourceStream::new(Box::new(file), Default::default());
+            let mut hint = Hint::new();
+            hint.with_extension(&ext);
+            if let Ok(format) = symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default()) {
+                if let Some(t) = format.default_track(TrackType::Audio) {
+                    let sr = t.codec_params.as_ref().and_then(|p| p.audio()).and_then(|a| a.sample_rate);
+                    if let (Some(n), Some(sr)) = (t.num_frames, sr) {
+                        if sr > 0 && n > 0 {
+                            return Ok(n as f64 / sr as f64);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let d = decode_file(path, 900.0)?;
+    Ok(d.left.len() as f64 / d.sr.max(1) as f64)
+}
+
 /// Decode by file type: WAV, MP3, AIFF, FLAC and Ogg.
 pub fn decode_file(path: &Path, max_s: f64) -> Result<Decoded, String> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -941,6 +977,18 @@ mod tests {
         assert!(decode_file(&d.join("nothing.mp3"), 1.0).unwrap_err().starts_with("nothing.mp3:"));
         assert!(decode_wav(&d.join("nothing.wav"), 1.0).is_err());
         assert_eq!(decode_file(&d.join("x.xyz"), 1.0).unwrap_err(), "XYZ files can't be previewed yet");
+    }
+
+    #[test]
+    fn audio_seconds_from_the_header_or_by_decoding() {
+        let d = tmp("seconds");
+        let p = d.join("a.wav");
+        write_wav(&p, 44100, 2, 24, sine(500.0, 44100.0), 66150);
+        assert!((audio_seconds(&p).unwrap() - 1.5).abs() < 1e-9);
+        let a = d.join("b.aiff");
+        write_aiff(&a, 24000, sine(500.0, 48000.0));
+        assert!((audio_seconds(&a).unwrap() - 0.5).abs() < 1e-3);
+        assert!(audio_seconds(&d.join("none.mp3")).is_err());
     }
 
     /// A 16-bit big-endian stereo AIFF at 48 kHz.

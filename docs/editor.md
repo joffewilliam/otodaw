@@ -727,8 +727,7 @@ saves to the song file and is one Undo step.
 - Split at playhead splits the selected clips that play across the playhead, at the playhead
   exactly (note clips on quarter beats). Clips the playhead doesn't cross stay as they are.
 - Loop selection sets the loop to the first bar the selected clips start in through the last bar
-  they end in (never past the song's end). The playlist has no separate time selection; a drag in
-  the ruler sets the loop directly.
+  they end in (never past the song's end). With no clips selected it loops the time selection.
 - The shortcuts (Ctrl+X, C, V, D, E, A and Del) work unless the last click was in another panel.
 
 The Edit menu's code is `edits` in `timeline.ts`; the lines come from `src/playlist/model.ts`
@@ -740,8 +739,27 @@ to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Def
 up, Move down and Delete track. The color is saved in the song (`track set <t> color=#rrggbb`); a
 group's tracks take its color unless they have their own.
 
-**Ruler and sections:** a click in the ruler moves the playhead, and a drag loops those bars
-(**Whole song** in the top bar plays everything again). In the section strip, drag a section to move it, drag an edge to resize it,
+**Ruler and sections:** a click in the ruler moves the playhead, and a drag makes a time
+selection of those bars and loops them (**Whole song** in the top bar plays everything again).
+
+**Time selection:** whole bars across every track, shown as a shaded band over the lanes. Esc
+clears it. With no clips selected, the Edit menu works on it:
+
+- **Delete time** (Ctrl+Del) takes the bars out and pulls everything after them left: clips (cut
+  at the edges), automation, tempo changes, time signatures, markers, sections and pattern
+  placements. The selection goes.
+- **Insert time** (Ctrl+Insert) puts as many empty bars in before the selection and pushes
+  everything from its first bar right.
+- **Split at selection** cuts every clip at both edges.
+- **Copy** takes the clips in the bars, cut at the edges; **Cut** also takes them out; **Paste**
+  puts them at the playhead as for copied clips (keeping their places from the selection's
+  start). **Delete** takes the clips in the bars out and keeps the bars.
+- **Play > Loop selection** loops it.
+
+Each is one `time` command (`time delete 9 to 13`, `time insert 9 bars=4`, `time split`,
+`time clear`; copy reads `time clips 9 to 13`, which changes nothing), so one Undo step. The
+command is in docs/model.md, "Song time". The selection is whole bars: the commands keep the
+bar grid after it, so tempo changes and signatures stay on bar lines. In the section strip, drag a section to move it, drag an edge to resize it,
 double-click it to rename it and double-click an empty spot to add one. Right-click for Add
 section, Rename, Loop and Delete section. Names use letters, digits, `_` and `-`. The tempo shows
 in the top bar and the time signature (4/4) in the corner.
@@ -819,6 +837,19 @@ into points from bar 1 to the end (`Lfo::points`), so they play the same values.
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
 
+**Files from Explorer:** drop audio files (WAV, MP3, FLAC, Ogg, AIFF) on the playlist and each
+is copied into the project's `samples` folder and added as a song sample, as **Import audio**
+does (`project::import_audio_lines`, the Tauri command `project_import_lines`). The first file's
+clip goes on the track under the drop at the snapped place, the next ones on the plain tracks
+below it, and past the last track each gets a new track named after its sample. A clip lasts its
+sample, rounded up to the snap step. The `sample`, `track add` and `clip` lines go in one batch,
+so the whole drop is one Undo step. A `.mid` file dropped on a track becomes a note clip from the
+bar it was dropped in, as **Import MIDI file** does (`midi_import_file`; the track needs an
+instrument). A drop anywhere else in the window works as before (audio is imported, a song
+opens). The logic is `fileDropLines`, `dropLen` and `dropKind` in `src/playlist/model.ts`; the
+drop handler is in `src/shell.ts` and `dropFilesOnTimeline` in `timeline.ts`. There is no marker
+under the pointer while dragging files in yet.
+
 **For other panels:** `dropOnTimeline(sampleRef, clientX, clientY, before = [])` in
 `timeline.ts` (also `window.dropOnTimeline`) places a clip of a sample where it is dropped. It
 returns `false` when the point is not over a plain track or the space under the last track.
@@ -856,6 +887,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `core/src/autorec.rs` (tests) | `cargo test -p music-editor-core --lib autorec` | Thinning a move to a few points within the tolerance, a pass keeping the lane outside it (new lane, loop jump), the recorder's `automate` line |
 | `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random |
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
+| `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
+| `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |
+| `model/tests/commands.rs` (`time_*`) | `cargo test -p music-model --test commands time_` | `time delete`, `insert`, `split`, `clear` and `clips`: clips cut at the edges, automation, tempo changes, signatures, markers, sections; errors; one undo step |
 
 ### The mixer view
 
