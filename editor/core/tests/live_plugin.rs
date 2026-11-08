@@ -205,7 +205,8 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
     // gain 0.03, not the plugin's own 0.5: the level after a restart shows the value came back
     let gain = "  { id = 0, name = \"Gain\", value = 0.03 },";
-    let v1 = sine_song(gain, "1 1 1 1 | 1 1 1 1 | 1 1 1 1");
+    // its own plugin key: the live device list is process-wide and the other tests run beside it
+    let v1 = sine_song(gain, "1 1 1 1 | 1 1 1 1 | 1 1 1 1").replace("s1", "c1");
     let mut rig = Rig::new("plug_crash", &v1);
     rig.ready(1);
     assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
@@ -221,7 +222,7 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     let before = level(&out[2 * lat..]);
     assert!(before > 1e-4, "the plugin plays before the crash (rms {before})");
     let crash = |n: u32| {
-        let (h, _) = songrender::plugins::live("s1").expect("the live plugin is there");
+        let (h, _) = songrender::plugins::live("c1").expect("the live plugin is there");
         let h = h.lock().unwrap();
         assert!(h.is_alive(), "crash {n}: the plugin runs before it");
         h.remote().test_crash();
@@ -244,13 +245,13 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
             assert!(t0.elapsed() < std::time::Duration::from_secs(30), "no '{want}' in the status line: {seen:?}");
         }
     };
-    let mut launch = songrender::plugins::live("s1").unwrap().1;
+    let mut launch = songrender::plugins::live("c1").unwrap().1;
     for n in 1..=2 {
         crash(n);
         let (seen, a) = play_until(&mut rig, "was restarted");
         println!("crash {n}: {seen:?}");
         // a new launch number: the plugin's window opens the editor again
-        let now = songrender::plugins::live("s1").expect("the restarted plugin is offered to its window").1;
+        let now = songrender::plugins::live("c1").expect("the restarted plugin is offered to its window").1;
         assert!(now > launch, "crash {n}: the restart has a new launch number");
         launch = now;
         assert!(seen.iter().any(|e| e == "track keys: plugin \"Test sine\" (vst3) crashed; restarting it"), "crash {n}: {seen:?}");
@@ -273,7 +274,7 @@ fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
     assert_eq!(rig.player.status().error, "track keys: plugin \"Test sine\" (vst3) crashed 3 times in a minute; it plays silence");
     let a = rig.run((1.0 * SR) as usize, SIZES);
     assert!(level(&a) < 1e-7, "the track stays silent");
-    assert!(songrender::plugins::live("s1").is_none(), "the given-up plugin has no window");
+    assert!(songrender::plugins::live("c1").is_none(), "the given-up plugin has no window");
     // the player plays on: its position moves
     let p0 = rig.timeline();
     rig.run(4800, SIZES);
