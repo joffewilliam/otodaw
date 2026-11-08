@@ -52,6 +52,24 @@ export const clipLen = (c: Clip, t: Timing = PLAIN) =>
 export const clipEnd = (c: Clip, t: Timing = PLAIN) => clipStart(c, t) + clipLen(c, t);
 export const isNote = (c: Clip) => c.notes != null;
 
+/// A clip of audio plays its sample at its natural speed, so under tempo changes its waveform is
+/// drawn in pieces, one for each tempo it crosses. `a`..`b` are beats, `sec0` the seconds of the
+/// clip before `a`, `secPerBar` the seconds of a bar at that piece's tempo.
+export type WavePiece = { a: number; b: number; sec0: number; secPerBar: number };
+export function wavePieces(t: Timing, p: number, len: number): WavePiece[] {
+  const cuts = [p, ...t.tempoBreaks(p, p + len), p + len];
+  const out: WavePiece[] = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    out.push({ a: cuts[i], b: cuts[i + 1], sec0: t.beatTime(cuts[i]) - t.beatTime(p), secPerBar: 240 / t.bpmAtBeat(cuts[i]) });
+  }
+  return out;
+}
+/// Seconds a clip at place `p`, `len` beats long, lasts.
+export const clipSeconds = (t: Timing, p: number, len: number) => t.beatTime(p + len) - t.beatTime(p);
+/// The beat `sec` seconds after place `p`.
+export const beatAfter = (t: Timing, p: number, sec: number) => t.timeBeat(t.beatTime(p) + sec);
+
+
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 /// Numbers as the commands take them: up to 6 decimals, no trailing zeros.
 export const num = (x: number) => String(round6(x) === 0 ? 0 : round6(x));

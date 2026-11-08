@@ -61,6 +61,9 @@ class TempoMap {
     const s = this.tempoAtFrame(frame);
     return s.beat + (((frame - s.frame) / 1.0) * s.bpm) / 60.0;
   }
+  tempoBeats(): number[] {
+    return this.tempo.map((t) => t.beat);
+  }
   bpmAtFrame(frame: number): number {
     return this.tempoAtFrame(frame).bpm;
   }
@@ -169,6 +172,13 @@ export class Timing {
     return m ? m.bpmAtFrame(m.frameOfBeat(beat)) : this.bpm;
   }
 
+  /// The beats strictly between `a` and `b` where the tempo changes (page only; the model has no
+  /// need of it).
+  tempoBreaks(a: number, b: number): number[] {
+    const m = this.map;
+    if (!m) return [];
+    return m.tempoBeats().filter((x) => x > a + 1e-9 && x < b - 1e-9);
+  }
   // ---------------------------------------------------------------- window helpers
   /// The bar a beat is in (1-based, whole) and the beat in it (1-based), rounded to a millionth
   /// of a beat: the model's `at` (commands/cmds.rs), which writes `bar:beat` places.

@@ -809,8 +809,7 @@ the snap grid (it starts again at each bar line), clip places, drags, seek, loop
 and the piano roll's bar lines follow `src/playlist/timing.ts`, a copy of the model's
 `music_model::timing` (checked against a table the model writes:
 `editor/model/tests/timing_table.rs` -> `editor/tests/timing_table.json`). A song without
-changes uses the old formulas. A sample's waveform and fades are drawn at the tempo where its
-clip starts.
+changes uses the old formulas. A sample plays at its own speed, so a clip that crosses a tempo change draws its waveform in pieces, one for each tempo, and its fades follow the tempo map.
 
 **Drawing:** note clips show their notes; automation shows in lanes under its track (a hidden
 lane shows as a line over the track); fades show as slopes in the clip's corners; a clip with gain
