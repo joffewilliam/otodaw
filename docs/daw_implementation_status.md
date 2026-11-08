@@ -62,6 +62,9 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T12 plugin hosting fixes | `ee3a74d` | Plugin kept when a value is added or removed (live = offline, 0 difference); crashed plugin restarts with state and values, gives up after 3 in a minute; Surge XT editor opened through the live window path |
 | T10 time selection, drop import | `9e407f4` | Ruler drag selects whole bars; delete/insert time, split, copy/cut/paste; `time` command (Rust only); audio and .mid files dropped from Explorer (not tried in the app) |
 | Clip beats follow the bar | `6f777f2` | Clip start and length limits follow each bar's length in Rust and Python; 4/4 messages unchanged |
+| Signature fits clips | `8257394` | A signature that shortens a bar moves clips past its end on to the next bar |
+| T10 clip stretch, drop marker | `6192656` | Shift-drag stretches an audio clip 0.25 to 4 times with pitch kept; `clip stretch` (Rust only); stretched clips live = offline (0 difference); drop marker for Explorer files (not tried in the app) |
+| T08 sampler slices | `cf9612b` | `chop at` sample edit, `slice` command (Rust only), slice editor in the sampler panel; stored slices live = offline (not tried in the app) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -93,7 +96,16 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: clip stretch and the file drop marker.
+Tests on main after `6192656`: model, songrender, engine, core, recording 589 passed; app 45 passed;
+frontend 281 passed; type check clean; Python test_daw and test_commands pass; parity 7 scripts
+0 differences, 10 Rust-only scripts 0 failures.
+
+Tests on main after `cf9612b`: model, songrender, engine, core, recording, instruments 666 passed;
+app 45 passed; frontend 289 passed; type check clean; Python test_daw and test_commands pass;
+parity 7 scripts 0 differences, 11 Rust-only scripts 0 failures.
+
+Active: pitch bend in note clips; live vs offline mismatch for a clip after a tempo change on a
+track with earlier clips (about 17 frames).
 
 Open items reported with the merges:
 
@@ -102,13 +114,15 @@ Open items reported with the merges:
 - T17: sound options are not prebuilt in the background.
 - T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
   change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
-- T10: no groups from the playlist, clip stretch or drop marker; beat-level time selection.
+- T10: no groups from the playlist; beat-level time selection.
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
   MIDI-only takes; real keyboard untested.
+- T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
+  the piano roll audition); a double-click to add a slice line previews twice.
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far
