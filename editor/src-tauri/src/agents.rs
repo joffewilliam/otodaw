@@ -138,6 +138,9 @@ pub fn check(k: Kind, s: &Settings) -> Value {
         "adapter": { "package": k.package(), "version": adapter, "range": range(k), "folder": editor_core::settings::posix(&agents.join(k.id())) },
         "auth": mode.id(),
         "has_key": has_key,
+        "model": s.agent.model(k.id()),
+        "daily_limit": s.agent.daily_limit,
+        "spent_today": editor_core::spend::Ledger::app().spent(k.id(), &editor_core::spend::today()),
         "signed_in": signed_in,
     })
 }

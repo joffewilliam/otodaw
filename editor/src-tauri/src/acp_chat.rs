@@ -9,6 +9,7 @@ use crate::agents;
 use editor_core::credentials::Store;
 use editor_core::mcp::Grant;
 use editor_core::settings::{Auth, Settings};
+use editor_core::spend::{self, Ledger};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -75,6 +76,12 @@ struct Inner {
     working: bool,
     queued: Vec<String>,
     term: Option<Term>,
+    /// The running cost each session reported, so each report adds only what is new.
+    costs: spend::Sessions,
+    /// The model option each agent's last session reported (`acp::model_option`), by agent id.
+    models: HashMap<String, Value>,
+    /// The spending limit stopped this turn already.
+    limit_hit: bool,
 }
 
 impl Inner {
@@ -222,7 +229,16 @@ pub fn apply(items: &mut Vec<Item>, e: &Event) -> Option<usize> {
             });
             Some(items.len() - 1)
         }
-        Event::Exited { .. } => None,
+        Event::Usage { .. } | Event::Exited { .. } => None,
+    }
+}
+
+/// What the spending limit says before a turn: the chat's line when today's spend of an agent on
+/// an API key has reached it, else None.
+pub fn limit_before_turn(auth: Auth, spent: f64, limit: Option<f64>) -> Option<String> {
+    match (auth, limit) {
+        (Auth::Key, Some(l)) if spend::reached(spent, Some(l)) => Some(spend::limit_line(l)),
+        _ => None,
     }
 }
 
@@ -242,6 +258,9 @@ impl Chat {
             working: false,
             queued: vec![],
             term: None,
+            costs: spend::Sessions::default(),
+            models: HashMap::new(),
+            limit_hit: false,
         })))
     }
 
@@ -257,6 +276,7 @@ impl Chat {
             "working": i.working,
             "term": i.term.is_some(),
             "thread": i.thread,
+            "models": i.models,
         })
     }
 
@@ -367,8 +387,69 @@ impl Chat {
         }
     }
 
+    /// The spending limit as it is in the settings file now.
+    fn limit(&self) -> Option<f64> {
+        let i = self.0.lock().unwrap();
+        i.settings.as_ref().and_then(|s| s.refreshed().agent.daily_limit)
+    }
+
+    /// A session's running cost: what is new goes into today's spend of an agent on an API key,
+    /// and the limit stops the agent once today's spend reaches it.
+    fn on_usage(&self, kind: Kind, session: &str, total: f64, currency: &str) {
+        let added = self.0.lock().unwrap().costs.report(session, total, currency);
+        // on a subscription the plan pays: nothing is counted
+        if added <= 0.0 || self.auth(kind) != Auth::Key {
+            return;
+        }
+        let spent = match Ledger::app().add(kind.id(), &spend::today(), added) {
+            Ok(s) => s,
+            Err(e) => return eprintln!("spend: {e}"),
+        };
+        if let Some(line) = limit_before_turn(Auth::Key, spent, self.limit()) {
+            self.limit_stop(line);
+        }
+    }
+
+    /// Today's limit is reached: no new batch starts, the batch that is running finishes, then the
+    /// turn ends with the limit's line in the chat. The song stays as the last whole batch left it.
+    fn limit_stop(&self, line: String) {
+        let halt = acp_mcp::halt();
+        if let Some(h) = &halt {
+            h.set(Some(line.clone()));
+        }
+        {
+            let mut i = self.0.lock().unwrap();
+            if !i.working || i.limit_hit {
+                return;
+            }
+            i.limit_hit = true;
+        }
+        self.edit(|t| { t.items.push(Item::Error { text: line }); vec![t.items.len() - 1] }, true);
+        let me = Chat(self.0.clone());
+        std::thread::spawn(move || {
+            if let Some(h) = &halt {
+                h.wait_idle(std::time::Duration::from_secs(600));
+            }
+            let i = me.0.lock().unwrap();
+            if let (true, Some(c), Some(s)) = (i.working, &i.conn, i.thread.as_ref().and_then(|t| t.session.clone())) {
+                c.send(Cmd::Cancel { session: s });
+            }
+        });
+    }
+
     fn on_event(&self, gen: u64, e: Event) {
+        if let Event::Usage { session, total, currency } = &e {
+            let kind = {
+                let i = self.0.lock().unwrap();
+                if i.gen != gen || !i.live.contains(session) {
+                    return;
+                }
+                i.conn.as_ref().map(|c| c.launch.kind).unwrap_or(i.agent)
+            };
+            return self.on_usage(kind, session, *total, currency);
+        }
         let session = match &e {
+            Event::Usage { .. } => return,
             Event::Text { session, .. } | Event::Tool { session, .. } | Event::Permission { session, .. } => session.clone(),
             Event::Exited { text } => {
                 let name = {
@@ -403,6 +484,7 @@ impl Chat {
         let from = {
             let mut i = self.0.lock().unwrap();
             i.working = true;
+            i.limit_hit = false;
             i.thread.as_ref().map(|t| t.items.len()).unwrap_or(0)
         };
         self.push_state();
@@ -460,37 +542,53 @@ impl Chat {
             drop(i);
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
-        let (cwd, saved, live, song, song_path) = {
+        let kind = conn.launch.kind;
+        let (cwd, saved, live, song, song_path, model, limit) = {
             let i = self.0.lock().unwrap();
             let s = i.settings.as_ref().ok_or("No settings file.")?;
             let song = i.song.clone();
             let path = s.songs().into_iter().find(|(n, _)| *n == song).map(|(_, p)| p);
             let saved = i.thread.as_ref().and_then(|t| t.session.clone());
             let live = saved.as_ref().is_some_and(|x| i.live.contains(x));
-            (s.code.clone(), saved, live, song, path)
+            let now = s.refreshed();
+            (s.code.clone(), saved, live, song, path, now.agent.model(kind.id()), now.agent.daily_limit)
         };
+        // the spending limit: no turn starts once today's spend has reached it, and a raised
+        // limit or a new day lets batches run again
+        let auth = self.auth(kind);
+        let blocked = limit_before_turn(auth, Ledger::app().spent(kind.id(), &spend::today()), limit);
+        if let Some(h) = acp_mcp::halt() {
+            h.set(blocked.clone());
+        }
+        if let Some(line) = blocked {
+            return Err(line);
+        }
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        let kind = conn.launch.kind;
         let meta = acp_mcp::session_meta(kind).unwrap_or(Value::Null);
         // each session made or loaded here gets a token of its own; a failed attempt's token is
         // revoked when it drops
-        let (session, first, grant) = rt.block_on(async {
+        // a session made or loaded here starts on the model picked in the settings
+        let (session, first, grant, option) = rt.block_on(async {
             if let (Some(s), true) = (&saved, live) {
-                return Ok::<_, String>((s.clone(), false, None));
+                return Ok::<_, String>((s.clone(), false, None, None));
             }
             if let (Some(s), true) = (&saved, conn.info.load_session) {
                 let g = acp_mcp::grant(kind);
                 let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
-                if conn.load_session(s, &cwd, mcp, meta.clone()).await.is_ok() {
-                    return Ok((s.clone(), false, g));
+                if let Ok(o) = conn.load_session(s, &cwd, mcp, meta.clone(), model.clone()).await {
+                    return Ok((s.clone(), false, g, Some(o)));
                 }
             }
             let g = acp_mcp::grant(kind);
             let mcp = acp_mcp::session_servers(conn.info.mcp_http, g.as_ref());
-            Ok((conn.new_session(&cwd, mcp, meta.clone()).await?, true, g))
+            let (s, o) = conn.new_session(&cwd, mcp, meta.clone(), model.clone()).await?;
+            Ok((s, true, g, Some(o)))
         })?;
         {
             let mut i = self.0.lock().unwrap();
+            if let Some(o) = option.filter(|o| !o.is_null()) {
+                i.models.insert(kind.id().to_string(), o);
+            }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
                 i.live.insert(session.clone());
@@ -892,6 +990,15 @@ mod tests {
                 assert!(!v.contains(g.token()) && !key.contains(g.token()), "the token in this process's {key}");
             }
         }
+    }
+
+    #[test]
+    fn the_limit_stops_only_an_agent_on_a_key_at_or_over_it() {
+        assert_eq!(limit_before_turn(Auth::Key, 5.0, Some(5.0)).as_deref(), Some("Today's limit of $5.00 is reached."));
+        assert_eq!(limit_before_turn(Auth::Key, 4.99, Some(5.0)), None);
+        assert_eq!(limit_before_turn(Auth::Key, 100.0, None), None);
+        // the plan pays on a subscription
+        assert_eq!(limit_before_turn(Auth::Subscription, 100.0, Some(5.0)), None);
     }
 
     #[test]
