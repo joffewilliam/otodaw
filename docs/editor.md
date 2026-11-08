@@ -832,7 +832,8 @@ error line and the clips go back.
 the channel rack (`src/rack/current.ts`). With a pattern picked, the paint tool draws a block of
 it (`pattern clip`). A block draws its hits and notes through trim and repeats (`patternPreview`).
 Move, copy, delete and both edges work as on other clips. A double-click opens the pattern in the
-channel rack. Make unique is the command `pattern unique`.
+channel rack. The clip menu (the icon at its top-left corner, below) has Loop and Make unique
+(`pattern unique`).
 
 **Tools** (the buttons above the track names; keys work after a click in the timeline):
 
@@ -911,7 +912,16 @@ the other playlist menus. Each item is one batch, so one Undo step:
 | Consolidate | `consolidate clip=<index>` |
 | Delete | the same lines as the right-click |
 
-A clip with a name shows it instead of its sample name; a clip with a colour draws in it. Lines:
+A pattern clip has the same icon and its own short menu (no sample, so no sample items). A double-click
+on its body still opens the pattern in the channel rack:
+
+| Item | Sends |
+|---|---|
+| Loop | `pattern trim <track> <bar> loop=on` or `loop=off` (ticked when on) |
+| Make unique | `pattern unique <track> <bar> clip=<index>` |
+| Split, Duplicate, Delete | the same lines as for an audio clip |
+
+Note clips have no icon. A clip with a name shows it instead of its sample name; a clip with a colour draws in it. Lines:
 `clip_menu_model.ts`.
 
 **Sample editor.** A double-click on an audio clip, or Sample editor in the clip menu, opens a
@@ -1245,7 +1255,7 @@ BS.1770 weighting). It has no fader: the song has no master volume.
 | Pre button | `send <t> <target> pre` or `post` |
 | Ø button | `track set <t> polarity=on` or `off` |
 | Stereo drag | `track set <t> stereo=<percent>` |
-| Key list | `fx <t> key <n\|instrument> <track>` or `off` |
+| Key list | `fx <t> key <n\|instrument> <track>` or `off`. Not shown for a built-in instrument, which has no side-chain input |
 | Outputs button | `outputs <t> <n\|instrument> on` or `off` |
 | Sidechain, depth, attack, release | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
 | Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
@@ -1260,6 +1270,11 @@ one command and stops the preview. A drag that ends where it started sends nothi
 audio thread raises it with the loudest sample of each block and the page reads and clears it
 (`levels`, about 20 times a second while the mixer shows). The master's peak is taken after the
 limiter, so it is what reaches the speakers. A strip with no output of its own has no meter.
+
+**Pop-ups.** Every pop-up menu and pop-up panel (the menus, the rack's row menu, the instrument panel,
+the mixer's pick lists and the knob panel) goes on screen through `src/popup.ts`, which puts it in the
+browser's top layer. It sits above every panel and window of the page whatever their `z-index`, so a
+click on it never reaches the panel under it.
 
 **Limits.** The player mixes the top-level outputs only: a group, a return, and a track outside a
 group (part 2). So a track inside a group has no meter and no solo; its sound is in the group's

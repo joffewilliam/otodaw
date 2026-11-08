@@ -101,3 +101,7 @@ body.sizing-h, body.sizing-h * { cursor: row-resize !important; }
 body.pop #titlebar, body.pop #top, body.pop #recpanel, body.pop #start { display: none; }
 body.pop .panel .ptitle { display: none; }
 body.pop #workspace { visibility: visible; }
+
+/* Pop-ups (src/popup.ts) are in the top layer: above every panel, whatever its z-index. This clears
+   the browser's own look for them; each pop-up's class sets its own. */
+:where([popover]) { inset: auto; margin: 0; padding: 0; border: 0; width: auto; height: auto; overflow: visible; color: inherit; background: none; }

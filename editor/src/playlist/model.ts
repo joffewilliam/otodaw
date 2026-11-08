@@ -281,18 +281,21 @@ export const beatAtX = (v: View, x: number) => ((x - v.left) / v.ppb + v.x0 - 1)
 export type Part = "body" | "left" | "right" | "fadein" | "fadeout" | "gain" | "menu";
 /// The edges take this many px (less on a narrow clip), the fade handles a square this size.
 export const EDGE = 6, HANDLE = 8;
-/// The menu icon at an audio clip's top-left corner is a square this size; a clip shows it when it
-/// is at least MENU_MIN_W wide and MENU_MIN_H tall.
+/// The menu icon at an audio or pattern clip's top-left corner is a square this size; a clip shows
+/// it when it is at least MENU_MIN_W wide and MENU_MIN_H tall.
 export const MENU = 14, MENU_MIN_W = 40, MENU_MIN_H = 18;
-export const hasMenu = (w: number, h: number, audio: boolean) => audio && w >= MENU_MIN_W && h >= MENU_MIN_H;
+export const hasMenu = (w: number, h: number, menu: boolean) => menu && w >= MENU_MIN_W && h >= MENU_MIN_H;
+/// Whether a clip has the menu icon: audio and pattern clips do, note clips do not.
+export const clipHasMenu = (c: Clip) => isAudio(c) || isPattern(c);
 
 /// Which part of a clip drawn at [x, x + w] x [y, y + h] the point (px, py) is on. `audio`: the
-/// clip has fade and gain handles (they show when the clip is tall and wide enough).
-export function clipPart(x: number, w: number, y: number, h: number, px: number, py: number, audio: boolean): Part | null {
+/// clip has fade and gain handles (they show when the clip is tall and wide enough); `hasIcon`: the
+/// clip has the menu icon (an audio clip does; so does a pattern clip, which has no handles).
+export function clipPart(x: number, w: number, y: number, h: number, px: number, py: number, audio: boolean, hasIcon = audio): Part | null {
   if (px < x || px > x + w || py < y || py > y + h) return null;
   const handles = audio && h >= 24 && w >= 4 * HANDLE;
   // the menu icon is the corner; the fade-in handle sits just right of it
-  const menu = hasMenu(w, h, audio);
+  const menu = hasMenu(w, h, hasIcon);
   if (menu && px <= x + MENU && py <= y + MENU) return "menu";
   if (handles && py <= y + HANDLE) {
     if (px <= x + (menu ? MENU + HANDLE : HANDLE)) return "fadein";
@@ -889,37 +892,60 @@ export function freeSection(song: Song): string {
 }
 
 // ------------------------------------------------------------------ note previews
-/// Note text -> notes as (step from the clip start, steps it lasts, pitch), 48 steps a bar,
-/// pitch in scale steps (7 an octave). Text that does not read gives none.
-export function noteShapes(text: string): { at: number; len: number; pitch: number }[] {
-  const bars = text.split("|");
+/// Steps a bar of note text can have (`NOTE_STEPS` in `model/src/roll.rs`).
+const NOTE_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 192];
+const NOTE_TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v\d+)?(?:p[+-]?\d+)?(?:c[+-]?\d+)?(?:r\d+)?m?$/;
+/// The bars of one voice of note text: each a list of tokens. Null when a bar is empty or has a
+/// step count the text does not allow.
+function voiceBars(voice: string): string[][] | null {
+  const bars = voice.split("|");
   if (bars.length && !bars[bars.length - 1].trim()) bars.pop();
-  const steps: string[] = [];
+  const out: string[][] = [];
   for (const b of bars) {
     const tk = b.trim().split(/\s+/).filter(Boolean);
-    if (!tk.length || 48 % tk.length) return [];
-    const k = 48 / tk.length;
-    for (const t of tk) {
-      steps.push(t);
-      for (let j = 1; j < k; j++) steps.push(".");
-    }
-  }
-  const out: { at: number; len: number; pitch: number }[] = [];
-  for (let j = 0; j < steps.length; j++) {
-    const t = steps[j];
-    if (t === "." || t === "-") continue;
-    const m = t.match(/^([#b]?)(\d+)([,']*)$/);
-    if (!m) continue;
-    const oct = [...m[3]].reduce((a, ch) => a + (ch === "'" ? 1 : -1), 0);
-    let k = j + 1;
-    while (k < steps.length && steps[k] === ".") k++;
-    out.push({ at: j, len: k - j, pitch: Number(m[2]) - 1 + oct * 7 + (m[1] === "#" ? 0.5 : m[1] === "b" ? -0.5 : 0) });
+    if (!NOTE_STEPS.includes(tk.length)) return null;
+    out.push(tk);
   }
   return out;
 }
-/// The note text's length in steps (48 a bar).
+
+/// Note text -> notes as (step from the clip start, steps it lasts, pitch), 48 steps a bar (a step
+/// can be a fraction when a bar has more than 48 tokens), pitch in scale steps (7 an octave). Reads
+/// every form `roll.rs` does: voices (`;`) that play together, any token count a bar can have,
+/// `.` to hold a note and `-` to end it, and the marks after a pitch (velocity, pan, fine pitch,
+/// release, mute, slide). Text that does not read gives none.
+export function noteShapes(text: string): { at: number; len: number; pitch: number }[] {
+  const out: { at: number; len: number; pitch: number }[] = [];
+  for (const voice of text.split(";")) {
+    const bars = voiceBars(voice);
+    if (!bars) return [];
+    let cur: { at: number; len: number; pitch: number } | null = null;
+    bars.forEach((tk, bi) => {
+      const step = 48 / tk.length;
+      tk.forEach((t, si) => {
+        const at = bi * 48 + si * step;
+        if (t === ".") {
+          if (cur) cur.len += step;
+          return;
+        }
+        const m = t === "-" ? null : t.match(NOTE_TOKEN);
+        if (!m || Number(m[3]) < 1) {
+          cur = null;
+          return;
+        }
+        const acc = m[2];
+        const alter = acc === "n" ? 0 : [...acc].reduce((a, ch) => a + (ch === "#" ? 0.5 : -0.5), 0);
+        const oct = [...m[4]].reduce((a, ch) => a + (ch === "," ? -1 : 1), 0);
+        cur = { at, len: step, pitch: Number(m[3]) - 1 + oct * 7 + alter };
+        out.push(cur);
+      });
+    });
+  }
+  return out;
+}
+/// The note text's length in steps (48 a bar). Every voice has the same bars.
 export const noteSteps = (text: string) => {
-  const bars = text.split("|").filter((b, i, a) => i < a.length - 1 || b.trim());
+  const bars = text.split(";")[0].split("|").filter((b, i, a) => i < a.length - 1 || b.trim());
   return bars.length * 48;
 };
 

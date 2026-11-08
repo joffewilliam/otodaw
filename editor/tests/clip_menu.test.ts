@@ -90,3 +90,30 @@ test("the menu icon is on audio clips that are big enough", () => {
   assert.equal(M.hasMenu(M.MENU_MIN_W - 1, 40, true), false);
   assert.equal(M.hasMenu(100, M.MENU_MIN_H - 1, true), false);
 });
+
+test("a pattern clip has its own menu: Loop, Make unique, Split, Duplicate, Delete", () => {
+  const pc = (bar: number, extra: Partial<Clip> = {}): Clip => ({ ...clip("", bar, 8), pattern: "verse", ...extra });
+  const s = songOf([pc(3), pc(9, { loop: true })]);
+  const items = CM.clipMenuItems(s, 0, 0);
+  assert.deepEqual(items.map((x) => x.id), ["loop", "unique", "split", "duplicate", "delete"]);
+  assert.deepEqual(items.map((x) => x.label), ["Loop", "Make unique", "Split", "Duplicate", "Delete"]);
+  assert.equal(items[0].on, false);
+  assert.equal(CM.clipMenuItems(s, 1, 0)[0].on, true);
+  // loop flips with pattern trim, unique makes the clip's own copy; each is one line (one undo step)
+  assert.deepEqual(CM.loopLines(s, 0), ["pattern trim a 3 loop=on clip=0"]);
+  assert.deepEqual(CM.loopLines(s, 1), ["pattern trim a 9 loop=off clip=1"]);
+  assert.deepEqual(CM.uniqueLines(s, 0), ["pattern unique a 3 clip=0"]);
+  assert.deepEqual(CM.splitLines(s, 0, 0), ["clip split a 4 clip=0"], "the middle of the clip");
+  assert.equal(CM.duplicateClipLines(s, 0, "bar").length > 0, true);
+  assert.deepEqual(CM.deleteLines(s, 0), M.removeLines(s, [0]));
+});
+
+test("audio and pattern clips have the menu icon; note clips do not", () => {
+  const audio = clip("loop", 1, 8), pat = { ...clip("", 1, 8), pattern: "verse" }, note = { ...clip("lead", 1, 8), notes: "1 . . ." };
+  assert.deepEqual([audio, pat, note].map((c) => M.clipHasMenu(c)), [true, true, false]);
+  // the icon is the clip's corner; a pattern clip has no fade handles, so its top edge is the body
+  assert.equal(M.clipPart(0, 200, 0, 60, 4, 4, false, true), "menu");
+  assert.equal(M.clipPart(0, 200, 0, 60, 4, 4, false, false), "left");
+  assert.equal(M.clipPart(0, 200, 0, 60, 100, 4, false, true), "body");
+  assert.equal(M.clipPart(0, 200, 0, 60, 4, 4, true), "menu");
+});

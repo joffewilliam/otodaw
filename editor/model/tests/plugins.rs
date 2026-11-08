@@ -43,6 +43,14 @@ impl Plugins for FakePlugins {
             ],
         })
     }
+    fn output_buses(&mut self, id: &str) -> SR<Vec<String>> {
+        Ok(if id == "vst3:BBBB0000" {
+            // names as real plugins have them: spaces, symbols, repeats, nothing usable
+            ["St-2", "St 3", "St  3", "Bass/Low (A)", "!!", ""].iter().map(|x| x.to_string()).collect()
+        } else {
+            vec![]
+        })
+    }
     fn presets(&mut self, id: &str) -> SR<Vec<String>> {
         Ok(if id == "vst3:BBBB0000" { vec!["Init".into(), "Bass".into()] } else { vec![] })
     }
@@ -493,4 +501,43 @@ points = [[2.0, 0.0], [3.0, 1.0]]
 #[test]
 fn python_plugin_song_round_trips() {
     round_trips(PYTHON_PLUGIN_SONG);
+}
+
+#[test]
+fn outputs_make_valid_unique_track_names_and_off_removes_exactly_those() {
+    let mut e = T::new("outs");
+    e.run("track set lead instrument=plugin:\"Fake Synth\"");
+    // a track already has the name one bus would get
+    e.run("track add lead_St_3");
+    let out = e.run("outputs lead on");
+    assert_eq!(out, vec!["lead Fake Synth: outputs on: lead_St-2, lead_St_3_2, lead_St_3_3, lead_Bass_Low_A, lead_out5, lead_out6".to_string()], "{out:?}");
+    let sg = e.song();
+    let key = sg.track("lead").unwrap().instrument.clone();
+    // the bus number links each strip to the plugin, whatever the name
+    for (i, n) in ["lead_St-2", "lead_St_3_2", "lead_St_3_3", "lead_Bass_Low_A", "lead_out5", "lead_out6"].iter().enumerate() {
+        assert!(song::name_ok(n), "{n}");
+        assert_eq!(sg.track(n).unwrap().output_source(), Some((key.clone(), i as i64 + 1)), "{n}");
+    }
+    assert_eq!(sg.track("lead_St_3").unwrap().output_source(), None, "the track that was there is not a strip");
+    round_trips(&e.text());
+    assert_eq!(e.run("outputs lead").len(), 1);
+    // the strips are keys for effects
+    e.run("fx pad add comp threshold=-20dB key=lead_St-2");
+    assert!(e.song().track("pad").unwrap().fx[0].contains("key=lead_St-2"));
+    // a strip a comp keys on can't be removed: off is refused and changes nothing
+    e.fails("outputs lead off", "used by pad");
+    e.run("fx pad remove comp");
+    let st = e.song();
+    // off removes the strips it made and nothing else
+    let before: Vec<String> = st.tracks.iter().map(|t| t.name.clone()).collect();
+    let out = e.run("outputs lead off");
+    assert_eq!(out, vec!["lead Fake Synth: outputs off".to_string()]);
+    let after: Vec<String> = e.song().tracks.iter().map(|t| t.name.clone()).collect();
+    let gone: Vec<&String> = before.iter().filter(|n| !after.contains(n)).collect();
+    assert_eq!(gone.len(), 6, "{gone:?}");
+    assert!(after.contains(&"lead_St_3".to_string()) && after.contains(&"lead".to_string()) && after.contains(&"pad".to_string()), "{after:?}");
+    assert!(!e.song().plugins[&key].multi_out);
+    // on again after off gives the same names
+    let again = e.run("outputs lead on");
+    assert!(again[0].starts_with("lead Fake Synth: outputs on: lead_St-2, lead_St_3_2"), "{again:?}");
 }

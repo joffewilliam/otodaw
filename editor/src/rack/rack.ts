@@ -2,6 +2,7 @@
 // patterns of the song. The logic is in rack_model.ts; every edit is one batch of commands sent
 // with `edit`, so one gesture is one undo step.
 import { invoke } from "@tauri-apps/api/core";
+import { showOnTop } from "../popup";
 import { mountPanel, onPanelShown } from "../layout";
 import { onCurrentPattern, setCurrentPattern } from "./current";
 import { openPatternRoll } from "../pianoroll/view";
@@ -643,7 +644,7 @@ function popup(anchor: HTMLElement, build: (box: HTMLElement, close: () => void)
   };
   const key = (e: KeyboardEvent) => e.key === "Escape" && close();
   build(box, close);
-  document.body.append(box);
+  showOnTop(box);
   const r = anchor.getBoundingClientRect();
   const bw = box.offsetWidth, bh = box.offsetHeight;
   box.style.left = `${Math.max(4, Math.min(window.innerWidth - bw - 4, r.left))}px`;

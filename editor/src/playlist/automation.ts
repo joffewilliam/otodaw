@@ -29,7 +29,7 @@ export type Target = {
   lo: number;
   hi: number;
   unit: string;
-  /// a plugin parameter's steps (0 = continuous)
+  /// the steps a plugin parameter or a switch (polarity: 1) has between lo and hi (0 = continuous)
   steps?: number;
   /// the plugin's name, for a plugin parameter
   plugin?: string;
@@ -74,7 +74,7 @@ export function targets(song: Song, track: string, effects: EffectInfo[], plugin
   });
   for (const q of plugins) out.push(pluginTarget(track, q));
   out.push(
-    { track, param: "polarity", fx: null, label: "Polarity", kind: "other", lo: 0, hi: 1, unit: "", editable: true },
+    { track, param: "polarity", fx: null, label: "Polarity", kind: "other", lo: 0, hi: 1, unit: "", steps: 1, editable: true },
     { track, param: "stereo_sep", fx: null, label: "Stereo", kind: "other", lo: -100, hi: 100, unit: "%", editable: true },
   );
   return out;
@@ -173,7 +173,7 @@ export function fromPos(t: Target, pos: number): number {
 
 function roundTo(t: Target, v: number): number {
   v = Math.min(t.hi, Math.max(t.lo, v));
-  if (t.kind === "plugin" && t.steps && t.steps > 0) {
+  if (t.steps && t.steps > 0) {
     const step = (t.hi - t.lo) / t.steps;
     return t.lo + Math.round((v - t.lo) / step) * step;
   }
@@ -425,7 +425,7 @@ export function lfoLine(t: Target, l: Lfo): string {
 export function roundLfo(t: Target, v: number): number {
   if (t.kind === "volume") return Math.round(v * 10) / 10;
   if (t.kind === "pan") return Math.round(v * 100) / 100;
-  if (t.kind === "plugin" && t.steps) return v;
+  if (t.steps) return v;
   const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, t.hi - t.lo))) - 3);
   return Math.round(v / step) * step;
 }

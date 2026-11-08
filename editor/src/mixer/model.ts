@@ -19,14 +19,15 @@ export type SongTrack = {
   output_of?: { plugin?: string; bus?: number } | null;
   instrument?: string;
 };
-export type SongFile = { tracks: SongTrack[]; plugins?: Record<string, { name?: string; multi_out?: boolean; key_from?: string }> };
+export type SongFile = { tracks: SongTrack[]; plugins?: Record<string, { name?: string; format?: string; multi_out?: boolean; key_from?: string }> };
 
 /** The timeline's track colors (main.ts PALETTE): a strip has the color of its track's row. */
 export const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 
 export type Insert = { name: string; text: string; bypass: boolean; key?: string };
 /** A plugin on a strip: `at` is the word the commands use for it (`instrument` or the effect's number). */
-export type PluginUse = { key: string; name: string; at: string; multi: boolean; keyFrom: string };
+/** A plugin on a strip. `keyable` is false for a built-in instrument, which has no side-chain input. */
+export type PluginUse = { key: string; name: string; at: string; multi: boolean; keyFrom: string; keyable: boolean };
 export type Send = { to: string; db: number; pre: boolean };
 export type Sidechain = { from: string; depth_db?: number; attack_ms?: number; release_ms?: number };
 
@@ -85,7 +86,7 @@ export function strips(song: SongFile | null): Strip[] {
   const usesOf = (x: SongTrack): PluginUse[] => {
     const use = (key: string, at: string): PluginUse[] => {
       const p = song.plugins?.[key];
-      return p ? [{ key, name: p.name || key, at, multi: p.multi_out === true, keyFrom: p.key_from || "" }] : [];
+      return p ? [{ key, name: p.name || key, at, multi: p.multi_out === true, keyFrom: p.key_from || "", keyable: p.format !== "builtin" }] : [];
     };
     return [...(x.instrument ? use(x.instrument, "instrument") : []), ...(x.fx || []).flatMap((f, i) => (pluginWord(f) ? use(pluginWord(f), String(i + 1)) : []))];
   };

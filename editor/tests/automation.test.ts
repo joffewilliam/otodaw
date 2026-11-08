@@ -444,3 +444,13 @@ test("the automate clip points line", () => {
   assert.equal(A.clipPointsLine(v, cv, 0, [[0, -6], [1, -9, "hold"], [2, -12, 0.5]]), "automate clip points bass volume 3 0:-6 1:-9~hold 2:-12~0.5 clip=0");
   assert.equal(A.clipPointsLine(f, cf, 1, [[0, 300], [1.5, 500]]), "automate clip points bass cutoff 5 0:300 1.5:500 clip=1 fx=1");
 });
+
+test("a point on the polarity lane is 0 or 1; the stereo lane stays continuous", () => {
+  const t = A.targets(song(), "lead", EFFECTS);
+  const pol = t.find((x) => x.param === "polarity")!, st = t.find((x) => x.param === "stereo_sep")!;
+  for (const pos of [0, 0.1, 0.4, 0.49, 0.767, 0.9, 1]) assert.ok([0, 1].includes(A.fromPos(pol, pos)), `pos ${pos}`);
+  assert.equal(A.fromPos(pol, 0.767), 1);
+  assert.equal(A.fromPos(pol, 0.3), 0);
+  assert.equal(A.automateLine(pol, [[1, A.fromPos(pol, 0.767)], [3, A.fromPos(pol, 0.2)]]).includes("0.767"), false);
+  assert.equal(A.fromPos(st, 0.75), 50);
+});

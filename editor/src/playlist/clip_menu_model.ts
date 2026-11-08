@@ -2,7 +2,7 @@
 // has and the command lines each one sends. A whole item is one batch, so one undo step. No DOM,
 // so `npm test` runs it in plain Node (tests/clip_menu.test.ts). Right-click on a clip still
 // deletes it, as in FL Studio; the menu has Delete too.
-import { clipEnd, clipStart, consolidateLine, duplicateLines, quote, removeLines, setLine, splitLine, timingOf, type Clip, type Snap, type Song } from "./model.ts";
+import { clipEnd, clipStart, consolidateLine, duplicateLines, isPattern, patternTrim, pointText, quote, removeLines, setLine, splitLine, timingOf, type Snap, type Song } from "./model.ts";
 
 export type ClipAction =
   | "editor" | "rename" | "colour" | "reverse" | "loop" | "normalize" | "split" | "duplicate" | "unique" | "consolidate" | "delete";
@@ -60,6 +60,16 @@ export function splitPoint(song: Song, i: number, playhead: number): number | nu
 /** The items of clip i's menu. `playhead`: the play position in beats. */
 export function clipMenuItems(song: Song, i: number, playhead: number): ClipItem[] {
   const c = song.clips[i];
+  // a pattern clip has no sample: it loops, gets its own copy of the pattern, and is cut, copied or removed
+  if (isPattern(c)) {
+    return [
+      { id: "loop", label: "Loop", on: !!c.loop },
+      { id: "unique", label: "Make unique" },
+      { id: "split", label: "Split", off: splitPoint(song, i, playhead) === null },
+      { id: "duplicate", label: "Duplicate" },
+      { id: "delete", label: "Delete" },
+    ];
+  }
   return [
     { id: "editor", label: "Sample editor" },
     { id: "rename", label: "Rename" },
@@ -87,11 +97,19 @@ export function colourLines(song: Song, i: number, hex: string): string[] {
 }
 
 export const reverseLines = (song: Song, i: number): string[] => [setLine(song, i, song.clips[i].reverse ? "noreverse" : "reverse")];
-export const loopLines = (song: Song, i: number): string[] => [setLine(song, i, song.clips[i].loop ? "noloop" : "loop")];
+/** Loop: `clip set ... loop|noloop`; on a pattern clip `pattern trim ... loop=on|off`. */
+export const loopLines = (song: Song, i: number): string[] => {
+  const c = song.clips[i];
+  if (isPattern(c)) return [patternTrim(song, i, `loop=${c.loop ? "off" : "on"}`)];
+  return [setLine(song, i, c.loop ? "noloop" : "loop")];
+};
 
 /** Make unique: a copy of the clip's sample (with its edits) under a new name, and the clip plays it. */
 export function uniqueLines(song: Song, i: number, more = ""): string[] {
-  const c = song.clips[i], base = baseOf(c.sample);
+  const c = song.clips[i];
+  // a pattern clip gets its own copy of the pattern
+  if (isPattern(c)) return [`pattern unique ${quote(c.track)} ${pointText(clipStart(c, timingOf(song)), timingOf(song))} clip=${i}`];
+  const base = baseOf(c.sample);
   const copy = freeSample(song, `${base}_copy`);
   return [`sample ${copy} ${base}${more ? ` ${more}` : ""}`, setLine(song, i, `sample=${copy}${sliceOf(c.sample)}`)];
 }

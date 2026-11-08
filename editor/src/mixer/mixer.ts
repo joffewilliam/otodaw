@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { everyTrack, keepSolo, onSolo, setPlayback, soloed, toggleSolo } from "../solo";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
+import { showOnTop } from "../popup";
 import { learnControl } from "../recording/midi";
 import { touch, type Touch } from "./autorec";
 import { onWindowDone, openKnobs } from "./knobs";
@@ -103,7 +104,7 @@ function pick(e: MouseEvent, items: string[], done: (item: string) => void) {
     });
     m.append(b);
   }
-  document.body.append(m);
+  showOnTop(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(4, Math.min(e.clientX, innerWidth - r.width - 4))}px`;
   m.style.top = `${Math.max(4, Math.min(e.clientY, innerHeight - r.height - 4))}px`;
@@ -422,7 +423,7 @@ function keyInputs(s: Strip): HTMLElement | null {
     if (ins.name === "comp" || ins.name === "gate") choose(`${i + 1} ${ins.name}`, "Key", ins.key ?? "", i + 1);
   });
   for (const p of s.plugins) {
-    choose(p.name, "Key", p.keyFrom, p.at);
+    if (p.keyable) choose(p.name, "Key", p.keyFrom, p.at);
     const out = btn(`mx-outs${p.multi ? " on" : ""}`, "Outputs", `Extra outputs of ${p.name}`);
     out.addEventListener("click", () => void edit([cmd.outputs(s.name, p.at, !p.multi)]));
     box.append(out);
