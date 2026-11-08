@@ -7,7 +7,7 @@
 use crate::py::{self, PyVal};
 use crate::timing::{SigMark, TempoMark, Timing, SIG_DENS};
 use crate::{edit, fx, theory};
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -186,6 +186,9 @@ pub struct Track {
     /// `#rrggbb` the editor draws the track in; empty = its default color.
     pub color: String,
     pub sends: IndexMap<String, Num>,
+    /// The sends (keys of `sends`) taken before the fader: `{ db = -12, pre = true }` in the file.
+    /// A send not listed here is post-fader, which the file leaves unmarked.
+    pub pre_sends: IndexSet<String>,
     /// `{ from = <track>, depth_db, attack_ms, release_ms }`; empty = no sidechain.
     pub sidechain: IndexMap<String, PyVal>,
     pub fx: Vec<String>,
@@ -299,6 +302,7 @@ impl Track {
             mute: false,
             color: String::new(),
             sends: IndexMap::new(),
+            pre_sends: IndexSet::new(),
             sidechain: IndexMap::new(),
             fx: Vec::new(),
             instrument: String::new(),
@@ -1259,6 +1263,32 @@ impl Song {
     pub fn clips_on(&self, track: &str) -> Vec<(usize, &Clip)> {
         self.clips.iter().enumerate().filter(|(_, c)| c.track == track).collect()
     }
+    /// The path `from -> ... -> to` if `from` feeds `to`, through its output group or a send, else
+    /// None. `from == to` is a path of one.
+    pub fn feeds_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
+        fn walk(song: &Song, at: &str, to: &str, seen: &mut Vec<String>, path: &mut Vec<String>) -> bool {
+            path.push(at.to_string());
+            if at == to {
+                return true;
+            }
+            if !seen.iter().any(|x| x == at) {
+                seen.push(at.to_string());
+                if let Some(t) = song.tracks.iter().find(|t| t.name == at) {
+                    let next = (!t.group.is_empty()).then_some(&t.group).into_iter().chain(t.sends.keys());
+                    for n in next {
+                        if walk(song, n, to, seen, path) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            path.pop();
+            false
+        }
+        let (mut seen, mut path) = (vec![], vec![]);
+        walk(self, from, to, &mut seen, &mut path).then_some(path)
+    }
+
     pub fn children(&self, group: &str) -> Vec<&Track> {
         self.tracks.iter().filter(|t| t.group == group).collect()
     }
@@ -1478,6 +1508,7 @@ impl Song {
             }
             if o.sends.contains_key(name) {
                 o.sends = o.sends.iter().map(|(k, v)| (if k == name { new.to_string() } else { k.clone() }, *v)).collect();
+                o.pre_sends = o.pre_sends.iter().map(|k| if k == name { new.to_string() } else { k.clone() }).collect();
             }
             if o.sidechain.get("from").and_then(|v| v.as_str()) == Some(name) {
                 o.sidechain.insert("from".into(), PyVal::Str(new.into()));
@@ -1928,9 +1959,25 @@ impl Song {
                 }
             }
             if let Some(v) = t.get("sends") {
-                let PyVal::Dict(m) = v else { return fail(&w, "sends must be a table { <return> = <dB> }") };
+                let PyVal::Dict(m) = v else { return fail(&w, "sends must be a table { <return or group> = <dB> }") };
                 for (r, db) in m {
-                    tr.sends.insert(r.clone(), num_of(db, &format!("{w} sends.{r}"), false)?);
+                    let at = format!("{w} sends.{r}");
+                    match db {
+                        // { db = -12.0, pre = true }: a send taken before the fader
+                        PyVal::Dict(d) => {
+                            keys(db, &["db", "pre"], &at)?;
+                            let Some(x) = d.get("db") else { return fail(&at, "missing db") };
+                            tr.sends.insert(r.clone(), num_of(x, &format!("{at} db"), false)?);
+                            if let Some(p) = d.get("pre") {
+                                if bool_of(p, &format!("{at} pre"))? {
+                                    tr.pre_sends.insert(r.clone());
+                                }
+                            }
+                        }
+                        _ => {
+                            tr.sends.insert(r.clone(), num_of(db, &at, false)?);
+                        }
+                    }
                 }
             }
             if let Some(v) = t.get("sidechain") {
@@ -2250,8 +2297,8 @@ impl Song {
                 }
             }
             for (r, db) in &t.sends {
-                if kind_of(r) != Some("return") {
-                    return fail(&w, &format!("send to '{r}': not a return track"));
+                if !matches!(kind_of(r), Some("return" | "group")) {
+                    return fail(&w, &format!("send to '{r}': not a return or group track"));
                 }
                 if t.kind == "return" {
                     return fail(&w, "a return track can't send");
@@ -2275,6 +2322,18 @@ impl Song {
                         Some(x) => num_of(x, &format!("{w} sidechain {k}"), false)?,
                     };
                     num_chk(v, &format!("{w} sidechain {k}"), lo, hi)?;
+                }
+            }
+        }
+        // a send into a group must not feed back into the track that sends: edges are the
+        // output (track to its group) and the sends
+        for t in &self.tracks {
+            for r in t.sends.keys() {
+                if let Some(path) = self.feeds_path(r, &t.name) {
+                    return fail(
+                        &format!("track {}", t.name),
+                        &format!("send to '{r}' would make a loop ({} -> {})", t.name, path.join(" -> ")),
+                    );
                 }
             }
         }
@@ -2519,7 +2578,18 @@ impl Song {
                 out.push(format!("instrument = {}", py::json_str(&t.instrument, false)));
             }
             if !t.sends.is_empty() {
-                let d: IndexMap<String, PyVal> = t.sends.iter().map(|(k, v)| (k.clone(), v.pyval())).collect();
+                let d: IndexMap<String, PyVal> = t
+                    .sends
+                    .iter()
+                    .map(|(k, v)| {
+                        let x = if t.pre_sends.contains(k) {
+                            PyVal::Dict(IndexMap::from([("db".to_string(), v.pyval()), ("pre".to_string(), PyVal::Bool(true))]))
+                        } else {
+                            v.pyval()
+                        };
+                        (k.clone(), x)
+                    })
+                    .collect();
                 out.push(format!("sends = {}", val(&PyVal::Dict(d))));
             }
             if !t.sidechain.is_empty() {

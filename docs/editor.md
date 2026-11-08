@@ -959,7 +959,7 @@ A strip has, top to bottom:
 |---|---|
 | Name | The track's name |
 | Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
-| Sends | One row per send: the return and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **+** adds a send to a return the track doesn't send to yet. |
+| Sends | One row per send: the target, a **Pre** button and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **Pre** (lit when on) takes the send before the fader; one click, one undo step. **+** adds a send to a return, or to a group that doesn't feed back into the track, that the track doesn't send to yet. |
 | Output | Master or a group (`track set <t> group=`). A track can't go to itself or to a group below it, and a return always feeds the master. |
 | Sidechain | The track that ducks this one, or none. Changing the key keeps the depth, attack and release the track has. With a key, Depth (0 to 48 dB), Attack (0.1 to 100 ms) and Release (5 to 2000 ms) show under it: drag to change, double-click for the default (6 dB, 1 ms, 120 ms). |
 | Pan | Drag; double-click for center; a small hold at center. |
@@ -979,7 +979,8 @@ BS.1770 weighting). It has no fader: the song has no master volume.
 | Pan | `track set <t> pan=<-1 to 1>` |
 | Mute | `track set <t> mute` or `unmute` |
 | Output | `track set <t> group=<group>` or `group=none` |
-| Send level, new send, remove send | `send <t> <return> <dB>` or `off` |
+| Send level, new send, remove send | `send <t> <target> <dB>` or `off` (a level keeps the send's pre or post mode) |
+| Pre button | `send <t> <target> pre` or `post` |
 | Sidechain, depth, attack, release | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
 | Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
 | Bypass, enable | `fx <t> bypass <n>`, `fx <t> enable <n>` |

@@ -57,16 +57,17 @@ builds: a fresh device offline, a kept device live.
 | Routing | Song format | Model command | Offline | Live | Mixer UI |
 |---|---|---|---|---|---|
 | Track to group, group to group, group to master | `group = "<group>"` | `track set <t> group=` | Works | Works | Output menu |
-| Send to a return | `sends = { <return> = <dB> }`, post-fader only | `send <t> <return> <dB>` or `off` | Works | Works | Send rows, **+** |
-| Pre-fader send, send to a group | Not in the format (Python has neither) | None | The engine supports pre-fader (`SendSpec::pre_fader`); the mapping never sets it | Same | None |
+| Send to a return or a group | `sends = { <target> = <dB> }`, post-fader | `send <t> <target> <dB>` or `off` | Works | Works | Send rows, **+** (returns, and groups that don't feed back into the track) |
+| Pre-fader send | `sends = { <target> = { db = <dB>, pre = true } }` (post is the default and isn't written) | `send <t> <target> <dB> pre`, `send <t> <target> pre` or `post` | `SendSpec::pre_fader`, taken from the node's signal before the fader and the mute; the mapping sets post for a muted or soloed-out track, so mute still silences the send | Same | **Pre** toggle on the send row |
+| Look-ahead on `comp` and `gate` | an effect value: `comp lookahead=4ms`, `gate lookahead=0ms` (whole ms, 0 to 10, default 1 and not written) | `fx <t> add comp lookahead=4ms`, `fx <t> set <n> lookahead=` | The device reports it as latency; the graph delays everything else to match | Same | Command line |
 | Sidechain | `sidechain = { from, depth_db, attack_ms, release_ms }` | `sidechain <t> from <key> [depth= attack= release=]` or `off` | The duck after the track's effects, keyed on the key's effects output (pre-fader); a track or a group can key | Same | Key menu; depth, attack and release since 2026-11-08 |
 | Delay compensation | Not stored | None | Every input, send and sidechain key is delayed to the latest path (`graph.rs`), automation lanes lag by the latency before their point | Same, but see the next row | None |
 | A hosted plugin that changes its latency while playing | | | A fresh device reads its latency at build | Before 2026-11-08 the notice was dropped: the graph kept the old compensation and the track played early or late against the rest | |
 
 Of the song's effects, `clip` and `sat` (oversampled) and the sidechain duck (32 frames) have
-latency. The engine's `comp` and `gate` have a look-ahead that sets their latency, but the song
-format doesn't offer it (`fx.rs`), so it stays at its default. A changed effect line makes a new
-device, so its latency is read again.
+latency. The engine's `comp` and `gate` have a look-ahead that sets their latency (1 ms, 48 frames
+at 48 kHz, unless the effect line says `lookahead=`). A changed effect line makes a new device,
+so its latency is read again.
 
 Fixed:
 
@@ -87,9 +88,31 @@ Tests (each live = offline to the frame, and the clicks on one frame at the mast
 `plugins::add_plugins` now reads and writes the plugin list under one lock: two tests adding
 plugins at once could lose one list, and that test's plugin then played silence.
 
-Still missing: pre-fader sends and sends to groups (a format change; the Python renderer has
-neither, so they would be Rust-only), and a plugin that changes its latency during an offline
-render (the render keeps the compensation it started with).
+Added 2026-11-08 (Rust only; `daw/song.py` reads and writes the new keys byte for byte, and
+`Song.plugin_refusal` stops the Python renderer on a pre-fader send, a send to a group and a
+look-ahead other than 1 ms):
+
+- Pre-fader sends: `Track::pre_sends` holds the keys of `sends` that are pre-fader. The file
+  writes a pre-fader send as `{ db = -12.0, pre = true }`; a post-fader send stays a plain number,
+  so old songs read and write the same bytes. The render cache key marks a pre-fader send; a
+  post-fader send keeps its old key.
+- Sends to groups: a group takes sends like a return. The model refuses a send that makes a loop
+  (`send to 'drums' would make a loop (outer -> drums -> outer)`): the edges are a track's output
+  group and its sends, checked when a song is checked, so a hand-edited file is refused the same
+  way. A track may send into the group it is in.
+- Look-ahead: `lookahead` on `comp` and `gate`, whole milliseconds 0 to 10. The engine reports it
+  as the device's latency, so the graph lines it up like the `sat` latency.
+
+Tests: `core/tests/live_routing.rs` has pre-fader sends from a latent and a plain track into a
+return, sends into a latent group, look-ahead comp and gate (0, 1, 5, 10 and 7 ms) against a dry
+track, a pre-fader send that ignores the fader (the return's stem is the same bit for bit at 0,
+-20 and -60 dB) while a post-fader send follows it, and a muted track whose pre-fader send is
+silent. `model/tests/commands.rs` has `pre_fader_sends_and_sends_to_groups` and
+`comp_and_gate_look_ahead`; `tests/mixer.test.ts` the Pre toggle's command lines and the group
+targets; `daw/parity/rust_only/sends.txt` the commands, errors, undo and help.
+
+Still missing: a plugin that changes its latency during an offline render (the render keeps the
+compensation it started with).
 
 ## The render cache
 

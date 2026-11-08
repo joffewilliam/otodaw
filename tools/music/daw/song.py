@@ -27,7 +27,8 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
                  color     "#rrggbb" the editor draws the track in (default: the editor's own),
                  instrument the key of a [plugins.<key>] table that plays the track's note clips,
-                 sends     { <return name> = <dB> }, post-fader,
+                 sends     { <return name> = <dB> }, post-fader (Rust only: <dB> can be { db = <dB>, pre = true },
+                           and the name can be a group; the Python renderer refuses those songs),
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
                  fx        list of effect strings (daw/fx.py), in chain order; "plugin <key>" (and
                            "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table
@@ -507,6 +508,24 @@ class Song:
         if self.tempos or self.signatures:
             return ("the song has tempo changes or time signatures; the Python renderer plays one tempo in 4/4: "
                     "render with --engine rust (daw-rs-rust) or the editor")
+        from . import fx
+        kinds = {t.name: t.kind for t in self.tracks}
+        for t in self.tracks:
+            for r, db in t.sends.items():
+                if isinstance(db, dict) and db.get("pre"):
+                    return (f"track {t.name} sends to {r} before the fader; the Python renderer sends after the fader: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
+                if kinds.get(r) == "group":
+                    return (f"track {t.name} sends to the group {r}; the Python renderer sends only to returns: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
+            for j, spec in enumerate(t.fx if isinstance(t.fx, list) else []):
+                try:
+                    eff = fx.parse(spec)
+                except fx.FxError:
+                    continue
+                if eff.plugin is None and eff.v.get("lookahead", 1.0) != 1.0:
+                    return (f"track {t.name} has {eff.NAME} with a look-ahead of {eff.v['lookahead']:g} ms; the Python renderer "
+                            "plays the default (1 ms): render with --engine rust (daw-rs-rust) or the editor")
         for c in self.clips:
             if not c.is_note and c.stretch != 1.0:
                 return (f"a clip on {c.track} is stretched; the Python renderer can't stretch clips: "
@@ -943,12 +962,19 @@ class Song:
                 if t.kind == "return":
                     _fail(w, "a return track feeds the master, not a group")
             if not isinstance(t.sends, dict):
-                _fail(w, "sends must be a table { <return> = <dB> }")
+                _fail(w, "sends must be a table { <return or group> = <dB> }")
             for r, db in t.sends.items():
-                if kinds.get(r) != "return":
-                    _fail(w, f"send to '{r}': not a return track")
+                if kinds.get(r) not in ("return", "group"):
+                    _fail(w, f"send to '{r}': not a return or group track")
                 if t.kind == "return":
                     _fail(w, "a return track can't send")
+                if isinstance(db, dict):             # { db = -12.0, pre = true }: a pre-fader send (Rust only)
+                    _keys(db, ("db", "pre"), f"{w} sends.{r}")
+                    if "db" not in db:
+                        _fail(f"{w} sends.{r}", "missing db")
+                    if "pre" in db:
+                        _bool(db["pre"], f"{w} sends.{r} pre")
+                    db = db["db"]
                 _num(db, f"{w} sends.{r}", -120, 6)
             if t.sidechain:
                 _keys(t.sidechain, ("from", "depth_db", "attack_ms", "release_ms"), f"{w} sidechain")

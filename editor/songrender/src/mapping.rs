@@ -613,7 +613,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
         };
         for (to, lv) in &t.sends {
             let to_id = *names.get(to).ok_or_else(|| format!("track {}: no return '{to}'", t.name))?;
-            n.sends.push(SendSpec { to: to_id, level_db: lv.v as f32, pre_fader: false });
+            n.sends.push(SendSpec { to: to_id, level_db: lv.v as f32, // a muted track (or one soloed out) is silent on its sends too, so a pre-fader send
+            // there is taken after the fader, where the mute is
+            pre_fader: t.pre_sends.contains(to) && !n.mute });
         }
         // slot keys: everything that sets the device
         let mut keys: Vec<String> = vec![];

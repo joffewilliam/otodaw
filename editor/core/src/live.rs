@@ -431,12 +431,12 @@ pub fn diff(old: Option<&SongDoc>, new: &SongDoc) -> Touch {
             sound.insert(k.0.clone());
         }
     }
-    // a group's sound changes its tracks; a return's sound changes the tracks that send to it
+    // a group's sound changes its tracks; a return's or a group's sound changes the tracks that send to it
     let mut feeding: BTreeSet<String> = BTreeSet::new();
     for n in &sound {
         feeding.insert(n.clone());
         feeding.extend(new.below(n));
-        if new.track(n).map(|x| s(x, "kind") == "return").unwrap_or(false) {
+        if new.track(n).map(|x| matches!(s(x, "kind"), "return" | "group")).unwrap_or(false) {
             for x in &new.tracks {
                 let sends = x.get("sends").and_then(|v| v.as_table());
                 if sends.map(|m| m.contains_key(n.as_str())).unwrap_or(false) {

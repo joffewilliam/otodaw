@@ -9,7 +9,8 @@ export type SongTrack = {
   volume_db: number;
   pan: number;
   mute: boolean;
-  sends?: Record<string, number>;
+  /** A level in dB, or `{ db, pre: true }` for a send taken before the fader. */
+  sends?: Record<string, number | { db: number; pre?: boolean }>;
   sidechain?: Record<string, unknown> | null;
   fx?: string[];
 };
@@ -19,7 +20,7 @@ export type SongFile = { tracks: SongTrack[] };
 export const PALETTE = ["#5b8def", "#e0864a", "#56b37f", "#c46fd1", "#d4b13f", "#4fb6c4", "#e06374", "#8f9bd8", "#9bc25a", "#c99567"];
 
 export type Insert = { name: string; text: string; bypass: boolean };
-export type Send = { to: string; db: number };
+export type Send = { to: string; db: number; pre: boolean };
 export type Sidechain = { from: string; depth_db?: number; attack_ms?: number; release_ms?: number };
 
 export type Strip = {
@@ -72,7 +73,7 @@ export function strips(song: SongFile | null): Strip[] {
     mute: x.mute,
     group: x.group && idx.has(x.group) ? x.group : "",
     inserts: (x.fx || []).map(insert),
-    sends: Object.entries(x.sends || {}).map(([to, db]) => ({ to, db: Number(db) })),
+    sends: Object.entries(x.sends || {}).map(([to, v]) => (typeof v === "object" && v ? { to, db: Number(v.db), pre: v.pre === true } : { to, db: Number(v), pre: false })),
     sidechain: sidechainOf(x.sidechain),
     output: depth === 0,
   });
@@ -163,6 +164,28 @@ export function freeReturns(list: Strip[], name: string): string[] {
   if (!me || me.kind === "return" || me.kind === "master") return [];
   const has = new Set(me.sends.map((s) => s.to));
   return list.filter((s) => s.kind === "return" && !has.has(s.name)).map((s) => s.name);
+}
+
+/** Whether `from` feeds `to`, through its output group or a send (a strip feeds itself). */
+export function feeds(list: Strip[], from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const walk = (n: string): boolean => {
+    if (n === to) return true;
+    if (seen.has(n)) return false;
+    seen.add(n);
+    const s = list.find((x) => x.name === n);
+    return !!s && [...(s.group ? [s.group] : []), ...s.sends.map((x) => x.to)].some(walk);
+  };
+  return walk(from);
+}
+
+/** What `name` can still send to: the returns, and the groups that don't feed back into it (a send
+ *  that would make a loop is refused by the model). */
+export function freeTargets(list: Strip[], name: string): string[] {
+  const me = list.find((s) => s.name === name);
+  if (!me || me.kind === "return" || me.kind === "master") return [];
+  const has = new Set(me.sends.map((s) => s.to));
+  return list.filter((s) => (s.kind === "return" || (s.kind === "group" && !feeds(list, s.name, name))) && !has.has(s.name)).map((s) => s.name);
 }
 
 // ------------------------------------------------------------------ faders
@@ -285,6 +308,8 @@ export const cmd = {
   route: (track: string, group: string) => `track set ${word(track)} group=${group ? word(group) : "none"}`,
   send: (track: string, to: string, db: number | null) =>
     `send ${word(track)} ${word(to)} ${db == null ? "off" : g(Math.min(6, Math.max(-120, Math.round(db * 10) / 10)))}`,
+  /** Before the fader (`pre`) or after it; the level stays. */
+  sendMode: (track: string, to: string, pre: boolean) => `send ${word(track)} ${word(to)} ${pre ? "pre" : "post"}`,
   /** Keeps the depth, attack and release the track has: setting a sidechain replaces them all. */
   sidechain: (track: string, from: string | null, keep: Sidechain | null = null) => {
     if (!from) return `sidechain ${word(track)} off`;

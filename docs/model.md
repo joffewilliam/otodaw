@@ -173,6 +173,18 @@ length. Rust only (`commands/slice.rs`; `daw/parity/additions.py` lists it,
 `parity/rust_only/slices.txt` checks it). The commands are in `docs/daw_commands.md`,
 "Built-in instruments".
 
+### Sends
+
+`send <track> <return or group> <dB | off> [pre|post]` and `send <track> <target> pre|post`. A
+pre-fader send is written `sends = { verb = { db = -12.0, pre = true } }`; a post-fader send is a
+plain number, and nothing else in the file changes. `pre` or `post` alone changes the mode of the
+send there is; a level alone keeps the mode. A group takes sends too, unless the group feeds the
+sending track (through its output or its own sends): that send is refused as a loop. A lookahead
+of `comp` and `gate` is an effect value (`lookahead=4ms`, whole milliseconds 0 to 10, default 1 and
+not written). Rust only; `daw/parity/additions.py` lists the help text and
+`parity/rust_only/sends.txt` checks it. Python's `song.py` reads and writes the keys and its
+renderer refuses such a song (`Song.plugin_refusal`).
+
 ### Song time
 
 `time` edits whole bars of song time (the playlist's time selection uses it). A range
