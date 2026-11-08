@@ -22,6 +22,7 @@ mod tools;
 
 pub use halt::Halt;
 pub use inbox::Inbox;
+pub use tools::Direct;
 
 use crate::engine::Engine;
 use crate::mixer::BarGrid;
@@ -235,6 +236,7 @@ pub struct McpServer {
     tokens: Tokens,
     inbox: Inbox,
     halt: Halt,
+    direct: Direct,
     cancel: CancellationToken,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -264,6 +266,7 @@ impl McpServer {
             .build()
             .map_err(|e| format!("MCP server: {e}"))?;
         let tools = tools::Tools::new(cfg.host, cfg.settings, cfg.sessions, cfg.run_wait, inbox.clone(), halt.clone());
+        let direct = Direct::new(tools.clone(), "agent");
         let ct = cancel.clone();
         let gate = Arc::new(Gate { tokens: tokens.clone(), hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")] });
         let thread = std::thread::Builder::new()
@@ -290,7 +293,7 @@ impl McpServer {
                 rt.shutdown_timeout(std::time::Duration::from_secs(2));
             })
             .map_err(|e| format!("MCP server: {e}"))?;
-        Ok(McpServer { port, tokens, inbox, halt, cancel, thread: Some(thread) })
+        Ok(McpServer { port, tokens, inbox, halt, direct, cancel, thread: Some(thread) })
     }
 
     /// The port the server listens on: the set one, or a free one when that was taken.
@@ -316,6 +319,11 @@ impl McpServer {
     /// The stop `run` checks before each batch (the spending limit).
     pub fn halt(&self) -> Halt {
         self.halt.clone()
+    }
+
+    /// The same tools for the built-in agent, called in this process as `agent:<name>`.
+    pub fn direct(&self, name: &str) -> Direct {
+        self.direct.named(name)
     }
 }
 
@@ -427,4 +435,4 @@ pub(crate) fn status_text(s: &Status) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

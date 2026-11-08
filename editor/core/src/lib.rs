@@ -4,6 +4,7 @@
 
 pub mod autorec;
 pub mod browser;
+pub mod builtin;
 pub mod changelog;
 pub mod credentials;
 pub mod daw;

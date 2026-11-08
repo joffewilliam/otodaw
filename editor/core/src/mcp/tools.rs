@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// The command guide, as built. The tool reads the code folder's copy first, so it stays
 /// current while the tools change.
@@ -216,8 +217,10 @@ impl Inner {
         Some(out.join("\n"))
     }
 
-    async fn call(&self, name: &str, args: &JsonObject, ctx: &RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
-        let who = format!("agent:{}", agent_name(ctx));
+    /// One tool call by `agent:<agent>`. `ct` is the caller's cancel: the MCP request's, or the
+    /// built-in agent's Stop.
+    async fn call(&self, name: &str, args: &JsonObject, agent: &str, ct: &CancellationToken) -> Result<CallToolResponse, ErrorData> {
+        let who = format!("agent:{agent}");
         match name {
             "open_song" => {
                 let Some(song) = args.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
@@ -276,7 +279,7 @@ impl Inner {
                 tokio::select! {
                     _ = &mut done => {}
                     _ = tokio::time::sleep(self.run_wait) => {}
-                    _ = ctx.ct.cancelled() => {
+                    _ = ct.cancelled() => {
                         // the lines run so far stay; the rest is not run
                         run.stop();
                         return fail("Stopped.");
@@ -368,6 +371,75 @@ impl ServerHandler for Tools {
 
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let args = request.arguments.clone().unwrap_or_default();
-        self.inner.call(&request.name, &args, &context).await
+        self.inner.call(&request.name, &args, &agent_name(&context), &context.ct).await
+    }
+}
+
+/// The same tools for the app's built-in agent (src/builtin): the same list and the same calls,
+/// in this process, with no HTTP and no token. Calls show as `agent:<name>`.
+#[derive(Clone)]
+pub struct Direct {
+    tools: Tools,
+    name: String,
+}
+
+impl Direct {
+    pub(super) fn new(tools: Tools, name: &str) -> Direct {
+        Direct { tools, name: super::clean_name(name) }
+    }
+
+    /// The same tools for another agent name.
+    pub fn named(&self, name: &str) -> Direct {
+        Direct::new(self.tools.clone(), name)
+    }
+
+    /// The agent name `commands.log` shows (`agent:<name>`).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The tools the MCP server lists: name, description and input schema.
+    pub fn list(&self) -> Vec<(String, String, Value)> {
+        self.tools
+            .inner
+            .list
+            .iter()
+            .map(|t| (t.name.to_string(), t.description.as_deref().unwrap_or("").to_string(), Value::Object((*t.input_schema).clone())))
+            .collect()
+    }
+
+    /// The server's instructions and the command guide (the code folder's copy, else the built
+    /// one), as one text.
+    pub fn instructions(&self) -> String {
+        let f = self.tools.inner.settings.code.join("docs").join("daw_commands.md");
+        let guide = std::fs::read_to_string(f).unwrap_or_else(|_| GUIDE.to_string());
+        format!("{INSTRUCTIONS}
+
+{guide}")
+    }
+
+    /// The stop for new batches (the spending limit), the same one the server checks.
+    pub fn halt(&self) -> super::Halt {
+        self.tools.inner.halt.clone()
+    }
+
+    /// Run one tool call the way the server runs it. Returns the text and whether it failed. An
+    /// unknown tool is a failed call the agent can read.
+    pub async fn call(&self, tool: &str, args: &Value, ct: &CancellationToken) -> (String, bool) {
+        let empty = JsonObject::new();
+        let args = args.as_object().unwrap_or(&empty);
+        if !self.tools.inner.list.iter().any(|t| t.name == tool) {
+            return (format!("There is no tool {tool}."), true);
+        }
+        match self.tools.inner.call(tool, args, &self.name, ct).await {
+            Ok(r) => {
+                let CallToolResponse::Complete(r) = r else { return (String::new(), false) };
+                let v = serde_json::to_value(&r.content).unwrap_or(Value::Null);
+                let text = v.as_array().map(|a| a.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("
+")).unwrap_or_default();
+                (text, r.is_error == Some(true))
+            }
+            Err(e) => (e.message.to_string(), true),
+        }
     }
 }

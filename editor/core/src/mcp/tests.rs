@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::Mutex;
 
-const SONG: &str = "mcp_scratch";
+pub(crate) const SONG: &str = "mcp_scratch";
 
 fn code() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -26,14 +26,14 @@ fn toml_path(p: &Path) -> String {
 }
 
 /// A folder with its own settings file, song folder and reports, and a copy of a test song.
-struct Scratch {
-    dir: PathBuf,
-    settings: Settings,
-    file: PathBuf,
+pub(crate) struct Scratch {
+    pub(crate) dir: PathBuf,
+    pub(crate) settings: Settings,
+    pub(crate) file: PathBuf,
 }
 
 impl Scratch {
-    fn new(tag: &str) -> Scratch {
+    pub(crate) fn new(tag: &str) -> Scratch {
         let s = Scratch::without_python_check(tag);
         assert!(s.settings.python().exists(), "no Python at {}", s.settings.python().display());
         s
@@ -66,7 +66,7 @@ impl Scratch {
         Scratch { dir, settings, file }
     }
 
-    fn log(&self) -> Vec<Vec<String>> {
+    pub(crate) fn log(&self) -> Vec<Vec<String>> {
         let f = self.dir.join("reports").join(SONG).join("commands.log");
         std::fs::read_to_string(f)
             .unwrap_or_default()
@@ -83,7 +83,7 @@ impl Drop for Scratch {
 }
 
 /// The editor as the server sees it: a song that is open, and nothing playing.
-struct FakeHost {
+pub(crate) struct FakeHost {
     settings: Settings,
     open: Mutex<Option<PathBuf>>,
 }
@@ -125,7 +125,7 @@ fn sessions(s: &Scratch) -> Arc<Sessions> {
     Arc::new(Sessions::start(crate::session::model_settings(&s.settings, &s.file), make, none).unwrap())
 }
 
-fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
+pub(crate) fn start(s: &Scratch) -> (McpServer, Arc<FakeHost>) {
     start_with(s, sessions(s), RUN_WAIT)
 }
 
