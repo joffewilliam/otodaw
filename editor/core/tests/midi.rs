@@ -98,8 +98,11 @@ struct M {
 
 impl M {
     fn new(tag: &str) -> M {
-        let text = song_text();
-        let mut rig = Rig::new(tag, &text);
+        M::with_song(tag, &song_text())
+    }
+
+    fn with_song(tag: &str, text: &str) -> M {
+        let mut rig = Rig::new(tag, text);
         // the song has no clips yet, so there is no master level to wait for: wait for the synth
         rig.wait("the synth in the graph", |p| p.instrument_device("keys").is_some() && p.status().settled);
         rig.player.set_output_gain(-30.0);
@@ -110,7 +113,8 @@ impl M {
         let q = midi_queues(0, 4096);
         let spy = Spy { p: &rig.player, sent: RefCell::new(vec![]) };
         ctl.attach(&spy, Some(MidiParts::simulated("Sim Keys", q.control, q.stats)));
-        let mut m = M { rig, ctl, sink: q.sink, clock, events: vec![], sent: vec![], ports: None, tempo: Tempo::constant(48000.0, 120.0), last_ns: 0, last_pos: 0, target: None, peak: 0.0, played: vec![] };
+        let tempo = music_model::song::Song::load(&rig.path).unwrap().tempo_map(48000.0);
+        let mut m = M { rig, ctl, sink: q.sink, clock, events: vec![], sent: vec![], ports: None, tempo, last_ns: 0, last_pos: 0, target: None, peak: 0.0, played: vec![] };
         m.run(BLOCK * 8);
         m
     }
@@ -172,13 +176,17 @@ impl M {
     }
 
     fn start(&mut self, from_bar: i64, loop_bars: Option<(i64, i64)>) {
+        self.start_with(from_bar, loop_bars, 0);
+    }
+
+    fn start_with(&mut self, from_bar: i64, loop_bars: Option<(i64, i64)>, count_in: u32) {
         let req = Request {
             track: "keys".into(),
             tempo: self.tempo.clone(),
             play_from: self.tempo.frame_of_bar(from_bar - 1),
             punch: None,
             loop_range: loop_bars.map(|(a, b)| bar_range(&self.tempo, a, b)),
-            count_in_bars: 0,
+            count_in_bars: count_in,
             metronome: Some(METRO_DEV),
         };
         let ctl = &mut self.ctl;
@@ -540,4 +548,140 @@ fn a_midi_file_imports_as_a_note_clip_that_renders() {
     let bar = BAR as usize;
     assert!(rms(&r.premaster[0][..3 * bar - 4800]) < 1e-6, "sound before bar 4");
     assert!(rms(&r.premaster[0][3 * bar..4 * bar]) > 1e-3, "the imported notes do not play");
+}
+
+// ------------------------------------------------------------------ the click on a MIDI take
+
+/// The song with a tempo change (bar 3: 90 BPM) and a 3/4 change (bar 4), and the synth track.
+fn click_song() -> String {
+    format!("{}\n[[tempo]]\nbar = 3\nbpm = 90.0\n\n[[signature]]\nbar = 4\nnum = 3\nden = 4\n", song_text())
+}
+
+/// The clicks in a played buffer (left channel of interleaved stereo): the frame each begins at
+/// and whether it is the high one (1.6 kHz: 32 zero crossings in 10 ms; the low one has 20).
+fn clicks_in(played: &[f32]) -> Vec<(usize, bool)> {
+    let left: Vec<f32> = played.iter().step_by(2).copied().collect();
+    let mut out: Vec<(usize, bool)> = vec![];
+    let mut i = 0;
+    while i < left.len() {
+        if left[i].abs() > 1e-4 {
+            let w = &left[i..(i + 480).min(left.len())];
+            let crossings = w.windows(2).filter(|p| (p[0] < 0.0) != (p[1] < 0.0)).count();
+            out.push((i, crossings > 26));
+            i += 9600;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The beat frames of bars `from..=to` on the tempo map before `until`: (frame, first of bar).
+fn beat_frames(t: &Tempo, from: i64, to: i64, until: i64) -> Vec<(i64, bool)> {
+    let mut v = vec![];
+    for bar in from - 1..to {
+        let b0 = t.beat_of_bar(bar);
+        let (num, den) = t.sig_at_beat(b0);
+        for j in 0..num {
+            let f = t.frame_of_beat(b0 + j as f64 * 4.0 / den as f64).round() as i64;
+            if f < until {
+                v.push((f, j == 0));
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn a_midi_only_take_clicks_on_every_beat_through_a_tempo_change_and_a_3_4_bar_and_the_take_has_no_click() {
+    let mut m = M::with_song("midi_click", &click_song());
+    assert_eq!(m.tempo.sig_at_beat(m.tempo.beat_of_bar(2)), (4, 4));
+    assert_eq!(m.tempo.sig_at_beat(m.tempo.beat_of_bar(3)), (3, 4));
+    let before = m.played.len();
+    // no sound input is open: the metronome joins the graph for the take, as midi_start does it
+    m.rig.player.set_take_click(true);
+    m.rig.player.click_for_take(true, 1);
+    // record from bar 2 with one count-in bar: the transport starts at bar 1
+    m.start_with(2, None, 1);
+    // a note at bar 2 beat 1 and one at beat 2 of the 3/4 bar (bar 4)
+    let n2 = m.tempo.frame_of_bar(1);
+    let n4 = m.tempo.frame_of_beat(m.tempo.beat_of_bar(3) + 1.0).round() as i64;
+    m.run_to(n2);
+    m.send(&[0x90, 60, 60]);
+    m.run_to(n2 + BEAT / 2);
+    m.send(&[0x80, 60, 0]);
+    m.run_to(n4);
+    m.send(&[0x90, 64, 60]);
+    m.run_to(n4 + BEAT / 2);
+    m.send(&[0x80, 64, 0]);
+    // stop half a beat into bar 5 (3/4 at 90 BPM: 32000 frames a beat)
+    let stop_at = m.tempo.frame_of_bar(4) + 16000;
+    m.run_to(stop_at);
+    m.stop();
+    m.rig.player.click_after_take(true);
+    m.rig.player.set_take_click(false);
+    m.run(BLOCK * 8);
+
+    // the clicks in the live output are the tempo map's beats (4 + 4 + 4 + 3 + 1), accented on
+    // the first beat of a bar
+    let found = clicks_in(&m.played[before..]);
+    let want = beat_frames(&m.tempo, 1, 5, stop_at);
+    assert_eq!(want.len(), 16, "{want:?}");
+    assert_eq!(found.len(), want.len(), "clicks heard: {found:?}\nwanted: {want:?}");
+    let lag = found[0].0 as i64 - want[0].0;
+    for (g, w) in found.iter().zip(want.iter()) {
+        let d = g.0 as i64 - lag - w.0;
+        assert!(d.abs() <= 3, "click at {} want {} (+{lag} lag): {d} frames off", g.0, w.0);
+        assert_eq!(g.1, w.1, "accent on the first beat of a bar only: click at {}", g.0);
+    }
+    // 120 BPM is 24000 frames a beat, 90 BPM 32000
+    assert!((found[1].0 - found[0].0) as i64 - 24000 <= 3);
+    assert!(((found[9].0 - found[8].0) as i64 - 32000).abs() <= 3);
+
+    // the take holds its two notes and nothing else; the song and its render hold no click
+    let takes = m.finished();
+    assert_eq!(takes.len(), 1);
+    assert_eq!(takes[0].clip.notes.len(), 2, "{:?}", takes[0].clip.notes);
+    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes, 0).unwrap();
+    m.commands(&lines);
+    let song = music_model::song::Song::load(&m.rig.path).unwrap();
+    assert_eq!(song.clips.len(), 1);
+    let mut ed = m.rig.editor();
+    let r = render(&song, &mut ed, false);
+    let pre = rms(&r.premaster[0][..m.tempo.frame_of_bar(1) as usize - 4800]);
+    assert!(pre < 1e-6, "a click or the count-in is in the render: {pre}");
+
+    // played again after the take, the graph has no metronome
+    let before = m.played.len();
+    m.rig.player.seek(0);
+    m.rig.player.toggle();
+    m.run(BLOCK * 200);
+    m.rig.player.toggle();
+    assert!(clicks_in(&m.played[before..]).is_empty(), "the metronome stays in the graph after the take");
+}
+
+#[test]
+fn a_midi_take_with_the_metronome_off_clicks_the_count_in_only() {
+    let mut m = M::with_song("midi_count_in", &click_song());
+    let before = m.played.len();
+    m.rig.player.set_take_click(true);
+    m.rig.player.click_for_take(false, 1);
+    m.start_with(2, None, 1);
+    m.run_to(m.tempo.frame_of_bar(1) + 2 * BEAT);
+    m.stop();
+    let found = clicks_in(&m.played[before..]);
+    assert_eq!(found.len(), 4, "only the 4 count-in beats: {found:?}");
+    assert!(found[0].1 && !found[1].1 && !found[2].1 && !found[3].1, "{found:?}");
+
+    // no count-in and the metronome off: silent
+    m.rig.player.click_after_take(false);
+    m.rig.player.set_take_click(false);
+    m.run(BLOCK * 8);
+    let before = m.played.len();
+    m.rig.player.set_take_click(true);
+    m.rig.player.click_for_take(false, 0);
+    m.start_with(2, None, 0);
+    m.run_to(m.tempo.frame_of_bar(1) + 2 * BEAT);
+    m.stop();
+    assert!(clicks_in(&m.played[before..]).is_empty());
 }
