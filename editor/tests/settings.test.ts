@@ -11,7 +11,7 @@ import {
 } from "../src/settings/model.ts";
 
 test("sections follow the spec's table, minus the two that are not built", () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ["general", "audio", "midi", "sounds", "plugins", "agent", "versions"]);
+  assert.deepEqual(SECTIONS.map((s) => s.id), ["general", "audio", "midi", "sounds", "plugins", "agent", "versions", "shortcuts", "theme"]);
   assert.deepEqual(AGENTS.map((a) => a.id), ["codex", "claude", "openrouter", "ollama", "lmstudio"]);
 });
 

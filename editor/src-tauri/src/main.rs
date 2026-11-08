@@ -17,6 +17,7 @@ mod export;
 mod layout;
 mod mixer;
 mod options;
+mod panels;
 mod plugwin;
 mod projects;
 mod recovery;
@@ -284,6 +285,7 @@ fn main() {
         .manage(chat)
         .manage(export::Exports::default())
         .manage(browser::Browser::new(previewer))
+        .on_window_event(panels::window_event)
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
             browser::browser_preview_state, browser::browser_plugins,
@@ -310,6 +312,7 @@ fn main() {
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
+            panels::panel_pop, panels::panel_back,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key, audition::audio_muted,
             backups::backups_list, backups::backups_open,

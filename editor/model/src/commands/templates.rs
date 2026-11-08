@@ -22,7 +22,12 @@ pub fn user_folder(s: &Session) -> PathBuf {
 
 /// The factory templates folder.
 pub fn factory_folder(s: &Session) -> PathBuf {
-    s.env.music().join("templates")
+    factory_dir(&s.env)
+}
+
+/// The folder of the templates that ship with the app.
+pub fn factory_dir(env: &super::Env) -> PathBuf {
+    env.music().join("templates")
 }
 
 /// A template name that is also a safe file name.

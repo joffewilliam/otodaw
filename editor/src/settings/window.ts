@@ -6,6 +6,8 @@ import { mountAudio, mountMidi } from "./devices";
 import { mountPluginFolders, mountSampleFolders } from "./folders";
 import { SECTIONS, wholeNumber, type SectionId } from "./model";
 import { mountGeneral, mountGit } from "./projects";
+import { mountShortcuts } from "./shortcuts";
+import { mountTheme } from "./theme";
 import { loadSettings, saveSettings, settings } from "./store";
 import { errText, none, type Mounted } from "./ui";
 import "./settings.css";
@@ -57,6 +59,8 @@ function show(id: SectionId) {
     case "plugins": mounted = mountPluginFolders(host, { list: true, scanNow: false, surgeLink: false }); break;
     case "agent": mounted = agentSection(host); break;
     case "versions": mounted = mountGit(host, { idle: true }); break;
+    case "shortcuts": mounted = mountShortcuts(host); break;
+    case "theme": mounted = mountTheme(host); break;
   }
 }
 

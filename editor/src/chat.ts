@@ -8,6 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./chat.css";
 import type { EffortOption, ModelOption } from "./settings/model";
 import { esc, toolHtml } from "./chat_model";
+import { C } from "./theme";
 
 type Opt = { id: string; name: string; kind: string };
 type Item =
@@ -131,7 +132,7 @@ function showTerm(on: boolean) {
   threadEl.hidden = on;
   if (!on) return;
   if (!term) {
-    term = new Terminal({ fontFamily: "Consolas, monospace", fontSize: 12, theme: { background: "#17191d", foreground: "#d6d9de" }, cursorBlink: true });
+    term = new Terminal({ fontFamily: "Consolas, monospace", fontSize: 12, theme: { background: C.well, foreground: C.fg1 }, cursorBlink: true });
     fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el("termbox"));
@@ -197,9 +198,6 @@ let threadAtEnd = true;
 threadEl.addEventListener("scroll", () => (threadAtEnd = atBottom()));
 new ResizeObserver(() => threadAtEnd && (threadEl.scrollTop = threadEl.scrollHeight)).observe(threadEl);
 new ResizeObserver(() => !termWrap.hidden && fit?.fit()).observe(el("termbox"));
-window.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && e.key === ".") invoke("chat_stop");
-});
 
 /// The agent's name, for the start screen.
 export function agentName(): string {

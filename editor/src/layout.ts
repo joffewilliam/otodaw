@@ -3,8 +3,9 @@
 // menu. The layout logic is in layout_model.ts; the file is %APPDATA%\music-editor\layout.toml
 // (src-tauri/src/layout.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { POP } from "./popmode";
 import {
-  PANELS, defaultLayout, dragDivider, fromFile, geometry, shown, swap, toFile, toggle,
+  PANELS, defaultLayout, dragDivider, fromFile, geometry, hide, show, shown, swap, toFile, toggle,
   type DividerKind, type Geometry, type Layout, type LayoutFile, type PanelId,
 } from "./layout_model";
 export type { PanelId } from "./layout_model";
@@ -26,8 +27,23 @@ const dividers = new Map<string, HTMLElement>();
 const watchers = new Map<PanelId, Set<(on: boolean) => void>>();
 let wasShown = new Set<PanelId>();
 
+/** The panels that are in a window of their own now. The layout keeps their place for when they come back. */
+const popped = new Set<PanelId>();
+
+/** The layout as it is on screen: without the panels that are in their own windows. */
+function visible(): Layout {
+  let e = L;
+  for (const id of popped) if (shown(e, id)) e = hide(e, id);
+  return e;
+}
+
 function apply() {
-  g = geometry(L, ws.clientWidth, ws.clientHeight);
+  if (POP) {
+    // a panel's own window: that panel alone, as big as the window
+    g = { leftW: ws.clientWidth, mainH: ws.clientHeight, bottomH: 0, rightW: 0, bottomSizes: [], rightSizes: [], rects: { [POP]: { x: 0, y: 0, w: ws.clientWidth, h: ws.clientHeight } }, dividers: [] };
+  } else {
+    g = geometry(visible(), ws.clientWidth, ws.clientHeight);
+  }
   const now = new Set<PanelId>();
   for (const id of PANELS) {
     const r = g.rects[id];
@@ -162,10 +178,31 @@ export function mountPanel(id: PanelId, el: HTMLElement) {
   body.replaceChildren(el);
 }
 
-/** Whether the panel is on screen now. */
+/** Whether the panel is on screen in this window now. */
 export function panelShown(id: PanelId): boolean {
-  return shown(L, id);
+  return POP ? id === POP : shown(L, id) && !popped.has(id);
 }
+
+/** The panel goes to its own window (`on`) or back to the layout. */
+export function setPopped(id: PanelId, on: boolean) {
+  if (POP || popped.has(id) === on) return;
+  if (on) {
+    // it comes back where the layout has it, so the layout has it shown
+    if (!shown(L, id)) {
+      L = show(L, id);
+      save();
+    }
+    popped.add(id);
+  } else {
+    popped.delete(id);
+  }
+  apply();
+}
+
+export const isPopped = (id: PanelId) => popped.has(id);
+
+/** Whether the panel can go to its own window: not while it is the main panel. */
+export const canPop = (id: PanelId) => POP == null && (popped.has(id) || L.main !== id);
 
 /** Call `f` with the panel's state now, and again whenever the panel appears (true) or goes
  * (false). Returns a function that stops it. */
@@ -173,12 +210,13 @@ export function onPanelShown(id: PanelId, f: (on: boolean) => void): () => void 
   const set = watchers.get(id) ?? new Set();
   set.add(f);
   watchers.set(id, set);
-  f(shown(L, id));
+  f(panelShown(id));
   return () => set.delete(f);
 }
 
 /** View menu: show a hidden panel, hide a shown one. The panel in the main area stays. */
 export function togglePanel(id: PanelId) {
+  if (POP || popped.has(id)) return;
   const next = toggle(L, id);
   if (next === L) return;
   L = next;
@@ -188,11 +226,12 @@ export function togglePanel(id: PanelId) {
 
 /** Whether the View menu can hide the panel (it can show any hidden one, but not hide the main area's). */
 export function canHide(id: PanelId): boolean {
-  return !shown(L, id) || L.main !== id;
+  return !POP && (!shown(L, id) || L.main !== id);
 }
 
 /** View > Reset layout: every panel back where it starts. */
 export function resetLayout() {
+  if (POP) return;
   L = defaultLayout();
   apply();
   save();

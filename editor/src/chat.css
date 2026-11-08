@@ -5,38 +5,38 @@
 .chathead select { flex: none; }
 .chathead .grow { min-width: 0; }
 #thread table { border-collapse: collapse; margin: 4px 0; white-space: normal; }
-#thread th, #thread td { border: 1px solid #30343c; padding: 2px 8px; text-align: left; vertical-align: top; }
-#thread th { color: #c9ced6; font-weight: 600; background: #23262d; }
-#chatagent { height: 22px; border: none; background: transparent; color: #e3e6ea; font-weight: 600; padding: 0 4px; }
-#chatagent:hover { background: #31353e; }
-#chatagent option { background: #25282f; }
-#chatstatus { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: #8b929c; }
-#chatstatus.bad { color: #e5745f; }
-#chatstatus.dim { color: #7f8690; }
-#chatstop { background: #3d6fd8; border-color: #3d6fd8; }
+#thread th, #thread td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; vertical-align: top; }
+#thread th { color: var(--fg-2); font-weight: 600; background: var(--raised); }
+#chatagent { height: 22px; border: none; background: transparent; color: var(--fg-0); font-weight: 600; padding: 0 4px; }
+#chatagent:hover { background: var(--button); }
+#chatagent option { background: var(--bar); }
+#chatstatus { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-4); }
+#chatstatus.bad { color: var(--bad); }
+#chatstatus.dim { color: var(--fg-4); }
+#chatstop { background: var(--accent); border-color: var(--accent); }
 #thread { flex: 1; overflow-y: auto; padding: 6px 10px; user-select: text; }
 #thread .m { margin: 6px 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-#thread .user { background: #2a2e36; border-radius: 4px; padding: 5px 8px; color: #e3e6ea; }
-#thread .agent { color: #d6d9de; }
-#thread .agent code, #thread .agent pre { font: 11px Consolas, monospace; background: #17191d; border-radius: 3px; }
+#thread .user { background: var(--hover); border-radius: 4px; padding: 5px 8px; color: var(--fg-0); }
+#thread .agent { color: var(--fg-1); }
+#thread .agent code, #thread .agent pre { font: 11px Consolas, monospace; background: var(--well); border-radius: 3px; }
 #thread .agent code { padding: 0 3px; }
 #thread .agent pre { margin: 4px 0; padding: 6px 8px; white-space: pre; overflow-x: auto; }
-#thread .tool { color: #7f8690; font-size: 11px; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#thread .tool.run { color: #9aa1ab; }
-#thread .tool.bad, #thread .err { color: #e5745f; }
+#thread .tool { color: var(--fg-4); font-size: 11px; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#thread .tool.run { color: var(--fg-4); }
+#thread .tool.bad, #thread .err { color: var(--bad); }
 #thread .tool.fail { white-space: normal; overflow: visible; }
 #thread .tool .why { margin: 1px 0 3px 10px; overflow-wrap: anywhere; }
 #thread .tool .why code { font: 11px Consolas, monospace; }
-#thread .perm { border: 1px solid #3a3f48; border-radius: 4px; padding: 6px 8px; }
+#thread .perm { border: 1px solid var(--edge); border-radius: 4px; padding: 6px 8px; }
 #thread .perm .opts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 #thread .perm button { height: 22px; }
-#thread .perm button.ok { background: #3d6fd8; border-color: #3d6fd8; }
-#thread .perm .ans { color: #8b929c; }
-#term { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #17191d; }
+#thread .perm button.ok { background: var(--accent); border-color: var(--accent); }
+#thread .perm .ans { color: var(--fg-4); }
+#term { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--well); }
 #term[hidden], #thread[hidden] { display: none; }
 #termbox { flex: 1; min-height: 0; padding: 4px 6px; }
 .termbar { flex: none; display: flex; justify-content: flex-end; padding: 4px 6px; }
-#chatbox { flex: none; margin: 6px; resize: none; border: 1px solid #3a3f48; border-radius: 4px; background: #17191d;
-  color: #e3e6ea; font: inherit; padding: 5px 8px; outline: none; }
-#chatbox:focus { border-color: #4a5a78; }
-#agentstate { color: #c4c9d0; }
+#chatbox { flex: none; margin: 6px; resize: none; border: 1px solid var(--edge); border-radius: 4px; background: var(--well);
+  color: var(--fg-0); font: inherit; padding: 5px 8px; outline: none; }
+#chatbox:focus { border-color: var(--accent-line); }
+#agentstate { color: var(--fg-2); }

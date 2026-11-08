@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { commandById } from "../src/shortcuts_model.ts";
 import { keepPicked, restoredNote, rows, step, timeLabel, type Version } from "../src/versions/model.ts";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).getTime() / 1000;
@@ -55,7 +56,8 @@ test("Ctrl+S does nothing while Save version is hidden", () => {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/shell.ts"), "utf8");
   const lines = src.split("\n");
   const save = lines.find((l) => l.includes('label: "&Save version"'));
-  assert.ok(save?.includes('key: "Ctrl+S"') && save.includes("show:"), "Save version has no Ctrl+S or no show rule");
+  assert.ok(save?.includes('cmd: "file.save"') && save.includes("show:"), "Save version has no command or no show rule");
+  assert.equal(commandById("file.save")?.key, "Ctrl+S");
   const run = lines.find((l) => l.includes("runAfterFields(item)") && l.includes("enabled(item)"));
   assert.ok(run?.includes("visible(item)"), "the shortcut path ignores the menu's show rule");
 });

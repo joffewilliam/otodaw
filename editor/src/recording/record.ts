@@ -8,6 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import { editor, showError } from "../shell";
 import { midiState, onMessage, openMidi, refreshMidi, trackChangedMidi, usesMidi } from "./midi";
 import { barAt, channelOptions, meterLevel, readPicks, startArgs, type Panel, type Pick } from "./model";
+import { commandFor } from "../shortcuts";
 
 type Device = { name: string; default: boolean; channels: number; rate: number };
 type Status = {
@@ -216,7 +217,7 @@ offsetIn.addEventListener("change", () => {
   void invoke("rec_set", { offsetMs: v }).then(() => setMessage(""), (e) => setMessage(String(e)));
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && (state?.status.recording || midiState()?.status.recording)) {
+  if (commandFor(e, "recording") === "recording.cancel" && (state?.status.recording || midiState()?.status.recording)) {
     e.preventDefault();
     void cancel();
   }
