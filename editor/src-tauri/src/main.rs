@@ -19,6 +19,7 @@ mod options;
 mod plugwin;
 mod projects;
 mod recovery;
+mod updates;
 mod versions;
 mod midi;
 mod record;
@@ -275,6 +276,8 @@ fn main() {
     let recovery = recovery::Recovery::start(&settings_file());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .manage(app_state)
         .manage(recovery)
         .manage(chat)
@@ -289,8 +292,10 @@ fn main() {
             projects::project_save_as, projects::project_rename, projects::project_show, projects::project_import,
             projects::project_import_files, projects::project_import_lines, projects::project_render, projects::song_set, projects::edit,
             projects::project_close, projects::open_guide, projects::licences_text, projects::open_logs,
+            projects::demo_name, projects::demo_open,
             projects::snap_layouts,
             recovery::recovery_offer, recovery::recovery_clear,
+            updates::update_check, updates::update_install,
             acp_chat::chat_state, acp_chat::chat_use, acp_chat::chat_restart, acp_chat::chat_new,
             acp_chat::chat_send, acp_chat::chat_stop, acp_chat::chat_permission, acp_chat::chat_signin,
             acp_chat::term_write, acp_chat::term_resize, acp_chat::term_close,

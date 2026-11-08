@@ -27,6 +27,8 @@ export type Settings = {
   audio: { output: string | null; buffer: number | null };
   agent: { use: string; daily_limit: number | null; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null } };
   versions: { git: boolean | null; idle_minutes: number };
+  /** Where Help > Check for updates looks; null: the app never checks. */
+  update_url: string | null;
 };
 
 // ------------------------------------------------------------------ folders

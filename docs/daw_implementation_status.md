@@ -149,8 +149,9 @@ Active: pitch, limiter, flanger and phaser in songs (rest of T09); T18 installed
 
 Open items reported with the merges:
 
-- T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
-  path is untested in an installed copy.
+- T18: no code signing (needs a certificate the user buys; `docs/app_shell.md`, part 9); updates
+  need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
+  SampleRadar samples, which can't be redistributed).
 - T17: sound options are not prebuilt in the background.
 - T10: no tempo ramps. (Fixed 2026-11-08: the rack's place-at-playhead follows the tempo map and
   signatures; a clip crossing a tempo change draws its waveform and fades along the tempo map;
