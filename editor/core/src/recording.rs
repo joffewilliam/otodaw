@@ -13,6 +13,7 @@
 //!   the takes, and `take_lines` makes the commands that add them as clips in one batch (one
 //!   undo step per command). A cancelled or failed session deletes its files.
 
+use music_model::timing::Timing;
 use ::engine::{DeviceId, DeviceSlot, Engine, GraphSpec, NodeSpec, Shared, TempoMap};
 use recording::input::InputStats;
 use recording::ring::FrameConsumer;
@@ -568,11 +569,24 @@ pub fn point_text(p: f64) -> String {
     if beat == 1.0 { bar.to_string() } else { format!("{bar}:{}", num(beat)) }
 }
 
+/// A place in beats from the song start as `bar` or `bar:beat` on the song's timing: bars of
+/// its signatures, beats are quarter notes. A steady song is `point_text`.
+pub fn point_text_on(p: f64, t: &Timing) -> String {
+    if t.steady() {
+        return point_text(p);
+    }
+    let p = ((p.max(0.0)) * 1e6).round() / 1e6;
+    let bar = t.bar_at_beat(p + 1e-9).floor() as i64;
+    let beat = ((p - t.beat_at(bar as f64) + 1.0) * 1e6).round() / 1e6;
+    if beat == 1.0 { bar.to_string() } else { format!("{bar}:{}", num(beat)) }
+}
+
 /// The commands that add finished takes to the song, for one batch: a song sample per file
 /// (`samples/<file>`), and a clip per take on `track` where the take starts. With several loop
 /// passes, the last one plays and the others are muted clips under it. `track_exists`: false
-/// adds the track first. `taken`: song sample names already in use.
-pub fn take_lines(track: &str, track_exists: bool, bpm: f64, rate: u32, takes: &[Take], taken: &dyn Fn(&str) -> bool) -> Vec<String> {
+/// adds the track first. `taken`: song sample names already in use. `timing`: the song's tempo
+/// changes and signatures; `rate`: the frame rate of the take positions.
+pub fn take_lines(track: &str, track_exists: bool, timing: &Timing, rate: u32, takes: &[Take], taken: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut lines = vec![];
     if takes.is_empty() {
         return lines;
@@ -580,7 +594,14 @@ pub fn take_lines(track: &str, track_exists: bool, bpm: f64, rate: u32, takes: &
     if !track_exists {
         lines.push(format!("track add {}", crate::daw::quote(track)));
     }
-    let beats_of = |frames: f64| frames / rate as f64 * bpm / 60.0;
+    // beats from the song start to a frame; the plain formula for a steady song
+    let beats_of = |frames: f64| {
+        if timing.steady() {
+            frames / rate as f64 * timing.bpm() / 60.0
+        } else {
+            timing.time_beat(frames / rate as f64)
+        }
+    };
     let last = takes.len() - 1;
     let mut names: Vec<String> = vec![];
     for (k, t) in takes.iter().enumerate() {
@@ -597,8 +618,8 @@ pub fn take_lines(track: &str, track_exists: bool, bpm: f64, rate: u32, takes: &
         let mut clip = format!(
             "clip {} {} {name} beats={} fade_in=0ms fade_out=0ms",
             crate::daw::quote(track),
-            point_text(beats_of(t.timeline_start as f64)),
-            num(beats_of(t.frames as f64))
+            point_text_on(beats_of(t.timeline_start as f64), timing),
+            num(if timing.steady() { beats_of(t.frames as f64) } else { beats_of((t.timeline_start + t.frames as i64) as f64) - beats_of(t.timeline_start as f64) })
         );
         if k != last {
             clip.push_str(" mute");
@@ -644,7 +665,8 @@ mod tests {
         };
         // 120 BPM: a beat is 24000 frames
         let t = [take(1, 0, 96000, 192000), take(2, 1, 96000, 192000)];
-        let l = take_lines("vox", true, 120.0, 48000, &t, &|n| n == "vox_rec1_take001");
+        let steady = Timing::new(120.0, &[], &[]).unwrap();
+        let l = take_lines("vox", true, &steady, 48000, &t, &|n| n == "vox_rec1_take001");
         assert_eq!(
             l,
             [
@@ -654,9 +676,56 @@ mod tests {
                 "clip \"vox\" 2 vox_rec1_take002 beats=8 fade_in=0ms fade_out=0ms",
             ]
         );
-        let l = take_lines("new one", false, 120.0, 48000, &t[..1], &|_| false);
+        let l = take_lines("new one", false, &steady, 48000, &t[..1], &|_| false);
         assert_eq!(l[0], "track add \"new one\"");
-        assert!(take_lines("vox", true, 120.0, 48000, &[], &|_| false).is_empty());
+        assert!(take_lines("vox", true, &steady, 48000, &[], &|_| false).is_empty());
+    }
+
+    #[test]
+    fn take_lines_follow_tempo_changes_and_a_7_8_bar() {
+        use music_model::song::Num;
+        use music_model::timing::{SigMark, TempoMark};
+        // 120 bpm; a 7/8 bar from bar 2 (3.5 beats, 1.75 s); 60 bpm from bar 3 (3.5 s a bar):
+        // bar 2 starts at 2 s (beat 4), bar 3 at 3.75 s (beat 7.5)
+        let t = Timing::new(120.0, &[TempoMark { bar: 3, bpm: Num::i(60) }], &[SigMark { bar: 2, num: 7, den: 8 }]).unwrap();
+        let take = |id: u32, start: i64, frames: u64| Take {
+            id,
+            path: PathBuf::from(format!("C:/p/samples/v_rec1_take{id:03}.wav")),
+            timeline_start: start,
+            frames,
+            sample_rate: 48000,
+            channels: 2,
+            pass: 0,
+            latency_frames: 0,
+            damaged: false,
+            padded_frames: 0,
+        };
+        let takes = [
+            // 3 s: beat 6, two beats into the 7/8 bar; 2 s long ends at 5 s (beat 8.75 after the tempo change)
+            take(1, 3 * 48000, 2 * 48000),
+            // the bar 3 line, 4 s = 4 beats at 60 bpm
+            take(2, 180000, 4 * 48000),
+            // 5.75 s: 2 s after the bar 3 line = 2 beats in, half a second long
+            take(3, 276000, 24000),
+        ];
+        let l = take_lines("v", true, &t, 48000, &takes, &|_| false);
+        let clips: Vec<&String> = l.iter().filter(|x| x.starts_with("clip")).collect();
+        assert_eq!(
+            clips,
+            [
+                "clip \"v\" 2:3 v_rec1_take001 beats=2.75 fade_in=0ms fade_out=0ms mute",
+                "clip \"v\" 3 v_rec1_take002 beats=4 fade_in=0ms fade_out=0ms mute",
+                "clip \"v\" 3:3 v_rec1_take003 beats=0.5 fade_in=0ms fade_out=0ms",
+            ]
+        );
+        // the places read back to the same beats on the timing
+        assert_eq!(t.beat_at(2.0) + 2.0, 6.0);
+        assert_eq!(t.beat_at(3.0) + 2.0, t.time_beat(5.75));
+        assert_eq!(point_text_on(3.5, &t), "1:4.5");
+        assert_eq!(point_text_on(7.4999999, &t), "3");
+        // a steady song is the plain places
+        let steady = Timing::new(120.0, &[], &[]).unwrap();
+        assert_eq!(point_text_on(5.5, &steady), "2:2.5");
     }
 
     #[test]
