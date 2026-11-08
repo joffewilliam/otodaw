@@ -401,7 +401,7 @@ impl MidiRecorder {
             // inside the take
             let s = s.max(start);
             let e = e.min(start + length as i64).max(s + 1);
-            notes.push(Note { start: (s - start) as u64, length: (e - s) as u64, key: h.key, velocity: h.velocity as f32 / 127.0, channel: 0 });
+            notes.push(Note { start: (s - start) as u64, length: (e - s) as u64, key: h.key, velocity: h.velocity as f32 / 127.0, release: 0.0, channel: 0 });
         }
         let rel = |f: i64| (f - start).max(0) as u64;
         let take = MidiTake {

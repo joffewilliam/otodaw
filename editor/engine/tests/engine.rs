@@ -291,7 +291,7 @@ fn held_notes_sound_after_a_seek_into_them() {
     s.master.ceiling_dbtp = None;
     let mut n = NodeSpec::new(1, "synth");
     n.instrument = Some(DeviceSlot::new(3, TestSynth::new(Wave::Sine)));
-    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 96000, vec![Note { start: 0, length: 96000, key: 69, velocity: 1.0, channel: 0 }])] });
+    n.clips = Arc::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(0, 96000, vec![Note { start: 0, length: 96000, key: 69, velocity: 1.0, release: 0.0, channel: 0 }])] });
     s.nodes.push(n);
     let r = engine::render(s, &RenderOptions::frames(40000, 44800)).unwrap();
     let rms = (r.audio[0][2400..].iter().map(|v| v * v).sum::<f32>() / 2400.0).sqrt();

@@ -7,6 +7,7 @@
 //! their names from the file paths.
 
 use super::library::Library;
+use music_model::userlib::UserLib;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -26,6 +27,9 @@ pub struct Node {
     /// Only ids that start with this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// Only the samples the user starred.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub starred: bool,
     pub children: Vec<Node>,
 }
 
@@ -64,13 +68,13 @@ fn dir_nodes(prefix: &str, dir: &Dir) -> Vec<Node> {
                 pre = format!("{pre}{s2}/");
                 cur = d2;
             }
-            Node { id: format!("dir:{pre}"), label, count: cur.count, query: String::new(), scope: Some(pre.clone()), children: dir_nodes(&pre, cur) }
+            Node { id: format!("dir:{pre}"), label, count: cur.count, query: String::new(), scope: Some(pre.clone()), children: dir_nodes(&pre, cur), ..Default::default() }
         })
         .collect()
 }
 
 /// Packs (with their folders), Types and Tags.
-pub fn samples_tree(lib: &Library) -> Vec<Node> {
+pub fn samples_tree(lib: &Library, user: &UserLib) -> Vec<Node> {
     let mut packs: BTreeMap<String, Dir> = BTreeMap::new();
     let mut types: BTreeMap<String, usize> = BTreeMap::new();
     let mut tags: BTreeMap<String, usize> = BTreeMap::new();
@@ -117,10 +121,10 @@ pub fn samples_tree(lib: &Library) -> Vec<Node> {
         .iter()
         .map(|(name, d)| {
             let pre = format!("{name}/");
-            Node { id: format!("pack:{name}"), label: name.clone(), count: d.count, query: String::new(), scope: Some(pre.clone()), children: dir_nodes(&pre, d) }
+            Node { id: format!("pack:{name}"), label: name.clone(), count: d.count, query: String::new(), scope: Some(pre.clone()), children: dir_nodes(&pre, d), ..Default::default() }
         })
         .collect();
-    let leaf = |id: String, label: &str, count: usize, query: String| Node { id, label: label.to_string(), count, query, scope: None, children: vec![] };
+    let leaf = |id: String, label: &str, count: usize, query: String| Node { id, label: label.to_string(), count, query, ..Default::default() };
     let mut by_count: Vec<(&String, &usize)> = types.iter().collect();
     by_count.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     let mut type_nodes = vec![leaf("kind:all".into(), "All", all, String::new()), leaf("kind:loop".into(), "Loops", loops, "loop".into()), leaf("kind:one_shot".into(), "One-shots", shots, "one_shot".into())];
@@ -132,11 +136,28 @@ pub fn samples_tree(lib: &Library) -> Vec<Node> {
     tag_list.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     tag_list.truncate(TAG_LIMIT);
     let tag_nodes: Vec<Node> = tag_list.iter().map(|(t, n)| leaf(format!("tag:{t}"), t, **n, (*t).clone())).collect();
-    vec![
+    // the user's own marks count only the samples the index still has
+    let known = |id: &String| lib.get(id).is_some();
+    let stars = user.favourites.iter().filter(|i| known(i)).count();
+    let mut mine: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, list) in user.tags.iter().filter(|(i, _)| known(i)) {
+        for t in list {
+            *mine.entry(t).or_default() += 1;
+        }
+    }
+    let mut mine: Vec<(&str, usize)> = mine.into_iter().collect();
+    mine.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let my_nodes: Vec<Node> = mine.iter().map(|(t, n)| leaf(format!("mytag:{t}"), t, *n, format!("tag={t}"))).collect();
+    let mut out = vec![Node { id: "favourites".into(), label: "Favourites".into(), count: stars, starred: true, ..Default::default() }];
+    if !my_nodes.is_empty() {
+        out.push(Node { id: "mytags".into(), label: "My tags".into(), count: 0, children: my_nodes, ..Default::default() });
+    }
+    out.extend(vec![
         Node { id: "packs".into(), label: "Packs".into(), count: all, children: pack_nodes, ..Default::default() },
         Node { id: "types".into(), label: "Samples by type".into(), count: all, children: type_nodes, ..Default::default() },
         Node { id: "tags".into(), label: "Tags".into(), count: 0, children: tag_nodes, ..Default::default() },
-    ]
+    ]);
+    out
 }
 
 #[cfg(test)]
@@ -175,8 +196,8 @@ mod tests {
 
     #[test]
     fn packs_hold_their_folders_with_disk_names() {
-        let t = samples_tree(&lib());
-        let packs = &t[0];
+        let t = samples_tree(&lib(), &UserLib::default());
+        let packs = &t[1];
         assert_eq!(packs.label, "Packs");
         let names: Vec<&str> = packs.children.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(names, ["big", "flat", "kits"]);
@@ -200,8 +221,8 @@ mod tests {
 
     #[test]
     fn types_list_kinds_then_types_by_count() {
-        let t = samples_tree(&lib());
-        let ty = &t[1];
+        let t = samples_tree(&lib(), &UserLib::default());
+        let ty = &t[2];
         let rows: Vec<(String, usize, String)> = ty.children.iter().map(|n| (n.label.clone(), n.count, n.query.clone())).collect();
         assert_eq!(rows[0], ("All".into(), 7, "".into()));
         assert_eq!(rows[1], ("Loops".into(), 1, "loop".into()));
@@ -213,17 +234,37 @@ mod tests {
 
     #[test]
     fn tags_need_enough_samples() {
-        let t = samples_tree(&lib());
-        assert!(t[2].children.is_empty());
+        let t = samples_tree(&lib(), &UserLib::default());
+        assert!(t[3].children.is_empty());
         let recs: Vec<Record> = (0..TAG_MIN_COUNT).map(|i| rec(&format!("p/s{i}"), &format!("D:/p/s{i}.wav"), "one_shot", "kick", &["punchy"])).collect();
-        let t = samples_tree(&Library::new(recs, String::new()));
-        assert_eq!(t[2].children.len(), 1);
-        assert_eq!((t[2].children[0].label.as_str(), t[2].children[0].count, t[2].children[0].query.as_str()), ("punchy", TAG_MIN_COUNT, "punchy"));
+        let t = samples_tree(&Library::new(recs, String::new()), &UserLib::default());
+        assert_eq!(t[3].children.len(), 1);
+        assert_eq!((t[3].children[0].label.as_str(), t[3].children[0].count, t[3].children[0].query.as_str()), ("punchy", TAG_MIN_COUNT, "punchy"));
+    }
+
+    #[test]
+    fn the_users_marks_get_their_own_nodes() {
+        let none = samples_tree(&lib(), &UserLib::default());
+        assert_eq!((none[0].id.as_str(), none[0].count, none[0].starred), ("favourites", 0, true));
+        assert!(none.iter().all(|n| n.id != "mytags"));
+        let mut u = UserLib::default();
+        u.set_favourite("flat/z", true);
+        u.set_favourite("gone/old", true);
+        u.add_tag("flat/z", "mine");
+        u.add_tag("kits/808s/dirty", "mine");
+        u.add_tag("kits/808s/dirty", "dark");
+        u.add_tag("gone/old", "mine");
+        let t = samples_tree(&lib(), &u);
+        // a sample the index no longer has isn't counted
+        assert_eq!(t[0].count, 1);
+        assert_eq!(t[1].id, "mytags");
+        let rows: Vec<(&str, usize, &str)> = t[1].children.iter().map(|n| (n.label.as_str(), n.count, n.query.as_str())).collect();
+        assert_eq!(rows, [("mine", 2, "tag=mine"), ("dark", 1, "tag=dark")]);
     }
 
     #[test]
     fn node_ids_are_unique() {
-        let t = samples_tree(&lib());
+        let t = samples_tree(&lib(), &UserLib::default());
         let mut ids = vec![];
         fn walk(n: &Node, out: &mut Vec<String>) {
             out.push(n.id.clone());

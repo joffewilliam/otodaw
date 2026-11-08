@@ -92,7 +92,7 @@ fn drive(d: &mut dyn Device, sr: f64, lanes_for: &[u32]) -> u64 {
             }
         } else if k % 3 == 1 {
             for back in 1..=12u32 {
-                events.push(Event::NoteOff { offset: 0, key: 0, channel: 0, id: id - back });
+                events.push(Event::NoteOff { offset: 0, key: 0, channel: 0, id: id - back, velocity: 0.0 });
             }
         }
         if k % 7 == 0 {
@@ -227,7 +227,7 @@ fn all_instruments_in_an_engine_graph() {
     let block = 256;
     let beat = (sr * 60.0 / 140.0) as u64;
     let notes = |keys: &[u8], len: u64| -> Arc<ClipSet> {
-        let n: Vec<Note> = (0..32u64).map(|k| Note { start: k * beat / 2, length: len, key: keys[k as usize % keys.len()], velocity: 0.8, channel: 0 }).collect();
+        let n: Vec<Note> = (0..32u64).map(|k| Note { start: k * beat / 2, length: len, key: keys[k as usize % keys.len()], velocity: 0.8, release: 0.0, channel: 0 }).collect();
         // control points of every kind through the clip
         let ctl: Vec<engine::Control> = (0..512u64)
             .map(|i| {

@@ -34,7 +34,7 @@ type State = { sr: number; pos?: number; playing?: boolean; song_version?: numbe
 /** A note clip: its track and where it starts. A number is an index in the song's clips. */
 export type ClipRef = { track: string; bar: number; beat?: number } | number;
 
-const KEYS_W = 56, RULER_H = 18, VEL_H = 58, SPLIT = 4;
+const KEYS_W = 56, RULER_H = 18, VEL_H = 72, SPLIT = 4;
 const MIN_MIDI = 0, MAX_MIDI = 127;
 const TOOLS = ["Draw", "Select", "Delete", "Slice", "Mute", "Slide"] as const;
 type Tool = (typeof TOOLS)[number];
@@ -111,7 +111,7 @@ const shownBend = (): BendPoint[] => bendPreview ?? readBend(clip?.c.bend);
 /** The switch rows on the lane's left: one per lane. */
 const SWITCH_H = (VEL_H - 4) / LANES.length;
 const laneY = (frac: number) => velTop() + VEL_H - 3 - frac * (VEL_H - 6);
-const laneOf = (n: Note) => (laneId === "vel" ? n.vel : laneId === "pan" ? n.pan : n.fine);
+const laneOf = (n: Note) => (laneId === "vel" ? n.vel : laneId === "pan" ? n.pan : laneId === "rel" ? n.rel : n.fine);
 const withLane = (n: Note, v: number): Note => ({ ...n, [laneId]: v });
 
 // ------------------------------------------------------------------ the clip
@@ -501,7 +501,7 @@ function draw() {
   }
   g.restore();
 
-  // the lane: velocity, pan or fine pitch, picked on its left
+  // the lane: velocity, pan, fine pitch or release velocity, picked on its left
   const vt = velTop();
   g.fillStyle = "#30343c";
   g.fillRect(0, vt - SPLIT, w, SPLIT);
@@ -524,7 +524,7 @@ function draw() {
   g.rect(KEYS_W, vt, w - KEYS_W, VEL_H);
   g.clip();
   const zero = laneY(laneFrac(laneId, 0));
-  if (laneId !== "vel") {
+  if (laneId !== "vel" && laneId !== "rel") {
     g.fillStyle = "#2a2e35";
     g.fillRect(KEYS_W, Math.round(zero), w - KEYS_W, 1);
   }
@@ -535,7 +535,7 @@ function draw() {
     const on = sel.has(i);
     g.fillStyle = n.mute ? "#4a5059" : on ? "#ffc478" : "#66aaff";
     const y = laneY(laneFrac(laneId, laneOf(n)));
-    const base = laneId === "vel" ? vt + VEL_H : zero;
+    const base = laneId === "vel" || laneId === "rel" ? vt + VEL_H : zero;
     g.fillRect(Math.round(x), Math.min(y, base), 2, Math.abs(base - y));
     g.fillRect(Math.round(x) - 2, Math.round(y) - 1, 6, 2);
   });
@@ -796,7 +796,7 @@ cv.addEventListener("mousedown", (e) => {
 function drawPreview() {
   if (!clip || drag?.kind !== "draw") return;
   const d = drag;
-  preview = [...clip.notes, ...d.midis.map((midi) => ({ start: d.start, len: d.len, midi, vel: lastVel, pan: 0, fine: 0, mute: false, slide: d.slide }))];
+  preview = [...clip.notes, ...d.midis.map((midi) => ({ start: d.start, len: d.len, midi, vel: lastVel, pan: 0, fine: 0, rel: 0, mute: false, slide: d.slide }))];
   dirty = true;
 }
 
@@ -825,7 +825,7 @@ function laneAt(x: number, y: number) {
   dirty = true;
 }
 
-/** One lane edit: velocities, pans or fine pitches of notes, sent as one `roll set` line. */
+/** One lane edit: velocities, pans, fine pitches or release velocities of notes, sent as one `roll set` line. */
 function sendLane(ids: number[], vals: number[], next: Note[]) {
   if (laneId === "vel") send({ kind: "vel", ids, vels: vals }, next);
   else if (laneId !== "bend") send({ kind: laneId, ids, vals }, next);

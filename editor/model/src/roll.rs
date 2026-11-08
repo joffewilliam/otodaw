@@ -6,7 +6,7 @@
 //!
 //! - a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96 or 192 steps;
 //! - a note token can end in `v<1-127>` (velocity), `p<-100..100>` (pan, -100 left to 100
-//!   right), `c<-100..100>` (fine pitch in cents) and `m` (muted), in that order; start with `~`
+//!   right), `c<-100..100>` (fine pitch in cents), `r<1-127>` (release velocity) and `m` (muted), in that order; start with `~`
 //!   (slide into it from the note before it); and take `n` for a natural degree of the major
 //!   scale (`n3` is the major third in any mode, as `b3` is the minor third);
 //! - `;` separates voices: lines of notes that play at the same time, each with the same bars.
@@ -29,6 +29,8 @@ pub const VEL_MAX: u8 = 127;
 /// Pan runs -100 (left) to 100 (right), fine pitch -100 to 100 cents. 0 is written as no mark.
 pub const PAN_MAX: i64 = 100;
 pub const FINE_MAX: i64 = 100;
+/// Release velocity runs 1 to 127; 0 is the default (no mark), which sends a note off with velocity 0.
+pub const REL_MAX: u8 = 127;
 
 /// A note's pitch as the text writes it: a scale degree with its marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +54,8 @@ pub struct Note {
     pub pan: i8,
     /// Cents, -100 to 100. 0 is written as no mark.
     pub fine: i8,
+    /// Release velocity, 1-127. 0 is the default and is written as no mark.
+    pub rel: u8,
     pub mute: bool,
     pub slide: bool,
 }
@@ -59,7 +63,7 @@ pub struct Note {
 impl Note {
     /// A note with no marks (velocity 127, centred, in tune, not muted, no slide).
     pub fn plain(start: i64, len: i64, pitch: Pitch) -> Note {
-        Note { start, len, pitch, vel: VEL_MAX, pan: 0, fine: 0, mute: false, slide: false }
+        Note { start, len, pitch, vel: VEL_MAX, pan: 0, fine: 0, rel: 0, mute: false, slide: false }
     }
 }
 
@@ -69,12 +73,13 @@ pub struct Marks {
     pub vel: u8,
     pub pan: i8,
     pub fine: i8,
+    pub rel: u8,
     pub mute: bool,
     pub slide: bool,
 }
 
 impl Marks {
-    pub const PLAIN: Marks = Marks { vel: VEL_MAX, pan: 0, fine: 0, mute: false, slide: false };
+    pub const PLAIN: Marks = Marks { vel: VEL_MAX, pan: 0, fine: 0, rel: 0, mute: false, slide: false };
 }
 
 /// A note clip's text as notes. `bars` is the length of the text; the clip repeats it.
@@ -95,7 +100,7 @@ fn bad_token(tok: &str) -> String {
 /// One note token -> its pitch and marks.
 pub fn parse_token(tok: &str) -> Result<(Pitch, Marks), String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(&R, r"^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(m?)$");
+    let r = re(&R, r"^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(?:r(\d+))?(m?)$");
     let Some(m) = r.captures(tok) else { return Err(bad_token(tok)) };
     let degree: i64 = m[3].parse().map_err(|_| bad_token(tok))?;
     if degree < 1 {
@@ -122,8 +127,15 @@ pub fn parse_token(tok: &str) -> Result<(Pitch, Marks), String> {
     };
     let pan = signed(6, PAN_MAX, "pan runs -100 to 100 (p-100 left to p100 right)")?;
     let fine = signed(7, FINE_MAX, "fine pitch runs -100 to 100 cents (c-100 to c100)")?;
+    let rel = match m.get(8) {
+        None => 0,
+        Some(v) => match v.as_str().parse::<u32>() {
+            Ok(x) if (1..=127).contains(&x) => x as u8,
+            _ => return Err(format!("bad note token '{tok}': release velocity runs 1 to 127 (r1 to r127)")),
+        },
+    };
     let pitch = Pitch { degree, alter, octave, explicit: !acc.is_empty() };
-    Ok((pitch, Marks { vel, pan, fine, mute: !m[8].is_empty(), slide: !m[1].is_empty() }))
+    Ok((pitch, Marks { vel, pan, fine, rel, mute: !m[9].is_empty(), slide: !m[1].is_empty() }))
 }
 
 /// The note text -> notes. The errors are plan.parse_note_text's for the old forms.
@@ -173,7 +185,7 @@ pub fn parse(text: &str) -> Result<Roll, String> {
                     continue;
                 }
                 let (pitch, k) = parse_token(tok).map_err(|e| format!("{pre}{e}"))?;
-                notes.push(Note { start: t, len: step, pitch, vel: k.vel, pan: k.pan, fine: k.fine, mute: k.mute, slide: k.slide });
+                notes.push(Note { start: t, len: step, pitch, vel: k.vel, pan: k.pan, fine: k.fine, rel: k.rel, mute: k.mute, slide: k.slide });
                 cur = Some(notes.len() - 1);
             }
         }
@@ -291,6 +303,9 @@ pub fn token(n: &Note) -> String {
     }
     if n.fine != 0 {
         s.push_str(&format!("c{}", n.fine));
+    }
+    if n.rel != 0 {
+        s.push_str(&format!("r{}", n.rel));
     }
     if n.mute {
         s.push('m');
@@ -466,6 +481,13 @@ mod tests {
         // the marks go in one order: v, p, c, m
         assert_eq!(parse("1c5p5").unwrap_err(), bad_token("1c5p5"));
         assert_eq!(parse("1mv90").unwrap_err(), bad_token("1mv90"));
+        let rl = parse("~3v90p-30c25r40m 5r127 1").unwrap().notes;
+        assert_eq!((rl[0].rel, rl[1].rel, rl[2].rel), (40, 127, 0));
+        assert_eq!(token(&rl[0]), "~3v90p-30c25r40m");
+        assert_eq!(token(&rl[1]), "5r127");
+        assert!(parse("1r0").unwrap_err().contains("release velocity runs 1 to 127"));
+        assert!(parse("1r128").unwrap_err().contains("release velocity runs 1 to 127"));
+        assert_eq!(parse("1mr5").unwrap_err(), bad_token("1mr5"));
         let fine = format!("1 {}", vec!["."; 31].join(" "));
         assert_eq!(parse(&fine).unwrap().notes[0].len, 192);
     }

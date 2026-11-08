@@ -1,0 +1,257 @@
+=== output
+[batch --who claude release from line 1, exit 1]
+1: new song release: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\release.song.toml
+2: sample lead = sparky_808_eb | tune D#2
+2: lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+3: added lead: vol +0 dB, -> master, 0 clips
+4: clip [0] on lead: bar 1, to the end of bar 2, lead, notes "1 3 5 3 | 5 . . -"
+4:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+5: clip [1] on lead: bar 3, to the end of bar 4, lead, notes "1r30 . 3c25r127 . | 5v90p40c-15r64m . . -"
+5:   lead: 2.12 s (4.95 beats), root D#2 -18c, peak -2.6 dBFS
+6: clip [1] on lead: 3 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+6:     1 1:1      2 beats    1     D#1  release 30
+6:     2 1:3      2 beats    3     F#1  fine +25 cents release 127
+6:     3 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents release 64 muted
+7: clip [0] on lead: set release on 2 notes; 5 notes
+8: clip [0] on lead: set release, vel on 1 note; 5 notes
+9: clip [0] on lead: set release, mute on 1 note; 5 notes
+10: clip [0] on lead: 5 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+10:     1 1:1      1 beat     1     D#1  release 40
+10:     2 1:2      1 beat     3     F#1  release 90
+10:     3 1:3      1 beat     5     A#1  vel 100 release 15
+10:     4 1:4      1 beat     3     F#1  release 64 muted
+10:     5 2:1      3 beats    5     A#1
+11: clip [0] on lead: set release on 1 note; 5 notes
+12: clip [0] on lead: added D#2 at 2:3 (1 beat); 6 notes
+13: clip [0] on lead: 6 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+13:     1 1:1      1 beat     1     D#1
+13:     2 1:2      1 beat     3     F#1  release 90
+13:     3 1:3      1 beat     5     A#1  vel 100 release 15
+13:     4 1:4      1 beat     3     F#1  release 64 muted
+13:     5 2:1      3 beats    5     A#1
+13:     6 2:3      1 beat     1'    D#2  release 10
+line 14 failed: roll lead 1 set 1 release=128
+  error: release '128': release velocity runs 1 to 127 (0 is the default)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 13 commands before line 14 are saved; line 14 and after were not run (the song is as it was before line 14)
+(<T> s)
+[batch --who claude release from line 15, exit 1]
+line 1 failed: roll lead 1 set 1 release=-1
+  error: release '-1': release velocity runs 1 to 127 (0 is the default)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 16, exit 1]
+line 1 failed: roll lead 1 set 1 release=soft
+  error: release 'soft': release velocity runs 1 to 127 (0 is the default)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 17, exit 1]
+line 1 failed: roll lead 1 set 1,2 release=10,20,30
+  error: release= has 3 values for 2 notes; give one, or one per note
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 18, exit 1]
+line 1 failed: roll lead 1 quantize all release=5
+  error: quantize takes no release=
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 19, exit 1]
+line 1 failed: roll lead 1 add 1:1 D#2 release=200
+  error: release '200': release velocity runs 1 to 127 (0 is the default)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 20, exit 1]
+line 1 failed: clip lead 5 lead notes "1r0"
+  error: clips[2]: notes: bad note token '1r0': release velocity runs 1 to 127 (r1 to r127)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 21, exit 1]
+line 1 failed: clip lead 5 lead notes "1r128"
+  error: clips[2]: notes: bad note token '1r128': release velocity runs 1 to 127 (r1 to r127)
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 22, exit 1]
+line 1 failed: clip lead 5 lead notes "1mr5"
+  error: clips[2]: notes: bad note token '1mr5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 23, exit 1]
+line 1 failed: clip lead 5 lead notes "1r5c5"
+  error: clips[2]: notes: bad note token '1r5c5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude release from line 24, exit 0]
+1: clip [1] on lead: moved 1 note +0.5 beats; 3 notes
+2: clip [1] on lead: sliced 1 note at 1:4; 4 notes
+3: clip [1] on lead: 4 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+3:     1 1:1.5    2 beats    1     D#1  release 30
+3:     2 1:3      1 beat     3     F#1  fine +25 cents release 127
+3:     3 1:4      1 beat     3     F#1  fine +25 cents release 127
+3:     4 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents release 64 muted
+4: split 1 lead clip at bar 4 beat 1
+5: lead: 3 clips in bars 1-8
+5:   [0] bar 1, to the end of bar 2, lead, notes "1 3r90 5v100r15 3r64m | 5 . . - ; - | - . 1'r10 -"
+5:   [1] bar 3, to the end of bar 3, lead, notes "- 1r30 . . . - 3c25r127 . | 5v90p40c-15r64m . . - ; - . 3c25r127 - | -"
+5:   [2] bar 4, to the end of bar 4, lead, notes "5v90p40c-15r64m . . -"
+6: undid 1 change: 1 tracks, 1 samples, 2 clips, 8 bars (12 more can be undone, 1 can be redone)
+7: clip [1] on lead: 4 notes, 2 bars of note text repeated over 8 beats, key D# minor, octave 1
+7:     1 1:1.5    2 beats    1     D#1  release 30
+7:     2 1:3      1 beat     3     F#1  fine +25 cents release 127
+7:     3 1:4      1 beat     3     F#1  fine +25 cents release 127
+7:     4 2:1      3 beats    5     A#1  vel 90 pan 40 fine -15 cents release 64 muted
+8: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. release is the release velocity, 1 to 127, sent as the note off velocity (release=0 is the default). quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. chop cuts each note into parts= equal parts (2 to 64) or at every grid line it crosses. arp turns each chord (picked notes that start together) into a run of single notes rate= apart over the chord's length: up or down in pitch, updown, or random (the same seed= always gives the same run). strum starts the notes of each chord by= apart, low to high (up) or high to low (down); the notes keep their ends. legato makes each picked note run to the start of the next picked note that starts later. humanize moves each start by up to time= beats and each velocity by up to vel= either way; the same seed= always gives the same result, and the new values are written into the note text. transpose moves notes by pitch= semitones and oct= octaves. flip mirrors the picked notes in pitch (around the middle of their range) or in time (inside the span they cover). Each of these is one undo step. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), release velocities (5r64), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2). The built-in synth and sampler play exactly those semitones, whatever their own Bend range is. A plugin gets MIDI pitch bend with range= as full bend, so set the plugin's own bend range to the same number. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.
+8:   roll <track> <bar[:beat]> [clip=<index>]
+8:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [release=1-127] [mute] [slide]
+8:   roll <track> <bar[:beat]> remove <notes>
+8:   roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]
+8:   roll <track> <bar[:beat]> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [release=] [note=] [mute|unmute] [slide|noslide]
+8:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
+8:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
+8:   roll <track> <bar[:beat]> chop <notes> [parts=2 | grid=1/16]
+8:   roll <track> <bar[:beat]> arp <notes> [dir=up|down|updown|random] [rate=1/16] [seed=1]
+8:   roll <track> <bar[:beat]> strum <notes> [by=0.125] [dir=up|down]
+8:   roll <track> <bar[:beat]> legato <notes>
+8:   roll <track> <bar[:beat]> humanize <notes> [time=0.0625] [vel=10] [seed=1]
+8:   roll <track> <bar[:beat]> transpose <notes> [pitch=<semitones>] [oct=<octaves>]
+8:   roll <track> <bar[:beat]> flip <notes> pitch|time
+8:   roll <track> <bar[:beat]> bars <n>
+8:   roll <track> <bar[:beat]> bend [range=<semitones>]
+8:   roll <track> <bar[:beat]> bend add <bar:beat> <semitones> [curve=-1..1|hold]
+8:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
+8:   roll <track> <bar[:beat]> bend remove <points>
+8:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+8:   roll <track> <bar[:beat]> bend clear
+8: examples:
+8:   roll sub 25
+8:   roll sub 25 add 1:3 D#1 len=1 vel=100
+8:   roll lead 9 add 2:1 1,3,5 len=2
+8:   roll sub 25 move 2,3 by=0.5 pitch=12
+8:   roll sub 25 set 1-4 vel=110,90,100,80
+8:   roll lead 9 set 2 pan=-40 fine=15 release=64
+8:   roll lead 9 quantize all grid=1/16 strength=50%
+8:   roll lead 9 chop all parts=4
+8:   roll lead 9 arp 1-3 dir=updown rate=1/8
+8:   roll lead 9 strum all by=0.125 dir=down
+8:   roll lead 9 humanize all time=0.0625 vel=8 seed=3
+8:   roll lead 9 transpose all oct=-1
+8:   roll lead 9 flip all pitch
+8:   roll lead 9 bars 4
+8:   roll lead 9 bend add 1:1 0
+8:   roll lead 9 bend add 1:2 2 curve=-0.5
+8:   roll lead 9 bend points 0,0 1,-2,hold 2,0
+8:   roll lead 9 bend range=12
+ok: 8 commands
+(<T> s)
+=== file reports/release/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample lead sparky_808_eb tune D#2", "changed": [{"subject": "sample lead", "detail": "added", "text": "sample lead added: sparky_808_eb | tune D#2", "touched": ["sample:lead"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip lead 1-2 lead notes \"1 3 5 3 | 5 . . -\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 1", "text": "added 1 lead clip in bar 1", "touched": ["track:lead"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip lead 3-4 lead notes \"1r30 . 3c25r127 . | 5v90p40c-15r64m . . -\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 3", "text": "added 1 lead clip in bar 3", "touched": ["track:lead"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 1,2 release=40,90", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1 3 5 3 | 5 . . - -> 1r40 3r90 5 3 | 5 . . -", "text": "lead clip in bar 1: notes 1 3 5 3 | 5 . . - -> 1r40 3r90 5 3 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 3 release=15 vel=100", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1r40 3r90 5 3 | 5 . . - -> 1r40 3r90 5v100r15 3 | 5 . . -", "text": "lead clip in bar 1: notes 1r40 3r90 5 3 | 5 . . - -> 1r40 3r90 5v100r15 3 | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 4 release=64 mute", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1r40 3r90 5v100r15 3 | 5 . . - -> 1r40 3r90 5v100r15 3r64m | 5 . . -", "text": "lead clip in bar 1: notes 1r40 3r90 5v100r15 3 | 5 . . - -> 1r40 3r90 5v100r15 3r64m | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "roll lead 1 set 1 release=0", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1r40 3r90 5v100r15 3r64m | 5 . . - -> 1 3r90 5v100r15 3r64m | 5 . . -", "text": "lead clip in bar 1: notes 1r40 3r90 5v100r15 3r64m | 5 . . - -> 1 3r90 5v100r15 3r64m | 5 . . -", "touched": ["track:lead"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "roll lead 1 add 2:3 D#2 len=1 release=10", "changed": [{"subject": "lead clip in bar 1", "detail": "notes 1 3r90 5v100r15 3r64m | 5 . . - -> 1 3r90 5v100r15 3r64m | 5 . . - ; - | - . 1'r10 -", "text": "lead clip in bar 1: notes 1 3r90 5v100r15 3r64m | 5 . . - -> 1 3r90 5v100r15 3r64m | 5 . . - ; - | - . 1'r10 -", "touched": ["track:lead"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "roll lead 3 move 1 by=0.5", "changed": [{"subject": "lead clip in bar 3", "detail": "notes 1r30 . 3c25r127 . | 5v90p40c-15r64m . . - -> - 1r30 . . . - . . | 5v90p40c-15r64m . . - ; - 3c25r127 | -", "text": "lead clip in bar 3: notes 1r30 . 3c25r127 . | 5v90p40c-15r64m . . - -> - 1r30 . . . - . . | 5v90p40c-15r64m . . - ; - 3c25r127 | -", "touched": ["track:lead"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "roll lead 3 slice 2 1:4", "changed": [{"subject": "lead clip in bar 3", "detail": "notes - 1r30 . . . - . . | 5v90p40c-15r64m . . - ; - 3c25r127 | - -> - 1r30 . . . - 3c25r127 . | 5v90p40c-15r64m . . - ; - . 3c25r127 - | -", "text": "lead clip in bar 3: notes - 1r30 . . . - . . | 5v90p40c-15r64m . . - ; - 3c25r127 | - -> - 1r30 . . . - 3c25r127 . | 5v90p40c-15r64m . . - ; - . 3c25r127 - | -", "touched": ["track:lead"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip split lead 4:1", "changed": [{"subject": "lead clips", "detail": "removed 1 in bar 3", "text": "removed 1 lead clip in bar 3", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 2 in bars 3-4", "text": "added 2 lead clips in bars 3-4", "touched": ["track:lead"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "lead clips", "detail": "removed 2 in bars 3-4", "text": "removed 2 lead clips in bars 3-4", "touched": ["track:lead"]}, {"subject": "lead clips", "detail": "added 1 in bar 3", "text": "added 1 lead clip in bar 3", "touched": ["track:lead"]}]}
+=== file reports/release/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample lead sparky_808_eb tune D#2
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	clip lead 1-2 lead notes "1 3 5 3 | 5 . . -"
+<TIME>	claude	ok	clip lead 3-4 lead notes "1r30 . 3c25r127 . | 5v90p40c-15r64m . . -"
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	roll lead 1 set 1,2 release=40,90
+<TIME>	claude	ok	roll lead 1 set 3 release=15 vel=100
+<TIME>	claude	ok	roll lead 1 set 4 release=64 mute
+<TIME>	claude	ok	roll lead 1
+<TIME>	claude	ok	roll lead 1 set 1 release=0
+<TIME>	claude	ok	roll lead 1 add 2:3 D#2 len=1 release=10
+<TIME>	claude	ok	roll lead 1
+<TIME>	claude	error: release '128': release velocity runs 1 to 127 (0 is the default)	roll lead 1 set 1 release=128
+<TIME>	claude	error: release '-1': release velocity runs 1 to 127 (0 is the default)	roll lead 1 set 1 release=-1
+<TIME>	claude	error: release 'soft': release velocity runs 1 to 127 (0 is the default)	roll lead 1 set 1 release=soft
+<TIME>	claude	error: release= has 3 values for 2 notes; give one, or one per note	roll lead 1 set 1,2 release=10,20,30
+<TIME>	claude	error: quantize takes no release=	roll lead 1 quantize all release=5
+<TIME>	claude	error: release '200': release velocity runs 1 to 127 (0 is the default)	roll lead 1 add 1:1 D#2 release=200
+<TIME>	claude	error: clips[2]: notes: bad note token '1r0': release velocity runs 1 to 127 (r1 to r127)	clip lead 5 lead notes 1r0
+<TIME>	claude	error: clips[2]: notes: bad note token '1r128': release velocity runs 1 to 127 (r1 to r127)	clip lead 5 lead notes 1r128
+<TIME>	claude	error: clips[2]: notes: bad note token '1mr5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'	clip lead 5 lead notes 1mr5
+<TIME>	claude	error: clips[2]: notes: bad note token '1r5c5': use a scale degree like 1, b3, #4, 5' or 1, or '.' or '-'	clip lead 5 lead notes 1r5c5
+<TIME>	claude	ok	roll lead 3 move 1 by=0.5
+<TIME>	claude	ok	roll lead 3 slice 2 1:4
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	clip split lead 4:1
+<TIME>	claude	ok	clip lead
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	roll lead 3
+<TIME>	claude	ok	help roll
+=== file songs/.history/release/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/release/000002.toml
+sha256 748ac5f69081291057759f921efce9f485ab2dd1d03cdd22572e905a807f5ae7
+=== file songs/.history/release/000003.toml
+sha256 66b26cac04b3884954c68e81425e89124e2f7e6db44f741045c22f44335e83f1
+=== file songs/.history/release/000004.toml
+sha256 f627df64f921287ccf9299c4c0dedc5989cdc03f7f0aa7b52d815ab5a8ceafe2
+=== file songs/.history/release/000005.toml
+sha256 70eccdd4d168f17081bd6b20f67bd7bfc2e8357043b64db544cfc4a585285b3e
+=== file songs/.history/release/000006.toml
+sha256 f2a464ac95d562b47eb8ea3fd6e65d0fd3a5d84726953bba294126e2b1315d7a
+=== file songs/.history/release/000007.toml
+sha256 9422774a80cf6eda8fa6fa777e60a8518f5c3699fd16f47272be369ae6c84ea9
+=== file songs/.history/release/000008.toml
+sha256 efe50a6c9a348006cdec38dcd18fa301fe02253d8836b4d04e12d257fadb3e2d
+=== file songs/.history/release/000009.toml
+sha256 6a366972514955a6d710f9cdad1e6e0d2764778c5d2dc4725900735f9baf87d2
+=== file songs/.history/release/000010.toml
+sha256 a21d186167795d4d9a7dd06c3cc99399fa0072ffbd9b7569a895df421a87d07a
+=== file songs/.history/release/000011.toml
+sha256 713d73a01afd3f2453ab76ef85932dc05ed12b5f8114c5506b03ed731f409fbe
+=== file songs/.history/release/000012.toml
+sha256 ea863bd83d138bea2012e2409702d10031bb8fa9bd7e6355150fd3ec908f57dc
+=== file songs/.history/release/redo/000001.toml
+sha256 69edba57d76aba17f276231c58f230b53d2655088b6a1a5489d32a5f70310289
+=== file songs/release.song.toml
+[song]
+name = "release"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.lead]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#2",
+]
+
+[[tracks]]
+name = "lead"
+
+[[clips]]
+track = "lead"
+bars = [1, 2]
+sample = "lead"
+notes = "1 3r90 5v100r15 3r64m | 5 . . - ; - | - . 1'r10 -"
+
+[[clips]]
+track = "lead"
+bars = [3, 4]
+sample = "lead"
+notes = "- 1r30 . . . - 3c25r127 . | 5v90p40c-15r64m . . - ; - . 3c25r127 - | -"
+=== file <git log songs>
+start

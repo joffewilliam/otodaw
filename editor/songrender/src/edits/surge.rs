@@ -215,7 +215,7 @@ pub(super) fn render_device(mut dev: plugdev::PluginDevice, handle: plugdev::Plu
         let ev = if st == 0x90 && vel > 0 {
             Event::NoteOn { offset: 0, key, velocity: vel as f32 / 127.0, channel: 0, id: i as u32 }
         } else {
-            Event::NoteOff { offset: 0, key, channel: 0, id: i as u32 }
+            Event::NoteOff { offset: 0, key, channel: 0, id: i as u32, velocity: 0.0 }
         };
         evs.push((at, ev));
     }

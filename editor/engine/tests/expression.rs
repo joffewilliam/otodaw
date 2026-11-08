@@ -44,7 +44,7 @@ impl Device for Recorder {
 }
 
 fn note(start: u64, length: u64, key: u8, channel: u8) -> Note {
-    Note { start, length, key, velocity: 0.8, channel }
+    Note { start, length, key, velocity: 0.8, release: 0.0, channel }
 }
 
 /// A clip at frame 1000: two notes and points of every kind.
@@ -95,12 +95,12 @@ fn control_points_arrive_at_their_frames() {
         ev(1700, Event::ChannelPressure { offset: 1700 % 256, channel: 1, value: 0.3 }),
         ev(1900, Event::PolyPressure { offset: 1900 % 256, key: 60, channel: 1, id: n0, value: 0.6 }),
         ev(2500, Event::NoteExpression { offset: 2500 % 256, key: 60, channel: 1, id: n0, kind: Expression::Volume, value: 0.5 }),
-        ev(3000, Event::NoteOff { offset: 3000 % 256, key: 60, channel: 1, id: n0 }),
+        ev(3000, Event::NoteOff { offset: 3000 % 256, key: 60, channel: 1, id: n0, velocity: 0.0 }),
         ev(4000, Event::NoteOn { offset: 4000 % 256, key: 64, velocity: 0.8, channel: 2, id: n1 }),
         ev(4000, Event::NoteExpression { offset: 4000 % 256, key: 64, channel: 2, id: n1, kind: Expression::Brightness, value: 0.9 }),
         ev(4001, Event::PitchBend { offset: 4001 % 256, channel: 1, value: 0.5 }),
         ev(5000, Event::Cc { offset: 5000 % 256, channel: 2, cc: 64, value: 1.0 }),
-        ev(6000, Event::NoteOff { offset: 6000 % 256, key: 64, channel: 2, id: n1 }),
+        ev(6000, Event::NoteOff { offset: 6000 % 256, key: 64, channel: 2, id: n1, velocity: 0.0 }),
     ];
     assert_eq!(got, want);
 }

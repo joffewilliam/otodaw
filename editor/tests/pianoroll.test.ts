@@ -10,7 +10,7 @@ import {
 } from "../src/pianoroll/model.ts";
 
 const CMIN = parseKey("C minor")!;
-const note = (start: number, len: number, midi: number, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, pan: 0, fine: 0, mute: false, slide: false, ...more });
+const note = (start: number, len: number, midi: number, more: Partial<Note> = {}): Note => ({ start, len, midi, vel: 127, pan: 0, fine: 0, rel: 0, mute: false, slide: false, ...more });
 const pitch = (tok: string, octave = 1) => midiOf(CMIN, parseToken(tok).pitch, octave);
 
 test("keys: root and scale from the song key", () => {
@@ -38,7 +38,7 @@ test("pitches: scale degrees, octave marks, alterations from the major scale", (
 });
 
 test("tokens: velocity, mute and slide marks", () => {
-  assert.deepEqual(parseToken("~5,v90m"), { pitch: { degree: 5, alter: 0, octave: -1, explicit: false }, vel: 90, pan: 0, fine: 0, mute: true, slide: true });
+  assert.deepEqual(parseToken("~5,v90m"), { pitch: { degree: 5, alter: 0, octave: -1, explicit: false }, vel: 90, pan: 0, fine: 0, rel: 0, mute: true, slide: true });
   assert.equal(parseToken("3").vel, 127);
   assert.throws(() => parseToken("3v0"), /velocity runs 1 to 127/);
   assert.throws(() => parseToken("3v128"), /velocity runs 1 to 127/);
@@ -58,8 +58,32 @@ test("tokens: pan and fine-pitch marks, in the order v, p, c, m", () => {
   assert.deepEqual(r.notes, [note(0, 96, 24, { pan: -50 }), note(96, 96, 27, { fine: 25 })]);
 });
 
+test("tokens: release velocity mark, between c and m", () => {
+  const t = parseToken("~b3'v90p-40c15r64m");
+  assert.deepEqual([t.vel, t.pan, t.fine, t.rel, t.mute, t.slide], [90, -40, 15, 64, true, true]);
+  assert.equal(parseToken("5").rel, 0);
+  assert.equal(parseToken("5r127").rel, 127);
+  assert.throws(() => parseToken("5r0"), /release velocity runs 1 to 127/);
+  assert.throws(() => parseToken("5r128"), /release velocity runs 1 to 127/);
+  assert.throws(() => parseToken("5mr5"), /bad note token/);
+  assert.deepEqual(parseNotes("1r40 . 3 .", CMIN, 1).notes, [note(0, 96, 24, { rel: 40 }), note(96, 96, 27)]);
+});
+
+test("lane: release velocity runs from the bottom, 0 is the default", () => {
+  assert.equal(laneFrac("rel", 0), 0);
+  assert.equal(laneFrac("rel", 127), 1);
+  assert.equal(laneValue("rel", 0), 0);
+  assert.equal(laneValue("rel", 0.5), 64);
+  assert.equal(laneValue("rel", 2), 127);
+  assert.equal(laneValue("rel", -1), 0);
+  const c = { track: "lead", where: "9" };
+  assert.equal(gestureLine(c, { kind: "rel", ids: [0, 1, 2], vals: [64, 64, 64] }), "roll lead 9 set 1-3 release=64");
+  assert.equal(gestureLine(c, { kind: "rel", ids: [1, 0], vals: [10, 90] }), "roll lead 9 set 1,2 release=90,10");
+  assert.equal(gestureLine(c, { kind: "rel", ids: [], vals: [] }), null);
+});
+
 test("lane: heights and values for velocity, pan and fine pitch", () => {
-  assert.deepEqual(LANES.map((l) => [l.id, l.label, l.def]), [["vel", "Velocity", 127], ["pan", "Pan", 0], ["fine", "Fine pitch", 0], ["bend", "Pitch bend", 0]]);
+  assert.deepEqual(LANES.map((l) => [l.id, l.label, l.def]), [["vel", "Velocity", 127], ["pan", "Pan", 0], ["fine", "Fine pitch", 0], ["rel", "Release", 0], ["bend", "Pitch bend", 0]]);
   // velocity from the bottom; pan and fine pitch with 0 in the middle
   assert.equal(laneFrac("vel", 127), 1);
   assert.equal(laneFrac("pan", 0), 0.5);

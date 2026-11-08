@@ -115,6 +115,14 @@ fn fine_of(t: &str) -> CR<i8> {
     }
 }
 
+/// `release=64`: the note-off velocity, 1 to 127; 0 is the default (no mark).
+fn release_of(t: &str) -> CR<u8> {
+    match py::strip(t).parse::<u32>() {
+        Ok(v) if v <= 127 => Ok(v as u8),
+        _ => bad(format!("release '{t}': release velocity runs 1 to 127 (0 is the default)")),
+    }
+}
+
 /// A note as `D#2` or as a scale degree token (`5'`, `b3`) -> MIDI number.
 fn pitch_of(t: &str, key: &Key, octave: i64) -> CR<i64> {
     if let Some(m) = roll::parse_name(t) {
@@ -224,7 +232,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(
         a,
         &["mute", "unmute", "slide", "noslide", "len"],
-        Some(&["clip", "len", "vel", "pan", "fine", "by", "pitch", "at", "note", "grid", "strength", "parts", "dir", "rate", "time", "seed", "oct"]),
+        Some(&["clip", "len", "vel", "pan", "fine", "release", "by", "pitch", "at", "note", "grid", "strength", "parts", "dir", "rate", "time", "seed", "oct"]),
     )?;
     if x.pos.len() < 2 {
         return bad(USAGE);
@@ -298,6 +306,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             if n.fine != 0 {
                 bits.push(format!("fine {}{} cents", if n.fine > 0 { "+" } else { "" }, n.fine));
             }
+            if n.rel != 0 {
+                bits.push(format!("release {}", n.rel));
+            }
             if n.mute {
                 bits.push("muted".into());
             }
@@ -314,9 +325,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let what: String;
     match action.as_str() {
         "add" => {
-            only(&["len", "vel", "pan", "fine"], &["mute", "slide"])?;
+            only(&["len", "vel", "pan", "fine", "release"], &["mute", "slide"])?;
             if pos.len() != 2 {
-                return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [pan=] [fine=] [mute] [slide]");
+                return bad("roll <track> <bar> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=] [pan=] [fine=] [release=] [mute] [slide]");
             }
             let start = clip_at(&pos[0], "at")?;
             let len = match x.kv.get("len") {
@@ -329,10 +340,11 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let vel = x.kv.get("vel").map(|v| vel_of(v)).transpose()?.unwrap_or(127);
             let pan = x.kv.get("pan").map(|v| pan_of(v)).transpose()?.unwrap_or(0);
             let fine = x.kv.get("fine").map(|v| fine_of(v)).transpose()?.unwrap_or(0);
+            let rel = x.kv.get("release").map(|v| release_of(v)).transpose()?.unwrap_or(0);
             let mut added = vec![];
             for p in pos[1].split(',') {
                 let m = pitch_of(p, &key, oct)?;
-                let n = Note { start, len, pitch: key.spell(m, oct), vel, pan, fine, mute: x.fl.contains("mute"), slide: x.fl.contains("slide") };
+                let n = Note { start, len, pitch: key.spell(m, oct), vel, pan, fine, rel, mute: x.fl.contains("mute"), slide: x.fl.contains("slide") };
                 check_place(&n)?;
                 added.push(n);
             }
@@ -390,9 +402,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             what = format!("{} {} note{} {}", if action == "move" { "moved" } else { "copied" }, w.len(), if w.len() == 1 { "" } else { "s" }, how.join(" and "));
         }
         "set" => {
-            only(&["at", "len", "vel", "pan", "fine", "note"], &["mute", "unmute", "slide", "noslide"])?;
+            only(&["at", "len", "vel", "pan", "fine", "release", "note"], &["mute", "unmute", "slide", "noslide"])?;
             if pos.len() != 1 || (x.kv.keys().all(|k| k == "clip") && x.fl.is_empty()) {
-                return bad("roll <track> <bar> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [note=] [mute|unmute] [slide|noslide]");
+                return bad("roll <track> <bar> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [release=] [note=] [mute|unmute] [slide|noslide]");
             }
             let w = which(&pos[0], notes.len())?;
             let k = w.len();
@@ -401,6 +413,7 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let vels = x.kv.get("vel").map(|v| per_note(v, k, "vel", vel_of)).transpose()?;
             let pans = x.kv.get("pan").map(|v| per_note(v, k, "pan", pan_of)).transpose()?;
             let fines = x.kv.get("fine").map(|v| per_note(v, k, "fine", fine_of)).transpose()?;
+            let rels = x.kv.get("release").map(|v| per_note(v, k, "release", release_of)).transpose()?;
             let pitches = x.kv.get("note").map(|v| per_note(v, k, "note", |t| pitch_of(t, &key, oct))).transpose()?;
             for (j, &i) in w.iter().enumerate() {
                 let n = &mut notes[i];
@@ -421,6 +434,9 @@ pub(super) fn c_roll(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 }
                 if let Some(v) = &fines {
                     n.fine = v[j];
+                }
+                if let Some(v) = &rels {
+                    n.rel = v[j];
                 }
                 if let Some(v) = &pitches {
                     n.pitch = key.spell(v[j], oct);

@@ -150,7 +150,7 @@ fn run_s(notes: &[(u64, u64, u8, bool)], glide_ms: f64, release_ms: f64, n: usiz
     }
     node.clips = Arc::new(ClipSet {
         audio: vec![],
-        notes: vec![NoteClip::new(start, n as u64, played.iter().map(|(s, l, k)| Note { start: *s, length: *l, key: *k, velocity: vel, channel: 0 }).collect()).with_controls(controls)],
+        notes: vec![NoteClip::new(start, n as u64, played.iter().map(|(s, l, k)| Note { start: *s, length: *l, key: *k, velocity: vel, release: 0.0, channel: 0 }).collect()).with_controls(controls)],
     });
     node.volume_db = 20.0 * (gain as f64).log10() as f32;
     spec.nodes.push(node);

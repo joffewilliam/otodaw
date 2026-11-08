@@ -242,6 +242,8 @@ pub struct Note {
     pub key: u8,
     /// 0..1
     pub velocity: f32,
+    /// 0..1, sent with the note off. 0 is the default.
+    pub release: f32,
     pub channel: u8,
 }
 
@@ -368,6 +370,7 @@ pub(crate) struct Sounding {
     pub key: u8,
     pub channel: u8,
     pub id: u32,
+    pub release: f32,
     /// Timeline frame of its off.
     pub off: i64,
 }
@@ -438,7 +441,7 @@ impl Clips {
             let s = sounding[k];
             if s.off < t1 {
                 let off = (s.off - t0).max(0) as u32;
-                push(Event::NoteOff { offset: off, key: s.key, channel: s.channel, id: s.id });
+                push(Event::NoteOff { offset: off, key: s.key, channel: s.channel, id: s.id, velocity: s.release });
                 sounding.swap_remove(k);
             } else {
                 k += 1;
@@ -464,9 +467,9 @@ impl Clips {
                 let id = Clips::note_id(ci, j);
                 push(Event::NoteOn { offset: (on - t0) as u32, key: nt.key, velocity: nt.velocity, channel: nt.channel, id });
                 if off < t1 {
-                    push(Event::NoteOff { offset: (off - t0) as u32, key: nt.key, channel: nt.channel, id });
+                    push(Event::NoteOff { offset: (off - t0) as u32, key: nt.key, channel: nt.channel, id, velocity: nt.release });
                 } else if sounding.len() < sounding.capacity() {
-                    sounding.push(Sounding { key: nt.key, channel: nt.channel, id, off });
+                    sounding.push(Sounding { key: nt.key, channel: nt.channel, id, release: nt.release, off });
                 }
             }
             // control points in [t0, t1), inside the clip
@@ -572,7 +575,7 @@ impl Clips {
                     let id = Clips::note_id(ci, j);
                     if sounding.len() < sounding.capacity() {
                         push(Event::NoteOn { offset: 0, key: nt.key, velocity: nt.velocity, channel: nt.channel, id });
-                        sounding.push(Sounding { key: nt.key, channel: nt.channel, id, off });
+                        sounding.push(Sounding { key: nt.key, channel: nt.channel, id, release: nt.release, off });
                     }
                 }
             }
@@ -672,8 +675,8 @@ mod tests {
     #[test]
     fn note_events_and_chase() {
         let notes = vec![
-            Note { start: 0, length: 10, key: 60, velocity: 1.0, channel: 0 },
-            Note { start: 5, length: 100, key: 64, velocity: 0.5, channel: 0 },
+            Note { start: 0, length: 10, key: 60, velocity: 1.0, release: 0.0, channel: 0 },
+            Note { start: 5, length: 100, key: 64, velocity: 0.5, release: 0.0, channel: 0 },
         ];
         let cs = Clips::new(ClipSet { audio: vec![], notes: vec![NoteClip::new(100, 50, notes)] }).unwrap();
         let mut snd = Vec::with_capacity(16);

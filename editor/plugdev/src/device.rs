@@ -469,11 +469,11 @@ impl PluginDevice {
                     let k = EventKind::NoteOn { channel, key, velocity, note_id: id as i32 };
                     Self::push_event(keyed, dropped, offset, ON, plughost::Event { offset, kind: k });
                 }
-                Event::NoteOff { offset, key, channel, id } => {
+                Event::NoteOff { offset, key, channel, id, velocity } => {
                     if key < 128 {
                         self.held[channel as usize & 15] &= !(1u128 << key);
                     }
-                    let k = EventKind::NoteOff { channel, key, velocity: 0.0, note_id: id as i32 };
+                    let k = EventKind::NoteOff { channel, key, velocity, note_id: id as i32 };
                     Self::push_event(keyed, dropped, offset, OFF, plughost::Event { offset, kind: k });
                 }
                 Event::AllNotesOff { offset } => {

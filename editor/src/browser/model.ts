@@ -11,6 +11,8 @@ export type TreeNode = {
   query: string;
   /** Only ids that start with this. */
   scope?: string;
+  /** Only the samples the user starred. */
+  starred?: boolean;
   children: TreeNode[];
   /** What the list shows for this node. Sample nodes have "samples". */
   source?: Source;
@@ -35,6 +37,10 @@ export type SampleRow = {
   note: string;
   /** The sound file; empty for a catalogue instrument. */
   path: string;
+  /** The user starred it. */
+  fav: boolean;
+  /** The user's own tags. */
+  tags: string[];
 };
 
 export type Plugin = { id: string; name: string; vendor: string; version: string; kind: "instrument" | "effect"; format: string; category: string };
@@ -125,6 +131,12 @@ export function sampleCells(r: SampleRow): { name: string; type: string; key: st
   const k = KIND_LABEL[r.kind] ?? "";
   const type = r.kind === "instrument" ? "instr" : r.type.replace(/_/g, " ");
   return { name: r.name, type: k && r.kind === "loop" && !r.type.endsWith("loop") ? `${type} loop` : type, key: r.key, bpm: fmtBpm(r.bpm), length: fmtLength(r.length) };
+}
+
+/** The tags the user typed as they are kept: lower case, one word. Null when there is nothing to add. */
+export function cleanTag(text: string): string | null {
+  const t = text.trim().split(/\s+/).filter(Boolean).join("-").toLowerCase();
+  return t && t.length <= 32 && !/[=",]/.test(t) ? t : null;
 }
 
 /** The index after moving `by` lines in a list of `n`, kept inside it. -1 (nothing) enters at the

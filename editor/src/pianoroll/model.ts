@@ -15,8 +15,8 @@ const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 export type Pitch = { degree: number; alter: number; octave: number; explicit: boolean };
-/** pan: -100 (left) to 100 (right); fine: cents, -100 to 100. */
-export type Note = { start: number; len: number; midi: number; vel: number; pan: number; fine: number; mute: boolean; slide: boolean };
+/** pan: -100 (left) to 100 (right); fine: cents, -100 to 100; rel: release velocity 1 to 127, 0 is the default. */
+export type Note = { start: number; len: number; midi: number; vel: number; pan: number; fine: number; rel: number; mute: boolean; slide: boolean };
 export type Roll = { bars: number; notes: Note[] };
 export type Key = { root: number; steps: number[] };
 
@@ -74,10 +74,10 @@ export const noteName = (m: number) => `${NAMES[((m % 12) + 12) % 12]}${Math.flo
 export const isBlack = (m: number) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 
 // ------------------------------------------------------------------ the note text
-const TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(m?)$/;
+const TOKEN = /^(~?)(n|[b#]*)(\d+)(['’,]*)(?:v(\d+))?(?:p([+-]?\d+))?(?:c([+-]?\d+))?(?:r(\d+))?(m?)$/;
 
 /** One note token -> its pitch and marks. Throws with roll.rs's message. */
-export function parseToken(tok: string): { pitch: Pitch; vel: number; pan: number; fine: number; mute: boolean; slide: boolean } {
+export function parseToken(tok: string): { pitch: Pitch; vel: number; pan: number; fine: number; rel: number; mute: boolean; slide: boolean } {
   const m = TOKEN.exec(tok);
   if (!m) throw new Error(`bad note token '${tok}'`);
   const degree = Number(m[3]);
@@ -91,7 +91,9 @@ export function parseToken(tok: string): { pitch: Pitch; vel: number; pan: numbe
   if (!(pan >= -100 && pan <= 100)) throw new Error(`bad note token '${tok}': pan runs -100 to 100`);
   const fine = m[7] == null ? 0 : Number(m[7]);
   if (!(fine >= -100 && fine <= 100)) throw new Error(`bad note token '${tok}': fine pitch runs -100 to 100 cents`);
-  return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, pan, fine, mute: m[8] === "m", slide: m[1] === "~" };
+  const rel = m[8] == null ? 0 : Number(m[8]);
+  if (m[8] != null && !(rel >= 1 && rel <= 127)) throw new Error(`bad note token '${tok}': release velocity runs 1 to 127`);
+  return { pitch: { degree, alter, octave, explicit: acc.length > 0 }, vel, pan, fine, rel, mute: m[9] === "m", slide: m[1] === "~" };
 }
 
 /** Note text -> notes with MIDI pitches, in the order roll.rs reads them (voice by voice). */
@@ -115,7 +117,7 @@ export function parseNotes(text: string, key: Key, octave: number): Roll {
           cur = null;
         } else {
           const p = parseToken(tok);
-          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, pan: p.pan, fine: p.fine, mute: p.mute, slide: p.slide };
+          cur = { start: t, len: step, midi: midiOf(key, p.pitch, octave), vel: p.vel, pan: p.pan, fine: p.fine, rel: p.rel, mute: p.mute, slide: p.slide };
           notes.push(cur);
         }
       });
@@ -242,11 +244,12 @@ export function chordNotes(c: { steps: number[] | null }, midi: number, key: Key
 // ------------------------------------------------------------------ the lane under the notes
 /** The lane under the notes edits one of these per note (a double-click sets the default), or
  * the clip's pitch bend curve ("bend": points of its own, see the bend lane below). */
-export type LaneId = "vel" | "pan" | "fine" | "bend";
+export type LaneId = "vel" | "pan" | "fine" | "rel" | "bend";
 export const LANES: { id: LaneId; label: string; min: number; max: number; def: number }[] = [
   { id: "vel", label: "Velocity", min: 1, max: 127, def: 127 },
   { id: "pan", label: "Pan", min: -100, max: 100, def: 0 },
   { id: "fine", label: "Fine pitch", min: -100, max: 100, def: 0 },
+  { id: "rel", label: "Release", min: 0, max: 127, def: 0 },
   { id: "bend", label: "Pitch bend", min: -2, max: 2, def: 0 },
 ];
 export const lane = (id: LaneId) => LANES.find((l) => l.id === id)!;
@@ -254,13 +257,13 @@ export const lane = (id: LaneId) => LANES.find((l) => l.id === id)!;
 /** A lane value as a height in the lane, 0 (bottom) to 1 (top). Velocity starts at the bottom;
  * pan and fine pitch have 0 in the middle. */
 export function laneFrac(id: LaneId, v: number): number {
-  return id === "vel" ? v / 127 : (v + 100) / 200;
+  return id === "vel" || id === "rel" ? v / 127 : (v + 100) / 200;
 }
 
 /** The value at height `frac` (0 bottom, 1 top), whole and inside the lane's range. */
 export function laneValue(id: LaneId, frac: number): number {
   const l = lane(id);
-  const v = id === "vel" ? frac * 127 : frac * 200 - 100;
+  const v = id === "vel" || id === "rel" ? frac * 127 : frac * 200 - 100;
   return Math.max(l.min, Math.min(l.max, Math.round(v)));
 }
 
@@ -309,7 +312,7 @@ export type Gesture =
   | { kind: "notes"; ids: number[]; midis: number[] }
   | { kind: "len"; ids: number[]; lens: number[] }
   | { kind: "vel"; ids: number[]; vels: number[] }
-  | { kind: "pan" | "fine"; ids: number[]; vals: number[] }
+  | { kind: "pan" | "fine" | "rel"; ids: number[]; vals: number[] }
   | { kind: "remove"; ids: number[] }
   | { kind: "slice"; ids: number[]; at: number }
   | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
@@ -347,7 +350,8 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vels.map(String), "vel")}`) : null;
     case "pan":
     case "fine":
-      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vals.map(String), g.kind)}`) : null;
+    case "rel":
+      return g.ids.length ? rollLine(c, `set ${ordered(g.ids, g.vals.map(String), g.kind === "rel" ? "release" : g.kind)}`) : null;
     case "remove":
       return g.ids.length ? rollLine(c, `remove ${idsText(g.ids)}`) : null;
     case "slice":

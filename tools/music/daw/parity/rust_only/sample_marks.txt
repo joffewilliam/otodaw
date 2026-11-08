@@ -1,0 +1,28 @@
+# favourite and tag: the user's stars and tags on library samples, kept outside the song
+#song marks2
+#pyrender 1-2 silent
+new key="D# minor" bpm=140 bars=8 genre=riddim
+favourite
+tag
+favourite sparky_808_eb
+favourite sparky_808_eb
+favourites
+tag add sparky_808_eb Punchy "my own"
+tag add sparky_808_eb punchy dark
+tag show sparky_808_eb
+tag
+tag samples punchy
+tag remove sparky_808_eb my-own nothing
+tag show sparky_808_eb
+favourite sparky_808_eb off
+favourite sparky_808_eb off
+favourite
+tag add nosuch_sample_xyz x
+tag add sparky_808_eb
+tag add sparky_808_eb a=b
+tag add sparky_808_eb ""
+tag frobnicate
+tag samples
+favourite sparky_808_eb maybe
+help favourite
+help tag

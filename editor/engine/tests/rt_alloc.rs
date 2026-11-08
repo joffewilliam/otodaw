@@ -127,7 +127,7 @@ fn audio_threads_never_touch_the_heap() {
     for n in s.nodes.iter_mut() {
         n.sends.clear();
     }
-    let notes: Vec<Note> = (0..16).map(|i| Note { start: i * 9000, length: 40000, key: 48 + i as u8, velocity: 0.7, channel: (i % 4) as u8 }).collect();
+    let notes: Vec<Note> = (0..16).map(|i| Note { start: i * 9000, length: 40000, key: 48 + i as u8, velocity: 0.7, release: 0.0, channel: (i % 4) as u8 }).collect();
     let kinds = |i: u64| -> ControlKind {
         let note = (i % 16) as u32;
         let v = (i % 7) as f32 / 7.0;

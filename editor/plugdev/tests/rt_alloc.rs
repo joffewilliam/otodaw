@@ -65,7 +65,7 @@ const SR: f64 = 96000.0;
 const BLOCK: usize = 256;
 
 fn notes() -> Vec<Note> {
-    (0..200).map(|k| Note { start: k * 9600, length: 8000, key: 60 + (k % 12) as u8, velocity: 0.7, channel: 0 }).collect()
+    (0..200).map(|k| Note { start: k * 9600, length: 8000, key: 60 + (k % 12) as u8, velocity: 0.7, release: 0.0, channel: 0 }).collect()
 }
 
 /// A control point every 480 frames, every kind in turn.

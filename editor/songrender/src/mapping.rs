@@ -230,6 +230,8 @@ pub struct ClipNote {
     pub pan: f32,
     /// The note's fine pitch (`c`), in semitones (-1 to 1).
     pub tune: f32,
+    /// The note's release velocity (`r`), 0..1; 0 is the default.
+    pub release: f32,
 }
 
 /// A note clip's notes for the engine, sorted as `NoteClip::new` sorts them, with a pan and a
@@ -237,7 +239,7 @@ pub struct ClipNote {
 /// instrument applies them from the note on, so they hold for the whole note.
 fn engine_notes(notes: Vec<ClipNote>, channel: impl Fn(&ClipNote) -> u8) -> (Vec<Note>, Vec<Control>) {
     let mut pairs: Vec<(Note, f32, f32)> =
-        notes.iter().map(|n| (Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, channel: channel(n) }, n.pan, n.tune)).collect();
+        notes.iter().map(|n| (Note { start: n.start, length: n.len, key: n.key, velocity: n.vel, release: n.release, channel: channel(n) }, n.pan, n.tune)).collect();
     pairs.sort_by(|a, b| a.0.start.cmp(&b.0.start).then(a.0.key.cmp(&b.0.key)));
     let mut controls = vec![];
     for (j, (n, pan, tune)) in pairs.iter().enumerate() {
@@ -305,7 +307,7 @@ pub fn clip_notes(song: &Song, c: &Clip, len: u64, sr: f64) -> Result<Vec<ClipNo
                 }
                 let vel = (vel_c * e.vel as f64 / 127.0).clamp(0.0, 1.0) as f32;
                 let (pan, tune) = (e.pan as f32 / 100.0, e.fine as f32 / 100.0);
-                line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide, pan, tune });
+                line.push(ClipNote { start: a, len: off.saturating_sub(a).max(1), key: pitch as u8, vel, voice: vi, slide, pan, tune, release: e.rel as f32 / 127.0 });
             }
             rep += 1;
         }

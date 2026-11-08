@@ -1,0 +1,136 @@
+=== output
+[batch --who claude marks2 from line 1, exit 1]
+1: new song marks2: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\marks2.song.toml
+2: no favourites
+3: no tags
+4: edmprod_edm_starter/samples/808s/sparky_808_eb is a favourite
+5: edmprod_edm_starter/samples/808s/sparky_808_eb is already a favourite
+6: 1 favourite:
+6:   edmprod_edm_starter/samples/808s/sparky_808_eb
+7: edmprod_edm_starter/samples/808s/sparky_808_eb: added punchy my-own
+8: edmprod_edm_starter/samples/808s/sparky_808_eb: added dark (punchy already there)
+9: edmprod_edm_starter/samples/808s/sparky_808_eb: dark my-own punchy (favourite)
+10: 3 tags:
+10:   dark  1 sample
+10:   my-own  1 sample
+10:   punchy  1 sample
+11: 1 sample tagged punchy:
+11:   edmprod_edm_starter/samples/808s/sparky_808_eb
+12: edmprod_edm_starter/samples/808s/sparky_808_eb: removed my-own (nothing not there)
+13: edmprod_edm_starter/samples/808s/sparky_808_eb: dark punchy (favourite)
+14: edmprod_edm_starter/samples/808s/sparky_808_eb is not a favourite any more
+15: edmprod_edm_starter/samples/808s/sparky_808_eb was not a favourite
+16: no favourites
+line 17 failed: tag add nosuch_sample_xyz x
+  error: 'nosuch_sample_xyz' is not a library id (find lists ids)
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 16 commands before line 17 are saved; line 17 and after were not run (the song is as it was before line 17)
+(<T> s)
+[batch --who claude marks2 from line 18, exit 1]
+line 1 failed: tag add sparky_808_eb
+  error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 19, exit 1]
+line 1 failed: tag add sparky_808_eb a=b
+  error: A tag can't have =, a comma or a quote.
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 20, exit 1]
+line 1 failed: tag add sparky_808_eb ""
+  error: A tag needs a word.
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 21, exit 1]
+line 1 failed: tag frobnicate
+  error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 22, exit 1]
+line 1 failed: tag samples
+  error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag
+  usage: tag add <library id> <word> [<word> ...]  (help tag)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 23, exit 1]
+line 1 failed: favourite sparky_808_eb maybe
+  error: use: favourite <library id> [off] or favourite
+  usage: favourite <library id> [off]  (help favourite)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude marks2 from line 24, exit 0]
+1: favourite: Star a library sample (or a unique end of its id), or take the star off with off. favourite alone lists the starred samples. Stars are the user's own: they are kept beside the settings file (sample-tags.json), not in the song, and stay across restarts and library rescans. The browser's Favourites list shows them.
+1:   favourite <library id> [off]
+1:   favourite
+1: examples:
+1:   favourite sparky_808_eb
+1:   favourite sparky_808_eb off
+1:   favourite
+2: tag: Give a library sample (or a unique end of its id) your own tags, one lower-case word each (spaces in a quoted tag become -). show lists a sample's tags, samples lists the samples with a tag, tag alone lists every tag with how many samples have it. Your tags are kept beside the settings file (sample-tags.json), not in the song, and stay across restarts and library rescans. find does not read them; the browser filters by them with tag=<word> in its search box.
+2:   tag add <library id> <word> [<word> ...]
+2:   tag remove <library id> <word> [<word> ...]
+2:   tag show <library id>
+2:   tag samples <word>
+2:   tag
+2: examples:
+2:   tag add sparky_808_eb punchy mine
+2:   tag remove sparky_808_eb mine
+2:   tag show sparky_808_eb
+2:   tag samples punchy
+2:   tag
+ok: 2 commands
+(<T> s)
+=== file reports/marks2/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+=== file reports/marks2/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	favourite
+<TIME>	claude	ok	tag
+<TIME>	claude	ok	favourite sparky_808_eb
+<TIME>	claude	ok	favourite sparky_808_eb
+<TIME>	claude	ok	favourites
+<TIME>	claude	ok	tag add sparky_808_eb Punchy "my own"
+<TIME>	claude	ok	tag add sparky_808_eb punchy dark
+<TIME>	claude	ok	tag show sparky_808_eb
+<TIME>	claude	ok	tag
+<TIME>	claude	ok	tag samples punchy
+<TIME>	claude	ok	tag remove sparky_808_eb my-own nothing
+<TIME>	claude	ok	tag show sparky_808_eb
+<TIME>	claude	ok	favourite sparky_808_eb off
+<TIME>	claude	ok	favourite sparky_808_eb off
+<TIME>	claude	ok	favourite
+<TIME>	claude	error: 'nosuch_sample_xyz' is not a library id (find lists ids)	tag add nosuch_sample_xyz x
+<TIME>	claude	error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag	tag add sparky_808_eb
+<TIME>	claude	error: A tag can't have =, a comma or a quote.	tag add sparky_808_eb a=b
+<TIME>	claude	error: A tag needs a word.	tag add sparky_808_eb ""
+<TIME>	claude	error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag	tag frobnicate
+<TIME>	claude	error: use: tag add|remove <library id> <word> ..., tag show <library id>, tag samples <word> or tag	tag samples
+<TIME>	claude	error: use: favourite <library id> [off] or favourite	favourite sparky_808_eb maybe
+<TIME>	claude	ok	help favourite
+<TIME>	claude	ok	help tag
+=== file sample-tags.json
+{
+  "favourites": [],
+  "tags": {
+    "edmprod_edm_starter/samples/808s/sparky_808_eb": [
+      "dark",
+      "punchy"
+    ]
+  }
+}
+=== file songs/.history/marks2/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/marks2.song.toml
+[song]
+name = "marks2"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+=== file <git log songs>
+start

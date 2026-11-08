@@ -40,6 +40,8 @@ struct N {
     len: f64,
     key: u8,
     vel: u8,
+    /// The note off velocity (0: the default).
+    rel: u8,
     chan: u8,
 }
 
@@ -152,7 +154,7 @@ fn clip_notes(song: &Song, track: &str, key: &Option<roll::Key>, chan: u8, win0:
                         }
                     }
                     let vel = (c.velocity as f64 / 127.0 * e.vel as f64).round().clamp(1.0, 127.0) as u8;
-                    line.push(N { start: c0 + b0 - win0, len: d, key: pitch as u8, vel, chan });
+                    line.push(N { start: c0 + b0 - win0, len: d, key: pitch as u8, vel, rel: e.rel, chan });
                 }
                 rep += 1;
             }
@@ -193,7 +195,7 @@ fn pattern_notes(song: &Song, track: &str, win0: f64, win1: f64) -> Result<Vec<N
                 }
                 let key = drum_key(&row.sample, &mut used);
                 let start = tm.beat_at(c.bars[0] as f64) + c.beat.v - 1.0 - win0;
-                out.push(N { start, len: c.beats.map(|b| b.v).unwrap_or(h.len), key, vel: h.vel.max(1), chan: DRUMS });
+                out.push(N { start, len: c.beats.map(|b| b.v).unwrap_or(h.len), key, vel: h.vel.max(1), rel: 0, chan: DRUMS });
             }
         }
     }
@@ -290,7 +292,7 @@ pub fn export(song: &Song, first: i64, last: i64) -> Result<Midi, String> {
             let (on, off) = (tick(n.start), tick(n.start + n.len).max(tick(n.start) + 1));
             ev.0.push((on, 2, vec![0x90 | n.chan, n.key, n.vel]));
             // a note off goes before the note on of the same tick, so a repeated key sounds again
-            ev.0.push((off, 1, vec![0x80 | n.chan, n.key, 0]));
+            ev.0.push((off, 1, vec![0x80 | n.chan, n.key, n.rel]));
         }
         chunks.push(ev.chunk());
     }
