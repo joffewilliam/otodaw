@@ -20,7 +20,7 @@ import {
 } from "./model";
 import "./pianoroll.css";
 import { timingOf, type SigMark, type TempoMark } from "../playlist/timing";
-import { C, alpha } from "../theme";
+import { C, alpha, ink } from "../theme";
 import { commandFor, onKeys, tipOf } from "../shortcuts";
 import { emit, listen } from "@tauri-apps/api/event";
 import { POP, popped } from "../popout";
@@ -272,10 +272,11 @@ window.addEventListener("themechange", () => (dirty = true));
 
 // the piano roll in its own window: the main window says which clip to show, and answers when the
 // window opens and asks
-void listen<ClipRef>("piano-ref", (e) => {
+const gotRef = listen<ClipRef>("piano-ref", (e) => {
   if (POP === "piano") openPianoRoll(e.payload);
 });
-if (POP === "piano") void emit("pop-ready", "piano");
+// ask only once the answer can be heard
+if (POP === "piano") void gotRef.then(() => emit("pop-ready", "piano"));
 else void listen<string>("pop-ready", (e) => e.payload === "piano" && ref && void emit("piano-ref", ref));
 (window as unknown as { openPianoRoll: typeof openPianoRoll }).openPianoRoll = openPianoRoll;
 
@@ -487,7 +488,7 @@ function draw() {
       g.fillRect(KEYS_W - 5, y + 1, 4, v.rowH - 2);
     }
     if (m % 12 === 0 && v.rowH >= 8) {
-      g.fillStyle = C.line;
+      g.fillStyle = ink(black ? C.keyBlack : C.keyWhite, [C.line, C.fg0]);
       g.font = "9px 'Segoe UI', system-ui, sans-serif";
       g.fillText(noteName(m), 4, y + v.rowH / 2);
     }
@@ -535,7 +536,7 @@ function draw() {
       g.fillStyle = C.edge;
       g.fillRect(2, y, KEYS_W - 4, SWITCH_H);
     }
-    g.fillStyle = l.id === laneId ? C.onClip : C.fg4;
+    g.fillStyle = l.id === laneId ? ink(C.edge, [C.onClip, C.fg0]) : C.fg4;
     g.fillText(l.label, 6, y + SWITCH_H / 2);
   });
   g.save();
@@ -1289,7 +1290,8 @@ async function poll() {
       const r = await invoke<{ version: number; song: Song | null }>("song");
       if (song?.song.name !== r.song?.song.name) {
         forgetSamples();
-        ref = null;
+        // the first song of a window isn't another song: the clip the main window sent stays
+        if (song) ref = null;
       }
       songVersion = r.version;
       song = r.song;

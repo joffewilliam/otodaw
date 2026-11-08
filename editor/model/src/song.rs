@@ -38,7 +38,7 @@ pub const NOTE_CLIP_KEYS: [&str; 16] = [
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-const TRACK_KEYS: [&str; 14] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx"];
+pub const TRACK_KEYS: [&str; 14] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx"];
 const PLUGIN_KEYS: [&str; 9] = ["name", "id", "format", "vendor", "version", "state", "preset", "samples", "params"];
 /// The formats of a `[plugins]` table: hosted VST3 and CLAP plugins, and the built-in instruments
 /// (`builtin:synth`, `builtin:drums`, `builtin:sampler`; docs/instruments.md, "In songs").
@@ -2771,7 +2771,8 @@ impl Song {
             let plays_plugin = c.is_note() && self.tracks.iter().any(|t| t.name == c.track && (!t.instrument.is_empty() || !t.layer.is_empty()));
             if plays_plugin {
                 if !c.sample.is_empty() {
-                    return fail(&w, &format!("{} plays its plugin instrument; its note clips have no sample (sample = \"\")", c.track));
+                    let what = if self.tracks.iter().any(|t| t.name == c.track && t.instrument.is_empty()) { "its layer" } else { "its plugin instrument" };
+                    return fail(&w, &format!("{} plays {what}; its note clips have no sample (sample = \"\")", c.track));
                 }
             } else if c.sample.is_empty() && c.is_note() {
                 return fail(&w, &format!("a note clip needs a sample, or a plugin instrument on {} (track set {} instrument=plugin:\"<name>\")", c.track, c.track));

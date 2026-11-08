@@ -9,7 +9,7 @@ import {
   GAIN_RANGE, MIN_GAP_S, PITCH_RANGE, addLine, autoLine, canAdd, clampMove, fieldValue, frameToX, isRepeatPress, lineAt, moveLine, removeLine, setLine, sliceAt,
   startsOf, valuesOf, type SliceSetting, type SliceValues,
 } from "./slices_model";
-import { C, alpha } from "../theme";
+import { C, alpha, ink } from "../theme";
 import { commandFor } from "../shortcuts";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -124,8 +124,10 @@ export function sliceEditor(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const st = getComputedStyle(cv);
-    ctx.fillStyle = st.getPropertyValue("--sl-bg").trim() || C.page;
+    const bg = st.getPropertyValue("--sl-bg").trim() || C.page;
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
+    const mark = ink(bg, [C.onClip, C.fg0]);
     const a = assetOf(sample);
     if (!a) return;
     const pk = peaksFor(sample, a.frames / W);
@@ -150,10 +152,10 @@ export function sliceEditor(
     }
     for (let i = 1; i < s.length; i++) {
       const x = Math.round(frameToX(s[i], a.frames, W)) + 0.5;
-      ctx.fillStyle = i === picked ? C.hl : C.onClip;
+      ctx.fillStyle = i === picked ? C.hl : mark;
       ctx.fillRect(x - 0.5, 0, 1, H);
     }
-    ctx.fillStyle = C.onClip;
+    ctx.fillStyle = mark;
     ctx.font = "10px sans-serif";
     for (let i = 0; i < s.length; i++) ctx.fillText(String(i), frameToX(s[i], a.frames, W) + 3, 11);
   };
@@ -243,12 +245,15 @@ export function sliceEditor(
     }
   });
   const unwatch = onPeaks(draw);
+  // a new theme or accent: the lines and numbers take the new colours
+  window.addEventListener("themechange", draw);
   draw();
   fillRow();
   return {
     box,
     close: () => {
       unwatch();
+      window.removeEventListener("themechange", draw);
       stopSound?.();
     },
   };

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  ACCENT_NAMES, MODES, PALETTE, accentVars, baseVars, camel, contrast, hardColours, isAccent, namesUsed, themeCss, themeVars,
+  ACCENT_NAMES, MODES, PALETTE, accentVars, baseVars, camel, contrast, hardColours, isAccent, namesUsed, readable, themeCss, themeVars,
 } from "../src/theme_model.ts";
 
 const src = join(import.meta.dirname, "..", "src");
@@ -144,4 +144,27 @@ test("finding colours in a style sheet", () => {
   assert.deepEqual(hardColours("a { color: var(--fg-0); background: color-mix(in srgb, var(--accent) 16%, transparent); }"), []);
   assert.deepEqual(hardColours("a { color: #fff; } /* #123456 in a comment */ #top { color: rgb(1, 2, 3); }"), ["#fff", "rgb("]);
   assert.deepEqual(namesUsed("a { color: var(--fg-0); b: var(--page, red) var(--fg-0); }"), ["fg-0", "page"]);
+});
+
+test("text on a clip, a slice view or a piano key is picked by contrast", () => {
+  for (const m of MODES) {
+    const v = baseVars(m);
+    // on a pale clip colour the pick is the dark text, on a deep one the white
+    const onPale = readable("#e8d8a0", [v["on-clip"], v["on-pale"]]);
+    const onDeep = readable("#1f3a8a", [v["on-clip"], v["on-pale"]]);
+    if (m === "light") assert.deepEqual([onPale, onDeep], [v["on-pale"], v["on-clip"]]);
+    // the slice lines and the C1 labels read on the page and the white keys
+    assert.ok(contrast(v["page"], readable(v["page"], [v["on-clip"], v["fg-0"]])) >= 7, `${m} slice view`);
+    assert.ok(contrast(v["key-white"], readable(v["key-white"], [v["line"], v["fg-0"]])) >= 7, `${m} key label`);
+    assert.ok(contrast(v["edge"], readable(v["edge"], [v["on-clip"], v["fg-0"]])) >= 7, `${m} lane label`);
+  }
+  // the dark theme keeps what it drew: white on every clip, the old key label and the old shade
+  const d = baseVars("dark");
+  assert.equal(d["on-pale"], d["on-clip"]);
+  assert.equal(d["shade"], d["deep"]);
+  assert.equal(readable(d["key-white"], [d["line"], d["fg-0"]]), d["line"]);
+  assert.equal(readable(d["page"], [d["on-clip"], d["fg-0"]]), d["on-clip"]);
+  assert.equal(readable(d["edge"], [d["on-clip"], d["fg-0"]]), d["on-clip"]);
+  // a colour that isn't #rrggbb takes the first choice
+  assert.equal(readable("red", ["#111111", "#eeeeee"]), "#111111");
 });

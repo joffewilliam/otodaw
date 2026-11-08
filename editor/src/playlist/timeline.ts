@@ -14,7 +14,7 @@ import * as K from "./marks";
 import { PLAIN, type Timing } from "./timing";
 import type { Placed } from "../browser/drops_model";
 import type { Clip, Copied, Part, Row, RowBox, Snap, Song } from "./model";
-import { C, alpha } from "../theme";
+import { C, alpha, onColour } from "../theme";
 import { commandFor, onKeys, tipOf } from "../shortcuts";
 
 /// The tempo, signature and marker row, the ruler and the sections row, top down.
@@ -617,12 +617,13 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     const sx = M.stretchText(c);
     const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
     const ty = cy + Math.min(ch / 2, 9);
+    const tag = onColour(fill);
     if (waved || c.notes != null) {
       ctx.lineWidth = 3;
-      ctx.strokeStyle = alpha(C.deep, 0.7);
+      ctx.strokeStyle = alpha(tag === C.onClip ? C.shade : C.onClip, 0.7);
       ctx.strokeText(label, cx + 4, ty);
     }
-    ctx.fillStyle = alpha(C.onClip, 0.9);
+    ctx.fillStyle = alpha(tag, 0.9);
     ctx.fillText(label, cx + 4, ty);
     ctx.restore();
   }
@@ -1958,9 +1959,9 @@ function drawWarpParts(i: number, c: M.Clip, pl: { p: number; len: number }, cx:
   let x = cx + cw - 3;
   const button = (text: string, part: WarpPart, lit: boolean, w: number) => {
     x -= w;
-    ctx.fillStyle = lit ? alpha(C.onClip, 0.85) : alpha(C.deep, 0.7);
+    ctx.fillStyle = lit ? alpha(C.onClip, 0.85) : alpha(C.shade, 0.7);
     ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = lit ? C.deep : alpha(C.onClip, 0.9);
+    ctx.fillStyle = lit ? C.shade : alpha(C.onClip, 0.9);
     ctx.textAlign = "center";
     ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
     warpBoxes.push({ i, part, k: -1, x, y, w, h });

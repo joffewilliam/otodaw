@@ -298,8 +298,9 @@ export type ClipAt = { track: string; where: string; index?: number };
 
 /** How a key of the piano roll sounds: through the track's instrument (a built-in instrument or
  *  a plugin, played by the live engine), else the clip's sample. */
-export function auditionWay(song: { tracks: { name: string; instrument?: string }[] } | null, track: string): "instrument" | "sample" {
-  return song?.tracks.find((t) => t.name === track)?.instrument ? "instrument" : "sample";
+export function auditionWay(song: { tracks: { name: string; instrument?: string; layer?: unknown[] }[] } | null, track: string): "instrument" | "sample" {
+  const t = song?.tracks.find((x) => x.name === track);
+  return t?.instrument || t?.layer?.length ? "instrument" : "sample";
 }
 
 export function rollLine(c: ClipAt, rest: string): string {

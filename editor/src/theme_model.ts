@@ -43,6 +43,10 @@ export const PALETTE = {
   "key-white": ["#d9dce1", "#ffffff"],
   "key-black": ["#2a2d33", "#4a4f59"],
   "on-clip": ["#ffffff", "#ffffff"],
+  // text on a pale clip colour (the dark theme has none: white there), and the dark behind
+  // text and buttons that sit on a clip
+  "on-pale": ["#ffffff", "#1b1d22"],
+  "shade": ["#16181c", "#1b1d22"],
   "clip-off": ["#575c64", "#9aa0a8"],
   // state
   "bad": ["#e5745f", "#c2402a"],
@@ -88,6 +92,13 @@ export function luminance(h: string): number {
 export function contrast(a: string, b: string): number {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
+}
+
+/** The one of `choices` that reads best on `bg` (`#rrggbb`); the first wins a tie. Any other
+ * background takes the first. */
+export function readable(bg: string, choices: string[]): string {
+  if (!isAccent(bg)) return choices[0];
+  return choices.reduce((best, c) => (contrast(bg, c) > contrast(bg, best) ? c : best));
 }
 
 /** The accent names for one accent colour on a theme: lighter and darker shades of it, a tint to

@@ -108,9 +108,15 @@ function spectrumView(track: string, place: number, floor: () => number): HTMLCa
   canvas.height = 80;
   let last = -1;
   let busy = false;
+  // a new theme or accent: draw the same bands again in the new colour
+  const recolour = () => (last = -2);
+  window.addEventListener("themechange", recolour);
   const timer = window.setInterval(() => void (async () => {
     if (!canvas.isConnected) {
-      if (last >= 0 || canvas.dataset.seen) clearInterval(timer);
+      if (last >= 0 || canvas.dataset.seen) {
+        clearInterval(timer);
+        window.removeEventListener("themechange", recolour);
+      }
       return;
     }
     canvas.dataset.seen = "1";
