@@ -31,7 +31,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                            and the name can be a group; the Python renderer refuses those songs),
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
                  fx        list of effect strings (daw/fx.py), in chain order; "plugin <key>" (and
-                           "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table
+                           "plugin <key> bypass") is a hosted plugin from a [plugins.<key>] table;
+                           limiter, flanger, phaser and pitch are Rust only (this code reads,
+                           checks and writes them; the Python renderer refuses a song that has one)
 [plugins.<key>]  a hosted VST3 or CLAP plugin, used once: as one effect in a chain or as one track's
                  instrument; or a built-in instrument of the Rust editor (format "builtin", id
                  "builtin:synth", "builtin:drums" or "builtin:sampler"), only as a track's instrument.
@@ -523,6 +525,9 @@ class Song:
                     eff = fx.parse(spec)
                 except fx.FxError:
                     continue
+                if getattr(eff, "RUST_ONLY", False):
+                    return (f"track {t.name} has {eff.NAME}; the Python renderer has no {eff.NAME} effect: "
+                            "render with --engine rust (daw-rs-rust) or the editor")
                 if eff.plugin is None and eff.v.get("lookahead", 1.0) != 1.0:
                     return (f"track {t.name} has {eff.NAME} with a look-ahead of {eff.v['lookahead']:g} ms; the Python renderer "
                             "plays the default (1 ms): render with --engine rust (daw-rs-rust) or the editor")

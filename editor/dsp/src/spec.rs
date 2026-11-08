@@ -58,7 +58,7 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "gain", device: "gain", positional: &["db"], preset: &[], choices: &[] },
     Entry { name: "transient", device: "transient", positional: &["attack", "sustain"], preset: &[], choices: &[] },
     Entry { name: "limiter", device: "limiter", positional: &[], preset: &[], choices: &[] },
-    Entry { name: "pitch", device: "pitch", positional: &["semitones"], preset: &[], choices: &[] },
+    Entry { name: "pitch", device: "pitch", positional: &["semitones"], preset: &[], choices: &[("formant_comp", &["off", "on"])] },
 ];
 
 fn parse_value(text: &str, p: &ParamInfo, choices: Option<&[&str]>, effect: &str) -> Result<f64, String> {

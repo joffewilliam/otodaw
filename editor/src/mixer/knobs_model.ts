@@ -14,6 +14,8 @@ export type EffectParam = {
   default: number | string;
   choices: string[];
   auto: boolean;
+  /** The value takes whole numbers only (a stage count, look-ahead in ms): the knob snaps to them. */
+  whole?: boolean;
 };
 /** A hosted plugin's value, plain (`set`: the song sets it). */
 export type PluginParam = {
@@ -53,7 +55,8 @@ export function effectDials(k: EffectKnobs): Dial[] {
   return k.params
     .filter((p) => p.unit !== "choice" && p.lo != null && p.hi != null && typeof p.value === "number")
     .map((p) => ({
-      key: p.name, label: p.name, lo: p.lo!, hi: p.hi!, home: typeof p.default === "number" ? p.default : null, steps: 0, unit: p.unit,
+      key: p.name, label: p.name, lo: p.lo!, hi: p.hi!, home: typeof p.default === "number" ? p.default : null,
+      steps: p.whole ? Math.round(p.hi! - p.lo!) : 0, unit: p.unit,
       value: p.value as number, set: true,
     }));
 }

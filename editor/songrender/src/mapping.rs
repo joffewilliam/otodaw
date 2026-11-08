@@ -738,9 +738,14 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                 n.inserts.push(s);
                 continue;
             }
-            let dev = dsp::spec::parse(f).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
+            // a trailing `bypass` word is the slot's, not the effect's: the effect is built from
+            // the rest and the engine passes the audio by it (with none of its latency)
+            let bypass = f.ends_with(" bypass");
+            let spec = if bypass { f[..f.len() - " bypass".len()].trim_end() } else { f.as_str() };
+            let dev = dsp::spec::parse(spec).map_err(|e| format!("track {} fx '{f}': {e}", t.name))?;
             let params = dev.params();
-            let s = slot(dev, &mut slot_i);
+            let mut s = slot(dev, &mut slot_i);
+            s.bypass = bypass;
             fx_dev.push((s.id, params));
             fx_plug.push(None);
             n.inserts.push(s);

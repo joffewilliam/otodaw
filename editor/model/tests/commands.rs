@@ -533,6 +533,66 @@ fn comp_and_gate_look_ahead() {
 }
 
 #[test]
+fn limiter_flanger_phaser_and_pitch_effects() {
+    let mut e = T::new("engine_fx").basic(8);
+    e.run("fx bass_a add limiter gain=6dB ceiling=-2dB");
+    e.run("fx bass_a add flanger rate=0.5Hz feedback=-40% mix=30%");
+    e.run("fx bass_a add phaser stages=6 center=2kHz");
+    e.run("fx bass_a add pitch -5 formant=3 formant_comp=on formant_base=110");
+    e.run("fx bass_a add pitch 2.5");
+    assert_eq!(
+        e.song().track("bass_a").unwrap().fx,
+        v(&[
+            "limiter gain=6dB ceiling=-2dB",
+            "flanger rate=0.5Hz feedback=-40% mix=30%",
+            "phaser stages=6 center=2kHz",
+            "pitch -5 formant=3 formant_comp=on formant_base=110",
+            "pitch 2.5",
+        ])
+    );
+    // defaults are not written: a bare effect is its name (as typed; a set writes the canonical line)
+    e.run("fx bass_a add limiter");
+    e.run("fx bass_a add flanger");
+    e.run("fx bass_a add pitch");
+    let fx = e.song().track("bass_a").unwrap().fx.clone();
+    assert_eq!(&fx[5..], &v(&["limiter", "flanger", "pitch"])[..]);
+    // set keeps the rest; a value back at its default is dropped from the line
+    e.run("fx bass_a set 1 ceiling=-1dB");
+    e.run("fx bass_a set 4 formant_comp=off formant_base=150");
+    let fx = e.song().track("bass_a").unwrap().fx.clone();
+    assert_eq!(fx[0], "limiter gain=6dB");
+    assert_eq!(fx[3], "pitch -5 formant=3");
+    // ranges are checked, not clamped
+    e.fails("fx bass_a add limiter gain=30dB", "outside");
+    e.fails("fx bass_a add limiter ceiling=1dB", "outside");
+    e.fails("fx bass_a add flanger feedback=95%", "outside");
+    e.fails("fx bass_a add phaser stages=13", "outside");
+    e.fails("fx bass_a add phaser stages=3.5", "whole number");
+    e.fails("fx bass_a add pitch 25", "outside");
+    e.fails("fx bass_a add pitch formant=-13", "outside");
+    e.fails("fx bass_a add pitch formant_base=2kHz", "outside");
+    e.fails("fx bass_a add pitch formant_comp=maybe", "use one of off, on");
+    e.fails("fx bass_a add limiter 3dB", "extra value");
+    // bypass, move and undo work as for any effect
+    e.run("fx bass_a bypass 4");
+    assert!(e.song().track("bass_a").unwrap().fx[3].ends_with(" bypass"));
+    e.run("undo");
+    assert!(!e.song().track("bass_a").unwrap().fx[3].ends_with(" bypass"));
+    // automation: the marked values only
+    e.run("automate bass_a semitones 1:0 5:-12 fx=4");
+    e.run("automate bass_a gain 1:0 5:6 fx=1");
+    e.fails("automate bass_a ceiling 1:-1 5:-3 fx=1", "can't be automated");
+    e.fails("automate bass_a semitones 1:0 5:30 fx=4", "outside");
+    // the list shows them
+    let out = e.run("fx list");
+    let all = out.join("\n");
+    for name in ["limiter: gain", "flanger: rate", "phaser: rate", "pitch: semitones -24..24 (0)"] {
+        assert!(all.contains(name), "{name} missing from fx list:\n{all}");
+    }
+    assert!(all.contains("formant_comp off|on (off)") && all.contains("formant_base 0Hz..1kHz (150Hz)"), "{all}");
+}
+
+#[test]
 fn fx_and_automate() {
     let mut e = T::new("fx").basic(8);
     e.run("fx bass_a add eq lowcut 120Hz");

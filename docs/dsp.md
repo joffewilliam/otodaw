@@ -53,7 +53,12 @@ checked against the real delay of the sound in `tests/all.rs`.
   - `gate`: `lookahead`, `sc_hp`.
   - `delay`: `pingpong`.
   - `gain`: `pan`, `mono`, `invert_l`, `invert_r`, `swap`.
-- Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`.
+- Effects that fx.py does not have: `limiter`, `flanger`, `phaser`, `pitch`. Song `fx` strings name
+  them (`limiter gain=6dB ceiling=-1dB`, `flanger rate=0.5Hz feedback=-40%`, `phaser stages=6`,
+  `pitch -5 formant=2 formant_comp=on formant_base=110Hz`). The model (`editor/model/src/fx.rs`)
+  checks and writes them, and fx.py reads and writes them byte for byte but refuses to render
+  them (render with `--engine rust` or the editor). `stages` takes whole numbers only, as
+  `lookahead` does; the editor's knob snaps to them.
 - Everything in fx.py is here. `filter` maps to the `ladder` type, so a song that used fx.py's
   `filter` sounds the same; `type=svf` gives the old Butterworth filter. `ladder` takes `lp`,
   `hp`, `bp`, `lp12`, `hp12` and `bp12`. The two notch modes have no ladder form, so they always
@@ -179,9 +184,10 @@ Instruments:
 | Drum sampler | `editor/instruments/src/drums.rs` | none | `instruments/tests/drums.rs` | Rust only |
 | Sampler with slices | `editor/instruments/src/sampler.rs`, `slices.rs` | none | `instruments/tests/sampler.rs` | Rust only |
 
-Roadmap devices the song format does not offer yet: `limiter`, `flanger`, `phaser` and the `pitch`
-effect (with its `formant` and `formant_base` values) exist in `editor/dsp` (`dsp::catalog()`)
-but no song `fx` string names them. Their tests are Rust only: `tests/all.rs`, `tests/dynamics.rs`
+`limiter`, `flanger`, `phaser` and the `pitch` effect (with its `formant`, `formant_comp` and
+`formant_base` values) are in song `fx` strings and play only in the Rust engine. Live playback
+nulls against the offline render for each, with automation and with `bypass`
+(`editor/core/tests/live_engine_fx.rs`). Their other tests are Rust only: `tests/all.rs`, `tests/dynamics.rs`
 (limiter), `tests/misc_fx.rs` and `tests/regression.rs` (pitch and formant, stored Rust output,
 bit-exact at blocks of 32, 256 and 1000). Vocoder is deferred by the roadmap.
 
