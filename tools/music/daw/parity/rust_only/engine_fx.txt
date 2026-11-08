@@ -1,0 +1,43 @@
+# the engine's own effects in song fx strings: limiter, flanger, phaser, pitch (add, set, list,
+# bypass, automation, range errors); the Python renderer refuses the song
+#song engfx
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-4 kick loop
+clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+fx list limiter
+fx list flanger
+fx list phaser
+fx list pitch
+fx sub add limiter gain=6dB ceiling=-3dB
+fx sub add flanger rate=0.5Hz feedback=-40% mix=30%
+fx sub add phaser stages=6 center=500Hz
+fx sub add pitch -5 formant=2 formant_comp=on formant_base=110Hz
+fx sub
+fx sub set limiter ceiling=-1dB
+fx sub set flanger depth=50% delay=4ms
+fx sub set phaser stages=8 feedback=-20%
+fx sub set pitch 7 mix=80%
+fx sub set 4 formant_comp=off
+fx sub
+fx sub set phaser stages=2.5
+fx sub set phaser stages=13
+fx sub set pitch 30
+fx sub set pitch formant_comp=maybe
+fx sub set limiter gain=-3dB
+fx sub set flanger rate=9Hz
+automate sub semitones 1:0 4:7 fx=4
+automate sub center 1:300Hz 4:4kHz fx=3
+automate sub gain 1:0dB 4:12dB fx=1
+automate sub stages 1:2 4:12 fx=3
+fx sub bypass pitch
+fx sub
+fx sub enable pitch
+fx kick add pitch
+fx kick set 1 limiter gain=3dB
+fx kick
+show tracks

@@ -1,0 +1,259 @@
+=== output
+[batch --who claude engfx from line 1, exit 1]
+1: new song engfx: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\engfx.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on sub: bar 1, to the end of bar 4, sub, notes "1 . . - | 1 . 5, ."
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: limiter: gain 0dB..24dB (0dB) auto, ceiling -24dB..0dB (-1dB)
+9: flanger: rate 0.02Hz..5Hz (0.25Hz), depth 0%..100% (70%) auto, delay 0.1ms..10ms (2ms), feedback -90%..90% (50%), mix 0%..100% (50%) auto
+10: phaser: rate 0.05Hz..5Hz (0.4Hz), depth 0%..100% (60%) auto, center 100Hz..8kHz (1kHz) auto, feedback -90%..90% (30%), stages 2..12 (4), mix 0%..100% (50%) auto
+11: pitch: semitones -24..24 (0) auto, formant -12..12 (0) auto, formant_comp off|on (off), mix 0%..100% (100%) auto, formant_base 0Hz..1kHz (150Hz)
+12: sub fx: 1. limiter gain=6dB ceiling=-3dB
+13: sub fx: 1. limiter gain=6dB ceiling=-3dB | 2. flanger rate=0.5Hz feedback=-40% mix=30%
+14: sub fx: 1. limiter gain=6dB ceiling=-3dB | 2. flanger rate=0.5Hz feedback=-40% mix=30% | 3. phaser stages=6 center=500Hz
+15: sub fx: 1. limiter gain=6dB ceiling=-3dB | 2. flanger rate=0.5Hz feedback=-40% mix=30% | 3. phaser stages=6 center=500Hz | 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz
+16: sub fx: 1. limiter gain=6dB ceiling=-3dB | 2. flanger rate=0.5Hz feedback=-40% mix=30% | 3. phaser stages=6 center=500Hz | 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz
+17: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz feedback=-40% mix=30% | 3. phaser stages=6 center=500Hz | 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz
+18: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser stages=6 center=500Hz | 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz
+19: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz
+20: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 formant_comp=on mix=80% formant_base=110Hz
+21: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 mix=80% formant_base=110Hz
+22: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 mix=80% formant_base=110Hz
+line 23 failed: fx sub set phaser stages=2.5
+  error: phaser stages 2.5: use a whole number, 2 to 12
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 22 commands before line 23 are saved; line 23 and after were not run (the song is as it was before line 23)
+(<T> s)
+[batch --who claude engfx from line 24, exit 1]
+line 1 failed: fx sub set phaser stages=13
+  error: phaser stages 13 is outside 2 .. 12
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude engfx from line 25, exit 1]
+line 1 failed: fx sub set pitch 30
+  error: pitch semitones 30 is outside -24 .. 24
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude engfx from line 26, exit 1]
+line 1 failed: fx sub set pitch formant_comp=maybe
+  error: formant_comp 'maybe': use one of off, on
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude engfx from line 27, exit 1]
+line 1 failed: fx sub set limiter gain=-3dB
+  error: limiter gain -3dB is outside 0dB .. 24dB
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude engfx from line 28, exit 1]
+line 1 failed: fx sub set flanger rate=9Hz
+  error: flanger rate 9Hz is outside 0.02Hz .. 5Hz
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude engfx from line 29, exit 1]
+1: automated sub semitones (effect 4: pitch): 1:0, 4:7
+2: automated sub center (effect 3: phaser): 1:300Hz, 4:4kHz
+3: automated sub gain (effect 1: limiter): 1:0dB, 4:12dB
+line 4 failed: automate sub stages 1:2 4:12 fx=3
+  error: automation[3] (sub stages): phaser stages can't be automated; these can: depth, center, mix
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude engfx from line 33, exit 0]
+1: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 mix=80% formant_base=110Hz bypass
+2: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 mix=80% formant_base=110Hz bypass
+3: sub fx: 1. limiter gain=6dB | 2. flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | 3. phaser center=500Hz feedback=-20% stages=8 | 4. pitch 7 formant=2 mix=80% formant_base=110Hz
+4: kick fx: 1. pitch
+5: kick fx: 1. limiter gain=3dB
+6: kick fx: 1. limiter gain=3dB
+7: kick: vol +0 dB, -> master, fx: limiter gain=3dB, 1 clip
+7: sub: vol +0 dB, -> master, fx: limiter gain=6dB | flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30% | phaser center=500Hz feedback=-20% stages=8 | pitch 7 formant=2 mix=80% formant_base=110Hz, 1 clip
+ok: 7 commands
+(<T> s)
+=== file reports/engfx/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip sub 1-4 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "fx sub add limiter gain=6dB ceiling=-3dB", "changed": [{"subject": "sub effects", "detail": "added limiter gain=6dB ceiling=-3dB", "text": "sub effects: added limiter gain=6dB ceiling=-3dB", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "fx sub add flanger rate=0.5Hz feedback=-40% mix=30%", "changed": [{"subject": "sub effects", "detail": "added flanger rate=0.5Hz feedback=-40% mix=30%", "text": "sub effects: added flanger rate=0.5Hz feedback=-40% mix=30%", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx sub add phaser stages=6 center=500Hz", "changed": [{"subject": "sub effects", "detail": "added phaser stages=6 center=500Hz", "text": "sub effects: added phaser stages=6 center=500Hz", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx sub add pitch -5 formant=2 formant_comp=on formant_base=110Hz", "changed": [{"subject": "sub effects", "detail": "added pitch -5 formant=2 formant_comp=on formant_base=110Hz", "text": "sub effects: added pitch -5 formant=2 formant_comp=on formant_base=110Hz", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx sub set limiter ceiling=-1dB", "changed": [{"subject": "sub effects", "detail": "1. limiter gain=6dB ceiling=-3dB -> limiter gain=6dB", "text": "sub effects: 1. limiter gain=6dB ceiling=-3dB -> limiter gain=6dB", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx sub set flanger depth=50% delay=4ms", "changed": [{"subject": "sub effects", "detail": "2. flanger rate=0.5Hz feedback=-40% mix=30% -> flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30%", "text": "sub effects: 2. flanger rate=0.5Hz feedback=-40% mix=30% -> flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30%", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "fx sub set phaser stages=8 feedback=-20%", "changed": [{"subject": "sub effects", "detail": "3. phaser stages=6 center=500Hz -> phaser center=500Hz feedback=-20% stages=8", "text": "sub effects: 3. phaser stages=6 center=500Hz -> phaser center=500Hz feedback=-20% stages=8", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "fx sub set pitch 7 mix=80%", "changed": [{"subject": "sub effects", "detail": "4. pitch -5 formant=2 formant_comp=on formant_base=110Hz -> pitch 7 formant=2 formant_comp=on mix=80% formant_base=110Hz", "text": "sub effects: 4. pitch -5 formant=2 formant_comp=on formant_base=110Hz -> pitch 7 formant=2 formant_comp=on mix=80% formant_base=110Hz", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "fx sub set 4 formant_comp=off", "changed": [{"subject": "sub effects", "detail": "4. pitch 7 formant=2 formant_comp=on mix=80% formant_base=110Hz -> pitch 7 formant=2 mix=80% formant_base=110Hz", "text": "sub effects: 4. pitch 7 formant=2 formant_comp=on mix=80% formant_base=110Hz -> pitch 7 formant=2 mix=80% formant_base=110Hz", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "automate sub semitones 1:0 4:7 fx=4", "changed": [{"subject": "sub semitones automation", "detail": "added", "text": "sub semitones automation added", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "automate sub center 1:300Hz 4:4kHz fx=3", "changed": [{"subject": "sub center automation", "detail": "added", "text": "sub center automation added", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "automate sub gain 1:0dB 4:12dB fx=1", "changed": [{"subject": "sub gain automation", "detail": "added", "text": "sub gain automation added", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "fx sub bypass pitch", "changed": [{"subject": "sub effects", "detail": "4. pitch 7 formant=2 mix=80% formant_base=110Hz -> pitch 7 formant=2 mix=80% formant_base=110Hz bypass", "text": "sub effects: 4. pitch 7 formant=2 mix=80% formant_base=110Hz -> pitch 7 formant=2 mix=80% formant_base=110Hz bypass", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "fx sub enable pitch", "changed": [{"subject": "sub effects", "detail": "4. pitch 7 formant=2 mix=80% formant_base=110Hz bypass -> pitch 7 formant=2 mix=80% formant_base=110Hz", "text": "sub effects: 4. pitch 7 formant=2 mix=80% formant_base=110Hz bypass -> pitch 7 formant=2 mix=80% formant_base=110Hz", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "fx kick add pitch", "changed": [{"subject": "kick effects", "detail": "added pitch", "text": "kick effects: added pitch", "touched": ["track:kick"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "fx kick set 1 limiter gain=3dB", "changed": [{"subject": "kick effects", "detail": "1. pitch -> limiter gain=3dB", "text": "kick effects: 1. pitch -> limiter gain=3dB", "touched": ["track:kick"]}]}
+=== file reports/engfx/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	clip sub 1-4 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	fx list limiter
+<TIME>	claude	ok	fx list flanger
+<TIME>	claude	ok	fx list phaser
+<TIME>	claude	ok	fx list pitch
+<TIME>	claude	ok	fx sub add limiter gain=6dB ceiling=-3dB
+<TIME>	claude	ok	fx sub add flanger rate=0.5Hz feedback=-40% mix=30%
+<TIME>	claude	ok	fx sub add phaser stages=6 center=500Hz
+<TIME>	claude	ok	fx sub add pitch -5 formant=2 formant_comp=on formant_base=110Hz
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub set limiter ceiling=-1dB
+<TIME>	claude	ok	fx sub set flanger depth=50% delay=4ms
+<TIME>	claude	ok	fx sub set phaser stages=8 feedback=-20%
+<TIME>	claude	ok	fx sub set pitch 7 mix=80%
+<TIME>	claude	ok	fx sub set 4 formant_comp=off
+<TIME>	claude	ok	fx sub
+<TIME>	claude	error: phaser stages 2.5: use a whole number, 2 to 12	fx sub set phaser stages=2.5
+<TIME>	claude	error: phaser stages 13 is outside 2 .. 12	fx sub set phaser stages=13
+<TIME>	claude	error: pitch semitones 30 is outside -24 .. 24	fx sub set pitch 30
+<TIME>	claude	error: formant_comp 'maybe': use one of off, on	fx sub set pitch formant_comp=maybe
+<TIME>	claude	error: limiter gain -3dB is outside 0dB .. 24dB	fx sub set limiter gain=-3dB
+<TIME>	claude	error: flanger rate 9Hz is outside 0.02Hz .. 5Hz	fx sub set flanger rate=9Hz
+<TIME>	claude	ok	automate sub semitones 1:0 4:7 fx=4
+<TIME>	claude	ok	automate sub center 1:300Hz 4:4kHz fx=3
+<TIME>	claude	ok	automate sub gain 1:0dB 4:12dB fx=1
+<TIME>	claude	error: automation[3] (sub stages): phaser stages can't be automated; these can: depth, center, mix	automate sub stages 1:2 4:12 fx=3
+<TIME>	claude	ok	fx sub bypass pitch
+<TIME>	claude	ok	fx sub
+<TIME>	claude	ok	fx sub enable pitch
+<TIME>	claude	ok	fx kick add pitch
+<TIME>	claude	ok	fx kick set 1 limiter gain=3dB
+<TIME>	claude	ok	fx kick
+<TIME>	claude	ok	show tracks
+=== file songs/.history/engfx/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/engfx/000002.toml
+sha256 3a94399ba73af5fe00b88fc78319e85b3b5be6d2f94e0b8cb5b15f31ec9db865
+=== file songs/.history/engfx/000003.toml
+sha256 2e9f67d0b093e98f4a3d1d7c1a4a92e3318876cbf7558e7d106f311efcfad619
+=== file songs/.history/engfx/000004.toml
+sha256 41810c71f1450d4ab097e6452bd55853b6d70a444968f88bc378aa8f0298a51a
+=== file songs/.history/engfx/000005.toml
+sha256 323ff5874e095dfeeaaea717b6eefdd36fc89038af8c0f0e896cf8637ecc0810
+=== file songs/.history/engfx/000006.toml
+sha256 723bbe8b13fb213bf982820587e6ee143f260b0918237ca76d70f10431a9399b
+=== file songs/.history/engfx/000007.toml
+sha256 7a5733cb5766bf61d8e93415490005baaac224f75cd4c530f648cbf7505708d1
+=== file songs/.history/engfx/000008.toml
+sha256 2cd819f2960dab1e50315f8f5e5283453f3a5be52ad68209763640f8db184c5c
+=== file songs/.history/engfx/000009.toml
+sha256 f3b7e4756a84bdf9bb8a1fb96561b4b9804542c03535eaf7e8e04187f21a2cf1
+=== file songs/.history/engfx/000010.toml
+sha256 88f16ec9e30b4ca36e2b815c241c0133a63e13392264ed4d210053ef59291ee9
+=== file songs/.history/engfx/000011.toml
+sha256 ac38d73e84d3744fc438e028b6bfc449399d5494a142e7ea63172887efe91ff8
+=== file songs/.history/engfx/000012.toml
+sha256 0dcfce847660fe5b64806c40cdec9261059d3390b61e9323deb71349dd534ddf
+=== file songs/.history/engfx/000013.toml
+sha256 d3dcb9b24411d681a3ef427e5e6a3f042648c06ead9f74833a4694695df494b7
+=== file songs/.history/engfx/000014.toml
+sha256 b40dc6f3c953b46b2bee842438679feda6c971b84ecf025d1c8a10fa9af900f4
+=== file songs/.history/engfx/000015.toml
+sha256 9db706e0976454cf77800ce2067f662976770b5774c9e512045a16110ca4829d
+=== file songs/.history/engfx/000016.toml
+sha256 2acfcee9072bf96e8c68db7a8e657dbea0e6ead710867c0c3c7c902a951cf92e
+=== file songs/.history/engfx/000017.toml
+sha256 f666b788d4527577c21e4d2d32f557d7c251016cc7b668a9f2812268da209270
+=== file songs/.history/engfx/000018.toml
+sha256 2b35643fe6c91956e898b8162107af542855dfbf725749dc42493f2b59abeff1
+=== file songs/.history/engfx/000019.toml
+sha256 e5257fa49627f22f02d9e8c69205c2e980f4e9b062817ead174a99da9a0a3125
+=== file songs/.history/engfx/000020.toml
+sha256 cf092a3b1ec153d8d9e1ecfc8dd64aac806ee665fead477fa7aa1f0538538411
+=== file songs/.history/engfx/000021.toml
+sha256 f6653888371a5fca3c81a0fb9dcc63907f62bc9bf24908eb282d3f54dc055ce7
+=== file songs/.history/engfx/000022.toml
+sha256 cf092a3b1ec153d8d9e1ecfc8dd64aac806ee665fead477fa7aa1f0538538411
+=== file songs/.history/engfx/000023.toml
+sha256 9f102d9e6da49c25dde6c65719bba0ea6ee785619cd2822b1760992d5d9099c5
+=== file songs/engfx.song.toml
+[song]
+name = "engfx"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "kick"
+fx = [
+  "limiter gain=3dB",
+]
+
+[[tracks]]
+name = "sub"
+fx = [
+  "limiter gain=6dB",
+  "flanger rate=0.5Hz depth=50% delay=4ms feedback=-40% mix=30%",
+  "phaser center=500Hz feedback=-20% stages=8",
+  "pitch 7 formant=2 mix=80% formant_base=110Hz",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [1, 4]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[automation]]
+track = "sub"
+param = "semitones"
+fx = 4
+points = [[1.0, 0.0], [4.0, 7.0]]
+
+[[automation]]
+track = "sub"
+param = "center"
+fx = 3
+points = [[1.0, 300.0], [4.0, 4000.0]]
+
+[[automation]]
+track = "sub"
+param = "gain"
+fx = 1
+points = [[1.0, 0.0], [4.0, 12.0]]
+=== file <git log songs>
+start

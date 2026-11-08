@@ -93,6 +93,9 @@ FX_DESC = (
      "in chain order. bypass keeps an effect in the chain but the audio passes it by (the chain shows it as "
      "`... bypass`); enable undoes that. move puts an effect at another place; automation follows the "
      "effect. Effects:"),
+    # the engine's own effects in song fx strings: Python reads and writes them, renders with --engine rust
+    ("transient, gain.",
+     "transient, gain, limiter, flanger, phaser, pitch."),
     # plugins (fc1b9cc): add plugin, set on a plugin
     ("replaces the effect.",
      "replaces the effect. add plugin puts an installed VST3 or CLAP effect in the chain (plugins lists them; "
@@ -294,7 +297,7 @@ RULES: list[Rule] = [
          "`help pattern`: example lines for named patterns.", lines=PATTERN_EXAMPLES),
     Rule("help-fx-text", "fx", "help:fx", "desc",
          "`help fx`: the description has a passage on bypass, enable and move, and one on plugins "
-         "(add plugin, set on a plugin).", edits=FX_DESC),
+         "(add plugin, set on a plugin), and the effect list has limiter, flanger, phaser and pitch.", edits=FX_DESC),
     Rule("help-automate-text", "automate", "help:automate", "desc",
          "`help automate`: the description has a passage on curves (~) and one on plugin parameters.",
          edits=AUTOMATE_DESC),
