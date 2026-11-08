@@ -1022,10 +1022,12 @@ impl Synth {
                 if SIMD {
                     // SAFETY: SIMD is true only inside `render_avx2`
                     let mono = unsafe {
-                        if os.wavetable {
-                            unison::avx2::wavetable_stretch(os, &tables[os.table], frames, add)
-                        } else {
-                            unison::avx2::saw_stretch(os, steps, frames, add)
+                        // from 4 voices on, the voices are summed after the stretch (`WIDE`)
+                        match (os.wavetable, os.n >= 4) {
+                            (true, true) => unison::avx2::wavetable_stretch::<true>(os, &tables[os.table], frames, add),
+                            (true, false) => unison::avx2::wavetable_stretch::<false>(os, &tables[os.table], frames, add),
+                            (false, true) => unison::avx2::saw_stretch::<true>(os, steps, frames, add),
+                            (false, false) => unison::avx2::saw_stretch::<false>(os, steps, frames, add),
                         }
                     };
                     outs[o] = mono / os.n as u32 as f32;

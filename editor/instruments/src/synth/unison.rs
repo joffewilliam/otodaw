@@ -259,15 +259,17 @@ pub(super) mod avx2 {
     /// steps of the stretch loop in `Synth::render_with` (phase modulation 0, level, position and
     /// FM ramps): writes (left, right) times the level for each frame into `add` and returns the
     /// mono sum of the last frame. The phases stay in registers; every value is the one
-    /// `wavetable` gives frame by frame.
+    /// `wavetable` gives frame by frame. WIDE: keep each voice's values and sum them at the end
+    /// (`sums`), quicker from 4 voices on; otherwise sum each frame as it is made.
     #[inline(always)]
-    pub unsafe fn wavetable_stretch(os: &mut OscV, table: &crate::wavetable::Wavetable, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
+    pub unsafe fn wavetable_stretch<const WIDE: bool>(os: &mut OscV, table: &crate::wavetable::Wavetable, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
         let n = os.n;
         let want = (1u32 << n) - 1;
         let groups = n.div_ceil(4);
         let mut s = Lanes::load(os);
         let mut fb = [[0f32; 8]; CONTROL];
         let mut levs = [0f32; CONTROL];
+        let mut mono = 0.0;
         // a position that holds still reads the same two frames all stretch (adding a zero step
         // can only turn -0 into 0, which picks the same frame)
         let still = os.pos_step == 0.0;
@@ -288,10 +290,17 @@ pub(super) mod avx2 {
             let x = [_mm256_add_pd(_mm256_add_pd(s.e[0], s.inc[0]), dv), _mm256_add_pd(_mm256_add_pd(s.e[1], s.inc[1]), dv)];
             if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
                 s.store(os);
-                let row = &mut fb[k];
-                super::wavetable_each(os, fr, dpm, |u, val, _| row[u] = val);
+                if WIDE {
+                    let row = &mut fb[k];
+                    super::wavetable_each(os, fr, dpm, |u, val, _| row[u] = val);
+                } else {
+                    let (al, ar, mo) = super::wavetable(os, fr, dpm);
+                    add[k] = [al * levs[k], ar * levs[k]];
+                    mono = mo;
+                }
                 s = Lanes::load(os);
             } else {
+                let mut acc = _mm_setzero_ps();
                 for c in 0..groups {
                     let lanes = (n - 4 * c).min(4);
                     let q = wrap2(x[c]);
@@ -299,10 +308,22 @@ pub(super) mod avx2 {
                     s.inc[c] = _mm256_add_pd(s.inc[c], s.step[c]);
                     if lanes == 1 {
                         // a single voice is quicker the plain way, with the same operations
-                        fb[k][4 * c] = fr.read(_mm256_cvtsd_f64(q));
-                    } else {
+                        let val = fr.read(_mm256_cvtsd_f64(q));
+                        if WIDE {
+                            fb[k][4 * c] = val;
+                        } else {
+                            acc = _mm_add_ps(acc, _mm_mul_ps(_mm_set1_ps(val), _mm_loadu_ps(os.g[4 * c].as_ptr())));
+                        }
+                    } else if WIDE {
                         _mm_storeu_ps(fb[k].as_mut_ptr().add(4 * c), fr.read4(q));
+                    } else {
+                        acc = sum(os, c, lanes, fr.read4(q), acc);
                     }
+                }
+                if !WIDE {
+                    let (al, ar, mo) = split(acc);
+                    add[k] = [al * levs[k], ar * levs[k]];
+                    mono = mo;
                 }
             }
             os.level += os.level_step;
@@ -310,19 +331,24 @@ pub(super) mod avx2 {
             os.fm += os.fm_step;
         }
         s.store(os);
-        sums(os, &fb, &levs, frames, add)
+        if WIDE {
+            sums(os, &fb, &levs, frames, add)
+        } else {
+            mono
+        }
     }
 
     /// `super::saw` over a stretch, like `wavetable_stretch`; the band-limited steps go into
     /// `steps` in the order the frame-by-frame code makes them.
     #[inline(always)]
-    pub unsafe fn saw_stretch(os: &mut OscV, steps: &mut super::Steps, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
+    pub unsafe fn saw_stretch<const WIDE: bool>(os: &mut OscV, steps: &mut super::Steps, frames: usize, add: &mut [[f32; 2]; CONTROL]) -> f32 {
         let n = os.n;
         let want = (1u32 << n) - 1;
         let groups = n.div_ceil(4);
         let mut s = Lanes::load(os);
         let mut fb = [[0f32; 8]; CONTROL];
         let mut levs = [0f32; CONTROL];
+        let mut mono = 0.0;
         for k in 0..frames {
             let pm = 0.0;
             let dpm = pm - os.pm_prev;
@@ -335,10 +361,17 @@ pub(super) mod avx2 {
             let x = [_mm256_add_pd(s.e[0], d[0]), _mm256_add_pd(s.e[1], d[1])];
             if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
                 s.store(os);
-                let row = &mut fb[k];
-                super::saw_each(os, steps, dpm, lev, |u, val, _| row[u] = val);
+                if WIDE {
+                    let row = &mut fb[k];
+                    super::saw_each(os, steps, dpm, lev, |u, val, _| row[u] = val);
+                } else {
+                    let (al, ar, mo) = super::saw(os, steps, dpm, lev);
+                    add[k] = [al * lev, ar * lev];
+                    mono = mo;
+                }
                 s = Lanes::load(os);
             } else {
+                let mut acc = _mm_setzero_ps();
                 for c in 0..groups {
                     let lanes = (n - 4 * c).min(4);
                     let check = !(within(s.e[c], 0.0, 1.0) & within(x[c], 0.0, 1.0)) & ((1u32 << lanes) - 1);
@@ -366,7 +399,16 @@ pub(super) mod avx2 {
                     s.inc[c] = _mm256_add_pd(s.inc[c], s.step[c]);
                     // 2 * (q as f32) - 1
                     let vals = _mm_sub_ps(_mm_mul_ps(_mm256_cvtpd_ps(q), _mm_set1_ps(2.0)), _mm_set1_ps(1.0));
-                    _mm_storeu_ps(fb[k].as_mut_ptr().add(4 * c), vals);
+                    if WIDE {
+                        _mm_storeu_ps(fb[k].as_mut_ptr().add(4 * c), vals);
+                    } else {
+                        acc = sum(os, c, lanes, vals, acc);
+                    }
+                }
+                if !WIDE {
+                    let (al, ar, mo) = split(acc);
+                    add[k] = [al * lev, ar * lev];
+                    mono = mo;
                 }
             }
             os.level += os.level_step;
@@ -374,7 +416,11 @@ pub(super) mod avx2 {
             os.fm += os.fm_step;
         }
         s.store(os);
-        sums(os, &fb, &levs, frames, add)
+        if WIDE {
+            sums(os, &fb, &levs, frames, add)
+        } else {
+            mono
+        }
     }
 
     /// The sums of a stretch from each voice's value at each frame (`fb[k][u]`, voice u at frame
