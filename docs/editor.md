@@ -926,6 +926,8 @@ effect values `automate` takes) records into its lane instead, as the rack knobs
 and handles its messages while the host's open and close calls run. The window follows the
 editor's size. When the live player launches the plugin again (a song change), the editor opens
 again in the same window; if the plugin doesn't come back within 10 seconds, the window closes.
+When the plugin crashes and is started again, the editor opens again in the same window; when it
+crashes too often and stays silent, the window closes.
 A plugin with no editor gives its error in the status line.
 
 When the window closes, what was changed in the editor goes into the song as one command, one undo

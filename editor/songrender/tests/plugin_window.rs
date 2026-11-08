@@ -92,7 +92,7 @@ fn song_file(name: &str) -> PathBuf {
 /// The live device of the song's plugin `s1`, as the live player launches it.
 fn launch(song: &Song) -> Box<dyn engine::Device> {
     let p = &song.plugins["s1"];
-    let (dev, ids) = songrender::plugins::device(song, "keys", p, engine::DeviceKind::Instrument, false);
+    let (dev, ids, _) = songrender::plugins::device(song, "keys", p, engine::DeviceKind::Instrument, false);
     assert_eq!(ids, vec![0, 1, 2], "the test sine launched: {:?}", songrender::plugins::take_notes());
     dev
 }

@@ -106,3 +106,175 @@ fn a_held_note_goes_on_through_a_plugin_value_change() {
     let ratio = after / before;
     assert!((0.4..0.6).contains(&ratio), "the value change reaches the playing note: after/before = {ratio:.3}");
 }
+
+/// The test sine on a track with `params` (the lines of its `params` list), playing `notes` over
+/// bars 1 to 3 of 4.
+fn sine_song(params: &str, notes: &str) -> String {
+    format!(
+        r#"[song]
+name = "live"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[plugins.s1]
+name = "Test sine"
+id = "vst3:internal:sine"
+format = "vst3"
+params = [
+{params}
+]
+
+[[tracks]]
+name = "keys"
+instrument = "s1"
+
+[[clips]]
+track = "keys"
+bars = [1, 3]
+sample = ""
+notes = "{notes}"
+octave = 4
+"#
+    )
+}
+
+const GAIN: &str = "  { id = 0, name = \"Gain\", value = 0.05 },";
+const PITCH: &str = "  { id = 1, name = \"Pitch\", value = 7.0 },";
+const TUNE: &str = "1 3 5 . | 1 . 4 7 | 5 . . .";
+
+/// Play the song from the start (stopped first) and compare it with the offline render of `text`
+/// at the master level the player uses, 30 dB down.
+fn plays_as_offline(rig: &mut Rig, text: &str, tag: &str) {
+    let sg = rig.song(text);
+    let mut ed = rig.editor();
+    let r = render(&sg, &mut ed, true);
+    let (gain, ceiling, known) = rig.player.master_settings();
+    assert!(known, "{tag}: the master level is known");
+    rig.player.stop();
+    rig.align(4);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.premaster[0].len() + lat, SIZES);
+    rig.player.stop();
+    let peak = out.iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(peak > 1e-4, "{tag}: the live player plays it");
+    assert!(peak <= 0.1, "{tag}: test audio stays at -20 dBFS or below: peak {peak}");
+    let want = master_fixed(&r.premaster, gain, ceiling);
+    let g = 10f32.powf(-30.0 / 20.0);
+    let want = [want[0].iter().map(|v| v * g).collect::<Vec<f32>>(), want[1].iter().map(|v| v * g).collect::<Vec<f32>>()];
+    let (worst, first, n) = compare(&out, lat, &want);
+    println!("{tag}: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}, peak {peak}");
+    assert!(n > 7 * 48000, "{tag}: {n} frames compared");
+    assert!(worst < 1e-6, "{tag}: live and offline differ by {worst:e} from frame {first:?}");
+}
+
+/// A value added to the song (`fx keys set instrument Pitch=7`) and taken out again: the playing
+/// plugin is kept both times, and plays as the offline render of each new version, which
+/// launches the plugin fresh (taken out: the plugin's own value after its load).
+#[test]
+fn a_plugin_value_added_or_taken_out_keeps_the_plugin_and_plays_as_offline() {
+    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    let v1 = sine_song(GAIN, TUNE);
+    let mut rig = Rig::new("plug_add_remove", &v1);
+    rig.ready(1);
+    assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
+    let dev = rig.player.instrument_device("keys").expect("the track plays on the plugin");
+    rig.player.set_output_gain(-30.0);
+    rig.player.set_loop(0, 0);
+    plays_as_offline(&mut rig, &v1, "v1");
+    let v2 = sine_song(&format!("{GAIN}\n{PITCH}"), TUNE);
+    rig.change(&v2);
+    rig.ready(2);
+    assert_eq!(rig.player.instrument_device("keys"), Some(dev), "adding a value launched the plugin again");
+    plays_as_offline(&mut rig, &v2, "v2 (pitch added)");
+    let v3 = sine_song(GAIN, TUNE);
+    rig.change(&v3);
+    rig.ready(3);
+    assert_eq!(rig.player.instrument_device("keys"), Some(dev), "taking a value out launched the plugin again");
+    plays_as_offline(&mut rig, &v3, "v3 (pitch taken out)");
+    assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
+}
+
+/// The plugin host dies while the song plays: the player plays on, the track is silent, the
+/// status line says so, and the plugin is started again with its values. A plugin that crashes
+/// three times within a minute stays silent and the status line says that.
+#[test]
+fn a_crashed_plugin_is_restarted_with_its_values_until_it_crashes_too_often() {
+    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    // gain 0.03, not the plugin's own 0.5: the level after a restart shows the value came back
+    let gain = "  { id = 0, name = \"Gain\", value = 0.03 },";
+    let v1 = sine_song(gain, "1 1 1 1 | 1 1 1 1 | 1 1 1 1");
+    let mut rig = Rig::new("plug_crash", &v1);
+    rig.ready(1);
+    assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
+    let dev = rig.player.instrument_device("keys").expect("the track plays on the plugin");
+    rig.player.set_output_gain(-30.0);
+    // bars 1 and 2 loop, so notes go on playing however long the restarts take
+    rig.player.set_loop(0, (4.0 * SR) as u64);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let mut out = rig.run((1.0 * SR) as usize + lat, SIZES);
+    let level = |x: &[f32]| rms(&x.iter().step_by(2).copied().collect::<Vec<f32>>());
+    let before = level(&out[2 * lat..]);
+    assert!(before > 1e-4, "the plugin plays before the crash (rms {before})");
+    let crash = |n: u32| {
+        let (h, _) = songrender::plugins::live("s1").expect("the live plugin is there");
+        let h = h.lock().unwrap();
+        assert!(h.is_alive(), "crash {n}: the plugin runs before it");
+        h.remote().test_crash();
+    };
+    // play on until the status line shows `want`; returns the lines seen and the audio
+    let play_until = |rig: &mut Rig, want: &str| -> (Vec<String>, Vec<f32>) {
+        let t0 = std::time::Instant::now();
+        let mut seen: Vec<String> = vec![];
+        let mut audio = vec![];
+        loop {
+            // four callbacks: one control tick, then the status line is read
+            audio.extend(rig.run(1024, &[256]));
+            let e = rig.player.status().error;
+            if !e.is_empty() && seen.last() != Some(&e) {
+                seen.push(e.clone());
+            }
+            if e.contains(want) {
+                return (seen, audio);
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(30), "no '{want}' in the status line: {seen:?}");
+        }
+    };
+    let mut launch = songrender::plugins::live("s1").unwrap().1;
+    for n in 1..=2 {
+        crash(n);
+        let (seen, a) = play_until(&mut rig, "was restarted");
+        println!("crash {n}: {seen:?}");
+        // a new launch number: the plugin's window opens the editor again
+        let now = songrender::plugins::live("s1").expect("the restarted plugin is offered to its window").1;
+        assert!(now > launch, "crash {n}: the restart has a new launch number");
+        launch = now;
+        assert!(seen.iter().any(|e| e == "track keys: plugin \"Test sine\" (vst3) crashed; restarting it"), "crash {n}: {seen:?}");
+        assert!(seen.iter().any(|e| e == "track keys: plugin \"Test sine\" (vst3) crashed and was restarted"), "crash {n}: {seen:?}");
+        // silent while it was down: the quietest 0.1 s after the crash
+        let win = (0.1 * SR) as usize;
+        let quiet = (0..a.len() / 2 / win).map(|k| level(&a[2 * k * win..2 * (k + 1) * win])).fold(f64::MAX, f64::min);
+        assert!(quiet < 1e-7, "crash {n}: the track is silent while the plugin is down (quietest {quiet:e})");
+        let after = level(&rig.run((1.0 * SR) as usize, SIZES));
+        println!("crash {n}: level before {before:.6}, after the restart {after:.6}");
+        assert!((0.8..1.25).contains(&(after / before)), "crash {n}: the restarted plugin plays with its values: {after:.6} against {before:.6}");
+        assert_eq!(rig.player.instrument_device("keys"), Some(dev), "crash {n}: the same device plays on");
+        out.extend(a);
+    }
+    crash(3);
+    let (seen, _) = play_until(&mut rig, "crashed 3 times in a minute");
+    println!("crash 3: {seen:?}");
+    assert_eq!(rig.player.status().error, "track keys: plugin \"Test sine\" (vst3) crashed 3 times in a minute; it plays silence");
+    let a = rig.run((1.0 * SR) as usize, SIZES);
+    assert!(level(&a) < 1e-7, "the track stays silent");
+    assert!(songrender::plugins::live("s1").is_none(), "the given-up plugin has no window");
+    // the player plays on: its position moves
+    let p0 = rig.timeline();
+    rig.run(4800, SIZES);
+    assert!(rig.timeline() > p0, "the player plays on");
+    assert!(out.iter().chain(&a).all(|v| v.is_finite() && v.abs() <= 0.1));
+}

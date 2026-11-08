@@ -37,6 +37,9 @@ pub struct Ids {
     plugin_params: HashMap<u64, Vec<u32>>,
     /// Per built-in instrument or hosted plugin device: the values it was last given.
     builtin_values: HashMap<u64, Vec<(u32, f64)>>,
+    /// Per hosted plugin device: every value it had after its load and state, before the song's
+    /// values (`plugins::device`). A value the song stops setting goes back to this one.
+    plugin_base: HashMap<u64, Vec<(u32, f64)>>,
     next_node: u64,
     next_dev: u64,
 }
@@ -123,12 +126,19 @@ pub struct Mapped {
     pub params: Vec<(DeviceId, u32, f64)>,
 }
 
-/// A kept device's values `now` against the ones it was last given: the changed ones go to
-/// `out` as set values.
+/// A kept device's values `now` against the ones it was last given: the changed and added ones go
+/// to `out` as set values. A value given before and not now (a hosted plugin's value taken out of
+/// the song) goes back to the device's value after its load and state (`Ids::plugin_base`).
 fn changed_values(ids: &mut Ids, did: DeviceId, now: Vec<(u32, f64)>, out: &mut Vec<(DeviceId, u32, f64)>) {
     let before = ids.builtin_values.insert(did.0, now.clone()).unwrap_or_default();
-    for (i, (id, v)) in now.iter().enumerate() {
-        if before.get(i).map(|b| b.0 != *id || b.1.to_bits() != v.to_bits()).unwrap_or(true) {
+    for (id, v) in &now {
+        if before.iter().find(|b| b.0 == *id).map(|b| b.1.to_bits() != v.to_bits()).unwrap_or(true) {
+            out.push((did, *id, *v));
+        }
+    }
+    let base = ids.plugin_base.get(&did.0);
+    for (id, _) in before.iter().filter(|b| !now.iter().any(|n| n.0 == b.0)) {
+        if let Some((_, v)) = base.and_then(|b| b.iter().find(|x| x.0 == *id)) {
             out.push((did, *id, *v));
         }
     }
@@ -590,7 +600,9 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     }
                 } else {
                     ids.builtin_values.insert(did.0, crate::plugins::values(p));
-                    crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline)
+                    let (dev, pids, base) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Instrument, opts.offline);
+                    ids.plugin_base.insert(did.0, base);
+                    (dev, pids)
                 };
                 ids.plugin_params.insert(did.0, pids.clone());
                 inst_dev = Some((did, pids));
@@ -611,7 +623,8 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
                     DeviceSlot::keep(did.0)
                 } else {
                     ids.builtin_values.insert(did.0, crate::plugins::values(p));
-                    let (dev, pids) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
+                    let (dev, pids, base) = crate::plugins::device(song, &t.name, p, engine::DeviceKind::Effect, opts.offline);
+                    ids.plugin_base.insert(did.0, base);
                     ids.plugin_params.insert(did.0, pids.clone());
                     fx_plug.push(Some(pids));
                     slot(dev, &mut slot_i)
@@ -679,5 +692,6 @@ pub fn map_song(song: &Song, ids: &mut Ids, samples: &mut dyn SampleSource, opts
     // devices that are gone forget their values
     let live: std::collections::HashSet<u64> = ids.slots.values().flatten().map(|(_, d)| *d).collect();
     ids.builtin_values.retain(|d, _| live.contains(d));
+    ids.plugin_base.retain(|d, _| live.contains(d));
     Ok(Mapped { spec, nodes: names, params: set_values })
 }

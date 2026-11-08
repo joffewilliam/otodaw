@@ -80,12 +80,12 @@ pub fn where_text(track: &str, p: &PluginInst) -> String {
 
 /// What sets a plugin device: the mapping keeps a device while this stays the same.
 ///
-/// The ids of the set values are in it, the values are not: a kept device takes changed values
-/// as set values (`Mapped::params`), so the notes it plays go on and it isn't launched again. A
-/// value taken out of the song changes the key, and the new device has the state's value.
+/// The set values are not in it, nor which parameters the song sets: a kept device takes changed
+/// and added values as set values (`Mapped::params`), so the notes it plays go on, the edits made
+/// in its own window stay and it isn't launched again. A value taken out of the song goes back to
+/// the value the plugin had after its load and state (`device`), as a new device would have it.
 pub fn slot_key(p: &PluginInst, offline: bool) -> String {
-    let ids: Vec<String> = p.params.iter().map(|q| q.id.to_string()).collect();
-    format!("plugin:{}:{}:{}:{}:{}", p.key, p.id, p.state, ids.join(","), offline)
+    format!("plugin:{}:{}:{}:{}", p.key, p.id, p.state, offline)
 }
 
 /// The values the song sets on plugin `p`: (parameter id, plain value).
@@ -208,16 +208,18 @@ impl engine::Device for Silent {
 
 /// The engine device for plugin `p` on `track`: the plugin, or `Silent` (with a warning) when it
 /// is missing or fails to load. `kind` is the slot it goes in. Second: the plugin's parameter ids
-/// (empty for `Silent`), for automation.
-pub fn device(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> (Box<dyn engine::Device>, Vec<u32>) {
+/// (empty for `Silent`), for automation. Third: every parameter's plain value after the plugin
+/// loaded and took its state, before the song's values were set: what a value the song stops
+/// setting goes back to.
+pub fn device(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> (Box<dyn engine::Device>, Vec<u32>, Vec<(u32, f64)>) {
     match imp::launch(song, track, p, kind, offline) {
-        Ok(d) => {
+        Ok((d, base)) => {
             let ids = engine::Device::params(&*d).iter().map(|q| q.id).collect();
-            (d, ids)
+            (d, ids, base)
         }
         Err(e) => {
             note(format!("{}: {e}; it plays silence", where_text(track, p)));
-            (Box::new(Silent { name: p.name.clone(), kind }), vec![])
+            (Box::new(Silent { name: p.name.clone(), kind }), vec![], vec![])
         }
     }
 }
@@ -234,8 +236,8 @@ mod imp {
 
     static REGISTRY: Mutex<Option<Arc<PluginRegistry>>> = Mutex::new(None);
     static PARAMS: OnceLock<Mutex<HashMap<String, Vec<PluginParamDesc>>>> = OnceLock::new();
-    // Handles of the plugin devices made since the last check, with where they sit.
-    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, Live, u64, u64, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    // The plugin devices made on this thread that the engine still has.
+    thread_local! { static DEVICES: std::cell::RefCell<Vec<Watched>> = const { std::cell::RefCell::new(Vec::new()) }; }
     // The newest live (not offline) device of each plugin key, for its window and its values.
     static LIVE: Mutex<Vec<(String, Live, u64)>> = Mutex::new(Vec::new());
     static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -263,6 +265,44 @@ mod imp {
         l.push((key.to_string(), h, n));
     }
 
+    /// Live device `h` of plugin `key` was started again after a crash: a new launch number, so
+    /// its window opens the editor again. Nothing when a newer device has its place.
+    fn relaunched(key: &str, h: &Live) {
+        let n = LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut l = LIVE.lock().unwrap();
+        if let Some(e) = l.iter_mut().find(|(k, x, _)| k == key && Arc::ptr_eq(x, h)) {
+            e.2 = n;
+        }
+    }
+
+    /// Live device `h` of plugin `key` is given up: it has no window any more.
+    fn forget_live(key: &str, h: &Live) {
+        LIVE.lock().unwrap().retain(|(k, x, _)| !(k == key && Arc::ptr_eq(x, h)));
+    }
+
+    /// Crashes of a live device within this long count together.
+    const CRASH_SPAN: std::time::Duration = std::time::Duration::from_secs(60);
+    /// A live device that crashes this many times within `CRASH_SPAN` is not started again.
+    const MAX_CRASHES: usize = 3;
+
+    /// A plugin device the render warnings watch (`check_devices`).
+    struct Watched {
+        /// Where it sits, for the warnings.
+        place: String,
+        key: String,
+        handle: Live,
+        offline: bool,
+        /// Dead blocks when its crash was reported (offline), missed blocks reported so far.
+        dead: u64,
+        missed: u64,
+        reported_start: bool,
+        /// Live: when it crashed, within the last `CRASH_SPAN`.
+        crashes: Vec<std::time::Instant>,
+        /// Live: a restart that runs on its own thread, and its result once done.
+        restart: Option<Arc<Mutex<Option<Result<(), String>>>>>,
+        /// Live: crashed too often or failed to start again; stays silent.
+        given_up: bool,
+    }
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
     }
@@ -454,7 +494,7 @@ mod imp {
         r.map_err(|x| format!("{}: {x}", path.display()))
     }
 
-    pub fn launch(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> Result<Box<dyn engine::Device>, String> {
+    pub fn launch(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
         let e = registry()?.find(&p.id).cloned().ok_or_else(|| "is not installed".to_string())?;
         let ek = if e.kind == Kind::Instrument { engine::DeviceKind::Instrument } else { engine::DeviceKind::Effect };
         if ek != kind {
@@ -470,6 +510,7 @@ mod imp {
             engine::Device::load_state(&mut dev, &data).map_err(|x| format!("its state didn't load: {x}"))?;
         }
         let known: Vec<u32> = engine::Device::params(&dev).iter().map(|q| q.id).collect();
+        let base: Vec<(u32, f64)> = known.iter().map(|id| (*id, engine::Device::param(&dev, *id))).collect();
         let mut gone = vec![];
         for q in &p.params {
             if known.contains(&q.id) {
@@ -488,8 +529,9 @@ mod imp {
         if !offline {
             keep_live(&p.key, handle.clone());
         }
-        DEVICES.with(|devices| devices.borrow_mut().push((where_text(track, p), handle, 0, 0, false)));
-        Ok(Box::new(dev))
+        let w = Watched { place: where_text(track, p), key: p.key.clone(), handle, offline, dead: 0, missed: 0, reported_start: false, crashes: vec![], restart: None, given_up: false };
+        DEVICES.with(|devices| devices.borrow_mut().push(w));
+        Ok((Box::new(dev), base))
     }
 
     /// What a plugin's window compares against when it closes: every value (normalized) and the
@@ -561,29 +603,79 @@ mod imp {
         }
     }
 
-    /// Problems of the devices made since the last call, as notes. Forgets them.
+    /// Problems of the plugin devices since the last call, as notes; forgets the devices the
+    /// engine has freed. A live device that crashed is started again on its own thread, with
+    /// its state and values (`PluginHandle::recover`); it is silent until then. One that crashes
+    /// `MAX_CRASHES` times within `CRASH_SPAN` stays silent. An offline device (a render) that
+    /// crashed plays silence to the end of the render.
     pub fn check_devices() {
-        DEVICES.with(|devices| {
-            devices.borrow_mut().retain_mut(|(w, h, dead, missed, reported_start)| {
-                let mut h = h.lock().unwrap();
-                let notices = h.poll();
-                let st = h.stats();
-                let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
-                if *dead == 0 && (crashed || st.dead > 0) {
-                    note(format!("{w} crashed; it played silence from then on ({} blocks)", st.dead));
-                    *dead = st.dead.max(1);
+        DEVICES.with(|devices| devices.borrow_mut().retain_mut(check_device));
+    }
+
+    fn check_device(d: &mut Watched) -> bool {
+        if let Some(r) = &d.restart {
+            let Some(done) = r.lock().unwrap().take() else { return true };
+            d.restart = None;
+            match done {
+                Ok(()) => {
+                    note(format!("{} crashed and was restarted", d.place));
+                    relaunched(&d.key, &d.handle);
                 }
-                if st.missed > *missed {
-                    note(format!("{w} missed {} blocks (silent)", st.missed));
-                    *missed = st.missed;
+                Err(e) => {
+                    note(format!("{} crashed and didn't restart ({e}); it plays silence", d.place));
+                    d.given_up = true;
+                    forget_live(&d.key, &d.handle);
                 }
-                if st.not_prepared > 0 && !*reported_start {
-                    note(format!("{w} couldn't start: {}", h.last_error().unwrap_or_else(|| "no reason given".into())));
-                    *reported_start = true;
+            }
+        }
+        let mut h = match d.handle.try_lock() {
+            Ok(h) => h,
+            Err(std::sync::TryLockError::WouldBlock) => return true,
+            Err(_) => return false,
+        };
+        let notices = h.poll();
+        let st = h.stats();
+        let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
+        if d.offline {
+            if d.dead == 0 && (crashed || st.dead > 0) {
+                note(format!("{} crashed; it played silence from then on ({} blocks)", d.place, st.dead));
+                d.dead = st.dead.max(1);
+            }
+        } else if crashed && !d.given_up && h.device_alive() {
+            let now = std::time::Instant::now();
+            d.crashes.retain(|t| now.duration_since(*t) < CRASH_SPAN);
+            d.crashes.push(now);
+            if d.crashes.len() >= MAX_CRASHES {
+                note(format!("{} crashed {} times in a minute; it plays silence", d.place, d.crashes.len()));
+                d.given_up = true;
+                forget_live(&d.key, &d.handle);
+            } else {
+                note(format!("{} crashed; restarting it", d.place));
+                let done = Arc::new(Mutex::new(None));
+                let (live, out) = (d.handle.clone(), done.clone());
+                let started = std::thread::Builder::new().name(format!("restart {}", d.key)).spawn(move || {
+                    let r = live.lock().unwrap().recover().map_err(|e| e.to_string());
+                    *out.lock().unwrap() = Some(r);
+                });
+                match started {
+                    Ok(_) => d.restart = Some(done),
+                    Err(e) => {
+                        note(format!("{} crashed and didn't restart ({e}); it plays silence", d.place));
+                        d.given_up = true;
+                        forget_live(&d.key, &d.handle);
+                    }
                 }
-                h.device_alive()
-            });
-        });
+            }
+        }
+        if st.missed > d.missed {
+            note(format!("{} missed {} blocks (silent)", d.place, st.missed));
+            d.missed = st.missed;
+        }
+        if st.not_prepared > 0 && !d.reported_start {
+            note(format!("{} couldn't start: {}", d.place, h.last_error().unwrap_or_else(|| "no reason given".into())));
+            d.reported_start = true;
+        }
+        h.device_alive() || d.restart.is_some()
     }
 }
 
@@ -603,7 +695,7 @@ mod imp {
     pub fn preset_state(_: &str, _: &str) -> Result<Vec<u8>, String> {
         Err(NO.into())
     }
-    pub fn launch(_: &Song, _: &str, _: &PluginInst, _: engine::DeviceKind, _: bool) -> Result<Box<dyn engine::Device>, String> {
+    pub fn launch(_: &Song, _: &str, _: &PluginInst, _: engine::DeviceKind, _: bool) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
         Err(NO.into())
     }
 }
