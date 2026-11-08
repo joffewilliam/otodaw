@@ -192,6 +192,9 @@ A crash or a hang never stops the engine. The plugin's slot goes silent, and the
 `Crashed { exit_code }` or `Stalled { missed }`. `restart` starts a new host, loads the last
 saved state, and prepares the plugin at the engine's sample rate and block size. A restart
 kills every plugin that shares the host.
+`recover` is the restart the live player uses: the last state, then the values the device had
+before the crash (from the value cache), set before the plugin plays again. It doesn't reopen the
+editor; the window that showed it opens it again.
 
 `PluginRegistry::scan(cache, extra, opts)` turns scanner results into entries with an id
 (`vst3:<class id>` or `clap:<plugin id>`), name, vendor, version, kind, category, format, path,

@@ -188,6 +188,22 @@ impl PluginHandle {
     /// is killed first, with any plugins sharing its host. The device is silent until this
     /// returns, then plays on in the same graph. The value cache is read again.
     pub fn restart(&self, state: Option<&[u8]>) -> Result<()> {
+        self.restart_with(state, &[])
+    }
+
+    /// After a crash: starts the plugin again (`restart`) with the last state, then gives it the
+    /// values it had before the crash (the value cache: set values, automation and the plugin's
+    /// own edits), before it plays again. Its editor is not reopened: the window that showed it
+    /// opens it again (`open_editor`).
+    pub fn recover(&self) -> Result<()> {
+        let map = &self.shared.map;
+        let values: Vec<(u32, f64)> = (0..map.len()).filter(|i| map.writable(*i)).map(|i| (map.plugin[i].id, self.shared.value(i))).collect();
+        self.shared.control.lock().unwrap().editor_parent = None;
+        self.restart_with(None, &values)
+    }
+
+    /// `restart`, then `values` (id, normalized) set while the device is still silent.
+    fn restart_with(&self, state: Option<&[u8]>, values: &[(u32, f64)]) -> Result<()> {
         let state = match state {
             Some(s) => Some(s.to_vec()),
             None => self.last_state(),
@@ -208,6 +224,9 @@ impl PluginHandle {
                 if let Some(s) = setup {
                     p.prepare(s)?;
                 }
+            }
+            for (id, v) in values {
+                p.set_param(*id, *v)?;
             }
             let lat = p.latency();
             self.shared.latency.store(lat, Ordering::Relaxed);

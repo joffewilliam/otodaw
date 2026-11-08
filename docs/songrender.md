@@ -805,6 +805,13 @@ The parity checks above and the engine comparison below need the Python tools an
 
 Song plugin instruments and effects are hosted in separate processes. A failed or missing plugin
 is replaced with silence and reported through the render diagnostics; other tracks continue.
+In live playback, a plugin device is kept while its plugin, state file and mode stay the same:
+changed and added values are sent to it, and a value taken out of the song goes back to the value
+the plugin had after its load and state, the value a render uses. A live plugin whose host
+process dies goes silent and is started again on its own thread with its state and values
+(`PluginHandle::recover`); the status line says it crashed and was restarted. After 3 crashes
+within a minute it stays silent and the status line says so. A render's plugin that crashes
+plays silence to the end of the render.
 Plugin state files are resolved beside the song. A referenced state that cannot be resolved or
 loaded is reported rather than silently replaced with defaults. Plugin parameter automation uses
 stable parameter IDs. Render diagnostics are collected on the calling thread and must be read on
