@@ -194,6 +194,7 @@ impl Engine {
             loaded: loaded.clone(),
             play: player.clone(),
             files_seen: 0,
+            play_open: false,
         };
         let thread = std::thread::Builder::new()
             .name("editor-control".into())
@@ -403,6 +404,9 @@ struct Control {
     play: Option<Arc<Player>>,
     /// The sample files the waveforms have, as the live engine counts them.
     files_seen: u64,
+    /// The live player has this song open (false while the song hasn't read yet: its first
+    /// version that reads opens it).
+    play_open: bool,
 }
 
 /// The files of one song the editor watches.
@@ -687,8 +691,10 @@ impl Control {
         if let Some(pl) = self.play.clone() {
             // the live engine: map the song now, build its samples on the builder's thread
             self.files_seen = 0;
+            self.play_open = false;
             if let Some(ms) = self.model_song(&p, self.text.as_deref().unwrap_or("")) {
                 pl.open(&p, self.version, ms);
+                self.play_open = true;
             }
             return;
         }
@@ -699,6 +705,7 @@ impl Control {
     fn close(&mut self) {
         if let Some(p) = &self.play {
             p.close();
+            self.play_open = false;
         } else {
             let _ = self.player.send(Msg::Stop);
             std::thread::sleep(std::time::Duration::from_millis(15)); // let the 5 ms fade play
@@ -898,7 +905,13 @@ impl Control {
             match self.play.clone() {
                 Some(pl) => {
                     if let Some(ms) = self.model_song(&f.song, &text) {
-                        pl.song_changed(self.version, ms);
+                        if self.play_open {
+                            pl.song_changed(self.version, ms);
+                        } else {
+                            // the song didn't read when it opened: this is its first good version
+                            pl.open(&f.song, self.version, ms);
+                            self.play_open = true;
+                        }
                     }
                     self.text = Some(text);
                 }
