@@ -408,6 +408,12 @@ Ctrl+Y) are `edit` with `undo` or `redo`. A simple edit on `riddim_01` (7082 lin
 | `picks` | The user's picks since the last `picks`, and the offers still open (part 6). |
 | `status` | The open song, the play position in bars, the loop, whether the render worker is busy, and a batch running in the background with its output. |
 | `guide` | The full command guide, `docs/daw_commands.md`. |
+| `play` | Starts the open song, from a bar or section when given. |
+| `stop` | Stops playback the agent started. |
+| `seek` | Moves the play position to a bar or the start of a section. |
+| `loop` | Sets the loop range: a section, `all`, or bars `from` to `to`. |
+| `record` | `start` a recording pass on a track (bar, count-in, punch, loop), or `stop` it (keeps the takes) or `cancel` it. |
+| `levels` | The measured levels of the last render, per track and for the master; with `render` it renders first; with `source` `live` it listens to the meters for a few seconds. |
 
 There is no `notes` or `wait` tool: the chat replaces notes. When you write in the chat while the
 agent works, the chat puts your message in the inbox. The next `run` adds it after its output as
@@ -420,9 +426,51 @@ edits as direction, one section per batch, offer when it is a matter of taste, e
 Claude Code and Codex both read the instructions and the tools; the guide is a tool because both
 call tools without setup.
 
+#### Transport and levels
+
+`play`, `stop`, `seek`, `loop` and `record` (`editor/core/src/mcp/transport.rs`) act on the open
+editor through the same calls as the page's buttons. The user's playback stays in charge:
+
+- They work only while an agent turn runs. The chat holds a guard for each turn; a call outside one
+  is refused with `The transport works only during your turn.`
+- `[agent] play` (default on) lets the agent start, seek and loop; `[agent] record` (default off)
+  lets it start a recording pass. Both are switches in Settings, Agent, read at each call. With a
+  switch off the call is refused and nothing happens.
+- The agent starts playback only from a stop. It moves or stops playback only when it started that
+  playback; if the user is playing, `play`, `stop`, `seek` and `loop` are refused.
+- A recording pass the agent started blocks `play`, `stop`, `seek`, `loop` and a second pass. The
+  agent can end its own pass even after the switch is turned off. The pass stops, keeping its
+  takes, when the turn ends. The record panel's input, monitor and metronome stay the user's.
+- While the user records (audio or MIDI), every tool except `status` and `guide` is refused with
+  `The user is recording.` No command runs, the song is not opened or changed, and nothing renders.
+- Sound goes to the device the editor opened, so `MUSIC_EDITOR_MUTE=1` keeps it silent.
+
+`levels` (`editor/core/src/mcp/levels.rs`) is how an agent checks what it cannot hear. It reads
+the newest WAV in the song's renders folder and its `_stems` folder, and gives each of the master
+and the tracks: peak (dBFS), true peak (dBTP), integrated loudness and the loudest 3 s (LUFS), RMS,
+the share of energy in seven bands (sub, bass, low mid, mid, upper mid, presence, air), stereo
+width (0 is mono, 50 is two unrelated channels) with the correlation, and the number of clipped
+places. `levels` with `render` (`9-16`, a section or `all`) runs `render <range> nomp3 stems` first, as
+`agent:<name>`, through the same batch queue, spending limit and undo model as `run`. The loudness
+and peak figures come from the code `render` and `measure` use (`songrender::analysis`,
+`songrender::resample`, `engine::loudness`); the bands, width and clip count are new. With `source`
+`live` it reads the live meters for 0.5 to 10 s: the highest peak of each output and the loudest
+momentary loudness. The page's meters read the same peaks, so a live read can miss a peak the
+page already took.
+
+#### What the agent can't do that you can
+
+`editor/tools/agent_gaps.ts` lists every command the page can call (the list in
+`src-tauri/src/main.rs`) against `editor/tools/agent_gaps.json`, which says for each how the agent
+does the same, why it stays with the user (hardware, sign-in, settings, listening), or that it is a
+gap. Run `node --experimental-strip-types --no-warnings tools/agent_gaps.ts` from `editor/`. A
+test (`tests/agent_gaps.test.ts`) fails when the page gets a command the table doesn't know, so
+the list stays whole.
+
 The tools that change the song (`open_song`, `run`, `changes`, `picks`) are marked neither
 destructive nor open-world: they touch only the open song, and every change can be undone
-(part 7). `status` and `guide` are marked read-only. With those marks, Codex's default approval
+(part 7); the transport tools and `levels` are marked the same way, because the settings and the
+rules above are their approval. `status` and `guide` are marked read-only. With those marks, Codex's default approval
 mode (`auto`) runs the tools without asking, inside the app and in `codex exec`.
 
 Codex gives each MCP tool call 300 seconds by default. The app can't raise this for its server:
