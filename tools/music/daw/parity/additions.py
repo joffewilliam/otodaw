@@ -133,12 +133,22 @@ AUTOMATE_DESC = (
     ("(fx= picks the effect when two have it). Values take",
      "(fx= picks the effect when two have it). On a plugin (fx=<n> for one in the chain, fx=instrument for the "
      "instrument plugin) the param is a parameter id or name and values are plain or n% of its range. Values take"),
+    # LFO lanes (feat/knob-record-lfo): automate ... lfo
+    ("Values take units (dB, Hz, kHz, %).",
+     "Values take units (dB, Hz, kHz, %). lfo makes the lane move by itself: the value swings depth each way "
+     "around center (default: the value it has now) in a sine, triangle, saw, square or random wave (random "
+     "holds a new value each cycle; seed= picks other values). The rate is bars a cycle (1/16 to 4) or a speed "
+     "like 2Hz. depth=n% is n% of center (of the range on a plugin). phase= starts the wave further into its "
+     "cycle, in degrees."),
 )
 AUTOMATE_EXAMPLES = (
     "  automate choir volume 1:0~-0.5 9:-10 13:-10~hold 17:0",
     "  automate lead Mix 1:0 9:1 fx=2",
     "  automate lead \"Filter 1 Cutoff\" 1:20% 9:80% fx=instrument",
+    "  automate lead cutoff lfo sine 1/4 depth=50% center=1kHz",
+    "  automate pad volume lfo triangle 2 depth=3dB phase=90",
 )
+AUTOMATE_LFO_USAGE = ("  automate <track> <param> lfo <shape> <rate> [depth=] [center=] [phase=] [seed=] [fx=<n>|instrument]",)
 FIND_DESC = (
     ("The tune column is the semitones to the key.",
      "The tune column is the semitones to the key. find plugin <words> lists installed plugins instead "
@@ -240,7 +250,9 @@ RULES: list[Rule] = [
     Rule("help-automate-usage", "automate", "help:automate", "rewrite",
          "`help automate`: the usage has fx=<n>|instrument.", lines=(AUTOMATE_USAGE,)),
     Rule("help-automate-examples", "automate", "help:automate", "drop",
-         "`help automate`: examples for curves and plugin parameters.", lines=AUTOMATE_EXAMPLES),
+         "`help automate`: examples for curves, plugin parameters and LFOs.", lines=AUTOMATE_EXAMPLES),
+    Rule("help-automate-lfo-usage", "automate", "help:automate", "drop",
+         "`help automate`: the usage of automate ... lfo.", lines=AUTOMATE_LFO_USAGE),
     Rule("help-find-text", "find", "help:find", "desc",
          "`help find`: the description has a sentence on `find plugin`.", edits=FIND_DESC),
     Rule("error-automate-usage", "automate", "any", "rewrite",

@@ -480,8 +480,210 @@ impl AutoPoint {
 pub struct Automation {
     pub track: String,
     pub param: String,
+    /// Empty on an LFO lane.
     pub points: Vec<AutoPoint>,
     pub fx: Option<FxRef>,
+    /// Set: the lane is an LFO, not points.
+    pub lfo: Option<Lfo>,
+}
+
+/// LFO shapes, synced rates (bars per cycle) and keys an automation lane's `lfo` table takes.
+pub const LFO_SHAPES: [&str; 5] = ["sine", "triangle", "saw", "square", "random"];
+pub const LFO_RATES: [&str; 10] = ["1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4"];
+pub const LFO_KEYS: [&str; 7] = ["shape", "rate", "hz", "depth", "center", "phase", "seed"];
+
+/// An automation lane that moves by itself: `value = center + depth * wave`, the wave -1..1.
+/// song.py `lfo_points` makes the same points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lfo {
+    pub shape: String,
+    /// Synced: bars per cycle as written ("1/4" is a quarter of a bar). None when `hz` is set.
+    pub rate: Option<String>,
+    pub hz: Option<Num>,
+    /// How far the value swings each way, in the parameter's values.
+    pub depth: Num,
+    pub center: Num,
+    /// Where in its cycle the wave is at bar 1, in degrees 0..360.
+    pub phase: Option<Num>,
+    /// Picks the values of the random shape.
+    pub seed: Option<Num>,
+}
+
+impl Lfo {
+    /// The `lfo` table as the file has it (keys in LFO_KEYS order).
+    pub fn pyval(&self) -> PyVal {
+        let mut m = IndexMap::new();
+        m.insert("shape".to_string(), PyVal::Str(self.shape.clone()));
+        if let Some(r) = &self.rate {
+            m.insert("rate".to_string(), PyVal::Str(r.clone()));
+        }
+        if let Some(h) = self.hz {
+            m.insert("hz".to_string(), h.pyval());
+        }
+        m.insert("depth".to_string(), self.depth.pyval());
+        m.insert("center".to_string(), self.center.pyval());
+        if let Some(p) = self.phase {
+            m.insert("phase".to_string(), p.pyval());
+        }
+        if let Some(s) = self.seed {
+            m.insert("seed".to_string(), s.pyval());
+        }
+        PyVal::Dict(m)
+    }
+
+    /// The lowest and highest value it reaches (whole numbers stay whole, as in Python).
+    pub fn ends(&self) -> [Num; 2] {
+        let (c, d) = (self.center, self.depth);
+        if c.int && d.int {
+            [Num::i((c.v - d.v) as i64), Num::i((c.v + d.v) as i64)]
+        } else {
+            [Num::f(c.v - d.v), Num::f(c.v + d.v)]
+        }
+    }
+
+    /// Bars per cycle; `bar_s` is the length of a bar in seconds (for an Hz rate).
+    pub fn cycle_bars(&self, bar_s: f64) -> f64 {
+        match (&self.rate, self.hz) {
+            (Some(r), _) => match r.split_once('/') {
+                Some((a, b)) => a.parse::<f64>().unwrap_or(1.0) / b.parse::<f64>().unwrap_or(1.0),
+                None => r.parse::<f64>().unwrap_or(1.0),
+            },
+            (None, Some(h)) => 1.0 / (h.v * bar_s),
+            _ => 1.0,
+        }
+    }
+
+    fn phase0(&self) -> f64 {
+        self.phase.map(|p| p.v / 360.0).unwrap_or(0.0)
+    }
+
+    fn seed_v(&self) -> u64 {
+        self.seed.map(|s| s.v as u64).unwrap_or(0)
+    }
+
+    /// The wave (-1..1) `x` (0..1) of the way through cycle `k`.
+    pub fn wave(&self, k: i64, x: f64) -> f64 {
+        match self.shape.as_str() {
+            "sine" => (2.0 * std::f64::consts::PI * x).sin(),
+            "triangle" => {
+                if x < 0.25 {
+                    4.0 * x
+                } else if x < 0.75 {
+                    2.0 - 4.0 * x
+                } else {
+                    4.0 * x - 4.0
+                }
+            }
+            "saw" => 2.0 * x - 1.0,
+            "square" => {
+                if x < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            _ => lfo_random(self.seed_v(), k),
+        }
+    }
+
+    /// The exact value at a bar position.
+    pub fn value_at(&self, bar: f64, bar_s: f64) -> f64 {
+        let c = (bar - 1.0) / self.cycle_bars(bar_s) + self.phase0();
+        let k = c.floor();
+        self.center.v + self.depth.v * self.wave(k as i64, c - k)
+    }
+
+    /// The lane as points from bar 1 to past the end of bar `bars`: exact corners for triangle,
+    /// saw (a jump is two points at one bar), square and random (held), 32 straight pieces a
+    /// cycle for sine (fewer when that would pass 65536 points).
+    pub fn points(&self, bars: i64, bar_s: f64) -> Vec<AutoPoint> {
+        let l = self.cycle_bars(bar_s);
+        let p = self.phase0();
+        let k0 = p.floor() as i64;
+        let k1 = (bars as f64 / l + p).floor() as i64 + 1;
+        let (line, hold) = (Bend::Line, Bend::Hold);
+        let marks: Vec<(f64, f64, Bend)> = match self.shape.as_str() {
+            "sine" => {
+                let mut n: i64 = 32;
+                while (k1 - k0) * n > 65536 && n > 4 {
+                    n /= 2;
+                }
+                (0..n).map(|j| (j as f64 / n as f64, (2.0 * std::f64::consts::PI * j as f64 / n as f64).sin(), line)).collect()
+            }
+            "triangle" => vec![(0.0, 0.0, line), (0.25, 1.0, line), (0.75, -1.0, line)],
+            "saw" => vec![(0.0, -1.0, line), (1.0, 1.0, line)],
+            "square" => vec![(0.0, 1.0, hold), (0.5, -1.0, hold)],
+            _ => vec![(0.0, 0.0, hold)],
+        };
+        let random = self.shape == "random";
+        let mut out = Vec::new();
+        for k in k0..=k1 {
+            for &(x, w, b) in &marks {
+                if k == k1 && x > 0.0 {
+                    break;
+                }
+                let w = if random { lfo_random(self.seed_v(), k) } else { w };
+                let bar = 1.0 + (k as f64 + x - p) * l;
+                out.push(AutoPoint { bar: Num::f(bar), value: Num::f(self.center.v + self.depth.v * w), bend: b });
+            }
+        }
+        out
+    }
+}
+
+/// The random shape's value for cycle `k`: splitmix64 of the seed and the cycle, -1..1.
+pub fn lfo_random(seed: u64, k: i64) -> f64 {
+    let mut z = ((seed << 32) ^ (k as u64)).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+}
+
+/// Read an `lfo` table (song.py `_check_lfo`: the checks of its form).
+fn lfo_of(v: &PyVal, w: &str) -> R<Lfo> {
+    let PyVal::Dict(m) = v else { return fail(w, "must be a table like { shape = \"sine\", rate = \"1/4\", depth = 6.0, center = -6.0 }") };
+    keys(v, &LFO_KEYS, w)?;
+    for k in ["shape", "depth", "center"] {
+        if !m.contains_key(k) {
+            return fail(w, &format!("missing {k}"));
+        }
+    }
+    let shape = match &m["shape"] {
+        PyVal::Str(s) if LFO_SHAPES.contains(&s.as_str()) => s.clone(),
+        o => return fail(w, &format!("shape {}: use {}", o.repr(), LFO_SHAPES.join(", "))),
+    };
+    if m.contains_key("rate") == m.contains_key("hz") {
+        return fail(w, "give rate (bars a cycle, like \"1/4\") or hz, one of them");
+    }
+    let rate = match m.get("rate") {
+        None => None,
+        Some(PyVal::Str(s)) if LFO_RATES.contains(&s.as_str()) => Some(s.clone()),
+        Some(o) => return fail(w, &format!("rate {}: use {}", o.repr(), LFO_RATES.join(", "))),
+    };
+    let opt = |k: &str, integer: bool| -> R<Option<Num>> { m.get(k).map(|x| num_of(x, &format!("{w} {k}"), integer)).transpose() };
+    let hz = opt("hz", false)?;
+    let depth = num_of(&m["depth"], &format!("{w} depth"), false)?;
+    let center = num_of(&m["center"], &format!("{w} center"), false)?;
+    let phase = opt("phase", false)?;
+    let seed = opt("seed", true)?;
+    Ok(Lfo { shape, rate, hz, depth, center, phase, seed })
+}
+
+/// The ranges song.py `_check_lfo` checks.
+fn lfo_chk(l: &Lfo, w: &str) -> R<()> {
+    if let Some(h) = l.hz {
+        num_chk(h, &format!("{w} hz"), bf(0.01), bi(20))?;
+    }
+    num_chk(l.depth, &format!("{w} depth"), bi(0), None)?;
+    num_chk(l.center, &format!("{w} center"), None, None)?;
+    if let Some(p) = l.phase {
+        num_chk(p, &format!("{w} phase"), bi(0), bi(360))?;
+    }
+    if let Some(s) = l.seed {
+        num_chk(s, &format!("{w} seed"), bi(0), bi(2147483647))?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- checks
@@ -1140,7 +1342,25 @@ impl Song {
 
     // ------------------------------------------------ edits: automation
     pub fn set_automation(&mut self, track: &str, param: &str, points: Vec<AutoPoint>, fx: Option<FxRef>) -> R<()> {
-        let a = Automation { track: track.into(), param: param.into(), points, fx: fx.clone() };
+        let a = Automation { track: track.into(), param: param.into(), points, fx: fx.clone(), lfo: None };
+        self.put_lane(a)
+    }
+
+    /// Add or replace a lane with an LFO.
+    pub fn set_lfo(&mut self, track: &str, param: &str, lfo: Lfo, fx: Option<FxRef>) -> R<()> {
+        self.put_lane(Automation { track: track.into(), param: param.into(), points: vec![], fx, lfo: Some(lfo) })
+    }
+
+    /// A lane's points; an LFO lane's made from the LFO over the song (`Lfo::points`).
+    pub fn lane_points(&self, a: &Automation) -> Vec<AutoPoint> {
+        match &a.lfo {
+            Some(l) => l.points(self.info.bars, self.bar_s()),
+            None => a.points.clone(),
+        }
+    }
+
+    fn put_lane(&mut self, a: Automation) -> R<()> {
+        let (track, param, fx) = (a.track.clone(), a.param.clone(), a.fx.clone());
         self.checked(|s| {
             s.automation.retain(|o| !(o.track == track && o.param == param && o.fx == fx));
             s.automation.push(a);
@@ -1449,15 +1669,29 @@ impl Song {
         }
         let mut autos = Vec::new();
         for (i, a) in list(d.get("automation")).iter().enumerate() {
-            keys(a, &["track", "param", "fx", "points"], &format!("automation[{i}]"))?;
+            keys(a, &["track", "param", "fx", "points", "lfo"], &format!("automation[{i}]"))?;
             for k in ["track", "param", "points"] {
-                if a.get(k).is_none() {
+                if a.get(k).is_none() && !(k == "points" && a.get("lfo").is_some()) {
                     return fail(&format!("automation[{i}]"), &format!("missing {k}"));
                 }
             }
             let track = a.get("track").unwrap().str();
             let param = a.get("param").unwrap().str();
             let w = format!("automation[{i}] ({track} {param})");
+            let fx = match a.get("fx") {
+                None => None,
+                Some(PyVal::Int(n)) => Some(FxRef::N(*n)),
+                Some(PyVal::Str(s)) => Some(FxRef::Name(s.clone())),
+                Some(o) => return fail(&w, &format!("fx '{}': not in the chain", o.str())),
+            };
+            if let Some(l) = a.get("lfo") {
+                if a.get("points").is_some() {
+                    return fail(&w, "an LFO lane has no points");
+                }
+                let lfo = lfo_of(l, &format!("{w} lfo"))?;
+                autos.push(Automation { track, param, points: vec![], fx, lfo: Some(lfo) });
+                continue;
+            }
             let PyVal::List(pl) = a.get("points").unwrap() else { return fail(&w, "points must be a list of [bar, value]") };
             if pl.is_empty() {
                 return fail(&w, "points must be a list of [bar, value]");
@@ -1477,13 +1711,7 @@ impl Song {
                 };
                 points.push(AutoPoint { bar, value, bend });
             }
-            let fx = match a.get("fx") {
-                None => None,
-                Some(PyVal::Int(n)) => Some(FxRef::N(*n)),
-                Some(PyVal::Str(s)) => Some(FxRef::Name(s.clone())),
-                Some(o) => return fail(&w, &format!("fx '{}': not in the chain", o.str())),
-            };
-            autos.push(Automation { track, param, points, fx });
+            autos.push(Automation { track, param, points, fx, lfo: None });
         }
         let mut patterns = Vec::new();
         for (i, p) in list(d.get("patterns")).iter().enumerate() {
@@ -1685,7 +1913,15 @@ impl Song {
             if kind_of(&a.track).is_none() {
                 return fail(&w, &format!("no track '{}'", a.track));
             }
-            if a.points.is_empty() {
+            // the values to range-check: the points', or the lowest and highest of the LFO
+            let vals: Vec<Num> = match &a.lfo {
+                Some(l) => {
+                    lfo_chk(l, &format!("{w} lfo"))?;
+                    l.ends().to_vec()
+                }
+                None => a.points.iter().map(|p| p.value).collect(),
+            };
+            if a.points.is_empty() && a.lfo.is_none() {
                 return fail(&w, "points must be a list of [bar, value]");
             }
             let mut last = -1.0;
@@ -1706,8 +1942,8 @@ impl Song {
                         return fail(&w, &format!("track param '{}': use {}, or set fx", a.param, TRACK_PARAMS.join(", ")));
                     }
                     let (lo, hi) = if a.param == "volume_db" { (-120, 12) } else { (-1, 1) };
-                    for p in &a.points {
-                        num_chk(p.value, &format!("{w} value"), bi(lo), bi(hi))?;
+                    for v in &vals {
+                        num_chk(*v, &format!("{w} value"), bi(lo), bi(hi))?;
                     }
                 }
                 Some(f) => {
@@ -1731,8 +1967,8 @@ impl Song {
                         id_param()?;
                         continue;
                     }
-                    let vals: Vec<f64> = a.points.iter().map(|p| p.value.v).collect();
-                    let reprs: Vec<String> = a.points.iter().map(|p| p.value.repr()).collect();
+                    let reprs: Vec<String> = vals.iter().map(|v| v.repr()).collect();
+                    let vals: Vec<f64> = vals.iter().map(|v| v.v).collect();
                     if let Err(e) = eff.check_auto(&a.param, &vals, &reprs) {
                         return fail(&w, &e);
                     }
@@ -1857,8 +2093,13 @@ impl Song {
             if let Some(f) = &a.fx {
                 out.push(format!("fx = {}", val(&f.pyval())));
             }
-            let pts = PyVal::List(a.points.iter().map(|p| p.pyval()).collect());
-            out.push(format!("points = {}", val(&pts)));
+            match &a.lfo {
+                Some(l) => out.push(format!("lfo = {}", val(&l.pyval()))),
+                None => {
+                    let pts = PyVal::List(a.points.iter().map(|p| p.pyval()).collect());
+                    out.push(format!("points = {}", val(&pts)));
+                }
+            }
         }
         for p in &self.patterns {
             out.push(String::new());
@@ -1960,5 +2201,40 @@ mod tests {
         assert_eq!(e("points = [[1.0, 0.0, 1.5], [8.9, -10.0]]"), "automation[0] (kick volume_db) curve: 1.5 is outside -1 .. 1");
         assert_eq!(e("points = [[1.0, 0.0, \"step\"], [8.9, -10.0]]"), "automation[0] (kick volume_db) curve: must be a number, got 'step'");
         assert_eq!(e("points = [[1.0, 0.0, 0.5, 1.0], [8.9, -10.0]]"), "automation[0] (kick volume_db): point [1.0, 0.0, 0.5, 1.0]: use [bar, value]");
+    }
+
+    /// The same tables and messages as test_daw.py `test_lfo_lanes`.
+    pub const LFO_ERRORS: [(&str, &str); 10] = [
+        ("lfo = { shape = \"wobble\", rate = \"1/4\", depth = 3, center = -6 }", " lfo: shape 'wobble': use sine, triangle, saw, square, random"),
+        ("lfo = { shape = \"sine\", depth = 3, center = -6 }", " lfo: give rate (bars a cycle, like \"1/4\") or hz, one of them"),
+        ("lfo = { shape = \"sine\", rate = \"1/5\", depth = 3, center = -6 }", " lfo: rate '1/5': use 1/16, 1/12, 1/8, 1/6, 1/4, 1/3, 1/2, 1, 2, 4"),
+        ("lfo = { shape = \"sine\", hz = 30, depth = 3, center = -6 }", " lfo hz: 30 is outside 0.01 .. 20"),
+        ("lfo = { shape = \"sine\", rate = \"1\", depth = -1, center = -6 }", " lfo depth: -1 is outside 0 .. None"),
+        ("lfo = { shape = \"sine\", rate = \"1\", depth = 10, center = 6 }", " value: 16 is outside -120 .. 12"),
+        ("lfo = { shape = \"sine\", rate = \"1\", center = 6 }", " lfo: missing depth"),
+        ("lfo = { shape = \"sine\", rate = \"1\", depth = 1, center = 0, wobble = 1 }", " lfo: unknown key wobble; allowed: shape, rate, hz, depth, center, phase, seed"),
+        ("lfo = { shape = \"random\", rate = \"1\", depth = 1, center = 0, seed = 1.5 }", " lfo seed: must be a whole number, got 1.5"),
+        ("lfo = { shape = \"sine\", rate = \"1\", depth = 1, center = 0 }\npoints = [[1.0, 0.0]]", ": an LFO lane has no points"),
+    ];
+
+    #[test]
+    fn lfo_lanes_read_write_and_errors() {
+        // keys are written in one order, and only those given
+        for l in [
+            "lfo = { shape = \"sine\", rate = \"1/4\", depth = 6.0, center = -6.0 }",
+            "lfo = { shape = \"square\", hz = 2, depth = 3, center = -3, phase = 90 }",
+            "lfo = { shape = \"random\", rate = \"4\", depth = 1.5, center = -2.5, phase = 45.5, seed = 9 }",
+        ] {
+            let t = SONG.replace(PLAIN_POINTS, l);
+            let s = Song::loads(&t, None).unwrap();
+            assert_eq!(s.dumps(), t, "{l}");
+            assert!(s.automation[0].points.is_empty() && s.automation[0].lfo.is_some());
+        }
+        let t = SONG.replace(PLAIN_POINTS, "lfo = { center = -6, depth = 6, rate = \"1\", shape = \"saw\" }");
+        assert!(Song::loads(&t, None).unwrap().dumps().contains("lfo = { shape = \"saw\", rate = \"1\", depth = 6, center = -6 }"));
+        for (l, m) in LFO_ERRORS {
+            let e = Song::loads(&SONG.replace(PLAIN_POINTS, l), None).unwrap_err();
+            assert_eq!(e, format!("automation[0] (kick volume_db){m}"), "{l}");
+        }
     }
 }

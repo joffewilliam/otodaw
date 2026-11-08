@@ -7,6 +7,7 @@ mod acp_chat;
 mod acp_mcp;
 mod acp_term;
 mod agents;
+mod autorec;
 mod appsettings;
 mod audio;
 mod audition;
@@ -300,6 +301,7 @@ fn main() {
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params,
+            autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
             audition::audition_sample, audition::audition_key,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,

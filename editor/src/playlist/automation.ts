@@ -96,7 +96,8 @@ export function filterTargets(list: Target[], words: string): Target[] {
 export function targetOf(song: Song, a: Automation, effects: EffectInfo[], plugins: PluginParam[] = []): Target {
   const fx = a.fx == null ? null : (a.fx as number | string);
   const hit = targets(song, a.track, effects, plugins).find((t) => t.param === a.param && t.fx === fx);
-  if (hit) return hit;
+  // an LFO lane is shown, not edited here: a click would replace it with points
+  if (hit) return a.lfo ? { ...hit, label: `${hit.label} LFO`, editable: false } : hit;
   const vs = a.points.map((p) => p[1]);
   let lo = Math.min(...vs), hi = Math.max(...vs);
   if (!(hi > lo)) {
