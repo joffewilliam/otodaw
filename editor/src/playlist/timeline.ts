@@ -497,28 +497,34 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.strokeStyle = "rgba(255,255,255,0.7)";
     ctx.fillStyle = "rgba(15,17,20,0.35)";
     ctx.lineWidth = 1;
+    // a straight fade is a line; an equal-power one (a crossfade) follows its curve
+    const steps = c.fade_curve === "equal_power" ? 16 : 1;
+    const edge = (x0: number, w0: number, out: boolean) => {
+      for (let k = 0; k <= steps; k++) {
+        const u = k / steps;
+        const x = x0 + w0 * u, g = M.fadeGain(c.fade_curve, out ? 1 - u : u);
+        if (k === 0) ctx.moveTo(x, cy + ch * (1 - g));
+        else ctx.lineTo(x, cy + ch * (1 - g));
+      }
+    };
     if (fi >= 3) {
       ctx.beginPath();
-      ctx.moveTo(cx, cy + ch);
-      ctx.lineTo(cx + fi, cy);
+      edge(cx, fi, false);
       ctx.lineTo(cx, cy);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(cx, cy + ch);
-      ctx.lineTo(cx + fi, cy);
+      edge(cx, fi, false);
       ctx.stroke();
     }
     if (fo >= 3) {
       ctx.beginPath();
-      ctx.moveTo(cx + cw - fo, cy);
-      ctx.lineTo(cx + cw, cy + ch);
+      edge(cx + cw - fo, fo, true);
       ctx.lineTo(cx + cw, cy);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(cx + cw - fo, cy);
-      ctx.lineTo(cx + cw, cy + ch);
+      edge(cx + cw - fo, fo, true);
       ctx.stroke();
     }
   }
@@ -1504,7 +1510,10 @@ window.addEventListener("mouseup", (e) => {
         const r = rowOfTrack(t);
         return rows[moveRow(r, d.drow)]?.tracks[0] ?? t;
       };
-      const lines = M.moveLines(s, d.ids, d.delta, d.drow ? dest : (t) => t, d.copy);
+      const to = d.drow ? dest : (t: string) => t;
+      const lines = M.moveLines(s, d.ids, d.delta, to, d.copy);
+      // a clip dropped over another one on its track crossfades with it, in the same undo step
+      if (lines.length) lines.push(...M.crossfadeLines(s, d.ids, d.delta, to, d.copy));
       send(lines, d, d.copy ? { from: s.clips.length } : { same: d.ids });
       return;
     }

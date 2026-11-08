@@ -134,6 +134,23 @@ command, one undo step. The playlist's Shift-drag on an edge sends it. Python `d
 checks and writes the key; its renderer refuses a song with a stretched clip
 (`Song.plugin_refusal`).
 
+### Fade curve and crossfades
+
+An audio clip's `fade_curve` is `"linear"` (the default, left out of the file) or `"equal_power"`.
+With `equal_power` both of the clip's fades follow a quarter sine, measured from the middle of each
+frame, so a fade out and a fade in over the same frames add to a power of 1 (`engine::clip`). A
+crossfade is the earlier clip's `fade_out_ms` and the later clip's `fade_in_ms` set to the overlap,
+both clips `equal_power`; no other key. `clip crossfade` sets them as one change, and the playlist
+sends it after a move that overlaps two audio clips. The live player and the render read the same
+clip, so they play the same audio. Python `daw/song.py` reads, checks and writes the key; its
+renderer refuses a song with an equal-power fade (`Song.plugin_refusal`).
+
+### MIDI export
+
+`export midi <file> [<bars>]` and the export dialog's **MIDI file** write `model::midifile::export`:
+note clips and pattern hits as a format 1 file at 480 ticks to a quarter note, tempo ramps as a
+tempo event on each beat. `core/tests/midi_export.rs` reads the file back with MIDI import.
+
 Commands: `tempo <bar> <bpm> [ramp]`, `tempo <bar> off`, `tempo move <bar> to <bar>` (keeps a
 ramp) and `tempo` (the list; a ramp reads `bar 17 160 BPM (ramp from bar 9)`); `signature <bar> <n>/<d>`, `signature <bar> off`, `signature move <bar> to <bar>`
 and `signature`. Each is one undo step. `clip` placement, `clip move`, `clip copy` and

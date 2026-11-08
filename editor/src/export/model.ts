@@ -1,13 +1,14 @@
 // The Export audio dialog's choices, its states and its text (docs/app_shell.md, File > Export
 // audio...). No DOM and no Tauri here, so the tests run it as it is (tests/export.test.ts).
 
-export type FormatId = "wav24" | "wav32f" | "mp3";
+export type FormatId = "wav24" | "wav32f" | "mp3" | "midi";
 export type StemsId = "none" | "outputs" | "tracks";
 
 export const FORMATS: { id: FormatId; label: string }[] = [
   { id: "wav24", label: "WAV 24-bit" },
   { id: "wav32f", label: "WAV 32-bit float" },
   { id: "mp3", label: "MP3 320 kbps" },
+  { id: "midi", label: "MIDI file" },
 ];
 
 export const STEMS: { id: StemsId; label: string }[] = [
@@ -88,6 +89,9 @@ export function chosenRange(s: State): RangeChoice {
   return s.ranges.find((r) => r.id === s.choices.range) ?? s.ranges[0];
 }
 
+/// The stems the export asks for: none for a MIDI file.
+export const stemsFor = (c: Choices): StemsId => (c.format === "midi" ? "none" : c.stems);
+
 /// Why the choices can't be exported, or "".
 export function problem(s: State): string {
   if (!s.choices.folder.trim()) return "Choose a folder.";
@@ -133,10 +137,12 @@ export function view(s: State): string {
       + `<div class="btns"><button data-b="show">Show folder</button><button class="main" data-b="close">Close</button></div>`;
   }
   const c = s.choices;
+  // a MIDI file has no stems
+  const stems = c.format === "midi" ? "" : `<div class="row"><label for="xstems">Stems</label><select id="xstems">${options(STEMS, c.stems)}</select></div>`;
   return `<h3>Export audio</h3>`
     + `<div class="row"><label for="xformat">Format</label><select id="xformat">${options(FORMATS, c.format)}</select></div>`
     + `<div class="row"><label for="xrange">Range</label><select id="xrange">${options(s.ranges, c.range)}</select></div>`
-    + `<div class="row"><label for="xstems">Stems</label><select id="xstems">${options(STEMS, c.stems)}</select></div>`
+    + stems
     + `<div class="row"><label for="xfolder">Folder</label><div class="pair"><input class="text" id="xfolder" value="${esc(c.folder)}" spellcheck="false" autocomplete="off"><button data-b="change">Change</button></div></div>`
     + `${err}<div class="btns"><button data-b="close">Cancel</button><button class="main" data-b="start">Export</button></div>`;
 }

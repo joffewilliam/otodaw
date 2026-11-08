@@ -200,7 +200,7 @@ text: **Format**, **Range**, **Stems** and **Folder**, then **Cancel** and **Exp
 
 | Field | Choices |
 |---|---|
-| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps. The stems use the same format. |
+| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
 | **Range** | Whole song; **Loop**, only while part of the song loops (the bars the loop touches); then one entry per section. |
 | **Stems** | None; **Per output** (each track in no group, each group and each return); **Per track** (every track, group and return). Stems are the post-fader signal before the master, as `render ... stems`. |
 | **Folder** | The project's `renders\export` folder, or a flat song file's reports folder. **Change** opens a folder picker. The folder is made if it isn't there. |

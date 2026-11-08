@@ -1,0 +1,23 @@
+# export midi: note clips, pattern hits, tempo steps and time signatures as a MIDI file; ranges; errors; help export
+#song mid
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add lead
+track add drums
+clip lead 1-2 sub notes "1 . 3 . | 5 . . ."
+clip lead 5 sub notes "1 1 1 1" mute
+pattern new beat bars=1
+pattern row beat drums sample=kick "x - - - x - - - x - - - x - - -"
+pattern place beat 3
+tempo 5 120
+tempo 9 160 ramp
+signature 11 3/4
+marker 3 "Drop"
+export midi mid_all.mid
+export midi mid_part 3-4
+export midi mid_none.txt 20
+export midi
+export wav x
+help export

@@ -17,8 +17,12 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 13] =
-    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch"];
+pub const AUDIO_CLIP_KEYS: [&str; 14] = [
+    "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
+    "fade_curve",
+];
+/// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
+pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
 pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
 pub const NOTE_CLIP_KEYS: [&str; 14] = [
@@ -411,6 +415,9 @@ pub struct Clip {
     /// An audio clip plays its sample this many times as long, pitch kept (1: as built).
     /// `start` counts seconds of the stretched sample.
     pub stretch: Num,
+    /// An audio clip's fades: "linear" or "equal_power" (a quarter sine, so a fade out and a fade
+    /// in over the same frames keep the power: a crossfade).
+    pub fade_curve: String,
     /// A note clip's pitch bend curve (empty: no bend), in beat order.
     pub bend: Vec<BendPoint>,
     /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
@@ -494,6 +501,7 @@ impl Clip {
             release_ms: Num::f(30.0),
             mute: false,
             stretch: Num::f(1.0),
+            fade_curve: "linear".into(),
             bend: Vec::new(),
             bend_range: BEND_RANGE,
         }
@@ -522,6 +530,7 @@ impl Clip {
             "release_ms" => self.release_ms.pyval(),
             "mute" => PyVal::Bool(self.mute),
             "stretch" => self.stretch.pyval(),
+            "fade_curve" => PyVal::Str(self.fade_curve.clone()),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
             _ => PyVal::None,
@@ -2165,6 +2174,9 @@ impl Song {
             if let Some(v) = n("velocity", true)? {
                 cl.velocity = v.v as i64;
             }
+            if let Some(v) = c.get("fade_curve") {
+                cl.fade_curve = str_of(v, &format!("{w} fade_curve"))?;
+            }
             if let Some(v) = c.get("loop") {
                 cl.r#loop = bool_of(v, &format!("{w} loop"))?;
             }
@@ -2521,6 +2533,9 @@ impl Song {
                 num_chk(c.fade_in_ms, &format!("{w} fade_in_ms"), bi(0), bi(60000))?;
                 num_chk(c.fade_out_ms, &format!("{w} fade_out_ms"), bi(0), bi(60000))?;
                 num_chk(c.stretch, &format!("{w} stretch"), bf(STRETCH_RANGE.0), bf(STRETCH_RANGE.1))?;
+                if !FADE_CURVES.contains(&c.fade_curve.as_str()) {
+                    return fail(&format!("{w} fade_curve"), &format!("{} is not one of {}", py::json_str(&c.fade_curve, false), FADE_CURVES.join(", ")));
+                }
             }
         }
         crate::pattern::check_all(self)?;

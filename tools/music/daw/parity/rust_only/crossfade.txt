@@ -1,0 +1,30 @@
+# clip crossfade: matching equal-power fades on two overlapping audio clips; fade_curve=; errors; help clip
+#song xfd
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add pad
+track add sub
+clip pad 1-2 kick loop
+clip pad 2:3 kick loop beats=6
+clip sub 5-6 sub notes "1 . . - | 1 . 5, ."
+clip crossfade pad 2:3
+clip pad
+undo
+clip pad
+redo
+clip set pad 1 fade_curve=linear
+clip pad
+clip crossfade pad 1
+clip crossfade pad 2:3 clip=1
+clip crossfade pad 5
+clip crossfade sub 5
+clip crossfade nosuch 1
+clip crossfade pad
+clip set pad 1 fade_curve=sine
+clip pad 9 kick beats=8
+clip pad 9:3 kick beats=1
+clip crossfade pad 9:3
+help clip
+show 1-4

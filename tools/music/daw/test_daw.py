@@ -726,6 +726,26 @@ def test_markers():
     raises(lambda: Song.loads(text.replace('name = "Intro"\n', "")), "needs bar and name")
     raises(lambda: Song.loads(plain.replace("bars = ", 'marker = 3\nbars = ', 1)), "unknown key marker")
 
+def test_clip_fade_curve():
+    """A clip's fade_curve reads, checks and writes back as the Rust model writes it; it stays out
+    of the file and the change keys when it is linear; the renderer refuses an equal-power fade."""
+    s = make_song()
+    plain = s.dumps()
+    assert "fade_curve" not in plain
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].fade_curve = "equal_power"
+    s.clips[i].fade_out_ms = 500.0
+    text = s.dumps()
+    assert 'fade_curve = "equal_power"' in text, text
+    t = Song.loads(text)
+    assert t.clips[i].fade_curve == "equal_power" and t.dumps() == text
+    msg = t.plugin_refusal()
+    assert "equal-power fade" in msg and "render with --engine rust (daw-rs-rust) or the editor" in msg, msg
+    assert "fade_curve" not in clip_fields(make_song().clips[i]) and clip_fields(t.clips[i])["fade_curve"] == "equal_power"
+    raises(lambda: Song.loads(text.replace("equal_power", "sine")), "fade_curve")
+    assert make_song().plugin_refusal() is None
+
+
 def test_clip_stretch():
     """An audio clip's stretch reads, checks and writes back as the Rust model writes it; it stays
     out of the render and change keys when it is 1; the renderer refuses a stretched clip."""
@@ -817,7 +837,7 @@ def test_slice_settings():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_pre_fader_sends_and_look_ahead, test_slice_settings]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_fade_curve, test_pre_fader_sends_and_look_ahead, test_slice_settings]
 
 if __name__ == "__main__":
     bad = 0

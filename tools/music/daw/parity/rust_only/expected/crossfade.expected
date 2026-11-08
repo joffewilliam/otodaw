@@ -1,0 +1,236 @@
+=== output
+[batch --who claude xfd from line 1, exit 1]
+1: new song xfd: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\xfd.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added pad: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: clip [0] on pad: bar 1, to the end of bar 2, kick, loop
+6:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+7: clip [1] on pad: bar 2 beat 3, 6 beats, kick, loop
+7:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+8: clip [2] on sub: bar 5, to the end of bar 6, sub, notes "1 . . - | 1 . 5, ."
+8:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+9: crossfade on pad: clip [0] into clip [1] over 857.143 ms, from 2:3
+10: pad: 2 clips in bars 1-16
+10:   [0] bar 1, to the end of bar 2, kick, loop, fades equal_power
+10:   [1] bar 2 beat 3, 6 beats, kick, loop, fades equal_power
+11: undid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (8 more can be undone, 1 can be redone)
+12: pad: 2 clips in bars 1-16
+12:   [0] bar 1, to the end of bar 2, kick, loop
+12:   [1] bar 2 beat 3, 6 beats, kick, loop
+13: redid 1 change: 2 tracks, 2 samples, 3 clips, 16 bars (0 more can be redone)
+14: clip [0] on pad: bar 1, to the end of bar 2, kick, loop
+15: pad: 2 clips in bars 1-16
+15:   [0] bar 1, to the end of bar 2, kick, loop
+15:   [1] bar 2 beat 3, 6 beats, kick, loop, fades equal_power
+16: crossfade on pad: clip [0] into clip [1] over 857.143 ms, from 2:3
+17: crossfade on pad: clip [0] into clip [1] over 857.143 ms, from 2:3
+line 18 failed: clip crossfade pad 5
+  error: no pad clip starts at 5
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 17 commands before line 18 are saved; line 18 and after were not run (the song is as it was before line 18)
+(<T> s)
+[batch --who claude xfd from line 19, exit 1]
+line 1 failed: clip crossfade sub 5
+  error: a crossfade is for audio clips; this is a note clip
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude xfd from line 20, exit 1]
+line 1 failed: clip crossfade nosuch 1
+  error: no track 'nosuch'; tracks: pad, sub
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude xfd from line 21, exit 1]
+line 1 failed: clip crossfade pad
+  error: clip crossfade <track> <bar[:beat]> [clip=]
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude xfd from line 22, exit 1]
+line 1 failed: clip set pad 1 fade_curve=sine
+  error: fade_curve= takes linear or equal_power
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude xfd from line 23, exit 1]
+1: clip [3] on pad: bar 9, 8 beats, kick
+1:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+2: clip [4] on pad: bar 9 beat 3, 1 beats, kick
+2:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+line 3 failed: clip crossfade pad 9:3
+  error: the clip at 9:3 lies inside the other; a crossfade needs the first to end inside the second
+  usage: clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]  (help clip)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude xfd from line 26, exit 0]
+1: clip: Place a clip. An audio clip plays a sample (or slice <sample>.<n>) from its start (start= seconds in); loop repeats it to fill the clip. Without beats= it runs to the end of the last bar. A note clip plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no sample: clip <track> <bars> notes "<note text>"): note text is scale degrees of the song key, one bar per |, '.' holds, '-' rests, ',' an octave down and ' up (5, = the 5th below). For many short clips use pattern. move and copy take the clips that start in the bars (from bar:beat on, when a beat is given): that bar or bar:beat lands on the target and the clips keep their places around it; track= puts them on another track. A muted clip stays in the song and doesn't play (mute, unmute). set changes one clip: the one that starts at bar:beat (or the only one in the bar; clip=<index> from the clip list picks one when several start there). split cuts every clip on the track that plays across the point into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, remove and split to those clips; each must be one the command would take without it. stretch moves an audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> (0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve.
+1:   clip <track> <bars|bar:beat|section> <sample> [beats=] [start=] [loop] [gain=] [fade_in=] [fade_out=] [reverse] [mute]
+1:   clip <track> <bars> <sample> notes "<note text>" [octave=1] [glide=60ms] [vel=127] [release=30ms]
+1:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
+1:   clip <track> [<bars>]
+1:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+1:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
+1:   clip split <track> <bar:beat> [clip=<index,...>]
+1:   clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]
+1:   clip crossfade <track> <bar[:beat]> [clip=<index>]
+1: examples:
+1:   clip kick 9-16 kick_bar loop
+1:   clip bass_a 9:1.5 bass.1 beats=0.5
+1:   clip sub 9-16 sub notes "1 . . - | 1 . 5, ." glide=80ms
+1:   clip remove bass_a 9-16
+1:   clip move growlhold 36 to 37
+1:   clip copy hat 33-40 to 9
+1:   clip move zap 34:3 to 35:1 track=zap2
+1:   clip set hat 9:2.5 gain=-3
+1:   clip set bass_a 9:1.5 sample=bass.4
+1:   clip set pad 13 mute
+1:   clip split pad 13:3
+1:   clip stretch loop 9 to 11
+1:   clip crossfade pad 13:3
+2: bar 1     |234   ('|' = bars 1, 5, ...)
+2: pad       11=.
+2: sub       ....
+2: layers    1110
+2: (from clips; add sound to check what is audible; M = muted)
+ok: 2 commands
+(<T> s)
+=== file reports/xfd/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip pad 1-2 kick loop", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 1", "text": "added 1 pad clip in bar 1", "touched": ["track:pad"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip pad 2:3 kick loop beats=6", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 2", "text": "added 1 pad clip in bar 2", "touched": ["track:pad"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip sub 5-6 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 5", "text": "added 1 sub clip in bar 5", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip crossfade pad 2:3", "changed": [{"subject": "pad clips", "detail": "changed 2 in bars 1-2", "text": "changed 2 pad clips in bars 1-2", "touched": ["track:pad"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "pad clips", "detail": "changed 2 in bars 1-2", "text": "changed 2 pad clips in bars 1-2", "touched": ["track:pad"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "pad clips", "detail": "changed 2 in bars 1-2", "text": "changed 2 pad clips in bars 1-2", "touched": ["track:pad"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "clip set pad 1 fade_curve=linear", "changed": [{"subject": "pad clip in bar 1", "detail": "fade curve equal_power -> linear", "text": "pad clip in bar 1: fade curve equal_power -> linear", "touched": ["track:pad"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "clip crossfade pad 1", "changed": [{"subject": "pad clip in bar 1", "detail": "fade curve linear -> equal_power", "text": "pad clip in bar 1: fade curve linear -> equal_power", "touched": ["track:pad"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "clip pad 9 kick beats=8", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 9", "text": "added 1 pad clip in bar 9", "touched": ["track:pad"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "clip pad 9:3 kick beats=1", "changed": [{"subject": "pad clips", "detail": "added 1 in bar 9", "text": "added 1 pad clip in bar 9", "touched": ["track:pad"]}]}
+=== file reports/xfd/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip pad 1-2 kick loop
+<TIME>	claude	ok	clip pad 2:3 kick loop beats=6
+<TIME>	claude	ok	clip sub 5-6 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip crossfade pad 2:3
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	clip set pad 1 fade_curve=linear
+<TIME>	claude	ok	clip pad
+<TIME>	claude	ok	clip crossfade pad 1
+<TIME>	claude	ok	clip crossfade pad 2:3 clip=1
+<TIME>	claude	error: no pad clip starts at 5	clip crossfade pad 5
+<TIME>	claude	error: a crossfade is for audio clips; this is a note clip	clip crossfade sub 5
+<TIME>	claude	error: no track 'nosuch'; tracks: pad, sub	clip crossfade nosuch 1
+<TIME>	claude	error: clip crossfade <track> <bar[:beat]> [clip=]	clip crossfade pad
+<TIME>	claude	error: fade_curve= takes linear or equal_power	clip set pad 1 fade_curve=sine
+<TIME>	claude	ok	clip pad 9 kick beats=8
+<TIME>	claude	ok	clip pad 9:3 kick beats=1
+<TIME>	claude	error: the clip at 9:3 lies inside the other; a crossfade needs the first to end inside the second	clip crossfade pad 9:3
+<TIME>	claude	ok	help clip
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/xfd/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/xfd/000002.toml
+sha256 c61c7b1167cfbab48c51fb296b178ebd40021573779296bda2b5e8cf766a04dd
+=== file songs/.history/xfd/000003.toml
+sha256 14134d9d6a6f8d10a93a5ced0ade857d1c03dd365e8544e1a5780bb946f6e548
+=== file songs/.history/xfd/000004.toml
+sha256 050826f1565c0204800c743cf61287d82b29ad2f5cb5514eee12d60408d3a577
+=== file songs/.history/xfd/000005.toml
+sha256 808b48493ab2f6951d26512ba88edfb047bd9d94f4734b5537f76fa5d4980566
+=== file songs/.history/xfd/000006.toml
+sha256 2cc081219c5ebfe3035f12225b17984372174ffaa0a5396e70c855afb2db1212
+=== file songs/.history/xfd/000007.toml
+sha256 a9d5adabb18d458a55fa663c36b5cc6aacdcad76b432c7f7d11f9e5727a40ed4
+=== file songs/.history/xfd/000008.toml
+sha256 942ff7664517c43f469d597074a6fd117d11733c57a6c647be8939c907a112c9
+=== file songs/.history/xfd/000009.toml
+sha256 631bad7d807bb8d64ee52937f3c192c9be8b3b052e8be5658d4fa2f038a88987
+=== file songs/.history/xfd/000010.toml
+sha256 de53d55aaca737c0a8fa653c982c02423220d580aee16b4aec80776931c1b23f
+=== file songs/.history/xfd/000011.toml
+sha256 67c2dcff84dde68f0fc2b08e4054d1799d581e88d49b6240a37baf895139a9dd
+=== file songs/.history/xfd/000012.toml
+sha256 de53d55aaca737c0a8fa653c982c02423220d580aee16b4aec80776931c1b23f
+=== file songs/.history/xfd/000013.toml
+sha256 d4df4aeeba4e8d41d88cb1afa22e9523f1239be32566b5ad08ab0c5ecbf6117e
+=== file songs/xfd.song.toml
+[song]
+name = "xfd"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "pad"
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "pad"
+bars = [1, 2]
+sample = "kick"
+loop = true
+fade_out_ms = 857.143
+fade_curve = "equal_power"
+
+[[clips]]
+track = "pad"
+bars = [2, 3]
+sample = "kick"
+beat = 3.0
+beats = 6.0
+loop = true
+fade_in_ms = 857.143
+fade_curve = "equal_power"
+
+[[clips]]
+track = "sub"
+bars = [5, 6]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+
+[[clips]]
+track = "pad"
+bars = [9, 10]
+sample = "kick"
+beats = 8.0
+
+[[clips]]
+track = "pad"
+bars = [9, 9]
+sample = "kick"
+beat = 3.0
+beats = 1.0
+=== file <git log songs>
+start

@@ -19,6 +19,8 @@ export type Clip = {
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
   /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
   stretch?: number;
+  /** An audio clip's fades: "linear" (none) or "equal_power" (a crossfade's quarter sine). */
+  fade_curve?: string;
   /** A note clip's pitch bend: [beat from the clip start, semitones, curve | "hold"] and its range in semitones (none: 2). */
   bend?: [number, number, (number | "hold")?][]; bend_range?: number;
 };
@@ -281,6 +283,41 @@ export function moveLines(song: Song, ids: number[], delta: number, dest: (track
   return out;
 }
 
+/// The `clip crossfade` lines for clips `ids` after `moveLines` moved (or copied) them by `delta`
+/// beats to `dest(track)`: one for each moved audio clip that now overlaps another audio clip on
+/// its track, as the command pairs them (the clip before it that runs into its start, else the
+/// clip that starts inside it). A clip that lies inside the other, or shares a start with
+/// another clip, gets none: the command would refuse it. Send them after the move lines.
+export function crossfadeLines(song: Song, ids: number[], delta: number, dest: (track: string) => string, copy = false): string[] {
+  const t = timingOf(song);
+  const EPS = 1e-6;
+  const moved = new Set(ids.filter((i) => song.clips[i] && !isNote(song.clips[i])));
+  type Box = { track: string; a: number; b: number; i: number; moved: boolean };
+  const boxes: Box[] = [];
+  song.clips.forEach((c, i) => {
+    if (isNote(c)) return;
+    const a = clipStart(c, t), b = clipEnd(c, t);
+    if (moved.has(i)) {
+      const to = dest(c.track);
+      if ((Math.abs(delta) < 1e-9 && to === c.track) || a + delta < -1e-9) boxes.push({ track: c.track, a, b, i, moved: false });
+      else {
+        boxes.push({ track: to, a: a + delta, b: b + delta, i, moved: true });
+        if (copy) boxes.push({ track: c.track, a, b, i, moved: false });
+      }
+    } else boxes.push({ track: c.track, a, b, i, moved: false });
+  });
+  const out: string[] = [];
+  for (const m of boxes.filter((x) => x.moved)) {
+    const others = boxes.filter((o) => o !== m && o.track === m.track);
+    if (others.some((o) => Math.abs(o.a - m.a) < EPS)) continue;
+    const before = others.filter((o) => o.a < m.a - EPS && o.b > m.a + EPS).sort((p, q) => q.a - p.a)[0];
+    const after = others.filter((o) => o.a > m.a + EPS && o.a < m.b - EPS).sort((p, q) => p.a - q.a)[0];
+    const ok = before ? before.b <= m.b + EPS : after ? m.b <= after.b + EPS : false;
+    if (ok) out.push(`clip crossfade ${quote(m.track)} ${pointText(m.a, t)}`);
+  }
+  return out;
+}
+
 /// Remove clips `ids`: one line per track. A line drops clips from the list, so the indexes in the
 /// lines after it are the ones after that line ran.
 export function removeLines(song: Song, ids: number[]): string[] {
@@ -450,6 +487,13 @@ export function stretchPreview(song: Song, i: number, side: "left" | "right", ed
   return { p: n0, len: n1 - n0, clip: { ...c, stretch: r, start: (c.start * r) / stretchOf(c) } };
 }
 
+/// A fade in's gain `u` (0..1) of the way through it: a straight line, or a quarter sine for an
+/// equal-power fade (a crossfade), where a fade out and a fade in over the same time keep the power.
+/// A fade out is `fadeGain(curve, 1 - u)`. The engine plays the same curve (engine clip.rs).
+export function fadeGain(curve: string | undefined, u: number): number {
+  return curve === "equal_power" ? Math.sin((u * Math.PI) / 2) : u;
+}
+
 /// The longest fade a clip takes, in ms (its whole length).
 export function maxFadeMs(song: Song, i: number): number {
   const c = song.clips[i], t = timingOf(song);
@@ -502,6 +546,7 @@ export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, le
     if (c.fade_in_ms !== 2) parts.push(`fade_in=${num(c.fade_in_ms)}ms`);
     if (c.fade_out_ms !== 2) parts.push(`fade_out=${num(c.fade_out_ms)}ms`);
     if (stretchOf(c) !== 1) parts.push(`stretch=${num(stretchOf(c))}`);
+    if (c.fade_curve && c.fade_curve !== "linear") parts.push(`fade_curve=${c.fade_curve}`);
   }
   parts.push(`beats=${num(len)}`);
   if (c.gain_db) parts.push(`gain=${num(c.gain_db)}`);

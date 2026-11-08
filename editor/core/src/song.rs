@@ -122,6 +122,13 @@ pub struct Clip {
     /// recorded); the timeline labels it, and paste and stretch drags start from it.
     #[serde(default = "one")]
     pub stretch: f64,
+    /// Audio clips: "linear" or "equal_power" fades (a crossfade is two equal-power fades).
+    #[serde(default = "linear")]
+    pub fade_curve: String,
+}
+
+fn linear() -> String {
+    "linear".into()
 }
 
 fn bend_range() -> i64 {

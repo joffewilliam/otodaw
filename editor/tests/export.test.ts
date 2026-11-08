@@ -13,8 +13,8 @@ const info: ExportInfo = {
 const FOLDER = "D:/Music/riddim_01/renders/export";
 
 test("the formats and stems are the spec's", () => {
-  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps"]);
-  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3"]);
+  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps", "MIDI file"]);
+  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3", "midi"]);
   assert.deepEqual(STEMS.map((s) => s.label), ["None", "Per output", "Per track"]);
   assert.deepEqual(STEMS.map((s) => s.id), ["none", "outputs", "tracks"]);
 });
@@ -190,6 +190,23 @@ test("cancel asks the backend to stop and the dialog goes back to the form when 
   assert.equal(t.calls.filter((c) => c.cmd === "export_cancel").length, 1);
   await x.cancel();
   assert.equal(t.calls.filter((c) => c.cmd === "export_cancel").length, 1, "nothing to cancel any more");
+});
+
+test("a MIDI file asks for no stems and the form has no Stems row", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  x.set({ format: "midi", range: "section:1", stems: "tracks" });
+  assert.ok(!view(x.state).includes("xstems") && view(x.state).includes("MIDI file"));
+  const done = x.start();
+  assert.deepEqual(t.calls[0], { cmd: "export_audio", args: { format: "midi", first: 33, last: 48, stems: "none", folder: FOLDER } });
+  t.finish({ cancelled: false, folder: FOLDER, files: ["a.mid"], problems: 0 });
+  await done;
+  assert.ok(view(x.state).includes("Exported 1 file."));
+  // another format brings the row back, with the stems kept
+  x.state.phase = "form";
+  x.set({ format: "wav24" });
+  assert.ok(view(x.state).includes("xstems"));
 });
 
 test("an error from the export shows in the form and the choices stay", async () => {

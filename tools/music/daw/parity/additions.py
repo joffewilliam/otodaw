@@ -136,6 +136,7 @@ OVERVIEW_TIME = "  time delete <bar> to <bar>"
 OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]"
 # ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
 OVERVIEW_UNGROUP = "  ungroup <group>"
+OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
@@ -184,7 +185,9 @@ CLIP_DESC = (
      "into two that play the same. clip=<index> (or a list, clip=3,7,12) from the clip list limits move, copy, "
      "remove and split to those clips; each must be one the command would take without it. stretch moves an "
      "audio clip's end (to) or start (from) and stretches its sample to fill it, pitch kept; stretch=<times> "
-     "(0.25 to 4) on a new audio clip plays its sample that many times as long."),
+     "(0.25 to 4) on a new audio clip plays its sample that many times as long. crossfade gives two audio clips "
+     "that overlap on a track matching fades over the overlap (the clip at the point and the one it overlaps) on "
+     "the equal-power curve; fade_curve=linear|equal_power sets a clip's fade curve."),
     # plugins (fc1b9cc): a note clip on a track with an instrument plugin
     ("plays the sample as an instrument: note text",
      "plays the sample as an instrument (on a track with an instrument plugin it plays the plugin and takes no "
@@ -206,9 +209,10 @@ CLIP_USAGES = (
     ("  clip split <track> <bar:beat> [clip=<index,...>]",
      "  clip split <track> <bar:beat>"),
 )
-CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11")
+CLIP_EXAMPLES = ("  clip set pad 13 mute", "  clip stretch loop 9 to 11", "  clip crossfade pad 13:3")
 # clip stretch: an audio clip's edge moved with its sample stretched (Shift+drag on the playlist)
-CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",)
+CLIP_STRETCH_USAGE = ("  clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]",
+                      "  clip crossfade <track> <bar[:beat]> [clip=<index>]")
 
 # send: pre-fader sends, sends to groups (the loop refusal)
 SEND_DESC = (
@@ -278,6 +282,9 @@ RULES: list[Rule] = [
     Rule("help-list-slice", "slice", "overview", "drop",
          "The `help` list has `slice` (the slice points of a sample), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_SLICE,)),
+    Rule("help-list-export", "export", "overview", "drop",
+         "The `help` list has `export` (the song's notes as a MIDI file), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_EXPORT,)),
     Rule("help-list-ungroup", "ungroup", "overview", "drop",
          "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_UNGROUP,)),
@@ -323,9 +330,9 @@ RULES: list[Rule] = [
          "`help clip`: usage lines with the mute option or clip=<index,...> (add, remove, move, copy, set, split).",
          lines=CLIP_USAGES),
     Rule("help-clip-examples", "clip", "help:clip", "drop",
-         "`help clip`: the examples for mute and stretch.", lines=CLIP_EXAMPLES),
+         "`help clip`: the examples for mute, stretch and crossfade.", lines=CLIP_EXAMPLES),
     Rule("help-clip-usage-stretch", "clip", "help:clip", "drop",
-         "`help clip`: the usage of clip stretch.", lines=CLIP_STRETCH_USAGE),
+         "`help clip`: the usage of clip stretch and clip crossfade.", lines=CLIP_STRETCH_USAGE),
     Rule("help-track-text", "track", "help:track", "desc",
          "`help track`: the description has passages on color=, instrument= and move.", edits=TRACK_DESC),
     Rule("help-track-usage", "track", "help:track", "rewrite",

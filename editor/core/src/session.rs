@@ -609,6 +609,9 @@ impl Worker {
         spec.name = s.name.clone();
         let (backends, plugins) = (s.backends.clone(), s.plugins.clone());
         let song = s.need().map_err(failed)?;
+        if spec.format == music_model::export::Format::Midi {
+            return write_midi(song, &spec);
+        }
         // notes from an earlier render are not this export's
         let _ = plugins.borrow_mut().render_notes();
         let mut report = backends.borrow_mut().render.export(song, &spec, &mut Ctl(run))?;
@@ -681,3 +684,21 @@ plugins:
 pub(crate) mod tests;
 #[cfg(test)]
 mod export_tests;
+
+/// The MIDI export: bars `spec.first..=spec.last` as `<name>.mid` in `spec.dir`.
+fn write_midi(song: &Song, spec: &ExportSpec) -> Result<ExportReport, ExportError> {
+    let t0 = Instant::now();
+    let m = music_model::midifile::export(song, spec.first, spec.last).map_err(ExportError::Failed)?;
+    std::fs::create_dir_all(&spec.dir).map_err(|e| ExportError::Failed(format!("The folder can't be made: {e}")))?;
+    let file = spec.dir.join(format!("{}.mid", spec.name));
+    std::fs::write(&file, &m.bytes).map_err(|e| ExportError::Failed(format!("The file can't be written: {e}")))?;
+    Ok(ExportReport {
+        folder: spec.dir.clone(),
+        files: vec![file],
+        first: spec.first,
+        last: spec.last,
+        took_s: t0.elapsed().as_secs_f64(),
+        lines: vec![format!("{} notes on {} tracks", m.notes, m.tracks)],
+        ..ExportReport::default()
+    })
+}

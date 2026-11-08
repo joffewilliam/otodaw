@@ -81,6 +81,8 @@ fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, stop: &dyn Fn() -> b
             let bytes = mp3::encode_with(y[0], y[1], SR, mp3::KBPS, stop).map_err(|e| if e == mp3::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
+        // a MIDI file is written from the song (core session), never from rendered audio
+        Format::Midi => Err(at("a MIDI file has no audio".into())),
     }
 }
 
