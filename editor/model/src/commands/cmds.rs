@@ -452,6 +452,42 @@ fn or_dash(v: Option<&PyVal>) -> String {
     }
 }
 
+/// `export midi <file> [<bars>]`: the song's notes as a Standard MIDI file.
+fn c_export(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    s.need()?;
+    if a.first().map(|w| w.as_str()) != Some("midi") || a.len() < 2 || a.len() > 3 {
+        return bad("export midi <file> [<bars>]");
+    }
+    let song = s.song.as_ref().unwrap();
+    let (first, last) = match a.get(2) {
+        Some(w) => {
+            let (f, l, _) = parse_where(w, song)?;
+            (f, l)
+        }
+        None => (1, song.info.bars),
+    };
+    let m = crate::midifile::export(song, first, last).map_err(CmdError::Bad)?;
+    let mut path = std::path::PathBuf::from(&a[1]);
+    if path.extension().is_none() {
+        path.set_extension("mid");
+    }
+    if path.parent().map(|p| p.as_os_str().is_empty()).unwrap_or(true) {
+        path = s.layout().renders.join("export").join(path);
+    }
+    if let Some(d) = path.parent() {
+        io(std::fs::create_dir_all(d))?;
+    }
+    io(std::fs::write(&path, &m.bytes))?;
+    let n = m.notes;
+    Ok(vec![format!(
+        "wrote {n} note{} on {} track{}, bars {first}-{last}: {}",
+        if n == 1 { "" } else { "s" },
+        m.tracks,
+        if m.tracks == 1 { "" } else { "s" },
+        path.display()
+    )])
+}
+
 fn c_audition(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.is_empty() {
         return bad("name a song sample or a library id");
@@ -3567,6 +3603,8 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("time", ["time delete <bar> to <bar>", "time insert <bar> bars=<n>", "time split <bar> to <bar>", "time clear <bar> to <bar>", "time clips <bar> to <bar>"],
         ["time delete 9 to 13", "time insert 9 bars=4", "time split 9 to 13", "time clear 9 to 13"],
         "Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. A tempo ramp keeps its start and end BPM: insert inside it stretches it; delete inside it or across its start shrinks it; delete across its end makes it end at the cut, at the tempo after the cut; delete all of it takes it out. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.", true, false, super::time::c_time),
+    cmd!("export", ["export midi <file> [<bars>]"], ["export midi riddim.mid", "export midi C:/music/drop.mid 9-24"],
+        "Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is.", false, true, c_export),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),

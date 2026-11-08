@@ -90,6 +90,24 @@ fn start(r: &Rig, song: &Path, dir: &Path, run: &Arc<ExportRun>) -> std::thread:
 }
 
 #[test]
+fn a_midi_export_writes_the_song_name_dot_mid_and_never_calls_the_renderer() {
+    let s = Scratch::new("exp_midi", "daw_test_riddim", "sess_mid");
+    let r = rig(&s, false, None);
+    let run = Arc::new(ExportRun::new());
+    let mut sp = spec(&s.dir.join("out"));
+    sp.format = music_model::export::Format::Midi;
+    let (ss, song, run2) = (r.ss.clone(), s.song.clone(), run.clone());
+    let report = std::thread::spawn(move || tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(ss.export(&song, sp, run2)))
+        .join()
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.files, vec![s.dir.join("out").join("sess_mid.mid")]);
+    let bytes = std::fs::read(&report.files[0]).unwrap();
+    assert_eq!(&bytes[..4], b"MThd");
+    assert!(r.seen.lock().unwrap().is_empty(), "the renderer is not asked for a MIDI file");
+}
+
+#[test]
 fn an_export_runs_on_the_commands_thread_with_the_song_and_its_name() {
     let s = Scratch::new("exp_basic", "daw_test_riddim", "sess_exp");
     let r = rig(&s, false, None);

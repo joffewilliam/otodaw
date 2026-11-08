@@ -730,6 +730,12 @@ Esc cancels a drag, or clears the selection.
   shorter with its pitch kept (0.25 to 4 times its length). The edge snaps to the grid (Alt: no
   snap); the new stretch shows while dragging and a stretched clip shows it after its name
   (`1.5x`). The drag sends one `clip stretch` line, so it is one Undo step.
+- Drop an audio clip so it overlaps another audio clip on the same track and the two crossfade:
+  the earlier clip fades out and the later one fades in over the overlap, on an equal-power curve.
+  The drag sends the move and one `clip crossfade` line in the same batch, so it is one Undo step.
+  A clip dropped inside another, or on the same start, does not crossfade. Both fades are drawn on
+  their clips as a curve in place of the straight fade line; the fade handles still drag the
+  length (the curve stays until `clip set ... fade_curve=linear`).
 - The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
@@ -955,6 +961,12 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
 | `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |
+| `tests/crossfade.test.ts` | `npm test` | Which moves get a `clip crossfade` line (partial overlaps on the destination track, copies, no clip inside another), the fade curve's gain and power, a pasted clip keeping its curve, and the lines through `daw-rs` |
+| `engine/src/clip.rs` (`equal_power_crossfade_keeps_the_power`) | `cargo test -p music-engine equal_power` | An equal-power fade out and fade in over the same frames add to a power of 1; a straight fade dips |
+| `model/tests/commands.rs` (`clip_crossfade_*`, `a_clips_fade_curve_*`) | `cargo test -p music-model --test commands crossfade` | `clip crossfade`: the pair, the fade lengths under tempo changes, undo, `fade_curve` in the song file, errors |
+| `core/tests/live_player.rs` (`..._with_a_crossfade`) | `cargo test -p music-editor-core --test live_player crossfade` | Two overlapping looped clips with equal-power fades null live against offline across a tempo change, and differ from straight fades |
+| `core/tests/midi_export.rs` | `cargo test -p music-editor-core --test midi_export` | MIDI export read back by MIDI import: the same notes (note clips, a pattern, cut clips), tempo steps for a ramp, signatures, markers, one track per song track, ranges |
+| `model/tests/commands.rs` (`export_midi_*`) | `cargo test -p music-model --test commands export_midi` | `export midi`: the file, a range, a name with no extension, errors, the song file untouched |
 | `tests/stretch.test.ts` | `npm test` | Shift-drag stretch: the snapped edge, the stretch under tempo changes and signatures, the `clip stretch` line, the clip's stretch text, a stretch through `daw-rs` and its undo; where the drop marker for files from Explorer shows |
 | `model/tests/commands.rs` (`clip_stretch_*`) | `cargo test -p music-model --test commands clip_stretch` | `clip stretch` to and from: length, stretch, start, bar-long clips, tempo changes, signatures, errors, undo; the `stretch` key in the song file |
 | `core/tests/live_player.rs` (`..._with_stretched_clips`) | `cargo test -p music-editor-core --test live_player stretched` | Three clips of one sample at different stretches (one after a tempo change) null live against offline |

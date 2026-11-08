@@ -48,7 +48,12 @@ export async function openExport(info: ExportInfo, note: (text: string) => void)
     el.hidden = false;
     const d = el.firstElementChild as HTMLElement;
     const sel = (id: string) => d.querySelector<HTMLSelectElement>(`#${id}`);
-    sel("xformat")?.addEventListener("change", (e) => x.set({ format: (e.target as HTMLSelectElement).value as never }));
+    sel("xformat")?.addEventListener("change", (e) => {
+      x.set({ format: (e.target as HTMLSelectElement).value as never });
+      // the Stems row comes and goes with a MIDI file
+      draw();
+      el.querySelector<HTMLSelectElement>("#xformat")?.focus();
+    });
     sel("xrange")?.addEventListener("change", (e) => x.set({ range: (e.target as HTMLSelectElement).value }));
     sel("xstems")?.addEventListener("change", (e) => x.set({ stems: (e.target as HTMLSelectElement).value as never }));
     d.querySelector<HTMLInputElement>("#xfolder")?.addEventListener("input", (e) => x.set({ folder: (e.target as HTMLInputElement).value }));

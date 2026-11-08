@@ -1,0 +1,209 @@
+=== output
+[batch --who claude mid from line 1, exit 1]
+1: new song mid: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\mid.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+3: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added lead: vol +0 dB, -> master, 0 clips
+5: added drums: vol +0 dB, -> master, 0 clips
+6: clip [0] on lead: bar 1, to the end of bar 2, sub, notes "1 . 3 . | 5 . . ."
+6:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+7: clip [1] on lead: bar 5, to the end of bar 5, sub, notes "1 1 1 1", muted
+7:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+8: pattern beat: 1 bar, step 1/16, swing 50, 0 rows, 0 hits, not placed
+9: pattern beat: 1 bar, step 1/16, swing 50, 1 row, 4 hits, not placed
+10: placed pattern beat at bar 3: 4 clips
+11: tempo: bar 1 140 BPM, bar 5 120 BPM
+12: tempo: bar 1 140 BPM, bar 5 120 BPM, bar 9 160 BPM (ramp from bar 5)
+13: time signature: bar 1 4/4, bar 11 3/4
+14: markers: bar 3 "Drop"
+15: wrote 7 notes on 2 tracks, bars 1-16: <ROOT>\reports\mid\export\mid_all.mid
+16: wrote 4 notes on 2 tracks, bars 3-4: <ROOT>\reports\mid\export\mid_part.mid
+line 17 failed: export midi mid_none.txt 20
+  error: bars 20-20 are not in the song (1-16)
+  usage: export midi <file> [<bars>]
+stopped: 16 commands before line 17 are saved; line 17 and after were not run (the song is as it was before line 17)
+(<T> s)
+[batch --who claude mid from line 18, exit 1]
+line 1 failed: export midi
+  error: export midi <file> [<bars>]
+  usage: export midi <file> [<bars>]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude mid from line 19, exit 1]
+line 1 failed: export wav x
+  error: export midi <file> [<bars>]
+  usage: export midi <file> [<bars>]
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude mid from line 20, exit 0]
+1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is.
+1:   export midi <file> [<bars>]
+1: examples:
+1:   export midi riddim.mid
+1:   export midi C:/music/drop.mid 9-24
+ok: 1 command
+(<T> s)
+=== file reports/mid/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add lead", "changed": [{"subject": "track lead", "detail": "added", "text": "track lead added", "touched": ["track:lead"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add drums", "changed": [{"subject": "track drums", "detail": "added", "text": "track drums added", "touched": ["track:drums"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip lead 1-2 sub notes \"1 . 3 . | 5 . . .\"", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 1", "text": "added 1 lead clip in bar 1", "touched": ["track:lead"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "clip lead 5 sub notes \"1 1 1 1\" mute", "changed": [{"subject": "lead clips", "detail": "added 1 in bar 5", "text": "added 1 lead clip in bar 5", "touched": ["track:lead"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "pattern new beat bars=1", "changed": [{"subject": "pattern beat", "detail": "added", "text": "pattern beat added", "touched": ["pattern:beat"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "pattern row beat drums sample=kick \"x - - - x - - - x - - - x - - -\"", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:drums"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "pattern place beat 3", "changed": [{"subject": "drums clips", "detail": "added 4 in bar 3", "text": "added 4 drums clips in bar 3", "touched": ["track:drums"]}, {"subject": "pattern beat placement", "detail": "bars nowhere -> 3", "text": "pattern beat placed bars nowhere -> 3", "touched": ["pattern:beat", "track:drums"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "tempo 5 120", "changed": [{"subject": "tempo at bar 5", "detail": "added: 120 BPM", "text": "tempo at bar 5 added: 120 BPM", "touched": ["song"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "tempo 9 160 ramp", "changed": [{"subject": "tempo at bar 9", "detail": "added: 160 BPM ramp", "text": "tempo at bar 9 added: 160 BPM ramp", "touched": ["song"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "signature 11 3/4", "changed": [{"subject": "time signature at bar 11", "detail": "added: 3/4", "text": "time signature at bar 11 added: 3/4", "touched": ["song"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "marker 3 Drop", "changed": [{"subject": "marker at bar 3", "detail": "added: Drop", "text": "marker at bar 3 added: Drop", "touched": ["song"]}]}
+=== file reports/mid/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add lead
+<TIME>	claude	ok	track add drums
+<TIME>	claude	ok	clip lead 1-2 sub notes "1 . 3 . | 5 . . ."
+<TIME>	claude	ok	clip lead 5 sub notes "1 1 1 1" mute
+<TIME>	claude	ok	pattern new beat bars=1
+<TIME>	claude	ok	pattern row beat drums sample=kick "x - - - x - - - x - - - x - - -"
+<TIME>	claude	ok	pattern place beat 3
+<TIME>	claude	ok	tempo 5 120
+<TIME>	claude	ok	tempo 9 160 ramp
+<TIME>	claude	ok	signature 11 3/4
+<TIME>	claude	ok	marker 3 Drop
+<TIME>	claude	ok	export midi mid_all.mid
+<TIME>	claude	ok	export midi mid_part 3-4
+<TIME>	claude	error: bars 20-20 are not in the song (1-16)	export midi mid_none.txt 20
+<TIME>	claude	error: export midi <file> [<bars>]	export midi
+<TIME>	claude	error: export midi <file> [<bars>]	export wav x
+<TIME>	claude	ok	help export
+=== file reports/mid/export/mid_all.mid
+sha256 60e1d3c67e8bf923241813748a8c83656eb6a8d14e444ccb25933143ab3cb9d7
+=== file reports/mid/export/mid_part.mid
+sha256 4dc98eb21d6f84ac00895a6b05a1867514ba09054d90b43854556e3d50f25cc3
+=== file songs/.history/mid/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/mid/000002.toml
+sha256 f233dc9025761e2054a1d6bf2938f27c5f92415b3ef850df7d4b676e938677f4
+=== file songs/.history/mid/000003.toml
+sha256 0493e85897295b5b97d164f3113acdad9612c61fff28c92972663e4a7fd1625a
+=== file songs/.history/mid/000004.toml
+sha256 d2dd0b37783f6db22947b5fd8e6891ab664187570acb21f2a72d9cfeab3a50b4
+=== file songs/.history/mid/000005.toml
+sha256 134944157f2bce88cef146f210cc150759f5e22e6802444d84340981e8dd471b
+=== file songs/.history/mid/000006.toml
+sha256 e39d910b8288515d3735846f7b7ace6b15f56b7f7794eec5af7a25836feb9d4a
+=== file songs/.history/mid/000007.toml
+sha256 9226f7bbc8fae3acc8d7aa0986e2d4fdae10e32c5d38e2d7c7db5b69ba473fa7
+=== file songs/.history/mid/000008.toml
+sha256 f504c5b28d380561f886dba5b5e4270cd868768edce65ba8139ad6e77f5fb006
+=== file songs/.history/mid/000009.toml
+sha256 e1722c518a823ecd865f1947488695d1947c273881be6f80c4ff45a1664c3d31
+=== file songs/.history/mid/000010.toml
+sha256 31b96d20d7369a69a3ed383cc5340d8f5107b275d9749ecd2a8175387a0fea3a
+=== file songs/.history/mid/000011.toml
+sha256 bb92d47cc612dd8e513f6b750fa6ea61e61c32a604988ba135c1ef8e68358a14
+=== file songs/.history/mid/000012.toml
+sha256 97dbc31be8a511c716634662929413013c1bfe8532abebacfff5ffa0923e2078
+=== file songs/.history/mid/000013.toml
+sha256 5f69c2969f1af66e696e4bf4728d5c3d346fd5483aec31c31e7555ff2ad89e8a
+=== file songs/.history/mid/000014.toml
+sha256 00bd5c34b1f312ccd7218c9169400a809396a159e0278aba851ced8560f085af
+=== file songs/mid.song.toml
+[song]
+name = "mid"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[[tempo]]
+bar = 5
+bpm = 120.0
+
+[[tempo]]
+bar = 9
+bpm = 160.0
+ramp = true
+
+[[signature]]
+bar = 11
+num = 3
+den = 4
+
+[[marker]]
+bar = 3
+name = "Drop"
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "lead"
+
+[[tracks]]
+name = "drums"
+
+[[clips]]
+track = "lead"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . 3 . | 5 . . ."
+
+[[clips]]
+track = "lead"
+bars = [5, 5]
+sample = "sub"
+notes = "1 1 1 1"
+mute = true
+
+[[clips]]
+track = "drums"
+bars = [3, 3]
+sample = "kick"
+beats = 1.0
+
+[[clips]]
+track = "drums"
+bars = [3, 3]
+sample = "kick"
+beat = 2.0
+beats = 1.0
+
+[[clips]]
+track = "drums"
+bars = [3, 3]
+sample = "kick"
+beat = 3.0
+beats = 1.0
+
+[[clips]]
+track = "drums"
+bars = [3, 3]
+sample = "kick"
+beat = 4.0
+beats = 1.0
+
+[[patterns]]
+name = "beat"
+bars = 1
+step = "1/16"
+placed = [3]
+rows = [
+  { track = "drums", sample = "kick", steps = "x - - - x - - - x - - - x - - -" },
+]
+=== file <git log songs>
+start

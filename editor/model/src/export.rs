@@ -13,6 +13,8 @@ pub enum Format {
     Wav32f,
     /// MP3, 320 kbps.
     Mp3,
+    /// A Standard MIDI file of the note clips and patterns (`midifile`); no audio, no stems.
+    Midi,
 }
 
 impl Format {
@@ -20,6 +22,7 @@ impl Format {
         match self {
             Format::Wav24 | Format::Wav32f => "wav",
             Format::Mp3 => "mp3",
+            Format::Midi => "mid",
         }
     }
 }

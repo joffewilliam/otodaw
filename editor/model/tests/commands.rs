@@ -3148,3 +3148,24 @@ fn a_clips_fade_curve_is_checked_in_the_song_file() {
     let s = Song::loads(&text.replace("\"sine\"", "\"equal_power\""), None).unwrap();
     assert_eq!(s.clips[0].fade_curve, "equal_power");
 }
+
+#[test]
+fn export_midi_writes_a_file_and_leaves_the_song_alone() {
+    let mut e = T::new("export_midi").basic(8);
+    e.run("clip bass_a 1-2 bass notes \"1 . . . | 5 . . .\"");
+    let before = e.text().unwrap();
+    let file = e.dir.join("out.mid");
+    let out = e.run(&format!("export midi \"{}\"", file.display().to_string().replace('\\', "/")));
+    assert!(out[0].starts_with("wrote 2 notes on "), "{out:?}");
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(&bytes[..4], b"MThd");
+    assert_eq!(e.text().unwrap(), before, "the song file is not touched");
+    // a range, and a name with no extension
+    let part = e.dir.join("part");
+    let out = e.run(&format!("export midi \"{}\" 2", part.display().to_string().replace('\\', "/")));
+    assert!(out[0].starts_with("wrote 1 note on ") && out[0].contains("bars 2-2"), "{out:?}");
+    assert!(e.dir.join("part.mid").exists());
+    e.fails("export midi", "export midi <file>");
+    e.fails("export wav out", "export midi <file>");
+    e.fails(&format!("export midi \"{}\" 12", file.display().to_string().replace('\\', "/")), "bar");
+}

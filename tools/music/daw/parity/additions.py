@@ -136,6 +136,7 @@ OVERVIEW_TIME = "  time delete <bar> to <bar>"
 OVERVIEW_SLICE = "  slice <sample> [onsets [<dB>] | equal <n> | add <time> | move <n> <time> | remove <n> | clear | set <n> [pitch=<semitones>] [gain=<dB>] [reverse|forward]]"
 # ungroup: the playlist's Ungroup (a group's tracks out to where it fed, the group removed)
 OVERVIEW_UNGROUP = "  ungroup <group>"
+OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 SAMPLE_DESC = (
     ("reverse, chop beats <n> | chop onsets, layer <sample>",
      "reverse, chop beats <n> | chop onsets | chop at <time> ..., layer <sample>"),
@@ -281,6 +282,9 @@ RULES: list[Rule] = [
     Rule("help-list-slice", "slice", "overview", "drop",
          "The `help` list has `slice` (the slice points of a sample), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_SLICE,)),
+    Rule("help-list-export", "export", "overview", "drop",
+         "The `help` list has `export` (the song's notes as a MIDI file), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_EXPORT,)),
     Rule("help-list-ungroup", "ungroup", "overview", "drop",
          "The `help` list has `ungroup` (a group's tracks out of it, the group removed), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_UNGROUP,)),
