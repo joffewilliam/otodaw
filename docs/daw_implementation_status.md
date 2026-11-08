@@ -237,10 +237,10 @@ suites, parity 8 scripts and 34 Rust-only scripts, 0 failures. App check 9 found
 blind to their state, layer tracks refusing note clips, and Light theme text problems; fixed. Not yet seen
 in the app: the Arp panel after a change, and the Light fixes on the playlist, warp buttons and slice view.
 
-Active: second FL Studio audit (`reports/fl-parity/gaps2.md`): note patterns and pattern clips, sample editor
-and clip menu, agent transport, mixer routing and multi-output plugins; then EQ, effects and small gaps. (`reports/fl-parity/gaps.md`). Agents: only
-Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
-keyboard, demo song.
+Active: second FL Studio audit (`reports/fl-parity/gaps2.md`). Merged on main at `c0754cb`: note patterns and
+pattern clips, sample editor and clip menu, agent transport with the `levels` tool, mixer routing and multi-output
+plugins. Building: multi-band EQ with graph, tremolo, autopan, midside, stepgate, tape, multiband, splitter,
+pitchfix, triplet and 1/32 snap, chord tools, the agent's 13 missing page actions.
 
 Open items reported with the merges:
 
