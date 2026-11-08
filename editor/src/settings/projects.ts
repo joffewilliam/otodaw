@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { lend, setupPrompt } from "../chat";
 import { choiceOf, planReady, repoPlan, type Choice, type RepoPlan, type RepoStatus } from "../onboarding/model";
+import { addressOk } from "../updates/model";
 import { wholeNumber } from "./model";
 import { pickFolder, saveSettings, settings } from "./store";
 import { errText, esc, guarded, type Mounted } from "./ui";
@@ -12,12 +13,28 @@ import { errText, esc, guarded, type Mounted } from "./ui";
 export function mountGeneral(host: HTMLElement): Mounted {
   host.innerHTML = `<div class="srow"><label>Projects</label><div class="pair"><span class="val path" id="gproj"></span><button id="gprojc">Change</button></div></div>`
     + `<div class="srow"><label>Tools</label><div class="pair"><span class="val path" id="gtools"></span><button id="gtoolsc">Change</button></div></div>`
+    + `<div class="srow"><label for="gupd">Update address</label><input class="text" id="gupd" spellcheck="false" autocomplete="off"></div>`
     + `<div class="serr" id="gerr"></div>`;
   const err = host.querySelector<HTMLElement>("#gerr")!;
+  const upd = host.querySelector<HTMLInputElement>("#gupd")!;
   const draw = () => {
     host.querySelector("#gproj")!.textContent = settings().projects;
     host.querySelector("#gtools")!.textContent = settings().tools;
+    upd.value = settings().update_url ?? "";
   };
+  upd.addEventListener("change", async () => {
+    err.textContent = "";
+    if (!addressOk(upd.value)) {
+      err.textContent = "That is not an https:// address.";
+      return;
+    }
+    try {
+      await saveSettings({ update_url: upd.value.trim() || null });
+      draw();
+    } catch (e) {
+      err.textContent = errText(e);
+    }
+  });
   const change = (key: "projects" | "tools") => async () => {
     const picked = await pickFolder(settings()[key]);
     if (!picked) return;
