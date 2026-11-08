@@ -317,3 +317,9 @@ test("dropping an effect in a gap gives its new place, or nothing when it stays"
   assert.equal(moveTarget(3, 4, 4), null);
   assert.equal(moveTarget(0, 99, 4), 4);
 });
+
+test("a frozen track's strip shows it", () => {
+  const list = strips({ tracks: [t("bass", { frozen: "bass_frozen" }), t("lead")] } as SongFile);
+  assert.equal(list.find((s) => s.name === "bass")!.frozen, true);
+  assert.equal(list.find((s) => s.name === "lead")!.frozen, false);
+});

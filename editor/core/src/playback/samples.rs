@@ -235,7 +235,13 @@ fn split_ready(name: &str) -> (&str, Option<f64>) {
 pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = vec![];
     let timing = song.timing();
-    for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty()) {
+    let frozen = |track: &str| song.tracks.iter().any(|t| t.name == track && !t.frozen.is_empty());
+    for t in song.tracks.iter().filter(|t| !t.frozen.is_empty()) {
+        if !out.iter().any(|(n, _)| *n == t.frozen) {
+            out.push((t.frozen.clone(), false));
+        }
+    }
+    for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty() && !frozen(&c.track)) {
         let note = c.is_note();
         let bpm = song.clip_bpm(&timing, c);
         let name = ready_name(&c.build_name(), (bpm != song.tempo()).then_some(bpm));
@@ -246,7 +252,7 @@ pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
     }
     // the samples of built-in instruments: the sampler's needs its root, drum pads don't
     for t in &song.tracks {
-        let Some(p) = song.instrument(&t.name).filter(|p| p.is_builtin()) else { continue };
+        let Some(p) = song.instrument(&t.name).filter(|p| p.is_builtin() && t.frozen.is_empty()) else { continue };
         let root = p.id == "builtin:sampler";
         for n in p.samples.iter().filter(|n| !n.is_empty()) {
             match out.iter_mut().find(|(x, _)| x == n) {

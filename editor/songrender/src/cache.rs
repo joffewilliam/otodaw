@@ -316,6 +316,10 @@ fn key_of(
     let mut h = Sha256::new();
     h.update(global.as_bytes());
     h.update(format!("\n{}|{}|fx {:?}|sc {:?}\n", t.name, t.kind, t.fx, t.sidechain).as_bytes());
+    if !t.frozen.is_empty() {
+        let ck = content(&t.frozen)?;
+        h.update(format!("frozen {ck}\n").as_bytes());
+    }
     if t.kind == "track" {
         for c in song.clips.iter().filter(|c| c.track == t.name) {
             h.update(format!("clip {c:?}\n").as_bytes());

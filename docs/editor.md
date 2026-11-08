@@ -786,6 +786,12 @@ to reorder (`track move`). Right-click for Add track, Rename, Mute, a color, Def
 up, Move down and Delete track. The color is saved in the song (`track set <t> color=#rrggbb`); a
 group's tracks take its color unless they have their own.
 
+Right-click a plain track for **Freeze** (`track freeze <t>`) and **Bounce** (`track bounce <t>`).
+While a track is frozen, the menu has **Unfreeze** (`track unfreeze <t>`), Bounce is off, the track's
+clips are drawn faded and its mixer strip is dimmed like a muted strip. Edits to a frozen track are
+refused until it is unfrozen. A frozen track plays a render of itself and its plugins and
+instruments are not run.
+
 **Groups:** a click on a track name picks the track (its name is highlighted); Ctrl-click adds or
 removes one. Right-click a picked track for **Group**: the picked tracks and groups (not returns;
 a track whose group is picked too stays in it) go into a new group named `group` (`group_2`, ...),

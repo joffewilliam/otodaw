@@ -31,6 +31,8 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  group     the group track this one feeds (default: the master),
                  volume_db (default 0), pan (-1 left .. 1 right, default 0), mute (default false),
                  color     "#rrggbb" the editor draws the track in (default: the editor's own),
+                 frozen    the song sample a frozen track plays instead of its clips, instrument and
+                           effects (track freeze; Rust only: the Python renderer refuses those songs),
                  instrument the key of a [plugins.<key>] table that plays the track's note clips,
                  sends     { <return name> = <dB> }, post-fader (Rust only: <dB> can be { db = <dB>, pre = true },
                            and the name can be a group; the Python renderer refuses those songs),
@@ -149,6 +151,7 @@ class Track:
     pan: float = 0.0
     mute: bool = False
     color: str = ""                # "#rrggbb"; "" = the editor's default
+    frozen: str = ""               # the song sample a frozen track plays instead (Rust only)
     instrument: str = ""           # key of the [plugins] table that plays the note clips; "" = their samples
     sends: dict = field(default_factory=dict)
     sidechain: dict = field(default_factory=dict)
@@ -528,6 +531,9 @@ class Song:
         from . import fx
         kinds = {t.name: t.kind for t in self.tracks}
         for t in self.tracks:
+            if t.frozen:
+                return (f"track {t.name} is frozen; the Python renderer doesn't play frozen tracks: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
             for r, db in t.sends.items():
                 if isinstance(db, dict) and db.get("pre"):
                     return (f"track {t.name} sends to {r} before the fader; the Python renderer sends after the fader: "
@@ -967,6 +973,13 @@ class Song:
                     _fail(f"{w} fx[{j + 1}]", str(e))
                 if eff.plugin is not None and eff.plugin not in self.plugins:
                     _fail(f"{w} fx[{j + 1}]", f"plugin {eff.plugin}: no [plugins.{eff.plugin}] table")
+            if t.frozen:
+                if not isinstance(t.frozen, str):
+                    _fail(f"{w} frozen", f"must be the name of a song sample, got {t.frozen!r}")
+                if t.kind != "track":
+                    _fail(w, f"a {t.kind} track can't be frozen; only plain tracks can")
+                if t.frozen not in self.samples:
+                    _fail(f"{w} frozen", f"unknown sample '{t.frozen}'")
             if not isinstance(t.instrument, str):
                 _fail(f"{w} instrument", f"must be the key of a [plugins] table, got {t.instrument!r}")
             if t.instrument:

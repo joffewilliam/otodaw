@@ -556,6 +556,14 @@ def test_plugin_render_refusal():
     s2 = Song.loads(inst_only)
     assert s2.plugin_refusal() == want, s2.plugin_refusal()
     raises(lambda: R.Renderer(s2, disk_cache=False).render(), want)
+    # a frozen track: read and written back byte for byte, and the renderer refuses it
+    frozen = make_song().dumps().replace('name = "kick"\ngroup = "drums"\n', 'name = "kick"\ngroup = "drums"\nfrozen = "hit"\n', 1)
+    sf = Song.loads(frozen)
+    sf.validate()
+    assert sf.dumps() == frozen, "frozen key round trip"
+    assert sf.plugin_refusal() == ("track kick is frozen; the Python renderer doesn't play frozen tracks: "
+                                   "render with --engine rust (daw-rs-rust) or the editor"), sf.plugin_refusal()
+    raises(lambda: R.Renderer(sf, disk_cache=False).render(), sf.plugin_refusal())
     # a song with no plugin renders as before
     assert make_song().plugin_refusal() is None
     # the command line prints it as a normal error (no traceback)

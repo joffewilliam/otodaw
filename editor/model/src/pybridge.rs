@@ -218,6 +218,10 @@ impl SampleBuilder for Py {
         self.call("write_wav", Some(song), m(&[("name", json!(name)), ("out", json!(path.to_string_lossy()))]))?;
         Ok(())
     }
+    fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
+        self.call("write_wav32", Some(song), m(&[("name", json!(name)), ("out", json!(path.to_string_lossy()))]))?;
+        Ok(())
+    }
 }
 
 impl Renderer for Py {

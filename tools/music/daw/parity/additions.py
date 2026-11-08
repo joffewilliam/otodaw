@@ -227,6 +227,10 @@ SEND_EXAMPLES = ("  send clap verb -14 pre", "  send clap verb post")
 SEND_ERROR = ("send <track> <return or group> <dB or off> [pre|post]", "send <track> <return> <dB or off>")
 
 # track: color=, move
+# track freeze, unfreeze and bounce: render a track in place
+TRACK_FREEZE_TEXT = (
+    " freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each."
+)
 TRACK_DESC = (
     ("Add, change, remove or list tracks.", "Add, change, remove, reorder or list tracks."),
     ("to a group track. remove",
@@ -238,7 +242,7 @@ TRACK_DESC = (
      "first). remove"),
     ("also removes its clips.",
      "also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the "
-     "order among its tracks)."),
+     "order among its tracks)." + TRACK_FREEZE_TEXT),
 )
 TRACK_USAGES_REWRITE = (
     ("  track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] "
@@ -248,10 +252,16 @@ TRACK_USAGES_REWRITE = (
 TRACK_USAGES_DROP = (
     "  track move <name> before|after <track>",
     "  track move <name> first|last",
+    "  track freeze <name>",
+    "  track unfreeze <name>",
+    "  track bounce <name>",
 )
 TRACK_EXAMPLES = (
     "  track set kick color=#e0703a",
     "  track move hat before clap",
+    "  track freeze bass",
+    "  track unfreeze bass",
+    "  track bounce bass",
     # plugins (fc1b9cc)
     "  track set lead instrument=plugin:\"Surge XT\"",
     # built-in instruments (feat/builtin-instruments)

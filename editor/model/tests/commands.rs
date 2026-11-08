@@ -136,6 +136,9 @@ impl SampleBuilder for Fake {
         fake_build(song, name)?;
         std::fs::write(path, b"RIFF").map_err(|e| SeamError::User(e.to_string()))
     }
+    fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
+        self.write_wav(song, name, path)
+    }
 }
 
 impl Renderer for Fake {
@@ -3250,4 +3253,112 @@ fn export_midi_writes_a_file_and_leaves_the_song_alone() {
     e.fails("export midi", "export midi <file>");
     e.fails("export wav out", "export midi <file>");
     e.fails(&format!("export midi \"{}\" 12", file.display().to_string().replace('\\', "/")), "bar");
+}
+
+#[test]
+fn track_freeze_and_unfreeze() {
+    let mut e = T::new("freeze").basic(4);
+    e.run("clip bass_a 1-2 hit");
+    e.run("clip kick 1 hit");
+    e.run("fx bass_a add filter lp 3kHz");
+    e.run("automate bass_a cutoff 1:250Hz 4.5:1.2kHz 5:3kHz");
+    let before = e.text();
+    let out = e.run("track freeze bass_a");
+    assert!(out[0].starts_with("froze bass_a: bars 1-4 play"), "{out:?}");
+    let song = e.song();
+    assert_eq!(song.track("bass_a").unwrap().frozen, "bass_a_frozen");
+    let from = song.samples["bass_a_frozen"].from.clone();
+    assert!(Path::new(&from).is_file(), "the render is on disk: {from}");
+    assert!(from.ends_with("t.frozen/bass_a_1.wav"), "{from}");
+    assert_eq!(e.clips("bass_a").len(), 1, "the clips stay");
+    assert!(e.text().unwrap().contains("frozen = \"bass_a_frozen\""));
+    // one undo step, and redo brings the state back
+    e.run("undo");
+    assert_eq!(e.text(), before);
+    e.run("redo");
+    assert_eq!(e.song().track("bass_a").unwrap().frozen, "bass_a_frozen");
+
+    // edits to the frozen content are refused, and the song stays as it was
+    e.fails("clip bass_a 3 hit", "bass_a is frozen; unfreeze it first");
+    e.fails("clip remove bass_a 1", "bass_a is frozen");
+    e.fails("fx bass_a add ott 35%", "bass_a is frozen");
+    e.fails("automate bass_a cutoff 1:400Hz 5:3kHz", "bass_a is frozen");
+    e.fails("tempo 3 140", "bass_a is frozen");
+    e.fails("song bpm=130", "bass_a is frozen");
+    e.fails("sample hit edits reverse", "bass_a is frozen");
+    e.fails("sample remove bass_a_frozen", "frozen sound");
+    e.fails("track freeze bass_a", "unfreeze it first");
+    e.fails("track bounce bass_a", "unfreeze it first");
+    // the mix and other tracks stay editable
+    e.run("track set bass_a vol=-3");
+    e.run("track set bass_a mute");
+    e.run("track set bass_a unmute");
+    e.run("clip kick 2 hit");
+
+    // unfreeze: live again, the content is whole
+    let out = e.run("track unfreeze bass_a");
+    assert_eq!(out, v(&["unfroze bass_a: it plays live again"]));
+    let s2 = e.song();
+    assert_eq!(s2.track("bass_a").unwrap().frozen, "");
+    assert!(!s2.samples.contains_key("bass_a_frozen"));
+    assert_eq!(s2.track("bass_a").unwrap().fx.len(), 1);
+    assert_eq!(e.clips("bass_a").len(), 1);
+    assert!(s2.automation.iter().any(|a| a.track == "bass_a"));
+    e.run("clip bass_a 3 hit");
+    e.fails("track unfreeze bass_a", "bass_a is not frozen");
+    // undo of an unfreeze restores the frozen state with its sample
+    e.run("undo");
+    e.run("undo");
+    assert_eq!(e.song().track("bass_a").unwrap().frozen, "bass_a_frozen");
+    e.run("track unfreeze bass_a");
+    // renders of different content never share a file
+    e.run("clip bass_a 3 hit");
+    let (a, b) = {
+        e.run("track freeze bass_a");
+        let a = e.song().samples["bass_a_frozen"].from.clone();
+        e.run("track unfreeze bass_a");
+        e.run("track bounce bass_a");
+        let b = e.song().samples["bass_a_bounce"].from.clone();
+        (a, b)
+    };
+    assert!(a.ends_with("bass_a_1.wav") || a.ends_with("bass_a_2.wav"), "{a}");
+    assert!(Path::new(&b).is_file(), "{b}");
+}
+
+#[test]
+fn track_freeze_refuses_what_it_cannot_render() {
+    let mut e = T::new("freeze_refuse").basic(4);
+    e.fails("track freeze pad", "pad: it has no clips to render");
+    e.run("group g kick");
+    e.fails("track freeze g", "only plain tracks");
+    e.fails("track freeze nosuch", "no track 'nosuch'");
+    e.fails("track unfreeze pad", "pad is not frozen");
+}
+
+#[test]
+fn track_bounce_replaces_the_clips() {
+    let mut e = T::new("bounce").basic(4);
+    e.run("clip bass_a 1 hit");
+    e.run("clip bass_a 2 hit");
+    e.run("fx bass_a add filter lp 3kHz");
+    e.run("automate bass_a cutoff 1:250Hz 4.5:1.2kHz 5:3kHz");
+    e.run("automate bass_a volume 1:-3 4.5:-6");
+    let before = e.text();
+    let out = e.run("track bounce bass_a");
+    assert!(out[0].starts_with("bounced bass_a: 2 clips became one audio clip over bars 1-4"), "{out:?}");
+    let song = e.song();
+    let t = song.track("bass_a").unwrap();
+    assert!(t.fx.is_empty() && t.instrument.is_empty() && t.frozen.is_empty());
+    let clips = e.clips("bass_a");
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0].bars, [1, 4]);
+    assert_eq!(clips[0].sample, "bass_a_bounce");
+    assert!(!clips[0].is_note());
+    assert!(Path::new(&song.samples["bass_a_bounce"].from).is_file());
+    // the render holds the effect automation; the fader's stays
+    assert_eq!(song.automation.iter().filter(|a| a.track == "bass_a").count(), 1);
+    assert_eq!(song.automation.iter().find(|a| a.track == "bass_a").unwrap().param, "volume_db");
+    // one undo step
+    e.run("undo");
+    assert_eq!(e.text(), before);
 }

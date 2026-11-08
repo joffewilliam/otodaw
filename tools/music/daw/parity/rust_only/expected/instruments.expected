@@ -84,7 +84,7 @@ line 1 failed: sample remove hat
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude insto from line 30, exit 0]
-1: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks).
+1: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each.
 1:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
 1:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
 1:   track mute <name>
@@ -93,6 +93,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 1:   track rename <old> <new>
 1:   track move <name> before|after <track>
 1:   track move <name> first|last
+1:   track freeze <name>
+1:   track unfreeze <name>
+1:   track bounce <name>
 1:   track [<name>]
 1: examples:
 1:   track add kick group=drums vol=-4
@@ -103,6 +106,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 1:   track set beat instrument=drums pads=kick,snare,hat
 1:   track remove fx2 clips
 1:   track move hat before clap
+1:   track freeze bass
+1:   track unfreeze bass
+1:   track bounce bass
 ok: 1 command
 (<T> s)
 === file reports/insto/changes.jsonl

@@ -73,6 +73,22 @@ fn sample_key(song: &Song, ed: &mut dyn SampleKeys, name: &str) -> Result<String
     }
 }
 
+/// What the plugins of track `name` are set to: the plugin tables and their state files.
+fn plugin_key(song: &Song, name: &str) -> String {
+    let mut out = String::new();
+    for (k, _, _) in song.plugin_uses().into_iter().filter(|(_, t, _)| t == name) {
+        let Some(p) = song.plugins.get(&k) else { continue };
+        out += &format!("{k} {p:?}");
+        if let Some(path) = song.state_path(p) {
+            if let Ok(bytes) = std::fs::read(path) {
+                out += &format!(" {:x}", Sha256::digest(&bytes));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// `Renderer._chain_key_of(name, win)`: everything a track's effects output depends on.
 pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (i64, i64)) -> Result<String, String> {
     let t = song.track(name)?;
@@ -86,6 +102,11 @@ pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (
         ("fx", PyVal::List(t.fx.iter().map(|f| s(f)).collect())),
         ("auto", PyVal::List(song.automation.iter().filter(|a| a.track == name && a.fx.is_some()).map(automation_dict).collect())),
     ];
+    // what a plugin plays changes the sound: only a Rust song has them, so Python's keys stay as they are
+    let plugins = plugin_key(song, name);
+    if !plugins.is_empty() {
+        parts.push(("plugins", s(&plugins)));
+    }
     if t.kind == "track" {
         let clips: Vec<_> = song.clips_on(name).into_iter().map(|(_, c)| c).collect();
         let cl: Vec<PyVal> = clips
@@ -101,7 +122,15 @@ pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (
             .collect();
         let mut keys = std::collections::BTreeSet::new();
         for c in &clips {
-            keys.insert(sample_key(song, ed, &c.sample)?);
+            // a note clip on an instrument track has no sample
+            if !c.sample.is_empty() {
+                keys.insert(sample_key(song, ed, &c.sample)?);
+            }
+        }
+        if let Some(p) = song.instrument(name) {
+            for n in p.samples.iter().filter(|n| !n.is_empty()) {
+                keys.insert(sample_key(song, ed, n)?);
+            }
         }
         parts.push(("clips", PyVal::List(cl)));
         parts.push(("samples", PyVal::List(keys.into_iter().map(PyVal::Str).collect())));

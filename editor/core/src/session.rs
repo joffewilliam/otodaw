@@ -129,6 +129,9 @@ impl SampleBuilder for NoSound {
     fn write_wav(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
         self.no()
     }
+    fn write_wav32(&mut self, _: &Song, _: &str, _: &Path) -> SR<()> {
+        self.no()
+    }
 }
 
 impl Renderer for NoSound {

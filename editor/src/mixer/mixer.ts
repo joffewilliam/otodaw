@@ -211,7 +211,7 @@ function render() {
 const metered = (s: Strip) => !!s.output || everyTrack();
 
 function strip(s: Strip): HTMLElement {
-  const el = div(`mx-strip ${s.kind}${s.depth ? " nested" : ""}${s.mute ? " muted" : ""}`);
+  const el = div(`mx-strip ${s.kind}${s.depth ? " nested" : ""}${s.mute || s.frozen ? " muted" : ""}`);
   const bar = div("mx-bar");
   bar.style.background = s.color;
   const name = div("mx-name", s.name);
