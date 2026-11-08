@@ -35,6 +35,57 @@ pub struct Settings {
     /// Where Help > Check for updates looks (`update_url`): the address of the update file
     /// (`latest.json`). None: the app never checks, so it calls nothing on the internet.
     pub update_url: Option<String>,
+    /// `[shortcuts]`: the keys the user changed, command id = key (`"Ctrl+B"`; empty: no key).
+    pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// `[theme]`: dark or light, and the accent colour.
+    pub theme: Theme,
+    /// `[windows.<panel>]`: where a panel's own window was last.
+    pub windows: std::collections::BTreeMap<String, Place>,
+}
+
+/// `[theme]`. No `accent` is the theme's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theme {
+    /// `dark` or `light`.
+    pub mode: String,
+    /// `#rrggbb`.
+    pub accent: Option<String>,
+}
+
+impl Default for Theme {
+    fn default() -> Theme {
+        Theme { mode: "dark".into(), accent: None }
+    }
+}
+
+/// `[windows.<panel>]`: a window's place in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// The panels that can have a window of their own, as `[windows.<panel>]` names them.
+pub const POP_PANELS: [&str; 3] = ["mixer", "rack", "piano"];
+pub const THEME_MODES: [&str; 2] = ["dark", "light"];
+pub const WINDOW_MIN: i64 = 200;
+pub const WINDOW_MAX: i64 = 20000;
+
+/// A shortcut command id: lower-case letters, digits, dots, dashes and underscores.
+pub fn shortcut_id_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// A key combination as the page writes it (`Ctrl+Shift+S`, `F6`, `Del`), or empty for no key.
+pub fn shortcut_key_ok(s: &str) -> bool {
+    s.len() <= 32 && s.chars().all(|c| !c.is_control()) && s == s.trim()
+}
+
+/// `#rrggbb`.
+pub fn accent_ok(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Playback backend.
@@ -391,6 +442,58 @@ fn versions_of(d: &toml::Table, name: &str) -> Result<Versions, String> {
     Ok(Versions { git, idle_minutes, backups })
 }
 
+fn shortcuts_of(d: &toml::Table, name: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(t) = table(d, "shortcuts", name)? else { return Ok(out) };
+    for (k, v) in t {
+        if !shortcut_id_ok(k) {
+            return Err(format!("{name}: shortcuts.{k} is not a command name"));
+        }
+        match v {
+            toml::Value::String(s) if shortcut_key_ok(s) => {
+                out.insert(k.clone(), s.clone());
+            }
+            _ => return Err(format!("{name}: shortcuts.{k} must be a key in quotes, like \"Ctrl+B\" (or \"\" for none)")),
+        }
+    }
+    Ok(out)
+}
+
+fn theme_of(d: &toml::Table, name: &str) -> Result<Theme, String> {
+    let Some(t) = table(d, "theme", name)? else { return Ok(Theme::default()) };
+    only_keys(t, "theme", &["mode", "accent"], name)?;
+    let mode = match t.get("mode") {
+        None => "dark".to_string(),
+        Some(toml::Value::String(s)) if THEME_MODES.contains(&s.as_str()) => s.clone(),
+        Some(_) => return Err(format!("{name}: theme.mode must be \"dark\" or \"light\"")),
+    };
+    let accent = match t.get("accent") {
+        None => None,
+        Some(toml::Value::String(s)) if accent_ok(s) => Some(s.to_lowercase()),
+        Some(_) => return Err(format!("{name}: theme.accent must be a colour like \"#4fb6c4\"")),
+    };
+    Ok(Theme { mode, accent })
+}
+
+fn windows_of(d: &toml::Table, name: &str) -> Result<std::collections::BTreeMap<String, Place>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(t) = table(d, "windows", name)? else { return Ok(out) };
+    only_keys(t, "windows", &POP_PANELS, name)?;
+    for (panel, v) in t {
+        let w = v.as_table().ok_or_else(|| format!("{name}: windows.{panel} must be a table, like [windows.{panel}]"))?;
+        only_keys(w, &format!("windows.{panel}"), &["x", "y", "w", "h"], name)?;
+        let n = |k: &str, lo: i64, hi: i64| -> Result<i64, String> {
+            match w.get(k).and_then(|v| v.as_integer()) {
+                Some(n) if (lo..=hi).contains(&n) => Ok(n),
+                _ => Err(format!("{name}: windows.{panel}.{k} must be a whole number from {lo} to {hi}")),
+            }
+        };
+        let (lo, hi) = (-WINDOW_MAX, WINDOW_MAX);
+        out.insert(panel.clone(), Place { x: n("x", lo, hi)? as i32, y: n("y", lo, hi)? as i32, w: n("w", WINDOW_MIN, WINDOW_MAX)? as u32, h: n("h", WINDOW_MIN, WINDOW_MAX)? as u32 });
+    }
+    Ok(out)
+}
+
 impl Settings {
     pub fn load() -> Result<Settings, String> {
         Settings::load_from(&settings_file(), &code_folder())
@@ -472,6 +575,9 @@ impl Settings {
             audio: audio_of(&d, &name)?,
             agent: agent_of(&d, &name)?,
             versions: versions_of(&d, &name)?,
+            shortcuts: shortcuts_of(&d, &name)?,
+            theme: theme_of(&d, &name)?,
+            windows: windows_of(&d, &name)?,
         })
 
     }
@@ -543,6 +649,9 @@ impl Settings {
             },
             "versions": { "git": self.versions.git, "idle_minutes": self.versions.idle_minutes, "backups": self.versions.backups },
             "update_url": self.update_url,
+            "shortcuts": self.shortcuts,
+            "theme": { "mode": self.theme.mode, "accent": self.theme.accent },
+            "windows": self.windows.iter().map(|(k, p)| (k.clone(), serde_json::json!({ "x": p.x, "y": p.y, "w": p.w, "h": p.h }))).collect::<serde_json::Map<_, _>>(),
         })
     }
 }
@@ -657,6 +766,76 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
                     );
                 }
                 tidy(doc.as_table_mut(), "versions");
+            }
+            "shortcuts" => {
+                // null: every key back to its own; { id: null } one key back; { id: "" } no key
+                match v {
+                    J::Null => {
+                        doc.as_table_mut().remove("shortcuts");
+                    }
+                    J::Object(o) => {
+                        for (id, key) in o {
+                            if !shortcut_id_ok(id) {
+                                return Err(format!("{id} is not a command name."));
+                            }
+                            let t = child(doc.as_table_mut(), "shortcuts");
+                            match key {
+                                J::Null => put(t, id, None),
+                                J::String(s) if shortcut_key_ok(s) => put(t, id, Some(toml_edit::value(s.as_str()))),
+                                _ => return Err(format!("The key for {id} must be text like Ctrl+B.")),
+                            }
+                        }
+                        tidy(doc.as_table_mut(), "shortcuts");
+                    }
+                    _ => return Err("shortcuts must be an object.".into()),
+                }
+            }
+            "theme" => {
+                let o = sub(k, v, &["mode", "accent"])?;
+                let t = child(doc.as_table_mut(), "theme");
+                for (kk, vv) in o {
+                    put(
+                        t,
+                        kk,
+                        match (kk.as_str(), vv) {
+                            (_, J::Null) => None,
+                            ("mode", J::String(s)) if THEME_MODES.contains(&s.as_str()) => Some(toml_edit::value(s.as_str())),
+                            ("mode", _) => return Err("theme.mode must be dark or light.".into()),
+                            (_, J::String(s)) if accent_ok(s) => Some(toml_edit::value(s.to_lowercase())),
+                            _ => return Err("theme.accent must be a colour like #4fb6c4.".into()),
+                        },
+                    );
+                }
+                tidy(doc.as_table_mut(), "theme");
+            }
+            "windows" => {
+                let o = sub(k, v, &POP_PANELS)?;
+                for (panel, place) in o {
+                    match place {
+                        J::Null => {
+                            if let Some(t) = doc.as_table_mut().get_mut("windows").and_then(|i| i.as_table_mut()) {
+                                t.remove(panel);
+                            }
+                        }
+                        J::Object(p) => {
+                            let w = child(child(doc.as_table_mut(), "windows"), panel);
+                            for f in ["x", "y", "w", "h"] {
+                                let (lo, hi) = if f == "w" || f == "h" { (WINDOW_MIN, WINDOW_MAX) } else { (-WINDOW_MAX, WINDOW_MAX) };
+                                match p.get(f) {
+                                    Some(J::Number(n)) if n.as_i64().is_some_and(|n| (lo..=hi).contains(&n)) => {
+                                        w.insert(f, toml_edit::value(n.as_i64().unwrap()));
+                                    }
+                                    _ => return Err(format!("windows.{panel}.{f} must be a whole number from {lo} to {hi}.")),
+                                }
+                            }
+                        }
+                        _ => return Err(format!("windows.{panel} must be an object with x, y, w and h.")),
+                    }
+                }
+                if let Some(t) = doc.as_table_mut().get_mut("windows").and_then(|i| i.as_table_mut()) {
+                    t.set_implicit(true);
+                }
+                tidy(doc.as_table_mut(), "windows");
             }
             "preset_favourites" => {
                 let o = v.as_object().ok_or("preset_favourites must be an object.")?;
@@ -1049,5 +1228,65 @@ key = \"x\"
         std::fs::write(&f, "[preset_favourites]\n\"x\" = [\"y\"]\n").unwrap();
         assert_eq!(favourites(&f, "x"), ["y"]);
         music_model::settings::load(Some(&f)).unwrap();
+    }
+
+    #[test]
+    fn shortcuts_theme_and_windows_round_trip() {
+        let f = dir("ui").join("settings.toml");
+        let code = Path::new("C:/code");
+        let s = load(&f);
+        assert!(s.shortcuts.is_empty());
+        assert_eq!(s.theme, Theme::default());
+        assert!(s.windows.is_empty());
+        write_patch(&f, code, &json!({ "shortcuts": { "playlist.tool.draw": "B", "edit.redo": "" }, "theme": { "mode": "light", "accent": "#AA33CC" } })).unwrap();
+        write_patch(&f, code, &json!({ "windows": { "mixer": { "x": -3840, "y": 10, "w": 1200, "h": 700 } } })).unwrap();
+        let s = load(&f);
+        assert_eq!(s.shortcuts["playlist.tool.draw"], "B");
+        // a key set to empty means no key, and stays in the file
+        assert_eq!(s.shortcuts["edit.redo"], "");
+        assert_eq!(s.theme, Theme { mode: "light".into(), accent: Some("#aa33cc".into()) });
+        assert_eq!(s.windows["mixer"], Place { x: -3840, y: 10, w: 1200, h: 700 });
+        let j = s.to_json(&f);
+        assert_eq!(j["shortcuts"]["playlist.tool.draw"], "B");
+        assert_eq!(j["theme"]["accent"], "#aa33cc");
+        assert_eq!(j["windows"]["mixer"]["w"], 1200);
+        // the model reader and the Python reader accept the keys
+        music_model::settings::load(Some(&f)).unwrap();
+        // one key back to its own, then all of them
+        write_patch(&f, code, &json!({ "shortcuts": { "edit.redo": null } })).unwrap();
+        assert_eq!(load(&f).shortcuts.len(), 1);
+        write_patch(&f, code, &json!({ "shortcuts": null, "theme": { "accent": null }, "windows": { "mixer": null } })).unwrap();
+        let s = load(&f);
+        assert!(s.shortcuts.is_empty() && s.windows.is_empty());
+        assert_eq!(s.theme, Theme { mode: "light".into(), accent: None });
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(!text.contains("shortcuts") && !text.contains("windows") && !text.contains("accent"), "{text}");
+    }
+
+    #[test]
+    fn wrong_shortcuts_theme_and_windows_are_refused() {
+        let f = dir("ui-bad").join("settings.toml");
+        let code = Path::new("C:/code");
+        for bad in [
+            json!({ "shortcuts": { "Bad Name": "B" } }),
+            json!({ "shortcuts": { "a.b": 5 } }),
+            json!({ "shortcuts": { "a.b": " B" } }),
+            json!({ "shortcuts": [] }),
+            json!({ "theme": { "mode": "blue" } }),
+            json!({ "theme": { "accent": "red" } }),
+            json!({ "theme": { "accent": "#12345" } }),
+            json!({ "theme": { "size": 1 } }),
+            json!({ "windows": { "browser": { "x": 0, "y": 0, "w": 400, "h": 300 } } }),
+            json!({ "windows": { "mixer": { "x": 0, "y": 0, "w": 10, "h": 300 } } }),
+            json!({ "windows": { "mixer": { "x": 0, "y": 0, "w": 400 } } }),
+        ] {
+            assert!(write_patch(&f, code, &bad).is_err(), "{bad} was accepted");
+        }
+        assert!(!f.exists(), "a refused change wrote the file");
+        // the same mistakes in the file are named when it loads
+        for text in ["[shortcuts]\n\"a.b\" = 5\n", "[theme]\nmode = \"blue\"\n", "[theme]\naccent = \"#zzzzzz\"\n", "[windows.mixer]\nx = 0\n"] {
+            std::fs::write(&f, text).unwrap();
+            assert!(Settings::load_from(&f, code).is_err(), "{text} loaded");
+        }
     }
 }
