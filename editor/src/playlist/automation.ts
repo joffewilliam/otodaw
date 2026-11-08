@@ -96,8 +96,7 @@ export function filterTargets(list: Target[], words: string): Target[] {
 export function targetOf(song: Song, a: Automation, effects: EffectInfo[], plugins: PluginParam[] = []): Target {
   const fx = a.fx == null ? null : (a.fx as number | string);
   const hit = targets(song, a.track, effects, plugins).find((t) => t.param === a.param && t.fx === fx);
-  // an LFO lane is shown, not edited here: a click would replace it with points
-  if (hit) return a.lfo ? { ...hit, label: `${hit.label} LFO`, editable: false } : hit;
+  if (hit) return a.lfo ? { ...hit, label: `${hit.label} LFO` } : hit;
   const vs = a.points.map((p) => p[1]);
   let lo = Math.min(...vs), hi = Math.max(...vs);
   if (!(hi > lo)) {
@@ -110,15 +109,16 @@ export function targetOf(song: Song, a: Automation, effects: EffectInfo[], plugi
 
 /// The lanes under a track, in order: the song's lanes on it, then the ones opened by hand that
 /// have no points yet (`open`: lane keys), minus the hidden ones.
-export function lanesOf(song: Song, track: string, effects: EffectInfo[], open: string[], hidden: Set<string>, plugins: PluginParam[] = []): { target: Target; points: Point[] }[] {
-  const out: { target: Target; points: Point[] }[] = [];
+export function lanesOf(song: Song, track: string, effects: EffectInfo[], open: string[], hidden: Set<string>, plugins: PluginParam[] = []): { target: Target; points: Point[]; lfo?: Lfo }[] {
+  const out: { target: Target; points: Point[]; lfo?: Lfo }[] = [];
   const seen = new Set<string>();
   for (const a of song.automation || []) {
     if (a.track !== track) continue;
     const t = targetOf(song, a, effects, plugins);
     const k = laneKey(t);
     seen.add(k);
-    if (!hidden.has(k)) out.push({ target: t, points: pointsOf(a) });
+    const lfo = lfoOf(a);
+    if (!hidden.has(k)) out.push(lfo ? { target: t, points: [], lfo } : { target: t, points: pointsOf(a) });
   }
   const all = targets(song, track, effects, plugins);
   for (const k of open) {
@@ -319,4 +319,142 @@ export function automateLine(t: Target, points: Point[]): string {
   const head = `automate ${quote(t.track)} ${quote(paramWord(t))}`;
   if (!points.length) return `${head} off${fx}`;
   return `${head} ${points.map((p) => `${num(p[0])}:${num(p[1])}${bendWord(p)}`).join(" ")}${fx}`;
+}
+
+// ------------------------------------------------------------------ LFO lanes
+// A lane can move by itself instead of following points: `automate ... lfo <shape> <rate>
+// depth= center= phase=` (editor/model/src/song.rs `Lfo`; the same values as its `value_at`).
+
+/// An automation lane's `lfo` table: `center + depth * wave`, the wave -1..1.
+export type Lfo = { shape: string; rate?: string; hz?: number; depth: number; center: number; phase?: number; seed?: number };
+/// The shapes and the synced rates (bars a cycle) the model takes, in its order.
+export const LFO_SHAPES = ["sine", "triangle", "saw", "square", "random", "smooth"] as const;
+export const LFO_RATES = ["1/16", "1/12", "1/8", "1/6", "1/4", "1/3", "1/2", "1", "2", "4"] as const;
+
+/// The lane's LFO, or undefined for a lane of points.
+export function lfoOf(a: { lfo?: Record<string, unknown> }): Lfo | undefined {
+  const l = a.lfo;
+  if (!l) return undefined;
+  const n = (k: string) => (l[k] == null ? undefined : Number(l[k]));
+  const out: Lfo = { shape: String(l.shape), depth: Number(l.depth), center: Number(l.center) };
+  if (typeof l.rate === "string") out.rate = l.rate;
+  if (n("hz") !== undefined) out.hz = n("hz");
+  if (n("phase") !== undefined) out.phase = n("phase");
+  if (n("seed") !== undefined) out.seed = n("seed");
+  return out;
+}
+
+const M64 = (1n << 64n) - 1n;
+/// The random shape's value for cycle k: splitmix64 of the seed and the cycle, -1..1 (the model's
+/// `lfo_random`, bit for bit).
+export function lfoRandom(seed: number, k: number): number {
+  let z = (((BigInt(seed) << 32n) ^ BigInt.asUintN(64, BigInt(k))) + 0x9e3779b97f4a7c15n) & M64;
+  z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & M64;
+  z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & M64;
+  z ^= z >> 31n;
+  return (Number(z >> 11n) / 2 ** 53) * 2 - 1;
+}
+
+/// The wave (-1..1) x (0..1) of the way through cycle k.
+export function lfoWave(l: Lfo, k: number, x: number): number {
+  const seed = l.seed ?? 0;
+  switch (l.shape) {
+    case "sine":
+      return Math.sin(2 * Math.PI * x);
+    case "triangle":
+      return x < 0.25 ? 4 * x : x < 0.75 ? 2 - 4 * x : 4 * x - 4;
+    case "saw":
+      return 2 * x - 1;
+    case "square":
+      return x < 0.5 ? 1 : -1;
+    case "smooth": {
+      const a = lfoRandom(seed, k);
+      return a + (lfoRandom(seed, k + 1) - a) * (0.5 - 0.5 * Math.cos(Math.PI * x));
+    }
+    default:
+      return lfoRandom(seed, k);
+  }
+}
+
+/// Bars a cycle; `barS` is the length of a bar in seconds (for an Hz rate).
+export function lfoCycleBars(l: Lfo, barS: number): number {
+  if (l.rate) {
+    const [a, b] = l.rate.split("/");
+    return b ? Number(a) / Number(b) : Number(a);
+  }
+  return 1 / ((l.hz ?? 1) * barS);
+}
+
+/// The value the lane plays at a bar position. An Hz rate keeps its speed in seconds across tempo
+/// changes and time signatures (`barTime`: seconds from the song start to a bar position; leave it
+/// out for a song of one tempo in 4/4).
+export function lfoValue(l: Lfo, bar: number, barS: number, barTime?: (bar: number) => number): number {
+  if (l.hz != null && barTime) {
+    bar = 1 + barTime(bar);
+    barS = 1;
+  }
+  const c = (bar - 1) / lfoCycleBars(l, barS) + (l.phase ?? 0) / 360;
+  const k = Math.floor(c);
+  return l.center + l.depth * lfoWave(l, k, c - k);
+}
+
+/// The `automate ... lfo` line that gives the lane this LFO.
+export function lfoLine(t: Target, l: Lfo): string {
+  const fx = t.kind === "fx" || t.kind === "plugin" ? ` fx=${t.fx}` : "";
+  const rate = l.rate ?? `${num(l.hz ?? 1)}Hz`;
+  let s = `automate ${quote(t.track)} ${quote(paramWord(t))} lfo ${l.shape} ${rate} depth=${num(l.depth)} center=${num(l.center)}`;
+  if (l.phase) s += ` phase=${num(l.phase)}`;
+  if (l.seed) s += ` seed=${num(l.seed)}`;
+  return s + fx;
+}
+
+/// A depth or center rounded as the lane shows values.
+export function roundLfo(t: Target, v: number): number {
+  if (t.kind === "volume") return Math.round(v * 10) / 10;
+  if (t.kind === "pan") return Math.round(v * 100) / 100;
+  if (t.kind === "plugin" && t.steps) return v;
+  const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, t.hi - t.lo))) - 3);
+  return Math.round(v / step) * step;
+}
+
+/// The LFO a lane of points becomes: a sine a bar long around the lane's first value (the
+/// parameter's middle on a lane with no points), swinging a quarter of the range each way (6 dB
+/// on volume), kept inside the range.
+export function lfoFrom(t: Target, points: Point[]): Lfo {
+  const mid = t.kind === "volume" ? -6 : t.kind === "pan" ? 0 : fromPos(t, 0.5);
+  const center = points.length ? points[0][1] : mid;
+  const want = t.kind === "volume" ? 6 : (t.hi - t.lo) / 4;
+  const room = Math.min(t.hi - center, center - t.lo);
+  return { shape: "sine", rate: "1", depth: roundLfo(t, Math.max(0, Math.min(want, room))), center };
+}
+
+/// The points a lane of an LFO becomes: flat at its center from bar 1.
+export const pointsFrom = (l: Lfo): Point[] => [[1, l.center]];
+
+export type LfoKey = "shape" | "rate" | "hz" | "depth" | "center" | "phase";
+/// The LFO with one setting changed from the lane's panel: shape, rate (a synced rate or "Hz"),
+/// hz, depth, center or phase. Switching the rate to Hz starts at 1 Hz; a synced rate drops hz.
+/// A value that isn't a number leaves the LFO as it was.
+export function lfoWith(l: Lfo, key: LfoKey, value: string): Lfo {
+  const out: Lfo = { ...l };
+  if (key === "shape") out.shape = value;
+  else if (key === "rate") {
+    if (value === "Hz") {
+      if (out.hz == null) out.hz = 1;
+      delete out.rate;
+    } else {
+      out.rate = value;
+      delete out.hz;
+    }
+  } else {
+    const v = Number(value);
+    if (value.trim() === "" || !isFinite(v)) return l;
+    if (key === "hz") {
+      out.hz = Math.min(20, Math.max(0.01, v));
+      delete out.rate;
+    } else if (key === "phase") out.phase = ((v % 360) + 360) % 360;
+    else if (key === "depth") out.depth = Math.max(0, v);
+    else out.center = v;
+  }
+  return out;
 }

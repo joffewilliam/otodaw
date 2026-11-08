@@ -286,14 +286,57 @@ test("track move, sections", () => {
 });
 
 /// The song file's automation lanes: track, param, fx and points.
-function lanes(file: string): { track: string; param: string; fx: string | null; points: number[][] }[] {
-  const out: { track: string; param: string; fx: string | null; points: number[][] }[] = [];
+function lanes(file: string): { track: string; param: string; fx: string | null; points: number[][]; lfo?: string }[] {
+  const out: { track: string; param: string; fx: string | null; points: number[][]; lfo?: string }[] = [];
   for (const block of fs.readFileSync(file, "utf8").split("[[automation]]").slice(1)) {
     const get = (k: string) => block.match(new RegExp(`^${k} = (.*)$`, "m"))?.[1] ?? null;
-    out.push({ track: JSON.parse(get("track")!), param: JSON.parse(get("param")!), fx: get("fx"), points: JSON.parse(get("points")!) });
+    const lfo = get("lfo");
+    out.push({ track: JSON.parse(get("track")!), param: JSON.parse(get("param")!), fx: get("fx"), points: lfo ? [] : JSON.parse(get("points")!), ...(lfo ? { lfo } : {}) });
   }
   return out;
 }
+
+test("LFO lanes: switch points to an LFO and back, change its settings, through automate, each one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const before = lanes(s.file);
+  const track = a.tracks.find((t) => t.kind === "track" && !before.some((l) => l.track === t.name))!.name;
+  const vol = A.targets(a, track, [])[0];
+  const find = () => lanes(s.file).find((l) => l.track === track);
+  s.run([A.automateLine(vol, [[1, -3], [9, -10]])]);
+  // to an LFO around the first value
+  let l = A.lfoFrom(vol, find()!.points as A.Point[]);
+  s.run([A.lfoLine(vol, l)]);
+  assert.equal(find()!.lfo, '{ shape = "sine", rate = "1", depth = 6.0, center = -3.0 }');
+  // each setting from the panel
+  const steps: [A.LfoKey, string, string][] = [
+    ["shape", "smooth", '{ shape = "smooth", rate = "1", depth = 6.0, center = -3.0 }'],
+    ["rate", "1/4", '{ shape = "smooth", rate = "1/4", depth = 6.0, center = -3.0 }'],
+    ["rate", "Hz", '{ shape = "smooth", hz = 1.0, depth = 6.0, center = -3.0 }'],
+    ["hz", "2.5", '{ shape = "smooth", hz = 2.5, depth = 6.0, center = -3.0 }'],
+    ["depth", "3", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -3.0 }'],
+    ["center", "-9", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -9.0 }'],
+    ["phase", "90", '{ shape = "smooth", hz = 2.5, depth = 3.0, center = -9.0, phase = 90.0 }'],
+  ];
+  for (const [k, v, want] of steps) {
+    l = A.lfoWith(l, k, v);
+    s.run([A.lfoLine(vol, l)]);
+    assert.equal(find()!.lfo, want, `${k} ${v}`);
+  }
+  // one undo takes back one change
+  s.run(["undo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 2][2]);
+  s.run(["redo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 1][2]);
+  // back to points: flat at the center
+  s.run([A.automateLine(vol, A.pointsFrom(l))]);
+  assert.deepEqual(find(), { track, param: "volume_db", fx: null, points: [[1, -9]] });
+  s.run(["undo"]);
+  assert.equal(find()!.lfo, steps[steps.length - 1][2]);
+  // Delete lane on an LFO lane
+  s.run([A.automateLine(vol, [])]);
+  assert.equal(find(), undefined);
+});
 
 test("automation lanes: draw, move and delete points, through automate, with undo", () => {
   const s = scratch();

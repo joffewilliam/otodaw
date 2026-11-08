@@ -117,7 +117,7 @@ Open items reported with the merges:
 - T10: no groups from the playlist; beat-level time selection.
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
-- T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
+- T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.

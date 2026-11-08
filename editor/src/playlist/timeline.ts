@@ -163,7 +163,7 @@ function build() {
     if (!group || open) {
       for (const l of A.lanesOf(s, t.name, effects, lanesOpen, lanesHidden, paramsOf(t.name))) {
         const key = A.laneKey(l.target);
-        rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points } });
+        rows.push({ name: `lane:${key}`, depth: depth + 1, group: false, kind: "lane", color: c, mute: false, tracks: [], lane: { key, target: l.target, points: l.points, lfo: l.lfo } });
       }
     }
     if (group && open) for (const k of (kids.get(t.name) || []).sort(byFirst)) add(k, depth + 1, c);
@@ -365,9 +365,27 @@ function lanePoints(row: number, d: Drag | null): A.Point[] {
 /// A lane's bar and value to px.
 const laneXY = (t: A.Target, y: number, h: number) => (p: A.Point | [number, number]): [number, number] => [xOfBar(p[0]), laneY(t, p[1], y, h)];
 
+/// An LFO lane: its wave, one value every 2 px.
+function drawLfo(lfo: A.Lfo, t: A.Target, y: number, h: number) {
+  const right = HEAD + lanesW();
+  const at = (x: number) => laneY(t, A.lfoValue(lfo, barAtX(x), T.barS(), (b) => T.barTime(b)), y, h);
+  ctx.beginPath();
+  ctx.moveTo(HEAD, at(HEAD));
+  for (let x = HEAD + 2; x <= right; x += 2) ctx.lineTo(x, at(x));
+  ctx.strokeStyle = "rgba(255, 214, 110, 0.9)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(right, y + h - 1);
+  ctx.lineTo(HEAD, y + h - 1);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255, 214, 110, 0.08)";
+  ctx.fill();
+}
+
 function drawLane(row: number, y: number, h: number, w: number, d: Drag | null) {
   const l = rows[row].lane!;
   const t = l.target, pts = lanePoints(row, d);
+  if (l.lfo) return drawLfo(l.lfo, t, y, h);
   if (!pts.length) return;
   const xs = pts.map((p) => xOfBar(p[0])), ys = pts.map((p) => laneY(t, p[1], y, h));
   const right = HEAD + lanesW();
@@ -1046,6 +1064,7 @@ cv.addEventListener("mousedown", (e) => {
       return;
     case "auto":
       if (h.seg >= 0) return bendDown(h.row, h.seg, x, y, e.altKey);
+      if (rows[h.row].lane?.lfo) return lfoPanel(h.row, e.clientX, e.clientY);
       return autoDown(h.row, h.i, x, y, e.altKey);
   }
   pointSel = null;
@@ -1247,6 +1266,7 @@ function rightDown(h: Hit, e: MouseEvent, x: number, y: number) {
     return;
   }
   if (h.at === "auto" && h.seg >= 0) return segMenu(h.row, h.seg, e.clientX, e.clientY);
+  if (h.at === "auto" && rows[h.row]?.lane?.lfo) return laneMenu(h.row, e.clientX, e.clientY);
   if (h.at === "auto") return removePointAt(h.row, h.i);
   if (h.at === "head") return rows[h.row]?.lane ? laneMenu(h.row, e.clientX, e.clientY) : headMenu(h.row, e.clientX, e.clientY);
   if (h.at === "section") return sectionMenu(h.name, Math.max(1, Math.floor(h.bar)), e.clientX, e.clientY);
@@ -1857,6 +1877,11 @@ function laneMenu(row: number, x: number, y: number) {
   if (!l) return;
   menu(
     [
+      l.lfo
+        ? { label: "Points", off: !l.target.editable, run: () => sendLane(l.target, A.pointsFrom(l.lfo!), null) }
+        : { label: "LFO", off: !l.target.editable, run: () => send([A.lfoLine(l.target, A.lfoFrom(l.target, l.points))]) },
+      ...(l.lfo ? [{ label: "LFO settings", run: () => lfoPanel(row, x, y) }] : []),
+      "-",
       { label: "Hide lane", run: () => {
         lanesHidden.add(l.key);
         saveView();
@@ -1865,13 +1890,74 @@ function laneMenu(row: number, x: number, y: number) {
       { label: "Delete lane", off: !l.target.editable, run: () => {
         lanesOpen = lanesOpen.filter((k) => k !== l.key);
         saveView();
-        if (l.points.length) send([A.automateLine(l.target, [])]);
+        if (l.points.length || l.lfo) send([A.automateLine(l.target, [])]);
         else build();
       } },
     ],
     x,
     y,
   );
+}
+
+/// An LFO lane's settings by (x, y): shape, rate (bars a cycle or Hz), depth, center and phase.
+/// Each change sends one `automate ... lfo` line, so one undo step; a number goes on Enter or when
+/// its box loses focus.
+function lfoPanel(row: number, x: number, y: number) {
+  const l = rows[row]?.lane;
+  if (!l?.lfo || !l.target.editable) return;
+  closeMenu();
+  const t = l.target;
+  let cur = l.lfo;
+  const m = document.createElement("div");
+  m.className = "menu plmenu pllfo";
+  const field = (label: string, el: HTMLElement) => {
+    const r = document.createElement("label");
+    const s = document.createElement("span");
+    s.textContent = label;
+    r.append(s, el);
+    m.append(r);
+    return r;
+  };
+  const pick = (opts: [string, string][], value: string, key: A.LfoKey) => {
+    const sel = document.createElement("select");
+    for (const [v, text] of opts) sel.add(new Option(text, v, false, v === value));
+    sel.addEventListener("change", () => apply(key, sel.value));
+    return sel;
+  };
+  const box = (value: number, key: A.LfoKey) => {
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.value = String(value);
+    inp.step = "any";
+    inp.addEventListener("change", () => apply(key, inp.value));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMenu();
+      e.stopPropagation();
+    });
+    return inp;
+  };
+  const shapeName = (s: string) => s[0].toUpperCase() + s.slice(1);
+  field("Shape", pick(A.LFO_SHAPES.map((s) => [s, shapeName(s)]), cur.shape, "shape"));
+  field("Rate", pick([...A.LFO_RATES.map((r): [string, string] => [r, r.includes("/") || r === "1" ? `${r} bar` : `${r} bars`]), ["Hz", "Hz"]], cur.rate ?? "Hz", "rate"));
+  const hzRow = field("Hz", box(cur.hz ?? 1, "hz"));
+  hzRow.style.display = cur.rate ? "none" : "";
+  const unit = t.unit && t.kind !== "pan" && t.unit !== "frac" ? ` (${t.unit})` : "";
+  field(`Depth${unit}`, box(cur.depth, "depth"));
+  field(`Center${unit}`, box(cur.center, "center"));
+  field("Phase", box(cur.phase ?? 0, "phase"));
+  function apply(key: A.LfoKey, value: string) {
+    const next = A.lfoWith(cur, key, value);
+    if (key === "rate") hzRow.style.display = next.rate ? "none" : "";
+    const line = A.lfoLine(t, next);
+    if (line === A.lfoLine(t, cur)) return;
+    cur = next;
+    send([line]);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
+  m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
+  menuEl = m;
 }
 
 /// Move a track one place among the tracks it shares a group (or the top level) with.

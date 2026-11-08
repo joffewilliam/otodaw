@@ -133,7 +133,7 @@ export function snapDelta(anchor: number, raw: number, s: Snap, off = false, t: 
 /// no `tracks`).
 export type Row = {
   name: string; depth: number; group: boolean; kind: string; color: string; mute: boolean; tracks: string[];
-  lane?: { key: string; target: import("./automation.ts").Target; points: import("./automation.ts").Point[] };
+  lane?: { key: string; target: import("./automation.ts").Target; points: import("./automation.ts").Point[]; lfo?: import("./automation.ts").Lfo };
 };
 export type RowBox = { top: number; h: number };
 

@@ -859,6 +859,16 @@ triangle, saw, square, random (a new value each cycle, held) and smooth (a new v
 reached by half a cosine: the engine's `Shape::Smooth`; only an LFO's points have that segment,
 so a recorded pass over a smooth lane writes it as 16 straight pieces a cycle).
 
+In the playlist an LFO lane draws its wave (the lane's name ends in `LFO`). Right-click the lane's
+name for **LFO** (a lane of points becomes a sine a bar long around its first value, a quarter of
+the range each way, 6 dB on volume, kept inside the range) or **Points** (an LFO lane becomes one
+point at its center at bar 1). A click on an LFO lane, or **LFO settings** in its menu, opens its
+settings: Shape, Rate (1/16 bar to 4 bars, or Hz with a speed box), Depth, Center and Phase. Each
+change sends one `automate ... lfo` line (`lfoLine`, `lfoWith`, `lfoFrom` and `pointsFrom` in
+`src/playlist/automation.ts`), so it is one Undo step; a number goes on Enter or when its box
+loses focus. The wave the lane draws is `lfoValue`, the model's `Lfo::value_at_on` (the same
+random values, bit for bit).
+
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
 
@@ -895,8 +905,7 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 - Recording from effect knobs, built-in instrument knobs and plugin parameters on screen (the
   recorder takes them, `src/mixer/autorec.ts` `touch`, but only the mixer's faders and pans and
   MIDI-learned controls call it so far).
-- Switching a lane between points and an LFO in the playlist, with the LFO's controls: an LFO
-  lane is set with `automate ... lfo` and plays, but the lane row does not draw or edit it yet.
+- An LFO's seed has no control in the playlist (`automate ... lfo ... seed=` sets it).
 - Smooth (half-cosine) segments on drawn points: the song file's points have curve and hold
   only; the smooth LFO shape uses it.
 
@@ -913,6 +922,8 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/playlist_model.test.ts` (Edit menu actions) | `npm run test:model` | Copy and paste onto another track, duplicate, cut and paste back, delete and split through `daw-rs`, each undone |
 | `tests/automation.test.ts` | `npm test` | Lane parameters (plugin ones too), values in a lane's height, point edits, curves (values at segment ends and middle, the bend a drag of the middle gives, the handle hit test), the picker's search and the `automate` line of each |
 | `tests/playlist_model.test.ts` (automation test) | `npm run test:model` | Draw, move and delete points through `daw-rs`; undo and redo; an effect lane keeps its `fx` |
+| `tests/automation.test.ts` (LFO tests) | `npm test` | LFO values against the model's numbers (each shape, phase, Hz, tempo changes), the `automate ... lfo` line, points to LFO and back, each setting of the LFO panel |
+| `tests/playlist_model.test.ts` (LFO lanes test) | `npm run test:model` | Points to an LFO, each setting, undo and redo, back to points and Delete lane through `daw-rs` |
 | `core/tests/automation_edit.rs` | `cargo test -p music-editor-core --test automation_edit` | An edited volume lane plays live from the next bar, matches the offline render, and drops the level from the right bar; a curved and held lane plays live as the offline render, and the render follows the shapes; an LFO lane (square and smooth) and a recorded fader pass play live as the offline render |
 | `core/src/autorec.rs` (tests) | `cargo test -p music-editor-core --lib autorec` | Thinning a move to a few points within the tolerance, a pass keeping the lane outside it (new lane, loop jump), the recorder's `automate` line |
 | `model/tests/commands.rs` (`automate_lfo_lanes`, `lfo_values_and_points`) | `cargo test -p music-model --test commands lfo` | `automate ... lfo` lines, replies, errors and undo; LFO values (phase, Hz against tempo, depth), the points of each shape, seeded random, smooth |
