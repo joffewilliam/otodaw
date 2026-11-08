@@ -74,7 +74,7 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const st = getComputedStyle(cv);
-    ctx.fillStyle = st.getPropertyValue("--sl-bg") || "#1b1d22";
+    ctx.fillStyle = st.getPropertyValue("--sl-bg").trim() || "#1b1d22";
     ctx.fillRect(0, 0, W, H);
     const a = assetOf(sample);
     if (!a) return;
@@ -83,7 +83,7 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
     if (pk) {
       const cols = new Float32Array(W * 2);
       waveColumns(pk, { start: 0, loop: false, reverse: false, gainDb: 0, fadeInMs: 0, fadeOutMs: 0 }, sec, 0, sec / W, W, cols);
-      ctx.fillStyle = st.getPropertyValue("--sl-wave") || "#7fa7d9";
+      ctx.fillStyle = st.getPropertyValue("--sl-wave").trim() || "#7fa7d9";
       const mid = H / 2, half = H / 2 - 1;
       for (let x = 0; x < W; x++) {
         const lo = cols[2 * x], hi = cols[2 * x + 1];
