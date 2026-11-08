@@ -671,11 +671,67 @@ pub fn take_notes(take: &MidiTake, tempo: &Tempo) -> Vec<BeatNote> {
 /// The `clip` command for notes: a note clip from the bar that holds the first note, as long as
 /// the bars the notes reach, with the notes at 1/48 beat. None when there are no notes.
 pub fn clip_line(track: &str, song_key: &str, notes: &[BeatNote], mute: bool) -> Result<Option<String>, String> {
+    Ok(clip_line_at(track, song_key, notes, mute)?.map(|(l, _)| l))
+}
+
+/// `clip_line` and the beat the clip starts at.
+fn clip_line_at(track: &str, song_key: &str, notes: &[BeatNote], mute: bool) -> Result<Option<(String, f64)>, String> {
     let first = notes.iter().filter(|n| n.len > 0.0 && n.start >= 0.0).map(|n| n.start).fold(f64::INFINITY, f64::min);
     if !first.is_finite() {
         return Ok(None);
     }
-    clip_line_from(track, song_key, notes, (first / 4.0 + 1e-9).floor() * 4.0, mute).map(Some)
+    let from = (first / 4.0 + 1e-9).floor() * 4.0;
+    clip_line_from(track, song_key, notes, from, mute).map(|l| Some((l, from)))
+}
+
+/// Pitch wheel moves closer than this (semitones, at the default bend range of 2) to the thinned
+/// line are left out: 2 cents, a tenth of a percent of the wheel's travel.
+pub const BEND_TOL: f64 = 0.02;
+
+/// A take's pitch wheel moves as the clip's bend points (beats from the clip start at beat
+/// `from`, semitones at the default bend range, so a wheel value plays back as it was played),
+/// thinned as knob recording is (`autorec::thin`). The wheel is at rest until its first move.
+pub fn take_bend(take: &MidiTake, tempo: &Tempo, from: f64) -> Vec<(f64, f64)> {
+    let range = music_model::song::BEND_RANGE as f64;
+    let semis = |v: i16| (v as f64 / 8192.0).clamp(-1.0, 1.0) * range;
+    let mut pts: Vec<(f64, f64)> = vec![];
+    let mut before = 0.0;
+    for b in &take.bends {
+        let beat = tempo.beat_of_frame((take.clip.start + b.frame as i64) as f64) - from;
+        if beat <= 0.0 {
+            // moved before the clip starts: its value is where the clip starts
+            before = semis(b.value);
+            continue;
+        }
+        pts.push((beat, semis(b.value)));
+    }
+    if pts.is_empty() && before == 0.0 {
+        return vec![];
+    }
+    // the value at the clip start, then the moves as lines: a wheel moves in small steps, so the
+    // first message after a still spell is next to the held value and the line between them is flat
+    let mut out = vec![(0.0, before)];
+    let thinned = crate::autorec::thin(&pts, BEND_TOL);
+    out.extend(thinned);
+    out
+}
+
+/// The `roll ... bend points` line for the clip at `index` that starts at beat `from`, or None
+/// when the wheel never moved from rest.
+fn bend_line(track: &str, from: f64, index: usize, pts: &[(f64, f64)]) -> Option<String> {
+    if pts.iter().all(|p| p.1 == 0.0) {
+        return None;
+    }
+    let mut line = format!("roll {} {} clip={index} bend points", word(track), (from / 4.0).round() as i64 + 1);
+    let mut last = -1.0;
+    for &(b, v) in pts {
+        let b = (b * 1e6).round() / 1e6;
+        let b = if b < last { last } else { b };
+        last = b;
+        let v = ((v * 1e4).round() / 1e4).clamp(-2.0, 2.0);
+        line.push_str(&format!(" {},{}", num(b), num(v)));
+    }
+    Some(line)
 }
 
 /// The same with the clip starting at beat `from` (a bar line at or before the first note).
@@ -716,12 +772,21 @@ fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mu
 
 /// The commands that add a session's takes to the song as note clips, one command each. With
 /// several loop passes the last one plays and the earlier ones are muted under it.
-pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake]) -> Result<Vec<String>, String> {
+///
+/// A take's pitch wheel moves go on its clip as the bend curve (`take_bend`), with a `roll ...
+/// bend points` line after its clip line. The song has `clips` clips before the lines run (a new
+/// clip goes at the end), so the line names its clip by index: loop passes start at one bar.
+pub fn take_lines(track: &str, song_key: &str, tempo: &Tempo, takes: &[MidiTake], clips: usize) -> Result<Vec<String>, String> {
     let mut out = vec![];
+    let mut made = 0;
     let last = takes.len().saturating_sub(1);
     for (k, t) in takes.iter().enumerate() {
-        if let Some(l) = clip_line(track, song_key, &take_notes(t, tempo), k != last)? {
+        if let Some((l, from)) = clip_line_at(track, song_key, &take_notes(t, tempo), k != last)? {
             out.push(l);
+            if let Some(b) = bend_line(track, from, clips + made, &take_bend(t, tempo, from)) {
+                out.push(b);
+            }
+            made += 1;
         }
     }
     Ok(out)
@@ -846,6 +911,58 @@ pub fn import_line(track: &str, song_key: &str, notes: &[BeatNote], at_bar: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A take at 120 BPM (24000 frames a beat) starting at bar 2, its pitch wheel messages
+    /// (frame from the take start, value -8192..8191).
+    fn bend_take(bends: &[(u64, i16)]) -> MidiTake {
+        let clip = ::engine::clip::NoteClip::new(4 * 24000, 8 * 24000, vec![::engine::clip::Note { start: 0, length: 24000, key: 60, velocity: 1.0, channel: 0 }]);
+        MidiTake {
+            id: 1,
+            pass: 0,
+            clip,
+            bends: bends.iter().map(|&(frame, value)| recording::midi_record::BendPoint { frame, value }).collect(),
+            controllers: vec![],
+            pedal: vec![],
+            cut_notes: 0,
+            quantized: false,
+        }
+    }
+
+    #[test]
+    fn a_pitch_wheel_move_is_thinned_into_the_clip_bend() {
+        let tempo = Tempo::constant(48000.0, 120.0);
+        // a smooth move up to full bend over beat 2 (a message every 5 ms), held, and back down
+        // over beat 4; and a few messages while it rests
+        let mut msgs: Vec<(u64, i16)> = vec![];
+        for k in 0..=100 {
+            msgs.push((24000 + k * 240, (8191.0 * (k as f64 / 100.0).powi(2)) as i16));
+        }
+        for k in 0..=100 {
+            msgs.push((72000 + k * 240, (8191.0 * (1.0 - k as f64 / 100.0)) as i16));
+        }
+        let t = bend_take(&msgs);
+        let pts = take_bend(&t, &tempo, 4.0);
+        assert!(pts.len() < 30, "thinned: {} points from {}", pts.len(), msgs.len());
+        assert_eq!(pts[0], (0.0, 0.0), "at rest until the first move");
+        // every message is within the tolerance of the thinned line
+        let at = |b: f64| {
+            let k = pts.partition_point(|p| p.0 <= b);
+            let (a, c) = (pts[k - 1], pts.get(k).copied().unwrap_or(pts[k - 1]));
+            if c.0 > a.0 { a.1 + (c.1 - a.1) * (b - a.0) / (c.0 - a.0) } else { a.1 }
+        };
+        for &(f, v) in &msgs {
+            let want = v as f64 / 8192.0 * 2.0;
+            assert!((at(f as f64 / 24000.0) - want).abs() <= BEND_TOL + 1e-9, "beat {}: {} vs {want}", f as f64 / 24000.0, at(f as f64 / 24000.0));
+        }
+        assert!((pts.last().unwrap().1).abs() < 1e-9, "ends at rest");
+        // the line names the clip by index, beats from the clip start, semitones
+        let line = bend_line("keys", 4.0, 3, &pts).unwrap();
+        assert!(line.starts_with("roll keys 2 clip=3 bend points 0,0 1,0 "), "{line}");
+        // a wheel that never left rest makes no line; one moved before the clip starts holds there
+        assert!(bend_line("keys", 4.0, 0, &take_bend(&bend_take(&[(0, 0), (500, 0)]), &tempo, 4.0)).is_none());
+        let early = take_bend(&bend_take(&[(0, 4096)]), &tempo, 4.0);
+        assert_eq!(early, vec![(0.0, 1.0)]);
+    }
 
     /// A format 1 file: a tempo track and one note track at 96 ticks a beat.
     pub(crate) fn tiny_mid() -> Vec<u8> {
