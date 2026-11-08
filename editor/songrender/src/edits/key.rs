@@ -46,14 +46,18 @@ fn dict(items: Vec<(&str, PyVal)>) -> PyVal {
     PyVal::Dict(items.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-/// dataclasses.asdict(Automation).
+/// song.py `auto_key` (dataclasses.asdict(Automation), lfo only when set).
 pub fn automation_dict(a: &Automation) -> PyVal {
-    dict(vec![
+    let mut items = vec![
         ("track", s(&a.track)),
         ("param", s(&a.param)),
         ("points", PyVal::List(a.points.iter().map(|p| p.pyval()).collect())),
         ("fx", a.fx.as_ref().map(|f| f.pyval()).unwrap_or(PyVal::None)),
-    ])
+    ];
+    if let Some(l) = &a.lfo {
+        items.push(("lfo", l.pyval()));
+    }
+    dict(items)
 }
 
 /// What the render keys need from the sample editor: a sample's chain key.

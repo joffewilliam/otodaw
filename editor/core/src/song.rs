@@ -134,6 +134,9 @@ pub struct Automation {
     /// to the next point (editor/model/src/song.rs `AutoPoint`).
     #[serde(default)]
     pub points: Vec<Vec<toml::Value>>,
+    /// An LFO lane's `lfo` table (editor/model/src/song.rs `Lfo`); such a lane has no points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lfo: Option<toml::Value>,
 }
 
 /// One row of a named pattern (editor/model/src/pattern.rs): a track, the sample its hits play and

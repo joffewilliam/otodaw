@@ -211,6 +211,68 @@ def test_automation_curves():
     assert np.abs(full[:, int(4.1 * bar):int(4.9 * bar)]).max() > 1e-3
 
 
+# The same tables and messages as editor/model/src/song.rs LFO_ERRORS.
+LFO_ERRORS = [
+    ('lfo = { shape = "wobble", rate = "1/4", depth = 3, center = -6 }', " lfo: shape 'wobble': use sine, triangle, saw, square, random"),
+    ('lfo = { shape = "sine", depth = 3, center = -6 }', ' lfo: give rate (bars a cycle, like "1/4") or hz, one of them'),
+    ('lfo = { shape = "sine", rate = "1/5", depth = 3, center = -6 }', " lfo: rate '1/5': use 1/16, 1/12, 1/8, 1/6, 1/4, 1/3, 1/2, 1, 2, 4"),
+    ('lfo = { shape = "sine", hz = 30, depth = 3, center = -6 }', " lfo hz: 30 is outside 0.01 .. 20"),
+    ('lfo = { shape = "sine", rate = "1", depth = -1, center = -6 }', " lfo depth: -1 is outside 0 .. None"),
+    ('lfo = { shape = "sine", rate = "1", depth = 10, center = 6 }', " value: 16 is outside -120 .. 12"),
+    ('lfo = { shape = "sine", rate = "1", center = 6 }', " lfo: missing depth"),
+    ('lfo = { shape = "sine", rate = "1", depth = 1, center = 0, wobble = 1 }',
+     " lfo: unknown key wobble; allowed: shape, rate, hz, depth, center, phase, seed"),
+    ('lfo = { shape = "random", rate = "1", depth = 1, center = 0, seed = 1.5 }', " lfo seed: must be a whole number, got 1.5"),
+    ('lfo = { shape = "sine", rate = "1", depth = 1, center = 0 }\npoints = [[1.0, 0.0]]', ": an LFO lane has no points"),
+]
+
+
+def test_lfo_lanes():
+    from daw.song import lfo_points, lfo_random, lfo_value
+    s = make_song()
+    s.automation = []
+    s.set_automation("pad", "volume_db", [], lfo={"center": -6.0, "depth": 6.0, "rate": "1/4", "shape": "sine"})
+    a = s.dumps()
+    line = 'lfo = { shape = "sine", rate = "1/4", depth = 6.0, center = -6.0 }'
+    assert f'[[automation]]\ntrack = "pad"\nparam = "volume_db"\n{line}\n' in a, a
+    assert "points = " not in a.split("[[automation]]")[1]
+    assert Song.loads(a, s.path).dumps() == a
+    # a song without an LFO writes as before: no lfo key, and the render keys have none
+    s.set_automation("pad", "volume_db", [[1.0, 0.0], [3.0, -6.0]])
+    b = s.dumps()
+    assert "lfo" not in b and Song.loads(b, s.path).dumps() == b
+    from daw.song import auto_key
+    assert list(auto_key(s.automation[0])) == ["track", "param", "points", "fx"]
+    # errors, word for word as the Rust model's
+    for t, m in LFO_ERRORS:
+        try:
+            Song.loads(a.replace(line, t), s.path)
+        except SongError as e:
+            assert str(e) == f"automation[0] (pad volume_db){m}", (t, str(e))
+        else:
+            raise AssertionError(f"{t} did not fail")
+    # values: the same numbers as editor/model/tests/commands.rs lfo_values_and_points
+    lf = lambda shape, **k: {"shape": shape, "depth": 6.0, "center": -6.0, **k}
+    near = lambda x, y: abs(x - y) < 1e-9
+    sn = lf("sine", rate="1/4")
+    assert near(lfo_value(sn, 1.0, 2.0), -6.0) and near(lfo_value(sn, 1.0625, 2.0), 0.0)
+    assert near(lfo_value(sn, 1.1875, 2.0), -12.0)
+    assert near(lfo_value(lf("sine", rate="1/4", phase=90), 1.0, 2.0), 0.0)
+    h = lf("saw", hz=0.5)
+    assert near(lfo_value(h, 1.5, 2.0), -6.0) and near(lfo_value(h, 1.5, 4.0), -12.0)
+    assert [p[:2] for p in lfo_points(lf("triangle", rate="1"), 2, 2.0)[:4]] == [[1.0, -6.0], [1.25, 0.0], [1.75, -12.0], [2.0, -6.0]]
+    assert [p[:2] for p in lfo_points(lf("saw", rate="1"), 1, 2.0)] == [[1.0, -12.0], [2.0, 0.0], [2.0, -12.0], [3.0, 0.0], [3.0, -12.0]]
+    sp = lfo_points(sn, 4, 2.0)
+    assert len(sp) == 17 * 32 + 1 and all(near(p[1], lfo_value(sn, p[0], 2.0)) for p in sp)
+    assert lfo_random(0, 0) == 0.7666216164272852 and lfo_random(7, 3) == 0.9780946116157556
+    # the render follows an LFO lane: a held square from -120 dB to 0 dB, half a bar each
+    s.set_automation("pad", "volume_db", [], lfo={"shape": "square", "rate": "1", "depth": 60.0, "center": -60.0, "phase": 180})
+    full = R.Renderer(s, disk_cache=False).render(master=False, stems=True).stems["pad"]
+    bar = s.bar_s * SR
+    assert np.abs(full[:, int(0.05 * bar):int(0.45 * bar)]).max() < 1e-4, "the first half bar is at -120 dB"
+    assert np.abs(full[:, int(0.55 * bar):int(0.95 * bar)]).max() > 1e-3, "the second half is at 0 dB"
+
+
 def test_render():
     s = make_song()
     r = R.Renderer(s, disk_cache=False)
@@ -530,7 +592,7 @@ def test_note_marks():
     assert abs(pitch_of(play("1c50 . . ."), 2000, 4 * beat - 2000) - 60.5) < 0.05
 
 
-TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
+TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
          test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal]
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@
 use super::*;
 use crate::seams::{PluginDesc, PluginParamDesc};
 use crate::song::{plugin_key_of, AutoPoint, FxRef, Num, PluginInst, INSTRUMENT_FX};
+use super::cmds::LfoText;
 
 fn lower(s: &str) -> String {
     s.to_lowercase()
@@ -404,7 +405,7 @@ pub fn lane_params(song: &Song, plugins: &mut dyn crate::seams::Plugins, track: 
 
 /// `automate` on a plugin parameter, or None when the lane is not a plugin's (the built-in path
 /// handles it). `param` is the parameter's id or name; `fx=<n>` or `fx=instrument` picks the plugin.
-pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String]) -> CR<Option<Vec<String>>> {
+pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option<&str>, off: bool, pts: &[String], lfo: Option<&LfoText>) -> CR<Option<Vec<String>>> {
     let pl = param.to_lowercase();
     if ["volume", "vol", "volume_db", "pan"].contains(&pl.as_str()) {
         return Ok(None);
@@ -470,6 +471,17 @@ pub(super) fn automate(s: &mut Session, track: &str, param: &str, fx_sel: Option
     if off {
         song.remove_automation(track, &id, Some(r))?;
         return Ok(Some(vec![format!("removed {track} {} automation ({where_})", q.name)]));
+    }
+    if let Some(lt) = lfo {
+        if q.read_only {
+            return bad(format!("{} {}: read-only (the plugin sets it)", p.name, q.name));
+        }
+        let now = p.param(q.id).map(|v| v.value.v).unwrap_or(q.default);
+        let parse = |v: &str| param_value(&q, v, &p.name);
+        let l = super::cmds::make_lfo(lt, &parse, Some(q.max - q.min), now)?;
+        let shown = super::cmds::lfo_reply(&l, &|v| py::g(v));
+        song.set_lfo(track, &id, l, Some(r))?;
+        return Ok(Some(vec![format!("automated {track} {} \"{}\" ({where_}): {shown}", q.id, q.name)]));
     }
     if pts.is_empty() {
         return bad("give points like 9:0.5 (bar 9, value 0.5)");

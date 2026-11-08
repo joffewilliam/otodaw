@@ -452,6 +452,106 @@ fn automate_curves_and_holds() {
 }
 
 #[test]
+fn automate_lfo_lanes() {
+    let mut e = T::new("automate_lfo").basic(8);
+    e.run("fx bass_a add filter lp 3kHz");
+    let out = e.run("automate bass_a cutoff lfo sine 1/4 depth=50% center=1kHz");
+    assert_eq!(out, v(&["automated bass_a cutoff (effect 1: filter): lfo sine 1/4 depth=500Hz center=1kHz"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[automation]]\ntrack = \"bass_a\"\nparam = \"cutoff\"\nfx = 1\nlfo = { shape = \"sine\", rate = \"1/4\", depth = 500.0, center = 1000.0 }\n"), "{text}");
+    assert!(!text.contains("points = "), "an LFO lane has no points");
+    // read and written back unchanged
+    let s = e.song();
+    assert_eq!(s.dumps(), text);
+    let a = &s.automation[0];
+    assert!(a.points.is_empty() && a.lfo.is_some());
+    // volume: center defaults to the fader, n% of a dB center, phase and Hz
+    e.run("track set pad vol=-6");
+    let out = e.run("automate pad volume lfo triangle 2 depth=3dB phase=90");
+    assert_eq!(out, v(&["automated pad volume_db: lfo triangle 2 depth=3 center=-6 phase=90"]));
+    e.run("automate kick pan lfo square 0.5hz depth=0.5");
+    assert!(e.text().unwrap().contains("lfo = { shape = \"square\", hz = 0.5, depth = 0.5, center = 0.0 }"));
+    e.run("automate kick volume lfo random 1/8 depth=6 center=-10 seed=7");
+    assert!(e.text().unwrap().contains("lfo = { shape = \"random\", rate = \"1/8\", depth = 6.0, center = -10.0, seed = 7 }"));
+    // errors leave the song as it was
+    e.fails("automate pad volume lfo wobble 1/4 depth=3", "shape 'wobble': use sine, triangle, saw, square, random");
+    e.fails("automate pad volume lfo sine 1/5 depth=3", "rate '1/5': use 1/16");
+    e.fails("automate pad volume lfo sine 40Hz depth=3", "a speed from 0.01Hz to 20Hz");
+    e.fails("automate pad volume lfo sine 1/4", "give depth=");
+    e.fails("automate pad volume lfo sine 1/4 depth=10 center=6", "value: 16.0 is outside -120 .. 12");
+    e.fails("automate bass_a cutoff lfo sine 1/4 depth=5kHz center=1kHz", "outside");
+    e.fails("automate pad volume lfo sine 1/4 depth=3 phase=400", "outside");
+    // points replace an LFO lane and an LFO replaces points; undo is one step back
+    e.run("automate pad volume 1:0 9:-10");
+    assert!(e.text().unwrap().contains("points = [[1.0, 0.0], [9.0, -10.0]]"));
+    e.run("undo");
+    assert!(e.text().unwrap().contains("lfo = { shape = \"triangle\", rate = \"2\", depth = 3.0, center = -6.0, phase = 90.0 }"));
+    e.run("automate pad volume off");
+    assert!(!e.text().unwrap().contains("shape = \"triangle\""));
+    assert!(e.run("help automate").join("\n").contains("lfo <shape> <rate>"));
+}
+
+#[test]
+fn lfo_values_and_points() {
+    use music_model::song::{Bend, Lfo, Num};
+    let l = |shape: &str, rate: Option<&str>, hz: Option<f64>, phase: f64| Lfo {
+        shape: shape.into(),
+        rate: rate.map(|r| r.to_string()),
+        hz: hz.map(Num::f),
+        depth: Num::f(6.0),
+        center: Num::f(-6.0),
+        phase: if phase == 0.0 { None } else { Some(Num::f(phase)) },
+        seed: None,
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let bar_s = 2.0; // 120 bpm, 4/4
+    // sine at a quarter bar: 0 at bar 1, the top a sixteenth of a bar in, back at the quarter
+    let s = l("sine", Some("1/4"), None, 0.0);
+    assert!(near(s.value_at(1.0, bar_s), -6.0));
+    assert!(near(s.value_at(1.0625, bar_s), 0.0));
+    assert!(near(s.value_at(1.1875, bar_s), -12.0));
+    assert!(near(s.value_at(1.25, bar_s), -6.0));
+    // phase 90: starts at the top
+    let s90 = l("sine", Some("1/4"), None, 90.0);
+    assert!(near(s90.value_at(1.0, bar_s), 0.0));
+    assert!(near(s90.value_at(1.0625, bar_s), -6.0));
+    // Hz follows the tempo: 0.5 Hz at 2 s a bar is one cycle a bar; at 4 s a bar, half a cycle
+    let h = l("saw", None, Some(0.5), 0.0);
+    assert!(near(h.cycle_bars(2.0), 1.0) && near(h.cycle_bars(4.0), 0.5));
+    assert!(near(h.value_at(1.5, 2.0), -6.0) && near(h.value_at(1.5, 4.0), -12.0));
+    // depth scales the swing
+    let mut d = l("square", Some("1"), None, 0.0);
+    d.depth = Num::f(2.0);
+    assert!(near(d.value_at(1.2, bar_s), -4.0) && near(d.value_at(1.7, bar_s), -8.0));
+    // triangle corners, saw jump, held square: the points carry them exactly
+    let t = l("triangle", Some("1"), None, 0.0).points(2, bar_s);
+    let tv: Vec<(f64, f64)> = t.iter().map(|p| (p.bar.v, p.value.v)).collect();
+    assert_eq!(&tv[..4], &[(1.0, -6.0), (1.25, 0.0), (1.75, -12.0), (2.0, -6.0)]);
+    let w = l("saw", Some("1"), None, 0.0).points(1, bar_s);
+    let wv: Vec<(f64, f64)> = w.iter().map(|p| (p.bar.v, p.value.v)).collect();
+    assert_eq!(wv, [(1.0, -12.0), (2.0, 0.0), (2.0, -12.0), (3.0, 0.0), (3.0, -12.0)]);
+    let q = l("square", Some("1/2"), None, 0.0).points(1, bar_s);
+    assert!(q.iter().all(|p| p.bend == Bend::Hold));
+    // sine: 32 pieces a cycle, each point on the wave
+    let sp = s.points(4, bar_s);
+    assert_eq!(sp.len(), 17 * 32 + 1);
+    for p in &sp {
+        assert!(near(p.value.v, s.value_at(p.bar.v, bar_s)), "{p:?}");
+    }
+    // random: the same seed gives the same values, held for a cycle; another seed others
+    let mut r = l("random", Some("1/4"), None, 0.0);
+    let a: Vec<f64> = r.points(2, bar_s).iter().map(|p| p.value.v).collect();
+    assert_eq!(a, r.points(2, bar_s).iter().map(|p| p.value.v).collect::<Vec<_>>());
+    assert!(a.iter().all(|v| (-12.0..=0.0).contains(v)));
+    assert!(near(r.value_at(1.1, bar_s), a[0]) && near(r.value_at(1.3, bar_s), a[1]));
+    r.seed = Some(Num::i(3));
+    assert_ne!(a, r.points(2, bar_s).iter().map(|p| p.value.v).collect::<Vec<_>>());
+    // the numbers song.py's test checks too (test_daw.py test_lfo_lanes)
+    assert_eq!(music_model::song::lfo_random(0, 0), 0.7666216164272852);
+    assert_eq!(music_model::song::lfo_random(7, 3), 0.9780946116157556);
+}
+
+#[test]
 fn fx_bypass_and_move() {
     let mut e = T::new("fxmove").basic(8);
     e.run("fx bass_a add eq lowcut 120Hz");
