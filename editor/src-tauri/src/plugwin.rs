@@ -547,4 +547,49 @@ name = "dry"
         assert_eq!(d["key"], "d1");
         assert!(knob_values(&song(), "keys", "9", &mut Sine).is_err());
     }
+
+    /// A plugin that lists presets.
+    struct Presets(Vec<String>);
+    impl Plugins for Presets {
+        fn list(&mut self) -> SR<Vec<PluginDesc>> {
+            Ok(vec![])
+        }
+        fn params(&mut self, _: &str) -> SR<Vec<PluginParamDesc>> {
+            Ok(vec![])
+        }
+        fn presets(&mut self, _: &str) -> SR<Vec<String>> {
+            Ok(self.0.clone())
+        }
+        fn preset_state(&mut self, _: &str, _: &str) -> SR<Vec<u8>> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn a_plugin_lists_its_presets_with_the_ones_starred() {
+        let f = std::env::temp_dir().join(format!("preset-list-{}.toml", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let mut ps = Presets(vec!["Pad/Warm".into(), "Lead".into()]);
+        let v = crate::mixer::preset_list(&song(), "keys", "instrument", &mut ps, &f);
+        assert_eq!(v["names"], serde_json::json!(["Pad/Warm", "Lead"]));
+        assert_eq!(v["favourites"], serde_json::json!([]));
+        editor_core::settings::set_favourite(&f, std::path::Path::new("C:/code"), "vst3:internal:sine", "Lead", true).unwrap();
+        editor_core::settings::set_favourite(&f, std::path::Path::new("C:/code"), "vst3:internal:sine", "Gone", true).unwrap();
+        let v = crate::mixer::preset_list(&song(), "keys", "instrument", &mut ps, &f);
+        assert_eq!(v["favourites"], serde_json::json!(["Lead"]));
+        // stars are per plugin: the delay has none
+        assert_eq!(crate::mixer::preset_list(&song(), "keys", "2", &mut ps, &f)["favourites"], serde_json::json!([]));
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn no_presets_means_nothing_to_show() {
+        let f = std::env::temp_dir().join("preset-none.toml");
+        let none = serde_json::json!({ "names": [], "favourites": [] });
+        assert_eq!(crate::mixer::preset_list(&song(), "keys", "instrument", &mut Presets(vec![]), &f), none);
+        // a built-in effect, a missing place and a missing track
+        assert_eq!(crate::mixer::preset_list(&song(), "keys", "1", &mut Presets(vec!["A".into()]), &f), none);
+        assert_eq!(crate::mixer::preset_list(&song(), "keys", "9", &mut Presets(vec!["A".into()]), &f), none);
+        assert_eq!(crate::mixer::preset_list(&song(), "nope", "instrument", &mut Presets(vec!["A".into()]), &f), none);
+    }
 }

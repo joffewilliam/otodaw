@@ -1036,6 +1036,34 @@ default; a knob the song doesn't set has a grey pointer.
 While automation record is on and the song plays, a knob with a lane (every plugin value, and the
 effect values `automate` takes) records into its lane instead, as the rack knobs do.
 
+#### Plugin presets
+
+A hosted plugin that reports presets has a preset bar at the top of its knobs, on an insert and in
+the instrument panel. The bar shows the preset loaded last (**Presets** before one is chosen); a
+click opens the list. A plugin that reports none has no bar and no message.
+
+- **Choosing** a preset is one command, `fx <t> set <n|instrument> preset=<name>`, so one undo
+  step. The command stores the plugin's whole state in a state file beside the song, as a preset
+  load always has (`preset_state` of the `Plugins` seam).
+- **Search** (a box over the list) and **previous/next** (‹ and › beside the name) show
+  from 12 presets on. A search needs every word in the name, in any case; previous and next go
+  through the presets the search shows and wrap round.
+- **Favourites**: the star on a row keeps that preset at the top of the plugin's list. Stars are in
+  the app's settings, not in the song: `[preset_favourites]` in settings.toml, plugin id = list of
+  preset names (`editor_core::settings::favourites` and `set_favourite`). Stars are per plugin; the
+  Python and Rust settings readers accept the table.
+- **Sources**: the host reads VST3 `.vstpreset` files from the standard folders
+  (`Documents\VST3 Presets`, `ProgramData\VST3 Presets`, `AppData\VST3 Presets`, each as
+  `<vendor>\<plugin>`) and the bundle's own `Contents\Resources\Presets`, and Surge XT's factory
+  patches (`.fxp`). The host does not read VST3 program lists or CLAP preset discovery, so a plugin
+  that offers presets only that way has no bar.
+
+The page asks `plugin_presets` (names and stars) and `plugin_favourite` (star on or off); the
+files are `editor/src/mixer/presets.ts` (the bar), `presets_model.ts` (order, search, step, the
+command line) and `editor/src-tauri/src/mixer.rs`. Tests: `editor/tests/presets.test.ts`,
+`preset_list` in `editor/src-tauri/src/plugwin.rs`, the settings test in `editor/core`, and with
+the installed Surge XT `songrender/tests/real_presets.rs` (`--ignored`).
+
 #### Plugin windows
 
 **Plugin window** in a hosted plugin's knobs opens the plugin's own editor in a window of the app
