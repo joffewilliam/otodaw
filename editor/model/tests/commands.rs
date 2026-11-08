@@ -548,6 +548,71 @@ fn clips() {
 }
 
 #[test]
+fn tempo_and_signature_changes() {
+    let mut e = T::new("tempo").basic(32);
+    let plain = e.text().unwrap();
+    assert!(!plain.contains("[[tempo]]") && !plain.contains("[[signature]]"));
+    assert_eq!(e.run("tempo 17 150"), v(&["tempo: bar 1 120 BPM, bar 17 150 BPM"]));
+    assert_eq!(e.run("tempo 9 90"), v(&["tempo: bar 1 120 BPM, bar 9 90 BPM, bar 17 150 BPM"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[tempo]]\nbar = 9\nbpm = 90.0\n\n[[tempo]]\nbar = 17\nbpm = 150.0\n"), "{text}");
+    // file round trip: read and write back byte for byte
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // bar 17 at 8 bars of 120 (16 s) + 8 bars of 90 (21.333 s)
+    assert!((e.song().bar_time(17.0) - (16.0 + 32.0 * 60.0 / 90.0)).abs() < 1e-9);
+    e.run("tempo move 9 to 13");
+    assert_eq!(e.song().tempos.iter().map(|t| t.bar).collect::<Vec<_>>(), [13, 17]);
+    e.run("tempo 13 off");
+    assert_eq!(e.song().tempos.len(), 1);
+    e.fails("tempo 1 130", "song bpm=");
+    e.fails("tempo 40 130", "outside the song's bars");
+    e.fails("tempo 5 500", "is outside 40 .. 300");
+    e.fails("tempo 5 off", "no tempo change at bar 5");
+    e.fails("tempo move 5 to 6", "no tempo change at bar 5");
+    e.fails("tempo move 17 to 1", "song bpm=");
+    // signatures
+    assert_eq!(e.run("signature 9 7/8"), v(&["time signature: bar 1 4/4, bar 9 7/8"]));
+    e.fails("signature 9 7/9", "is not a time signature");
+    e.fails("signature 9 seven", "should be like 7/8");
+    let sg = e.song();
+    assert_eq!(sg.timing().bar_beats(9), 3.5);
+    assert_eq!(sg.timing().beat_at(11.0), 32.0 + 7.0);
+    e.run("signature 1 3/4");
+    assert_eq!(e.run("signature"), v(&["time signature: bar 1 3/4, bar 9 7/8"]));
+    let text = e.text().unwrap();
+    assert!(text.contains("[[signature]]\nbar = 1\nnum = 3\nden = 4\n"), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // one undo step each
+    e.run("undo");
+    assert_eq!(e.song().sigs.len(), 1);
+    e.run("undo");
+    assert!(e.song().sigs.is_empty());
+    e.run("redo");
+    // a bar-long clip under 7/8 runs to its bar's end; beats= clips find the bar they end in
+    e.run("clip pad 9-10 pad");
+    let s = e.song();
+    let (t0, t1) = s.clip_span(&s.clips_on("pad")[0].1.clone());
+    assert!((t0 - s.bar_time(9.0)).abs() < 1e-12 && (t1 - s.bar_time(11.0)).abs() < 1e-12);
+    e.run("clip kick 9 hit beats=5");
+    assert_eq!(place(&e.clips("kick")[0]), ([9, 10], 1.0, Some(5.0)));
+    // a move by whole bars keeps bar-long clips bar long; a move by beats lands on the bar it reaches
+    e.run("clip move pad 9 to 12");
+    assert_eq!(place(&e.clips("pad")[0]), ([12, 13], 1.0, None));
+    e.run("clip move kick 9 to 9:3.5");
+    assert_eq!(place(&e.clips("kick")[0]), ([9, 11], 3.5, Some(5.0)));
+    // the song can't lose the bars its changes are on
+    e.fails("song bars=12", "outside the song's bars");
+    // the change list names them
+    let a = e.song();
+    let mut b = a.clone();
+    b.set_tempo(17, Some(music_model::song::Num::f(160.0))).unwrap();
+    b.set_tempo(25, Some(music_model::song::Num::f(100.0))).unwrap();
+    b.set_signature(9, None).unwrap();
+    let texts: Vec<String> = music_model::changes::diff(Some(&a), Some(&b)).into_iter().map(|c| c.text).collect();
+    assert_eq!(texts, v(&["tempo at bar 17 150 BPM -> 160 BPM", "tempo at bar 25 added: 100 BPM", "time signature at bar 9 removed (7/8)"]));
+}
+
+#[test]
 fn pattern() {
     let mut e = T::new("pattern").basic(8);
     let out = e.run("pattern bass_a 1-4 bass \"0 1 - 2 . - 8 - | 0 1 - - 12 . - 3\" loop");

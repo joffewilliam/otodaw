@@ -6,6 +6,7 @@ use crate::py::PyVal;
 use crate::sidefiles::OptionDef;
 use crate::song::{name_ok, AutoPoint, Bend, Clip, FxRef, Num, Section, SongInfo, Track, SIDECHAIN_DEFAULTS};
 use crate::theory::{key_fits, key_note, note_name, NOTE_NAMES, TOKENS_PER_BAR};
+use crate::timing::Timing;
 use indexmap::IndexMap;
 
 type Fn = fn(&mut Session, &[String]) -> CR<Vec<String>>;
@@ -97,7 +98,7 @@ pub(crate) fn song_line(song: &Song) -> String {
             None => st("no BPM yet"),
         },
         if i.key.is_empty() { st("no key yet") } else { i.key.clone() },
-        format!("{} bars", i.bars) + &if bpm.is_some() { format!(" ({} s)", py::f(i.bars as f64 * song.bar_s(), 1)) } else { String::new() },
+        format!("{} bars", i.bars) + &if bpm.is_some() { format!(" ({} s)", py::f(if song.steady() { i.bars as f64 * song.bar_s() } else { song.length_s() }, 1)) } else { String::new() },
     ];
     format!("{}: {}", i.name, parts.join(", "))
 }
@@ -220,6 +221,94 @@ fn c_section(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         song.set_section(n, bars)?;
     }
     Ok(sections_line(song))
+}
+
+// ---------------------------------------------------------------- tempo and time signatures
+pub(crate) fn tempo_line(song: &Song) -> String {
+    let mut parts = vec![match song.info.bpm.filter(|b| b.v != 0.0) {
+        Some(b) => format!("bar 1 {} BPM", py::g(b.v)),
+        None => st("no BPM yet"),
+    }];
+    parts.extend(song.tempos.iter().map(|t| format!("bar {} {} BPM", t.bar, py::g(t.bpm.v))));
+    format!("tempo: {}", parts.join(", "))
+}
+
+pub(crate) fn signature_line(song: &Song) -> String {
+    let mut parts = vec![];
+    if song.sigs.first().map(|s| s.bar != 1).unwrap_or(true) {
+        parts.push(st("bar 1 4/4"));
+    }
+    parts.extend(song.sigs.iter().map(|s| format!("bar {} {}/{}", s.bar, s.num, s.den)));
+    format!("time signature: {}", parts.join(", "))
+}
+
+fn bar_arg(t: &str, what: &str) -> CR<i64> {
+    match t.parse::<i64>() {
+        Ok(b) if b >= 1 => Ok(b),
+        _ => bad(format!("{what}: '{t}' is not a bar number (1, 2, 3 ...)")),
+    }
+}
+
+fn c_tempo(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    match a {
+        [] => {}
+        [m, from, to, b] if m == "move" && to == "to" => {
+            let (from, b) = (bar_arg(from, "tempo move")?, bar_arg(b, "tempo move")?);
+            let Some(t) = song.tempos.iter().find(|t| t.bar == from).copied() else { return bad(format!("no tempo change at bar {from}")) };
+            if from != b {
+                let backup = song.clone();
+                song.set_tempo(from, None)?;
+                if let Err(e) = song.set_tempo(b, Some(t.bpm)) {
+                    *song = backup;
+                    return Err(e.into());
+                }
+            }
+        }
+        [bar, v] => {
+            let bar = bar_arg(bar, "tempo")?;
+            if py::lower(v) == "off" {
+                song.set_tempo(bar, None)?;
+            } else {
+                let bpm = num(v, "bpm", &["bpm"], None, None)?;
+                song.set_tempo(bar, Some(Num::f(bpm)))?;
+            }
+        }
+        _ => return bad("use: tempo <bar> <bpm>, tempo <bar> off or tempo move <bar> to <bar>"),
+    }
+    Ok(vec![tempo_line(song)])
+}
+
+fn c_signature(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    match a {
+        [] => {}
+        [m, from, to, b] if m == "move" && to == "to" => {
+            let (from, b) = (bar_arg(from, "signature move")?, bar_arg(b, "signature move")?);
+            let Some(t) = song.sigs.iter().find(|t| t.bar == from).copied() else { return bad(format!("no time signature change at bar {from}")) };
+            if from != b {
+                let backup = song.clone();
+                song.set_signature(from, None)?;
+                if let Err(e) = song.set_signature(b, Some((t.num, t.den))) {
+                    *song = backup;
+                    return Err(e.into());
+                }
+            }
+        }
+        [bar, v] => {
+            let bar = bar_arg(bar, "signature")?;
+            if py::lower(v) == "off" {
+                song.set_signature(bar, None)?;
+            } else {
+                let r = rx!(r"\A(\d+)/(\d+)\z");
+                let Some(m) = r.captures(v) else { return bad(format!("signature: '{v}' should be like 7/8")) };
+                let (n, d) = (m[1].parse::<i64>().unwrap_or(i64::MAX), m[2].parse::<i64>().unwrap_or(i64::MAX));
+                song.set_signature(bar, Some((n, d)))?;
+            }
+        }
+        _ => return bad("use: signature <bar> <n>/<d>, signature <bar> off or signature move <bar> to <bar>"),
+    }
+    Ok(vec![signature_line(song)])
 }
 
 // ---------------------------------------------------------------- library
@@ -1387,11 +1476,15 @@ fn apply_clip(c: &mut Clip, kw: &IndexMap<String, KV>) {
 }
 
 /// A clip at bar `first` beat `beat` lasting `beats` -> bars [first, end bar].
-fn place(first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
+fn place(t: &Timing, first: i64, last: i64, beat: f64, beats: Option<f64>) -> [i64; 2] {
     match beats {
         None => [first, last],
         Some(b) => {
-            let end = first + ((beat - 1.0 + b - 1e-9) / 4.0).floor() as i64;
+            let end = if t.steady() {
+                first + ((beat - 1.0 + b - 1e-9) / 4.0).floor() as i64
+            } else {
+                t.bar_at_beat(t.beat_at(first as f64) + beat - 1.0 + b - 1e-9).floor() as i64
+            };
             [first, end.max(if last > first { last } else { first })]
         }
     }
@@ -1513,7 +1606,8 @@ fn c_clip(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         Some(KV::F(b)) => Some(*b),
         _ => None,
     };
-    let bars = place(first, last, beat, beats);
+    let tm = song.timing();
+    let bars = place(&tm, first, last, beat, beats);
     if kw.contains_key("notes") {
         for k in ["loop", "reverse", "start", "fade_in_ms", "fade_out_ms"] {
             if kw.contains_key(k) {
@@ -1571,8 +1665,11 @@ fn clip_text(c: &Clip) -> String {
 
 // ------------------------------------------------ clip move, copy, set, split
 /// Bar and beat -> beats from the song start (bar 1 beat 1 = 0).
-fn beat_pos(bar: i64, beat: f64) -> f64 {
-    (bar - 1) as f64 * 4.0 + (beat - 1.0)
+fn beat_pos(t: &Timing, bar: i64, beat: f64) -> f64 {
+    if t.steady() {
+        return (bar - 1) as f64 * 4.0 + (beat - 1.0);
+    }
+    t.beat_at(bar as f64) + (beat - 1.0)
 }
 
 /// `clip=3` or `clip=3,7,12`: indexes from the clip list, sorted, each once.
@@ -1601,23 +1698,34 @@ fn pick_ids(sel: Vec<usize>, ids: Option<&Vec<usize>>, track: &str, where_: &str
     Ok(ids.clone())
 }
 
-fn clip_start(c: &Clip) -> f64 {
-    beat_pos(c.bars[0], c.beat.v)
+fn clip_start(t: &Timing, c: &Clip) -> f64 {
+    beat_pos(t, c.bars[0], c.beat.v)
 }
 
 /// Clip length in beats (beats=, or to the end of its last bar).
-fn clip_len(c: &Clip) -> f64 {
+fn clip_len(t: &Timing, c: &Clip) -> f64 {
     match c.beats {
         Some(b) => b.v,
-        None => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
+        None if t.steady() => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
+        None => t.beat_at((c.bars[1] + 1) as f64) - clip_start(t, c),
     }
 }
 
 /// Beats from the song start -> (bar, beat), rounded to a millionth of a beat.
-fn at(p: f64) -> (i64, f64) {
+fn at(t: &Timing, p: f64) -> (i64, f64) {
     let p = py::round(p, 6);
-    let bar = (p / 4.0 + 1e-9).floor() as i64 + 1;
-    (bar, py::round(p - (bar - 1) as f64 * 4.0 + 1.0, 6))
+    if t.steady() {
+        let bar = (p / 4.0 + 1e-9).floor() as i64 + 1;
+        return (bar, py::round(p - (bar - 1) as f64 * 4.0 + 1.0, 6));
+    }
+    let bar = (t.bar_at_beat(p + 1e-9)).floor() as i64;
+    (bar, py::round(p - t.beat_at(bar as f64) + 1.0, 6))
+}
+
+/// Whether beat position `p` is a bar line, and which bar starts there.
+fn bar_line(t: &Timing, p: f64) -> Option<i64> {
+    let (bar, beat) = at(t, p);
+    ((beat - 1.0).abs() < 1e-9).then_some(bar)
 }
 
 fn point(text: &str, what: &str) -> CR<(i64, f64)> {
@@ -1634,20 +1742,28 @@ fn point(text: &str, what: &str) -> CR<(i64, f64)> {
 }
 
 /// Put clip c at beat position p with the given length in beats.
-fn set_place(c: &mut Clip, p: f64, length: f64, keep_to_bar_end: bool) -> CR<()> {
+fn set_place(t: &Timing, c: &mut Clip, p: f64, length: f64, keep_to_bar_end: bool) -> CR<()> {
     if p < -1e-9 {
         return bad(format!("a {} clip would start before bar 1", c.track));
     }
-    let (bar, beat) = at(p);
-    if keep_to_bar_end && (beat - 1.0).abs() < 1e-9 && c.beats.is_none() && (length / 4.0 - (length / 4.0).round_ties_even()).abs() < 1e-9 {
-        let nb = py::round0(length / 4.0);
-        c.bars = [bar, bar + nb - 1];
-        c.beat = Num::f(1.0);
-        return Ok(());
+    let (bar, beat) = at(t, p);
+    if t.steady() {
+        if keep_to_bar_end && (beat - 1.0).abs() < 1e-9 && c.beats.is_none() && (length / 4.0 - (length / 4.0).round_ties_even()).abs() < 1e-9 {
+            let nb = py::round0(length / 4.0);
+            c.bars = [bar, bar + nb - 1];
+            c.beat = Num::f(1.0);
+            return Ok(());
+        }
+    } else if keep_to_bar_end && (beat - 1.0).abs() < 1e-9 && c.beats.is_none() {
+        if let Some(end) = bar_line(t, p + length).filter(|e| *e > bar) {
+            c.bars = [bar, end - 1];
+            c.beat = Num::f(1.0);
+            return Ok(());
+        }
     }
     c.beat = Num::f(beat);
     c.beats = Some(Num::f(py::round(length, 6)));
-    c.bars = place(bar, bar, beat, c.beats.map(|b| b.v));
+    c.bars = place(t, bar, bar, beat, c.beats.map(|b| b.v));
     Ok(())
 }
 
@@ -1669,13 +1785,14 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     if t.kind != "track" {
         return bad(format!("'{dest}' is a {} track; clips go on plain tracks", t.kind));
     }
-    let origin = beat_pos(first, beat);
-    let off = beat_pos(tbar, tbeat) - origin;
+    let tm = song.timing();
+    let origin = beat_pos(&tm, first, beat);
+    let off = beat_pos(&tm, tbar, tbeat) - origin;
     let sel: Vec<usize> = song
         .clips
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.track == track && first <= c.bars[0] && c.bars[0] <= last && (!from_beat || clip_start(c) >= origin - 1e-6))
+        .filter(|(_, c)| c.track == track && first <= c.bars[0] && c.bars[0] <= last && (!from_beat || clip_start(&tm, c) >= origin - 1e-6))
         .map(|(i, _)| i)
         .collect();
     let sel = if sel.is_empty() { sel } else { pick_ids(sel, ids.as_ref(), &track, &where_)? };
@@ -1688,20 +1805,23 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     if off.abs() < 1e-9 && dest == track {
         return bad(format!("the clips are already at {target}{}", if keep { "; a copy there would double them" } else { "" }));
     }
-    let whole_bars = (off / 4.0 - (off / 4.0).round_ties_even()).abs() < 1e-9;
+    // a move by whole bars: bar-long clips keep their bars (under time signatures: from a bar
+    // line to a bar line)
+    let whole_bars = if tm.steady() { (off / 4.0 - (off / 4.0).round_ties_even()).abs() < 1e-9 } else { (beat - 1.0).abs() < 1e-9 && (tbeat - 1.0).abs() < 1e-9 };
+    let bar_shift = if tm.steady() { py::round0(off / 4.0) } else { tbar - first };
     let mut moved: Vec<Clip> = vec![];
     for &i in &sel {
         let mut c = song.clips[i].clone();
         c.track = dest.clone();
         if whole_bars && c.beats.is_none() {
-            let k = py::round0(off / 4.0);
+            let k = bar_shift;
             c.bars = [c.bars[0] + k, c.bars[1] + k];
             if c.bars[0] < 1 {
                 return bad(format!("a {track} clip would start before bar 1"));
             }
         } else {
-            let (st, ln) = (clip_start(&c), clip_len(&c));
-            set_place(&mut c, st + off, ln, false)?;
+            let (st, ln) = (clip_start(&tm, &c), clip_len(&tm, &c));
+            set_place(&tm, &mut c, st + off, ln, false)?;
         }
         moved.push(c);
     }
@@ -1806,8 +1926,9 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             return bad(format!("{} is for note clips; this is an audio clip", k.split('_').next().unwrap()));
         }
     }
+    let tm = song.timing();
     if let Some(KV::F(b)) = kw.get("beats").cloned() {
-        kw.insert(st("bars"), KV::Bars(place(c.bars[0], c.bars[0], c.beat.v, Some(b))));
+        kw.insert(st("bars"), KV::Bars(place(&tm, c.bars[0], c.bars[0], c.beat.v, Some(b))));
     }
     song.set_clip(idx, |c| apply_clip(c, &kw))?;
     let lines = vec![format!("clip [{idx}] on {track}: {}", clip_text(&song.clips[idx]))];
@@ -1865,12 +1986,13 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let track = a[0].clone();
     s.need()?.track(&track)?;
     let (bar, beat) = point(&a[1], "split point")?;
-    let p = beat_pos(bar, beat);
+    let tm = s.need()?.timing();
+    let p = beat_pos(&tm, bar, beat);
     let hits: Vec<usize> = s
         .need()?
         .clips_on(&track)
         .into_iter()
-        .filter(|(_, c)| clip_start(c) < p - 1e-6 && clip_start(c) + clip_len(c) > p + 1e-6)
+        .filter(|(_, c)| clip_start(&tm, c) < p - 1e-6 && clip_start(&tm, c) + clip_len(&tm, c) > p + 1e-6)
         .map(|(i, _)| i)
         .collect();
     if hits.is_empty() {
@@ -1882,10 +2004,10 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let song = s.need()?;
         let beat_s = song.beat_s();
         let c = song.clips[i].clone();
-        let d = p - clip_start(&c);
-        let rest = clip_len(&c) - d;
+        let d = p - clip_start(&tm, &c);
+        let rest = clip_len(&tm, &c) - d;
         let mut one = c.clone();
-        set_place(&mut one, clip_start(&c), d, c.beats.is_none())?;
+        set_place(&tm, &mut one, clip_start(&tm, &c), d, c.beats.is_none())?;
         let mut two = c.clone();
         let mut pieces = vec![one];
         if let Some(notes) = c.notes.as_ref().filter(|n| !crate::roll::is_plain(n)) {
@@ -1899,7 +2021,7 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let len = (rest * crate::roll::TICKS_PER_BEAT as f64).round() as i64;
             let u = crate::roll::unroll(&r, j.round() as i64, len);
             two.notes = Some(crate::roll::write(u.bars, &u.notes));
-            set_place(&mut two, p, rest, c.beats.is_none())?;
+            set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
             pieces.push(two);
         } else if let Some(notes) = &c.notes {
             let mut steps = note_steps(notes)?;
@@ -1922,28 +2044,29 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                 let mut parts = vec![held.clone()];
                 parts.extend(std::iter::repeat(st(".")).take(((h as f64 / 48.0).ceil() as usize).saturating_sub(1)));
                 two.notes = Some(parts.join(" | "));
-                set_place(&mut two, p, hold, false)?;
+                set_place(&tm, &mut two, p, hold, false)?;
                 pieces.push(two);
                 if rest - hold > 1e-6 {
                     let mut three = c.clone();
                     let k = (j + h) % steps.len();
                     let rot: Vec<String> = steps[k..].iter().chain(steps[..k].iter()).cloned().collect();
                     three.notes = Some(note_text(&rot));
-                    set_place(&mut three, p + hold, rest - hold, c.beats.is_none())?;
+                    set_place(&tm, &mut three, p + hold, rest - hold, c.beats.is_none())?;
                     pieces.push(three);
                 }
             } else {
                 let rot: Vec<String> = steps[j..].iter().chain(steps[..j].iter()).cloned().collect();
                 two.notes = Some(note_text(&rot));
-                set_place(&mut two, p, rest, c.beats.is_none())?;
+                set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
                 pieces.push(two);
             }
         } else {
             pieces[0].fade_out_ms = Num::f(0.0);
             two.fade_in_ms = Num::f(0.0);
             if !c.r#loop {
-                two.start = Num::f(py::round(c.start.v + d * beat_s, 9));
-                set_place(&mut two, p, rest, c.beats.is_none())?;
+                let secs = if tm.steady() { d * beat_s } else { tm.beat_time(p) - tm.beat_time(clip_start(&tm, &c)) };
+                two.start = Num::f(py::round(c.start.v + secs, 9));
+                set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
                 pieces.push(two);
             } else {
                 // a loop restarts at start=: play the rest of the current pass, then loop again from start=
@@ -1951,7 +2074,14 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     s.renderer()?;
                     let be = s.backends.clone();
                     let mut be = be.borrow_mut();
-                    be.samples.build(s.need()?, &c.sample)?
+                    // the sample as this clip plays it: built at the tempo where the clip starts
+                    let song = s.need()?;
+                    let bpm = song.clip_bpm(&tm, &c);
+                    if bpm == song.tempo() {
+                        be.samples.build(song, &c.sample)?
+                    } else {
+                        be.samples.build(&song.at_bpm(bpm), &c.sample)?
+                    }
                 };
                 let song = s.need()?;
                 let sr = built.sr as f64;
@@ -1962,25 +2092,25 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     return bad(format!("the clip's start {} s is past the end of {}", c.start.repr(), c.sample));
                 }
                 let c0 = py::round0(song.clip_span(&c).0 * sr);
-                let k = py::round0((song.bar_time(1.0) + p * beat_s) * sr) - c0;
+                let k = if tm.steady() { py::round0((song.bar_time(1.0) + p * beat_s) * sr) } else { py::round0(tm.beat_time(p) * sr) } - c0;
                 let phase = k.rem_euclid(span);
                 if phase == 0 {
-                    set_place(&mut two, p, rest, c.beats.is_none())?;
+                    set_place(&tm, &mut two, p, rest, c.beats.is_none())?;
                     pieces.push(two);
                 } else {
-                    let left = (span - phase) as f64 / sr / beat_s;
+                    let left = if tm.steady() { (span - phase) as f64 / sr / beat_s } else { tm.time_beat(tm.beat_time(p) + (span - phase) as f64 / sr) - p };
                     two.r#loop = false;
                     two.start = Num::f((st + phase) as f64 / sr);
                     if left >= rest - 1e-6 {
                         two.fade_out_ms = c.fade_out_ms;
-                        set_place(&mut two, p, rest, false)?;
+                        set_place(&tm, &mut two, p, rest, false)?;
                         pieces.push(two);
                     } else {
                         two.fade_out_ms = Num::f(0.0);
-                        set_place(&mut two, p, left, false)?;
+                        set_place(&tm, &mut two, p, left, false)?;
                         let mut three = c.clone();
                         three.fade_in_ms = Num::f(0.0);
-                        set_place(&mut three, p + left, rest - left, false)?;
+                        set_place(&tm, &mut three, p + left, rest - left, false)?;
                         pieces.push(two);
                         pieces.push(three);
                     }
@@ -2263,7 +2393,7 @@ fn c_show(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let Some(row) = active.get_mut(&c.track) else { continue };
         let (_, t1) = song.clip_span(c);
         let b0 = c.bars[0];
-        let b1 = (t1 / song.bar_s() - 1e-9).floor() as i64 + 1;
+        let b1 = if song.steady() { (t1 / song.bar_s() - 1e-9).floor() as i64 + 1 } else { (song.timing().time_bar(t1) - 1e-9).floor() as i64 };
         for b in b0.max(first)..=b1.min(last) {
             let i = (b - first) as usize;
             if b == b0 {
@@ -2979,6 +3109,12 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("section", ["section <name> <bars> [<name> <bars> ...]", "section remove <name>", "section"],
         ["section intro 1-8 drop 9-24", "section remove intro"],
         "Name parts of the arrangement. Section names that start with intro, build, drop, break, outro or impact are compared with the reference project of that kind by measure.", true, false, c_section),
+    cmd!("tempo", ["tempo <bar> <bpm>", "tempo <bar> off", "tempo move <bar> to <bar>", "tempo"],
+        ["tempo 17 150", "tempo 17 off", "tempo move 17 to 21"],
+        "Change the tempo from the start of a bar on. Bar 1 plays at the song BPM (song bpm=). off takes the change at that bar out; move puts it on another bar. Clips, notes and automation keep their bars and beats, so later bars play faster or slower. A sample with a stretch edit is stretched to the tempo where its clip starts. tempo alone lists the changes.", true, false, c_tempo),
+    cmd!("signature", ["signature <bar> <n>/<d>", "signature <bar> off", "signature move <bar> to <bar>", "signature"],
+        ["signature 9 7/8", "signature 1 3/4", "signature 9 off"],
+        "Change the time signature from the start of a bar on (4/4 until the first change): n beats of 1/d notes a bar, n from 1 to 64, d 1, 2, 4, 8, 16 or 32. A beat in clips and automation stays a quarter note, so a 7/8 bar is 3.5 beats long. off takes the change at that bar out; move puts it on another bar. signature alone lists the changes.", true, false, c_signature),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),

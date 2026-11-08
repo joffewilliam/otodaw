@@ -1,0 +1,38 @@
+# tempo and signature: tempo changes and time signatures; clips placed and moved under them; help tempo, help signature
+#song tmpo
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample sub sparky_808_eb tune D#1 fade out 20ms
+track add kick
+track add sub
+clip kick 1-8 kick loop
+clip sub 9-10 sub notes "1 . . - | 1 . 5, ."
+tempo
+signature
+tempo 9 150
+tempo 5 120
+tempo 1 130
+tempo 20 130
+tempo 5 500
+tempo 5 fast
+tempo 6 off
+tempo move 5 to 7
+tempo 7 off
+signature 9 7/8
+signature 9 7/9
+signature 9 seven
+signature 1 3/4
+signature 1 off
+song
+clip kick 9 kick beats=5
+clip move kick 9 to 9:3.5
+clip kick
+show
+undo
+signature
+redo
+song bars=8
+help tempo
+help signature
+# the saved song ends with a tempo change and a time signature that Python has to read
+#pyrender 1-2 refused

@@ -11,6 +11,12 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  Until bpm is set, timing uses 120 BPM and clips don't render; note clips need
                  the key.
                  sections = [ { name = "drop", bars = [9, 24] }, ... ]
+[[tempo]]        bar (2 or later), bpm (40-300): the tempo from the start of that bar on; bar 1
+                 plays at the song bpm. In bar order, one per bar.
+[[signature]]    bar, num (1-64), den (1, 2, 4, 8, 16 or 32): the time signature from the start of
+                 that bar on; 4/4 until the first. A beat stays a quarter note. The Rust editor
+                 plays both; this Python code reads, checks and writes them and its renderer
+                 refuses a song that has them (Song.plugin_refusal).
 [samples.<name>] from   a file path (absolute, or relative to the song file or the repo) or a
                         library id (resolved through daw.library when it can be imported)
                  edits  list of edit strings, applied in order at render time (daw/edit.py)
@@ -262,6 +268,10 @@ class Song:
         # [[patterns]] belong to the Rust model (editor/model/src/pattern.rs); the Python tools keep
         # them as they are so a song with patterns still opens, renders and saves
         self.patterns: list[dict] = []
+        # [[tempo]] and [[signature]] (tempo changes and time signatures) are read, checked and
+        # written as the Rust model does; the Python renderer refuses a song that has them
+        self.tempos: list[dict] = []
+        self.signatures: list[dict] = []
         self.path = Path(path) if path else None
 
     # ------------------------------------------------ timing
@@ -344,7 +354,11 @@ class Song:
         self.plugins = {k: p for k, p in self.plugins.items() if k in used}
 
     def plugin_refusal(self) -> str | None:
-        """The message that stops the Python renderer when the song uses a plugin, else None."""
+        """The message that stops the Python renderer when the song uses a plugin or has tempo
+        changes or time signatures, else None."""
+        if self.tempos or self.signatures:
+            return ("the song has tempo changes or time signatures; the Python renderer plays one tempo in 4/4: "
+                    "render with --engine rust (daw-rs-rust) or the editor")
         for key, track, _ in self.plugin_uses():
             p = self.plugins.get(key)
             if p is None:
@@ -556,7 +570,7 @@ class Song:
 
     @classmethod
     def from_dict(cls, d: dict, path=None) -> "Song":
-        _keys(d, ("song", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
+        _keys(d, ("song", "tempo", "signature", "samples", "plugins", "tracks", "clips", "automation", "patterns"), "file")
         if "song" not in d:
             _fail("file", "needs a [song] table")
         sd = d["song"]
@@ -607,8 +621,46 @@ class Song:
             autos.append(Automation(a["track"], a["param"], a["points"], a.get("fx")))
         s = cls(info, samples, tracks, clips, autos, path, plugins)
         s.patterns = [dict(p) for p in d.get("patterns") or []]
+        for k, need in (("tempo", ("bar", "bpm")), ("signature", ("bar", "num", "den"))):
+            rows = d.get(k) or []
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                _fail(k, f"must be [[{k}]] tables")
+            for i, r in enumerate(rows):
+                _keys(r, need, f"{k}[{i}]")
+                if any(n not in r for n in need):
+                    _fail(f"{k}[{i}]", f"needs {', '.join(need[:-1])} and {need[-1]}")
+                for n in need:
+                    _num(r[n], f"{k}[{i}] {n}", integer=n != "bpm")
+            (s.tempos if k == "tempo" else s.signatures).extend(dict(r) for r in rows)
         s.validate()
         return s
+
+    def _check_tempo_marks(self):
+        """Check [[tempo]] and [[signature]] (the Rust model's Song::check_tempo_marks)."""
+        bars = self.info.bars
+        if self.tempos and not self.info.bpm:
+            _fail("tempo", "tempo changes need the song BPM; set it first: song bpm=140")
+        last = 1
+        for t in self.tempos:
+            w = f"tempo at bar {t['bar']}"
+            if t["bar"] == 1:
+                _fail(w, "bar 1 plays at the song BPM; set it with song bpm=")
+            if not 1 <= t["bar"] <= bars:
+                _fail(w, f"bar {t['bar']} is outside the song's bars 1 .. {bars}")
+            if t["bar"] <= last:
+                _fail(w, "tempo changes go in bar order, one per bar")
+            last = t["bar"]
+            _num(t["bpm"], f"{w} bpm", 40, 300)
+        last = 0
+        for s in self.signatures:
+            w = f"signature at bar {s['bar']}"
+            if not 1 <= s["bar"] <= bars:
+                _fail(w, f"bar {s['bar']} is outside the song's bars 1 .. {bars}")
+            if s["bar"] <= last:
+                _fail(w, "time signatures go in bar order, one per bar")
+            last = s["bar"]
+            if not 1 <= s["num"] <= 64 or s["den"] not in (1, 2, 4, 8, 16, 32):
+                _fail(w, f"{s['num']}/{s['den']} is not a time signature; use 1 .. 64 beats over 1, 2, 4, 8, 16 or 32")
 
     def validate(self):
         """Check every value and every cross-reference. Raises SongError with the place and the fix."""
@@ -633,6 +685,7 @@ class Song:
                 _fail(f"section {s.name}", "appears twice")
             seen.add(s.name)
             _bars(s.bars, f"section {s.name}", i.bars)
+        self._check_tempo_marks()
         for name, sd in self.samples.items():
             _str(name, f"samples.{name}", name=True)
             _check_sample(sd, f"samples.{name}")
@@ -817,6 +870,10 @@ class Song:
             out.append("sections = [")
             out += [f"  {_val(s)}," for s in d["song"]["sections"]]
             out.append("]")
+        for t in self.tempos:                    # as the Rust model writes them
+            out += ["", "[[tempo]]", f"bar = {_val(t['bar'])}", f"bpm = {_val(t['bpm'])}"]
+        for s in self.signatures:
+            out += ["", "[[signature]]"] + [f"{k} = {_val(s[k])}" for k in ("bar", "num", "den")]
         for n, s in d["samples"].items():
             out += ["", f"[samples.{n}]", f"from = {_val(s['from'])}"]
             out.append(_list_lines("edits", s["edits"]))

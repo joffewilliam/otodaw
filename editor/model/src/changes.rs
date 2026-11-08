@@ -239,6 +239,25 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             out.push(ch(format!("section {n}"), "removed", format!("section {n} removed"), vec![format!("section:{n}")]));
         }
     }
+    // tempo changes and time signatures, by bar
+    let otempo: IndexMap<i64, String> = old.tempos.iter().map(|t| (t.bar, format!("{} BPM", t.bpm.g_or_str()))).collect();
+    let ntempo: IndexMap<i64, String> = new.tempos.iter().map(|t| (t.bar, format!("{} BPM", t.bpm.g_or_str()))).collect();
+    let osig: IndexMap<i64, String> = old.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
+    let nsig: IndexMap<i64, String> = new.sigs.iter().map(|s| (s.bar, format!("{}/{}", s.num, s.den))).collect();
+    for (what, o, n) in [("tempo", &otempo, &ntempo), ("time signature", &osig, &nsig)] {
+        for (bar, v) in n {
+            match o.get(bar) {
+                None => out.push(ch(format!("{what} at bar {bar}"), format!("added: {v}"), format!("{what} at bar {bar} added: {v}"), song.clone())),
+                Some(w) if w != v => out.push(ch(format!("{what} at bar {bar}"), format!("{w} -> {v}"), format!("{what} at bar {bar} {w} -> {v}"), song.clone())),
+                _ => {}
+            }
+        }
+        for (bar, w) in o {
+            if !n.contains_key(bar) {
+                out.push(ch(format!("{what} at bar {bar}"), "removed", format!("{what} at bar {bar} removed ({w})"), song.clone()));
+            }
+        }
+    }
     let tail = |s: &str| s.rsplit('/').next().unwrap().to_string();
     for (n, sd) in &new.samples {
         let t = vec![format!("sample:{n}")];

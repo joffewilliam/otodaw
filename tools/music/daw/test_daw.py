@@ -530,8 +530,32 @@ def test_note_marks():
     assert abs(pitch_of(play("1c50 . . ."), 2000, 4 * beat - 2000) - 60.5) < 0.05
 
 
+def test_tempo_marks():
+    """[[tempo]] and [[signature]] read, check and write back as the Rust model writes them; the
+    renderer refuses them; a song without them writes as before."""
+    s = make_song()
+    plain = s.dumps()
+    assert "[[tempo]]" not in plain and "[[signature]]" not in plain
+    marks = "\n[[tempo]]\nbar = 5\nbpm = 150.0\n\n[[tempo]]\nbar = 7\nbpm = 90\n\n[[signature]]\nbar = 3\nnum = 7\nden = 8\n"
+    at = plain.index("\n[samples.")
+    text = plain[:at] + marks + plain[at:]
+    t = Song.loads(text)
+    assert t.tempos == [{"bar": 5, "bpm": 150.0}, {"bar": 7, "bpm": 90}] and t.signatures == [{"bar": 3, "num": 7, "den": 8}]
+    assert t.dumps() == text, t.dumps()
+    assert "tempo changes or time signatures" in t.plugin_refusal()
+    raises(lambda: R.Renderer(t, disk_cache=False).render(), "tempo changes or time signatures")
+    raises(lambda: Song.loads(text.replace("bar = 5\n", "bar = 1\n")), "bar 1 plays at the song BPM")
+    raises(lambda: Song.loads(text.replace("bar = 7\n", "bar = 4\n")), "in bar order")
+    raises(lambda: Song.loads(text.replace("bar = 7\n", "bar = 99\n")), "outside the song's bars")
+    raises(lambda: Song.loads(text.replace("bpm = 150.0", "bpm = 500")), "500 is outside 40 .. 300")
+    raises(lambda: Song.loads(text.replace("den = 8", "den = 3")), "7/3 is not a time signature")
+    raises(lambda: Song.loads(text.replace("den = 8", "den = 8\nfoo = 1")), "unknown key foo")
+    t.info.sections = []
+    raises(lambda: t.set_song(bars=6), "outside the song's bars")
+
+
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks]
 
 if __name__ == "__main__":
     bad = 0

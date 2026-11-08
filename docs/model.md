@@ -83,6 +83,45 @@ they are set. Until the BPM is set, timing uses 120 BPM, and a song with clips c
 (`the song has no BPM yet`). Note clips need the key. With no genre, `render` masters to -14
 LUFS and `measure` skips the genre checks.
 
+### Tempo and time signatures
+
+A song can change tempo and time signature at the start of a bar. The song file lists the
+changes after `[song]`; a song without them has neither table and reads and writes as before:
+
+```toml
+[[tempo]]
+bar = 17
+bpm = 150.0
+
+[[signature]]
+bar = 9
+num = 7
+den = 8
+```
+
+- `[[tempo]]`: the tempo from bar `bar` on. Bar 1 plays at `song.bpm`, so a change is at bar 2
+  or later, needs the song BPM, and is 40 to 300 BPM. In bar order, one per bar.
+- `[[signature]]`: `num` beats of `1/den` notes a bar from bar `bar` on (`num` 1 to 64, `den`
+  1, 2, 4, 8, 16 or 32); 4/4 until the first. In bar order, one per bar.
+- Clips, notes and automation keep their bars and beats. A beat is a quarter note everywhere,
+  so a 7/8 bar is 3.5 beats long and a clip's `beat` counts quarter notes from its bar start.
+  Note text (`|` bars) stays 4 beats a bar.
+- A sample with a tempo edit (`stretch`, `chop beats`, a beat time in `trim`, the resample
+  edits) builds at the tempo where its clip starts. A clip that plays across a tempo
+  change keeps the tempo of its start.
+
+Commands: `tempo <bar> <bpm>`, `tempo <bar> off`, `tempo move <bar> to <bar>` and `tempo`
+(the list); `signature <bar> <n>/<d>`, `signature <bar> off`, `signature move <bar> to <bar>`
+and `signature`. Each is one undo step. `clip` placement, `clip move`, `clip copy` and
+`clip split` count bar lengths from the signatures.
+
+The time math is `music_model::timing` (`Timing`, and `engine_map` for the engine's
+`TempoMap`). A song with no changes keeps the plain formulas, so its renders are the same to the
+bit. The offline render and the live player both play the full tempo map: clip and note
+placement, automation, the metronome and the next-bar switch. Python `daw/song.py` reads, checks
+and writes both tables; the Python renderer refuses a song that has them
+(`Song.plugin_refusal`).
+
 ## The `daw-rs` command line
 
 `daw-rs` runs like `daw.py`, so the same scripts run on both:
