@@ -6,7 +6,7 @@
 //! render (`render all`) still runs.
 
 use crate::limiter::{db2a, Limiter};
-use crate::loudness::integrated_lufs;
+use crate::loudness::{integrated_lufs, limit_master_gain};
 use crate::mixer::{FileSet, Gains};
 
 /// The sum of a set's outputs with the given gains, interleaved, the whole file length.
@@ -38,7 +38,7 @@ pub fn estimate(premaster: &[f32], sr: u32, target_lufs: f64, ceiling_dbtp: f32)
     if !before.is_finite() {
         return MasterGain { gain_db: 0.0, lufs_before: before, lufs_after: before, steps: 0 };
     }
-    let mut g = (target_lufs - before) as f32;
+    let mut g = limit_master_gain(((target_lufs - before) as f32) as f64) as f32;
     let mut after = before;
     let mut steps = 0;
     for _ in 0..8 {
@@ -49,7 +49,11 @@ pub fn estimate(premaster: &[f32], sr: u32, target_lufs: f64, ceiling_dbtp: f32)
         if (after - target_lufs).abs() <= 0.2 {
             break;
         }
-        g += (target_lufs - after) as f32;
+        let next = limit_master_gain((g + (target_lufs - after) as f32) as f64) as f32;
+        if next == g {
+            break; // at the limit and short of the target
+        }
+        g = next;
     }
     MasterGain { gain_db: g, lufs_before: before, lufs_after: after, steps }
 }

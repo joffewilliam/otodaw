@@ -378,7 +378,7 @@ impl Processor {
     }
 
     pub fn set_master_gain(&mut self, db: f32) {
-        self.master_gain_db = db.clamp(-60.0, 24.0);
+        self.master_gain_db = crate::loudness::limit_master_gain(db as f64) as f32;
         let g = db2a(self.master_gain_db + self.graph.as_ref().map(|g| g.master_stage.gain_db).unwrap_or(0.0));
         if self.playing {
             self.master_gain.set(g);

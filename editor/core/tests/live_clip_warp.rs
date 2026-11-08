@@ -28,9 +28,6 @@ from = "bursts.wav"
 [samples.t]
 from = "tone.wav"
 
-[samples.m]
-from = "bed.wav"
-
 [[tracks]]
 name = "a"
 
@@ -189,7 +186,7 @@ bar = 3
 bpm = 90.0
 ramp = true
 ";
-    let keys = "sample = \"m\"
+    let keys = "sample = \"b\"
 warp = true
 warp_bpm = 120.0
 ";
@@ -205,7 +202,7 @@ transpose = -3.5
 
 #[test]
 fn a_transposed_clip_plays_live_as_offline() {
-    nulls("warp_live_transposed", &song("", "sample = \"m\"
+    nulls("warp_live_transposed", &song("", "sample = \"b\"
 transpose = 7.25
 "));
 }

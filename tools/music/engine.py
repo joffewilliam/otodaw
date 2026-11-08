@@ -309,8 +309,16 @@ def bus_clip(x, threshold_db, shape="hard", oversample=4, parts=8):
 def _master_clipped(y, seg, cfg, gain_db):
     """Loudness loop with the bus clipper (cfg bus_clip_db, dB over the limiter ceiling) before the
     limiter. The clipper makes loudness grow slower than the gain, so each step divides the error by
-    the measured slope of loudness against gain (secant), clamped to 0.15..1."""
+    the measured slope of loudness against gain (secant), clamped to 0.15..1. cfg gain_limits_db
+    (low, high) holds the gain in that range; a song that can't reach the target inside it ends at
+    the limit. The DAW's renderer sets it (render.master_stage); without it the gain is free."""
     a, b = seg
+    lo, hi = cfg.get("gain_limits_db", (-float("inf"), float("inf")))
+
+    def limit(g):
+        return 0.0 if g != g else min(hi, max(lo, g))
+
+    gain_db = limit(gain_db)
     target = cfg["target_lufs"]
     tol = cfg.get("loudness_tol_lu", 0.1)
     ceiling = cfg["ceiling_dbtp"] - 0.25
@@ -335,7 +343,10 @@ def _master_clipped(y, seg, cfg, gain_db):
         if prev is not None and abs(gain_db - prev[0]) > 1e-3:
             slope = min(1.0, max(0.15, (L - prev[1]) / (gain_db - prev[0])))
         prev = (gain_db, L)
-        gain_db += (target - L) / slope
+        next_gain = limit(gain_db + (target - L) / slope)
+        if next_gain == gain_db:
+            break                                 # at the limit and short of the target
+        gain_db = next_gain
     return lim, log
 
 

@@ -461,13 +461,17 @@ class Renderer:
         return res
 
 
+# The range of the master gain: editor/engine/src/loudness.rs (MASTER_GAIN_MIN_DB, MASTER_GAIN_MAX_DB).
+MASTER_GAIN_LIMITS_DB = (-60.0, 24.0)
+
+
 def master_stage(mix, target, sr=SR, bus_clip_db=0.5):
     """engine.py's bus clipper + tp_limit loudness loop. Returns (audio, info) with the master gain,
     limiter reduction and how far the gained mix went over the clip threshold."""
     import analysis
     import engine
     cfg = {**engine.MASTER_DEFAULTS, "target_lufs": target, "bus_clip_db": bus_clip_db, "bus_clip_shape": "hard",
-           "loudness_tol_lu": 0.2}
+           "loudness_tol_lu": 0.2, "gain_limits_db": MASTER_GAIN_LIMITS_DB}
     loud = analysis.lufs(mix, sr)
     if not np.isfinite(loud):
         # silence (a new, empty project): nothing to gain or limit

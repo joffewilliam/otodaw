@@ -164,14 +164,14 @@ pub fn render_graph_with(g: Graph, opts: &RenderOptions, go_on: &mut dyn FnMut(u
 /// method (start at target - loudness, step until within 0.2 LU), on planar audio.
 pub fn master_gain_for(audio: &[Vec<f32>; 2], sample_rate: f64, target_lufs: f64, ceiling_dbtp: f32) -> (f32, f64) {
     use crate::limiter::{db2a, Limiter};
-    use crate::loudness::integrated_lufs;
+    use crate::loudness::{integrated_lufs, limit_master_gain};
     let sr = sample_rate.round() as u32;
     let lr = RenderResult::interleaved(audio);
     let before = integrated_lufs(&lr, sr);
     if !before.is_finite() {
         return (0.0, before);
     }
-    let mut g = (target_lufs - before) as f32;
+    let mut g = limit_master_gain(((target_lufs - before) as f32) as f64) as f32;
     let mut after = before;
     for _ in 0..8 {
         let y = Limiter::with_detector(sr, ceiling_dbtp, 4, 12).run_all(&lr, db2a(g));
@@ -179,7 +179,11 @@ pub fn master_gain_for(audio: &[Vec<f32>; 2], sample_rate: f64, target_lufs: f64
         if (after - target_lufs).abs() <= 0.2 {
             break;
         }
-        g += (target_lufs - after) as f32;
+        let next = limit_master_gain((g + (target_lufs - after) as f32) as f64) as f32;
+        if next == g {
+            break; // at the limit and short of the target
+        }
+        g = next;
     }
     (g, after)
 }

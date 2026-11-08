@@ -121,10 +121,6 @@ pub fn folder(tag: &str) -> PathBuf {
         }
     }
     write_wav(&d.join("bursts.wav"), [&bursts, &bursts], 32).unwrap();
-    // the bursts over a steady 220 Hz, -26 dBFS: the warp tests' live against offline check, where
-    // the master has a normal level to find (bursts alone are so sparse it finds over 400 dB)
-    let bed: Vec<f32> = bursts.iter().enumerate().map(|(i, v)| v + 0.05 * (pi2 * 220.0 * i as f64 / SR).sin() as f32).collect();
-    write_wav(&d.join("bed.wav"), [&bed, &bed], 32).unwrap();
     d
 }
 

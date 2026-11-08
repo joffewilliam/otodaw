@@ -42,6 +42,23 @@ The master stage (`master.rs`) is a port of `engine._master_clipped`: gain to th
 true-peak limiter at -1.25 dBTP, repeated until the loudness is within 0.2 LU of the target.
 On the Python mix it gives the Python master to -142 dB.
 
+The master gain stays inside -60 to +24 dB, and nothing else changes while it does. One definition
+holds the limit: `engine::loudness::limit_master_gain`, with the same two numbers in
+`tools/music/daw/render.py` (`MASTER_GAIN_LIMITS_DB`, checked against the Rust constants by
+`daw/test_daw.py`). The offline loudness search and the live player's master both use it, so a song
+gets the same gain in both.
+
+When the limit stops the search, the result is the limit, not the target:
+
+- A song that needs more than +24 dB is mastered at +24 dB and comes out quieter than its target.
+  It's quiet because of the song, and the limit keeps its noise and tails from coming up with it.
+- A sparse song, such as a few short hits and silence, can't reach its target at any gain. The bus
+  clipper holds the hits at the ceiling and each step of the search moved the gain further. A
+  -43 LUFS song of 2 ms bursts went past +1000 dB in 20 steps. It stops at +24 dB in one step.
+- Measured silence stays at 0 dB and passes through the master unchanged. Below -70 LUFS the
+  loudness reads as silence, so a song that quiet isn't raised at all. The live player gets 0 dB
+  and the default ceiling, not an error.
+
 The -14 LUFS cap is a product rule (2026-11-07). YouTube plays uploads at -14 LUFS, so a louder
 master gains nothing there, and pushing a mix to a louder genre level made the bus clipper crackle:
 `daw_test_riddim` at riddim's -7 LUFS clipped 21% of its samples, and at -14 none. Genres quieter

@@ -273,12 +273,11 @@ fn the_live_analyser_publishes_the_bands_of_the_playing_sound() {
 }
 
 #[test]
-fn a_very_quiet_key_track_differs_live_only_by_the_live_master_gain_clamp() {
+fn a_very_quiet_key_track_plays_live_as_offline_at_the_master_gain_limit() {
     // The key track is at -60 dB. The vocoder follows the key's level (the key is pre-fader, so the
-    // fader does not matter), the output is far under the song's loudness target, and the offline
-    // master stage brings it up by more than the live player allows (it clamps the master gain at
-    // +24 dB). So live and offline differ here, and only for that reason: the live output equals
-    // the offline premaster with the clamped gain.
+    // fader does not matter), the output is far under the song's loudness target, and the master
+    // would need about +39.6 dB. The search stops at the limit the live player uses, and the two
+    // are the same: before the limit the offline render went over it and differed by 0.717.
     let lanes = lane(1, "gain", "[1.0, 12.0], [3.0, 24.0]");
     let text = vocoder_song("\"vocoder bands=20\"", &lanes).replace("volume_db = -12.0", "volume_db = -60.0");
     let mut rig = Rig::new("efx_vocoder_quiet", &text);
@@ -287,27 +286,17 @@ fn a_very_quiet_key_track_differs_live_only_by_the_live_master_gain_clamp() {
     let mut ed = rig.editor();
     let r = render(&parsed, &mut ed, true);
     let mp = r.master_params.expect("the master has parameters");
-    println!("offline master gain {:.1} dB, ceiling {:.2} dB", mp.gain_db, mp.ceiling_db);
-    assert!(mp.gain_db > 24.0, "the master gain is only {:.1} dB: this is not the clamp case", mp.gain_db);
+    println!("offline master gain {:.1} dB, ceiling {:.2} dB, out {:.1} LUFS", mp.gain_db, mp.ceiling_db, r.lufs);
+    assert_eq!(mp.gain_db, engine::loudness::MASTER_GAIN_MAX_DB, "the master gain is {:.1} dB, not the limit", mp.gain_db);
+    assert!(r.lufs < r.master.as_ref().unwrap().target_lufs - 0.2, "the song reached its target, so it did not need the limit");
     rig.player.set_loop(0, 0);
     rig.player.seek(0);
     rig.player.play();
     let lat = rig.latency();
     let out = rig.run(r.audio[0].len() + lat, SIZES);
-    // against the offline master: different (the clamp)
-    let (worst, _, n) = compare(&out, lat, &r.audio);
-    println!("against the offline master: {n} frames, largest difference {worst:e}");
-    assert!(worst > 1e-3, "live and offline agree, so the clamp is not what the other test hit");
-    // against the offline premaster with the live gain (clamped at +24 dB): equal
-    let want = master_fixed(&r.premaster, 24.0, mp.ceiling_db);
-    let n = (out.len() / 2).saturating_sub(lat).min(want[0].len().saturating_sub(editor_core::playback::master::LATENCY));
-    let mut worst = 0f32;
-    for i in 48000..n {
-        for c in 0..2 {
-            worst = worst.max((out[2 * (lat + i) + c] - want[c][i]).abs());
-        }
-    }
-    println!("against the premaster at +24 dB: largest difference {worst:e}");
-    assert!(worst < 1e-5, "live differs from the clamped-gain render by {worst:e}");
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("against the offline master: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert_eq!(worst, 0.0, "live and offline differ from frame {first:?}");
     assert!(rms(&r.premaster[0][48000..5 * 48000]) > 1e-9, "the premaster is silent");
 }
+
