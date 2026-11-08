@@ -243,14 +243,19 @@ The options file stores for each offer: `name`, `title`, `bars`, the options (`n
 
 ### Play
 
-- After an offer lands, the worker renders each option on a copy of the song, in the
-  background. Only the outputs the option changes are rendered again; the rest come from the
-  cache.
+- After an offer lands, the editor builds each option's samples in the background, on the
+  sample builder's thread, at low priority, one sample at a time and only when no song job waits.
+  Only the samples the option changes build; the rest are the song's own. A built sample is
+  kept under its edit-chain key, the same key **Play** and a pick look up, so neither builds it
+  again. **Play** on an option whose sample is still building waits for that build and doesn't
+  start a second one.
+- A pick, `offer remove`, or a new offer under the same name stops the builds still waiting for
+  it. A build that fails shows one short line on its option; the other options still play.
 - Click **Play** on an option. The player loops the offer's bars with that option in the song.
   Click **Play** on another option to switch at the next bar, so you compare in place.
 - Click **Stop** to go back to the song as it is.
-- If the song changes under an open offer, the worker renders its options again against the new
-  song. An option whose commands no longer work shows **Can't play**.
+- If the song changes under an open offer, the editor builds its options again against the new
+  song (samples whose key didn't change aren't built again). An option whose commands no longer work shows **Can't play**.
 
 ### Pick
 
@@ -1164,8 +1169,8 @@ engine, which the editor doesn't need: the Python worker renders.
    setup screen.
 7. Chat context: drag notes or clips into the chat.
 8. Sound options panel: offers, option renders, **Play**, **Pick**, **None**. Built: the panel,
-   **Play** in the live engine, **Stop**, **Pick**, **None** and pick undo (part 6). Not yet:
-   rendering the options in the background when an offer lands.
+   **Play** in the live engine, **Stop**, **Pick**, **None**, pick undo and building the options
+   in the background when an offer lands (part 6).
 9. Editing by hand: timeline edits, then the piano roll, effects, automation, samples.
 10. Version history: commits, pushes, **Versions**, **Restore**.
 11. **Render** with checks, settings (sample folders, plugin folders, paths), the Pedalboard

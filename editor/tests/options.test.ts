@@ -4,7 +4,7 @@
 // Run: npm test (node --experimental-strip-types --test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cantPlay, cantStale, follow, openOffers, pickError, rowState, viewKey, type OfferView, type OptionsState } from "../src/options/model.ts";
+import { buildFailure, cantPlay, cantStale, follow, openOffers, pickError, rowState, viewKey, type OfferView, type OptionsState } from "../src/options/model.ts";
 
 const offer = (name: string, state = "open", n = 3): OfferView => ({
   name, title: name[0].toUpperCase() + name.slice(1), place: "drop1", first: 9, last: 16, by: "claude", state, picked: 0, pick_time: "",
@@ -71,4 +71,14 @@ test("the panel redraws when the offers file, the playing option or Can't play c
   assert.notEqual(viewKey({ ...st, playing: { ...p, state: "playing" } }, none), viewKey({ ...st, playing: p }, none));
   assert.notEqual(viewKey(st, new Set(["bass:1"])), k);
   assert.notEqual(viewKey({ ...st, error: "t.options.toml: not valid TOML" }, none), k);
+});
+
+test("a failed background build shows on its option only", () => {
+  const st = state([offer("bass")], { failed: [{ offer: "bass", n: 2, why: "sample lead: no such file" }] });
+  assert.equal(buildFailure(st, "bass", 2), "sample lead: no such file");
+  assert.equal(buildFailure(st, "bass", 1), "");
+  assert.equal(buildFailure(st, "hats", 2), "");
+  assert.equal(buildFailure(state([offer("bass")]), "bass", 2), "", "an older engine sends none");
+  const quiet = viewKey(state([offer("bass")]), new Set());
+  assert.notEqual(viewKey(st, new Set()), quiet, "the panel redraws when a build fails");
 });

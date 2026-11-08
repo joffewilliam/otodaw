@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { mountPanel, onPanelShown } from "../layout";
 import { showError } from "../shell";
 import "./options.css";
-import { cantPlay, cantStale, follow, key, openOffers, pickError, rowState, viewKey, type OfferView, type OptionsState } from "./model";
+import { buildFailure, cantPlay, cantStale, follow, key, openOffers, pickError, rowState, viewKey, type OfferView, type OptionsState } from "./model";
 
 const POLL_MS = 400;
 
@@ -93,6 +93,7 @@ function render() {
       pb.disabled = state === "cant";
       row.append(pb, h("span", "so-n", String(x.n)), h("span", "so-label", x.label));
       if (state === "cant") row.append(h("span", "so-cant", "Can't play"));
+      else if (buildFailure(st, o.name, x.n)) row.append(h("span", "so-cant", buildFailure(st, o.name, x.n)));
       row.append(h("span", "so-grow"), button("Pick", () => void pick(o, x.n), "so-pick"));
       box.append(row);
     }

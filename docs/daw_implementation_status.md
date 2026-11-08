@@ -162,7 +162,8 @@ Open items reported with the merges:
 - T18: no code signing (needs a certificate the user buys; `docs/app_shell.md`, part 9); updates
   need a host the user picks; no demo song ships (every song in the repository uses EDMProd or
   SampleRadar samples, which can't be redistributed).
-- T17: sound options are not prebuilt in the background.
+- T17: sound options now build in the background when an offer lands (feat/offer-prebuild); not
+  yet tried in the app window.
 - T10: no tempo ramps. (Fixed 2026-11-08: patterns follow time signatures: the step grid has the steps
   of each bar's length (3/4, 6/8, 7/8, across a change), hits land on the right beats, the one-shot
   `pattern` follows the song's bars; Python only keeps `sig` and refuses such songs. Not tried in the
