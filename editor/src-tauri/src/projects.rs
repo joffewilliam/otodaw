@@ -332,6 +332,18 @@ pub async fn project_import_files(app: State<'_, App>, files: Vec<String>) -> Re
     import_files(s, song, files.into_iter().map(PathBuf::from).collect()).await
 }
 
+/// Audio files dropped on the playlist: copy them into the project's samples folder and return
+/// the `sample` lines that add them and their lengths; the playlist runs those lines in one batch
+/// with its clips.
+#[tauri::command]
+pub async fn project_import_lines(app: State<'_, App>, files: Vec<String>) -> Result<Vec<project::Imported>, String> {
+    let _change = app.ops.read().await;
+    let s = settings(&app)?;
+    let song = open_song_path(&app)?;
+    let files: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    blocking(move || project::import_audio_lines(&s, &song, &files)).await
+}
+
 async fn import_files(s: Settings, song: PathBuf, files: Vec<PathBuf>) -> Result<Vec<String>, String> {
     blocking(move || project::import_audio(&s, &song, &files)).await
 }

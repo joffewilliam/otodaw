@@ -1532,12 +1532,17 @@ def _at(p: float) -> tuple[int, float]:
     return bar, round(p - (bar - 1) * 4.0 + 1.0, 6)
 
 
-def _point(text: str, what: str) -> tuple[int, float]:
+def _point(text: str, what: str, song) -> tuple[int, float]:
     m = re.fullmatch(r"(\d+)(?::(\d+(?:\.\d+)?))?", text.strip())
     if not m:
         raise CommandError(f"{what} '{text}': write a bar (37) or bar:beat (37:2.5)")
     bar, beat = int(m.group(1)), float(m.group(2)) if m.group(2) else 1.0
-    if bar < 1 or not 1.0 <= beat < 5.0:
+    bb = song.bar_beats(bar) if 1 <= bar < 10 ** 9 else 4.0
+    if bar < 1 or not 1.0 <= beat < 1.0 + bb:
+        if bar >= 1 and bb != 4.0:
+            sig = [x for x in song.signatures if x["bar"] <= bar][-1]
+            raise CommandError(f"{what} '{text}': beats run 1 to {round(bb + 1 - 0.01, 2):g} in bar {bar} "
+                               f"({sig['num']}/{sig['den']})")
         raise CommandError(f"{what} '{text}': bars start at 1 and beats run 1 to 4.99")
     return bar, beat
 
@@ -1564,7 +1569,7 @@ def _clip_move(s: Session, a, keep: bool):
     song.track(track)
     first, last, beat = parse_where(where, song)
     from_beat = bool(re.fullmatch(r"\d+:\d+(?:\.\d+)?(?:-\d+)?", where.strip()))
-    tbar, tbeat = _point(target, "target")
+    tbar, tbeat = _point(target, "target", song)
     dest = kv.get("track", track)
     t = song.track(dest)
     if t.kind != "track":
@@ -1619,7 +1624,7 @@ def _clip_set(s: Session, a):
         raise CommandError("clip set <track> <bar[:beat]> <option>=<value> ...")
     track = pos[0]
     song.track(track)
-    bar, beat = _point(pos[1], "where")
+    bar, beat = _point(pos[1], "where", song)
     has_beat = ":" in pos[1]
     on = [(i, c) for i, c in song.clips_on(track) if c.bars[0] == bar and (not has_beat or abs(c.beat - beat) < 1e-6)]
     if "clip" in kv:
@@ -1703,7 +1708,7 @@ def _clip_split(s: Session, a):
         raise CommandError("clip split <track> <bar:beat>")
     track = a[0]
     song.track(track)
-    bar, beat = _point(a[1], "split point")
+    bar, beat = _point(a[1], "split point", song)
     p = _beat_pos(bar, beat)
     hits = [i for i, c in song.clips_on(track) if _clip_start(c) < p - 1e-6 and _clip_start(c) + _clip_len(c) > p + 1e-6]
     if not hits:

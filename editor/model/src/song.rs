@@ -2180,9 +2180,12 @@ impl Song {
                     return fail(&w, &format!("sample '{}': a slice is <sample>.<number>", c.sample));
                 }
             }
-            num_chk(c.beat, &format!("{w} beat"), bi(1), bf(4.999999))?;
+            let tm = self.timing();
+            num_chk(c.beat, &format!("{w} beat"), bi(1), bf(py::round(tm.bar_beats(c.bars[0]) + 1.0 - 1e-6, 6)))?;
             if let Some(b) = c.beats {
-                num_chk(b, &format!("{w} beats"), bf(1.0 / 64.0), bi(4 * (c.bars[1] - c.bars[0] + 1)))?;
+                let span = tm.span_beats(c.bars[0], c.bars[1]);
+                let hi = if span == span.trunc() { bi(span as i64) } else { bf(span) };
+                num_chk(b, &format!("{w} beats"), bf(1.0 / 64.0), hi)?;
             }
             num_chk(c.gain_db, &format!("{w} gain_db"), bi(-60), bi(12))?;
             if let Some(notes) = &c.notes {
@@ -2480,6 +2483,63 @@ mod tests {
         assert_eq!(Song::loads(&bad, None).unwrap_err(), "song.bpm: 500 is outside 40 .. 300");
         let bad = SONG.replace("beat = 2.5", "beat = 5.0");
         assert_eq!(Song::loads(&bad, None).unwrap_err(), "clips[0] beat: 5.0 is outside 1 .. 4.999999");
+    }
+
+    #[test]
+    fn clip_limits_follow_the_bar() {
+        let at = SONG.find("
+[samples.").expect("SONG has samples");
+        let sigs = "
+[[signature]]
+bar = 3
+num = 7
+den = 8
+
+[[signature]]
+bar = 5
+num = 5
+den = 4
+
+[[signature]]
+bar = 7
+num = 12
+den = 8
+";
+        let base = format!("{}{sigs}{}", &SONG[..at], &SONG[at..]);
+        // the clip is bars [1, 1] beat 2.5 beats 0.5 in `base`; put it somewhere else
+        let with = |bars: &str, beat: &str, beats: &str| {
+            base.replace("bars = [1, 1]
+sample = \"k\"
+beat = 2.5
+beats = 0.5", &format!("bars = {bars}
+sample = \"k\"
+beat = {beat}
+beats = {beats}"))
+        };
+        let ok = |t: String| Song::loads(&t, None).map(|_| ());
+        let err = |t: String| Song::loads(&t, None).unwrap_err();
+        // 7/8 bar (3.5 beats): 4.49 is in, 4.5 is not
+        assert!(ok(with("[3, 3]", "4.49", "0.5")).is_ok());
+        assert_eq!(err(with("[3, 3]", "4.5", "0.5")), "clips[0] beat: 4.5 is outside 1 .. 4.499999");
+        // 5/4 bar (5 beats): 5.5 is in
+        assert!(ok(with("[5, 5]", "5.5", "0.5")).is_ok());
+        assert_eq!(err(with("[5, 5]", "6.0", "0.5")), "clips[0] beat: 6.0 is outside 1 .. 5.999999");
+        // 12/8 bar (6 beats)
+        assert!(ok(with("[7, 7]", "6.99", "0.5")).is_ok());
+        assert_eq!(err(with("[7, 7]", "7.0", "0.5")), "clips[0] beat: 7.0 is outside 1 .. 6.999999");
+        // steady 4/4 bar inside a song with signatures
+        assert!(ok(with("[1, 1]", "4.99", "0.5")).is_ok());
+        assert_eq!(err(with("[1, 1]", "5.0", "0.5")), "clips[0] beat: 5.0 is outside 1 .. 4.999999");
+        // lengths: the real beats in the span
+        assert!(ok(with("[3, 3]", "1.0", "3.5")).is_ok());
+        assert_eq!(err(with("[3, 3]", "1.0", "3.6")), "clips[0] beats: 3.6 is outside 0.015625 .. 3.5");
+        assert!(ok(with("[3, 5]", "1.0", "12.0")).is_ok());
+        assert_eq!(err(with("[3, 5]", "1.0", "12.5")), "clips[0] beats: 12.5 is outside 0.015625 .. 12");
+        assert!(ok(with("[7, 8]", "1.0", "12.0")).is_ok());
+        assert_eq!(err(with("[7, 8]", "1.0", "12.5")), "clips[0] beats: 12.5 is outside 0.015625 .. 12");
+        // no signatures: the old numbers
+        let plain = SONG.replace("beats = 0.5", "beats = 4.5");
+        assert_eq!(Song::loads(&plain, None).unwrap_err(), "clips[0] beats: 4.5 is outside 0.015625 .. 4");
     }
 
     #[test]

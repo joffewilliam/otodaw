@@ -795,6 +795,23 @@ class Song:
         s.validate()
         return s
 
+    def bar_beats(self, bar: int) -> float:
+        """Quarter-note beats in bar `bar` (1-based); 4 until the first [[signature]]."""
+        num, den = 4, 4
+        for s in self.signatures:
+            if s["bar"] <= bar:
+                num, den = s["num"], s["den"]
+        return num * 4 / den
+
+    def span_beats(self, first: int, last: int) -> float:
+        """Quarter-note beats in bars first .. last."""
+        total, bar = 0.0, first
+        marks = [s for s in self.signatures if first < s["bar"] <= last]
+        for s in marks + [{"bar": last + 1}]:
+            total += (s["bar"] - bar) * self.bar_beats(bar)
+            bar = s["bar"]
+        return total
+
     def _check_tempo_marks(self):
         """Check [[tempo]] and [[signature]] (the Rust model's Song::check_tempo_marks)."""
         bars = self.info.bars
@@ -952,9 +969,10 @@ class Song:
                 self.sample(c.sample)
             if "." in c.sample and not c.sample.split(".", 1)[1].isdigit():
                 _fail(w, f"sample '{c.sample}': a slice is <sample>.<number>")
-            _num(c.beat, f"{w} beat", 1, 4.999999)
+            _num(c.beat, f"{w} beat", 1, round(self.bar_beats(c.bars[0]) + 1 - 1e-6, 6))
             if c.beats is not None:
-                _num(c.beats, f"{w} beats", 1 / 64, 4 * (c.bars[1] - c.bars[0] + 1))
+                span = self.span_beats(c.bars[0], c.bars[1])
+                _num(c.beats, f"{w} beats", 1 / 64, int(span) if span == int(span) else span)
             _num(c.gain_db, f"{w} gain_db", -60, 12)
             _bool(c.mute, f"{w} mute")
             if c.is_note:

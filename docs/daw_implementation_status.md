@@ -56,6 +56,12 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | `playback` setting | `a7b4227` | The model and Python tools refused a settings file with `playback`, so every agent command failed; `live_e2e` passes again |
 | Load-proof timing tests | `0756d7e` | Session/MCP tests use a gate and order, the quick-edit test a same-run baseline, credentials polls cmdkey; 20/20 alone, 5/5 under CPU load; core 201 passed on main |
 | T12 plugin windows and knobs | `43a779f` | A hosted plugin's own editor opens in a Win32 window, edits saved on close as one undo step; insert and plugin instrument values as knobs (no real plugin editor opened; not tried in the app) |
+| T10 playlist follows tempo; markers | `136a721` | Ruler, grid, drags, seek, loop and piano roll follow tempo and signatures; row above the ruler edits tempo, signature and `[[marker]]` (not tried in the app) |
+| T10 tempo map, last four places | `5b34311` | Measure report, genre check, file mixer bar grid, MCP status and take lines follow tempo and signatures |
+| MCP long-batch test | `cb1e2b7` | Counts output lines, not status lines that name the current command |
+| T12 plugin hosting fixes | `ee3a74d` | Plugin kept when a value is added or removed (live = offline, 0 difference); crashed plugin restarts with state and values, gives up after 3 in a minute; Surge XT editor opened through the live window path |
+| T10 time selection, drop import | `9e407f4` | Ruler drag selects whole bars; delete/insert time, split, copy/cut/paste; `time` command (Rust only); audio and .mid files dropped from Explorer (not tried in the app) |
+| Clip beats follow the bar | `6f777f2` | Clip start and length limits follow each bar's length in Rust and Python; 4/4 messages unchanged |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -87,20 +93,22 @@ fail under heavy load and pass alone.
 `live_song` on `riddim_01` after `b1a8701` (opt-in, `--ignored`): 151.4 s of audio at 4.87x real time;
 live and offline are identical (largest difference 0, also on a second play after seek 0).
 
-Active: playlist tempo, signature and markers; tempo map in the last four places; plugin kept on added values, crash recovery, real editor check.
+Active: clip stretch and the file drop marker.
 
 Open items reported with the merges:
 
 - T18: no update mechanism or code signing; demo songs are not bundled; the bundled licences
   path is untested in an installed copy.
 - T17: sound options are not prebuilt in the background.
-- T10: the playlist ruler, grid and drags assume one tempo and 4/4; no tempo ramps; the MCP
-  status bar, file mixer `BarGrid`, measure report and recording take lines still use one tempo.
-- T10: no markers, groups from the playlist, time selection, clip stretch or drop import.
+- T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
+  change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
+- T10: no groups from the playlist, clip stretch or drop marker; beat-level time selection.
+- T12: a note held during a plugin crash doesn't come back after the restart.
+- `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: sampler slices need a stored form (a `chop at` edit or a `slices` key) before a slice editor.
 - T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
-  MIDI-only takes; learn covers track volume and built-in values only; real keyboard untested.
+  MIDI-only takes; real keyboard untested.
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far

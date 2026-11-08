@@ -480,6 +480,30 @@ pub const AUDIO_EXT: &[&str] = &["wav", "flac", "aif", "aiff", "mp3", "ogg"];
 /// (`sample <name> samples/<file>`), so the song still plays if the original moves. Returns the
 /// sample names.
 pub fn import_audio(settings: &Settings, song: &Path, files: &[PathBuf]) -> Result<Vec<String>, String> {
+    let list = import_audio_lines(settings, song, files)?;
+    if list.is_empty() {
+        return Ok(vec![]);
+    }
+    let lines: Vec<String> = list.iter().map(|x| x.line.clone()).collect();
+    let out = daw::run(settings, song, "user", &lines.join("\n"))?;
+    if !out.ok {
+        return Err(out.error_line());
+    }
+    Ok(list.into_iter().map(|x| x.name).collect())
+}
+
+/// One imported file: the sample name, the `sample` line that adds it and its length.
+#[derive(Clone, Debug, Serialize)]
+pub struct Imported {
+    pub name: String,
+    pub line: String,
+    pub seconds: f64,
+}
+
+/// The first half of an import: copy the files into the project's samples folder and give the
+/// `sample` lines that add them, without running them (a drop on the playlist runs them in the
+/// same batch as its clips, so the whole drop is one undo step).
+pub fn import_audio_lines(settings: &Settings, song: &Path, files: &[PathBuf]) -> Result<Vec<Imported>, String> {
     let lay = Layout::of(song, settings);
     let dir = lay.samples.clone().ok_or("Only a project folder takes imported audio. Save as makes one.")?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -511,17 +535,11 @@ pub fn import_audio(settings: &Settings, song: &Path, files: &[PathBuf]) -> Resu
             k += 1;
         }
         let rel = format!("samples/{}", target.file_name().unwrap().to_string_lossy());
-        lines.push(format!("sample {name} {}", daw::quote(&rel)));
+        let seconds = crate::browser::preview::audio_seconds(&target)?;
+        lines.push(Imported { name: name.clone(), line: format!("sample {name} {}", daw::quote(&rel)), seconds });
         names.push(name);
     }
-    if lines.is_empty() {
-        return Ok(vec![]);
-    }
-    let out = daw::run(settings, song, "user", &lines.join("\n"))?;
-    if !out.ok {
-        return Err(out.error_line());
-    }
-    Ok(names)
+    Ok(lines)
 }
 
 // ------------------------------------------------------------------ the recent list

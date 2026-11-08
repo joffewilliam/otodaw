@@ -76,6 +76,14 @@ impl Timing {
         }
     }
 
+    /// Quarter-note beats in bars `first` ..= `last` (1-based).
+    pub fn span_beats(&self, first: i64, last: i64) -> f64 {
+        match &self.map {
+            None => 4.0 * (last - first + 1) as f64,
+            Some(m) => m.beat_of_bar(last) - m.beat_of_bar(first - 1),
+        }
+    }
+
     /// Time signature of bar `bar` (1-based).
     pub fn sig_at_bar(&self, bar: i64) -> (u32, u32) {
         match &self.map {

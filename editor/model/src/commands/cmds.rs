@@ -1860,12 +1860,12 @@ fn pick_ids(sel: Vec<usize>, ids: Option<&Vec<usize>>, track: &str, where_: &str
     Ok(ids.clone())
 }
 
-fn clip_start(t: &Timing, c: &Clip) -> f64 {
+pub(super) fn clip_start(t: &Timing, c: &Clip) -> f64 {
     beat_pos(t, c.bars[0], c.beat.v)
 }
 
 /// Clip length in beats (beats=, or to the end of its last bar).
-fn clip_len(t: &Timing, c: &Clip) -> f64 {
+pub(super) fn clip_len(t: &Timing, c: &Clip) -> f64 {
     match c.beats {
         Some(b) => b.v,
         None if t.steady() => (c.bars[1] - c.bars[0] + 1) as f64 * 4.0 - (c.beat.v - 1.0),
@@ -1890,14 +1890,19 @@ fn bar_line(t: &Timing, p: f64) -> Option<i64> {
     ((beat - 1.0).abs() < 1e-9).then_some(bar)
 }
 
-fn point(text: &str, what: &str) -> CR<(i64, f64)> {
+fn point(text: &str, what: &str, tm: &Timing) -> CR<(i64, f64)> {
     let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
     let Some(m) = r.captures(py::strip(text)) else {
         return bad(format!("{what} '{text}': write a bar (37) or bar:beat (37:2.5)"));
     };
     let bar: i64 = m[1].parse().unwrap_or(i64::MAX);
     let beat = m.get(2).and_then(|x| py::parse_float(x.as_str())).unwrap_or(1.0);
-    if bar < 1 || !(1.0..5.0).contains(&beat) {
+    let bb = if (1..1_000_000_000).contains(&bar) { tm.bar_beats(bar) } else { 4.0 };
+    if bar < 1 || !(1.0..1.0 + bb).contains(&beat) {
+        if bar >= 1 && bb != 4.0 {
+            let (n, d) = tm.sig_at_bar(bar);
+            return bad(format!("{what} '{text}': beats run 1 to {} in bar {bar} ({n}/{d})", py::g(py::round(bb + 1.0 - 0.01, 2))));
+        }
         return bad(format!("{what} '{text}': bars start at 1 and beats run 1 to 4.99"));
     }
     Ok((bar, beat))
@@ -1941,7 +1946,7 @@ fn clip_move(s: &mut Session, a: &[String], keep: bool) -> CR<Vec<String>> {
     song.track(&track)?;
     let (first, last, beat) = parse_where(&where_, song)?;
     let from_beat = rx!(r"\A\d+:\d+(?:\.\d+)?(?:-\d+)?\z").is_match(py::strip(&where_));
-    let (tbar, tbeat) = point(&target, "target")?;
+    let (tbar, tbeat) = point(&target, "target", &song.timing())?;
     let dest = x.kv.get("track").cloned().unwrap_or_else(|| track.clone());
     let t = song.track(&dest)?;
     if t.kind != "track" {
@@ -2025,7 +2030,7 @@ fn clip_set(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let track = x.pos[0].clone();
     song.track(&track)?;
-    let (bar, beat) = point(&x.pos[1], "where")?;
+    let (bar, beat) = point(&x.pos[1], "where", &song.timing())?;
     let has_beat = x.pos[1].contains(':');
     let mut on: Vec<usize> = song
         .clips_on(&track)
@@ -2205,7 +2210,7 @@ fn note_text(steps: &[String]) -> String {
     bars.join(" | ")
 }
 
-fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let x = split_args(a, &[], Some(&["clip"]))?;
     let ids = x.kv.get("clip").map(|v| clip_ids(v)).transpose()?;
     let a = &x.pos[..];
@@ -2214,7 +2219,7 @@ fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let track = a[0].clone();
     s.need()?.track(&track)?;
-    let (bar, beat) = point(&a[1], "split point")?;
+    let (bar, beat) = point(&a[1], "split point", &s.need()?.timing())?;
     let tm = s.need()?.timing();
     let p = beat_pos(&tm, bar, beat);
     let hits: Vec<usize> = s
@@ -3347,6 +3352,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("marker", ["marker <bar> <name>", "marker <bar> off", "marker move <bar> to <bar>", "marker"],
         ["marker 9 \"Drop\"", "marker 9 off", "marker move 9 to 13"],
         "Name a bar of the song. off takes the marker out; move puts it on another bar. Markers only mark places; they change nothing in the sound. marker alone lists them.", true, false, c_marker),
+    cmd!("time", ["time delete <bar> to <bar>", "time insert <bar> bars=<n>", "time split <bar> to <bar>", "time clear <bar> to <bar>", "time clips <bar> to <bar>"],
+        ["time delete 9 to 13", "time insert 9 bars=4", "time split 9 to 13", "time clear 9 to 13"],
+        "Edit whole bars of song time. A range runs from the start of the first bar to the start of the second (9 to 13 is bars 9-12). delete takes the bars out and pulls everything after them left: clips (cut at the edges), automation, tempo changes, time signatures, markers, sections and pattern placements; the bars after keep their tempo and signature. insert puts empty bars in before the bar and pushes everything from it right; the new bars take the tempo and signature before it and automation holds its value through them. split cuts every clip at both edges; clear takes the clips in the range out (cut at the edges) and keeps the bars. clips lists the clips in the range, cut at the edges, as JSON, and changes nothing.", true, false, super::time::c_time),
     cmd!("find", ["find <type or words> [key=F] [bpm=130-150] [length<2] [bright=dark] [pack=] [loop|one_shot] [n=10]"],
         ["find 808", "find bass loop bpm=150", "find clap length<1 n=5", "find 808 key=any"],
         "List library samples, best first. Uses the song key unless key= is given (key=any for all). The tune column is the semitones to the key. find plugin <words> lists installed plugins instead (as plugins <words>).", false, false, c_find),
