@@ -112,6 +112,13 @@ pub async fn audition_sample(app: State<'_, App>, sample: String) -> Result<taur
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// True when MUSIC_EDITOR_MUTE is set. The page's own Web Audio (the sample previews) connects
+/// to nothing then, as the Rust output plays nothing.
+#[tauri::command]
+pub fn audio_muted() -> bool {
+    crate::audio::muted()
+}
+
 /// Play (`on`) or let go of `key` (MIDI 0-127) at `velocity` (1-127) on the instrument of
 /// `track` in the live engine: a built-in instrument or a hosted plugin. False when the track
 /// has no instrument playing there.

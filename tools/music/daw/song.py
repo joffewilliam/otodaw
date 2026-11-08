@@ -56,7 +56,9 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  default 127), release_ms (default 30), gain_db (default 0), mute,
                  bend = [ [beat, semitones], ... ] (pitch bend: beats from the clip start, held
                  outside the points, a third element shapes the segment as on automation points;
-                 plays on instrument tracks), bend_range (1-48 semitones at full bend, default 2)
+                 plays on instrument tracks), bend_range (1-48 semitones at full bend, default 2; a hosted
+                 plugin's own bend range must match, the built-in synth and sampler play the
+                 semitones as written)
 [[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
                  chain, or "instrument" for the track's plugin instrument; without it param is a
                  track param: volume_db or pan; a plugin lane's param is the plugin's parameter id),

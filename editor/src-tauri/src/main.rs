@@ -304,7 +304,7 @@ fn main() {
             mixer::levels, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,
-            audition::audition_sample, audition::audition_key,
+            audition::audition_sample, audition::audition_key, audition::audio_muted,
             versions::versions_list, versions::versions_changes, versions::versions_restore,
             export::export_audio, export::export_progress, export::export_cancel, export::export_folder, export::export_show,
             record::rec_inputs, record::rec_state, record::rec_input, record::rec_close, record::rec_set,

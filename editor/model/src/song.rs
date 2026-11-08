@@ -342,7 +342,8 @@ pub struct Clip {
     /// A note clip's pitch bend curve (empty: no bend), in beat order.
     pub bend: Vec<BendPoint>,
     /// Semitones the instrument bends at full bend: a bend point of `bend_range` semitones is
-    /// full pitch bend (MIDI 8191). Set the instrument's own bend range to match.
+    /// full pitch bend (MIDI 8191) for a hosted plugin: set the plugin's own bend range to match.
+    /// The built-in synth and sampler play the points' semitones whatever their `Bend range` is.
     pub bend_range: i64,
 }
 

@@ -121,6 +121,8 @@ Open items reported with the merges:
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
+  (Fixed 2026-11-08: the page asks `audio_muted` once and connects nothing to the speakers when
+  muted; the second press of a double-click no longer previews.)
 - T15: no metronome on MIDI-only takes; real keyboard untested. (Pitch bend is saved since
   2026-11-08: note clips have `bend` and `bend_range`, see docs/recording.md.)
 - T12: the engine's Smooth shape isn't offered in the song format or UI.

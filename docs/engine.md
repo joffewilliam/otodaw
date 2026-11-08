@@ -60,6 +60,7 @@ their exact frame, and never allocate.
 | Event | Values | Meaning |
 |---|---|---|
 | `PitchBend { channel, value }` | −1 to 1 | Channel pitch bend. The instrument's bend range applies. |
+| `ClipBend { channel, semis }` | −96 to 96 semitones | A note clip's bend for the built-in synth and sampler: the semitones as written, whatever their `Bend range` is. It adds to `PitchBend`. A plugin ignores it (a clip reaches a plugin as `PitchBend`). |
 | `Cc { channel, cc, value }` | 0 to 1 | Control change. `engine::cc` names the common ones: mod wheel 1, volume 7, expression 11, sustain 64 (down at 0.5 and above), brightness 74, all sound off 120, all notes off 123. |
 | `ChannelPressure { channel, value }` | 0 to 1 | Channel aftertouch. |
 | `PolyPressure { key, channel, id, value }` | 0 to 1 | Aftertouch of one note. |

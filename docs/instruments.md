@@ -26,7 +26,7 @@ All the code is our own. The only dependency is the engine. Tests use `hound` (A
 The sampler and the synth take the engine's expression events (see "Expression events" in
 `docs/engine.md`). The drum sampler ignores them.
 
-- **Pitch bend.** Each channel's bend moves its notes by `Bend range` semitones (default 2).
+- **Pitch bend.** Each channel's bend moves its notes by `Bend range` semitones (default 2). A note clip's bend curve doesn't use `Bend range`: the clip sends `ClipBend` (semitones as written) and the synth and sampler add it to the pitch, so a clip with `bend_range = 12` plays the same on a synth set to 2. `Bend range` is for live MIDI keyboard input.
 - **Mod wheel** (CC 1), **channel pressure**, **poly pressure** and **brightness** (CC 74, or a
   note's brightness expression). The synth has them as mod matrix sources: `mod wheel`,
   `aftertouch` and `brightness`. A note's poly pressure replaces its channel's pressure, and a

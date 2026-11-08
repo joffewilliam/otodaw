@@ -6,7 +6,7 @@ import { assetOf, onPeaks, peaksFor } from "../waveform";
 import { forgetSamples, playSample } from "../pianoroll/audition";
 import { waveColumns } from "../waveform_model";
 import {
-  MIN_GAP_S, addLine, autoLine, canAdd, clampMove, frameToX, lineAt, moveLine, removeLine, sliceAt, startsOf,
+  MIN_GAP_S, addLine, autoLine, canAdd, clampMove, frameToX, isRepeatPress, lineAt, moveLine, removeLine, sliceAt, startsOf,
 } from "./slices_model";
 
 type Edit = (lines: string[]) => Promise<boolean>;
@@ -107,6 +107,7 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
     return s;
   };
 
+  let lastPress: { t: number; x: number } | null = null;
   const xOf = (e: MouseEvent) => e.clientX - cv.getBoundingClientRect().left;
   cv.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -121,10 +122,14 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
       cv.setPointerCapture(e.pointerId);
     } else {
       picked = -1;
-      // hear the slice
-      stopSound?.();
-      const n = sliceAt(s, a.frames, W, xOf(e));
-      stopSound = playSample(s.length > 1 ? `${sample}.${n}` : sample);
+      // hear the slice, once: the second press of a double-click (which adds a line) stays quiet
+      const repeat = isRepeatPress(lastPress, e.timeStamp, xOf(e));
+      lastPress = repeat ? null : { t: e.timeStamp, x: xOf(e) };
+      if (!repeat) {
+        stopSound?.();
+        const n = sliceAt(s, a.frames, W, xOf(e));
+        stopSound = playSample(s.length > 1 ? `${sample}.${n}` : sample);
+      }
     }
     draw();
   });
@@ -157,6 +162,7 @@ export function sliceEditor(sample: string, edit: Edit, refresh: () => Promise<v
     if (lineAt(s, a.frames, W, xOf(e)) > 0) return;
     const f = Math.round((Math.max(0, Math.min(W, xOf(e))) / W) * a.frames);
     if (!canAdd(s, f, a.frames, Math.round(MIN_GAP_S * a.sr))) return;
+    stopSound?.(); // the first press's preview ends
     void change([addLine(sample, f, a.sr)], [...s, f].sort((x, y) => x - y));
   });
   const remove = (i: number) => {
