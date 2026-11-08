@@ -89,6 +89,7 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | T08 per-slice settings | `85cc143` | `slice <sample> set <n> pitch= gain= reverse`; stored on the sample (`slices = [...]`); slice clips and the sampler play them live = offline; slice editor controls (not tried in the app); Python refuses to render |
 | T04 built-in agent | `e13444a` | OpenRouter, Ollama, LM Studio through the OpenAI-compatible chat API; MCP tool list and run path, 40-round cap, Stop, OpenRouter cost into the daily limit; setup panels with one check line (mock server only: no real provider tried, not tried in the app) |
 | App-check 2 fixes | `cb7e932` | The page now gets each clip's stretch (no label, paste lost it, stretch drags started from 1x); the slice panel keeps an earlier change while open (a second field reset the first) |
+| Slice panel recheck fix | `f710f6f` | App check 3 found the panel still lost changes: it was rebuilt from a song read before the engine reloaded. Each slice edit now waits for the song version to move (up to 2 s), the panel key includes the slices, and the engine stores the song before its version |
 | T10 tempo ramps | `0838c63` | `tempo <bar> <bpm> ramp` (`ramp = true`): linear BPM over beats, exact integral; render, live (0 difference), metronome, loop, seek, recording, LFOs, stretch, sync, grid and slope follow; `time` refuses inside a ramp; Python refuses to render (not tried in the app) |
 | T17 sound options in the background | `d27a3a9` | Offers build in the sample builder when no song job waits; play reuses or joins the build; pick and re-offer cancel; a failed build marks its option (not tried in the app) |
 
@@ -169,7 +170,10 @@ playlist, LFO lanes, piano roll bend range and curves (paste keeps them), whole-
 sends, Help > Check for updates and the update address, the agent setup list, automation lanes
 work. Broken then, fixed in `cb7e932`: slice panel second change, stretch label and paste.
 
-Active: app recheck of the slice panel, stretch label and paste, tempo ramps and sound options.
+App check 3 on main: stretch label, paste and stretch drags, tempo ramps (playhead within 1 px) and
+sound option prebuild (70 ms) work; the slice panel still lost changes, fixed in `f710f6f`.
+
+Active: app recheck of the slice panel after `f710f6f`.
 
 Open items reported with the merges:
 
