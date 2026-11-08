@@ -1541,6 +1541,23 @@ fn clip_positions_follow_the_bar() {
 }
 
 #[test]
+fn a_signature_that_shortens_a_bar_moves_clips_past_its_end_on() {
+    let mut e = T::new("sig_fit").basic(16);
+    e.run("clip kick 5:2 hit beats=0.5");
+    e.run("clip kick 5:4.5 hit beats=0.5");
+    e.run("clip kick 6:4.5 hit beats=0.5");
+    e.run("clip pad 9-10 pad beats=8");
+    // 7/8 from bar 5: bars 5 on are 3.5 beats; a clip at beat 4.5 starts where the next bar does
+    e.run("signature 5 7/8");
+    assert_eq!(
+        e.clips("kick").iter().map(place).collect::<Vec<_>>(),
+        [([5, 5], 2.0, Some(0.5)), ([6, 6], 1.0, Some(0.5)), ([7, 7], 1.0, Some(0.5))]
+    );
+    // the pad's 8 beats need three 3.5-beat bars
+    assert_eq!(place(&e.clips("pad")[0]), ([9, 11], 1.0, Some(8.0)));
+}
+
+#[test]
 fn clip_move_copy() {
     let mut e = T::new("move").basic(16);
     e.run("track add k2");
