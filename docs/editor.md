@@ -1109,7 +1109,11 @@ A strip has, top to bottom:
 |---|---|
 | Name | The track's name |
 | Inserts | The effect chain. Click an effect to bypass it (a dimmed effect is bypassed), drag it to another place in the chain, right-click it to remove it. **+** adds an effect from the model's list (`fx list`). |
-| Sends | One row per send: the target, a **Pre** button and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **Pre** (lit when on) takes the send before the fader; one click, one undo step. **+** adds a send to a return, or to a group that doesn't feed back into the track, that the track doesn't send to yet. |
+| Sends | One row per send: the target, a **Pre** button and the level. Drag to change the level, double-click for -10 dB, right-click to remove the send. **Pre** (lit when on) takes the send before the fader; one click, one undo step. **+** adds a send to any other track that doesn't feed back into this one and that this track doesn't send to yet. |
+| Stereo | Stereo separation, -100% (mono) to +100% (wider). Drag to change it, double-click for 0. Automatable. |
+| Key | One list per comp, gate, and plugin on the strip: the track that keys it, or no key. |
+| Outputs | One button per plugin on the strip: turns on the plugin's extra output strips. |
+| Ø | Flips the polarity. Automatable. |
 | Output | Master or a group (`track set <t> group=`). A track can't go to itself or to a group below it, and a return always feeds the master. |
 | Sidechain | The track that ducks this one, or none. Changing the key keeps the depth, attack and release the track has. With a key, Depth (0 to 48 dB), Attack (0.1 to 100 ms) and Release (5 to 2000 ms) show under it: drag to change, double-click for the default (6 dB, 1 ms, 120 ms). |
 | Pan | Drag; double-click for center; a small hold at center. |
@@ -1131,6 +1135,10 @@ BS.1770 weighting). It has no fader: the song has no master volume.
 | Output | `track set <t> group=<group>` or `group=none` |
 | Send level, new send, remove send | `send <t> <target> <dB>` or `off` (a level keeps the send's pre or post mode) |
 | Pre button | `send <t> <target> pre` or `post` |
+| Ø button | `track set <t> polarity=on` or `off` |
+| Stereo drag | `track set <t> stereo=<percent>` |
+| Key list | `fx <t> key <n\|instrument> <track>` or `off` |
+| Outputs button | `outputs <t> <n\|instrument> on` or `off` |
 | Sidechain, depth, attack, release | `sidechain <t> from <key> [depth= attack= release=]`, or `sidechain <t> off` |
 | Add, remove effect | `fx <t> add <effect>`, `fx <t> remove <n>` |
 | Bypass, enable | `fx <t> bypass <n>`, `fx <t> enable <n>` |

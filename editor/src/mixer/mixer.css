@@ -42,6 +42,7 @@
 
 .mx-route { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 0 4px; }
 .mx-route .mx-duck { padding: 0; }
+.mx-outs { height: 18px; padding: 0 4px; font-size: 11px; font-weight: 400; }
 .mx-route select { width: 100%; height: 22px; padding: 0 3px; font-size: 11px; font-weight: 400; background: var(--hover); border-color: var(--edge);
   text-overflow: ellipsis; }
 
@@ -80,6 +81,7 @@
 .mx-btns { flex: none; display: flex; gap: 4px; padding: 0 6px; }
 .mx-btns button { flex: 1; padding: 0; font-weight: 700; }
 .mx-btns button:disabled { opacity: 0.35; cursor: default; }
+.mx-flip.on, .mx-outs.on { background: var(--accent); border-color: var(--accent); color: var(--fg-0); }
 .mx-m.on { background: var(--orange); border-color: var(--orange); color: var(--page); }
 .mx-s.on { background: var(--warn); border-color: var(--warn); color: var(--page); }
 
