@@ -114,7 +114,8 @@ Open items reported with the merges:
 - T17: sound options are not prebuilt in the background.
 - T10: no tempo ramps; the rack's place-at-playhead counts 4/4 bars; a clip crossing a tempo
   change draws its waveform at its start tempo; curved automation cut by `time` isn't refitted.
-- T10: no groups from the playlist; beat-level time selection.
+- T10: beat-level time selection. Groups from the playlist (Group, Ungroup, Collapse, `ungroup`
+  command) not tried in the app; no gesture moves one track into an existing group.
 - T12: a note held during a plugin crash doesn't come back after the restart.
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: LFO lanes in the playlist (switch, shape, rate, depth, center, phase): not tried in the app.

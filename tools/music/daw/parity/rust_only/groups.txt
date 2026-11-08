@@ -1,0 +1,33 @@
+# ungroup: a group's tracks go to where the group fed, keeping their places; the group goes with
+# its effects and lanes; nested groups; errors; undo and redo; help ungroup. Python reads the song
+# back byte for byte and renders it.
+#song ungr
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+track add kick
+track add hat
+track add pad
+clip kick 1-4 kick loop
+group bus kick hat pad
+group drums kick hat
+track set drums group=bus
+fx drums add filter lp 3kHz
+automate drums volume 1:0 5:-6
+show
+ungroup drums
+show
+ungroup drums
+ungroup kick
+ungroup
+ungroup nosuch
+undo
+show
+redo
+ungroup bus
+show
+group empty
+ungroup empty
+group keyed kick
+sidechain pad from keyed
+ungroup keyed
+help ungroup

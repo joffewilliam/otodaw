@@ -1045,6 +1045,32 @@ fn c_group(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     )])
 }
 
+/// `ungroup <group>`: the group's tracks go to where the group fed (the master or its own group),
+/// keeping their places in the track list, and the group track goes with its effects and lanes.
+/// All of it or nothing: a group another track keys a sidechain on stays as it was.
+fn c_ungroup(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    let song = s.need_mut()?;
+    if a.len() != 1 {
+        return bad("ungroup <group>");
+    }
+    let name = a[0].clone();
+    let g = song.track(&name)?;
+    if g.kind != "group" {
+        return bad(format!("'{name}' is a {} track, not a group", g.kind));
+    }
+    let parent = g.group.clone();
+    let kids: Vec<String> = song.children(&name).iter().map(|t| t.name.clone()).collect();
+    let mut next = song.clone();
+    for k in &kids {
+        let p = parent.clone();
+        next.set_track(k, move |x| x.group = p)?;
+    }
+    next.remove_track(&name, true)?;
+    *song = next;
+    let to = if parent.is_empty() { "master".to_string() } else { format!("group {parent}") };
+    Ok(vec![if kids.is_empty() { format!("removed group {name}") } else { format!("ungrouped {name}: {} -> {to}", kids.join(", ")) }])
+}
+
 fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let song = s.need_mut()?;
     if a.is_empty() {
@@ -3379,6 +3405,8 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("group", ["group <name> [<track> ...] [vol=] [fx effect...]", "group <name> remove <track> ..."],
         ["group bass bass_a bass_b sub", "group drums kick clap hats vol=-3"],
         "Make a group track (a bus) if it does not exist and route the listed tracks into it. A group can feed another group. Its own effects go on with fx <group> add ....", true, false, c_group),
+    cmd!("ungroup", ["ungroup <group>"], ["ungroup drums"],
+        "Take a group's tracks out of it, to where the group fed (the master or the group above it), and remove the group track with its effects and lanes.", true, false, c_ungroup),
     cmd!("return", ["return <name> [effect ...] [vol=]"], ["return verb reverb size=60% wet=100%", "return echo delay 1/4 feedback=35% wet=100%"],
         "Make a return track (an effect bus fed by sends) with an optional effect. Send to it with send.", true, false, c_return),
     cmd!("send", ["send <track> <return> <dB | off>"], ["send clap verb -14", "send clap verb off"],

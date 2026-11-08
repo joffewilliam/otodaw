@@ -693,3 +693,36 @@ export const noteSteps = (text: string) => {
   const bars = text.split("|").filter((b, i, a) => i < a.length - 1 || b.trim());
   return bars.length * 48;
 };
+
+// ------------------------------------------------------------------ groups
+/// The tracks a Group gesture puts in the new group: the plain tracks and groups of `names` in
+/// song order, leaving out returns and any whose group (or a group above it) is in `names` too.
+export function groupMembers(song: Song, names: string[]): string[] {
+  const want = new Set(names);
+  const by = new Map(song.tracks.map((t) => [t.name, t]));
+  const above = (n: string): boolean => {
+    const seen = new Set<string>();
+    for (let g = by.get(n)?.group; g && !seen.has(g); g = by.get(g)?.group) {
+      if (want.has(g)) return true;
+      seen.add(g);
+    }
+    return false;
+  };
+  return song.tracks.filter((t) => want.has(t.name) && t.kind !== "return" && !above(t.name)).map((t) => t.name);
+}
+
+/// The lines that make a group of `names` (`groupMembers`), named `name` (a free "group" name by
+/// default). The new group feeds the group they all shared, else the master. One batch, so one
+/// undo step. No lines when there is nothing to group.
+export function groupLines(song: Song, names: string[], name = freeName(song, "group")): string[] {
+  const kids = groupMembers(song, names);
+  if (!kids.length) return [];
+  const lines = [`group ${quote(name)} ${kids.map(quote).join(" ")}`];
+  const parents = new Set(kids.map((k) => song.tracks.find((t) => t.name === k)!.group || ""));
+  const [p] = [...parents];
+  if (parents.size === 1 && p) lines.push(`track set ${quote(name)} group=${quote(p)}`);
+  return lines;
+}
+
+/// The line that takes a group's tracks out to where it fed and removes it.
+export const ungroupLine = (group: string) => `ungroup ${quote(group)}`;

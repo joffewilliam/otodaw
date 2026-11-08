@@ -531,6 +531,41 @@ fn automate_curves_and_holds() {
     assert!(e.text().unwrap().contains("[5.0, -10.0, \"hold\"]"), "undo brings the curves back");
 }
 
+/// `ungroup`: the tracks go to where the group fed, keep their places, the group goes with its
+/// effects and lanes; a sidechain key stays; one undo step.
+#[test]
+fn ungroup_takes_tracks_out() {
+    let mut e = T::new("ungroup").basic(8);
+    e.run("group bus kick bass_a");
+    e.run("group drums pad");
+    e.run("track set drums group=bus");
+    e.run("fx drums add filter lp 3kHz");
+    e.run("automate drums volume 1:0 5:-6");
+    let before = e.text().unwrap();
+    let out = e.run("ungroup drums");
+    assert_eq!(out, v(&["ungrouped drums: pad -> group bus"]));
+    let s = e.song();
+    assert!(!s.has_track("drums"));
+    assert_eq!(s.track("pad").unwrap().group, "bus");
+    assert!(s.automation.iter().all(|a| a.track != "drums"), "the group's lanes go");
+    let names: Vec<&str> = s.tracks.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["kick", "bass_a", "pad", "bus"]);
+    let out = e.run("ungroup bus");
+    assert_eq!(out, v(&["ungrouped bus: kick, bass_a, pad -> master"]));
+    assert!(e.song().tracks.iter().all(|t| t.group.is_empty()));
+    e.run("undo");
+    e.run("undo");
+    assert_eq!(e.text().unwrap(), before, "each ungroup is one undo step");
+    // errors leave the song as it was
+    e.fails("ungroup pad", "'pad' is a track track, not a group");
+    e.fails("ungroup nosuch", "no track 'nosuch'");
+    e.fails("ungroup", "ungroup <group>");
+    e.run("sidechain kick from drums");
+    e.fails("ungroup drums", "used by kick");
+    e.run("group empty");
+    assert_eq!(e.run("ungroup empty"), v(&["removed group empty"]));
+}
+
 #[test]
 fn automate_lfo_lanes() {
     let mut e = T::new("automate_lfo").basic(8);

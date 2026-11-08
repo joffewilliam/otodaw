@@ -50,6 +50,9 @@ let rows: Row[] = [];
 let boxes: RowBox[] = [];
 let spans = new Map<string, Span[]>();
 let closed = new Set<string>();
+/// Track names picked in the track list (a click picks one, Ctrl-click adds or removes one), for
+/// Group.
+let trackSel = new Set<string>();
 let st: State = { sr: 48000 };
 let barFrames = 1;
 /// The song's timing (tempo changes and time signatures).
@@ -133,10 +136,13 @@ function loadView() {
   const lanes = read("lanes");
   lanesOpen = Array.isArray(lanes.get("open")) ? lanes.get("open") : [];
   lanesHidden = new Set(Array.isArray(lanes.get("hidden")) ? lanes.get("hidden") : []);
+  const folds = read("folds").get("closed");
+  closed = new Set(Array.isArray(folds) ? folds : []);
 }
 function saveView() {
   localStorage.setItem(viewKey("heights"), JSON.stringify(Object.fromEntries(heights)));
   localStorage.setItem(viewKey("lanes"), JSON.stringify({ open: lanesOpen, hidden: [...lanesHidden] }));
+  localStorage.setItem(viewKey("folds"), JSON.stringify({ closed: [...closed] }));
 }
 
 function build() {
@@ -761,8 +767,8 @@ function drawHeads(r0: number, r1: number, h: number, pickTracks: Set<string>, d
       ctx.fillRect(0, y + rh - 1, HEAD, 1);
       continue;
     }
-    if (r.group) {
-      ctx.fillStyle = "#282b33";
+    if (r.group || trackSel.has(r.name)) {
+      ctx.fillStyle = trackSel.has(r.name) ? "#2c3546" : "#282b33";
       ctx.fillRect(0, y, HEAD, rh);
     }
     ctx.fillStyle = r.color;
@@ -1143,13 +1149,11 @@ function headDown(row: number, zone: "mute" | "solo" | "fold" | "name" | "edge",
     send([`track set ${M.quote(r.name)} ${muted ? "unmute" : "mute"}`]);
     return;
   }
-  if (zone === "fold" || (r.group && e.detail === 2)) {
-    closed.has(r.name) ? closed.delete(r.name) : closed.add(r.name);
-    build();
-    return;
-  }
+  if (zone === "fold" || (r.group && e.detail === 2)) return fold(r.name, !closed.has(r.name));
   if (e.detail === 2) return renameTrack(r.name, row);
-  // a click selects the row's clips (Ctrl adds them); a drag reorders the track
+  // a click picks the track and selects the row's clips (Ctrl adds them); a drag reorders it
+  if (e.ctrlKey) trackSel.has(r.name) ? trackSel.delete(r.name) : trackSel.add(r.name);
+  else trackSel = new Set([r.name]);
   if (!e.ctrlKey) sel.clear();
   for (const t of r.tracks) for (const c of spans.get(t) || []) sel.add(c.i);
   drag = { kind: "reorder", name: r.name, row, y, target: row, moved: false };
@@ -1624,6 +1628,7 @@ window.addEventListener("keydown", (e) => {
     } else {
       sel.clear();
       tsel = null;
+      trackSel.clear();
     }
     closeMenu();
   }
@@ -1742,6 +1747,8 @@ function renameTrack(name: string, row: number) {
     send([`track rename ${M.quote(name)} ${M.quote(v)}`]).then((ok) => {
       if (ok) {
         if (heights.has(name)) heights.set(v, heights.get(name)!);
+        if (closed.delete(name)) closed.add(v);
+        if (trackSel.delete(name)) trackSel.add(v);
       }
       saveView();
     });
@@ -1779,10 +1786,20 @@ function headMenu(row: number, x: number, y: number) {
   if (!r || !song) return;
   const t = song.tracks.find((t) => t.name === r.name)!;
   const sibs = song.tracks.filter((o) => o.group === t.group && o.name !== t.name);
+  // Group takes the picked tracks when this row is one of them, else this row's track
+  const picked = trackSel.has(r.name) ? [...trackSel] : [r.name];
+  const grouping = M.groupLines(song, picked);
   menu(
     [
       { label: "Add track", run: () => send([`track add ${M.freeName(song!)}${t.group ? ` group=${M.quote(t.group)}` : ""}`]) },
       { label: "Rename", run: () => renameTrack(r.name, row) },
+      { label: "Group", off: !grouping.length, run: () => send(grouping).then((ok) => { if (ok) trackSel.clear(); }) },
+      ...(r.group
+        ? [
+            { label: "Ungroup", run: () => send([M.ungroupLine(r.name)]) },
+            { label: closed.has(r.name) ? "Expand" : "Collapse", run: () => fold(r.name, !closed.has(r.name)) },
+          ]
+        : []),
       { label: r.mute ? "Unmute" : "Mute", run: () => send([`track set ${M.quote(r.name)} ${r.mute ? "unmute" : "mute"}`]) },
       "-",
       { label: "Add lane", off: r.tracks.length !== 1, run: () => addLaneMenu(r.name, x, y) },
@@ -1800,6 +1817,14 @@ function headMenu(row: number, x: number, y: number) {
     y,
   );
 }
+/// Fold (collapse) or open (expand) a group's rows; kept per song on this PC, not in the song.
+function fold(group: string, shut: boolean) {
+  if (shut) closed.add(group);
+  else closed.delete(group);
+  saveView();
+  build();
+}
+
 /// The hidden lanes of a track.
 const hiddenOn = (track: string) => [...lanesHidden].filter((k) => k.startsWith(`${track}|`));
 function showLanes(track: string) {
@@ -2127,6 +2152,7 @@ export function clear() {
   boxes = [];
   spans = new Map();
   closed = new Set();
+  trackSel = new Set();
   sel = new Set();
   fitted = false;
   yScroll = 0;

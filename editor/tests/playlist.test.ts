@@ -269,3 +269,33 @@ test("note previews", () => {
   assert.deepEqual(M.noteShapes("1 2 3'").map((x) => [x.at, x.len, x.pitch]), [[0, 16, 0], [16, 16, 1], [32, 16, 9]]);
   assert.deepEqual(M.noteShapes("1 2 3 4 5"), [], "a bar of 5 steps does not read");
 });
+
+// ------------------------------------------------------------------ groups
+test("Group: the picked tracks in song order, into a group that feeds the group they shared", () => {
+  const s: Song = {
+    song: { name: "t", bpm: 120, key: "C minor", bars: 8, sections: [] },
+    tracks: [
+      ...tracks("a", "b"),
+      { name: "g", kind: "group", group: "", volume_db: 0, pan: 0, mute: false },
+      { name: "c", kind: "track", group: "g", volume_db: 0, pan: 0, mute: false },
+      { name: "d", kind: "track", group: "g", volume_db: 0, pan: 0, mute: false },
+      { name: "verb", kind: "return", group: "", volume_db: 0, pan: 0, mute: false },
+    ],
+    clips: [],
+  };
+  assert.deepEqual(M.groupLines(s, ["b", "a"]), ["group group a b"]);
+  assert.deepEqual(M.groupLines(s, ["d", "c"]), ["group group c d", "track set group group=g"]);
+  // a track whose group is picked too goes with its group
+  assert.deepEqual(M.groupMembers(s, ["c", "g", "a"]), ["a", "g"]);
+  assert.deepEqual(M.groupLines(s, ["c", "g"]), ["group group g"]);
+  // different groups: the new group feeds the master
+  assert.deepEqual(M.groupLines(s, ["a", "c"]), ["group group a c"]);
+  // returns can't go in a group
+  assert.deepEqual(M.groupLines(s, ["verb"]), []);
+  assert.deepEqual(M.groupLines(s, []), []);
+  assert.deepEqual(M.groupLines(s, ["verb", "b"]), ["group group b"]);
+  // a free name
+  s.tracks.push({ name: "group", kind: "group", group: "", volume_db: 0, pan: 0, mute: false });
+  assert.deepEqual(M.groupLines(s, ["a"]), ["group group_2 a"]);
+  assert.equal(M.ungroupLine("g"), "ungroup g");
+});

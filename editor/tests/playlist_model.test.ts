@@ -378,3 +378,40 @@ test("automation lanes: draw, move and delete points, through automate, with und
   assert.equal(got.fx, "1");
   assert.deepEqual(got.points[1], [fxLane.points[1][0], 1200]);
 });
+
+test("groups: make one from picked tracks, rename it, ungroup it, through daw-rs, each one undo step", () => {
+  const s = scratch();
+  const a = s.song();
+  const group = (n: string) => s.song().tracks.find((t) => t.name === n)?.group;
+  const has = (n: string) => s.song().tracks.some((t) => t.name === n);
+  // two tracks on the master
+  const top = a.tracks.filter((t) => t.kind === "track" && !t.group).map((t) => t.name).slice(0, 2);
+  assert.equal(top.length, 2);
+  const g1 = M.groupLines(a, top);
+  assert.equal(g1.length, 1);
+  s.run(g1);
+  assert.equal(s.song().tracks.find((t) => t.name === "group")!.kind, "group");
+  assert.deepEqual(top.map(group), ["group", "group"]);
+  assert.equal(group("group"), "");
+  s.run([`undo ${g1.length}`]);
+  assert.ok(!has("group") && top.every((t) => group(t) === ""), "undo takes the group back");
+  // two tracks in drums: the new group feeds drums
+  const inDrums = a.tracks.filter((t) => t.group === "drums" && t.kind === "track").map((t) => t.name).slice(0, 2);
+  const g2 = M.groupLines(a, inDrums);
+  assert.equal(g2.length, 2);
+  s.run(g2);
+  assert.deepEqual(inDrums.map(group), ["group", "group"]);
+  assert.equal(group("group"), "drums");
+  // rename: the tracks follow
+  s.run(["track rename group hits"]);
+  assert.deepEqual(inDrums.map(group), ["hits", "hits"]);
+  // ungroup: back in drums, the group gone; undo brings it back
+  s.run([M.ungroupLine("hits")]);
+  assert.ok(!has("hits"));
+  assert.deepEqual(inDrums.map(group), ["drums", "drums"]);
+  s.run(["undo"]);
+  assert.deepEqual(inDrums.map(group), ["hits", "hits"]);
+  assert.equal(group("hits"), "drums");
+  s.run(["undo", `undo ${g2.length}`]);
+  assert.deepEqual(s.song().tracks.map((t) => [t.name, t.group]), a.tracks.map((t) => [t.name, t.group]), "the song is as it was");
+});
