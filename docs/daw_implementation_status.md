@@ -65,6 +65,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Signature fits clips | `8257394` | A signature that shortens a bar moves clips past its end on to the next bar |
 | T10 clip stretch, drop marker | `6192656` | Shift-drag stretches an audio clip 0.25 to 4 times with pitch kept; `clip stretch` (Rust only); stretched clips live = offline (0 difference); drop marker for Explorer files (not tried in the app) |
 | T08 sampler slices | `cf9612b` | `chop at` sample edit, `slice` command (Rust only), slice editor in the sampler panel; stored slices live = offline (not tried in the app) |
+| T15 pitch bend | `d9a9c34` | Note clips keep `bend` and `bend_range`; `roll ... bend` commands (Rust only); piano roll bend lane; MIDI takes record the wheel; live = offline (lane not tried in the app) |
+| Live tempo build key | `10c08d8` | A stretched sample with clips before and after a tempo change plays the right build live (was off from about 18 frames before the later clip) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -104,8 +106,12 @@ Tests on main after `cf9612b`: model, songrender, engine, core, recording, instr
 app 45 passed; frontend 289 passed; type check clean; Python test_daw and test_commands pass;
 parity 7 scripts 0 differences, 11 Rust-only scripts 0 failures.
 
-Active: pitch bend in note clips; live vs offline mismatch for a clip after a tempo change on a
-track with earlier clips (about 17 frames).
+Tests on main after `10c08d8`: model, songrender, engine, core, recording, instruments, plughost
+711 passed; app 45 passed; frontend 299 passed; type check clean; Python test_daw and
+test_commands pass; parity 7 scripts 0 differences, 12 Rust-only scripts 0 failures.
+
+Active: clip bend range on built-in instruments, page previews and the mute switch, slice
+double-click; playlist groups, LFO lane editing and the Smooth shape; mixer routing and latency audit.
 
 Open items reported with the merges:
 
@@ -121,8 +127,8 @@ Open items reported with the merges:
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
-- T15: no metronome on MIDI-only takes; real keyboard untested. (Pitch bend is saved since
-  2026-11-08: note clips have `bend` and `bend_range`, see docs/recording.md.)
+- T15: no metronome on MIDI-only takes; real keyboard untested; the piano roll can't set the bend
+  range or curve a bend segment (commands only); playlist copy and paste not checked for keeping bend.
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far
