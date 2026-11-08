@@ -668,6 +668,9 @@ fn clip_line_from(track: &str, song_key: &str, notes: &[BeatNote], from: f64, mu
     if notes.is_empty() {
         return Err("There are no notes.".into());
     }
+    if song_key.trim().is_empty() {
+        return Err("the song has no key yet; set it first: song key=\"C minor\"".into());
+    }
     let key = Key::parse(song_key)?;
     let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
     let bars = (((end - from) / 4.0 - 1e-9).ceil() as i64).max(1);
@@ -905,6 +908,14 @@ mod tests {
         std::fs::write(&p, "version = \"x\"").unwrap();
         assert!(MidiFile::load(&p).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_song_with_no_key_says_to_set_one() {
+        let notes = read_mid(&tiny_mid()).unwrap();
+        let e = import_line("lead", "", &notes, 1).unwrap_err();
+        assert_eq!(e, "the song has no key yet; set it first: song key=\"C minor\"");
+        assert!(import_line("lead", "C minor", &notes, 1).is_ok());
     }
 
     #[test]
