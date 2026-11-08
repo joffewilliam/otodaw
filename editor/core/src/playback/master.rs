@@ -8,8 +8,11 @@
 //! centred minimum and a centred mean of 145 frames each (1.5 ms each side) that reflect at the
 //! ends. Every one of those looks ahead a bounded number of frames, so the stream holds the
 //! input back by that much (`LATENCY`) and runs the same sums in the same order. The start
-//! reflects as offline does (the frames it reflects are in hand by then). The only difference is
-//! at the end of an offline render, which the live master never reaches.
+//! reflects as offline does (the frames it reflects are in hand by then). A play from the song's
+//! start begins with a lead-in while the latency of the effects ahead fills; offline that lead-in
+//! is cut before the master, so the stream starts again at frame 0 whatever the lead-in held (the
+//! pitch shifter's window puts a little sound there; tests/live_engine_fx.rs). The only
+//! difference is at the end of an offline render, which the live master never reaches.
 //!
 //! The gain that brings the song to its loudness target comes from an offline render
 //! (`songrender::render_song`), since live it can't be found by trying gains on the whole song.
@@ -68,6 +71,12 @@ pub struct LiveMaster {
     /// Some input since it was made or reset wasn't silence. Until then a gain change jumps:
     /// nothing is heard yet, and the stream stays as `master_stage` would start it.
     heard: bool,
+    /// Every frame played since it was made or reset was before the song's first frame: the
+    /// lead-in the engine plays while the latency of the effects ahead of it fills. Offline that
+    /// lead-in is cut before the master runs, so the stream starts again at frame 0 even when
+    /// the lead-in had sound (an effect that looks ahead, such as the pitch shifter, puts a
+    /// little of its window there).
+    lead_in: bool,
     ceiling_db: f64,
     thr: f64,
     c: f64,
@@ -109,6 +118,7 @@ impl LiveMaster {
             gf_to: gf,
             glide: 0,
             heard: false,
+            lead_in: true,
             ceiling_db,
             thr: 0.0,
             c: 0.0,
@@ -331,10 +341,15 @@ impl Device for LiveMaster {
                 }
                 ev += 1;
             }
-            // the song's first frame, with nothing heard before it: the stream starts here, as
-            // the offline master starts at the first frame of its buffer
-            if !self.heard && c.transport.playing && c.transport.frame + i as i64 == 0 {
+            // the song's first frame, with nothing heard before it or only the lead-in of this
+            // play: the stream starts here, as the offline master starts at the first frame of
+            // its buffer (a loop that comes round to frame 0 after sound goes on as it is)
+            let f = c.transport.frame + i as i64;
+            if c.transport.playing && f == 0 && (!self.heard || self.lead_in) {
                 self.restart();
+            }
+            if c.transport.playing && f >= 0 {
+                self.lead_in = false;
             }
             self.heard |= il[i] != 0.0 || ir[i] != 0.0;
             let g = self.next_gain();
@@ -349,6 +364,7 @@ impl Device for LiveMaster {
         self.gf_to = db2a(self.gain_db) as f32;
         self.restart();
         self.heard = false;
+        self.lead_in = true;
     }
     fn param(&self, id: u32) -> f64 {
         match id {

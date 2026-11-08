@@ -1,0 +1,150 @@
+//! The engine's own effects in a song's `fx` list (limiter, flanger, phaser, pitch with formant),
+//! live and offline: the live player nulls against the offline render to the frame, the effect
+//! changes the sound, and an automated value (an automation lane on the effect) plays the same
+//! live and offline. The input is a steady -20 dBFS tone and nothing is played aloud.
+//!
+//! Run: cargo test -p music-editor-core --test live_engine_fx
+
+mod common;
+use common::live::*;
+
+const SIZES: &[usize] = &[480, 17, 1024, 333, 1, 256, 960];
+
+/// 4 bars at 120 bpm: the -20 dBFS tone looped over bars 1 to 3 on one track with `fx`, and
+/// `lanes` (automation tables) on it.
+fn song(fx: &str, lanes: &str) -> String {
+    format!(
+        r#"[song]
+name = "engine_fx"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[samples.t]
+from = "tone.wav"
+
+[[tracks]]
+name = "a"
+fx = [{fx}]
+
+[[clips]]
+track = "a"
+bars = [1, 3]
+sample = "t"
+loop = true
+{lanes}"#
+    )
+}
+
+fn lane(fx: usize, param: &str, points: &str) -> String {
+    format!("\n[[automation]]\ntrack = \"a\"\nparam = \"{param}\"\nfx = {fx}\npoints = [{points}]\n")
+}
+
+/// Render offline with the master stage; returns the audio.
+fn offline(rig: &Rig, text: &str) -> [Vec<f32>; 2] {
+    let song = rig.song(text);
+    let mut ed = rig.editor();
+    render(&song, &mut ed, true).audio
+}
+
+/// Live against offline to the frame; returns the level of the difference between the offline
+/// render and the dry render (the same song with no effects), in dB of the dry level (-240 when
+/// they are the same to the bit).
+fn check(tag: &str, fx: &str, lanes: &str) -> f64 {
+    let text = song(fx, lanes);
+    let mut rig = Rig::new(tag, &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(r.audio[0].len() + lat, SIZES);
+    let (worst, first, n) = compare(&out, lat, &r.audio);
+    println!("{tag}: {n} frames, latency {lat}, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 5 * 48000, "{tag}: only {n} frames compared");
+    assert_eq!(worst, 0.0, "{tag}: live and offline differ from frame {first:?}");
+    // the render is not silence (the master stage brings the -20 dBFS input up to the song's
+    // loudness target, so the level is not checked against the input's)
+    let dry = offline(&rig, &song("", ""));
+    let from = 48000;
+    let to = 5 * 48000;
+    let level = rms(&r.audio[0][from..to]);
+    assert!(level > 1e-4, "{tag}: the output is silent ({level:e})");
+    let diff: Vec<f32> = (from..to).map(|i| r.audio[0][i] - dry[0][i]).collect();
+    let db = 20.0 * (rms(&diff) / rms(&dry[0][from..to])).max(1e-12).log10();
+    println!("{tag}: difference to the dry render {db:.1} dB");
+    db
+}
+
+#[test]
+fn limiter_nulls_live_and_holds_its_ceiling() {
+    // +12 dB on the -20 dBFS tone into a -14 dBFS ceiling. A steady tone through a limiter is a
+    // steady gain, which the master's loudness gain takes back out, so the limiter's own work is
+    // measured before the master.
+    check("efx_limiter", "\"limiter gain=12dB ceiling=-14dB\"", "");
+    let text = song("\"limiter gain=12dB ceiling=-14dB\"", "");
+    let rig = Rig::new("efx_limiter_peak", &text);
+    let premaster = |t: &str| render(&rig.song(t), &mut rig.editor(), false).audio;
+    let a = premaster(&text);
+    let dry = premaster(&song("", ""));
+    let db = |x: &[Vec<f32>; 2]| 20.0 * rms(&x[0][48000..5 * 48000]).log10();
+    let peak = a[0].iter().chain(a[1].iter()).fold(0f32, |m, v| m.max(v.abs()));
+    println!("limiter: {:.2} dB rms against {:.2} dry, peak {:.2} dBFS", db(&a), db(&dry), 20.0 * peak.log10());
+    // the tone's -20 dBFS peak, raised 12 dB, is held at the ceiling: 6 dB up, not 12
+    assert!((db(&a) - db(&dry) - 6.0).abs() < 0.3, "the limiter raised the level by {:.2} dB", db(&a) - db(&dry));
+    // the true peak is held under the ceiling, so the sample peak is too
+    assert!(peak <= 10f32.powf(-14.0 / 20.0), "the peak {peak} is over the ceiling");
+}
+
+#[test]
+fn flanger_nulls_live_and_offline() {
+    let db = check("efx_flanger", "\"flanger rate=0.5Hz feedback=-40% mix=50%\"", "");
+    assert!(db > -30.0, "the flanger changed the sound by {db} dB");
+}
+
+#[test]
+fn phaser_nulls_live_and_offline() {
+    let db = check("efx_phaser", "\"phaser stages=6 center=500Hz mix=100%\"", "");
+    assert!(db > -30.0, "the phaser changed the sound by {db} dB");
+}
+
+#[test]
+fn pitch_with_formant_nulls_live_and_offline() {
+    // the engine shifter is block-size independent, so the 7 callback sizes see the same sound
+    let db = check("efx_pitch", "\"pitch 5 formant=-3 formant_comp=on formant_base=110\"", "");
+    assert!(db > -20.0, "the pitch shift changed the sound by {db} dB");
+}
+
+#[test]
+fn automated_values_play_the_same_live_and_offline() {
+    // the effects' automatable values move: pitch semitones, flanger depth, phaser centre, limiter gain
+    let lanes = lane(1, "semitones", "[1.0, 0.0], [3.0, 7.0]")
+        + &lane(2, "depth", "[1.0, 0.2], [3.0, 1.0]")
+        + &lane(3, "center", "[1.0, 300.0], [3.0, 4000.0]")
+        + &lane(4, "gain", "[1.0, 0.0], [3.0, 12.0]");
+    let fx = "\"pitch 0\", \"flanger\", \"phaser mix=100%\", \"limiter ceiling=-12dB\"";
+    let db = check("efx_automated", fx, &lanes);
+    assert!(db > -30.0, "the chain changed the sound by {db} dB");
+}
+
+#[test]
+fn a_bypassed_engine_effect_is_the_dry_sound_live_and_offline() {
+    // each built-in effect with a trailing `bypass` builds, plays live as offline, and passes the
+    // audio by unchanged (with none of its latency): the render is the dry render to the bit
+    let fx = concat!(
+        "\"pitch 7 bypass\", \"flanger bypass\", \"phaser bypass\", \"limiter gain=12dB bypass\", ",
+        "\"eq lowcut 400Hz bypass\", \"sat 9dB bypass\", \"comp threshold=-40dB lookahead=5ms bypass\""
+    );
+    // live = offline to the frame
+    check("efx_bypass", fx, "");
+    // offline = dry to the bit
+    let text = song(fx, "");
+    let rig = Rig::new("efx_bypass_full", &text);
+    let a = offline(&rig, &text);
+    let dry = offline(&rig, &song("", ""));
+    assert_eq!(a[0].len(), dry[0].len());
+    assert!(a[0] == dry[0] && a[1] == dry[1], "the bypassed chain is not the dry render");
+}
