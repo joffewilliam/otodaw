@@ -21,7 +21,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .song import Clip, Song
+from .song import Clip, Song, clip_fields
 
 
 @dataclass
@@ -47,7 +47,7 @@ def _clip_pos(c: Clip) -> float:
 
 def _clip_key(c: Clip, offset=0.0):
     """A hashable clip without its place (for 'moved' checks)."""
-    d = asdict(c)
+    d = clip_fields(c)
     for k in ("bars", "beat", "beats", "track"):
         d.pop(k)
     d["len"] = c.beats if c.beats is not None else (c.bars[1] - c.bars[0] + 1) * 4.0 - (c.beat - 1.0)
@@ -55,7 +55,7 @@ def _clip_key(c: Clip, offset=0.0):
 
 
 def _clip_full(c: Clip):
-    return tuple(sorted((k, json.dumps(v)) for k, v in asdict(c).items()))
+    return tuple(sorted((k, json.dumps(v)) for k, v in clip_fields(c).items()))
 
 
 def _clip_changes(track: str, old: list[Clip], new: list[Clip]) -> list[Change]:

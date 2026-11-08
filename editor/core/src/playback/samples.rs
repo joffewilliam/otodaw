@@ -155,7 +155,8 @@ pub fn ready_name(name: &str, at_bpm: Option<f64>) -> String {
     }
 }
 
-/// `ready_name` taken apart: (sample or slice name, tempo).
+/// `ready_name` taken apart: (build name, tempo). A build name is a sample or slice, stretched
+/// for a stretched clip (`Clip::build_name`).
 fn split_ready(name: &str) -> (&str, Option<f64>) {
     match name.split_once('@') {
         Some((n, b)) => (n, b.parse().ok()),
@@ -170,7 +171,7 @@ pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
     for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty()) {
         let note = c.is_note();
         let bpm = song.clip_bpm(&timing, c);
-        let name = ready_name(&c.sample, (bpm != song.tempo()).then_some(bpm));
+        let name = ready_name(&c.build_name(), (bpm != song.tempo()).then_some(bpm));
         match out.iter_mut().find(|(n, _)| *n == name) {
             Some(e) => e.1 |= note,
             None => out.push((name, note)),
@@ -308,9 +309,11 @@ impl Work {
                 }
                 None => song_in,
             };
-            let base = sname.split_once('.').map(|(b, _)| b).unwrap_or(sname);
-            let key = match self.ed.chain_key(song, base) {
-                Ok(k) => format!("{k}{}", sname.split_once('.').map(|(_, s)| format!(".{s}")).unwrap_or_default()),
+            // a stretched clip's sample (`Clip::build_name`) is its sample's, stretched
+            let (plain, stretch) = music_model::song::stretch_parts(sname);
+            let base = plain.split_once('.').map(|(b, _)| b).unwrap_or(plain);
+            let key = match self.ed.build_key(song, sname) {
+                Ok(k) => k,
                 Err(e) => {
                     self.fail(name, "", e.text());
                     continue;
@@ -334,7 +337,7 @@ impl Work {
                 match res {
                     Ok((b, root)) => {
                         // the waveform shows the sample at the song tempo
-                        let file = if at_bpm.is_none() { self.ed.cache_file(song, base).ok() } else { None };
+                        let file = if at_bpm.is_none() && stretch.is_none() { self.ed.cache_file(song, base).ok() } else { None };
                         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
                         let mut r = self.ready.lock().unwrap();
                         if let Some(f) = file {

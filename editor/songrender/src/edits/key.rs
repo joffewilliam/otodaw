@@ -88,7 +88,17 @@ pub fn render_chain_key(song: &Song, ed: &mut dyn SampleKeys, name: &str, win: (
     ];
     if t.kind == "track" {
         let clips: Vec<_> = song.clips_on(name).into_iter().map(|(_, c)| c).collect();
-        let cl: Vec<PyVal> = clips.iter().map(|c| PyVal::Dict(CLIP_FIELDS.iter().map(|k| (k.to_string(), c.field(k))).collect())).collect();
+        let cl: Vec<PyVal> = clips
+            .iter()
+            .map(|c| {
+                let mut d: Vec<(String, PyVal)> = CLIP_FIELDS.iter().map(|k| (k.to_string(), c.field(k))).collect();
+                // only a stretched clip has it, so the keys of other songs stay Python's
+                if c.stretched() {
+                    d.push(("stretch".into(), c.field("stretch")));
+                }
+                PyVal::Dict(d.into_iter().collect())
+            })
+            .collect();
         let mut keys = std::collections::BTreeSet::new();
         for c in &clips {
             keys.insert(sample_key(song, ed, &c.sample)?);

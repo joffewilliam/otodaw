@@ -192,7 +192,7 @@ fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, ss: &mut Sa
     if c1 <= c0 {
         return Ok(None);
     }
-    let smp = samples.get(ss.for_clip(c), &c.sample)?;
+    let smp = samples.get(ss.for_clip(c), &c.build_name())?;
     let m = smp.data.frames() as u64;
     let st = (c.start.v * sr).round().max(0.0) as u64;
     let mut a = AudioClip::new(c0, smp.data.clone());

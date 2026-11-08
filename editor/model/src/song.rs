@@ -17,8 +17,10 @@ pub const TRACK_PARAMS: [&str; 2] = ["volume_db", "pan"];
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 12] =
-    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute"];
+pub const AUDIO_CLIP_KEYS: [&str; 13] =
+    ["track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch"];
+/// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
+pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
 pub const NOTE_CLIP_KEYS: [&str; 12] =
     ["track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute"];
 const TRACK_KEYS: [&str; 11] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "sends", "sidechain", "fx"];
@@ -328,6 +330,9 @@ pub struct Clip {
     pub release_ms: Num,
     /// A muted clip stays in the song and doesn't play.
     pub mute: bool,
+    /// An audio clip plays its sample this many times as long, pitch kept (1: as built).
+    /// `start` counts seconds of the stretched sample.
+    pub stretch: Num,
 }
 
 impl Clip {
@@ -350,6 +355,7 @@ impl Clip {
             velocity: 127,
             release_ms: Num::f(30.0),
             mute: false,
+            stretch: Num::f(1.0),
         }
     }
     pub fn is_note(&self) -> bool {
@@ -375,11 +381,38 @@ impl Clip {
             "velocity" => PyVal::Int(self.velocity),
             "release_ms" => self.release_ms.pyval(),
             "mute" => PyVal::Bool(self.mute),
+            "stretch" => self.stretch.pyval(),
             _ => PyVal::None,
         }
     }
     fn default_of(k: &str) -> PyVal {
         Clip::new("", [1, 1], "").field(k)
+    }
+    /// Whether the clip plays its sample stretched.
+    pub fn stretched(&self) -> bool {
+        !self.is_note() && self.stretch.v != 1.0
+    }
+    /// The name the clip's sample builds under: the sample (or slice), and for a stretched
+    /// clip `<sample>~<stretch in millionths>` (`stretch_parts` takes it apart), so the live
+    /// player and the render build the same stretch.
+    pub fn build_name(&self) -> String {
+        if self.stretched() {
+            format!("{}~{}", self.sample, (self.stretch.v * 1e6).round() as i64)
+        } else {
+            self.sample.clone()
+        }
+    }
+}
+
+/// A build name (`Clip::build_name`) -> (sample or slice name, stretch), the stretch None for
+/// a plain sample.
+pub fn stretch_parts(name: &str) -> (&str, Option<f64>) {
+    match name.rsplit_once('~') {
+        Some((n, k)) => match k.parse::<i64>() {
+            Ok(k) => (n, Some(k as f64 / 1e6)),
+            Err(_) => (name, None),
+        },
+        None => (name, None),
     }
 }
 
@@ -1849,6 +1882,9 @@ impl Song {
             if let Some(v) = n("release_ms", false)? {
                 cl.release_ms = v;
             }
+            if let Some(v) = n("stretch", false)? {
+                cl.stretch = v;
+            }
             if let Some(v) = n("octave", true)? {
                 cl.octave = v.v as i64;
             }
@@ -2161,6 +2197,7 @@ impl Song {
                 num_chk(c.start, &format!("{w} start"), bi(0), bi(36000))?;
                 num_chk(c.fade_in_ms, &format!("{w} fade_in_ms"), bi(0), bi(60000))?;
                 num_chk(c.fade_out_ms, &format!("{w} fade_out_ms"), bi(0), bi(60000))?;
+                num_chk(c.stretch, &format!("{w} stretch"), bf(STRETCH_RANGE.0), bf(STRETCH_RANGE.1))?;
             }
         }
         crate::pattern::check_all(self)?;

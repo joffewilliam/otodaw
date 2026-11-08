@@ -456,7 +456,7 @@ impl Player {
         let timing = song.timing();
         for c in play.clips.iter_mut() {
             let bpm = song.clip_bpm(&timing, c);
-            let name = super::samples::ready_name(&c.sample, (bpm != song.tempo()).then_some(bpm));
+            let name = super::samples::ready_name(&c.build_name(), (bpm != song.tempo()).then_some(bpm));
             if !c.mute && !c.sample.is_empty() && ready.get(&name, c.is_note()).is_none() {
                 c.mute = true;
                 silent += 1;
