@@ -541,6 +541,18 @@ One list (your pick A), with details on the right. In onboarding and in **Settin
   `Signed in with your Claude plan`, so you see what is billed.
 - API key: the key, the model and a spending limit per day. Keys go in Windows Credential Manager
   (the `keyring` crate), never in `settings.toml`.
+- Built (2026-11-08): **Model** for Codex and Claude on both paths, saved as `[agent.<agent>]
+  model`; the next chat's session starts on it (ACP `session/set_config_option`). Claude defaults
+  to `claude-opus-5-5` and lists Sonnet and Haiku 5.5; Codex lists **Default** plus the models its
+  adapter reported in the last session. **Limit per day** (US dollars, `[agent] daily_limit`, empty
+  is no limit) shows on the API key path with `Today: $0.42 of $5.00`. Today's spend is the cost
+  the adapter reports (ACP `usage_update`), kept per agent in `spend.json` beside the settings
+  file. At the limit the editor's `run` tool refuses new batches, a running batch finishes, the
+  turn ends with `Today's limit of $5.00 is reached.` in the chat, and no turn starts until the
+  limit is raised or the day changes. Claude's adapter reports cost; Codex's reports tokens only,
+  so the limit can't stop Codex yet. Code: `editor/core/src/spend.rs`,
+  `editor/core/src/mcp/halt.rs`, `src-tauri/src/acp_chat.rs`, `src/settings/agents.ts`.
+- Not built: OpenRouter, Ollama and LM Studio (the built-in agent below).
 
 ### Built-in agent (OpenRouter and local models)
 
@@ -770,7 +782,7 @@ measure each in the background, or the first time a song uses it.
 | Audio | Output device, **Test sound** | `[audio] output` |
 | Sounds | Sample folders, counts, **Rescan** | `sample_folders` |
 | Plugins | Plugin folders, the plugin list with each plugin's state (works, failed, not measured yet), **Scan** | `plugin_folders` |
-| Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]`, `[mcp] port`. Keys: Windows Credential Manager |
+| Agent | The agent setup screen; model; spending limit per day; MCP port | `[agent]` (`use`, `daily_limit`, `[agent.<agent>] auth, model`), `[mcp] port`. Keys: Windows Credential Manager |
 | Versions | Git repository or plain folder; GitHub; version after how many idle minutes (2) | `[versions]` |
 | Render | Worker memory limit (4 GB); export defaults | `[worker]`, `[export]` |
 | Keyboard | Every shortcut. Read-only at first | |

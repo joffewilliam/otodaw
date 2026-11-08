@@ -146,6 +146,10 @@ Open items reported with the merges:
 - T04: frontend 172 tests, settings/core 14 tests, native agents eight tests passed on isolated
   branch. Required-agent setup shown in isolated app. Missing additional providers/model/budget
   and normal-profile end-to-end progression/device persistence remain open.
+  2026-11-08: model choice and the spending limit per day built for Codex and Claude (app_shell.md
+  part 5), tested with mocks only. Open: OpenRouter, Ollama, LM Studio (the built-in agent loop);
+  a cost-based limit for Codex (its adapter reports no cost); a real API-key session that checks
+  the model switch and the limit stop.
 - Normal profile tools directory configured to existing `D:/New folder/tools/music`; both user
   CLIs report signed in, both adapters initialize, Python venv dependencies import successfully.
   The intentionally isolated QA window was closed. No authentication secrets recorded.
