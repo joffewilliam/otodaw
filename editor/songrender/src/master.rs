@@ -1,9 +1,12 @@
 //! The master stage of `render.py` (engine.py's `_master_clipped` with `bus_clip` and `tp_limit`):
 //! a gain to the genre's loudness, a hard bus clipper 4x oversampled at 0.5 dB over the limiter
 //! ceiling, then a look-ahead true-peak limiter, in a loop that steps the gain until the loudness
-//! is within 0.2 LU of the target and the true peak is under -1 dBTP.
+//! is within 0.2 LU of the target and the true peak is under -1 dBTP. The gain stays inside
+//! `engine::loudness::limit_master_gain`'s range: a song that can't reach its target inside it
+//! ends at the limit, quieter than the target.
 
 use crate::resample::{oversampled_peaks, par_map, true_peak_db, Poly};
+use engine::loudness::limit_master_gain;
 
 pub const SR: f64 = 48000.0;
 pub const CEILING_DBTP: f64 = -1.0;
@@ -179,13 +182,14 @@ pub fn master_stage(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo
     (y, info)
 }
 
-/// `master_stage`, with the gain and ceiling of its last step (None for a silent mix).
+/// `master_stage`, with the gain and ceiling of its last step (None for a silent mix, which it
+/// leaves as it is: there is nothing to bring to a loudness).
 pub fn master_stage_params(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], MasterInfo, Option<MasterParams>) {
     let loud = lufs(mix);
     if !loud.is_finite() {
         return ([mix[0].to_vec(), mix[1].to_vec()], MasterInfo { target_lufs: target, ..MasterInfo::default() }, None);
     }
-    let mut gain_db = target - loud;
+    let mut gain_db = limit_master_gain(target - loud);
     let mut ceiling = CEILING_DBTP - 0.25;
     let mut prev: Option<(f64, f64)> = None;
     let mut lim = [mix[0].to_vec(), mix[1].to_vec()];
@@ -220,7 +224,11 @@ pub fn master_stage_params(mix: [&[f32]; 2], target: f64) -> ([Vec<f32>; 2], Mas
             }
         }
         prev = Some((gain_db, ld));
-        gain_db += (target - ld) / slope;
+        let next = limit_master_gain(gain_db + (target - ld) / slope);
+        if next == gain_db {
+            break; // at the limit and short of the target: a step more changes nothing
+        }
+        gain_db = next;
     }
     let over = a2db(peak(mix) as f64) + last.0 - last.2;
     let gf = db2a(last.0) as f32;
@@ -264,5 +272,63 @@ mod tests {
         let tp = true_peak_db([&y[0], &y[1]]);
         assert!(tp <= -2.95, "{tp}");
         assert!(gr < -1.5);
+    }
+
+    /// 10 s of 2 ms bursts of 1 kHz at `amp`, `each_s` apart.
+    fn bursts(amp: f32, each_s: f64) -> [Vec<f32>; 2] {
+        let n = 480000;
+        let mut x = vec![0f32; n];
+        let hop = (each_s * SR) as usize;
+        for b in (0..n).step_by(hop) {
+            for k in 0..96.min(n - b) {
+                x[b + k] = amp * (2.0 * std::f32::consts::PI * 1000.0 * k as f32 / 48000.0).sin();
+            }
+        }
+        [x.clone(), x]
+    }
+
+    #[test]
+    fn a_sparse_mix_stops_at_the_gain_limit() {
+        // the clipper keeps the bursts from reaching the target: 20 steps went over +400 dB
+        let x = bursts(0.1, 0.5);
+        let (y, info, p) = master_stage_params([&x[0], &x[1]], -14.0);
+        assert_eq!(p.unwrap().gain_db, engine::loudness::MASTER_GAIN_MAX_DB);
+        assert_eq!(info.gain_db, engine::loudness::MASTER_GAIN_MAX_DB);
+        assert_eq!(info.steps, 1, "at the limit a step more changes nothing");
+        assert!(y[0].iter().chain(&y[1]).all(|v| v.is_finite()));
+        let tp = true_peak_db([&y[0], &y[1]]);
+        assert!(tp <= CEILING_DBTP, "{tp}");
+    }
+
+    #[test]
+    fn a_very_quiet_mix_stops_at_the_gain_limit_without_clipping() {
+        let n = 480000;
+        let x: Vec<f32> = (0..n).map(|i| 0.001 * (2.0 * std::f32::consts::PI * 200.0 * i as f32 / 48000.0).sin()).collect();
+        let (y, info, p) = master_stage_params([&x, &x], -14.0);
+        assert_eq!(p.unwrap().gain_db, engine::loudness::MASTER_GAIN_MAX_DB);
+        assert_eq!(info.limiter_gr_db, 0.0);
+        assert_eq!(info.steps, 1);
+        // 0.001 at +24 dB is about 0.0158, far under the target
+        let got = lufs([&y[0], &y[1]]);
+        assert!((-44.0..-14.0).contains(&got), "{got}");
+        assert!((peak([&y[0], &y[1]]) - 0.01585).abs() < 3e-4, "{}", peak([&y[0], &y[1]]));
+    }
+
+    #[test]
+    fn a_silent_mix_is_left_alone() {
+        let x = vec![0f32; 96000];
+        let (y, info, p) = master_stage_params([&x, &x], -14.0);
+        assert!(p.is_none());
+        assert_eq!((info.gain_db, info.steps), (0.0, 0));
+        assert!(y[0].iter().chain(&y[1]).all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn a_normal_mix_reaches_its_target_inside_the_limit() {
+        let n = 480000;
+        let x: Vec<f32> = (0..n).map(|i| 0.1 * (2.0 * std::f32::consts::PI * 200.0 * i as f32 / 48000.0).sin()).collect();
+        let (y, info, p) = master_stage_params([&x, &x], -14.0);
+        assert!(p.unwrap().gain_db < 20.0);
+        assert!((lufs([&y[0], &y[1]]) + 14.0).abs() <= TOL_LU, "{info:?}");
     }
 }

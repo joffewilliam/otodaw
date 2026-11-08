@@ -1,6 +1,23 @@
 //! Integrated loudness (ITU-R BS.1770-4), the same filters and gates as pyloudnorm, which the
 //! Python side uses (analysis.lufs).
 
+/// The range of the gain before the master's clipper and limiter, in dB. The offline loudness
+/// search and the live player both use it, so a song gets the same gain in both. A song that
+/// would need more stays at the limit and comes out quieter than its target.
+/// `tools/music/daw/render.py` has the same two numbers (`MASTER_GAIN_LIMITS_DB`).
+pub const MASTER_GAIN_MIN_DB: f64 = -60.0;
+pub const MASTER_GAIN_MAX_DB: f64 = 24.0;
+
+/// `db` inside the master gain range. A gain that isn't a number (0 / 0 from a broken measurement)
+/// is 0 dB.
+pub fn limit_master_gain(db: f64) -> f64 {
+    if db.is_nan() {
+        0.0
+    } else {
+        db.clamp(MASTER_GAIN_MIN_DB, MASTER_GAIN_MAX_DB)
+    }
+}
+
 struct Biquad {
     b: [f64; 3],
     a: [f64; 3],
@@ -186,6 +203,15 @@ mod tests {
             last = m.push(c).or(last);
         }
         assert_eq!(last, Some(f64::NEG_INFINITY));
+    }
+
+    #[test]
+    fn the_master_gain_limit_holds_both_ways() {
+        assert_eq!(limit_master_gain(410.0), MASTER_GAIN_MAX_DB);
+        assert_eq!(limit_master_gain(-500.0), MASTER_GAIN_MIN_DB);
+        assert_eq!(limit_master_gain(3.25), 3.25);
+        assert_eq!(limit_master_gain(f64::NAN), 0.0);
+        assert_eq!(limit_master_gain(f64::INFINITY), MASTER_GAIN_MAX_DB);
     }
 
     #[test]

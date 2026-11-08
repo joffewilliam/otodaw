@@ -18,6 +18,7 @@
 //! (`songrender::render_song`), since live it can't be found by trying gains on the whole song.
 
 use engine::device::{Device, DeviceInfo, DeviceKind, Event, ParamInfo, ProcessCtx};
+use engine::loudness::{limit_master_gain, MASTER_GAIN_MAX_DB, MASTER_GAIN_MIN_DB};
 use songrender::master::BUS_CLIP_DB;
 use songrender::resample::Poly;
 
@@ -108,6 +109,7 @@ impl LiveMaster {
         let up = Poly::new(4, 1, 1 << 16);
         let dn = Poly::new(1, 4, 1 << 18);
         let a = 1.0 - (-(BLK as f64) / (SR * RELEASE_MS / 1000.0)).exp();
+        let gain_db = limit_master_gain(gain_db);
         let gf = db2a(gain_db) as f32;
         let mut m = LiveMaster {
             up,
@@ -149,7 +151,7 @@ impl LiveMaster {
     }
 
     fn set_gain(&mut self, db: f64) {
-        self.gain_db = db.clamp(-60.0, 24.0);
+        self.gain_db = limit_master_gain(db);
         self.gf_from = self.gf;
         self.gf_to = db2a(self.gain_db) as f32;
         self.glide = GAIN_GLIDE;
@@ -319,7 +321,7 @@ impl Device for LiveMaster {
         DeviceInfo { name: "Master".into(), kind: DeviceKind::Effect, sidechain: false }
     }
     fn params(&self) -> Vec<ParamInfo> {
-        vec![ParamInfo::new(GAIN, "Gain", "dB", -60.0, 24.0, 0.0), ParamInfo::new(CEILING, "Ceiling", "dBTP", -24.0, 0.0, -1.25)]
+        vec![ParamInfo::new(GAIN, "Gain", "dB", MASTER_GAIN_MIN_DB, MASTER_GAIN_MAX_DB, 0.0), ParamInfo::new(CEILING, "Ceiling", "dBTP", -24.0, 0.0, -1.25)]
     }
     fn prepare(&mut self, _sample_rate: f64, _max_block: usize) {}
     fn latency(&self) -> u32 {
@@ -376,7 +378,7 @@ impl Device for LiveMaster {
     fn set_param(&mut self, id: u32, value: f64) {
         match id {
             GAIN => {
-                self.gain_db = value.clamp(-60.0, 24.0);
+                self.gain_db = limit_master_gain(value);
                 self.gf = db2a(self.gain_db) as f32;
                 self.gf_to = self.gf;
                 self.glide = 0;
@@ -439,6 +441,15 @@ mod tests {
             r[i] = (0.5 * ((t * 220.0) % 1.0) - 0.25) as f32 * 2.0 + noise * burst * 0.7;
         }
         [l, r]
+    }
+
+    #[test]
+    fn a_gain_over_the_limit_is_held_to_it() {
+        // a level stored before the limit existed, or a value from outside
+        let mut m = LiveMaster::new(410.0, -1.25);
+        assert_eq!(m.gain_db(), engine::loudness::MASTER_GAIN_MAX_DB);
+        Device::set_param(&mut m, GAIN, -500.0);
+        assert_eq!(m.gain_db(), engine::loudness::MASTER_GAIN_MIN_DB);
     }
 
     #[test]

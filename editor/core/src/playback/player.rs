@@ -708,7 +708,8 @@ impl Player {
         let t = std::fs::read_to_string(self.cache_file()).ok()?;
         let v: Value = serde_json::from_str(&t).ok()?;
         let e = &v[song.to_string_lossy().as_ref()];
-        Some((e["gain_db"].as_f64()?, e["ceiling_db"].as_f64()?))
+        // a level stored before the master gain had a limit can be far outside it
+        Some((engine::loudness::limit_master_gain(e["gain_db"].as_f64()?), e["ceiling_db"].as_f64()?))
     }
 
     fn store_master(&self, song: &Path, gain_db: f64, ceiling_db: f64) {

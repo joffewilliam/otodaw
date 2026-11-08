@@ -699,7 +699,11 @@ impl Work {
                     let _ = self.notes.send(Note::Master(MasterFound { song, version, gain_db: p.gain_db, ceiling_db: p.ceiling_db, seconds: t0.elapsed().as_secs_f64() }));
                     Ok(())
                 }
-                None if plugin_notes.is_empty() => Err("the render gave no master level".into()),
+                // silent: nothing to bring to a loudness, offline or live
+                None if plugin_notes.is_empty() => {
+                    let _ = self.notes.send(Note::Master(MasterFound { song, version, gain_db: 0.0, ceiling_db: super::player::CEILING_DB, seconds: t0.elapsed().as_secs_f64() }));
+                    Ok(())
+                }
                 None => Err(format!("the render gave no master level ({})", plugin_notes.join("; "))),
             },
             Err(e) => Err(e.to_string()),
