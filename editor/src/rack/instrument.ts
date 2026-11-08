@@ -8,7 +8,7 @@ import { learnControl } from "../recording/midi";
 import { fillKnobs, onWindowDone } from "../mixer/knobs";
 import { sliceEditor } from "./slices";
 import {
-  KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
+  KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, panelKey, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
 } from "./instrument_model";
 
@@ -65,7 +65,34 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
   };
   const key = (e: KeyboardEvent) => e.key === "Escape" && close();
   let slicer: { close: () => void } | null = null;
+  // what the panel shows now, and the song version it was read at
+  let shown = "";
+  let shownVersion = -1;
+  let pressed = false;
+  let following = false;
+  const down = () => (pressed = true);
+  const up = () => (pressed = false);
+  box.addEventListener("pointerdown", down);
+  window.addEventListener("pointerup", up, true);
+  // The panel follows the song: a change made elsewhere (undo, the agent, the rack) shows here.
+  const follow = window.setInterval(() => void (async () => {
+    if (!open || open.box !== box || pressed || following) return;
+    following = true;
+    try {
+      const st = await invoke<{ song_version?: number }>("state");
+      if (st.song_version == null || st.song_version === shownVersion) return;
+      const r = await invoke<{ version: number; song: InstSong | null }>("song");
+      shownVersion = r.version;
+      if (open?.box === box && !pressed && panelKey(r.song, track) !== shown) await fill();
+    } catch {
+      // the status line shows the problem; the panel stays as it was
+    } finally {
+      following = false;
+    }
+  })(), 250);
   const close = () => {
+    clearInterval(follow);
+    window.removeEventListener("pointerup", up, true);
     slicer?.close();
     slicer = null;
     box.remove();
@@ -86,7 +113,10 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
   };
   const fill = async () => {
     if (!open || open.box !== box) return;
-    const song = (await invoke<{ song: InstSong | null }>("song")).song;
+    const got = await invoke<{ version: number; song: InstSong | null }>("song");
+    const song = got.song;
+    shown = panelKey(song, track);
+    shownVersion = got.version;
     const cur = current(song, track);
     slicer?.close();
     slicer = null;

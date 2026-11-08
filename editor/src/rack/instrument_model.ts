@@ -38,6 +38,17 @@ export function current(song: InstSong | null, track: string): Current {
   return { kind, preset: p.preset ?? "", samples: [...(p.samples ?? [])], set: new Map((p.params ?? []).map((q) => [q.id, q.value])) };
 }
 
+/**
+ * What the open panel shows for `track`: the instrument, its preset, samples and set values and the
+ * song's sample names. The panel builds itself again when this changes (another panel, the agent or
+ * undo changed the song), and not for other changes.
+ */
+export function panelKey(song: InstSong | null, track: string): string {
+  const c = current(song, track);
+  const sets = c.kind === "samples" || c.kind === "plugin" ? [] : [...c.set].sort((a, b) => a[0] - b[0]);
+  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", sets, sampleNames(song)]);
+}
+
 /** The song's sample names. */
 export function sampleNames(song: InstSong | null): string[] {
   const s = song?.samples;

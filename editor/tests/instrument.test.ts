@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  chooseLine, current, fromPos, groups, num, padLine, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
+  chooseLine, current, fromPos, groups, num, padLine, panelKey, presetLine, sampleLine, sampleNames, show, snap, toPos, valueLine, valueOf,
   word, type Info, type InstSong, type Param,
 } from "../src/rack/instrument_model.ts";
 
@@ -81,4 +81,23 @@ test("how values show", () => {
 test("groups keep the instrument's order", () => {
   const info: Info = { params: [p({ group: "Osc 1" }), p({ group: "Osc 2" }), p({ group: "Osc 1" }), p({ group: "Main" })], presets: [], values: [] };
   assert.deepEqual(groups(info), ["Osc 1", "Osc 2", "Main"]);
+});
+
+test("the panel's key follows the track's instrument, sample, values and the sample names", () => {
+  const sampler = (sample: string): InstSong => ({
+    tracks: [{ name: "bass", instrument: "s1" }],
+    plugins: { s1: { name: "Sampler", id: "builtin:sampler", format: "builtin", samples: [sample] } },
+    samples: { riddim_bass: {}, growl_fm: {} },
+  });
+  // another sample in the sampler changes the key, so the open panel builds itself again
+  assert.notEqual(panelKey(sampler("riddim_bass"), "bass"), panelKey(sampler("growl_fm"), "bass"));
+  assert.equal(panelKey(sampler("growl_fm"), "bass"), panelKey(sampler("growl_fm"), "bass"));
+  // a new sample in the song fills the lists
+  const more = sampler("growl_fm");
+  more.samples = { riddim_bass: {}, growl_fm: {}, extra: {} };
+  assert.notEqual(panelKey(more, "bass"), panelKey(sampler("growl_fm"), "bass"));
+  // a set value changes it
+  const val = sampler("growl_fm");
+  val.plugins!.s1.params = [{ id: 1, value: 0.2 }];
+  assert.notEqual(panelKey(val, "bass"), panelKey(sampler("growl_fm"), "bass"));
 });
