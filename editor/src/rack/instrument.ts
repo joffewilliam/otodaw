@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { touch, type Touch } from "../mixer/autorec";
 import { learnControl } from "../recording/midi";
+import { fillKnobs, onWindowDone } from "../mixer/knobs";
 import {
   KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
@@ -44,7 +45,15 @@ function select(options: string[], value: string, empty: string | null, change: 
   return s;
 }
 
-let open: { box: HTMLElement; track: string; group: string; close: () => void } | null = null;
+let open: { box: HTMLElement; track: string; group: string; close: () => void; edit: Edit } | null = null;
+/** The plugin instrument's value group shown. */
+const knobGroup: { group: string | null } = { group: null };
+// a plugin window's changes are in the song: show them
+onWindowDone(() => {
+  const o = open;
+  const k = o?.box.querySelector<HTMLElement>(".in-knobs");
+  if (o && k) void fillKnobs(k, o.track, "instrument", o.edit, knobGroup);
+});
 
 /** Open the panel for `track` under `anchor`. */
 export async function openInstrument(anchor: HTMLElement, track: string, edit: Edit) {
@@ -60,7 +69,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     window.removeEventListener("keydown", key, true);
     open = null;
   };
-  open = { box, track, group: "", close };
+  open = { box, track, group: "", close, edit };
   document.body.append(box);
   const r = anchor.getBoundingClientRect();
   box.style.left = `${Math.max(4, Math.min(window.innerWidth - 380, r.left))}px`;
@@ -88,7 +97,9 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     box.append(kinds);
     if (cur.kind === "samples") return;
     if (cur.kind === "plugin") {
-      box.append(el("div", "in-note", cur.name));
+      const knobs = el("div", "in-knobs");
+      box.append(knobs);
+      await fillKnobs(knobs, track, "instrument", edit, knobGroup);
       return;
     }
     const i = await info(cur.kind, cur.preset);

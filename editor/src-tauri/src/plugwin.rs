@@ -1,0 +1,441 @@
+// A hosted plugin's own window (docs/editor.md, "Plugin windows"): the plugin's editor in a plain
+// Win32 window of the app, one per plugin of the song. The plugin host process puts the editor
+// inside the window it is given (`PluginHandle::open_editor(parent)`, an app-owned HWND), so each
+// window has its own thread that made it and handles its messages; the host's open and close calls
+// run on that thread, which keeps handling messages while it waits for them.
+//
+// The window follows the plugin: when the live player launches it again (a song change), the
+// editor opens again in the same window. When the window closes, what was changed in the editor
+// goes into the song as one `fx ... set` command (one undo step): the changed values, and a new
+// state file when the plugin's state changed (songrender::plugins::editor_changes).
+use crate::App;
+use music_model::song::{plugin_key_of, Song, INSTRUMENT_FX};
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager};
+
+/// The `[plugins]` key of the plugin at `fx` ("instrument", or the effect's place from 1) on
+/// `track`.
+pub fn plugin_key(song: &Song, track: &str, fx: &str) -> Result<String, String> {
+    let t = song.track(track)?;
+    if fx == INSTRUMENT_FX {
+        if t.instrument.is_empty() {
+            return Err(format!("{track} has no plugin instrument"));
+        }
+        return Ok(t.instrument.clone());
+    }
+    let n: usize = fx.parse().map_err(|_| format!("effect '{fx}': use its place in the chain"))?;
+    let spec = t.fx.get(n.wrapping_sub(1)).ok_or_else(|| format!("{track} has no effect {fx}"))?;
+    plugin_key_of(spec).map(|k| k.to_string()).ok_or_else(|| format!("effect {fx} on {track} is not a plugin"))
+}
+
+/// Open the plugin's window (or bring it up when it is open already).
+#[tauri::command]
+pub async fn plugin_window(app: AppHandle, track: String, fx: String) -> Result<(), String> {
+    let path = app.state::<App>().open.lock().unwrap().clone().ok_or("No project is open.")?;
+    let song = Song::load(&path)?;
+    let key = plugin_key(&song, &track, &fx)?;
+    let p = &song.plugins[&key];
+    if p.is_builtin() {
+        return Err("A built-in instrument has no plugin window.".into());
+    }
+    let title = format!("{track}: {}", p.name);
+    tauri::async_runtime::spawn_blocking(move || win::open(app, key, title)).await.map_err(|e| e.to_string())?
+}
+
+/// Close the plugin's window, if it is open; its changes go into the song.
+#[tauri::command]
+pub fn plugin_window_close(key: String) {
+    win::close(&key);
+}
+
+/// The plugins whose windows are open, by `[plugins]` key.
+#[tauri::command]
+pub fn plugin_windows() -> Vec<String> {
+    win::open_keys()
+}
+
+/// Put a closed window's changes into the song, and tell the page how it went.
+fn write_changes(app: AppHandle, key: String, line: Result<Option<String>, String>) {
+    let line = match line {
+        Ok(Some(l)) => l,
+        Ok(None) => return,
+        Err(e) => {
+            let _ = app.emit("plugin-window", json!({ "key": key, "ok": false, "error": e }));
+            return;
+        }
+    };
+    tauri::async_runtime::spawn(async move {
+        let e = crate::projects::edit_lines(&app.state::<App>(), &[line]).await;
+        let _ = app.emit("plugin-window", json!({ "key": key, "ok": e.ok, "error": if e.ok { String::new() } else { e.error_line() } }));
+    });
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use songrender::plugins::{editor_changes, editor_start, live, EditorStart, Live};
+    use std::cell::Cell;
+    use std::path::PathBuf;
+    use std::sync::{mpsc, Mutex};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, BLACK_BRUSH};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    /// Open windows by plugin key; 0 while one is being made.
+    static OPEN: Mutex<Vec<(String, isize)>> = Mutex::new(Vec::new());
+    const CLASS: &str = "MusicEditorPluginWindow";
+    const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+    /// How long a window waits for its plugin to be launched again before it closes.
+    const GONE_AFTER: Duration = Duration::from_secs(10);
+
+    thread_local! { static CLOSING: Cell<bool> = const { Cell::new(false) }; }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn open_keys() -> Vec<String> {
+        OPEN.lock().unwrap().iter().filter(|x| x.1 != 0).map(|x| x.0.clone()).collect()
+    }
+
+    fn forget(key: &str) {
+        OPEN.lock().unwrap().retain(|x| x.0 != key);
+    }
+
+    pub fn close(key: &str) {
+        let h = OPEN.lock().unwrap().iter().find(|x| x.0 == key).map(|x| x.1);
+        if let Some(h) = h.filter(|h| *h != 0) {
+            unsafe { PostMessageW(h as HWND, WM_CLOSE, 0, 0) };
+        }
+    }
+
+    /// Opened by a test run of the app (MUSIC_EDITOR_WINDOW): beside the app's window, without
+    /// taking focus.
+    fn test_place() -> Option<(i32, i32)> {
+        let v = std::env::var("MUSIC_EDITOR_WINDOW").ok()?;
+        let n: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        (n.len() >= 2).then(|| (n[0] + 40, n[1] + 40))
+    }
+
+    pub fn open(app: AppHandle, key: String, title: String) -> Result<(), String> {
+        {
+            let mut o = OPEN.lock().unwrap();
+            if let Some(&(_, h)) = o.iter().find(|x| x.0 == key) {
+                if h != 0 {
+                    unsafe {
+                        ShowWindow(h as HWND, SW_SHOWNOACTIVATE);
+                        SetWindowPos(h as HWND, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                }
+                return Ok(());
+            }
+            o.push((key.clone(), 0));
+        }
+        let owner = app.webview_windows().get("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+        let (tx, rx) = mpsc::channel();
+        let k = key.clone();
+        let spawned = std::thread::Builder::new().name(format!("plugin window {key}")).spawn(move || run(app, k, title, owner, tx));
+        if let Err(e) = spawned {
+            forget(&key);
+            return Err(e.to_string());
+        }
+        rx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| Err("The plugin window didn't open.".into()))
+    }
+
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if msg == WM_CLOSE {
+            // closed in the message loop: the plugin's editor goes first
+            CLOSING.with(|c| c.set(true));
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, w, l)
+    }
+
+    unsafe fn make_window(title: &str, owner: isize) -> Result<HWND, String> {
+        let inst = GetModuleHandleW(std::ptr::null());
+        let class = wide(CLASS);
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: inst,
+            hIcon: std::ptr::null_mut(),
+            hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
+            hbrBackground: GetStockObject(BLACK_BRUSH) as HBRUSH,
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class.as_ptr(),
+        };
+        // a second registration fails harmlessly: the class is there
+        RegisterClassW(&wc);
+        let (x, y) = test_place().unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT));
+        let t = wide(title);
+        let ex = if test_place().is_some() { WS_EX_NOACTIVATE } else { 0 };
+        let h = CreateWindowExW(ex, class.as_ptr(), t.as_ptr(), STYLE, x, y, 400, 300, owner as HWND, std::ptr::null_mut(), inst, std::ptr::null());
+        if h.is_null() {
+            return Err("The plugin window couldn't be made.".into());
+        }
+        Ok(h)
+    }
+
+    /// Size the window so the editor (`w` x `h`) fills it.
+    unsafe fn fit(hwnd: HWND, w: u32, h: u32) {
+        let mut r = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+        AdjustWindowRectEx(&mut r, STYLE, 0, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// The window follows the editor's size when the plugin resizes it.
+    unsafe fn follow_child(hwnd: HWND) {
+        let child = GetWindow(hwnd, GW_CHILD);
+        if child.is_null() {
+            return;
+        }
+        let (mut c, mut k) = (RECT { left: 0, top: 0, right: 0, bottom: 0 }, RECT { left: 0, top: 0, right: 0, bottom: 0 });
+        GetClientRect(hwnd, &mut c);
+        GetWindowRect(child, &mut k);
+        let (w, h) = (k.right - k.left, k.bottom - k.top);
+        if w > 0 && h > 0 && (w != c.right || h != c.bottom) {
+            fit(hwnd, w as u32, h as u32);
+        }
+    }
+
+    fn open_editor(live: &Live, hwnd: HWND) -> Result<(EditorStart, (u32, u32)), String> {
+        let h = live.lock().unwrap();
+        let start = editor_start(&h);
+        let size = h.open_editor(hwnd as u64).map_err(|e| e.to_string())?;
+        Ok((start, size))
+    }
+
+    fn song_path(app: &AppHandle) -> Option<PathBuf> {
+        app.state::<App>().open.lock().unwrap().clone()
+    }
+
+    fn run(app: AppHandle, key: String, title: String, owner: isize, tx: mpsc::Sender<Result<(), String>>) {
+        let Some((mut cur, mut gen)) = live(&key) else {
+            forget(&key);
+            let _ = tx.send(Err("The plugin isn't running.".into()));
+            return;
+        };
+        let opened_in = song_path(&app);
+        unsafe {
+            let hwnd = match make_window(&title, owner) {
+                Ok(h) => h,
+                Err(e) => {
+                    forget(&key);
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            };
+            let (mut start, (w, h)) = match open_editor(&cur, hwnd) {
+                Ok(x) => x,
+                Err(e) => {
+                    DestroyWindow(hwnd);
+                    forget(&key);
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            };
+            fit(hwnd, w, h);
+            ShowWindow(hwnd, if test_place().is_some() { SW_SHOWNOACTIVATE } else { SW_SHOW });
+            if let Some(o) = OPEN.lock().unwrap().iter_mut().find(|x| x.0 == key) {
+                o.1 = hwnd as isize;
+            }
+            SetTimer(hwnd, 1, 250, None);
+            let _ = tx.send(Ok(()));
+            let mut lost: Option<Instant> = None;
+            let mut gone = false;
+            let mut msg: MSG = std::mem::zeroed();
+            loop {
+                if CLOSING.with(|c| c.get()) {
+                    break;
+                }
+                if GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
+                    break;
+                }
+                if msg.message == WM_TIMER && msg.hwnd == hwnd {
+                    match live(&key) {
+                        Some((h, g)) if g != gen => {
+                            // launched again: the editor opens in the same window
+                            cur = h;
+                            gen = g;
+                            lost = None;
+                            if let Ok((s, (w, h))) = open_editor(&cur, hwnd) {
+                                start = s;
+                                fit(hwnd, w, h);
+                            }
+                        }
+                        Some(_) => {
+                            lost = None;
+                            follow_child(hwnd);
+                        }
+                        None => {
+                            let t = *lost.get_or_insert_with(Instant::now);
+                            if t.elapsed() > GONE_AFTER {
+                                gone = true;
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            KillTimer(hwnd, 1);
+            OPEN.lock().unwrap().iter_mut().filter(|x| x.0 == key).for_each(|x| x.1 = 0);
+            let line = {
+                let h = cur.lock().unwrap();
+                let path = song_path(&app);
+                let line = if gone || path.is_none() || path != opened_in {
+                    Ok(None)
+                } else {
+                    let p = path.unwrap();
+                    Song::load(&p).and_then(|song| editor_changes(&song, Some(&p), &key, &h, &start))
+                };
+                if !gone {
+                    let _ = h.close_editor();
+                }
+                line
+            };
+            DestroyWindow(hwnd);
+            forget(&key);
+            write_changes(app, key, line);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod win {
+    use super::*;
+    pub fn open(_: AppHandle, _: String, _: String) -> Result<(), String> {
+        Err("Plugin windows need Windows.".into())
+    }
+    pub fn close(_: &str) {}
+    pub fn open_keys() -> Vec<String> {
+        vec![]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mixer::knob_values;
+    use music_model::seams::{PluginDesc, PluginParamDesc, Plugins, SR};
+
+    const SONG: &str = r#"[song]
+name = "w"
+bpm = 120.0
+key = "C minor"
+bars = 4
+
+[plugins.s1]
+name = "Test sine"
+id = "vst3:internal:sine"
+format = "vst3"
+params = [
+  { id = 1, name = "Pitch", value = 3.0 },
+]
+
+[plugins.d1]
+name = "Test delay"
+id = "vst3:internal:delay"
+format = "vst3"
+
+[[tracks]]
+name = "keys"
+instrument = "s1"
+fx = ["eq bell 2kHz -3dB", "plugin d1", "filter hp 300Hz bypass"]
+
+[[tracks]]
+name = "dry"
+"#;
+
+    /// The test sine's values as the plugin list gives them.
+    struct Sine;
+    impl Plugins for Sine {
+        fn list(&mut self) -> SR<Vec<PluginDesc>> {
+            Ok(vec![])
+        }
+        fn params(&mut self, _: &str) -> SR<Vec<PluginParamDesc>> {
+            let p = |id: u32, name: &str, min: f64, max: f64, default: f64, read_only: bool| PluginParamDesc {
+                id,
+                name: name.into(),
+                unit: String::new(),
+                min,
+                max,
+                default,
+                steps: 0,
+                read_only,
+                group: String::new(),
+            };
+            Ok(vec![p(0, "Gain", 0.0, 1.0, 0.5, false), p(1, "Pitch", -12.0, 12.0, 0.0, false), p(2, "Meter", 0.0, 1.0, 0.0, true)])
+        }
+        fn presets(&mut self, _: &str) -> SR<Vec<String>> {
+            Ok(vec![])
+        }
+        fn preset_state(&mut self, _: &str, _: &str) -> SR<Vec<u8>> {
+            Ok(vec![])
+        }
+    }
+
+    fn song() -> Song {
+        Song::loads(SONG, None).unwrap()
+    }
+
+    #[test]
+    fn the_window_finds_the_plugin_by_instrument_or_chain_place() {
+        let s = song();
+        assert_eq!(plugin_key(&s, "keys", "instrument").unwrap(), "s1");
+        assert_eq!(plugin_key(&s, "keys", "2").unwrap(), "d1");
+        assert!(plugin_key(&s, "keys", "1").unwrap_err().contains("not a plugin"));
+        assert!(plugin_key(&s, "keys", "4").unwrap_err().contains("no effect 4"));
+        assert!(plugin_key(&s, "keys", "0").is_err());
+        assert!(plugin_key(&s, "dry", "instrument").unwrap_err().contains("no plugin instrument"));
+        assert!(plugin_key(&s, "nope", "instrument").is_err());
+    }
+
+    #[test]
+    fn no_window_is_open_until_one_is_asked_for() {
+        assert!(plugin_windows().is_empty());
+        // closing a window that isn't open does nothing
+        plugin_window_close("s1".into());
+    }
+
+    #[test]
+    fn an_effect_shows_its_values_with_choices() {
+        let v = knob_values(&song(), "keys", "1", &mut Sine).unwrap();
+        assert_eq!(v["kind"], "effect");
+        assert_eq!(v["name"], "eq");
+        let ps = v["params"].as_array().unwrap();
+        let get = |n: &str| ps.iter().find(|p| p["name"] == n).unwrap().clone();
+        assert_eq!(get("mode")["value"], "bell");
+        assert_eq!(get("mode")["choices"].as_array().unwrap().len(), 5);
+        assert_eq!(get("freq")["value"], 2000.0);
+        assert_eq!(get("freq")["auto"], true);
+        assert_eq!(get("gain")["value"], -3.0);
+        assert_eq!(get("q")["default"], 0.7071);
+        // a bypassed effect still shows its values
+        let f = knob_values(&song(), "keys", "3", &mut Sine).unwrap();
+        assert_eq!(f["params"].as_array().unwrap().iter().find(|p| p["name"] == "cutoff").unwrap()["value"], 300.0);
+    }
+
+    #[test]
+    fn a_plugin_shows_the_song_values_then_its_defaults_without_read_only_ones() {
+        let v = knob_values(&song(), "keys", "instrument", &mut Sine).unwrap();
+        assert_eq!(v["kind"], "plugin");
+        assert_eq!(v["key"], "s1");
+        assert_eq!(v["open"], false);
+        let ps = v["params"].as_array().unwrap();
+        assert_eq!(ps.iter().map(|p| p["id"].as_u64().unwrap()).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!(ps[0]["value"], 0.5);
+        assert_eq!(ps[0]["set"], false);
+        assert_eq!(ps[1]["value"], 3.0);
+        assert_eq!(ps[1]["set"], true);
+        let d = knob_values(&song(), "keys", "2", &mut Sine).unwrap();
+        assert_eq!(d["key"], "d1");
+        assert!(knob_values(&song(), "keys", "9", &mut Sine).is_err());
+    }
+}

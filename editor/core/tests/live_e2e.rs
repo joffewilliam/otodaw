@@ -154,7 +154,7 @@ fn batch_shows_in_the_log_stripes_and_outlines() {
     assert!(!out.status.success(), "the last line fails on purpose");
 
     // the log: every line, who and result
-    wait("all 14 log lines", 10, || engine.live.lock().unwrap().log.entries.len() >= 14);
+    wait("all 13 log lines (the read-only `track hat` does not show)", 10, || engine.live.lock().unwrap().log.entries.len() >= 13);
     let t_all_lines = t_batch_end.elapsed().as_secs_f64();
     wait("the stripes", 10, || engine.live.lock().unwrap().log.waiting_count() > 0);
     let t_stripes_after_end = t_batch_end.elapsed().as_secs_f64();
@@ -173,13 +173,12 @@ fn batch_shows_in_the_log_stripes_and_outlines() {
     }
     assert_eq!(v1, v0 + 1, "the batch is one song update");
     assert_eq!(live_v, v1);
-    let lines: Vec<&str> = BATCH.lines().collect();
+    let lines: Vec<&str> = BATCH.lines().filter(|l| *l != "track hat").collect();
     assert_eq!(entries.len(), lines.len());
     for (i, (e, l)) in entries.iter().zip(&lines).enumerate() {
         assert_eq!(e[0], "claude", "line {i}");
         assert_eq!(e[2], *l, "line {i}");
         let (result, changed) = match *l {
-            "track hat" => ("ok", false),
             "track set nosuch vol=-3" => ("error", false),
             _ => ("ok", true),
         };
@@ -199,8 +198,8 @@ fn batch_shows_in_the_log_stripes_and_outlines() {
     assert_eq!(per_line[10]["removed"].as_array().unwrap().len(), 1, "the zap clip in bar 34");
     let a = per_line[10]["removed"][0]["a"].as_f64().unwrap();
     assert!((34.0..35.0).contains(&a), "in bar 34: {a}");
-    assert_eq!(per_line[11], json!(null), "track hat changed nothing");
-    assert_eq!(per_line[13], json!(null));
+    assert_eq!(per_line[11]["tracks"], json!(["hat"]));
+    assert_eq!(per_line[12], json!(null), "the failed line changed nothing");
 
     // the stripes go when the player plays audio rendered from the new version
     wait("the switch", 300, || engine.shared.set_version.load(Ordering::Relaxed) >= v1);

@@ -92,3 +92,73 @@ pub fn lane_params(app: State<App>, track: String) -> Result<Value, String> {
 pub fn effect_names() -> Vec<&'static str> {
     music_model::fx::EFFECTS.iter().map(|k| k.name).collect()
 }
+
+/// The values an insert or a plugin instrument shows as knobs: `fx` is the effect's place from 1
+/// or "instrument". A built-in effect: `{ kind: "effect", name, params: [{ name, lo, hi, unit,
+/// value, choices, auto }] }`. A hosted plugin: `{ kind: "plugin", key, name, open, params: [{ id,
+/// name, min, max, unit, steps, group, value, set }] }`, its values as the song sets them, else as
+/// the playing plugin has them, else its defaults (`set`: the song sets it); read-only ones are
+/// left out.
+#[tauri::command]
+pub fn knob_params(app: State<App>, track: String, fx: String) -> Result<Value, String> {
+    let path = app.open.lock().unwrap().clone().ok_or("No project is open.")?;
+    let song = music_model::song::Song::load(&path)?;
+    knob_values(&song, &track, &fx, music_model::seams::make_plugins().as_mut())
+}
+
+pub fn knob_values(song: &music_model::song::Song, track: &str, fx: &str, plugins: &mut dyn music_model::seams::Plugins) -> Result<Value, String> {
+    use music_model::fx::Val;
+    let t = song.track(track)?;
+    if fx != music_model::song::INSTRUMENT_FX {
+        let n: usize = fx.parse().map_err(|_| format!("effect '{fx}': use its place in the chain"))?;
+        let spec = t.fx.get(n.wrapping_sub(1)).ok_or_else(|| format!("{track} has no effect {fx}"))?;
+        if music_model::song::plugin_key_of(spec).is_none() {
+            let eff = music_model::fx::parse(spec)?;
+            let ps: Vec<Value> = eff
+                .kind
+                .params
+                .iter()
+                .map(|p| {
+                    let v = match eff.get(p.name) {
+                        Val::F(x) => json!(x),
+                        Val::S(s) => json!(s),
+                    };
+                    let d = match p.default_val() {
+                        Val::F(x) => json!(x),
+                        Val::S(s) => json!(s),
+                    };
+                    json!({ "name": p.name, "lo": p.lo_f(), "hi": p.hi_f(), "unit": p.unit, "value": v, "default": d, "choices": p.choices, "auto": p.auto })
+                })
+                .collect();
+            return Ok(json!({ "kind": "effect", "name": eff.name(), "params": ps }));
+        }
+    }
+    let key = crate::plugwin::plugin_key(song, track, fx)?;
+    let p = &song.plugins[&key];
+    if p.is_builtin() {
+        return Err(format!("{} is a built-in instrument", p.name));
+    }
+    let descs = plugins.params(&p.id).map_err(|e| match e {
+        music_model::seams::SeamError::User(m) | music_model::seams::SeamError::Internal(m) => m,
+    })?;
+    #[cfg(windows)]
+    let live = songrender::plugins::live(&key).map(|x| x.0);
+    let playing = |_id: u32| -> Option<f64> {
+        #[cfg(windows)]
+        if let Some(h) = &live {
+            // a window opening holds the plugin for a moment: the default shows then
+            return h.try_lock().ok().and_then(|h| h.value(_id));
+        }
+        None
+    };
+    let ps: Vec<Value> = descs
+        .iter()
+        .filter(|d| !d.read_only)
+        .map(|d| {
+            let set = p.param(d.id).map(|q| q.value.v);
+            let value = set.or_else(|| playing(d.id)).unwrap_or(d.default);
+            json!({ "id": d.id, "name": d.name, "min": d.min, "max": d.max, "unit": d.unit, "steps": d.steps, "group": d.group, "value": value, "set": set.is_some() })
+        })
+        .collect();
+    Ok(json!({ "kind": "plugin", "key": key, "name": p.name, "open": crate::plugwin::plugin_windows().contains(&key), "params": ps }))
+}

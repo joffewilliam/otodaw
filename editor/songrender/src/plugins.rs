@@ -235,7 +235,33 @@ mod imp {
     static REGISTRY: Mutex<Option<Arc<PluginRegistry>>> = Mutex::new(None);
     static PARAMS: OnceLock<Mutex<HashMap<String, Vec<PluginParamDesc>>>> = OnceLock::new();
     // Handles of the plugin devices made since the last check, with where they sit.
-    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, PluginHandle, u64, u64, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    thread_local! { static DEVICES: std::cell::RefCell<Vec<(String, Live, u64, u64, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    // The newest live (not offline) device of each plugin key, for its window and its values.
+    static LIVE: Mutex<Vec<(String, Live, u64)>> = Mutex::new(Vec::new());
+    static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+    /// A plugin device's control side, shared by the render warnings and the plugin's window.
+    pub type Live = Arc<Mutex<PluginHandle>>;
+
+    /// The newest live device of plugin `key` (`[plugins.<key>]`) that is still in the engine,
+    /// with its launch number: a new number means the plugin was launched again.
+    pub fn live(key: &str) -> Option<(Live, u64)> {
+        let mut l = LIVE.lock().unwrap();
+        // a handle in use (its window opening) is kept
+        l.retain(|(_, h, _)| match h.try_lock() {
+            Ok(h) => h.device_alive(),
+            Err(std::sync::TryLockError::WouldBlock) => true,
+            Err(_) => false,
+        });
+        l.iter().find(|(k, _, _)| k == key).map(|(_, h, n)| (h.clone(), *n))
+    }
+
+    fn keep_live(key: &str, h: Live) {
+        let n = LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut l = LIVE.lock().unwrap();
+        l.retain(|(k, _, _)| k != key);
+        l.push((key.to_string(), h, n));
+    }
 
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
@@ -458,14 +484,88 @@ mod imp {
         if !p.version.is_empty() && p.version != e.version {
             note(format!("{}: the song was made with version {}, the installed one is {}", where_text(track, p), p.version, e.version));
         }
+        let handle: Live = Arc::new(Mutex::new(handle));
+        if !offline {
+            keep_live(&p.key, handle.clone());
+        }
         DEVICES.with(|devices| devices.borrow_mut().push((where_text(track, p), handle, 0, 0, false)));
         Ok(Box::new(dev))
+    }
+
+    /// What a plugin's window compares against when it closes: every value (normalized) and the
+    /// whole state when its editor opened.
+    pub struct EditorStart {
+        pub values: Vec<(u32, f64)>,
+        pub state: Option<Vec<u8>>,
+    }
+
+    pub fn editor_start(h: &PluginHandle) -> EditorStart {
+        EditorStart { values: h.remote().values().unwrap_or_default(), state: h.save_state().ok() }
+    }
+
+    /// The command that puts what changed in plugin `key`'s own window since `start` into the
+    /// song, as one change: the changed values (`<id>=<value>`, plain values) and, when its state
+    /// changed, the new state file, written beside the song as a preset load writes it. None:
+    /// nothing changed. Read-only and hidden values are left out.
+    pub fn editor_changes(song: &Song, song_path: Option<&Path>, key: &str, h: &PluginHandle, start: &EditorStart) -> Result<Option<String>, String> {
+        let p = song.plugins.get(key).ok_or_else(|| format!("plugin {key} is not in the song"))?;
+        let (_, track, place) = song.plugin_uses().into_iter().find(|u| u.0 == key).ok_or_else(|| format!("plugin {key} is not used in the song"))?;
+        let descs = params(&p.id)?;
+        let now = h.remote().values().map_err(|e| format!("{}: {e}", p.name))?;
+        let mut sets = vec![];
+        for (id, v) in now {
+            let before = start.values.iter().find(|x| x.0 == id).map(|x| x.1);
+            if before.map(|b| (b - v).abs() <= 1e-7).unwrap_or(false) {
+                continue;
+            }
+            let Some(d) = descs.iter().find(|d| d.id == id) else { continue };
+            if d.read_only {
+                continue;
+            }
+            let plain = h.to_plain(id, v).unwrap_or(v).clamp(d.min, d.max);
+            if p.param(id).map(|q| (q.value.v - plain).abs() <= 1e-9).unwrap_or(false) {
+                continue;
+            }
+            sets.push(format!("{id}={}", value_text(plain)));
+        }
+        let mut words = vec![];
+        if let (Some(path), Ok(state)) = (song_path, h.save_state()) {
+            if start.state.as_deref() != Some(&state[..]) && !state.is_empty() {
+                let name = music_model::song::write_state(path, key, &state)?;
+                if name != p.state {
+                    words.push(format!("state={name}"));
+                }
+            }
+        }
+        if sets.is_empty() && words.is_empty() {
+            return Ok(None);
+        }
+        words.extend(sets);
+        let place = place.map(|j| (j + 1).to_string()).unwrap_or_else(|| music_model::song::INSTRUMENT_FX.to_string());
+        Ok(Some(format!("fx {} set {place} {}", quote(&track), words.join(" "))))
+    }
+
+    /// A value for a command line: up to 6 decimals, no trailing zeros.
+    pub fn value_text(v: f64) -> String {
+        let t = format!("{v:.6}");
+        let t = t.trim_end_matches('0').trim_end_matches('.');
+        if t == "-0" { "0".into() } else { t.to_string() }
+    }
+
+    fn quote(w: &str) -> String {
+        if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) {
+            w.to_string()
+        } else {
+            // the command line's quotes have no escapes
+            if w.contains('"') { format!("'{w}'") } else { format!("\"{w}\"") }
+        }
     }
 
     /// Problems of the devices made since the last call, as notes. Forgets them.
     pub fn check_devices() {
         DEVICES.with(|devices| {
             devices.borrow_mut().retain_mut(|(w, h, dead, missed, reported_start)| {
+                let mut h = h.lock().unwrap();
                 let notices = h.poll();
                 let st = h.stats();
                 let crashed = h.crashed() || notices.iter().any(|n| matches!(n, plugdev::Notice::Crashed { .. }));
@@ -509,5 +609,5 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{add_plugins, registry};
+pub use imp::{add_plugins, editor_changes, editor_start, live, registry, value_text, EditorStart, Live};
 

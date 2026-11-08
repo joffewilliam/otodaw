@@ -1,0 +1,189 @@
+// The value knobs of an insert (mixer) or a plugin instrument (channel rack), and the button that
+// opens a hosted plugin's own window (docs/editor.md, "Effect and plugin knobs"). A drag is one
+// command line on release (one undo step); while automation record is on and the song plays, a
+// knob with a lane writes its lane instead. A right-click learns a MIDI control, a double-click
+// puts the value back. The logic is in knobs_model.ts.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { showError } from "../shell";
+import { learnControl } from "../recording/midi";
+import { touch } from "./autorec";
+import {
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, pluginDials, pluginGroups, setLine, valueText,
+  type Dial, type Knobs, type Place,
+} from "./knobs_model";
+import "./knobs.css";
+
+type Edit = (lines: string[]) => Promise<boolean>;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+// a plugin window's changes went into the song when it closed (or failed to)
+const windowDone: Array<() => void> = [];
+void listen<{ key: string; ok: boolean; error: string }>("plugin-window", (e) => {
+  if (!e.payload.ok && e.payload.error) showError(e.payload.error);
+  for (const f of windowDone) f();
+}).catch(() => {});
+
+/** Call `f` after a plugin window's changes are in the song. */
+export function onWindowDone(f: () => void) {
+  windowDone.push(f);
+}
+
+/** Open the plugin's own window. */
+export async function openWindow(track: string, place: Place) {
+  try {
+    await invoke("plugin_window", { track, fx: String(place) });
+  } catch (e) {
+    showError(String(e));
+  }
+}
+
+function knob(track: string, place: Place, k: Knobs, d: Dial, commit: (v: number | null) => void): HTMLElement {
+  const w = el("div", `kn-knob${d.set ? "" : " unset"}`);
+  const dial = el("span", "kn-dial");
+  const tick = el("span", "kn-tick");
+  dial.append(tick);
+  const name = el("span", "kn-name", d.label);
+  const val = el("span", "kn-val");
+  const show = (v: number) => {
+    tick.style.transform = `rotate(${dialAngle(d, v)}deg)`;
+    val.textContent = valueText(d, v);
+    w.title = `${d.label}: ${valueText(d, v)}`;
+  };
+  show(d.value);
+  w.append(dial, name, val);
+  w.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const y0 = e.clientY;
+    let v = d.value;
+    const lane = dialLane(track, place, k, d);
+    const rec = lane ? touch(lane, d.value, d.lo, d.hi) : null;
+    w.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      v = dragValue(d, d.value, ev.clientY - y0, ev.shiftKey);
+      show(v);
+      rec?.move(v);
+    };
+    const up = () => {
+      w.removeEventListener("pointermove", move);
+      w.removeEventListener("pointerup", up);
+      w.removeEventListener("pointercancel", up);
+      // a recorded pass is in the song as one change; the knob's own value then stays as it was
+      void (rec ? rec.release() : Promise.resolve(false)).then((wrote) => {
+        if (wrote) return commit(d.value);
+        if (v !== d.value) commit(v);
+      });
+    };
+    w.addEventListener("pointermove", move);
+    w.addEventListener("pointerup", up);
+    w.addEventListener("pointercancel", up);
+  });
+  w.addEventListener("dblclick", () => {
+    if (k.kind === "plugin") {
+      if (d.set) commit(null);
+    } else if (d.home != null && d.home !== d.value) commit(d.home);
+  });
+  w.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const l = dialLearn(place, d);
+    void learnControl(track, l.control, l.fx);
+  });
+  return w;
+}
+
+/** The knobs of the values at `place` on `track`, in `box` (filled again after each change). */
+export async function fillKnobs(box: HTMLElement, track: string, place: Place, edit: Edit, state: { group: string | null } = { group: null }) {
+  let k: Knobs;
+  try {
+    k = await invoke<Knobs>("knob_params", { track, fx: String(place) });
+  } catch (e) {
+    box.replaceChildren(el("div", "kn-note", String(e)));
+    return;
+  }
+  const again = () => void fillKnobs(box, track, place, edit, state);
+  const run = async (lines: string[]) => {
+    await edit(lines);
+    again();
+  };
+  const head = el("div", "kn-head");
+  head.append(el("span", "kn-title", k.name));
+  if (k.kind === "plugin") {
+    const b = el("button", "kn-window", "Plugin window");
+    b.addEventListener("click", () => void openWindow(track, place));
+    head.append(b);
+  }
+  const parts: HTMLElement[] = [head];
+  let dials: Dial[];
+  if (k.kind === "plugin") {
+    const gs = pluginGroups(k);
+    if (gs.length > 1) {
+      if (state.group == null || !gs.includes(state.group)) state.group = gs[0];
+      const s = el("select", "kn-group");
+      for (const g of gs) {
+        const o = el("option", "", g || "Other");
+        o.value = g;
+        if (g === state.group) o.selected = true;
+        s.append(o);
+      }
+      s.addEventListener("change", () => {
+        state.group = s.value;
+        again();
+      });
+      parts.push(s);
+    } else state.group = null;
+    dials = pluginDials(k, state.group);
+  } else {
+    // an effect's choices (eq mode, filter mode) are lists beside its knobs
+    for (const p of k.params.filter((x) => x.unit === "choice")) {
+      const s = el("select", "kn-choice");
+      for (const c of p.choices) {
+        const o = el("option", "", c);
+        o.value = c;
+        if (c === p.value) o.selected = true;
+        s.append(o);
+      }
+      s.title = p.name;
+      s.addEventListener("change", () => void run([choiceLine(track, place as number, p.name, s.value)]));
+      parts.push(s);
+    }
+    dials = effectDials(k);
+  }
+  const grid = el("div", "kn-grid");
+  for (const d of dials) grid.append(knob(track, place, k, d, (v) => void run([setLine(track, place, d, v)])));
+  parts.push(grid);
+  box.replaceChildren(...parts);
+}
+
+let open: { box: HTMLElement; close: () => void } | null = null;
+
+/** A pop-up with the knobs of insert `place` on `track`, under `anchor`. */
+export async function openKnobs(anchor: HTMLElement, track: string, place: number, edit: Edit) {
+  open?.close();
+  const box = el("div", "kn-pop");
+  const away = (e: Event) => {
+    if (!box.contains(e.target as Node)) close();
+  };
+  const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const close = () => {
+    box.remove();
+    window.removeEventListener("pointerdown", away, true);
+    window.removeEventListener("keydown", key, true);
+    open = null;
+  };
+  open = { box, close };
+  document.body.append(box);
+  window.addEventListener("pointerdown", away, true);
+  window.addEventListener("keydown", key, true);
+  await fillKnobs(box, track, place, edit);
+  const r = anchor.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  box.style.left = `${Math.max(4, Math.min(innerWidth - b.width - 4, r.left))}px`;
+  box.style.top = `${Math.max(4, Math.min(innerHeight - b.height - 4, r.bottom + 2))}px`;
+}

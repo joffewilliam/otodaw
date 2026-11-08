@@ -320,7 +320,7 @@ logic, `panel.ts` the panel), `editor/src-tauri/src/options.rs` (the window's co
   A change from the window is one `edit` batch (a playlist gesture, a paste, a drop, a recorded
   take): the command layer makes the whole batch one undo step, so one Ctrl+Z takes back all of
   it (`editor/core/src/session.rs`, `Session::merge_history_since` in `editor/model`). The commands
-  still each have a row in `commands.log` and **Changes**. An agent's batch keeps one undo step
+  still each have a row in `commands.log`, and **Changes** lists the ones that changed the song (a command that read only, such as `measure`, shows nowhere there; a failed one does show). An agent's batch keeps one undo step
   per command, and `undo 3` in a command line steps back three.
   **Redo** (Ctrl+Y) steps forward again until the next new change. Undo runs as the `undo`
   command, so the agent sees it in `changes`.
@@ -702,7 +702,7 @@ Esc cancels a drag, or clears the selection.
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
 - Double-click a note clip to open it in the piano roll (`openPianoRoll(track, clip)` from
-  `pianoroll/view.ts`, with the clip's index in the song's clips).
+  `pianoroll/view.ts`, with the clip's index in the song's clips). A single click only selects, as for audio clips: no clip type loads an editor on one click, so this is the rule, not a gap.
 - Alt turns snap off while dragging. Snap is the list in the corner: Bar, Beat, 1/2 to 1/16 beat,
   or None. Note clips split on quarter beats at the finest.
 
@@ -914,6 +914,47 @@ tested by `editor/tests/mixer.test.ts`), `editor/src/mixer/mixer.ts` and `mixer.
 `editor/src-tauri/src/mixer.rs` (`levels`, `solo`, `preview`, `preview_clear`, `effect_names`),
 and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) and `engine.rs`
 (solo and preview in `gains_for`).
+
+#### Effect and plugin knobs
+
+The arrow on an insert opens its values as knobs. The channel rack's instrument panel shows a
+plugin instrument's values the same way. A built-in effect shows its number values as knobs and
+its choices (eq and filter mode) as lists. A hosted plugin shows every value that isn't
+read-only, one group at a time, as the song sets it, else as the playing plugin has it, else its
+default; a knob the song doesn't set has a grey pointer.
+
+| Gesture | Command |
+|---|---|
+| Drag (Shift: a fifth as fast), on release | `fx <t> set <n> <name>=<value>`, a plugin's by id: `fx <t> set <n\|instrument> <id>=<value>` |
+| Double-click | An effect value back to its default; a plugin value out of the song (`<id>=default`) |
+| Right-click | MIDI learn for that value |
+
+While automation record is on and the song plays, a knob with a lane (every plugin value, and the
+effect values `automate` takes) records into its lane instead, as the rack knobs do.
+
+#### Plugin windows
+
+**Plugin window** in a hosted plugin's knobs opens the plugin's own editor in a window of the app
+(one per plugin; a second click brings it up). The plugin host puts the editor inside that window
+(`PluginHandle::open_editor` with the window's HWND); each window has its own thread that made it
+and handles its messages while the host's open and close calls run. The window follows the
+editor's size. When the live player launches the plugin again (a song change), the editor opens
+again in the same window; if the plugin doesn't come back within 10 seconds, the window closes.
+A plugin with no editor gives its error in the status line.
+
+When the window closes, what was changed in the editor goes into the song as one command, one undo
+step: `fx <t> set <n|instrument> state=<file> <id>=<value> ...`. The values are the ones that
+differ from when the editor opened (read-only and hidden ones left out). The state file holds the
+plugin's whole state as it saves it, written beside the song as a preset load writes it, and only
+when the state differs from when the editor opened. Changes made in the editor are written when
+the window closes only: if the plugin is launched again while its window is open, those changes
+are lost and the editor shows the song's values. Opened by a test run (`MUSIC_EDITOR_WINDOW`
+set), the window opens beside the app's window without taking focus.
+
+Code: `editor/src/mixer/knobs_model.ts` (knob ranges, text, drag and command lines; tested by
+`editor/tests/knobs.test.ts`), `knobs.ts` and `knobs.css` (the knobs), `editor/src-tauri/src/mixer.rs`
+(`knob_params`), `editor/src-tauri/src/plugwin.rs` (the window), and in `editor/songrender`:
+`plugins.rs` (`live`, `editor_start`, `editor_changes`; tested by `tests/plugin_window.rs`).
 
 ### Recording
 

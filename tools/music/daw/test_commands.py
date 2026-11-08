@@ -936,6 +936,9 @@ def test_settings_and_song_folders():
             assert "mcp_port" in str(ex)
         else:
             raise AssertionError(f"mcp_port = {bad} must fail")
+    # the editor's own settings (docs/app_shell.md, part 8) are not unknown
+    f.write_text('playback = "rust"\n[audio]\noutput = "Speakers"\n[agent]\nuse = "claude"\n[versions]\ngit = true\n', encoding="utf-8")
+    S.load(f)
     f.write_text('tools = "x"\nsongs = "y"\n', encoding="utf-8")
     try:
         S.load(f)
