@@ -170,6 +170,10 @@ impl<'a> SampleSongs<'a> {
 
     /// The song a clip's sample builds with.
     pub fn for_clip(&mut self, c: &Clip) -> &Song {
+        // a warped clip's build reads the song's real timing
+        if c.warped() {
+            return self.song;
+        }
         let bpm = self.song.clip_bpm(&self.timing, c);
         if bpm == self.song.tempo() {
             return self.song;
@@ -192,13 +196,15 @@ fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, ss: &mut Sa
     if c1 <= c0 {
         return Ok(None);
     }
-    let smp = samples.get(ss.for_clip(c), &c.build_name())?;
+    let name = song.clip_build_name(&ss.timing, c);
+    let smp = samples.get(ss.for_clip(c), &name)?;
     let m = smp.data.frames() as u64;
-    let st = (c.start.v * sr).round().max(0.0) as u64;
+    // a warped clip's audio is the clip itself: start, loop and reverse are in it
+    let st = if c.warped() { 0 } else { (c.start.v * sr).round().max(0.0) as u64 };
     let mut a = AudioClip::new(c0, smp.data.clone());
     a.length = (c1 - c0) as u64;
     a.offset = st;
-    if c.r#loop {
+    if c.r#loop && !c.warped() {
         if st >= m {
             return Err(format!("clip on {}: start {} s is past the sample end ({:.2} s)", c.track, c.start.repr(), m as f64 / sr));
         }
@@ -208,7 +214,7 @@ fn audio_clip(song: &Song, c: &Clip, samples: &mut dyn SampleSource, ss: &mut Sa
     a.fade_in = (c.fade_in_ms.v / 1000.0 * sr).max(0.0) as u64;
     a.fade_out = (c.fade_out_ms.v / 1000.0 * sr).max(0.0) as u64;
     a.equal_power = c.fade_curve == "equal_power";
-    a.reverse = c.reverse;
+    a.reverse = c.reverse && !c.warped();
     a.pan = c.pan.v as f32;
     Ok(Some(a))
 }

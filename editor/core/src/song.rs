@@ -125,6 +125,17 @@ pub struct Clip {
     /// recorded); the timeline labels it, and paste and stretch drags start from it.
     #[serde(default = "one")]
     pub stretch: f64,
+    /// Audio clips: the pitch shift in semitones, length kept (0: none).
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub transpose: f64,
+    /// Audio clips: the clip follows the song's tempo (`warp`), the tempo of its sample
+    /// (`warp_bpm`, 0 until it has been warped) and its markers as `[sample seconds, beat]`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warp: bool,
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub warp_bpm: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warp_markers: Vec<[f64; 2]>,
     /// Audio clips: "linear" or "equal_power" fades (a crossfade is two equal-power fades).
     #[serde(default = "linear")]
     pub fade_curve: String,
@@ -133,6 +144,10 @@ pub struct Clip {
     pub take_group: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub take: i64,
+}
+
+fn is_zero_f(n: &f64) -> bool {
+    *n == 0.0
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -340,6 +355,32 @@ mod tests {
         assert_eq!(s.clips.len(), 932);
         assert_eq!(s.track("bdesign").unwrap().kind, "group");
         assert!(s.automated("music") && !s.automated("zap"));
+    }
+
+    #[test]
+    fn reads_warp_keys_written_as_whole_numbers() {
+        let t = "[song]
+name = \"x\"
+bars = 4
+
+[samples.a]
+src = \"a.wav\"
+
+[[tracks]]
+name = \"t\"
+
+[[clips]]
+track = \"t\"
+bars = [1, 1]
+sample = \"a\"
+transpose = 3
+warp = true
+warp_bpm = 120
+warp_markers = [[1, 2], [1.5, 4]]
+";
+        let c = &Song::parse(t).unwrap().clips[0];
+        assert_eq!((c.transpose, c.warp, c.warp_bpm), (3.0, true, 120.0));
+        assert_eq!(c.warp_markers, vec![[1.0, 2.0], [1.5, 4.0]]);
     }
 
     #[test]

@@ -222,6 +222,13 @@ pub fn ready_name(name: &str, at_bpm: Option<f64>) -> String {
     }
 }
 
+/// The name a clip's sample is ready under. A warped clip's build name holds the song's timing
+/// and it builds with the song as it is, so it has no tempo.
+pub fn clip_ready_name(song: &Song, timing: &music_model::timing::Timing, c: &music_model::song::Clip) -> String {
+    let bpm = song.clip_bpm(timing, c);
+    ready_name(&song.clip_build_name(timing, c), (!c.warped() && bpm != song.tempo()).then_some(bpm))
+}
+
 /// `ready_name` taken apart: (build name, tempo). A build name is a sample or slice, stretched
 /// for a stretched clip (`Clip::build_name`).
 fn split_ready(name: &str) -> (&str, Option<f64>) {
@@ -243,8 +250,7 @@ pub fn used_samples(song: &Song) -> Vec<(String, bool)> {
     }
     for c in song.clips.iter().filter(|c| !c.mute && !c.sample.is_empty() && !frozen(&c.track)) {
         let note = c.is_note();
-        let bpm = song.clip_bpm(&timing, c);
-        let name = ready_name(&c.build_name(), (bpm != song.tempo()).then_some(bpm));
+        let name = clip_ready_name(song, &timing, c);
         match out.iter_mut().find(|(n, _)| *n == name) {
             Some(e) => e.1 |= note,
             None => out.push((name, note)),
@@ -541,8 +547,11 @@ impl Work {
             };
             // a stretched clip's sample (`Clip::build_name`) is its sample's, stretched
             // and a pitched clip's (`^`) is that, pitched
-            let (unpitched, pitch) = music_model::song::pitch_parts(sname);
-            let (plain, stretch) = music_model::song::stretch_parts(unpitched);
+            // and a warped clip's (`#`) is its sample's, read along the clip's warp map
+            let warped = music_model::warp::warp_parts(sname);
+            let (unpitched, pitch) = music_model::song::pitch_parts(warped.unwrap_or(sname));
+            let (untransposed, transpose) = music_model::song::transpose_parts(unpitched);
+            let (plain, stretch) = music_model::song::stretch_parts(untransposed);
             let base = plain.split_once('.').map(|(b, _)| b).unwrap_or(plain);
             let key = match self.ed.build_key(song, sname) {
                 Ok(k) => k,
@@ -583,7 +592,7 @@ impl Work {
                 match res {
                     Ok((b, root)) => {
                         // the waveform shows the sample at the song tempo
-                        let file = if at_bpm.is_none() && stretch.is_none() && pitch.is_none() { self.ed.cache_file(song, base).ok() } else { None };
+                        let file = if at_bpm.is_none() && stretch.is_none() && pitch.is_none() && transpose.is_none() && warped.is_none() { self.ed.cache_file(song, base).ok() } else { None };
                         let edits = song.samples.get(base).map(|d| d.edits.len()).unwrap_or(0);
                         let mut r = self.ready.lock().unwrap();
                         if let Some(f) = file {
