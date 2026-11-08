@@ -83,6 +83,8 @@ Merged to main on 2026-11-07, each after its tests passed on main:
 | Paste keeps stretch | `5c98cef` | `clip ... stretch=<times>` on a new audio clip (Python writes it, refuses to render it); playlist paste and drawn copies keep a clip's stretch; `crash_kill` test times from after the spawn and follows the load (was 53 kills under load, now about 100 of 200) |
 | T18 updates, demo song action, installed copy | `c22378b` | Signed Tauri updater; Settings > Update address (empty = never checks; https, or http to this PC only); 0.1.0 to 0.1.1 update and a bad signature refused, tested installed; Help > Demo song (greyed out: no song can be redistributed); installed copy runs plughost and licences from its folder |
 | T09 stored refs, 8 effects | `85ee3a8` | eq, comp, clip, sat/drive, width, gate, crush, gain against Python references (17 settings, 3 block sizes); crush 12 kHz sample-and-hold was a frame late (null -1.4 dB, now -159 dB); comp 10:1 1 ms differs +0.84 dB (null -17.8 dB), cause not found |
+| T09 limiter, flanger, phaser, pitch in songs | `843e350` | Song fx strings take them (Python refuses to render); built-in `bypass` works (was "extra value"); live master restarts at frame 0 after the lead-in, so pitch and latency chains null live = offline (was 3.2e-2); `stages` and `lookahead` knobs move in whole steps |
+| T10 patterns under any signature | `0fe0a72` | Pattern `sig=`, steps per bar from its beats, hits and clips across signature changes; one-shot `pattern` spreads over each song bar; step grid by bar length (not tried in the app, not rendered) |
 
 App check on main after `35a4e62` (isolated app): Licences, curves, MIDI panel, built-in synth
 preview, sound options, note pan and fine pitch work. Not checked: Import MIDI file (native
@@ -149,9 +151,11 @@ Tests on main after the leftovers merge and paste stretch: model and core 359, a
 passed; type check clean; Python clean; parity 7 scripts 0 differences, 14 Rust-only 0 failures.
 Full suite on main after the T18 merge: Rust and app 798, frontend 346 passed; type check, Python and
 parity clean. After the held-note and stored-refs merges: plugdev, dsp, songrender, engine 301
-passed; Python and parity clean.
+passed; Python and parity clean. Full suite after the effects merge: Rust and app 910, frontend
+347 passed; type check, Python and parity clean. After the pattern merge: model, songrender, core
+487, frontend 355 passed; type check, Python and parity (16 Rust-only) clean.
 
-Active: pitch, limiter, flanger and phaser in songs (built-in bypass, pitch live = offline); pattern grid under any signature.
+Active: built-in agent for OpenRouter, Ollama and LM Studio; per-slice pitch, gain and reverse.
 
 Open items reported with the merges:
 
