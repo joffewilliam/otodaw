@@ -121,22 +121,38 @@ pub struct Target {
     pub param: u32,
     pub min: f64,
     pub max: f64,
+    /// An effect in the chain (`"2"`, its place) or `"instrument"` (a hosted plugin): `control`
+    /// is then the parameter's name or id, as `automate` takes it. None: the track's own volume
+    /// and pan, or a built-in instrument's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx: Option<String>,
 }
 
 impl Target {
     pub fn is_volume(&self) -> bool {
-        self.control == "volume"
+        self.fx.is_none() && self.control == "volume"
+    }
+
+    pub fn is_pan(&self) -> bool {
+        self.fx.is_none() && self.control == "pan"
     }
 
     /// The song command that sets it.
     pub fn line(&self, value: f64) -> String {
+        let track = crate::daw::quote(&self.track);
         if self.is_volume() {
-            format!("track set {} vol={}", crate::daw::quote(&self.track), num(value))
+            format!("track set {track} vol={}", num(value))
+        } else if self.is_pan() {
+            format!("track set {track} pan={}", num(value))
         } else {
-            format!("fx {} set instrument {}={}", crate::daw::quote(&self.track), word(&self.control), num(value))
+            let place = self.fx.as_deref().unwrap_or("instrument");
+            format!("fx {track} set {place} {}={}", word(&self.control), num(value))
         }
     }
 }
+
+/// The pan range a pan binding sweeps.
+pub const PAN_RANGE: (f64, f64) = (-1.0, 1.0);
 
 /// The volume range a fader binding sweeps, in dB.
 pub const VOLUME_RANGE: (f64, f64) = (-60.0, 6.0);
@@ -901,7 +917,7 @@ mod tests {
         let f = MidiFile {
             version: 1,
             input: Some("Keystation 49".into()),
-            mappings: vec![Mapping { port: "Keystation 49".into(), channel: 1, controller: 7, target: Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0 }, pickup: true }],
+            mappings: vec![Mapping { port: "Keystation 49".into(), channel: 1, controller: 7, target: Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0, fx: None }, pickup: true }],
         };
         f.save(&p).unwrap();
         assert_eq!(MidiFile::load(&p).unwrap(), f);
@@ -920,11 +936,37 @@ mod tests {
 
     #[test]
     fn targets_write_the_song_commands() {
-        let v = Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0 };
+        let v = Target { track: "lead".into(), control: "volume".into(), param: 0, min: -60.0, max: 6.0, fx: None };
         assert_eq!(v.line(-3.5), "track set \"lead\" vol=-3.5");
-        let c = Target { track: "lead".into(), control: "Cutoff".into(), param: 3, min: 0.0, max: 1.0 };
+        let c = Target { track: "lead".into(), control: "Cutoff".into(), param: 3, min: 0.0, max: 1.0, fx: None };
         assert_eq!(c.line(0.25), "fx \"lead\" set instrument Cutoff=0.25");
         let c = Target { control: "Filter env".into(), ..c };
         assert_eq!(c.line(1.0), "fx \"lead\" set instrument \"Filter env\"=1");
+    }
+
+    #[test]
+    fn pan_and_effect_targets_write_their_commands() {
+        let pan = Target { track: "lead".into(), control: "pan".into(), param: 0, min: PAN_RANGE.0, max: PAN_RANGE.1, fx: None };
+        assert!(pan.is_pan() && !pan.is_volume());
+        assert_eq!(pan.line(-0.25), "track set \"lead\" pan=-0.25");
+        let fx = Target { track: "lead".into(), control: "cutoff".into(), param: 0, min: 20.0, max: 20000.0, fx: Some("2".into()) };
+        assert!(!fx.is_volume() && !fx.is_pan());
+        assert_eq!(fx.line(1200.0), "fx \"lead\" set 2 cutoff=1200");
+        // a hosted plugin's parameter by id; an effect parameter called volume is not the fader
+        let pl = Target { track: "lead".into(), control: "4097".into(), param: 4097, min: 0.0, max: 1.0, fx: Some("instrument".into()) };
+        assert_eq!(pl.line(0.5), "fx \"lead\" set instrument 4097=0.5");
+        let v = Target { control: "volume".into(), ..fx };
+        assert!(!v.is_volume());
+    }
+
+    #[test]
+    fn mappings_keep_the_effect_in_the_file() {
+        let t = Target { track: "lead".into(), control: "cutoff".into(), param: 0, min: 0.0, max: 1.0, fx: Some("2".into()) };
+        let f = MidiFile { version: 1, input: None, mappings: vec![Mapping { port: "p".into(), channel: 0, controller: 74, target: t, pickup: true }] };
+        let text = toml::to_string_pretty(&f).unwrap();
+        assert_eq!(toml::from_str::<MidiFile>(&text).unwrap(), f);
+        // a file from before effects were learnable still reads: no fx
+        let old = "version = 1\n[[mapping]]\ncontroller = 7\ntrack = \"a\"\ncontrol = \"volume\"\nmin = -60.0\nmax = 6.0\n";
+        assert_eq!(toml::from_str::<MidiFile>(old).unwrap().mappings[0].target.fx, None);
     }
 }

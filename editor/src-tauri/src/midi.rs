@@ -53,13 +53,19 @@ fn player(app: &App) -> Result<Arc<Player>, String> {
     app.engine.as_ref().and_then(|e| e.player_live.clone()).ok_or_else(|| "MIDI needs the live engine (playback = \"rust\").".to_string())
 }
 
-/// The automation lane a learned control records into: the track's volume, or the built-in
-/// instrument's value by id (`automate <track> <id> ... fx=instrument`).
+/// The automation lane a learned control records into: the track's volume or pan, an effect's or
+/// plugin's parameter (`automate <track> <param> ... fx=<n>|instrument`), or the built-in
+/// instrument's value by id.
 fn rec_lane(t: &Target) -> editor_core::autorec::Lane {
+    let lane = |param: String, fx: Option<String>| editor_core::autorec::Lane { track: t.track.clone(), param, fx };
     if t.is_volume() {
-        editor_core::autorec::Lane { track: t.track.clone(), param: "volume".into(), fx: None }
+        lane("volume".into(), None)
+    } else if t.is_pan() {
+        lane("pan".into(), None)
+    } else if let Some(place) = &t.fx {
+        lane(t.control.clone(), Some(place.clone()))
     } else {
-        editor_core::autorec::Lane { track: t.track.clone(), param: t.param.to_string(), fx: Some("instrument".into()) }
+        lane(t.param.to_string(), Some("instrument".into()))
     }
 }
 
@@ -184,25 +190,79 @@ pub fn midi_cancel(app: State<App>, m: State<Midi>) -> Result<(), String> {
     Ok(())
 }
 
-/// What a learn button points at: "volume", or a built-in instrument value by name.
-fn target(song: &Song, track: &str, control: &str) -> Result<Target, String> {
-    if control == "volume" {
-        song.tracks.iter().find(|t| t.name == track).ok_or_else(|| format!("There is no track {track}."))?;
-        return Ok(Target { track: track.into(), control: "volume".into(), param: 0, min: midi::VOLUME_RANGE.0, max: midi::VOLUME_RANGE.1 });
+/// What a learn button points at: "volume", "pan", a built-in instrument value by name, or (with
+/// `fx`) an effect's parameter (`fx` = its place in the chain) or a hosted plugin's parameter
+/// (`fx` = its place or "instrument"; `control` = the parameter's id or name).
+fn target(song: &Song, track: &str, control: &str, fx: Option<&str>) -> Result<Target, String> {
+    let tr = song.tracks.iter().find(|t| t.name == track).ok_or_else(|| format!("There is no track {track}."))?;
+    let fx = fx.filter(|f| !f.is_empty());
+    if fx.is_none() && control == "volume" {
+        return Ok(Target { track: track.into(), control: "volume".into(), param: 0, min: midi::VOLUME_RANGE.0, max: midi::VOLUME_RANGE.1, fx: None });
     }
-    let p = song.instrument(track).ok_or_else(|| format!("{track} has no instrument."))?;
-    if !p.is_builtin() {
-        return Err("MIDI learn works on built-in instruments.".into());
+    if fx.is_none() && control == "pan" {
+        return Ok(Target { track: track.into(), control: "pan".into(), param: 0, min: midi::PAN_RANGE.0, max: midi::PAN_RANGE.1, fx: None });
     }
-    let kind = p.id.trim_start_matches("builtin:");
-    let q = music_model::builtin::params(kind).into_iter().find(|q| q.name == control).ok_or_else(|| format!("The {kind} has no value {control}."))?;
-    Ok(Target { track: track.into(), control: q.name.to_string(), param: q.id, min: q.min, max: q.max })
+    let builtin_instrument = song.instrument(track).map(|p| p.is_builtin()).unwrap_or(false);
+    if fx.is_none() || (fx == Some("instrument") && builtin_instrument) {
+        let p = song.instrument(track).ok_or_else(|| format!("{track} has no instrument."))?;
+        if !p.is_builtin() {
+            return Err("Pick one of the instrument plugin's values.".into());
+        }
+        let kind = p.id.trim_start_matches("builtin:");
+        let q = music_model::builtin::params(kind).into_iter().find(|q| q.name == control).ok_or_else(|| format!("The {kind} has no value {control}."))?;
+        return Ok(Target { track: track.into(), control: q.name.to_string(), param: q.id, min: q.min, max: q.max, fx: None });
+    }
+    let place = fx.unwrap_or_default();
+    // a built-in effect in the chain
+    if let Ok(n) = place.parse::<usize>() {
+        let spec = n.checked_sub(1).and_then(|i| tr.fx.get(i)).ok_or_else(|| format!("{track} has no effect {n}."))?;
+        if music_model::song::plugin_key_of(spec).is_none() {
+            let eff = music_model::fx::parse(spec)?;
+            let p = eff.kind.params.iter().find(|p| p.auto && p.name.eq_ignore_ascii_case(control)).ok_or_else(|| format!("The {} has no value {control} that can move.", eff.kind.name))?;
+            let (Some(lo), Some(hi)) = (p.lo_f(), p.hi_f()) else { return Err(format!("{} has no range to learn.", p.name)) };
+            return Ok(Target { track: track.into(), control: p.name.to_string(), param: 0, min: lo, max: hi, fx: Some(place.to_string()) });
+        }
+    }
+    // a hosted plugin's parameter, in the chain or as the instrument
+    let mut plugins = music_model::seams::make_plugins();
+    let (ps, errors) = music_model::commands::lane_params(song, plugins.as_mut(), track)?;
+    let here = |f: &music_model::song::FxRef| match f {
+        music_model::song::FxRef::N(n) => n.to_string() == place,
+        music_model::song::FxRef::Name(s) => s == place,
+    };
+    let q = ps
+        .iter()
+        .find(|q| here(&q.fx) && (q.param.id.to_string() == control || q.param.name.eq_ignore_ascii_case(control)))
+        .ok_or_else(|| errors.first().cloned().unwrap_or_else(|| format!("{track} has no parameter {control} on {place}.")))?;
+    Ok(Target { track: track.into(), control: q.param.id.to_string(), param: q.param.id, min: q.param.min, max: q.param.max, fx: Some(place.to_string()) })
 }
 
 /// A target's value in the song now (for soft takeover).
 fn value_of(song: &Song, t: &Target) -> Option<f64> {
     if t.is_volume() {
         return song.tracks.iter().find(|x| x.name == t.track).map(|x| x.volume_db.v);
+    }
+    if t.is_pan() {
+        return song.tracks.iter().find(|x| x.name == t.track).map(|x| x.pan.v);
+    }
+    if let Some(place) = t.fx.as_deref() {
+        let tr = song.tracks.iter().find(|x| x.name == t.track)?;
+        let key = if let Ok(n) = place.parse::<usize>() {
+            let spec = tr.fx.get(n.checked_sub(1)?)?;
+            match music_model::song::plugin_key_of(spec) {
+                None => {
+                    let eff = music_model::fx::parse(spec).ok()?;
+                    return match eff.get(&t.control) {
+                        music_model::fx::Val::F(v) => Some(*v),
+                        music_model::fx::Val::S(_) => None,
+                    };
+                }
+                Some(k) => k.to_string(),
+            }
+        } else {
+            tr.instrument.clone()
+        };
+        return song.plugins.get(&key)?.params.iter().find(|q| q.id == t.param).map(|q| q.value.v);
     }
     let p = song.instrument(&t.track)?;
     if let Some(v) = p.params.iter().find(|q| q.id == t.param) {
@@ -213,11 +273,13 @@ fn value_of(song: &Song, t: &Target) -> Option<f64> {
     music_model::builtin::preset_values(kind, &p.preset).get(i).copied().or_else(|| music_model::builtin::params(kind).get(i).map(|q| q.default))
 }
 
-/// `invoke('midi_learn', { track, control })`: the next knob or fader moved binds to it.
+/// `invoke('midi_learn', { track, control, fx })`: the next knob or fader moved binds to it. `fx`
+/// is an effect's or plugin's place for their parameters; leave it out for volume, pan and the
+/// built-in instrument's values.
 #[tauri::command]
-pub fn midi_learn(app: State<App>, m: State<Midi>, track: String, control: String) -> Result<(), String> {
+pub fn midi_learn(app: State<App>, m: State<Midi>, track: String, control: String, fx: Option<String>) -> Result<(), String> {
     let (_, song) = song_now(&app)?;
-    let t = target(&song, &track, &control)?;
+    let t = target(&song, &track, &control, fx.as_deref())?;
     let mut ctl = m.ctl.lock().unwrap();
     if ctl.port_name().is_none() {
         return Err("Pick a MIDI input first.".into());
@@ -329,9 +391,14 @@ pub fn start_poll(handle: AppHandle) {
                     Event::Moved { target, value } => {
                         if target.is_volume() {
                             p.set_preview(&target.track, Some(value), None);
-                        } else if let Some(d) = p.instrument_device(&target.track) {
-                            p.set_device_param(d, target.param, value);
+                        } else if target.is_pan() {
+                            p.set_preview(&target.track, None, Some(value));
+                        } else if target.fx.as_deref().map(|f| f == "instrument").unwrap_or(true) {
+                            if let Some(d) = p.instrument_device(&target.track) {
+                                p.set_device_param(d, target.param, value);
+                            }
                         }
+                        // an effect in the chain is heard once the value rests (Commit below)
                         // automation record: the move goes into the lane until the knob rests
                         crate::autorec::touch_lane(&app, rec_lane(&target), value, (target.max - target.min).abs() * 0.005);
                     }
@@ -345,7 +412,7 @@ pub fn start_poll(handle: AppHandle) {
                             Ok(l) => tauri::async_runtime::block_on(crate::projects::edit_lines(&app, &[l])),
                             Err(msg) => editor_core::session::Edit::refused(msg),
                         };
-                        if target.is_volume() {
+                        if target.is_volume() || target.is_pan() {
                             p.clear_preview();
                         }
                         if !e.ok {
@@ -372,5 +439,39 @@ fn add_takes(app: &App, track: &str, takes: &[::recording::MidiTake]) -> Result<
         Ok(())
     } else {
         Err(format!("The take was not added: {}", e.error_line()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song() -> Song {
+        Song::loads("[song]\nname = \"t\"\nbpm = 120.0\nbars = 8\n\n[[tracks]]\nname = \"lead\"\npan = -0.5\nfx = [\n  \"filter lp 2kHz\",\n]\n", None).unwrap()
+    }
+
+    #[test]
+    fn pan_and_effect_values_can_be_learned() {
+        let s = song();
+        let pan = target(&s, "lead", "pan", None).unwrap();
+        assert!(pan.is_pan());
+        assert_eq!(value_of(&s, &pan), Some(-0.5));
+        let cut = target(&s, "lead", "cutoff", Some("1")).unwrap();
+        assert_eq!((cut.control.as_str(), cut.fx.as_deref(), cut.min, cut.max), ("cutoff", Some("1"), 20.0, 20000.0));
+        assert_eq!(value_of(&s, &cut), Some(2000.0));
+        let lane = rec_lane(&cut);
+        assert_eq!((lane.param.as_str(), lane.fx.as_deref()), ("cutoff", Some("1")));
+        let lane = rec_lane(&pan);
+        assert_eq!((lane.param.as_str(), lane.fx), ("pan", None));
+    }
+
+    #[test]
+    fn a_value_that_is_not_there_is_refused() {
+        let s = song();
+        assert!(target(&s, "lead", "cutoff", Some("2")).is_err());
+        assert!(target(&s, "lead", "nope", Some("1")).is_err());
+        assert!(target(&s, "nobody", "pan", None).is_err());
+        // a choice cannot be swept by a knob
+        assert!(target(&s, "lead", "mode", Some("1")).is_err());
     }
 }

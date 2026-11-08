@@ -3,8 +3,10 @@
 // values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
 // instrument_model.ts.
 import { invoke } from "@tauri-apps/api/core";
+import { touch, type Touch } from "../mixer/autorec";
+import { learnControl } from "../recording/midi";
 import {
-  KINDS, PADS, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
+  KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
 } from "./instrument_model";
 
@@ -127,8 +129,34 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
       slider.min = "0";
       slider.max = "1000";
       slider.value = String(Math.round(toPos(p, v) * 1000));
-      slider.addEventListener("input", () => (text.textContent = show(p, fromPos(p, Number(slider.value) / 1000))));
-      slider.addEventListener("change", () => void run([valueLine(track, p, fromPos(p, Number(slider.value) / 1000))]));
+      // While automation record is on and the song plays, a held slider writes its lane; letting
+      // go puts the pass in the song as one change (the slider then shows the song's value).
+      let rec: Touch | null = null;
+      const finish = async (set: boolean) => {
+        const r = rec;
+        rec = null;
+        if (!r) return;
+        if (await r.release()) await fill();
+        else if (set) await run([valueLine(track, p, fromPos(p, Number(slider.value) / 1000))]);
+      };
+      slider.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        rec = touch(instrumentLane(track, p), fromPos(p, Number(slider.value) / 1000), p.min, p.max);
+        window.addEventListener("pointerup", () => setTimeout(() => void finish(false), 0), { once: true });
+      });
+      slider.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        void learnControl(track, p.name);
+      });
+      slider.addEventListener("input", () => {
+        const v = fromPos(p, Number(slider.value) / 1000);
+        text.textContent = show(p, v);
+        rec?.move(v);
+      });
+      slider.addEventListener("change", () => {
+        if (rec) void finish(true);
+        else void run([valueLine(track, p, fromPos(p, Number(slider.value) / 1000))]);
+      });
       slider.addEventListener("dblclick", () => void run([valueLine(track, p, null)]));
       row.append(name, slider, text);
       list.append(row);

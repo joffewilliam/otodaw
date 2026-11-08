@@ -4,7 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { learnControls, mappingText, recordsMidi, type Mapping, type MidiTrack } from "./midi_model";
+import { showError } from "../shell";
+import { fxControls, learnControls, mappingText, recordsMidi, splitLearn, type EffectParams, type LaneParam, type Mapping, type MidiTrack } from "./midi_model";
 import { barAt } from "./model";
 
 type Status = { input: string | null; thru: string | null; recording: boolean; track: string; takes: number; received: number; learning: unknown; mappings: Mapping[] };
@@ -37,17 +38,29 @@ export function usesMidi(track: string): boolean {
 }
 
 async function loadTracks() {
-  const s = (await invoke("song")) as { song: { tracks?: MidiTrack[]; plugins?: Record<string, { id?: string; format?: string }> } | null };
+  const s = (await invoke("song")) as { song: { tracks?: (MidiTrack & { fx?: string[] })[]; plugins?: Record<string, { id?: string; format?: string }> } | null };
   tracks = s.song?.tracks ?? [];
   const t = tracks.find((x) => x.name === trackSel.value);
   const p = t?.instrument ? s.song?.plugins?.[t.instrument] : undefined;
   let params: { name: string }[] = [];
-  if (p?.format === "builtin") {
+  const builtin = p?.format === "builtin";
+  if (builtin) {
     const info = (await invoke("builtin_instrument", { kind: (p.id ?? "").replace(/^builtin:/, ""), preset: "" })) as { params: { name: string }[] };
     params = info.params;
   }
+  // the track's effects and plugins: their values can be learned too
+  let fx: ReturnType<typeof fxControls> = [];
+  if (t) {
+    try {
+      const effects = (await invoke("effect_params")) as EffectParams;
+      const lanes = ((await invoke("lane_params", { track: t.name })) as { params: LaneParam[] }).params;
+      fx = fxControls(t.fx ?? [], effects, lanes, builtin);
+    } catch {
+      fx = [];
+    }
+  }
   const cur = learnSel.value;
-  learnSel.replaceChildren(...learnControls(params).map((c) => new Option(c.label, c.value)));
+  learnSel.replaceChildren(...learnControls(params, fx).map((c) => new Option(c.label, c.value)));
   if ([...learnSel.options].some((o) => o.value === cur)) learnSel.value = cur;
 }
 
@@ -127,9 +140,20 @@ midiSel.addEventListener("change", async () => {
 thruChk.addEventListener("change", () => void arm());
 learnBtn.addEventListener("click", async () => {
   if (state?.status.learning) await invoke("midi_learn_cancel");
-  else await invoke("midi_learn", { track: trackSel.value, control: learnSel.value }).catch((e) => say(String(e)));
+  else await invoke("midi_learn", { track: trackSel.value, ...splitLearn(learnSel.value) }).catch((e) => say(String(e)));
   await refreshMidi();
 });
+
+/// Right-click on a knob: the next controller moved binds to it (the same learn as the panel's
+/// button, with the same soft takeover). `fx` is an effect's or plugin's place for their values.
+export async function learnControl(track: string, control: string, fx: string | null = null) {
+  try {
+    await invoke("midi_learn", { track, control, fx });
+  } catch (e) {
+    showError(String(e));
+  }
+  await refreshMidi();
+}
 importBtn.addEventListener("click", async () => {
   const pos = ((await invoke("state")) as { pos?: number }).pos ?? 0;
   const song = (await invoke("song")) as { song: { song?: { bpm?: number } } | null };
