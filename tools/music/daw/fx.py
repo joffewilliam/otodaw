@@ -335,14 +335,34 @@ class Effect:
 
 
 # ---------------------------------------------------------------- effects
+# The eq has 8 bands. Band 1 has the bare names (mode, freq, gain, q, slope, on); bands 2 to 8 repeat
+# them as b2_mode, b2_freq and so on. Band 1 is on and a bell at 1 kHz; bands 2 to 8 start off. The
+# Python renderer plays only band 1 with its first five values (EQ.rust_only says when a string needs
+# the Rust engine).
+_EQ_MODES = ("lowcut", "highcut", "bell", "lowshelf", "highshelf", "notch")
+_EQ_BANDS = [("", 1000.0, "bell", 1.0), ("b2_", 80.0, "lowshelf", 0.0), ("b3_", 250.0, "bell", 0.0),
+             ("b4_", 600.0, "bell", 0.0), ("b5_", 1500.0, "bell", 0.0), ("b6_", 3500.0, "bell", 0.0),
+             ("b7_", 8000.0, "bell", 0.0), ("b8_", 12000.0, "highshelf", 0.0)]
+
+
+def _eq_band_params(prefix, freq, mode, on):
+    return [P(prefix + "mode", mode, unit="choice", choices=_EQ_MODES),
+            P(prefix + "freq", freq, 20, 20000, "Hz", auto=True),
+            P(prefix + "gain", 0.0, -24, 3, "dB", auto=True),
+            P(prefix + "q", 0.7071, 0.1, 10, "", auto=True),
+            P(prefix + "slope", 24.0, 12, 48, ""),
+            P(prefix + "on", on, 0, 1, "", auto=True)]
+
+
 class EQ(Effect):
     NAME = "eq"
-    PARAMS = [P("mode", "bell", unit="choice", choices=("lowcut", "highcut", "bell", "lowshelf", "highshelf")),
-              P("freq", 1000.0, 20, 20000, "Hz", auto=True),
-              P("gain", 0.0, -24, 3, "dB", auto=True),
-              P("q", 0.7071, 0.1, 10, ""),
-              P("slope", 24.0, 12, 48, "")]
+    PARAMS = [q for b in _EQ_BANDS for q in _eq_band_params(*b)]
     POSITIONAL = ["mode", "freq", "gain"]
+
+    def rust_only(self) -> bool:
+        """The string needs the Rust engine: band 1 is a notch or off, or any value of bands 2 to 8 is set."""
+        band1 = ("mode", "freq", "gain", "q", "slope")
+        return self.v["mode"] == "notch" or any(self.v[p.name] != p.default for p in self.PARAMS if p.name not in band1)
 
     def spec(self):
         s = super().spec()

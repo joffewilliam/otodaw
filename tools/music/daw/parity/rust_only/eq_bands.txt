@@ -1,0 +1,102 @@
+# the eq's 8 bands in one effect: the eq command (add, set, on, off, remove, list, the eq chosen
+# by fx=), the b2_ to b8_ values in fx strings, automation of band values, undo, range and kind
+# errors; an old single-band eq string stays as it was; the Python renderer refuses the song
+#song eqbands
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+track add lead
+track add pad
+clip lead 1-4 kick loop
+clip pad 1-4 kick loop
+fx list eq
+eq lead
+fx lead add eq lowcut 120Hz
+fx pad add eq bell 400Hz -3dB q=2
+eq lead
+eq lead add bell 2.5kHz -3dB q=2
+eq lead add lowshelf 150Hz 2dB
+eq lead add highcut 12kHz slope=12
+eq lead add notch 1kHz q=4
+eq lead
+fx lead
+eq lead set 2 freq=3kHz gain=-4dB
+eq lead set 2 mode=highshelf q=1
+eq lead off 3
+eq lead
+eq lead on 3
+eq lead set 1 slope=48 freq=90Hz
+eq lead remove 2
+eq lead add bell 800Hz 3dB
+eq lead
+eq pad add notch 60Hz q=10
+eq pad set 2 freq=50Hz
+eq pad
+eq pad remove 1
+eq pad
+eq pad add lowcut 30Hz
+eq pad
+fx lead add eq highcut 16kHz
+eq lead
+eq lead fx=1 add bell 6kHz -1dB
+eq lead fx=2 add bell 6kHz -1dB
+eq lead fx=2
+eq lead fx=3 remove 1
+eq lead fx=eq remove 1
+fx lead remove 2
+fx lead set 1 b4_freq=700Hz b4_gain=-2dB
+fx lead
+eq lead add bell 5kHz
+eq lead add bell 7kHz
+eq lead add bell 9kHz
+eq lead
+eq lead add bell 11kHz
+eq lead set 9 freq=1kHz
+eq lead set 0 freq=1kHz
+eq lead set x freq=1kHz
+eq lead remove 8
+eq lead remove 8
+eq lead set 6 freq=30kHz
+eq lead set 6 freq=10Hz
+eq lead set 6 gain=6dB
+eq lead set 6 q=0.05
+eq lead set 6 mode=peak
+eq lead set 6 slope=24
+eq lead set 6 mode=lowcut gain=-3dB
+eq lead set 6 mode=lowcut q=2
+eq lead set 6 mode=notch gain=-3dB
+eq lead set 6
+eq lead set 6 wet=1
+eq lead add peak 1kHz
+eq lead add bell
+eq lead add bell 1kHz -3dB gain=-2dB
+eq lead add lowcut 100Hz -3dB
+eq lead bogus 1
+eq lead on
+eq lead on 6 7
+eq lead fx=9 on 6
+eq nosuch
+eq
+undo
+eq lead
+undo
+eq lead
+redo
+eq lead
+automate lead b2_freq 1:200Hz 4:2kHz fx=1
+automate lead b4_gain 1:0dB 4:-12dB fx=1
+automate lead b3_q 1:0.5 4:6 fx=1
+automate lead b5_on 1:0 2:1 fx=1
+automate lead freq 1:50Hz 4:150Hz fx=1
+automate lead b2_mode 1:0 4:2 fx=1
+automate lead b2_slope 1:12 4:48 fx=1
+automate lead b9_freq 1:200Hz 4:2kHz fx=1
+automate lead b2_gain 1:0dB 4:6dB fx=1
+automate lead b2_on 1:0 4:2 fx=1
+fx lead bypass 1
+eq lead
+eq lead set 3 gain=-6dB
+fx lead enable 1
+fx lead
+fx lead set 1 eq bell 1kHz 3dB
+eq lead

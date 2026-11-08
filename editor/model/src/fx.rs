@@ -95,18 +95,42 @@ pub struct Kind {
     pub positional: &'static [&'static str],
 }
 
+const EQ_MODES: &[&str] = &["lowcut", "highcut", "bell", "lowshelf", "highshelf", "notch"];
+
+/// The eq's bands (dsp/src/eq.rs): band 1 has the bare names, bands 2 to 8 repeat them as `b2_` to
+/// `b8_`. Each is (name prefix, frequency, mode, on). Band 1 is a bell at 1 kHz and on, so a bare
+/// `eq` is one flat band as it always was; the others start off.
+macro_rules! eq_bands {
+    ($(($pre:literal, $freq:literal, $mode:literal, $on:literal)),* $(,)?) => {
+        [$(
+            choice(concat!($pre, "mode"), $mode, EQ_MODES),
+            p(concat!($pre, "freq"), $freq, "20", "20000", "Hz", true),
+            p(concat!($pre, "gain"), "0.0", "-24", "3", "dB", true),
+            p(concat!($pre, "q"), "0.7071", "0.1", "10", "", true),
+            p(concat!($pre, "slope"), "24.0", "12", "48", "", false),
+            p(concat!($pre, "on"), $on, "0", "1", "", true),
+        )*]
+    };
+}
+
+/// The number of bands of the eq.
+pub const EQ_BANDS: usize = 8;
+/// Values per band: mode, freq, gain, q, slope, on.
+pub const EQ_PER_BAND: usize = 6;
+
+static EQ_PARAMS: [P; EQ_BANDS * EQ_PER_BAND] = eq_bands![
+    ("", "1000.0", "bell", "1.0"),
+    ("b2_", "80.0", "lowshelf", "0.0"),
+    ("b3_", "250.0", "bell", "0.0"),
+    ("b4_", "600.0", "bell", "0.0"),
+    ("b5_", "1500.0", "bell", "0.0"),
+    ("b6_", "3500.0", "bell", "0.0"),
+    ("b7_", "8000.0", "bell", "0.0"),
+    ("b8_", "12000.0", "highshelf", "0.0"),
+];
+
 pub static EFFECTS: &[Kind] = &[
-    Kind {
-        name: "eq",
-        params: &[
-            choice("mode", "bell", &["lowcut", "highcut", "bell", "lowshelf", "highshelf"]),
-            p("freq", "1000.0", "20", "20000", "Hz", true),
-            p("gain", "0.0", "-24", "3", "dB", true),
-            p("q", "0.7071", "0.1", "10", "", false),
-            p("slope", "24.0", "12", "48", "", false),
-        ],
-        positional: &["mode", "freq", "gain"],
-    },
+    Kind { name: "eq", params: &EQ_PARAMS, positional: &["mode", "freq", "gain"] },
     Kind {
         name: "comp",
         params: &[
@@ -720,6 +744,68 @@ mod tests {
         assert_eq!(parse("convolution sample=hall_ir").unwrap().spec(), "convolution sample=hall_ir");
         assert_eq!(parse("convolution ir=plate sample=none wet=50%").unwrap().spec(), "convolution ir=plate wet=50%");
         assert_eq!(parse("pitch 30").unwrap_err(), "pitch semitones 30 is outside -24 .. 24");
-        assert_eq!(describe()[0],"eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
+        let eq_line = &describe()[0];
+        assert!(
+            eq_line.starts_with(concat!(
+                "eq: mode lowcut|highcut|bell|lowshelf|highshelf|notch (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071) auto, ",
+                "slope 12..48 (24), on 0..1 (1) auto, b2_mode lowcut|highcut|bell|lowshelf|highshelf|notch (lowshelf), b2_freq 20Hz..20kHz (80Hz) auto,"
+            )),
+            "{eq_line}"
+        );
+        assert!(eq_line.ends_with("b8_slope 12..48 (24), b8_on 0..1 (0) auto"), "{eq_line}");
+    }
+
+    #[test]
+    fn eq_strings_from_before_the_bands_are_read_and_written_as_they_were() {
+        for old in [
+            "eq", "eq bell 1kHz 0dB", "eq lowcut 120Hz", "eq lowcut 120Hz slope=48", "eq highcut 9kHz slope=12", "eq bell 400Hz -3dB q=2",
+            "eq lowshelf 200Hz 2dB", "eq highshelf 6kHz -4dB q=1", "eq lowcut 120Hz bypass", "eq lowcut 60Hz slope=36",
+        ] {
+            let e = parse(old).unwrap();
+            // a bare eq writes its defaults as it always did
+            let want = if old == "eq" { "eq bell 1kHz 0dB" } else { old };
+            assert_eq!(e.spec(), want, "{old}");
+            assert_eq!(e.get("on"), &Val::F(1.0), "{old}: band 1 is on");
+        }
+    }
+
+    #[test]
+    fn eq_bands_two_to_eight_are_read_checked_and_written_in_order() {
+        let e = parse("eq lowcut 120Hz b2_on=1 b2_mode=notch b2_freq=800Hz b2_q=4 b8_on=1 b8_gain=-3dB").unwrap();
+        assert_eq!(e.spec(), "eq lowcut 120Hz b2_mode=notch b2_freq=800Hz b2_q=4 b2_on=1 b8_gain=-3dB b8_on=1");
+        assert_eq!(e.get("b2_mode"), &Val::S("notch".into()));
+        assert_eq!(e.get("b8_mode"), &Val::S("highshelf".into()));
+        // a band with its defaults and on, band 1 off
+        assert_eq!(parse("eq b4_on=1 on=0").unwrap().spec(), "eq bell 1kHz 0dB on=0 b4_on=1");
+        assert_eq!(parse("eq notch 1kHz q=3").unwrap().spec(), "eq notch 1kHz 0dB q=3");
+        // nine bands is an error, and so is each value out of its range or kind
+        assert!(parse("eq b9_on=1").unwrap_err().starts_with("eq has no parameter 'b9_on'; it has mode, freq, gain, q, slope, on, b2_mode"));
+        assert_eq!(parse("eq b2_freq=10Hz").unwrap_err(), "eq b2_freq 10Hz is outside 20Hz .. 20kHz");
+        assert_eq!(parse("eq b3_gain=6dB").unwrap_err(), "eq b3_gain 6dB is outside -24dB .. 3dB");
+        assert_eq!(parse("eq b3_q=0.01").unwrap_err(), "eq b3_q 0.01 is outside 0.1 .. 10");
+        assert_eq!(parse("eq b4_slope=60").unwrap_err(), "eq b4_slope 60 is outside 12 .. 48");
+        assert_eq!(parse("eq b5_on=2").unwrap_err(), "eq b5_on 2 is outside 0 .. 1");
+        assert_eq!(parse("eq b5_mode=peak").unwrap_err(), "b5_mode 'peak': use one of lowcut, highcut, bell, lowshelf, highshelf, notch");
+        assert_eq!(parse("eq b5_on=1 b5_on=0").unwrap_err(), "eq: b5_on given twice");
+        assert_eq!(parse("eq bell 1kHz 0dB b6_freq=abc").unwrap_err(), "b6_freq: can't read 'abc'");
+        assert_eq!(parse("eq b6_gain=3kHz").unwrap_err(), "b6_gain '3kHz': unit should be dB");
+        // a second type for band 1 still says to add another eq
+        assert!(parse("eq lowcut 200Hz highcut 5kHz").unwrap_err().contains("'highcut' is a second mode"));
+    }
+
+    #[test]
+    fn every_value_of_every_band_but_the_type_and_the_slope_can_be_automated() {
+        let e = parse("eq").unwrap();
+        for n in 1..=EQ_BANDS {
+            let key = |f: &str| if n == 1 { f.to_string() } else { format!("b{n}_{f}") };
+            for f in ["freq", "gain", "q", "on"] {
+                assert!(e.check_auto(&key(f), &[], &[]).is_ok(), "{}", key(f));
+            }
+            for f in ["mode", "slope"] {
+                assert!(e.check_auto(&key(f), &[], &[]).unwrap_err().contains("can't be automated; these can: freq, gain, q, on, b2_freq"), "{}", key(f));
+            }
+        }
+        assert_eq!(e.check_auto("b4_gain", &[-30.0], &["-30".into()]).unwrap_err(), "eq b4_gain automation value -30 is outside -24 .. 3");
+        assert_eq!(e.kind.params.len(), EQ_BANDS * EQ_PER_BAND);
     }
 }

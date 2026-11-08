@@ -45,3 +45,9 @@
   background: transparent; border: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .pr-label:hover { background: var(--edge); }
 .kn-spectrum { display: block; width: 240px; height: 80px; margin-bottom: 6px; background: var(--page); border-radius: 3px; }
+.kn-pop:has(.eq-box) { max-width: 440px; }
+.eq-graph { display: block; border-radius: 3px; cursor: crosshair; touch-action: none; outline: none; }
+.eq-graph:focus-visible { outline: 1px solid var(--accent-hi); }
+.eq-bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-height: 22px; }
+.eq-bar .kn-choice { margin: 0; }
+.eq-text { margin-top: 4px; color: var(--fg-3); font-variant-numeric: tabular-nums; min-height: 13px; }

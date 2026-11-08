@@ -829,6 +829,60 @@ def test_clip_fade_curve():
     assert make_song().plugin_refusal() is None
 
 
+def test_eq_bands():
+    """The eq's bands 2 to 8, its notch and its on switch read, check and write back as the Rust model writes
+    them; a song that uses none of them renders as before; the renderer refuses one that does."""
+    s = make_song()
+    s.add_track("pad2", fx=["eq lowcut 120Hz", "eq bell 400Hz -3dB q=2"])
+    assert s.plugin_refusal() is None
+    for spec, spec_out in (
+            ("eq lowcut 120Hz b2_on=1 b2_mode=notch b2_freq=800Hz b2_q=4",
+             "eq lowcut 120Hz b2_mode=notch b2_freq=800Hz b2_q=4 b2_on=1"),
+            ("eq notch 1kHz q=3", "eq notch 1kHz 0dB q=3"),
+            ("eq bell 1kHz 0dB on=0", "eq bell 1kHz 0dB on=0"),
+            ("eq b8_on=1 b8_gain=-3dB", "eq bell 1kHz 0dB b8_gain=-3dB b8_on=1"),
+            ("eq bell 1kHz 0dB q=2", "eq bell 1kHz 0dB q=2")):
+        assert fx.parse(spec).spec() == spec_out, (spec, fx.parse(spec).spec())
+        assert fx.parse(spec_out).spec() == spec_out
+    # only the strings with a notch, band 1 off or a band 2 to 8 value need the Rust engine
+    assert [fx.parse(x).rust_only() for x in ("eq", "eq lowcut 80Hz slope=48 q=2", "eq bell 1kHz 3dB",
+                                              "eq notch 1kHz", "eq on=0", "eq b3_on=1", "eq b5_freq=2kHz")] == \
+        [False, False, False, True, True, True, True]
+    t = make_song()
+    t.add_track("pad2", fx=["eq lowcut 120Hz b2_on=1"])
+    text = t.dumps()
+    u = Song.loads(text)
+    assert u.dumps() == text and u.tracks[-1].fx == ["eq lowcut 120Hz b2_on=1"]
+    msg = u.plugin_refusal()
+    assert msg and "eq" in msg and "bands 2 to 8" in msg and msg.endswith("render with --engine rust (daw-rs-rust) or the editor"), msg
+    raises(lambda: R.Renderer(u, disk_cache=False).render(), "render with --engine rust")
+    # automation of a band value is read and checked; the renderer refuses all but freq and gain
+    a = make_song()
+    a.add_track("pad2", fx=["eq lowcut 120Hz"])
+    a.set_automation("pad2", "freq", [[1, 100.0], [2, 200.0]], fx=1)
+    a.set_automation("pad2", "gain", [[1, 0.0], [2, -3.0]], fx=1)
+    assert a.plugin_refusal() is None
+    a.set_automation("pad2", "q", [[1, 0.5], [2, 2.0]], fx=1)
+    assert "q automation on an eq" in a.plugin_refusal(), a.plugin_refusal()
+    b = make_song()
+    b.add_track("pad2", fx=["eq lowcut 120Hz"])
+    b.set_automation("pad2", "b4_gain", [[1, 0.0], [2, -3.0]], fx=1)
+    assert Song.loads(b.dumps()).dumps() == b.dumps() and "b4_gain automation on an eq" in b.plugin_refusal()
+    raises(lambda: b.set_automation("pad2", "mode", [[1, 0], [2, 1]], fx=1), "can't be automated")
+    raises(lambda: b.set_automation("pad2", "b2_slope", [[1, 12], [2, 48]], fx=1), "can't be automated")
+    raises(lambda: b.set_automation("pad2", "b9_freq", [[1, 100.0], [2, 200.0]], fx=1), "no parameter 'b9_freq'")
+    raises(lambda: b.set_automation("pad2", "b2_gain", [[1, 0.0], [2, 6.0]], fx=1), "outside")
+    # values are checked like the rest
+    for bad, want in (("eq b2_freq=10Hz", "outside"), ("eq b3_gain=6dB", "outside"), ("eq b4_q=0.01", "outside"),
+                      ("eq b5_on=2", "outside"), ("eq b5_mode=peak", "use one of"), ("eq b9_on=1", "no parameter 'b9_on'"),
+                      ("eq b5_on=1 b5_on=0", "given twice")):
+        try:
+            fx.parse(bad)
+            raise AssertionError(f"'{bad}' was accepted")
+        except fx.FxError as err:
+            assert want in str(err), (bad, str(err))
+
+
 def test_clip_takes():
     """A clip's take_group and take read, check and write back as the Rust model writes them; they
     stay out of the file and the change keys on a clip that is no take; they change no sound, so the
@@ -1045,7 +1099,7 @@ def test_master_gain_limit():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
 
 if __name__ == "__main__":
     bad = 0

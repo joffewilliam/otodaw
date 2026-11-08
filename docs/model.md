@@ -281,6 +281,30 @@ not written). Rust only; `daw/parity/additions.py` lists the help text and
 `parity/rust_only/sends.txt` checks it. Python's `song.py` reads and writes the keys and its
 renderer refuses such a song (`Song.plugin_refusal`).
 
+### The eq's bands
+
+One `eq` effect has up to 8 bands. Band 1 uses the bare names and bands 2 to 8 repeat them as `b2_`
+to `b8_`: `mode` (lowcut, highcut, bell, lowshelf, highshelf, notch), `freq` (20 Hz to 20 kHz),
+`gain` (-24 to +3 dB), `q` (0.1 to 10), `slope` (12 to 48 dB/oct, a cut only) and `on` (0 or 1).
+Defaults: band 1 a bell at 1 kHz, on; bands 2 to 8 off, at 80 Hz (low shelf), 250 Hz, 600 Hz,
+1.5 kHz, 3.5 kHz, 8 kHz (bells) and 12 kHz (high shelf). The song writes only the values that
+differ from the default, so an `eq` string written before the bands existed reads and writes
+back unchanged and renders to the same bits (`editor/core/tests/live_eq.rs` pins four hashes taken
+before the change).
+
+`freq`, `gain`, `q` and `on` of every band can be automated (`automate <track> b3_gain ... fx=<n>`;
+band 1: `freq`); `mode` and `slope` cannot. The values are smoothed in the engine like the other
+effects' (15 ms; `on` 10 ms), so a change is sample-accurate and has no click.
+
+`eq <track> add|set|on|off|remove` work on a band by number; a band is in use when it is on or
+its mode, freq, gain, q or slope is not the default. `add` takes the first band not in use,
+`remove` puts a band back to its defaults (band 1 is then off). The command is Rust only
+(`commands/cmds.rs`; `daw/parity/additions.py` lists its help text, `parity/rust_only/eq_bands.txt`
+checks it). Python's `fx.py` reads and writes every key, and its renderer refuses an eq with a
+notch, band 1 off, any value of bands 2 to 8, or automation other than `freq` and `gain`
+(`Song.plugin_refusal`). There is no command that returns the response curve; the page computes
+it (`docs/editor.md`, "The eq graph").
+
 ### Automation clips
 
 An automation clip is a piece of automation placed on the playlist, the way FL Studio places one.
@@ -562,6 +586,7 @@ with Python:
 | `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `automation_clips.txt` | `automate clip`: every form, the errors, a clip's effect after `fx move` and `remove`, `track rename`, undo and redo, `help automate`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `curves.txt` | `automate` points with `~<curve>` and `~hold` on volume, a filter cutoff and pan, a straight `~0`, every error; undo and redo; `help automate`. Python reads the song back byte for byte and renders it with the curves |
+| `eq_bands.txt` | `eq`: list, `add`, `set`, `on`, `off`, `remove`, `fx=` to pick an eq, all 8 bands in use, `b2_` to `b8_` in `fx` strings, automation of band values (and the refusals), every range and type error, undo and redo, bypass, `help eq`. Python reads the song back byte for byte and refuses to render it. |
 
 ### Results
 
