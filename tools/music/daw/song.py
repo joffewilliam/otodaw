@@ -34,6 +34,12 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  frozen    the song sample a frozen track plays instead of its clips, instrument and
                            effects (track freeze; Rust only: the Python renderer refuses those songs),
                  instrument the key of a [plugins.<key>] table that plays the track's note clips,
+                 layer     [{ track = <instrument track>, db, low, high, vel_low, vel_high }, ...]: the track
+                           plays no sound of its own; its note clips play on those tracks, each with its
+                           own level, key range and velocity range (Rust only: the Python renderer refuses
+                           a song that has one),
+                 arp       { mode, rate, gate, octaves, seed }: the instrument track's arpeggiator, off
+                           when absent (Rust only: the Python renderer refuses a song that has one),
                  sends     { <return name> = <dB> }, post-fader (Rust only: <dB> can be { db = <dB>, pre = true },
                            and the name can be a group; the Python renderer refuses those songs),
                  sidechain { from = <track>, depth_db = 6, attack_ms = 1, release_ms = 120 },
@@ -171,6 +177,8 @@ class Track:
     color: str = ""                # "#rrggbb"; "" = the editor's default
     frozen: str = ""               # the song sample a frozen track plays instead (Rust only)
     instrument: str = ""           # key of the [plugins] table that plays the note clips; "" = their samples
+    layer: list = field(default_factory=list)   # [{ track, db, low, high, vel_low, vel_high }]: plays its notes on those tracks (Rust only)
+    arp: dict = field(default_factory=dict)     # { mode, rate, gate, octaves, seed }: the arpeggiator (Rust only)
     sends: dict = field(default_factory=dict)
     sidechain: dict = field(default_factory=dict)
     fx: list = field(default_factory=list)
@@ -572,6 +580,12 @@ class Song:
         from . import fx
         kinds = {t.name: t.kind for t in self.tracks}
         for t in self.tracks:
+            if t.layer:
+                return (f"track {t.name} is a layer track; the Python renderer doesn't play layers: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if t.arp:
+                return (f"track {t.name} has an arpeggiator; the Python renderer doesn't play it: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
             if t.frozen:
                 return (f"track {t.name} is frozen; the Python renderer doesn't play frozen tracks: "
                         "render with --engine rust (daw-rs-rust) or the editor")
@@ -698,6 +712,9 @@ class Song:
                 o.sends = {(new if k == name else k): v for k, v in o.sends.items()}
             if o.sidechain.get("from") == name:
                 o.sidechain["from"] = new
+            for l in o.layer:
+                if isinstance(l, dict) and l.get("track") == name:
+                    l["track"] = new
         for c in self.clips:
             if c.track == name:
                 c.track = new
@@ -1058,6 +1075,21 @@ class Song:
                     _fail(w, f"a {t.kind} track has no instrument; note clips go on plain tracks")
                 if t.instrument not in self.plugins:
                     _fail(f"{w} instrument", f"'{t.instrument}': no [plugins.{t.instrument}] table")
+            if not isinstance(t.layer, list):
+                _fail(f"{w} layer", "must be a list of tables [{ track = <name> }, ...]")
+            for j, l in enumerate(t.layer):
+                if not isinstance(l, dict):
+                    _fail(f"{w} layer[{j + 1}]", "must be a table { track = <name> }")
+                _keys(l, ("track", "db", "low", "high", "vel_low", "vel_high"), f"{w} layer[{j + 1}]")
+                if l.get("track") not in {x.name for x in self.tracks}:
+                    _fail(f"{w} layer[{j + 1}]", f"no track '{l.get('track')}'")
+            if t.layer and t.kind != "track":
+                _fail(w, f"a {t.kind} track can't be a layer; only plain tracks can")
+            if not isinstance(t.arp, dict):
+                _fail(f"{w} arp", "must be a table { mode = \"up\", rate = \"1/16\" }")
+            _keys(t.arp, ("mode", "rate", "gate", "octaves", "seed"), f"{w} arp")
+            if t.arp and (t.kind != "track" or not t.instrument):
+                _fail(w, "the arpeggiator is for instrument tracks (track set <name> instrument=synth)")
         for p in self.plugins.values():
             _check_plugin(p)
         used = {}
@@ -1119,7 +1151,7 @@ class Song:
             if kinds[c.track] != "track":
                 _fail(w, f"'{c.track}' is a {kinds[c.track]} track; clips go on plain tracks")
             _bars(c.bars, w, i.bars)
-            if c.is_note and any(t.name == c.track and t.instrument for t in self.tracks):
+            if c.is_note and any(t.name == c.track and (t.instrument or t.layer) for t in self.tracks):
                 if c.sample:
                     _fail(w, f"{c.track} plays its plugin instrument; its note clips have no sample (sample = \"\")")
             elif c.sample == "" and c.is_note:

@@ -55,6 +55,10 @@ pub async fn settings_set(handle: AppHandle, patch: Value) -> Result<Value, Stri
             return Err(e);
         }
     }
+    if patch.get("shortcuts").is_some() || patch.get("theme").is_some() {
+        // every window shows the new keys and colours
+        let _ = handle.emit("ui-changed", ());
+    }
     if patch.get("projects").is_some() {
         let _ = handle.emit("project", crate::projects::state_json(&app));
     }

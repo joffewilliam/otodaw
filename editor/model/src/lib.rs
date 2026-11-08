@@ -21,6 +21,7 @@ pub mod edit;
 pub mod export;
 pub mod fx;
 pub mod git;
+pub mod layer;
 pub mod layout;
 pub mod lock;
 pub mod midifile;

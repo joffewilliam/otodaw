@@ -120,6 +120,9 @@ pub struct NodeSpec {
     pub output: Output,
     pub sends: Vec<SendSpec>,
     pub automation: Vec<Lane>,
+    /// An arpeggiator on the instrument's live input (MIDI thru, auditioning). Note clips are
+    /// not run through it: the mapping writes their arpeggio into the clips (`arp.rs`).
+    pub arp: Option<crate::arp::ArpSpec>,
     /// Set by the engine for a node that was removed: it fades out over the switch crossfade,
     /// then goes quiet.
     pub(crate) ghost: bool,
@@ -141,6 +144,7 @@ impl NodeSpec {
             output: Output::Master,
             sends: vec![],
             automation: vec![],
+            arp: None,
             ghost: false,
             meter: None,
         }
@@ -166,6 +170,7 @@ impl NodeSpec {
             output: self.output,
             sends: self.sends.clone(),
             automation: self.automation.clone(),
+            arp: None,
             ghost: false,
             meter: None,
         }
@@ -429,6 +434,7 @@ pub(crate) struct Node {
     pub xf: Stereo,
     pub zero: Vec<f32>,
     pub sounding: Vec<Sounding>,
+    pub arp: Option<crate::arp::ArpLive>,
     /// Send AllNotesOff and chase held notes at the next block.
     pub jump: bool,
     pub ghost: bool,
@@ -871,6 +877,7 @@ pub(crate) fn build(mut spec: GraphSpec, ctx: &BuildCtx) -> Result<Built, GraphE
             xf: stereo(mb),
             zero: vec![0.0; mb],
             sounding: Vec::with_capacity(MAX_SOUNDING),
+            arp: if has_inst[i] { n.arp.map(crate::arp::ArpLive::new) } else { None },
             jump: false,
             ghost: n.ghost,
             quiet: false,

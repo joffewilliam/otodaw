@@ -15,6 +15,7 @@ import {
   lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
 } from "./model";
 import "./mixer.css";
+import { C } from "../theme";
 
 type Levels = { set: number; outputs: Record<string, number>; master: number; lufs: number | null };
 
@@ -597,26 +598,26 @@ function paintMeters() {
     }
     const c = cv.getContext("2d")!;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = "#14161a";
+    c.fillStyle = C.deep;
     c.fillRect(0, 0, w, h);
     if (!m) continue;
     const y = (db: number) => h - meterPos(db) * h;
     const grad = c.createLinearGradient(0, h, 0, 0);
-    grad.addColorStop(0, "#3fae6a");
-    grad.addColorStop(meterPos(-12), "#7cc04a");
-    grad.addColorStop(meterPos(-4), "#e0c23c");
-    grad.addColorStop(meterPos(0), "#e5745f");
-    grad.addColorStop(1, "#e5745f");
+    grad.addColorStop(0, C.good);
+    grad.addColorStop(meterPos(-12), C.good);
+    grad.addColorStop(meterPos(-4), C.warn);
+    grad.addColorStop(meterPos(0), C.bad);
+    grad.addColorStop(1, C.bad);
     c.fillStyle = grad;
     c.fillRect(0, y(m.db), w, h - y(m.db));
     if (isFinite(m.hold)) {
-      c.fillStyle = "#e3e6ea";
+      c.fillStyle = C.onClip;
       c.fillRect(0, Math.min(h - 1, y(m.hold)), w, 1);
     }
-    c.fillStyle = "#3a3f48";
+    c.fillStyle = C.edge;
     c.fillRect(0, y(0), w, 1);
     if (m.clip) {
-      c.fillStyle = "#e5392b";
+      c.fillStyle = C.badBg;
       c.fillRect(0, 0, w, 4);
     }
   }

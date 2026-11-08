@@ -17,8 +17,11 @@ export type Param = { id: number; name: string; unit: string; min: number; max: 
 export type Info = { params: Param[]; presets: string[]; values: number[] };
 
 type PluginTable = { name?: string; id?: string; format?: string; state?: string; preset?: string; samples?: string[]; params?: { id: number; name?: string; value: number }[] };
+/** A layer link as the song file holds it: keys at their defaults are left out. */
+export type LinkSong = { track: string; db?: number; low?: number; high?: number; vel_low?: number; vel_high?: number };
+export type ArpSong = { mode?: string; rate?: string; gate?: number; octaves?: number; seed?: number };
 export type InstSong = {
-  tracks: { name: string; kind?: string; instrument?: string }[];
+  tracks: { name: string; kind?: string; instrument?: string; frozen?: unknown; layer?: LinkSong[]; arp?: ArpSong }[];
   plugins?: Record<string, PluginTable>;
   samples?: Record<string, unknown> | string[];
 };
@@ -26,11 +29,13 @@ export type InstSong = {
 /** What a track plays its note clips with. */
 export type Current =
   | { kind: "samples" }
+  | { kind: "layer" }
   | { kind: "plugin"; name: string; state: string }
   | { kind: Kind; preset: string; samples: string[]; set: Map<number, number> };
 
 export function current(song: InstSong | null, track: string): Current {
   const t = song?.tracks.find((x) => x.name === track);
+  if (t?.layer?.length) return { kind: "layer" };
   const p = t?.instrument ? song?.plugins?.[t.instrument] : undefined;
   if (!p) return { kind: "samples" };
   if (p.format !== "builtin") return { kind: "plugin", name: p.name ?? "", state: p.state ?? "" };
@@ -45,12 +50,12 @@ export function current(song: InstSong | null, track: string): Current {
  */
 export function panelKey(song: InstSong | null, track: string): string {
   const c = current(song, track);
-  const sets = c.kind === "samples" || c.kind === "plugin" ? [] : [...c.set].sort((a, b) => a[0] - b[0]);
+  const sets = c.kind === "samples" || c.kind === "plugin" || c.kind === "layer" ? [] : [...c.set].sort((a, b) => a[0] - b[0]);
   // the sampler's slice settings: a change to them (here, undo, the agent) builds the panel again
   const smp = c.kind === "sampler" ? c.samples[0] ?? "" : "";
   const d = song?.samples;
   const slices = smp && d && !Array.isArray(d) ? ((d[smp] as { slices?: unknown } | undefined)?.slices ?? []) : [];
-  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", "state" in c ? c.state : "", sets, sampleNames(song), slices]);
+  return JSON.stringify([c.kind, "preset" in c ? c.preset : "", "samples" in c ? c.samples : [], "name" in c ? c.name : "", "state" in c ? c.state : "", sets, sampleNames(song), slices, links(song, track), arpOf(song, track), layerChoices(song, track)]);
 }
 
 /** The song's sample names. */
@@ -100,7 +105,7 @@ export function num(v: number): string {
 
 /** The value a parameter has now: set on the track, else the preset's, else its default. */
 export function valueOf(cur: Current, info: Info, p: Param): number {
-  if (cur.kind === "samples" || cur.kind === "plugin") return p.default;
+  if (cur.kind === "samples" || cur.kind === "plugin" || cur.kind === "layer") return p.default;
   return cur.set.get(p.id) ?? info.values[p.id] ?? p.default;
 }
 
@@ -142,4 +147,67 @@ export function groups(info: Info): string[] {
   const out: string[] = [];
   for (const p of info.params) if (!out.includes(p.group)) out.push(p.group);
   return out;
+}
+
+// ---- layer and arpeggiator (docs/daw_commands.md, "Layer and split tracks", "Arpeggiator")
+
+export const ARP_MODES = ["up", "down", "updown", "random", "played"];
+export const ARP_RATES = ["1/4", "1/8", "1/8t", "1/16", "1/16t", "1/32", "1/32t"];
+export type Arp = { mode: string; rate: string; gate: number; octaves: number; seed: number };
+export type Link = { track: string; db: number; low: number; high: number; velLow: number; velHigh: number };
+
+/** The arpeggiator of a track with the song file's defaults filled in, or null when it is off. */
+export function arpOf(song: InstSong | null, track: string): Arp | null {
+  const a = song?.tracks.find((x) => x.name === track)?.arp;
+  if (!a || Object.keys(a).length === 0) return null;
+  return { mode: a.mode ?? "up", rate: a.rate ?? "1/16", gate: a.gate ?? 0.8, octaves: a.octaves ?? 1, seed: a.seed ?? 0 };
+}
+
+/** The children of a layer track with the song file's defaults filled in. */
+export function links(song: InstSong | null, track: string): Link[] {
+  const ls = song?.tracks.find((x) => x.name === track)?.layer ?? [];
+  return ls.map((l) => ({ track: l.track, db: l.db ?? 0, low: l.low ?? 0, high: l.high ?? 127, velLow: l.vel_low ?? 1, velHigh: l.vel_high ?? 127 }));
+}
+
+/** The tracks a layer on `track` can still take: instrument tracks that are not frozen and not in it yet. */
+export function layerChoices(song: InstSong | null, track: string): string[] {
+  const have = new Set(links(song, track).map((l) => l.track));
+  return (song?.tracks ?? []).filter((t) => t.name !== track && t.instrument && !t.frozen && !t.layer?.length && !have.has(t.name)).map((t) => t.name);
+}
+
+/** Turn the arpeggiator on, or change one setting of it (`mode` and the others keep their values). */
+export function arpLine(track: string, change: { mode?: string; rate?: string; gate?: number; octaves?: number; seed?: number }): string {
+  const bits = [change.mode ?? "", change.rate != null ? `rate=${change.rate}` : "", change.gate != null ? `gate=${num(change.gate)}` : "",
+    change.octaves != null ? `octaves=${change.octaves}` : "", change.seed != null ? `seed=${change.seed}` : ""].filter(Boolean);
+  return `track arp ${word(track)} ${bits.join(" ")}`;
+}
+
+export function arpOffLine(track: string): string {
+  return `track arp ${word(track)} off`;
+}
+
+/** The line that adds a child to a layer track. */
+export function layerAddLine(track: string, child: string): string {
+  return `track layer ${word(track)} add ${word(child)}`;
+}
+
+export function layerRemoveLine(track: string, child: string): string {
+  return `track layer ${word(track)} remove ${word(child)}`;
+}
+
+/** The level in dB, the keys and the velocities of one child; a field left out stays as it is. */
+export function layerSetLine(track: string, child: string, change: { db?: number; keys?: [number, number]; vel?: [number, number] }): string {
+  const bits = [change.db != null ? `db=${num(change.db)}` : "", change.keys ? `keys=${change.keys[0]}-${change.keys[1]}` : "", change.vel ? `vel=${change.vel[0]}-${change.vel[1]}` : ""].filter(Boolean);
+  return `track layer ${word(track)} set ${word(child)} ${bits.join(" ")}`;
+}
+
+/** Make a track a layer track with `child` in it. A track with an instrument gives it up first. */
+export function layerStartLines(song: InstSong | null, track: string, child: string): string[] {
+  const t = song?.tracks.find((x) => x.name === track);
+  return [...(t?.instrument ? [chooseLine(track, "samples")] : []), layerAddLine(track, child)];
+}
+
+/** Leave the layer: the track plays samples again (or the instrument is chosen by the next line). */
+export function layerOffLine(track: string): string {
+  return `track layer ${word(track)} off`;
 }

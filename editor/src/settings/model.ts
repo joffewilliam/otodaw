@@ -2,7 +2,7 @@
 // `npm test` can check them (tests/settings.test.ts). The page is window.ts, agents.ts and the
 // other files next to this one; the file the settings are kept in is editor/core/src/settings.rs.
 
-export type SectionId = "general" | "audio" | "midi" | "sounds" | "plugins" | "agent" | "versions";
+export type SectionId = "general" | "audio" | "midi" | "sounds" | "plugins" | "agent" | "versions" | "shortcuts" | "theme";
 
 export const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "general", label: "General" },
@@ -12,6 +12,8 @@ export const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "plugins", label: "Plugins" },
   { id: "agent", label: "Agent" },
   { id: "versions", label: "Versions" },
+  { id: "shortcuts", label: "Shortcuts" },
+  { id: "theme", label: "Theme" },
 ];
 
 /** What `settings_get` returns: every setting in settings.toml, paths with forward slashes. */
@@ -30,6 +32,10 @@ export type Settings = {
   versions: { git: boolean | null; idle_minutes: number; backups: number };
   /** Where Help > Check for updates looks; null: the app never checks. */
   update_url: string | null;
+  /** The keys the user changed, command name = key. */
+  shortcuts: Record<string, string>;
+  theme: { mode: "dark" | "light"; accent: string | null };
+  windows: Record<string, { x: number; y: number; w: number; h: number }>;
 };
 
 // ------------------------------------------------------------------ folders

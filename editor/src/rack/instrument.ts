@@ -9,7 +9,8 @@ import { fillKnobs, onWindowDone } from "../mixer/knobs";
 import { sliceEditor } from "./slices";
 import type { SliceSetting } from "./slices_model";
 import {
-  KINDS, PADS, instrumentLane, chooseLine, current, fromPos, groups, padLine, panelKey, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
+  ARP_MODES, ARP_RATES, KINDS, PADS, arpLine, arpOf, arpOffLine, instrumentLane, chooseLine, current, fromPos, groups, layerAddLine, layerChoices,
+  layerOffLine, layerRemoveLine, layerSetLine, layerStartLines, links, padLine, panelKey, presetLine, sampleLine, sampleNames, show, toPos, valueLine,
   valueOf, type Info, type InstSong, type Kind,
 } from "./instrument_model";
 
@@ -47,7 +48,74 @@ function select(options: string[], value: string, empty: string | null, change: 
   return s;
 }
 
-let open: { box: HTMLElement; track: string; group: string; close: () => void; edit: Edit } | null = null;
+let open: { box: HTMLElement; track: string; group: string; layer: boolean; close: () => void; edit: Edit } | null = null;
+
+function number(value: number, min: number, max: number, step: number, change: (v: number) => void, title = ""): HTMLInputElement {
+  const i = el("input", "in-number");
+  if (title) {
+    i.title = title;
+    i.setAttribute("aria-label", title);
+  }
+  i.type = "number";
+  i.min = String(min);
+  i.max = String(max);
+  i.step = String(step);
+  i.value = String(value);
+  i.addEventListener("change", () => {
+    const v = Number(i.value);
+    if (Number.isFinite(v) && i.value !== "") change(Math.min(max, Math.max(min, v)));
+  });
+  return i;
+}
+
+/** The arpeggiator of an instrument track: a mode (off by default), its rate, gate and range. */
+function arpSection(song: InstSong | null, track: string, run: (lines: string[]) => Promise<void>): HTMLElement {
+  const a = arpOf(song, track);
+  const box = el("div", "in-arp");
+  const head = el("div", "in-head");
+  head.append(el("span", "in-label", "Arp"), select(ARP_MODES, a?.mode ?? "", "Off", (v) => void run([v ? arpLine(track, { mode: v }) : arpOffLine(track)])));
+  if (a) head.append(select(ARP_RATES.includes(a.rate) ? ARP_RATES : [a.rate, ...ARP_RATES], a.rate, null, (v) => void run([arpLine(track, { rate: v })])));
+  box.append(head);
+  if (a) {
+    const row = el("div", "in-head");
+    row.append(el("span", "in-label", "Gate"), number(a.gate, 0.05, 1, 0.05, (v) => void run([arpLine(track, { gate: v })]), "Gate"));
+    row.append(el("span", "in-label", "Octaves"), number(a.octaves, 1, 4, 1, (v) => void run([arpLine(track, { octaves: Math.round(v) })]), "Octaves"));
+    if (a.mode === "random") row.append(el("span", "in-label", "Seed"), number(a.seed, 0, 4294967295, 1, (v) => void run([arpLine(track, { seed: Math.round(v) })]), "Seed"));
+    box.append(row);
+  }
+  return box;
+}
+
+/** The children of a layer track: level, keys and velocities of each, and one more to add. */
+function layerSection(song: InstSong | null, track: string, run: (lines: string[]) => Promise<void>): HTMLElement {
+  const box = el("div", "in-layer");
+  for (const l of links(song, track)) {
+    const set = (c: Parameters<typeof layerSetLine>[2]) => void run([layerSetLine(track, l.track, c)]);
+    const gone = el("button", "in-kind", "Remove");
+    gone.addEventListener("click", () => void run([layerRemoveLine(track, l.track)]));
+    const top = el("div", "in-head");
+    top.append(el("span", "in-name", l.track), number(l.db, -60, 12, 0.5, (v) => set({ db: v }), "Level in dB"), gone);
+    const keys = el("div", "in-head");
+    keys.append(
+      el("span", "in-label", "Keys"),
+      number(l.low, 0, 127, 1, (v) => set({ keys: [Math.round(v), Math.max(l.high, Math.round(v))] }), "Lowest key"),
+      number(l.high, 0, 127, 1, (v) => set({ keys: [Math.min(l.low, Math.round(v)), Math.round(v)] }), "Highest key"),
+      el("span", "in-label", "Velocity"),
+      number(l.velLow, 1, 127, 1, (v) => set({ vel: [Math.round(v), Math.max(l.velHigh, Math.round(v))] }), "Lowest velocity"),
+      number(l.velHigh, 1, 127, 1, (v) => set({ vel: [Math.min(l.velLow, Math.round(v)), Math.round(v)] }), "Highest velocity"),
+    );
+    const item = el("div", "in-link");
+    item.append(top, keys);
+    box.append(item);
+  }
+  const more = layerChoices(song, track);
+  if (more.length) {
+    const head = el("div", "in-head");
+    head.append(el("span", "in-label", "Add"), select(more, "", "Track", (v) => v && void run(links(song, track).length ? [layerAddLine(track, v)] : layerStartLines(song, track, v))));
+    box.append(head);
+  }
+  return box;
+}
 /** The plugin instrument's value group shown. */
 const knobGroup: { group: string | null } = { group: null };
 // a plugin window's changes are in the song: show them
@@ -101,7 +169,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     window.removeEventListener("keydown", key, true);
     open = null;
   };
-  open = { box, track, group: "", close, edit };
+  open = { box, track, group: "", layer: false, close, edit };
   document.body.append(box);
   const r = anchor.getBoundingClientRect();
   box.style.left = `${Math.max(4, Math.min(window.innerWidth - 380, r.left))}px`;
@@ -138,21 +206,41 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     box.replaceChildren();
     // what the track plays
     const kinds = el("div", "in-kinds");
+    const layered = cur.kind === "layer";
+    const showLayer = layered || open.layer;
     const pick = (label: string, kind: Kind | "samples", on: boolean) => {
       const b = el("button", `in-kind${on ? " on" : ""}`, label);
-      b.addEventListener("click", () => !on && void run([chooseLine(track, kind)]));
+      b.addEventListener("click", () => {
+        if (on) return;
+        if (open) open.layer = false;
+        if (!layered && cur.kind === kind) return void fill();
+        // a layer track gives its layer up before it plays anything of its own
+        void run(layered ? [layerOffLine(track), ...(kind === "samples" ? [] : [chooseLine(track, kind)])] : [chooseLine(track, kind)]);
+      });
       kinds.append(b);
     };
-    pick("Samples", "samples", cur.kind === "samples");
-    for (const k of KINDS) pick(k.label, k.kind, cur.kind === k.kind);
+    pick("Samples", "samples", cur.kind === "samples" && !showLayer);
+    for (const k of KINDS) pick(k.label, k.kind, cur.kind === k.kind && !showLayer);
+    const lb = el("button", `in-kind${showLayer ? " on" : ""}`, "Layer");
+    lb.addEventListener("click", () => {
+      if (open) open.layer = true;
+      void fill();
+    });
+    kinds.append(lb);
     box.append(kinds);
+    if (showLayer) {
+      box.append(layerSection(song, track, run));
+      return;
+    }
     if (cur.kind === "samples") return;
     if (cur.kind === "plugin") {
+      box.append(arpSection(song, track, run));
       const knobs = el("div", "in-knobs");
       box.append(knobs);
       await fillKnobs(knobs, track, "instrument", edit, knobGroup);
       return;
     }
+    box.append(arpSection(song, track, run));
     const i = await info(cur.kind, cur.preset);
     const names = sampleNames(song);
     const head = el("div", "in-head");
