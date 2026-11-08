@@ -209,6 +209,55 @@ not written). Rust only; `daw/parity/additions.py` lists the help text and
 `parity/rust_only/sends.txt` checks it. Python's `song.py` reads and writes the keys and its
 renderer refuses such a song (`Song.plugin_refusal`).
 
+### Automation clips
+
+An automation clip is a piece of automation placed on the playlist, the way FL Studio places one.
+It is a `[[automation_clips]]` table:
+
+```toml
+[[automation_clips]]
+track = "lead"
+param = "volume_db"
+fx = 2                     # optional, as on an [[automation]] lane
+start = 5.0                # the bar position the clip starts at
+len = 4.0                  # how long it plays, in bars
+offset = 1.0               # optional: bars into the points where it starts playing
+points = [[0.0, -20.0], [2.0, -50.0, 0.5]]   # [bars from the clip's point 0, value, shape]
+```
+
+Design decisions:
+
+- A clip keeps its points relative to itself, so moving it changes only `start`. Stretching it
+  multiplies `len`, `offset`, and each point's bar by the same factor, so the points move with it.
+  Trimming changes only `start`, `len`, and `offset`, so the points outside the clip stay: pulling
+  an edge back out brings them back. Past the last point (or before the first) a clip holds the
+  value.
+- Clips play by replacing what the lane plays: `Song::play_lanes` (in `editor/model/src/autoclip.rs`)
+  gives the lanes with the clips merged in, and the render and the live player play only those
+  lanes. So live equals offline for clips, as for any lane, and a song with no clips plays what it
+  played before.
+- **Clip and lane:** as in FL Studio, inside its range the clip wins. The lane keeps its points
+  under the clip and plays outside the range; at a clip's edges the value jumps between the lane and
+  the clip. If a lane is an LFO, the LFO plays outside the clip.
+- **No lane on the target:** the clips are the whole automation. Before the first clip the value is
+  the first clip's first value; between clips and after the last it holds the value the last clip
+  ended on.
+- **Two clips on one target that overlap:** the one that starts later wins inside its range (if two
+  start together, the later one in the file). Outside it the earlier one plays.
+- `automate clip new` with no points turns a range of a lane into a clip: the points in the range go
+  to the clip and the lane keeps its shape on both sides, with a point added at each edge. An LFO
+  lane can't be turned into a clip, because it has no points. Points are copied, not linked: `copy`
+  makes an independent clip. Linked copies need shared point storage and a window on each copy,
+  and edits that reach through to every copy, which is much larger.
+- A clip targets one parameter of one track. `move` and `copy` take `track=`, `param=`, and `to_fx=`
+  to change the target (the values must fit the new parameter's range).
+- Recording automation writes to the lane, so a recorded pass under a clip is heard only outside
+  the clip. `time delete` and `time insert` cut and shift clips as they do lane points.
+  `track rename`, `track remove`, and the `fx` commands treat clips as they treat lanes.
+- A curve keeps its tension when cut at its end. A curve cut at its start can't be written as one
+  tension, so the merged lane plays it as 64 straight pieces (8 in the file when a lane is cut by
+  `automate clip new`). Straight lines and holds are cut exactly.
+
 ### Song time
 
 `time` edits whole bars of song time (the playlist's time selection uses it). A range
