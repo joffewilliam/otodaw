@@ -64,6 +64,13 @@ pub struct Track {
     /// The key of the `[plugins]` table that plays the note clips ("" = their samples).
     #[serde(default)]
     pub instrument: String,
+    /// The instrument tracks a layer track plays its note clips on, as the file holds them
+    /// (`track`, `db`, `low`, `high`, `vel_low`, `vel_high`); empty = not a layer track.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer: Vec<toml::Table>,
+    /// The arpeggiator (`mode`, `rate`, `gate`, `octaves`, `seed`); absent = off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arp: Option<toml::Table>,
     /// The song sample the track plays while frozen ("" = not frozen).
     #[serde(default)]
     pub frozen: String,
@@ -125,6 +132,12 @@ pub struct Clip {
     /// recorded); the timeline labels it, and paste and stretch drags start from it.
     #[serde(default = "one")]
     pub stretch: f64,
+    /// Audio clips: a balance like a track's (-1..1) and the pitch in semitones with the speed
+    /// (channel rack step marks; 0: none).
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub pan: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub pitch: f64,
     /// Audio clips: the pitch shift in semitones, length kept (0: none).
     #[serde(default, skip_serializing_if = "is_zero_f")]
     pub transpose: f64,
@@ -421,5 +434,129 @@ warp_markers = [[1, 2], [1.5, 4]]
         assert_eq!((s.song.bpm, s.song.key.as_str(), s.song.genre.as_str()), (0.0, "", ""));
         assert_eq!(s.tempo(), DEFAULT_BPM);
         assert!(Song::parse("[song]\nname = \"x\"\nbars = 0\n").is_err());
+    }
+
+    /// The page reads the song as JSON from this reader; a key the structs drop never reaches it.
+    /// Every key the song file allows (the model's key lists) is set here and must come back.
+    #[test]
+    fn the_window_gets_every_key_the_song_file_allows() {
+        use music_model::song::{AUDIO_CLIP_KEYS, NOTE_CLIP_KEYS, TRACK_KEYS};
+        let text = "[song]
+name = \"x\"
+genre = \"g\"
+bpm = 120.0
+key = \"C minor\"
+bars = 8
+sections = [{ name = \"a\", bars = [1, 4] }]
+
+[samples.s]
+from = \"s.wav\"
+
+[plugins.syn]
+name = \"Synth\"
+id = \"builtin:synth\"
+format = \"builtin\"
+
+[[tracks]]
+name = \"g\"
+kind = \"group\"
+
+[[tracks]]
+name = \"verb\"
+kind = \"return\"
+
+[[tracks]]
+name = \"inst\"
+instrument = \"syn\"
+arp = { mode = \"up\", rate = \"1/16\", gate = 0.5, octaves = 2, seed = 3 }
+
+[[tracks]]
+name = \"lay\"
+kind = \"track\"
+group = \"g\"
+volume_db = -3.0
+pan = 0.25
+mute = true
+color = \"#336699\"
+layer = [{ track = \"inst\", db = -3.0, low = 10, high = 100, vel_low = 5, vel_high = 120 }]
+sends = { verb = -14.0 }
+sidechain = { from = \"inst\", depth_db = 6.0 }
+fx = [\"eq lowcut 120Hz\"]
+
+[[tracks]]
+name = \"frz\"
+frozen = \"s\"
+
+[[clips]]
+track = \"inst\"
+bars = [1, 1]
+sample = \"s\"
+beat = 2.0
+beats = 3.0
+start = 0.5
+loop = true
+gain_db = -2.0
+fade_in_ms = 5.0
+fade_out_ms = 6.0
+reverse = true
+mute = true
+stretch = 1.5
+fade_curve = \"equal_power\"
+pan = 0.5
+pitch = 2.0
+take_group = \"pass\"
+take = 2
+
+[[clips]]
+track = \"inst\"
+bars = [2, 2]
+sample = \"\"
+beat = 2.0
+beats = 3.0
+notes = \"1 2\"
+octave = 2
+glide_ms = 4.0
+velocity = 100
+release_ms = 40.0
+gain_db = -1.0
+mute = true
+bend = [[0.0, 1.0]]
+bend_range = 4
+take_group = \"pass\"
+take = 1
+
+[[clips]]
+track = \"inst\"
+bars = [3, 3]
+sample = \"s\"
+transpose = 3.0
+warp = true
+warp_bpm = 100.0
+warp_markers = [[1.0, 2.0]]
+";
+        let v = serde_json::to_value(Song::parse(text).unwrap()).unwrap();
+        let has = |o: &serde_json::Value, keys: &[&str], what: &str| {
+            for k in keys {
+                assert!(o.get(*k).is_some(), "{what}: the window never gets `{k}`");
+            }
+        };
+        has(&v, &["song", "tempo", "signature", "marker", "samples", "plugins", "tracks", "clips", "automation", "automation_clips", "patterns"], "song");
+        has(&v["song"], &["name", "genre", "bpm", "key", "bars", "sections"], "[song]");
+        // a layer track has no arpeggiator and an instrument track no layer: each holds its own
+        let (lay, inst): (Vec<&str>, Vec<&str>) = (TRACK_KEYS.iter().copied().filter(|k| *k != "arp" && *k != "frozen").collect(), vec!["name", "instrument", "arp"]);
+        has(&v["tracks"][3], &lay, "layer track");
+        has(&v["tracks"][2], &inst, "instrument track");
+        has(&v["tracks"][4], &["frozen"], "frozen track");
+        // a warped clip can't also stretch or pitch, so the warp keys are on a clip of their own
+        for k in AUDIO_CLIP_KEYS {
+            assert!(v["clips"][0].get(k).is_some() || v["clips"][2].get(k).is_some(), "audio clip: the window never gets `{k}`");
+        }
+        has(&v["clips"][1], &NOTE_CLIP_KEYS, "note clip");
+        assert_eq!(v["tracks"][3]["layer"][0]["vel_high"], 120);
+        assert_eq!(v["tracks"][2]["arp"]["rate"], "1/16");
+        assert_eq!(v["clips"][0]["pan"], 0.5);
+        assert_eq!(v["clips"][0]["pitch"], 2.0);
+        // the file the test reads is one the song checker accepts too
+        music_model::song::Song::loads(text, None).unwrap();
     }
 }
