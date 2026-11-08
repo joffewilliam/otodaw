@@ -430,7 +430,7 @@ pub fn start_poll(handle: AppHandle) {
 fn add_takes(app: &App, track: &str, takes: &[::recording::MidiTake]) -> Result<(), String> {
     let (_, song) = song_now(app)?;
     let tempo = song.tempo_map(RATE as f64);
-    let lines = midi::take_lines(track, &song.info.key, &tempo, takes)?;
+    let lines = midi::take_lines(track, &song.info.key, &tempo, takes, song.clips.len())?;
     if lines.is_empty() {
         return Err("No notes were played.".into());
     }

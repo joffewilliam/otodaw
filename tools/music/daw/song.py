@@ -53,7 +53,10 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  note clip (has `notes`): track, bars, beat, beats, sample, notes (note text,
                  framework/plan.py syntax: scale degrees of the song key, one bar per '|'),
                  octave (octave of degree 1, default 1), glide_ms (default 0), velocity (1-127,
-                 default 127), release_ms (default 30), gain_db (default 0), mute
+                 default 127), release_ms (default 30), gain_db (default 0), mute,
+                 bend = [ [beat, semitones], ... ] (pitch bend: beats from the clip start, held
+                 outside the points, a third element shapes the segment as on automation points;
+                 plays on instrument tracks), bend_range (1-48 semitones at full bend, default 2)
 [[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
                  chain, or "instrument" for the track's plugin instrument; without it param is a
                  track param: volume_db or pan; a plugin lane's param is the plugin's parameter id),
@@ -202,6 +205,8 @@ class Clip:
     release_ms: float = 30.0
     mute: bool = False             # a muted clip stays in the song and doesn't play
     stretch: float = 1.0           # audio clip: plays its sample this many times as long, pitch kept
+    bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
+    bend_range: int = 2            # semitones at full bend
 
     @property
     def is_note(self) -> bool:
@@ -220,7 +225,7 @@ def clip_fields(c: Clip) -> dict:
         d.pop("stretch")
     return d
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
-                  "release_ms", "gain_db", "mute")
+                  "release_ms", "gain_db", "mute", "bend", "bend_range")
 
 
 @dataclass
@@ -497,6 +502,9 @@ class Song:
             if not c.is_note and c.stretch != 1.0:
                 return (f"a clip on {c.track} is stretched; the Python renderer can't stretch clips: "
                         "render with --engine rust (daw-rs-rust) or the editor")
+            if c.bend and not c.mute:
+                return (f"a note clip on {c.track} has pitch bend; the Python renderer doesn't play it: "
+                        f"render with --engine rust (daw-rs-rust) or the editor")
         for key, track, _ in self.plugin_uses():
             p = self.plugins.get(key)
             if p is None:
@@ -985,6 +993,20 @@ class Song:
                 _num(c.glide_ms, f"{w} glide_ms", 0, 2000)
                 _num(c.velocity, f"{w} velocity", 1, 127, integer=True)
                 _num(c.release_ms, f"{w} release_ms", 1, 5000)
+                _num(c.bend_range, f"{w} bend_range", 1, 48, integer=True)
+                if not isinstance(c.bend, list):
+                    _fail(w, "bend must be a list of [beat, semitones]")
+                last = 0.0
+                for p in c.bend:
+                    if not isinstance(p, list) or len(p) not in (2, 3):
+                        _fail(w, f"bend point {p!r}: use [beat, semitones]")
+                    _num(p[0], f"{w} bend beat", 0, None)
+                    _num(p[1], f"{w} bend semitones", -c.bend_range, c.bend_range)
+                    if len(p) == 3 and p[2] != "hold":
+                        _num(p[2], f"{w} bend curve", -1, 1)
+                    if p[0] < last:
+                        _fail(w, "bend points must be in beat order")
+                    last = p[0]
             else:
                 _num(c.start, f"{w} start", 0, 36000)
                 _bool(c.loop, f"{w} loop")

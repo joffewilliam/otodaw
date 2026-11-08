@@ -39,6 +39,9 @@ pub const ATTACK_S: f64 = 0.0005;
 pub const SLIDE_MS: f64 = 60.0;
 /// The controller that makes a channel's next note slide (MIDI portamento on/off).
 pub const SLIDE_CC: u8 = 65;
+/// Semitones at full pitch bend for song note clips played from a sample: a bend control value
+/// is semitones / BEND_SCALE (the bend range of a clip is for instruments).
+pub const BEND_SCALE: f64 = 48.0;
 const VOICES: usize = 64;
 
 /// What one channel plays.
@@ -101,6 +104,8 @@ pub struct NotePlayer {
     chan_prog: [u16; 256],
     /// Per channel: its next note slides (SLIDE_CC).
     slide_next: [bool; 256],
+    /// Per channel (the first 16): the clip's pitch bend in semitones.
+    bend: [f64; 16],
     tail: u64,
 }
 
@@ -123,6 +128,7 @@ impl NotePlayer {
             cur: [0; 256],
             chan_prog: cp,
             slide_next: [false; 256],
+            bend: [0.0; 16],
             tail: 0,
         };
         np.prepare(48000.0, 512);
@@ -237,7 +243,10 @@ impl NotePlayer {
                     }
                 }
             }
-            // song note clips carry no bend, other CCs or other expressions
+            Event::PitchBend { channel, value, .. } => {
+                self.bend[channel as usize & 15] = if value.is_finite() { value.clamp(-1.0, 1.0) as f64 * BEND_SCALE } else { 0.0 }
+            }
+            // song note clips carry no other CCs or expressions
             _ => {}
         }
     }
@@ -304,6 +313,7 @@ impl Device for NotePlayer {
                 } else {
                     v.pitch
                 };
+                let pitch = if (v.chan as usize) < 16 { pitch + self.bend[v.chan as usize] } else { pitch };
                 let rate = 2f64.powf((pitch - p.root) / 12.0);
                 let n = p.data.frames();
                 let (sl, sr_) = (p.data.left(), p.data.right());
@@ -368,6 +378,7 @@ impl Device for NotePlayer {
         }
         self.cur = [0; 256];
         self.slide_next = [false; 256];
+        self.bend = [0.0; 16];
     }
     fn param(&self, _id: u32) -> f64 {
         0.0

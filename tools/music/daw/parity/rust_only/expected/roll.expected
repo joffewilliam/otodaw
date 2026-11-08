@@ -445,7 +445,7 @@ stopped: 5 commands before line 6 are saved; line 6 and after were not run (the 
 11:    11 2:4      1 beat     3     F#1
 11:    12 2:4      0.5 beats  5     A#1  vel 60
 11:    13 2:4      0.5 beats  7     C#2  vel 60
-12: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), mutes (5m), slides (~5) and voices (;) where the notes need them.
+12: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2): the instrument's own bend range, so set them the same. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.
 12:   roll <track> <bar[:beat]> [clip=<index>]
 12:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [mute] [slide]
 12:   roll <track> <bar[:beat]> remove <notes>
@@ -454,6 +454,12 @@ stopped: 5 commands before line 6 are saved; line 6 and after were not run (the 
 12:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
 12:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
 12:   roll <track> <bar[:beat]> bars <n>
+12:   roll <track> <bar[:beat]> bend [range=<semitones>]
+12:   roll <track> <bar[:beat]> bend add <bar:beat> <semitones> [curve=-1..1|hold]
+12:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
+12:   roll <track> <bar[:beat]> bend remove <points>
+12:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+12:   roll <track> <bar[:beat]> bend clear
 12: examples:
 12:   roll sub 25
 12:   roll sub 25 add 1:3 D#1 len=1 vel=100
@@ -463,6 +469,10 @@ stopped: 5 commands before line 6 are saved; line 6 and after were not run (the 
 12:   roll lead 9 set 2 pan=-40 fine=15
 12:   roll lead 9 quantize all grid=1/16 strength=50%
 12:   roll lead 9 bars 4
+12:   roll lead 9 bend add 1:1 0
+12:   roll lead 9 bend add 1:2 2 curve=-0.5
+12:   roll lead 9 bend points 0,0 1,-2,hold 2,0
+12:   roll lead 9 bend range=12
 ok: 12 commands
 (<T> s)
 === file reports/rolo/changes.jsonl

@@ -197,6 +197,34 @@ fn a_plugin_value_added_or_taken_out_keeps_the_plugin_and_plays_as_offline() {
     assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
 }
 
+/// The clip's pitch bend reaches the hosted plugin as MIDI pitch bend: the test sine follows it
+/// (bend range 2), live as offline, and the bent render differs from the plain one.
+#[test]
+fn a_plugin_clip_bend_reaches_the_plugin_and_plays_as_offline() {
+    songrender::plugins::add_plugins(vec![sine_entry()]).unwrap();
+    let plain = sine_song(GAIN, TUNE);
+    let bent = format!("{plain}bend = [[0.0, 0.0], [2.0, 2.0, 0.5], [4.0, -2.0, \"hold\"], [8.0, 0.0]]\n");
+    let mut rig = Rig::new("plug_bend", &bent);
+    rig.ready(1);
+    assert!(rig.player.status().error.is_empty(), "{}", rig.player.status().error);
+    rig.player.set_output_gain(-30.0);
+    rig.player.set_loop(0, 0);
+    plays_as_offline(&mut rig, &bent, "bend");
+    let mut ed = rig.editor();
+    let a = render(&rig.song(&plain), &mut ed, true);
+    let b = render(&rig.song(&bent), &mut ed, true);
+    let d = a.premaster[0].iter().zip(&b.premaster[0]).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+    assert!(d > 1e-3, "the plugin follows the bend: largest difference {d}");
+    // where the bend holds at -2 semitones (beats 4 to 8) the sine is a whole tone down: the
+    // first note of bar 2 (C4) measures 2 semitones flat
+    let sr = 48000usize;
+    let at = (2.0 * sr as f64 + 0.15 * sr as f64) as usize;
+    let m: Vec<f64> = b.premaster[0][at..at + 9600].iter().map(|v| *v as f64).collect();
+    let f = songrender::analysis::pitch::yin_pitch(&m, sr as f64, 100.0, 2000.0, 0.0, 0.2, 0.1).expect("a pitch");
+    let midi = 69.0 + 12.0 * (f / 440.0).log2();
+    assert!((midi - (60.0 - 2.0)).abs() < 0.05, "bar 2 beat 1 (C4) bent 2 semitones down: {midi:.3}");
+}
+
 /// The plugin host dies while the song plays: the player plays on, the track is silent, the
 /// status line says so, and the plugin is started again with its values. A plugin that crashes
 /// three times within a minute stays silent and the status line says that.

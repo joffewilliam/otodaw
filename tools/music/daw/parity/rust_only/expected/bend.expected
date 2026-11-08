@@ -1,0 +1,277 @@
+=== output
+[batch --who claude bendy from line 1, exit 1]
+1: new song bendy: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\bendy.song.toml
+2: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+2: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+3: added sub: vol +0 dB, -> master, 0 clips
+4: clip [0] on sub: bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+4:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+5: clip [1] on sub: bar 3, to the end of bar 3, sub, notes "1 . . ."
+5:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+6: clip [2] on sub: bar 3 beat 3, to the end of bar 3, sub, notes "5 . . ."
+6:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+7: clip [0] on sub: pitch bend, 0 points, range 2 semitones each way
+8: clip [0] on sub: bend point at 1:1 (0 semitones); 1 bend point
+9: clip [0] on sub: bend point at 1:3 (+1.5 semitones); 2 bend points
+10: clip [0] on sub: bend point at 2:1 (-2 semitones); 3 bend points
+11: clip [0] on sub: bend point at 2:3 (0 semitones); 4 bend points
+12: clip [0] on sub: pitch bend, 4 points, range 2 semitones each way
+12:     1 1:1      0 semitones
+12:     2 1:3      +1.5 semitones, curve -0.5
+12:     3 2:1      -2 semitones, hold
+12:     4 2:3      0 semitones
+13: clip [0] on sub: bend point at 1:3 (+1 semitone); 4 bend points
+14: clip [0] on sub: bend point at 1:2.5 (+0.75 semitones, curve 0.25); 4 bend points
+15: clip [0] on sub: bend point at 2:1 (-2 semitones); 4 bend points
+16: clip [0] on sub: pitch bend, 4 points, range 2 semitones each way
+16:     1 1:1      0 semitones
+16:     2 1:2.5    +0.75 semitones, curve 0.25
+16:     3 2:1      -2 semitones
+16:     4 2:3      0 semitones
+line 17 failed: roll sub 1 bend add 1:4 7
+  error: bend '7': the clip bends 2 semitones at most each way (set range= up to 48)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 16 commands before line 17 are saved; line 17 and after were not run (the song is as it was before line 17)
+(<T> s)
+[batch --who claude bendy from line 18, exit 1]
+1: clip [0] on sub: bend range 12 semitones; 4 bend points
+2: clip [0] on sub: bend point at 1:4 (+7 semitones); 5 bend points
+line 3 failed: roll sub 1 bend range=2
+  error: bend point 3 bends +7 semitones; range=2 is too small for it
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 2 commands before line 3 are saved; line 3 and after were not run (the song is as it was before line 3)
+(<T> s)
+[batch --who claude bendy from line 21, exit 1]
+1: clip [0] on sub: removed 1 bend point; 4 bend points
+line 2 failed: roll sub 1 bend range=2
+  error: bend point 3 bends +7 semitones; range=2 is too small for it
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude bendy from line 23, exit 1]
+1: clip [0] on sub: removed 2 bend points; 2 bend points
+2: clip [0] on sub: bend points set; 4 bend points
+3: clip [0] on sub: pitch bend, 4 points, range 12 semitones each way
+3:     1 1:1      0 semitones
+3:     2 1:2.25   +2 semitones, hold
+3:     3 1:4      -2 semitones, curve 0.5
+3:     4 2:2.5    0 semitones
+line 4 failed: roll sub 1 bend points 2,0 1,0
+  error: bend points go in beat order
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 3 commands before line 4 are saved; line 4 and after were not run (the song is as it was before line 4)
+(<T> s)
+[batch --who claude bendy from line 27, exit 1]
+line 1 failed: roll sub 1 bend points 1
+  error: point '1': write <beat>,<semitones> or <beat>,<semitones>,<curve|hold>, beats from the clip start
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 28, exit 1]
+line 1 failed: roll sub 1 bend set 9 to=0
+  error: point '9': give a point number from the list, 1 to 4
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 29, exit 1]
+line 1 failed: roll sub 1 bend wiggle
+  error: unknown bend action 'wiggle'; use add, set, remove, clear or points
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 30, exit 1]
+line 1 failed: roll sub 1 bend add 1:1 0 curve=0.5 hold
+  error: give one of curve=, line or hold
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 31, exit 1]
+line 1 failed: roll sub 1 bend range=2.5
+  error: range '2.5': whole semitones, 1 to 48
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 32, exit 1]
+line 1 failed: roll sub 3 bend add 1:1 1
+  error: 2 sub clips start there; give bar:beat or clip=<index>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude bendy from line 33, exit 0]
+1: clip [2] on sub: bend point at 1:2 (+1 semitone); 1 bend point
+2: clip [2] on sub: pitch bend, 1 point, range 2 semitones each way
+2:     1 1:2      +1 semitone
+3: undid 1 change: 1 tracks, 1 samples, 3 clips, 8 bars (18 more can be undone, 1 can be redone)
+4: clip [2] on sub: pitch bend, 0 points, range 2 semitones each way
+5: clip [1] on sub: bend cleared; 0 bend points
+6: clip [1] on sub: pitch bend, 0 points, range 2 semitones each way
+7: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2): the instrument's own bend range, so set them the same. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.
+7:   roll <track> <bar[:beat]> [clip=<index>]
+7:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [mute] [slide]
+7:   roll <track> <bar[:beat]> remove <notes>
+7:   roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]
+7:   roll <track> <bar[:beat]> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [note=] [mute|unmute] [slide|noslide]
+7:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
+7:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
+7:   roll <track> <bar[:beat]> bars <n>
+7:   roll <track> <bar[:beat]> bend [range=<semitones>]
+7:   roll <track> <bar[:beat]> bend add <bar:beat> <semitones> [curve=-1..1|hold]
+7:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
+7:   roll <track> <bar[:beat]> bend remove <points>
+7:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+7:   roll <track> <bar[:beat]> bend clear
+7: examples:
+7:   roll sub 25
+7:   roll sub 25 add 1:3 D#1 len=1 vel=100
+7:   roll lead 9 add 2:1 1,3,5 len=2
+7:   roll sub 25 move 2,3 by=0.5 pitch=12
+7:   roll sub 25 set 1-4 vel=110,90,100,80
+7:   roll lead 9 set 2 pan=-40 fine=15
+7:   roll lead 9 quantize all grid=1/16 strength=50%
+7:   roll lead 9 bars 4
+7:   roll lead 9 bend add 1:1 0
+7:   roll lead 9 bend add 1:2 2 curve=-0.5
+7:   roll lead 9 bend points 0,0 1,-2,hold 2,0
+7:   roll lead 9 bend range=12
+ok: 7 commands
+(<T> s)
+=== file reports/bendy/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip sub 3 sub notes \"1 . . .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip sub 3:3 sub notes \"5 . . .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 1:1 0", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 1:3 1.5 curve=-0.5", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 2:1 -2 hold", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 2:3 0", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 1:3 1", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend set 2 at=1:2.5 to=0.75 curve=0.25", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend set 3 line", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend range=12", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend add 1:4 7", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend remove 4", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend remove 1,2", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "roll sub 1 bend points 0,0 1.25,2,hold 3,-2,0.5 5.5,0", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "roll sub 3 clip=2 bend add 1:2 1", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+=== file reports/bendy/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip sub 1-2 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip sub 3 sub notes "1 . . ."
+<TIME>	claude	ok	clip sub 3:3 sub notes "5 . . ."
+<TIME>	claude	ok	roll sub 1 bend
+<TIME>	claude	ok	roll sub 1 bend add 1:1 0
+<TIME>	claude	ok	roll sub 1 bend add 1:3 1.5 curve=-0.5
+<TIME>	claude	ok	roll sub 1 bend add 2:1 -2 hold
+<TIME>	claude	ok	roll sub 1 bend add 2:3 0
+<TIME>	claude	ok	roll sub 1 bend
+<TIME>	claude	ok	roll sub 1 bend add 1:3 1
+<TIME>	claude	ok	roll sub 1 bend set 2 at=1:2.5 to=0.75 curve=0.25
+<TIME>	claude	ok	roll sub 1 bend set 3 line
+<TIME>	claude	ok	roll sub 1 bend
+<TIME>	claude	error: bend '7': the clip bends 2 semitones at most each way (set range= up to 48)	roll sub 1 bend add 1:4 7
+<TIME>	claude	ok	roll sub 1 bend range=12
+<TIME>	claude	ok	roll sub 1 bend add 1:4 7
+<TIME>	claude	error: bend point 3 bends +7 semitones; range=2 is too small for it	roll sub 1 bend range=2
+<TIME>	claude	ok	roll sub 1 bend remove 4
+<TIME>	claude	error: bend point 3 bends +7 semitones; range=2 is too small for it	roll sub 1 bend range=2
+<TIME>	claude	ok	roll sub 1 bend remove 1,2
+<TIME>	claude	ok	roll sub 1 bend points 0,0 1.25,2,hold 3,-2,0.5 5.5,0
+<TIME>	claude	ok	roll sub 1 bend
+<TIME>	claude	error: bend points go in beat order	roll sub 1 bend points 2,0 1,0
+<TIME>	claude	error: point '1': write <beat>,<semitones> or <beat>,<semitones>,<curve|hold>, beats from the clip start	roll sub 1 bend points 1
+<TIME>	claude	error: point '9': give a point number from the list, 1 to 4	roll sub 1 bend set 9 to=0
+<TIME>	claude	error: unknown bend action 'wiggle'; use add, set, remove, clear or points	roll sub 1 bend wiggle
+<TIME>	claude	error: give one of curve=, line or hold	roll sub 1 bend add 1:1 0 curve=0.5 hold
+<TIME>	claude	error: range '2.5': whole semitones, 1 to 48	roll sub 1 bend range=2.5
+<TIME>	claude	error: 2 sub clips start there; give bar:beat or clip=<index>	roll sub 3 bend add 1:1 1
+<TIME>	claude	ok	roll sub 3 clip=2 bend add 1:2 1
+<TIME>	claude	ok	roll sub 3 clip=2 bend
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	roll sub 3 clip=2 bend
+<TIME>	claude	ok	roll sub 3 clip=1 bend clear
+<TIME>	claude	ok	roll sub 3 clip=1 bend
+<TIME>	claude	ok	help roll
+=== file songs/.history/bendy/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/bendy/000002.toml
+sha256 c4663e3f7653fcf409426fa432c8d4ae46b133221442658acc17fa629ae24756
+=== file songs/.history/bendy/000003.toml
+sha256 d33306a5667f03c045e14e3e709026d8e3c8806dd9aceaf372ac18757345479a
+=== file songs/.history/bendy/000004.toml
+sha256 927f97449062f93c346949326bcc3e22296404e22e9d0dc25c4da969533253bf
+=== file songs/.history/bendy/000005.toml
+sha256 64f7fdab42a6e7c04fff13bb2d2a3531e3e1e52700c4428e5843b63c8579e47d
+=== file songs/.history/bendy/000006.toml
+sha256 e02cc7d1ccfa453a1e8d57212f94100913d25d0bb6b86d0d241b1c0d94d9996e
+=== file songs/.history/bendy/000007.toml
+sha256 aca9ee86c22bc0222059149f999da54e91a2591035bc0f80cbc51668c34c6001
+=== file songs/.history/bendy/000008.toml
+sha256 0aea1c19a277efd909f642d4594ec11264e3c06433985097f134651d927a2301
+=== file songs/.history/bendy/000009.toml
+sha256 c8b97f860a1e6c327f6db04f8e0408582a21fb1e35edd4f1517cd247416f065c
+=== file songs/.history/bendy/000010.toml
+sha256 23e90e5985e9b4a9326c7d128e54363854ede3968a8cfde00fe70e8dd9f89cdc
+=== file songs/.history/bendy/000011.toml
+sha256 d350bc02f6b213fcf48e85fd09d336a1ebb05d7a136968479bbeb9b619b8e149
+=== file songs/.history/bendy/000012.toml
+sha256 4667ab46b0bdb998c991ac063e9945c1716acdcc24140a8a17f6853ded5a6b65
+=== file songs/.history/bendy/000013.toml
+sha256 8d4e3bdd23c000ad54586661a4b98929761f8dce6cd6b33a08b5c03a273c09df
+=== file songs/.history/bendy/000014.toml
+sha256 7cfa58fd65fa81f711628d4fe5fa3794338c2af17ebbaa45f1e82220ca0c2907
+=== file songs/.history/bendy/000015.toml
+sha256 98b873686ced72056275642631ac8fe2f736edfea2e9c9bb4511d5c1c1cee6ea
+=== file songs/.history/bendy/000016.toml
+sha256 d7d8cd027ed57be09a27589066434711bfd3d061ed21a7442f324bf90f2aab48
+=== file songs/.history/bendy/000017.toml
+sha256 0c4f5d6269385c5d90a81c76ab5965732623b651b5fe2a8d6474edf7ae089be9
+=== file songs/.history/bendy/000018.toml
+sha256 cbf332cc9eb1545fe4d73dd6c9ef835d9c547b8c2fc693171c087e99f3490a0d
+=== file songs/.history/bendy/redo/000001.toml
+sha256 22e41b283e09a045852399a1880aa719b38f29526b350552cabe8ee0d2949821
+=== file songs/bendy.song.toml
+[song]
+name = "bendy"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "sub"
+bars = [1, 2]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+bend = [[0.0, 0.0], [1.25, 2.0, "hold"], [3.0, -2.0, 0.5], [5.5, 0.0]]
+bend_range = 12
+
+[[clips]]
+track = "sub"
+bars = [3, 3]
+sample = "sub"
+notes = "1 . . ."
+
+[[clips]]
+track = "sub"
+bars = [3, 3]
+sample = "sub"
+beat = 3.0
+notes = "5 . . ."
+=== file <git log songs>
+start

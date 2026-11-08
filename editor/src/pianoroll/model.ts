@@ -240,12 +240,14 @@ export function chordNotes(c: { steps: number[] | null }, midi: number, key: Key
 }
 
 // ------------------------------------------------------------------ the lane under the notes
-/** The lane under the notes edits one of these per note. A double-click sets the default. */
-export type LaneId = "vel" | "pan" | "fine";
+/** The lane under the notes edits one of these per note (a double-click sets the default), or
+ * the clip's pitch bend curve ("bend": points of its own, see the bend lane below). */
+export type LaneId = "vel" | "pan" | "fine" | "bend";
 export const LANES: { id: LaneId; label: string; min: number; max: number; def: number }[] = [
   { id: "vel", label: "Velocity", min: 1, max: 127, def: 127 },
   { id: "pan", label: "Pan", min: -100, max: 100, def: 0 },
   { id: "fine", label: "Fine pitch", min: -100, max: 100, def: 0 },
+  { id: "bend", label: "Pitch bend", min: -2, max: 2, def: 0 },
 ];
 export const lane = (id: LaneId) => LANES.find((l) => l.id === id)!;
 
@@ -312,7 +314,8 @@ export type Gesture =
   | { kind: "slice"; ids: number[]; at: number }
   | { kind: "flag"; ids: number[]; flag: "mute" | "unmute" | "slide" | "noslide" }
   | { kind: "quantize"; ids: number[] | "all"; grid: number; strength: number; ends: boolean }
-  | { kind: "bars"; bars: number };
+  | { kind: "bars"; bars: number }
+  | { kind: "bend"; points: BendPoint[] };
 
 const list = (xs: (string | number)[]) => (xs.every((x) => x === xs[0]) ? String(xs[0]) : xs.join(","));
 
@@ -347,6 +350,8 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return rollLine(c, `quantize ${g.ids === "all" ? "all" : idsText(g.ids)} grid=${beats(g.grid)}b${g.strength < 1 ? ` strength=${Math.round(g.strength * 100)}%` : ""}${g.ends ? " len" : ""}`);
     case "bars":
       return rollLine(c, `bars ${g.bars}`);
+    case "bend":
+      return bendLine(c, g.points);
   }
 }
 
@@ -354,4 +359,103 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
 function ordered(ids: number[], vals: string[], key = "note"): string {
   const pairs = ids.map((id, k) => ({ id, v: vals[k] })).sort((a, b) => a.id - b.id);
   return `${idsText(pairs.map((p) => p.id))} ${key}=${list(pairs.map((p) => p.v))}`;
+}
+
+// ------------------------------------------------------------------ the bend lane
+// A note clip's pitch bend curve (song file `bend`, editor/model/src/song.rs BendPoint): points
+// of beats from the clip start and semitones within +-`bend_range`, each with the shape of the
+// segment after it (a line, a curve -1..1 or a hold), held before the first and after the last.
+
+export type BendShape = "line" | "hold" | number;
+export type BendPoint = { beat: number; semis: number; shape: BendShape };
+/** The bend as the song file has it. */
+export type BendRaw = [number, number, (number | "hold")?][];
+/** Where the bend lane is on screen: its top and height (the value runs 3 px in from each edge),
+ * and the clip's bend range in semitones. */
+export type BendLane = { top: number; h: number; range: number };
+
+/** The song file's points as bend points. */
+export function readBend(raw: BendRaw | undefined | null): BendPoint[] {
+  return (raw ?? []).map(([beat, semis, s]) => ({ beat, semis, shape: s === "hold" ? "hold" : typeof s === "number" && s !== 0 ? s : "line" }));
+}
+
+/** The automation curve (the engine's Shape::Curve): x 0..1 -> x^(8^t). */
+export const bendCurve = (x: number, t: number) => Math.pow(x, Math.pow(8, t));
+
+/** The curve's value at `beat`, in semitones, as Rust's `bend_at`. */
+export function bendAt(points: BendPoint[], beat: number): number {
+  if (!points.length) return 0;
+  if (beat < points[0].beat) return points[0].semis;
+  let k = 0;
+  while (k < points.length && points[k].beat <= beat) k++;
+  const a = points[k - 1], b = points[k];
+  if (!b) return a.semis;
+  const span = b.beat - a.beat;
+  if (span <= 0) return b.semis;
+  const x = Math.max(0, Math.min(1, (beat - a.beat) / span));
+  const f = a.shape === "line" ? x : a.shape === "hold" ? 0 : bendCurve(x, a.shape);
+  return a.semis + (b.semis - a.semis) * f;
+}
+
+/** Semitones as a height in the lane, 0 (bottom) to 1 (top); 0 in the middle. */
+export const bendFrac = (semis: number, range: number) => (semis + range) / (2 * range);
+/** The semitones at height `frac`, inside the range, to 0.01; `whole` snaps to whole semitones. */
+export function bendValue(frac: number, range: number, whole = false): number {
+  const v = Math.max(-range, Math.min(range, frac * 2 * range - range));
+  const r = whole ? Math.round(v) : Math.round(v * 100) / 100;
+  return r === 0 ? 0 : r;
+}
+/** Screen y of a value, and the value at a screen y. */
+export const bendY = (l: BendLane, semis: number) => l.top + l.h - 3 - bendFrac(semis, l.range) * (l.h - 6);
+export const bendValueAt = (l: BendLane, y: number, whole = false) => bendValue((l.top + l.h - 3 - y) / (l.h - 6), l.range, whole);
+/** Screen x of a beat from the clip start, and the beat at a screen x (ticks are 1/48 beat). */
+export const bendX = (v: View, beat: number) => xOf(v, beat * TPB);
+export const bendBeatAt = (v: View, x: number) => tickAt(v, x) / TPB;
+
+/** The nearest point within `r` px of (x, y), or -1. */
+export function bendHit(points: BendPoint[], v: View, l: BendLane, x: number, y: number, r = 5): number {
+  let best = -1, bd = Infinity;
+  points.forEach((p, i) => {
+    const d = Math.hypot(bendX(v, p.beat) - x, bendY(l, p.semis) - y);
+    if (d <= r && d < bd) [best, bd] = [i, d];
+  });
+  return best;
+}
+
+/** The points in beat order with `p` put in (a point at the same beat is replaced). -> the
+ * points and the new point's index. */
+export function bendAdd(points: BendPoint[], p: BendPoint): { points: BendPoint[]; i: number } {
+  const out = points.filter((q) => Math.abs(q.beat - p.beat) > 1e-9);
+  let i = 0;
+  while (i < out.length && out[i].beat <= p.beat) i++;
+  out.splice(i, 0, p);
+  return { points: out, i };
+}
+
+/** Point `i` moved to `beat` and `semis`, its shape kept. -> the points and its new index. */
+export function bendMove(points: BendPoint[], i: number, beat: number, semis: number): { points: BendPoint[]; i: number } {
+  return bendAdd(points.filter((_, k) => k !== i), { ...points[i], beat, semis });
+}
+
+export const bendRemove = (points: BendPoint[], i: number): BendPoint[] => points.filter((_, k) => k !== i);
+
+/** Point `i`'s segment switched: a line (or curve) becomes a hold, a hold a line. */
+export const bendToggleHold = (points: BendPoint[], i: number): BendPoint[] =>
+  points.map((p, k) => (k === i ? { ...p, shape: p.shape === "hold" ? "line" : "hold" } : p));
+
+/** Same points: places, values and shapes. */
+export const bendSame = (a: BendPoint[], b: BendPoint[]) =>
+  a.length === b.length && a.every((p, i) => p.beat === b[i].beat && p.semis === b[i].semis && p.shape === b[i].shape);
+
+const fixed = (x: number, d: number) => {
+  const r = Math.round(x * d) / d;
+  return String(r === 0 ? 0 : r);
+};
+
+/** The whole curve as one command line (one undo step): `bend points ...` with beats from the
+ * clip start, or `bend clear` when no point is left. */
+export function bendLine(c: ClipAt, points: BendPoint[]): string {
+  if (!points.length) return rollLine(c, "bend clear");
+  const pts = points.map((p) => `${fixed(p.beat, 1e6)},${fixed(p.semis, 1e4)}${p.shape === "line" ? "" : p.shape === "hold" ? ",hold" : `,${fixed(p.shape, 1e4)}`}`);
+  return rollLine(c, `bend points ${pts.join(" ")}`);
 }

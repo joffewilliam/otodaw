@@ -323,9 +323,18 @@ fn a_take_keeps_velocity_sustain_and_overlaps_lands_in_the_song_renders_and_undo
     // the song is not touched until the take goes in
     assert_eq!(std::fs::read_to_string(&m.rig.path).unwrap(), song_text());
 
-    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes).unwrap();
-    assert_eq!(lines.len(), 1, "one command for the take: {lines:?}");
+    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes, 0).unwrap();
+    assert_eq!(lines.len(), 2, "the take's clip and its pitch bend: {lines:?}");
+    assert!(lines[1].starts_with("roll keys 2 clip=0 bend points 0,0 "), "{lines:?}");
     m.commands(&lines);
+    // the wheel: up a quarter (half a semitone at range 2) at beat 2, back to rest at beat 3.5
+    let song = music_model::song::Song::load(&m.rig.path).unwrap();
+    let bend: Vec<(f64, f64)> = song.clips[0].bend.iter().map(|p| (p.beat.v, p.semis.v)).collect();
+    assert_eq!(bend.len(), 3, "{bend:?}");
+    assert_eq!(bend[0], (0.0, 0.0));
+    assert!((bend[1].0 - 1.0).abs() < 0.02 && bend[1].1 == 0.5, "{bend:?}");
+    assert!((bend[2].0 - 2.5).abs() < 0.02 && bend[2].1 == 0.0, "{bend:?}");
+    assert_eq!(song.clips[0].bend_range, 2);
     let notes = song_notes(&m.rig.path, "keys", false);
     assert_eq!(notes.len(), 4, "{notes:?}");
     let b = tick_of(from);
@@ -343,8 +352,9 @@ fn a_take_keeps_velocity_sustain_and_overlaps_lands_in_the_song_renders_and_undo
     let during = rms(&r.premaster[0][BAR as usize..2 * BAR as usize]);
     assert!(pre < 1e-6, "sound before the take: {pre}");
     assert!(during > 1e-3, "the take does not play: {during}");
-    // one undo takes the whole take out
-    m.commands(&["undo".to_string()]);
+    // the take's two lines undo as two steps here (daw::run keeps one step per command); the app
+    // runs them as the user's batch, which session.rs merges into one undo step
+    m.commands(&["undo 2".to_string()]);
     assert!(music_model::song::Song::load(&m.rig.path).unwrap().clips.is_empty());
 }
 
@@ -382,7 +392,7 @@ fn loop_recording_makes_a_take_per_pass_and_cuts_a_note_held_over_the_loop_end()
     let d = &takes[0].clip.notes[1];
     assert_eq!(d.key, 62);
     near(tick_of(takes[0].clip.start + (d.start + d.length) as i64), tick_of(2 * BAR), "the held note ends at the loop end");
-    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes).unwrap();
+    let lines = midi::take_lines("keys", "C major", &m.tempo, &takes, 0).unwrap();
     assert_eq!(lines.len(), 2);
     assert!(lines[0].ends_with(" mute") && !lines[1].ends_with(" mute"), "{lines:?}");
     m.commands(&lines);

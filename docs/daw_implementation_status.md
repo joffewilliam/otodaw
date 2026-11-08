@@ -119,10 +119,10 @@ Open items reported with the merges:
 - `credentials::tests::the_target_name_is_service_slash_agent` failed once in a full parallel run.
 - T12: switching a lane between points and LFO in the playlist (LFO lanes are read-only there).
 - T08: slice editor: per-slice pitch, gain and reverse aren't stored (the sampler has them, the song has no place for them); not tried in the app.
-- T15: pitch bend isn't saved in note clips (no place in the song format); no metronome on
-  MIDI-only takes; real keyboard untested.
 - T08: the slice preview plays through the page, so `MUSIC_EDITOR_MUTE` doesn't silence it (same for
   the piano roll audition); a double-click to add a slice line previews twice.
+- T15: no metronome on MIDI-only takes; real keyboard untested. (Pitch bend is saved since
+  2026-11-08: note clips have `bend` and `bend_range`, see docs/recording.md.)
 - T12: the engine's Smooth shape isn't offered in the song format or UI.
 
 ## Evidence so far

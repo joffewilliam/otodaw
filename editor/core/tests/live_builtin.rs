@@ -124,6 +124,23 @@ fn stored_slices_play_live_as_offline() {
     assert!(d > 1e-3, "stored slices change what the keys play ({d})");
 }
 
+/// The clip's pitch bend curve (a line, a curve and a hold) on the built-in synth: the live
+/// player plays it as the offline render, and the bend is heard (the render differs from the
+/// clip without it).
+#[test]
+fn synth_clip_bend_plays_live_as_offline() {
+    let inst = "id = \"builtin:synth\"\nformat = \"builtin\"\npreset = \"Pluck\"\n";
+    let plain = song("Synth", inst);
+    let bent = format!("{plain}bend = [[0.0, 0.0], [1.5, 2.0, -0.5], [4.0, -1.0, \"hold\"], [6.0, 0.5]]\n");
+    check("bi_synth_bend", &bent);
+    let rig = Rig::new("bi_synth_bend_cmp", &plain);
+    let mut ed = rig.editor();
+    let a = render(&rig.song(&plain), &mut ed, true);
+    let b = render(&rig.song(&bent), &mut ed, true);
+    let d = a.audio[0].iter().zip(&b.audio[0]).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+    assert!(d > 1e-3, "the bend changes the sound: largest difference {d}");
+}
+
 /// A synth note held over bars 1-3 (slow attack, so a restarted note shows as a dip), its gain
 /// at `gain_db`.
 fn held(gain_db: f64) -> String {
