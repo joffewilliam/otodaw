@@ -140,7 +140,7 @@ fn a_plugin_with_no_editor_says_so_and_stays_usable() {
     let _dev = launch(&song);
     let (h, _) = live("s1").unwrap();
     let h = h.lock().unwrap();
-    let e = h.open_editor(0).expect_err("the test sine has no editor");
+    let e = h.open_editor(0, plughost::EditorFit::default()).expect_err("the test sine has no editor");
     assert!(e.to_string().contains("no editor"), "{e}");
     h.close_editor().unwrap();
     assert!(h.is_alive());
@@ -301,7 +301,7 @@ fn a_real_plugin_editor_opens_in_a_window_and_closes() {
     let h = h.lock().unwrap();
     let parent = window::create(-3840 + 80, 80, 400, 300);
     let t = std::time::Instant::now();
-    let (w, hgt) = h.open_editor(parent as u64).expect("the editor opens");
+    let (w, hgt) = h.open_editor(parent as u64, plughost::EditorFit::default()).expect("the editor opens");
     println!("Surge XT editor {w} x {hgt}, opened in {:?}", t.elapsed());
     assert!(w > 0 && hgt > 0, "the editor has a size: {w} x {hgt}");
     window::fit(parent, w, hgt);

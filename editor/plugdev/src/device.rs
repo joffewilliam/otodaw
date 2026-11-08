@@ -204,7 +204,7 @@ pub(crate) struct Control {
     pub setup: Option<ProcessSetup>,
     pub last_error: Option<String>,
     /// The editor's parent window, to reopen it after a restart.
-    pub editor_parent: Option<u64>,
+    pub editor_parent: Option<(u64, plughost::EditorFit)>,
 }
 
 /// What the device and its handle share.

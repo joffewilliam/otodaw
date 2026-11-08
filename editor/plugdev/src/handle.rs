@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use plughost::client::Result;
-use plughost::{Error, PluginInfo, PluginRef, Remote};
+use plughost::{EditorFit, Error, PluginInfo, PluginRef, Remote};
 
 use crate::convert::ParamMap;
 use crate::device::{DeviceStats, Notice, ParamEdit, Shared};
@@ -87,9 +87,18 @@ impl PluginHandle {
 
     /// Opens the plugin's editor inside `parent` (an app window, on the UI thread). Returns its
     /// size. Reopened after a restart.
-    pub fn open_editor(&self, parent: u64) -> Result<(u32, u32)> {
-        let r = self.shared.remote.open_editor(parent)?;
-        self.shared.control.lock().unwrap().editor_parent = Some(parent);
+    pub fn open_editor(&self, parent: u64, fit: EditorFit) -> Result<(u32, u32)> {
+        let r = self.shared.remote.open_editor(parent, fit)?;
+        self.shared.control.lock().unwrap().editor_parent = Some((parent, fit));
+        Ok(r)
+    }
+
+    /// Passes a new scale or monitor limit to the open editor. Returns its size.
+    pub fn fit_editor(&self, fit: EditorFit) -> Result<(u32, u32)> {
+        let r = self.shared.remote.fit_editor(fit)?;
+        if let Some(e) = self.shared.control.lock().unwrap().editor_parent.as_mut() {
+            e.1 = fit;
+        }
         Ok(r)
     }
 
@@ -235,8 +244,8 @@ impl PluginHandle {
         if let Some(s) = state {
             self.shared.control.lock().unwrap().last_state = Some(s);
         }
-        if let Some(parent) = editor {
-            self.shared.remote.open_editor(parent)?;
+        if let Some((parent, fit)) = editor {
+            self.shared.remote.open_editor(parent, fit)?;
         }
         self.shared.refresh_values()?;
         self.shared.crashed.store(false, Ordering::Release);

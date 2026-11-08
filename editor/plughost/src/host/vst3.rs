@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use plughost::protocol::{BusInfo as PBus, Kind, Notice, ParamInfo, PluginInfo};
+use plughost::protocol::{BusInfo as PBus, EditorFit, Kind, Notice, ParamInfo, PluginInfo};
+use plughost::sizing::resize_to_fit;
 use vst3::Steinberg::Vst::IAttributeList_::AttrID;
 use plughost::shm::{self, ev, Shm, ShmEvent, Transport};
 use plughost::win::wide;
@@ -383,6 +384,42 @@ impl IPlugFrameTrait for PlugFrame {
         notify(Notice::EditorResized { inst: self.inst, width: (r.right - r.left).max(0) as u32, height: (r.bottom - r.top).max(0) as u32 });
         kResultTrue
     }
+}
+
+/// Tells the view the window's scale, when it takes one.
+unsafe fn set_view_scale(view: &ComPtr<IPlugView>, scale: Option<f64>) {
+    if let (Some(s), Some(v)) = (scale, view.cast::<IPlugViewContentScaleSupport>()) {
+        let _ = v.setContentScaleFactor(s as f32);
+    }
+}
+
+unsafe fn view_size(view: &ComPtr<IPlugView>) -> (u32, u32) {
+    let mut r = ViewRect { left: 0, top: 0, right: 0, bottom: 0 };
+    view.getSize(&mut r);
+    ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32)
+}
+
+/// The view's size after asking a resizable view to fit inside `fit.max_size`.
+unsafe fn fit_view(view: &ComPtr<IPlugView>, fit: EditorFit) -> (u32, u32) {
+    let size = view_size(view);
+    let Some(max) = fit.max_size else { return size };
+    if (size.0 <= max.0 && size.1 <= max.1) || view.canResize() != kResultTrue {
+        return size;
+    }
+    let rect = |w: u32, h: u32| ViewRect { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+    resize_to_fit(
+        size,
+        max,
+        |w, h| {
+            let mut r = rect(w, h);
+            (view.checkSizeConstraint(&mut r) == kResultTrue).then(|| ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32))
+        },
+        |w, h| {
+            let mut r = rect(w, h);
+            let _ = view.onSize(&mut r);
+            view_size(view)
+        },
+    )
 }
 
 /// An in-memory IBStream.
@@ -991,7 +1028,7 @@ impl Backend for Vst3Plugin {
         }
     }
 
-    fn open_editor(&mut self, parent: isize) -> HResult<(u32, u32)> {
+    fn open_editor(&mut self, parent: isize, fit: EditorFit) -> HResult<(u32, u32)> {
         self.close_editor();
         let c = self.ctl()?;
         unsafe {
@@ -1000,16 +1037,24 @@ impl Backend for Vst3Plugin {
             if view.isPlatformTypeSupported(kPlatformTypeHWND) != kResultTrue {
                 return Err("the plugin's editor doesn't support Windows".into());
             }
+            set_view_scale(&view, fit.scale);
             let frame = ComWrapper::new(PlugFrame { inst: self.shared.inst });
             view.setFrame(frame.as_com_ref::<IPlugFrame>().unwrap().as_ptr());
             if view.attached(parent as *mut c_void, kPlatformTypeHWND) != kResultOk {
                 view.setFrame(ptr::null_mut());
                 return Err("the plugin's editor failed to open".into());
             }
-            let mut r = ViewRect { left: 0, top: 0, right: 0, bottom: 0 };
-            view.getSize(&mut r);
+            let size = fit_view(&view, fit);
             self.view = Some((view, frame));
-            Ok(((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32))
+            Ok(size)
+        }
+    }
+
+    fn fit_editor(&mut self, fit: EditorFit) -> HResult<(u32, u32)> {
+        let Some((view, _)) = &self.view else { return Err("the plugin's editor isn't open".into()) };
+        unsafe {
+            set_view_scale(view, fit.scale);
+            Ok(fit_view(view, fit))
         }
     }
 

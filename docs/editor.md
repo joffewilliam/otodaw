@@ -1042,7 +1042,12 @@ effect values `automate` takes) records into its lane instead, as the rack knobs
 (one per plugin; a second click brings it up). The plugin host puts the editor inside that window
 (`PluginHandle::open_editor` with the window's HWND); each window has its own thread that made it
 and handles its messages while the host's open and close calls run. The window follows the
-editor's size. When the live player launches the plugin again (a song change), the editor opens
+editor's size: its client area is the editor's size exactly, sized for the window's own DPI, and
+the whole window stays inside the monitor's work area. A plugin that can resize is asked for a size
+that fits; a plugin that can't fit goes to the work area's top-left corner. The plugin host is per-monitor DPI
+aware (`editor/plughost/music-plughost.manifest`), and the editor gets the window's DPI as its
+scale (VST3 `setContentScaleFactor`, CLAP `set_scale`). When the window moves to a monitor with
+another scale, the editor gets the new scale and the window fits itself again. When the live player launches the plugin again (a song change), the editor opens
 again in the same window; if the plugin doesn't come back within 10 seconds, the window closes.
 When the plugin crashes and is started again, the editor opens again in the same window; when it
 crashes too often and stays silent, the window closes.

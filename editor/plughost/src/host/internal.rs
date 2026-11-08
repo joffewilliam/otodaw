@@ -240,7 +240,11 @@ impl Backend for Internal {
         }
     }
 
-    fn open_editor(&mut self, _parent: isize) -> HResult<(u32, u32)> {
+    fn open_editor(&mut self, _parent: isize, _fit: plughost::protocol::EditorFit) -> HResult<(u32, u32)> {
+        Err("this plugin has no editor".into())
+    }
+
+    fn fit_editor(&mut self, _fit: plughost::protocol::EditorFit) -> HResult<(u32, u32)> {
         Err("this plugin has no editor".into())
     }
 
