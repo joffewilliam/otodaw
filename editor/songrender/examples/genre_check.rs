@@ -17,6 +17,6 @@ fn main() {
     let genre: toml::Value = toml::from_str(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();
     let bpm = a.get(2).map(|b| b.parse::<f64>().unwrap());
     let mut rep = Report::default();
-    run(&mut rep, [audio.left(), audio.right()], 48000.0, &genre, bpm, 0.0, 4.0);
+    run(&mut rep, [audio.left(), audio.right()], 48000.0, &genre, bpm, 0.0, 4.0, None);
     println!("{}", rep.text());
 }

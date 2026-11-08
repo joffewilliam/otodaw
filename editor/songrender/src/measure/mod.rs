@@ -16,6 +16,7 @@ use crate::samples::{SampleSource, SR};
 use indexmap::IndexMap;
 use music_model::py;
 use music_model::song::{Song, Track};
+use music_model::timing::Timing;
 use music_model::theory::{key_fits, key_note, note_name, NOTE_NAMES};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -203,13 +204,56 @@ fn bar_sig(song: &Song, b: i64) -> Sig {
     v
 }
 
+/// Sample offsets of the starts of bars first..=last+1 in a render of bars first..=last, on the
+/// song's tempo changes and signatures. A song with neither has bars of equal length.
+fn bar_starts(song: &Song, first: i64, last: i64) -> Vec<usize> {
+    let n = (last - first + 2).max(1) as usize;
+    if song.steady() {
+        let bar_n = (song.bar_s() * SR as f64).round_ties_even() as usize;
+        return (0..n).map(|i| i * bar_n).collect();
+    }
+    let map = song.tempo_map(SR as f64);
+    let from = map.frame_of_bar(first - 1);
+    (0..n as i64).map(|i| (map.frame_of_bar(first - 1 + i) - from).max(0) as usize).collect()
+}
+
+/// The bar lines of bars first..=last+1 in seconds from the start of a render of that range, for
+/// the genre check. None for a song with one tempo and 4/4 (the check lays equal bars itself).
+pub fn bar_lines_s(song: &Song, first: i64, last: i64) -> Option<Vec<f64>> {
+    if song.steady() {
+        return None;
+    }
+    let t = song.timing();
+    let from = t.bar_time(first as f64);
+    Some((first..=last + 1).map(|b| t.bar_time(b as f64) - from).collect())
+}
+
+/// Cells of a quarter of a beat in bars a..=b (16 a bar in 4/4).
+fn grid_cells(t: &Timing, a: i64, b: i64) -> usize {
+    if t.steady() {
+        return ((b - a + 1) as f64 * 16.0) as usize;
+    }
+    ((t.beat_at((b + 1) as f64) - t.beat_at(a as f64)) * 4.0).round_ties_even() as usize
+}
+
+/// The cell at time `t` seconds, counted from the start of bar `a`.
+fn grid_cell(t: &Timing, a: i64, secs: f64) -> i64 {
+    if t.steady() {
+        return ((secs / t.beat_s() - (a - 1) as f64 * 4.0) * 4.0).round_ties_even() as i64;
+    }
+    ((t.time_beat(secs) - t.beat_at(a as f64)) * 4.0).round_ties_even() as i64
+}
+
 /// The `measure` report lines of bars first..=last, from a render of that range (`res`, with
 /// every track's stem and the master stage), as `measure.py` prints them.
 pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples: &mut dyn SongSamples, cfg: &MeasureCfg) -> Result<Vec<String>, String> {
     let s = song;
     let sr = SR as f64;
     let nb = (last - first + 1) as usize;
-    let bar_n = (s.bar_s() * sr).round_ties_even() as usize;
+    let timing = s.timing();
+    // where each bar of the range starts in the render, in samples from its start
+    let starts = bar_starts(s, first, last);
+    let bar_at = |i: i64| starts[(i as usize).min(starts.len() - 1)];
     let mut head: Vec<String> = vec![];
     let mut body: Vec<String> = vec![];
     let mut flags: Vec<String> = vec![];
@@ -312,7 +356,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         let mut names = vec![];
         for t in &plain {
             if let Some(x) = res.stems.get(&t.name) {
-                if rms_db_ch(x, i * bar_n, (i + 1) * bar_n) > LAYER_FLOOR_DB {
+                if rms_db_ch(x, bar_at(i as i64), bar_at(i as i64 + 1)) > LAYER_FLOOR_DB {
                     names.push(t.name.as_str());
                 }
             }
@@ -369,7 +413,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
     // ------------------------------------------------ section levels
     let mut sec_lv: IndexMap<String, f64> = IndexMap::new();
     for (name, a, b, _) in &secs_in {
-        sec_lv.insert(name.clone(), rms_db_ch(pre, (a - first) as usize * bar_n, (b - first + 1) as usize * bar_n));
+        sec_lv.insert(name.clone(), rms_db_ch(pre, bar_at(a - first), bar_at(b - first + 1)));
     }
     if sec_lv.len() >= 2 {
         let top_lv = sec_lv.values().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -409,11 +453,11 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         let nbars = (b - a + 1) as f64;
         let per_bar = cl.len() as f64 / nbars;
         let distinct = cl.iter().map(|c| c.sample.as_str()).collect::<HashSet<_>>().len();
-        let mut covered = vec![false; (nbars * 16.0) as usize];
+        let mut covered = vec![false; grid_cells(&timing, *a, *b)];
         for c in &cl {
             let (t0, t1) = s.clip_span(c);
-            let g0 = ((t0 / s.beat_s() - (*a - 1) as f64 * 4.0) * 4.0).round_ties_even() as i64;
-            let g1 = ((t1 / s.beat_s() - (*a - 1) as f64 * 4.0) * 4.0).round_ties_even() as i64;
+            let g0 = grid_cell(&timing, *a, t0);
+            let g1 = grid_cell(&timing, *a, t1);
             let lo = g0.max(0) as usize;
             let hi = (covered.len() as i64).min(g1).max(0) as usize;
             for v in covered.iter_mut().take(hi).skip(lo) {
@@ -571,7 +615,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         let gp = cfg.genres.join(format!("{}.toml", s.info.genre));
         let g: toml::Value = toml::from_str(&std::fs::read_to_string(&gp).map_err(|e| format!("{}: {e}", gp.display()))?).map_err(|e| format!("{}: {e}", gp.display()))?;
         let mut gr = genre::Report::default();
-        genre::run(&mut gr, [&res.audio[0], &res.audio[1]], sr, &g, s.info.bpm.map(|b| b.v), 0.0, 4.0);
+        genre::run(&mut gr, [&res.audio[0], &res.audio[1]], sr, &g, s.info.bpm.map(|b| b.v), 0.0, 4.0, bar_lines_s(s, first, last).as_deref());
         let npass = gr.lines.iter().filter(|l| l.starts_with("PASS")).count();
         let bad: Vec<&String> = gr.lines.iter().filter(|l| l.starts_with("WARN") || l.starts_with("FAIL")).collect();
         body.push(format!("genre check ({} [measured]): {npass} pass, {} warn, {} fail", s.info.genre, gr.warns, gr.fails));
@@ -615,6 +659,61 @@ mod tests {
     fn medians_of_counts() {
         assert_eq!(median(&[3, 1, 2]), 2.0);
         assert_eq!(median(&[1, 2, 3, 4]), 2.5);
+    }
+
+    const CHANGES: &str = "[song]
+name = \"t\"
+bpm = 120.0
+bars = 8
+
+[[tempo]]
+bar = 3
+bpm = 60.0
+
+[[signature]]
+bar = 2
+num = 7
+den = 8
+";
+
+    #[test]
+    fn bars_follow_tempo_changes_and_a_7_8_bar() {
+        // 4/4 at 120 (2 s), a 7/8 bar at 120 (1.75 s), then 7/8 at 60 (3.5 s a bar)
+        let s = music_model::song::Song::loads(CHANGES, None).unwrap();
+        let t = s.timing();
+        let sr = SR as f64;
+        assert_eq!(bar_starts(&s, 1, 3), [0, 96000, 180000, 348000]);
+        for first in [1, 2, 3] {
+            let got = bar_starts(&s, first, first + 3);
+            assert_eq!(got.len(), 5);
+            for (i, g) in got.iter().enumerate() {
+                let want = ((t.bar_time((first + i as i64) as f64) - t.bar_time(first as f64)) * sr).round() as usize;
+                assert!(g.abs_diff(want) <= 1, "first {first} bar {i}: {g} vs {want}");
+            }
+        }
+        // the genre check's bar lines from bar 2: 0, 1.75, 5.25 s
+        assert_eq!(bar_lines_s(&s, 2, 3), Some(vec![0.0, 1.75, 5.25, 8.75]));
+        // quarter-beat cells of bars 2-3: 3.5 + 3.5 beats
+        assert_eq!(grid_cells(&t, 2, 3), 28);
+        assert_eq!(grid_cell(&t, 2, 2.0), 0);
+        assert_eq!(grid_cell(&t, 2, 3.75), 14);
+        assert_eq!(grid_cell(&t, 2, 7.25), 28);
+        assert_eq!(grid_cell(&t, 2, 5.5), 21);
+    }
+
+    #[test]
+    fn a_steady_song_keeps_equal_bars_and_16_cells_a_bar() {
+        let s = music_model::song::Song::loads("[song]
+name = \"t\"
+bpm = 140.0
+bars = 8
+", None).unwrap();
+        let t = s.timing();
+        let bar_n = (s.bar_s() * SR as f64).round_ties_even() as usize;
+        assert_eq!(bar_starts(&s, 3, 5), [0, bar_n, 2 * bar_n, 3 * bar_n]);
+        assert_eq!(bar_lines_s(&s, 1, 4), None);
+        assert_eq!(grid_cells(&t, 3, 6), 64);
+        assert_eq!(grid_cell(&t, 3, 2.0 * s.bar_s() + s.beat_s()), 4);
     }
 
     #[test]

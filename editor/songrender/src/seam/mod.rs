@@ -175,7 +175,7 @@ pub fn report_lines(song: &Song, r: &Rendered, mcfg: &MeasureCfg, genre_check: b
         let gp = mcfg.genres.join(format!("{}.toml", song.info.genre));
         let g: toml::Value = toml::from_str(&std::fs::read_to_string(&gp).map_err(|e| format!("{}: {e}", gp.display()))?).map_err(|e| format!("{}: {e}", gp.display()))?;
         let mut rep = genre::Report::default();
-        genre::run(&mut rep, [&r.audio[0], &r.audio[1]], sr, &g, song.info.bpm.map(|b| b.v), 0.0, 4.0);
+        genre::run(&mut rep, [&r.audio[0], &r.audio[1]], sr, &g, song.info.bpm.map(|b| b.v), 0.0, 4.0, crate::measure::bar_lines_s(song, r.first, r.last).as_deref());
         out.push("genre check:".into());
         out.push(rep.text());
     }

@@ -373,12 +373,17 @@ pub struct Measured {
     pub movement: Option<MovementInLoudBars>,
 }
 
-pub fn measure(l: &[f64], r: &[f64], sr: f64, bpm: Option<f64>, first_bar_s: f64, beats_per_bar: f64) -> Measured {
+/// `lines`: the bar lines in seconds from the audio start (the last closes the last bar), for a
+/// song whose tempo or signature changes; None: equal bars of `beats_per_bar` beats at `bpm`.
+pub fn measure(l: &[f64], r: &[f64], sr: f64, bpm: Option<f64>, first_bar_s: f64, beats_per_bar: f64, lines: Option<&[f64]>) -> Measured {
     let loud = loudness(l, r, sr);
     let spectrum = spectrum(l, r, sr);
     let mut movement_ = None;
     if let Some(b) = bpm.filter(|b| *b != 0.0) {
-        let starts = bar_starts(l.len() as f64 / sr, b, first_bar_s, beats_per_bar);
+        let starts = match lines {
+            Some(x) => x.to_vec(),
+            None => bar_starts(l.len() as f64 / sr, b, first_bar_s, beats_per_bar),
+        };
         let mono: Vec<f64> = l.iter().zip(r).map(|(a, b)| (a + b) / 2.0).collect();
         let energy = energy_per_bar(&mono, sr, &starts);
         movement_ = movement(&mono, sr, &starts, &energy);
@@ -501,7 +506,7 @@ fn toml_num(v: &toml::Value) -> Option<f64> {
 
 /// genre_check.run: add the genre-check lines to `rep`. `audio` is planar stereo; `bpm` is the
 /// song's tempo (None = not set).
-pub fn run(rep: &mut Report, audio: [&[f32]; 2], sr: f64, genre: &toml::Value, bpm: Option<f64>, first_bar_s: f64, beats_per_bar: f64) -> Option<Measured> {
+pub fn run(rep: &mut Report, audio: [&[f32]; 2], sr: f64, genre: &toml::Value, bpm: Option<f64>, first_bar_s: f64, beats_per_bar: f64, lines: Option<&[f64]>) -> Option<Measured> {
     let Some(reference) = genre.get("measured").and_then(|m| m.as_table()).filter(|t| !t.is_empty()) else {
         rep.add("WARN", "genre check", "the genre file has no [measured] section to compare with");
         return None;
@@ -509,7 +514,7 @@ pub fn run(rep: &mut Report, audio: [&[f32]; 2], sr: f64, genre: &toml::Value, b
     let n_tracks = reference.get("tracks").and_then(|t| t.as_array()).map(|t| t.len()).filter(|n| *n > 0).unwrap_or(3);
     let l: Vec<f64> = audio[0].iter().map(|v| *v as f64).collect();
     let r: Vec<f64> = audio[1].iter().map(|v| *v as f64).collect();
-    let m = measure(&l, &r, sr, bpm, first_bar_s, beats_per_bar);
+    let m = measure(&l, &r, sr, bpm, first_bar_s, beats_per_bar, lines);
     if m.loudness.integrated_lufs.is_none() || m.spectrum.is_none() {
         rep.add("WARN", "genre check", "audio is silent or shorter than one 8192-sample frame; nothing to compare");
         return Some(m);
