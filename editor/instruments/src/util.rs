@@ -38,6 +38,38 @@ pub fn flush(x: f32) -> f32 {
     }
 }
 
+/// `x.round() as i32` for every x, without the library call that baseline x86-64 makes for
+/// `round` (it has no rounding instruction).
+#[inline]
+pub fn round_i32(x: f32) -> i32 {
+    // from 2^23 on every f32 is a whole number; NaN gives 0 like the cast
+    if !(x.abs() < 8_388_608.0) {
+        return x as i32;
+    }
+    let t = x as i32;
+    // exact: x and t are within one of each other
+    let f = x - t as f32;
+    if f >= 0.5 {
+        t + 1
+    } else if f <= -0.5 {
+        t - 1
+    } else {
+        t
+    }
+}
+
+/// `x.fract()` bit for bit, with compares instead of a library call for x in (0, 2).
+#[inline]
+pub fn fract_f32(x: f32) -> f32 {
+    if x > 0.0 && x < 1.0 {
+        x
+    } else if (1.0..2.0).contains(&x) {
+        x - 1.0
+    } else {
+        x.fract()
+    }
+}
+
 /// xorshift32: fast, seeded, the same numbers on every run.
 #[derive(Clone, Copy, Debug)]
 pub struct Rng(u32);
@@ -111,6 +143,43 @@ pub fn pan_gains(pan: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `round_i32` and `fract_f32` against the library functions: the special values, and the
+    /// f32 bit patterns with |x| <= 2^24 in steps of `stride` (both signs).
+    fn round_and_fract_check(stride: usize) {
+        let check = |x: f32| {
+            assert_eq!(round_i32(x), x.round() as i32, "round {x:e}");
+            assert_eq!(fract_f32(x).to_bits(), x.fract().to_bits(), "fract {x:e}");
+        };
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -0.0, f32::MAX, f32::MIN, 3e9, -3e9, 0.499_999_97, -0.499_999_97, 8_388_607.5, -8_388_607.5] {
+            check(x);
+            check(-x);
+        }
+        for h in 0..64 {
+            let x = h as f32 * 0.5;
+            for y in [x, f32::from_bits(x.to_bits() + 1), f32::from_bits(x.to_bits().saturating_sub(1))] {
+                check(y);
+                check(-y);
+            }
+        }
+        for bits in (0..=0x4b80_0000u32).step_by(stride) {
+            check(f32::from_bits(bits));
+            check(f32::from_bits(bits | 0x8000_0000));
+        }
+    }
+
+    #[test]
+    fn round_and_fract_match_the_library() {
+        round_and_fract_check(997);
+    }
+
+    /// Every bit pattern (about 2.5 billion checks): cargo test -p music-instruments --release
+    /// --lib round_and_fract_every_value -- --ignored
+    #[test]
+    #[ignore]
+    fn round_and_fract_every_value() {
+        round_and_fract_check(1);
+    }
 
     #[test]
     fn fast_tanh_is_close() {

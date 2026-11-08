@@ -108,6 +108,21 @@ impl Wavetable {
         l
     }
 
+    /// Whether `level_for(inc, limit)` is `level`, checked without working it out: `level_for`
+    /// gives the first copy whose top harmonic is at most the harmonics allowed (the last copy
+    /// if none is), so `level` is the answer when its top harmonic fits and the one before it
+    /// does not.
+    #[inline]
+    pub fn level_holds(&self, level: usize, inc: f64, limit: f64) -> bool {
+        let inc = inc.abs().max(1e-9);
+        let need = limit / inc;
+        if level >= LEVELS {
+            return false;
+        }
+        let fits = |l: usize| self.levels[l].harm as f64 <= need;
+        (fits(level) || level == LEVELS - 1) && (level == 0 || !fits(level - 1))
+    }
+
     /// The two frames around table position `pos` (0..1) in copy `level`, for reading many
     /// phases at one position (unison voices). `FramePair::read` gives the same values as
     /// `read`.
@@ -177,6 +192,26 @@ impl FramePair<'_> {
         let b = &self.b[..a.len()];
         let vb = b[i] + (b[i + 1] - b[i]) * t;
         va + (vb - va) * self.ff
+    }
+
+    /// Asks the CPU to start loading the samples `read(phase)` will need (changes no value).
+    #[inline]
+    pub fn prefetch(&self, phase: f64) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+            let len = self.a.len() - 1;
+            let i = (((phase * len as f64) as i32).max(0) as usize).min(len - 1);
+            // SAFETY: a prefetch never faults, and the index is inside both frames
+            unsafe {
+                _mm_prefetch::<_MM_HINT_T0>(self.a.as_ptr().add(i) as *const i8);
+                if !self.one {
+                    _mm_prefetch::<_MM_HINT_T0>(self.b.as_ptr().add(i) as *const i8);
+                }
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = phase;
     }
 
     /// `read` at four phases at once, with the same operations lane by lane. Phases in 0..1

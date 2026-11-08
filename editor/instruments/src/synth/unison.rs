@@ -249,18 +249,28 @@ pub(super) mod avx2 {
         let groups = n.div_ceil(4);
         let mut s = Lanes::load(os);
         let mut mono = 0.0;
+        // a position that holds still reads the same two frames all stretch (adding a zero step
+        // can only turn -0 into 0, which picks the same frame)
+        let still = os.pos_step == 0.0;
+        let fr_still = table.frames_at(os.mip, os.pos);
         for slot in add[..frames].iter_mut() {
             let pm = 0.0;
             let dpm = pm - os.pm_prev;
             os.pm_prev = pm;
             let lev = os.level;
-            let fr = table.frames_at(os.mip, os.pos);
+            let fr_moving;
+            let fr = if still {
+                &fr_still
+            } else {
+                fr_moving = table.frames_at(os.mip, os.pos);
+                &fr_moving
+            };
             let dv = _mm256_set1_pd(dpm);
             let x = [_mm256_add_pd(_mm256_add_pd(s.e[0], s.inc[0]), dv), _mm256_add_pd(_mm256_add_pd(s.e[1], s.inc[1]), dv)];
             let (al, ar, mo);
             if (within(x[0], 0.0, 2.0) | within(x[1], 0.0, 2.0) << 4) & want != want {
                 s.store(os);
-                (al, ar, mo) = super::wavetable(os, &fr, dpm);
+                (al, ar, mo) = super::wavetable(os, fr, dpm);
                 s = Lanes::load(os);
             } else {
                 let mut acc = _mm_setzero_ps();

@@ -768,8 +768,26 @@ impl Synth {
         }
     }
 
-    /// Modulation, pitch, levels and filter targets for one voice (every CONTROL frames).
+    /// Modulation, pitch, levels and filter targets for one voice (every CONTROL frames), compiled
+    /// with AVX2 when `simd` is on: then rounding, floor and fract are instructions instead of
+    /// library calls, with the same results.
     fn voice_control(&mut self, i: usize, jump: bool) {
+        #[cfg(target_arch = "x86_64")]
+        if self.simd {
+            // SAFETY: `simd` is only on when the CPU has AVX2 (`simd_ok`)
+            return unsafe { self.voice_control_avx2(i, jump) };
+        }
+        self.voice_control_with(i, jump)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn voice_control_avx2(&mut self, i: usize, jump: bool) {
+        self.voice_control_with(i, jump)
+    }
+
+    #[inline(always)]
+    fn voice_control_with(&mut self, i: usize, jump: bool) {
         let ps = &self.params;
         let sr = self.sr;
         let free = [self.free_lfo[0], self.free_lfo[1]];
@@ -888,7 +906,17 @@ impl Synth {
             }
             os.n = n;
             let table = &tables[os.table];
-            os.mip = memo.mip[o].get([top.to_bits(), limit.to_bits(), os.table as u64], || table.level_for(top, limit));
+            // a new rate usually keeps the copy it had (`level_holds` gives `level_for`'s answer)
+            let key = [top.to_bits(), limit.to_bits(), os.table as u64];
+            let mm = &mut memo.mip[o];
+            if mm.key != Some(key) {
+                let same = matches!(mm.key, Some(k) if k[1] == key[1] && k[2] == key[2]);
+                if !(same && table.level_holds(mm.val, top, limit)) {
+                    mm.val = table.level_for(top, limit);
+                }
+                mm.key = Some(key);
+            }
+            os.mip = mm.val;
             ramp(&mut os.level, &mut os.level_step, (ps.cur(p::osc(ou, p::LEVEL)) + m[dst::OSC_LEVEL + o]).clamp(0.0, 1.0));
             ramp(&mut os.pos, &mut os.pos_step, (ps.cur(p::osc(ou, p::POS)) + m[dst::OSC_POS + o]).clamp(0.0, 1.0));
             ramp(&mut os.fm, &mut os.fm_step, (ps.cur(p::osc(ou, p::FM)) + m[dst::OSC_FM + o]).clamp(0.0, 1.0) * FM_MAX);
@@ -940,6 +968,17 @@ impl Synth {
         v.noise_lp = flush(v.noise_lp);
         for d in v.dc.iter_mut() {
             *d = flush(*d);
+        }
+    }
+
+    /// Starts loading the wavetable samples voice `i` reads first (changes no value).
+    fn prefetch(&self, i: usize) {
+        let v = &self.voices[i];
+        for os in v.osc.iter().filter(|os| os.active && os.wavetable) {
+            let fr = self.tables[os.table].frames_at(os.mip, os.pos);
+            for u in 0..os.n {
+                fr.prefetch(os.e[u]);
+            }
         }
     }
 
@@ -1301,10 +1340,20 @@ impl Device for Synth {
             }
             let to_ctrl = CONTROL - (self.frame % CONTROL as u64) as usize;
             let end = (i + to_ctrl).min(frames).min(cur.next_offset(events, frames).max(i + 1));
+            // voices in order; each voice's table reads are prefetched while the voice before it
+            // renders
+            let mut pending = None;
             for k in 0..self.voices.len() {
                 if self.voices[k].on {
-                    self.render(k, ol, or, i, end);
+                    self.prefetch(k);
+                    if let Some(p) = pending {
+                        self.render(p, ol, or, i, end);
+                    }
+                    pending = Some(k);
                 }
+            }
+            if let Some(p) = pending {
+                self.render(p, ol, or, i, end);
             }
             self.frame += (end - i) as u64;
             i = end;
