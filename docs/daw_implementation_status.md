@@ -214,7 +214,19 @@ five work in the app. The preset bar's stale name after undo is fixed: the name 
 state, and the insert knobs and instrument panel follow undo. Not rechecked in the app yet. One oddity
 stays: the earlier clip's fade-out curve is hidden under the later clip.
 
-Active: merge take comping, automation clips and rack step values, app check of that set, then the next FL Studio gaps (`reports/fl-parity/gaps.md`). Agents: only
+Second set of FL Studio gaps, merged 2026-11-08 (`946d76d`). Full suite on main: 1080 Rust tests, 409 page
+tests, Python suites, parity 7 scripts and 32 Rust-only scripts, 0 failures. Not yet tried in the app.
+
+- Rack per-step pan and pitch, Graph mode. Per-step filter cutoff not built: audio clips have no filter.
+- Take groups, `clip take`, Takes menu. Copying a take clip drops its group; seams use a 5 ms fade.
+- Automation clips with point editing. Copies are not linked; automation recording writes to the lane.
+- Plate and convolution reverb, vocoder, spectrum analyser. The multiband compressor is `ott`.
+- FLAC and OGG export, rolling backups, consolidate, project templates.
+- Sample favourites and user tags, release velocity lane.
+- Known difference: the live player limits master gain to +24 dB, so a song needing more plays quieter
+  live than it exports.
+
+Active: app check of this set, then audio warp, shortcuts and themes, layer channels and the channel arpeggiator (`reports/fl-parity/gaps.md`). Agents: only
 Claude and Codex for now. Left for the user: listening, signing certificate, update host, MIDI
 keyboard, demo song.
 
