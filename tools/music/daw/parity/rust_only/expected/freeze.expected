@@ -1,0 +1,306 @@
+=== output
+[batch --who claude fz from line 1, exit 1]
+1: new song fz: riddim, 140 BPM, D# minor, 4 bars (6.9 s) -> <ROOT>\songs\fz.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample bass = sparky_808_eb | tune D#1, fade out 20ms
+3: bass: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added sub: vol +0 dB, -> master, 0 clips
+6: added empty: vol +0 dB, -> master, 0 clips
+7: made group drums: kick -> master, vol +0 dB
+8: clip [0] on kick: bar 1, to the end of bar 2, kick, loop
+8:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+9: clip [1] on sub: bar 3, to the end of bar 3, bass, notes "1 . . -"
+9:   bass: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+10: kick fx: 1. eq lowcut 120Hz
+11: automated kick volume_db: 1:-3, 4:-6
+12: froze sub: bars 1-4 play sub_1.wav; its clips, instrument and effects are kept
+13: sub: vol +0 dB, -> master, frozen, 1 clip
+line 14 failed: clip sub 4 bass notes "1 . . -"
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+stopped: 13 commands before line 14 are saved; line 14 and after were not run (the song is as it was before line 14)
+(<T> s)
+[batch --who claude fz from line 15, exit 1]
+line 1 failed: fx sub add eq lowcut 120Hz
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 16, exit 1]
+1: sub: vol -3 dB, -> master, frozen, 1 clip
+line 2 failed: song bpm=120
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude fz from line 18, exit 1]
+line 1 failed: tempo 3 150
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 19, exit 1]
+line 1 failed: sample bass + normalize
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 20, exit 1]
+line 1 failed: sample remove sub_frozen
+  error: samples.sub_frozen: it is the frozen sound of sub; unfreeze it first
+  usage: sample <name> <library id | file> [edit ...]  (help sample)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 21, exit 1]
+line 1 failed: track freeze sub
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 22, exit 1]
+line 1 failed: track bounce sub
+  error: sub is frozen; unfreeze it first: track unfreeze sub
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 23, exit 1]
+line 1 failed: track unfreeze kick
+  error: kick is not frozen
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 24, exit 1]
+line 1 failed: track freeze empty
+  error: track freeze empty: it has no clips to render
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 25, exit 1]
+line 1 failed: track freeze drums
+  error: track freeze drums: it is a group track; only plain tracks can be rendered in place
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 26, exit 1]
+line 1 failed: track freeze nosuch
+  error: no track 'nosuch'; tracks: kick, sub, empty, drums
+  usage: track add <name> [vol=-3] [pan=0] [group=<g>] [mute]  (help track)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude fz from line 27, exit 0]
+1: unfroze sub: it plays live again
+2: sub: vol -3 dB, -> master, 1 clip
+3: undid 1 change: 4 tracks, 3 samples, 2 clips, 4 bars (13 more can be undone, 1 can be redone)
+4: sub: vol -3 dB, -> master, frozen, 1 clip
+5: redid 1 change: 4 tracks, 2 samples, 2 clips, 4 bars (0 more can be redone)
+6: clip [2] on sub: bar 4, to the end of bar 4, bass, notes "1 . . -"
+6:   bass: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+7: bounced sub: 2 clips became one audio clip over bars 1-4, sub_2.wav
+8: sub: 1 clips in bars 1-4
+8:   [1] bar 1, to the end of bar 4, sub_bounce
+9: clip [1] on sub: bar 1, to the end of bar 4, sub_bounce, gain -6 dB
+10: froze sub: bars 1-4 play sub_3.wav; its clips, instrument and effects are kept
+11: undid 1 change: 4 tracks, 3 samples, 2 clips, 4 bars (17 more can be undone, 1 can be redone)
+12: redid 1 change: 4 tracks, 4 samples, 2 clips, 4 bars (0 more can be redone)
+13: track: Add, change, remove, reorder or list tracks. vol is the fader in dB; group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each.
+13:   track add <name> [vol=-3] [pan=0] [group=<g>] [mute]
+13:   track set <name> [vol=] [pan=] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:"<name or id>"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [mute|unmute]
+13:   track mute <name>
+13:   track unmute <name>
+13:   track remove <name> [clips]
+13:   track rename <old> <new>
+13:   track move <name> before|after <track>
+13:   track move <name> first|last
+13:   track freeze <name>
+13:   track unfreeze <name>
+13:   track bounce <name>
+13:   track [<name>]
+13: examples:
+13:   track add kick group=drums vol=-4
+13:   track set bass_b vol=-6
+13:   track set kick color=#e0703a
+13:   track set lead instrument=plugin:"Surge XT"
+13:   track set pad instrument=synth preset=Pad
+13:   track set beat instrument=drums pads=kick,snare,hat
+13:   track remove fx2 clips
+13:   track move hat before clap
+13:   track freeze bass
+13:   track unfreeze bass
+13:   track bounce bass
+14: bar 1     |234   ('|' = bars 1, 5, ...)
+14: sub       1===
+14: empty     ....
+14: drums (group)
+14:   kick    1=..
+14: layers    2211
+14: (from clips; add sound to check what is audible; M = muted)
+ok: 14 commands
+(<T> s)
+=== file reports/fz/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=4 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 4 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample bass sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample bass", "detail": "added", "text": "sample bass added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:bass"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "track add empty", "changed": [{"subject": "track empty", "detail": "added", "text": "track empty added", "touched": ["track:empty"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "group drums kick", "changed": [{"subject": "kick output", "detail": "master -> drums", "text": "kick output master -> drums", "touched": ["track:kick"]}, {"subject": "group drums", "detail": "added", "text": "group drums added", "touched": ["track:drums"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "clip kick 1-2 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "clip sub 3 bass notes \"1 . . -\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx kick add eq lowcut 120Hz", "changed": [{"subject": "kick effects", "detail": "added eq lowcut 120Hz", "text": "kick effects: added eq lowcut 120Hz", "touched": ["track:kick"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "automate kick volume 1:-3 4:-6", "changed": [{"subject": "kick volume automation", "detail": "added", "text": "kick volume automation added", "touched": ["track:kick"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "track freeze sub", "changed": [{"subject": "sample sub_frozen", "detail": "added", "text": "sample sub_frozen added: sub_1.wav", "touched": ["sample:sub_frozen"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "track set sub vol=-3", "changed": [{"subject": "sub volume", "detail": "0 dB -> -3 dB", "text": "sub volume 0 dB -> -3 dB", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "track unfreeze sub", "changed": [{"subject": "sample sub_frozen", "detail": "removed", "text": "sample sub_frozen removed", "touched": ["sample:sub_frozen"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sample sub_frozen", "detail": "added", "text": "sample sub_frozen added: sub_1.wav", "touched": ["sample:sub_frozen"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "sample sub_frozen", "detail": "removed", "text": "sample sub_frozen removed", "touched": ["sample:sub_frozen"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "clip sub 4 bass notes \"1 . . -\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 4", "text": "added 1 sub clip in bar 4", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "track bounce sub", "changed": [{"subject": "sample sub_bounce", "detail": "added", "text": "sample sub_bounce added: sub_2.wav", "touched": ["sample:sub_bounce"]}, {"subject": "sub clips", "detail": "removed 2 in bars 3-4", "text": "removed 2 sub clips in bars 3-4", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "clip set sub 1 gain=-6", "changed": [{"subject": "sub clip in bar 1", "detail": "gain 0 -> -6", "text": "sub clip in bar 1: gain 0 -> -6", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "track freeze sub", "changed": [{"subject": "sample sub_frozen", "detail": "added", "text": "sample sub_frozen added: sub_3.wav", "touched": ["sample:sub_frozen"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sample sub_frozen", "detail": "removed", "text": "sample sub_frozen removed", "touched": ["sample:sub_frozen"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "sample sub_frozen", "detail": "added", "text": "sample sub_frozen added: sub_3.wav", "touched": ["sample:sub_frozen"]}]}
+=== file reports/fz/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=4 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample bass sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	track add empty
+<TIME>	claude	ok	group drums kick
+<TIME>	claude	ok	clip kick 1-2 kick loop
+<TIME>	claude	ok	clip sub 3 bass notes "1 . . -"
+<TIME>	claude	ok	fx kick add eq lowcut 120Hz
+<TIME>	claude	ok	automate kick volume 1:-3 4:-6
+<TIME>	claude	ok	track freeze sub
+<TIME>	claude	ok	track sub
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	clip sub 4 bass notes "1 . . -"
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	fx sub add eq lowcut 120Hz
+<TIME>	claude	ok	track set sub vol=-3
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	song bpm=120
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	tempo 3 150
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	sample bass + normalize
+<TIME>	claude	error: samples.sub_frozen: it is the frozen sound of sub; unfreeze it first	sample remove sub_frozen
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	track freeze sub
+<TIME>	claude	error: sub is frozen; unfreeze it first: track unfreeze sub	track bounce sub
+<TIME>	claude	error: kick is not frozen	track unfreeze kick
+<TIME>	claude	error: track freeze empty: it has no clips to render	track freeze empty
+<TIME>	claude	error: track freeze drums: it is a group track; only plain tracks can be rendered in place	track freeze drums
+<TIME>	claude	error: no track 'nosuch'; tracks: kick, sub, empty, drums	track freeze nosuch
+<TIME>	claude	ok	track unfreeze sub
+<TIME>	claude	ok	track sub
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	track sub
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	clip sub 4 bass notes "1 . . -"
+<TIME>	claude	ok	track bounce sub
+<TIME>	claude	ok	clip sub
+<TIME>	claude	ok	clip set sub 1 gain=-6
+<TIME>	claude	ok	track freeze sub
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	help track
+<TIME>	claude	ok	show 1-4
+=== file songs/.history/fz/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/fz/000002.toml
+sha256 b1130f49a338fe92b1d3d67130787fd3e3915241075582ff18f66c6c25479650
+=== file songs/.history/fz/000003.toml
+sha256 a67c9a937938c15ae89635b4261b43a252d768fd1ca1607625e8817548460b35
+=== file songs/.history/fz/000004.toml
+sha256 e7cf8cfdd644e2768478ba5e14fa3c2d5fa1c169b24d0177eddbb96fbbb43831
+=== file songs/.history/fz/000005.toml
+sha256 4c692aff869e64eb64d5142503a5f391eb729c0efa605ad818757763c6a42b71
+=== file songs/.history/fz/000006.toml
+sha256 f40eb18fc89c1673cef6c6f609d5a9723189253569651e6cfd59ce1d64a8c967
+=== file songs/.history/fz/000007.toml
+sha256 f04bd5552c32340d5e6b60a509d2b79b84f38deefca95219b1180afb2299a8b0
+=== file songs/.history/fz/000008.toml
+sha256 31ab85a5817be6af4b39996b99cb8f2582c57e0cb23120b4380b0f805e4a0b7b
+=== file songs/.history/fz/000009.toml
+sha256 7976ccc0f367c8cb5e401c493e3aeff5b4cc0a4d5aff5fbd6fdb2c8be6d4fe17
+=== file songs/.history/fz/000010.toml
+sha256 07a488a3ff1daf5c9db4ab2295e08c1278fef16cbfab28285337ffb8016a5f20
+=== file songs/.history/fz/000011.toml
+sha256 fed04e33f8dadb6f3377c51f186b6fdf9cdf8d62bc9020bee5da33942f25b100
+=== file songs/.history/fz/000012.toml
+sha256 375d5b3017e88125435ec2a7cd3782561ee8205ba4bd06af03356e46d6cc7cd6
+=== file songs/.history/fz/000013.toml
+sha256 706159c77c2c5fab9e374a364bd638d8d4e1bcf243e7178a9028d0a0f54c013f
+=== file songs/.history/fz/000014.toml
+sha256 59dabd2da9ef0c11cd136801cb38e1f717066e0f8c2b906a529b2324a18f9e2b
+=== file songs/.history/fz/000015.toml
+sha256 dbd74778359d336a4edb1adebfdb24a8279958bab0e1dbeb9757d08024ca3a87
+=== file songs/.history/fz/000016.toml
+sha256 b4bfcb658a778f49ae11a396632f16cfd3b93fd310137277f937a75386d11c38
+=== file songs/.history/fz/000017.toml
+sha256 90422f760a078ffbe2bb8de78cd489be3c82493429a12bc4dbdacb4b2d6e7a60
+=== file songs/.history/fz/000018.toml
+sha256 5c6d057f317e965b0b8f4fbc8a5bb6648faf7cd399f32ad6c116906e06c29c86
+=== file songs/fz.frozen/sub_1.wav
+audio
+=== file songs/fz.frozen/sub_2.wav
+audio
+=== file songs/fz.frozen/sub_3.wav
+audio
+=== file songs/fz.song.toml
+[song]
+name = "fz"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 4
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.bass]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[samples.sub_bounce]
+from = "<ROOT>/songs/fz.frozen/sub_2.wav"
+edits = []
+
+[samples.sub_frozen]
+from = "<ROOT>/songs/fz.frozen/sub_3.wav"
+edits = []
+
+[[tracks]]
+name = "kick"
+group = "drums"
+fx = [
+  "eq lowcut 120Hz",
+]
+
+[[tracks]]
+name = "sub"
+volume_db = -3.0
+frozen = "sub_frozen"
+
+[[tracks]]
+name = "empty"
+
+[[tracks]]
+name = "drums"
+kind = "group"
+
+[[clips]]
+track = "kick"
+bars = [1, 2]
+sample = "kick"
+loop = true
+
+[[clips]]
+track = "sub"
+bars = [1, 4]
+sample = "sub_bounce"
+gain_db = -6.0
+
+[[automation]]
+track = "kick"
+param = "volume_db"
+points = [[1.0, -3.0], [4.0, -6.0]]
+=== file <git log songs>
+start
