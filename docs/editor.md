@@ -698,6 +698,10 @@ Esc cancels a drag, or clears the selection.
 - Drag a clip to move the selection in time and across tracks. Ctrl-drag copies it.
 - Drag either edge to trim. Growing the left edge of an audio clip that doesn't loop starts it
   earlier in its sample. Shift-drag the body of an audio clip to slip the sample under the clip.
+- Shift-drag an audio clip's edge to stretch it, as in FL Studio: the sample plays longer or
+  shorter with its pitch kept (0.25 to 4 times its length). The edge snaps to the grid (Alt: no
+  snap); the new stretch shows while dragging and a stretched clip shows it after its name
+  (`1.5x`). The drag sends one `clip stretch` line, so it is one Undo step.
 - The top corners of an audio clip are its fade handles. The top middle handle is its gain; drag
   up or down (-60 to +24 dB). The value shows while dragging.
 - Right-click or right-drag deletes clips, as in FL Studio. Middle-drag pans.
@@ -837,7 +841,11 @@ into points from bar 1 to the end (`Lfo::points`), so they play the same values.
 Lanes the editor shows but can't edit (grey name): plugin parameters whose plugin can't be read
 (not installed) and lanes whose `fx` names the effect instead of numbering it.
 
-**Files from Explorer:** drop audio files (WAV, MP3, FLAC, Ogg, AIFF) on the playlist and each
+**Files from Explorer:** while audio files or a `.mid` file are dragged over the playlist, a line
+shows where they will land: at the snapped place on the track under the mouse, or below the last
+track where a new track goes (`fileDropAt` in `playlist/model.ts`, from the webview's `enter`
+and `over` drag events; their positions are physical pixels, divided by `devicePixelRatio`).
+Drop audio files (WAV, MP3, FLAC, Ogg, AIFF) on the playlist and each
 is copied into the project's `samples` folder and added as a song sample, as **Import audio**
 does (`project::import_audio_lines`, the Tauri command `project_import_lines`). The first file's
 clip goes on the track under the drop at the snapped place, the next ones on the plain tracks
@@ -889,6 +897,9 @@ run first in the same batch (for example a `sample add`), so the drop is one Und
 | `tests/autorec.test.ts` | `npm test` | The lane a control records into and the thinning tolerance |
 | `tests/timesel.test.ts` | `npm test` | The bars a ruler drag selects, the `time` line of each action, the clipboard from `time clips`; delete, insert, split, clear, copy and paste through `daw-rs`, each undone |
 | `tests/filedrop.test.ts` | `npm test` | What a drop from Explorer is, a dropped clip's length, which track each file lands on, and a two-file drop through `daw-rs` |
+| `tests/stretch.test.ts` | `npm test` | Shift-drag stretch: the snapped edge, the stretch under tempo changes and signatures, the `clip stretch` line, the clip's stretch text, a stretch through `daw-rs` and its undo; where the drop marker for files from Explorer shows |
+| `model/tests/commands.rs` (`clip_stretch_*`) | `cargo test -p music-model --test commands clip_stretch` | `clip stretch` to and from: length, stretch, start, bar-long clips, tempo changes, signatures, errors, undo; the `stretch` key in the song file |
+| `core/tests/live_player.rs` (`..._with_stretched_clips`) | `cargo test -p music-editor-core --test live_player stretched` | Three clips of one sample at different stretches (one after a tempo change) null live against offline |
 | `model/tests/commands.rs` (`time_*`) | `cargo test -p music-model --test commands time_` | `time delete`, `insert`, `split`, `clear` and `clips`: clips cut at the edges, automation, tempo changes, signatures, markers, sections; errors; one undo step |
 
 ### The mixer view

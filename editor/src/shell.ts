@@ -703,17 +703,31 @@ const AUDIO = ["wav", "flac", "aif", "aiff", "mp3", "ogg"];
 /// The playlist's drop of files (main.ts puts it on window).
 type FileDrops = {
   landAt: (x: number, y: number) => boolean;
+  /// Show where files over (x, y) would land; null takes the marker away.
+  over: (x: number | null, y?: number) => void;
   audio: (paths: string[], x: number, y: number) => Promise<boolean>;
   midi: (path: string, x: number, y: number) => Promise<boolean>;
 };
+/// What the files being dragged in are (from the drag's enter event; over events have no paths).
+let dragKind: "audio" | "midi" | "other" = "other";
 quiet(
   getCurrentWebview().onDragDropEvent(async (ev) => {
+    const files = (window as unknown as { dropFiles?: FileDrops }).dropFiles;
+    const p = ev.payload;
+    if (p.type === "enter") dragKind = dropKind(p.paths);
+    if (p.type === "enter" || p.type === "over") {
+      // a line where audio or a MIDI file will land on the playlist
+      const dpr = window.devicePixelRatio || 1;
+      if (files && proj.open && dragKind !== "other") files.over(p.position.x / dpr, p.position.y / dpr);
+      else files?.over(null);
+      return;
+    }
+    files?.over(null);
     if (ev.payload.type !== "drop") return;
     const paths = ev.payload.paths;
     if (!paths.length) return;
     // on the playlist: audio becomes samples and clips there, a .mid file a note clip
     // (playlist/timeline.ts); the position is in physical pixels
-    const files = (window as unknown as { dropFiles?: FileDrops }).dropFiles;
     const kind = dropKind(paths);
     const dpr = window.devicePixelRatio || 1;
     const x = ev.payload.position.x / dpr, y = ev.payload.position.y / dpr;

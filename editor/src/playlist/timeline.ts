@@ -218,6 +218,7 @@ type Drag =
   | { kind: "band"; x: number; y: number; cx: number; cy: number; base: Set<number> }
   | { kind: "move"; ids: number[]; grab: number; x: number; y: number; row: number; delta: number; drow: number; copy: boolean; moved: boolean; click: number | null; ctrl: boolean }
   | { kind: "trim"; side: "left" | "right"; ids: number[]; grab: number; x: number; delta: number }
+  | { kind: "stretch"; side: "left" | "right"; ids: number[]; grab: number; x: number; edge: number }
   | { kind: "slip"; ids: number[]; x: number; delta: number }
   | { kind: "fade"; i: number; which: "in" | "out"; x: number; ms: number }
   | { kind: "gain"; ids: number[]; y: number; db: number }
@@ -253,6 +254,8 @@ function placeOf(i: number, d: Drag | null): { p: number; len: number; row: numb
       len -= dd;
       if (!M.isNote(c)) clip = { ...c, start: Math.max(0, c.start + dd * bs) };
     }
+  } else if (d.kind === "stretch" && d.grab === i) {
+    ({ p, len, clip } = M.stretchPreview(song!, i, d.side, d.edge));
   } else if (d.kind === "slip" && d.ids.includes(i) && !M.isNote(c)) {
     clip = { ...c, start: Math.max(0, c.start - d.delta * bs) };
   } else if (d.kind === "fade" && d.i === i) {
@@ -486,7 +489,8 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.beginPath();
     ctx.rect(cx, cy, cw - 3, ch);
     ctx.clip();
-    const label = c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample;
+    const sx = M.stretchText(c);
+    const label = (c.gain_db ? `${c.sample}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : c.sample) + (sx ? `  ${sx}` : "");
     const ty = cy + Math.min(ch / 2, 9);
     if (waved || c.notes != null) {
       ctx.lineWidth = 3;
@@ -619,7 +623,7 @@ export function draw() {
     if (r.tracks.length === 1 && boxes[i].h >= 20) drawAutomation(r.name, y + 2, boxes[i].h - 4, last);
     for (const tn of r.tracks) {
       for (const c of spans.get(tn) || []) {
-        if (d && (d.kind === "move" || d.kind === "trim") && d.ids.includes(c.i) && !(d.kind === "move" && d.copy)) {
+        if (d && (d.kind === "move" || d.kind === "trim" || d.kind === "stretch") && d.ids.includes(c.i) && !(d.kind === "move" && d.copy)) {
           floating.push(c.i);
           continue;
         }
@@ -665,6 +669,16 @@ export function draw() {
       const db = M.clampGain(song.clips[d.ids[0]].gain_db + d.db);
       tag(`${db > 0 ? "+" : ""}${M.num(db)} dB`, b.x + b.w / 2, b.y + 14);
     }
+  }
+  if (d?.kind === "stretch") {
+    const b = shown.find((s) => s.i === d.grab);
+    const pv = M.stretchPreview(song, d.grab, d.side, d.edge);
+    if (b) tag(M.stretchText(pv.clip) || "1x", b.x + b.w / 2, b.y + 14);
+  }
+  if (fileMark) {
+    // where files dragged in from Explorer will land
+    ctx.fillStyle = "#f0f0f0";
+    ctx.fillRect(Math.round(fileMark.x) - 1, fileMark.y, 2, fileMark.h);
   }
   if (d?.kind === "fade") {
     const b = shown.find((s) => s.i === d.i);
@@ -1080,6 +1094,9 @@ cv.addEventListener("mousedown", (e) => {
   const ids = [...sel].filter((i) => song!.clips[i]);
   if (h.part === "gain") {
     drag = { kind: "gain", ids, y, db: 0 };
+  } else if ((h.part === "left" || h.part === "right") && e.shiftKey && !M.isNote(c)) {
+    // Shift on an edge stretches the clip (pitch kept) instead of trimming it
+    drag = { kind: "stretch", side: h.part, ids: [h.i], grab: h.i, x, edge: h.part === "right" ? M.clipEnd(c, T) : M.clipStart(c, T) };
   } else if (h.part === "left" || h.part === "right") {
     drag = { kind: "trim", side: h.part, ids, grab: h.i, x, delta: 0 };
   } else if (e.shiftKey && !M.isNote(c)) {
@@ -1296,6 +1313,11 @@ window.addEventListener("mousemove", (e) => {
       }
       break;
     }
+    case "stretch": {
+      const edge = M.stretchEdge(song, d.grab, d.side, (x - d.x) / ppb * 4, snap, alt);
+      if (edge != null) d.edge = edge;
+      break;
+    }
     case "slip":
       d.delta = M.snapDelta(0, (x - d.x) / ppb * 4, e.altKey ? "none" : snap === "bar" ? "beat" : snap, false);
       break;
@@ -1464,6 +1486,11 @@ window.addEventListener("mouseup", (e) => {
         }
       }
       send(lines, d, d.side === "right" ? { same: d.ids } : null);
+      return;
+    }
+    case "stretch": {
+      const l = M.stretchLine(s, d.grab, d.side, d.edge);
+      if (l) send([l], d, { same: d.ids });
       return;
     }
     case "slip":
@@ -2254,17 +2281,21 @@ export function dropOnTimeline(sampleRef: string, clientX: number, clientY: numb
 /// Where files dropped from Explorer land: the snapped place under the point and the plain tracks
 /// from the row under it down (none below the last track: new tracks then). Null over a group,
 /// the headers or outside the lanes.
-function fileSpot(clientX: number, clientY: number): { p: number; bar: number; tracks: string[] } | null {
+function fileSpot(clientX: number, clientY: number): { p: number; bar: number; tracks: string[]; mark: { x: number; y: number; h: number } } | null {
   if (!song) return null;
   const r = cv.getBoundingClientRect();
-  const x = clientX - r.left, y = clientY - r.top;
-  if (x < HEAD || x > r.width || y < TOP || y > r.height) return null;
-  const p = Math.max(0, M.snapDown(beatAt(x), snap, false, T));
-  if (p >= T.beatAt(song.song.bars + 1)) return null;
-  const row = M.rowAt(boxes, y - TOP + yScroll);
-  if (row >= 0 && !plainRow(row)) return null;
-  const tracks = row < 0 ? [] : [...new Set(rows.slice(row).filter((_, k) => plainRow(row + k)).map((r) => r.tracks[0]))];
-  return { p, bar: T.steady ? Math.floor(p / 4) + 1 : Math.floor(T.barAtBeat(p + 1e-9)), tracks };
+  const view = { x0, ppb, head: HEAD, top: TOP, yScroll, width: r.width, height: r.height };
+  const at = M.fileDropAt(song, rows, boxes, view, clientX - r.left, clientY - r.top, snap, ROW_H);
+  if (!at) return null;
+  const row = at.row;
+  const tracks = row >= rows.length ? [] : [...new Set(rows.slice(row).filter((_, k) => plainRow(row + k)).map((r) => r.tracks[0]))];
+  return { p: at.p, bar: at.bar, tracks, mark: { x: at.x, y: at.y, h: at.h } };
+}
+/// The line that shows where files dragged in from Explorer will land (canvas px), or none.
+let fileMark: { x: number; y: number; h: number } | null = null;
+/// Files dragged from Explorer are over client point (x, y), or gone (null): show where they land.
+export function showFileDrop(clientX: number | null, clientY = 0) {
+  fileMark = clientX == null ? null : fileSpot(clientX, clientY)?.mark ?? null;
 }
 /// Whether files dropped at a client point would land on the playlist.
 export const filesLandAt = (clientX: number, clientY: number) => !!fileSpot(clientX, clientY);

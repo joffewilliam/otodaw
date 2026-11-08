@@ -17,6 +17,8 @@ export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
+  /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
+  stretch?: number;
 };
 /// A lane as the song file has it: points are [bar, value] or [bar, value, curve -1..1 | "hold"].
 export type Automation = {
@@ -332,6 +334,88 @@ export function slipLine(song: Song, i: number, d: number): string | null {
   const start = Math.max(0, round6(c.start - d * beatSecAt(song, clipStart(c, timingOf(song)))));
   if (Math.abs(start - c.start) < 1e-6) return null;
   return setLine(song, i, `start=${num(start)}`);
+}
+
+// ------------------------------------------------------------------ the drop marker
+/// The playlist's view for placing points: the first bar shown (place units, 1 + beats / 4), px a
+/// bar, the lanes' left edge and top, the rows' scroll, and the canvas size, all in CSS px.
+export type DropView = { x0: number; ppb: number; head: number; top: number; yScroll: number; width: number; height: number };
+
+/// Where files dragged from Explorer land at canvas point (x, y), CSS px (Tauri's positions are
+/// physical px: divide by devicePixelRatio first): the snapped place (beats) and its bar, the row
+/// under the point (rows.length below the last track, where the new tracks go), and the drop
+/// marker: a line at x from y down h px on that row. Null over the headers, a group or a lane,
+/// outside the lanes, or past the song's end.
+export function fileDropAt(
+  song: Song, rows: Row[], boxes: RowBox[], v: DropView, x: number, y: number, s: Snap, rowH: number,
+): { p: number; bar: number; row: number; x: number; y: number; h: number } | null {
+  if (x < v.head || x > v.width || y < v.top || y > v.height) return null;
+  const t = timingOf(song);
+  const p = Math.max(0, snapDown((v.x0 + (x - v.head) / v.ppb - 1) * 4, s, false, t));
+  if (p >= t.beatAt(song.song.bars + 1)) return null;
+  const bar = barOf(p, t);
+  const lx = v.head + (1 + p / 4 - v.x0) * v.ppb;
+  const row = rowAt(boxes, y - v.top + v.yScroll);
+  if (row >= 0) {
+    const r = rows[row];
+    if (r.group || r.lane || r.tracks.length !== 1) return null;
+    return { p, bar, row, x: lx, y: v.top + boxes[row].top - v.yScroll, h: boxes[row].h };
+  }
+  const end = boxes.length ? boxes[boxes.length - 1].top + boxes[boxes.length - 1].h : 0;
+  return { p, bar, row: rows.length, x: lx, y: v.top + end - v.yScroll, h: rowH };
+}
+
+// ------------------------------------------------------------------ stretch
+// Shift+drag on an audio clip's edge stretches what it plays instead of trimming it: one
+// `clip stretch` line, which sets the clip's `stretch` from the new length in seconds (so it
+// follows tempo changes) and keeps what plays at the clip start there.
+
+/// The shortest and longest a clip's stretch makes its sample (song.rs STRETCH_RANGE).
+export const STRETCH_RANGE: [number, number] = [0.25, 4];
+export const stretchOf = (c: Clip) => (isNote(c) ? 1 : c.stretch ?? 1);
+/// How a clip's stretch shows on it: none at 1, else "1.5x".
+export const stretchText = (c: Clip) => (stretchOf(c) === 1 ? "" : `${num(Math.round(stretchOf(c) * 1000) / 1000)}x`);
+
+/// The stretch clip i gets with its `side` edge at place `edge` (beats): its stretch times the new
+/// length over the old, both in seconds. Null when the clip would be shorter than 1/64 beat.
+export function stretchAt(song: Song, i: number, side: "left" | "right", edge: number): number | null {
+  const c = song.clips[i], t = timingOf(song);
+  const p0 = clipStart(c, t), p1 = clipEnd(c, t);
+  const [n0, n1] = side === "right" ? [p0, edge] : [edge, p1];
+  if (n1 - n0 < 1 / 64 - 1e-9) return null;
+  return round6((stretchOf(c) * (t.beatTime(n1) - t.beatTime(n0))) / (t.beatTime(p1) - t.beatTime(p0)));
+}
+
+/// Where a stretch drag of `raw` beats puts clip i's `side` edge: snapped to the grid (none with
+/// Alt: `off`), the clip at least the shortest trim long. Null when that stretch is out of range
+/// (the drag then keeps its last edge).
+export function stretchEdge(song: Song, i: number, side: "left" | "right", raw: number, s: Snap, off = false): number | null {
+  const c = song.clips[i], t = timingOf(song);
+  const ml = minLen(s, off, t);
+  let e = snapTo((side === "right" ? clipEnd(c, t) : clipStart(c, t)) + raw, s, off, t);
+  e = side === "right" ? Math.max(e, clipStart(c, t) + ml) : Math.max(0, Math.min(e, clipEnd(c, t) - ml));
+  const r = stretchAt(song, i, side, e);
+  if (r == null || r < STRETCH_RANGE[0] - 1e-9 || r > STRETCH_RANGE[1] + 1e-9) return null;
+  return e;
+}
+
+/// The `clip stretch` line for clip i with its `side` edge at `edge`; null when nothing changes.
+export function stretchLine(song: Song, i: number, side: "left" | "right", edge: number): string | null {
+  const c = song.clips[i], t = timingOf(song);
+  if (isNote(c)) return null;
+  if (Math.abs(edge - (side === "right" ? clipEnd(c, t) : clipStart(c, t))) < 1e-6) return null;
+  return `clip stretch ${quote(c.track)} ${pointText(clipStart(c, t), t)} ${side === "right" ? "to" : "from"} ${pointText(edge, t)} clip=${i}`;
+}
+
+/// Clip i as a stretch drag shows it: its place and length in beats and the clip with its new
+/// stretch and start (what `clip stretch` will make of it).
+export function stretchPreview(song: Song, i: number, side: "left" | "right", edge: number): { p: number; len: number; clip: Clip } {
+  const c = song.clips[i], t = timingOf(song);
+  const p0 = clipStart(c, t), p1 = clipEnd(c, t);
+  const r = stretchAt(song, i, side, edge);
+  if (r == null) return { p: p0, len: p1 - p0, clip: c };
+  const [n0, n1] = side === "right" ? [p0, edge] : [edge, p1];
+  return { p: n0, len: n1 - n0, clip: { ...c, stretch: r, start: (c.start * r) / stretchOf(c) } };
 }
 
 /// The longest fade a clip takes, in ms (its whole length).
