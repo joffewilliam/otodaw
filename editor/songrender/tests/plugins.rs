@@ -200,7 +200,7 @@ fn live_poll_retains_device_until_late_crash_and_reports_once() {
     let text = HEAD.to_string() + &table("c", "vst3:internal:crash", "Test crash") + "[[tracks]]\nname = \"lead\"\nfx = [\"plugin c\"]\n";
     let song = Song::loads(&text, None).unwrap();
     take_notes();
-    let (mut device, _) = songrender::plugins::device(&song, "lead", &song.plugins["c"], engine::DeviceKind::Effect, true);
+    let (mut device, _, _) = songrender::plugins::device(&song, "lead", &song.plugins["c"], engine::DeviceKind::Effect, true);
     device.prepare(48000.0, 256);
     assert!(take_notes().is_empty());
     let transport = engine::Transport { playing: true, frame: 0, sample_rate: 48000.0, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };

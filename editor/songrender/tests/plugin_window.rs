@@ -92,7 +92,7 @@ fn song_file(name: &str) -> PathBuf {
 /// The live device of the song's plugin `s1`, as the live player launches it.
 fn launch(song: &Song) -> Box<dyn engine::Device> {
     let p = &song.plugins["s1"];
-    let (dev, ids) = songrender::plugins::device(song, "keys", p, engine::DeviceKind::Instrument, false);
+    let (dev, ids, _) = songrender::plugins::device(song, "keys", p, engine::DeviceKind::Instrument, false);
     assert_eq!(ids, vec![0, 1, 2], "the test sine launched: {:?}", songrender::plugins::take_notes());
     dev
 }
@@ -198,4 +198,125 @@ fn a_changed_value_is_written_as_its_plain_value() {
     // without a song path the state can't be written; the values still go
     let line = editor_changes(&song, None, "s1", &h, &start).unwrap().unwrap();
     assert_eq!(line, "fx keys set instrument 1=6");
+}
+
+// ------------------------------------------------------------------ a real plugin's editor
+
+/// Surge XT's VST3 bundle: `SURGE_VST3`, or where the tools folder has it.
+fn surge_vst3() -> String {
+    std::env::var("SURGE_VST3").unwrap_or_else(|_| r"D:\New folder\tools\music\surge-xt\Surge Synth Team\Surge XT.vst3".into())
+}
+
+mod window {
+    use windows_sys::Win32::Foundation::*;
+    use windows_sys::Win32::Graphics::Gdi::*;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        DefWindowProcW(h, m, w, l)
+    }
+
+    /// A window of this process at (x, y) that never takes focus, as the app's plugin window
+    /// opens in a test run.
+    pub fn create(x: i32, y: i32, w: i32, h: i32) -> HWND {
+        unsafe {
+            let class = wide("SongrenderPluginWindowTest");
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hinst, lpszClassName: class.as_ptr(), hbrBackground: GetStockObject(BLACK_BRUSH) as HBRUSH, ..std::mem::zeroed() };
+            RegisterClassW(&wc);
+            let title = wide("Plugin window test");
+            let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, class.as_ptr(), title.as_ptr(), WS_POPUP | WS_CLIPCHILDREN, x, y, w, h, std::ptr::null_mut(), std::ptr::null_mut(), hinst, std::ptr::null());
+            assert!(!hwnd.is_null());
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            hwnd
+        }
+    }
+
+    pub fn fit(hwnd: HWND, w: u32, h: u32) {
+        unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, w as i32, h as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+
+    pub fn pump_for(ms: u64) {
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < end {
+            plughost::win::pump_messages();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    pub fn foreground_pid() -> u32 {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        pid
+    }
+
+    pub fn rect(hwnd: HWND) -> RECT {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(hwnd, &mut r) };
+        r
+    }
+
+    pub fn child_count(hwnd: HWND) -> usize {
+        unsafe extern "system" fn count(_h: HWND, l: LPARAM) -> windows_sys::core::BOOL {
+            *(l as *mut usize) += 1;
+            1
+        }
+        let mut n = 0usize;
+        unsafe { EnumChildWindows(hwnd, Some(count), &mut n as *mut usize as LPARAM) };
+        n
+    }
+
+    pub fn destroy(hwnd: HWND) {
+        unsafe { DestroyWindow(hwnd) };
+    }
+}
+
+/// The window path of the app with a real plugin: Surge XT (VST3) as a song's instrument,
+/// launched as the live player launches it, its editor opened through the live device's handle
+/// in a window on the left monitor that never takes focus, then closed. Nothing plays.
+///
+/// Run: cargo test -p music-songrender --test plugin_window -- --ignored --nocapture
+#[test]
+#[ignore = "needs Surge XT and the left monitor"]
+fn a_real_plugin_editor_opens_in_a_window_and_closes() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    setup();
+    let opts = plughost::scan::ScanOptions { exe: songrender::edits::surge::host_exe(), ..Default::default() };
+    let report = plughost::scan::scan(&scratch("surge-scan").join("scan.json"), &[], &[(surge_vst3(), Format::Vst3)], &opts).expect("the scan runs");
+    let reg = plugdev::PluginRegistry::from_scan(&report.entries);
+    let entry = reg.entries.iter().find(|e| e.name == "Surge XT" && e.format == Format::Vst3).cloned().unwrap_or_else(|| panic!("no Surge XT VST3 at {}: {:?}", surge_vst3(), reg.entries));
+    let id = entry.id.clone();
+    add_plugins(vec![entry]).unwrap();
+    let text = format!("[song]\nname = \"w\"\nbpm = 120.0\nkey = \"C minor\"\nbars = 4\n\n[plugins.sx]\nname = \"Surge XT\"\nid = \"{id}\"\nformat = \"vst3\"\n\n[[tracks]]\nname = \"keys\"\ninstrument = \"sx\"\n");
+    let song = Song::loads(&text, None).unwrap();
+    let (mut dev, ids, _) = songrender::plugins::device(&song, "keys", &song.plugins["sx"], engine::DeviceKind::Instrument, false);
+    assert!(!ids.is_empty(), "Surge XT launched: {:?}", songrender::plugins::take_notes());
+    dev.prepare(48000.0, 256);
+    let (h, _) = live("sx").expect("the live device is kept by its key");
+    let h = h.lock().unwrap();
+    let parent = window::create(-3840 + 80, 80, 400, 300);
+    let t = std::time::Instant::now();
+    let (w, hgt) = h.open_editor(parent as u64).expect("the editor opens");
+    println!("Surge XT editor {w} x {hgt}, opened in {:?}", t.elapsed());
+    assert!(w > 0 && hgt > 0, "the editor has a size: {w} x {hgt}");
+    window::fit(parent, w, hgt);
+    window::pump_for(1500);
+    assert!(window::child_count(parent) >= 1, "the editor is a child of the window");
+    let r = window::rect(parent);
+    println!("window at {} {} to {} {}", r.left, r.top, r.right, r.bottom);
+    assert!(r.left >= -3840 && r.right <= -1280, "on the left monitor: {} to {}", r.left, r.right);
+    let fg = window::foreground_pid();
+    assert!(fg != std::process::id() && fg != h.remote().host().pid(), "the window or the plugin took focus (pid {fg})");
+    h.close_editor().expect("the editor closes");
+    window::pump_for(200);
+    assert_eq!(window::child_count(parent), 0, "the editor is gone from the window");
+    window::destroy(parent);
+    assert!(h.is_alive(), "the plugin runs on after its editor closed");
+    drop(h);
+    drop(dev);
 }

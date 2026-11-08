@@ -4,8 +4,9 @@
 // window has its own thread that made it and handles its messages; the host's open and close calls
 // run on that thread, which keeps handling messages while it waits for them.
 //
-// The window follows the plugin: when the live player launches it again (a song change), the
-// editor opens again in the same window. When the window closes, what was changed in the editor
+// The window follows the plugin: when the live player launches it again (a song change) or starts
+// it again after a crash, the editor opens again in the same window; a plugin that keeps crashing
+// and isn't started again closes its window. When the window closes, what was changed in the editor
 // goes into the song as one `fx ... set` command (one undo step): the changed values, and a new
 // state file when the plugin's state changed (songrender::plugins::editor_changes).
 use crate::App;
@@ -272,8 +273,10 @@ mod win {
                             follow_child(hwnd);
                         }
                         None => {
+                            // a plugin that crashed and isn't started again: closed at once
+                            let given_up = cur.try_lock().map(|h| h.crashed()).unwrap_or(false);
                             let t = *lost.get_or_insert_with(Instant::now);
-                            if t.elapsed() > GONE_AFTER {
+                            if given_up || t.elapsed() > GONE_AFTER {
                                 gone = true;
                                 break;
                             }

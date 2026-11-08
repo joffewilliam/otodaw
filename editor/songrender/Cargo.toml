@@ -40,3 +40,7 @@ nanomp3 = "0.2"
 [target.'cfg(windows)'.dependencies]
 music-plugdev = { path = "../plugdev" }
 music-plughost = { path = "../plughost" }
+
+# the app-owned window a real plugin's editor opens in (tests/plugin_window.rs, MIT OR Apache-2.0)
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
