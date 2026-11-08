@@ -1735,7 +1735,11 @@ impl Song {
             .map(|t| t.name.as_str())
             .collect();
         if !users.is_empty() {
-            return fail(&format!("track {name}"), &format!("used by {} (group, send, sidechain or layer)", users.join(", ")));
+            return fail(&format!("track {name}"), &format!("used by {} (group, send or sidechain)", users.join(", ")));
+        }
+        let layers: Vec<&str> = self.tracks.iter().filter(|t| t.layer.iter().any(|l| l.get("track").and_then(|v| v.as_str()) == Some(name))).map(|t| t.name.as_str()).collect();
+        if !layers.is_empty() {
+            return fail(&format!("track {name}"), &format!("is in the layer of {}; take it out first: track layer {} remove {name}", layers.join(", "), layers[0]));
         }
         let rows: Vec<&str> = self.patterns.iter().filter(|p| p.rows.iter().any(|r| r.track == name)).map(|p| p.name.as_str()).collect();
         if !rows.is_empty() {

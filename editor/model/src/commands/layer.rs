@@ -64,6 +64,14 @@ fn show_link(l: &Link) -> String {
     }
 }
 
+/// A layer track's note clips have no sample: without the layer they would play nothing.
+fn no_orphans(song: &Song, track: &str) -> CR<()> {
+    if song.clips.iter().any(|c| c.track == track && c.is_note()) {
+        return bad(format!("{track} has note clips that play only through the layer; remove them first (clip remove {track}) or keep a child in the layer"));
+    }
+    Ok(())
+}
+
 pub fn layer_line(song: &Song, track: &str) -> CR<String> {
     let t = song.track(track)?;
     let ls = layer::links(t)?;
@@ -80,7 +88,9 @@ fn layer_cmd(s: &mut Session, track: &str, a: &[String]) -> CR<Vec<String>> {
         if !rest.is_empty() {
             return bad("track layer <track> off takes nothing more");
         }
-        s.need_mut()?.set_track(track, |t| t.layer.clear())?;
+        let song = s.need_mut()?;
+        no_orphans(song, track)?;
+        song.set_track(track, |t| t.layer.clear())?;
         return Ok(vec![format!("{track} is not a layer")]);
     }
     if !["add", "set", "remove"].contains(&verb) {
@@ -101,6 +111,9 @@ fn layer_cmd(s: &mut Session, track: &str, a: &[String]) -> CR<Vec<String>> {
         }
         let Some(i) = at else { return bad(format!("{child} is not in the layer of {track}")) };
         links.remove(i);
+        if links.is_empty() {
+            no_orphans(song, track)?;
+        }
     } else {
         let mut l = match (verb, at) {
             ("add", Some(_)) => return bad(format!("{child} is already in the layer of {track}; change it with: track layer {track} set {child} ...")),
@@ -131,8 +144,18 @@ fn layer_cmd(s: &mut Session, track: &str, a: &[String]) -> CR<Vec<String>> {
         }
     }
     let dicts: Vec<_> = links.iter().map(|l| l.to_dict()).collect();
+    // the note clips of a layer track play through the layer, not a sample
+    let mut moved = 0;
+    for c in song.clips.iter_mut().filter(|c| c.track == track && c.is_note() && !c.sample.is_empty()) {
+        c.sample.clear();
+        moved += 1;
+    }
     song.set_track(track, |t| t.layer = dicts)?;
-    Ok(vec![layer_line(song, track)?])
+    let mut out = vec![layer_line(song, track)?];
+    if moved > 0 {
+        out.push(format!("{moved} note clip{} now play{} through the layer", if moved == 1 { "" } else { "s" }, if moved == 1 { "s" } else { "" }));
+    }
+    Ok(out)
 }
 
 pub fn arp_line(song: &Song, track: &str) -> CR<String> {
@@ -184,6 +207,9 @@ fn arp_cmd(s: &mut Session, track: &str, a: &[String]) -> CR<Vec<String>> {
     let seed = num("seed", old.map(|o| o.seed as f64).unwrap_or(0.0))?;
     if octaves.fract() != 0.0 || seed.fract() != 0.0 {
         return bad("octaves and seed are whole numbers");
+    }
+    if !(0.0..=u32::MAX as f64).contains(&seed) {
+        return bad("seed is a whole number from 0 to 4294967295");
     }
     let d = arp_dict(&mode, &rate, gate, octaves as i64, seed as i64);
     song.set_track(track, |t| t.arp = d)?;
