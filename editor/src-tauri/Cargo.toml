@@ -33,6 +33,10 @@ music-plugdev = { path = "../plugdev" }
 music-plughost = { path = "../plughost" }
 # the settings window lists MIDI input ports with the recording crate's own listing
 music-recording = { path = "../recording" }
+# Help > Check for updates: Tauri's updater checks the endpoint set in Settings, verifies the
+# ed25519 signature against the public key in tauri.conf.json, then runs the new installer
+# (MIT or Apache 2.0)
+tauri-plugin-updater = "2"
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_JobObjects", "Win32_Foundation", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader"] }

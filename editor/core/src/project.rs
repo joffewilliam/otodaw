@@ -417,14 +417,20 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 /// a Git repository the copy's first version is `Copied from <old name>`. Returns the copy's song.
 pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) -> Result<PathBuf, String> {
     check_name(new_name)?;
-    let lay = Layout::of(song, settings);
-    let folder = parent.join(new_name);
-    if folder.exists() {
+    if parent.join(new_name).exists() {
         return Err(format!("{new_name} already exists."));
     }
+    let _lock = wait_lock(song, Duration::from_secs(30))?;
+    copy_project(settings, song, parent, new_name)
+}
+
+/// Copy `song`'s project to `parent\new_name` and give it the new name (save as and the demo
+/// song). `song` is only read.
+fn copy_project(settings: &Settings, song: &Path, parent: &Path, new_name: &str) -> Result<PathBuf, String> {
+    let lay = Layout::of(song, settings);
+    let folder = parent.join(new_name);
     let new_song = folder.join(format!("{new_name}{SONG_EXT}"));
     let result = (|| {
-        let _lock = wait_lock(song, Duration::from_secs(30))?;
         std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         for (old, new) in lay.song_files().iter().zip(Layout::of(&new_song, settings).song_files()) {
             if old.exists() {
@@ -447,9 +453,11 @@ pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) 
         let _ = std::fs::remove_dir_all(&folder);
         return Err(e);
     }
-    if let Err(e) = rename_song_name(settings, &new_song, new_name) {
-        let _ = std::fs::remove_dir_all(&folder);
-        return Err(e);
+    if new_name != lay.name {
+        if let Err(e) = rename_song_name(settings, &new_song, new_name) {
+            let _ = std::fs::remove_dir_all(&folder);
+            return Err(e);
+        }
     }
     if let Some(repo) = repo_for(&folder) {
         let mut files = Layout::of(&new_song, settings).song_files();
@@ -457,6 +465,37 @@ pub fn save_as(settings: &Settings, song: &Path, parent: &Path, new_name: &str) 
         commit_paths(&repo, &files, &format!("Copied from {}", lay.name))?;
     }
     Ok(new_song)
+}
+
+// ------------------------------------------------------------------ demo songs
+
+/// The demo songs the app ships: `<code>\demo\<name>\<name>.song.toml`, by name. The installer
+/// bundles the `demo` folder; with no demo there, Help > Demo song stays greyed out.
+pub fn demos(code: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(rd) = std::fs::read_dir(code.join("demo")) else { return vec![] };
+    let mut out: Vec<(String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let song = e.path().join(format!("{name}{SONG_EXT}"));
+            song.is_file().then_some((name, song))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Help > Demo song: a copy of the bundled demo in `parent` (named as the demo, or `<name>_2`,
+/// `<name>_3`, ... when that is taken), so the bundled files are never changed. Returns the
+/// copy's song file.
+pub fn copy_demo(settings: &Settings, demo_song: &Path, parent: &Path) -> Result<PathBuf, String> {
+    let name = Layout::of(demo_song, settings).name;
+    let free = std::iter::once(name.clone())
+        .chain((2..).map(|n| format!("{name}_{n}")))
+        .find(|n| !parent.join(n).exists())
+        .unwrap();
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    copy_project(settings, demo_song, parent, &free)
 }
 
 /// A sample name from a file name: `Scream 02.wav` -> `scream_02`.
@@ -795,6 +834,33 @@ mod tests {
         assert!(!recent_load(&f).iter().any(|p| p.ends_with("p5.song.toml")));
         recent_clear(&f).unwrap();
         assert!(recent_load(&f).is_empty());
+    }
+
+    #[test]
+    fn the_demo_song_opens_as_a_copy_and_the_bundled_files_stay() {
+        let d = tmp("demo");
+        let code = d.join("install");
+        let projects = d.join("projects");
+        assert!(demos(&code).is_empty(), "no demo folder: nothing to open");
+        let demo = write_song(&code.join("demo").join("first_riddim"), "first_riddim", "bpm = 140.0\n");
+        std::fs::create_dir_all(code.join("demo/first_riddim/samples")).unwrap();
+        std::fs::write(code.join("demo/first_riddim/samples/kick.wav"), b"RIFF").unwrap();
+        std::fs::create_dir_all(code.join("demo/not_a_project")).unwrap();
+        assert_eq!(demos(&code), [("first_riddim".to_string(), demo.clone())]);
+        let before = std::fs::read(&demo).unwrap();
+        let s = Settings::from_text(Some(&format!("projects = \"{}\"\n", projects.display().to_string().replace('\\', "/"))), &d.join("settings.toml"), &code).unwrap();
+        let one = copy_demo(&s, &demo, &projects).unwrap();
+        assert_eq!(one, projects.join("first_riddim").join("first_riddim.song.toml"));
+        assert!(projects.join("first_riddim/samples/kick.wav").is_file());
+        // a second copy takes the next free name and its song is named to match
+        let two = copy_demo(&s, &demo, &projects).unwrap();
+        assert_eq!(two, projects.join("first_riddim_2").join("first_riddim_2.song.toml"));
+        assert!(std::fs::read_to_string(&two).unwrap().contains("name = \"first_riddim_2\""));
+        // the bundled demo is only read
+        assert_eq!(std::fs::read(&demo).unwrap(), before);
+        let left: Vec<String> = std::fs::read_dir(code.join("demo/first_riddim")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
