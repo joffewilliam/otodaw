@@ -531,7 +531,10 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         body.push("key: not checked, the song has no key".into());
     } else {
         for c in &s.clips {
-            if c.is_note() || !(first <= c.bars[0] && c.bars[0] <= last) || seen.contains_key(&c.sample) {
+            // a section with its own key: the sample is checked against that key
+            let want = s.clip_key(c);
+            let label = if want == s.info.key { c.sample.clone() } else { format!("{} in {want}", c.sample) };
+            if c.is_note() || !(first <= c.bars[0] && c.bars[0] <= last) || seen.contains_key(&label) {
                 continue;
             }
             let t = s.track(&c.track)?;
@@ -547,7 +550,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
             }
             let (found, kn) = if secs <= 4.0 {
                 let Some(root) = samples.root(s, &c.sample)? else { continue };
-                let kn = key_note(Some(root), &s.info.key)?;
+                let kn = key_note(Some(root), want)?;
                 (note_name(Some(root), true), kn)
             } else {
                 let k = samples.chroma_key(s, &c.sample)?;
@@ -555,13 +558,13 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
                 if k.corr < 0.6 {
                     continue;
                 }
-                let kn = if key_fits(pc, &k.mode, &s.info.key)? { String::new() } else { format!("reads as {} {}, not {}", NOTE_NAMES[pc as usize], k.mode, s.info.key) };
+                let kn = if key_fits(pc, &k.mode, want)? { String::new() } else { format!("reads as {} {}, not {want}", NOTE_NAMES[pc as usize], k.mode) };
                 (format!("{} {}", NOTE_NAMES[pc as usize], k.mode), kn)
             };
             if !kn.is_empty() {
                 flags.push(format!("{} (on {}) measures {found}: {kn}", c.sample, c.track));
             }
-            seen.insert(c.sample.clone(), (found, kn));
+            seen.insert(label, (found, kn));
         }
     }
     if !seen.is_empty() {

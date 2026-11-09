@@ -412,3 +412,127 @@ fn a_steady_song_maps_with_one_tempo() {
     let m = map(&song(), &mut Ids::new(), &MapOptions::default());
     assert_eq!(m.spec.tempo, engine::time::TempoMap::constant(48000.0, 120.0));
 }
+// ------------------------------------------------------------------ swing, accents and keys
+
+fn bass(s: &Song) -> music_model::song::Clip {
+    s.clips.iter().find(|c| c.track == "bass").unwrap().clone()
+}
+
+fn starts(s: &Song, c: &music_model::song::Clip, len: u64) -> Vec<u64> {
+    clip_notes(s, c, len, 48000.0).unwrap().iter().map(|n| n.start).collect()
+}
+
+#[test]
+fn swing_moves_every_second_step_by_the_step_size() {
+    let s = song();
+    let mut c = bass(&s);
+    c.swing = Some(Num::f(60.0));
+    // 120 bpm: an 8th is 12000 frames and swing 60 is 20% of a step late
+    c.notes = Some("1 3 5 1' 1 3 5 1'".into());
+    assert_eq!(starts(&s, &c, 96000), vec![0, 14400, 24000, 38400, 48000, 62400, 72000, 86400]);
+    // a 16th is 6000 frames, so the same swing moves it half as far
+    c.notes = Some("1 3 5 1' 1 3 5 1' 1 3 5 1' 1 3 5 1'".into());
+    let got = starts(&s, &c, 96000);
+    assert_eq!(&got[..4], &[0, 7200, 12000, 19200]);
+    assert_eq!(got[15], 90000 + 1200);
+    // each bar counts its own cells
+    c.notes = Some("1 3 | 1 3 5 1'".into());
+    assert_eq!(starts(&s, &c, 192000), vec![0, 57600, 96000, 124800, 144000, 172800]);
+}
+
+#[test]
+fn triplet_swing_lands_on_the_third_of_the_beat() {
+    let s = song();
+    let mut c = bass(&s);
+    c.swing = Some(Num::f(200.0 / 3.0));
+    c.notes = Some("1 3 5 1' 1 3 5 1'".into());
+    let got = starts(&s, &c, 96000);
+    assert!((got[1] as f64 - 16000.0).abs() <= 1.0, "{got:?}");
+}
+
+#[test]
+fn swing_50_plays_exactly_as_no_swing() {
+    let s = song();
+    let mut a = bass(&s);
+    a.notes = Some("1v64 3m - ~5 ; 1' . . .".into());
+    let mut b = a.clone();
+    b.swing = Some(Num::i(50));
+    let (x, y) = (clip_notes(&s, &a, 96000, 48000.0).unwrap(), clip_notes(&s, &b, 96000, 48000.0).unwrap());
+    let cols = |v: &[songrender::mapping::ClipNote]| v.iter().map(|n| (n.start, n.len, n.key, n.vel.to_bits(), n.voice)).collect::<Vec<_>>();
+    assert_eq!(cols(&x), cols(&y));
+}
+
+#[test]
+fn note_ends_on_late_steps_move_with_them() {
+    let s = song();
+    let mut c = bass(&s);
+    c.swing = Some(Num::f(60.0));
+    c.notes = Some("1 3 5 1' 1 3 5 1'".into());
+    let n = clip_notes(&s, &c, 96000, 48000.0).unwrap();
+    // the note on the beat ends where the late note starts, and the late one where the next beat starts
+    assert_eq!((n[0].start, n[0].len), (0, 14400));
+    assert_eq!((n[1].start, n[1].len), (14400, 9600));
+}
+
+#[test]
+fn a_track_swing_applies_until_its_clip_says_otherwise() {
+    let mut s = song();
+    let mut c = bass(&s);
+    c.notes = Some("1 3 5 1' 1 3 5 1'".into());
+    s.tracks.iter_mut().find(|t| t.name == "bass").unwrap().swing = Some(Num::f(60.0));
+    assert_eq!(starts(&s, &c, 96000)[1], 14400);
+    c.swing = Some(Num::i(50));
+    assert_eq!(starts(&s, &c, 96000)[1], 12000);
+}
+
+#[test]
+fn accents_scale_each_step_and_stay_in_range() {
+    let s = song();
+    let mut c = bass(&s);
+    c.velocity = 127;
+    let vels = |c: &music_model::song::Clip| -> Vec<i32> { clip_notes(&s, c, 192000, 48000.0).unwrap().iter().map(|n| (n.vel * 127.0).round() as i32).collect() };
+    // a plain note is 127: scales 1 and .5; a typed velocity is scaled too
+    c.accent = vec![Num::i(1), Num::f(0.5)];
+    c.notes = Some("1 3 5v100 1'v100".into());
+    assert_eq!(vels(&c)[..4], [127, 64, 100, 50]);
+    // the list restarts each bar
+    c.notes = Some("1 3 5 | 1 3 5".into());
+    assert_eq!(vels(&c), vec![127, 64, 127, 127, 64, 127]);
+    // results stay in 1..127
+    c.accent = vec![Num::i(2), Num::i(0)];
+    c.notes = Some("1v100 3v100".into());
+    assert_eq!(vels(&c)[..2], [127, 1]);
+    // the clip's own vel= still applies after the accent
+    c.velocity = 64;
+    c.accent = vec![Num::f(0.5)];
+    c.notes = Some("1 3".into());
+    let n = clip_notes(&s, &c, 96000, 48000.0).unwrap();
+    assert!((n[0].vel - (64.0 / 127.0 * 64.0 / 127.0) as f32).abs() < 1e-6);
+}
+
+#[test]
+fn degrees_read_the_clip_key_then_the_section_then_the_song() {
+    let mut s = song();
+    let mut c = bass(&s);
+    c.octave = 3;
+    c.notes = Some("1 3 5 7".into());
+    let keys = |s: &Song, c: &music_model::song::Clip| -> Vec<i32> { clip_notes(s, c, 96000, 48000.0).unwrap().iter().map(|n| n.key as i32).collect() };
+    let song_key = keys(&s, &c);
+    // C minor at the clip's octave: C, Eb, G, Bb
+    assert_eq!(song_key.iter().map(|k| k - song_key[0]).collect::<Vec<_>>(), vec![0, 3, 7, 10]);
+
+    s.info.sections = vec![music_model::song::Section { name: "a".into(), bars: [c.bars[0], c.bars[0] + 1], key: "E major".into() }];
+    let sec = keys(&s, &c);
+    assert_eq!(sec[0] - song_key[0], 4);
+    assert_eq!(sec.iter().map(|k| k - sec[0]).collect::<Vec<_>>(), vec![0, 4, 7, 11]);
+
+    c.key = "D minor".into();
+    let own = keys(&s, &c);
+    assert_eq!(own[0] - song_key[0], 2);
+    assert_eq!(own.iter().map(|k| k - own[0]).collect::<Vec<_>>(), vec![0, 3, 7, 10]);
+
+    // a section the clip does not start in has no say
+    c.key.clear();
+    s.info.sections[0].bars = [c.bars[0] + 1, c.bars[0] + 2];
+    assert_eq!(keys(&s, &c), song_key);
+}
