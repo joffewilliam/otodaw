@@ -32,7 +32,7 @@ use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
 use music_model::edit::{note_number, parse_edit, Edit, PartOp, Time};
 use music_model::py::PyVal;
 use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
-use music_model::song::{pitch_parts, stretch_parts, transpose_parts, Song};
+use music_model::song::{filter_parts, pitch_parts, stretch_parts, transpose_parts, Song};
 use music_model::warp::{warp_parts, WarpPlan};
 use ops::Smp;
 use std::collections::{HashMap, HashSet};
@@ -332,6 +332,11 @@ impl Editor {
     /// The key a build name's audio is kept under: the sample's chain key, with `.<slice>` for
     /// a slice and `~<stretch>` for a stretched clip's (`Clip::build_name`).
     pub fn build_key(&mut self, song: &Song, name: &str) -> BR<String> {
+        // a filtered clip's sample (`<name>!<mHz>:<Q>`) is the key of its sample with the filter
+        if let (rest, Some(_)) = filter_parts(name) {
+            let k = self.build_key(song, rest)?;
+            return Ok(format!("{k}!{}", name.rsplit_once('!').map(|x| x.1).unwrap_or_default()));
+        }
         // a warped clip's sample (`<name>#<hash>`) is its sample's key with the hash
         if let Some(rest) = warp_parts(name) {
             let k = self.build_key(song, rest)?;
@@ -382,7 +387,7 @@ impl Editor {
             return Ok(b.clone());
         }
         let t = song.timing();
-        let Some(c) = song.clips.iter().find(|c| c.warped() && song.clip_build_name(&t, c) == name) else {
+        let Some(c) = song.clips.iter().find(|c| c.warped() && filter_parts(&song.clip_build_name(&t, c)).0 == name) else {
             return Err(internal(format!("no warped clip builds as {name}")));
         };
         let base = plain.split_once('.').map(|x| x.0).unwrap_or(plain);
@@ -442,6 +447,28 @@ impl Editor {
         Ok(b)
     }
 
+    /// A sample (or slice, stretched, pitched or warped) played through a clip's own low-pass
+    /// (`<name>!<mHz>:<Q in thousandths>`, `Clip::build_name`): the built sample, filtered once,
+    /// so a clip that uses it costs the audio thread nothing more than any other clip. Left and
+    /// right run through the same filter, from rest, in f64. Lengths and slices stay.
+    fn filtered(&mut self, song: &Song, name: &str, rest: &str, hz: f64, q: f64) -> BR<Arc<Built>> {
+        let key = self.build_key(song, name)?;
+        if let Some(b) = self.mem.get(&key) {
+            return Ok(b.clone());
+        }
+        let src = self.sample(song, rest)?;
+        let c = dsp::biquad::rbj(dsp::biquad::Kind::LowPass, hz, 0.0, q, SR as f64);
+        let run = |x: &[f32]| -> Vec<f32> {
+            let mut st = dsp::biquad::State::default();
+            x.iter().map(|v| st.run(&c, *v as f64) as f32).collect()
+        };
+        let data = AudioData::stereo(run(src.data.left()), run(src.data.right()));
+        let b = Arc::new(Built { data: Arc::new(data), slices: src.slices.clone() });
+        self.built.push(name.to_string());
+        self.mem.insert(key, b.clone());
+        Ok(b)
+    }
+
     /// A sample (or slice, or stretched sample) played pitched (`<name>^<millionths of a
     /// semitone>`, `Clip::build_name`): speed and pitch change together, as a sampler's keys do,
     /// so the sample is that much shorter or longer.
@@ -464,6 +491,9 @@ impl Editor {
     /// A sample or one slice of it (`bass.3`), or either stretched (`bass~1500000`) or pitched
     /// (`bass^3000000`).
     pub fn sample(&mut self, song: &Song, name: &str) -> BR<Arc<Built>> {
+        if let (rest, Some((hz, q))) = filter_parts(name) {
+            return self.filtered(song, name, rest, hz, q);
+        }
         if let Some(plain) = warp_parts(name) {
             return self.warped(song, name, plain);
         }

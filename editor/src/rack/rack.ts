@@ -14,7 +14,7 @@ import {
   GRIDS, MAX_BARS, PAN, SWING_MAX, SWING_MIN, VOLUME, addRowFromSample as rowFromSample, barAtFrame, cellAt, cloneRow,
   clonePattern, dragKnob, deletePattern, deleteRow, fmtRow, fromJson, hitsOf, isOdd, knobAngle, layout, lineKind, modeFor, nameOk, newPattern,
   paintRange, placeLines, renamePattern, songSigs, stepAt, renameTrack, round, routes, rowSteps, setBars, setMute, setPan, setRoute,
-  setRowSteps, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName, LANES, laneAtFy, laneFy, setLaneRange,
+  setRowSteps, setRowSwing, ROW_SWINGS, forRow, setStep, setSwing, setVolume, stepCount, stepNear, trackColors, unplacePattern, uniqueName, LANES, laneAtFy, laneFy, setLaneRange,
   dropNotesLine, noteTracks, notesLine,
   type Knob, type Lane, type Mode, type RowSteps, type Pattern, type RackSong, type SamplePayload,
 } from "./rack_model";
@@ -247,7 +247,7 @@ function render() {
       vel.classList.toggle("on", s.velMode);
     }, s.velMode ? "on" : "");
     bar.append(vel);
-    const gr = button("Graph", "Bars for velocity, pan and pitch of each step", () => {
+    const gr = button("Graph", "Bars for velocity, pan, pitch, cutoff and resonance of each step", () => {
       s.graph = !s.graph;
       render();
     }, s.graph ? "on" : "");
@@ -359,14 +359,22 @@ function rowEl(song: RackSong, p: Pattern, track: string, sample: string, t: Rac
   if (t.group && !routes(song.tracks, track).includes(t.group)) route.append(new Option(t.group, t.group, true, true));
   route.addEventListener("change", () => void edit([setRoute(track, route.value)]));
   head.append(route);
+  const own = p.rows.find((r) => r.track === track);
+  const swing = h("select", "rk-rowswing", "", { title: "Swing of this row" });
+  swing.append(new Option("Swing", "", false, own?.swing === undefined));
+  const offered = own?.swing !== undefined && !ROW_SWINGS.includes(own.swing) ? [...ROW_SWINGS, own.swing].sort((a, b) => a - b) : ROW_SWINGS;
+  for (const v of offered) swing.append(new Option(`${v}%`, String(v), false, own?.swing === v));
+  swing.addEventListener("change", () => void edit([setRowSwing(p.name, track, swing.value === "" ? null : Number(swing.value))]));
+  head.append(swing);
   const more = button("⋮", "Clone or delete this row", () => rowMenu(more, song, track), "rk-more");
   head.append(more);
   row.append(head);
 
   const cv = h("canvas", "rk-grid");
   const steps = s.draft.get(track) ?? rowSteps(p, p.rows.find((r) => r.track === track)!);
-  drawRow(cv, p, steps.vel, color, t.mute);
-  gridInput(cv, p, track, color, t.mute);
+  const rp = forRow(p, own);
+  drawRow(cv, rp, steps.vel, color, t.mute);
+  gridInput(cv, rp, track, color, t.mute);
   rowCanvas.set(track, cv);
   const wrap = h("div", "rk-gridwrap");
   wrap.append(cv);
@@ -404,7 +412,13 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
     const start = startRow.vel;
     let vel = start;
     // a step that is erased loses its pan and pitch; one that is set starts with none
-    const row = (v: number[]): RowSteps => ({ vel: v, pan: startRow.pan.map((x, i) => (v[i] > 0 && start[i] > 0 ? x : 0)), pit: startRow.pit.map((x, i) => (v[i] > 0 && start[i] > 0 ? x : 0)) });
+    const keep = (a: number[]): number[] => a.map((x, i) => (v0(i) ? x : 0));
+    let cur = start;
+    const v0 = (i: number): boolean => cur[i] > 0 && start[i] > 0;
+    const row = (v: number[]): RowSteps => {
+      cur = v;
+      return { vel: v, pan: keep(startRow.pan), pit: keep(startRow.pit), cut: keep(startRow.cut), res: keep(startRow.res) };
+    };
     const mode: Mode = modeFor(vel[hit.step], e.button, s.velMode || e.altKey);
     let last = hit.step;
     vel = paintRange(vel, last, last, mode, hit.fy);
@@ -446,7 +460,7 @@ function gridInput(cv: HTMLCanvasElement, p: Pattern, track: string, color: stri
 const GRAPH_H = 56;
 const rowCanvas = new Map<string, HTMLCanvasElement>();
 
-/** The graph editor: for one row, a lane each of bars for the velocity, pan and pitch of its steps,
+/** The graph editor: for one row, a lane each of bars for the velocity, pan, pitch, cutoff and resonance of its steps,
  * under the grid, on the same columns. */
 function graphEl(p: Pattern, colors: Map<string, string>): HTMLElement {
   const s = S!;
@@ -500,8 +514,8 @@ function drawLane(c: HTMLCanvasElement, p: Pattern, r: RowSteps, lane: Lane, col
   g.clearRect(0, 0, w, GRAPH_H);
   g.fillStyle = C.raised;
   g.fillRect(0, 0, w, GRAPH_H);
-  const mid = lane === "vel" ? GRAPH_H : GRAPH_H / 2;
-  if (lane !== "vel") {
+  const mid = lane === "pan" || lane === "pit" ? GRAPH_H / 2 : GRAPH_H;
+  if (lane === "pan" || lane === "pit") {
     g.fillStyle = C.lineHi;
     g.fillRect(0, GRAPH_H / 2, w, 1);
   }
@@ -512,6 +526,8 @@ function drawLane(c: HTMLCanvasElement, p: Pattern, r: RowSteps, lane: Lane, col
       g.fillRect(i * CELL_W, 0, 1, GRAPH_H);
     }
     if (r.vel[i] <= 0) continue;
+    // a resonance needs a cutoff: a step with none has no bar to drag
+    if (lane === "res" && r.cut[i] === 0) continue;
     const y = laneFy(lane, r[lane][i]) * (GRAPH_H - 4) + 2;
     g.fillStyle = color;
     const top = Math.min(y, mid), bottom = Math.max(y, mid);

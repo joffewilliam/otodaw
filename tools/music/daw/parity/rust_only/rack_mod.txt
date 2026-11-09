@@ -1,0 +1,42 @@
+# channel rack per-row swing (swing= on pattern row) and per-step low-pass filter (f and q marks); errors; the clips they make; undo; help pattern
+#song rkmod
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=16 genre=riddim
+sample kick kick_56
+sample hat casiotone_mt_70/hats
+track add kick
+track add hat
+pattern new beat bars=1 step=1/8 swing=58
+pattern row beat kick sample=kick "x x x x x x x x"
+pattern row beat hat sample=hat "xf800q4 x@80f120 xf20000 xf800q0.7 - xp-20t3f19999q12 xf20q0.5 -"
+pattern
+pattern row beat kick swing=66.7
+pattern row beat kick swing=49
+pattern row beat kick swing=81
+pattern row beat kick swing=fast
+pattern row beat hat "xf19 - - - - - - -"
+pattern row beat hat "xf20001 - - - - - - -"
+pattern row beat hat "xf800.5 - - - - - - -"
+pattern row beat hat "xq4 - - - - - - -"
+pattern row beat hat "xf800q0.4 - - - - - - -"
+pattern row beat hat "xf800q12.1 - - - - - - -"
+pattern row beat hat "xf800q0.55 - - - - - - -"
+pattern row beat hat "xf800p5 - - - - - - -"
+pattern
+pattern place beat 1 times=2
+clip kick 1-2
+clip hat 1-2
+show 1-2
+pattern row beat kick swing=none
+pattern
+clip kick 1
+pattern row beat kick swing=75
+pattern set beat swing=62
+clip kick 1
+pattern
+undo 2
+pattern
+redo
+pattern clone beat copy
+pattern
+help pattern

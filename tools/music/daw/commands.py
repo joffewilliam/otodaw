@@ -1561,6 +1561,8 @@ def _clip_text(c: Clip) -> str:
             bits.append(f"pan {round(c.pan * 100, 2):g}%")
         if c.pitch != 0.0:
             bits.append(f"pitch {c.pitch:+g} st")
+        if c.filter_hz != 0.0:
+            bits.append(f"low-pass {c.filter_hz:g} Hz" + (f" q{c.filter_q:g}" if c.filter_q != 0.7 else ""))
     if c.gain_db:
         bits.append(f"gain {c.gain_db:+g} dB")
     if c.take:

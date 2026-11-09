@@ -157,6 +157,12 @@ pub struct Clip {
     /// Audio clips: the pitch shift in semitones, length kept (0: none).
     #[serde(default, skip_serializing_if = "is_zero_f")]
     pub transpose: f64,
+    /// Audio clips: a low-pass on this clip alone, its cutoff in Hz (0: none) and its resonance
+    /// (channel rack step marks f and q).
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub filter_hz: f64,
+    #[serde(default = "filter_q", skip_serializing_if = "is_filter_q")]
+    pub filter_q: f64,
     /// Audio clips: the clip follows the song's tempo (`warp`), the tempo of its sample
     /// (`warp_bpm`, 0 until it has been warped) and its markers as `[sample seconds, beat]`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -230,6 +236,17 @@ pub struct PatternRow {
     pub track: String,
     pub sample: String,
     pub steps: String,
+    /// The row's own swing in percent; absent: the row follows the pattern's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<f64>,
+}
+
+fn filter_q() -> f64 {
+    0.7
+}
+
+fn is_filter_q(v: &f64) -> bool {
+    *v == 0.7
 }
 
 fn step_16() -> String {
@@ -551,6 +568,8 @@ stretch = 1.5
 fade_curve = \"equal_power\"
 pan = 0.5
 pitch = 2.0
+filter_hz = 800.0
+filter_q = 4.0
 take_group = \"pass\"
 take = 2
 name = \"Loop A\"
@@ -598,6 +617,9 @@ name = \"p\"
 bars = 1
 step = \"1/4\"
 sig = [\"3/4\"]
+rows = [
+  { track = \"inst\", sample = \"s\", steps = \"x - x\", swing = 62.0 },
+]
 notes = [
   { track = \"inst\", notes = \"1 - 5\", octave = 2 },
 ]
@@ -623,6 +645,9 @@ notes = [
         has(&v["clips"][3], &PATTERN_CLIP_KEYS, "pattern clip");
         has(&v["patterns"][0], &["name", "bars", "step", "sig", "notes"], "pattern");
         has(&v["patterns"][0]["notes"][0], &["track", "sample", "notes", "octave"], "pattern notes");
+        assert_eq!(v["clips"][0]["filter_hz"], 800.0);
+        assert_eq!(v["clips"][0]["filter_q"], 4.0);
+        assert_eq!(v["patterns"][0]["rows"][0]["swing"], 62.0);
         assert_eq!(v["tracks"][3]["layer"][0]["vel_high"], 120);
         assert_eq!(v["tracks"][2]["arp"]["rate"], "1/16");
         assert_eq!(v["clips"][0]["pan"], 0.5);

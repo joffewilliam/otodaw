@@ -19,7 +19,8 @@ export const MAX_BARS = 64;
 export const SWING_MIN = 50, SWING_MAX = 80;
 export const FULL = 127;
 
-export type PatternRow = { track: string; sample: string; steps: string };
+/** `swing`: this row's own swing in percent, used instead of the pattern's; missing: it follows the pattern. */
+export type PatternRow = { track: string; sample: string; steps: string; swing?: number };
 /** One track's notes in a pattern; `sample` is empty on a track with an instrument. */
 export type PatternNotes = { track: string; sample?: string; notes: string; octave?: number };
 /** `sig`: the time signature of each bar ("3/4", "7/8"); empty or missing means 4/4 throughout, and a
@@ -91,30 +92,41 @@ export function stepAt(p: Shape, step: number): { bar: number; j: number; beat: 
 }
 
 // ---------------------------------------------------------------- the step line
-/** A row's steps: a velocity per step (0 = no hit), and for a hit its pan (percent, -100 to 100) and
- * pitch (semitones, -24 to 24, two decimals). */
-export type RowSteps = { vel: number[]; pan: number[]; pit: number[] };
+/** A row's steps: a velocity per step (0 = no hit), and for a hit its pan (percent, -100 to 100),
+ * pitch (semitones, -24 to 24, two decimals), low-pass cutoff (Hz, 20 to 19999; 0 is no filter) and
+ * resonance (Q, 0.5 to 12; 0 is the default, and only a step with a cutoff has one). */
+export type RowSteps = { vel: number[]; pan: number[]; pit: number[]; cut: number[]; res: number[] };
 
 export const PAN_MAX = 100;
 export const PITCH_MAX = 24;
+export const CUT_MIN = 20, CUT_OPEN = 20000;
+export const RES_MIN = 0.5, RES_MAX = 12, RES_DEFAULT = 0.7;
 
-const STEP_RE = /^x(?:@(\d+))?(?:p([+-]?\d+))?(?:t([+-]?\d+(?:\.\d{1,2})?))?$/;
+const STEP_RE = /^x(?:@(\d+))?(?:p([+-]?\d+))?(?:t([+-]?\d+(?:\.\d{1,2})?))?(?:f(\d+))?(?:q(\d+(?:\.\d)?))?$/;
 
-/** A row's step line -> a step each. `x`, `x@80`, `-`, and after a hit the marks `p-40` (pan) and
- * `t7` (pitch): `x@80p-40t7`; `|` is ignored. Mirrors pattern.rs. */
+const emptyRow = (n: number): RowSteps => ({ vel: new Array(n).fill(0), pan: new Array(n).fill(0), pit: new Array(n).fill(0), cut: new Array(n).fill(0), res: new Array(n).fill(0) });
+
+/** A row's step line -> a step each. `x`, `x@80`, `-`, and after a hit the marks `p-40` (pan), `t7`
+ * (pitch), `f800` (low-pass cutoff in Hz) and `q4` (its resonance, needs an f): `x@80p-40t7f800q4`;
+ * `|` is ignored. Mirrors pattern.rs. */
 export function parseRow(text: string, want: number): RowSteps {
-  const out: RowSteps = { vel: [], pan: [], pit: [] };
+  const out = emptyRow(0);
   for (const tk of text.replace(/\|/g, " ").split(/\s+/).filter(Boolean)) {
     if (tk === "-") {
-      out.vel.push(0), out.pan.push(0), out.pit.push(0);
+      out.vel.push(0), out.pan.push(0), out.pit.push(0), out.cut.push(0), out.res.push(0);
       continue;
     }
     const m = tk.startsWith("x@") || tk.startsWith("x") ? STEP_RE.exec(tk) : null;
     const v = m ? (m[1] === undefined ? FULL : Number(m[1])) : 0;
     const pan = m && m[2] !== undefined ? Number(m[2]) + 0 : 0;
     const pit = m && m[3] !== undefined ? Number(m[3]) + 0 : 0;
+    let cut = m && m[4] !== undefined ? Number(m[4]) : 0;
+    let res = m && m[5] !== undefined ? Number(m[5]) : 0;
     if (!m || v < 1 || v > 127 || Math.abs(pan) > PAN_MAX || Math.abs(pit) > PITCH_MAX) throw new Error(`bad step '${tk}'`);
-    out.vel.push(v), out.pan.push(pan), out.pit.push(pit);
+    if ((cut !== 0 && (cut < CUT_MIN || cut > CUT_OPEN)) || (res !== 0 && (res < RES_MIN || res > RES_MAX || cut === 0))) throw new Error(`bad step '${tk}'`);
+    if (cut >= CUT_OPEN) cut = 0;
+    if (res === RES_DEFAULT) res = 0;
+    out.vel.push(v), out.pan.push(pan), out.pit.push(pit), out.cut.push(cut), out.res.push(res);
   }
   if (out.vel.length !== want) throw new Error(`the row has ${out.vel.length} steps; the pattern has ${want}`);
   return out;
@@ -128,9 +140,12 @@ export function parseSteps(text: string, want: number): number[] {
 /** A semitone count as the line writes it: `7`, `-3.5`, `1.05`. */
 const pitchText = (v: number): string => String(Math.round(v * 100) / 100);
 
+/** The per-step marks a step line carries besides its velocity. */
+export type Marks = Pick<RowSteps, "pan" | "pit"> & Partial<Pick<RowSteps, "cut" | "res">>;
+
 /** A velocity per step -> the step line, one bar per `|`, `per` steps in every bar. With `marks`,
  * a hit also writes its pan and pitch (the arrays run alongside `vel`). */
-export function fmtSteps(vel: number[], per: number, marks?: Pick<RowSteps, "pan" | "pit">, from = 0): string {
+export function fmtSteps(vel: number[], per: number, marks?: Marks, from = 0): string {
   const bars: string[] = [];
   for (let i = 0; i < vel.length; i += per) {
     bars.push(
@@ -143,6 +158,10 @@ export function fmtSteps(vel: number[], per: number, marks?: Pick<RowSteps, "pan
           const pit = marks?.pit[from + i + k] ?? 0;
           if (pan) t += `p${pan}`;
           if (pit) t += `t${pitchText(pit)}`;
+          const cut = marks?.cut?.[from + i + k] ?? 0;
+          const res = marks?.res?.[from + i + k] ?? 0;
+          if (cut) t += `f${cut}`;
+          if (cut && res) t += `q${res}`;
           return t;
         })
         .join(" "),
@@ -152,7 +171,7 @@ export function fmtSteps(vel: number[], per: number, marks?: Pick<RowSteps, "pan
 }
 
 /** The same with each bar of the pattern's own length. */
-export function fmtBars(vel: number[], lay: number[], marks?: Pick<RowSteps, "pan" | "pit">): string {
+export function fmtBars(vel: number[], lay: number[], marks?: Marks): string {
   const bars: string[] = [];
   let at = 0;
   for (const n of lay) {
@@ -177,8 +196,7 @@ export function rowSteps(p: Pattern, r: PatternRow): RowSteps {
   try {
     return parseRow(r.steps, stepCount(p));
   } catch {
-    const n = stepCount(p);
-    return { vel: new Array(n).fill(0), pan: new Array(n).fill(0), pit: new Array(n).fill(0) };
+    return emptyRow(stepCount(p));
   }
 }
 
@@ -193,7 +211,14 @@ export function delayOf(p: Pick<Pattern, "step" | "swing">, step: number): numbe
 
 export type Hit = { step: number; start: number; len: number; vel: number };
 
-/** The hits of a row: start and length in beats from the pattern's start. */
+/** The swing a row plays with: its own, else the pattern's. */
+export const swingOf = (p: Pick<Pattern, "swing">, r?: Pick<PatternRow, "swing">): number => r?.swing ?? p.swing;
+
+/** The pattern as one of its rows plays it: with the row's swing in place of its own. */
+export const forRow = (p: Pattern, r?: Pick<PatternRow, "swing">): Pattern => (r?.swing === undefined || r.swing === p.swing ? p : { ...p, swing: r.swing });
+
+/** The hits of a row: start and length in beats from the pattern's start. Pass the pattern through
+ * `forRow` for a row with a swing of its own. */
 export function hitsOf(p: Pattern, vel: number[]): Hit[] {
   const len = 4 / perBar(p.step);
   const starts = barStarts(p);
@@ -316,18 +341,25 @@ export const noteTracks = (s: RackSong, p: Pattern): string[] =>
   s.tracks.filter((t) => t.kind === "track" && (t.instrument || t.layer?.length) && !(p.notes ?? []).some((n) => n.track === t.name)).map((t) => t.name);
 
 /** The edit of one row after a gesture: one line. */
-export function setRowSteps(p: Pattern, track: string, vel: number[], marks?: Pick<RowSteps, "pan" | "pit">): string {
+export function setRowSteps(p: Pattern, track: string, vel: number[], marks?: Marks): string {
   return rowLine(p.name, track, fmtBars(vel, layout(p), marks));
 }
 
 // ---------------------------------------------------------------- the graph
-/** What the graph edits: bars for each step's velocity, pan and pitch. */
-export type Lane = "vel" | "pan" | "pit";
+/** What the graph edits: bars for each step's velocity, pan, pitch, filter cutoff and resonance. */
+export type Lane = "vel" | "pan" | "pit" | "cut" | "res";
 export const LANES: { id: Lane; label: string }[] = [
   { id: "vel", label: "Velocity" },
   { id: "pan", label: "Pan" },
   { id: "pit", label: "Pitch" },
+  { id: "cut", label: "Cutoff" },
+  { id: "res", label: "Resonance" },
 ];
+
+/** The cutoff lane's top share that is a cutoff (above it the step has none), and the share at the
+ * bottom of the resonance lane that sticks to the default. */
+const CUT_TOP = 0.96;
+const RES_STICK = 0.04;
 
 /** A lane's value from how far down the lane the pointer is (0 top, 1 bottom). Velocity as in a
  * cell; pan and pitch run from the top (right, up) through the middle (0) to the bottom, in whole
@@ -335,6 +367,19 @@ export const LANES: { id: Lane; label: string }[] = [
 export function laneAtFy(lane: Lane, fy: number): number {
   const f = Math.min(1, Math.max(0, fy));
   if (lane === "vel") return velAtFy(f);
+  // cutoff: a log scale from 20 Hz at the bottom up to none at the top
+  if (lane === "cut") {
+    const x = 1 - f;
+    if (x >= CUT_TOP) return 0;
+    return Math.min(CUT_OPEN - 1, Math.max(CUT_MIN, Math.round(CUT_MIN * Math.pow(CUT_OPEN / CUT_MIN, x / CUT_TOP))));
+  }
+  // resonance: 0.5 at the bottom to 12 at the top in tenths; near the bottom it is the default
+  if (lane === "res") {
+    const x = 1 - f;
+    if (x < RES_STICK) return 0;
+    const q = Math.round((RES_MIN + x * (RES_MAX - RES_MIN)) * 10) / 10;
+    return q === RES_DEFAULT ? 0 : q;
+  }
   const x = 1 - 2 * f;
   if (Math.abs(x) < 0.04) return 0;
   return Math.round(x * (lane === "pan" ? PAN_MAX : PITCH_MAX)) + 0;
@@ -343,16 +388,24 @@ export function laneAtFy(lane: Lane, fy: number): number {
 /** Where a lane's value sits, 0 at the top to 1 at the bottom. */
 export function laneFy(lane: Lane, v: number): number {
   if (lane === "vel") return 1 - v / 127;
+  if (lane === "cut") return v === 0 ? 0 : 1 - (CUT_TOP * Math.log(v / CUT_MIN)) / Math.log(CUT_OPEN / CUT_MIN);
+  if (lane === "res") return 1 - ((v || RES_DEFAULT) - RES_MIN) / (RES_MAX - RES_MIN);
   return 0.5 - v / (2 * (lane === "pan" ? PAN_MAX : PITCH_MAX));
 }
 
-/** The row with one step's lane value set. Only a hit has a lane value; a rest is left alone.
- * Returns the same row when nothing changes. */
+/** The row with one step's lane value set. Only a hit has a lane value; a rest is left alone. A
+ * resonance needs a cutoff, so a step with none keeps its resonance at none; taking the cutoff away
+ * takes the resonance with it. Returns the same row when nothing changes. */
 export function setLane(r: RowSteps, lane: Lane, step: number, v: number): RowSteps {
   if (step < 0 || step >= r.vel.length || r.vel[step] <= 0 || r[lane][step] === v) return r;
-  const out: RowSteps = { vel: r.vel, pan: r.pan, pit: r.pit };
+  if (lane === "res" && v !== 0 && r.cut[step] === 0) return r;
+  const out: RowSteps = { vel: r.vel, pan: r.pan, pit: r.pit, cut: r.cut, res: r.res };
   out[lane] = r[lane].slice();
   out[lane][step] = v;
+  if (lane === "cut" && v === 0 && r.res[step] !== 0) {
+    out.res = r.res.slice();
+    out.res[step] = 0;
+  }
   return out;
 }
 
@@ -365,6 +418,10 @@ export function setLaneRange(r: RowSteps, lane: Lane, from: number, to: number, 
 }
 
 export const setSwing = (p: string, swing: number): string => `pattern set ${p} swing=${swing}`;
+/** One row's own swing (percent), or `null` to follow the pattern again. */
+export const setRowSwing = (p: string, track: string, swing: number | null): string => `pattern row ${p} ${track} swing=${swing === null ? "none" : swing}`;
+/** The swings the row control offers, in percent. */
+export const ROW_SWINGS = [50, 54, 58, 62, 66.7, 70, 75, 80];
 export const setBars = (p: string, bars: number): string => `pattern set ${p} bars=${bars}`;
 export const setStep = (p: string, step: string): string => `pattern set ${p} step=${step}`;
 export const setSig = (p: string, sig: string[]): string => `pattern set ${p} sig=${sig.join(",")}`;
@@ -563,7 +620,7 @@ export function fromJson(j: unknown): RackSong | null {
       name: str(p.name), bars: num(p.bars, 1), step: str(p.step) || DEFAULT_STEP, swing: num(p.swing, 50),
       sig: (Array.isArray(p.sig) ? p.sig : []).filter((x): x is string => typeof x === "string"),
       placed: (Array.isArray(p.placed) ? p.placed : []).filter((b): b is number => typeof b === "number"),
-      rows: arr(p.rows).map((r) => ({ track: str(r.track), sample: str(r.sample), steps: str(r.steps) })),
+      rows: arr(p.rows).map((r) => ({ track: str(r.track), sample: str(r.sample), steps: str(r.steps), ...(typeof r.swing === "number" && Number.isFinite(r.swing) ? { swing: r.swing } : {}) })),
       notes: arr(p.notes).map((n) => ({ track: str(n.track), sample: str(n.sample), notes: str(n.notes), octave: num(n.octave, 1) })),
     })),
   };

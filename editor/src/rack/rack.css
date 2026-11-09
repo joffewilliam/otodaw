@@ -24,13 +24,14 @@
 .rk-rows { flex: 1; min-height: 0; overflow: auto; }
 .rk-empty { padding: 18px 12px; color: var(--fg-4); }
 .rk-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--bar); min-width: max-content; }
-.rk-head { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 0 8px; width: 392px; flex: none; background: var(--panel); border-right: 1px solid var(--hover); box-sizing: border-box; }
+.rk-head { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 0 8px; width: 440px; flex: none; background: var(--panel); border-right: 1px solid var(--hover); box-sizing: border-box; }
 .rk-color { width: 4px; height: 22px; border-radius: 2px; flex: none; }
 .rk-name { width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .rk-m, .rk-s { width: 24px; padding: 0; text-align: center; }
 .rack .rk-m.on { background: var(--orange); border-color: var(--orange); color: var(--page); }
 .rack .rk-s.on { background: var(--warn); border-color: var(--warn); color: var(--page); }
 .rk-route { width: 78px; padding: 0 2px; }
+.rk-rowswing { width: 56px; padding: 0 2px; }
 .rk-more { width: 24px; padding: 0; }
 .rk-gridwrap { padding: 0; flex: none; }
 .rk-graph { display: flex; align-items: stretch; border-bottom: 1px solid var(--bar); min-width: max-content; }

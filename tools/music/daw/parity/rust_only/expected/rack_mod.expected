@@ -1,0 +1,534 @@
+=== output
+[batch --who claude rkmod from line 1, exit 1]
+1: new song rkmod: riddim, 140 BPM, D# minor, 16 bars (27.4 s) -> <ROOT>\songs\rkmod.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: sample hat = hats
+3: hat: 0.25 s (0.58 beats), no clear pitch, peak -5.8 dBFS
+4: added kick: vol +0 dB, -> master, 0 clips
+5: added hat: vol +0 dB, -> master, 0 clips
+6: pattern beat: 1 bar, step 1/8, swing 58, 0 rows, 0 hits, not placed
+7: pattern beat: 1 bar, step 1/8, swing 58, 1 row, 8 hits, not placed
+8: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+9: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+9:   kick (kick): x x x x x x x x
+9:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+10: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+line 11 failed: pattern row beat kick swing=49
+  error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '49'
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 10 commands before line 11 are saved; line 11 and after were not run (the song is as it was before line 11)
+(<T> s)
+[batch --who claude rkmod from line 12, exit 1]
+line 1 failed: pattern row beat kick swing=81
+  error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '81'
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 13, exit 1]
+line 1 failed: pattern row beat kick swing=fast
+  error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got 'fast'
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 14, exit 1]
+line 1 failed: pattern row beat hat "xf19 - - - - - - -"
+  error: bad step 'xf19': cutoff is 20 to 20000 Hz
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 15, exit 1]
+line 1 failed: pattern row beat hat "xf20001 - - - - - - -"
+  error: bad step 'xf20001': cutoff is 20 to 20000 Hz
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 16, exit 1]
+line 1 failed: pattern row beat hat "xf800.5 - - - - - - -"
+  error: bad step 'xf800.5': cutoff is a whole number of Hz like f800
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 17, exit 1]
+line 1 failed: pattern row beat hat "xq4 - - - - - - -"
+  error: bad step 'xq4': q needs an f (the cutoff)
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 18, exit 1]
+line 1 failed: pattern row beat hat "xf800q0.4 - - - - - - -"
+  error: bad step 'xf800q0.4': resonance is 0.5 to 12
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 19, exit 1]
+line 1 failed: pattern row beat hat "xf800q12.1 - - - - - - -"
+  error: bad step 'xf800q12.1': resonance is 0.5 to 12
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 20, exit 1]
+line 1 failed: pattern row beat hat "xf800q0.55 - - - - - - -"
+  error: bad step 'xf800q0.55': resonance is a number like q4 or q0.7
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 21, exit 1]
+line 1 failed: pattern row beat hat "xf800p5 - - - - - - -"
+  error: bad step 'xf800p5': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4
+  usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude rkmod from line 22, exit 0]
+1: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+1:   kick (kick, swing 66.7): x x x x x x x x
+1:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+2: placed pattern beat at bar 1 2 times (to bar 2): 28 clips
+3: kick: 16 clips in bars 1-2
+3:   [0] bar 1, 0.667 beats, kick
+3:   [1] bar 1 beat 1.667, 0.333 beats, kick
+3:   [2] bar 1 beat 2, 0.667 beats, kick
+3:   [3] bar 1 beat 2.667, 0.333 beats, kick
+3:   [4] bar 1 beat 3, 0.667 beats, kick
+3:   [5] bar 1 beat 3.667, 0.333 beats, kick
+3:   [6] bar 1 beat 4, 0.667 beats, kick
+3:   [7] bar 1 beat 4.667, 0.333 beats, kick
+3:   [14] bar 2, 0.667 beats, kick
+3:   [15] bar 2 beat 1.667, 0.333 beats, kick
+3:   [16] bar 2 beat 2, 0.667 beats, kick
+3:   [17] bar 2 beat 2.667, 0.333 beats, kick
+3:   [18] bar 2 beat 3, 0.667 beats, kick
+3:   [19] bar 2 beat 3.667, 0.333 beats, kick
+3:   [20] bar 2 beat 4, 0.667 beats, kick
+3:   [21] bar 2 beat 4.667, 0.333 beats, kick
+4: hat: 12 clips in bars 1-2
+4:   [8] bar 1, 0.58 beats, hat, low-pass 800 Hz q4
+4:   [9] bar 1 beat 1.58, 0.42 beats, hat, low-pass 120 Hz, gain -4.01 dB
+4:   [10] bar 1 beat 2, 0.58 beats, hat
+4:   [11] bar 1 beat 2.58, 1 beats, hat, low-pass 800 Hz
+4:   [12] bar 1 beat 3.58, 0.42 beats, hat, pan -20%, pitch +3 st, low-pass 19999 Hz q12
+4:   [13] bar 1 beat 4, 1 beats, hat, low-pass 20 Hz q0.5
+4:   [22] bar 2, 0.58 beats, hat, low-pass 800 Hz q4
+4:   [23] bar 2 beat 1.58, 0.42 beats, hat, low-pass 120 Hz, gain -4.01 dB
+4:   [24] bar 2 beat 2, 0.58 beats, hat
+4:   [25] bar 2 beat 2.58, 1 beats, hat, low-pass 800 Hz
+4:   [26] bar 2 beat 3.58, 0.42 beats, hat, pan -20%, pitch +3 st, low-pass 19999 Hz q12
+4:   [27] bar 2 beat 4, 1 beats, hat, low-pass 20 Hz q0.5
+5: bar 1     |2   ('|' = bars 1, 5, ...)
+5: kick      88
+5: hat       66
+5: layers    22
+5: (from clips; add sound to check what is audible; M = muted)
+6: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, placed at bars 1, 2
+7: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, placed at bars 1, 2
+7:   kick (kick): x x x x x x x x
+7:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+8: kick: 8 clips in bars 1-1
+8:   [0] bar 1, 0.58 beats, kick
+8:   [1] bar 1 beat 1.58, 0.42 beats, kick
+8:   [2] bar 1 beat 2, 0.58 beats, kick
+8:   [3] bar 1 beat 2.58, 0.42 beats, kick
+8:   [4] bar 1 beat 3, 0.58 beats, kick
+8:   [5] bar 1 beat 3.58, 0.42 beats, kick
+8:   [6] bar 1 beat 4, 0.58 beats, kick
+8:   [7] bar 1 beat 4.58, 0.42 beats, kick
+9: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, placed at bars 1, 2
+10: pattern beat: 1 bar, step 1/8, swing 62, 2 rows, 14 hits, placed at bars 1, 2
+11: kick: 8 clips in bars 1-1
+11:   [0] bar 1, 0.75 beats, kick
+11:   [1] bar 1 beat 1.75, 0.25 beats, kick
+11:   [2] bar 1 beat 2, 0.75 beats, kick
+11:   [3] bar 1 beat 2.75, 0.25 beats, kick
+11:   [4] bar 1 beat 3, 0.75 beats, kick
+11:   [5] bar 1 beat 3.75, 0.25 beats, kick
+11:   [6] bar 1 beat 4, 0.75 beats, kick
+11:   [7] bar 1 beat 4.75, 0.25 beats, kick
+12: pattern beat: 1 bar, step 1/8, swing 62, 2 rows, 14 hits, placed at bars 1, 2
+12:   kick (kick, swing 75): x x x x x x x x
+12:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+13: undid 2 changes: 2 tracks, 2 samples, 28 clips, 16 bars (11 more can be undone, 2 can be redone)
+14: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, placed at bars 1, 2
+14:   kick (kick): x x x x x x x x
+14:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+15: redid 1 change: 2 tracks, 2 samples, 28 clips, 16 bars (1 more can be redone)
+16: pattern copy: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+17: pattern beat: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, placed at bars 1, 2
+17:   kick (kick, swing 75): x x x x x x x x
+17:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+17: pattern copy: 1 bar, step 1/8, swing 58, 2 rows, 14 hits, not placed
+17:   kick (kick, swing 75): x x x x x x x x
+17:   hat (hat): xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -
+18: pattern: Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), f800 filters that hit alone through a low-pass at 800 Hz (20 to 19999) and q4 sets its resonance (0.5 to 12, needs an f), as in x@80p-40t7f800q4), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step; a row with swing=<50-80> on pattern row uses its own swing instead (swing=none goes back to the pattern's). sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> "<steps>". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.
+18:   pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]
+18:   pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]
+18:   pattern clone <name> <new name>
+18:   pattern rename <old> <new>
+18:   pattern set <name> [bars=] [step=] [swing=] [sig=]
+18:   pattern row <name> <track> ["<steps>"] [sample=<sample>] [swing=<50-80>|none] [remove]
+18:   pattern notes <name> <track> ["<notes>"] [sample=<sample>] [octave=1] [remove]
+18:   pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]
+18:   pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]
+18:   pattern unique <track> <bar[:beat]> [clip=<index>] [name=<new name>]
+18:   pattern place <name> <bar> [times=1]
+18:   pattern unplace <name> <bar>
+18:   pattern remove <name> [clips]
+18:   pattern [list]
+18: examples:
+18:   pattern kick 9-16 kick "x . . . x . . ."
+18:   pattern clap 9-16 clap "- - - - x - - -"
+18:   pattern bass_a 9-16 bass "0 1 - 2 . - 8 - | 0 1 - - 12 . - 3" loop
+18:   pattern hats 9-16 hat "x x x x x x x x x x x x x x x x" gain=-3
+18:   pattern new beat bars=1 swing=58
+18:   pattern row beat kick sample=kick "x - - - x - - - x - - - x - - -"
+18:   pattern row beat hat "x@60 - x@90 - x@60 - x@90 - x@60 - x@90 - x@60 - x@90 -"
+18:   pattern place beat 1 times=8
+18:   pattern set beat swing=62
+18:   pattern notes verse bass sample=bass "1 . - 5, | 1 - 3 ." octave=2
+18:   pattern clip verse lane 9-16 loop
+18:   pattern trim lane 9 left=2
+18:   pattern unique lane 13
+18:   roll bass pattern:verse add 5 2 0.5
+ok: 18 commands
+(<T> s)
+=== file reports/rkmod/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=16 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 16 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "sample hat casiotone_mt_70/hats", "changed": [{"subject": "sample hat", "detail": "added", "text": "sample hat added: hats", "touched": ["sample:hat"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "track add hat", "changed": [{"subject": "track hat", "detail": "added", "text": "track hat added", "touched": ["track:hat"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "pattern new beat bars=1 step=1/8 swing=58", "changed": [{"subject": "pattern beat", "detail": "added", "text": "pattern beat added", "touched": ["pattern:beat"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "pattern row beat kick sample=kick \"x x x x x x x x\"", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "pattern row beat hat sample=hat \"xf800q4 x@80f120 xf20000 xf800q0.7 - xp-20t3f19999q12 xf20q0.5 -\"", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "pattern row beat kick swing=66.7", "changed": [{"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "pattern place beat 1 times=2", "changed": [{"subject": "kick clips", "detail": "added 16 in bars 1-2", "text": "added 16 kick clips in bars 1-2", "touched": ["track:kick"]}, {"subject": "hat clips", "detail": "added 12 in bars 1-2", "text": "added 12 hat clips in bars 1-2", "touched": ["track:hat"]}, {"subject": "pattern beat placement", "detail": "bars nowhere -> 1, 2", "text": "pattern beat placed bars nowhere -> 1, 2", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "pattern row beat kick swing=none", "changed": [{"subject": "kick clips", "detail": "changed 16 in bars 1-2", "text": "changed 16 kick clips in bars 1-2", "touched": ["track:kick"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "pattern row beat kick swing=75", "changed": [{"subject": "kick clips", "detail": "changed 16 in bars 1-2", "text": "changed 16 kick clips in bars 1-2", "touched": ["track:kick"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "pattern set beat swing=62", "changed": [{"subject": "hat clips", "detail": "changed 10 in bars 1-2", "text": "changed 10 hat clips in bars 1-2", "touched": ["track:hat"]}, {"subject": "pattern beat swing", "detail": "58 -> 62", "text": "pattern beat swing 58 -> 62", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "undo 2", "changed": [{"subject": "kick clips", "detail": "changed 16 in bars 1-2", "text": "changed 16 kick clips in bars 1-2", "touched": ["track:kick"]}, {"subject": "hat clips", "detail": "changed 10 in bars 1-2", "text": "changed 10 hat clips in bars 1-2", "touched": ["track:hat"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}, {"subject": "pattern beat swing", "detail": "62 -> 58", "text": "pattern beat swing 62 -> 58", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "kick clips", "detail": "changed 16 in bars 1-2", "text": "changed 16 kick clips in bars 1-2", "touched": ["track:kick"]}, {"subject": "pattern beat", "detail": "steps changed", "text": "pattern beat steps changed", "touched": ["pattern:beat", "track:kick", "track:hat"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "pattern clone beat copy", "changed": [{"subject": "pattern copy", "detail": "added", "text": "pattern copy added", "touched": ["pattern:copy", "track:kick", "track:hat"]}]}
+=== file reports/rkmod/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=16 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	sample hat casiotone_mt_70/hats
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add hat
+<TIME>	claude	ok	pattern new beat bars=1 step=1/8 swing=58
+<TIME>	claude	ok	pattern row beat kick sample=kick "x x x x x x x x"
+<TIME>	claude	ok	pattern row beat hat sample=hat "xf800q4 x@80f120 xf20000 xf800q0.7 - xp-20t3f19999q12 xf20q0.5 -"
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	pattern row beat kick swing=66.7
+<TIME>	claude	error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '49'	pattern row beat kick swing=49
+<TIME>	claude	error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got '81'	pattern row beat kick swing=81
+<TIME>	claude	error: swing= is a percent from 50 (straight) to 80 (like 58 or 66.7), got 'fast'	pattern row beat kick swing=fast
+<TIME>	claude	error: bad step 'xf19': cutoff is 20 to 20000 Hz	pattern row beat hat "xf19 - - - - - - -"
+<TIME>	claude	error: bad step 'xf20001': cutoff is 20 to 20000 Hz	pattern row beat hat "xf20001 - - - - - - -"
+<TIME>	claude	error: bad step 'xf800.5': cutoff is a whole number of Hz like f800	pattern row beat hat "xf800.5 - - - - - - -"
+<TIME>	claude	error: bad step 'xq4': q needs an f (the cutoff)	pattern row beat hat "xq4 - - - - - - -"
+<TIME>	claude	error: bad step 'xf800q0.4': resonance is 0.5 to 12	pattern row beat hat "xf800q0.4 - - - - - - -"
+<TIME>	claude	error: bad step 'xf800q12.1': resonance is 0.5 to 12	pattern row beat hat "xf800q12.1 - - - - - - -"
+<TIME>	claude	error: bad step 'xf800q0.55': resonance is a number like q4 or q0.7	pattern row beat hat "xf800q0.55 - - - - - - -"
+<TIME>	claude	error: bad step 'xf800p5': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4	pattern row beat hat "xf800p5 - - - - - - -"
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	pattern place beat 1 times=2
+<TIME>	claude	ok	clip kick 1-2
+<TIME>	claude	ok	clip hat 1-2
+<TIME>	claude	ok	show 1-2
+<TIME>	claude	ok	pattern row beat kick swing=none
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	clip kick 1
+<TIME>	claude	ok	pattern row beat kick swing=75
+<TIME>	claude	ok	pattern set beat swing=62
+<TIME>	claude	ok	clip kick 1
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	undo 2
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	pattern clone beat copy
+<TIME>	claude	ok	pattern
+<TIME>	claude	ok	help pattern
+=== file songs/.history/rkmod/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/rkmod/000002.toml
+sha256 f22996f238670f59e9cdf095303fe0889cc759e5efaeb4a42438926df16e733a
+=== file songs/.history/rkmod/000003.toml
+sha256 4db31e0deb663c63dba6d2ff2cfb59afb40eae0134e50a155fbe09355d62886c
+=== file songs/.history/rkmod/000004.toml
+sha256 4518f1bac6c748b03cb67e44e046820c8db26bf506c13465136a2104340898dd
+=== file songs/.history/rkmod/000005.toml
+sha256 d6f9f54a29d4dc554644c9c190b5bbc159d442e7d3cfccc210ba75f5362e341a
+=== file songs/.history/rkmod/000006.toml
+sha256 5c4dddca0ee80c31a65bb4e90002100e164059331352ac426be53e08bc69b329
+=== file songs/.history/rkmod/000007.toml
+sha256 9011483df0914c068021e9e99b50437b11c16db7d506b0e7e198addebc2f8c8d
+=== file songs/.history/rkmod/000008.toml
+sha256 3487e7fe51ec89fec0c96d469266475335442543b8f7544d536e94536250161d
+=== file songs/.history/rkmod/000009.toml
+sha256 b3660593aaed14ca1b2bef5174a8a6a67579e720e38383340e5e09c6f401c140
+=== file songs/.history/rkmod/000010.toml
+sha256 f572bc0729164d645e2ec9ab77c54c7540a362d862e950509b2d703d72bf9775
+=== file songs/.history/rkmod/000011.toml
+sha256 83bcdb268f872ded63fe98e5ff5a4eda657582dde5dc23805ec122b3287b46b3
+=== file songs/.history/rkmod/000012.toml
+sha256 e3eda678b9128bb08802faa213b45be9cf948f13a5d0a38f6d09bdbd7e11f846
+=== file songs/.history/rkmod/000013.toml
+sha256 50f1946d8d1b992fad5a96465009587909143229a39870e8e61f3b6d7dfab570
+=== file songs/rkmod.song.toml
+[song]
+name = "rkmod"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 16
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[samples.hat]
+from = "edmprod_analog/casiotone_mt_70/hats"
+edits = []
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "hat"
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 2.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 3.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 3.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 4.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [1, 1]
+sample = "kick"
+beat = 4.75
+beats = 0.25
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beats = 0.58
+filter_hz = 800.0
+filter_q = 4.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 1.58
+beats = 0.42
+gain_db = -4.01
+filter_hz = 120.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 2.0
+beats = 0.58
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 2.58
+beats = 1.0
+filter_hz = 800.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 3.58
+beats = 0.42
+pan = -0.2
+pitch = 3.0
+filter_hz = 19999.0
+filter_q = 12.0
+
+[[clips]]
+track = "hat"
+bars = [1, 1]
+sample = "hat"
+beat = 4.0
+beats = 1.0
+filter_hz = 20.0
+filter_q = 0.5
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 1.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 2.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 2.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 3.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 3.75
+beats = 0.25
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 4.0
+beats = 0.75
+
+[[clips]]
+track = "kick"
+bars = [2, 2]
+sample = "kick"
+beat = 4.75
+beats = 0.25
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beats = 0.58
+filter_hz = 800.0
+filter_q = 4.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beat = 1.58
+beats = 0.42
+gain_db = -4.01
+filter_hz = 120.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beat = 2.0
+beats = 0.58
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beat = 2.58
+beats = 1.0
+filter_hz = 800.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beat = 3.58
+beats = 0.42
+pan = -0.2
+pitch = 3.0
+filter_hz = 19999.0
+filter_q = 12.0
+
+[[clips]]
+track = "hat"
+bars = [2, 2]
+sample = "hat"
+beat = 4.0
+beats = 1.0
+filter_hz = 20.0
+filter_q = 0.5
+
+[[patterns]]
+name = "beat"
+bars = 1
+step = "1/8"
+swing = 58
+placed = [1, 2]
+rows = [
+  { track = "kick", sample = "kick", steps = "x x x x x x x x", swing = 75 },
+  { track = "hat", sample = "hat", steps = "xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -" },
+]
+
+[[patterns]]
+name = "copy"
+bars = 1
+step = "1/8"
+swing = 58
+rows = [
+  { track = "kick", sample = "kick", steps = "x x x x x x x x", swing = 75 },
+  { track = "hat", sample = "hat", steps = "xf800q4 x@80f120 x xf800 - xp-20t3f19999q12 xf20q0.5 -" },
+]
+=== file <git log songs>
+start

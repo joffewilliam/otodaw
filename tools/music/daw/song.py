@@ -261,6 +261,8 @@ class Clip:
     pan: float = 0.0               # audio clip: balance, -1 (left) to 1 (right); the Rust editor plays it
     pitch: float = 0.0             # audio clip: semitones, speed and pitch together; the Rust editor plays it
     transpose: float = 0.0         # audio clip: semitones, length kept; the Rust editor plays it
+    filter_hz: float = 0.0         # audio clip: low-pass cutoff in Hz on this clip alone (0: none); the Rust editor plays it
+    filter_q: float = 0.7          # audio clip: that low-pass's resonance; only with a filter_hz
     warp: bool = False             # audio clip: keeps its length in beats through tempo changes; the Rust editor plays it
     warp_bpm: float = 0.0          # audio clip: the tempo of its sample (0: never warped)
     warp_markers: list = field(default_factory=list)   # audio clip: [sample seconds, beat], both rising
@@ -284,7 +286,7 @@ class Clip:
 
 AUDIO_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms",
                    "fade_out_ms", "reverse", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm",
-                   "warp_markers", "take_group", "take", "name", "color")
+                   "warp_markers", "take_group", "take", "name", "color", "filter_hz", "filter_q")
 
 
 PATTERN_CLIP_KEYS = ("track", "bars", "pattern", "beat", "beats", "pattern_start", "loop", "mute")
@@ -298,9 +300,11 @@ def clip_fields(c: Clip) -> dict:
         d.pop("stretch")
     if d.get("fade_curve") == "linear":
         d.pop("fade_curve")
-    for k in ("pan", "pitch", "transpose", "warp_bpm"):
+    for k in ("pan", "pitch", "transpose", "warp_bpm", "filter_hz"):
         if d.get(k) == 0.0:
             d.pop(k)
+    if d.get("filter_q") == 0.7:
+        d.pop("filter_q")
     if not d.get("warp"):
         d.pop("warp", None)
     if not d.get("warp_markers"):
@@ -685,6 +689,9 @@ class Song:
                         "render with --engine rust (daw-rs-rust) or the editor")
             if not c.is_note and (c.pan != 0.0 or c.pitch != 0.0):
                 return (f"a clip on {c.track} has a pan or a pitch (a channel rack step mark); the Python renderer doesn't play them: "
+                        "render with --engine rust (daw-rs-rust) or the editor")
+            if not c.is_note and c.filter_hz != 0.0:
+                return (f"a clip on {c.track} has a low-pass filter (a channel rack step mark); the Python renderer doesn't play it: "
                         "render with --engine rust (daw-rs-rust) or the editor")
             if not c.is_note and (c.transpose != 0.0 or c.warp):
                 return (f"a clip on {c.track} is transposed or warped; the Python renderer doesn't play that: "
@@ -1287,6 +1294,11 @@ class Song:
                 _num(c.pan, f"{w} pan", -1, 1)
                 _num(c.pitch, f"{w} pitch", -24, 24)
                 _num(c.transpose, f"{w} transpose", -24, 24)
+                if c.filter_hz != 0.0:
+                    _num(c.filter_hz, f"{w} filter_hz", 20, 20000)
+                _num(c.filter_q, f"{w} filter_q", 0.5, 12)
+                if c.filter_hz == 0.0 and c.filter_q != 0.7:
+                    _fail(w, "filter_q needs a filter_hz")
                 _bool(c.warp, f"{w} warp")
                 if c.warp_bpm != 0.0 or c.warp:
                     _num(c.warp_bpm, f"{w} warp_bpm", 20, 999)

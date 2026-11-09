@@ -18,9 +18,9 @@ pub const TRACK_PARAMS: [&str; 4] = ["volume_db", "pan", "polarity", "stereo_sep
 /// Timing of a song whose bpm is not set yet.
 pub const DEFAULT_BPM: f64 = 120.0;
 pub const SIDECHAIN_DEFAULTS: [(&str, f64); 3] = [("depth_db", 6.0), ("attack_ms", 1.0), ("release_ms", 120.0)];
-pub const AUDIO_CLIP_KEYS: [&str; 24] = [
+pub const AUDIO_CLIP_KEYS: [&str; 26] = [
     "track", "bars", "sample", "beat", "beats", "start", "loop", "gain_db", "fade_in_ms", "fade_out_ms", "reverse", "mute", "stretch",
-    "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take", "name", "color",
+    "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take", "name", "color", "filter_hz", "filter_q",
 ];
 /// The keys of a pattern clip (`pattern` is set): one block that plays a pattern (docs/model.md).
 pub const PATTERN_CLIP_KEYS: [&str; 8] = ["track", "bars", "pattern", "beat", "beats", "pattern_start", "loop", "mute"];
@@ -28,6 +28,11 @@ pub const PATTERN_CLIP_KEYS: [&str; 8] = ["track", "bars", "pattern", "beat", "b
 pub const CLIP_NAME_MAX: usize = 64;
 /// An audio clip's `pitch` and `transpose` range, in semitones.
 pub const CLIP_PITCH_RANGE: (f64, f64) = (-24.0, 24.0);
+/// An audio clip's low-pass: `filter_hz` is the cutoff (0: no filter), `filter_q` the resonance.
+pub const CLIP_FILTER_HZ: (f64, f64) = (20.0, 20000.0);
+pub const CLIP_FILTER_Q: (f64, f64) = (0.5, 12.0);
+/// The resonance of a clip's filter when none is given.
+pub const CLIP_FILTER_Q_DEFAULT: f64 = 0.7;
 /// The curves of a clip's fades: a straight line (the default) or equal power (a crossfade).
 pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 /// The tempos an audio clip's `warp_bpm` can name.
@@ -467,6 +472,10 @@ pub struct Clip {
     /// An audio clip's pitch shift in semitones, length kept (0.25 is 25 cents); 0 plays it as
     /// built. `pitch` changes speed and pitch together; this one leaves the speed alone.
     pub transpose: Num,
+    /// An audio clip's low-pass cutoff in Hz, applied to this clip's sound only (0: no filter).
+    pub filter_hz: Num,
+    /// The resonance (Q) of that low-pass; only with a `filter_hz`.
+    pub filter_q: Num,
     /// An audio clip follows the song's tempo: it keeps its length in beats through tempo
     /// changes and ramps (docs/model.md "Clip warp"; `crate::warp`).
     pub warp: bool,
@@ -592,6 +601,8 @@ impl Clip {
             pan: Num::f(0.0),
             pitch: Num::f(0.0),
             transpose: Num::f(0.0),
+            filter_hz: Num::f(0.0),
+            filter_q: Num::f(CLIP_FILTER_Q_DEFAULT),
             warp: false,
             warp_bpm: Num::f(0.0),
             warp_markers: Vec::new(),
@@ -637,6 +648,8 @@ impl Clip {
             "pan" => self.pan.pyval(),
             "pitch" => self.pitch.pyval(),
             "transpose" => self.transpose.pyval(),
+            "filter_hz" => self.filter_hz.pyval(),
+            "filter_q" => self.filter_q.pyval(),
             "warp" => PyVal::Bool(self.warp),
             "warp_bpm" => self.warp_bpm.pyval(),
             "warp_markers" => PyVal::List(self.warp_markers.iter().map(|m| m.pyval()).collect()),
@@ -669,7 +682,20 @@ impl Clip {
         if self.pitched() {
             n = format!("{n}^{}", (self.pitch.v * 1e6).round() as i64);
         }
-        n
+        self.with_filter(n)
+    }
+    /// `name` with the clip's filter on its end (`filter_parts` takes it off): `<name>!<mHz>:<Q in
+    /// thousandths>`. A clip with no filter keeps its name.
+    pub fn with_filter(&self, name: String) -> String {
+        if self.filtered() {
+            format!("{name}!{}:{}", (self.filter_hz.v * 1000.0).round() as i64, (self.filter_q.v * 1000.0).round() as i64)
+        } else {
+            name
+        }
+    }
+    /// Whether the clip plays its sample through its own low-pass.
+    pub fn filtered(&self) -> bool {
+        !self.is_note() && self.filter_hz.v > 0.0
     }
     /// Whether the clip shifts its sample's pitch, length kept.
     pub fn transposed(&self) -> bool {
@@ -683,6 +709,20 @@ impl Clip {
     pub fn pitched(&self) -> bool {
         !self.is_note() && self.pitch.v != 0.0
     }
+}
+
+/// A build name -> (the name without a filter, the cutoff in Hz and the resonance, None for a
+/// clip with no filter). A filtered clip is `<name>!<mHz>:<Q in thousandths>`, the last part of
+/// its name.
+pub fn filter_parts(name: &str) -> (&str, Option<(f64, f64)>) {
+    if let Some((n, k)) = name.rsplit_once('!') {
+        if let Some((hz, q)) = k.split_once(':') {
+            if let (Ok(hz), Ok(q)) = (hz.parse::<i64>(), q.parse::<i64>()) {
+                return (n, Some((hz as f64 / 1000.0, q as f64 / 1000.0)));
+            }
+        }
+    }
+    (name, None)
 }
 
 /// A build name without a pitch -> (the name without a transpose, the transpose in semitones,
@@ -734,6 +774,9 @@ pub struct PatternRow {
     pub track: String,
     pub sample: String,
     pub steps: String,
+    /// This row's swing in percent (50 to 80), used instead of the pattern's. None: the row
+    /// follows the pattern.
+    pub swing: Option<Num>,
 }
 
 /// One track's notes in a pattern, as note text (`crate::roll`). `sample` is empty on a track with
@@ -1493,7 +1536,7 @@ impl Song {
     /// (`crate::warp::build_name`), any other's is `Clip::build_name`.
     pub fn clip_build_name(&self, t: &Timing, c: &Clip) -> String {
         if c.warped() {
-            crate::warp::build_name(self, t, c)
+            c.with_filter(crate::warp::build_name(self, t, c))
         } else {
             c.build_name()
         }
@@ -2619,6 +2662,12 @@ impl Song {
             if let Some(v) = n("transpose", false)? {
                 cl.transpose = v;
             }
+            if let Some(v) = n("filter_hz", false)? {
+                cl.filter_hz = v;
+            }
+            if let Some(v) = n("filter_q", false)? {
+                cl.filter_q = v;
+            }
             if let Some(v) = c.get("warp") {
                 cl.warp = bool_of(v, &format!("{w} warp"))?;
             }
@@ -3040,6 +3089,13 @@ impl Song {
                 num_chk(c.pan, &format!("{w} pan"), bi(-1), bi(1))?;
                 num_chk(c.pitch, &format!("{w} pitch"), bf(CLIP_PITCH_RANGE.0), bf(CLIP_PITCH_RANGE.1))?;
                 num_chk(c.transpose, &format!("{w} transpose"), bf(CLIP_PITCH_RANGE.0), bf(CLIP_PITCH_RANGE.1))?;
+                if c.filter_hz.v != 0.0 {
+                    num_chk(c.filter_hz, &format!("{w} filter_hz"), bf(CLIP_FILTER_HZ.0), bf(CLIP_FILTER_HZ.1))?;
+                }
+                num_chk(c.filter_q, &format!("{w} filter_q"), bf(CLIP_FILTER_Q.0), bf(CLIP_FILTER_Q.1))?;
+                if c.filter_hz.v == 0.0 && c.filter_q.v != CLIP_FILTER_Q_DEFAULT {
+                    return fail(&w, "filter_q needs a filter_hz");
+                }
                 if c.warp_bpm.v != 0.0 || c.warp {
                     num_chk(c.warp_bpm, &format!("{w} warp_bpm"), bf(WARP_BPM_RANGE.0), bf(WARP_BPM_RANGE.1))?;
                 }
