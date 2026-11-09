@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Export, forgetChoices, POLL_MS, type Deps } from "../src/export/controller.ts";
-import { FORMATS, STEMS, initial, leaf, loopBars, percent, problem, progressText, rangeChoices, resultLines, view, type ExportInfo, type Result } from "../src/export/model.ts";
+import { BITRATES, DITHERS, FORMATS, RATES, STEMS, initial, optionsFor, rateFor, ratesFor, leaf, loopBars, percent, problem, progressText, rangeChoices, resultLines, view, type ExportInfo, type Result } from "../src/export/model.ts";
 
 const info: ExportInfo = {
   bars: 86,
@@ -13,8 +13,8 @@ const info: ExportInfo = {
 const FOLDER = "D:/Music/riddim_01/renders/export";
 
 test("the formats and stems are the spec's", () => {
-  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 24-bit", "WAV 32-bit float", "MP3 320 kbps", "FLAC 24-bit", "Ogg Vorbis", "MIDI file"]);
-  assert.deepEqual(FORMATS.map((f) => f.id), ["wav24", "wav32f", "mp3", "flac", "ogg", "midi"]);
+  assert.deepEqual(FORMATS.map((f) => f.label), ["WAV 16-bit", "WAV 24-bit", "WAV 32-bit float", "MP3", "FLAC 24-bit", "Ogg Vorbis", "MIDI file"]);
+  assert.deepEqual(FORMATS.map((f) => f.id), ["wav16", "wav24", "wav32f", "mp3", "flac", "ogg", "midi"]);
   assert.deepEqual(STEMS.map((s) => s.label), ["None", "Per output", "Per track"]);
   assert.deepEqual(STEMS.map((s) => s.id), ["none", "outputs", "tracks"]);
 });
@@ -39,10 +39,10 @@ test("the range list is the whole song, the loop only when part of the song loop
   assert.deepEqual(rangeChoices({ bars: 4, sections: [], loop: null }).map((r) => r.label), ["Whole song"]);
 });
 
-test("the form has the four labels and no helper text", () => {
+test("the form has these labels and no helper text", () => {
   const html = view(initial(info, FOLDER));
   const labels = [...html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ["Format", "Range", "Stems", "Folder"]);
+  assert.deepEqual(labels, ["Format", "Sample rate", "Range", "Stems", "Folder"]);
   assert.ok(html.includes(`value="${FOLDER}"`));
   assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ["Change", "Cancel", "Export"]);
   assert.ok(!html.includes("<p"), "nothing but the fields and the buttons");
@@ -58,7 +58,7 @@ test("the form shows an error in its error line, with the text escaped", () => {
 
 test("choices from an earlier opening come back, unless the section is gone", () => {
   const s = initial(info, FOLDER, { format: "mp3", range: "section:1", stems: "tracks" });
-  assert.deepEqual(s.choices, { format: "mp3", range: "section:1", stems: "tracks", folder: FOLDER });
+  assert.deepEqual(s.choices, { format: "mp3", range: "section:1", stems: "tracks", folder: FOLDER, rate: 48000, dither: "tpdf", kbps: 320 });
   assert.equal(initial({ ...info, sections: [] }, FOLDER, { range: "section:1" }).choices.range, "song");
 });
 
@@ -139,7 +139,7 @@ test("start sends the choices and the bars of the range to the export command", 
   x.set({ format: "wav32f", range: "section:1", stems: "outputs" });
   const done = x.start();
   assert.equal(x.state.phase, "running");
-  assert.deepEqual(t.calls[0], { cmd: "export_audio", args: { format: "wav32f", first: 33, last: 48, stems: "outputs", folder: FOLDER } });
+  assert.deepEqual(t.calls[0], { cmd: "export_audio", args: { format: "wav32f", first: 33, last: 48, stems: "outputs", folder: FOLDER, rate: 48000 } });
   t.finish({ cancelled: false, folder: FOLDER, files: ["a", "b"], problems: 0 });
   await done;
   assert.equal(x.state.phase, "done");
@@ -259,5 +259,59 @@ test("the choices are kept for the next opening, the folder is not", async () =>
   const a = new Export(t.deps, info, FOLDER);
   a.set({ format: "mp3", range: "section:0", stems: "outputs", folder: "D:/elsewhere" });
   const b = new Export(t.deps, info, FOLDER);
-  assert.deepEqual(b.state.choices, { format: "mp3", range: "section:0", stems: "outputs", folder: FOLDER });
+  assert.deepEqual(b.state.choices, { format: "mp3", range: "section:0", stems: "outputs", folder: FOLDER, rate: 48000, dither: "tpdf", kbps: 320 });
+});
+
+// ---------------------------------------------------------------- the options
+
+const rowsOf = (html: string) => [...html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)].map((m) => m[1]);
+
+test("each format shows only the options that apply to it", () => {
+  const rows = (format: never) => rowsOf(view(initial(info, FOLDER, { format })));
+  assert.deepEqual(rows("wav16"), ["Format", "Sample rate", "Dither", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("wav24"), ["Format", "Sample rate", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("wav32f"), ["Format", "Sample rate", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("mp3"), ["Format", "Sample rate", "Bit rate", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("flac"), ["Format", "Sample rate", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("ogg"), ["Format", "Sample rate", "Range", "Stems", "Folder"]);
+  assert.deepEqual(rows("midi"), ["Format", "Range", "Folder"]);
+});
+
+test("the lists are the spec's and the defaults are the old export", () => {
+  assert.deepEqual(RATES.map((r) => r.id), [44100, 48000, 88200, 96000]);
+  assert.deepEqual(RATES.map((r) => r.label), ["44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz"]);
+  assert.deepEqual(BITRATES.map((b) => b.id), [128, 192, 256, 320]);
+  assert.deepEqual(DITHERS.map((d) => d.id), ["tpdf", "off"]);
+  const html = view(initial(info, FOLDER, { format: "wav16" }));
+  assert.ok(html.includes('<option value="48000" selected>48 kHz</option>'));
+  assert.ok(html.includes('<option value="tpdf" selected>TPDF</option>'), "dither is on by default");
+  assert.ok(view(initial(info, FOLDER, { format: "mp3" })).includes('<option value="320" selected>320 kbps</option>'));
+});
+
+test("an MP3 offers 44.1 and 48 kHz only, and a rate it can't hold falls back to 48 kHz", () => {
+  assert.deepEqual(ratesFor("mp3").map((r) => r.id), [44100, 48000]);
+  assert.deepEqual(ratesFor("midi"), []);
+  const s = initial(info, FOLDER, { format: "mp3", rate: 96000 });
+  assert.equal(rateFor(s.choices), 48000);
+  assert.ok(view(s).includes('<option value="48000" selected>'));
+  assert.equal(rateFor({ ...s.choices, format: "flac" }), 96000, "the choice comes back with a format that has it");
+});
+
+test("the export command gets only the options that apply", async () => {
+  forgetChoices();
+  const t = rig();
+  const x = new Export(t.deps, info, FOLDER);
+  x.set({ format: "wav16", rate: 44100, dither: "off", kbps: 128 });
+  assert.deepEqual(optionsFor(x.state.choices), { rate: 44100, dither: "off" });
+  void x.start();
+  assert.deepEqual(t.calls[0].args, { format: "wav16", first: 1, last: 86, stems: "none", folder: FOLDER, rate: 44100, dither: "off" });
+  t.finish({ cancelled: false, files: [] });
+  await new Promise((r) => setImmediate(r));
+  x.state.phase = "form";
+  x.set({ format: "mp3" });
+  assert.deepEqual(optionsFor(x.state.choices), { rate: 44100, kbps: 128 });
+  x.set({ format: "midi" });
+  assert.deepEqual(optionsFor(x.state.choices), {});
+  x.set({ format: "ogg" });
+  assert.deepEqual(optionsFor(x.state.choices), { rate: 44100 });
 });

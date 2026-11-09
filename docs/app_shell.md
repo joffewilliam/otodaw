@@ -223,16 +223,19 @@ write, and the undo list skips it.
 ### Export audio
 
 **File > Export audio...** (Ctrl+Shift+R) opens a small dialog. It has four fields and no helper
-text: **Format**, **Range**, **Stems** and **Folder**, then **Cancel** and **Export**.
+text: **Format**, the options of the format, **Range**, **Stems** and **Folder**, then **Cancel** and **Export**.
 
 | Field | Choices |
 |---|---|
-| **Format** | WAV 24-bit, WAV 32-bit float, MP3 320 kbps, FLAC 24-bit, Ogg Vorbis, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
+| **Format** | WAV 16-bit, WAV 24-bit (the default), WAV 32-bit float, MP3, FLAC 24-bit, Ogg Vorbis, MIDI file. The stems use the same format. **MIDI file** writes `<song>.mid` (the note clips and patterns, as `export midi`) for the range and has no Stems row. |
+| **Sample rate** | 44.1, 48 (the default), 88.2 or 96 kHz; not for a MIDI file. An MP3 offers 44.1 and 48 kHz only. The renderer works at 48 kHz, so any other rate is the final mix (and each stem) resampled with the project's offline resampler (`resample_poly`: Kaiser-windowed polyphase in f64); the length in seconds and the tempo stay the same. A choice an MP3 can't hold shows as 48 kHz. |
+| **Dither** | WAV 16-bit only: TPDF (the default) or Off. Triangular noise of one bit either way is added after any resampling and just before the cut to 16 bits. 24-bit, float, FLAC, MP3 and Ogg have no dither. |
+| **Bit rate** | MP3 only: 128, 192, 256 or 320 kbps (the default), constant bit rate. |
 | **Range** | Whole song; **Loop**, only while part of the song loops (the bars the loop touches); then one entry per section. |
 | **Stems** | None; **Per output** (each track in no group, each group and each return); **Per track** (every track, group and return). Stems are the post-fader signal before the master, as `render ... stems`. |
 | **Folder** | The project's `renders\export` folder, or a flat song file's reports folder. **Change** opens a folder picker. The folder is made if it isn't there. |
 
-Your choices for format, range and stems stay for the next time you open the dialog while the app
+Your choices for format, options, range and stems stay for the next time you open the dialog while the app
 runs. The folder starts at the default each time.
 
 - **Files.** The mix is `<song>.wav` (or `.mp3`) for the whole song, `<song>_<section>` when the

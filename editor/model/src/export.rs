@@ -7,6 +7,8 @@ use std::path::PathBuf;
 /// The file format of the mix and the stems.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
+    /// WAV, 16-bit PCM.
+    Wav16,
     /// WAV, 24-bit PCM.
     Wav24,
     /// WAV, 32-bit float.
@@ -24,12 +26,82 @@ pub enum Format {
 impl Format {
     pub fn extension(self) -> &'static str {
         match self {
-            Format::Wav24 | Format::Wav32f => "wav",
+            Format::Wav16 | Format::Wav24 | Format::Wav32f => "wav",
             Format::Mp3 => "mp3",
             Format::Flac => "flac",
             Format::Ogg => "ogg",
             Format::Midi => "mid",
         }
+    }
+}
+
+/// The sample rates an export can be written at.
+pub const RATES: [u32; 4] = [44100, 48000, 88200, 96000];
+/// The sample rate the renderer works at, and the rate an export has without a choice.
+pub const RENDER_RATE: u32 = 48000;
+/// The MP3 bit rates (kbps). 320 is the one an export has without a choice.
+pub const KBPS: [u32; 4] = [128, 192, 256, 320];
+/// The sample rates MPEG-1 Layer III can hold (of `RATES`).
+pub const MP3_RATES: [u32; 2] = [44100, 48000];
+
+/// Noise added before the cut to fewer bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dither {
+    Off,
+    /// Triangular noise, two least significant bits wide.
+    Tpdf,
+}
+
+/// The choices of an export beyond its format. `None` is the default for the format.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// The sample rate of the files in Hz: one of `RATES` (default 48000). The renderer works at
+    /// 48 kHz; any other rate is the final mix (and each stem) resampled.
+    pub rate: Option<u32>,
+    /// Dither of a 16-bit WAV (default `Tpdf`). Formats that keep the render's bits take none.
+    pub dither: Option<Dither>,
+    /// The MP3 bit rate: one of `KBPS` (default 320).
+    pub kbps: Option<u32>,
+}
+
+/// An `ExportOptions` with the defaults filled in, for a format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub rate: u32,
+    pub dither: bool,
+    pub kbps: u32,
+}
+
+impl ExportOptions {
+    /// The options as the export uses them, or a plain sentence for the one that does not fit
+    /// `format`.
+    pub fn resolve(&self, format: Format) -> Result<Resolved, String> {
+        let list = |v: &[u32], f: &dyn Fn(u32) -> String| v.iter().map(|x| f(*x)).collect::<Vec<_>>().join(", ");
+        if format == Format::Midi {
+            return match (self.rate, self.dither, self.kbps) {
+                (None, None, None) => Ok(Resolved { rate: RENDER_RATE, dither: false, kbps: KBPS[3] }),
+                _ => Err("A MIDI file has no sample rate, dither or bit rate.".into()),
+            };
+        }
+        let rate = self.rate.unwrap_or(RENDER_RATE);
+        if !RATES.contains(&rate) {
+            return Err(format!("Sample rate {rate} Hz is not offered. Use {} Hz.", list(&RATES, &|x| x.to_string())));
+        }
+        if format == Format::Mp3 && !MP3_RATES.contains(&rate) {
+            return Err(format!("MP3 can't be {rate} Hz. Use {} Hz.", list(&MP3_RATES, &|x| x.to_string())));
+        }
+        if let Some(k) = self.kbps {
+            if format != Format::Mp3 {
+                return Err("Only an MP3 has a bit rate.".into());
+            }
+            if !KBPS.contains(&k) {
+                return Err(format!("{k} kbps is not offered. Use {} kbps.", list(&KBPS, &|x| x.to_string())));
+            }
+        }
+        if self.dither.is_some() && format != Format::Wav16 {
+            return Err("Only a 16-bit WAV has dither.".into());
+        }
+        Ok(Resolved { rate, dither: format == Format::Wav16 && self.dither != Some(Dither::Off), kbps: self.kbps.unwrap_or(KBPS[3]) })
     }
 }
 
@@ -54,6 +126,7 @@ pub struct ExportSpec {
     pub stems: Stems,
     /// The folder the files go in (made when it isn't there).
     pub dir: PathBuf,
+    pub options: ExportOptions,
 }
 
 /// What an export wrote.

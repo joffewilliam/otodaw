@@ -42,7 +42,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude exa from line 13, exit 1]
 line 1 failed: export mp4
-  error: export mp4: the formats are midi, wav, wav32f, mp3, flac and ogg
+  error: export mp4: the formats are midi, wav16, wav, wav32f, mp3, flac and ogg
   usage: export midi <file> [<bars>]  (help export)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
@@ -54,7 +54,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude exa from line 15, exit 1]
 line 1 failed: export flac 1 2
-  error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+  error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]
   usage: export midi <file> [<bars>]  (help export)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
@@ -66,20 +66,67 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude exa from line 17, exit 1]
 line 1 failed: export
-  error: export midi <file> [<bars>] | export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+  error: export midi <file> [<bars>] | export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]
   usage: export midi <file> [<bars>]  (help export)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
-[batch --who claude exa from line 18, exit 0]
-1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav is 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars.
+[batch --who claude exa from line 18, exit 1]
+1: export: Write the song's note clips and patterns as a Standard MIDI file (format 1, 480 ticks to a quarter note): a first track with the song's name, tempo changes, time signatures and markers, then one track per song track, named like it. A tempo ramp is written as a tempo event on each beat of it. Pattern hits are General MIDI drum notes on channel 10 (kick 36, snare 38, closed hat 42, ...). Muted clips and audio clips are left out. bars writes only those bars (the first one starts at 0). A file name with no folder goes in the project's renders/export folder. The song stays as it is. export wav, wav32f, mp3, flac or ogg renders the song once and writes the mix, the stems (stems=outputs or tracks, in a _stems folder) and the measure report, as File > Export audio does, to folder= (default renders/export): wav16 is 16-bit, wav 24-bit, wav32f 32-bit float, mp3 320 kbps, flac 24-bit and sample for sample the 24-bit WAV, ogg Vorbis at quality 0.6 (about 192 kbps). bars exports only those bars. rate=44100, 48000, 88200 or 96000 sets the sample rate (default 48000; the render is 48 kHz, so any other rate is the mix and each stem resampled; an MP3 is 44100 or 48000 only). dither=off or tpdf sets the noise added before the cut to 16 bits (wav16 only; default tpdf). kbps=128, 192, 256 or 320 sets the MP3 bit rate (mp3 only; default 320). With none of these the files are as before.
 1:   export midi <file> [<bars>]
-1:   export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]
+1:   export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]
 1: examples:
 1:   export midi riddim.mid
 1:   export midi C:/music/drop.mid 9-24
 1:   export flac
 1:   export ogg 9-24 stems=outputs
-ok: 1 command
+1:   export wav16 rate=44100
+1:   export mp3 kbps=192
+line 2 failed: export wav16 rate=44100 dither=off
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
+(<T> s)
+[batch --who claude exa from line 20, exit 1]
+line 1 failed: export mp3 kbps=192 rate=44.1
+  error: this build has no audio engine or sample library
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 21, exit 1]
+line 1 failed: export wav rate=22050
+  error: export wav: Sample rate 22050 Hz is not offered. Use 44100, 48000, 88200, 96000 Hz.
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 22, exit 1]
+line 1 failed: export mp3 rate=96000
+  error: export mp3: MP3 can't be 96000 Hz. Use 44100, 48000 Hz.
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 23, exit 1]
+line 1 failed: export mp3 kbps=96
+  error: export mp3: 96 kbps is not offered. Use 128, 192, 256, 320 kbps.
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 24, exit 1]
+line 1 failed: export flac kbps=192
+  error: export flac: Only an MP3 has a bit rate.
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 25, exit 1]
+line 1 failed: export wav dither=tpdf
+  error: export wav: Only a 16-bit WAV has dither.
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude exa from line 26, exit 1]
+line 1 failed: export wav16 dither=high
+  error: dither= is off or tpdf
+  usage: export midi <file> [<bars>]  (help export)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 === file reports/exa/changes.jsonl
 {"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=4 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 4 bars", "touched": ["song"]}]}
@@ -103,12 +150,20 @@ ok: 1 command
 <TIME>	claude	error: this build has no audio engine or sample library	export wav stems=tracks
 <TIME>	claude	error: this build has no audio engine or sample library	export wav32f 3 folder=exa_out
 <TIME>	claude	error: this build has no audio engine or sample library	export mp3 stems=outputs
-<TIME>	claude	error: export mp4: the formats are midi, wav, wav32f, mp3, flac and ogg	export mp4
+<TIME>	claude	error: export mp4: the formats are midi, wav16, wav, wav32f, mp3, flac and ogg	export mp4
 <TIME>	claude	error: this build has no audio engine or sample library	export flac 9
-<TIME>	claude	error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks]	export flac 1 2
+<TIME>	claude	error: export flac: unexpected '2'; export flac [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]	export flac 1 2
 <TIME>	claude	error: stems= is none, outputs or tracks	export flac stems=all
-<TIME>	claude	error: export midi <file> [<bars>] | export wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks]	export
+<TIME>	claude	error: export midi <file> [<bars>] | export wav16|wav|wav32f|mp3|flac|ogg [<bars>] [folder=<dir>] [stems=none|outputs|tracks] [rate=<Hz>] [dither=off|tpdf] [kbps=<n>]	export
 <TIME>	claude	ok	help export
+<TIME>	claude	error: this build has no audio engine or sample library	export wav16 rate=44100 dither=off
+<TIME>	claude	error: this build has no audio engine or sample library	export mp3 kbps=192 rate=44.1
+<TIME>	claude	error: export wav: Sample rate 22050 Hz is not offered. Use 44100, 48000, 88200, 96000 Hz.	export wav rate=22050
+<TIME>	claude	error: export mp3: MP3 can't be 96000 Hz. Use 44100, 48000 Hz.	export mp3 rate=96000
+<TIME>	claude	error: export mp3: 96 kbps is not offered. Use 128, 192, 256, 320 kbps.	export mp3 kbps=96
+<TIME>	claude	error: export flac: Only an MP3 has a bit rate.	export flac kbps=192
+<TIME>	claude	error: export wav: Only a 16-bit WAV has dither.	export wav dither=tpdf
+<TIME>	claude	error: dither= is off or tpdf	export wav16 dither=high
 === file songs/.history/exa/000001.none
 sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 === file songs/.history/exa/000002.toml

@@ -147,11 +147,16 @@ pub fn quantize(v: f32, bits: u16) -> i32 {
 /// ties to even, clipped), then shifted right to the bit depth, which rounds toward minus
 /// infinity.
 pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> {
+    write_wav_at(path, ch, bits, SR)
+}
+
+/// `write_wav` at the sample rate `rate`.
+pub fn write_wav_at(path: &Path, ch: [&[f32]; 2], bits: u16, rate: u32) -> Result<(), String> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     if bits == 32 {
-        let spec = hound::WavSpec { channels: 2, sample_rate: SR, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let spec = hound::WavSpec { channels: 2, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
         let mut w = hound::WavWriter::create(path, spec).map_err(|e| format!("{}: {e}", path.display()))?;
         for (l, r) in ch[0].iter().zip(ch[1]) {
             w.write_sample(*l).map_err(|e| e.to_string())?;
@@ -175,8 +180,8 @@ pub fn write_wav(path: &Path, ch: [&[f32]; 2], bits: u16) -> Result<(), String> 
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&SR.to_le_bytes());
-    out.extend_from_slice(&(SR * 2 * width as u32).to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2 * width as u32).to_le_bytes());
     out.extend_from_slice(&((2 * width) as u16).to_le_bytes());
     out.extend_from_slice(&bits.to_le_bytes());
     out.extend_from_slice(b"data");

@@ -8,8 +8,8 @@
 use super::{flac, mp3, ogg, RustRenderer};
 use crate::measure::measure_lines;
 use crate::render::{render_song_ctl, RenderRequest, Rendered, CANCELLED};
-use crate::samples::{write_wav, SR};
-use music_model::export::{ExportCtl, ExportError, ExportReport, ExportSpec, Format, Stems};
+use crate::samples::{write_wav_at, SR};
+use music_model::export::{ExportCtl, ExportError, ExportReport, ExportSpec, Format, Resolved, Stems};
 use music_model::py;
 use music_model::song::Song;
 use std::path::{Path, PathBuf};
@@ -71,22 +71,82 @@ impl Drop for Work {
     }
 }
 
-/// The channels as an audio file in `path`.
-fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, stop: &dyn Fn() -> bool) -> Result<(), ExportError> {
+/// The channels at `rate`: the same slices at the render's rate, else resampled with
+/// `resample::resample_poly` (the project's offline resampler: Kaiser-windowed polyphase in f64,
+/// the filter delay removed, so the length is exactly `ceil(frames * rate / 48000)`).
+fn at_rate(y: [&[f32]; 2], rate: u32, stop: &dyn Fn() -> bool) -> Result<[Vec<f32>; 2], ExportError> {
+    let mut out: [Vec<f32>; 2] = [vec![], vec![]];
+    for (o, x) in out.iter_mut().zip(y) {
+        if stop() {
+            return Err(ExportError::Cancelled);
+        }
+        if x.is_empty() {
+            continue;
+        }
+        let xd: Vec<f64> = x.iter().map(|v| *v as f64).collect();
+        *o = crate::resample::resample_poly(&xd, rate as usize, SR as usize).into_iter().map(|v| v as f32).collect();
+    }
+    Ok(out)
+}
+
+/// One channel with triangular (TPDF) dither for 16 bits: two uniform draws of one least
+/// significant bit each, summed, added before the cut. A half bit is added too, so the cut
+/// (which rounds down, `samples::quantize`) rounds to the nearest instead. The generator is fixed
+/// per channel, so the same audio gives the same file.
+pub(crate) fn dither16(x: &[f32], channel: u64) -> Vec<f32> {
+    const LSB: f64 = 1.0 / 32768.0;
+    let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ channel.wrapping_mul(0xD1B5_4A32_D192_ED03);
+    let mut next = || {
+        // splitmix64
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        z
+    };
+    x.iter()
+        .map(|v| {
+            let r = next();
+            let u1 = (r >> 32) as f64 / 4294967296.0;
+            let u2 = (r & 0xFFFF_FFFF) as f64 / 4294967296.0;
+            (*v as f64 + (u1 + u2 - 1.0 + 0.5) * LSB) as f32
+        })
+        .collect()
+}
+
+/// The channels as an audio file in `path`, at the rate and with the options of `o`. The order
+/// is: resample, dither, cut to the file's bits.
+fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, o: Resolved, stop: &dyn Fn() -> bool) -> Result<(), ExportError> {
     let at = |e: String| ExportError::Failed(format!("Can't write {}: {e}", path.display()));
+    let resampled;
+    let y = if o.rate == SR {
+        y
+    } else {
+        resampled = at_rate(y, o.rate, stop)?;
+        [&resampled[0][..], &resampled[1][..]]
+    };
     match format {
-        Format::Wav24 => write_wav(path, y, 24).map_err(at),
-        Format::Wav32f => write_wav_float(path, y).map_err(at),
+        Format::Wav16 => {
+            if o.dither {
+                let d = [dither16(y[0], 0), dither16(y[1], 1)];
+                write_wav_at(path, [&d[0], &d[1]], 16, o.rate).map_err(at)
+            } else {
+                write_wav_at(path, y, 16, o.rate).map_err(at)
+            }
+        }
+        Format::Wav24 => write_wav_at(path, y, 24, o.rate).map_err(at),
+        Format::Wav32f => write_wav_float(path, y, o.rate).map_err(at),
         Format::Mp3 => {
-            let bytes = mp3::encode_with(y[0], y[1], SR, mp3::KBPS, stop).map_err(|e| if e == mp3::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+            let bytes = mp3::encode_with(y[0], y[1], o.rate, o.kbps, stop).map_err(|e| if e == mp3::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
         Format::Flac => {
-            let bytes = flac::encode(y[0], y[1], SR, stop).map_err(|e| if e == flac::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+            let bytes = flac::encode(y[0], y[1], o.rate, stop).map_err(|e| if e == flac::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
         Format::Ogg => {
-            let bytes = ogg::encode(y[0], y[1], SR, stop).map_err(|e| if e == ogg::CANCELLED { ExportError::Cancelled } else { at(e) })?;
+            let bytes = ogg::encode(y[0], y[1], o.rate, stop).map_err(|e| if e == ogg::CANCELLED { ExportError::Cancelled } else { at(e) })?;
             std::fs::write(path, bytes).map_err(|e| at(e.to_string()))
         }
         // a MIDI file is written from the song (core session), never from rendered audio
@@ -97,7 +157,7 @@ fn write_audio(path: &Path, y: [&[f32]; 2], format: Format, stop: &dyn Fn() -> b
 /// A 32-bit float WAV with the plain header libsndfile writes for it (format tag 3, a `fact`
 /// chunk with the frame count). `write_wav`'s float file uses the extensible header, which some
 /// programs don't read.
-fn write_wav_float(path: &Path, y: [&[f32]; 2]) -> Result<(), String> {
+fn write_wav_float(path: &Path, y: [&[f32]; 2], rate: u32) -> Result<(), String> {
     let n = y[0].len().min(y[1].len());
     let data = n * 8;
     if data + 48 > u32::MAX as usize {
@@ -110,8 +170,8 @@ fn write_wav_float(path: &Path, y: [&[f32]; 2]) -> Result<(), String> {
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&3u16.to_le_bytes());
     out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&SR.to_le_bytes());
-    out.extend_from_slice(&(SR * 8).to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 8).to_le_bytes());
     out.extend_from_slice(&8u16.to_le_bytes());
     out.extend_from_slice(&32u16.to_le_bytes());
     out.extend_from_slice(b"fact");
@@ -198,6 +258,7 @@ impl RustRenderer {
     /// `music_model::export`.
     pub fn export_audio(&mut self, song: &Song, spec: &ExportSpec, ctl: &mut dyn ExportCtl) -> Result<ExportReport, ExportError> {
         let t0 = Instant::now();
+        let o = spec.options.resolve(spec.format).map_err(ExportError::Failed)?;
         song.need_tempo().map_err(ExportError::Failed)?;
         if !(1 <= spec.first && spec.first <= spec.last && spec.last <= song.info.bars) {
             return failed(format!("Bars {}-{} are outside the song, which has bars 1-{}.", spec.first, spec.last, song.info.bars));
@@ -265,12 +326,12 @@ impl RustRenderer {
         };
         step(ctl, &mut done)?;
         let mix_tmp = work.0.join(format!("{base}.{ext}"));
-        write_audio(&mix_tmp, [&r.audio[0], &r.audio[1]], spec.format, &|| ctl.cancelled())?;
+        write_audio(&mix_tmp, [&r.audio[0], &r.audio[1]], spec.format, o, &|| ctl.cancelled())?;
         let stems_tmp = work.0.join(format!("{base}_stems"));
         for (name, x) in &stems {
             step(ctl, &mut done)?;
             std::fs::create_dir_all(&stems_tmp).map_err(|e| ExportError::Failed(format!("Can't write {}: {e}", stems_tmp.display())))?;
-            write_audio(&stems_tmp.join(format!("{name}.{ext}")), [&x[0], &x[1]], spec.format, &|| ctl.cancelled())?;
+            write_audio(&stems_tmp.join(format!("{name}.{ext}")), [&x[0], &x[1]], spec.format, o, &|| ctl.cancelled())?;
         }
         step(ctl, &mut done)?;
         let report_tmp = work.0.join(format!("{base}_report.txt"));

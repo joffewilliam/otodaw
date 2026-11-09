@@ -617,6 +617,7 @@ impl Worker {
         spec.name = s.name.clone();
         let (backends, plugins) = (s.backends.clone(), s.plugins.clone());
         let song = s.need().map_err(failed)?;
+        spec.options.resolve(spec.format).map_err(ExportError::Failed)?;
         if spec.format == music_model::export::Format::Midi {
             return write_midi(song, &spec);
         }
