@@ -398,3 +398,55 @@ fn pitchfix_nulls_live_and_offline_with_automated_values() {
     let db = check("efx_pitchfix", "\"pitchfix root=B scale=major\"", &lanes);
     assert!(db > -40.0, "the pitch fix changed the sound by {db} dB");
 }
+
+/// The strongest period of `x` between 150 and 400 Hz, as a frequency, from the autocorrelation.
+fn pitch(x: &[f32]) -> f64 {
+    let (lo, hi) = (48000 / 400, 48000 / 150);
+    let n = x.len() - hi - 1;
+    let corr = |l: usize| (0..n).map(|i| (x[i] * x[i + l]) as f64).sum::<f64>();
+    let scores: Vec<f64> = (lo..=hi).map(corr).collect();
+    let peak = scores.iter().cloned().fold(f64::MIN, f64::max);
+    // the first lag near the top, so a multiple of the period does not win
+    let k = (1..scores.len() - 1).find(|&k| scores[k] > 0.97 * peak && scores[k] >= scores[k - 1] && scores[k] >= scores[k + 1]).unwrap();
+    let (a, b, c) = (scores[k - 1], scores[k], scores[k + 1]);
+    48000.0 / ((lo + k) as f64 + 0.5 * (a - c) / (a - 2.0 * b + c))
+}
+
+/// A take as the app adds one, a sample on a track, plays through `pitchfix` in the offline render
+/// and in the live player alike: a voice-like tone 40 cents sharp of A comes out on A.
+#[test]
+fn a_take_plays_through_pitchfix_on_the_note_live_and_offline() {
+    let song = |fx: &str| {
+        format!("[song]\nname = \"tune\"\nbpm = 120.0\nkey = \"A minor\"\nbars = 4\n\n[samples.take]\nfrom = \"take.wav\"\n\n[[tracks]]\nname = \"vocals\"\nfx = [{fx}]\n\n[[clips]]\ntrack = \"vocals\"\nbars = [1, 4]\nsample = \"take\"\n")
+    };
+    let text = song("\"pitchfix root=A scale=minor speed=20ms\"");
+    let dry_text = song("");
+    let sharp = 220.0 * 2f64.powf(40.0 / 1200.0);
+    let wave: Vec<f32> = (0..8 * 48000).map(|i| (1..=8).map(|k| (std::f64::consts::TAU * sharp * k as f64 * i as f64 / 48000.0).sin() / k as f64).sum::<f64>() as f32 * 0.1).collect();
+    // an empty song first: the player reads the take's file when the song names it
+    let mut rig = Rig::new("pitchfix_take", "[song]\nname = \"tune\"\nbpm = 120.0\nkey = \"A minor\"\nbars = 4\n");
+    songrender::samples::write_wav(&rig.dir.join("take.wav"), [&wave, &wave], 32).unwrap();
+    rig.change(&text);
+    rig.ready(rig.version);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let offline_mix = render(&parsed, &mut ed, true);
+    let dry_mix = offline(&rig, &dry_text);
+    let window = 2 * 48000..3 * 48000;
+    let (dry_hz, fixed_hz) = (pitch(&dry_mix[0][window.clone()]), pitch(&offline_mix.audio[0][window.clone()]));    let cents = |hz: f64| 1200.0 * (hz / 220.0).log2();
+    println!("dry {dry_hz:.2} Hz ({:.1} c), through pitchfix {fixed_hz:.2} Hz ({:.1} c)", cents(dry_hz), cents(fixed_hz));
+    assert!((cents(dry_hz) - 40.0).abs() < 3.0, "the take is not {sharp} Hz: {dry_hz}");
+    assert!(cents(fixed_hz).abs() < 5.0, "pitchfix left it at {fixed_hz} Hz");
+    rig.player.set_loop(0, 0);
+    rig.player.seek(0);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(offline_mix.audio[0].len() + lat, SIZES);
+    // Pitch, not a null: the player keeps the master level it found when the song opened, and a
+    // take arrives after that. `pitchfix_nulls_live_and_offline_with_automated_values` has the null.
+    let live: Vec<f32> = out.iter().step_by(2).skip(lat).cloned().collect();
+    let live_hz = pitch(&live[window.clone()]);
+    println!("live {live_hz:.2} Hz ({:.1} c)", cents(live_hz));
+    assert!(cents(live_hz).abs() < 5.0, "live playback left it at {live_hz} Hz");
+    assert!(rms(&live[window]) > 0.01, "the take is silent live");
+}

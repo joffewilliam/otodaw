@@ -1478,6 +1478,49 @@ fn cmd_fx_index(chain: &[String], which: &str) -> CR<usize> {
     Ok(hits[0])
 }
 
+/// A `pitchfix` spec with no `root` or `scale` takes what is missing from the song's key, so the
+/// spec in the song says which notes it pulls to. A key mode other than major or minor becomes
+/// `scale=custom` with its notes. Any other effect comes back as it is.
+fn pitchfix_in_key(spec: &str, key: &str) -> CR<String> {
+    let words: Vec<&str> = spec.split_whitespace().collect();
+    if words.first() != Some(&"pitchfix") {
+        return Ok(spec.to_string());
+    }
+    let value = |name: &str| words.iter().find_map(|w| w.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v));
+    let (root, scale) = (value("root"), value("scale"));
+    // chromatic and custom name their own notes
+    if (root.is_some() && scale.is_some()) || matches!(scale, Some("chromatic" | "custom")) {
+        return Ok(spec.to_string());
+    }
+    if key.trim().is_empty() {
+        return bad("pitchfix needs the song's key and this song has none. Set it, like: song key=\"A minor\". Or give root= and scale=.");
+    }
+    let (_, mode) = crate::theory::parse_key(key).map_err(CmdError::Bad)?;
+    let (key_pc, _) = crate::theory::scale_pcs(key).map_err(CmdError::Bad)?;
+    let root_name = root.map(str::to_string).unwrap_or_else(|| NOTE_NAMES[key_pc as usize].to_string());
+    let mut out = spec.to_string();
+    if root.is_none() {
+        out.push_str(&format!(" root={root_name}"));
+    }
+    if scale.is_none() {
+        if mode == "major" || mode == "minor" {
+            out.push_str(&format!(" scale={mode}"));
+        } else {
+            let root_pc = NOTE_NAMES.iter().position(|n| *n == root_name).ok_or_else(|| CmdError::Bad(format!("root '{root_name}': use one of {}", NOTE_NAMES.join(", "))))? as i64;
+            let steps = crate::theory::scale(&mode).unwrap_or(&[]);
+            out.push_str(" scale=custom");
+            const SWITCHES: [&str; 12] = ["note_c", "note_cs", "note_d", "note_ds", "note_e", "note_f", "note_fs", "note_g", "note_gs", "note_a", "note_as", "note_b"];
+            for (pc, name) in SWITCHES.iter().enumerate() {
+                let on = steps.iter().any(|s| (root_pc + s) % 12 == pc as i64);
+                if !on {
+                    out.push_str(&format!(" {name}=0"));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if a.first().map(|x| x == "list" || x == "help").unwrap_or(false) {
         if a.len() > 1 {
@@ -1530,7 +1573,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     keep.push(x.clone());
                 }
             }
-            let spec = keep.join(" ");
+            let spec = pitchfix_in_key(&keep.join(" "), &song.info.key)?;
             fx::parse(&spec)?;
             song.add_fx(&track, &spec, at)?;
         }
@@ -1541,7 +1584,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             let i = cmd_fx_index(&chain, &rest[0])?;
             let vals = &rest[1..];
             let spec = if fx::is_effect(&vals[0]) {
-                let sp = vals.join(" ");
+                let sp = pitchfix_in_key(&vals.join(" "), &song.info.key)?;
                 fx::parse(&sp)?;
                 sp
             } else {

@@ -4019,3 +4019,49 @@ fn pattern_row_swing_and_step_filters() {
     e.run("undo");
     assert!(e.song().patterns[0].rows[0].swing.is_none());
 }
+
+#[test]
+fn pitchfix_takes_what_it_is_not_given_from_the_songs_key() {
+    let chain = |e: &T| e.song().tracks.iter().find(|t| t.name == "v").unwrap().fx.clone();
+    let mut e = T::new("pitchfix_key");
+    e.run("new key=\"A minor\" bpm=120 bars=8");
+    e.run("track add v");
+    e.run("fx v add pitchfix");
+    assert_eq!(chain(&e), ["pitchfix root=A scale=minor"]);
+    e.run("fx v set 1 pitchfix speed=20ms");
+    assert_eq!(chain(&e), ["pitchfix speed=20ms root=A scale=minor"]);
+    e.run("fx v remove 1");
+    // what is given stays
+    e.run("fx v add pitchfix root=D scale=major");
+    assert_eq!(chain(&e), ["pitchfix root=D scale=major"]);
+    e.run("fx v remove 1");
+    e.run("fx v add pitchfix root=D");
+    assert_eq!(chain(&e), ["pitchfix root=D scale=minor"]);
+    e.run("fx v remove 1");
+    e.run("fx v add pitchfix scale=major");
+    assert_eq!(chain(&e), ["pitchfix scale=major root=A"]);
+    e.run("fx v remove 1");
+    e.run("fx v add pitchfix scale=chromatic");
+    assert_eq!(chain(&e), ["pitchfix scale=chromatic"]);
+    e.run("fx v remove 1");
+    // a flat key root reads as the sharp name; a mode becomes its notes
+    e.run("song key=\"Bb major\"");
+    e.run("fx v add pitchfix");
+    assert_eq!(chain(&e), ["pitchfix root=A# scale=major"]);
+    e.run("fx v remove 1");
+    e.run("song key=\"D dorian\"");
+    e.run("fx v add pitchfix");
+    assert_eq!(chain(&e), ["pitchfix root=D scale=custom note_cs=0 note_ds=0 note_fs=0 note_gs=0 note_as=0"]);
+}
+
+#[test]
+fn pitchfix_with_no_key_says_to_set_one() {
+    let mut e = T::new("pitchfix_no_key");
+    e.run("new bpm=120 bars=8");
+    e.run("track add v");
+    e.fails("fx v add pitchfix", "song key=");
+    e.fails("fx v add pitchfix root=A", "song key=");
+    e.run("fx v add pitchfix root=A scale=minor");
+    e.run("fx v remove 1");
+    e.run("fx v add pitchfix scale=chromatic");
+}
