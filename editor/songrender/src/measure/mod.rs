@@ -531,7 +531,7 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
         body.push("key: not checked, the song has no key".into());
     } else {
         for c in &s.clips {
-            if c.is_note() || !(first <= c.bars[0] && c.bars[0] <= last) || seen.contains_key(&c.sample) {
+            if c.is_note() || c.sample.is_empty() || !(first <= c.bars[0] && c.bars[0] <= last) || seen.contains_key(&c.sample) {
                 continue;
             }
             let t = s.track(&c.track)?;
@@ -573,7 +573,8 @@ pub fn measure_lines(song: &Song, first: i64, last: i64, res: &Rendered, samples
     let mut peaks: IndexMap<String, f64> = IndexMap::new();
     let mut over: IndexMap<(String, String), (f64, Vec<usize>)> = IndexMap::new();
     for (i, c) in s.clips.iter().enumerate() {
-        if !(first <= c.bars[0] && c.bars[0] <= last) {
+        // a note clip or a plugin track's clip plays no built sample: nothing to read its peak from
+        if c.sample.is_empty() || !(first <= c.bars[0] && c.bars[0] <= last) {
             continue;
         }
         if !peaks.contains_key(&c.sample) {
