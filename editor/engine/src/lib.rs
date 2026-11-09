@@ -15,6 +15,7 @@ pub mod engine;
 pub mod fft;
 pub mod graph;
 pub mod mix_check;
+pub mod stem_balance;
 pub mod pool;
 pub mod render;
 pub mod rt;
