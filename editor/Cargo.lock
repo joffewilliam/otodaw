@@ -2817,6 +2817,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,6 +1,8 @@
 //! Measures a sample of the real sample library in Rust and compares it with the Python index
 //! (`<tools>/cache/library_index.json`). Skipped, with a message, when the tools folder is missing.
 //! Tolerances and required agreement rates: docs/library.md. Nothing here is played; files are only read.
+mod common;
+
 use music_library::{analysis::measure_file, discover::discover, names};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
@@ -33,7 +35,8 @@ fn real_library_sample_agrees_with_the_python_index() {
     let files = doc["files"].as_object().unwrap();
     let samples = doc["samples"].as_object().unwrap();
     let by_path: BTreeMap<&str, &Value> = samples.values().filter_map(|r| r["path"].as_str().map(|p| (p, r))).collect();
-    let found = discover(&tools.join("libs"), &[], &AtomicBool::new(false)).unwrap().found;
+    let sample_folders = common::sample_folders_in(files.keys(), &tools.join("libs"));
+    let found = discover(&tools.join("libs"), &sample_folders, &AtomicBool::new(false)).unwrap().found;
     let roots: BTreeMap<String, (String, std::path::PathBuf)> = found.iter().map(|f| (music_library::discover::path_key(&f.file), (f.pack.clone(), f.root.clone()))).collect();
     // every 20th file, plus every MP3 and AIFF file
     let picks: Vec<&String> = files.keys().enumerate().filter(|(i, k)| i % 20 == 0 || k.ends_with(".mp3") || k.ends_with(".aif")).map(|(_, k)| k).collect();

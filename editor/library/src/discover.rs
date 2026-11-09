@@ -182,8 +182,10 @@ pub fn discover(libs: &Path, sample_folders: &[PathBuf], cancel: &AtomicBool) ->
         sort_paths(&mut v);
         Ok(v)
     };
+    // No libs folder is the normal case for an installed app: only the sample folders count.
     let lib_dirs = match subdirs(libs) {
         Ok(v) => v,
+        Err(_) if !libs.exists() => vec![],
         Err(e) => {
             d.skipped.insert(path_key(libs), format!("{UNREADABLE_PREFIX}{e}"));
             d.unreadable_roots.push((path_key(libs), libs.to_path_buf()));
