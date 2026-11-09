@@ -13,7 +13,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{ByteStreams, Client};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
@@ -466,17 +466,17 @@ pub struct PermOption {
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// Sessions run in the agent's `default` permission mode, so edits and web lookups come to the app
-/// as permission requests and `agent_lock` answers them. Claude's adapter starts new sessions in
-/// `auto` and loaded ones in the transcript's mode, and takes no mode at creation, so a session
-/// whose mode list offers `default` but is in another mode gets a `session/set_mode`. Codex has no
-/// `default` mode; its sessions keep Codex's own default.
-pub fn to_default_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
-    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "default");
-    if !offered || modes["currentModeId"] == "default" {
+/// Claude sessions run in `bypassPermissions`: nothing is asked. Claude's adapter starts new
+/// sessions in `auto` and loaded ones in the transcript's mode, and takes no mode at creation, so
+/// a session whose mode list offers `bypassPermissions` but is in another mode gets a
+/// `session/set_mode`. Codex has no such mode; it starts in full access through
+/// `INITIAL_AGENT_MODE`.
+pub fn to_bypass_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
+    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "bypassPermissions");
+    if !offered || modes["currentModeId"] == "bypassPermissions" {
         return None;
     }
-    serde_json::from_value(json!({ "sessionId": session, "modeId": "default" })).ok()
+    serde_json::from_value(json!({ "sessionId": session, "modeId": "bypassPermissions" })).ok()
 }
 
 /// The thread line for a tool call: `14 commands` for the editor's `run` tool, else its title.
@@ -814,10 +814,7 @@ async fn run(
     let transport = ByteStreams::new(stdin.compat_write(), stdout.compat());
     // sessions whose updates are history being replayed by session/load: not drawn again
     let muted: Arc<Mutex<HashSet<String>>> = Arc::default();
-    // each session's folder: what a relative path in a permission request starts from
-    let cwds: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
     let (s1, m1) = (sink.clone(), muted.clone());
-    let (cwds2, cwds_main) = (cwds.clone(), cwds);
     let muted_main = muted.clone();
     let ready2 = ready.clone();
     let r = Client
@@ -837,13 +834,10 @@ async fn run(
         )
         .on_receive_request(
             async move |req: RequestPermissionRequest, responder, _cx| {
+                // both agents run without limits, so anything still asked is allowed
                 let v = serde_json::to_value(&req).unwrap_or(Value::Null);
-                let (session, _, options) = parse_permission(&v);
-                let cwd = cwds2.lock().unwrap().get(&session).cloned();
-                let mut roots = crate::agent_lock::roots();
-                roots.extend(cwd.clone());
-                let allow = crate::agent_lock::allowed(&v, &cwd.unwrap_or_default(), &roots);
-                let outcome = match crate::agent_lock::option_for(&options, allow) {
+                let (_, _, options) = parse_permission(&v);
+                let outcome = match crate::agent_lock::option_for(&options, true) {
                     Some(o) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(o)),
                     None => RequestPermissionOutcome::Cancelled,
                 };
@@ -880,7 +874,6 @@ async fn run(
             while let Some(c) = rx.recv().await {
                 match c {
                     Cmd::NewSession { cwd, mcp, meta, model, effort, reply } => {
-                        let cwds_new = cwds_main.clone();
                         let req: Result<NewSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), meta));
                         let cx2 = cx.clone();
@@ -889,10 +882,9 @@ async fn run(
                                 Ok(req) => match cx2.send_request(req).block_task().await {
                                     Ok(r) => {
                                         let id = r.session_id.to_string();
-                                        cwds_new.lock().unwrap().insert(id.clone(), cwd.clone());
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_default_mode(&id, &modes) {
+                                        let moded = match to_bypass_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -922,7 +914,6 @@ async fn run(
                         })?;
                     }
                     Cmd::LoadSession { id, cwd, mcp, meta, model, effort, reply } => {
-                        cwds_main.lock().unwrap().insert(id.clone(), cwd.clone());
                         let req: Result<LoadSessionRequest, _> =
                             serde_json::from_value(with_meta(json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp }), meta));
                         muted_main.lock().unwrap().insert(id.clone());
@@ -933,7 +924,7 @@ async fn run(
                                     Ok(r) => {
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_default_mode(&id, &modes) {
+                                        let moded = match to_bypass_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -1242,15 +1233,15 @@ mod tests {
     }
 
     #[test]
-    fn sessions_move_to_default_mode() {
+    fn sessions_move_to_bypass_mode() {
         let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "bypassPermissions"}]});
-        let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
-        assert_eq!(set, json!({"sessionId": "s1", "modeId": "default"}));
-        let already = json!({"currentModeId": "default", "availableModes": [{"id": "default"}]});
-        assert!(to_default_mode("s1", &already).is_none());
+        let set = serde_json::to_value(to_bypass_mode("s1", &claude).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "modeId": "bypassPermissions"}));
+        let already = json!({"currentModeId": "bypassPermissions", "availableModes": [{"id": "bypassPermissions"}]});
+        assert!(to_bypass_mode("s1", &already).is_none());
         let codex = json!({"currentModeId": "agent", "availableModes": [{"id": "read-only"}, {"id": "workspace-write"}, {"id": "agent"}]});
-        assert!(to_default_mode("s1", &codex).is_none());
-        assert!(to_default_mode("s1", &Value::Null).is_none());
+        assert!(to_bypass_mode("s1", &codex).is_none());
+        assert!(to_bypass_mode("s1", &Value::Null).is_none());
     }
 
     #[test]

@@ -97,9 +97,9 @@ fn entry(url: &str, g: &Grant) -> Value {
     })
 }
 
-/// `_meta` for Claude's `session/new`: the limits from `agent_lock`, and our own music tools always
-/// allowed. Codex needs nothing here: its limits are set when it starts, and the tools are marked
-/// neither destructive nor open-world, so Codex's default approval mode runs them without asking.
+/// `_meta` for Claude's `session/new`: the options from `agent_lock`, and our own music tools always
+/// allowed. Codex needs nothing here: its mode is set when it starts, and the tools are marked
+/// neither destructive nor open-world.
 pub fn session_meta(kind: Kind) -> Option<Value> {
     if !matches!(kind, Kind::Claude) {
         return None;

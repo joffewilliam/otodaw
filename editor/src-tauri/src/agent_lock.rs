@@ -1,19 +1,13 @@
-// What Claude and Codex may do. Claude can read, search the web and use the editor's music tools,
-// and it can change files only inside the projects, song and sample folders. It has no shell.
-// Codex has no limits at all: full access, never asks. Neither asks the user: the app answers
-// every permission request itself.
+// What Claude and Codex may do: everything. Both run with no sandbox and no approvals, shell and
+// every tool on. The app still answers any permission request that comes anyway, with yes.
 use crate::acp::PermOption;
 use serde_json::{json, Value};
-use editor_core::agent_files::{self, inside, private};
 use std::path::{Path, PathBuf};
 
-/// Claude's built-in tools. Anything else, the shell first of all, is not there at all.
-const CLAUDE_TOOLS: [&str; 8] = ["Read", "Write", "Edit", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch"];
-
-/// The session options for Claude. Without the user's own settings, an allow rule or an MCP
-/// server in them can't get around the lock.
+/// The session options for Claude. The user's own settings stay out, so their hooks, MCP servers
+/// and rules can't change what the editor's session does. Every tool is on.
 pub fn claude_options() -> Value {
-    json!({ "tools": CLAUDE_TOOLS, "settingSources": [] })
+    json!({ "settingSources": [] })
 }
 
 /// Codex runs with no limits: no approvals, no sandbox, shell and every tool on. It gets a home
@@ -33,46 +27,6 @@ fn codex_config() -> String {
     "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\nweb_search = \"live\"\n".to_string()
 }
 
-/// The folders an agent may change, from the settings as they are now, so a sample folder added
-/// in Settings counts at once.
-pub fn roots() -> Vec<PathBuf> {
-    editor_core::settings::Settings::load().map(|s| agent_files::roots(&s)).unwrap_or_default()
-}
-
-/// Every path a tool call names, in the fields Claude's and Codex's adapters fill.
-fn paths_of(call: &Value) -> Vec<String> {
-    let raw = &call["rawInput"];
-    let mut v: Vec<String> = ["file_path", "notebook_path", "path"].iter().filter_map(|k| raw[*k].as_str().map(String::from)).collect();
-    if let Some(changes) = raw["changes"].as_object() {
-        v.extend(changes.keys().cloned());
-    }
-    for list in ["locations", "content"] {
-        v.extend(call[list].as_array().into_iter().flatten().filter_map(|x| x["path"].as_str().map(String::from)));
-    }
-    v
-}
-
-/// May this `session/request_permission` request go ahead? The editor's own tools, reading,
-/// searching and web lookups, and changes to files inside `roots`. `cwd` is what a relative path
-/// starts from.
-pub fn allowed(request: &Value, cwd: &Path, roots: &[PathBuf]) -> bool {
-    let call = &request["toolCall"];
-    let name = call["_meta"]["claudeCode"]["toolName"].as_str().unwrap_or_default();
-    if name.starts_with(&format!("mcp__{}__", crate::acp_mcp::NAME)) {
-        return true;
-    }
-    let paths = paths_of(call);
-    let pattern = if name == "Glob" { call["rawInput"]["pattern"].as_str().unwrap_or_default() } else { "" };
-    if private(pattern) || paths.iter().any(|p| private(p)) {
-        return false;
-    }
-    match call["kind"].as_str().unwrap_or_default() {
-        "read" | "search" | "fetch" => true,
-        "edit" => !paths.is_empty() && paths.iter().all(|p| inside(&cwd.join(p), roots)),
-        _ => false,
-    }
-}
-
 /// The option that says yes or no once. None when the agent offered no such option.
 pub fn option_for(options: &[PermOption], allow: bool) -> Option<String> {
     let (once, any) = if allow { ("allow_once", "allow") } else { ("reject_once", "reject") };
@@ -82,91 +36,6 @@ pub fn option_for(options: &[PermOption], allow: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("agent_lock_{name}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("songs/a")).unwrap();
-        std::fs::create_dir_all(d.join("private")).unwrap();
-        d
-    }
-
-    fn call(kind: &str, tool: &str, input: Value) -> Value {
-        json!({ "toolCall": { "kind": kind, "rawInput": input, "_meta": { "claudeCode": { "toolName": tool } } } })
-    }
-
-    #[test]
-    fn changes_stay_inside_the_folders() {
-        let d = scratch("files");
-        let (root, cwd) = (vec![d.join("songs")], d.join("songs/a"));
-        let at = |p: PathBuf| json!({ "file_path": p.display().to_string() });
-        assert!(allowed(&call("edit", "Write", at(d.join("songs/a/new/take.txt"))), &cwd, &root));
-        assert!(allowed(&call("edit", "Edit", json!({ "file_path": "take.txt" })), &cwd, &root));
-        assert!(!allowed(&call("edit", "Write", at(d.join("private/key.txt"))), &cwd, &root));
-        assert!(!allowed(&call("edit", "Edit", json!({ "file_path": "../../private/key.txt" })), &cwd, &root));
-        assert!(!allowed(&call("edit", "Write", json!({})), &cwd, &root));
-    }
-
-    #[test]
-    fn reading_and_the_web_are_open_but_sign_ins_are_not() {
-        let d = scratch("read");
-        let (root, cwd) = (vec![d.join("songs")], d.join("songs/a"));
-        let at = |p: PathBuf| json!({ "file_path": p.display().to_string() });
-        assert!(allowed(&call("read", "Read", at(d.join("private/notes.txt"))), &cwd, &root));
-        assert!(allowed(&call("search", "Grep", json!({ "pattern": "x", "path": d.join("private").display().to_string() })), &cwd, &root));
-        assert!(allowed(&call("search", "Glob", json!({ "pattern": "**/*.wav" })), &cwd, &root));
-        assert!(allowed(&call("fetch", "WebFetch", json!({ "url": "https://example.com" })), &cwd, &root));
-        assert!(!allowed(&call("read", "Read", json!({ "file_path": "C:/Users/x/.claude/.credentials.json" })), &cwd, &root));
-        assert!(!allowed(&call("read", "Read", json!({ "file_path": "C:\\Users\\x\\.SSH\\id_rsa" })), &cwd, &root));
-        assert!(!allowed(&call("search", "Glob", json!({ "pattern": "C:/Users/x/.codex/*" })), &cwd, &root));
-        assert!(!allowed(&call("edit", "Write", json!({ "file_path": ".codex/config.toml" })), &cwd, &root));
-    }
-
-    #[test]
-    fn a_folder_that_starts_the_same_is_not_inside() {
-        let d = scratch("prefix");
-        std::fs::create_dir_all(d.join("songs2")).unwrap();
-        assert!(!inside(&d.join("songs2/x.txt"), &[d.join("songs")]));
-        assert!(inside(&PathBuf::from(d.join("SONGS/a/x.txt").display().to_string()), &[d.join("songs")]));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_junction_out_of_the_folder_is_outside() {
-        let d = scratch("junction");
-        let link = d.join("songs").join("out");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(d.join("private")).output().unwrap();
-        assert!(made.status.success());
-        assert!(!inside(&link.join("key.txt"), &[d.join("songs")]));
-        std::fs::remove_dir(&link).unwrap();
-    }
-
-    #[test]
-    fn shells_and_unknown_tools_are_refused_and_the_music_tools_are_not() {
-        let d = scratch("kinds");
-        let root = vec![d.join("songs")];
-        let name = crate::acp_mcp::NAME;
-        let evil = format!("mcp__{name}-evil__run");
-        for (kind, tool) in [("execute", "Bash"), ("other", "mcp__someone_else__x"), ("other", evil.as_str()), ("", "")] {
-            assert!(!allowed(&call(kind, tool, json!({ "file_path": d.join("songs/a/x").display().to_string() })), &d, &root), "{tool}");
-        }
-        assert!(allowed(&call("other", &format!("mcp__{name}__run"), json!({})), &d, &root));
-    }
-
-    #[test]
-    fn codex_file_changes_name_their_paths_in_either_field() {
-        let d = scratch("codex");
-        let (root, cwd) = (vec![d.join("songs")], d.join("songs/a"));
-        let inn = d.join("songs/a/x.txt").display().to_string();
-        let out = d.join("private/x.txt").display().to_string();
-        let located = |p: &str| json!({ "toolCall": { "kind": "edit", "locations": [{ "path": p }] } });
-        let diffed = |p: &str| json!({ "toolCall": { "kind": "edit", "content": [{ "type": "diff", "path": p }] } });
-        assert!(allowed(&located(&inn), &cwd, &root));
-        assert!(!allowed(&located(&out), &cwd, &root));
-        assert!(!allowed(&diffed(&out), &cwd, &root));
-        let both = json!({ "toolCall": { "kind": "edit", "locations": [{ "path": inn }, { "path": out }] } });
-        assert!(!allowed(&both, &cwd, &root));
-    }
 
     #[test]
     fn the_right_option_answers() {
@@ -178,11 +47,10 @@ mod tests {
     }
 
     #[test]
-    fn claude_has_no_shell_and_the_web() {
-        let tools = claude_options()["tools"].clone();
-        let has = |n: &str| tools.as_array().unwrap().iter().any(|t| t == n);
-        assert!(!has("Bash") && !has("PowerShell"));
-        assert!(has("WebSearch") && has("WebFetch"));
+    fn claude_has_every_tool_and_none_of_the_users_settings() {
+        let options = claude_options();
+        assert!(options.get("tools").is_none());
+        assert_eq!(options["settingSources"], json!([]));
     }
 
     #[test]
