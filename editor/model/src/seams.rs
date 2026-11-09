@@ -368,6 +368,17 @@ pub struct WordTake {
     pub clean: bool,
 }
 
+/// What `words place` reads from a take's audio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WordMeasure {
+    /// K-weighted loudness of the part that sounds, in dB on the LUFS scale.
+    pub loudness_db: f64,
+    /// The highest sample, in dBFS.
+    pub peak_db: f64,
+    /// Seconds from the start of the cut to the rise of its first strong syllable.
+    pub stress: f64,
+}
+
 /// One source in the word bank.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WordSource {
@@ -392,6 +403,8 @@ pub trait WordBank {
     fn takes(&mut self, source: Option<&str>) -> SR<Vec<WordTake>>;
     /// The take's audio file.
     fn wav(&mut self, take: &WordTake) -> SR<std::path::PathBuf>;
+    /// Reads the take's audio. None when it is silent or can't be read: it then plays as cut.
+    fn measure(&mut self, take: &WordTake) -> SR<Option<WordMeasure>>;
 }
 
 type MakeWordBank = fn(&Path) -> Box<dyn WordBank>;

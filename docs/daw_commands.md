@@ -716,8 +716,8 @@ so you can write new lines from those words and place them in a song.
 3. `words vocab` lists every word and its number of takes. `words vocab b` lists the words that
    start with b. Add `source=<s>` for one source.
 4. Write lines using only listed words.
-5. `words place <track> <bar[:beat]> "<line>" [step=1/8] [source=<s>] [tune] [seed=<n>]` puts one
-   word per step on a track as ordinary audio clips, in one undo step.
+5. `words place <track> <bar[:beat]> "<line>" [step=1/8] [source=<s>] [tune] [seed=<n>] [level=off]
+   [fit=start]` puts one word per step on a track as ordinary audio clips, in one undo step.
 
 In a line, `-` is a rest and `word#3` picks take 3. Repeats of a word use different takes, the
 same way every time; `seed=` picks another order. If a word doesn't exist, nothing changes and the
@@ -726,6 +726,23 @@ error names it with close matches.
 `tune` moves each word with a clear pitch to the nearest note in the song's key and leaves the
 rest alone. A line longer than the song runs on, makes the song longer, and reports where it
 ended.
+
+`words place` does three things by default and reports each one:
+
+- **Level.** It sets each clip's `gain_db` so the sounding part of the word reaches -20 LUFS, so
+  words from different songs match. The boost stops at +12 dB and keeps the peak under -1 dBFS.
+  `level: gains -2.1 to 6.7 dB, 0 held by the limit` gives the range. `level=off` leaves the gain
+  at 0.
+- **Joins.** A word longer than the gap to the next word plays 40 ms past the next word's start,
+  then fades out over 10 ms (20 ms on a take with rough edges). A word followed by a rest keeps its
+  natural tail up to the next word. `12 words shortened by 4 to 245 ms` gives the cost, and
+  `9 words run past their step` counts the words too long for the step. If either number is
+  high, use a larger `step=`.
+- **Beat.** Each clip starts early enough that the first strong syllable of the word lands on
+  its step. The move is at most 120 ms and half a step. At the very start of the song the clip
+  is trimmed with `start=` instead. `fit: started 4 to 120 ms early, 14 held by the limit` gives
+  the range; a held word's strong syllable lands late by what the limit kept back. `fit=start`
+  starts each clip on its step.
 
 `words find <word>` lists a word's takes, best first, with id, source, time, length, pitch and
 confidence. Words under 0.5 confidence stay hidden from `vocab` and `find` unless you add `all`.
@@ -806,6 +823,81 @@ try plays alone; `clip set ... unmute` brings one back.
    The user decides how it sounds, so ask them to listen.
 
 The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
+
+## Mixing vocals
+
+Use this order for a recorded vocal or for words placed with a word bank. The examples use a
+vocal track `vox` and a group `music` that holds everything else. You can't hear the result, so
+measure each step with `levels render=<bars>`, compare with the numbers before the step, and ask
+the user to listen at the end. The target numbers are starting points.
+
+`levels` reports the vocal and the group before the master, so compare them with each other. The
+master figures include the master's own gain.
+
+1. Group the music, so one line of `levels` shows the whole backing:
+
+   ```
+   group music keys sub
+   ```
+
+2. Clean up the low end. Add a low cut:
+
+   ```
+   fx vox add eq lowcut 100Hz slope=24
+   ```
+
+   Check: `sub` is 0 and `bass` is under 10 on the `vox` line.
+
+3. Control the dynamics. Set the threshold 3 dB below the vocal's loudest 3 s figure:
+
+   ```
+   fx vox add comp threshold=-24dB ratio=3 attack=3ms release=120ms
+   ```
+
+   Check: the vocal's peak and loudest 3 s each fall by 3 to 7 dB. If they fall by less, lower the
+   threshold. Bring the level back in step 6.
+
+4. Control sibilance. The app has no de-esser, so compress only the top band of a multiband:
+
+   ```
+   fx vox add multiband bands=4 cross1=200Hz cross2=2kHz cross3=6kHz b1_ratio=1 b2_ratio=1 b3_ratio=1 b4_threshold=-36dB b4_ratio=6 b4_attack=1ms b4_release=60ms
+   ```
+
+   Check: `presence` and `air` on the `vox` line each fall by 1 to 3. If they don't move, lower
+   `b4_threshold`.
+
+5. Make room in the music. Use a dip, a duck, or both:
+
+   ```
+   fx keys add eq bell 3kHz -3dB q=1.5
+   sidechain keys sub from vox depth=2dB release=120ms
+   ```
+
+   Check: `upper mid` falls on the track with the dip. The loudest 3 s of a ducked track falls by
+   about half of `depth`.
+
+6. Set the vocal against the beat:
+
+   ```
+   track set vox vol=+2
+   ```
+
+   Check: the loudest 3 s of `vox` is 2 to 5 dB below the loudest 3 s of `music`. Use 2 dB for
+   rap and pop and 5 dB for dance music. The `vox` peak stays under -3 dBFS.
+
+7. Add reverb and delay on sends, so the vocal itself stays dry:
+
+   ```
+   return verb plate decay=0.45 wet=100% predelay=20ms lowcut=300Hz highcut=9kHz
+   send vox verb -16
+   return echo delay time=1/4 feedback=30% wet=100% lowcut=400Hz highcut=6kHz
+   send vox echo -20
+   ```
+
+   Check: the loudest 3 s of `verb` is 10 to 15 dB below `vox`, and of `echo` 15 to 22 dB below.
+   If `low mid` on `verb` is over 25, raise its `lowcut`.
+
+To compare a step with and without its effect, use `fx vox bypass <n>` and `fx vox enable <n>`.
 
 ## Worked example: an 8-bar riddim drop
 

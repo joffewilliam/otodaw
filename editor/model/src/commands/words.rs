@@ -7,7 +7,7 @@
 
 use super::cmds::{place, resolve_from, Cmd};
 use super::{bad, parse_where, CmdError, Env, Session, CR};
-use crate::seams::{make_word_bank, word_bank_on, WordBank, WordSource, WordTake};
+use crate::seams::{make_word_bank, word_bank_on, WordBank, WordMeasure, WordSource, WordTake};
 use crate::song::{Clip, Num};
 use crate::theory::scale_pcs;
 use std::collections::BTreeMap;
@@ -21,15 +21,36 @@ const CLEAN_BONUS: f64 = 0.15;
 const POOL_SPREAD: f64 = 0.2;
 const POOL: usize = 5;
 const FIND_N: usize = 10;
+/// The loudness every placed word is brought to, in dB on the LUFS scale.
+pub const LEVEL_TARGET: f64 = -20.0;
+/// A word is never raised more than this, so a near-silent or noisy take isn't blown up.
+pub const MAX_BOOST: f64 = 12.0;
+/// A raised word keeps its highest sample under this, in dBFS.
+pub const PEAK_LIMIT: f64 = -1.0;
+/// The stressed point moves a word at most this far, in seconds.
+pub const MAX_SHIFT: f64 = 0.12;
+/// ... and at most this share of its step, so a word can't cover the stress of the one before.
+pub const MAX_SHIFT_STEPS: f64 = 0.5;
+/// A word's tail plays on this far past the start of the next word before it fades, in seconds.
+pub const TAIL_OVERLAP: f64 = 0.04;
+/// Fade-out where a word is ended early, in ms: clean takes, then rough ones.
+const CUT_FADE_MS: [f64; 2] = [10.0, 20.0];
+/// A new clip's own fades, in ms; the cut files are already faded.
+const DEFAULT_FADE_MS: f64 = 2.0;
+/// Fades at the natural ends of a rough take, whose edges fall in loud audio, in ms.
+const ROUGH_FADE_IN_MS: f64 = 6.0;
+const ROUGH_FADE_OUT_MS: f64 = 15.0;
+/// Fade-in where the start of a word is trimmed off at the start of the song, in ms.
+const TRIM_FADE_MS: f64 = 8.0;
 
-const ABOUT: &str = "The word bank: vocals cut into one file per word, to write new lines from. Sources are separated, transcribed and cut in the background, one at a time. words lists them with their status (queued, downloading, separating, transcribing, cutting, ready, failed). add takes a file, a folder or a YouTube link; raw skips separating the vocals. vocab lists every word and how many takes it has: write lines using only those. find lists a word's takes, best first. place puts one word per step on a track as audio clips, in one undo step: - is a rest, word#3 picks take 3. Repeats of a word use different takes, the same way every time; seed= picks another order. tune moves each pitched word to the nearest note of the song's key. A line longer than the song runs on and makes the song longer. Words under 0.5 confidence stay hidden unless all is given.";
+const ABOUT: &str = "The word bank: vocals cut into one file per word, to write new lines from. Sources are separated, transcribed and cut in the background, one at a time. words lists them with their status (queued, downloading, separating, transcribing, cutting, ready, failed). add takes a file, a folder or a YouTube link; raw skips separating the vocals. vocab lists every word and how many takes it has: write lines using only those. find lists a word's takes, best first. place puts one word per step on a track as audio clips, in one undo step: - is a rest, word#3 picks take 3. Repeats of a word use different takes, the same way every time; seed= picks another order. tune moves each pitched word to the nearest note of the song's key. Each word is brought to one loudness (level=off skips it), fades out soon after the next word starts when it is longer than that, and starts early enough that its stressed syllable lands on the step (fit=start starts it on the step). A line longer than the song runs on and makes the song longer. Words under 0.5 confidence stay hidden unless all is given.";
 const USAGE: &[&str] = &[
     "words",
     "words add \"<file, folder or YouTube link>\" [raw]",
     "words remove <source>",
     "words vocab [<letters>] [source=<s>] [all]",
     "words find <word> [source=<s>] [n=<n>] [all]",
-    "words place <track> <bar[:beat]> \"<line>\" [step=1/8] [source=<s>] [tune] [seed=<n>]",
+    "words place <track> <bar[:beat]> \"<line>\" [step=1/8] [source=<s>] [tune] [seed=<n>] [level=off] [fit=start]",
 ];
 const EXAMPLES: &[&str] = &["words add \"C:/vocals\"", "words vocab b", "words find hello n=5", "words place vox 9 \"hello - hello world\" step=1/4 tune"];
 
@@ -138,10 +159,12 @@ struct Opts {
     step: Option<String>,
     tune: bool,
     seed: u64,
+    level: bool,
+    fit: bool,
 }
 
 fn opts(a: &[String]) -> CR<Opts> {
-    let mut o = Opts { pos: vec![], source: None, n: FIND_N, all: false, step: None, tune: false, seed: 0 };
+    let mut o = Opts { pos: vec![], source: None, n: FIND_N, all: false, step: None, tune: false, seed: 0, level: true, fit: true };
     for t in a {
         match t.split_once('=') {
             Some(("source", v)) => o.source = Some(v.to_string()),
@@ -154,6 +177,10 @@ fn opts(a: &[String]) -> CR<Opts> {
                 Ok(x) => o.seed = x,
                 _ => return bad(format!("seed '{v}': use a whole number")),
             },
+            Some(("level", "off")) => o.level = false,
+            Some(("level", v)) => return bad(format!("level={v}: the only choice is level=off")),
+            Some(("fit", "start")) => o.fit = false,
+            Some(("fit", v)) => return bad(format!("fit={v}: the only choice is fit=start")),
             _ if t == "all" => o.all = true,
             _ if t == "tune" => o.tune = true,
             _ => o.pos.push(t.clone()),
@@ -321,11 +348,96 @@ fn cuts_folder(s: &Session) -> PathBuf {
 fn bar_beat(tm: &crate::timing::Timing, abs: f64) -> (i64, f64) {
     let bar = (tm.bar_at_beat(abs) + 1e-9).floor() as i64;
     let beat = (abs - tm.beat_at(bar as f64) + 1.0).max(1.0);
-    (bar, (beat * 1e6).round() / 1e6)
+    let last = ((tm.bar_beats(bar) + 1.0 - 1e-6) * 1e6).round() / 1e6;
+    (bar, ((beat * 1e6).round() / 1e6).min(last))
+}
+
+/// The gain that brings a word to the target, and whether a limit held it back.
+pub fn level_gain(m: &WordMeasure) -> (f64, bool) {
+    let want = LEVEL_TARGET - m.loudness_db;
+    let most = MAX_BOOST.min(PEAK_LIMIT - m.peak_db);
+    let gain = ((want.min(most).clamp(-60.0, 12.0)) * 100.0).round() / 100.0;
+    (gain, want > most + 1e-9)
+}
+
+/// A word of a line as the layout needs it.
+#[derive(Clone, Copy, Debug)]
+struct LineWord {
+    /// Where its step is, in seconds.
+    step: f64,
+    /// How long its step is, in seconds.
+    step_len: f64,
+    /// Seconds of audio in the cut.
+    length: f64,
+    /// Seconds from the start of the cut to the stressed point.
+    stress: f64,
+    clean: bool,
+}
+
+/// Where a word plays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WordSpot {
+    /// Where the clip starts, in seconds.
+    at: f64,
+    /// Seconds cut from the start of the audio.
+    trim: f64,
+    /// How long the clip plays, in seconds.
+    len: f64,
+    fade_in_ms: f64,
+    fade_out_ms: f64,
+    /// Seconds taken off its end. 0 when it plays to its natural end.
+    cut_by: f64,
+    /// As cut, it plays past the end of its step.
+    over: bool,
+    /// The limits held its stressed point back from the step.
+    held: bool,
+}
+
+/// Lay the words of a line out: each starts early enough for its stressed point to land on its
+/// step, and plays on until just after the next word starts when it is longer than that.
+fn lay_out(words: &[LineWord]) -> Vec<WordSpot> {
+    let starts: Vec<(f64, f64, bool)> = words
+        .iter()
+        .map(|w| {
+            let shift = w.stress.min(MAX_SHIFT).min(w.step_len * MAX_SHIFT_STEPS);
+            let at = w.step - shift;
+            (at.max(0.0), (-at).max(0.0), shift < w.stress - 1e-9)
+        })
+        .collect();
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let (at, trim, held) = starts[i];
+            let natural = (w.length - trim).max(0.001);
+            let rough = usize::from(!w.clean);
+            let cut_fade = CUT_FADE_MS[rough];
+            let most = starts.get(i + 1).map_or(f64::INFINITY, |s| s.0 - at + TAIL_OVERLAP + cut_fade / 1000.0);
+            let cut_by = if natural > most + 1e-6 { natural - most } else { 0.0 };
+            let shortened = cut_by > 0.0;
+            let len = natural - cut_by;
+            let mut fade_in = if w.clean { DEFAULT_FADE_MS } else { ROUGH_FADE_IN_MS };
+            let mut fade_out = if shortened {
+                cut_fade
+            } else if w.clean {
+                DEFAULT_FADE_MS
+            } else {
+                ROUGH_FADE_OUT_MS
+            };
+            if trim > 0.0 {
+                fade_in = fade_in.max(TRIM_FADE_MS);
+            }
+            // the two fades share the clip and never meet
+            let ms = len * 1000.0;
+            fade_out = fade_out.min(ms * 0.5);
+            fade_in = fade_in.min(ms * 0.25);
+            WordSpot { at, trim, len, fade_in_ms: fade_in, fade_out_ms: fade_out, cut_by, over: at + natural > w.step + w.step_len + 1e-6, held }
+        })
+        .collect()
 }
 
 fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<String>> {
-    let [track, at, line] = o.pos.as_slice() else { return bad("words place <track> <bar[:beat]> \"<line>\" [step=1/8] [source=<s>] [tune] [seed=<n>]") };
+    let [track, at, line] = o.pos.as_slice() else { return bad(USAGE[5]) };
     if o.all {
         return bad("words place uses words at 0.5 confidence or more; all is for vocab and find");
     }
@@ -397,6 +509,7 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
     let folder = cuts_folder(s);
     std::fs::create_dir_all(&folder).map_err(|e| CmdError::Bad(format!("{}: {e}", folder.display())))?;
     let mut names: BTreeMap<String, (String, String)> = BTreeMap::new();
+    let mut measures: BTreeMap<String, Option<WordMeasure>> = BTreeMap::new();
     for c in chosen.iter().flatten() {
         let t = &c.0;
         let k = format!("{}/{}", t.source, t.id);
@@ -420,29 +533,44 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
             n += 1;
         };
         let from = resolve_from(s, &target.to_string_lossy())?;
+        measures.insert(k.clone(), if o.level || o.fit { bank.measure(t)? } else { None });
         names.insert(k, (sample, from));
     }
     // place them
     let tm = s.need()?.timing();
     let key = s.need()?.info.key.clone();
     let start = tm.beat_at(first as f64) + beat - 1.0;
+    let measure_of = |t: &WordTake| measures[&format!("{}/{}", t.source, t.id)];
+    let line_words: Vec<LineWord> = chosen
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let (t, _) = c.as_ref()?;
+            let abs = start + i as f64 * step;
+            let time = tm.beat_time(abs);
+            let stress = if o.fit { measure_of(t).map_or(0.0, |m| m.stress) } else { 0.0 };
+            Some(LineWord { step: time, step_len: tm.beat_time(abs + step) - time, length: t.length, stress, clean: t.clean })
+        })
+        .collect();
+    let spots = lay_out(&line_words);
     let mut clips: Vec<Clip> = vec![];
-    let mut over = 0;
     let mut tuned = 0;
     let mut end_bar = first;
     let mut used: Vec<String> = vec![];
-    for (i, c) in chosen.iter().enumerate() {
+    let mut gains: Vec<f64> = vec![];
+    let mut limited = 0;
+    let mut moved: Vec<f64> = vec![];
+    let mut spot_of = spots.iter().zip(&line_words);
+    for c in &chosen {
         let Some((t, n)) = c else {
             used.push("-".into());
             continue;
         };
-        let abs = start + i as f64 * step;
+        let Some((spot, word)) = spot_of.next() else { break };
+        let abs = (tm.time_beat(spot.at) * 1e6).round() / 1e6;
         let (bar, b) = bar_beat(&tm, abs);
-        let beats = (tm.time_beat(tm.beat_time(abs) + t.length) - abs).max(1.0 / 64.0);
+        let beats = (tm.time_beat(spot.at + spot.len) - abs).max(1.0 / 64.0);
         let beats = (beats * 1e6).ceil() / 1e6;
-        if beats > step + 1e-6 {
-            over += 1;
-        }
         let (sample, _) = &names[&format!("{}/{}", t.source, t.id)];
         let bars = place(&tm, bar, bar, b, Some(beats));
         end_bar = end_bar.max(bars[1]);
@@ -450,6 +578,22 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
         clip.beat = Num::f(b);
         clip.beats = Some(Num::f(beats));
         clip.name = t.text.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
+        clip.fade_in_ms = Num::f((spot.fade_in_ms * 100.0).round() / 100.0);
+        clip.fade_out_ms = Num::f((spot.fade_out_ms * 100.0).round() / 100.0);
+        if spot.trim > 0.0 {
+            clip.start = Num::f((spot.trim * 1e6).round() / 1e6);
+        }
+        if word.stress > 0.0 {
+            moved.push(word.step - spot.at + spot.trim);
+        }
+        if o.level {
+            if let Some(m) = measure_of(t) {
+                let (gain, held) = level_gain(&m);
+                clip.gain_db = Num::f(gain);
+                gains.push(gain);
+                limited += usize::from(held);
+            }
+        }
         if o.tune {
             if let Some(p) = t.pitch {
                 let here = s.need()?.key_at_bar(bars[0]).to_string();
@@ -480,8 +624,21 @@ fn place_line(s: &mut Session, bank: &mut dyn WordBank, o: &Opts) -> CR<Vec<Stri
     let (last_bar, last_beat) = bar_beat(&tm, start + steps.len() as f64 * step);
     let mut out = vec![format!("placed {placed} word{} on {track} from bar {first} beat {}; the line ends at bar {last_bar} beat {}", if placed == 1 { "" } else { "s" }, crate::py::g(beat), crate::py::g(last_beat))];
     out.push(format!("takes: {}", used.join(" ")));
+    if let (Some(lo), Some(hi)) = (gains.iter().copied().reduce(f64::min), gains.iter().copied().reduce(f64::max)) {
+        out.push(format!("level: gains {} to {} dB, {limited} held by the limit", crate::py::f(lo, 1), crate::py::f(hi, 1)));
+    }
+    if let (Some(lo), Some(hi)) = (moved.iter().copied().reduce(f64::min), moved.iter().copied().reduce(f64::max)) {
+        let held = spots.iter().filter(|x| x.held).count();
+        out.push(format!("fit: started {} to {} ms early, {held} held by the limit", crate::py::f(lo * 1000.0, 0), crate::py::f(hi * 1000.0, 0)));
+    }
+    let over = spots.iter().filter(|x| x.over).count();
     if over > 0 {
         out.push(format!("{over} word{} run past their step", if over == 1 { "" } else { "s" }));
+    }
+    let cuts: Vec<f64> = spots.iter().map(|x| x.cut_by * 1000.0).filter(|c| *c > 0.0).collect();
+    if let (Some(lo), Some(hi)) = (cuts.iter().copied().reduce(f64::min), cuts.iter().copied().reduce(f64::max)) {
+        let by = if hi - lo < 0.5 { format!("{} ms", crate::py::f(hi, 0)) } else { format!("{} to {} ms", crate::py::f(lo, 0), crate::py::f(hi, 0)) };
+        out.push(format!("{} word{} shortened by {by}", cuts.len(), if cuts.len() == 1 { "" } else { "s" }));
     }
     if o.tune {
         out.push(format!("tuned {tuned} word{} to {key}", if tuned == 1 { "" } else { "s" }));
