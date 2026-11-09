@@ -276,6 +276,12 @@ pub trait Plugins {
         let _ = (id, preset);
         Ok(None)
     }
+    /// Whether the result of `check_sound` for this sound is already kept, so a check costs
+    /// nothing. False when this program keeps none.
+    fn sound_checked(&mut self, id: &str, preset: Option<&str>) -> bool {
+        let _ = (id, preset);
+        false
+    }
     /// The sampled instruments that can play on this computer.
     fn sampled(&mut self) -> SR<Vec<SampledDesc>> {
         Ok(vec![])

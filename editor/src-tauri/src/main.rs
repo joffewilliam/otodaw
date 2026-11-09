@@ -23,6 +23,7 @@ mod panels;
 mod plugwin;
 mod projects;
 mod recovery;
+mod sound_prep;
 mod undo;
 mod updates;
 mod versions;
@@ -455,6 +456,7 @@ fn main() {
             options::start_prebuild(app.handle().clone());
             if let Some(s) = &st.settings {
                 free_instruments::start(app.handle(), s.tools.clone(), &s.code);
+                sound_prep::start(app.handle());
             }
             if let Some(n) = first.clone() {
                 if let Err(e) = open_song_in(app.handle(), &n) {
@@ -468,6 +470,7 @@ fn main() {
         .run(|app, event| {
             // a clean exit: nothing to offer at the next start (recovery.rs)
             if let tauri::RunEvent::Exit = event {
+                sound_prep::stop(app);
                 app.state::<recovery::Recovery>().exit();
             }
         });

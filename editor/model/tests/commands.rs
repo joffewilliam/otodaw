@@ -2122,7 +2122,7 @@ fn clip_move_copy() {
     e.fails("clip move kick 6 to 9 track=nobody", "no track");
     e.fails("clip move kick 6 to 0", "bars start at 1");
     e.fails("clip move kick 6 to 7:5", "beats run 1 to 4.99");
-    e.fails("clip move kick 6 9", "clip move <track> <bars> to");
+    e.fails("clip move kick 6 9", "clip move <track|*> <bars> to");
 }
 
 #[test]
@@ -4018,4 +4018,87 @@ fn pattern_row_swing_and_step_filters() {
     assert_eq!(e.song().patterns[0].rows[0].swing.map(|s| s.v), Some(70.0));
     e.run("undo");
     assert!(e.song().patterns[0].rows[0].swing.is_none());
+}
+
+#[test]
+fn clip_remove_and_copy_every_track() {
+    let mut e = T::new("alltracks").basic(16);
+    e.run("track add k2");
+    e.run("clip kick 1-8 hit");
+    e.run("clip bass_a 3-4 bass.1");
+    e.run("clip pad 9-12 pad");
+    e.run("clip pad 3:2 pad beats=1");
+    let before = e.song().clips.len();
+    // copy: every track's clips that start in bars 1-4, each stays on its track; k2 has none
+    let out = e.run("clip copy * 1-4 to 9");
+    assert!(out[0].contains("copied 3 clips on 3 tracks: the copies play"), "{out:?}");
+    assert_eq!(e.song().clips.len(), before + 3);
+    assert_eq!(e.clips("kick").iter().map(|c| c.bars).collect::<Vec<_>>(), [[1, 8], [9, 16]]);
+    assert_eq!(e.clips("bass_a").iter().map(|c| c.bars).collect::<Vec<_>>(), [[3, 4], [11, 12]]);
+    assert!(e.clips("k2").is_empty());
+    // one undo step
+    e.run("undo");
+    assert_eq!(e.song().clips.len(), before);
+    // remove: every clip that starts in bars 3-4 goes, on every track
+    let out = e.run("clip remove * 3-4");
+    assert!(out[0].contains("removed 2 clips from 2 tracks in bars 3-4"), "{out:?}");
+    assert_eq!(e.song().clips.len(), before - 2);
+    e.run("undo");
+    assert_eq!(e.song().clips.len(), before);
+    e.fails("clip remove * 14-16", "no clips on any track start in bars 14-16");
+    e.fails("clip copy * 1-4 to 9 track=k2", "track= puts the clips on one track");
+    e.fails("clip copy * 14-16 to 1", "no clips on any track start in bars 14-16");
+}
+
+#[test]
+fn beat_settings_take_times_and_beats() {
+    // 120 bpm: a beat is 0.5 s
+    let mut e = T::new("beattimes").basic(8);
+    let fx = |e: &T| e.song().track("kick").unwrap().fx.clone();
+    e.run("fx kick add delay time=227ms feedback=30%");
+    e.run("fx kick add delay time=0.25s");
+    e.run("fx kick add delay time=0.5b");
+    e.run("fx kick add delay time=0.75beats");
+    e.run("fx kick add delay 1/8");
+    e.run("fx kick add delay time=0.5");
+    e.run("fx kick add delay 300ms");
+    assert_eq!(fx(&e), ["delay time=0.454 feedback=30%", "delay time=0.5", "delay time=0.5", "delay time=0.75", "delay 1/8", "delay time=0.5", "delay 0.6"]);
+    // set, and a return
+    e.run("fx kick set 2 time=100ms");
+    assert_eq!(fx(&e)[1], "delay 0.2");
+    e.run("return echo delay time=1s");
+    assert_eq!(e.song().track("echo").unwrap().fx, ["delay time=2"]);
+    // a tempo other than 120 changes the beats
+    e.run("song bpm=60");
+    e.run("fx kick add delay time=500ms");
+    assert_eq!(fx(&e).last().unwrap(), "delay time=0.5");
+    // errors say what works, and an out-of-range time is still refused
+    let m = e.fails("fx kick add delay time=soon", "can't read 'soon'");
+    assert!(m.contains("time=0.5") && m.contains("227ms"), "{m}");
+    e.fails("fx kick add delay time=1ms", "outside");
+    let m = e.fails("fx kick add comp ratio=lots", "can't read 'lots'");
+    assert!(m.contains("try ratio="), "{m}");
+}
+
+#[test]
+fn clip_remove_cut_splits_at_the_edges() {
+    let mut e = T::new("cut").basic(16);
+    e.run("clip kick 1-8 hit");
+    e.run("clip pad 4-12 pad");
+    e.run("clip bass_a 14 bass.1");
+    // without cut only clips that start inside go
+    e.fails("clip remove * 5-6", "no clips on any track start in bars 5-6");
+    // kick 1-8 and pad 4-12 both cross bars 5-6 on both edges
+    let out = e.run("clip remove * 5-6 cut");
+    assert!(out[0].contains("removed 2 clips from 2 tracks in bars 5-6 (cut 4 clips at the edges)"), "{out:?}");
+    assert_eq!(e.clips("kick").iter().map(|c| c.bars).collect::<Vec<_>>(), [[1, 4], [7, 8]]);
+    assert_eq!(e.clips("pad").iter().map(|c| c.bars).collect::<Vec<_>>(), [[4, 4], [7, 12]]);
+    // one undo step brings the original clips back
+    e.run("undo");
+    assert_eq!(e.clips("kick").iter().map(|c| c.bars).collect::<Vec<_>>(), [[1, 8]]);
+    assert_eq!(e.clips("pad").iter().map(|c| c.bars).collect::<Vec<_>>(), [[4, 12]]);
+    // one track, and a clip that already starts on the edge is not split
+    e.run("clip remove kick 1-3 cut");
+    assert_eq!(e.clips("kick").iter().map(|c| c.bars).collect::<Vec<_>>(), [[4, 8]]);
+    e.fails("clip remove kick 4-5 cut clip=0", "can't go with cut");
 }

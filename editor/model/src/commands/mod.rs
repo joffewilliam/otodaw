@@ -9,6 +9,7 @@
 mod cmds;
 mod plugins;
 mod instruments;
+pub use instruments::not_a_sound;
 mod patterns;
 mod bend;
 mod lanes;

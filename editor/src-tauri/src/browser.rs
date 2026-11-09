@@ -283,6 +283,9 @@ pub fn plugins_and_scan(app: &App, b: &Browser, rescan: bool, retry: Option<bool
             };
             // the song engine reads the new list too
             songrender::plugins::reload_registry();
+            if let Some(h) = APP.get() {
+                crate::sound_prep::after_scan(h);
+            }
             flag.0.store(false, Ordering::SeqCst);
             emit("browser-plugins", v);
         });
