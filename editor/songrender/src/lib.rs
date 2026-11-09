@@ -31,6 +31,7 @@ pub mod resample;
 pub mod samples;
 pub mod seam;
 pub mod taps;
+pub mod words;
 
 pub use mapping::{map_song, Ids, MapOptions, Mapped};
 pub use cache::RenderCache;

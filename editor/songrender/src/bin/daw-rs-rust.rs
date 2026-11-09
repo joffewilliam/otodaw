@@ -12,7 +12,11 @@
 use music_model::cli::{run, Engine};
 
 fn main() {
+    if songrender::words::worker_main(&std::env::args().collect::<Vec<_>>()) {
+        return;
+    }
     music_model::seams::set_plugins(songrender::plugins::catalog);
+    music_model::seams::set_word_bank(songrender::words::catalog);
     let code = run(std::env::args().skip(1).collect(), Engine::Rust, &|engine, env| songrender::seam::backends(env, engine));
     std::process::exit(code);
 }

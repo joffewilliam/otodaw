@@ -4265,7 +4265,10 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     Ok(vec![format!("turn done: {what}")])
 }
 
-fn c_help(_s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+fn c_help(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
+    if let Some(lines) = super::words::help(&s.env, a) {
+        return Ok(lines);
+    }
     help_lines(a).map_err(CmdError::Bad)
 }
 
