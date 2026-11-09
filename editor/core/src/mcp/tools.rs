@@ -70,6 +70,9 @@ while you work come after run's output.
 master (peak, loudness, energy by band, stereo width, clipping). levels with a bar range or \
 section renders it first; levels with source live measures what plays now. levels also lists \
 problems in the render with bars and the worst track; fix them before done.
+- Before done, render with stems and read levels: one thing owns the low end, one thing is the \
+loudest at any moment, the sound gets fuller and thinner between sections, and every sound gets \
+treated.
 - save_as, rename_project, import_audio, import_midi, rescan_samples, plugin_presets, \
 plugin_favourite, backups, open_backup, versions and restore_version do what the page's File menu, \
 Versions list, Open backup, plugin presets and sample folders do. They change things in your turn \
