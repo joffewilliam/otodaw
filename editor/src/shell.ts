@@ -13,6 +13,7 @@ import { exportOpen, openExport } from "./export/dialog";
 import type { ExportInfo } from "./export/model";
 import { openWizard, wizardOpen } from "./onboarding/wizard";
 import { openSettings, settingsOpen } from "./settings/window";
+import { isActive, mountFreeInstruments, runningLine, wantsDownload, type FreeRow, type FreeState } from "./settings/instruments";
 import { LICENCES_COMMAND } from "./licences/model";
 import { noAddress, updateDialog, type UpdateCheck } from "./updates/model";
 import { openBackups } from "./backups/dialog";
@@ -840,7 +841,7 @@ el("startagentchange").addEventListener("click", () => openSettings("agent"));
 
 /// The settings window or the wizard is on screen: they take the keys, not the menus and shortcuts.
 const overlayOpen = () => settingsOpen() || wizardOpen();
-const wizardActions = { newProject: newDialog, openProject: pickProject };
+const wizardActions = { newProject: newDialog, openProject: pickProject, closed: () => void offerFreeInstruments().catch((err) => console.error(err)) };
 
 // ------------------------------------------------------------------ dialogs
 
@@ -1059,10 +1060,73 @@ async function offerRecovery() {
   });
 }
 
+// The title bar shows a running download, so closing the dialog keeps it visible.
+const fiRun = el("firun");
+function showFreeProgress(rows: FreeRow[]) {
+  const line = runningLine(rows);
+  fiRun.hidden = line === null;
+  fiRun.textContent = line ?? "";
+}
+
+/// The first-launch offer: the free instruments the installer can't ship (Settings > Plugins has
+/// the same rows). Closing it leaves the downloads running.
+async function offerFreeInstruments() {
+  if (POP || wizardOpen() || !dlgEl.hidden) return;
+  const s = await invoke<FreeState>("free_instruments_state");
+  showFreeProgress(s.groups);
+  if (!s.offer || wizardOpen() || !dlgEl.hidden) return;
+  dlgEl.innerHTML = `<div class="dlg"><h3>Free instruments</h3><div class="fibody"></div><div class="err"></div>`
+    + `<div class="btns"><button data-b="later">Not now</button><button class="main" data-b="go">Download</button></div></div>`;
+  dlgEl.hidden = false;
+  const d = dlgEl.firstElementChild as HTMLElement;
+  const later = d.querySelector<HTMLButtonElement>('[data-b="later"]')!;
+  const go = d.querySelector<HTMLButtonElement>('[data-b="go"]')!;
+  const errEl = d.querySelector<HTMLElement>(".err")!;
+  let started = false;
+  const mount = mountFreeInstruments(d.querySelector<HTMLElement>(".fibody")!, {
+    dialog: true,
+    onChange(rows) {
+      go.hidden = !rows.some(wantsDownload);
+      if (started || rows.some(isActive)) later.textContent = "Close";
+    },
+  });
+  const close = () => {
+    mount.dispose();
+    dlgEl.hidden = true;
+    dlgEl.innerHTML = "";
+    dlgKeys = null;
+  };
+  later.addEventListener("click", async () => {
+    if (!started) await invoke("free_instruments_not_now").catch((e) => console.error(e));
+    close();
+  });
+  go.addEventListener("click", async () => {
+    const ids = mount.selected();
+    if (!ids.length) return;
+    errEl.textContent = "";
+    started = true;
+    later.textContent = "Close";
+    try {
+      await invoke("free_instruments_download", { ids });
+    } catch (e) {
+      errEl.textContent = String(e);
+    }
+  });
+  dlgKeys = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      later.click();
+    }
+  };
+}
+
+if (!POP) {
+  listen<FreeState>("free-instruments", (e) => showFreeProgress(e.payload.groups));
+}
 listen<ProjectState>("project", (e) => setProject(e.payload));
-invoke<ProjectState>("project_state").then((s) => {
+const projectLoaded = invoke<ProjectState>("project_state").then((s) => {
   setProject(s);
-  if (!POP) offerRecovery().catch((err) => console.error(err));
+  if (!POP) return offerRecovery().catch((err) => console.error(err));
 }, (err) => console.error(err));
-// the first launch opens the wizard over the start screen
-if (!POP) openWizard(wizardActions, false).catch((err) => console.error(err));
+// the first launch opens the wizard over the start screen; the instruments offer waits for it
+if (!POP) openWizard(wizardActions, false).catch((err) => console.error(err)).then(() => projectLoaded).then(() => offerFreeInstruments()).catch((err) => console.error(err));

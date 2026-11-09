@@ -40,6 +40,11 @@ input.num { width: 90px; }
 .frow .rm:hover { background: var(--button); color: var(--fg-0); }
 
 /* progress */
+.firow { display: flex; align-items: center; gap: 10px; height: 28px; }
+.firow .n { color: var(--fg-1); }
+.firow .v { color: var(--fg-3); }
+.firow .r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.prog.fiprog { margin: 0 0 8px; max-width: none; }
 .prog { margin: 6px 0 10px; max-width: 420px; }
 .bar { height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; position: relative; }
 .bar i { position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); border-radius: 2px; animation: slide 1.1s ease-in-out infinite; }
