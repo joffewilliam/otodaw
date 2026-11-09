@@ -8,7 +8,7 @@ use crate::song::toml_err;
 use std::path::{Path, PathBuf};
 
 /// The settings window also writes `playback`, `update_url` and the tables `[audio]`, `[agent]` and `[versions]` (docs/app_shell.md, part 8); only the editor reads them.
-pub const KEYS: [&str; 16] = ["tools", "projects", "sample_folders", "plugin_folders", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows"];
+pub const KEYS: [&str; 17] = ["tools", "projects", "sample_folders", "plugin_folders", "blocked_plugins", "song_folders", "reports", "mcp_port", "playback", "audio", "agent", "versions", "update_url", "preset_favourites", "shortcuts", "theme", "windows"];
 pub const MCP_PORT: i64 = 7391;
 
 #[derive(Clone, Debug)]
@@ -114,6 +114,35 @@ fn expand(v: &str) -> String {
     s
 }
 
+/// The ids of the plugins the user blocked (`blocked_plugins`, like `vst3:<class id>` or
+/// `clap:<plugin id>`; Settings > Plugins). A blocked plugin is not listed, not offered and not
+/// loaded in a song.
+fn blocked_of(d: &toml::Table, path: &Path) -> Result<Vec<String>, String> {
+    match d.get("blocked_plugins") {
+        None => Ok(vec![]),
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .map(|x| match x {
+                toml::Value::String(s) if !crate::py::strip(s).is_empty() => Ok(crate::py::strip(s).to_string()),
+                _ => Err(format!("{}: blocked_plugins must be a list of plugin ids in quotes", path.display())),
+            })
+            .collect(),
+        Some(_) => Err(format!("{}: blocked_plugins must be a list of plugin ids in quotes", path.display())),
+    }
+}
+
+/// The blocked plugin ids in the settings file (`path`, or the default file). Empty when there is
+/// no file.
+pub fn blocked_plugins(path: Option<&Path>) -> Result<Vec<String>, String> {
+    let path = path.map(|p| p.to_path_buf()).unwrap_or_else(settings_file);
+    if !path.exists() {
+        return Ok(vec![]);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let d = text.parse::<toml::Table>().map_err(|e| format!("{}: not valid TOML: {}", path.display(), toml_err(&e, &text)))?;
+    blocked_of(&d, &path)
+}
+
 /// Read the settings file (or the defaults when it does not exist).
 pub fn load(path: Option<&Path>) -> Result<Settings, String> {
     let path = path.map(|p| p.to_path_buf()).unwrap_or_else(settings_file);
@@ -168,6 +197,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, String> {
             Some(_) => Err(bad()),
         }
     };
+    blocked_of(&d, &path)?;
     let port = match d.get("mcp_port") {
         None => MCP_PORT,
         Some(toml::Value::Integer(i)) if (1..=65535).contains(i) => *i,

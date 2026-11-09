@@ -8,7 +8,7 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -232,9 +232,33 @@ fn stamp(path: &str, format: Format) -> Option<(u64, u64)> {
     Some((modified, md.len()))
 }
 
+/// One step of a scan, for a progress display: `done` of `total` files that needed a scan are
+/// finished. The first call has `done` 0 and no file. Each later call names the file that just
+/// finished and how it went; a file that failed, crashed or timed out has `error` set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScanProgress {
+    pub done: usize,
+    pub total: usize,
+    pub path: Option<String>,
+    pub status: Option<ScanStatus>,
+    pub error: Option<String>,
+}
+
 /// Scans the folders plus `extra` files, reusing cache entries for unchanged files, and writes
 /// the cache back.
 pub fn scan(cache_path: &Path, folders: &[(PathBuf, Format)], extra: &[(String, Format)], opts: &ScanOptions) -> io::Result<ScanReport> {
+    scan_with_progress(cache_path, folders, extra, opts, &|_| {})
+}
+
+/// `scan`, calling `progress` before the first file and after each one. A file whose scan
+/// crashes, hangs or panics is listed as failed and the scan goes on with the next one.
+pub fn scan_with_progress(
+    cache_path: &Path,
+    folders: &[(PathBuf, Format)],
+    extra: &[(String, Format)],
+    opts: &ScanOptions,
+    progress: &(dyn Fn(&ScanProgress) + Sync),
+) -> io::Result<ScanReport> {
     let cache = ScanCache::load(cache_path);
     let mut old: HashMap<(String, Format), ScanEntry> = cache.entries.into_iter().map(|e| ((e.path.clone(), e.format), e)).collect();
     let mut found: Vec<(String, Format)> = find_files(folders).into_iter().map(|(p, f)| (p.to_string_lossy().into_owned(), f)).collect();
@@ -258,27 +282,40 @@ pub fn scan(cache_path: &Path, folders: &[(PathBuf, Format)], extra: &[(String, 
     report.removed = old.len();
     report.scanned = todo.iter().map(|t| t.0.clone()).collect();
 
-    let queue = Arc::new(Mutex::new(todo));
-    let results = Arc::new(Mutex::new(Vec::new()));
-    let workers: Vec<_> = (0..opts.parallel.max(1))
-        .map(|_| {
-            let queue = queue.clone();
-            let results = results.clone();
-            let opts = opts.clone();
-            std::thread::spawn(move || loop {
-                let Some((path, format, modified, size)) = queue.lock().unwrap().pop() else { break };
-                let e = scan_one(&path, format, modified, size, &opts);
-                results.lock().unwrap().push(e);
-            })
-        })
-        .collect();
-    for w in workers {
-        let _ = w.join();
-    }
-    report.entries.extend(Arc::try_unwrap(results).unwrap().into_inner().unwrap());
+    let total = todo.len();
+    progress(&ScanProgress { done: 0, total, path: None, status: None, error: None });
+    let queue = Mutex::new(todo);
+    let results = Mutex::new(Vec::new());
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..opts.parallel.max(1) {
+            sc.spawn(|| loop {
+                let Some((path, format, modified, size)) = lock(&queue).pop() else { break };
+                let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan_one(&path, format, modified, size, opts))).unwrap_or_else(|_| ScanEntry {
+                    path: path.clone(),
+                    format,
+                    modified,
+                    size,
+                    status: ScanStatus::Failed,
+                    error: Some("the scan stopped unexpectedly".into()),
+                    classes: Vec::new(),
+                    scan_ms: 0,
+                });
+                let n = done.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                progress(&ScanProgress { done: n, total, path: Some(e.path.clone()), status: Some(e.status), error: e.error.clone() });
+                lock(&results).push(e);
+            });
+        }
+    });
+    report.entries.extend(results.into_inner().unwrap_or_else(|p| p.into_inner()));
     report.entries.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
     ScanCache { version: CACHE_VERSION, entries: report.entries.clone() }.save(cache_path)?;
     Ok(report)
+}
+
+/// A lock that a panicking worker can't poison for the others.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 #[derive(Deserialize)]

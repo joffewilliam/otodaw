@@ -536,6 +536,15 @@ Prefer `undo` for your last few steps. Use `restore_version` or `open_backup` wh
 is older than the undo steps. A song with no versions (a plain folder) can't be restored; use
 `save_as` to make a project.
 
+## Blocked plugins
+
+The user can block a plugin in Settings > Plugins. `plugins` and `find plugin` leave a blocked
+plugin out, and `fx <track> add plugin <name>` and `track set <track> instrument=plugin:<name>`
+refuse it with `plugin '<name>' is blocked; the user can unblock it in Settings > Plugins`. Don't
+look for another way to load it. You have no command that changes the block list or the plugin
+folders; the user does that in Settings. A song that already uses a blocked plugin loads, and
+that track plays silence until the user unblocks the plugin.
+
 ## Newer commands: when to use them
 
 The table above has the syntax. Use these when the song calls for them.

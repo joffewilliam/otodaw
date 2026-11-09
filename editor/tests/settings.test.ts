@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import {
   AGENTS, SECTIONS, actionLabel, addFolder, audioPatch, bufferChoices, bufferText, checks, defaultDeviceLabel, deviceChoices,
   firstFailing, folderName, hasSurge, installText, normalizeFolder, pluginRows, pluginSummary, rateLine, rateText, removeFolder,
-  rowStatus, sameFolder, scanLine, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
-  type AgentFacts, type Device, type PluginsInfo,
+  rowStatus, sameFolder, scanLine, scanFailures, scanProgressLine, scanShare, updateOffer, wholeNumber, CLAUDE_MODELS, modelChoices, modelPatch, effortChoices, effortPatch, limitValue, limitText, spentLine, TRANSPORT_SWITCHES, transportPatch, limitReached, dollars,
+  type AgentFacts, type Device, type PluginsInfo, type ScanStep,
   builtinCheck, builtinModelChoices, builtinModelValue, builtinRow, isBuiltin, startAgent, type BuiltinFacts,
 } from "../src/settings/model.ts";
 
@@ -171,6 +171,43 @@ test("the plugin list sorts by name and puts failed files last", () => {
   assert.equal(rows[3].detail, "did not load");
   assert.equal(pluginSummary(info()), "3 plugins, 1 failed");
   assert.equal(pluginSummary({ ...info(), plugins: info().plugins.slice(0, 1), failed: 0, failed_list: [] }), "1 plugin");
+});
+
+test("a blocked plugin stays in the list as blocked, and the summary counts it", () => {
+  const withBlocked: PluginsInfo = { ...info(), plugins: info().plugins.slice(1), blocked: [info().plugins[0]] };
+  const rows = pluginRows(withBlocked);
+  assert.deepEqual(rows.map((r) => `${r.name}|${r.state}`), ["Surge XT|works", "Surge XT Effects|works", "Vital|blocked", "Broken.vst3|failed"]);
+  assert.equal(rows[2].id, "b");
+  assert.equal(pluginSummary(withBlocked), "2 plugins, 1 failed, 1 blocked");
+  assert.equal(pluginSummary({ ...info(), failed: 0, failed_list: [], blocked: [info().plugins[0]] }), "3 plugins, 1 blocked");
+});
+
+test("the search keeps the rows that have every word in the name, vendor, format or reason", () => {
+  const names = (q: string) => pluginRows(info(), q).map((r) => r.name);
+  assert.deepEqual(names("surge"), ["Surge XT", "Surge XT Effects"]);
+  assert.deepEqual(names("SURGE effects"), ["Surge XT Effects"]);
+  assert.deepEqual(names("clap"), ["Surge XT Effects"]);
+  assert.deepEqual(names("matt"), ["Vital"]);
+  assert.deepEqual(names("did not"), ["Broken.vst3"]);
+  assert.deepEqual(names("instrument"), ["Surge XT", "Vital"]);
+  assert.deepEqual(names("nothing like this"), []);
+  assert.equal(names("  ").length, 4);
+});
+
+test("a scan shows how many files are done and lists the ones that failed", () => {
+  const step = (done: number, total: number, path: string | null, status: string | null, error: string | null = null): ScanStep => ({ done, total, path, status, error });
+  assert.equal(scanProgressLine(null), "Scanning plugins");
+  assert.equal(scanProgressLine(step(0, 0, null, null)), "Scanning plugins");
+  assert.equal(scanProgressLine(step(0, 12, null, null)), "Scanning 1 of 12");
+  assert.equal(scanProgressLine(step(12, 12, "C:/x/A.vst3", "ok")), "Scanning 12 of 12");
+  assert.equal(scanShare(step(3, 12, null, null)), 0.25);
+  assert.equal(scanShare(step(0, 0, null, null)), null);
+  let f = scanFailures([], step(1, 3, "C:/x/Fine.vst3", "ok"));
+  assert.deepEqual(f, []);
+  f = scanFailures(f, step(2, 3, "C:/x/Bad.vst3", "crashed", "the scan process crashed (exit code 0xc0000005)"));
+  f = scanFailures(f, step(3, 3, "C:/y/Slow.clap", "timed_out", "no answer within 60 s"));
+  assert.deepEqual(f.map((x) => `${x.name}: ${x.error}`), ["Bad.vst3: the scan process crashed (exit code 0xc0000005)", "Slow.clap: no answer within 60 s"]);
+  assert.equal(scanFailures(f, step(3, 3, "C:/x/Bad.vst3", "failed", null)).length, 2, "a file is listed once");
 });
 
 test("Surge XT is found by its name, not by Surge XT Effects", () => {

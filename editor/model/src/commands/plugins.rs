@@ -34,6 +34,12 @@ pub(super) fn resolve(s: &Session, what: &str, format: Option<&str>) -> CR<Plugi
             return Ok(named[0].clone());
         }
     }
+    // a plugin the user blocked is refused with the reason, not reported missing
+    if let Ok(blocked) = s.plugins.borrow_mut().blocked() {
+        if blocked.iter().any(|d| (d.id == what || lower(&d.name) == lower(what)) && fits(d)) {
+            return bad(format!("plugin '{what}' is blocked; the user can unblock it in Settings > Plugins"));
+        }
+    }
     let words: Vec<String> = what.split_whitespace().map(lower).collect();
     let near: Vec<&PluginDesc> = list
         .iter()

@@ -107,9 +107,19 @@ impl Plugins for Catalog {
     fn preset_state(&mut self, id: &str, preset: &str) -> SeamR<Vec<u8>> {
         imp::preset_state(id, preset).map_err(user)
     }
+    fn blocked(&mut self) -> SeamR<Vec<PluginDesc>> {
+        imp::blocked_list().map_err(user)
+    }
     fn render_notes(&mut self) -> Vec<String> {
         take_notes()
     }
+}
+
+/// Make the next plugin list read the scanner's cache again (after the app scanned the plugin
+/// folders). Plugins added with `add_plugins` are dropped.
+pub fn reload_registry() {
+    #[cfg(windows)]
+    imp::reload();
 }
 
 /// Where a plugin sits, for warnings: `track lead: plugin "Surge XT Effects" (vst3)`.
@@ -276,6 +286,9 @@ pub fn device_as(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceK
     }
 }
 
+/// Why a blocked plugin is not loaded, for the messages.
+pub const BLOCKED_WHY: &str = "blocked in Settings > Plugins";
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -357,6 +370,30 @@ mod imp {
         /// Live: the engine slot it plays in, for its latency changes.
         id: Option<engine::DeviceId>,
     }
+    // The blocked plugin ids as the settings file had them the last time it read.
+    static BLOCKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// The ids of the plugins the user blocked (`blocked_plugins` in the settings file). The file
+    /// is read each time, so a change in Settings > Plugins counts at once; a file that doesn't
+    /// read leaves the list as it was.
+    pub fn blocked_ids() -> Vec<String> {
+        let mut g = BLOCKED.lock().unwrap();
+        if let Ok(v) = music_model::settings::blocked_plugins(None) {
+            *g = v;
+        }
+        g.clone()
+    }
+
+    pub fn reload() {
+        *REGISTRY.lock().unwrap() = None;
+    }
+
+    /// The blocked plugins that are installed.
+    pub fn blocked_list() -> Result<Vec<PluginDesc>, String> {
+        let ids = blocked_ids();
+        Ok(registry()?.entries.iter().filter(|e| e.outputs > 0 && ids.contains(&e.id)).map(desc).collect())
+    }
+
     fn settings() -> Result<music_model::settings::Settings, String> {
         music_model::settings::load(None)
     }
@@ -426,11 +463,16 @@ mod imp {
     }
 
     pub fn list() -> Result<Vec<PluginDesc>, String> {
-        Ok(registry()?.entries.iter().filter(|e| e.outputs > 0).map(desc).collect())
+        let blocked = blocked_ids();
+        Ok(registry()?.entries.iter().filter(|e| e.outputs > 0 && !blocked.contains(&e.id)).map(desc).collect())
     }
 
     fn entry(id: &str) -> Result<PluginEntry, String> {
-        registry()?.find(id).cloned().ok_or_else(|| format!("plugin {id} is not installed (plugins lists the installed ones)"))
+        let e = registry()?.find(id).cloned().ok_or_else(|| format!("plugin {id} is not installed (plugins lists the installed ones)"))?;
+        if blocked_ids().contains(&e.id) {
+            return Err(format!("plugin {id} is blocked ({BLOCKED_WHY})"));
+        }
+        Ok(e)
     }
 
     fn params_file(e: &PluginEntry) -> PathBuf {
@@ -567,6 +609,9 @@ mod imp {
 
     pub fn launch(song: &Song, track: &str, p: &PluginInst, kind: engine::DeviceKind, offline: bool, id: Option<engine::DeviceId>) -> Result<(Box<dyn engine::Device>, Vec<(u32, f64)>), String> {
         let e = registry()?.find(&p.id).cloned().ok_or_else(|| "is not installed".to_string())?;
+        if blocked_ids().contains(&e.id) {
+            return Err(format!("is blocked ({BLOCKED_WHY})"));
+        }
         let ek = if e.kind == Kind::Instrument { engine::DeviceKind::Instrument } else { engine::DeviceKind::Effect };
         if ek != kind {
             return Err(format!("is an {} here but the installed one is an {}", if kind == engine::DeviceKind::Instrument { "instrument" } else { "effect" }, if ek == engine::DeviceKind::Instrument { "instrument" } else { "effect" }));
@@ -769,6 +814,9 @@ mod imp {
     use super::*;
     const NO: &str = "plugins need the Windows plugin host";
     pub fn list() -> Result<Vec<PluginDesc>, String> {
+        Err(NO.into())
+    }
+    pub fn blocked_list() -> Result<Vec<PluginDesc>, String> {
         Err(NO.into())
     }
     pub fn output_buses(_: &str) -> Result<Vec<String>, String> {

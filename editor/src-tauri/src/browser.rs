@@ -11,9 +11,10 @@ use plugdev::PluginRegistry;
 use plughost::scan::{ScanCache, ScanOptions};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -34,6 +35,8 @@ pub struct Browser {
     tree: Mutex<Option<Value>>,
     preview: Previewer,
     plugins: Mutex<Value>,
+    /// A plugin scan is running.
+    scanning: Arc<AtomicBool>,
 }
 
 /// The two sides of the preview player. The mixer goes to the sound device (`audio::start`), the
@@ -50,7 +53,7 @@ pub fn preview_pair() -> (Previewer, preview::PreviewMixer) {
 
 impl Browser {
     pub fn new(preview: Previewer) -> Browser {
-        Browser { lib: Mutex::new(None), tree: Mutex::new(None), preview, plugins: Mutex::new(json!({ "plugins": [], "failed": 0, "scanning": false })) }
+        Browser { lib: Mutex::new(None), tree: Mutex::new(None), preview, plugins: Mutex::new(json!({ "plugins": [], "failed": 0, "scanning": false })), scanning: Arc::new(AtomicBool::new(false)) }
     }
 
     /// Drop the loaded sample index: the next `browser_load` reads the new file (after a rescan).
@@ -182,56 +185,107 @@ pub fn browser_preview_state(b: State<Browser>) -> Value {
     json!({ "playing": b.preview.playing(), "pos": pos, "len": len })
 }
 
-fn plugins_json(reg: &PluginRegistry, scanning: bool) -> Value {
-    let list: Vec<Value> = reg
-        .entries
-        .iter()
-        .filter(|e| e.outputs > 0)
-        .map(|e| {
-            json!({
-                "id": e.id, "name": e.name, "vendor": e.vendor, "version": e.version,
-                "kind": if e.kind == plughost::Kind::Instrument { "instrument" } else { "effect" },
-                "format": e.format.as_str(), "category": e.category,
-            })
-        })
-        .collect();
-    // the files the scanner couldn't use, for Settings > Plugins
+/// Clears the scanning flag when the scan thread ends, also when it panics.
+struct Reset(Arc<AtomicBool>);
+
+impl Drop for Reset {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// One plugin as the page shows it.
+fn plugin_json(e: &plugdev::PluginEntry, blocked: bool) -> Value {
+    json!({
+        "id": e.id, "name": e.name, "vendor": e.vendor, "version": e.version,
+        "kind": if e.kind == plughost::Kind::Instrument { "instrument" } else { "effect" },
+        "format": e.format.as_str(), "category": e.category, "blocked": blocked,
+    })
+}
+
+/// The plugin list for the page. `plugins` holds the plugins to offer, so a blocked plugin is not
+/// in it; Settings > Plugins reads `blocked` as well, to let the user unblock one. `failed_list`
+/// holds the files the scanner couldn't use, with the reason.
+fn plugins_json(reg: &PluginRegistry, blocked_ids: &[String], scanning: bool) -> Value {
+    let (open, blocked) = reg.split_blocked(blocked_ids);
+    let list: Vec<Value> = open.entries.iter().filter(|e| e.outputs > 0).map(|e| plugin_json(e, false)).collect();
+    let blocked: Vec<Value> = blocked.iter().filter(|e| e.outputs > 0).map(|e| plugin_json(e, true)).collect();
     let failed: Vec<Value> = reg
         .failed
         .iter()
         .map(|f| {
             let name = std::path::Path::new(&f.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.path.clone());
-            json!({ "name": name, "path": f.path, "format": f.format.as_str(), "error": f.error })
+            json!({ "name": name, "path": f.path, "format": f.format.as_str(), "error": f.error, "status": f.status })
         })
         .collect();
-    json!({ "plugins": list, "failed": reg.failed.len(), "failed_list": failed, "scanning": scanning })
+    json!({ "plugins": list, "blocked": blocked, "failed": reg.failed.len(), "failed_list": failed, "scanning": scanning })
 }
 
-/// The plugins the scanner found last time (no scan), then a scan in the background for changes.
-/// The result of the scan arrives as `browser-plugins`.
+fn blocked_now(app: &App) -> Vec<String> {
+    app.settings_now().map(|s| s.blocked_plugins).unwrap_or_default()
+}
+
+/// The plugins the scanner found last time (no scan), then, with `rescan`, a scan in the
+/// background. While it runs, `plugin-scan` events say how far it is: files done, files to scan,
+/// the file that just finished and, when it failed, crashed or timed out, why. The end of the
+/// scan arrives as `browser-plugins` with the new list and `scanning` false. `retry` scans the
+/// files that failed before once more (the Rescan button); without it a failed file waits until
+/// it changes. A plugin that crashes in the scan is listed as failed; the scan goes on.
 #[tauri::command]
-pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool) -> Result<Value, String> {
+pub async fn browser_plugins(app: State<'_, App>, b: State<'_, Browser>, rescan: bool, retry: Option<bool>) -> Result<Value, String> {
     let cache = scan_cache();
     let folders = app.settings_now().map(|s| plugdev::registry::settings_folders(&s.plugin_folders, &s.tools)).unwrap_or_default();
     let known = PluginRegistry::from_scan(&ScanCache::load(&cache).entries);
-    let first = plugins_json(&known, rescan);
+    // one scan at a time: a second request gets the state of the one running
+    let start = rescan && !b.scanning.swap(true, Ordering::SeqCst);
+    let first = plugins_json(&known, &blocked_now(&app), b.scanning.load(Ordering::SeqCst));
     *b.plugins.lock().unwrap() = first.clone();
-    if rescan {
+    if start {
+        let flag = Reset(b.scanning.clone());
         tauri::async_runtime::spawn_blocking(move || {
-            let v = match PluginRegistry::scan_with(&cache, &folders, &ScanOptions::default()) {
+            let opts = ScanOptions { retry_failed: retry.unwrap_or(false), ..ScanOptions::default() };
+            let progress = |p: &plughost::scan::ScanProgress| {
+                emit("plugin-scan", json!({ "done": p.done, "total": p.total, "path": p.path, "status": p.status, "error": p.error }));
+            };
+            let result = PluginRegistry::scan_with_progress(&cache, &folders, &opts, &progress);
+            let blocked = APP.get().map(|h| blocked_now(&h.state::<App>())).unwrap_or_default();
+            let v = match result {
                 Ok(reg) => {
-                    let mut v = plugins_json(&reg, false);
+                    let mut v = plugins_json(&reg, &blocked, false);
                     v["error"] = Value::Null;
                     v
                 }
                 Err(e) => {
-                    let mut v = plugins_json(&PluginRegistry::from_scan(&ScanCache::load(&cache).entries), false);
+                    let mut v = plugins_json(&PluginRegistry::from_scan(&ScanCache::load(&cache).entries), &blocked, false);
                     v["error"] = json!(format!("The plugin scan failed: {e}"));
                     v
                 }
             };
+            // the song engine reads the new list too
+            songrender::plugins::reload_registry();
+            flag.0.store(false, Ordering::SeqCst);
             emit("browser-plugins", v);
         });
     }
     Ok(first)
+}
+
+/// Block (`blocked` true) or unblock a plugin by id. A blocked plugin is not offered in the
+/// browser, not listed for the agent, and not loaded in a song (the song says so). The agent has
+/// no tool for this. Returns the new plugin list, which also goes out as `browser-plugins`.
+#[tauri::command]
+pub async fn plugin_block(app: State<'_, App>, b: State<'_, Browser>, id: String, blocked: bool) -> Result<Value, String> {
+    let s = app.settings_now().ok_or_else(|| app.problem.lock().unwrap().clone())?;
+    let mut ids = s.blocked_plugins.clone();
+    ids.retain(|x| *x != id);
+    if blocked {
+        ids.push(id);
+    }
+    let (file, code) = (editor_core::settings::settings_file(), s.code.clone());
+    let patch = json!({ "blocked_plugins": ids });
+    tauri::async_runtime::spawn_blocking(move || editor_core::settings::write_patch(&file, &code, &patch)).await.map_err(|e| e.to_string())??;
+    let reg = PluginRegistry::from_scan(&ScanCache::load(&scan_cache()).entries);
+    let v = plugins_json(&reg, &blocked_now(&app), b.scanning.load(Ordering::SeqCst));
+    emit("browser-plugins", v.clone());
+    Ok(v)
 }

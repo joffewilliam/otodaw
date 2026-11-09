@@ -3,7 +3,7 @@
 // plugins are found by the scanner in editor/plughost (`browser_plugins`).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { addFolder, hasSurge, pluginRows, pluginSummary, removeFolder, scanLine, type PluginsInfo } from "./model";
+import { addFolder, hasSurge, pluginRows, pluginSummary, removeFolder, scanFailures, scanLine, scanProgressLine, scanShare, type PluginsInfo, type ScanStep } from "./model";
 import { pickFolder, saveSettings, settings } from "./store";
 import { errText, esc, folderListHtml, guarded, type Mounted } from "./ui";
 
@@ -89,43 +89,77 @@ export function mountSampleFolders(host: HTMLElement): Mounted {
   return { dispose() { un.then((f) => f()); host.innerHTML = ""; } };
 }
 
-/// The plugin folders, **Scan**, and (in Settings) the plugin list with each plugin's state.
+/// The plugin folders (the standard ones shown first, which can't be removed), **Rescan**, and in
+/// Settings the plugin list: a search box, the format and state of each plugin, **Block** and
+/// **Unblock**, and the files that failed with the reason. A scan shows how far it is and lists
+/// the failed files as they come; a file that crashes the scan doesn't stop it.
 export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; scanNow: boolean; surgeLink: boolean }): Mounted {
-  host.innerHTML = `<div class="fhost"></div><div class="srow bare"><button id="pscan">Scan</button><span class="val" id="psum"></span></div>`
+  host.innerHTML = `<div class="fhost"></div><div class="srow bare"><button id="pscan">${opts.list ? "Rescan" : "Scan"}</button><span class="val" id="psum"></span></div>`
     + `<div class="prog" id="pprog" hidden><div class="bar"><i></i></div><div class="pl">Scanning plugins</div></div>`
+    + `<div class="pfails" id="pfails" hidden></div>`
     + `<div class="serr" id="perr"></div>` + (opts.surgeLink ? `<div class="srow bare" id="psurge" hidden><span class="bad">Surge XT isn't installed.</span><button id="getsurge">Get Surge XT</button></div>` : "")
-    + (opts.list ? `<div class="plist" id="plist"></div>` : "");
+    + (opts.list ? `<div class="srow bare"><input id="psearch" type="search" placeholder="Search" spellcheck="false" autocomplete="off"></div><div class="plist" id="plist"></div>` : "");
   const sum = host.querySelector<HTMLElement>("#psum")!;
   const scan = host.querySelector<HTMLButtonElement>("#pscan")!;
   const prog = host.querySelector<HTMLElement>("#pprog")!;
+  const bar = prog.querySelector<HTMLElement>(".bar")!;
+  const barFill = bar.querySelector<HTMLElement>("i")!;
+  const progLine = prog.querySelector<HTMLElement>(".pl")!;
+  const fails = host.querySelector<HTMLElement>("#pfails")!;
   const err = host.querySelector<HTMLElement>("#perr")!;
   const surge = host.querySelector<HTMLElement>("#psurge");
   const plist = host.querySelector<HTMLElement>("#plist");
+  const search = host.querySelector<HTMLInputElement>("#psearch");
   let dead = false;
+  let last: PluginsInfo | null = null;
+  let failures: { path: string; name: string; error: string }[] = [];
+
+  function drawProgress(step: ScanStep | null) {
+    progLine.textContent = scanProgressLine(step);
+    const share = scanShare(step);
+    bar.classList.toggle("det", share != null);
+    barFill.style.width = share == null ? "" : `${Math.round(share * 100)}%`;
+    fails.hidden = failures.length === 0;
+    fails.innerHTML = failures.map((f) => `<div class="pfail"><span class="n">${esc(f.name)}</span><span class="why">${esc(f.error)}</span></div>`).join("");
+  }
+
+  function drawList() {
+    if (!plist || !last) return;
+    const rows = pluginRows(last, search?.value ?? "");
+    plist.innerHTML = rows.length
+      ? rows.map((r) => `<div class="prow2 ${r.state}"><span class="n">${esc(r.name)}</span><span class="v">${esc(r.vendor)}</span><span class="f">${esc(r.format)}</span>`
+        + `<span class="s">${r.state === "works" ? "Works" : r.state === "blocked" ? "Blocked" : "Failed"}</span>`
+        + (r.state === "failed" ? `<span class="b"></span><span class="why">${esc(r.detail)}</span>`
+          : `<button class="blk" data-id="${esc(r.id)}" data-block="${r.state === "works"}">${r.state === "works" ? "Block" : "Unblock"}</button>`)
+        + `</div>`).join("")
+      : `<div class="frow empty">${search?.value.trim() ? "No match." : "No plugins found."}</div>`;
+  }
 
   function show(info: PluginsInfo) {
     if (dead) return;
+    last = info;
     prog.hidden = !info.scanning;
     scan.disabled = info.scanning;
     sum.textContent = info.scanning ? "" : pluginSummary(info);
     if (info.error) err.textContent = info.error;
-    if (surge) surge.hidden = info.scanning || hasSurge(info);
-    if (plist) {
-      const rows = pluginRows(info);
-      plist.innerHTML = rows.length
-        ? rows.map((r) => `<div class="prow2 ${r.state}"><span class="n">${esc(r.name)}</span><span class="v">${esc(r.vendor)}</span><span class="f">${esc(r.format)}</span>`
-          + `<span class="s">${r.state === "works" ? "Works" : "Failed"}</span>${r.state === "failed" ? `<span class="why">${esc(r.detail)}</span>` : ""}</div>`).join("")
-        : `<div class="frow empty">No plugins found.</div>`;
+    if (!info.scanning) {
+      // the list has the failed files now, with the reasons
+      failures = [];
+      fails.hidden = true;
     }
+    if (surge) surge.hidden = info.scanning || hasSurge(info);
+    drawList();
   }
 
-  function run(rescan: boolean) {
+  function run(rescan: boolean, retry = false) {
     err.textContent = "";
     if (rescan) {
+      failures = [];
+      drawProgress(null);
       prog.hidden = false;
       scan.disabled = true;
     }
-    invoke<PluginsInfo>("browser_plugins", { rescan }).then(show, (e) => {
+    invoke<PluginsInfo>("browser_plugins", { rescan, retry }).then(show, (e) => {
       err.textContent = errText(e);
       prog.hidden = true;
       scan.disabled = false;
@@ -136,10 +170,27 @@ export function mountPluginFolders(host: HTMLElement, opts: { list: boolean; sca
     if (dead) return;
     folderList(host.querySelector<HTMLElement>(".fhost")!, "plugin_folders", defaults, () => run(true));
   });
-  scan.addEventListener("click", () => run(true));
+  scan.addEventListener("click", () => run(true, true));
+  search?.addEventListener("input", drawList);
+  plist?.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button.blk");
+    if (!b) return;
+    b.disabled = true;
+    err.textContent = "";
+    invoke<PluginsInfo>("plugin_block", { id: b.dataset.id, blocked: b.dataset.block === "true" }).then(show, (x) => {
+      err.textContent = errText(x);
+      b.disabled = false;
+    });
+  });
   host.querySelector("#getsurge")?.addEventListener("click", () => invoke("open_page", { which: "surge" }));
   const un = listen<PluginsInfo>("browser-plugins", (e) => show(e.payload));
+  const unStep = listen<ScanStep>("plugin-scan", (e) => {
+    if (dead) return;
+    failures = scanFailures(failures, e.payload);
+    prog.hidden = false;
+    scan.disabled = true;
+    drawProgress(e.payload);
+  });
   run(opts.scanNow);
-  return { dispose() { dead = true; un.then((f) => f()); host.innerHTML = ""; } };
+  return { dispose() { dead = true; un.then((f) => f()); unStep.then((f) => f()); host.innerHTML = ""; } };
 }
-
