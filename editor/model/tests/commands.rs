@@ -4051,6 +4051,36 @@ fn clip_remove_and_copy_every_track() {
 }
 
 #[test]
+fn beat_settings_take_times_and_beats() {
+    // 120 bpm: a beat is 0.5 s
+    let mut e = T::new("beattimes").basic(8);
+    let fx = |e: &T| e.song().track("kick").unwrap().fx.clone();
+    e.run("fx kick add delay time=227ms feedback=30%");
+    e.run("fx kick add delay time=0.25s");
+    e.run("fx kick add delay time=0.5b");
+    e.run("fx kick add delay time=0.75beats");
+    e.run("fx kick add delay 1/8");
+    e.run("fx kick add delay time=0.5");
+    e.run("fx kick add delay 300ms");
+    assert_eq!(fx(&e), ["delay time=0.454 feedback=30%", "delay time=0.5", "delay time=0.5", "delay time=0.75", "delay 1/8", "delay time=0.5", "delay 0.6"]);
+    // set, and a return
+    e.run("fx kick set 2 time=100ms");
+    assert_eq!(fx(&e)[1], "delay 0.2");
+    e.run("return echo delay time=1s");
+    assert_eq!(e.song().track("echo").unwrap().fx, ["delay time=2"]);
+    // a tempo other than 120 changes the beats
+    e.run("song bpm=60");
+    e.run("fx kick add delay time=500ms");
+    assert_eq!(fx(&e).last().unwrap(), "delay time=0.5");
+    // errors say what works, and an out-of-range time is still refused
+    let m = e.fails("fx kick add delay time=soon", "can't read 'soon'");
+    assert!(m.contains("time=0.5") && m.contains("227ms"), "{m}");
+    e.fails("fx kick add delay time=1ms", "outside");
+    let m = e.fails("fx kick add comp ratio=lots", "can't read 'lots'");
+    assert!(m.contains("try ratio="), "{m}");
+}
+
+#[test]
 fn clip_remove_cut_splits_at_the_edges() {
     let mut e = T::new("cut").basic(16);
     e.run("clip kick 1-8 hit");

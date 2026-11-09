@@ -138,6 +138,7 @@ fn parse_value(text: &str, p: &ParamInfo, choices: Option<&[&str]>, effect: &str
         "frac" => &["%", ""],
         "x" => &["x", "", "%"],
         "st" => &["st", ""],
+        "beats" => &["", "b", "beat", "beats"],
         _ => &[""],
     };
     if !ok.contains(&unit.as_str()) {

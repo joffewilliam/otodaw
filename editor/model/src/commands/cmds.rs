@@ -1305,6 +1305,7 @@ fn c_return(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     let kw = track_kw(&kvm, &BTreeSet::new())?;
     let mut fxl: Vec<String> = vec![];
     if !spec.is_empty() {
+        let spec = fx::with_beats(&spec, song.tempo())?;
         fx::parse(&spec)?;
         fxl = vec![spec];
     }
@@ -1530,7 +1531,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                     keep.push(x.clone());
                 }
             }
-            let spec = keep.join(" ");
+            let spec = fx::with_beats(&keep.join(" "), song.tempo())?;
             fx::parse(&spec)?;
             song.add_fx(&track, &spec, at)?;
         }
@@ -1557,7 +1558,7 @@ fn c_fx(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                         (pos.remove(0).to_string(), v.clone())
                     };
                     let p = eff.param(&k)?;
-                    let pv = fx::parse_value(&val, p)?;
+                    let pv = fx::parse_value_at(&val, p, Some(song.tempo()))?;
                     eff.set(&k, pv)?;
                 }
                 eff.spec()
@@ -1946,7 +1947,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let parse = |v: &str| -> CR<f64> {
             match p {
                 None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None),
-                Some(pp) => match fx::parse_value(v, pp)? {
+                Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                     fx::Val::F(f) => Ok(f),
                     fx::Val::S(st) => bad(format!("could not convert string to float: {}", py::repr_s(&st))),
                 },
@@ -1988,7 +1989,7 @@ pub(super) fn c_automate(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         let v = &m[2];
         let val = match p {
             None => num(v, &param, if param == "volume_db" { &["db"] } else { &[] }, None, None)?,
-            Some(pp) => match fx::parse_value(v, pp)? {
+            Some(pp) => match fx::parse_value_at(v, pp, Some(song.tempo()))? {
                 fx::Val::F(f) => f,
                 fx::Val::S(st) => return bad(format!("could not convert string to float: {}", py::repr_s(&st))),
             },

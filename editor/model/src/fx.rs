@@ -470,8 +470,33 @@ pub enum Val {
     S(String),
 }
 
-/// fx.parse_value.
+/// fx.parse_value, for a place that has no song tempo: a time in beats can be written as a
+/// number, `0.5b`, `0.5beats` or a note (`1/8`), not as `227ms`.
 pub fn parse_value(text: &str, p: &P) -> Result<Val, String> {
+    parse_value_at(text, p, None)
+}
+
+/// A time as beats: `227ms` or `0.227s` at `bpm`, `0.5b` or `0.5beats` as they are. None when
+/// `text` is none of those (a plain number, a note, or not a time).
+fn time_in_beats(text: &str, bpm: Option<f64>, name: &str) -> Result<Option<f64>, String> {
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    let r = TIME.get_or_init(|| Regex::new(r"(?i)^([+-]?(?:\d+\.?\d*|\.\d+))\s*(ms|s|beats?|b)$").unwrap());
+    let Some(m) = r.captures(py::strip(text)) else { return Ok(None) };
+    let v = py::parse_float(&m[1]).unwrap();
+    match m[2].to_lowercase().as_str() {
+        "ms" | "s" => {
+            let Some(bpm) = bpm else {
+                return Err(format!("{name} '{text}': no song tempo here to turn a time into beats; write beats, like {name}=0.5"));
+            };
+            let secs = if m[2].eq_ignore_ascii_case("ms") { v / 1000.0 } else { v };
+            Ok(Some(py::round(secs * bpm / 60.0, 6)))
+        }
+        _ => Ok(Some(v)),
+    }
+}
+
+/// `parse_value`, with the song's tempo (beats per minute) to turn `227ms` into beats.
+pub fn parse_value_at(text: &str, p: &P, bpm: Option<f64>) -> Result<Val, String> {
     static NUM: OnceLock<Regex> = OnceLock::new();
     static NOTE: OnceLock<Regex> = OnceLock::new();
     if p.unit == "choice" {
@@ -507,10 +532,18 @@ pub fn parse_value(text: &str, p: &P) -> Result<Val, String> {
             };
             return Ok(Val::F(b));
         }
+        if let Some(b) = time_in_beats(text, bpm, p.name)? {
+            return Ok(Val::F(b));
+        }
     }
     let r = NUM.get_or_init(|| Regex::new(r"(?i)^([+-]?(?:\d+\.?\d*|\.\d+))\s*(khz|hz|db|ms|s|%|x)?$").unwrap());
     let Some(m) = r.captures(py::strip(text)) else {
-        return Err(format!("{}: can't read '{}'", p.name, text));
+        let eg = if p.unit == "beats" {
+            format!("{n}=0.5 (beats), {n}=1/8 or {n}=227ms", n = p.name)
+        } else {
+            format!("{}={}", p.name, fmt_value(&p.default_val(), p))
+        };
+        return Err(format!("{}: can't read '{}'; try {eg}", p.name, text));
     };
     let mut v: f64 = py::parse_float(&m[1]).unwrap();
     let u = m.get(2).map(|x| x.as_str().to_lowercase()).unwrap_or_default();
@@ -806,6 +839,37 @@ pub fn parse(spec: &str) -> Result<Effect, String> {
     Ok(e)
 }
 
+/// `spec` with each time in a beats setting (`delay time=227ms`, `time=0.5b`) written as a number
+/// of beats, using the song tempo `bpm`: the form the song file keeps. A spec with no such time
+/// comes back as it was; `parse` reports any other problem.
+pub fn with_beats(spec: &str, bpm: f64) -> Result<String, String> {
+    let toks = py::split(spec);
+    let Some(k) = toks.first().and_then(|n| kind(n)) else { return Ok(spec.to_string()) };
+    let mut pos: Vec<&str> = k.positional.to_vec();
+    let mut out: Vec<String> = vec![toks[0].to_string()];
+    let mut changed = false;
+    for t in &toks[1..] {
+        let (p, val, named) = if let Some((kk, v)) = t.split_once('=') {
+            (k.param(kk).ok(), v, true)
+        } else if !pos.is_empty() {
+            (k.param(pos.remove(0)).ok(), *t, false)
+        } else {
+            (None, *t, false)
+        };
+        match p.filter(|p| p.unit == "beats") {
+            Some(p) => match time_in_beats(val, Some(bpm), p.name)? {
+                Some(b) => {
+                    changed = true;
+                    out.push(if named { format!("{}={}", p.name, py::g(b)) } else { py::g(b) });
+                }
+                None => out.push(t.to_string()),
+            },
+            None => out.push(t.to_string()),
+        }
+    }
+    Ok(if changed { out.join(" ") } else { spec.to_string() })
+}
+
 /// fx.describe: one line per effect with its parameters and ranges.
 pub fn describe() -> Vec<String> {
     EFFECTS
@@ -950,10 +1014,29 @@ mod tests {
         assert_eq!(parse("eq b5_on=2").unwrap_err(), "eq b5_on 2 is outside 0 .. 1");
         assert_eq!(parse("eq b5_mode=peak").unwrap_err(), "b5_mode 'peak': use one of lowcut, highcut, bell, lowshelf, highshelf, notch");
         assert_eq!(parse("eq b5_on=1 b5_on=0").unwrap_err(), "eq: b5_on given twice");
-        assert_eq!(parse("eq bell 1kHz 0dB b6_freq=abc").unwrap_err(), "b6_freq: can't read 'abc'");
+        assert_eq!(parse("eq bell 1kHz 0dB b6_freq=abc").unwrap_err(), "b6_freq: can't read 'abc'; try b6_freq=3.5kHz");
         assert_eq!(parse("eq b6_gain=3kHz").unwrap_err(), "b6_gain '3kHz': unit should be dB");
         // a second type for band 1 still says to add another eq
         assert!(parse("eq lowcut 200Hz highcut 5kHz").unwrap_err().contains("'highcut' is a second mode"));
+    }
+
+    #[test]
+    fn beats_settings_read_times_and_beats() {
+        let t = kind("delay").unwrap().param("time").unwrap();
+        let at = |s: &str, bpm: Option<f64>| parse_value_at(s, t, bpm);
+        assert_eq!(at("0.5", None), Ok(Val::F(0.5)));
+        assert_eq!(at("0.5b", None), Ok(Val::F(0.5)));
+        assert_eq!(at("2 Beats", None), Ok(Val::F(2.0)));
+        assert_eq!(at("1/8", None), Ok(Val::F(0.5)));
+        assert_eq!(at("227ms", Some(120.0)), Ok(Val::F(0.454)));
+        assert_eq!(at("0.227s", Some(120.0)), Ok(Val::F(0.454)));
+        assert_eq!(at("500ms", Some(90.0)), Ok(Val::F(0.75)));
+        assert!(at("227ms", None).unwrap_err().contains("no song tempo"));
+        assert!(at("fast", Some(120.0)).unwrap_err().contains("time=0.5"));
+        assert_eq!(with_beats("delay time=227ms feedback=20%", 120.0).unwrap(), "delay time=0.454 feedback=20%");
+        assert_eq!(with_beats("delay 250ms", 120.0).unwrap(), "delay 0.5");
+        assert_eq!(with_beats("delay time=0.5b bypass", 120.0).unwrap(), "delay time=0.5 bypass");
+        assert_eq!(with_beats("delay time=1/4 wet=30%", 120.0).unwrap(), "delay time=1/4 wet=30%");
     }
 
     #[test]
