@@ -559,3 +559,36 @@ fn a_switch_click_writes_one_or_zero_in_one_undo_step() {
     assert!(ok, "{out:?}");
     assert!(s.text().contains("b2_solo"));
 }
+
+#[test]
+fn find_in_an_open_song_sees_a_new_index() {
+    use std::sync::atomic::AtomicBool;
+    let d = std::env::temp_dir().join(format!("music_index_file_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let libs = d.join("libs");
+    std::fs::create_dir_all(libs.join("pack")).unwrap();
+    let tone = |name: &str, step: f32| {
+        let spec = hound::WavSpec { channels: 1, sample_rate: 44100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(libs.join("pack").join(name), spec).unwrap();
+        for i in 0..4410 {
+            w.write_sample((((i as f32) * step).sin() * 3000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+    };
+    let index = d.join("cache").join("library_index.json");
+    let cfg = music_library::index::BuildConfig { libs: libs.clone(), workers: 1, ..Default::default() };
+    let cancel = AtomicBool::new(false);
+
+    // no index yet: the library says so, and the song still opens
+    let mut lib = IndexFile::open(index.clone());
+    assert!(lib.ids().is_err());
+
+    tone("a.wav", 0.05);
+    music_library::index::build_index(&cfg, &index, &cancel, None).unwrap();
+    assert_eq!(lib.ids().unwrap(), ["pack/a"]);
+
+    tone("b.wav", 0.07);
+    music_library::index::build_index(&cfg, &index, &cancel, None).unwrap();
+    assert_eq!(lib.ids().unwrap(), ["pack/a", "pack/b"]);
+    let _ = std::fs::remove_dir_all(&d);
+}

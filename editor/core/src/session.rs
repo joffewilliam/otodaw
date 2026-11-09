@@ -81,11 +81,7 @@ impl Audio {
             let cfg = songrender::edits::EditConfig::with_tools(&repo, &tools, &plugins);
             let editor = songrender::seam::editor::SharedEditor::new(songrender::edits::Editor::new(cfg));
             let renderer = songrender::seam::RustRenderer::new(&repo, Box::new(editor.clone()));
-            let index = music_library::Library::index_path(&tools);
-            let library: Box<dyn Library> = match music_library::ModelLibrary::load(&index) {
-                Ok(library) => Box::new(library),
-                Err(error) => Box::new(UnavailableLibrary(error)),
-            };
+            let library = Box::new(IndexFile::open(music_library::Library::index_path(&tools)));
             Audio::of(Backends { samples: Box::new(editor), render: Box::new(renderer), library })
         })
     }
@@ -173,6 +169,50 @@ impl Library for UnavailableLibrary {
     fn table(&mut self, _: &[PyVal], _: bool) -> SR<String> { Err(SeamError::User(self.0.clone())) }
     fn get(&mut self, _: &str) -> SR<Option<PyVal>> { Err(SeamError::User(self.0.clone())) }
     fn ids(&mut self) -> SR<Vec<String>> { Err(SeamError::User(self.0.clone())) }
+}
+
+/// The library of the index file, read again when the file changes (`library.py` does the same),
+/// so `find` in an open song sees what a rescan added, and a first scan replaces "no index".
+struct IndexFile {
+    path: PathBuf,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    library: Box<dyn Library>,
+}
+
+impl IndexFile {
+    fn stamp_of(path: &Path) -> Option<(std::time::SystemTime, u64)> {
+        let m = std::fs::metadata(path).ok()?;
+        Some((m.modified().ok()?, m.len()))
+    }
+
+    fn read(path: &Path) -> Box<dyn Library> {
+        match music_library::ModelLibrary::load(path) {
+            Ok(library) => Box::new(library),
+            Err(error) => Box::new(UnavailableLibrary(error)),
+        }
+    }
+
+    fn open(path: PathBuf) -> IndexFile {
+        let (stamp, library) = (Self::stamp_of(&path), Self::read(&path));
+        IndexFile { path, stamp, library }
+    }
+
+    fn current(&mut self) -> &mut dyn Library {
+        let stamp = Self::stamp_of(&self.path);
+        if stamp != self.stamp {
+            self.library = Self::read(&self.path);
+            self.stamp = stamp;
+        }
+        self.library.as_mut()
+    }
+}
+
+impl Library for IndexFile {
+    fn parse_query(&mut self, args: &[String]) -> SR<IndexMap<String, PyVal>> { self.current().parse_query(args) }
+    fn find(&mut self, q: &IndexMap<String, PyVal>) -> SR<Vec<PyVal>> { self.current().find(q) }
+    fn table(&mut self, rows: &[PyVal], show_tune: bool) -> SR<String> { self.current().table(rows, show_tune) }
+    fn get(&mut self, id: &str) -> SR<Option<PyVal>> { self.current().get(id) }
+    fn ids(&mut self) -> SR<Vec<String>> { self.current().ids() }
 }
 
 /// The model's settings for the app: read from the settings file as `daw.py` reads it, with the
