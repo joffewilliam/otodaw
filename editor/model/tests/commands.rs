@@ -139,6 +139,22 @@ impl SampleBuilder for Fake {
     fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
         self.write_wav(song, name, path)
     }
+    /// A sample whose name starts with `w` measures: even slices low, loud hits; odd ones high,
+    /// quiet tails. Every other sample gets no measurements, like an audio side without them.
+    fn slice_facts(&mut self, song: &Song, name: &str) -> SR<Vec<SliceFacts>> {
+        if !name.starts_with('w') {
+            return Ok(vec![]);
+        }
+        let b = fake_build(song, name)?;
+        Ok(b.slices
+            .iter()
+            .enumerate()
+            .map(|(i, (a, _))| {
+                let even = i % 2 == 0;
+                SliceFacts { start_s: *a, peak_db: -6.0, loudest_db: if even { -9.0 } else { -24.0 }, median_hz: if even { 120.0 } else { 6000.0 }, rise_db: if even { 30.0 } else { 0.0 } }
+            })
+            .collect())
+    }
 }
 
 impl Renderer for Fake {
@@ -4262,3 +4278,23 @@ fn clip_copy_changes_save_as_note_clips() {
     assert_eq!(e.clips("kick").len(), 1);
 }
 
+// ---------------------------------------------------------------- slices in words
+#[test]
+fn slice_words_show_after_chop_and_in_slice() {
+    let mut e = T::new("slice_words").basic(8);
+    let b = e.files["bass"].clone();
+    let out = e.run(&format!("sample wbass \"{b}\" chop beats 1"));
+    assert_eq!(line_of(&out, "wbass: 8 slices"), "wbass: 8 slices");
+    assert!(out.iter().any(|l| l == " 0  0.000 s  low hit, loud"), "{out:?}");
+    assert!(out.iter().any(|l| l == " 1  0.500 s  high tail, quiet"), "{out:?}");
+    let out = e.run("slice wbass");
+    assert_eq!(out[0], "wbass: 8 slices");
+    assert_eq!(out.len(), 9);
+    // a chop the slice command makes says the same; a moved point stays one short line
+    assert_eq!(e.run("slice wbass equal 4")[0], "wbass: 4 slices");
+    assert!(e.run("slice wbass add 0.25s")[0].starts_with("wbass: 5 slices (0-4)"));
+    // no chop: nothing to describe
+    let out = e.run(&format!("sample wplain \"{b}\""));
+    assert_eq!(out.len(), 2, "{out:?}");
+    assert_eq!(e.run("slice wplain"), v(&["wplain: no slices"]));
+}

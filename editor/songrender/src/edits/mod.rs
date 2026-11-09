@@ -31,10 +31,11 @@ use engine::clip::AudioData;
 use key::{render_chain_key, sha24, SampleKeys, EDIT_VERSION};
 use music_model::edit::{note_number, parse_edit, Edit, PartOp, Time};
 use music_model::py::PyVal;
-use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SR as SeamResult};
+use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SeamError, SliceFacts, SR as SeamResult};
 use music_model::song::{filter_parts, pitch_parts, stretch_parts, transpose_parts, Song};
 use music_model::warp::{warp_parts, WarpPlan};
 use ops::Smp;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -137,6 +138,8 @@ pub struct Editor {
     pub cfg: EditConfig,
     mem: HashMap<String, Arc<Built>>,
     roots: HashMap<String, Option<f64>>,
+    /// Slice measurements, per chain key and slice settings.
+    slice_facts: HashMap<String, Arc<Vec<SliceFacts>>>,
     /// Chroma keys of `measure`, per chain key (and slice).
     chroma: HashMap<String, crate::measure::ChromaKey>,
     /// Chain keys while one request runs (the song stays as it is).
@@ -189,7 +192,7 @@ fn mtime_s(m: &std::fs::Metadata) -> i64 {
 
 impl Editor {
     pub fn new(cfg: EditConfig) -> Editor {
-        Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), chroma: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
+        Editor { cfg, mem: HashMap::new(), roots: HashMap::new(), slice_facts: HashMap::new(), chroma: HashMap::new(), keys: HashMap::new(), keying: HashSet::new(), building: HashSet::new(), built: vec![] }
     }
 
     /// Forget the chain keys (call when the song may have changed). Every public call does it.
@@ -519,6 +522,43 @@ impl Editor {
         }
     }
 
+    /// What each slice of the whole sample measures. Kept in memory and in a small file beside the
+    /// built sample, so a second listing reads neither the audio nor the file.
+    pub fn slice_facts_of(&mut self, song: &Song, name: &str) -> BR<Arc<Vec<SliceFacts>>> {
+        let chain = self.chain_key(song, name)?;
+        let sets: Vec<music_model::song::SliceSet> = song.samples.get(name).map(|sd| sd.slices.iter().filter(|x| !x.is_default()).cloned().collect()).unwrap_or_default();
+        let set_text: Vec<String> = sets.iter().map(slice_set_key).collect();
+        let key = if set_text.is_empty() { chain } else { format!("{chain}_{:x}", Sha256::digest(set_text.join(",").as_bytes())) };
+        if let Some(f) = self.slice_facts.get(&key) {
+            return Ok(f.clone());
+        }
+        let file = self.cfg.edit_cache.join(format!("{name}_{key}.slices.json"));
+        let kept = if self.cfg.disk_cache { analysis::slices::read_cache(&file) } else { None };
+        let facts = match kept {
+            Some(f) => f,
+            None => {
+                let whole = self.whole(song, name)?;
+                let mut facts = analysis::slices::measure(whole.data.left(), whole.data.right(), SR as f64, &whole.slices);
+                // a slice with its own settings is measured as it plays: on its own
+                for x in &sets {
+                    let i = x.slice as usize;
+                    let Some(&(a, _)) = whole.slices.get(i) else { continue };
+                    let cut = slice_of(&whole, name, &i.to_string())?;
+                    let y = with_slice_settings(cut, x)?;
+                    let one = analysis::slices::measure(y.data.left(), y.data.right(), SR as f64, &[(0, y.data.frames())]);
+                    facts[i] = SliceFacts { start_s: a as f64 / SR as f64, ..one[0] };
+                }
+                if self.cfg.disk_cache {
+                    analysis::slices::write_cache(&file, &facts);
+                }
+                facts
+            }
+        };
+        let f = Arc::new(facts);
+        self.slice_facts.insert(key, f.clone());
+        Ok(f)
+    }
+
     /// `edit.measure_root` of a sample or slice, kept per chain key.
     pub fn root_of(&mut self, song: &Song, name: &str) -> BR<Option<f64>> {
         let k = self.build_key(song, name)?;
@@ -825,5 +865,9 @@ impl SampleBuilder for Editor {
         self.new_request();
         let b = self.sample(song, name).map_err(seam)?;
         crate::samples::write_wav(path, [b.data.left(), b.data.right()], 32).map_err(|e| SeamError::Internal(e))
+    }
+    fn slice_facts(&mut self, song: &Song, name: &str) -> SeamResult<Vec<SliceFacts>> {
+        self.new_request();
+        Ok(self.slice_facts_of(song, name).map_err(seam)?.to_vec())
     }
 }

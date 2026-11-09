@@ -6,7 +6,7 @@
 use crate::edits::Editor;
 use crate::measure::{ChromaKey, KeySource};
 use crate::samples::{Built, SampleSource};
-use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SR};
+use music_model::seams::{BuiltSample, KeyRead, SampleBuilder, SliceFacts, SR};
 use music_model::song::Song;
 use std::cell::RefCell;
 use std::path::Path;
@@ -38,6 +38,9 @@ impl SampleBuilder for SharedEditor {
     }
     fn write_wav32(&mut self, song: &Song, name: &str, path: &Path) -> SR<()> {
         self.0.borrow_mut().write_wav32(song, name, path)
+    }
+    fn slice_facts(&mut self, song: &Song, name: &str) -> SR<Vec<SliceFacts>> {
+        self.0.borrow_mut().slice_facts(song, name)
     }
 }
 

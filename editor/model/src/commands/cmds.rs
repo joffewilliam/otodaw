@@ -877,7 +877,9 @@ fn c_sample(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let sd = s.need()?.sample(&name)?.clone();
     let head = format!("sample {name} = {}{}", last_part(&sd.from), if sd.edits.is_empty() { String::new() } else { format!(" | {}", sd.edits.join(", ")) });
-    Ok(vec![head, sample_info(s, &name)?])
+    let mut out = vec![head, sample_info(s, &name)?];
+    out.extend(super::slice::words_after_chop(s, &name)?);
+    Ok(out)
 }
 
 fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -921,7 +923,9 @@ fn c_synth(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     s.need_mut()?.set_sample(&name, "resample", edits)?;
     let t0 = std::time::Instant::now();
     let line = sample_info(s, &name)?;
-    Ok(vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line])
+    let mut out = vec![format!("synth {name}: {} ({} s)", spec[2..].join(" "), py::f(t0.elapsed().as_secs_f64(), 1)), line];
+    out.extend(super::slice::words_after_chop(s, &name)?);
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- tracks
