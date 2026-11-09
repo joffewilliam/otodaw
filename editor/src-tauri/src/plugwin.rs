@@ -507,7 +507,7 @@ name = "dry"
         let ps = v["params"].as_array().unwrap();
         let get = |n: &str| ps.iter().find(|p| p["name"] == n).unwrap().clone();
         assert_eq!(get("mode")["value"], "bell");
-        assert_eq!(get("mode")["choices"].as_array().unwrap().len(), 5);
+        assert_eq!(get("mode")["choices"].as_array().unwrap().len(), 6);
         assert_eq!(get("freq")["value"], 2000.0);
         assert_eq!(get("freq")["auto"], true);
         assert_eq!(get("freq")["whole"], false);
