@@ -11,7 +11,7 @@
 use crate::fft::Rfft;
 use std::path::{Path, PathBuf};
 
-const FFT: usize = 4096;
+pub(crate) const FFT: usize = 4096;
 /// A window lasts at least this long: bars are grouped until they reach it.
 const WINDOW_SECONDS: f64 = 2.8;
 /// Without a bar map, windows last this long.
@@ -115,6 +115,11 @@ pub struct Problem {
 }
 
 impl Problem {
+    /// A problem found from the stems, with its place and cause already worked out.
+    pub fn of_stems(kind: &'static str, place: String, track: String, cause: String) -> Problem {
+        Problem { kind, place, track: Some(track), cause, span: (0, 0), freq: 0.0 }
+    }
+
     pub fn line(&self) -> String {
         match &self.track {
             Some(t) => format!("{}: {}: {t}: {}", self.kind, self.place, self.cause),
@@ -135,7 +140,7 @@ fn k_weight(f: f64) -> f64 {
     hp * shelf
 }
 
-fn windows_of(n: usize, sr: u32, bars: Option<&Bars>) -> Vec<(usize, usize, (i64, i64))> {
+pub(crate) fn windows_of(n: usize, sr: u32, bars: Option<&Bars>) -> Vec<(usize, usize, (i64, i64))> {
     let sr64 = sr as f64;
     let mut out = vec![];
     match bars {
@@ -194,7 +199,7 @@ fn flat_percent(x: &[f32], top: f32) -> f64 {
     100.0 * count as f64 / (x.len() - 3) as f64
 }
 
-struct Spectrum {
+pub(crate) struct Spectrum {
     fft: Rfft,
     win: Vec<f64>,
     win_power: f64,
@@ -204,7 +209,17 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    fn new(sr: u32) -> Spectrum {
+    /// What a spectrum divides by to read as a level: the window's own energy, times its length.
+    pub(crate) fn window_power(&self) -> f64 {
+        FFT as f64 * self.win_power
+    }
+
+    /// K weighting of bin `i`.
+    pub(crate) fn k_weight(&self, i: usize) -> f64 {
+        self.k[i]
+    }
+
+    pub(crate) fn new(sr: u32) -> Spectrum {
         let win: Vec<f64> = (0..FFT).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (FFT - 1) as f64).cos()).collect();
         let win_power = win.iter().map(|v| v * v).sum();
         let k = (0..=FFT / 2).map(|i| k_weight(i as f64 * sr as f64 / FFT as f64)).collect();
@@ -212,7 +227,7 @@ impl Spectrum {
     }
 
     /// Adds the windowed power spectrum of `x` (`FFT` samples) to `into`, times `scale`.
-    fn add(&mut self, x: impl Iterator<Item = f64>, into: &mut [f64]) {
+    pub(crate) fn add(&mut self, x: impl Iterator<Item = f64>, into: &mut [f64]) {
         for ((s, w), v) in self.scratch.iter_mut().zip(&self.win).zip(x) {
             *s = v * w;
         }
@@ -467,7 +482,7 @@ fn spots_of(n: usize) -> Vec<usize> {
     (0..SPOTS).map(|i| (n - SPOT_FRAMES) * i / (SPOTS - 1).max(1)).collect()
 }
 
-fn stem_files(stems: &Path) -> Vec<PathBuf> {
+pub(crate) fn stem_files(stems: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = std::fs::read_dir(stems)
         .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("wav")).collect())
         .unwrap_or_default();
@@ -480,27 +495,28 @@ fn name_of(p: &Path) -> String {
 }
 
 /// A stem opened for reading short stretches. Mono counts as both channels.
-struct Stem {
-    name: String,
+pub(crate) struct Stem {
+    pub(crate) name: String,
     reader: hound::WavReader<std::io::BufReader<std::fs::File>>,
     channels: usize,
     float: bool,
     scale: f32,
-    frames: usize,
+    pub(crate) frames: usize,
+    pub(crate) sr: u32,
 }
 
 impl Stem {
-    fn open(path: &Path) -> Option<Stem> {
+    pub(crate) fn open(path: &Path) -> Option<Stem> {
         let reader = hound::WavReader::open(path).ok()?;
         let spec = reader.spec();
         let channels = spec.channels.max(1) as usize;
         let frames = reader.duration() as usize;
         let scale = 1.0 / (1u64 << (spec.bits_per_sample.clamp(1, 32) - 1)) as f32;
-        Some(Stem { name: name_of(path), reader, channels, float: spec.sample_format == hound::SampleFormat::Float, scale, frames })
+        Some(Stem { name: name_of(path), reader, channels, float: spec.sample_format == hound::SampleFormat::Float, scale, frames, sr: spec.sample_rate })
     }
 
     /// `count` frames from `at`, as left and right.
-    fn read(&mut self, at: usize, count: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> bool {
+    pub(crate) fn read(&mut self, at: usize, count: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> bool {
         l.clear();
         r.clear();
         if at >= self.frames || self.reader.seek(at as u32).is_err() {
@@ -609,7 +625,7 @@ pub fn add_stems(problems: &mut Vec<Problem>, l: &[f32], r: &[f32], sr: u32, ste
 
     // the worst track of each problem, from a few frames spread over its bars
     let mut spec = Spectrum::new(sr);
-    for p in problems.iter_mut().filter(|p| p.kind != "pushed loud") {
+    for p in problems.iter_mut().filter(|p| p.kind != "pushed loud" && p.track.is_none()) {
         let (a, b) = p.span;
         let (a, b) = (a.min(n), b.min(n));
         if b <= a + FFT {
@@ -692,6 +708,27 @@ pub fn last_render(folders: &[PathBuf]) -> Option<(PathBuf, Option<PathBuf>)> {
     let mix = best?.1;
     let stems = mix.file_stem().zip(mix.parent()).map(|(s, d)| d.join(format!("{}_stems", s.to_string_lossy()))).filter(|d| d.is_dir());
     Some((mix, stems))
+}
+
+/// The newest render in `folders` that wrote a stems folder, with that folder and when it was
+/// written.
+pub fn last_stems_render(folders: &[PathBuf]) -> Option<(PathBuf, PathBuf, std::time::SystemTime)> {
+    let mut best: Option<(PathBuf, PathBuf, std::time::SystemTime)> = None;
+    for e in folders.iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten() {
+        let p = e.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("wav") {
+            continue;
+        }
+        let Some(stem) = p.file_stem().zip(p.parent()).map(|(s, d)| d.join(format!("{}_stems", s.to_string_lossy()))) else { continue };
+        if !stem.is_dir() {
+            continue;
+        }
+        let t = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        if best.as_ref().map(|(_, _, b)| t > *b).unwrap_or(true) {
+            best = Some((p, stem, t));
+        }
+    }
+    best
 }
 
 #[cfg(test)]

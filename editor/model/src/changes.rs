@@ -357,6 +357,14 @@ pub fn diff(old: Option<&Song>, new: Option<&Song>) -> Vec<Change> {
             let d = if t.mute { "muted" } else { "unmuted" };
             out.push(ch(n.clone(), d, format!("{n} {d}"), tt.clone()));
         }
+        if o.job != t.job {
+            let d = format!("{} -> {}", if o.job.is_empty() { "none" } else { &o.job }, if t.job.is_empty() { "none" } else { &t.job });
+            out.push(ch(format!("{n} job"), d.clone(), format!("{n} job {d}"), tt.clone()));
+        }
+        if o.raw != t.raw {
+            let d = if t.raw.is_empty() { "no longer raw on purpose".to_string() } else { format!("raw on purpose: {}", t.raw) };
+            out.push(ch(n.clone(), d.clone(), format!("{n} {d}"), tt.clone()));
+        }
         if o.swing != t.swing {
             let text = |s: Option<Num>| s.map_or("none".to_string(), |x| py::g(x.v));
             let d = format!("{} -> {}", text(o.swing), text(t.swing));
@@ -680,5 +688,12 @@ impl ChangesLog {
             }
         }
         rows.into_iter().filter(|r| r.n > last && r.mark.is_none() && r.who != who).collect()
+    }
+
+    /// `who`'s own rows, marks included, after its last `done`: the rows of its turn so far.
+    pub fn turn_rows(&self, who: &str) -> Vec<Row> {
+        let rows = self.entries();
+        let last = rows.iter().filter(|r| r.who == who && r.mark.as_deref() == Some("done")).map(|r| r.n).max().unwrap_or(0);
+        rows.into_iter().filter(|r| r.n > last && r.who == who).collect()
     }
 }
