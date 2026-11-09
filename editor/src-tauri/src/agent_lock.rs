@@ -4,7 +4,8 @@
 // request itself.
 use crate::acp::PermOption;
 use serde_json::{json, Value};
-use std::path::{Component, Path, PathBuf};
+use editor_core::agent_files::{self, inside, private};
+use std::path::{Path, PathBuf};
 
 /// Claude's built-in tools. Anything else, the shell first of all, is not there at all.
 const CLAUDE_TOOLS: [&str; 8] = ["Read", "Write", "Edit", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch"];
@@ -15,10 +16,6 @@ const CODEX_OFF: [&str; 14] = [
     "multi_agent", "multi_agent_v2", "memories", "image_generation", "unified_exec", "guardian_approval", "tool_suggest",
 ];
 
-/// Names in a path that hold sign-ins, keys or the agents' own settings. Never read or changed,
-/// so a web page can't talk an agent into sending them anywhere or loosening this lock.
-const PRIVATE: [&str; 8] = [".claude", ".claude.json", ".codex", ".agents", ".mcp.json", ".ssh", ".aws", ".gnupg"];
-
 /// The session options for Claude. Without the user's own settings, an allow rule or an MCP
 /// server in them can't get around the lock.
 pub fn claude_options() -> Value {
@@ -28,7 +25,7 @@ pub fn claude_options() -> Value {
 /// Codex gets a home folder of its own, so the user's own Codex settings, plugins, MCP servers
 /// and running Codex app can't reach this session. It signs in once for the editor. Its settings
 /// are written each time. Codex reads files through its shell, so it has no way to read loose
-/// files; it works through the music tools, the web and file patches.
+/// files; it works through the music tools, including `save_file`, and the web.
 pub fn codex_home(agents: &Path) -> Result<PathBuf, String> {
     let home = agents.join("codex-home");
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
@@ -37,58 +34,17 @@ pub fn codex_home(agents: &Path) -> Result<PathBuf, String> {
 }
 
 fn codex_config() -> String {
-    let mut t = String::from("approval_policy = \"on-request\"\napprovals_reviewer = \"user\"\nweb_search = \"live\"\n\n[features]\n");
+    let mut t = String::from("approval_policy = \"on-request\"\napprovals_reviewer = \"user\"\nweb_search = \"live\"\ninclude_apply_patch_tool = false\n\n[features]\n");
     for f in CODEX_OFF {
         t.push_str(&format!("{f} = false\n"));
     }
     t
 }
 
-/// The folders an agent may change: the settings' projects, song and sample folders and the
-/// installed libraries. Read each time, so a sample folder added in Settings counts at once.
+/// The folders an agent may change, from the settings as they are now, so a sample folder added
+/// in Settings counts at once.
 pub fn roots() -> Vec<PathBuf> {
-    let Ok(s) = editor_core::settings::Settings::load() else { return vec![] };
-    let mut v = vec![s.projects.clone(), s.tools.join("libs")];
-    v.extend(s.song_folders.iter().cloned());
-    v.extend(s.sample_folders.iter().cloned());
-    v
-}
-
-/// `path` with `.` and `..` worked out and junctions and links followed as far as it exists, in
-/// lower case for comparing. None when `..` climbs past the top.
-fn resolved(path: &Path) -> Option<PathBuf> {
-    let mut plain = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !plain.pop() {
-                    return None;
-                }
-            }
-            other => plain.push(other.as_os_str()),
-        }
-    }
-    let mut existing = plain.as_path();
-    let mut rest = vec![];
-    let real = loop {
-        if let Ok(r) = existing.canonicalize() {
-            break r;
-        }
-        rest.push(existing.file_name()?.to_os_string());
-        existing = existing.parent()?;
-    };
-    let full = rest.into_iter().rev().fold(real, |p, part| p.join(part));
-    Some(PathBuf::from(full.to_string_lossy().to_lowercase()))
-}
-
-pub fn inside(path: &Path, roots: &[PathBuf]) -> bool {
-    let Some(p) = resolved(path) else { return false };
-    roots.iter().filter_map(|r| resolved(r)).any(|r| p.starts_with(r))
-}
-
-fn private(path: &str) -> bool {
-    path.split(['/', '\\']).any(|part| PRIVATE.contains(&part.to_lowercase().as_str()))
+    editor_core::settings::Settings::load().map(|s| agent_files::roots(&s)).unwrap_or_default()
 }
 
 /// Every path a tool call names, in the fields Claude's and Codex's adapters fill.

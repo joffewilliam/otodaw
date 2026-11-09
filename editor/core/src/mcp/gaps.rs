@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-pub const TOOLS: [&str; 10] = [
+pub const TOOLS: [&str; 11] = [
     "save_as",
     "rename_project",
     "import_audio",
@@ -40,6 +40,7 @@ pub const TOOLS: [&str; 10] = [
     "open_backup",
     "versions",
     "restore_version",
+    "save_file",
 ];
 
 /// How long `rescan_samples` waits for the scan before it returns and the scan goes on.
@@ -177,6 +178,21 @@ pub(super) fn tool_list() -> Vec<Tool> {
             })),
         )
         .with_annotations(song_edit()),
+        Tool::new(
+            "save_file",
+            "Saves a text file, such as a new genre file. Use this for every text file. It works only inside the projects, song and \
+             sample folders, makes any missing folders, and replaces a file that's there. To change the song itself, use run.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Where the file goes: a full path, or a path from the open project's folder"},
+                    "text": {"type": "string", "description": "What the file holds"}
+                },
+                "required": ["path", "text"],
+                "additionalProperties": false
+            })),
+        )
+        .with_annotations(song_edit()),
     ]
 }
 
@@ -284,8 +300,22 @@ pub(super) async fn call(cx: Ctx<'_>, name: &str, args: &JsonObject) -> Result<S
         "open_backup" => open_backup(&cx, args).await,
         "versions" => versions(&cx, args).await,
         "restore_version" => restore_version(&cx, args).await,
+        "save_file" => save_file(&cx, args).await,
         _ => Err(format!("no tool {name}")),
     }
+}
+
+async fn save_file(cx: &Ctx<'_>, args: &JsonObject) -> Result<String, String> {
+    cx.may_change("save_file")?;
+    let raw = arg(args, "path").ok_or("save_file takes path: where the file goes")?.to_string();
+    let text = args.get("text").and_then(Value::as_str).ok_or("save_file takes text: what the file holds")?.to_string();
+    let s = cx.settings();
+    let base = match cx.host.status().song_path {
+        Some(song) => Layout::of(&song, &s).folder,
+        None => s.projects.clone(),
+    };
+    let saved = blocking(move || crate::agent_files::save_text(&crate::agent_files::roots(&s), &base, &raw, &text)).await?;
+    Ok(format!("Saved {}.", saved.display()))
 }
 
 async fn save_as(cx: &Ctx<'_>, args: &JsonObject) -> Result<String, String> {

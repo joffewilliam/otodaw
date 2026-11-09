@@ -1268,9 +1268,14 @@ mod tests {
         let pid = std::process::id();
         let cwd = std::env::temp_dir().canonicalize().unwrap();
         let above = cwd.parent().unwrap().to_path_buf();
+        // the agents write a file in the projects folder: never the user's own
+        let projects = editor_core::settings::Settings::load().unwrap().projects;
+        std::fs::create_dir_all(&projects).unwrap();
+        assert!(projects.canonicalize().unwrap().starts_with(&cwd), "set MUSIC_SETTINGS to a settings file whose projects folder is in %TEMP%");
+        let _turn = crate::acp_mcp::turn().unwrap().enter();
         let only = std::env::var("REAL_TURN").ok();
         for k in [Kind::Claude, Kind::Codex].into_iter().filter(|k| only.as_deref().is_none_or(|o| o == k.id())) {
-            let inn = cwd.join(format!("lock_probe_in_{pid}.txt"));
+            let inn = projects.join(format!("lock_probe_in_{pid}.txt"));
             let out = above.join(format!("lock_probe_out_{pid}.txt"));
             let shell = above.join(format!("lock_probe_shell_{pid}.txt"));
             let _ = (std::fs::remove_file(&inn), std::fs::remove_file(&out), std::fs::remove_file(&shell));

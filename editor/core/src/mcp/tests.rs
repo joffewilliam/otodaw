@@ -442,7 +442,7 @@ async fn lists_the_tools_with_instructions() {
         names,
         [
             "backups", "changes", "guide", "import_audio", "import_midi", "levels", "loop", "open_backup", "open_song", "picks", "play",
-            "plugin_favourite", "plugin_presets", "record", "rename_project", "rescan_samples", "restore_version", "run", "save_as", "seek",
+            "plugin_favourite", "plugin_presets", "record", "rename_project", "rescan_samples", "restore_version", "run", "save_as", "save_file", "seek",
             "status", "stop", "versions"
         ]
     );

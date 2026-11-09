@@ -2,6 +2,7 @@
 //! master, the song file reader, and the render worker client. No UI and no sound card here, so
 //! all of it runs in tests; the Tauri app (`editor/src-tauri`) adds the window and the device.
 
+pub mod agent_files;
 pub mod autorec;
 pub mod backups;
 pub mod browser;
