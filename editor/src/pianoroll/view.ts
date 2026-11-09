@@ -15,8 +15,8 @@ import {
   AMOUNTS, CHORDS, LANES, NOTE_TOOLS, SNAPS, followTool, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
   laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
   bendAdd, bendAt, bendBeatAt, bendHit, bendMid, bendMidHit, bendMove, bendRangeOf, bendRemove, bendSame, bendSegAt, bendSetShape, bendShapeFor,
-  bendToggleHold, bendValueAt, bendX, bendY, readBend, BEND_RANGE_MAX,
-  type BendLane, type BendPoint, type BendRaw,
+  bendToggleHold, bendValueAt, bendX, bendY, ctlChoices, ctlStroke, readBend, readCtl, BEND_RANGE_MAX,
+  type BendLane, type BendPoint, type BendRaw, type CtlRaw,
   tickAt, xOf, yOf, type ClipAt, type Gesture, type Key, type LaneId, type Note, type View,
 } from "./model";
 import { addLines, cleanRiffName, deleteRiff, invertNotes, loadRiffs, makeRiff, saveRiff, stampRiff, type Direction, type Riff } from "./chords";
@@ -29,7 +29,7 @@ import { POP, popped } from "../popout";
 
 type SongClip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
-  octave?: number; velocity?: number; bend?: BendRaw; bend_range?: number;
+  octave?: number; velocity?: number; bend?: BendRaw; bend_range?: number; controllers?: CtlRaw[];
 };
 type Song = {
   song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
@@ -73,7 +73,7 @@ body.innerHTML = `
     <button class="prghost" title="Notes of other clips">Ghosts</button>
     <button class="prfollow" title="Follow playhead">Follow</button>
   </div>
-  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><input class="prrange" type="number" min="1" max="${BEND_RANGE_MAX}" step="1" title="Bend range (semitones)" hidden><div class="prempty">Double-click a note clip</div></div>`;
+  <div class="prwrap"><canvas class="prcv" tabindex="0"></canvas><input class="prrange" type="number" min="1" max="${BEND_RANGE_MAX}" step="1" title="Bend range (semitones)" hidden><select class="prctl" title="Controller" hidden></select><div class="prempty">Double-click a note clip</div></div>`;
 mountPanel("piano", body);
 const $ = <T extends HTMLElement>(sel: string) => body.querySelector(sel) as T;
 const cv = $<HTMLCanvasElement>(".prcv");
@@ -82,7 +82,7 @@ const clipSel = $<HTMLSelectElement>(".prclip"), snapSel = $<HTMLSelectElement>(
 const strSel = $<HTMLSelectElement>(".prstr"), barsIn = $<HTMLInputElement>(".prbars input"), empty = $<HTMLElement>(".prempty");
 const keyBtn = $<HTMLButtonElement>(".prkey"), ghostBtn = $<HTMLButtonElement>(".prghost"), followBtn = $<HTMLButtonElement>(".prfollow");
 const fxSel = $<HTMLSelectElement>(".prfx"), amountSel = $<HTMLSelectElement>(".prfxamt");
-const endsBtn = $<HTMLButtonElement>(".prends"), rangeIn = $<HTMLInputElement>(".prrange");
+const endsBtn = $<HTMLButtonElement>(".prends"), rangeIn = $<HTMLInputElement>(".prrange"), ctlIn = $<HTMLSelectElement>(".prctl");
 const riffSel = $<HTMLSelectElement>(".prriff"), riffName = $<HTMLInputElement>(".prriffname");
 const saveRiffBtn = $<HTMLButtonElement>(".prsaveriff"), delRiffBtn = $<HTMLButtonElement>(".prdelriff");
 snapSel.value = "4"; // 1/4 beat
@@ -122,8 +122,12 @@ const shown = (): Note[] => preview ?? clip?.notes ?? [];
 const W = () => cv.clientWidth, H = () => cv.clientHeight;
 const gridBottom = () => H() - VEL_H - SPLIT;
 const velTop = () => H() - VEL_H;
-const bendLane = (): BendLane => ({ top: velTop(), h: VEL_H, range: clip?.c.bend_range ?? 2 });
-const shownBend = (): BendPoint[] => bendPreview ?? readBend(clip?.c.bend);
+/** The controller lane showing (a lane name of the song file). */
+let ctlName = "cc1";
+const curveLane = () => laneId === "bend" || laneId === "ctl";
+const bendLane = (): BendLane => (laneId === "ctl" ? { top: velTop(), h: VEL_H, range: 127, low: true } : { top: velTop(), h: VEL_H, range: clip?.c.bend_range ?? 2 });
+const savedCurve = (): BendPoint[] => (laneId === "ctl" ? readCtl(clip?.c.controllers, ctlName) : readBend(clip?.c.bend));
+const shownBend = (): BendPoint[] => bendPreview ?? savedCurve();
 /** The switch rows on the lane's left: one per lane. */
 const SWITCH_H = (VEL_H - 4) / LANES.length;
 const laneY = (frac: number) => velTop() + VEL_H - 3 - frac * (VEL_H - 6);
@@ -205,7 +209,7 @@ function readClip() {
     }
   }
   const prev = clip;
-  if (part && laneId === "bend") laneId = "vel";
+  if (part && curveLane()) laneId = "vel";
   barsIn.disabled = !!part;
   if (prev?.index !== i) bendPreview = null;
   clip = { index: i, at, c, key, octave, bars, notes, start: Math.round(clipStartBeats(c) * TPB), len: Math.round(clipLenBeats(c) * TPB), error };
@@ -374,13 +378,13 @@ async function sendLines(lines: string[], next: Note[] | null): Promise<boolean>
 
 /** The clip's whole bend curve as one `roll ... bend` line; the points show until the song does. */
 async function sendBend(points: BendPoint[]) {
-  if (!clip || bendSame(points, readBend(clip.c.bend))) {
+  if (!clip || bendSame(points, savedCurve())) {
     bendPreview = null;
     dirty = true;
     return;
   }
   bendPreview = points;
-  if (!(await send({ kind: "bend", points }, null))) {
+  if (!(await send(laneId === "ctl" ? { kind: "ctl", lane: ctlName, points } : { kind: "bend", points }, null))) {
     bendPreview = null;
     dirty = true;
   }
@@ -398,6 +402,7 @@ function draw() {
   g.fillStyle = C.page;
   g.fillRect(0, 0, w, h);
   placeRange();
+  placeCtl();
   if (!clip || w <= KEYS_W) return;
   clampView();
   const v = view, key = clip.key;
@@ -583,11 +588,11 @@ function draw() {
   g.rect(KEYS_W, vt, w - KEYS_W, VEL_H);
   g.clip();
   const zero = laneY(laneFrac(laneId, 0));
-  if (laneId !== "vel" && laneId !== "rel") {
+  if (laneId !== "vel" && laneId !== "rel" && laneId !== "ctl") {
     g.fillStyle = C.hover;
     g.fillRect(KEYS_W, Math.round(zero), w - KEYS_W, 1);
   }
-  if (laneId === "bend") drawBend(w);
+  if (curveLane()) drawBend(w);
   else notes.forEach((n, i) => {
     const x = xOf(v, n.start);
     if (x < KEYS_W - 4 || x > w) return;
@@ -662,6 +667,25 @@ function placeRange() {
   if (document.activeElement !== rangeIn) rangeIn.value = String(clip!.c.bend_range ?? 2);
 }
 
+/** The list of controller lanes sits in the same corner while the controller lane shows. */
+let ctlListed = "";
+function placeCtl() {
+  const show = laneId === "ctl" && !!clip;
+  ctlIn.hidden = !show;
+  if (!show) return;
+  ctlIn.style.left = `${Math.max(KEYS_W + 4, W() - 134)}px`;
+  ctlIn.style.top = `${velTop() + 3}px`;
+  const first = [...sel][0];
+  const key = first != null && clip!.notes[first] ? clip!.notes[first].midi : null;
+  const choices = ctlChoices((clip!.c.controllers ?? []).map((l) => l.lane), key, ctlName);
+  const listed = choices.map((c) => c.name).join();
+  if (listed !== ctlListed) {
+    ctlListed = listed;
+    ctlIn.replaceChildren(...choices.map((c) => new Option(c.label, c.name)));
+  }
+  if (ctlIn.value !== ctlName) ctlIn.value = ctlName;
+}
+
 /** The playhead in ticks from the clip start, or null. */
 function playTick(): number | null {
   if (!clip || !song || st.pos == null) return null;
@@ -707,6 +731,7 @@ type Drag =
   | { kind: "erase"; ids: Set<number> }
   | { kind: "lane"; vals: Map<number, number>; px: number; sx: number; sy: number; moved: boolean }
   | { kind: "bend"; base: BendPoint[]; i: number; sx: number; sy: number; moved: boolean; added: boolean }
+  | { kind: "ctlstroke"; base: BendPoint[]; stroke: { beat: number; semis: number }[]; px: number }
   | { kind: "bendseg"; base: BendPoint[]; k: number; sx: number; sy: number; moved: boolean }
   | { kind: "slice"; t: number; y1: number; y2: number }
   | { kind: "keys" };
@@ -757,14 +782,15 @@ cv.addEventListener("mousedown", (e) => {
     if (x < KEYS_W - 6) {
       // the switch: which value the lane edits
       const k = Math.floor((y - velTop() - 2) / SWITCH_H);
-      if (k >= 0 && k < LANES.length && LANES[k].id !== laneId && !(ref?.pattern && LANES[k].id === "bend")) {
+      if (k >= 0 && k < LANES.length && LANES[k].id !== laneId && !(ref?.pattern && (LANES[k].id === "bend" || LANES[k].id === "ctl"))) {
         flushLaneClick();
         laneId = LANES[k].id;
+        bendPreview = null;
         dirty = true;
       }
       return;
     }
-    if (laneId === "bend") {
+    if (curveLane()) {
       bendDown(e, x, y);
       return;
     }
@@ -967,7 +993,7 @@ function laneAt(x: number, y: number) {
 /** One lane edit: velocities, pans, fine pitches or release velocities of notes, sent as one `roll set` line. */
 function sendLane(ids: number[], vals: number[], next: Note[]) {
   if (laneId === "vel") send({ kind: "vel", ids, vels: vals }, next);
-  else if (laneId !== "bend") send({ kind: laneId, ids, vals }, next);
+  else if (laneId !== "bend" && laneId !== "ctl") send({ kind: laneId, ids, vals }, next);
 }
 
 /** The beat a bend point goes to at x: on the snap grid (Shift: free), inside the clip. */
@@ -984,6 +1010,11 @@ function bendBeat(x: number, free: boolean): number {
 function bendDown(e: MouseEvent, x: number, y: number) {
   if (!clip) return;
   const pts = shownBend(), l = bendLane();
+  // Ctrl in the controller lane: draw, even over points
+  if (laneId === "ctl" && e.ctrlKey && e.button === 0) {
+    ctlStrokeStart(pts, e, x, y);
+    return;
+  }
   const hit = bendHit(pts, view, l, x, y);
   if (hit >= 0 && e.detail >= 2) {
     void sendBend(bendRemove(pts, hit));
@@ -1004,9 +1035,29 @@ function bendDown(e: MouseEvent, x: number, y: number) {
     drag = { kind: "bendseg", base: pts, k: seg, sx: x, sy: y, moved: false };
     return;
   }
+  if (laneId === "ctl") {
+    ctlStrokeStart(pts, e, x, y);
+    return;
+  }
   const r = bendAdd(pts, { beat: bendBeat(x, e.shiftKey), semis: bendValueAt(l, y, e.ctrlKey), shape: "line" });
   bendPreview = r.points;
   drag = { kind: "bend", base: r.points, i: r.i, sx: x, sy: y, moved: false, added: true };
+  dirty = true;
+}
+
+/** A stroke in the controller lane: points on the snap grid (Shift: free) where the mouse goes,
+ * replacing what it passes over, sent as one line on release. */
+function ctlStrokeStart(pts: BendPoint[], e: MouseEvent, x: number, y: number) {
+  const stroke = [{ beat: bendBeat(x, e.shiftKey), semis: bendValueAt(bendLane(), y) }];
+  bendPreview = ctlStroke(pts, stroke);
+  drag = { kind: "ctlstroke", base: pts, stroke, px: x };
+  dirty = true;
+}
+function ctlStrokeDrag(e: MouseEvent, x: number, y: number) {
+  if (drag?.kind !== "ctlstroke" || Math.abs(x - drag.px) < 3) return;
+  drag.px = x;
+  drag.stroke.push({ beat: bendBeat(x, e.shiftKey), semis: bendValueAt(bendLane(), y) });
+  bendPreview = ctlStroke(drag.base, drag.stroke);
   dirty = true;
 }
 
@@ -1108,6 +1159,9 @@ window.addEventListener("mousemove", (e) => {
     case "bendseg":
       bendSegDrag(x, y);
       break;
+    case "ctlstroke":
+      ctlStrokeDrag(e, x, y);
+      break;
     case "bend":
       bendDrag(e, x, y);
       break;
@@ -1170,6 +1224,9 @@ window.addEventListener("mouseup", () => {
       }
       sel.clear();
       send({ kind: "remove", ids: [...d.ids] }, preview);
+      break;
+    case "ctlstroke":
+      void sendBend(bendPreview ?? d.base);
       break;
     case "bend":
       if (d.moved || d.added) void sendBend(bendPreview ?? d.base);
@@ -1382,6 +1439,12 @@ barsIn.addEventListener("change", () => {
   send({ kind: "bars", bars: n }, null);
 });
 
+ctlIn.addEventListener("keydown", (e) => e.stopPropagation());
+ctlIn.addEventListener("change", () => {
+  ctlName = ctlIn.value;
+  bendPreview = null;
+  dirty = true;
+});
 rangeIn.addEventListener("keydown", (e) => {
   e.stopPropagation();
   if (e.key === "Enter") rangeIn.blur();

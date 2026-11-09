@@ -337,6 +337,93 @@ notch, band 1 off, any value of bands 2 to 8, or automation other than `freq` an
 (`Song.plugin_refusal`). There is no command that returns the response curve; the page computes
 it (`docs/editor.md`, "The eq graph").
 
+### Controller lanes
+
+A note clip can hold controller data that plays with it. Bend stays in its own key (`bend`,
+`bend_range`) and goes through the same paths.
+
+```toml
+[[clips]]
+track = "lead"
+bars = [1, 4]
+sample = ""
+notes = "1 3 5 - | 1 . 4 7"
+bend_loop = true
+controllers = [
+  { lane = "cc1", points = [[0.0, 0.0], [2.0, 127.0, -0.5], [4.0, 30.0, "hold"]] },
+  { lane = "pressure:60", points = [[0.0, 10.0], [1.0, 90.0]] },
+]
+```
+
+**Lanes.** A lane's name says what it drives: `cc0` to `cc127`, `pressure` (channel pressure), and
+per key `pressure:<key>`, `expression:<key>`, `brightness:<key>` and `vibrato:<key>` (key: MIDI
+note 0 to 127). A clip has at most one lane of each name. A lane has at least one point.
+
+**Points.** `[beat, value]` or `[beat, value, shape]`: beats from the clip start, a value 0 to
+127, and the shape of the segment to the next point. No shape is a line, a number from -1 to 1 is
+a curve (the same maths as bend), `"hold"` is a step. A lane holds its first point's value before
+that point and its last point's value after it. Points are in the clip, so they move, copy and
+split with it.
+
+**Looping.** A clip longer than its note text repeats the text. A lane repeats with it, with a
+period of the text length, or the smallest multiple of it that holds the lane's last point
+(`lane_period`). Each pass starts on the lane's value at beat 0. If a later pass starts on the
+same frame as an earlier point, the later pass wins.
+
+`bend_loop = true` does the same for the clip's bend. A clip bent before this key existed has no
+`bend_loop`, so it plays and saves as before. A curve made now, on a clip with no bend, sets it.
+
+**Splitting.** `clip split` cuts the bend and every lane for each piece (`Clip::cut_lanes`), so each
+piece plays what that part of the clip played. Before this, the pieces kept an unshifted copy of
+the bend.
+
+**Sending.** `controller_lanes` in `songrender/src/mapping.rs` writes a clip's lanes out as engine
+`Control` points when the song is built, off the audio thread. Live playback and offline renders
+read the same list and send it with exact block offsets, so they match at any block size.
+
+- Values go out as whole MIDI steps, `value / 127` on the event, and only when the step changes.
+- Along a moving segment, sends are no closer than `BEND_STEP` frames times the number of lanes on
+  the clip, so a clip's lanes add at most one event every 32 frames between them, however many
+  lanes there are or however steep they are.
+- A point that changes the step goes out at its exact frame.
+- At the end of a clip, `cc1`, `cc64` and `pressure` go back to 0 on the clip's last frame if they
+  are not at 0. Other CCs hold, as they do on hardware.
+- Per-note lanes send, for each note on their key, the lane's value on the note's first frame (after
+  its note-on), then the changes inside the note. Nothing goes out while no note of the key sounds.
+- Seeking uses the existing `chase_controls`, which sends each lane's last value before the seek
+  point.
+
+**Plugins.** The events reach plugins through the path `plugdev` already had: CC, pitch bend and
+pressure as MIDI on CLAP and through `IMidiMapping` on VST3; per-note pressure as CLAP polyphonic
+pressure and VST3 `PolyPressureEvent`; per-note expression as CLAP note expression and VST3
+`NoteExpressionValueEvent`. A plugin that doesn't implement one of these ignores it.
+
+**Built-in instruments.** The synth and sampler get the same events. Their response was already
+there: bend, mod wheel, pressure and brightness (`instruments/src/expr.rs`). The mod wheel's effect
+is set on the instrument (the synth's mod slots, the sampler's "Mod wheel to cutoff") and is 0 by
+default, so existing songs don't change.
+
+**Recording.** A MIDI take's CC and pressure messages become lanes of the take's clip, one
+`roll ... lane <name> points ...` line each, thinned to within one MIDI step (`take_lanes` in
+`core/src/midi.rs`). Pitch wheel moves go to the clip's bend as before. The sustain pedal is not
+written: it already lengthens the notes when the take is made.
+
+**The Python renderer** reads and writes both keys byte for byte and refuses to render a song with
+a lane on an unmuted clip: "render with --engine rust (daw-rs-rust) or the editor".
+
+**What is left out, and why:**
+
+- Per-note curves for tuning, pan and volume. The note marks `c`, `p` and the note's velocity already
+  set these per note. A curve inside a note would need a second point model on notes.
+- Per-note lanes are by key, not by note: a note moved in time stays in its lane, a note moved to
+  another key (transpose, octave edits) doesn't take its lane with it. This matches polyphonic
+  aftertouch, and it means a lane doesn't need note ids in the song file.
+- Under a track arpeggiator the notes that play aren't the clip's notes, so per-note lanes are
+  skipped. Channel lanes still play.
+- MIDI file import and export don't carry the lanes.
+- Note clips played from a sample (`NotePlayer`) react only to bend. CC and pressure are not sent to
+  them, because `NotePlayer` uses CC 65 for slide.
+
 ### Automation clips
 
 An automation clip is a piece of automation placed on the playlist, the way FL Studio places one.
@@ -614,7 +701,8 @@ with Python:
 | `instruments.txt` | `track set ... instrument=synth|drums|sampler` with `preset=`, `sample=`, `pads=`; `fx ... set instrument` values, presets and pads; `automate ... fx=instrument`; the errors; undo and redo; `help track`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `note_marks.txt` | `roll ... add|set` with `pan=` and `fine=`, the `p` (pan) and `c` (fine pitch) marks in note text, their errors, move, slice and `clip split` keeping them; undo and redo; `help roll`. Python reads the song back byte for byte and renders it with the marks |
 | `slices.txt` | `slice`: list, `onsets`, `equal`, `add`, `move` (seconds and beats), `remove`, `clear`, clips on slices, every error; undo and redo; `help slice`. Python reads the song back byte for byte and renders the slice clips from the stored points |
-| `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend) |
+| `bend.txt` | `roll ... bend`: list, `add` (curve=, hold, a point at the same place replaced), `set` (at=, to=, curve=, line), `remove`, `points`, `clear`, `range=`, every error, `clip=<index>`; undo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`: the Python renderer doesn't play pitch bend). A curve made here sets `bend_loop` |
+| `lanes.txt` | `roll ... lanes` and `roll ... lane <name>`: list, `add`, `set`, `remove`, `points`, `clear`, every lane kind, every error, `clip=<index>`, `clip split` and `clip copy` with lanes; undo and redo; `help roll`. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `band_fx.txt` | `multiband`, `splitter` and `pitchfix`: `fx list` for each, `add`, `set`, the range and whole-number errors, automation of their numeric values, `bypass` and `enable`. Python reads and writes the song byte for byte and refuses to render it. |
 | `engine_fx.txt` | `limiter`, `flanger`, `phaser` and `pitch`: `fx list` for each, `add`, `set` (by name and by place), the range and whole-number errors, automation of their automatable values (and the refusal for `stages`), `bypass` and `enable`, a `set` that replaces an effect. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |
 | `mod_fx.txt` | `tremolo`, `autopan`, `midside`, `stepgate` and `tape`: `fx list` for each, `add`, `set` (note values, choices, the step pattern), the range, choice and pattern errors, automation of their numbers (and the refusal for `pattern`, `sync` and `shape`), `bypass`, undo. Python reads the song back byte for byte and refuses to render it (`#pyrender 1-2 refused`) |

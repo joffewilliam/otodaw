@@ -592,6 +592,30 @@ fn the_sustain_pedal_holds_released_notes() {
 }
 
 #[test]
+fn channel_and_key_pressure_are_kept_unless_switched_off() {
+    for keep in [true, false] {
+        let mut m = M::new();
+        m.rec.set_options(MidiOptions { record_controllers: keep, ..MidiOptions::default() });
+        let plan = m.plan(2, None, None, 0);
+        m.start(plan);
+        m.press(BAR + 2000, 0, MidiMessage::ChannelPressure { channel: 0, pressure: 70 });
+        m.press(BAR + 4000, 0, MidiMessage::PolyPressure { channel: 0, key: 60, pressure: 33 });
+        m.note(BAR + 7000, BAR + 8000, 60, 100);
+        m.run_to(BAR + 10000, 0);
+        let t = m.finish(BAR + 10000).remove(0);
+        if keep {
+            assert_eq!(t.pressure.len(), 2);
+            assert!(near(t.pressure[0].frame, 2000));
+            assert_eq!((t.pressure[0].key, t.pressure[0].value), (None, 70));
+            assert!(near(t.pressure[1].frame, 4000));
+            assert_eq!((t.pressure[1].key, t.pressure[1].value), (Some(60), 33));
+        } else {
+            assert!(t.pressure.is_empty());
+        }
+    }
+}
+
+#[test]
 fn bends_and_controllers_are_kept_unless_switched_off() {
     for keep in [true, false] {
         let mut m = M::new();
@@ -725,7 +749,7 @@ fn model_notes(key: &str, text: &str, octave: i64, len: u64) -> Vec<Note> {
 }
 
 fn take_of(start: i64, length: u64, notes: Vec<Note>) -> MidiTake {
-    MidiTake { id: 1, pass: 0, clip: NoteClip::new(start, length, notes), bends: vec![], controllers: vec![], pedal: vec![], cut_notes: 0, quantized: false }
+    MidiTake { id: 1, pass: 0, clip: NoteClip::new(start, length, notes), bends: vec![], controllers: vec![], pressure: vec![], pedal: vec![], cut_notes: 0, quantized: false }
 }
 
 fn ctx(key: &str, octave: i64, steps: usize) -> TextContext {

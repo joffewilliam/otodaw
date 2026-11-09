@@ -225,7 +225,21 @@ roll lead 9 humanize all time=0.0625 vel=10 seed=3  starts move up to 0.0625 bea
 roll lead 9 transpose all pitch=2 oct=-1       semitones and octaves; one of the two is required
 roll lead 9 flip all pitch                     mirror around the middle of the pitches; flip all time mirrors in time
 roll lead 9 bars 4                             how many bars the text has before it repeats
+roll lead 9 lanes                              the clip's controller lanes
+roll lead 9 lane cc1                           list one lane's points
+roll lead 9 lane cc1 add 1:3 64 curve=-0.5     a point: value 0 to 127; also hold
+roll lead 9 lane cc1 set 2 at=1:2.5 to=90      also curve=, line, hold
+roll lead 9 lane cc1 remove 1,3                by number from the list
+roll lead 9 lane pressure points 0,0 2,127,hold  the whole lane: beats from the clip start, value, optional curve or hold
+roll lead 9 lane pressure:60 points 0,40 1,90  per-note pressure for key 60; also expression:60, brightness:60, vibrato:60
+roll lead 9 lane cc74 clear                    takes the lane out
 ```
+
+`lane` writes a note clip's controller lanes: `cc0` to `cc127` (`cc1` is the mod wheel), `pressure`,
+and per key `pressure:<key>`, `expression:<key>`, `brightness:<key>` and `vibrato:<key>`, with `key`
+a MIDI note number. Lanes loop with the note text and move and copy with the clip. Each command is one
+undo step. `clip=<index>` picks a clip when several start in the same place. The Python renderer
+refuses a song with lanes on an unmuted clip. See `docs/model.md`, "Controller lanes".
 
 `chop`, `arp`, `strum`, `legato`, `humanize`, `transpose` and `flip` work on the notes you name
 (`all` for every note), and each is one command, so one undo step. `arp` and `strum` only touch

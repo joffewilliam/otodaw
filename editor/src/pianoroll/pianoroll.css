@@ -18,9 +18,12 @@
   background: var(--page); color: var(--fg-0); font: 12px inherit; }
 .prriffname[hidden], .prdelriff[hidden] { display: none; }
 .prwrap { position: relative; flex: 1; min-height: 0; }
-.prrange { position: absolute; width: 44px; height: 18px; padding: 0 4px; font-size: 11px; border-radius: 4px;
+.prctl { width: 130px; }
+.prrange, .prctl { position: absolute; height: 18px; }
+.prrange { width: 44px; height: 18px; padding: 0 4px; font-size: 11px; border-radius: 4px;
   border: 1px solid var(--edge); background: var(--page); color: var(--fg-0); }
-.prrange[hidden] { display: none; }
+.prctl { padding: 0 4px; font-size: 11px; border-radius: 4px; border: 1px solid var(--edge); background: var(--page); color: var(--fg-0); }
+.prrange[hidden], .prctl[hidden] { display: none; }
 .prcv { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; display: block; }
 .prcv[data-tool="Draw"] { cursor: crosshair; }
 .prcv[data-tool="Delete"] { cursor: not-allowed; }

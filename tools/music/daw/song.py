@@ -92,7 +92,7 @@ inclusive: bars = [9, 24] is bar 9 start to bar 24 end.
                  default 127), release_ms (default 30), gain_db (default 0), mute,
                  bend = [ [beat, semitones], ... ] (pitch bend: beats from the clip start, held
                  outside the points, a third element shapes the segment as on automation points;
-                 plays on instrument tracks), bend_range (1-48 semitones at full bend, default 2; a hosted
+                 plays on instrument tracks; bend_loop = true repeats it with the note text), controllers = [ { lane = "cc1", points = [[beat, value]] }, ... ] (controller lanes, the Rust editor plays them), bend_range (1-48 semitones at full bend, default 2; a hosted
                  plugin's own bend range must match, the built-in synth and sampler play the
                  semitones as written)
 [[automation]]   track, param, fx (optional: 1-based index or name of the effect in the track's
@@ -272,6 +272,8 @@ class Clip:
     color: str = ""                # audio clip: "#rrggbb" the timeline draws it in ("" for the track's); changes no sound
     bend: list = field(default_factory=list)   # note clip pitch bend: [beat, semitones(, shape)]
     bend_range: int = 2            # semitones at full bend
+    bend_loop: bool = False        # the bend curve repeats with the note text (a curve made by the Rust editor)
+    controllers: list = field(default_factory=list)  # note clip controller lanes: { lane, points }; the Rust editor plays them
     pattern: str = ""              # pattern clip: the [[patterns]] entry it plays as one block; the Rust editor plays it
     pattern_start: float = 0.0     # pattern clip: the beat of the pattern it starts at
 
@@ -309,6 +311,10 @@ def clip_fields(c: Clip) -> dict:
         d.pop("warp", None)
     if not d.get("warp_markers"):
         d.pop("warp_markers", None)
+    if not d.get("bend_loop"):
+        d.pop("bend_loop", None)
+    if not d.get("controllers"):
+        d.pop("controllers", None)
     if not d.get("take"):
         d.pop("take_group", None)
         d.pop("take", None)
@@ -321,8 +327,9 @@ def clip_fields(c: Clip) -> dict:
         if d.get(k) == "":
             d.pop(k)
     return d
+CTL_LANE_RE = re.compile(r"cc\d{1,3}|pressure|(pressure|expression|brightness|vibrato):\d{1,3}")
 NOTE_CLIP_KEYS = ("track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity",
-                  "release_ms", "gain_db", "mute", "bend", "bend_range", "take_group", "take")
+                  "release_ms", "gain_db", "mute", "bend", "bend_range", "bend_loop", "controllers", "take_group", "take")
 
 
 @dataclass
@@ -709,6 +716,9 @@ class Song:
                         "render with --engine rust (daw-rs-rust) or the editor")
             if c.bend and not c.mute:
                 return (f"a note clip on {c.track} has pitch bend; the Python renderer doesn't play it: "
+                        f"render with --engine rust (daw-rs-rust) or the editor")
+            if c.controllers and not c.mute:
+                return (f"a note clip on {c.track} has controller lanes; the Python renderer doesn't play them: "
                         f"render with --engine rust (daw-rs-rust) or the editor")
         played = {c.sample.split(".")[0] for c in self.clips if c.sample}
         for p in self.plugins.values():
@@ -1292,6 +1302,38 @@ class Song:
                     if p[0] < last:
                         _fail(w, "bend points must be in beat order")
                     last = p[0]
+                _bool(c.bend_loop, f"{w} bend_loop")
+                if not isinstance(c.controllers, list):
+                    _fail(w, "controllers must be a list of { lane, points }")
+                seen_lanes = set()
+                for li, l in enumerate(c.controllers):
+                    wl = f"{w} controllers"
+                    if not isinstance(l, dict) or set(l) - {"lane", "points"} or "lane" not in l:
+                        _fail(wl, 'each entry is { lane = "cc1", points = [[beat, value], ...] }')
+                    name = l["lane"]
+                    wli = f"{wl}[{li}] ({name})"
+                    if not isinstance(name, str) or not CTL_LANE_RE.fullmatch(name):
+                        _fail(wli, "lane must be cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key>")
+                    tail = name.split(":")[1] if ":" in name else name[2:] if name.startswith("cc") else None
+                    if tail is not None and int(tail) > 127:
+                        _fail(wli, "lane must be cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key>")
+                    if name in seen_lanes:
+                        _fail(wli, "a clip has one lane of each kind")
+                    seen_lanes.add(name)
+                    pts = l.get("points")
+                    if not isinstance(pts, list) or not pts:
+                        _fail(wli, "a lane needs a point")
+                    last = 0.0
+                    for p in pts:
+                        if not isinstance(p, list) or len(p) not in (2, 3):
+                            _fail(wli, f"point {p!r}: use [beat, value]")
+                        _num(p[0], f"{wli} beat", 0, None)
+                        _num(p[1], f"{wli} value", 0, 127)
+                        if len(p) == 3 and p[2] != "hold":
+                            _num(p[2], f"{wli} curve", -1, 1)
+                        if p[0] < last:
+                            _fail(wli, "points must be in beat order")
+                        last = p[0]
             else:
                 _num(c.start, f"{w} start", 0, 36000)
                 _bool(c.loop, f"{w} loop")

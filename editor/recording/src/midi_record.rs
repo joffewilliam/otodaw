@@ -71,6 +71,15 @@ pub struct ControllerPoint {
     pub value: u8,
 }
 
+/// Channel pressure, or the pressure of one key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PressurePoint {
+    pub frame: u64,
+    /// None: channel pressure.
+    pub key: Option<u8>,
+    pub value: u8,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PedalPoint {
     pub frame: u64,
@@ -87,6 +96,8 @@ pub struct MidiTake {
     pub clip: NoteClip,
     pub bends: Vec<BendPoint>,
     pub controllers: Vec<ControllerPoint>,
+    /// Channel and key pressure, in the order played.
+    pub pressure: Vec<PressurePoint>,
     pub pedal: Vec<PedalPoint>,
     /// Notes that were still sounding at the end and were cut there.
     pub cut_notes: usize,
@@ -119,6 +130,7 @@ struct Building {
     notes: Vec<(Held, i64)>,
     bends: Vec<(i64, i16)>,
     controllers: Vec<(i64, u8, u8, u8)>,
+    pressure: Vec<(i64, Option<u8>, u8)>,
     pedal: Vec<(i64, bool)>,
     pedal_down: bool,
     cut: usize,
@@ -315,7 +327,7 @@ impl MidiRecorder {
             return;
         }
         if self.cur.is_none() {
-            self.cur = Some(Building { pass, lower, upper, held: vec![], pedaled: vec![], notes: vec![], bends: vec![], controllers: vec![], pedal: vec![], pedal_down: false, cut: 0 });
+            self.cur = Some(Building { pass, lower, upper, held: vec![], pedaled: vec![], notes: vec![], bends: vec![], controllers: vec![], pressure: vec![], pedal: vec![], pedal_down: false, cut: 0 });
         }
         let record_controllers = self.options.record_controllers;
         let b = self.cur.as_mut().unwrap();
@@ -365,6 +377,16 @@ impl MidiRecorder {
                     b.bends.push((f, value));
                 }
             }
+            MidiMessage::ChannelPressure { pressure, .. } => {
+                if record_controllers {
+                    b.pressure.push((f, None, pressure));
+                }
+            }
+            MidiMessage::PolyPressure { key, pressure, .. } => {
+                if record_controllers {
+                    b.pressure.push((f, Some(key), pressure));
+                }
+            }
             _ => {}
         }
     }
@@ -410,6 +432,7 @@ impl MidiRecorder {
             clip: NoteClip::new(start, length, notes),
             bends: b.bends.iter().map(|(f, v)| BendPoint { frame: rel(*f), value: *v }).collect(),
             controllers: b.controllers.iter().map(|(f, c, n, v)| ControllerPoint { frame: rel(*f), channel: *c, controller: *n, value: *v }).collect(),
+            pressure: b.pressure.iter().map(|(f, k, v)| PressurePoint { frame: rel(*f), key: *k, value: *v }).collect(),
             pedal: b.pedal.iter().map(|(f, d)| PedalPoint { frame: rel(*f), down: *d }).collect(),
             cut_notes: b.cut,
             quantized: q.is_some(),

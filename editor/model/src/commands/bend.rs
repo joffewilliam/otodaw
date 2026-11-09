@@ -9,7 +9,7 @@ use crate::song::{Bend, BendPoint, Num, BEND_RANGE_MAX};
 const USAGE: &str = "roll <track> <bar[:beat]> [clip=<index>] bend [add|set|remove|clear|points] ... [range=<semitones>]";
 
 /// `bar:beat` in the clip (1:1 is its start) -> beats from the clip start, any fraction.
-fn at_of(text: &str) -> CR<f64> {
+pub(super) fn at_of(text: &str) -> CR<f64> {
     let r = rx!(r"\A(\d+)(?::(\d+(?:\.\d+)?))?\z");
     let Some(m) = r.captures(py::strip(text)) else {
         return bad(format!("at '{text}': write bar:beat in the clip, like 1:1 or 2:3.5"));
@@ -23,7 +23,7 @@ fn at_of(text: &str) -> CR<f64> {
 }
 
 /// Beats from the clip start -> `bar:beat`.
-fn at_text(b: f64) -> String {
+pub(super) fn at_text(b: f64) -> String {
     let bar = (b / 4.0).floor();
     format!("{}:{}", bar as i64 + 1, py::g(py::round(b - bar * 4.0 + 1.0, 4)))
 }
@@ -37,13 +37,13 @@ fn semis_of(t: &str, range: i64) -> CR<f64> {
     Ok(py::round(v, 4))
 }
 
-fn curve_of(t: &str) -> CR<Bend> {
+pub(super) fn curve_of(t: &str) -> CR<Bend> {
     let v = num(t, "curve", &[], Some(-1.0), Some(1.0))?;
     Ok(if v == 0.0 { Bend::Line } else { Bend::Curve(Num::f(py::round(v, 4))) })
 }
 
 /// `curve=<-1..1>`, `line` or `hold` -> the segment shape, None when none is given.
-fn shape_of(x: &Args) -> CR<Option<Bend>> {
+pub(super) fn shape_of(x: &Args) -> CR<Option<Bend>> {
     let n = x.kv.contains_key("curve") as usize + x.fl.contains("line") as usize + x.fl.contains("hold") as usize;
     if n > 1 {
         return bad("give one of curve=, line or hold");
@@ -64,7 +64,7 @@ fn semis_text(v: f64) -> String {
     format!("{}{} semitone{}", if v > 0.0 { "+" } else { "" }, py::g(v), if v.abs() == 1.0 { "" } else { "s" })
 }
 
-fn shape_text(b: Bend) -> String {
+pub(super) fn shape_text(b: Bend) -> String {
     match b {
         Bend::Line => String::new(),
         Bend::Hold => ", hold".into(),
@@ -99,7 +99,7 @@ fn points_of(pos: &[String], range: i64) -> CR<Vec<BendPoint>> {
 }
 
 /// Put `p` in beat order, replacing a point at the same beat.
-fn insert(pts: &mut Vec<BendPoint>, p: BendPoint) {
+pub(super) fn insert(pts: &mut Vec<BendPoint>, p: BendPoint) {
     pts.retain(|q| (q.beat.v - p.beat.v).abs() > 1e-9);
     let k = pts.partition_point(|q| q.beat.v <= p.beat.v);
     pts.insert(k, p);
@@ -237,9 +237,12 @@ pub(super) fn c_bend(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         }
     }
     if pts != c.bend || range != c.bend_range {
+        // a curve that starts now repeats with the note text; one from before the key keeps its way
+        let bend_loop = c.bend_loop || (c.bend.is_empty() && !pts.is_empty());
         song.set_clip(idx, |c| {
             c.bend = pts.clone();
             c.bend_range = range;
+            c.bend_loop = bend_loop && !pts.is_empty();
         })?;
     }
     Ok(vec![format!("{head}: {what}; {} bend point{}", pts.len(), if pts.len() == 1 { "" } else { "s" })])

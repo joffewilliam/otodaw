@@ -13,7 +13,7 @@ const AT = { track: "lead", where: "9" };
 const pt = (beat: number, semis: number, shape: BendPoint["shape"] = "line"): BendPoint => ({ beat, semis, shape });
 
 test("the lane switch has a pitch bend lane", () => {
-  assert.deepEqual(LANES.map((l) => l.id), ["vel", "pan", "fine", "rel", "bend"]);
+  assert.deepEqual(LANES.map((l) => l.id), ["vel", "pan", "fine", "rel", "bend", "ctl"]);
   assert.equal(LANES[4].label, "Pitch bend");
 });
 

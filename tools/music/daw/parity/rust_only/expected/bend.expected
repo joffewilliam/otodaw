@@ -127,6 +127,12 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 7:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
 7:   roll <track> <bar[:beat]> bend remove <points>
 7:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+7:   roll <track> <bar[:beat]> lanes
+7:   roll <track> <bar[:beat]> lane <name> add <bar:beat> <value> [curve=-1..1|hold]
+7:   roll <track> <bar[:beat]> lane <name> set <point> [at=<bar:beat>] [to=<value>] [curve=-1..1|line|hold]
+7:   roll <track> <bar[:beat]> lane <name> remove <points>
+7:   roll <track> <bar[:beat]> lane <name> clear
+7:   roll <track> <bar[:beat]> lane <name> points <beat>,<value>[,<curve>|hold] ...
 7:   roll <track> <bar[:beat]> bend clear
 7: examples:
 7:   roll sub 25
@@ -147,6 +153,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 7:   roll lead 9 bend add 1:2 2 curve=-0.5
 7:   roll lead 9 bend points 0,0 1,-2,hold 2,0
 7:   roll lead 9 bend range=12
+7:   roll lead 9 lane cc1 points 0,0 4,127
+7:   roll lead 9 lane pressure add 1:2 90
+7:   roll lead 9 lane pressure:60 add 1:3 100 curve=0.5
 ok: 7 commands
 (<T> s)
 === file reports/bendy/changes.jsonl
@@ -226,29 +235,29 @@ sha256 e02cc7d1ccfa453a1e8d57212f94100913d25d0bb6b86d0d241b1c0d94d9996e
 === file songs/.history/bendy/000007.toml
 sha256 aca9ee86c22bc0222059149f999da54e91a2591035bc0f80cbc51668c34c6001
 === file songs/.history/bendy/000008.toml
-sha256 0aea1c19a277efd909f642d4594ec11264e3c06433985097f134651d927a2301
+sha256 ab0db8c60cbe1573aad7d2ee5a307647355ffdf2af3d9fdd22dc8317255c5f1a
 === file songs/.history/bendy/000009.toml
-sha256 c8b97f860a1e6c327f6db04f8e0408582a21fb1e35edd4f1517cd247416f065c
+sha256 af22761b8f2cdcdfd6fef09a992e89115d132d1fbf27ec97d571a539a17c945d
 === file songs/.history/bendy/000010.toml
-sha256 23e90e5985e9b4a9326c7d128e54363854ede3968a8cfde00fe70e8dd9f89cdc
+sha256 9689a9a1af76947a482ff08143ee634947c3f1ce10162f530bdce9d88bc5c91a
 === file songs/.history/bendy/000011.toml
-sha256 d350bc02f6b213fcf48e85fd09d336a1ebb05d7a136968479bbeb9b619b8e149
+sha256 66585e549a536c223201305ae4362d3764c09d08a66dfc40f75128555faafe66
 === file songs/.history/bendy/000012.toml
-sha256 4667ab46b0bdb998c991ac063e9945c1716acdcc24140a8a17f6853ded5a6b65
+sha256 9bef1c255109a2868f8172f25a59fb22ba3d078240df4df39e5be8aa87e69314
 === file songs/.history/bendy/000013.toml
-sha256 8d4e3bdd23c000ad54586661a4b98929761f8dce6cd6b33a08b5c03a273c09df
+sha256 2a84a4fae447d0054e12958444779ba8162d3f676c858e463f8165e0c3cdac63
 === file songs/.history/bendy/000014.toml
-sha256 7cfa58fd65fa81f711628d4fe5fa3794338c2af17ebbaa45f1e82220ca0c2907
+sha256 0948e86a1be25bb8d122a9635d82e848683d47ead026fbefc65383a6225d42ab
 === file songs/.history/bendy/000015.toml
-sha256 98b873686ced72056275642631ac8fe2f736edfea2e9c9bb4511d5c1c1cee6ea
+sha256 1680939f847b05040b565985b4ef6df8c2744daad680b8131d8fb543281c1eae
 === file songs/.history/bendy/000016.toml
-sha256 d7d8cd027ed57be09a27589066434711bfd3d061ed21a7442f324bf90f2aab48
+sha256 b230c22f399467d3268e70fe5c1da56b25c29a6e44c1ec70982819fcdec87aa9
 === file songs/.history/bendy/000017.toml
-sha256 0c4f5d6269385c5d90a81c76ab5965732623b651b5fe2a8d6474edf7ae089be9
+sha256 f2814e1dc8f00166918939800ae1995f17a31e2a34981612ef52eb49c3bc38ba
 === file songs/.history/bendy/000018.toml
-sha256 cbf332cc9eb1545fe4d73dd6c9ef835d9c547b8c2fc693171c087e99f3490a0d
+sha256 6485b888bafe8bda120e1022502b25f46f948a2c79680332287eb19f5381620a
 === file songs/.history/bendy/redo/000001.toml
-sha256 22e41b283e09a045852399a1880aa719b38f29526b350552cabe8ee0d2949821
+sha256 ea69147ce2df75e79f1ecc0995a65883709523635176d06d802bfb2aa72e065d
 === file songs/bendy.song.toml
 [song]
 name = "bendy"
@@ -274,6 +283,7 @@ sample = "sub"
 notes = "1 . . - | 1 . 5, ."
 bend = [[0.0, 0.0], [1.25, 2.0, "hold"], [3.0, -2.0, 0.5], [5.5, 0.0]]
 bend_range = 12
+bend_loop = true
 
 [[clips]]
 track = "sub"

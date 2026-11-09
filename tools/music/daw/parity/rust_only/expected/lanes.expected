@@ -1,0 +1,398 @@
+=== output
+[batch --who claude lanes from line 1, exit 1]
+1: new song lanes: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\lanes.song.toml
+2: sample sub = sparky_808_eb | tune D#1, fade out 20ms
+2: sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+3: added sub: vol +0 dB, -> master, 0 clips
+4: clip [0] on sub: bar 1, to the end of bar 2, sub, notes "1 . . - | 1 . 5, ."
+4:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+5: clip [1] on sub: bar 3, to the end of bar 3, sub, notes "1 . . ."
+5:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+6: clip [2] on sub: bar 3 beat 3, to the end of bar 3, sub, notes "5 . . ."
+6:   sub: 2.12 s (4.95 beats), root D#1, peak +0.3 dBFS, over 0 dBFS: add normalize or lower the clip gain
+7: clip [0] on sub: 0 controller lanes
+8: clip [0] on sub: cc1, 0 points
+9: clip [0] on sub: cc1 point at 1:1 (0); 1 point
+10: clip [0] on sub: cc1 point at 1:3 (64, curve -0.5); 2 points
+11: clip [0] on sub: cc1 point at 2:1 (127, hold); 3 points
+12: clip [0] on sub: cc1, 3 points
+12:     1 1:1      0
+12:     2 1:3      64, curve -0.5
+12:     3 2:1      127, hold
+13: clip [0] on sub: cc1 point at 1:3 (70); 3 points
+14: clip [0] on sub: cc1 point at 1:2.5 (90, curve 0.25); 3 points
+15: clip [0] on sub: cc1 point at 2:1 (127); 3 points
+16: clip [0] on sub: cc1, 3 points
+16:     1 1:1      0
+16:     2 1:2.5    90, curve 0.25
+16:     3 2:1      127
+17: clip [0] on sub: removed 1 cc1 point; 2 points
+18: clip [0] on sub: cc1, 2 points
+18:     1 1:2.5    90, curve 0.25
+18:     2 2:1      127
+19: clip [0] on sub: pressure points set; 4 points
+20: clip [0] on sub: cc74 points set; 1 point
+21: clip [0] on sub: pressure:39 points set; 2 points
+22: clip [0] on sub: expression:39 points set; 1 point
+23: clip [0] on sub: brightness:39 points set; 1 point
+24: clip [0] on sub: vibrato:39 points set; 1 point
+25: clip [0] on sub: 7 controller lanes
+25:   cc1            2 points
+25:   pressure       4 points
+25:   cc74           1 point
+25:   pressure:39    2 points
+25:   expression:39  1 point
+25:   brightness:39  1 point
+25:   vibrato:39     1 point
+line 26 failed: roll sub 1 lane cc128 add 1:1 0
+  error: lane 'cc128': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 25 commands before line 26 are saved; line 26 and after were not run (the song is as it was before line 26)
+(<T> s)
+[batch --who claude lanes from line 27, exit 1]
+line 1 failed: roll sub 1 lane wheel
+  error: lane 'wheel': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 28, exit 1]
+line 1 failed: roll sub 1 lane pressure:200 points 0,1
+  error: lane 'pressure:200': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 29, exit 1]
+line 1 failed: roll sub 1 lane cc1 add 1:1 128
+  error: value: 128 is outside 0 .. 127
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 30, exit 1]
+line 1 failed: roll sub 1 lane cc1 add 1:1
+  error: roll <track> <bar> lane <name> add <bar:beat> <value> [curve=-1..1|hold]
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 31, exit 1]
+line 1 failed: roll sub 1 lane cc1 set 9 to=0
+  error: point '9': give a point number from the list, 1 to 2
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 32, exit 1]
+line 1 failed: roll sub 1 lane cc1 set 1
+  error: lane set: give at=, to=, curve=, line or hold
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 33, exit 1]
+line 1 failed: roll sub 1 lane cc2 remove 1
+  error: clip [0] on sub has no cc2 points
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 34, exit 1]
+line 1 failed: roll sub 1 lane cc1 points 2,0 1,0
+  error: points go in beat order
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 35, exit 1]
+line 1 failed: roll sub 1 lane cc1 points 1
+  error: point '1': write <beat>,<value> or <beat>,<value>,<curve|hold>, beats from the clip start
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 36, exit 1]
+line 1 failed: roll sub 1 lane cc1 wiggle
+  error: unknown lane action 'wiggle'; use add, set, remove, clear or points
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 37, exit 1]
+line 1 failed: roll sub 1 lane cc1 add 1:1 0 curve=0.5 hold
+  error: give one of curve=, line or hold
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 38, exit 1]
+line 1 failed: roll sub 1 lane
+  error: roll <track> <bar[:beat]> [clip=<index>] lane <name> [add|set|remove|clear|points] ... (lanes lists them; names: cc0-cc127, pressure, pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key>)
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 39, exit 1]
+line 1 failed: roll sub 3 lane cc1 add 1:1 1
+  error: 2 sub clips start there; give bar:beat or clip=<index>
+  usage: roll <track> <bar[:beat]> [clip=<index>]  (help roll)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude lanes from line 40, exit 0]
+1: clip [2] on sub: cc1 point at 1:2 (1); 1 point
+2: clip [2] on sub: cc1, 1 point
+2:     1 1:2      1
+3: undid 1 change: 1 tracks, 1 samples, 3 clips, 8 bars (19 more can be undone, 1 can be redone)
+4: clip [2] on sub: cc1, 0 points
+5: redid 1 change: 1 tracks, 1 samples, 3 clips, 8 bars (0 more can be redone)
+6: clip [2] on sub: cc1, 1 point
+6:     1 1:2      1
+7: clip [2] on sub: cc1 cleared; 0 points
+8: clip [2] on sub: 0 controller lanes
+9: split 1 sub clip at bar 2 beat 1
+10: clip [0] on sub: 7 controller lanes
+10:   cc1            3 points
+10:   pressure       4 points
+10:   cc74           1 point
+10:   pressure:39    2 points
+10:   expression:39  1 point
+10:   brightness:39  1 point
+10:   vibrato:39     1 point
+11: clip [0] on sub: cc1, 3 points
+11:     1 1:1      90
+11:     2 1:2.5    90, curve 0.25
+11:     3 2:1      127
+12: clip [1] on sub: cc1, 1 point
+12:     1 1:1      127
+13: copied 1 sub clip: the copies play bar 7
+14: clip [4] on sub: 7 controller lanes
+14:   cc1            3 points
+14:   pressure       4 points
+14:   cc74           1 point
+14:   pressure:39    2 points
+14:   expression:39  1 point
+14:   brightness:39  1 point
+14:   vibrato:39     1 point
+15: roll: The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. release is the release velocity, 1 to 127, sent as the note off velocity (release=0 is the default). quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. chop cuts each note into parts= equal parts (2 to 64) or at every grid line it crosses. arp turns each chord (picked notes that start together) into a run of single notes rate= apart over the chord's length: up or down in pitch, updown, or random (the same seed= always gives the same run). strum starts the notes of each chord by= apart, low to high (up) or high to low (down); the notes keep their ends. legato makes each picked note run to the start of the next picked note that starts later. humanize moves each start by up to time= beats and each velocity by up to vel= either way; the same seed= always gives the same result, and the new values are written into the note text. transpose moves notes by pitch= semitones and oct= octaves. flip mirrors the picked notes in pitch (around the middle of their range) or in time (inside the span they cover). Each of these is one undo step. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), release velocities (5r64), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2). The built-in synth and sampler play exactly those semitones, whatever their own Bend range is. A plugin gets MIDI pitch bend with range= as full bend, so set the plugin's own bend range to the same number. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.
+15:   roll <track> <bar[:beat]> [clip=<index>]
+15:   roll <track> pattern:<name> <action> ...
+15:   roll <track> <bar[:beat]> add <bar:beat> <note>[,<note>...] [len=<beats>] [vel=1-127] [pan=-100..100] [fine=-100..100] [release=1-127] [mute] [slide]
+15:   roll <track> <bar[:beat]> remove <notes>
+15:   roll <track> <bar[:beat]> move|copy <notes> [by=<beats>] [pitch=<semitones>]
+15:   roll <track> <bar[:beat]> set <notes> [at=] [len=] [vel=] [pan=] [fine=] [release=] [note=] [mute|unmute] [slide|noslide]
+15:   roll <track> <bar[:beat]> slice <notes> <bar:beat>
+15:   roll <track> <bar[:beat]> quantize <notes> [grid=1/16] [strength=100%] [len]
+15:   roll <track> <bar[:beat]> chop <notes> [parts=2 | grid=1/16]
+15:   roll <track> <bar[:beat]> arp <notes> [dir=up|down|updown|random] [rate=1/16] [seed=1]
+15:   roll <track> <bar[:beat]> strum <notes> [by=0.125] [dir=up|down]
+15:   roll <track> <bar[:beat]> legato <notes>
+15:   roll <track> <bar[:beat]> humanize <notes> [time=0.0625] [vel=10] [seed=1]
+15:   roll <track> <bar[:beat]> transpose <notes> [pitch=<semitones>] [oct=<octaves>]
+15:   roll <track> <bar[:beat]> flip <notes> pitch|time
+15:   roll <track> <bar[:beat]> bars <n>
+15:   roll <track> <bar[:beat]> bend [range=<semitones>]
+15:   roll <track> <bar[:beat]> bend add <bar:beat> <semitones> [curve=-1..1|hold]
+15:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
+15:   roll <track> <bar[:beat]> bend remove <points>
+15:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+15:   roll <track> <bar[:beat]> lanes
+15:   roll <track> <bar[:beat]> lane <name> add <bar:beat> <value> [curve=-1..1|hold]
+15:   roll <track> <bar[:beat]> lane <name> set <point> [at=<bar:beat>] [to=<value>] [curve=-1..1|line|hold]
+15:   roll <track> <bar[:beat]> lane <name> remove <points>
+15:   roll <track> <bar[:beat]> lane <name> clear
+15:   roll <track> <bar[:beat]> lane <name> points <beat>,<value>[,<curve>|hold] ...
+15:   roll <track> <bar[:beat]> bend clear
+15: examples:
+15:   roll sub 25
+15:   roll sub 25 add 1:3 D#1 len=1 vel=100
+15:   roll lead 9 add 2:1 1,3,5 len=2
+15:   roll sub 25 move 2,3 by=0.5 pitch=12
+15:   roll sub 25 set 1-4 vel=110,90,100,80
+15:   roll lead 9 set 2 pan=-40 fine=15 release=64
+15:   roll lead 9 quantize all grid=1/16 strength=50%
+15:   roll lead 9 chop all parts=4
+15:   roll lead 9 arp 1-3 dir=updown rate=1/8
+15:   roll lead 9 strum all by=0.125 dir=down
+15:   roll lead 9 humanize all time=0.0625 vel=8 seed=3
+15:   roll lead 9 transpose all oct=-1
+15:   roll lead 9 flip all pitch
+15:   roll lead 9 bars 4
+15:   roll lead 9 bend add 1:1 0
+15:   roll lead 9 bend add 1:2 2 curve=-0.5
+15:   roll lead 9 bend points 0,0 1,-2,hold 2,0
+15:   roll lead 9 bend range=12
+15:   roll lead 9 lane cc1 points 0,0 4,127
+15:   roll lead 9 lane pressure add 1:2 90
+15:   roll lead 9 lane pressure:60 add 1:3 100 curve=0.5
+ok: 15 commands
+(<T> s)
+=== file reports/lanes/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample sub sparky_808_eb tune D#1 fade out 20ms", "changed": [{"subject": "sample sub", "detail": "added", "text": "sample sub added: sparky_808_eb | tune D#1, fade out 20ms", "touched": ["sample:sub"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add sub", "changed": [{"subject": "track sub", "detail": "added", "text": "track sub added", "touched": ["track:sub"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "clip sub 1-2 sub notes \"1 . . - | 1 . 5, .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 1", "text": "added 1 sub clip in bar 1", "touched": ["track:sub"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip sub 3 sub notes \"1 . . .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "clip sub 3:3 sub notes \"5 . . .\"", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 3", "text": "added 1 sub clip in bar 3", "touched": ["track:sub"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 add 1:1 0", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 add 1:3 64 curve=-0.5", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 add 2:1 127 hold", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 add 1:3 70", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 set 2 at=1:2.5 to=90 curve=0.25", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 set 3 line", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc1 remove 1", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane pressure points 0,0 1.25,127,hold 3,30,0.5 5.5,0", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane cc74 points 0,10", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane pressure:39 points 0,40 1,90", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane expression:39 points 0,40", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane brightness:39 points 0,127", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "roll sub 1 lane vibrato:39 points 0,10", "changed": [{"subject": "sub clip in bar 1", "detail": "", "text": "sub clip in bar 1: ", "touched": ["track:sub"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "roll sub 3 clip=2 lane cc1 add 1:2 1", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "redo", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "roll sub 3 clip=2 lane cc1 clear", "changed": [{"subject": "sub clip in bar 3", "detail": "", "text": "sub clip in bar 3: ", "touched": ["track:sub"]}]}
+{"n": 24, "time": "<TIME>", "who": "claude", "command": "clip split sub 2:1 clip=0", "changed": [{"subject": "sub clips", "detail": "removed 1 in bar 1", "text": "removed 1 sub clip in bar 1", "touched": ["track:sub"]}, {"subject": "sub clips", "detail": "added 2 in bars 1-2", "text": "added 2 sub clips in bars 1-2", "touched": ["track:sub"]}]}
+{"n": 25, "time": "<TIME>", "who": "claude", "command": "clip copy sub 1 to 7 clip=0", "changed": [{"subject": "sub clips", "detail": "added 1 in bar 7", "text": "added 1 sub clip in bar 7", "touched": ["track:sub"]}]}
+=== file reports/lanes/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample sub sparky_808_eb tune D#1 fade out 20ms
+<TIME>	claude	ok	track add sub
+<TIME>	claude	ok	clip sub 1-2 sub notes "1 . . - | 1 . 5, ."
+<TIME>	claude	ok	clip sub 3 sub notes "1 . . ."
+<TIME>	claude	ok	clip sub 3:3 sub notes "5 . . ."
+<TIME>	claude	ok	roll sub 1 lanes
+<TIME>	claude	ok	roll sub 1 lane cc1
+<TIME>	claude	ok	roll sub 1 lane cc1 add 1:1 0
+<TIME>	claude	ok	roll sub 1 lane cc1 add 1:3 64 curve=-0.5
+<TIME>	claude	ok	roll sub 1 lane cc1 add 2:1 127 hold
+<TIME>	claude	ok	roll sub 1 lane cc1
+<TIME>	claude	ok	roll sub 1 lane cc1 add 1:3 70
+<TIME>	claude	ok	roll sub 1 lane cc1 set 2 at=1:2.5 to=90 curve=0.25
+<TIME>	claude	ok	roll sub 1 lane cc1 set 3 line
+<TIME>	claude	ok	roll sub 1 lane cc1
+<TIME>	claude	ok	roll sub 1 lane cc1 remove 1
+<TIME>	claude	ok	roll sub 1 lane cc1
+<TIME>	claude	ok	roll sub 1 lane pressure points 0,0 1.25,127,hold 3,30,0.5 5.5,0
+<TIME>	claude	ok	roll sub 1 lane cc74 points 0,10
+<TIME>	claude	ok	roll sub 1 lane pressure:39 points 0,40 1,90
+<TIME>	claude	ok	roll sub 1 lane expression:39 points 0,40
+<TIME>	claude	ok	roll sub 1 lane brightness:39 points 0,127
+<TIME>	claude	ok	roll sub 1 lane vibrato:39 points 0,10
+<TIME>	claude	ok	roll sub 1 lanes
+<TIME>	claude	error: lane 'cc128': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)	roll sub 1 lane cc128 add 1:1 0
+<TIME>	claude	error: lane 'wheel': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)	roll sub 1 lane wheel
+<TIME>	claude	error: lane 'pressure:200': use cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key> (key: a MIDI note 0-127)	roll sub 1 lane pressure:200 points 0,1
+<TIME>	claude	error: value: 128 is outside 0 .. 127	roll sub 1 lane cc1 add 1:1 128
+<TIME>	claude	error: roll <track> <bar> lane <name> add <bar:beat> <value> [curve=-1..1|hold]	roll sub 1 lane cc1 add 1:1
+<TIME>	claude	error: point '9': give a point number from the list, 1 to 2	roll sub 1 lane cc1 set 9 to=0
+<TIME>	claude	error: lane set: give at=, to=, curve=, line or hold	roll sub 1 lane cc1 set 1
+<TIME>	claude	error: clip [0] on sub has no cc2 points	roll sub 1 lane cc2 remove 1
+<TIME>	claude	error: points go in beat order	roll sub 1 lane cc1 points 2,0 1,0
+<TIME>	claude	error: point '1': write <beat>,<value> or <beat>,<value>,<curve|hold>, beats from the clip start	roll sub 1 lane cc1 points 1
+<TIME>	claude	error: unknown lane action 'wiggle'; use add, set, remove, clear or points	roll sub 1 lane cc1 wiggle
+<TIME>	claude	error: give one of curve=, line or hold	roll sub 1 lane cc1 add 1:1 0 curve=0.5 hold
+<TIME>	claude	error: roll <track> <bar[:beat]> [clip=<index>] lane <name> [add|set|remove|clear|points] ... (lanes lists them; names: cc0-cc127, pressure, pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key>)	roll sub 1 lane
+<TIME>	claude	error: 2 sub clips start there; give bar:beat or clip=<index>	roll sub 3 lane cc1 add 1:1 1
+<TIME>	claude	ok	roll sub 3 clip=2 lane cc1 add 1:2 1
+<TIME>	claude	ok	roll sub 3 clip=2 lane cc1
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	roll sub 3 clip=2 lane cc1
+<TIME>	claude	ok	redo
+<TIME>	claude	ok	roll sub 3 clip=2 lane cc1
+<TIME>	claude	ok	roll sub 3 clip=2 lane cc1 clear
+<TIME>	claude	ok	roll sub 3 clip=2 lanes
+<TIME>	claude	ok	clip split sub 2:1 clip=0
+<TIME>	claude	ok	roll sub 1 lanes
+<TIME>	claude	ok	roll sub 1 lane cc1
+<TIME>	claude	ok	roll sub 2 lane cc1
+<TIME>	claude	ok	clip copy sub 1 to 7 clip=0
+<TIME>	claude	ok	roll sub 7 lanes
+<TIME>	claude	ok	help roll
+=== file songs/.history/lanes/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/lanes/000002.toml
+sha256 321fc1982a94bc902103ce0e4774f9dba8cc4788e2f9d4cb740c416442258e48
+=== file songs/.history/lanes/000003.toml
+sha256 97ed84c5d0b7783b1a7673c567399aeaac90fe0321a9eaf0ca30731036d1205a
+=== file songs/.history/lanes/000004.toml
+sha256 86564ef3a044eacf6bbb67d6b9968f8c904cfb1e36e2796b15b3f6d65a75e6fd
+=== file songs/.history/lanes/000005.toml
+sha256 6700df8d6761be62206fe58876a87e36cae913e2487fd0eda9cb122cf9c60e0e
+=== file songs/.history/lanes/000006.toml
+sha256 4d9f82c8e7c5377f547efb4addada6f3d6c55ea019b62b61f8af29e2c44a6d1d
+=== file songs/.history/lanes/000007.toml
+sha256 09e6554e13f6bbee15d3c42c2612b7692ba382e63d9b5e66d5390b88af3c0c0e
+=== file songs/.history/lanes/000008.toml
+sha256 61d111766b540e377768b8d03740b3089b6cb87ad2b753efe7064ce7056155ba
+=== file songs/.history/lanes/000009.toml
+sha256 803b66ac7185e8573cd7e95fd037ae5c21eed2b2984de46e45d193e5a2e640af
+=== file songs/.history/lanes/000010.toml
+sha256 a67503a9a30e12090e1dd08b6cfc5b471063eb6e233ab5228dcf7836787450fb
+=== file songs/.history/lanes/000011.toml
+sha256 13d08ee3c9478f39ba2649340dc3a451970258d1c320b029dd8bca5871666627
+=== file songs/.history/lanes/000012.toml
+sha256 299b091de0ccf734e7c82760f4174612ce9ba3ec3e4664108982c4677bebb7fc
+=== file songs/.history/lanes/000013.toml
+sha256 a451a1c57af59bec419a8a59988d9979d6674bec27dbd87e4ecd03eb34231962
+=== file songs/.history/lanes/000014.toml
+sha256 0c262ba5c9aef465e091fc38235e71c1c246a9b37bcd1e2696ded68999d24642
+=== file songs/.history/lanes/000015.toml
+sha256 d8c3d319368ac9c8e7bfd60bab1f639ed5fbd9eef810419ea9209876236ea6ff
+=== file songs/.history/lanes/000016.toml
+sha256 89234f619253ed4697249569b364e9a078761fcd9d6057b08b2ce96da00aa3b6
+=== file songs/.history/lanes/000017.toml
+sha256 8609182ced9abcb236d1e51c77ed4bcb1094208d461b66e5d4857abc8a251328
+=== file songs/.history/lanes/000018.toml
+sha256 5ee33516f973c899860e8d212b3c524c12bf92e3608bc45d85c9061c76859827
+=== file songs/.history/lanes/000019.toml
+sha256 68f6b4044c545885626d02a710a130f0ba30c9c30b05dff2adc9cd34813f6bd8
+=== file songs/.history/lanes/000020.toml
+sha256 f14dd0cd7cbf68b1e60fa0b87059891410d2175088238d8bbaa1e9aab2b3681e
+=== file songs/.history/lanes/000021.toml
+sha256 4b768c3a3232eca95dc288e914b788b2ec4bd340ab02d4825d40e1884b722481
+=== file songs/.history/lanes/000022.toml
+sha256 f14dd0cd7cbf68b1e60fa0b87059891410d2175088238d8bbaa1e9aab2b3681e
+=== file songs/.history/lanes/000023.toml
+sha256 8179a13650ba3e8f280095ba8a70fc7e86a8e84f74fe2d972698c445bfcdc930
+=== file songs/lanes.song.toml
+[song]
+name = "lanes"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.sub]
+from = "edmprod_edm_starter/samples/808s/sparky_808_eb"
+edits = [
+  "tune D#1",
+  "fade out 20ms",
+]
+
+[[tracks]]
+name = "sub"
+
+[[clips]]
+track = "sub"
+bars = [1, 1]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+controllers = [{ lane = "cc1", points = [[0.0, 90.0], [1.5, 90.0, 0.25], [4.0, 127.0]] }, { lane = "pressure", points = [[0.0, 0.0], [1.25, 127.0, "hold"], [3.0, 30.0, 0.5], [4.0, 27.7531]] }, { lane = "cc74", points = [[0.0, 10.0]] }, { lane = "pressure:39", points = [[0.0, 40.0], [1.0, 90.0]] }, { lane = "expression:39", points = [[0.0, 40.0]] }, { lane = "brightness:39", points = [[0.0, 127.0]] }, { lane = "vibrato:39", points = [[0.0, 10.0]] }]
+
+[[clips]]
+track = "sub"
+bars = [2, 2]
+sample = "sub"
+notes = "1 5, | 1 . . -"
+controllers = [{ lane = "cc1", points = [[0.0, 127.0]] }, { lane = "pressure", points = [[0.0, 27.7531], [1.5, 0.0]] }, { lane = "cc74", points = [[0.0, 10.0]] }, { lane = "pressure:39", points = [[0.0, 90.0]] }, { lane = "expression:39", points = [[0.0, 40.0]] }, { lane = "brightness:39", points = [[0.0, 127.0]] }, { lane = "vibrato:39", points = [[0.0, 10.0]] }]
+
+[[clips]]
+track = "sub"
+bars = [3, 3]
+sample = "sub"
+notes = "1 . . ."
+
+[[clips]]
+track = "sub"
+bars = [3, 3]
+sample = "sub"
+beat = 3.0
+notes = "5 . . ."
+
+[[clips]]
+track = "sub"
+bars = [7, 7]
+sample = "sub"
+notes = "1 . . - | 1 . 5, ."
+controllers = [{ lane = "cc1", points = [[0.0, 90.0], [1.5, 90.0, 0.25], [4.0, 127.0]] }, { lane = "pressure", points = [[0.0, 0.0], [1.25, 127.0, "hold"], [3.0, 30.0, 0.5], [4.0, 27.7531]] }, { lane = "cc74", points = [[0.0, 10.0]] }, { lane = "pressure:39", points = [[0.0, 40.0], [1.0, 90.0]] }, { lane = "expression:39", points = [[0.0, 40.0]] }, { lane = "brightness:39", points = [[0.0, 127.0]] }, { lane = "vibrato:39", points = [[0.0, 10.0]] }]
+=== file <git log songs>
+start

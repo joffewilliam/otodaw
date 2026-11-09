@@ -130,6 +130,12 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 8:   roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]
 8:   roll <track> <bar[:beat]> bend remove <points>
 8:   roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...
+8:   roll <track> <bar[:beat]> lanes
+8:   roll <track> <bar[:beat]> lane <name> add <bar:beat> <value> [curve=-1..1|hold]
+8:   roll <track> <bar[:beat]> lane <name> set <point> [at=<bar:beat>] [to=<value>] [curve=-1..1|line|hold]
+8:   roll <track> <bar[:beat]> lane <name> remove <points>
+8:   roll <track> <bar[:beat]> lane <name> clear
+8:   roll <track> <bar[:beat]> lane <name> points <beat>,<value>[,<curve>|hold] ...
 8:   roll <track> <bar[:beat]> bend clear
 8: examples:
 8:   roll sub 25
@@ -150,6 +156,9 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 8:   roll lead 9 bend add 1:2 2 curve=-0.5
 8:   roll lead 9 bend points 0,0 1,-2,hold 2,0
 8:   roll lead 9 bend range=12
+8:   roll lead 9 lane cc1 points 0,0 4,127
+8:   roll lead 9 lane pressure add 1:2 90
+8:   roll lead 9 lane pressure:60 add 1:3 100 curve=0.5
 ok: 8 commands
 (<T> s)
 === file reports/release/changes.jsonl

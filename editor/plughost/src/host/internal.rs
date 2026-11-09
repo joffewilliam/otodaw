@@ -12,6 +12,9 @@
 //! - `internal:multi`: an instrument with three stereo output buses. A note plays on bus
 //!   `key % 3` as a sine, delayed by `MULTI_LATENCY` frames, which it reports as its latency
 //!   (tests multi-output plugins and their delay compensation).
+//! - `internal:events`: an instrument that shows what reaches it: every event writes one output
+//!   sample at its frame, left = kind x 0.01 + id x 0.00005 (id: the key of a note or poly
+//!   pressure event, else the event's own id), right = value x 0.1. Silent everywhere else.
 //! - `internal:keyed`: an effect with a main input and a stereo aux input. Its output is the aux
 //!   input (tests that the side-chain bus receives the key).
 
@@ -33,6 +36,11 @@ pub fn load(path: &str, shared: Arc<Shared>) -> HResult<Box<dyn Backend>> {
         Some("keyed") => {
             let mut p = Internal::new(false, shared);
             p.keyed = true;
+            Ok(Box::new(p))
+        }
+        Some("events") => {
+            let mut p = Internal::new(false, shared);
+            p.events = true;
             Ok(Box::new(p))
         }
         Some("sine") => Ok(Box::new(Internal::new(false, shared))),
@@ -76,6 +84,7 @@ struct Internal {
     crash: bool,
     multi: bool,
     keyed: bool,
+    events: bool,
     values: Arc<Values>,
     shared: Arc<Shared>,
 }
@@ -84,7 +93,7 @@ impl Internal {
     fn new(delay: bool, shared: Arc<Shared>) -> Internal {
         let d = DELAY as f64 / MAX_DELAY as f64;
         let values = Arc::new(Values { gain: AtomicU64::new(0.5f64.to_bits()), pitch: AtomicU64::new(0.5f64.to_bits()), meter: AtomicU64::new(0), delay: AtomicU64::new(d.to_bits()) });
-        Internal { delay, crash: false, multi: false, keyed: false, values, shared }
+        Internal { delay, crash: false, multi: false, keyed: false, events: false, values, shared }
     }
 
     fn slot(&self, id: u32) -> HResult<&AtomicU64> {
@@ -264,6 +273,7 @@ impl Backend for Internal {
             crash: self.crash,
             multi: self.multi,
             keyed: self.keyed,
+            events: self.events,
             multi_line: [[0.0; 3]; MULTI_LATENCY],
             multi_flat: {
                 let mut flat = [None; 3];
@@ -333,6 +343,7 @@ struct InternalProc {
     crash: bool,
     multi: bool,
     keyed: bool,
+    events: bool,
     multi_line: [[f32; 3]; MULTI_LATENCY],
     /// The first flat output channel of each of the `multi` plugin's buses, when the bus is active.
     multi_flat: [Option<u32>; 3],
@@ -359,6 +370,22 @@ impl Processor for InternalProc {
             }
             self.multi_line = [[0.0; 3]; MULTI_LATENCY];
             self.pos = 0;
+        }
+        if self.events {
+            let out_l = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(0), frames) };
+            let out_r = unsafe { std::slice::from_raw_parts_mut(shm.output_ptr(1), frames) };
+            out_l.fill(0.0);
+            out_r.fill(0.0);
+            for e in events.iter().filter(|e| e.kind != ev::RESET) {
+                let i = (e.offset as usize).min(frames.saturating_sub(1));
+                let id = match e.kind {
+                    ev::NOTE_ON | ev::NOTE_OFF | ev::POLY_PRESSURE => e.key.max(0) as u32,
+                    _ => e.id,
+                };
+                out_l[i] = e.kind as f32 * 0.01 + id as f32 * 0.00005;
+                out_r[i] = (e.value * 0.1) as f32;
+            }
+            return true;
         }
         if self.keyed {
             for c in 0..2u32 {
