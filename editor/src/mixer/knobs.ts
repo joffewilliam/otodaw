@@ -10,7 +10,7 @@ import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
 import { touch } from "./autorec";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
+  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, patternLine, patternOk, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
   type Dial, type Knobs, type Place,
 } from "./knobs_model";
 import { eqPanel } from "./eq_panel";
@@ -207,6 +207,20 @@ export async function fillKnobs(box: HTMLElement, track: string, place: Place, e
       s.title = p.name;
       s.addEventListener("change", () => void run([choiceLine(track, place as number, p.name, s.value)]));
       parts.push(s);
+    }
+    // a step pattern (the step gate's) is a line of x and - beside its knobs
+    for (const p of k.params.filter((x) => x.unit === "pattern")) {
+      const inp = el("input", "kn-pattern") as HTMLInputElement;
+      inp.value = String(p.value);
+      inp.title = p.name;
+      inp.maxLength = 32;
+      inp.spellcheck = false;
+      inp.addEventListener("input", () => inp.classList.toggle("kn-bad", !patternOk(inp.value)));
+      inp.addEventListener("change", () => {
+        if (patternOk(inp.value)) void run([patternLine(track, place as number, p.name, inp.value)]);
+        else again();
+      });
+      parts.push(inp);
     }
     dials = effectDials(k);
   }

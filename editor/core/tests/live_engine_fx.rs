@@ -51,7 +51,12 @@ fn offline(rig: &Rig, text: &str) -> [Vec<f32>; 2] {
 /// render and the dry render (the same song with no effects), in dB of the dry level (-240 when
 /// they are the same to the bit).
 fn check(tag: &str, fx: &str, lanes: &str) -> f64 {
-    let text = song(fx, lanes);
+    check_text(tag, &song(fx, lanes), &song("", ""))
+}
+
+/// `check` for a whole song text, with `dry_text` the same song with no effects.
+fn check_text(tag: &str, text: &str, dry_text: &str) -> f64 {
+    let text = text.to_string();
     let mut rig = Rig::new(tag, &text);
     rig.ready(1);
     let parsed = rig.song(&text);
@@ -68,7 +73,7 @@ fn check(tag: &str, fx: &str, lanes: &str) -> f64 {
     assert_eq!(worst, 0.0, "{tag}: live and offline differ from frame {first:?}");
     // the render is not silence (the master stage brings the -20 dBFS input up to the song's
     // loudness target, so the level is not checked against the input's)
-    let dry = offline(&rig, &song("", ""));
+    let dry = offline(&rig, dry_text);
     let from = 48000;
     let to = 5 * 48000;
     let level = rms(&r.audio[0][from..to]);
@@ -300,3 +305,74 @@ fn a_very_quiet_key_track_plays_live_as_offline_at_the_master_gain_limit() {
     assert!(rms(&r.premaster[0][48000..5 * 48000]) > 1e-9, "the premaster is silent");
 }
 
+
+/// The song with a step to 90 BPM at bar 2 and a ramp to 160 BPM at bar 4.
+fn with_ramp(text: &str) -> String {
+    text.replacen("bars = 4
+", "bars = 4
+
+[[tempo]]
+bar = 2
+bpm = 90.0
+
+[[tempo]]
+bar = 4
+bpm = 160.0
+ramp = true
+", 1)
+}
+
+#[test]
+fn tremolo_and_autopan_null_live_and_offline_on_a_tempo_ramp_with_automation() {
+    // synced to the song position, across a step and a ramp; depth, note and rate move by lane
+    let lanes = lane(1, "depth", "[1.0, 0.2], [3.0, 1.0]") + &lane(1, "rate", "[1.0, 2.0], [3.0, 9.0]") + &lane(2, "depth", "[1.0, 0.3], [3.0, 1.0]");
+    let fx = "\"tremolo sync=on note=1/8 shape=triangle phase=40\", \"autopan sync=on note=1/4 shape=square\"";
+    let db = check_text("efx_tremolo", &with_ramp(&song(fx, &lanes)), &with_ramp(&song("", "")));
+    assert!(db > -30.0, "tremolo and autopan changed the sound by {db} dB");
+    let db = check("efx_tremolo_free", "\"tremolo rate=5Hz depth=70%\", \"autopan rate=1.5Hz\"", "");
+    assert!(db > -30.0, "{db}");
+}
+
+#[test]
+fn midside_and_tape_null_live_and_offline_with_automation() {
+    let lanes = lane(1, "mid", "[1.0, 0.0], [3.0, -12.0]") + &lane(1, "width", "[1.0, 1.0], [3.0, 0.0]") + &lane(2, "drive", "[1.0, 0.0], [3.0, 24.0]") + &lane(2, "wow", "[1.0, 0.0], [3.0, 1.0]");
+    let fx = "\"midside side=3dB\", \"tape rolloff=6kHz bump=4dB\"";
+    // the tape's latency is reported to the graph: live and offline line up to the frame
+    let db = check("efx_midside_tape", fx, &lanes);
+    assert!(db > -40.0, "midside and tape changed the sound by {db} dB");
+}
+
+#[test]
+fn stepgate_nulls_live_and_offline_on_a_tempo_ramp() {
+    let fx = "\"stepgate pattern=x-xx--x- note=1/8 level=-18dB\"";
+    let lanes = lane(1, "level", "[1.0, -40.0], [3.0, -6.0]") + &lane(1, "release", "[1.0, 5.0], [3.0, 60.0]");
+    let db = check_text("efx_stepgate", &with_ramp(&song(fx, &lanes)), &with_ramp(&song("", "")));
+    assert!(db > -30.0, "the step gate changed the sound by {db} dB");
+}
+
+#[test]
+fn stepgate_stays_in_time_after_a_seek_live() {
+    // playing from the middle of the song gives the offline render from there on, to the bit,
+    // once the gain has settled
+    let text = song("\"stepgate pattern=x-xx--x- note=1/8 attack=0.5ms release=2ms\"", "");
+    let mut rig = Rig::new("efx_stepgate_seek", &text);
+    rig.ready(1);
+    let parsed = rig.song(&text);
+    let mut ed = rig.editor();
+    let r = render(&parsed, &mut ed, true);
+    // bar 2, beat 3.3 at 120 BPM
+    let start = ((1.0 * 4.0 + 2.3) * 0.5 * 48000.0) as i64;
+    rig.player.set_loop(0, 0);
+    rig.player.seek(start as u64);
+    rig.player.play();
+    let lat = rig.latency();
+    let out = rig.run(3 * 48000 + lat, SIZES);
+    let tail: Vec<Vec<f32>> = r.audio.iter().map(|c| c[start as usize..].to_vec()).collect();
+    let skip = 4800;
+    let live = &out[2 * skip..];
+    let shifted = [tail[0][skip..].to_vec(), tail[1][skip..].to_vec()];
+    let (worst, first, n) = compare(live, lat, &shifted);
+    println!("step gate after a seek: {n} frames, largest difference {worst:e}, first at {first:?}");
+    assert!(n > 2 * 48000);
+    assert_eq!(worst, 0.0, "the gate is out of time after the seek from frame {first:?}");
+}

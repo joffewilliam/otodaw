@@ -47,7 +47,7 @@ fn play(d: &mut dyn Device, phrase: &Phrase, secs: f64) -> (Vec<f32>, Vec<f32>) 
             });
             k += 1;
         }
-        let t = Transport { playing: true, frame: done as i64, sample_rate: SR, bpm: BPM, beat: done as f64 / spb, bar: (done as f64 / spb / 4.0) as i64, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+        let t = Transport { playing: true, frame: done as i64, sample_rate: SR, bpm: BPM, beat: done as f64 / spb, bar: (done as f64 / spb / 4.0) as i64, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
         d.process(ProcessCtx { frames: n, input: [&z[..n], &z[..n]], output: [&mut l[done..done + n], &mut r[done..done + n]], sidechain: None, events: &evs, automation: &[], transport: &t });
         done += n;
     }

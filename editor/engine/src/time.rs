@@ -252,6 +252,13 @@ impl TempoMap {
         to.frame_of_beat(self.beat_of_frame(frame as f64)).round() as i64
     }
 
+    /// The tempo piece that holds `frame` and the one after it (zeros when there is none).
+    fn pieces_at(&self, frame: f64) -> [TempoPiece; 2] {
+        let i = self.tempo.partition_point(|s| s.frame <= frame).max(1) - 1;
+        let piece = |s: &TempoSeg| TempoPiece { frame: s.frame, beat: s.beat, bpm: s.bpm, slope: s.slope };
+        [piece(&self.tempo[i]), self.tempo.get(i + 1).map(piece).unwrap_or_default()]
+    }
+
     /// Fill `t` with the transport at `frame`.
     pub fn transport_at(&self, frame: i64, playing: bool, t: &mut Transport) {
         let beat = self.beat_of_frame(frame as f64);
@@ -266,6 +273,7 @@ impl TempoMap {
         t.bar_start_beat = beat - in_bar;
         t.sig_num = num;
         t.sig_den = den;
+        t.pieces = self.pieces_at(frame as f64);
     }
 }
 
@@ -274,6 +282,16 @@ impl SigSeg {
     fn bar_beats(&self) -> f64 {
         self.num as f64 * 4.0 / self.den as f64
     }
+}
+
+/// One stretch of the tempo map, as a block sees it: from `frame` (a timeline frame) at `beat`, `bpm`
+/// at its start and `slope` BPM a beat on a ramp (0: steady).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TempoPiece {
+    pub frame: f64,
+    pub beat: f64,
+    pub bpm: f64,
+    pub slope: f64,
 }
 
 /// What a device knows about time in a block, at its first frame.
@@ -293,6 +311,29 @@ pub struct Transport {
     pub sig_den: u32,
     /// Loop range in frames when looping.
     pub loop_range: Option<(i64, i64)>,
+    /// The tempo map around the block: the stretch that holds its first frame, and the next one.
+    /// `beat_at` reads it. All zeros (a hand-made transport): the block's own `bpm` is used.
+    pub pieces: [TempoPiece; 2],
+}
+
+impl Transport {
+    /// The song position in beats at frame `offset` of the block, as the tempo map gives it for that
+    /// timeline frame (`TempoMap::beat_of_frame`), however the song is cut into blocks: it is exact
+    /// across a tempo step and on a ramp as long as the block does not reach past the stretch after
+    /// its own (tempo changes are a bar apart or more). Without a tempo map in the transport, the
+    /// block's `beat` and `bpm` give a straight line.
+    #[inline]
+    pub fn beat_at(&self, offset: usize) -> f64 {
+        let (a, b) = (&self.pieces[0], &self.pieces[1]);
+        if !(a.bpm > 0.0) {
+            return self.beat + offset as f64 * self.bpm / 60.0 / self.sample_rate;
+        }
+        let frame = (self.frame + offset as i64) as f64;
+        let p = if b.bpm > 0.0 && frame >= b.frame { b } else { a };
+        let t = (frame - p.frame) / self.sample_rate;
+        let beats = if p.slope == 0.0 || t <= 0.0 { t * p.bpm / 60.0 } else { p.bpm * (p.slope * t / 60.0).exp_m1() / p.slope };
+        p.beat + beats
+    }
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ const CHUNK: usize = 16;
 /// Seconds of CPU per second of audio with `voices` notes held.
 fn measure(d: &mut dyn Device, voices: usize, base_key: u8) -> f64 {
     d.prepare(SR, BLOCK);
-    let t = Transport { playing: true, frame: 0, sample_rate: SR, bpm: 140.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let t = Transport { playing: true, frame: 0, sample_rate: SR, bpm: 140.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
     let z = vec![0f32; BLOCK];
     let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let ons: Vec<Event> = (0..voices).map(|i| Event::NoteOn { offset: 0, key: base_key + (i % 40) as u8, velocity: 0.8, channel: 0, id: i as u32 + 1 }).collect();

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  choiceLine, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
+  choiceLine, patternLine, patternOk, dialAngle, dialLane, dialLearn, dragValue, effectDials, followKey, num, pluginDials, pluginGroups, setLine, spectrumPoints, valueText,
   type EffectKnobs, type PluginKnobs,
 } from "../src/mixer/knobs_model.ts";
 
@@ -125,4 +125,19 @@ test("the analyser's bands are points from the floor up to 0 dB across the width
   assert.deepEqual(p.map((q) => q[1]), [50, 25, 0, 0, 50]);
   assert.deepEqual(p.map((q) => q[0]), [10, 30, 50, 70, 90]);
   assert.deepEqual(spectrumPoints([], -90, 100, 50), []);
+});
+
+test("a step pattern is not a knob: it is a line of x and -, set by its own command", () => {
+  const gate: EffectKnobs = {
+    kind: "effect",
+    name: "stepgate",
+    params: [
+      { name: "pattern", lo: null, hi: null, unit: "pattern", value: "x-x-", default: "x-x-x-x-", choices: [], auto: false },
+      { name: "level", lo: -80, hi: 0, unit: "dB", value: -80, default: -80, choices: [], auto: true },
+    ],
+  };
+  assert.deepEqual(effectDials(gate).map((d) => d.key), ["level"]);
+  assert.equal(patternLine("lead", 2, "pattern", "x--x"), "fx lead set 2 pattern=x--x");
+  for (const ok of ["x", "-", "x-x-", "x".repeat(32)]) assert.ok(patternOk(ok), ok);
+  for (const bad of ["", "xo", "x -", "X", "x".repeat(33)]) assert.ok(!patternOk(bad), bad);
 });

@@ -239,7 +239,7 @@ fn live_poll_retains_device_until_late_crash_and_reports_once() {
     let (mut device, _, _) = songrender::plugins::device(&song, "lead", &song.plugins["c"], engine::DeviceKind::Effect, true);
     device.prepare(48000.0, 256);
     assert!(take_notes().is_empty());
-    let transport = engine::Transport { playing: true, frame: 0, sample_rate: 48000.0, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let transport = engine::Transport { playing: true, frame: 0, sample_rate: 48000.0, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
     let input = [0.1f32; 256];
     let (mut left, mut right) = ([0.0; 256], [0.0; 256]);
     for _ in 0..30 {

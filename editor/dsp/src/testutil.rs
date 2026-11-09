@@ -21,17 +21,20 @@ impl Default for Run<'_> {
 }
 
 pub fn transport(sr: f64, bpm: f64) -> Transport {
-    Transport { playing: true, frame: 0, sample_rate: sr, bpm, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None }
+    Transport { playing: true, frame: 0, sample_rate: sr, bpm, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() }
 }
 
 /// Run `dev` (already prepared) over the stereo input and return the output, same length.
 pub fn run_with(dev: &mut dyn Device, x: &[Vec<f32>; 2], sr: f64, o: &Run) -> [Vec<f32>; 2] {
     let n = x[0].len();
     let mut out = [vec![0f32; n], vec![0f32; n]];
-    let t = transport(sr, o.bpm);
+    let mut t = transport(sr, o.bpm);
+    let map = engine::time::TempoMap::constant(sr, o.bpm);
     let mut pos = 0;
     while pos < n {
         let m = o.block.min(n - pos);
+        // the song position moves with the blocks, as in the engine
+        map.transport_at(pos as i64, true, &mut t);
         let ev: Vec<Event> = o
             .sets
             .iter()

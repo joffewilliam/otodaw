@@ -25,7 +25,7 @@ fn big_noise(n: usize, seed: u32) -> [Vec<f32>; 2] {
 
 #[test]
 fn the_catalog_has_every_effect() {
-    let want = ["eq", "comp", "ott", "limiter", "clip", "sat", "filter", "gate", "chorus", "flanger", "phaser", "delay", "reverb", "width", "crush", "pitch", "gain", "transient", "plate", "convolution", "vocoder", "spectrum"];
+    let want = ["eq", "comp", "ott", "limiter", "clip", "sat", "filter", "gate", "chorus", "flanger", "phaser", "delay", "reverb", "width", "crush", "pitch", "gain", "transient", "plate", "convolution", "vocoder", "spectrum", "tremolo", "autopan", "midside", "stepgate", "tape"];
     for w in want {
         assert!(names().contains(&w), "missing {w}");
     }
@@ -231,6 +231,12 @@ fn reported_latency_matches_the_delay_of_the_sound() {
         println!("{n:<10} {lat:>8} {:>10.2}", lat as f64 * 1000.0 / SR);
         if lat == 0 || n == "pitch" {
             continue;
+        }
+        // the tape's wow and flutter move its delay around the reported one: measure it with them off
+        if n == "tape" {
+            for p in d.params().iter().filter(|p| p.name == "wow" || p.name == "flutter") {
+                d.set_param(p.id, 0.0);
+            }
         }
         let x = impulse(24000, 5000, 0.05);
         let y = run(d.as_mut(), &x, SR);

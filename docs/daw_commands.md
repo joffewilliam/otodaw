@@ -83,6 +83,11 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `fx <track> add plate decay=0.6` | `fx vox add plate wet=30%` | Plate reverb. Rust only: render with `--engine rust` or in the editor. |
 | `fx <track> add convolution ir=<name>` | `fx vox add convolution ir=cathedral` | Convolution reverb with a made impulse response (`room`, `chamber`, `hall`, `cathedral`, `plate`). `sample=<name>` uses a song sample as the impulse response; `sample=none` goes back. Rust only. |
 | `fx <track> add vocoder bands=<n>` | `fx pad add vocoder bands=24` | Vocoder. The track is the carrier and the modulator is the track in its `sidechain` (`sidechain pad from vox depth=0dB`: depth 0 keeps the key without ducking). Rust only. |
+| `fx <track> add tremolo rate=<Hz> depth=<n%>` | `fx pad add tremolo sync=on note=1/8 depth=60%` | Tremolo. `rate` in Hz, or `sync=on` and `note=<1/8, 1/4T, ...>` for one cycle per note, locked to the song position. `shape=sine\|triangle\|square`; `phase=<0 to 180>` puts the right channel ahead. Rust only. |
+| `fx <track> add autopan rate=<Hz> depth=<n%>` | `fx pad add autopan sync=on note=1/2 shape=triangle` | Auto-pan with a constant-power law. Same `rate`, `sync`, `note` and `shape` as tremolo. Rust only. |
+| `fx <track> add midside mid=<dB> side=<dB> width=<x>` | `fx bus add midside side=3dB width=1.2` | Mid and side gains (-60 to 12 dB) and a width (0 to 2). The defaults pass the sound unchanged. Rust only. |
+| `fx <track> add stepgate pattern=<x-...> note=<1/16>` | `fx pad add stepgate pattern=x-xx--x- note=1/8 level=-20dB` | Step gate: `x` plays a step, `-` is off, 1 to 32 steps, each `note` long, locked to the song position. `level` is the off steps' level (-80 dB is silence); `attack` and `release` in ms. Change the pattern with `fx pad set stepgate pattern=x--x`. Rust only. |
+| `fx <track> add tape drive=<dB>` | `fx drums add tape drive=9dB wow=10% rolloff=10kHz` | Tape: `drive` (soft saturation), `wow` and `flutter` depth, `bump` (low end, dB), `rolloff` (high end, Hz) and `mix`. Adds no noise. Reports a latency of about 3 ms. Rust only. |
 | `fx <track> add spectrum` | `fx master add spectrum` | Spectrum analyser. The sound is not changed; the editor shows the bands on the effect's knobs. Rust only. |
 | `automate <track> <param> <bar:value...>` | `automate bass_a cutoff 23:250Hz 24.9:2kHz 25:3kHz` | Draws a lane. `volume` and `pan` are the track's; any other name is an effect parameter on the track. `automate <track> <param> off`. `~` after a point shapes the segment to the next point: a curve from -1 to 1 (`9:-10~0.5`; above 0 starts slow, below 0 fast) or `~hold` (the value stays until the next point). The editor's automation lanes send this with the lane's whole point list. |
 | `automate clip new <t> <p> <from> <to> [<bar:value> ...] [fx=]` | `automate clip new lead volume 5 9` | A piece of automation to place on the playlist (`docs/model.md`, "Automation clips"). Inside its bars it plays instead of the lane. With points (song bars), a new clip; with no points, the lane's range becomes a clip and the lane keeps its shape on both sides. One undo step for each `automate clip` form. |
@@ -546,8 +551,9 @@ The table above has the syntax. Use these when the song calls for them.
   `template save <name>` keep a song as a start. The factory ones use only built-in instruments.
 - **Effects.** `fx <track> add plate decay=0.6 wet=30%` is a plate reverb; `convolution ir=<name>` a
   room from an impulse response; `vocoder bands=24` a vocoder (the track is the carrier, the
-  track in its `sidechain` the modulator); `spectrum` an analyser with no effect on the sound. Plate, convolution
-  and vocoder need the Rust engine, which the editor has. Check a reverb with `levels`: a tail that
+  track in its `sidechain` the modulator); `spectrum` an analyser with no effect on the sound; `tremolo`, `autopan`, `midside`, `stepgate`
+  and `tape` are modulation, stereo, rhythm and tape effects (see the table). Plate, convolution,
+  vocoder and these five need the Rust engine, which the editor has. Check a reverb with `levels`: a tail that
   fills `low mid` clouds the mix.
 - **Step marks in the rack.** A pattern row's steps take marks after a hit: `x@80p-40t7` is a hit
   at velocity 80, panned 40 percent left, 7 semitones up (pan -100 to 100, pitch -24 to 24). Use

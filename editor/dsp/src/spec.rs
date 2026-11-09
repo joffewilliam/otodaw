@@ -74,6 +74,23 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "crush", device: "crush", positional: &["bits"], preset: &[], choices: &[] },
     Entry { name: "gain", device: "gain", positional: &["db"], preset: &[], choices: &[] },
     Entry { name: "transient", device: "transient", positional: &["attack", "sustain"], preset: &[], choices: &[] },
+    Entry {
+        name: "tremolo",
+        device: "tremolo",
+        positional: &[],
+        preset: &[],
+        choices: &[("sync", &["off", "on"]), ("shape", &["sine", "triangle", "square"])],
+    },
+    Entry {
+        name: "autopan",
+        device: "autopan",
+        positional: &[],
+        preset: &[],
+        choices: &[("sync", &["off", "on"]), ("shape", &["sine", "triangle", "square"])],
+    },
+    Entry { name: "midside", device: "midside", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "stepgate", device: "stepgate", positional: &[], preset: &[], choices: &[] },
+    Entry { name: "tape", device: "tape", positional: &[], preset: &[], choices: &[] },
     Entry { name: "limiter", device: "limiter", positional: &[], preset: &[], choices: &[] },
     Entry { name: "pitch", device: "pitch", positional: &["semitones"], preset: &[], choices: &[("formant_comp", &["off", "on"])] },
 ];
@@ -156,6 +173,17 @@ pub fn parse_with(spec: &str, load: IrLoader) -> Result<Box<dyn Device>, String>
             None => true,
         });
     }
+    // `pattern=<steps>` is text, not a number: the step gate's pattern
+    let mut pattern: Option<&str> = None;
+    if toks.first() == Some(&"stepgate") {
+        toks.retain(|t| match t.strip_prefix("pattern=") {
+            Some(p) => {
+                pattern = Some(p);
+                false
+            }
+            None => true,
+        });
+    }
     let Some(name) = toks.first() else { return Err("empty effect".into()) };
     let entry = ENTRIES.iter().find(|e| e.name == *name).ok_or_else(|| {
         let known: Vec<&str> = ENTRIES.iter().map(|e| e.name).collect();
@@ -168,6 +196,11 @@ pub fn parse_with(spec: &str, load: IrLoader) -> Result<Box<dyn Device>, String>
             let mut c = ConvolutionFx::new();
             c.core_mut().set_ir(ir);
             Box::new(c)
+        }
+        None if pattern.is_some() => {
+            let mut g = crate::stepgate::StepGateFx::new();
+            g.core_mut().set_pattern(pattern.unwrap_or_default())?;
+            Box::new(g)
         }
         None => ctor(),
     };

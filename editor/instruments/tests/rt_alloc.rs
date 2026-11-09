@@ -76,7 +76,7 @@ fn drive(d: &mut dyn Device, sr: f64, lanes_for: &[u32]) -> u64 {
     let z = vec![0f32; 1024];
     let lane_vals: Vec<Vec<f32>> = lanes_for.iter().map(|_| (0..1024).map(|k| 0.3 + 0.2 * (k as f32 / 1024.0)).collect()).collect();
     let mut events: Vec<Event> = Vec::with_capacity(256);
-    let t = Transport { playing: true, frame: 0, sample_rate: sr, bpm: 140.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let t = Transport { playing: true, frame: 0, sample_rate: sr, bpm: 140.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
     let before = RT_ALLOCS.load(Ordering::Relaxed);
     let mut done = 0;
     let mut k = 0;
