@@ -100,7 +100,10 @@ the number of worker threads, and `full` to ignore stored measurements.
 - A cold build measures every file. A rescan measures only files whose size or modified time
   changed, plus new files. Removed files leave the index.
 - A file that cannot be read goes into `errors` and into `BuildReport.unreadable`. The build
-  continues. A missing pack root or sample folder goes into `skipped_libs`.
+  continues. A missing pack root or sample folder goes into `skipped_libs`. A missing `libs`
+  folder is normal in an installed app: it is not reported, and the sample folders still index.
+- The app calls `build_index_logged` through `editor/core/src/samples_scan.rs`. The hashing and
+  measuring threads run at the lowest Windows thread priority.
 - The new index replaces the old one only after a complete, uncancelled build (temporary file,
   then rename). Fields the builder does not write survive a rescan.
 - Sample IDs come from the pack, the folders and the file name, with a four-character path hash
