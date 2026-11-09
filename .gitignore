@@ -57,3 +57,4 @@ editor/src-tauri/gen/
 
 # scratch output of local runs
 /.scratch/
+docs/pages/stems_check/
