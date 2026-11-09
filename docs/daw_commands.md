@@ -46,7 +46,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `new [key=] [bpm=] [bars=8] [genre=] [force]` | `new key="D# minor" bpm=140 bars=86` | Starts the song file. Key, BPM and genre can wait. With a genre and no bpm, bpm is the genre's common tempo. `force` replaces an existing file. |
 | `song [bpm=] [key=] [bars=] [genre=]` | `song bars=96` | Shows or changes the song. An empty value (`key=`) clears BPM or key; a song with clips keeps its BPM. If BPM or key is empty, set it when the song needs it. If the user set it by hand, work to it. |
 | `genre`, `genre show <id>`, `genre template`, `genre check <id>` | `genre show deep_house` | Lists the genres, shows one, gives the format and folder for a new one, or tests a new file. |
-| `section <name> <bars> ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `section remove <name>`. |
+| `section <name> <bars> [key=] ...` | `section intro 1-8 build 9-24 drop 25-40` | Names the arrangement. `key="E major"` gives a section its own key for the note clips that start in it; `section <name> key=<key>` or `key=none` sets or clears it on a section that exists. `section remove <name>`. |
 | `find <words> [key=] [bpm=] [length<] [loop] [n=]` | `find 808` | Lists library samples, best first, in the song key (`key=any` for all). `tune` is the semitones to the key. |
 | `favourite <library id> [off]` | `favourite sparky_808_eb` | Stars a library sample (or a unique end of its id); `off` takes the star off; alone it lists the starred samples. The stars are the user's, kept in `sample-tags.json` beside the settings file, not in the song. They stay across restarts and library rescans. `daw-rs` only. |
 | `tag add\|remove <library id> <word> ...` | `tag add sparky_808_eb punchy` | Gives a library sample your own tags (one lower-case word each; spaces in a quoted tag become `-`), or takes them off. `tag show <id>` lists a sample's tags, `tag samples <word>` the samples with a tag, `tag` alone every tag with its count. Kept like the stars. `find` does not read them; the browser's `tag=<word>` does. `daw-rs` only. |
@@ -57,7 +57,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `sample <name> resample track\|group <name> <bars>` | `sample bassbus resample group bass 25-26 chop beats 1` | Renders a track or group (after its effects, before its fader) to a new sample. |
 | `synth <name> <part> [recipe=] [note=] [seed=] [words]` | `synth growl1 growl seed=3 chop beats 1` | Builds a Surge sound from the genre recipes and keeps it as a sample. `synth` lists parts and recipes. The first build of a sound takes about 2 minutes; then it is cached. |
 | `track add <name> [vol=] [pan=] [group=] [mute]` | `track add kick group=drums vol=-4` | Adds a track. |
-| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (see "Built-in instruments"). |
+| `track set <name> ...` | `track set bass vol=-3` | Changes a track: `vol=`, `pan=`, `group=` (or `none`), `mute`, `unmute`, `color=#rrggbb` (or `none`), `instrument=` (see "Built-in instruments"), `swing=<50-80>` and `accent="1 .6 .8 .6"` (or `none`) for its note clips (see "Swing, accents and keys on note clips"). |
 | `track mute <name>` | `track mute drums` | Mutes a track; `track unmute <name>` unmutes it. The same as `track set <name> mute`. A track called `mute` or `unmute` keeps the name unless a track follows. |
 | `track remove <name> [clips]` | `track remove fx2 clips` | Removes a track (and its clips). `track rename <old> <new>`. |
 | `track move <name> before\|after <track>` | `track move hat before clap` | Changes the track order (the editor's rows). `track move <name> first\|last`. |
@@ -103,11 +103,11 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `automate clip points <t> <p> <bar> [<position:value> ...] [clip=<index>] [fx=]` | `automate clip points lead volume 5 0:-20 2:-40~0.5 4:-10` | Gives the clip a new point list, as `automate` takes a lane's: positions are bars from the clip's point 0, the numbers in the song file, with the same `~<curve>` and `~hold`. With no points, shows them and the part of them that plays. The clip's bars don't change. |
 | `automate clip list [<t>]` | `automate clip list lead` | The clips with their indexes (the `clip=` of the other forms). |
 | `clip <track> <bars> <sample> [loop] [beats=] [start=] [gain=]` | `clip choir 1-16 choir_dark` | Places an audio clip. `loop` repeats the sample to fill the clip. |
-| `clip <track> <bars> <sample> notes "<text>" [glide=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key; `.` holds, `-` rests, `5,` is the 5th an octave down; velocity, mutes, slides and chords too (Note text, below). |
+| `clip <track> <bars> <sample> notes "<text>" [glide=] [swing=] [accent=] [key=]` | `clip sub 25-40 808 notes "1 . . - \| 1 . 5, ." glide=60ms` | Plays a sample as an instrument. Notes are scale degrees of the song key, or of `key=`; `.` holds, `-` rests, `5,` is the 5th an octave down; velocity, mutes, slides and chords too (Note text, below). `swing=<50-80>\|none`, `accent="1 .6 .8 .6"\|none`, and `key="E major"\|none` are in "Swing, accents and keys on note clips". |
 | `clip remove <track> [<bars>] [<sample>]` | `clip remove bass_a 25-32` | Removes the clips that start in those bars. `clip <track> [<bars>]` lists them. |
 | `clip move <track> <bars> to <bar[:beat]> [track=]` | `clip move growlhold 36 to 37` | Moves the clips that start in those bars. The bar (or `bar:beat`) you name lands on the target; the clips keep their places around it. `track=` moves them to another track. |
 | `clip copy <track> <bars> to <bar[:beat]> [track=]` | `clip copy hat 33-40 to 9` | Copies clips the same way. |
-| `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `loop`, `noloop`, `reverse`, `noreverse`, `mute`, `unmute`. A muted clip stays in the song and doesn't play. |
+| `clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] ...` | `clip set bass_a 9:1.5 sample=bass.4 gain=-3` | Changes one clip: the one that starts there (`clip=<index>` picks one when several do). Also `fade_in=`, `fade_out=`, `octave=`, `glide=`, `vel=`, `release=`, `swing=`, `accent=`, `key=`, `loop`, `noloop`, `reverse`, `noreverse`, `mute`, `unmute`. A muted clip stays in the song and doesn't play. |
 | `clip split <track> <bar:beat>` | `clip split pad 13:3` | Splits every clip on the track that plays across the point. The parts play the same as the clip did. |
 | `clip stretch <track> <bar[:beat]> to\|from <bar[:beat]> [clip=<index>]` | `clip stretch loop 9 to 11` | Moves an audio clip's end (`to`) or start (`from`) and stretches its sample to fill the new length, pitch kept (0.25 to 4 times). `daw-rs` only. |
 | `clip warp <track> <bar[:beat]> [on [bpm=<n>]\|off\|bpm <n>] [clip=<index>]` | `clip warp loop 9 on bpm=128` | Shows or sets warp on an audio clip. A warped clip keeps its length in beats through tempo changes and ramps. `on` keeps what the clip plays now, and turns its `stretch` and `pitch` into the sample's tempo and `transpose`. `bpm=` names the sample's tempo. `off` plays the sample at its own speed and keeps the tempo and markers. |
@@ -124,7 +124,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `template save <name> [force]`, `template new <name> [force]`, `template list`, `template remove <name>` | `template save my beat` | A template is a song kept as a starting point: `<name>.template.toml` in the `templates` folder beside the settings file. `save` writes the song with nothing rendered: frozen tracks are thawed, and samples that are audio files of the project (bounced, rendered, consolidated or recorded) go with the clips and pattern rows that play them. `new` starts the song from a template (the song file must not exist, or add `force`; undo brings the old song back); the song keeps its own name. `list` shows yours and the factory templates in `tools/music/templates` (Empty beat, Four-track band, Chords and bass: built-in instruments only). `remove` deletes one of yours. `daw-rs` only. |
 | `clip=<index,...>` on `clip move`, `copy`, `remove`, `split` | `clip move hat 9:2.5-9 to 10:2.5 clip=41,44` | Takes only those clips (indexes from `clip <track>`). Each must be one the command takes without it. The editor names every clip this way. |
 | `roll <track> <bar[:beat]> [<action>]` | `roll sub 25 set 1-4 vel=110,90,100,80` | A note clip's notes one by one (below). Alone it lists them. `daw-rs` only. |
-| `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). |
+| `pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [swing=] [add]` | `pattern bass_a 25-32 bass "0 1 - 2 . - 8 - \| 0 1 - - 12 . - 3" loop` | Places a repeated pattern from one line (below). `swing=<50-80>` plays every second step of each bar later. |
 | `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). See "Named patterns" below. |
 | `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
 | `pattern set <name> [bars=] [step=] [swing=] [sig=]` | `pattern set beat swing=62` | Changes the length, the step grid, the swing or the time signature. The placed clips follow. |
@@ -169,7 +169,7 @@ Separate edits with spaces or commas: `tune D#1 trim 0 2b fade out 30ms`.
 
 ### Note text
 
-A note clip's `notes` are scale degrees of the song key, one token a step, `|` between bars.
+A note clip's `notes` are scale degrees, one token a step, `|` between bars. They read against the clip's `key=`, else the key of the section the clip starts in, else the song key.
 
 | Token | Means |
 |---|---|
@@ -262,6 +262,29 @@ same. `clip=<index>` picks the clip when several start at that place.
 actions, and every clip of the pattern follows: `roll bass pattern:verse add 5 2 0.5`. Places are
 `bar:beat` in the pattern. `bars` is refused, because the notes are as long as the pattern (use
 `pattern set <name> bars=`).
+
+### Swing, accents and keys on note clips
+
+`swing=` and `accent=` go on a note clip or on its track (`track set <track> swing=58`). A clip's value beats its track's.
+
+- `swing=` is a percent from 50 to 80, as in patterns: 50 is straight, 66.7 is triplet, and every second step of a bar plays later. The step is the bar's own cell: a bar of 16 cells swings 16ths, a bar of 8 cells swings 8ths. A note that ends on a late step ends later too.
+- `accent=` is a list of velocity scales from 0 to 2, one a step (`accent="1 .6 .8 .6"`). The list repeats and starts over at each bar. It scales velocities typed on notes too, the result stays in 1 to 127, and the clip's `vel=` applies after it.
+- `swing=none` and `accent=none` clear the value. On a clip that means following the track again. To play one clip plain under a swung or accented track, use `swing=50` or `accent=1` on the clip.
+- `key="E major"` on a clip, or on a section (`section end 57-64 key="E major"`), sets the key the degrees read against. `key=none` clears it. A clip reads its own key, else the key of the section it starts in, else the song key. A clip plays its whole length in that one key.
+- The notes of a pattern (`pattern notes`) stay as the pattern writes them: a track's `swing=` and `accent=` are for its note clips.
+
+### Writing bounce
+
+A part bounces when it leaves space and leans off the beat.
+
+- Use 16 cells to a bar for busy parts.
+- Leave space on the beat and put notes on off-beats: `- 1 - 5 - - 3 -`.
+- Use short notes rather than held ones: follow a note with `-`, not `.`.
+- Set `swing=` from 54 to 62 for a loose bounce, or 66.7 for triplet.
+- Set `accent=` for the pulse rather than typing a velocity on every note.
+- Use `sidechain <tracks...> from <key>` so the mix pumps with the kick, where the style has one: `sidechain bass pad from kick depth=6dB`.
+
+An example with all of it: `clip marimba 9-24 notes "- 1 - 5 - - 3 - - 1 - 5 - 1' - 3" octave=4 swing=58 accent="1 .6 .8 .6"`.
 
 ### Patterns
 
