@@ -1,6 +1,7 @@
-//! Cutting words out of a vocal: Whisper's word times are rough, so each edge moves to the quietest
-//! point near it, then gets a short pad, and a cut never reaches the loudest point of the word
-//! beside it.
+//! Cutting words out of a vocal: Whisper's word times are rough, so each edge moves to where the
+//! word's sound really starts or ends, then gets a short pad. In run-together speech that is the
+//! deepest dip before the next word. A cut may overlap its neighbour, because losing the end of a
+//! word is worse than a little of the next one, but never reaches the neighbour's loudest point.
 
 use music_model::seams::WordTake;
 
@@ -37,16 +38,31 @@ pub fn parse_transcript(text: &str) -> Result<Vec<RawWord>, String> {
 
 /// Frames per step of the energy envelope (1 ms at 48 kHz).
 pub const HOP: usize = 48;
-/// How far an edge may move, in steps.
-pub const SEARCH_MS: usize = 40;
+/// How far outside the transcribed word an edge may move, in steps.
+pub const SEARCH_MS: usize = 140;
+/// How far past the transcribed end a held word is followed while nothing else is said, in steps.
+const HELD_MS: usize = 700;
+/// How far into the transcribed word the search for its edge starts, in steps.
+const INSIDE_MS: usize = 30;
+/// A word's sound is over once it is this far below its loudest point (a power ratio, -30 dB)...
+const OVER: f64 = 0.001;
+/// ...and stays under this (-24 dB) for this many steps. A shorter quiet is a consonant closing
+/// inside the word, with the rest of the word after it.
+const STAYS: f64 = 0.004;
+const GAP_MS: usize = 50;
+/// With no clear end, the deepest dip from this far inside the word, in steps.
+const DIP_MS: usize = 10;
 /// The window the energy at an edge is measured over, in steps.
-const WINDOW_MS: usize = 5;
-/// Added outside each refined edge, in steps.
-pub const PAD_MS: usize = 8;
+const WINDOW_MS: usize = 9;
+/// Added outside each edge, in steps.
+pub const PAD_START_MS: usize = 10;
+pub const PAD_END_MS: usize = 15;
 /// Fade at each end of a cut, in frames (4 ms).
 pub const FADE: usize = 192;
-/// A cut keeps this far, in steps, from the loudest point of the next word.
-const GUARD_MS: usize = 3;
+/// Fade out of a cut that ends in sound, in frames (20 ms).
+const ROUGH_FADE_OUT: usize = 960;
+/// A cut keeps this far, in steps, from the loudest point of the word beside it.
+const GUARD_MS: usize = 25;
 /// The shortest refined word, in steps.
 const MIN_WORD_MS: usize = 30;
 /// An edge is clean when the audio there is this far below the word's loudest point.
@@ -87,16 +103,30 @@ impl Envelope {
         self.e[a..b].iter().sum::<f64>() / (b - a) as f64
     }
 
-    /// The quietest step within `SEARCH_MS` of `at` (the nearest one when several tie).
-    pub fn refine(&self, at: usize) -> usize {
-        let a = at.saturating_sub(SEARCH_MS);
-        let b = (at + SEARCH_MS).min(self.e.len().saturating_sub(1));
-        let mut best = at.min(b);
-        let mut low = f64::INFINITY;
-        for c in a..=b {
-            let l = self.level(c);
-            if l < low - 1e-15 || ((l - low).abs() <= 1e-15 && c.abs_diff(at) < best.abs_diff(at)) {
-                low = l;
+    /// Where the sound of a word ends: `said` is the transcribed end, `top` the word's loudest
+    /// level, and the edge stays before step `limit`.
+    fn sound_end(&self, said: usize, top: f64, limit: usize) -> usize {
+        let limit = limit.min(self.e.len());
+        let from = said.saturating_sub(INSIDE_MS).min(limit);
+        let to = (said + SEARCH_MS).min(limit);
+        let held = (said + HELD_MS).min(limit);
+        let stays = |c: usize| (c..(c + GAP_MS).min(self.e.len())).all(|k| self.level(k) <= top * STAYS);
+        (from..held).find(|&c| self.level(c) <= top * OVER && stays(c)).unwrap_or_else(|| self.dip(said.saturating_sub(DIP_MS).min(to), to))
+    }
+
+    /// Where the sound of a word starts: the same search going back from `said`, down to step `limit`.
+    fn sound_start(&self, said: usize, top: f64, limit: usize) -> usize {
+        let from = (said + INSIDE_MS).min(self.e.len().saturating_sub(1)).max(limit);
+        let to = said.saturating_sub(SEARCH_MS).max(limit);
+        let stays = |c: usize| (c.saturating_sub(GAP_MS)..=c).all(|k| self.level(k) <= top * STAYS);
+        (to..=from).rev().find(|&c| self.level(c) <= top * OVER && stays(c)).unwrap_or_else(|| self.dip(to, (said + DIP_MS).min(from)))
+    }
+
+    /// The quietest step in [a, b].
+    fn dip(&self, a: usize, b: usize) -> usize {
+        let mut best = a;
+        for c in a..=b.max(a) {
+            if self.level(c) < self.level(best) {
                 best = c;
             }
         }
@@ -127,42 +157,41 @@ pub struct Cut {
 /// One cut per word.
 pub fn plan_cuts(env: &Envelope, words: &[RawWord], rate: f64) -> Vec<Cut> {
     let step = |t: f64| ((t * rate / HOP as f64).round() as usize).min(env.len());
-    // the quietest point near each edge; a word the search would collapse keeps its given times
-    let edges: Vec<(usize, usize)> = words
+    let said: Vec<(usize, usize)> = words
         .iter()
-        .map(|w| {
-            let (a0, b0) = (step(w.start), step(w.end).max(step(w.start) + MIN_WORD_MS));
-            let (a, b) = (env.refine(a0), env.refine(b0));
-            if b >= a + MIN_WORD_MS {
-                (a, b)
-            } else {
-                (a0, b0.min(env.len()))
-            }
-        })
+        .map(|w| (step(w.start), step(w.end).max(step(w.start) + MIN_WORD_MS).min(env.len())))
         .collect();
-    let peaks: Vec<usize> = edges.iter().map(|&(a, b)| env.peak(a, b.max(a + 1))).collect();
+    let peaks: Vec<usize> = said.iter().map(|&(a, b)| env.peak(a, b.max(a + 1))).collect();
     let mut out = Vec::with_capacity(words.len());
-    for (i, &(a, b)) in edges.iter().enumerate() {
+    for (i, &(a0, b0)) in said.iter().enumerate() {
         let lo = if i > 0 { (peaks[i - 1] + GUARD_MS).min(peaks[i]) } else { 0 };
         let hi = if i + 1 < peaks.len() { peaks[i + 1].saturating_sub(GUARD_MS).max(peaks[i] + 1) } else { env.len() };
-        let start = a.saturating_sub(PAD_MS).max(lo);
-        let end = (b + PAD_MS).min(hi).min(env.len()).max(start + 1);
         let top = env.level(peaks[i]).max(1e-20);
+        // a word the search would collapse keeps its given times
+        let (a, b) = match (env.sound_start(a0, top, lo), env.sound_end(b0, top, hi)) {
+            (a, b) if b >= a + MIN_WORD_MS => (a, b),
+            _ => (a0, b0),
+        };
+        let start = a.saturating_sub(PAD_START_MS).max(lo);
+        let end = (b + PAD_END_MS).min(hi).min(env.len()).max(start + 1);
         let quiet = |at: usize| 10.0 * (env.level(at).max(1e-20) / top).log10() <= -CLEAN_DB;
-        let clamped = a < lo || b > hi;
+        let clamped = a <= lo && lo > 0 || b >= hi;
         out.push(Cut { start: start * HOP, end: end * HOP, clean: !clamped && quiet(a) && quiet(b.min(env.len().saturating_sub(1))) });
     }
     out
 }
 
-/// Fade both ends of a cut in place.
-pub fn fade(x: &mut [f32]) {
-    let n = FADE.min(x.len() / 2);
+/// Fade both ends of a cut in place. A cut that isn't clean ends in sound, so it fades out longer.
+pub fn fade(x: &mut [f32], clean: bool) {
     let len = x.len();
+    let ramp = |n: usize, i: usize| (i as f32 + 0.5) / n as f32;
+    let n = FADE.min(len / 2);
     for i in 0..n {
-        let g = (i as f32 + 0.5) / n as f32;
-        x[i] *= g;
-        x[len - 1 - i] *= g;
+        x[i] *= ramp(n, i);
+    }
+    let n = (if clean { FADE } else { ROUGH_FADE_OUT }).min(len / 2);
+    for i in 0..n {
+        x[len - 1 - i] *= ramp(n, i);
     }
 }
 
@@ -199,8 +228,8 @@ pub fn cut_words(left: &[f32], right: &[f32], words: &[RawWord], source: &str, d
             continue;
         }
         let (mut l, mut r) = (left[c.start..end].to_vec(), right[c.start..end].to_vec());
-        fade(&mut l);
-        fade(&mut r);
+        fade(&mut l, c.clean);
+        fade(&mut r, c.clean);
         let id = format!("w{:05}", i + 1);
         let pitch = crate::analysis::pitch::measure_root([&l, &r], rate);
         write_wav(&dir.join(format!("{id}.wav")), [&l, &r], 24)?;
@@ -259,20 +288,37 @@ mod tests {
     }
 
     #[test]
-    fn words_edge_moves_to_the_quiet_point_within_40_ms() {
-        // the word sounds from 0.500 s; the transcriber said 0.470 s and 0.530 s
-        let x = signal(1.0, &[(0.5, 0.8)]);
+    fn words_a_cut_keeps_the_sound_past_a_rough_transcribed_time() {
+        // the word sounds from 0.300 s to 0.700 s; the transcriber said 0.400 s to 0.600 s
+        let x = signal(1.2, &[(0.3, 0.7)]);
         let env = Envelope::new(&x, &x);
-        for said in [470usize, 530] {
-            let at = env.refine(said);
-            assert!(at <= 500, "{said} -> {at}");
-            assert!(at + 40 >= said, "{said} -> {at}: moved too far");
-        }
+        let c = plan_cuts(&env, &[raw(0.4, 0.6)], 48000.0);
+        assert!(c[0].start <= (0.3 * 48000.0) as usize, "{c:?}");
+        assert!(c[0].end >= (0.7 * 48000.0) as usize, "{c:?}");
         // nothing quiet within reach: it can't leave the search window
         let loud = signal(1.0, &[(0.0, 1.0)]);
         let env = Envelope::new(&loud, &loud);
-        let at = env.refine(500);
-        assert!(at.abs_diff(500) <= SEARCH_MS);
+        let c = plan_cuts(&env, &[raw(0.4, 0.6)], 48000.0);
+        assert!(c[0].end <= (0.6 * 48000.0) as usize + (SEARCH_MS + PAD_END_MS) * HOP, "{c:?}");
+    }
+
+    #[test]
+    fn words_a_held_word_keeps_its_tail() {
+        // the voice holds to 0.9 s; the transcriber stopped at 0.4 s and the next word is far off
+        let x = signal(2.4, &[(0.2, 0.9), (2.0, 2.3)]);
+        let env = Envelope::new(&x, &x);
+        let c = plan_cuts(&env, &[raw(0.2, 0.4), raw(2.0, 2.3)], 48000.0);
+        assert!(c[0].end >= (0.9 * 48000.0) as usize, "{c:?}");
+        assert!(c[0].end < (1.0 * 48000.0) as usize, "{c:?}");
+    }
+
+    #[test]
+    fn words_a_closing_consonant_stays_with_its_word() {
+        // 25 ms of quiet inside the word, then its last consonant; the transcriber stopped at the quiet
+        let x = signal(1.2, &[(0.2, 0.4), (0.425, 0.46)]);
+        let env = Envelope::new(&x, &x);
+        let c = plan_cuts(&env, &[raw(0.2, 0.4)], 48000.0);
+        assert!(c[0].end >= (0.46 * 48000.0) as usize, "{c:?}");
     }
 
     #[test]
@@ -305,12 +351,18 @@ mod tests {
     #[test]
     fn words_fades_reach_zero_at_both_ends() {
         let mut x = vec![1.0f32; 2000];
-        fade(&mut x);
+        fade(&mut x, true);
         assert!(x[0] < 0.01 && x[1999] < 0.01);
         assert_eq!(x[1000], 1.0);
+        assert_eq!(x[1999 - 200], 1.0);
+        // a cut that ends in sound fades out for longer
+        let mut y = vec![1.0f32; 2000];
+        fade(&mut y, false);
+        assert!(y[1999 - 200] < 0.5);
+        assert_eq!(y[200], 1.0);
         // a cut shorter than two fades is still faded
         let mut s = vec![1.0f32; 20];
-        fade(&mut s);
+        fade(&mut s, true);
         assert!(s[0] < 0.2);
     }
 

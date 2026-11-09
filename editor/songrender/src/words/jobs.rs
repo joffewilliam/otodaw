@@ -30,8 +30,17 @@ fn runnable(state: &str) -> bool {
     !matches!(state, "ready" | "failed")
 }
 
+/// Bump when cutting changes: sources cut by an older version are cut again from what they have.
+const CUT_VERSION: u64 = 2;
+
+/// Does this source want the worker? Unfinished, or ready from an older way of cutting.
+fn wants_work(st: &Value) -> bool {
+    let state = st["state"].as_str().unwrap_or("queued");
+    runnable(state) || (state == "ready" && st["cut_version"].as_u64().unwrap_or(1) < CUT_VERSION)
+}
+
 pub(crate) fn has_work(bank: &Path) -> bool {
-    source_dirs(bank).iter().any(|d| runnable(read_status(d)["state"].as_str().unwrap_or("queued")))
+    source_dirs(bank).iter().any(|d| wants_work(&read_status(d)))
 }
 
 /// The sources, oldest first.
@@ -77,7 +86,7 @@ const MAX_TRIES: u64 = 3;
 
 /// Run every waiting job, oldest first, until none is left. Jobs added meanwhile are seen.
 pub fn run_queue(bank: &Path, runner: &dyn Runner) {
-    while let Some(dir) = source_order(bank).into_iter().find(|d| runnable(read_status(d)["state"].as_str().unwrap_or("queued"))) {
+    while let Some(dir) = source_order(bank).into_iter().find(|d| wants_work(&read_status(d))) {
         // a worker killed mid-job leaves it in its stage; it gets a few more tries, not endless ones
         let mut st = read_status(&dir);
         let tries = st["tries"].as_u64().unwrap_or(0);
@@ -204,6 +213,8 @@ fn stages_after_download(dir: &Path, st: &mut Value, runner: &dyn Runner) -> Res
     let takes = cut_words(data.left(), data.right(), &words, &name, &words_dir)?;
     write_words(dir, &name, &takes)?;
     st["words"] = json!(takes.len());
+    st["cut_version"] = json!(CUT_VERSION);
+    st["tries"] = json!(0);
     finish_stage(dir, st, "cutting")?;
     set_state(dir, st, "ready")
 }
@@ -378,6 +389,30 @@ mod tests {
         bank.add_files(&[source_file(&t, "a.wav")], true).unwrap();
         run_queue(&bank.root, &fake);
         assert_eq!(*fake.log.borrow(), ["transcribe", "on source.wav"]);
+    }
+
+    #[test]
+    fn words_a_ready_source_from_older_cutting_is_cut_again_without_the_slow_stages() {
+        let t = Tmp::new("recut");
+        let bank = Bank::quiet(&t.0.join("bank"));
+        let fake = Fake::new(0.3);
+        bank.add_files(&[source_file(&t, "a.wav")], false).unwrap();
+        run_queue(&bank.root, &fake);
+        assert!(!has_work(&bank.root), "this version's cuts stay");
+        let d = bank.root.join("a");
+        let mut st = read_status(&d);
+        st.as_object_mut().unwrap().remove("cut_version");
+        st["tries"] = json!(2);
+        write_status(&d, &st).unwrap();
+        std::fs::remove_file(d.join("words").join("w00001.wav")).unwrap();
+        fake.log.borrow_mut().clear();
+        assert!(has_work(&bank.root));
+        run_queue(&bank.root, &fake);
+        assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+        assert_eq!(state(&bank, "a"), "ready");
+        assert!(d.join("words").join("w00001.wav").is_file());
+        assert_eq!(read_status(&d)["tries"], json!(0));
+        assert!(!has_work(&bank.root));
     }
 
     #[test]
