@@ -1276,7 +1276,7 @@ and in `editor/core`: `mixer.rs` (meters), `loudness.rs` (momentary loudness) an
 
 The arrow on an insert opens its values as knobs. The channel rack's instrument panel shows a
 plugin instrument's values the same way. A built-in effect shows its number values as knobs and
-its choices (eq and filter mode) as lists. A hosted plugin shows every value that isn't
+its choices (eq and filter mode, a tremolo's shape) as lists. A step gate's pattern is a line of `x` and `-` above its knobs; a pattern that isn't 1 to 32 of those characters is outlined and not sent. A hosted plugin shows every value that isn't
 read-only, one group at a time, as the song sets it, else as the playing plugin has it, else its
 default; a knob the song doesn't set has a grey pointer.
 

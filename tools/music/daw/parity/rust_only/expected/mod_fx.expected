@@ -1,0 +1,291 @@
+=== output
+[batch --who claude modfx from line 1, exit 1]
+1: new song modfx: riddim, 140 BPM, D# minor, 8 bars (13.7 s) -> <ROOT>\songs\modfx.song.toml
+2: sample kick = kick_56
+2: kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+3: added kick: vol +0 dB, -> master, 0 clips
+4: added pad: vol +0 dB, -> master, 0 clips
+5: clip [0] on kick: bar 1, to the end of bar 4, kick, loop
+5:   kick: 0.50 s (1.17 beats), root D2 -43c, peak +0.0 dBFS
+6: tremolo: rate 0.05Hz..20Hz (4Hz) auto, sync off|on (off), note 0.0625..8 (0.5) auto, depth 0%..100% (50%) auto, shape sine|triangle|square (sine), phase 0..180 (0) auto
+7: autopan: rate 0.05Hz..20Hz (1Hz) auto, sync off|on (off), note 0.0625..8 (1) auto, depth 0%..100% (50%) auto, shape sine|triangle|square (sine)
+8: midside: mid -60dB..12dB (0dB) auto, side -60dB..12dB (0dB) auto, width 0..2 (1) auto
+9: stepgate: pattern x- steps (x-x-x-x-), note 0.0625..4 (0.25) auto, level -80dB..0dB (-80dB) auto, attack 0.1ms..50ms (1ms) auto, release 0.1ms..200ms (10ms) auto
+10: tape: drive 0dB..24dB (6dB) auto, wow 0%..100% (20%) auto, flutter 0%..100% (20%) auto, bump 0dB..6dB (2dB) auto, rolloff 1kHz..20kHz (14kHz) auto, mix 0%..100% (100%) auto
+11: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle
+12: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle | 2. autopan rate=0.5Hz depth=100%
+13: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2
+14: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=x--x-xx- note=1/8 level=-20dB
+15: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=x--x-xx- note=1/8 level=-20dB | 5. tape drive=9dB wow=10% rolloff=10kHz
+16: pad fx: 1. tremolo sync=on note=1/8 depth=60% shape=triangle | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=x--x-xx- note=1/8 level=-20dB | 5. tape drive=9dB wow=10% rolloff=10kHz
+17: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=x--x-xx- note=1/8 level=-20dB | 5. tape drive=9dB wow=10% rolloff=10kHz
+18: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=x- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% rolloff=10kHz
+19: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% rolloff=10kHz
+20: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+21: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+line 22 failed: fx pad set tremolo depth=150%
+  error: tremolo depth 150% is outside 0% .. 100%
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 21 commands before line 22 are saved; line 22 and after were not run (the song is as it was before line 22)
+(<T> s)
+[batch --who claude modfx from line 23, exit 1]
+line 1 failed: fx pad set tremolo shape=saw
+  error: shape 'saw': use one of sine, triangle, square
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 24, exit 1]
+line 1 failed: fx pad set tremolo phase=200
+  error: tremolo phase 200 is outside 0 .. 180
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 25, exit 1]
+line 1 failed: fx pad set autopan rate=0Hz
+  error: autopan rate 0Hz is outside 0.05Hz .. 20Hz
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 26, exit 1]
+line 1 failed: fx pad set midside mid=13dB
+  error: midside mid 13dB is outside -60dB .. 12dB
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 27, exit 1]
+line 1 failed: fx pad set stepgate pattern=x_x
+  error: pattern 'x_x': use 1 to 32 steps, x for a step that plays and - for one that is off
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 28, exit 1]
+line 1 failed: fx pad set stepgate pattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+  error: pattern 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx': use 1 to 32 steps, x for a step that plays and - for one that is off
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 29, exit 1]
+line 1 failed: fx pad set stepgate level=3dB
+  error: stepgate level 3dB is outside -80dB .. 0dB
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 30, exit 1]
+line 1 failed: fx pad set tape hiss=1
+  error: tape has no parameter 'hiss'; it has drive, wow, flutter, bump, rolloff, mix
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 31, exit 1]
+line 1 failed: fx pad set tape rolloff=500Hz
+  error: tape rolloff 500Hz is outside 1kHz .. 20kHz
+  usage: fx <track> add <effect ...> [at=<n>]  (help fx)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 32, exit 1]
+1: automated pad depth (effect 1: tremolo): 1:10%, 4:90%
+2: automated pad depth (effect 2: autopan): 1:0%, 4:100%
+3: automated pad width (effect 3: midside): 1:0, 4:2
+4: automated pad level (effect 4: stepgate): 1:-60dB, 4:-10dB
+5: automated pad drive (effect 5: tape): 1:0dB, 4:24dB
+line 6 failed: automate pad pattern 1:0 4:1 fx=4
+  error: pattern '0': use 1 to 32 steps, x for a step that plays and - for one that is off
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 5 commands before line 6 are saved; line 6 and after were not run (the song is as it was before line 6)
+(<T> s)
+[batch --who claude modfx from line 38, exit 1]
+line 1 failed: automate pad shape 1:0 4:1 fx=1
+  error: shape '0': use one of sine, triangle, square
+  usage: automate <track> <param> <bar:value> [<bar:value> ...] [fx=<n>|instrument]  (help automate)
+stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
+(<T> s)
+[batch --who claude modfx from line 39, exit 0]
+1: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass
+2: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass
+3: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+4: pad fx: 1. stepgate pattern=- note=0.5 level=-20dB | 2. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 3. autopan rate=0.5Hz depth=100% | 4. midside side=3dB width=1.2 | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+5: pad fx: 1. stepgate pattern=- note=0.5 level=-20dB | 2. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 3. autopan rate=0.5Hz depth=100% | 4. midside side=3dB width=1.2 | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+6: undid 1 change: 2 tracks, 1 samples, 1 clips, 8 bars (21 more can be undone, 1 can be redone)
+7: pad fx: 1. tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | 2. autopan rate=0.5Hz depth=100% | 3. midside side=3dB width=1.2 | 4. stepgate pattern=- note=0.5 level=-20dB | 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%
+8: kick: vol +0 dB, -> master, 1 clip
+8: pad: vol +0 dB, -> master, fx: tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | stepgate pattern=- note=0.5 level=-20dB | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%, 0 clips
+ok: 8 commands
+(<T> s)
+=== file reports/modfx/changes.jsonl
+{"n": 1, "time": "<TIME>", "who": "claude", "command": "new key=\"D# minor\" bpm=140 bars=8 genre=riddim", "changed": [{"subject": "song", "detail": "started", "text": "new song: 140 BPM, D# minor, 8 bars", "touched": ["song"]}]}
+{"n": 2, "time": "<TIME>", "who": "claude", "command": "sample kick kick_56", "changed": [{"subject": "sample kick", "detail": "added", "text": "sample kick added: kick_56", "touched": ["sample:kick"]}]}
+{"n": 3, "time": "<TIME>", "who": "claude", "command": "track add kick", "changed": [{"subject": "track kick", "detail": "added", "text": "track kick added", "touched": ["track:kick"]}]}
+{"n": 4, "time": "<TIME>", "who": "claude", "command": "track add pad", "changed": [{"subject": "track pad", "detail": "added", "text": "track pad added", "touched": ["track:pad"]}]}
+{"n": 5, "time": "<TIME>", "who": "claude", "command": "clip kick 1-4 kick loop", "changed": [{"subject": "kick clips", "detail": "added 1 in bar 1", "text": "added 1 kick clip in bar 1", "touched": ["track:kick"]}]}
+{"n": 6, "time": "<TIME>", "who": "claude", "command": "fx pad add tremolo sync=on note=1/8 depth=60% shape=triangle", "changed": [{"subject": "pad effects", "detail": "added tremolo sync=on note=1/8 depth=60% shape=triangle", "text": "pad effects: added tremolo sync=on note=1/8 depth=60% shape=triangle", "touched": ["track:pad"]}]}
+{"n": 7, "time": "<TIME>", "who": "claude", "command": "fx pad add autopan rate=0.5Hz depth=100%", "changed": [{"subject": "pad effects", "detail": "added autopan rate=0.5Hz depth=100%", "text": "pad effects: added autopan rate=0.5Hz depth=100%", "touched": ["track:pad"]}]}
+{"n": 8, "time": "<TIME>", "who": "claude", "command": "fx pad add midside side=3dB width=1.2", "changed": [{"subject": "pad effects", "detail": "added midside side=3dB width=1.2", "text": "pad effects: added midside side=3dB width=1.2", "touched": ["track:pad"]}]}
+{"n": 9, "time": "<TIME>", "who": "claude", "command": "fx pad add stepgate pattern=x--x-xx- note=1/8 level=-20dB", "changed": [{"subject": "pad effects", "detail": "added stepgate pattern=x--x-xx- note=1/8 level=-20dB", "text": "pad effects: added stepgate pattern=x--x-xx- note=1/8 level=-20dB", "touched": ["track:pad"]}]}
+{"n": 10, "time": "<TIME>", "who": "claude", "command": "fx pad add tape drive=9dB wow=10% rolloff=10kHz", "changed": [{"subject": "pad effects", "detail": "added tape drive=9dB wow=10% rolloff=10kHz", "text": "pad effects: added tape drive=9dB wow=10% rolloff=10kHz", "touched": ["track:pad"]}]}
+{"n": 11, "time": "<TIME>", "who": "claude", "command": "fx pad set tremolo note=1/4T phase=90", "changed": [{"subject": "pad effects", "detail": "1. tremolo sync=on note=1/8 depth=60% shape=triangle -> tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90", "text": "pad effects: 1. tremolo sync=on note=1/8 depth=60% shape=triangle -> tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90", "touched": ["track:pad"]}]}
+{"n": 12, "time": "<TIME>", "who": "claude", "command": "fx pad set stepgate pattern=x-", "changed": [{"subject": "pad effects", "detail": "4. stepgate pattern=x--x-xx- note=1/8 level=-20dB -> stepgate pattern=x- note=0.5 level=-20dB", "text": "pad effects: 4. stepgate pattern=x--x-xx- note=1/8 level=-20dB -> stepgate pattern=x- note=0.5 level=-20dB", "touched": ["track:pad"]}]}
+{"n": 13, "time": "<TIME>", "who": "claude", "command": "fx pad set stepgate pattern=-", "changed": [{"subject": "pad effects", "detail": "4. stepgate pattern=x- note=0.5 level=-20dB -> stepgate pattern=- note=0.5 level=-20dB", "text": "pad effects: 4. stepgate pattern=x- note=0.5 level=-20dB -> stepgate pattern=- note=0.5 level=-20dB", "touched": ["track:pad"]}]}
+{"n": 14, "time": "<TIME>", "who": "claude", "command": "fx pad set tape mix=50% flutter=0", "changed": [{"subject": "pad effects", "detail": "5. tape drive=9dB wow=10% rolloff=10kHz -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "text": "pad effects: 5. tape drive=9dB wow=10% rolloff=10kHz -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "touched": ["track:pad"]}]}
+{"n": 15, "time": "<TIME>", "who": "claude", "command": "automate pad depth 1:10% 4:90% fx=1", "changed": [{"subject": "pad depth automation", "detail": "added", "text": "pad depth automation added", "touched": ["track:pad"]}]}
+{"n": 16, "time": "<TIME>", "who": "claude", "command": "automate pad depth 1:0% 4:100% fx=2", "changed": [{"subject": "pad depth automation", "detail": "added", "text": "pad depth automation added", "touched": ["track:pad"]}]}
+{"n": 17, "time": "<TIME>", "who": "claude", "command": "automate pad width 1:0 4:2 fx=3", "changed": [{"subject": "pad width automation", "detail": "added", "text": "pad width automation added", "touched": ["track:pad"]}]}
+{"n": 18, "time": "<TIME>", "who": "claude", "command": "automate pad level 1:-60dB 4:-10dB fx=4", "changed": [{"subject": "pad level automation", "detail": "added", "text": "pad level automation added", "touched": ["track:pad"]}]}
+{"n": 19, "time": "<TIME>", "who": "claude", "command": "automate pad drive 1:0dB 4:24dB fx=5", "changed": [{"subject": "pad drive automation", "detail": "added", "text": "pad drive automation added", "touched": ["track:pad"]}]}
+{"n": 20, "time": "<TIME>", "who": "claude", "command": "fx pad bypass tape", "changed": [{"subject": "pad effects", "detail": "5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass", "text": "pad effects: 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass", "touched": ["track:pad"]}]}
+{"n": 21, "time": "<TIME>", "who": "claude", "command": "fx pad enable tape", "changed": [{"subject": "pad effects", "detail": "5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "text": "pad effects: 5. tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% bypass -> tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "touched": ["track:pad"]}]}
+{"n": 22, "time": "<TIME>", "who": "claude", "command": "fx pad move stepgate to 1", "changed": [{"subject": "pad effects", "detail": "tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | stepgate pattern=- note=0.5 level=-20dB | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> stepgate pattern=- note=0.5 level=-20dB | tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "text": "pad effects: tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | stepgate pattern=- note=0.5 level=-20dB | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> stepgate pattern=- note=0.5 level=-20dB | tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "removed", "text": "pad depth automation removed", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "changed", "text": "pad depth automation changed", "touched": ["track:pad"]}, {"subject": "pad width automation", "detail": "removed", "text": "pad width automation removed", "touched": ["track:pad"]}, {"subject": "pad level automation", "detail": "removed", "text": "pad level automation removed", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "added", "text": "pad depth automation added", "touched": ["track:pad"]}, {"subject": "pad width automation", "detail": "added", "text": "pad width automation added", "touched": ["track:pad"]}, {"subject": "pad level automation", "detail": "added", "text": "pad level automation added", "touched": ["track:pad"]}]}
+{"n": 23, "time": "<TIME>", "who": "claude", "command": "undo", "changed": [{"subject": "pad effects", "detail": "stepgate pattern=- note=0.5 level=-20dB | tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | stepgate pattern=- note=0.5 level=-20dB | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "text": "pad effects: stepgate pattern=- note=0.5 level=-20dB | tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50% -> tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90 | autopan rate=0.5Hz depth=100% | midside side=3dB width=1.2 | stepgate pattern=- note=0.5 level=-20dB | tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "changed", "text": "pad depth automation changed", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "removed", "text": "pad depth automation removed", "touched": ["track:pad"]}, {"subject": "pad width automation", "detail": "removed", "text": "pad width automation removed", "touched": ["track:pad"]}, {"subject": "pad level automation", "detail": "removed", "text": "pad level automation removed", "touched": ["track:pad"]}, {"subject": "pad depth automation", "detail": "added", "text": "pad depth automation added", "touched": ["track:pad"]}, {"subject": "pad width automation", "detail": "added", "text": "pad width automation added", "touched": ["track:pad"]}, {"subject": "pad level automation", "detail": "added", "text": "pad level automation added", "touched": ["track:pad"]}]}
+=== file reports/modfx/commands.log
+[CRLF line endings]
+<TIME>	claude	ok	new key="D# minor" bpm=140 bars=8 genre=riddim
+<TIME>	claude	ok	sample kick kick_56
+<TIME>	claude	ok	track add kick
+<TIME>	claude	ok	track add pad
+<TIME>	claude	ok	clip kick 1-4 kick loop
+<TIME>	claude	ok	fx list tremolo
+<TIME>	claude	ok	fx list autopan
+<TIME>	claude	ok	fx list midside
+<TIME>	claude	ok	fx list stepgate
+<TIME>	claude	ok	fx list tape
+<TIME>	claude	ok	fx pad add tremolo sync=on note=1/8 depth=60% shape=triangle
+<TIME>	claude	ok	fx pad add autopan rate=0.5Hz depth=100%
+<TIME>	claude	ok	fx pad add midside side=3dB width=1.2
+<TIME>	claude	ok	fx pad add stepgate pattern=x--x-xx- note=1/8 level=-20dB
+<TIME>	claude	ok	fx pad add tape drive=9dB wow=10% rolloff=10kHz
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	fx pad set tremolo note=1/4T phase=90
+<TIME>	claude	ok	fx pad set stepgate pattern=x-
+<TIME>	claude	ok	fx pad set stepgate pattern=-
+<TIME>	claude	ok	fx pad set tape mix=50% flutter=0
+<TIME>	claude	ok	fx pad
+<TIME>	claude	error: tremolo depth 150% is outside 0% .. 100%	fx pad set tremolo depth=150%
+<TIME>	claude	error: shape 'saw': use one of sine, triangle, square	fx pad set tremolo shape=saw
+<TIME>	claude	error: tremolo phase 200 is outside 0 .. 180	fx pad set tremolo phase=200
+<TIME>	claude	error: autopan rate 0Hz is outside 0.05Hz .. 20Hz	fx pad set autopan rate=0Hz
+<TIME>	claude	error: midside mid 13dB is outside -60dB .. 12dB	fx pad set midside mid=13dB
+<TIME>	claude	error: pattern 'x_x': use 1 to 32 steps, x for a step that plays and - for one that is off	fx pad set stepgate pattern=x_x
+<TIME>	claude	error: pattern 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx': use 1 to 32 steps, x for a step that plays and - for one that is off	fx pad set stepgate pattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+<TIME>	claude	error: stepgate level 3dB is outside -80dB .. 0dB	fx pad set stepgate level=3dB
+<TIME>	claude	error: tape has no parameter 'hiss'; it has drive, wow, flutter, bump, rolloff, mix	fx pad set tape hiss=1
+<TIME>	claude	error: tape rolloff 500Hz is outside 1kHz .. 20kHz	fx pad set tape rolloff=500Hz
+<TIME>	claude	ok	automate pad depth 1:10% 4:90% fx=1
+<TIME>	claude	ok	automate pad depth 1:0% 4:100% fx=2
+<TIME>	claude	ok	automate pad width 1:0 4:2 fx=3
+<TIME>	claude	ok	automate pad level 1:-60dB 4:-10dB fx=4
+<TIME>	claude	ok	automate pad drive 1:0dB 4:24dB fx=5
+<TIME>	claude	error: pattern '0': use 1 to 32 steps, x for a step that plays and - for one that is off	automate pad pattern 1:0 4:1 fx=4
+<TIME>	claude	error: shape '0': use one of sine, triangle, square	automate pad shape 1:0 4:1 fx=1
+<TIME>	claude	ok	fx pad bypass tape
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	fx pad enable tape
+<TIME>	claude	ok	fx pad move stepgate to 1
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	undo
+<TIME>	claude	ok	fx pad
+<TIME>	claude	ok	show tracks
+=== file songs/.history/modfx/000001.none
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+=== file songs/.history/modfx/000002.toml
+sha256 115dbf087cedaca60afa4664abe910a63f0b5dbfaacbcf3172067aaff8031932
+=== file songs/.history/modfx/000003.toml
+sha256 f4d7721a42b02d30fc6ac76444c14f4bef7151894ec81dc6807e97e16dfa3711
+=== file songs/.history/modfx/000004.toml
+sha256 a40c3cd44f96e8517a7f16d063a3383b93f321faa7a8c74ac0e81be7e105ed9a
+=== file songs/.history/modfx/000005.toml
+sha256 e12330abfb975f74ab43638e73e5ad058c02ff44fc77d58a1da6fc58cd5ed78d
+=== file songs/.history/modfx/000006.toml
+sha256 11a03b86df900ed29af67dbab67adb45b6f1f48689dfa7e5c10dde659c024456
+=== file songs/.history/modfx/000007.toml
+sha256 56fdad8317b802271cd8a778a58ebb72f911a5963a9feba5e1f4f9aa5649e053
+=== file songs/.history/modfx/000008.toml
+sha256 e2d30270c0af1bee21ca9412926439631d8b3200b13c9a1b2f7f70bf46137f0a
+=== file songs/.history/modfx/000009.toml
+sha256 396cdd97c65648a10f9e722eccba0d9c9fcc327e6528d337549d4d02fca62095
+=== file songs/.history/modfx/000010.toml
+sha256 3fd678c089c22987fbf5f3f57440ac05978e7446ea24178c73964da0d50386e0
+=== file songs/.history/modfx/000011.toml
+sha256 c2582b0a6499dfdb5b0d04187af88c21413f30fab2915b595940dee86c674fce
+=== file songs/.history/modfx/000012.toml
+sha256 a808cdf77462273cc487f675b97659c66847e65949d74a9e4a1e79724be2592a
+=== file songs/.history/modfx/000013.toml
+sha256 a2cf82914ac189346f85ab20d3a1225661b89fcb912fd74106f3b0a623b4a2f2
+=== file songs/.history/modfx/000014.toml
+sha256 31406bb18ad7bf354e6cb4c2b39d59dfee904ec1fda1b64ec95798739d6383ee
+=== file songs/.history/modfx/000015.toml
+sha256 07589fa542a2ecfe69ead902ea98e1b0053f1a01a8ab20d9cebf79a85a00646e
+=== file songs/.history/modfx/000016.toml
+sha256 0e0c691283e93e6098cf344696454fe8576378a1d49b477a2794f17dc19086ab
+=== file songs/.history/modfx/000017.toml
+sha256 df64b538b730ef7d8e7781cc7b3811c728025024da08e927791a048315ec2501
+=== file songs/.history/modfx/000018.toml
+sha256 7a0a7ddaa78aaa72391c6e4a0712f60efc46bbdfaab6a50cabd223c204fc07ee
+=== file songs/.history/modfx/000019.toml
+sha256 7d12f73e404ce14ab4f451aeb1abdcedc2dc99e153339a581e56865ee65be91a
+=== file songs/.history/modfx/000020.toml
+sha256 28175ff277ca2e8a7a2782a5c3db8687f646814afb3de7bfe017e6b027dedbbd
+=== file songs/.history/modfx/000021.toml
+sha256 4fe77ab7f4e5e46c999c58c9e7796165d9722e5cad1ef60ba1961da5040bddcd
+=== file songs/.history/modfx/redo/000001.toml
+sha256 8ec519c16de9e3d0a28331d39c598e6d23790588e3427e2d62d48d8b2718a2ee
+=== file songs/modfx.song.toml
+[song]
+name = "modfx"
+genre = "riddim"
+bpm = 140.0
+key = "D# minor"
+bars = 8
+
+[samples.kick]
+from = "edmprod_future_bass/other_samples_and_presets/drum_kit/kick/kick_56"
+edits = []
+
+[[tracks]]
+name = "kick"
+
+[[tracks]]
+name = "pad"
+fx = [
+  "tremolo sync=on note=0.6667 depth=60% shape=triangle phase=90",
+  "autopan rate=0.5Hz depth=100%",
+  "midside side=3dB width=1.2",
+  "stepgate pattern=- note=0.5 level=-20dB",
+  "tape drive=9dB wow=10% flutter=0% rolloff=10kHz mix=50%",
+]
+
+[[clips]]
+track = "kick"
+bars = [1, 4]
+sample = "kick"
+loop = true
+
+[[automation]]
+track = "pad"
+param = "depth"
+fx = 1
+points = [[1.0, 0.1], [4.0, 0.9]]
+
+[[automation]]
+track = "pad"
+param = "depth"
+fx = 2
+points = [[1.0, 0.0], [4.0, 1.0]]
+
+[[automation]]
+track = "pad"
+param = "width"
+fx = 3
+points = [[1.0, 0.0], [4.0, 2.0]]
+
+[[automation]]
+track = "pad"
+param = "level"
+fx = 4
+points = [[1.0, -60.0], [4.0, -10.0]]
+
+[[automation]]
+track = "pad"
+param = "drive"
+fx = 5
+points = [[1.0, 0.0], [4.0, 24.0]]
+=== file <git log songs>
+start

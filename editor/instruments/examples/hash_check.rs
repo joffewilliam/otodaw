@@ -19,7 +19,7 @@ fn fnv(h: &mut u64, x: f32) {
 
 fn render(s: &mut Synth, sr: f64, block: usize, frames: usize) -> u64 {
     s.prepare(sr, block);
-    let t = Transport { playing: true, frame: 0, sample_rate: sr, bpm: 128.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let t = Transport { playing: true, frame: 0, sample_rate: sr, bpm: 128.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
     let z = vec![0f32; block];
     let (mut l, mut r) = (vec![0f32; block], vec![0f32; block]);
     let mut h = 0xcbf29ce484222325u64;

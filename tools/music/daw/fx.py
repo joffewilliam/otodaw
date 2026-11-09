@@ -57,7 +57,7 @@ class P:
     default: object
     lo: float | None = None
     hi: float | None = None
-    unit: str = ""            # Hz, dB, ms, frac, x, beats, choice, text
+    unit: str = ""            # Hz, dB, ms, frac, x, beats, deg, choice, text, pattern
     auto: bool = False        # can be automated
     choices: tuple = ()
 
@@ -80,7 +80,16 @@ def text_ok(t) -> bool:
     return isinstance(t, str) and bool(re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", t))
 
 
+def pattern_ok(t) -> bool:
+    """A step pattern is 1 to 32 of x (a step that plays) and - (a step that is off)."""
+    return isinstance(t, str) and bool(re.fullmatch(r"[x\-]{1,32}", t))
+
+
 def parse_value(text: str, p: P):
+    if p.unit == "pattern":
+        if not pattern_ok(text):
+            raise FxError(f"{p.name} '{text}': use 1 to 32 steps, x for a step that plays and - for one that is off")
+        return text
     if p.unit == "text":
         if text == "none":
             return ""
@@ -116,7 +125,7 @@ def parse_value(text: str, p: P):
 
 
 def fmt_value(v, p: P) -> str:
-    if p.unit in ("choice", "text"):
+    if p.unit in ("choice", "text", "pattern"):
         return str(v)
     if p.unit == "frac":
         return f"{_g(v * 100)}%"
@@ -286,7 +295,10 @@ class Effect:
 
     def _set(self, k, val):
         p = self.param(k)
-        if p.unit == "text":
+        if p.unit == "pattern":
+            if not pattern_ok(val):
+                raise FxError(f"{self.NAME} {k} '{val}': use 1 to 32 steps, x for a step that plays and - for one that is off")
+        elif p.unit == "text":
             if val != "" and not text_ok(val):
                 raise FxError(f"{self.NAME} {k} '{val}': use a name of letters, digits, _ and -, or none")
         elif p.unit == "choice":
@@ -803,6 +815,45 @@ class Plate(RustOnly):
     TIME_FX = True
 
 
+class Tremolo(RustOnly):
+    NAME = "tremolo"
+    PARAMS = [P("rate", 4.0, 0.05, 20, "Hz", auto=True), P("sync", "off", unit="choice", choices=("off", "on")),
+              P("note", 0.5, 1 / 16, 8, "beats", auto=True), P("depth", 0.5, 0, 1, "frac", auto=True),
+              P("shape", "sine", unit="choice", choices=("sine", "triangle", "square")),
+              P("phase", 0.0, 0, 180, "deg", auto=True)]
+    TIME_FX = True
+
+
+class Autopan(RustOnly):
+    NAME = "autopan"
+    PARAMS = [P("rate", 1.0, 0.05, 20, "Hz", auto=True), P("sync", "off", unit="choice", choices=("off", "on")),
+              P("note", 1.0, 1 / 16, 8, "beats", auto=True), P("depth", 0.5, 0, 1, "frac", auto=True),
+              P("shape", "sine", unit="choice", choices=("sine", "triangle", "square"))]
+    TIME_FX = True
+
+
+class MidSide(RustOnly):
+    NAME = "midside"
+    PARAMS = [P("mid", 0.0, -60, 12, "dB", auto=True), P("side", 0.0, -60, 12, "dB", auto=True),
+              P("width", 1.0, 0, 2, "x", auto=True)]
+
+
+class StepGate(RustOnly):
+    NAME = "stepgate"
+    PARAMS = [P("pattern", "x-x-x-x-", unit="pattern"), P("note", 0.25, 1 / 16, 4, "beats", auto=True),
+              P("level", -80.0, -80, 0, "dB", auto=True), P("attack", 1.0, 0.1, 50, "ms", auto=True),
+              P("release", 10.0, 0.1, 200, "ms", auto=True)]
+    TIME_FX = True
+
+
+class Tape(RustOnly):
+    NAME = "tape"
+    PARAMS = [P("drive", 6.0, 0, 24, "dB", auto=True), P("wow", 0.2, 0, 1, "frac", auto=True),
+              P("flutter", 0.2, 0, 1, "frac", auto=True), P("bump", 2.0, 0, 6, "dB", auto=True),
+              P("rolloff", 14000.0, 1000, 20000, "Hz", auto=True), P("mix", 1.0, 0, 1, "frac", auto=True)]
+    TIME_FX = True
+
+
 PLUGIN_KEY_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}")
 
 
@@ -837,9 +888,9 @@ class PluginFx(Effect):
         raise FxError(f"plugin {self.plugin}: the Python renderer can't host plugins: "
                       "render with --engine rust (daw-rs-rust) or the editor")
 
-
 EFFECTS = {c.NAME: c for c in (EQ, Comp, Clip, Sat, Drive, OTT, Filter, Chorus, Width, Delay, Reverb, Gate, Crush,
-                                Transient, Gain, Limiter, Flanger, Phaser, Pitch, Plate, Convolution, Vocoder, Spectrum)}
+                                Transient, Gain, Limiter, Flanger, Phaser, Pitch, Plate, Convolution, Vocoder,
+                                Tremolo, Autopan, MidSide, StepGate, Tape, Spectrum)}
 
 
 # ---------------------------------------------------------------- parse
@@ -904,7 +955,7 @@ def describe() -> str:
     for n, c in EFFECTS.items():
         ps = []
         for p in c.PARAMS:
-            rng = ("|".join(p.choices) if p.unit == "choice" else "name" if p.unit == "text"
+            rng = ("|".join(p.choices) if p.unit == "choice" else "name" if p.unit == "text" else "x- steps" if p.unit == "pattern"
                    else f"{fmt_value(p.lo, p)}..{fmt_value(p.hi, p)}")
             ps.append(f"{p.name} {rng} ({fmt_value(p.default, p)}){' auto' if p.auto else ''}")
         lines.append(f"{n}: {', '.join(ps)}")

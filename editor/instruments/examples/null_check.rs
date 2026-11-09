@@ -35,7 +35,7 @@ fn render(d: &mut dyn Device, sr: f64, block: usize, frames: usize, events: &[(u
             k += 1;
         }
         let beat = done as f64 / sr * 2.0;
-        let t = Transport { playing: true, frame: done as i64, sample_rate: sr, bpm: 120.0, beat, bar: (beat / 4.0) as i64, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+        let t = Transport { playing: true, frame: done as i64, sample_rate: sr, bpm: 120.0, beat, bar: (beat / 4.0) as i64, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
         d.process(ProcessCtx { frames: n, input: [&z[..n], &z[..n]], output: [&mut l[done..done + n], &mut r[done..done + n]], sidechain: None, events: &evs, automation: &[], transport: &t });
         done += n;
     }

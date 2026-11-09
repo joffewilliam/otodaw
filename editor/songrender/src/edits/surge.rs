@@ -167,7 +167,7 @@ pub(super) fn render_device(mut dev: plugdev::PluginDevice, handle: plugdev::Plu
         return Err(format!("{label}: {e}"));
     }
     let zero = vec![0f32; BLOCK];
-    let mut tr = Transport { playing: false, frame: 0, sample_rate: SR, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None };
+    let mut tr = Transport { playing: false, frame: 0, sample_rate: SR, bpm: 120.0, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() };
     let mut run = |n: usize, evs: &[(usize, Event)], dev: &mut plugdev::PluginDevice, out: Option<&mut [Vec<f32>; 2]>| {
         let mut out = out;
         let mut done = 0;

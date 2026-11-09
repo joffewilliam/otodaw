@@ -12,7 +12,9 @@ pub mod dynamics;
 pub mod eq;
 pub mod filter;
 mod ladder_table;
+pub mod lfofx;
 pub mod limiter;
+pub mod midside;
 pub mod modfx;
 pub mod multiband;
 pub mod oversample;
@@ -21,7 +23,9 @@ pub mod plate;
 pub mod reverb;
 mod reverb_gain;
 pub mod spec;
+pub mod stepgate;
 pub mod stereo;
+pub mod tape;
 pub mod testutil;
 pub mod spectrum;
 pub mod transient;
@@ -35,13 +39,17 @@ pub use distortion::{Clipper, Saturation};
 pub use dynamics::{Compressor, Gate};
 pub use eq::ParametricEq;
 pub use filter::FilterFx;
+pub use lfofx::{AutoPanFx, TremoloFx};
 pub use limiter::LimiterFx;
+pub use midside::MidSideFx;
 pub use modfx::{ChorusFx, FlangerFx, PhaserFx};
 pub use multiband::MultibandFx;
 pub use pitch::PitchShiftFx;
 pub use plate::PlateFx;
 pub use reverb::ReverbFx;
+pub use stepgate::StepGateFx;
 pub use stereo::{UtilityFx, WidthFx};
+pub use tape::TapeFx;
 pub use spectrum::SpectrumFx;
 pub use transient::TransientFx;
 pub use vocoder::VocoderFx;
@@ -77,6 +85,11 @@ pub fn catalog() -> Vec<(&'static str, Ctor)> {
         ("pitch", || Box::new(PitchShiftFx::new())),
         ("gain", || Box::new(UtilityFx::new())),
         ("transient", || Box::new(TransientFx::new())),
+        ("tremolo", || Box::new(TremoloFx::new())),
+        ("autopan", || Box::new(AutoPanFx::new())),
+        ("midside", || Box::new(MidSideFx::new())),
+        ("stepgate", || Box::new(StepGateFx::new())),
+        ("tape", || Box::new(TapeFx::new())),
     ]
 }
 

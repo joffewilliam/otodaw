@@ -1,0 +1,50 @@
+# tremolo, autopan, midside, stepgate and tape in song fx strings (add, set, list, note values,
+# the step pattern, bypass, automation, range and pattern errors); the Python renderer refuses the song
+#song modfx
+#pyrender 1-2 refused
+new key="D# minor" bpm=140 bars=8 genre=riddim
+sample kick kick_56
+track add kick
+track add pad
+clip kick 1-4 kick loop
+fx list tremolo
+fx list autopan
+fx list midside
+fx list stepgate
+fx list tape
+fx pad add tremolo sync=on note=1/8 depth=60% shape=triangle
+fx pad add autopan rate=0.5Hz depth=100%
+fx pad add midside side=3dB width=1.2
+fx pad add stepgate pattern=x--x-xx- note=1/8 level=-20dB
+fx pad add tape drive=9dB wow=10% rolloff=10kHz
+fx pad
+fx pad set tremolo note=1/4T phase=90
+fx pad set stepgate pattern=x-
+fx pad set stepgate pattern=-
+fx pad set tape mix=50% flutter=0
+fx pad
+fx pad set tremolo depth=150%
+fx pad set tremolo shape=saw
+fx pad set tremolo phase=200
+fx pad set autopan rate=0Hz
+fx pad set midside mid=13dB
+fx pad set stepgate pattern=x_x
+fx pad set stepgate pattern=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+fx pad set stepgate level=3dB
+fx pad set tape hiss=1
+fx pad set tape rolloff=500Hz
+automate pad depth 1:10% 4:90% fx=1
+automate pad depth 1:0% 4:100% fx=2
+automate pad width 1:0 4:2 fx=3
+automate pad level 1:-60dB 4:-10dB fx=4
+automate pad drive 1:0dB 4:24dB fx=5
+automate pad pattern 1:0 4:1 fx=4
+automate pad shape 1:0 4:1 fx=1
+fx pad bypass tape
+fx pad
+fx pad enable tape
+fx pad move stepgate to 1
+fx pad
+undo
+fx pad
+show tracks

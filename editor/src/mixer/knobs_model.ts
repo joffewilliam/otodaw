@@ -135,6 +135,16 @@ export function choiceLine(track: string, place: number, name: string, choice: s
   return `fx ${word(track)} set ${place} ${name}=${choice}`;
 }
 
+/** The `fx` line that sets a step pattern (`x` plays, `-` is off). */
+export function patternLine(track: string, place: number, name: string, pattern: string): string {
+  return `fx ${word(track)} set ${place} ${name}=${pattern}`;
+}
+
+/** Whether `text` is a step pattern the song takes: 1 to 32 of `x` and `-`. */
+export function patternOk(text: string): boolean {
+  return /^[x-]{1,32}$/.test(text);
+}
+
 /** The lane a knob records into while automation record is on; null for an effect value that
  *  has no lane. */
 export function dialLane(track: string, place: Place, k: Knobs, d: Dial): RecLane | null {

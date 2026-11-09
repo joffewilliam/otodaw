@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub fn transport(sr: f64, bpm: f64) -> Transport {
-    Transport { playing: true, frame: 0, sample_rate: sr, bpm, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None }
+    Transport { playing: true, frame: 0, sample_rate: sr, bpm, beat: 0.0, bar: 0, bar_start_beat: 0.0, sig_num: 4, sig_den: 4, loop_range: None, pieces: Default::default() }
 }
 
 /// A timed event list for `render`: (frame, event with offset 0).

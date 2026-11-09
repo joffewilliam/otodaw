@@ -30,7 +30,7 @@ impl P {
         matches!(self.name, "lookahead" | "stages" | "bands")
     }
     pub fn default_val(&self) -> Val {
-        if self.unit == "choice" || self.unit == "text" {
+        if self.unit == "choice" || self.unit == "text" || self.unit == "pattern" {
             Val::S(self.default.to_string())
         } else {
             Val::F(num_of(self.default))
@@ -65,6 +65,20 @@ const fn choice(name: &'static str, default: &'static str, choices: &'static [&'
 /// A text value: a name from the song, like the sample a convolution reverb takes its impulse response from.
 const fn text(name: &'static str) -> P {
     P { name, default: "", lo: None, hi: None, unit: "text", auto: false, choices: &[] }
+}
+
+/// A step pattern: `x` for a step that plays and `-` for one that is off, 1 to 32 steps (the step gate's).
+const fn pattern(name: &'static str, default: &'static str) -> P {
+    P { name, default, lo: None, hi: None, unit: "pattern", auto: false, choices: &[] }
+}
+
+/// A step pattern is 1 to 32 of `x` and `-`.
+pub fn pattern_ok(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 32 && t.chars().all(|c| c == 'x' || c == '-')
+}
+
+fn pattern_err(effect: &str, name: &str, t: &str) -> String {
+    format!("{effect} {name} '{t}': use 1 to 32 steps, x for a step that plays and - for one that is off")
 }
 
 /// The track a comp or gate takes its key from (`key=<track>` in its string).
@@ -291,6 +305,53 @@ pub static EFFECTS: &[Kind] = &[
         ],
         positional: &[],
     },
+    Kind {
+        name: "tremolo",
+        params: &[
+            p("rate", "4.0", "0.05", "20", "Hz", true),
+            choice("sync", "off", &["off", "on"]),
+            p("note", "0.5", "1/16", "8", "beats", true),
+            p("depth", "0.5", "0", "1", "frac", true),
+            choice("shape", "sine", &["sine", "triangle", "square"]),
+            p("phase", "0.0", "0", "180", "deg", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "autopan",
+        params: &[
+            p("rate", "1.0", "0.05", "20", "Hz", true),
+            choice("sync", "off", &["off", "on"]),
+            p("note", "1.0", "1/16", "8", "beats", true),
+            p("depth", "0.5", "0", "1", "frac", true),
+            choice("shape", "sine", &["sine", "triangle", "square"]),
+        ],
+        positional: &[],
+    },
+    Kind { name: "midside", params: &[p("mid", "0.0", "-60", "12", "dB", true), p("side", "0.0", "-60", "12", "dB", true), p("width", "1.0", "0", "2", "x", true)], positional: &[] },
+    Kind {
+        name: "stepgate",
+        params: &[
+            pattern("pattern", "x-x-x-x-"),
+            p("note", "0.25", "1/16", "4", "beats", true),
+            p("level", "-80.0", "-80", "0", "dB", true),
+            p("attack", "1.0", "0.1", "50", "ms", true),
+            p("release", "10.0", "0.1", "200", "ms", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "tape",
+        params: &[
+            p("drive", "6.0", "0", "24", "dB", true),
+            p("wow", "0.2", "0", "1", "frac", true),
+            p("flutter", "0.2", "0", "1", "frac", true),
+            p("bump", "2.0", "0", "6", "dB", true),
+            p("rolloff", "14000.0", "1000", "20000", "Hz", true),
+            p("mix", "1.0", "0", "1", "frac", true),
+        ],
+        positional: &[],
+    },
     Kind { name: "spectrum", params: &[p("floor", "-90.0", "-120", "-30", "dB", true), p("fall", "400.0", "50", "3000", "ms", true)], positional: &[] },
 ];
 
@@ -339,6 +400,12 @@ pub fn parse_value(text: &str, p: &P) -> Result<Val, String> {
     if p.unit == "choice" {
         if !p.choices.contains(&text) {
             return Err(format!("{} '{}': use one of {}", p.name, text, p.choices.join(", ")));
+        }
+        return Ok(Val::S(text.to_string()));
+    }
+    if p.unit == "pattern" {
+        if !pattern_ok(text) {
+            return Err(pattern_err("", p.name, text).trim_start().to_string());
         }
         return Ok(Val::S(text.to_string()));
     }
@@ -462,7 +529,13 @@ impl Effect {
     /// Effect._set.
     pub fn set(&mut self, k: &str, val: Val) -> Result<(), String> {
         let p = self.param(k)?;
-        let val = if p.unit == "text" {
+        let val = if p.unit == "pattern" {
+            match &val {
+                Val::S(t) if pattern_ok(t) => val,
+                Val::S(t) => return Err(pattern_err(self.name(), k, t)),
+                Val::F(f) => return Err(pattern_err(self.name(), k, &py::repr_f(*f))),
+            }
+        } else if p.unit == "text" {
             match &val {
                 Val::S(t) if t.is_empty() || text_ok(t) => val,
                 _ => {
@@ -669,6 +742,8 @@ pub fn describe() -> Vec<String> {
                         p.choices.join("|")
                     } else if p.unit == "text" {
                         "name".to_string()
+                    } else if p.unit == "pattern" {
+                        "x- steps".to_string()
                     } else {
                         format!("{}..{}", fmt_value(&Val::F(p.lo_f().unwrap()), p), fmt_value(&Val::F(p.hi_f().unwrap()), p))
                     };
@@ -720,6 +795,34 @@ mod tests {
         assert_eq!(parse("convolution sample=hall_ir").unwrap().spec(), "convolution sample=hall_ir");
         assert_eq!(parse("convolution ir=plate sample=none wet=50%").unwrap().spec(), "convolution ir=plate wet=50%");
         assert_eq!(parse("pitch 30").unwrap_err(), "pitch semitones 30 is outside -24 .. 24");
+        // tremolo, autopan, midside, stepgate and tape
+        assert_eq!(parse("tremolo rate=6Hz sync=on note=1/4 shape=square phase=90").unwrap().spec(), "tremolo rate=6Hz sync=on note=1 shape=square phase=90");
+        assert_eq!(parse("tremolo").unwrap().spec(), "tremolo");
+        assert_eq!(parse("autopan depth=100% shape=triangle").unwrap().spec(), "autopan depth=100% shape=triangle");
+        assert_eq!(parse("midside mid=-3dB width=1.5").unwrap().spec(), "midside mid=-3dB width=1.5");
+        assert_eq!(parse("stepgate pattern=x--x-xx- note=1/4 level=-12dB").unwrap().spec(), "stepgate pattern=x--x-xx- note=1 level=-12dB");
+        assert_eq!(parse("stepgate pattern=x-x-x-x-").unwrap().spec(), "stepgate");
+        assert_eq!(parse("tape drive=12dB rolloff=8kHz mix=50%").unwrap().spec(), "tape drive=12dB rolloff=8kHz mix=50%");
+        assert_eq!(parse("tremolo depth=1.5").unwrap_err(), "tremolo depth 150% is outside 0% .. 100%");
+        assert_eq!(parse("tremolo shape=saw").unwrap_err(), "shape 'saw': use one of sine, triangle, square");
+        assert_eq!(parse("tremolo phase=200").unwrap_err(), "tremolo phase 200 is outside 0 .. 180");
+        assert_eq!(parse("stepgate pattern=x_x").unwrap_err(), "pattern 'x_x': use 1 to 32 steps, x for a step that plays and - for one that is off");
+        assert!(parse(&format!("stepgate pattern={}", "x".repeat(33))).is_err());
+        assert!(parse("stepgate pattern=").is_err());
+        assert_eq!(parse("stepgate pattern=-").unwrap().get("pattern"), &Val::S("-".into()));
+        assert_eq!(parse("tape hiss=1").unwrap_err().split(';').next().unwrap(), "tape has no parameter 'hiss'");
+        let mut sg = parse("stepgate").unwrap();
+        assert_eq!(sg.set("pattern", Val::S("xx".into())), Ok(()));
+        assert_eq!(sg.set("pattern", Val::S("xz".into())).unwrap_err(), "stepgate pattern 'xz': use 1 to 32 steps, x for a step that plays and - for one that is off");
+        assert!(sg.set("pattern", Val::F(1.0)).is_err());
+        assert!(sg.check_auto("pattern", &[], &[]).is_err());
+        assert!(sg.check_auto("level", &[-12.0], &["-12".into()]).is_ok());
+        // every number of the five can be automated
+        for n in ["tremolo", "autopan", "midside", "stepgate", "tape"] {
+            for q in kind(n).unwrap().params.iter().filter(|q| q.lo.is_some()) {
+                assert!(q.auto, "{n} {} is a number that can't be automated", q.name);
+            }
+        }
         assert_eq!(describe()[0],"eq: mode lowcut|highcut|bell|lowshelf|highshelf (bell), freq 20Hz..20kHz (1kHz) auto, gain -24dB..3dB (0dB) auto, q 0.1..10 (0.7071), slope 12..48 (24)");
     }
 }
