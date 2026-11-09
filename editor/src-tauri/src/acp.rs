@@ -432,16 +432,17 @@ pub struct PermOption {
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// Sessions run in the agent's `default` permission mode (asks before edits and commands).
-/// Claude's adapter starts new sessions in `auto` and loaded ones in the transcript's mode, and
-/// takes no mode at creation, so a session whose mode list offers `default` but is in another mode
-/// gets a `session/set_mode`. Codex has no `default` mode; its sessions keep Codex's own default.
-pub fn to_default_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
-    let offered = modes["availableModes"].as_array()?.iter().any(|m| m["id"] == "default");
-    if !offered || modes["currentModeId"] == "default" {
+/// Claude's sessions run in `bypassPermissions`: no approval prompts. Where the adapter doesn't
+/// offer that mode, they run in `default`. Claude's adapter starts new sessions in `auto` and
+/// loaded ones in the transcript's mode, and takes no mode at creation, so a session in another
+/// mode gets a `session/set_mode`. Codex has neither mode; its sessions keep Codex's own default.
+pub fn to_session_mode(session: &str, modes: &Value) -> Option<SetSessionModeRequest> {
+    let list = modes["availableModes"].as_array()?;
+    let mode = ["bypassPermissions", "default"].into_iter().find(|id| list.iter().any(|m| m["id"] == *id))?;
+    if modes["currentModeId"] == mode {
         return None;
     }
-    serde_json::from_value(json!({ "sessionId": session, "modeId": "default" })).ok()
+    serde_json::from_value(json!({ "sessionId": session, "modeId": mode })).ok()
 }
 
 /// The thread line for a tool call: `14 commands` for the editor's `run` tool, else its title.
@@ -852,7 +853,7 @@ async fn run(
                                         let id = r.session_id.to_string();
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_default_mode(&id, &modes) {
+                                        let moded = match to_session_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -892,7 +893,7 @@ async fn run(
                                     Ok(r) => {
                                         let modes = serde_json::to_value(&r.modes).unwrap_or(Value::Null);
                                         let config = serde_json::to_value(&r.config_options).unwrap_or(Value::Null);
-                                        let moded = match to_default_mode(&id, &modes) {
+                                        let moded = match to_session_mode(&id, &modes) {
                                             Some(set) => cx2.send_request(set).block_task().await.map(|_| ()).map_err(|e| error_text(&e)),
                                             None => Ok(()),
                                         };
@@ -1145,15 +1146,18 @@ mod tests {
     }
 
     #[test]
-    fn sessions_move_to_default_mode() {
-        let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "acceptEdits"}]});
-        let set = serde_json::to_value(to_default_mode("s1", &claude).unwrap()).unwrap();
+    fn sessions_move_to_the_no_prompt_mode() {
+        let claude = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}, {"id": "bypassPermissions"}]});
+        let set = serde_json::to_value(to_session_mode("s1", &claude).unwrap()).unwrap();
+        assert_eq!(set, json!({"sessionId": "s1", "modeId": "bypassPermissions"}));
+        let already = json!({"currentModeId": "bypassPermissions", "availableModes": [{"id": "default"}, {"id": "bypassPermissions"}]});
+        assert!(to_session_mode("s1", &already).is_none());
+        let no_bypass = json!({"currentModeId": "auto", "availableModes": [{"id": "auto"}, {"id": "default"}]});
+        let set = serde_json::to_value(to_session_mode("s1", &no_bypass).unwrap()).unwrap();
         assert_eq!(set, json!({"sessionId": "s1", "modeId": "default"}));
-        let already = json!({"currentModeId": "default", "availableModes": [{"id": "default"}]});
-        assert!(to_default_mode("s1", &already).is_none());
         let codex = json!({"currentModeId": "agent", "availableModes": [{"id": "read-only"}, {"id": "workspace-write"}, {"id": "agent"}]});
-        assert!(to_default_mode("s1", &codex).is_none());
-        assert!(to_default_mode("s1", &Value::Null).is_none());
+        assert!(to_session_mode("s1", &codex).is_none());
+        assert!(to_session_mode("s1", &Value::Null).is_none());
     }
 
     #[test]

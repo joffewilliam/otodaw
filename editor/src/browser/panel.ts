@@ -553,6 +553,13 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
     splitEl.addEventListener("pointerup", up);
   });
 
+  // a finished rescan: the panel shows the new library
+  const unScan = listen<{ done?: boolean; ok?: boolean }>("samples-scan", (e) => {
+    if (!e.payload.done || !e.payload.ok) return;
+    error = "";
+    void marked(invoke<{ tree: TreeNode[] }>("browser_load"));
+  });
+
   // ---------------------------------------------------------------- start
   drawHead();
   drawFoot();
@@ -578,6 +585,7 @@ export function mountBrowser(host: HTMLElement, opts: BrowserOptions): Mounted {
       searchEl.select();
     },
     destroy: () => {
+      unScan.then((f) => f());
       stop();
       if (poll) clearInterval(poll);
       if (timer) clearTimeout(timer);

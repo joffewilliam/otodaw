@@ -62,6 +62,21 @@ impl Browser {
         *self.tree.lock().unwrap() = None;
     }
 
+    /// Read the index again after a rescan. Searches keep the old library until the new one is in.
+    pub fn reload_library(&self, tools: &std::path::Path) {
+        let loaded = Library::load(&Library::index_path(tools)).map_err(|e| e.to_string()).and_then(|lib| {
+            let nodes = tree::samples_tree(&lib, &marks());
+            serde_json::to_value(&nodes).map(|t| (lib, t)).map_err(|e| e.to_string())
+        });
+        match loaded {
+            Ok((lib, t)) => {
+                *self.lib.lock().unwrap() = Some(Arc::new(lib));
+                *self.tree.lock().unwrap() = Some(t);
+            }
+            Err(_) => self.forget_library(),
+        }
+    }
+
     /// Play a sound file once through the output at the preview level (Settings > Audio).
     pub fn play_file(&self, path: PathBuf) {
         self.preview.play(Request { id: "test-sound".into(), path, fit: Fit::none(), looping: false, gain_db: gain_db() });

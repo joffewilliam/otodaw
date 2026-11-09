@@ -176,7 +176,7 @@ pub fn rescan_in(handle: &AppHandle) -> Result<(), String> {
             Err(e) => (false, e, 0),
         };
         if ok {
-            h.state::<crate::browser::Browser>().forget_library();
+            h.state::<crate::browser::Browser>().reload_library(&s.tools);
         }
         *LAST.lock().unwrap() = Some((ok, error.clone()));
         RUNNING.store(false, SeqCst);
