@@ -210,6 +210,13 @@ has the window's commands; docs/editor.md, part 11 "Recording", has the panel.
   saves the song. If the batch fails, the files are deleted and the panel shows the error.
 - **Cancel.** `Controller::cancel` stops the transport, discards every take of the session and
   deletes its files once the writer has closed them. The song is not touched.
+- **No setup.** `record::start_pass` (the panel's Record and the agent's `record` tool) opens
+  the last set input, at first the default on channel 1, when none is open or the open one has
+  stopped sending. `take_lines` adds a track the song doesn't have yet, in the take's batch.
+  `record::add_takes` also writes a line to the changes log (`recording::log_takes`), so an agent's
+  `changes` says `new recorded take on track <name> at bar <place>, <n> s, sample <name>`.
+- **Stopping.** A transport stop before the take has begun (in the count-in, or before a punch)
+  ends the session with no take; the recorder does not stay armed.
 - **Failures.** `open_input` turns a blocked device into a message that names Windows privacy
   settings. An input that sends nothing for 1 s (`STALL`) during a session ends it:
   the recorder and its writer are dropped (that closes the files), the session's files are
@@ -288,6 +295,12 @@ plays and the earlier ones are muted, as before.
 - **In the app.** Right-click a track's name and choose Takes. Each take is a line (a check
   marks the one that plays the whole range). With a time selection (ruler drag), each take also has
   a line "in selection" that comps those bars.
+
+### Checking the app with no microphone
+
+`MUSIC_EDITOR_TEST_INPUT` replaces the sound device (`open_input`, `input_devices`). `tone` sends
+a steady 220 Hz voice-like tone, `stall` sends it for 1.5 s and then nothing, `none` has no device,
+`denied` refuses as a device Windows has blocked does. Unset, the app uses the real devices.
 
 ## Latency and timing
 
