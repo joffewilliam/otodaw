@@ -378,7 +378,7 @@ fn main() {
             free_instruments::free_instruments_state, free_instruments::free_instruments_download, free_instruments::free_instruments_cancel, free_instruments::free_instruments_not_now,
             agents::agent_check, agents::agent_latest, agents::agent_install, agents::agent_key_set, agents::agent_key_clear, agents::builtin_check,
             acp_chat::agent_prompt, acp_chat::agent_signin, acp_chat::agent_reconnect,
-            mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
+            mixer::levels, mixer::spectrum, mixer::solo, mixer::preview, mixer::preview_clear, mixer::listen_volume, mixer::effect_names, mixer::effect_params, mixer::lane_params, mixer::knob_params, mixer::plugin_presets, mixer::plugin_favourite,
             plugwin::plugin_window, plugwin::plugin_window_close, plugwin::plugin_windows,
             panels::panel_pop, panels::panel_back,
             autorec::autorec_set, autorec::autorec_state, autorec::autorec_touch, autorec::autorec_move, autorec::autorec_release,

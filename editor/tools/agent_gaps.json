@@ -95,6 +95,7 @@
   "solo": ["user", "solo is for listening; the agent can not hear"],
   "preview": ["user", "listening"],
   "preview_clear": ["user", "listening"],
+  "listen_volume": ["user", "listening; the master volume slider is how loud the speakers play, not part of the song"],
   "effect_names": ["agent", "help fx"],
   "effect_params": ["agent", "help fx"],
   "lane_params": ["agent", "automate"],

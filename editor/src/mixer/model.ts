@@ -279,6 +279,16 @@ export function dbText(db: number): string {
   return (r > 0 ? "+" : "") + r.toFixed(1);
 }
 
+/** Where the master volume slider's level is kept on this PC. It is a listening level, not part of any song. */
+export const LISTEN_KEY = "master.listen_db";
+
+/** The listening level from what was stored: 0 dB (the song as it is) unless it is a number inside the fader's range. */
+export function parseListen(stored: string | null): number {
+  const n = stored == null || stored.trim() === "" ? NaN : Number(stored);
+  if (!isFinite(n)) return 0;
+  return n <= SILENT_DB ? SILENT_DB : Math.min(FADER_MAX_DB, n);
+}
+
 export const stereoToPos = (percent: number) => (percent + 100) / 200;
 export const posToStereo = (p: number) => Math.round(p * 200 - 100);
 export const stereoText = (percent: number) => `${percent > 0 ? "+" : ""}${Math.round(percent)}%`;

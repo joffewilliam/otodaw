@@ -34,6 +34,14 @@ pub fn preview(app: State<App>, name: String, volume_db: Option<f64>, pan: Optio
     }
 }
 
+/// The master volume slider: how loud the speakers play, in dB (0 is the song as it is, +6 the
+/// most, -60 and below silent). For listening only: the song file, renders and exports don't
+/// have it.
+#[tauri::command]
+pub fn listen_volume(db: f64) {
+    editor_core::output::set_listen_db(db as f32);
+}
+
 /// Drop every drag preview; the song's values play again.
 #[tauri::command]
 pub fn preview_clear(app: State<App>) {

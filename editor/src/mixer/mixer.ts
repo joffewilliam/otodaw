@@ -12,7 +12,7 @@ import { touch, type Touch } from "./autorec";
 import { onWindowDone, openKnobs } from "./knobs";
 import { VOLUME_SWEEP, panLane, volumeLane } from "./autorec_model";
 import {
-  DUCK_VALUES, Meter, cmd, commitDb, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, effectKeys, stereoText, stereoToPos, posToStereo, keys,
+  DUCK_VALUES, LISTEN_KEY, Meter, cmd, commitDb, parseListen, commitPan, dbText, dbToPos, dragPos, duckText, duckToPos, duckValue, freeTargets, effectKeys, stereoText, stereoToPos, posToStereo, keys,
   lufsText, meterPos, moveTarget, panText, posToDb, posToDuck, routes, strips, type Sidechain, type SongFile, type Strip,
 } from "./model";
 import "./mixer.css";
@@ -39,6 +39,9 @@ const meters = new Map<string, Meter>();
 const canvases = new Map<string, HTMLCanvasElement>();
 let lufs: number | null = null;
 let masterText: HTMLElement | null = null;
+/** The master volume slider: how loud the speakers play, in dB. Kept on this PC; the song doesn't have it. */
+let listenDb = parseListen(localStorage.getItem(LISTEN_KEY));
+if (listenDb !== 0) void invoke("listen_volume", { db: listenDb });
 /** Drags going on: the strips are not rebuilt under the pointer. */
 let busy = 0;
 let stale = false;
@@ -627,17 +630,46 @@ function masterStrip(s: Strip): HTMLElement {
   cv.addEventListener("click", () => meters.get(s.name)?.reset());
   canvases.set(s.name, cv);
   const marks = div("mx-fader");
+  marks.title = "Volume for listening (double-click for 0 dB)";
   const rail = div("mx-rail");
+  const thumb = div("mx-thumb");
   for (const m of MARKS) {
     const tick = div("mx-tick", m > 0 ? `+${m}` : String(m));
     tick.style.bottom = `${dbToPos(m) * 100}%`;
     rail.append(tick);
   }
+  rail.append(thumb);
   marks.append(rail);
+  const val = div("mx-val");
+  const show = (db: number) => {
+    thumb.style.bottom = `${dbToPos(db) * 100}%`;
+    val.textContent = dbText(db);
+  };
+  show(listenDb);
+  const set = (db: number) => {
+    listenDb = db;
+    void invoke("listen_volume", { db });
+  };
+  drag(marks, {
+    rail,
+    axis: "y",
+    start: () => dbToPos(listenDb),
+    move: (p) => {
+      const db = commitDb(posToDb(p));
+      show(db);
+      set(db);
+    },
+    end: () => localStorage.setItem(LISTEN_KEY, String(listenDb)),
+    reset: () => {
+      show(0);
+      set(0);
+      localStorage.setItem(LISTEN_KEY, "0");
+    },
+  });
   row.append(marks, cv);
   masterText = div("mx-loud");
   const box = div("mx-fm-box");
-  box.append(row, masterText);
+  box.append(row, val, masterText);
   el.append(box);
   paintMasterText();
   return el;

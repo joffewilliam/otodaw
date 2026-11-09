@@ -893,6 +893,13 @@ The timeline panel edits the song by hand, the way FL Studio's playlist does. Co
 `src/playlist/model.ts` (pure: snapping, hit-testing, command lines) and
 `src/playlist/timeline.ts` (drawing and input). `main.ts` feeds it the song and the play state.
 
+Under the lanes is a foot bar. **−** and **+** (below the track names) zoom out and in by a
+step, around the playhead when it is in view, as View > Zoom out and Zoom in do. The scroll bar
+(`src/playlist/scroll_model.ts` is its pure part) shows which part of the song is in view: drag the
+thumb to scroll, press the track beside it to move a view at a time, or use the wheel over it. With
+the whole song in view the thumb fills the bar. Dragging it stops the follow-the-playhead scroll
+until it is released.
+
 Each gesture is drawn locally while the mouse is down. On mouse-up it sends its command lines in
 one `invoke('edit', { lines })` call, so the song changes once and Undo takes the whole gesture
 back. The preview stays on screen until the changed song comes back. A failed edit shows its
@@ -1320,7 +1327,13 @@ A strip has, top to bottom:
 | M, S | Mute (`track set <t> mute`) and solo. |
 
 The master strip has a peak meter and the loudness of the output (momentary LUFS, a 400 ms window,
-BS.1770 weighting). It has no fader: the song has no master volume.
+BS.1770 weighting). Its fader is the listening volume: how loud the speakers play, -inf at the
+bottom to +6 dB at the top, 0 dB as the song is (double-click for 0 dB, same scale as the other
+faders). It is for listening only: the song has no master volume, so it sends no command, makes no
+undo step and isn't in renders or exports. The window sends it as `invoke('listen_volume', { db })`;
+`editor_core::output` applies it after the test taps, ramped across each buffer so a drag makes no
+clicks, and keeps the sound inside full scale. The level is kept on this PC (`localStorage`,
+`master.listen_db`) and set again at start.
 
 **What each gesture sends.** Every change is a command line sent through `edit` as one batch
 (`who` = user), so it is one undo step and shows in **Changes**:

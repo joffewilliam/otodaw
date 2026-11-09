@@ -14,6 +14,7 @@ import * as W from "./warp.ts";
 import * as M from "./model";
 import * as A from "./automation";
 import * as K from "./marks";
+import * as S from "./scroll_model";
 import * as CM from "./clip_menu_model";
 import { openSampleEditor, songChanged as sampleEditorSong } from "../sample_editor";
 import { PLAIN, type Timing } from "./timing";
@@ -697,6 +698,7 @@ export function draw() {
   if (lw > 0 && lastLanesW > 0 && lw !== lastLanesW && x0 <= 1 && lastLanesW / ppb >= songEnd() - 1) ppb = lw / songEnd();
   if (lw > 0) lastLanesW = lw;
   clampView();
+  paintScroll();
   const d = live();
   const last = barAt(w);
   const loop = st.loop ? [barOfFrame(st.loop[0]), barOfFrame(st.loop[1])] : [1, songEnd()];
@@ -1980,6 +1982,65 @@ function setTool(t: Tool) {
 }
 setTool("select");
 
+// ------------------------------------------------------------------ foot bar (zoom buttons and the scroll bar)
+/// A drag of the scroll bar's thumb is going on: the view stays where the thumb puts it.
+let scrolling = false;
+const foot = document.createElement("div");
+foot.id = "plfoot";
+foot.innerHTML = [
+  ["out", "Zoom out", '<path d="M3 7h8"/>'],
+  ["in", "Zoom in", '<path d="M3 7h8M7 3v8"/>'],
+].map(([id, title, svg]) => `<button data-zoom="${id}" title="${title}"><svg viewBox="0 0 14 14">${svg}</svg></button>`).join("")
+  + '<div id="plscroll"><i id="plthumb"></i></div>';
+panel.append(foot);
+const scrollTrack = foot.querySelector("#plscroll") as HTMLElement;
+const scrollThumb = foot.querySelector("#plthumb") as HTMLElement;
+foot.addEventListener("mousedown", (e) => {
+  active = true;
+  e.stopPropagation();
+});
+foot.querySelector('[data-zoom="out"]')!.addEventListener("click", () => zoom(0.8));
+foot.querySelector('[data-zoom="in"]')!.addEventListener("click", () => zoom(1.25));
+const visPlaces = () => lanesW() / ppb;
+scrollThumb.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !song) return;
+  e.preventDefault();
+  e.stopPropagation();
+  scrollThumb.setPointerCapture(e.pointerId);
+  scrolling = true;
+  const startX = e.clientX, startLeft = scrollThumb.offsetLeft;
+  const move = (ev: PointerEvent) => {
+    if (!song) return;
+    x0 = S.x0At(startLeft + ev.clientX - startX, visPlaces(), songEnd(), scrollTrack.clientWidth);
+  };
+  const up = () => {
+    scrolling = false;
+    scrollThumb.removeEventListener("pointermove", move);
+    scrollThumb.removeEventListener("pointerup", up);
+    scrollThumb.removeEventListener("pointercancel", up);
+  };
+  scrollThumb.addEventListener("pointermove", move);
+  scrollThumb.addEventListener("pointerup", up);
+  scrollThumb.addEventListener("pointercancel", up);
+});
+scrollTrack.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !song || e.target === scrollThumb) return;
+  const toward = e.clientX < scrollThumb.getBoundingClientRect().left ? -1 : 1;
+  x0 = S.page(x0, visPlaces(), songEnd(), toward);
+});
+scrollTrack.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  x0 += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / ppb;
+}, { passive: false });
+/// The thumb follows the view; called every frame, writes only when it moved.
+function paintScroll() {
+  const t = song ? S.thumb(x0, visPlaces(), songEnd(), scrollTrack.clientWidth) : { left: 0, width: 0 };
+  const left = `${t.left}px`, width = `${t.width}px`;
+  if (scrollThumb.style.left !== left) scrollThumb.style.left = left;
+  if (scrollThumb.style.width !== width) scrollThumb.style.width = width;
+  scrollTrack.classList.toggle("whole", !!song && t.width >= scrollTrack.clientWidth);
+}
+
 // ------------------------------------------------------------------ warp on a clip
 type WarpPart = "marker" | "strip" | "toggle" | "detect" | "pitch";
 /// What the mouse can take on a clip that is drawn: its markers and, when selected, its controls.
@@ -2674,7 +2735,7 @@ export function setState(s: State) {
   st = s;
   if (song) barFrames = (240 / M.tempo(song)) * st.sr;
   // keep the playhead in view while playing
-  if (follow && st.playing && st.pos != null && song && !drag) {
+  if (follow && st.playing && st.pos != null && song && !drag && !scrolling) {
     const b = barOfFrame(st.pos), vis = lanesW() / ppb;
     if (b > x0 + vis * 0.95 || b < x0) x0 = b - vis * 0.05;
   }

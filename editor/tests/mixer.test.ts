@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DUCK_VALUES, FADER_MAX_DB, Meter, PALETTE, UNITY, cmd, duckText, duckToPos, duckValue, posToDuck, commitDb, commitPan, dbText, dbToPos, dragPos, feeds, freeReturns, freeTargets, insert, keys, effectKeys, posToStereo, stereoText, stereoToPos,
-  lufsText, meterPos, moveTarget, panText, posToDb, routes, strips, word, type SongFile, type SongTrack,
+  lufsText, meterPos, moveTarget, panText, parseListen, posToDb, routes, strips, word, type SongFile, type SongTrack,
 } from "../src/mixer/model.ts";
 
 const t = (name: string, more: Partial<SongTrack> = {}): SongTrack => ({
@@ -401,4 +401,15 @@ test("a frozen track's strip shows it", () => {
   const list = strips({ tracks: [t("bass", { frozen: "bass_frozen" }), t("lead")] } as SongFile);
   assert.equal(list.find((s) => s.name === "bass")!.frozen, true);
   assert.equal(list.find((s) => s.name === "lead")!.frozen, false);
+});
+
+test("the stored listening level is read back, and anything else is 0 dB", () => {
+  assert.equal(parseListen("-12.5"), -12.5);
+  assert.equal(parseListen("0"), 0);
+  assert.equal(parseListen("3"), 3);
+  assert.equal(parseListen(null), 0);
+  assert.equal(parseListen(""), 0);
+  assert.equal(parseListen("loud"), 0);
+  assert.equal(parseListen("40"), FADER_MAX_DB, "no louder than the top of the fader");
+  assert.equal(parseListen("-200"), -120, "silent");
 });
