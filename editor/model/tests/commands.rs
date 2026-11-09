@@ -341,6 +341,8 @@ fn new_song_section() {
     e.run("section remove intro");
     assert_eq!(e.song().info.sections.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["drop"]);
     e.fails("frobnicate", "unknown command");
+    e.fails("levels render=1-16", "its own tool");
+    e.fails("fx master", "isn't a track");
     assert!(e.fails("secton a 1-2", "unknown command").contains("did you mean"));
 }
 

@@ -1737,7 +1737,8 @@ impl Song {
     }
     fn no_track(&self, name: &str) -> String {
         let names: Vec<&str> = self.tracks.iter().map(|t| t.name.as_str()).collect();
-        format!("no track '{}'; tracks: {}", name, if names.is_empty() { "none".into() } else { names.join(", ") })
+        let why = if name == "master" { " (the master isn't a track and takes no effects: render masters the mix by itself)" } else { "" };
+        format!("no track '{}'{}; tracks: {}", name, why, if names.is_empty() { "none".into() } else { names.join(", ") })
     }
     pub fn has_track(&self, name: &str) -> bool {
         self.tracks.iter().any(|t| t.name == name)

@@ -526,6 +526,14 @@ fn file_stamp(p: &Path) -> Option<(std::time::SystemTime, u64)> {
 /// Seconds to wait for the song lock.
 pub const LOCK_TIMEOUT: f64 = 600.0;
 
+/// The AI agent's tools that sit beside `run` and aren't commands inside a batch
+/// (core/src/mcp). A name that is also a command runs as the command.
+const AGENT_TOOLS: [&str; 23] = [
+    "backups", "changes", "guide", "import_audio", "import_midi", "levels", "loop", "open_backup", "open_song", "picks", "play",
+    "plugin_favourite", "plugin_presets", "record", "rename_project", "rescan_samples", "restore_version", "save_as", "save_file", "seek",
+    "status", "stop", "versions",
+];
+
 impl Session {
     pub fn new(path: &Path, who: Option<&str>, env: Rc<Env>, backends: Rc<RefCell<Backends>>) -> Result<Session, String> {
         let who = who.map(|w| w.to_string()).filter(|w| !w.is_empty()).unwrap_or_else(default_who);
@@ -899,9 +907,14 @@ impl Session {
     }
 
     /// Run a command without the lock or the log (commands._run).
+    ///
+    /// An agent's batch often names one of its other tools by mistake, so that error says so.
     pub fn run_inner(&mut self, toks: &[String]) -> Result<Vec<String>, String> {
         let Some(cmd) = lookup(&toks[0]) else {
             let name = py::lower(&toks[0]);
+            if AGENT_TOOLS.contains(&name.as_str()) {
+                return Err(format!("{name} is its own tool, not a command for a batch. Call it by itself."));
+            }
             let mut all: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
             all.extend(ALIASES.iter().map(|(a, _)| *a));
             let close = crate::difflib::get_close_matches(&name, &all, 3, 0.6);
