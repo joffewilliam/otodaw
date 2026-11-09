@@ -159,6 +159,7 @@ OVERVIEW_EQ = "  eq <track> add <mode> <freq> [<gain>] [q=] [slope=] [fx=<n>]"
 OVERVIEW_EXPORT = "  export midi <file> [<bars>]"
 # consolidate: audio clips of one track rendered into one sample and one clip
 OVERVIEW_CONSOLIDATE = "  consolidate clip=<index,...>"
+OVERVIEW_REPEATS = "  repeats [<bars>|<section>|all]"
 # apply: a sample's edits written into a new file and a new song sample
 OVERVIEW_APPLY = "  apply <sample> [<new name>]"
 # template: songs kept as starting points
@@ -265,7 +266,7 @@ CLIP_USAGES = (
      "  clip remove <track> [<bars>] [<sample>]"),
     ("  clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
      "  clip move <track> <bars> to <bar[:beat]> [track=]"),
-    ("  clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]",
+    ("  clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]",
      "  clip copy <track> <bars> to <bar[:beat]> [track=]"),
     ("  clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] "
      "[glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]",
@@ -392,6 +393,9 @@ RULES: list[Rule] = [
     Rule("help-list-export", "export", "overview", "drop",
          "The `help` list has `export` (the song's notes as a MIDI file), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_EXPORT,)),
+    Rule("help-list-repeats", "repeats", "overview", "drop",
+         "The `help` list has `repeats` (which bars repeat an earlier section), a command daw.py does not have: its usage line is left out.",
+         lines=(OVERVIEW_REPEATS,)),
     Rule("help-list-consolidate", "consolidate", "overview", "drop",
          "The `help` list has `consolidate` (audio clips of one track rendered into one sample and one clip), a command daw.py does not have: its usage line is left out.",
          lines=(OVERVIEW_CONSOLIDATE,)),

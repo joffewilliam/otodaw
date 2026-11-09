@@ -347,7 +347,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 5:   clip remove <track> [<bars>] [<sample>] [clip=<index,...>]
 5:   clip <track> [<bars>]
 5:   clip move <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
-5:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>]
+5:   clip copy <track> <bars> to <bar[:beat]> [track=] [clip=<index,...>] [steps=<n>] [octave=<n>] [thin=<percent>] [seed=<n>] [flip]
 5:   clip set <track> <bar[:beat]> [beats=] [gain=] [start=] [notes=] [sample=] [fade_in=] [fade_out=] [octave=] [glide=] [vel=] [release=] [name=] [color=] [loop|noloop] [reverse|noreverse] [mute|unmute] [clip=<index>]
 5:   clip split <track> <bar:beat> [clip=<index,...>]
 5:   clip stretch <track> <bar[:beat]> to|from <bar[:beat]> [clip=<index>]
