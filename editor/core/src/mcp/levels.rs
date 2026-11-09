@@ -6,6 +6,8 @@
 use crate::browser::preview::decode_wav;
 use engine::mix_check::{self, Bars};
 pub use engine::mix_check::last_render;
+use engine::stem_balance;
+use std::collections::{HashMap, HashSet};
 use songrender::analysis::{peak_db, rms_db, short_term_lufs};
 use songrender::measure::fft::Rfft;
 use songrender::resample::true_peak_db;
@@ -177,15 +179,19 @@ pub fn file_report(name: &str, path: &Path) -> Result<Report, String> {
 
 /// The text for a render: the mix as `master`, the problems `mix_check` finds, then each stem as
 /// its track. `bars` places them; without it they are in seconds.
-pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>) -> Result<String, String> {
+pub fn render_text(mix: &Path, stems: Option<&Path>, bars: Option<&Bars>, stated: &HashMap<String, String>, plain: &HashSet<String>) -> Result<String, String> {
     let mut out = vec![format!("render: {}", mix.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())];
     let d = decode_wav(mix, f64::MAX)?;
     out.push(line(&analyse("master", &d.left, &d.right, d.sr)));
     let mut problems = mix_check::check(&d.left, &d.right, d.sr, bars);
     if let Some(s) = stems {
         mix_check::add_stems(&mut problems, &d.left, &d.right, d.sr, s, bars);
+        problems.extend(stem_balance::check(s, bars, stated, plain).into_iter().map(|f| f.problem));
     }
     out.extend(mix_check::lines(&problems));
+    if let Some(s) = stems {
+        out.extend(stem_balance::fullness_line(s, bars, stated, plain));
+    }
     match stems {
         None => out.push("no stems with this render; send levels with a bar range, section or all to render them".to_string()),
         Some(d) => {
@@ -262,7 +268,7 @@ mod tests {
             w.write_sample(s).unwrap();
         }
         w.finalize().unwrap();
-        let text = render_text(&p, None, None).unwrap();
+        let text = render_text(&p, None, None, &HashMap::new(), &HashSet::new()).unwrap();
         assert!(text.lines().any(|l| l == "no problems found"), "{text}");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -288,7 +294,7 @@ mod tests {
         wav(&d.join("a_drop_stems").join("kick.wav"), 0.25);
         let (mix, stems) = last_render(std::slice::from_ref(&d)).unwrap();
         assert_eq!(mix.file_name().unwrap(), "a_drop.wav");
-        let text = render_text(&mix, stems.as_deref(), None).unwrap();
+        let text = render_text(&mix, stems.as_deref(), None, &HashMap::new(), &HashSet::new()).unwrap();
         assert!(text.contains("master: peak -6.0"), "{text}");
         assert!(text.contains("kick: peak -12.0"), "{text}");
         // the newest of either folder, with the stems beside that one

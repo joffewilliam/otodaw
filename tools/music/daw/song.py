@@ -181,6 +181,8 @@ class Track:
     frozen: str = ""               # the song sample a frozen track plays instead (Rust only)
     polarity: bool = False         # flipped polarity (Rust only)
     stereo_sep: float = 0.0        # stereo separation in percent, -100 to 100 (Rust only)
+    job: str = ""                  # what the track does in the song, as stated (Rust only)
+    raw: str = ""                  # why the track has no effects on purpose (Rust only)
     output_of: dict = field(default_factory=dict)   # { plugin, bus }: plays a plugin's extra output (Rust only)
     instrument: str = ""           # key of the [plugins] table that plays the note clips; "" = their samples
     layer: list = field(default_factory=list)   # [{ track, db, low, high, vel_low, vel_high }]: plays its notes on those tracks (Rust only)

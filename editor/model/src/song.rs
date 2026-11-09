@@ -47,7 +47,7 @@ pub const NOTE_CLIP_KEYS: [&str; 21] = [
 pub const BEND_RANGE: i64 = 2;
 /// The largest bend range (the built-in synth's and sampler's `Bend range` go to 48).
 pub const BEND_RANGE_MAX: i64 = 48;
-pub const TRACK_KEYS: [&str; 19] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx", "polarity", "stereo_sep", "output_of", "swing", "accent"];
+pub const TRACK_KEYS: [&str; 21] = ["name", "kind", "group", "volume_db", "pan", "mute", "color", "instrument", "layer", "arp", "frozen", "sends", "sidechain", "fx", "polarity", "stereo_sep", "output_of", "swing", "accent", "job", "raw"];
 /// The largest velocity scale in an `accent` list, and the most scales a list can have (a bar has
 /// at most 192 steps).
 pub const ACCENT_MAX: f64 = 2.0;
@@ -309,6 +309,12 @@ pub struct Track {
     /// The velocity scales of this track's note clips, one a step, repeating in each bar; a
     /// clip's own list comes first. Empty: none.
     pub accent: Vec<Num>,
+    /// What the track does in the song, as the agent stated it (`track set <t> job=`): kick,
+    /// drum, bass, vocal, lead or pad. Empty: `stem_balance` works it out from the sound.
+    pub job: String,
+    /// Why the track has no effects on purpose (`track set <t> raw=`). Empty: it isn't raw on
+    /// purpose, and `done` lists it when it has no active effect.
+    pub raw: String,
 }
 
 /// One parameter value a command set on a plugin (`fx set`, or an edit in the plugin's window),
@@ -432,6 +438,8 @@ impl Track {
             swing: None,
             accent: Vec::new(),
             output_of: IndexMap::new(),
+            job: String::new(),
+            raw: String::new(),
         }
     }
     /// The plugin and extra output this strip plays.
@@ -2811,6 +2819,12 @@ impl Song {
             if let Some(v) = t.get("accent") {
                 tr.accent = accent_of(v, &format!("{w} accent"))?;
             }
+            if let Some(v) = t.get("job") {
+                tr.job = str_of(v, &format!("{w} job"))?.to_string();
+            }
+            if let Some(v) = t.get("raw") {
+                tr.raw = str_of(v, &format!("{w} raw"))?.to_string();
+            }
             if let Some(v) = t.get("output_of") {
                 let PyVal::Dict(d) = v else { return fail(&format!("{w} output_of"), "must be a table { plugin = <key>, bus = <n> }") };
                 tr.output_of = d.clone();
@@ -3701,6 +3715,12 @@ impl Song {
             }
             if t.stereo_sep.v != 0.0 {
                 out.push(format!("stereo_sep = {}", val(&t.stereo_sep.pyval())));
+            }
+            if !t.job.is_empty() {
+                out.push(format!("job = {}", py::json_str(&t.job, false)));
+            }
+            if !t.raw.is_empty() {
+                out.push(format!("raw = {}", py::json_str(&t.raw, false)));
             }
             if let Some(s) = t.swing {
                 out.push(format!("swing = {}", val(&s.pyval())));

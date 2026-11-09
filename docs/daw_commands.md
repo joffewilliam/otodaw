@@ -146,7 +146,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `offer`, `option`, `offer end` | see below | Offers 2 to 6 versions of a sound for the user to pick. `offer remove <name>` takes one back. |
 | `picks` | `picks` | Reads the user's picks. |
 | `repeats [<bars>\|<section>\|all]` | `repeats`, `repeats chase` | Lists which bars play what an earlier section already played, without rendering (Finding repeats, below). |
-| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. It never refuses. |
+| `done "<summary>"` | `done "drop 1: hats down 3 dB"` | Ends your turn and commits the song's files with the summary as the message. When more than 40% of the song's bars repeat an earlier section on most tracks, it says so in one line. When this turn added sound to a track that has no active effect, or the last render shows a track you touched too loud, the first `done` stops and lists them; the next `done` in the turn goes through and says what is still unresolved (see Balance rules). |
 | `help [<command>]` | `help pattern` | Usage, options and examples. |
 
 ### Sample edits
@@ -635,8 +635,8 @@ The transport belongs to the user. Rules:
   turn; say in `done` what you wanted.
 ### Problems in a render
 
-`levels` prints a line for each of these, and `done` says when the last render has any (it never
-refuses). The line names the bars and, with stems, the worst track. Fix the track it names,
+`levels` prints a line for each of these, and `done` says when the last render has any (these
+don't stop it). The line names the bars and, with stems, the worst track. Fix the track it names,
 render the bars again with `levels render=<bars>`, and repeat until the line goes.
 
 | Line | What it means | What to do |
@@ -843,6 +843,28 @@ try plays alone; `clip set ... unmute` brings one back.
    The user decides how it sounds, so ask them to listen.
 
 The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
+
+## Balance rules
+
+These hold in every genre. `done` and `levels` report the number beside each one. You can't hear,
+so read the numbers instead of trusting the mix to be fine.
+
+| Rule | The number that shows it |
+| --- | --- |
+| One thing owns the low end. | `same frequencies` names two tracks that both fill `sub` or `bass` at the same moments, 25% or more of that band each, for about 9 seconds. Cut one with eq or duck one with `sidechain`. |
+| One thing is the loudest at any moment. | `too loud` names a track 3 dB or more over the kick's hits, a hat less than 9 dB under them, a backing sound over the vocal, or anything but kick and bass with half of all the tracks' energy. Turn it down or thin it. |
+| The sound gets fuller and thinner between sections. | The `fullness` line in `levels`: how many tracks play and how far the level moves across the bars. The same count all the way through means the song stands still. |
+| Every sound gets treated. | `done` lists each track you added sound to that has no active effect. A bypassed effect, a level trim, an effect on a group or a send doesn't count. |
+
+To say what a track does when the sound can't, use `track set <t> job=`: `kick`, `drum`, `hat`,
+`bass`, `vocal`, `lead` or `pad` (`none` works it out from the sound; a name with `vocal` or `vox`
+in it counts as a vocal). To say a track has no effects on purpose, such as a lo-fi sample, use
+`track set <t> raw="<why>"`.
+
+`done` only looks at tracks this turn added or gave new clips or an instrument (the raw check) and
+tracks this turn changed (the loud check), so a small edit stays small. It needs a render with stems
+newer than your last change: `levels render=all` or `render all stems`. When it stops, fix the lines
+or say why in the next `done`'s summary; the next `done` goes through.
 
 ## Mixing vocals
 

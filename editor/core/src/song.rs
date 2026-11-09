@@ -91,6 +91,12 @@ pub struct Track {
     /// The velocity scales of the track's note clips, one a step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accent: Vec<f64>,
+    /// What the track does in the song, as the agent stated it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub job: String,
+    /// Why the track has no effects on purpose.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub raw: String,
 }
 
 fn one() -> f64 {
@@ -569,6 +575,8 @@ sidechain = { from = \"inst\", depth_db = 6.0 }
 fx = [\"eq lowcut 120Hz\"]
 swing = 62.0
 accent = [1.2, 0.8]
+job = \"pad\"
+raw = \"left dry on purpose\"
 
 [[tracks]]
 name = \"frz\"

@@ -1024,6 +1024,15 @@ fn track_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap
             "accent" => {
                 kw.insert("accent", TV::Accent(accent_arg(v)?));
             }
+            "job" => {
+                if !["", "none"].contains(&v.as_str()) && engine::stem_balance::Job::stated(v).is_none() {
+                    return bad(format!("job '{v}': use kick, drum, hat, bass, vocal, lead, pad or none"));
+                }
+                kw.insert("job", TV::S(if v == "none" { String::new() } else { v.clone() }));
+            }
+            "raw" => {
+                kw.insert("raw", TV::S(if ["", "none"].contains(&py::strip(v)) { String::new() } else { py::strip(v).to_string() }));
+            }
             "group" => {
                 kw.insert("group", TV::S(if ["", "none", "master"].contains(&v.as_str()) { String::new() } else { v.clone() }));
             }
@@ -1034,7 +1043,7 @@ fn track_kw(kv: &IndexMap<String, String>, fl: &BTreeSet<String>) -> CR<IndexMap
                 }
                 kw.insert("color", TV::S(c));
             }
-            _ => return bad(format!("unknown track option '{k}='; use vol=, pan=, group=, color=, mute or unmute")),
+            _ => return bad(format!("unknown track option '{k}='; use vol=, pan=, group=, color=, job=, raw=, mute or unmute")),
         }
     }
     if fl.contains("mute") {
@@ -1053,6 +1062,8 @@ fn apply_track(t: &mut Track, kw: &IndexMap<&'static str, TV>) {
             ("pan", TV::F(x)) => t.pan = Num::f(*x),
             ("group", TV::S(x)) => t.group = x.clone(),
             ("color", TV::S(x)) => t.color = x.clone(),
+            ("job", TV::S(x)) => t.job = x.clone(),
+            ("raw", TV::S(x)) => t.raw = x.clone(),
             ("mute", TV::B(x)) => t.mute = *x,
             ("polarity", TV::B(x)) => t.polarity = *x,
             ("stereo_sep", TV::F(x)) => t.stereo_sep = Num::f(*x),
@@ -1082,6 +1093,12 @@ fn track_line(song: &Song, t: &Track) -> String {
         bits.push(format!("stereo {}%", py::pg(t.stereo_sep.v)));
     }
     feel_bits(&mut bits, t.swing, &t.accent);
+    if !t.job.is_empty() {
+        bits.push(format!("job {}", t.job));
+    }
+    if !t.raw.is_empty() {
+        bits.push(format!("raw on purpose: {}", t.raw));
+    }
     if let Some((p, b)) = t.output_source() {
         bits.push(format!("plays {p} output {b}"));
     }
@@ -4508,11 +4525,24 @@ fn c_done(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     if summary.is_empty() {
         return bad("done needs a summary in quotes: done \"<what changed and why>\"");
     }
+    let renders = [s.layout().renders.clone(), s.layout().outputs.join(crate::layout::MEASURED_RENDERS)];
+    // only an agent's turn is checked, and one done per turn can stop
+    let unresolved = if s.who != USER && !s.dry { s.need().ok().map(|song| (crate::render_check::turn_scope(&s.changes_log(), &s.who), song)) } else { None }
+        .map(|(scope, song)| (crate::render_check::turn_lines(song, &s.name, &renders, &scope), scope.stopped))
+        .unwrap_or_default();
+    let (problems, stopped) = unresolved;
+    if !problems.is_empty() && !stopped {
+        s.changes_log().mark(&s.who, crate::render_check::DONE_STOPPED);
+        let mut lines = vec!["not done yet; fix these or say why, then done again (the next done goes through):".to_string()];
+        lines.extend(problems);
+        return bad(lines.join("\n"));
+    }
     s.changes_log().mark(&s.who, "done");
     let (_, what) = crate::git::commit(&s.song_files(), &summary);
     let mut out = vec![format!("turn done: {what}")];
     out.extend(s.need().ok().and_then(super::repeats::done_line));
-    out.extend(s.need().ok().and_then(|song| crate::render_check::done_line(song, &s.name, &[s.layout().renders.clone(), s.layout().outputs.join(crate::layout::MEASURED_RENDERS)])));
+    out.extend(s.need().ok().and_then(|song| crate::render_check::done_line(song, &s.name, &renders)));
+    out.extend(problems.iter().map(|l| format!("still unresolved: {l}")));
     Ok(out)
 }
 
@@ -4592,9 +4622,9 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("synth", ["synth <name> <part> [recipe=] [note=D#2] [beats=4] [seed=1] [words ...] [edit ...]", "synth"],
         ["synth growl1 growl seed=3 chop beats 1", "synth sub1 sub recipe=clean_sine_sub note=D#1 beats=8"],
         "Build a Surge XT sound from the genre's recipes (framework/recipes/<genre>.toml), render one held note (the song key root in octave 2 unless note= is given) and keep it as a song sample. Words pick a recipe by its words. Edits after it work as in sample. The first build of a sound takes a while (Surge loads and the level is calibrated); then it is cached. synth alone lists parts and recipes.", true, false, c_synth),
-    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [swing=<50-80>|none] [accent=\"1 .6\"|none] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]", "track layer <track> remove <child>", "track layer <track> off", "track layer <track>", "track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]", "track arp <track> off", "track [<name>]"],
-        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap", "track freeze bass", "track unfreeze bass", "track bounce bass", "track layer stack add pad db=-3", "track layer split add bass keys=0-59", "track layer split add lead keys=C4-127", "track arp lead updown rate=1/8 octaves=2", "track arp lead random seed=3", "track arp lead off"],
-        "Add, change, remove, reorder or list tracks. vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 (wider), 0 leaves it alone (Rust only); group= sends it to a group track. color= is the color the editor draws the track in. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.", true, false, c_track),
+    cmd!("track", ["track add <name> [vol=-3] [pan=0] [group=<g>] [mute]", "track set <name> [vol=] [pan=] [polarity=on|off] [stereo=<percent>] [group=|none] [color=#rrggbb|none] [instrument=synth|drums|sampler|plugin:\"<name or id>\"|none] [preset=] [sample=] [pads=] [format=vst3|clap] [swing=<50-80>|none] [accent=\"1 .6\"|none] [job=kick|drum|hat|bass|vocal|lead|pad|none] [raw=\"<why>\"|none] [mute|unmute]", "track mute <name>", "track unmute <name>", "track remove <name> [clips]", "track rename <old> <new>", "track move <name> before|after <track>", "track move <name> first|last", "track freeze <name>", "track unfreeze <name>", "track bounce <name>", "track layer <track> add|set <child> [db=] [keys=<low>-<high>] [vel=<low>-<high>]", "track layer <track> remove <child>", "track layer <track> off", "track layer <track>", "track arp <track> [up|down|updown|random|played] [rate=1/16] [gate=0.8] [octaves=1] [seed=0]", "track arp <track> off", "track [<name>]"],
+        ["track add kick group=drums vol=-4", "track set bass_b vol=-6", "track set vox job=vocal", "track set hat raw=\"lo-fi, left dry on purpose\"", "track set kick color=#e0703a", "track set lead instrument=plugin:\"Surge XT\"", "track set pad instrument=synth preset=Pad", "track set beat instrument=drums pads=kick,snare,hat", "track remove fx2 clips", "track move hat before clap", "track freeze bass", "track unfreeze bass", "track bounce bass", "track layer stack add pad db=-3", "track layer split add bass keys=0-59", "track layer split add lead keys=C4-127", "track arp lead updown rate=1/8 octaves=2", "track arp lead random seed=3", "track arp lead off"],
+        "Add, change, remove, reorder or list tracks. vol is the fader in dB; polarity=on flips the polarity; stereo= is the stereo separation, -100 (mono) to 100 (wider), 0 leaves it alone (Rust only); group= sends it to a group track. color= is the color the editor draws the track in. job= says what the track does in the song (kick, drum, hat, bass, vocal, lead or pad; none works it out from the sound); done and levels judge its level by it. raw=\"<why>\" says the track has no effects on purpose, so done leaves it out; raw=none takes that back. instrument=plugin:<name or id> plays the track's note clips on an installed instrument plugin (see plugins) instead of samples; its note clips drop their samples; instrument=synth, drums or sampler plays them on a built-in instrument: preset= picks a synth preset, sample= the sampler's sample, pads=<a>,<b>,... or pad<n>= the drum pads; fx <track> set instrument <param>=<value> changes it. instrument=none goes back to samples (the note clips need a sample first). remove ... clips also removes its clips. move changes the order of the track list (the editor's rows; inside a group, the order among its tracks). freeze renders the track, with its instrument and effects, to a sample in the project and plays that instead, so its plugins and instruments are not run; its fader, pan, sends, sidechain and mute stay live. While it is frozen, edits to what was rendered are refused. unfreeze plays it live again, with nothing lost. bounce replaces the track's clips with one audio clip of the render and takes off its instrument and effects. Freeze, unfreeze and bounce are one undo step each. layer makes a plain track with no instrument of its own play its note clips on instrument tracks: layer <track> add <child> sends the notes to the child (a track with an instrument), db= sets the child's level (the notes' velocity is scaled by it), keys=<low>-<high> sends only those keys (numbers or note names, C4 is 60) and vel=<low>-<high> only those velocities (1-127); set changes a child, remove takes one out, off ends the layer, and layer <track> lists it. A split is a layer whose children have key ranges. A child keeps its own effects, fader and sends; it plays its own clips too. Layers don't nest and a layer track has no instrument or arpeggiator. arp turns on the arpeggiator of an instrument track: it plays the notes held by the clips (and live input) one at a time on a grid of rate= note values (1/4, 1/8, 1/16, 1/32; add t for triplets, d for dotted) that follows the song tempo, for gate= of each step (0.05 to 1), over octaves= (1 to 4). Modes: up, down, updown, played (the order the notes were played) and random (seed= keeps the order the same every time). arp <track> with options changes the ones given; arp <track> off turns it off. It is off by default. Each layer and arp command is one undo step. Rust only (daw-rs); Python reads and writes the keys and refuses to render them.", true, false, c_track),
     cmd!("consolidate", ["consolidate clip=<index,...>"], ["consolidate clip=3,4,7"],
         "Render audio clips of one track into one new sample and put one clip in their place, over the bars from the first clip's first bar to the last bar any of them reaches. The render has the clips' gain, fades, stretch, reverse, loop and start offset, and the tempo of those bars; it has none of the track's effects, fader, pan, sends or automation. Clips on the track that are not in the list stay as they are and are not in the render. clip= takes indexes from the clip list. It refuses clips on more than one track, and note clips. One undo step.", true, false, super::consolidate::c_consolidate),
     cmd!("apply", ["apply <sample> [<new name>]"], ["apply bass bass_final"],
@@ -4711,7 +4741,7 @@ pub static COMMANDS: &[Cmd] = &[
     cmd!("repeats", ["repeats [<bars>|<section>|all]"], ["repeats", "repeats chase", "repeats 33-48"],
         "Compare what each track plays, bar by bar, with the earlier sections, without rendering, and list what repeats: the bars, the earlier section they repeat and the tracks. Notes count as the pitch, place and length they play; audio clips and step hits as sample and start. Without sections the song is cut in 8-bar blocks. One clip that spans both places doesn't count as a repeat. A section where every track loops every 1, 2, 4 or 8 bars gets its own line.", false, false, super::repeats::c_repeats),
     cmd!("done", ["done \"<summary>\""], ["done \"drop 1: hats down 3 dB, new fill in bar 32\""],
-        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited.", false, true, c_done),
+        "End your turn. The summary is the commit message: the song's own files (song, notes, options) are committed to the git repository that holds the song folder. Say there why you changed anything the user edited. When this turn added sound to tracks that have no active effect, or the last render shows a track you touched too loud, the first done stops and lists them, with what to do; the next done in the turn goes through and says what is still unresolved.", false, true, c_done),
     cmd!("genre", ["genre", "genre show <id>", "genre template", "genre check <id>"], ["genre", "genre show deep_house", "genre check dubstep"],
         "List the genres, show one, or write a new one: genre template gives the format and the folder, genre check tests the file.", false, false, c_genre),
     cmd!("help", ["help [<command>]"], ["help", "help pattern"], "List the commands, or show one in full.", false, false, c_help),

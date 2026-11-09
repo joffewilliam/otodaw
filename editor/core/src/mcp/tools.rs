@@ -421,8 +421,11 @@ impl Inner {
             return fail("This song has no render yet. Send levels with render: a bar range, a section or all.");
         };
         let name = crate::project::Layout::of(&song, &self.settings).name;
-        let bars = music_model::song::Song::load(&song).ok().and_then(|s| music_model::render_check::render_bars(&s, &name, &mix));
-        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref())).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
+        let loaded = music_model::song::Song::load(&song).ok();
+        let bars = loaded.as_ref().and_then(|s| music_model::render_check::render_bars(s, &name, &mix));
+        let stated = loaded.as_ref().map(music_model::render_check::stated_jobs).unwrap_or_default();
+        let plain: std::collections::HashSet<String> = loaded.as_ref().map(|s| s.tracks.iter().filter(|t| t.kind == "track").map(|t| t.name.clone()).collect()).unwrap_or_default();
+        match tokio::task::spawn_blocking(move || levels::render_text(&mix, stems.as_deref(), bars.as_ref(), &stated, &plain)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))? {
             Ok(t) => text(t),
             Err(e) => fail(e),
         }
