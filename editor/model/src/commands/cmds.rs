@@ -3059,6 +3059,14 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
     }
     let hits = pick_ids(hits, ids.as_ref(), &track, &format!("bar {bar} beat {} (it must play across the point)", py::g(beat)))?;
     let mut new_clips: HashMap<usize, Vec<Clip>> = HashMap::new();
+    let cut_marks = |tm: &Timing, whole: &Clip, pieces: &mut Vec<Clip>| {
+        let c0 = clip_start(tm, whole);
+        let text = whole.notes.as_deref().and_then(|t| crate::roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0);
+        let total = clip_len(tm, whole);
+        for x in pieces.iter_mut() {
+            x.cut_lanes(clip_start(tm, x) - c0, clip_len(tm, x), total, text);
+        }
+    };
     for &i in &hits {
         let song = s.need()?;
         let beat_s = song.beat_s();
@@ -3236,6 +3244,7 @@ pub(super) fn clip_split(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
         if pieces.is_empty() {
             pieces.push(c.clone());
         }
+        cut_marks(&tm, &c, &mut pieces);
         new_clips.insert(i, pieces);
     }
     let song = s.need_mut()?;
@@ -4365,10 +4374,16 @@ pub static COMMANDS: &[Cmd] = &[
                   "roll <track> <bar[:beat]> bend set <point> [at=<bar:beat>] [to=<semitones>] [curve=-1..1|line|hold]",
                   "roll <track> <bar[:beat]> bend remove <points>",
                   "roll <track> <bar[:beat]> bend points <beat>,<semitones>[,<curve>|hold] ...",
+                  "roll <track> <bar[:beat]> lanes",
+                  "roll <track> <bar[:beat]> lane <name> add <bar:beat> <value> [curve=-1..1|hold]",
+                  "roll <track> <bar[:beat]> lane <name> set <point> [at=<bar:beat>] [to=<value>] [curve=-1..1|line|hold]",
+                  "roll <track> <bar[:beat]> lane <name> remove <points>",
+                  "roll <track> <bar[:beat]> lane <name> clear",
+                  "roll <track> <bar[:beat]> lane <name> points <beat>,<value>[,<curve>|hold] ...",
                   "roll <track> <bar[:beat]> bend clear"],
         ["roll sub 25", "roll sub 25 add 1:3 D#1 len=1 vel=100", "roll lead 9 add 2:1 1,3,5 len=2", "roll sub 25 move 2,3 by=0.5 pitch=12",
          "roll sub 25 set 1-4 vel=110,90,100,80", "roll lead 9 set 2 pan=-40 fine=15 release=64", "roll lead 9 quantize all grid=1/16 strength=50%", "roll lead 9 chop all parts=4", "roll lead 9 arp 1-3 dir=updown rate=1/8", "roll lead 9 strum all by=0.125 dir=down", "roll lead 9 humanize all time=0.0625 vel=8 seed=3", "roll lead 9 transpose all oct=-1", "roll lead 9 flip all pitch", "roll lead 9 bars 4",
-         "roll lead 9 bend add 1:1 0", "roll lead 9 bend add 1:2 2 curve=-0.5", "roll lead 9 bend points 0,0 1,-2,hold 2,0", "roll lead 9 bend range=12"],
+         "roll lead 9 bend add 1:1 0", "roll lead 9 bend add 1:2 2 curve=-0.5", "roll lead 9 bend points 0,0 1,-2,hold 2,0", "roll lead 9 bend range=12", "roll lead 9 lane cc1 points 0,0 4,127", "roll lead 9 lane pressure add 1:2 90", "roll lead 9 lane pressure:60 add 1:3 100 curve=0.5"],
         "The notes of a note clip one by one (the clip that starts at bar[:beat]; clip=<index> picks one when several do). Alone it lists them, numbered from 1 in time order, low to high. Places are bar:beat in the clip (1:1 is its start), lengths and moves are beats, on a 1/48-beat grid. A note is a name (D#2) or a scale degree (5', b3). <notes> is a number from the list, 1,4,6, 2-5 or all. set takes one value for all or one per note (vel=110,90). pan is -100 (left) to 100 (right); fine is the pitch in cents, -100 to 100. release is the release velocity, 1 to 127, sent as the note off velocity (release=0 is the default). quantize grid is a note value (1/16, 1/8T, bar) or beats (0.5b); len quantizes the ends too. chop cuts each note into parts= equal parts (2 to 64) or at every grid line it crosses. arp turns each chord (picked notes that start together) into a run of single notes rate= apart over the chord's length: up or down in pitch, updown, or random (the same seed= always gives the same run). strum starts the notes of each chord by= apart, low to high (up) or high to low (down); the notes keep their ends. legato makes each picked note run to the start of the next picked note that starts later. humanize moves each start by up to time= beats and each velocity by up to vel= either way; the same seed= always gives the same result, and the new values are written into the note text. transpose moves notes by pitch= semitones and oct= octaves. flip mirrors the picked notes in pitch (around the middle of their range) or in time (inside the span they cover). Each of these is one undo step. bars sets how long the note text is before it repeats. A note past the end of the note text makes it longer, repeating it first so the rest of the clip sounds the same. The clip's notes text is written back with velocities (5v90), pans (5p-40), fine pitch (5c15), release velocities (5r64), mutes (5m), slides (~5) and voices (;) where the notes need them. bend is the clip's pitch bend curve, for every note it plays on an instrument track (the built-in synth and sampler, or a plugin as MIDI pitch bend): alone it lists the points; add puts a point at bar:beat in the clip (a point already there is replaced), set changes one, remove takes points out, points sets the whole curve (beats from the clip start), clear takes it all out. Values are semitones within range= (1 to 48, default 2). The built-in synth and sampler play exactly those semitones, whatever their own Bend range is. A plugin gets MIDI pitch bend with range= as full bend, so set the plugin's own bend range to the same number. Between points the pitch moves in a line, a curve (-1..1: above 0 starts slow, below 0 fast) or holds until the next point; before the first point and after the last it holds.", true, false, super::roll::c_roll),
     cmd!("render", ["render [<bars> | <section> | all] [nomp3]"], ["render 9-16", "render drop", "render all"],
         "Render bars to reports/daw/<song>/ as WAV and MP3 and print the loudness, the master figures and per-bar levels.", false, false, c_render),

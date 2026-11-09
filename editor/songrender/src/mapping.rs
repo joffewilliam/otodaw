@@ -20,7 +20,7 @@ use engine::clip::{AudioClip, ClipSet, Control, ControlKind, Note, NoteClip};
 use engine::device::Expression;
 use engine::graph::{DeviceId, DeviceSlot, GraphSpec, Lane, MasterStage, NodeId, NodeSpec, Output, SendSpec, Tap, Target};
 use indexmap::IndexMap;
-use music_model::song::{clip_beats_on, fx_index, plugin_key_of, AutoPoint, Bend, Clip, FxRef, Song, INSTRUMENT_FX};
+use music_model::song::{clip_beats_on, fx_index, plugin_key_of, AutoPoint, Bend, Clip, CtlExpr, CtlTarget, FxRef, Song, INSTRUMENT_FX};
 use music_model::timing::Timing;
 use music_model::roll;
 use std::collections::HashMap;
@@ -365,19 +365,28 @@ pub fn bend_controls(song: &Song, c: &Clip, len: u64, sr: f64, scale: BendScale,
         if steady { s / beat_s } else { timing.time_beat(t0 + s) - cb }
     };
     // frames to write: every point, and the steps along each moving segment
-    let mut at: Vec<(u64, f64)> = vec![(0, music_model::song::bend_at(&c.bend, beat_of(0)))];
-    for (i, p) in c.bend.iter().enumerate() {
+    // a curve made since `bend_loop` exists repeats with the note text, like the controller lanes
+    let looped: Vec<music_model::song::BendPoint>;
+    let bend: &[music_model::song::BendPoint] = if c.bend_loop {
+        let text = c.notes.as_deref().and_then(|t| roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0).unwrap_or(0.0);
+        looped = music_model::song::written_out(&c.bend, music_model::song::lane_period(&c.bend, text), beat_of(len));
+        &looped
+    } else {
+        &c.bend
+    };
+    let mut at: Vec<(u64, f64)> = vec![(0, music_model::song::bend_at(bend, beat_of(0)))];
+    for (i, p) in bend.iter().enumerate() {
         let f = frame_of(p.beat.v);
         if f >= len {
             break;
         }
         at.push((f, p.semis.v));
-        if let Some(n) = c.bend.get(i + 1) {
+        if let Some(n) = bend.get(i + 1) {
             if p.shape != Bend::Hold && n.semis.v != p.semis.v {
                 let end = frame_of(n.beat.v).min(len);
                 let mut k = f + BEND_STEP;
                 while k < end {
-                    at.push((k, music_model::song::bend_at(&c.bend[i..i + 2], beat_of(k))));
+                    at.push((k, music_model::song::bend_at(&bend[i..i + 2], beat_of(k))));
                     k += BEND_STEP;
                 }
             }
@@ -497,6 +506,137 @@ fn note_clips(song: &Song, clips: &[&Clip], samples: &mut dyn SampleSource, ss: 
     Ok((progs, chan_prog, out, key))
 }
 
+/// A note clip's controller lanes as control points (`docs/model.md` "Controller lanes"): the
+/// channel lanes on `channel`, the per-note lanes on each note of their key. `notes` are the
+/// clip's notes as `engine_notes` sorted them (per-note points name them by index); with
+/// `per_note` false (an arpeggiator made the notes) the per-note lanes are left out.
+///
+/// A lane repeats with the note text (`lane_period`). Values go out as whole MIDI steps, only
+/// when the step changes, and along a moving segment no closer than `BEND_STEP` frames times the
+/// clip's number of lanes, so the events stay bounded whatever the lanes hold; a point that changes the step
+/// goes out at its exact frame. The list is built here, off the audio thread,
+/// so it is the same for playback and an offline render and for any block size.
+pub fn controller_lanes(song: &Song, c: &Clip, len: u64, sr: f64, channel: u8, notes: &[Note], per_note: bool) -> Vec<Control> {
+    let mut out = vec![];
+    if c.controllers.is_empty() || len == 0 {
+        return out;
+    }
+    let timing = song.timing();
+    let (t0, _, cb) = clip_beats_on(&timing, c);
+    let beat_s = song.beat_s();
+    let steady = timing.steady();
+    let frame_of = |b: f64| -> u64 { ((if steady { b * beat_s } else { timing.beat_time(cb + b) - t0 }) * sr).round().max(0.0) as u64 };
+    let beat_of = |f: u64| -> f64 {
+        let s = f as f64 / sr;
+        if steady { s / beat_s } else { timing.time_beat(t0 + s) - cb }
+    };
+    let total = beat_of(len);
+    let text = c.notes.as_deref().and_then(|t| roll::parse(t).ok()).map(|r| r.bars as f64 * 4.0).unwrap_or(0.0);
+    let gap = (BEND_STEP * c.controllers.len().max(1) as u64).max(1);
+    let to_event = |q: i64| q as f32 / 127.0;
+    for l in &c.controllers {
+        let Some(target) = CtlTarget::parse(&l.lane) else { continue };
+        let period = music_model::song::lane_period(&l.points, text);
+        // the frames to write: (frame, value, is a point)
+        let mut at: Vec<(u64, f64, bool)> = vec![];
+        let mut rep = 0.0f64;
+        while rep * period < total - 1e-9 && rep.is_finite() {
+            let base = rep * period;
+            at.push((frame_of(base), music_model::song::bend_at(&l.points, 0.0), true));
+            for (i, p) in l.points.iter().enumerate() {
+                let b = base + p.beat.v;
+                if b >= total - 1e-9 {
+                    break;
+                }
+                let f = frame_of(b);
+                at.push((f, p.semis.v, true));
+                if let Some(n) = l.points.get(i + 1) {
+                    if p.shape != Bend::Hold && n.semis.v != p.semis.v {
+                        let end = frame_of((base + n.beat.v).min(total));
+                        let mut k = f + gap;
+                        while k < end {
+                            at.push((k, music_model::song::bend_at(&l.points[i..i + 2], beat_of(k) - base), false));
+                            k += gap;
+                        }
+                    }
+                }
+            }
+            rep += 1.0;
+        }
+        // transitions: (frame, whole step), the last at each frame winning (a later pass's start wins)
+        at.sort_by_key(|x| x.0);
+        let mut line: Vec<(u64, i64)> = vec![];
+        let mut k = 0;
+        while k < at.len() {
+            let mut j = k;
+            while j + 1 < at.len() && at[j + 1].0 == at[k].0 {
+                j += 1;
+            }
+            let (f, v, _) = at[j];
+            let point = at[k..=j].iter().any(|x| x.2);
+            let q = v.round().clamp(0.0, 127.0) as i64;
+            let moved = line.last().map(|l| l.1 != q).unwrap_or(true);
+            let spaced = line.last().map(|l| f >= l.0 + gap).unwrap_or(true);
+            if f < len && moved && (point || spaced) {
+                line.push((f, q));
+            }
+            k = j + 1;
+        }
+        match target {
+            CtlTarget::Cc(cc) => {
+                for &(f, q) in &line {
+                    out.push(Control { at: f, kind: ControlKind::Cc { channel, cc, value: to_event(q) } });
+                }
+                // the mod wheel and the pedal go back to rest with the clip (other controllers hold)
+                if (cc == 1 || cc == 64) && line.last().map(|l| l.1 != 0 && l.0 < len - 1).unwrap_or(false) {
+                    out.push(Control { at: len - 1, kind: ControlKind::Cc { channel, cc, value: 0.0 } });
+                }
+            }
+            CtlTarget::Pressure => {
+                for &(f, q) in &line {
+                    out.push(Control { at: f, kind: ControlKind::ChannelPressure { channel, value: to_event(q) } });
+                }
+                if line.last().map(|l| l.1 != 0 && l.0 < len - 1).unwrap_or(false) {
+                    out.push(Control { at: len - 1, kind: ControlKind::ChannelPressure { channel, value: 0.0 } });
+                }
+            }
+            CtlTarget::NotePressure(key) | CtlTarget::NoteExpression(key, _) => {
+                if !per_note {
+                    continue;
+                }
+                let make = |j: u32, q: i64| -> ControlKind {
+                    let value = to_event(q);
+                    match target {
+                        CtlTarget::NoteExpression(_, e) => ControlKind::NoteExpression {
+                            note: j,
+                            kind: match e {
+                                CtlExpr::Expression => Expression::Expression,
+                                CtlExpr::Brightness => Expression::Brightness,
+                                CtlExpr::Vibrato => Expression::Vibrato,
+                            },
+                            value,
+                        },
+                        _ => ControlKind::PolyPressure { note: j, value },
+                    }
+                };
+                for (j, n) in notes.iter().enumerate().filter(|(_, n)| n.key == key) {
+                    let on = n.start;
+                    let off = (n.start + n.length).min(len);
+                    // the note starts on the lane's value at its first frame, then follows it
+                    let start = line.iter().take_while(|x| x.0 <= on).last().map(|x| x.1);
+                    if let Some(q) = start {
+                        out.push(Control { at: on, kind: make(j as u32, q) });
+                    }
+                    for &(f, q) in line.iter().filter(|x| x.0 > on && x.0 < off) {
+                        out.push(Control { at: f, kind: make(j as u32, q) });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Note clips of a track with a plugin instrument, for the plugin: the notes of each clip on
 /// channel 0, with the clip's velocity times each note's, and their pan and fine pitch as note
 /// expressions (a plugin that takes note expressions applies them), and the clip's pitch bend as
@@ -514,6 +654,7 @@ fn plugin_note_clips(song: &Song, clips: &[&Clip], builtin: bool, sr: f64) -> Re
         let len = (c1 - c0) as u64;
         let (ns, mut marks) = engine_notes(clip_notes(song, c, len, sr)?, |_| 0);
         marks.extend(bend_controls(song, c, len, sr, if builtin { BendScale::Semitones } else { BendScale::Range(c.bend_range as f64) }, &[0]));
+        marks.extend(controller_lanes(song, c, len, sr, 0, &ns, true));
         out.push(NoteClip::new(c0, len, ns).with_controls(marks));
     }
     Ok(out)
@@ -559,15 +700,17 @@ fn instrument_note_clips(song: &Song, t: &music_model::song::Track, own: &[&Clip
                 n.vel = l.velocity(n.vel);
             }
         }
-        let marks = bend_controls(song, c, len, sr, if builtin { BendScale::Semitones } else { BendScale::Range(c.bend_range as f64) }, &[0]);
+        let mut marks = bend_controls(song, c, len, sr, if builtin { BendScale::Semitones } else { BendScale::Range(c.bend_range as f64) }, &[0]);
         if arp.is_some() {
             held.extend(notes.iter().map(|n| AbsNote { start: c0 + n.start as i64, end: c0 + (n.start + n.len) as i64, n: *n }));
+            marks.extend(controller_lanes(song, c, len, sr, 0, &[], false));
             if !marks.is_empty() {
                 out.push(NoteClip::new(c0, len, vec![]).with_controls(marks));
             }
         } else {
             let (ns, mut m) = engine_notes(notes, |_| 0);
             m.extend(marks);
+            m.extend(controller_lanes(song, c, len, sr, 0, &ns, true));
             out.push(NoteClip::new(c0, len, ns).with_controls(m));
         }
     }

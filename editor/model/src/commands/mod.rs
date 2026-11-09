@@ -10,6 +10,7 @@ mod cmds;
 mod plugins;
 mod patterns;
 mod bend;
+mod lanes;
 mod roll;
 mod samplemarks;
 mod slice;

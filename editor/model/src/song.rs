@@ -39,9 +39,9 @@ pub const FADE_CURVES: [&str; 2] = ["linear", "equal_power"];
 pub const WARP_BPM_RANGE: (f64, f64) = (20.0, 999.0);
 /// The shortest and longest an audio clip's `stretch` makes its sample (times its own length).
 pub const STRETCH_RANGE: (f64, f64) = (0.25, 4.0);
-pub const NOTE_CLIP_KEYS: [&str; 16] = [
+pub const NOTE_CLIP_KEYS: [&str; 18] = [
     "track", "bars", "sample", "beat", "beats", "notes", "octave", "glide_ms", "velocity", "release_ms", "gain_db", "mute", "bend",
-    "bend_range", "take_group", "take",
+    "bend_range", "bend_loop", "controllers", "take_group", "take",
 ];
 /// A note clip's pitch bend range when the clip doesn't give one: semitones at full bend.
 pub const BEND_RANGE: i64 = 2;
@@ -500,6 +500,14 @@ pub struct Clip {
     /// full pitch bend (MIDI 8191) for a hosted plugin: set the plugin's own bend range to match.
     /// The built-in synth and sampler play the points' semitones whatever their `Bend range` is.
     pub bend_range: i64,
+    /// The bend curve repeats with the note text when the clip is longer than the text (see
+    /// `docs/model.md` "Controller lanes"). Clips bent before this key existed keep it off, so
+    /// they play as they did; a bend curve made since turns it on.
+    pub bend_loop: bool,
+    /// A note clip's controller lanes (mod wheel, any CC, pressure, per-note pressure and
+    /// expression), in beats from the clip start. Empty: none, so old files write back byte for
+    /// byte.
+    pub controllers: Vec<CtlLane>,
     /// The pattern this clip plays as one block (empty: not a pattern clip). The clip's `track`
     /// is only where it is drawn; the hits and notes play on the tracks of the pattern's parts.
     pub pattern: String,
@@ -538,6 +546,141 @@ impl BendPoint {
         v.extend(self.shape.pyval());
         PyVal::List(v)
     }
+}
+
+/// The largest value of a controller lane (the MIDI scale).
+pub const CTL_MAX: f64 = 127.0;
+
+/// One controller lane of a note clip: which controller, and its points: beats from the clip
+/// start, a value 0 to 127, and the shape of the segment to the next point (`BendPoint`, whose
+/// `semis` holds the value here; the curve maths is the same).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CtlLane {
+    pub lane: String,
+    pub points: Vec<BendPoint>,
+}
+
+impl CtlLane {
+    pub fn pyval(&self) -> PyVal {
+        let mut m = IndexMap::new();
+        m.insert("lane".to_string(), PyVal::Str(self.lane.clone()));
+        m.insert("points".to_string(), PyVal::List(self.points.iter().map(|p| p.pyval()).collect()));
+        PyVal::Dict(m)
+    }
+}
+
+/// What a lane name means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CtlTarget {
+    /// `cc<n>`: controller n on the clip's channel.
+    Cc(u8),
+    /// `pressure`: channel pressure.
+    Pressure,
+    /// `pressure:<key>`: pressure of the notes on one key.
+    NotePressure(u8),
+    /// `expression:<key>`, `brightness:<key>`, `vibrato:<key>`: a note expression of one key's notes.
+    NoteExpression(u8, CtlExpr),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CtlExpr {
+    Expression,
+    Brightness,
+    Vibrato,
+}
+
+impl CtlTarget {
+    /// The lane's meaning, or None for a name that isn't one.
+    pub fn parse(name: &str) -> Option<CtlTarget> {
+        if name == "pressure" {
+            return Some(CtlTarget::Pressure);
+        }
+        if let Some(n) = name.strip_prefix("cc") {
+            if n.is_empty() || n.len() > 3 || !n.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            return n.parse::<u8>().ok().filter(|c| *c < 128).map(CtlTarget::Cc);
+        }
+        let (kind, key) = name.split_once(':')?;
+        if key.is_empty() || !key.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let k: u8 = key.parse().ok().filter(|k: &u8| *k < 128)?;
+        Some(match kind {
+            "pressure" => CtlTarget::NotePressure(k),
+            "expression" => CtlTarget::NoteExpression(k, CtlExpr::Expression),
+            "brightness" => CtlTarget::NoteExpression(k, CtlExpr::Brightness),
+            "vibrato" => CtlTarget::NoteExpression(k, CtlExpr::Vibrato),
+            _ => return None,
+        })
+    }
+    /// The key a per-note lane plays on, None for a channel-wide lane.
+    pub fn key(self) -> Option<u8> {
+        match self {
+            CtlTarget::NotePressure(k) | CtlTarget::NoteExpression(k, _) => Some(k),
+            _ => None,
+        }
+    }
+}
+
+/// The beats after which a lane repeats: the note text's length, or the smallest multiple of it
+/// that holds the lane's last point (so points drawn on a later pass stay where they are).
+pub fn lane_period(points: &[BendPoint], text_beats: f64) -> f64 {
+    let last = points.iter().map(|p| p.beat.v).fold(0.0, f64::max);
+    if text_beats <= 0.0 {
+        return f64::INFINITY;
+    }
+    ((last / text_beats - 1e-9).ceil()).max(1.0) * text_beats
+}
+
+/// A lane's points for a clip `total` beats long: repeated every `period` beats (with its value
+/// at beat 0 at the start of each pass). The curve between points is the same as `bend_at` of
+/// the lane played from the start of each pass.
+pub fn written_out(points: &[BendPoint], period: f64, total: f64) -> Vec<BendPoint> {
+    let mut out: Vec<BendPoint> = vec![];
+    if points.is_empty() {
+        return out;
+    }
+    let mut rep = 0.0f64;
+    while rep * period < total - 1e-9 && rep.is_finite() {
+        let base = rep * period;
+        if rep > 0.0 && points[0].beat.v > 1e-9 {
+            // the pass starts on the value the lane holds before its first point
+            out.push(BendPoint { beat: Num::f(py::round(base, 6)), semis: points[0].semis, shape: Bend::Hold });
+        }
+        for p in points {
+            let b = base + p.beat.v;
+            if b >= total - 1e-9 && rep > 0.0 {
+                break;
+            }
+            out.push(BendPoint { beat: Num::f(py::round(b, 6)), semis: p.semis, shape: p.shape });
+        }
+        if period.is_infinite() {
+            break;
+        }
+        rep += 1.0;
+    }
+    out
+}
+
+/// A lane's points inside one piece of its clip: [from, from + len) of the lane written out,
+/// moved to start at beat 0, with the value it holds at each edge.
+pub fn cut_points(points: &[BendPoint], from: f64, len: f64) -> Vec<BendPoint> {
+    if points.is_empty() {
+        return vec![];
+    }
+    let k = points.partition_point(|p| p.beat.v <= from + 1e-9);
+    let shape = if k > 0 && points[k - 1].shape == Bend::Hold { Bend::Hold } else { Bend::Line };
+    let mut out = vec![BendPoint { beat: Num::f(0.0), semis: Num::f(py::round(bend_at(points, from), 4)), shape }];
+    for p in points[k..].iter().take_while(|p| p.beat.v < from + len - 1e-9) {
+        out.push(BendPoint { beat: Num::f(py::round(p.beat.v - from, 6)), semis: p.semis, shape: p.shape });
+    }
+    let end = py::round(bend_at(points, from + len), 4);
+    let last = *out.last().unwrap();
+    if last.shape != Bend::Hold && last.semis.v != end {
+        out.push(BendPoint { beat: Num::f(py::round(len, 6)), semis: Num::f(end), shape: Bend::Line });
+    }
+    out
 }
 
 /// A bend curve's value at `beat` beats from the clip start, in semitones. As an automation
@@ -612,12 +755,29 @@ impl Clip {
             color: String::new(),
             bend: Vec::new(),
             bend_range: BEND_RANGE,
+            bend_loop: false,
+            controllers: Vec::new(),
             pattern: String::new(),
             pattern_start: Num::f(0.0),
         }
     }
     pub fn is_note(&self) -> bool {
         self.notes.is_some()
+    }
+    /// This clip is the piece [from, from + len) of a clip `total` beats long whose note text is
+    /// `text` beats: the bend curve and the controller lanes become that piece's, starting at
+    /// beat 0, so a cut clip keeps playing what the whole clip played.
+    pub fn cut_lanes(&mut self, from: f64, len: f64, total: f64, text: Option<f64>) {
+        let text = text.unwrap_or(0.0);
+        if !self.bend.is_empty() {
+            let period = if self.bend_loop { lane_period(&self.bend, text) } else { f64::INFINITY };
+            let w = written_out(&self.bend, period, total);
+            self.bend = cut_points(&w, from, len);
+        }
+        for l in self.controllers.iter_mut() {
+            let w = written_out(&l.points, lane_period(&l.points, text), total);
+            l.points = cut_points(&w, from, len);
+        }
     }
     /// A pattern clip: one block that plays a pattern (`crate::pattern::flat`).
     pub fn is_pattern(&self) -> bool {
@@ -659,6 +819,8 @@ impl Clip {
             "color" => PyVal::Str(self.color.clone()),
             "bend" => PyVal::List(self.bend.iter().map(|p| p.pyval()).collect()),
             "bend_range" => PyVal::Int(self.bend_range),
+            "bend_loop" => PyVal::Bool(self.bend_loop),
+            "controllers" => PyVal::List(self.controllers.iter().map(|l| l.pyval()).collect()),
             "pattern" => PyVal::Str(self.pattern.clone()),
             "pattern_start" => self.pattern_start.pyval(),
             _ => PyVal::None,
@@ -2742,6 +2904,40 @@ impl Song {
                     cl.bend.push(BendPoint { beat, semis, shape });
                 }
             }
+            if let Some(v) = c.get("bend_loop") {
+                cl.bend_loop = bool_of(v, &format!("{w} bend_loop"))?;
+            }
+            if let Some(v) = c.get("controllers") {
+                let wl = format!("{w} controllers");
+                let PyVal::List(ls) = v else { return fail(&wl, "must be a list of { lane, points }") };
+                for l in ls {
+                    if !matches!(l, PyVal::Dict(_)) {
+                        return fail(&wl, "each entry is { lane = \"cc1\", points = [[beat, value], ...] }");
+                    }
+                    keys(l, &["lane", "points"], &wl)?;
+                    let lane = match l.get("lane") {
+                        Some(n) => str_of(n, &format!("{wl} lane"))?,
+                        None => return fail(&wl, "a lane needs a name"),
+                    };
+                    let Some(PyVal::List(pl)) = l.get("points") else { return fail(&wl, "points must be a list of [beat, value]") };
+                    let mut points = vec![];
+                    for p in pl {
+                        let PyVal::List(xy) = p else { return fail(&wl, &format!("point {}: use [beat, value]", p.repr())) };
+                        if xy.len() != 2 && xy.len() != 3 {
+                            return fail(&wl, &format!("point {}: use [beat, value]", p.repr()));
+                        }
+                        let beat = num_of(&xy[0], &format!("{wl} beat"), false)?;
+                        let value = num_of(&xy[1], &format!("{wl} value"), false)?;
+                        let shape = match xy.get(2) {
+                            None => Bend::Line,
+                            Some(PyVal::Str(h)) if h == "hold" => Bend::Hold,
+                            Some(t) => Bend::Curve(num_of(t, &format!("{wl} curve"), false)?),
+                        };
+                        points.push(BendPoint { beat, semis: value, shape });
+                    }
+                    cl.controllers.push(CtlLane { lane, points });
+                }
+            }
             clips.push(cl);
         }
         let mut autos = Vec::new();
@@ -3080,6 +3276,30 @@ impl Song {
                         return fail(&w, "bend points must be in beat order");
                     }
                     last = p.beat.v;
+                }
+                for (i, l) in c.controllers.iter().enumerate() {
+                    let wl = format!("{w} controllers[{i}] ({})", l.lane);
+                    if CtlTarget::parse(&l.lane).is_none() {
+                        return fail(&wl, "lane must be cc0-cc127, pressure, or pressure:<key>, expression:<key>, brightness:<key>, vibrato:<key>");
+                    }
+                    if c.controllers[..i].iter().any(|o| o.lane == l.lane) {
+                        return fail(&wl, "a clip has one lane of each kind");
+                    }
+                    if l.points.is_empty() {
+                        return fail(&wl, "a lane needs a point");
+                    }
+                    let mut last = 0.0;
+                    for p in &l.points {
+                        num_chk(p.beat, &format!("{wl} beat"), bi(0), None)?;
+                        num_chk(p.semis, &format!("{wl} value"), bi(0), bi(CTL_MAX as i64))?;
+                        if let Bend::Curve(t) = p.shape {
+                            num_chk(t, &format!("{wl} curve"), bi(-1), bi(1))?;
+                        }
+                        if p.beat.v < last {
+                            return fail(&wl, "points must be in beat order");
+                        }
+                        last = p.beat.v;
+                    }
                 }
             } else {
                 num_chk(c.start, &format!("{w} start"), bi(0), bi(36000))?;

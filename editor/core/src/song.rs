@@ -138,6 +138,13 @@ pub struct Clip {
     pub bend: Vec<Vec<toml::Value>>,
     #[serde(default = "bend_range")]
     pub bend_range: i64,
+    /// Note clips: the bend curve repeats with the note text (editor/model `Clip::bend_loop`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bend_loop: bool,
+    /// Note clips: the controller lanes, `{ lane = "cc1", points = [[beat, value], ...] }`
+    /// (editor/model `CtlLane`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<toml::Value>,
     /// A pattern clip: the pattern it plays as one block, and the beat of the pattern where it
     /// starts (editor/model `Clip`). Empty and 0 on every other clip.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -590,6 +597,8 @@ gain_db = -1.0
 mute = true
 bend = [[0.0, 1.0]]
 bend_range = 4
+bend_loop = true
+controllers = [{ lane = \"cc1\", points = [[0.0, 1.0]] }]
 take_group = \"pass\"
 take = 1
 

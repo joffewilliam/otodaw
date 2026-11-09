@@ -710,6 +710,32 @@ def test_note_clip_bend():
     raises(lambda: Song.loads(plain + "bend = [[0.0]]\n", s.path), "bend point [0.0]: use [beat, semitones]")
 
 
+def test_note_clip_lanes():
+    """A note clip's controllers and bend_loop read, check and write back as the Rust model writes
+    them; the renderer refuses a song with lanes; a clip without them writes as before."""
+    s = make_song()
+    plain = s.dumps() + '\n[[clips]]\ntrack = "pad"\nbars = [1, 1]\nsample = "tone"\nnotes = "1"\noctave = 4\n'
+    assert Song.loads(plain, s.path).dumps() == plain
+    text = plain + ('bend_loop = true\n'
+                    'controllers = [{ lane = "cc1", points = [[0.0, 0.0], [1.5, 64.5, -0.5], [2.0, 127.0, "hold"]] }, '
+                    '{ lane = "pressure:60", points = [[0.0, 10.0]] }]\n')
+    t = Song.loads(text, s.path)
+    c = t.clips[-1]
+    assert c.bend_loop is True and c.controllers[0]["lane"] == "cc1" and c.controllers[1]["points"] == [[0.0, 10.0]]
+    assert t.dumps() == text, t.dumps()
+    assert "has controller lanes" in t.plugin_refusal()
+    assert "render with --engine rust (daw-rs-rust) or the editor" in t.plugin_refusal()
+    raises(lambda: R.Renderer(t, disk_cache=False).render(), "has controller lanes")
+    bad = lambda lanes: Song.loads(plain + f"controllers = {lanes}\n", s.path)
+    raises(lambda: bad('[{ lane = "cc128", points = [[0.0, 0.0]] }]'), "lane must be cc0-cc127")
+    raises(lambda: bad('[{ lane = "pressure:200", points = [[0.0, 0.0]] }]'), "lane must be cc0-cc127")
+    raises(lambda: bad('[{ lane = "wheel", points = [[0.0, 0.0]] }]'), "lane must be cc0-cc127")
+    raises(lambda: bad('[{ lane = "cc1", points = [] }]'), "a lane needs a point")
+    raises(lambda: bad('[{ lane = "cc1", points = [[0.0, 128.0]] }]'), "value: 128.0 is outside 0 .. 127")
+    raises(lambda: bad('[{ lane = "cc1", points = [[2.0, 0.0], [1.0, 0.0]] }]'), "points must be in beat order")
+    raises(lambda: bad('[{ lane = "cc1", points = [[0.0, 0.0]] }, { lane = "cc1", points = [[0.0, 1.0]] }]'), "a clip has one lane of each kind")
+
+
 def test_clip_limits_follow_the_bar():
     """A clip's beat and length limits use the real bar length (7/8 = 3.5 beats, 5/4 = 5, 12/8 = 6)."""
     plain = make_song().dumps()
@@ -1129,7 +1155,7 @@ def test_master_gain_limit():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_filter_and_row_swing, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_note_clip_lanes, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_filter_and_row_swing, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
 
 if __name__ == "__main__":
     bad = 0

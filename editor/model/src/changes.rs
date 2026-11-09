@@ -61,7 +61,7 @@ fn clip_key(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
+    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start", "bend_loop", "controllers"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
@@ -88,7 +88,7 @@ fn clip_full(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
+    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start", "bend_loop", "controllers"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
