@@ -127,7 +127,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `pattern new <name> [bars=1] [step=1/16] [swing=50] [from=<pattern>]` | `pattern new beat swing=58` | Starts a named step pattern (the channel rack). See "Named patterns" below. |
 | `pattern clone <name> <new>`, `pattern rename <old> <new>` | `pattern clone beat beat_b` | Copies a pattern (without its placements), or renames it. |
 | `pattern set <name> [bars=] [step=] [swing=] [sig=]` | `pattern set beat swing=62` | Changes the length, the step grid, the swing or the time signature. The placed clips follow. |
-| `pattern row <name> <track> ["<steps>"] [sample=] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `remove` takes the row out. |
+| `pattern row <name> <track> ["<steps>"] [sample=] [swing=<50-80>\|none] [remove]` | `pattern row beat kick sample=kick "x - - - x - - -"` | Sets one row's steps; a new row needs `sample=`. `swing=` gives the row its own swing in place of the pattern's, `swing=none` makes it follow the pattern again; the steps and the swing are kept when you set only the other. `remove` takes the row out. |
 | `pattern notes <name> <track> ["<notes>"] [sample=] [octave=1] [remove]` | `pattern notes verse bass sample=bass "1 . - 5," octave=2` | Gives a track notes in the pattern, or changes them. `remove` takes them out. |
 | `pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=] [beats=]` | `pattern clip verse lane 9-16 loop` | Puts the pattern on the playlist as one block. See "Pattern clips" below. |
 | `pattern trim <track> <bar[:beat]> [clip=] [left=] [beats=] [start=] [loop=on\|off]` | `pattern trim lane 9 left=2` | Moves the edges of a pattern clip. |
@@ -320,9 +320,9 @@ is allowed and ignored):
 | `x` | a hit at full velocity (127, 0 dB) |
 | `x@80` | a hit at velocity 80 (1 to 127). The velocity is the clip's gain: `20*log10(v/127)` dB. |
 | `-` | no hit |
-| `x@80p-40t7` | marks after a hit set its pan and pitch (below) |
+| `x@80p-40t7f800q4` | marks after a hit set its pan, pitch and low-pass filter (below) |
 
-Marks follow the velocity, pan first: `p<percent>` and `t<semitones>`. `p-40` pans the hit 40%
+Marks follow the velocity, in the order `p`, `t`, `f`, `q`: `p<percent>`, `t<semitones>`, `f<Hz>` and `q<resonance>`. `p-40` pans the hit 40%
 left, `p100` is hard right (-100 to 100, whole numbers). `t7` plays the sample 7 semitones up, `t-3.5`
 3.5 down (-24 to 24, up to two decimals). Speed and pitch change together, as on a sampler key, so
 a hit pitched up is shorter. A `+` may come before the number (`xp+40`). A mark of 0 is the same
@@ -333,8 +333,15 @@ hit's velocity is still the clip's gain. The Python renderer refuses a song with
 one ("render with --engine rust (daw-rs-rust) or the editor"); `daw.py` reads and writes the keys
 and the marks as they are.
 
-There is no per-step filter cutoff: a sample clip has no filter in the engine, and a cutoff per
-note would need a new filter in each clip's path, so it is not built.
+`f800` plays that hit alone through a low-pass at 800 Hz (a whole number, 20 to 19999; `f20000` is
+the same as none). `q4` sets its resonance (0.5 to 12, one decimal, default 0.7) and needs an `f`.
+The placed clip gets `filter_hz` and `filter_q`, written only when they are not their defaults; the
+clip's sample is built once through the filter (docs/model.md, "Clip filter and row swing"). A step
+with no `f` is not filtered, and no other step is changed. The Python renderer refuses a clip with
+a `filter_hz`.
+
+`pattern row ... swing=<50-80>` gives one row its own swing, used instead of the pattern's for that
+row (pattern clips and `pattern place` both play it). `swing=none` goes back to the pattern's.
 
 A hit plays until the next hit of its row, or the end of the pattern. `swing` is a percent from 50
 (straight) to 80: every second step plays later, so that step sits `swing` percent of the way

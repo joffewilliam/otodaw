@@ -808,10 +808,10 @@ What the rack maps to in the song file:
 |---|---|
 | Pattern | A `[[patterns]]` entry: `name`, `bars` (1 to 64), `step` (`1/4` to `1/32`, triplets `1/8T`), `swing` (50 to 80), `placed` (bars), `rows` |
 | Row | A track plus the sample it plays, in every pattern (a pattern's row has a `steps` line). The UI adds and removes a row in all patterns together |
-| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest; marks after a hit set its pan and pitch: `x@80p-40t7` (pan -100 to 100 percent, pitch -24 to 24 semitones) |
+| Step | A token in `steps`: `x` is velocity 127, `x@80` is velocity 80, `-` is a rest; marks after a hit set its pan, pitch and filter: `x@80p-40t7f800q4` (pan -100 to 100 percent, pitch -24 to 24 semitones, low-pass cutoff 20 to 19999 Hz, resonance 0.5 to 12 with a cutoff) |
 | Hit | An audio clip, not a note clip: it plays the sample at its own pitch unless the step has a `t` mark (the clip's `pitch`), so drums are not shifted. It lasts until the row's next hit or the end of the pattern |
 | Velocity | The clip's `gain_db`: `20*log10(velocity/127)` |
-| Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat` |
+| Swing | Every odd step starts later: `(swing - 50) / 100 * 2` step lengths, written as the clip's fractional `beat`. A row's `swing` replaces the pattern's for that row; the **Swing** list on the row picks it, its first choice follows the pattern |
 | Notes | A part in `notes`: note text one pattern long, on a plain track. The note button on a row opens it in the piano roll; **+ Notes** adds one |
 | Place | `pattern place <name> <bar>` writes the clips at that bar and lists the bar in `placed`. Editing the pattern re-writes its placed clips; a clip you moved or changed by hand stays as it is |
 | Volume, pan, mute, output | The row's track (`track set`) |
@@ -821,7 +821,7 @@ How it works:
 - Click a cell to toggle it. Drag to paint (a drag that starts on a set cell erases). Right-click
   and drag erases. **Velocity** (or Alt) sets a cell's velocity from how high the pointer is in
   it.
-- **Graph** shows, under the rows, a lane each of bars for the velocity, pan and pitch of the steps
+- **Graph** shows, under the rows, a lane each of bars for the velocity, pan, pitch, filter cutoff and resonance of the steps
   of one row (the list at its left picks the row). A drag in a lane sets every hit it crosses from
   the pointer's height; a rest has no bar and a drag leaves it alone. Pan and pitch run from the top
   (right, up) through the middle (0, which the pointer sticks to) to the bottom, in whole percent

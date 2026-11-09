@@ -63,9 +63,9 @@ PATTERN_DESC = (
     "Place a repeated pattern over bars from one line. Steps:",
     "Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid "
     "(1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one "
-    "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), as in x@80p-40t7), - is a "
+    "plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), f800 filters that hit alone through a low-pass at 800 Hz (20 to 19999) and q4 sets its resonance (0.5 to 12, needs an f), as in x@80p-40t7f800q4), - is a "
     "rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every "
-    "second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
+    "second step; a row with swing=<50-80> on pattern row uses its own swing instead (swing=none goes back to the pattern's). sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later "
     "changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you "
     "moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes "
     "the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> "
@@ -75,7 +75,7 @@ PATTERN_USAGES = (
     "  pattern clone <name> <new name>",
     "  pattern rename <old> <new>",
     "  pattern set <name> [bars=] [step=] [swing=] [sig=]",
-    "  pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]",
+    "  pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [swing=<50-80>|none] [remove]",
     "  pattern notes <name> <track> [\"<notes>\"] [sample=<sample>] [octave=1] [remove]",
     "  pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]",
     "  pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]",

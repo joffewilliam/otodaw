@@ -3921,3 +3921,60 @@ fn a_clip_takes_a_name_and_a_colour() {
     e.run("clip bass_a 3 bass notes \"1 . . .\"");
     e.fails("clip set bass_a 3 name=x", "name is for audio clips");
 }
+
+#[test]
+fn pattern_row_swing_and_step_filters() {
+    let mut e = rack("pat_rowmod");
+    e.run("track add clap");
+    e.run("pattern new beat step=1/8");
+    e.run("pattern row beat hat sample=hit \"x x x x x x x x\"");
+    e.run("pattern row beat clap sample=hit \"x x x x x x x x\"");
+    e.run("pattern place beat 1");
+    let first = |e: &T, t: &str| e.clips(t).iter().map(|c| c.beat.v).collect::<Vec<_>>();
+    let straight = first(&e, "hat");
+    assert_eq!(straight, first(&e, "clap"));
+    // a row with a swing moves its own odd steps; the other row stays; one undo step
+    e.run("pattern row beat hat swing=66.7");
+    let swung = first(&e, "hat");
+    // 1/8 steps are 0.5 beat: step 1 is 0.5 + (66.7-50)/100*2*0.5 = 0.667 later
+    assert!((swung[1] - (1.0 + 0.5 + 0.167)).abs() < 1e-6, "{swung:?}");
+    assert_eq!(first(&e, "clap"), straight);
+    assert_eq!(e.song().patterns[0].rows[0].swing.map(|s| s.v), Some(66.7));
+    assert!(e.song().patterns[0].rows[1].swing.is_none());
+    let l = e.run("pattern");
+    assert!(l.iter().any(|x| x.starts_with("  hat (hit, swing 66.7): ")), "{l:?}");
+    // the row's steps are kept when only its swing changes, and the swing when only the steps do
+    e.run("pattern row beat hat \"x - x - x - x -\"");
+    assert_eq!(e.song().patterns[0].rows[0].swing.map(|s| s.v), Some(66.7));
+    e.run("pattern row beat hat \"x x x x x x x x\"");
+    let text = e.text().unwrap();
+    assert!(text.contains("steps = \"x x x x x x x x\", swing = 66.7 }"), "{text}");
+    assert_eq!(Song::loads(&text, None).unwrap().dumps(), text);
+    // the pattern's own swing no longer moves that row
+    e.run("pattern set beat swing=58");
+    assert_eq!(first(&e, "hat"), swung);
+    assert!((first(&e, "clap")[1] - (1.0 + 0.5 + 0.08)).abs() < 1e-6);
+    // swing=none goes back to following the pattern
+    e.run("pattern row beat hat swing=none");
+    assert_eq!(first(&e, "hat"), first(&e, "clap"));
+    assert!(!e.text().unwrap().contains("66.7"));
+    // bad values are refused and change nothing
+    let before = e.text().unwrap();
+    e.fails("pattern row beat hat swing=49", "swing= is a percent from 50");
+    e.fails("pattern row beat hat swing=81", "swing= is a percent from 50");
+    e.fails("pattern row beat hat swing=fast", "swing= is a percent from 50");
+    e.fails("pattern row beat hat \"xf19 x x x x x x x\"", "20 to 20000");
+    e.fails("pattern row beat hat \"xq4 x x x x x x x\"", "q needs an f");
+    e.fails("pattern row beat hat \"xf800q13 x x x x x x x\"", "0.5 to 12");
+    assert_eq!(e.text().unwrap(), before);
+    // the undo steps: one per command
+    e.run("pattern row beat hat swing=70");
+    e.run("pattern row beat hat \"xf800q4 x x x x x x x\"");
+    let clips = e.clips("hat");
+    assert_eq!((clips[0].filter_hz.v, clips[0].filter_q.v, clips[1].filter_hz.v), (800.0, 4.0, 0.0));
+    e.run("undo");
+    assert!(e.clips("hat").iter().all(|c| c.filter_hz.v == 0.0));
+    assert_eq!(e.song().patterns[0].rows[0].swing.map(|s| s.v), Some(70.0));
+    e.run("undo");
+    assert!(e.song().patterns[0].rows[0].swing.is_none());
+}

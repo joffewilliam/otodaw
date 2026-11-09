@@ -992,6 +992,36 @@ def test_clip_pan_and_pitch():
     assert "x@80p-40t7 - xt-3.5 xp+40" in u.dumps()
 
 
+def test_clip_filter_and_row_swing():
+    """An audio clip's low-pass (a channel rack step's f and q marks) and a pattern row's own swing
+    read, check and write back as the Rust model writes them; they stay out of the file at their
+    defaults; the renderer refuses a filtered clip. A song with neither saves as it did."""
+    s = make_song()
+    plain = s.dumps()
+    assert "filter_" not in plain and "swing" not in plain
+    i = next(k for k, c in enumerate(s.clips) if not c.is_note)
+    s.clips[i].filter_hz = 800.0
+    text = s.dumps()
+    assert "filter_hz = 800.0" in text and "filter_q" not in text, text
+    s.clips[i].filter_q = 4.0
+    text = s.dumps()
+    assert "filter_hz = 800.0" in text and "filter_q = 4.0" in text, text
+    t = Song.loads(text)
+    assert (t.clips[i].filter_hz, t.clips[i].filter_q) == (800.0, 4.0) and t.dumps() == text
+    assert "low-pass filter" in t.plugin_refusal() and "render with --engine rust (daw-rs-rust) or the editor" in t.plugin_refusal()
+    assert "filter_hz" not in clip_fields(make_song().clips[i]) and clip_fields(t.clips[i])["filter_hz"] == 800.0
+    raises(lambda: Song.loads(text.replace("filter_hz = 800.0", "filter_hz = 19")), "filter_hz")
+    raises(lambda: Song.loads(text.replace("filter_hz = 800.0", "filter_hz = 20001")), "filter_hz")
+    raises(lambda: Song.loads(text.replace("filter_q = 4.0", "filter_q = 13")), "filter_q")
+    raises(lambda: Song.loads(text.replace("filter_hz = 800.0\n", "")), "filter_q needs a filter_hz")
+    assert make_song().plugin_refusal() is None
+    # a row's own swing is kept as it is
+    row = "  { track = \"%s\", sample = \"%s\", steps = \"x@80p-40t7f800q4 - xt-3.5 xf120\", swing = 66.7 }," % (s.tracks[0].name, next(iter(s.samples)))
+    rows = "name = \"b\"\nbars = 1\nstep = \"1/4\"\nrows = [\n" + row + "\n]\n"
+    u = Song.loads(plain + "\n[[patterns]]\n" + rows)
+    assert "steps = \"x@80p-40t7f800q4 - xt-3.5 xf120\", swing = 66.7 }" in u.dumps()
+
+
 def test_pre_fader_sends_and_look_ahead():
     """The keys of pre-fader sends, sends to groups and a look-ahead on comp and gate (all Rust
     only) read, check and write back byte for byte, and the renderer refuses the song."""
@@ -1099,7 +1129,7 @@ def test_master_gain_limit():
 
 
 TESTS = [test_song_keys, test_round_trip_stable, test_automation_curves, test_lfo_lanes, test_edits, test_instrument, test_render, test_note_marks, test_mute_and_color,
-         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
+         test_plugins_round_trip, test_plugin_errors, test_plugin_edits, test_plugin_render_refusal, test_tempo_marks, test_clip_limits_follow_the_bar, test_note_clip_bend, test_markers, test_clip_stretch, test_clip_warp, test_clip_pan_and_pitch, test_clip_filter_and_row_swing, test_clip_fade_curve, test_clip_name_and_color, test_sample_edits_gain_silence_part, test_pre_fader_sends_and_look_ahead, test_slice_settings, test_clip_takes, test_master_gain_limit, test_eq_bands]
 
 if __name__ == "__main__":
     bad = 0

@@ -206,6 +206,38 @@ are identical.
 shift. Python `daw/song.py` reads, checks and writes the keys byte for byte; its renderer refuses a
 transposed or warped clip (`Song.plugin_refusal`).
 
+### Clip filter and row swing (channel rack)
+
+Two audio clip keys give one clip its own low-pass. They stay out of the file at their defaults, so
+a song that doesn't use them saves and renders as before.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `filter_hz` | 20 to 20000, default 0 | The cutoff of a low-pass on this clip alone. 0 is no filter. |
+| `filter_q` | 0.5 to 12, default 0.7 | The resonance of that low-pass. A `filter_q` other than 0.7 needs a `filter_hz`. |
+
+The design is the same as for `pitch` and `transpose`: the filter is not a stage on the audio
+thread. A filtered clip's sample is built once, off the audio thread, as one piece of audio: the
+sample the clip would play (sliced, stretched, pitched, warped) through a 2nd-order low-pass (RBJ
+cookbook, `dsp::biquad`, f64, from rest, left and right alike). The build's name gets
+`!<millihertz>:<Q in thousandths>` on the end, after the pitch, so clips with the same cutoff and
+resonance share one build and a clip with no filter keeps its old name and key. The live player and
+the offline render read the same built audio (`Editor::filtered` in `songrender/src/edits/mod.rs`),
+so they match to the sample and a filtered clip costs the audio thread nothing more than any other
+clip. Only that clip's hit changes: every step of a rack row is its own clip, so a filter on one
+step does not touch the next. A build that rings past the end of the sample is cut at the sample's
+end. The Python renderer refuses a clip with a `filter_hz`; `daw/song.py` reads and writes the keys.
+
+The rack sets them with step marks `f<Hz>` (20 to 19999) and `q<0.5..12>` (one decimal; needs an
+`f`) after the pan and pitch marks: `x@80p-40t7f800q4`. `f20000` is as open as none and reads as
+none; `q0.7` reads as the default.
+
+A pattern row may have its own `swing` (50 to 80) in its `rows` table. It replaces the pattern's
+swing for that row alone (`pattern::hits` computes the row's step times with it). A row with no
+`swing` follows the pattern, so a file without it is unchanged. Hits in a note part don't read it.
+`pattern row <name> <track> swing=<n>` sets it and `swing=none` takes it away. Pattern clips and
+`pattern place` both go through `pattern::hits`, so both play it.
+
 ### Fade curve and crossfades
 
 An audio clip's `fade_curve` is `"linear"` (the default, left out of the file) or `"equal_power"`.

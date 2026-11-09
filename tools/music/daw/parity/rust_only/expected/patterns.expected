@@ -96,19 +96,19 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 (<T> s)
 [batch --who claude pato from line 28, exit 1]
 line 1 failed: pattern row beat kick "x - - - y - - - x - - - x - - -"
-  error: bad step 'y': use x, x@<1-127>, - or marks after it like x@90p-40t7
+  error: bad step 'y': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude pato from line 29, exit 1]
 line 1 failed: pattern row beat kick "x@0 - - - x - - - x - - - x - - -"
-  error: bad step 'x@0': use x, x@<1-127>, - or marks after it like x@90p-40t7
+  error: bad step 'x@0': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude pato from line 30, exit 1]
 line 1 failed: pattern row beat kick "x@128 - - - x - - - x - - -  x - - -"
-  error: bad step 'x@128': use x, x@<1-127>, - or marks after it like x@90p-40t7
+  error: bad step 'x@128': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
@@ -133,7 +133,7 @@ stopped: 0 commands before line 1 are saved; line 1 and after were not run (the 
 [batch --who claude pato from line 34, exit 1]
 1: pattern beat: 1 bar, step 1/16, swing 58, 3 rows, 10 hits, not placed
 line 2 failed: pattern row beat
-  error: pattern row <name> <track> ["<steps>"] [sample=<sample>] [remove]
+  error: pattern row <name> <track> ["<steps>"] [sample=<sample>] [swing=<50-80>|swing=none] [remove]
   usage: pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]  (help pattern)
 stopped: 1 command before line 2 are saved; line 2 and after were not run (the song is as it was before line 2)
 (<T> s)
@@ -641,13 +641,13 @@ stopped: 5 commands before line 6 are saved; line 6 and after were not run (the 
 13: pattern final: 2 bars, step 1/8, swing 60, 2 rows, 21 hits, placed at bars 1, 3, 5, 7
 13:   kick (kick): x - - - x - - - | x - x - x - - -
 13:   hat (hat): x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@90 | x@60 x@90 x@60 x@90 x@60 x@90 x@60 x@100
-14: pattern: Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), as in x@80p-40t7), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step. sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> "<steps>". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.
+14: pattern: Named patterns (the channel rack) and one-shot placement. A named pattern is a loop of hits on a step grid (1/4, 1/8, 1/16, 1/32 or triplets 1/4T to 1/32T) for 1 to 64 bars. Each row plays one song sample on one plain track: x is a hit, x@80 a hit at velocity 80 (127 is x, 0 dB; velocity sets the clip's gain; marks after a hit set its pan and pitch: p-40 pans 40% left (-100 to 100), t7 raises it 7 semitones (-24 to 24, two decimals; the sample plays faster or slower), f800 filters that hit alone through a low-pass at 800 Hz (20 to 19999) and q4 sets its resonance (0.5 to 12, needs an f), as in x@80p-40t7f800q4), - is a rest. A hit plays until the next hit of its row. swing (50 is straight, 66.7 is triplet) delays every second step; a row with swing=<50-80> on pattern row uses its own swing instead (swing=none goes back to the pattern's). sig= is the pattern's time signature, one for every bar (3/4) or one per bar (3/4,4/4): a bar has as many steps as fit its beats (12 sixteenths in 3/4 or 6/8, 14 in 7/8; a grid that does not fit the bar is refused), and the pattern can only sit on bars of that length. pattern place puts the pattern on the playlist as plain audio clips, one per hit; later changes to the pattern (row, set) make the placed clips again, so every placement follows. A clip you moved or changed by hand is left as it is. pattern unplace takes a placement back; pattern remove deletes the pattern (clips: and its placed clips). pattern notes gives a track notes in the pattern, as note text one pattern long (a track with an instrument plays them; on another track sample= names the sample); the piano roll edits them, and so does roll <track> pattern:<name>. pattern clip puts the pattern on the playlist as one block on <track>: <bar> plays one pass, <bar>-<bar> fills those bars, loop repeats the pattern inside the clip, start= is the beat of the pattern it starts at. A block plays every row and note part on its own track, so editing the pattern changes every clip of it. pattern trim moves a block's edges: left= (beats, more than 0 cuts, less than 0 adds), beats= (the length), start= and loop=on|off. clip move, copy and remove work on blocks too. pattern unique turns one block into its own copy of the pattern (name= names it). One-shot placement of a line over bars: pattern <track> <bars> <sample> "<steps>". Each bar of the line spreads over the song bar it lands on, so it follows time signatures (3/4, 6/8, 7/8) and signature changes; a bar may also have as many steps as the signature's top number (7 in 7/8). Steps: x = the sample, a number = that slice of it (bass.3), a name = another song sample, '.' holds the last hit one more step, '-' is a rest. '|' ends a bar; a bar has 1, 2, 3, 4, 6, 8, 12, 16, 24 or 48 steps (8 = eighths, 16 = sixteenths, 12 = eighth triplets), or set step= (1/8, 1/16, 1/8T) and any length. The pattern repeats to fill the bars. loop repeats a held slice; without it a held slice plays once then rests. It replaces the track's clips that start in those bars unless add is given.
 14:   pattern <track> <bars> <sample> "<steps>" [loop] [gain=] [step=1/8] [add]
 14:   pattern new <name> [bars=1] [step=1/16] [swing=50] [sig=4/4] [from=<pattern>]
 14:   pattern clone <name> <new name>
 14:   pattern rename <old> <new>
 14:   pattern set <name> [bars=] [step=] [swing=] [sig=]
-14:   pattern row <name> <track> ["<steps>"] [sample=<sample>] [remove]
+14:   pattern row <name> <track> ["<steps>"] [sample=<sample>] [swing=<50-80>|none] [remove]
 14:   pattern notes <name> <track> ["<notes>"] [sample=<sample>] [octave=1] [remove]
 14:   pattern clip <name> <track> <bar[-bar]> [loop] [mute] [start=<beats>] [beats=<beats>]
 14:   pattern trim <track> <bar[:beat]> [clip=<index>] [left=<beats>] [beats=<beats>] [start=<beats>] [loop=on|off]
@@ -759,14 +759,14 @@ ok: 14 commands
 <TIME>	claude	ok	pattern row beat clap sample=clap "- - - - x - - - | - - - - x - - -"
 <TIME>	claude	error: no track 'nosuch'; tracks: kick, hat, clap	pattern row beat nosuch sample=kick "x - - -"
 <TIME>	claude	error: the row has 3 steps; the pattern has 16	pattern row beat kick "x - -"
-<TIME>	claude	error: bad step 'y': use x, x@<1-127>, - or marks after it like x@90p-40t7	pattern row beat kick "x - - - y - - - x - - - x - - -"
-<TIME>	claude	error: bad step 'x@0': use x, x@<1-127>, - or marks after it like x@90p-40t7	pattern row beat kick "x@0 - - - x - - - x - - - x - - -"
-<TIME>	claude	error: bad step 'x@128': use x, x@<1-127>, - or marks after it like x@90p-40t7	pattern row beat kick "x@128 - - - x - - - x - - -  x - - -"
+<TIME>	claude	error: bad step 'y': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4	pattern row beat kick "x - - - y - - - x - - - x - - -"
+<TIME>	claude	error: bad step 'x@0': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4	pattern row beat kick "x@0 - - - x - - - x - - - x - - -"
+<TIME>	claude	error: bad step 'x@128': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4	pattern row beat kick "x@128 - - - x - - - x - - -  x - - -"
 <TIME>	claude	error: no sample 'nosuch'; samples: clap, hat, kick	pattern row beat kick sample=nosuch "x - - - x - - - x - - - x - - -"
 <TIME>	claude	error: no track 'snare'; tracks: kick, hat, clap	pattern row beat snare "x - - -"
 <TIME>	claude	error: no pattern 'nosuch'; patterns: beat	pattern row nosuch kick x
 <TIME>	claude	ok	pattern row beat kick
-<TIME>	claude	error: pattern row <name> <track> ["<steps>"] [sample=<sample>] [remove]	pattern row beat
+<TIME>	claude	error: pattern row <name> <track> ["<steps>"] [sample=<sample>] [swing=<50-80>|swing=none] [remove]	pattern row beat
 <TIME>	claude	ok	pattern
 <TIME>	claude	ok	pattern place beat 1 times=4
 <TIME>	claude	error: pattern beat at bar 17 would run to bar 17; the song has 16 bars	pattern place beat 17

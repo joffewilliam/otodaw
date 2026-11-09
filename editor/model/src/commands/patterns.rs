@@ -153,7 +153,8 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             for p in &song.patterns {
                 out.push(describe(song, p));
                 for r in &p.rows {
-                    out.push(format!("  {} ({}): {}", r.track, r.sample, r.steps));
+                    let own = r.swing.map(|s| format!(", swing {}", s.g_or_str())).unwrap_or_default();
+                    out.push(format!("  {} ({}{own}): {}", r.track, r.sample, r.steps));
                 }
                 for n in &p.notes {
                     out.push(format!("  {} notes{}: {}", n.track, if n.sample.is_empty() { String::new() } else { format!(" ({})", n.sample) }, n.notes));
@@ -272,7 +273,7 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             Ok(vec![line])
         }
         "row" => {
-            need(2, "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [remove]")?;
+            need(2, "pattern row <name> <track> [\"<steps>\"] [sample=<sample>] [swing=<50-80>|swing=none] [remove]")?;
             let i = find(song, &x.pos[0])?;
             let track = x.pos[1].clone();
             let steps_text = if x.pos.len() > 2 { Some(x.pos[2..].join(" ")) } else { None };
@@ -303,7 +304,12 @@ pub(super) fn run(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
                         None => pat::empty_line(p),
                     },
                 };
-                let row = PatternRow { track: track.clone(), sample, steps };
+                let swing = match x.kv.get("swing").map(|v| v.as_str()) {
+                    Some("none") => None,
+                    Some(v) => Some(parse_swing(v)?),
+                    None => at.and_then(|k| p.rows[k].swing),
+                };
+                let row = PatternRow { track: track.clone(), sample, steps, swing };
                 match at {
                     Some(k) => p.rows[k] = row,
                     None => p.rows.push(row),

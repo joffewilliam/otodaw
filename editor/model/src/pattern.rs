@@ -104,7 +104,7 @@ fn fail<T>(w: &str, m: &str) -> R<T> {
 }
 
 // ---------------------------------------------------------------- the step line
-/// One step of a row: a velocity (0 = no hit), and for a hit its pan and pitch.
+/// One step of a row: a velocity (0 = no hit), and for a hit its pan, pitch and low-pass filter.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Step {
     pub vel: u8,
@@ -112,13 +112,33 @@ pub struct Step {
     pub pan: i16,
     /// Hundredths of a semitone; 0 plays the sample as it is.
     pub pitch: i32,
+    /// Low-pass cutoff in Hz, 20 to 19999; 0 is no filter.
+    pub cut: u32,
+    /// Resonance (Q) in tenths, 5 to 120; 0 is the default (0.7). Only with a cutoff.
+    pub res: u32,
 }
 
 impl Step {
-    pub const REST: Step = Step { vel: 0, pan: 0, pitch: 0 };
+    pub const REST: Step = Step { vel: 0, pan: 0, pitch: 0, cut: 0, res: 0 };
     pub fn hit(vel: u8) -> Step {
-        Step { vel, pan: 0, pitch: 0 }
+        Step { vel, ..Step::REST }
     }
+}
+
+/// The cutoff mark's range in Hz. 20000 is as open as no filter, so it reads as none.
+pub const CUT_RANGE: (u32, u32) = (20, 20000);
+/// The resonance mark's range in tenths of Q.
+pub const RES_RANGE: (u32, u32) = (5, 120);
+/// The resonance a filter has when none is given, in tenths.
+pub const RES_DEFAULT: u32 = 7;
+
+/// `4`, `0.7`, `12.0`: a number with at most one decimal -> tenths.
+fn tenths(text: &str) -> Option<u32> {
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty() || !whole.bytes().all(|c| c.is_ascii_digit()) || frac.len() > 1 || !frac.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(whole.parse::<u32>().ok()?.checked_mul(10)?.checked_add(if frac.is_empty() { 0 } else { frac.parse().ok()? })?)
 }
 
 pub const PAN_MAX: i16 = 100;
@@ -146,13 +166,14 @@ fn mark_num(text: &str, what: &str, tk: &str) -> R<i32> {
     Ok(sign * (w * 100 + f))
 }
 
-/// One step token: `-`, `x`, `x@80`, and after the velocity the marks `p<-100..100>` (pan, percent)
-/// and `t<semitones>` (pitch), in that order: `x@80p-40t7`. A zero mark is the same as none.
+/// One step token: `-`, `x`, `x@80`, and after the velocity the marks `p<-100..100>` (pan, percent),
+/// `t<semitones>` (pitch), `f<Hz>` (low-pass cutoff, 20 to 19999) and `q<0.5..12>` (its resonance,
+/// one decimal; needs an `f`), in that order: `x@80p-40t7f800q4`. A zero mark is the same as none.
 fn parse_step(tk: &str) -> R<Step> {
     if tk == "-" {
         return Ok(Step::REST);
     }
-    let bad = || format!("bad step '{tk}': use x, x@<1-127>, - or marks after it like x@90p-40t7");
+    let bad = || format!("bad step '{tk}': use x, x@<1-127>, - or marks after it like x@90p-40t7f800q4");
     let rest = tk.strip_prefix('x').ok_or_else(bad)?;
     let (vel, marks) = match rest.strip_prefix('@') {
         Some(r) => {
@@ -166,25 +187,50 @@ fn parse_step(tk: &str) -> R<Step> {
     };
     let mut st = Step::hit(vel);
     let mut m = marks;
-    if let Some(r) = m.strip_prefix('p') {
-        let end = r.find('t').unwrap_or(r.len());
-        let v = mark_num(&r[..end], "pan", tk)?;
-        if !(-(PAN_MAX as i32)..=PAN_MAX as i32).contains(&v) {
-            return Err(format!("bad step '{tk}': pan is -100 to 100"));
+    let mut last = 0; // marks come in the order p, t, f, q
+    while let Some(c) = m.chars().next() {
+        let at = "ptfq".find(c).ok_or_else(bad)?;
+        if at < last {
+            return Err(bad());
         }
-        st.pan = v as i16;
-        m = &r[end..];
-    }
-    if let Some(r) = m.strip_prefix('t') {
-        let v = mark_num(r, "pitch", tk)?;
-        if !(-PITCH_MAX..=PITCH_MAX).contains(&v) {
-            return Err(format!("bad step '{tk}': pitch is -24 to 24 semitones"));
+        last = at + 1;
+        let body = &m[1..];
+        let end = body.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(body.len());
+        let text = &body[..end];
+        m = &body[end..];
+        match c {
+            'p' => {
+                let v = mark_num(text, "pan", tk)?;
+                if !(-(PAN_MAX as i32)..=PAN_MAX as i32).contains(&v) {
+                    return Err(format!("bad step '{tk}': pan is -100 to 100"));
+                }
+                st.pan = v as i16;
+            }
+            't' => {
+                let v = mark_num(text, "pitch", tk)?;
+                if !(-PITCH_MAX..=PITCH_MAX).contains(&v) {
+                    return Err(format!("bad step '{tk}': pitch is -24 to 24 semitones"));
+                }
+                st.pitch = v;
+            }
+            'f' => {
+                let v: u32 = text.parse().map_err(|_| format!("bad step '{tk}': cutoff is a whole number of Hz like f800"))?;
+                if v != 0 && !(CUT_RANGE.0..=CUT_RANGE.1).contains(&v) {
+                    return Err(format!("bad step '{tk}': cutoff is {} to {} Hz", CUT_RANGE.0, CUT_RANGE.1));
+                }
+                st.cut = if v >= CUT_RANGE.1 { 0 } else { v };
+            }
+            _ => {
+                let v = tenths(text).ok_or_else(|| format!("bad step '{tk}': resonance is a number like q4 or q0.7"))?;
+                if v != 0 && !(RES_RANGE.0..=RES_RANGE.1).contains(&v) {
+                    return Err(format!("bad step '{tk}': resonance is 0.5 to 12"));
+                }
+                st.res = if v == RES_DEFAULT { 0 } else { v };
+                if v != 0 && st.cut == 0 {
+                    return Err(format!("bad step '{tk}': q needs an f (the cutoff)"));
+                }
+            }
         }
-        st.pitch = v;
-        m = "";
-    }
-    if !m.is_empty() {
-        return Err(bad());
     }
     Ok(st)
 }
@@ -207,11 +253,17 @@ fn fmt_step(s: &Step) -> String {
             (f, _) => t.push_str(&format!(".{f:02}")),
         }
     }
+    if s.cut != 0 {
+        t.push_str(&format!("f{}", s.cut));
+        if s.res != 0 {
+            t.push_str(&if s.res % 10 == 0 { format!("q{}", s.res / 10) } else { format!("q{}.{}", s.res / 10, s.res % 10) });
+        }
+    }
     t
 }
 
 /// One row's step line -> a step each. Tokens: `x` (velocity 127), `x@80`, `-`, each hit with
-/// optional pan and pitch marks (`x@80p-40t7`); `|` between bars is allowed anywhere and ignored.
+/// optional pan, pitch and filter marks (`x@80p-40t7f800q4`); `|` between bars is allowed anywhere and ignored.
 pub fn parse_steps(text: &str, want: usize) -> R<Vec<Step>> {
     let mut out = vec![];
     for tk in py::split(&text.replace('|', " ")) {
@@ -272,14 +324,21 @@ pub struct Hit {
     pub vel: u8,
     pub pan: i16,
     pub pitch: i32,
+    pub cut: u32,
+    pub res: u32,
 }
 
 /// The swing delay of step `step` of a bar, in beats: every second step plays late, `swing` percent of the way
 /// through its pair (50 is straight).
 pub fn delay(p: &Pattern, step: usize) -> f64 {
+    delay_at(p, p.swing.v, step)
+}
+
+/// The same with a swing of its own (a row's).
+pub fn delay_at(p: &Pattern, swing: f64, step: usize) -> f64 {
     if step % 2 == 1 {
         let len = 4.0 / steps_per_bar(&p.step).unwrap_or(16) as f64;
-        (p.swing.v - 50.0) / 100.0 * 2.0 * len
+        (swing - 50.0) / 100.0 * 2.0 * len
     } else {
         0.0
     }
@@ -291,15 +350,28 @@ pub fn hits(p: &Pattern) -> R<Vec<Hit>> {
     let l = layout(p);
     let starts = bar_starts(p);
     let end = starts[p.bars as usize];
-    // step -> (beat it starts at, swing delay): every second step of a bar plays late
-    let mut at = vec![];
-    for (k, &n) in l.iter().enumerate() {
-        for j in 0..n {
-            at.push(starts[k] + j as f64 * len + delay(p, j));
+    // step -> (beat it starts at, swing delay): every second step of a bar plays late. A row with a
+    // swing of its own uses that one, else the pattern's.
+    let times = |swing: f64| {
+        let mut at = vec![];
+        for (k, &n) in l.iter().enumerate() {
+            for j in 0..n {
+                at.push(starts[k] + j as f64 * len + delay_at(p, swing, j));
+            }
         }
-    }
+        at
+    };
+    let pattern_at = times(p.swing.v);
     let mut out = vec![];
     for (ri, r) in p.rows.iter().enumerate() {
+        let own;
+        let at = match r.swing {
+            Some(s) if s.v != p.swing.v => {
+                own = times(s.v);
+                &own
+            }
+            _ => &pattern_at,
+        };
         let vel = row_steps(p, r)?;
         let on: Vec<usize> = (0..vel.len()).filter(|&i| vel[i].vel > 0).collect();
         for (k, &i) in on.iter().enumerate() {
@@ -308,7 +380,7 @@ pub fn hits(p: &Pattern) -> R<Vec<Hit>> {
                 Some(&j) => at[j],
                 None => end,
             };
-            out.push(Hit { row: ri, start, len: stop - start, vel: vel[i].vel, pan: vel[i].pan, pitch: vel[i].pitch });
+            out.push(Hit { row: ri, start, len: stop - start, vel: vel[i].vel, pan: vel[i].pan, pitch: vel[i].pitch, cut: vel[i].cut, res: vel[i].res });
         }
     }
     Ok(out)
@@ -332,6 +404,12 @@ fn hit_clip(r: &PatternRow, h: &Hit, bar: i64, end: i64, beat: f64, len: f64) ->
     c.gain_db = Num::f(gain_of(h.vel));
     c.pan = Num::f(py::round(h.pan as f64 / 100.0, 6));
     c.pitch = Num::f(py::round(h.pitch as f64 / 100.0, 6));
+    if h.cut != 0 {
+        c.filter_hz = Num::f(h.cut as f64);
+        if h.res != 0 {
+            c.filter_q = Num::f(h.res as f64 / 10.0);
+        }
+    }
     c
 }
 
@@ -570,6 +648,8 @@ fn same(a: &Clip, b: &Clip) -> bool {
         && (a.gain_db.v - b.gain_db.v).abs() < 0.006
         && (a.pan.v - b.pan.v).abs() < 1e-5
         && (a.pitch.v - b.pitch.v).abs() < 1e-5
+        && a.filter_hz.v == b.filter_hz.v
+        && a.filter_q.v == b.filter_q.v
 }
 
 /// Take the clips of one placement out of the song. -> how many were found. A clip the user
@@ -664,6 +744,13 @@ pub fn check_all(song: &Song) -> R<()> {
         if !(p.swing.v >= 50.0 && p.swing.v <= SWING_MAX) {
             return fail(&w, &format!("swing {} is outside 50 .. {}", p.swing.repr(), py::g(SWING_MAX)));
         }
+        for r in &p.rows {
+            if let Some(s) = r.swing {
+                if !(s.v >= 50.0 && s.v <= SWING_MAX) {
+                    return fail(&w, &format!("row {}: swing {} is outside 50 .. {}", r.track, s.repr(), py::g(SWING_MAX)));
+                }
+            }
+        }
         let mut last = 0;
         for &b in &p.placed {
             if b <= last {
@@ -747,16 +834,22 @@ pub fn from_value(d: &PyVal, i: usize) -> R<Pattern> {
         let PyVal::List(l) = v else { return fail(&w, "rows must be a list of { track, sample, steps }") };
         for (j, r) in l.iter().enumerate() {
             let PyVal::Dict(rm) = r else { return fail(&w, &format!("rows[{j}] must be a table")) };
-            if let Some(k) = rm.keys().find(|k| !["track", "sample", "steps"].contains(&k.as_str())) {
-                return fail(&w, &format!("rows[{j}]: unknown key {k}; allowed: track, sample, steps"));
+            if let Some(k) = rm.keys().find(|k| !["track", "sample", "steps", "swing"].contains(&k.as_str())) {
+                return fail(&w, &format!("rows[{j}]: unknown key {k}; allowed: track, sample, steps, swing"));
             }
+            let swing = match rm.get("swing") {
+                None => None,
+                Some(PyVal::Int(n)) => Some(Num::i(*n)),
+                Some(PyVal::Float(x)) => Some(Num::f(*x)),
+                Some(o) => return fail(&w, &format!("rows[{j}] swing must be a number, got {}", o.repr())),
+            };
             let get = |k: &str| -> R<String> {
                 match rm.get(k) {
                     Some(PyVal::Str(s)) => Ok(s.clone()),
                     _ => fail(&w, &format!("rows[{j}] needs {k}")),
                 }
             };
-            rows.push(PatternRow { track: get("track")?, sample: get("sample")?, steps: get("steps")? });
+            rows.push(PatternRow { track: get("track")?, sample: get("sample")?, steps: get("steps")?, swing });
         }
     }
     let mut notes = vec![];
@@ -801,7 +894,8 @@ pub fn dump(p: &Pattern) -> Vec<String> {
     if !p.rows.is_empty() {
         out.push("rows = [".into());
         for r in &p.rows {
-            out.push(format!("  {{ track = {}, sample = {}, steps = {} }},", q(&r.track), q(&r.sample), q(&r.steps)));
+            let swing = r.swing.map(|s| format!(", swing = {}", val(&s.pyval()))).unwrap_or_default();
+            out.push(format!("  {{ track = {}, sample = {}, steps = {}{swing} }},", q(&r.track), q(&r.sample), q(&r.steps)));
         }
         out.push("]".into());
     }
@@ -975,7 +1069,7 @@ mod tests {
             swing: Num::f(swing),
             sig: vec![],
             placed: vec![],
-            rows: rows.into_iter().map(|(t, s)| PatternRow { track: t.into(), sample: t.into(), steps: s.into() }).collect(),
+            rows: rows.into_iter().map(|(t, s)| PatternRow { track: t.into(), sample: t.into(), steps: s.into(), swing: None }).collect(),
             notes: vec![],
         }
     }
@@ -994,10 +1088,10 @@ mod tests {
     #[test]
     fn pan_and_pitch_marks() {
         let one = |t: &str| parse_steps(t, 1).unwrap()[0];
-        assert_eq!(one("x@80p-40t7"), Step { vel: 80, pan: -40, pitch: 700 });
-        assert_eq!(one("xp+40"), Step { vel: 127, pan: 40, pitch: 0 });
-        assert_eq!(one("xt-3.5"), Step { vel: 127, pan: 0, pitch: -350 });
-        assert_eq!(one("x@9t0.25"), Step { vel: 9, pan: 0, pitch: 25 });
+        assert_eq!(one("x@80p-40t7"), Step { vel: 80, pan: -40, pitch: 700, ..Step::REST });
+        assert_eq!(one("xp+40"), Step { vel: 127, pan: 40, ..Step::REST });
+        assert_eq!(one("xt-3.5"), Step { vel: 127, pitch: -350, ..Step::REST });
+        assert_eq!(one("x@9t0.25"), Step { vel: 9, pitch: 25, ..Step::REST });
         // a zero mark is no mark, and the line is written the short way
         assert_eq!(fmt_steps(&[one("x@80p0t0.0"), one("xp100t-24"), one("xt1.05"), one("xt0.5")], 4), "x@80 xp100t-24 xt1.05 xt0.5");
         assert_eq!(parse_steps(&fmt_steps(&[one("x@3p-7t-11.2")], 1), 1).unwrap(), vec![one("x@3p-7t-11.2")]);
@@ -1020,7 +1114,7 @@ mod tests {
     fn hits_hold_until_the_next_hit() {
         let p = pat("1/4", 1, 50.0, vec![("k", "x - x@64 -")]);
         let h = hits(&p).unwrap();
-        assert_eq!(h, vec![Hit { row: 0, start: 0.0, len: 2.0, vel: 127, pan: 0, pitch: 0 }, Hit { row: 0, start: 2.0, len: 2.0, vel: 64, pan: 0, pitch: 0 }]);
+        assert_eq!(h, vec![Hit { row: 0, start: 0.0, len: 2.0, vel: 127, pan: 0, pitch: 0, cut: 0, res: 0 }, Hit { row: 0, start: 2.0, len: 2.0, vel: 64, pan: 0, pitch: 0, cut: 0, res: 0 }]);
     }
 
     #[test]
@@ -1033,6 +1127,112 @@ mod tests {
         assert!((h[0].len - (0.25 + third)).abs() < 1e-9);
         assert!((h[1].len - (0.25 - third)).abs() < 1e-9);
         assert!((h[3].start + h[3].len - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_row_swing_replaces_the_patterns_for_that_row_only() {
+        // 1/16 steps are 0.25 beat; a swing of s delays the odd steps by (s - 50) / 100 * 0.5 beat
+        let mut p = pat("1/16", 1, 50.0, vec![("a", "x x x x - - - - - - - - - - - -"), ("b", "x x x x - - - - - - - - - - - -"), ("c", "x x x x - - - - - - - - - - - -")]);
+        p.rows[0].swing = Some(Num::f(60.0));
+        p.rows[1].swing = Some(Num::i(75));
+        let h = hits(&p).unwrap();
+        let by = |row: usize| h.iter().filter(|x| x.row == row).map(|x| x.start).collect::<Vec<_>>();
+        let want = |s: f64| vec![0.0, 0.25 + (s - 50.0) / 100.0 * 0.5, 0.5, 0.75 + (s - 50.0) / 100.0 * 0.5];
+        for (row, s) in [(0, 60.0), (1, 75.0), (2, 50.0)] {
+            for (got, w) in by(row).iter().zip(want(s)) {
+                assert!((got - w).abs() < 1e-9, "row {row}: {got} is not {w}");
+            }
+        }
+        // a row with no value follows the pattern, also when the pattern swings
+        p.swing = Num::f(58.0);
+        let c = hits(&p).unwrap().into_iter().filter(|x| x.row == 2).map(|x| x.start).collect::<Vec<_>>();
+        let w = want(58.0);
+        assert!(c.iter().zip(&w).all(|(a, b)| (a - b).abs() < 1e-9));
+        // a row that names the pattern's own swing is the same as following it
+        p.rows[2].swing = Some(Num::f(58.0));
+        assert_eq!(hits(&p).unwrap().into_iter().filter(|x| x.row == 2).map(|x| x.start).collect::<Vec<_>>(), c);
+    }
+
+    #[test]
+    fn a_row_swing_is_checked_and_kept_in_the_file() {
+        let base = "[song]
+name = \"x\"
+bars = 2
+
+[[tracks]]
+name = \"kick\"
+
+[samples.k]
+from = \"missing.wav\"
+
+";
+        let text = |swing: &str| format!("{base}[[patterns]]
+name = \"a\"
+bars = 1
+placed = [2]
+rows = [
+  {{ track = \"kick\", sample = \"k\", steps = \"x - - - x - - - x - - - x - - -\"{swing} }},
+]
+");
+        let ok = Song::loads(&text(", swing = 62.0"), None).unwrap();
+        assert_eq!(ok.patterns[0].rows[0].swing.map(|s| s.v), Some(62.0));
+        assert!(ok.dumps().contains("steps = \"x - - - x - - - x - - - x - - -\", swing = 62.0 }"));
+        let plain = Song::loads(&text(""), None).unwrap();
+        assert!(plain.patterns[0].rows[0].swing.is_none());
+        assert!(!plain.dumps().contains("swing"));
+        assert!(Song::loads(&text(", swing = 99.0"), None).unwrap_err().contains("row kick: swing 99.0 is outside 50 .. 80"));
+        assert!(Song::loads(&text(", swing = 40"), None).unwrap_err().contains("outside 50 .. 80"));
+        assert!(Song::loads(&text(", swing = \"x\""), None).unwrap_err().contains("swing must be a number"));
+    }
+
+    #[test]
+    fn filter_marks() {
+        let one = |t: &str| parse_steps(t, 1).unwrap()[0];
+        assert_eq!(one("x@80f800"), Step { vel: 80, cut: 800, ..Step::REST });
+        assert_eq!(one("xp-40t7f800q4"), Step { vel: 127, pan: -40, pitch: 700, cut: 800, res: 40 });
+        assert_eq!(one("xf120q0.5").res, 5);
+        assert_eq!(one("xf120q12").res, 120);
+        // the default resonance and a cutoff as open as none are the same as no mark
+        assert_eq!(one("xf800q0.7"), one("xf800"));
+        assert_eq!(one("xf20000"), one("x"));
+        assert_eq!(one("xf0"), one("x"));
+        for t in ["xf800q4", "x@9p5t-3.5f20q0.5", "xf19999q12", "x@127f1000"] {
+            assert_eq!(fmt_steps(&parse_steps(t, 1).unwrap(), 1), if t == "x@127f1000" { "xf1000" } else { t }, "{t}");
+        }
+        for (t, why) in [
+            ("xf19", "20 to 20000"),
+            ("xf20001", "20 to 20000"),
+            ("xf800.5", "whole number"),
+            ("xf-3", "whole number"),
+            ("xf", "whole number"),
+            ("xq4", "q needs an f"),
+            ("xf800q0.4", "0.5 to 12"),
+            ("xf800q12.1", "0.5 to 12"),
+            ("xf800q0.55", "q4 or q0.7"),
+            ("xf800q", "q4 or q0.7"),
+            ("xf800p5", "bad step"),
+            ("xf800f900", "bad step"),
+            ("xg5", "bad step"),
+        ] {
+            let e = parse_steps(t, 1).unwrap_err();
+            assert!(e.contains(why), "{t}: {e}");
+        }
+    }
+
+    #[test]
+    fn filter_marks_reach_the_clips_and_only_those() {
+        let mut p = pat("1/4", 1, 50.0, vec![("k", "x@100f800q4 - x -")]);
+        p.rows[0].sample = "kick".into();
+        let c = clips_at(&p, 1).unwrap();
+        assert_eq!((c[0].filter_hz.v, c[0].filter_q.v), (800.0, 4.0));
+        assert_eq!((c[1].filter_hz.v, c[1].filter_q.v), (0.0, 0.7));
+        assert!(!c[0].filtered() || c[0].build_name().ends_with("!800000:4000"));
+        assert_eq!(c[1].build_name(), "kick");
+        assert!(!same(&c[0], &c[1]));
+        p.rows[0].steps = "x@100f800 - x -".into();
+        let d = clips_at(&p, 1).unwrap();
+        assert_eq!(d[0].filter_q.v, 0.7);
+        assert!(!same(&c[0], &d[0]));
     }
 
     #[test]

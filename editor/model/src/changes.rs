@@ -61,7 +61,7 @@ fn clip_key(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
+    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
@@ -88,7 +88,7 @@ fn clip_full(c: &Clip) -> Vec<(String, String)> {
     if c.fade_curve != "linear" {
         d.push(("fade_curve".into(), c.field("fade_curve").json(false)));
     }
-    for k in ["pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
+    for k in ["pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "pattern", "pattern_start"] {
         if c.field(k) != Clip::default_of(k) {
             d.push((k.into(), c.field(k).json(false)));
         }
@@ -163,7 +163,7 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
             let mut bits = vec![];
             for k in [
                 "sample", "beats", "gain_db", "start", "loop", "fade_in_ms", "fade_out_ms", "reverse", "notes", "octave", "glide_ms",
-                "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "warp", "warp_bpm", "warp_markers", "take_group", "take", "pattern", "pattern_start", "name", "color",
+                "velocity", "release_ms", "bars", "beat", "mute", "stretch", "fade_curve", "pan", "pitch", "transpose", "filter_hz", "filter_q", "warp", "warp_bpm", "warp_markers", "take_group", "take", "pattern", "pattern_start", "name", "color",
             ] {
                 let (va, vb) = (a.field(k), b.field(k));
                 if va != vb && k == "mute" {
@@ -174,6 +174,8 @@ fn clip_changes(track: &str, old: &[&Clip], new: &[&Clip]) -> Vec<Change> {
                         "fade_in_ms" => "fade in",
                         "fade_out_ms" => "fade out",
                         "fade_curve" => "fade curve",
+                        "filter_hz" => "filter",
+                        "filter_q" => "filter q",
                         "take_group" => "take group",
                         "glide_ms" => "glide",
                         "release_ms" => "release",

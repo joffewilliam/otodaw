@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   GRIDS, addRowFromSample, barAtFrame, cellAt, cleanName, cloneRow, clipCount, deleteRow, delayOf, dragKnob, emptyVel,
   fmtRow, fmtSteps, fromJson, gainOf, laneAtFy, laneFy, parseRow, setLaneRange, hitsOf, knobAngle, lineKind, modeFor, newPattern, paint, paintRange, parseSteps, perBar, PAN,
-  q, rowLine, rowVel, setRoute, setRowSteps, setSwing, stepCount, stepNear, trackColors, uniqueName, velAtFy, velOf, VOLUME,
+  q, rowLine, rowVel, setRoute, setRowSteps, setRowSwing, forRow, swingOf, setSwing, stepCount, stepNear, trackColors, uniqueName, velAtFy, velOf, VOLUME,
   type Pattern, type RackSong,
 } from "../src/rack/rack_model.ts";
 
@@ -320,4 +320,73 @@ test("the graph sets a lane from the pointer height, on hits only", () => {
   assert.equal(r.pan[0], 0, "the row it came from is not touched");
   assert.deepEqual(setLaneRange(r, "vel", 2, 3, 40).vel, [127, 0, 40, 40]);
   assert.equal(fmtRow(setLaneRange(r, "pit", 3, 2, 7), [4]), "x - xt7 xt7");
+});
+
+test("step lines carry filter marks, written the short way and refused when wrong", () => {
+  const r = parseRow("x@80p-40t7f800q4 - xf120q0.5 xf20000 xf800q0.7 xf19999q12", 6);
+  assert.deepEqual(r.cut, [800, 0, 120, 0, 800, 19999]);
+  assert.deepEqual(r.res, [4, 0, 0.5, 0, 0, 12]);
+  const line = fmtRow(r, [6]);
+  assert.equal(line, "x@80p-40t7f800q4 - xf120q0.5 x xf800 xf19999q12");
+  assert.deepEqual(parseRow(line, 6).cut, r.cut);
+  // the same text the model reads
+  assert.equal(fmtRow(parseRow("x@9p5t-3.5f20q0.5", 1), [1]), "x@9p5t-3.5f20q0.5");
+  for (const bad of ["xf19", "xf20001", "xf800.5", "xf-3", "xf", "xq4", "xf800q0.4", "xf800q12.1", "xf800q0.55", "xf800q", "xf800p5", "xf800f900", "xq0.7"]) {
+    assert.throws(() => parseRow(bad, 1), /bad step/, bad);
+  }
+  assert.equal(setRowSteps(pat("1/4", 1, 50), "k", [127, 0, 0, 0], { pan: [0, 0, 0, 0], pit: [0, 0, 0, 0], cut: [400, 0, 0, 0], res: [1, 0, 0, 0] }), 'pattern row p k "xf400q1 - - -"');
+});
+
+test("the graph sets cutoff and resonance, and a resonance needs a cutoff", () => {
+  assert.equal(laneAtFy("cut", 0), 0, "the top is no filter");
+  assert.equal(laneAtFy("cut", 1), 20);
+  const mid = laneAtFy("cut", 0.5);
+  assert.ok(mid > 400 && mid < 1500, `the middle of a log scale is around 630 Hz: ${mid}`);
+  assert.ok(laneAtFy("cut", 0.2) > laneAtFy("cut", 0.6), "higher in the lane is a higher cutoff");
+  assert.equal(laneFy("cut", 0), 0);
+  assert.ok(Math.abs(laneFy("cut", laneAtFy("cut", 0.5)) - 0.5) < 0.01);
+  assert.equal(laneAtFy("res", 1), 0, "the bottom sticks to the default");
+  assert.equal(laneAtFy("res", 0), 12);
+  assert.ok(Math.abs(laneFy("res", 12)) < 1e-9);
+  const r = parseRow("x - x x", 4);
+  // a resonance on a step with no cutoff is left alone
+  assert.equal(setLaneRange(r, "res", 0, 3, 4), r);
+  const cut = setLaneRange(r, "cut", 0, 3, 800);
+  assert.deepEqual(cut.cut, [800, 0, 800, 800]);
+  const both = setLaneRange(cut, "res", 2, 3, 4);
+  assert.deepEqual(both.res, [0, 0, 4, 4]);
+  assert.equal(fmtRow(both, [4]), "xf800 - xf800q4 xf800q4");
+  // taking the cutoff away takes the resonance with it
+  const off = setLaneRange(both, "cut", 3, 3, 0);
+  assert.deepEqual([off.cut[3], off.res[3], off.res[2]], [0, 0, 4]);
+  assert.equal(fmtRow(off, [4]), "xf800 - xf800q4 x");
+});
+
+test("a row's own swing replaces the pattern's for that row, and is read from the song", () => {
+  const p = pat("1/8", 1, 58, [["a", "k", "x x x x x x x x"], ["b", "k", "x x x x x x x x"]]);
+  const rows: Pattern = { ...p, rows: [{ ...p.rows[0], swing: 70 }, p.rows[1]] };
+  const starts = (r: number) => hitsOf(forRow(rows, rows.rows[r]), rowVel(rows, rows.rows[r])).map((h) => h.start);
+  const want = (s: number) => Array.from({ length: 8 }, (_, j) => j * 0.5 + (j % 2 ? ((s - 50) / 100) * 2 * 0.5 : 0));
+  assert.deepEqual(starts(0).map((x) => Math.round(x * 1e9)), want(70).map((x) => Math.round(x * 1e9)));
+  assert.deepEqual(starts(1).map((x) => Math.round(x * 1e9)), want(58).map((x) => Math.round(x * 1e9)));
+  assert.equal(forRow(rows, rows.rows[1]), rows, "a row with none is the pattern itself");
+  assert.equal(swingOf(rows, rows.rows[0]), 70);
+  assert.equal(swingOf(rows, rows.rows[1]), 58);
+  const s = fromJson({ song: {}, patterns: [{ name: "p", rows: [{ track: "a", sample: "k", steps: "x", swing: 66.7 }, { track: "b", sample: "k", steps: "x" }] }] })!;
+  assert.deepEqual(s.patterns[0].rows.map((r) => r.swing), [66.7, undefined]);
+  assert.ok(!("swing" in s.patterns[0].rows[1]));
+});
+
+test("every page edit of the rack is one command line, so one undo step", () => {
+  const lines = [
+    setRowSwing("p", "a", 66.7),
+    setRowSwing("p", "a", null),
+    setRowSteps(pat("1/4", 1, 50), "k", [127, 0, 0, 0], { pan: [0, 0, 0, 0], pit: [0, 0, 0, 0], cut: [800, 0, 0, 0], res: [4, 0, 0, 0] }),
+  ];
+  assert.deepEqual(lines, ["pattern row p a swing=66.7", "pattern row p a swing=none", 'pattern row p k "xf800q4 - - -"']);
+  for (const l of lines) assert.equal(typeof l, "string");
+  // a whole drag in a lane is one setRowSteps with the finished row
+  const r = parseRow("x x x x", 4);
+  const dragged = setLaneRange(setLaneRange(r, "cut", 0, 1, 500), "cut", 1, 3, 900);
+  assert.equal(setRowSteps(pat("1/4", 1, 50), "k", dragged.vel, dragged), 'pattern row p k "xf500 xf900 xf900 xf900"');
 });

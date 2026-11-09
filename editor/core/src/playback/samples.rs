@@ -549,8 +549,10 @@ impl Work {
             // a stretched clip's sample (`Clip::build_name`) is its sample's, stretched
             // and a pitched clip's (`^`) is that, pitched
             // and a warped clip's (`#`) is its sample's, read along the clip's warp map
-            let warped = music_model::warp::warp_parts(sname);
-            let (unpitched, pitch) = music_model::song::pitch_parts(warped.unwrap_or(sname));
+            // and a filtered clip's (`!`) is that, through its low-pass
+            let (unfiltered, _filter) = music_model::song::filter_parts(sname);
+            let warped = music_model::warp::warp_parts(unfiltered);
+            let (unpitched, pitch) = music_model::song::pitch_parts(warped.unwrap_or(unfiltered));
             let (untransposed, transpose) = music_model::song::transpose_parts(unpitched);
             let (plain, stretch) = music_model::song::stretch_parts(untransposed);
             let base = plain.split_once('.').map(|(b, _)| b).unwrap_or(plain);
