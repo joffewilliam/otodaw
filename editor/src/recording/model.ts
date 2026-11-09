@@ -2,6 +2,9 @@
 // per-track input picks and the arguments for rec_start. No DOM and no Tauri, so the tests run in
 // node (tests/recording.test.ts).
 
+import { freeName } from "../sample_editor_model.ts";
+import { recordsMidi, type MidiTrack } from "./midi_model.ts";
+
 export type Pick = { device: string | null; channels: string };
 export type Panel = {
   track: string;
@@ -54,6 +57,34 @@ export function meterLevel(peak: number): number {
   if (!(peak > 0)) return 0;
   const db = 20 * Math.log10(peak);
   return Math.max(0, Math.min(1, (db + 60) / 60));
+}
+
+/// The track a new take goes on. `create`: the song doesn't have it yet; the app adds it with the
+/// take, so one undo removes both.
+export type Target = { track: string; create: boolean };
+
+/// A plain track with no instrument: a recording of sound goes here.
+const isAudio = (t: MidiTrack) => (t.kind === "track" || !t.kind) && !t.instrument;
+
+/// Where Record goes. The track the user picked, while it can take a recording. Else an audio
+/// track named vocals, else the first audio track with no clips, else a new track named vocals
+/// (`vocals_2` and so on if something else has that name).
+export function recordTarget(tracks: MidiTrack[], clips: { track: string }[], picked: string, midiInput: string | null): Target {
+  const p = tracks.find((t) => t.name === picked);
+  if ((p && isAudio(p)) || recordsMidi(tracks, picked, midiInput)) return { track: picked, create: false };
+  const named = tracks.find((t) => isAudio(t) && t.name.toLowerCase() === "vocals");
+  if (named) return { track: named.name, create: false };
+  const empty = tracks.find((t) => isAudio(t) && !clips.some((c) => c.track === t.name));
+  if (empty) return { track: empty.name, create: false };
+  return { track: freeName(tracks.map((t) => t.name), "vocals"), create: true };
+}
+
+/// What Esc does: closes the panel when it is open, whatever has focus (a take goes on); with the
+/// panel closed, cancels a running take; `blocked` when a dialog on top has the keys.
+export function escapeAction(s: { panelOpen: boolean; recording: boolean; blocked: boolean }): "close" | "cancel" | null {
+  if (s.blocked) return null;
+  if (s.panelOpen) return "close";
+  return s.recording ? "cancel" : null;
 }
 
 /// Remembered input picks per track, as stored (JSON) for one song.

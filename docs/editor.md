@@ -1515,10 +1515,20 @@ The panel:
 - **Offset**: a manual latency offset in milliseconds, added to what the device reports.
 - A level meter, the input's name, rate and the latency the next take uses, and the last error.
 - **Cancel take**.
+- A close button (×). Esc closes the panel too, whatever has the focus. Closing it does not touch
+  a take that is going; the Record button stays lit.
 
 Record (button, R, or Play > Record) starts a take from the bar the playhead is in (from the
-loop's first bar with Loop on). Record again, or Space, stops it. Esc or Cancel take stops and
-keeps nothing: the song stays as it was and the partial file is deleted.
+loop's first bar with Loop on). It needs no setup: with no input open it opens the default one.
+If no track is ready, the take goes on the first that fits: the track picked in the panel if it
+can take a recording; an audio track named `vocals`; the first audio track with no clips; or a new
+track named `vocals` (`vocals_2` and so on if that name is taken). A new track is added with the
+take, so it appears when the take ends, Undo removes both in one step, and a canceled take leaves
+the song as it was.
+
+Record again, or Space, stops the take and keeps it, also in the count-in (where nothing has been
+recorded yet). With the panel closed, Esc or Cancel take stops and keeps nothing: the song stays as
+it was and the partial file is deleted.
 
 When a take session ends, its files are complete and the app adds them to the song in one batch
 through the same command path as every hand edit (`edit`): a song sample for each file (`samples/<track>_rec<n>_take001.wav`) and a clip on the track where
@@ -1526,8 +1536,8 @@ the take starts, with no fades. With loop passes the last pass plays and the ear
 muted clips under it. The song changes only then; nothing is written to it while recording.
 The window's edit batch is one undo step, so one Undo removes the take: the clip and its sample.
 
-An input that can't open (Windows privacy settings block it, or it's gone) shows why in the
-panel. An input that stops sending sound during a take (unplugged) ends the session: the take is
+An input that can't open (Windows privacy settings block it, or there is no microphone) opens the
+panel with a short message; the panel closes as always and the app stays usable. An input that stops sending sound during a take (unplugged) ends the session: the take is
 not kept, the panel says so, and the song keeps playing.
 
 Code: `editor/src/recording/record.ts` (the panel), `editor/src/recording/model.ts` (channel

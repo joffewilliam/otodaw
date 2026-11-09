@@ -353,6 +353,11 @@ impl Recorder {
                 }
                 self.events.push(RecorderEvent::Interrupted);
                 st.over = true;
+            } else if st.prev_end.is_some() {
+                // stopped before the take began (in the count-in, or before a punch): the
+                // session ends with nothing to keep, or the app stays armed with no way to tell
+                self.events.push(RecorderEvent::Interrupted);
+                st.over = true;
             }
             st.prev_end = None;
             return;

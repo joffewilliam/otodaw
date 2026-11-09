@@ -61,14 +61,18 @@ impl R {
     }
 
     fn with(tag: &str, map: ChannelMap) -> R {
+        R::on_song(tag, map, SONG)
+    }
+
+    fn on_song(tag: &str, map: ChannelMap, text: &str) -> R {
         // a project folder (`live/live.song.toml`), so `samples/<file>` resolves as in the app
         let dir = folder(tag).join("live");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("live.song.toml");
-        std::fs::write(&path, SONG).unwrap();
+        std::fs::write(&path, text).unwrap();
         let (player, port) = editor_core::playback::Player::start(&repo(), &dir.join("tools"), &[], &dir.join("cache"), 2).unwrap();
         let rig = Rig { dir, path, player, port, version: 1, fed: 0 };
-        rig.player.open(&rig.path.clone(), 1, rig.song(SONG));
+        rig.player.open(&rig.path.clone(), 1, rig.song(text));
         let (cap_p, cap_c, _) = frame_ring(48000 * 20);
         let (mon_p, mon_c, _) = frame_ring(48000);
         let proc = InputProcessor::new(48000, 48000, 2, map, cap_p, mon_p).unwrap();
@@ -437,4 +441,92 @@ fn an_input_that_stops_fails_the_take_cleanly_and_playback_goes_on() {
     assert!(r.wavs().is_empty(), "files left: {:?}", r.wavs());
     assert_eq!(std::fs::read_to_string(&r.rig.path).unwrap(), SONG);
     assert!(r.rig.player.eng.playing.load(std::sync::atomic::Ordering::Relaxed), "playback stopped");
+}
+
+const NO_TRACKS: &str = r#"[song]
+name = "live"
+bpm = 120.0
+key = "C minor"
+bars = 8
+"#;
+
+/// A fresh song: the take goes on a track the song doesn't have yet. The song is untouched until
+/// the take ends; then the track, sample and clip arrive in one batch of the window's command
+/// path, one undo takes all of them back, and an agent's `changes` names the take and the track.
+#[test]
+fn a_take_on_a_new_track_in_an_empty_song_is_one_undo_step_and_shows_in_changes() {
+    let mut r = R::on_song("rec_new_track", ChannelMap::Mono(0), NO_TRACKS);
+    let mut req = r.req(1, None, None, 0);
+    req.track = "vocals".into();
+    r.start(req);
+    r.run(BAR as u64);
+    assert_eq!(std::fs::read_to_string(&r.rig.path).unwrap(), NO_TRACKS, "the song changed during the take");
+    r.stop();
+    r.settle();
+    let done = r.finished();
+    assert_eq!(done.len(), 1, "{:?}", r.events);
+    let takes = &done[0];
+    assert_eq!(takes.len(), 1);
+
+    let settings = command_settings(&r);
+    let logs = editor_core::project::Layout::of(&r.rig.path, &settings).logs;
+    let timing = Timing::new(120.0, &[], &[]).unwrap();
+    let lines = take_lines("vocals", false, &timing, 48000, takes, &|_| false);
+    assert_eq!(lines[0], "track add \"vocals\"");
+    let model = editor_core::session::model_settings(&settings, &r.rig.dir.join("settings.toml"));
+    let make = editor_core::session::Audio::rust(&settings);
+    let sessions = editor_core::session::Sessions::start(model, make, None).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let edit = rt.block_on(sessions.edit(&r.rig.path, &lines));
+    assert!(edit.ok, "{:?}", edit.output);
+    editor_core::recording::log_takes(&logs, "vocals", &timing, 48000, takes, &lines);
+
+    let song = music_model::song::Song::load(&r.rig.path).unwrap();
+    assert!(song.has_track("vocals"));
+    assert_eq!(song.clips.iter().filter(|c| c.track == "vocals").count(), 1);
+
+    let out = editor_core::daw::run(&settings, &r.rig.path, "agent:test", "changes").unwrap();
+    assert!(out.ok, "{}", out.text);
+    assert!(out.text.contains("new recorded take on track vocals at bar 1"), "{}", out.text);
+    assert!(out.text.contains("sample vocals_rec1_take001"), "{}", out.text);
+
+    let edit = rt.block_on(sessions.edit(&r.rig.path, &["undo".to_string()]));
+    assert!(edit.ok, "{:?}", edit.output);
+    let song = music_model::song::Song::load(&r.rig.path).unwrap();
+    assert!(!song.has_track("vocals"), "one undo left the track");
+    assert!(song.clips.is_empty(), "one undo left the clip");
+    drop(sessions);
+}
+
+/// Space (or anything else that stops the transport) in the count-in must not leave the app
+/// armed: the session ends, nothing is kept and nothing is in the samples folder.
+#[test]
+fn stopping_the_transport_in_the_count_in_ends_the_session() {
+    let mut r = R::new("rec_count_in_stop");
+    r.start(r.req(3, None, None, 1));
+    r.run(BAR as u64 / 2);
+    assert!(r.ctl.recording());
+    r.rig.player.with_engine(|e| e.stop());
+    r.settle();
+    assert_eq!(r.finished(), vec![Vec::<Take>::new()], "{:?}", r.events);
+    assert!(r.wavs().is_empty(), "{:?}", r.wavs());
+    assert_eq!(std::fs::read_to_string(&r.rig.path).unwrap(), SONG);
+}
+
+/// Record again (`stop`) in the count-in, and Esc (`cancel`) in the count-in, both end the session.
+#[test]
+fn stop_and_cancel_in_the_count_in_end_the_session() {
+    for cancel in [false, true] {
+        let mut r = R::new("rec_count_in_keys");
+        r.start(r.req(3, None, None, 1));
+        r.run(BAR as u64 / 2);
+        if cancel {
+            r.cancel();
+        } else {
+            r.stop();
+        }
+        r.settle();
+        assert!(r.wavs().is_empty(), "{:?}", r.wavs());
+        assert_eq!(std::fs::read_to_string(&r.rig.path).unwrap(), SONG);
+    }
 }

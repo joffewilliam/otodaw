@@ -91,7 +91,7 @@ Each command prints what changed in a line or two, with numbers where they help.
 | `fx <track> add tape drive=<dB>` | `fx drums add tape drive=9dB wow=10% rolloff=10kHz` | Tape: `drive` (soft saturation), `wow` and `flutter` depth, `bump` (low end, dB), `rolloff` (high end, Hz) and `mix`. Adds no noise. Reports a latency of about 3 ms. Rust only. |
 | `fx <track> add multiband bands=<n>` | `fx bus add multiband bands=4 b2_threshold=-30dB` | Multiband compressor, 2 to 4 bands with Linkwitz-Riley crossovers (`cross1` to `cross3`). Per band: `b<n>_threshold`, `b<n>_ratio`, `b<n>_attack`, `b<n>_release`, `b<n>_makeup`, `b<n>_solo`, `b<n>_bypass` (solo and bypass are 0 or 1). Rust only. |
 | `fx <track> add splitter bands=<n>` | `fx bus add splitter bands=3 b1_level=-3dB` | Splits into 2 or 3 bands through the same crossovers (`cross1`, `cross2`), with `b<n>_level` and `b<n>_mute`, and adds them back up. It is an insert: the bands stay on the track. Rust only. |
-| `fx <track> add pitchfix scale=<name>` | `fx vox add pitchfix root=A scale=minor speed=20ms` | Pitch corrector for one voice. `root` and `scale` (`major`, `minor`, `chromatic`, `custom`) choose the notes; `scale=custom` uses `note_c` to `note_b` (1 on, 0 off). `speed` is the pull time, 0 ms instant; `strength` scales the pull. 39 ms of latency, compensated. Rust only. |
+| `fx <track> add pitchfix [root=] [scale=]` | `fx vox add pitchfix speed=50ms` | Pitch corrector for one voice. `root` and `scale` (`major`, `minor`, `chromatic`, `custom`) choose the notes. What you leave out comes from the song's key, and the chain then shows it; another mode becomes `scale=custom` with its notes. With no key and no `root`/`scale` it fails: set the key first. `scale=custom` uses `note_c` to `note_b` (1 on, 0 off). `speed` is the pull time, 0 ms instant; `strength` scales the pull. 39 ms of latency, compensated. Rust only. |
 | `fx <track> add spectrum` | `fx drums add spectrum` | Spectrum analyser. The sound is not changed; the editor shows the bands on the effect's knobs. Rust only. |
 | `automate <track> <param> <bar:value...>` | `automate bass_a cutoff 23:250Hz 24.9:2kHz 25:3kHz` | Draws a lane. `volume` and `pan` are the track's; any other name is an effect parameter on the track. `automate <track> <param> off`. `~` after a point shapes the segment to the next point: a curve from -1 to 1 (`9:-10~0.5`; above 0 starts slow, below 0 fast) or `~hold` (the value stays until the next point). The editor's automation lanes send this with the lane's whole point list. |
 | `automate clip new <t> <p> <from> <to> [<bar:value> ...] [fx=]` | `automate clip new lead volume 5 9` | A piece of automation to place on the playlist (`docs/model.md`, "Automation clips"). Inside its bars it plays instead of the lane. With points (song bars), a new clip; with no points, the lane's range becomes a clip and the lane keeps its shape on both sides. One undo step for each `automate clip` form. |
@@ -749,6 +749,31 @@ offer end
 error names the option and the command. Offers live in `<song>.options.toml`. `picks` shows the
 user's picks; the picked option is already applied to the song. Undo of a pick puts the song back
 and opens the offer again. `offer remove <name>` takes an open offer back.
+
+### Tuning a recorded vocal
+
+After the user records, `changes` has a line such as
+`new recorded take on track vocals at bar 1, 12.4 s, sample vocals_rec1_take001`. It names the
+track to work on.
+
+1. Check that the song has a key: `song`. If it has none, ask the user or set it with
+   `song key="A minor"`.
+2. Add the corrector to that track. Leave out `root` and `scale` so it follows the song's key:
+
+   ```
+   fx vocals add pitchfix speed=50ms strength=80%
+   ```
+
+   That is a natural starting point: the singer's slides and vibrato stay. Use a lower `speed`
+   (20 ms) for a tighter hold, or `speed=0ms strength=100%` for the hard, robotic effect the user
+   may ask for. Add it before any delay or reverb on the track (`at=1`).
+3. Check it. `fx vocals` shows the chain with the root and scale it took from the key.
+   `levels render=<bars>` shows the track still sounds at the level it had. To compare, use
+   `fx vocals bypass 1` and `fx vocals enable 1`. `measure` reads the sample before the chain, so
+   its pitch notes on the take do not show the correction; do not pitch the sample to answer them.
+   The user decides how it sounds, so ask them to listen.
+
+The take itself is not changed: `fx vocals remove 1` or Undo gives back the original.
 
 ## Worked example: an 8-bar riddim drop
 

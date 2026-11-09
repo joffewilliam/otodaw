@@ -194,7 +194,7 @@ fn tool_list() -> Vec<Tool> {
         .with_annotations(song_edit()),
         Tool::new(
             "record",
-            "Starts or stops a recording pass on a track, as the record panel does (needs an input set up there). \
+            "Starts or stops a recording pass on a track, as the record panel does. It opens the default input if none is open, and adds the track with the take if the song does not have it. \
              Off unless the user allows the agent to record (Settings, Agent). stop keeps the takes; cancel drops them.",
             schema(json!({
                 "type": "object",
