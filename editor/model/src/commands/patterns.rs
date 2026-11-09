@@ -24,7 +24,7 @@ fn find(song: &Song, name: &str) -> CR<usize> {
     })
 }
 
-fn parse_swing(text: &str) -> CR<Num> {
+pub(super) fn parse_swing(text: &str) -> CR<Num> {
     let t = text.trim_end_matches('%');
     match py::parse_float(t) {
         Some(v) if (50.0..=SWING_MAX).contains(&v) => Ok(if v == v.trunc() && !t.contains('.') { Num::i(v as i64) } else { Num::f(v) }),

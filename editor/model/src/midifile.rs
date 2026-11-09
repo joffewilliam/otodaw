@@ -114,20 +114,22 @@ fn tick(beats: f64) -> i64 {
 }
 
 /// The notes of the song's note clips on `track`, in beats from `win0`, cut to `win0..win1`.
-fn clip_notes(song: &Song, track: &str, key: &Option<roll::Key>, chan: u8, win0: f64, win1: f64) -> Result<Vec<N>, String> {
+fn clip_notes(song: &Song, track: &str, chan: u8, win0: f64, win1: f64) -> Result<Vec<N>, String> {
     let tm = song.timing();
     let mut out = vec![];
     for c in song.clips.iter().filter(|c| c.track == track && c.is_note() && !c.mute) {
-        let key = key.as_ref().ok_or("set the song key first (song key=\"F minor\"): the note text is scale degrees")?;
-        let text = c.notes.as_deref().unwrap_or("");
-        let whole = roll::parse(text)?;
-        let voices = if text.contains(';') { text.split(';').map(roll::parse).collect::<Result<Vec<_>, _>>()? } else { vec![whole.clone()] };
+        if song.clip_key(c).is_empty() {
+            return Err("set the song key first (song key=\"F minor\"): the note text is scale degrees".into());
+        }
+        let key = roll::Key::parse(song.clip_key(c))?;
+        let feel = song.clip_feel(c);
+        let voices = roll::voices(c.notes.as_deref().unwrap_or(""))?;
         let c0 = tm.beat_at(c.bars[0] as f64) + c.beat.v - 1.0;
         let clip_beats = match c.beats {
             Some(b) => b.v,
             None => tm.beat_at((c.bars[1] + 1) as f64) - c0,
         };
-        let pat = whole.bars as f64 * 4.0;
+        let pat = voices[0].cells.len() as f64 * 4.0;
         let tpb = roll::TICKS_PER_BEAT as f64;
         for r in &voices {
             let mut line: Vec<N> = vec![];
@@ -141,20 +143,23 @@ fn clip_notes(song: &Song, track: &str, key: &Option<roll::Key>, chan: u8, win0:
                     if e.mute {
                         continue;
                     }
-                    let d = (e.len as f64 / tpb).min(clip_beats - b0);
+                    let (b1, d) = feel.place(&r.cells, e, b0, clip_beats);
+                    if b1 >= clip_beats - 1e-9 {
+                        break;
+                    }
                     let pitch = key.midi(&e.pitch, c.octave);
                     if !(0..=127).contains(&pitch) {
                         return Err(format!("note clip on {}: note {pitch} is outside MIDI 0..127", c.track));
                     }
                     if e.slide {
                         if let Some(p) = line.last_mut() {
-                            if p.start + p.len < c0 + b0 - win0 {
-                                p.len = c0 + b0 - win0 - p.start;
+                            if p.start + p.len < c0 + b1 - win0 {
+                                p.len = c0 + b1 - win0 - p.start;
                             }
                         }
                     }
-                    let vel = (c.velocity as f64 / 127.0 * e.vel as f64).round().clamp(1.0, 127.0) as u8;
-                    line.push(N { start: c0 + b0 - win0, len: d, key: pitch as u8, vel, rel: e.rel, chan });
+                    let vel = (c.velocity as f64 / 127.0 * feel.velocity(&r.cells, e) as f64).round().clamp(1.0, 127.0) as u8;
+                    line.push(N { start: c0 + b1 - win0, len: d, key: pitch as u8, vel, rel: e.rel, chan });
                 }
                 rep += 1;
             }
@@ -256,7 +261,6 @@ pub fn export(song: &Song, first: i64, last: i64) -> Result<Midi, String> {
     let tm = song.timing();
     let (win0, win1) = (tm.beat_at(first as f64), tm.beat_at((last + 1) as f64));
     let flat = pattern::flat(song)?;
-    let key = if flat.clips.iter().any(|c| c.is_note() && !c.mute) { Some(roll::Key::parse(&song.info.key)?) } else { None };
 
     // the first track: name, tempo, time signature, markers
     let mut head = Events(vec![]);
@@ -294,7 +298,7 @@ pub fn export(song: &Song, first: i64, last: i64) -> Result<Midi, String> {
             chan = (chan + 1) % 16;
             c
         };
-        let mut notes = clip_notes(&flat, &t.name, &key, ch, win0, win1)?;
+        let mut notes = clip_notes(&flat, &t.name, ch, win0, win1)?;
         notes.extend(pattern_notes(song, &t.name, win0, win1)?);
         total += notes.len();
         let mut ev = Events(vec![]);

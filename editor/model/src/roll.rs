@@ -198,6 +198,101 @@ pub fn parse(text: &str) -> Result<Roll, String> {
     Ok(Roll { bars: bars0 as i64, notes })
 }
 
+/// The number of steps in each bar of one voice of note text.
+pub fn bar_cells(voice: &str) -> Vec<usize> {
+    let mut bars: Vec<&str> = voice.split('|').collect();
+    if bars.last().map(|b| py::strip(b).is_empty()).unwrap_or(false) {
+        bars.pop();
+    }
+    bars.iter().map(|b| py::split(b).len()).collect()
+}
+
+/// One voice of note text: its notes and the steps of each of its bars.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Voice {
+    pub notes: Vec<Note>,
+    pub cells: Vec<usize>,
+}
+
+/// The voices of a note text. The clip repeats them every `cells.len()` bars.
+pub fn voices(text: &str) -> Result<Vec<Voice>, String> {
+    parse(text)?;
+    text.split(';').map(|v| Ok(Voice { notes: parse(v)?.notes, cells: bar_cells(v) })).collect()
+}
+
+/// For each bar of a note text, the most steps any voice has in it.
+pub fn bar_floors(text: &str) -> Vec<usize> {
+    let mut out: Vec<usize> = vec![];
+    for v in text.split(';') {
+        for (b, n) in bar_cells(v).into_iter().enumerate() {
+            if b == out.len() {
+                out.push(n);
+            } else {
+                out[b] = out[b].max(n);
+            }
+        }
+    }
+    out
+}
+
+/// How a note clip plays its steps. `swing` is a percent: 50 is straight, 66.7 is triplet swing,
+/// and every second step of a bar plays later, so it sits that percent of the way through its
+/// pair, as in a pattern. The step is the bar's own, so 16 steps to a bar swing 16ths and 8 swing
+/// 8ths. A note end on a late step moves with it, so notes that joined still join.
+///
+/// `accent` scales the velocity of each step: it counts the steps of a bar from the first and
+/// repeats, starting again at each bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Feel {
+    pub swing: f64,
+    pub accent: Vec<f64>,
+}
+
+impl Feel {
+    /// Nothing changes: the notes play as written.
+    pub fn is_plain(&self) -> bool {
+        self.swing == 50.0 && self.accent.iter().all(|a| *a == 1.0)
+    }
+
+    /// The step a place in the text is on: the bar's step length and the step's number in the bar,
+    /// or None off the grid or past the text.
+    fn step_at(cells: &[usize], tick: i64) -> Option<(i64, i64)> {
+        let n = *cells.get((tick / TICKS_PER_BAR) as usize)? as i64;
+        let step = TICKS_PER_BAR / n.max(1);
+        let in_bar = tick % TICKS_PER_BAR;
+        (in_bar % step == 0).then_some((step, in_bar / step))
+    }
+
+    /// Beats that a place in the text plays late.
+    pub fn delay(&self, cells: &[usize], tick: i64) -> f64 {
+        match Self::step_at(cells, tick) {
+            Some((step, k)) if k % 2 == 1 && self.swing != 50.0 => (self.swing - 50.0) / 100.0 * 2.0 * step as f64 / TICKS_PER_BEAT as f64,
+            _ => 0.0,
+        }
+    }
+
+    /// A note's start and length in beats. `b0` is where the text puts its start in the clip,
+    /// `total` the clip's length; the note ends by the clip end. The start can reach `total`.
+    pub fn place(&self, cells: &[usize], n: &Note, b0: f64, total: f64) -> (f64, f64) {
+        let len = n.len as f64 / TICKS_PER_BEAT as f64;
+        if self.swing == 50.0 {
+            return (b0, len.min(total - b0));
+        }
+        let start = b0 + self.delay(cells, n.start);
+        let end = if b0 + len >= total { total } else { (b0 + len + self.delay(cells, n.start + n.len)).min(total) };
+        (start, end - start)
+    }
+
+    /// A note's velocity after its step's accent, 1 to 127.
+    pub fn velocity(&self, cells: &[usize], n: &Note) -> u8 {
+        if self.accent.is_empty() {
+            return n.vel;
+        }
+        let k = Self::step_at(cells, n.start).map_or(0, |x| x.1) as usize;
+        (n.vel as f64 * self.accent[k % self.accent.len()]).round().clamp(1.0, 127.0) as u8
+    }
+}
+
 /// A key as the root pitch class and the scale's semitones.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Key {
@@ -318,6 +413,12 @@ pub fn token(n: &Note) -> String {
 /// slide note goes in the voice whose last note ends nearest before it. Each bar takes the fewest
 /// steps that keep every note in place. Notes past the end are cut at it.
 pub fn write(bars: i64, notes: &[Note]) -> String {
+    write_on(bars, notes, &[])
+}
+
+/// `write`, where each bar keeps a step count that `floors` (one a bar, repeating) divides. A clip
+/// with swing or accents keeps its steps this way: they count the bar's steps.
+pub fn write_on(bars: i64, notes: &[Note], floors: &[usize]) -> String {
     let total = bars.max(1) * TICKS_PER_BAR;
     let mut order: Vec<&Note> = notes.iter().filter(|n| n.start < total && n.len > 0).collect();
     order.sort_by_key(|n| n.start);
@@ -364,7 +465,8 @@ pub fn write(bars: i64, notes: &[Note]) -> String {
         let mut bar_texts = vec![];
         for b in 0..bars.max(1) {
             let chunk = &toks[(b * TICKS_PER_BAR) as usize..((b + 1) * TICKS_PER_BAR) as usize];
-            for k in NOTE_STEPS {
+            let floor = if floors.is_empty() { 1 } else { floors[b as usize % floors.len()].max(1) };
+            for k in NOTE_STEPS.into_iter().filter(|k| k % floor == 0) {
                 let g = TICKS_PER_BAR as usize / k;
                 if chunk.iter().enumerate().all(|(j, t)| j % g == 0 || t.is_none()) {
                     let steps: Vec<&str> = chunk.iter().step_by(g).map(|t| t.as_deref().unwrap_or(".")).collect();

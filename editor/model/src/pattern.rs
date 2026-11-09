@@ -550,6 +550,9 @@ fn expand(song: &Song, t: &Timing, c: &Clip) -> R<Vec<Clip>> {
         n.beats = c.beats;
         n.octave = part.octave;
         n.notes = Some(roll::write(bars_of_text, &notes));
+        // a pattern's notes play as the pattern writes them: a track's swing and accents are for its note clips
+        n.swing = Some(Num::i(50));
+        n.accent = vec![Num::i(1)];
         out.push(n);
     }
     Ok(out)

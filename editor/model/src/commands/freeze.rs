@@ -155,7 +155,7 @@ pub(super) fn run(s: &mut Session, word: &str, track: &str) -> CR<Vec<String>> {
 fn content(song: &Song, t: &Track) -> Vec<String> {
     let name = t.name.as_str();
     let mut out: Vec<String> = vec![format!("{:?}", t.fx), format!("{:?}", t.instrument)];
-    let mut clips: Vec<String> = song.clips.iter().filter(|c| c.track == name).map(|c| format!("{c:?}")).collect();
+    let mut clips: Vec<String> = song.clips.iter().filter(|c| c.track == name).map(|c| format!("{c:?}{}", song.clip_note_stamp(c))).collect();
     clips.sort();
     out.extend(clips);
     let mut lanes: Vec<String> = song.automation.iter().filter(|a| a.track == name && a.fx.is_some()).map(|a| format!("{a:?}")).collect();
