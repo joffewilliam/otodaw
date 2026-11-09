@@ -25,6 +25,7 @@ export type Settings = {
   song_folders: string[];
   sample_folders: string[];
   plugin_folders: string[];
+  blocked_plugins: string[];
   mcp_port: number;
   audio: { output: string | null; buffer: number | null };
   agent: { use: string; daily_limit: number | null; play: boolean; record: boolean; claude: { auth: string; model: string | null; effort: string | null }; codex: { auth: string; model: string | null; effort: string | null };
@@ -429,28 +430,65 @@ export function scanLine(line: string): string {
 
 // ------------------------------------------------------------------ plugin list
 
-export type PluginRow = { name: string; vendor: string; format: string; state: "works" | "failed"; detail: string };
+export type PluginState = "works" | "failed" | "blocked";
+export type PluginRow = { id: string; name: string; vendor: string; format: string; state: PluginState; detail: string };
+export type PluginItem = { id: string; name: string; vendor: string; version: string; kind: string; format: string };
+export type FailedFile = { name: string; path: string; format: string; error: string };
 export type PluginsInfo = {
-  plugins: { id: string; name: string; vendor: string; version: string; kind: string; format: string }[];
+  /** The plugins to offer: a blocked plugin is not in this list. */
+  plugins: PluginItem[];
+  /** The installed plugins the user blocked. */
+  blocked?: PluginItem[];
   failed: number;
-  failed_list: { name: string; path: string; format: string; error: string }[];
+  failed_list: FailedFile[];
   scanning: boolean;
   error?: string | null;
 };
+/** One step of a running scan (the `plugin-scan` event). */
+export type ScanStep = { done: number; total: number; path: string | null; status: string | null; error: string | null };
 
-/** The plugin list, working plugins by name, then the failed files. */
-export function pluginRows(info: PluginsInfo): PluginRow[] {
-  const ok: PluginRow[] = info.plugins
-    .map((p) => ({ name: p.name, vendor: p.vendor, format: p.format.toUpperCase(), state: "works" as const, detail: p.kind === "instrument" ? "Instrument" : "Effect" }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.format.localeCompare(b.format));
-  const bad: PluginRow[] = info.failed_list.map((f) => ({ name: f.name, vendor: "", format: f.format.toUpperCase(), state: "failed" as const, detail: f.error }));
-  return [...ok, ...bad];
+const byName = (a: PluginRow, b: PluginRow) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.format.localeCompare(b.format);
+
+/** The plugin list: working and blocked plugins by name, then the failed files. `search` keeps the
+ * rows that have every word in the name, vendor, format, kind or reason (any case). */
+export function pluginRows(info: PluginsInfo, search = ""): PluginRow[] {
+  const row = (p: PluginItem, state: PluginState): PluginRow => ({
+    id: p.id, name: p.name, vendor: p.vendor, format: p.format.toUpperCase(), state, detail: p.kind === "instrument" ? "Instrument" : "Effect",
+  });
+  const good = [...info.plugins.map((p) => row(p, "works")), ...(info.blocked ?? []).map((p) => row(p, "blocked"))].sort(byName);
+  const bad: PluginRow[] = info.failed_list.map((f) => ({ id: "", name: f.name, vendor: "", format: f.format.toUpperCase(), state: "failed" as const, detail: f.error }));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  return [...good, ...bad].filter((r) => {
+    const hay = `${r.name} ${r.vendor} ${r.format} ${r.detail}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
 }
 
 export function pluginSummary(info: PluginsInfo): string {
   const n = info.plugins.length;
   const word = n === 1 ? "plugin" : "plugins";
-  return info.failed > 0 ? `${n} ${word}, ${info.failed} failed` : `${n} ${word}`;
+  const parts = [`${n} ${word}`];
+  if (info.failed > 0) parts.push(`${info.failed} failed`);
+  if ((info.blocked?.length ?? 0) > 0) parts.push(`${info.blocked!.length} blocked`);
+  return parts.join(", ");
+}
+
+/** The progress line of a scan: "Scanning 3 of 12". Before the first file it only says Scanning. */
+export function scanProgressLine(s: ScanStep | null): string {
+  if (!s || s.total === 0) return "Scanning plugins";
+  return `Scanning ${Math.min(s.done + 1, s.total)} of ${s.total}`;
+}
+
+/** The share of the scan that is done, 0 to 1; null when the number of files isn't known yet. */
+export function scanShare(s: ScanStep | null): number | null {
+  return s && s.total > 0 ? Math.min(1, s.done / s.total) : null;
+}
+
+/** The files that failed, crashed or timed out in the scan so far, each once, newest last. */
+export function scanFailures(list: { path: string; name: string; error: string }[], s: ScanStep): { path: string; name: string; error: string }[] {
+  if (!s.path || !s.status || s.status === "ok") return list;
+  const name = s.path.split(/[\/]/).pop() || s.path;
+  return [...list.filter((f) => f.path !== s.path), { path: s.path, name, error: s.error || "It did not load." }];
 }
 
 /** Surge XT is the synth the app's own sounds use; the Plugins and wizard steps say when it is missing. */

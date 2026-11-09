@@ -223,6 +223,11 @@ pub struct PluginParamDesc {
 pub trait Plugins {
     /// Every installed plugin with audio out.
     fn list(&mut self) -> SR<Vec<PluginDesc>>;
+    /// The installed plugins the user blocked (Settings > Plugins). `list` leaves them out, so a
+    /// command can say a plugin is blocked instead of missing.
+    fn blocked(&mut self) -> SR<Vec<PluginDesc>> {
+        Ok(vec![])
+    }
     /// A plugin's parameters (loads it once; cached after).
     fn params(&mut self, id: &str) -> SR<Vec<PluginParamDesc>>;
     /// The names of the plugin's extra output buses (loads it).

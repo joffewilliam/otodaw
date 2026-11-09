@@ -156,3 +156,51 @@ fn scan_this_pc() {
     assert!(r.ok().any(|e| e.classes.iter().any(|c| c.name == "Surge XT")));
     assert_eq!(again.scanned.len(), 0);
 }
+
+/// The progress callback names each file as it finishes, and a plugin that crashes or hangs in
+/// the scan doesn't stop the files after it.
+#[test]
+fn progress_names_every_file_and_a_crash_does_not_stop_the_scan() {
+    use std::sync::Mutex;
+    let dir = temp_dir("scan-progress");
+    let cache = dir.join("plugins.json");
+    let extra = vec![
+        ("internal:crash".to_string(), Format::Internal),
+        ("internal:sine".to_string(), Format::Internal),
+        ("internal:hang".to_string(), Format::Internal),
+        ("internal:delay".to_string(), Format::Internal),
+    ];
+    let mut opts = scan_opts();
+    opts.timeout = Duration::from_secs(2);
+    // one at a time, so the files after the crash run after it
+    opts.parallel = 1;
+    let seen: Mutex<Vec<ScanProgress>> = Mutex::new(vec![]);
+    let r = scan_with_progress(&cache, &[], &extra, &opts, &|p| seen.lock().unwrap().push(p.clone())).unwrap();
+    let seen = seen.into_inner().unwrap();
+
+    // a first call before any file, then one per file, counting up to the total
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert_eq!((seen[0].done, seen[0].total, seen[0].path.as_deref()), (0, 4, None));
+    assert_eq!(seen.iter().skip(1).map(|p| p.done).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert!(seen.iter().all(|p| p.total == 4));
+    let status_of = |path: &str| seen.iter().find(|p| p.path.as_deref() == Some(path)).unwrap_or_else(|| panic!("no progress for {path}")).clone();
+    let crash = status_of("internal:crash");
+    assert_eq!(crash.status, Some(ScanStatus::Crashed));
+    assert!(crash.error.as_deref().unwrap().contains("c0000005"), "{:?}", crash.error);
+    assert_eq!(status_of("internal:hang").status, Some(ScanStatus::TimedOut));
+    assert_eq!(status_of("internal:sine").status, Some(ScanStatus::Ok));
+    assert_eq!(status_of("internal:sine").error, None);
+
+    // the plugins that scanned fine are in the result, with the crashed and hung ones listed apart
+    assert_eq!(r.ok().count(), 2);
+    assert_eq!(r.failed().count(), 2);
+    assert!(r.ok().any(|e| e.classes.iter().any(|c| c.name == "Test Sine")));
+    assert_eq!(ScanCache::load(&cache).entries.len(), 4, "the cache holds all four");
+
+    // a second scan has nothing to do: the callback is called once, with nothing to scan
+    let again: Mutex<Vec<ScanProgress>> = Mutex::new(vec![]);
+    let r2 = scan_with_progress(&cache, &[], &extra, &opts, &|p| again.lock().unwrap().push(p.clone())).unwrap();
+    assert_eq!(r2.scanned.len(), 0);
+    assert_eq!(again.into_inner().unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

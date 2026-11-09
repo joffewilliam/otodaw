@@ -1535,6 +1535,65 @@ choices, bar ranges, start arguments; tested by `editor/tests/recording.test.ts`
 `editor/src-tauri/src/record.rs` (the `rec_*` commands and the thread that adds finished takes)
 and `editor/core/src/recording.rs` (see docs/recording.md, "In the app").
 
+### Plugin manager
+
+**Settings > Plugins** (`editor/src/settings/folders.ts`, `model.ts`) holds:
+
+- **Folders.** The standard VST3 and CLAP folders are shown first and can't be removed. **Add
+  folder** picks another folder, and each added folder has a remove button. The list is `plugin_folders`
+  in `settings.toml`; the scan searches the standard folders, these, and the copies inside the
+  tools folder.
+- **Rescan** scans again, retrying the files that failed before. A bar shows how many files are
+  done, and the file now being read. A plugin that crashes or hangs the scan costs one scan
+  process (`docs/plughost.md`, "Scanner"); the scan goes on with the next file, and the app
+  stays up. Failed files appear under the bar as they happen, each with the reason, and stay in
+  the list afterward.
+- **The list.** One row per plugin: name, vendor, format (`VST3` or `CLAP`), and **Works**,
+  **Blocked** or **Failed**. The search box keeps the rows whose name, vendor, format, kind or failure
+  reason has every word typed.
+- **Block** and **Unblock** edit `blocked_plugins` in `settings.toml` (a list of plugin ids). A
+  blocked plugin isn't offered in the plugin picker or the browser's Plugins section, can't be
+  loaded, and isn't listed for the agent. The block holds in the backend, not the page:
+  `browser_plugins` returns only the plugins that aren't blocked, and `songrender::plugins`
+  refuses a blocked id when it lists, looks up or loads a plugin, reading the settings file each
+  time, so a change counts at once. A song that uses a blocked plugin opens, and the render says
+  `track lead: plugin "Name" (vst3): is blocked (blocked in Settings > Plugins); it plays
+  silence`. Unblocking brings the sound back.
+
+The agent can list plugins (`plugins`) and never gets a blocked one. It has no tool or command
+that changes `blocked_plugins` or `plugin_folders` (`plugin_block` and the folder list are page
+commands), and `tests` in `core/src/builtin/tests.rs` fail when a tool named for settings, folders
+or blocking appears. Tauri: `browser_plugins` (with `rescan` and `retry`), `plugin_block`, and
+the `plugin-scan` and `browser-plugins` events (`editor/src-tauri/src/browser.rs`). Tests:
+`editor/tests/settings.test.ts`, `plughost/tests/scanner.rs` (a scan that survives a crash),
+`songrender/tests/plugin_folders.rs` (the folder list is saved and used),
+`songrender/tests/plugin_block.rs`, and the settings tests in `core/src/settings.rs`.
+
+### Undo history
+
+**View > Undo history** (F8, `view.history` in the shortcut table) opens a panel on the right with
+every step of the open song's undo history, oldest first: the name of the change (its command
+line, or "A change" when it has none), who made it (**You** or **Agent claude**, in the accent
+colour), and the time. The first row is **Start**, the oldest state kept. The row the song is at
+is marked; rows after it are dimmed, and a click on one is a redo.
+
+- **A click** on a row takes the song to that state as one command, `undo n` or `redo n`, run as
+  the user like Edit > Undo, so it is one operation, the agent sees it in `changes`, and Ctrl+Z
+  and Ctrl+Y go on from there. Up and Down in the list go one step. The same row does nothing.
+- **It updates** by itself: the panel reads the list twice a second while it is shown, so the
+  agent's edits and yours appear. It draws only when the list changed, and a list scrolled up by
+  hand stays where it is.
+- **Names** come from `.history/labels/` (`docs/model.md`, "Undo steps and the block list"). A
+  gesture from the window that holds several commands is one step, named after its first command
+  and `and N more`. The window joins a gesture's steps before it reports the batch as done, so
+  the panel never shows the steps apart. A batch that holds `undo` or `redo` is not joined: `redo
+  3` puts three steps back into the history, and each stays.
+
+Files: `editor/src/history/panel.ts` (the panel), `model.ts` (rows, names, keys; no DOM),
+`editor/core/src/undo.rs` (`list`, `goto`), `editor/src-tauri/src/undo.rs` (`undo_history`,
+`undo_goto`). Tests: `editor/tests/history.test.ts`, `editor/core/src/undo.rs`,
+`editor/model/tests/undo_steps.rs`.
+
 ### Shortcuts, themes and panel windows
 
 **Shortcuts.** Edit > Settings > Shortcuts lists every command by area (File, Edit, View, Play,

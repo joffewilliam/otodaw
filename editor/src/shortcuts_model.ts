@@ -41,6 +41,7 @@ export const COMMANDS: Command[] = [
   app("View", "view.rack", "Channel rack", "F6"),
   app("View", "view.piano", "Piano roll", "F7"),
   app("View", "view.mixer", "Mixer", "F9"),
+  app("View", "view.history", "Undo history", "F8"),
   app("View", "view.zoomin", "Zoom in", "Ctrl+="),
   app("View", "view.zoomout", "Zoom out", "Ctrl+-"),
   app("View", "view.whole", "Whole song", "Ctrl+0"),

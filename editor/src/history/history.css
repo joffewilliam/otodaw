@@ -1,0 +1,11 @@
+/* The undo history panel (src/history/panel.ts). */
+.hs { position: absolute; inset: 0; display: flex; background: var(--page); }
+.hs-list { flex: 1; min-width: 0; overflow-y: auto; outline: none; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.hs-row { display: flex; align-items: center; gap: 10px; min-height: 24px; padding: 0 10px; border-bottom: 1px solid var(--raised); cursor: pointer; }
+.hs-row:hover { background: var(--hover); }
+.hs-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-0); }
+.hs-row .by, .hs-row .at { flex: none; color: var(--fg-4); }
+.hs-row.agent .by { color: var(--accent); }
+.hs-row.ahead .n { color: var(--fg-4); }
+.hs-row.on { background: var(--button); box-shadow: inset 3px 0 0 var(--accent); }
+.hs-none { padding: 10px; color: var(--fg-4); }

@@ -21,6 +21,7 @@ mod panels;
 mod plugwin;
 mod projects;
 mod recovery;
+mod undo;
 mod updates;
 mod versions;
 mod midi;
@@ -345,7 +346,8 @@ fn main() {
         .on_window_event(panels::window_event)
         .invoke_handler(tauri::generate_handler![
             browser::browser_load, browser::browser_search, browser::browser_favourite, browser::browser_tag, browser::browser_preview, browser::browser_stop,
-            browser::browser_preview_state, browser::browser_plugins,
+            browser::browser_preview_state, browser::browser_plugins, browser::plugin_block,
+            undo::undo_history, undo::undo_goto,
             song, builtin_instrument, state, live, entry, peak_info, peak_data, toggle, seek, set_loop,
             projects::project_state, projects::project_list, projects::project_open, projects::project_pick,
             projects::recent_clear, projects::project_new, projects::template_list, projects::template_save, projects::project_save_version, projects::pick_folder,

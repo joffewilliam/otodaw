@@ -95,6 +95,27 @@ impl PluginRegistry {
         Ok(PluginRegistry::from_scan(&report.entries))
     }
 
+    /// `scan_with`, calling `progress` as the scanner finishes each file. `retry_failed` in `opts`
+    /// scans the files that failed before once more.
+    pub fn scan_with_progress(
+        cache_path: &Path,
+        folders: &[(PathBuf, Format)],
+        opts: &ScanOptions,
+        progress: &(dyn Fn(&scan::ScanProgress) + Sync),
+    ) -> io::Result<PluginRegistry> {
+        let mut all = scan::default_folders();
+        all.extend(folders.iter().cloned());
+        let report = scan::scan_with_progress(cache_path, &all, &[], opts, progress)?;
+        Ok(PluginRegistry::from_scan(&report.entries))
+    }
+
+    /// The entries that are not in `blocked` (plugin ids), and the ones that are. A blocked
+    /// plugin is not offered to the user or the agent and is not loaded in a song.
+    pub fn split_blocked(&self, blocked: &[String]) -> (PluginRegistry, Vec<PluginEntry>) {
+        let (keep, out): (Vec<PluginEntry>, Vec<PluginEntry>) = self.entries.iter().cloned().partition(|e| !blocked.contains(&e.id));
+        (PluginRegistry { entries: keep, failed: self.failed.clone() }, out)
+    }
+
     /// From the scanner's entries (a `ScanReport` or a `ScanCache`).
     pub fn from_scan(entries: &[ScanEntry]) -> PluginRegistry {
         let mut out = vec![];
@@ -209,6 +230,24 @@ mod tests {
         assert!(at("D:/tools/surge-xt/Surge Synth Team", Format::Vst3) && at("D:/tools/surge-xt/Surge Synth Team", Format::Clap));
         assert!(at("D:/tools/sfizz_x/commoncf/VST3", Format::Vst3));
         assert_eq!(f.len(), 5);
+    }
+
+    #[test]
+    fn blocked_plugins_are_split_off_by_id() {
+        let entries = vec![
+            entry("C:/a/Synth.vst3", Format::Vst3, ScanStatus::Ok, vec![class("AAA", "Synth", Kind::Instrument, 0, true)]),
+            entry("C:/a/Synth.clap", Format::Clap, ScanStatus::Ok, vec![class("com.v.synth", "Synth", Kind::Instrument, 0, true)]),
+            entry("C:/a/Broken.vst3", Format::Vst3, ScanStatus::Crashed, vec![]),
+        ];
+        let r = PluginRegistry::from_scan(&entries);
+        let (open, blocked) = r.split_blocked(&["vst3:AAA".to_string(), "vst3:not-installed".to_string()]);
+        assert_eq!(open.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["clap:com.v.synth"]);
+        assert_eq!(blocked.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["vst3:AAA"]);
+        assert_eq!(open.failed.len(), 1, "the failed files stay listed");
+        assert!(open.find("vst3:AAA").is_none());
+        let (all, none) = r.split_blocked(&[]);
+        assert_eq!(all, r);
+        assert!(none.is_empty());
     }
 
     #[test]

@@ -26,6 +26,9 @@ pub struct Settings {
     pub sample_folders: Vec<PathBuf>,
     /// VST3 and CLAP folders the plugin scanner looks in, beside the standard ones (`plugin_folders`).
     pub plugin_folders: Vec<PathBuf>,
+    /// Plugins the user blocked, by id (`vst3:<class id>`, `clap:<plugin id>`; `blocked_plugins`).
+    /// A blocked plugin is not offered, not listed for the agent and not loaded in a song.
+    pub blocked_plugins: Vec<String>,
     /// `[audio]`: the output device and buffer.
     pub audio: Audio,
     /// `[agent]`: which agent the chat starts with and how each one signs in.
@@ -352,6 +355,21 @@ fn folders(d: &toml::Table, key: &str, base: &Path, name: &str) -> Result<Vec<Pa
     }
 }
 
+fn blocked(d: &toml::Table, name: &str) -> Result<Vec<String>, String> {
+    let bad = || format!("{name}: blocked_plugins must be a list of plugin ids in quotes");
+    match d.get("blocked_plugins") {
+        None => Ok(vec![]),
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .map(|v| match v {
+                toml::Value::String(s) if !s.trim().is_empty() => Ok(s.trim().to_string()),
+                _ => Err(bad()),
+            })
+            .collect(),
+        Some(_) => Err(bad()),
+    }
+}
+
 fn table<'a>(d: &'a toml::Table, key: &str, name: &str) -> Result<Option<&'a toml::Table>, String> {
     match d.get(key) {
         None => Ok(None),
@@ -601,6 +619,7 @@ impl Settings {
             playback,
             sample_folders: folders(&d, "sample_folders", &base, &name)?,
             plugin_folders: folders(&d, "plugin_folders", &base, &name)?,
+            blocked_plugins: blocked(&d, &name)?,
             audio: audio_of(&d, &name)?,
             agent: agent_of(&d, &name)?,
             versions: versions_of(&d, &name)?,
@@ -665,6 +684,7 @@ impl Settings {
             "song_folders": list(&self.song_folders),
             "sample_folders": list(&self.sample_folders),
             "plugin_folders": list(&self.plugin_folders),
+            "blocked_plugins": self.blocked_plugins,
             "mcp_port": self.mcp_port,
             "audio": { "output": self.audio.output, "buffer": self.audio.buffer },
             "agent": {
@@ -708,6 +728,7 @@ pub fn write_patch(file: &Path, code: &Path, patch: &serde_json::Value) -> Resul
         match k.as_str() {
             "tools" | "projects" | "reports" => put(doc.as_table_mut(), k, one_path(k, v)?),
             "sample_folders" | "plugin_folders" | "song_folders" => put(doc.as_table_mut(), k, path_list(k, v)?),
+            "blocked_plugins" => put(doc.as_table_mut(), k, id_list(k, v)?),
             "mcp_port" => put(
                 doc.as_table_mut(),
                 k,
@@ -964,6 +985,35 @@ fn path_list(key: &str, v: &serde_json::Value) -> Result<Option<toml_edit::Item>
     }
 }
 
+/// A list of plugin ids, each once, in the order given. An empty list removes the key.
+fn id_list(key: &str, v: &serde_json::Value) -> Result<Option<toml_edit::Item>, String> {
+    match v {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::Array(a) => {
+            let mut seen: Vec<String> = vec![];
+            for x in a {
+                match x {
+                    serde_json::Value::String(s) if !s.trim().is_empty() => {
+                        if !seen.iter().any(|y| y == s.trim()) {
+                            seen.push(s.trim().to_string());
+                        }
+                    }
+                    _ => return Err(format!("{key} must be a list of plugin ids.")),
+                }
+            }
+            if seen.is_empty() {
+                return Ok(None);
+            }
+            let mut arr = toml_edit::Array::new();
+            for s in seen {
+                arr.push(s);
+            }
+            Ok(Some(toml_edit::value(arr)))
+        }
+        _ => Err(format!("{key} must be a list of plugin ids.")),
+    }
+}
+
 /// Set `key` to `item`, or remove it.
 fn put(t: &mut toml_edit::Table, key: &str, item: Option<toml_edit::Item>) {
     match item {
@@ -1051,6 +1101,7 @@ mod tests {
             "reports": "D:/Songs/reports",
             "sample_folders": ["E:/Samples", "F:/More samples"],
             "plugin_folders": ["C:/Program Files/Common Files/VST3", "D:/Plugins"],
+            "blocked_plugins": ["vst3:AAAA", "clap:com.x.y", "vst3:AAAA"],
             "song_folders": ["D:/Songs/loose"],
             "mcp_port": 7500,
             "audio": { "output": "Speakers (USB DAC)", "buffer": 256 },
@@ -1065,6 +1116,7 @@ mod tests {
         assert_eq!(s.sample_folders, vec![PathBuf::from("E:/Samples"), PathBuf::from("F:/More samples")]);
         assert_eq!(s.plugin_folders, vec![PathBuf::from("C:/Program Files/Common Files/VST3"), PathBuf::from("D:/Plugins")]);
         assert_eq!(s.song_folders, vec![PathBuf::from("D:/Songs/loose")]);
+        assert_eq!(s.blocked_plugins, vec!["vst3:AAAA".to_string(), "clap:com.x.y".to_string()], "each id once");
         assert_eq!(s.mcp_port, 7500);
         assert_eq!(s.audio, Audio { output: Some("Speakers (USB DAC)".into()), buffer: Some(256) });
         assert_eq!(
@@ -1091,6 +1143,7 @@ mod tests {
         // and the window gets the same values back
         let j = s.to_json(&f);
         assert_eq!(j["plugin_folders"], json!(["C:/Program Files/Common Files/VST3", "D:/Plugins"]));
+        assert_eq!(j["blocked_plugins"], json!(["vst3:AAAA", "clap:com.x.y"]));
         assert_eq!(j["audio"], json!({ "output": "Speakers (USB DAC)", "buffer": 256 }));
         assert_eq!(j["agent"]["use"], "codex");
         assert_eq!(j["agent"]["claude"]["auth"], "key");
@@ -1102,14 +1155,14 @@ mod tests {
         assert_eq!(j["versions"], json!({ "git": false, "idle_minutes": 5, "backups": 3 }));
         // null takes a setting out again: the default applies
         let clear = json!({
-            "sample_folders": null, "plugin_folders": null, "mcp_port": null,
+            "sample_folders": null, "plugin_folders": null, "blocked_plugins": null, "mcp_port": null,
             "audio": { "output": null, "buffer": null },
             "agent": { "use": null, "daily_limit": null, "play": null, "record": null, "claude": { "auth": null, "model": null, "effort": null }, "codex": { "auth": null } },
             "versions": { "git": null, "idle_minutes": null, "backups": null },
         });
         write_patch(&f, Path::new("C:/code"), &clear).unwrap();
         let s = load(&f);
-        assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty());
+        assert!(s.sample_folders.is_empty() && s.plugin_folders.is_empty() && s.blocked_plugins.is_empty());
         assert_eq!((s.mcp_port, s.audio, s.versions), (MCP_PORT, Audio::default(), Versions::default()));
         assert_eq!(s.agent, Agent::default());
         // no model picked: Claude starts on its best model
@@ -1131,6 +1184,19 @@ mod tests {
         let s = load(&f);
         assert_eq!(s.plugin_folders, vec![PathBuf::from("C:/VST3"), d.join("vst")]);
         assert_eq!(s.sample_folders, vec![PathBuf::from("S:/one")]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A bad block list is refused when it is saved and when it is read.
+    #[test]
+    fn the_block_list_must_be_plugin_ids() {
+        let d = dir("block");
+        let f = d.join("settings.toml");
+        assert!(write_patch(&f, Path::new("C:/code"), &json!({ "blocked_plugins": ["ok", ""] })).is_err());
+        assert!(write_patch(&f, Path::new("C:/code"), &json!({ "blocked_plugins": "vst3:AAAA" })).is_err());
+        std::fs::write(&f, "blocked_plugins = [1]\n").unwrap();
+        let e = Settings::load_from(&f, Path::new("C:/code")).unwrap_err();
+        assert!(e.contains("blocked_plugins"), "{e}");
         let _ = std::fs::remove_dir_all(d);
     }
 

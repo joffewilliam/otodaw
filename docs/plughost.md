@@ -118,6 +118,14 @@ The default folders are `Common Files\VST3`, `Common Files\CLAP`, and
   path, format, binary modified time, and size. Unchanged files are reused, and removed files are
   dropped. Failed files aren't tried again until they change, or until you scan with
   `retry_failed`.
+- `scan_with_progress` is `scan` with a callback. It calls the callback once before the first
+  file, then once as each file finishes, with `done`, `total`, the file's path, and its status and
+  error. The callback runs on the scanning threads, so it must be `Sync`. A panic in a worker
+  stops that file, not the scan. A scan with nothing to do calls the callback once. The editor
+  turns the callbacks into the `plugin-scan` event for the progress bar and the list of failed
+  files (`docs/editor.md`, "Plugin manager").
+- A plugin that crashes, hangs or fails to load costs one scan process. The files after it still
+  run, and the result lists it as `Crashed`, `TimedOut` or `Failed` with the reason.
 
 ## Crash handling
 
