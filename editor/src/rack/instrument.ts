@@ -3,6 +3,7 @@
 // values. Every change is one command batch through `edit`, so it is one undo step. The logic is in
 // instrument_model.ts.
 import { invoke } from "@tauri-apps/api/core";
+import { showOnTop } from "../popup";
 import { touch, type Touch } from "../mixer/autorec";
 import { learnControl } from "../recording/midi";
 import { fillKnobs, onWindowDone } from "../mixer/knobs";
@@ -170,7 +171,7 @@ export async function openInstrument(anchor: HTMLElement, track: string, edit: E
     open = null;
   };
   open = { box, track, group: "", layer: false, close, edit };
-  document.body.append(box);
+  showOnTop(box);
   const r = anchor.getBoundingClientRect();
   box.style.left = `${Math.max(4, Math.min(window.innerWidth - 380, r.left))}px`;
   box.style.top = `${Math.max(4, Math.min(window.innerHeight - 440, r.bottom + 2))}px`;

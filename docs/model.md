@@ -747,7 +747,8 @@ byte and refuses to render them. A song that uses none of them saves and renders
 
 Automation of a track adds two parameters. `polarity` is 0 (normal) to 1 (flipped); the gain is
 `1 - 2 * value`, so a straight line between the two passes through silence and a held step
-switches at once. `stereo_sep` is -100 to 100.
+switches at once. `stereo_sep` is -100 to 100. The command takes any value between 0 and 1 on `polarity`; the page's lane
+writes only 0 or 1 for a point it places or moves.
 
 ### Signal flow in a node
 
@@ -783,8 +784,15 @@ channels (the host assigns flat channels in that order). Extra output buses are 
 A strip whose plugin is missing, bypassed or frozen is silent. A track with a multi-output plugin
 can't be frozen or bounced: the strips need the plugin running.
 
-The `outputs` command makes one plain track per extra bus, named `<track> <bus name>`, and removes
-them when turned off.
+The `outputs` command makes one plain track per extra bus and removes them when turned off. A strip
+is named `<track>_<bus name>`: each run of characters a track name can't hold (spaces, `/`, `(`, ...)
+in the bus name becomes one `_`, none are left at the ends, and a bus with no usable character is
+`out<n>` (`n` is the bus number). A name that a track or an earlier strip already has gets `_2`,
+`_3` ... after it. The strip is tied to the plugin by `output_of` (the plugin key and the bus
+number), not by its name, so renaming a strip changes nothing, and off removes exactly the tracks
+with that plugin's `output_of` (it is refused, changing nothing, while a send, group or key uses one).
+The strips have plain names, so they are valid `key=` tracks for `comp` and `gate`, and the mixer
+lists them as keys.
 
 ### Render cache
 

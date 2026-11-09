@@ -168,7 +168,7 @@ line 1 failed: outputs sub on
 stopped: 0 commands before line 1 are saved; line 1 and after were not run (the song is as it was before line 1)
 (<T> s)
 [batch --who claude routing from line 58, exit 0]
-1: outputs: Turn on a plugin's extra output buses. Each one gets its own mixer strip, a new track named after the bus, with its own fader, effects, sends and delay compensation. off removes those strips. Off by default. Rust only.
+1: outputs: Turn on a plugin's extra output buses. Each one gets its own mixer strip, a new track named <track>_<bus name> (anything a track name can't hold becomes _, and a name that is taken gets _2, _3 ...), with its own fader, effects, sends and delay compensation. off removes those strips. Off by default. Rust only.
 1:   outputs <track> [<n|effect|instrument>] on|off
 1:   outputs <track>
 1: examples:

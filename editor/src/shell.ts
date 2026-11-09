@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { showOnTop } from "./popup";
 import { getVersion } from "@tauri-apps/api/app";
 import { agentLine, agentName, focusChat } from "./chat";
 import { exportOpen, openExport } from "./export/dialog";
@@ -425,7 +426,7 @@ function buildMenu(entries: Entry[], x: number, y: number, kb: boolean): Open1 {
       return `<div class="${cls}" data-i="${i}"><span>${e.text ? esc(labelOf(e)) : labelHtml(labelOf(e))}</span>${keyText(e) ? `<span class="sc">${esc(keyText(e))}</span>` : ""}</div>`;
     })
     .join("");
-  document.body.append(m);
+  showOnTop(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
   m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;

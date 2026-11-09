@@ -147,6 +147,33 @@ test("the gestures of audio clips write nothing for a pattern clip", () => {
   assert.deepEqual(M.crossfadeLines(song, [0], 2, (t) => t), []);
 });
 
+test("the pattern clip menu's items run through the model", async () => {
+  const CM = await import("../src/playlist/clip_menu_model.ts");
+  const s = scratch();
+  s.run(["pattern clip p lane 3-4"]);
+  // Loop on, then off
+  s.run(CM.loopLines(s.song(), 0));
+  assert.equal(s.song().clips[0].loop, true);
+  s.run(CM.loopLines(s.song(), 0));
+  assert.equal(s.song().clips[0].loop, false);
+  s.run(CM.loopLines(s.song(), 0));
+  assert.equal(s.song().clips[0].loop, true);
+  // Split at the middle: two clips of the pattern
+  s.run(CM.splitLines(s.song(), 0, 0));
+  assert.equal(s.song().clips.length, 2);
+  // Duplicate adds a clip, Delete takes one away
+  s.run(CM.duplicateClipLines(s.song(), 1, "bar"));
+  assert.equal(s.song().clips.length, 3);
+  s.run(CM.deleteLines(s.song(), 2));
+  assert.equal(s.song().clips.length, 2);
+  // Make unique gives the clip a pattern of its own
+  const before = s.song().clips.map((c) => c.pattern);
+  s.run(CM.uniqueLines(s.song(), 1));
+  const after = s.song().clips.map((c) => c.pattern);
+  assert.equal(after[0], before[0]);
+  assert.notEqual(after[1], before[1]);
+});
+
 /// The marks of the note lane (low) or the row lane, in time order; drawing order does not matter.
 const marks = (m: M.PatternMark[], low: boolean) => m.filter((x) => (x.y < 0.6) === low).map((x) => [x.at, x.len]).sort((a, b) => a[0] - b[0]);
 

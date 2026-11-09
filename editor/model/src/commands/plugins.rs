@@ -166,6 +166,21 @@ fn new_inst(song: &Song, d: &PluginDesc) -> PluginInst {
     }
 }
 
+/// A bus name as the part of a track name: every run of characters a track name can't hold
+/// becomes one '_', and none are left at the ends. A bus with no usable character is `out<n>`.
+fn bus_word(bus: &str, n: usize) -> String {
+    let mut out = String::new();
+    for c in bus.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' {
+            out.push(c);
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let w = out.trim_matches('_');
+    if w.is_empty() { format!("out{n}") } else { w.to_string() }
+}
+
 /// `outputs <track> [<n|effect|instrument>] on|off`, `outputs <track>`: the plugin's extra output
 /// buses, one mixer strip each.
 pub(super) fn c_outputs(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
@@ -230,11 +245,11 @@ pub(super) fn c_outputs(s: &mut Session, a: &[String]) -> CR<Vec<String>> {
             song.plugins.get_mut(&key).unwrap().multi_out = true;
             let mut made = vec![];
             for (i, b) in buses.iter().enumerate() {
-                let mut name = format!("{track} {}", b.split_whitespace().collect::<Vec<_>>().join(" "));
-                let base = name.clone();
+                let base = format!("{track}_{}", bus_word(b, i + 1));
+                let mut name = base.clone();
                 let mut k = 2;
                 while song.has_track(&name) {
-                    name = format!("{base} {k}");
+                    name = format!("{base}_{k}");
                     k += 1;
                 }
                 let mut nt = crate::song::Track::new(&name);

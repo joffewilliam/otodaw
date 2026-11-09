@@ -154,20 +154,38 @@ test("a key comes from a track the strip doesn't feed, with a plain name", () =>
 test("a strip reads polarity, stereo separation and its plugins", () => {
   const s = strips({
     plugins: { m1: { name: "Synth", multi_out: true }, k1: { name: "Keyed", key_from: "b" } },
-    tracks: [t("a", { instrument: "m1", fx: ["plugin k1"], polarity: true, stereo_sep: -40 }), t("b"), t("a Aux", { output_of: { plugin: "m1", bus: 1 } })],
+    tracks: [t("a", { instrument: "m1", fx: ["plugin k1"], polarity: true, stereo_sep: -40 }), t("b"), t("a_Aux", { output_of: { plugin: "m1", bus: 1 } })],
   });
   assert.equal(s[0].polarity, true);
   assert.equal(s[0].stereo_sep, -40);
   assert.deepEqual(s[0].plugins, [
-    { key: "m1", name: "Synth", at: "instrument", multi: true, keyFrom: "" },
-    { key: "k1", name: "Keyed", at: "1", multi: false, keyFrom: "b" },
+    { key: "m1", name: "Synth", at: "instrument", multi: true, keyFrom: "", keyable: true },
+    { key: "k1", name: "Keyed", at: "1", multi: false, keyFrom: "b", keyable: true },
   ]);
   assert.deepEqual(s[0].keysFrom, ["b"]);
   assert.equal(s[2].outputFrom, "a");
   assert.equal(s[1].polarity, false);
   // the output strip plays from a, so it can't send back to a
-  assert.equal(feeds(s, "a", "a Aux"), true);
-  assert.equal(freeTargets(s, "a Aux").includes("a"), false);
+  assert.equal(feeds(s, "a", "a_Aux"), true);
+  assert.equal(freeTargets(s, "a_Aux").includes("a"), false);
+});
+
+test("an output strip has a plain name, so it can key another track's comp or gate", () => {
+  const s = strips({
+    plugins: { m1: { name: "Orchestra", multi_out: true } },
+    tracks: [t("a", { instrument: "m1" }), t("b"), t("a_St-2", { output_of: { plugin: "m1", bus: 1 } })],
+  });
+  assert.deepEqual(effectKeys(s, "b"), ["a", "a_St-2"]);
+  assert.deepEqual(keys(s, "b"), ["a", "a_St-2"]);
+  assert.deepEqual(effectKeys(s, "a"), ["b"], "a feeds its own output strip");
+});
+
+test("a built-in instrument has no side-chain input, so no key", () => {
+  const s = strips({
+    plugins: { b1: { name: "Synth", format: "builtin" }, v1: { name: "Verb", format: "vst3" } },
+    tracks: [t("a", { instrument: "b1", fx: ["plugin v1"] })],
+  });
+  assert.deepEqual(s[0].plugins.map((p) => [p.name, p.keyable]), [["Synth", false], ["Verb", true]]);
 });
 
 test("the new controls send their command lines", () => {

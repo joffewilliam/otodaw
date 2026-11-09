@@ -4,6 +4,7 @@
 // knob with a lane writes its lane instead. A right-click learns a MIDI control, a double-click
 // puts the value back. The logic is in knobs_model.ts.
 import { invoke } from "@tauri-apps/api/core";
+import { showOnTop } from "../popup";
 import { listen } from "@tauri-apps/api/event";
 import { showError } from "../shell";
 import { learnControl } from "../recording/midi";
@@ -270,7 +271,7 @@ export async function openKnobs(anchor: HTMLElement, track: string, place: numbe
     open = null;
   };
   open = { box, close };
-  document.body.append(box);
+  showOnTop(box);
   window.addEventListener("pointerdown", away, true);
   window.addEventListener("keydown", key, true);
   await fillKnobs(box, track, place, edit, group);

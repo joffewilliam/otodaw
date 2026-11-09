@@ -4,6 +4,7 @@
 // changes; the song changes once, on mouse-up.
 import { invoke } from "@tauri-apps/api/core";
 import { showError } from "../shell";
+import { showOnTop } from "../popup";
 import { everyTrack, soloed, toggleSolo } from "../solo";
 import { openPianoRoll } from "../pianoroll/view";
 import { currentPattern, onCurrentPattern, setCurrentPattern } from "../rack/current";
@@ -635,7 +636,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     const sx = M.stretchText(c);
     const shownName = c.name || c.sample;
     const label = c.pattern ? c.pattern : (c.gain_db ? `${shownName}  ${c.gain_db > 0 ? "+" : ""}${M.num(c.gain_db)} dB` : shownName) + (sx ? `  ${sx}` : "") + (c.transpose ? `  ${W.pitchText(c.transpose)} st` : "");
-    const lx = M.hasMenu(cw, ch, M.isAudio(c)) ? cx + M.MENU + 4 : cx + 4;
+    const lx = M.hasMenu(cw, ch, M.clipHasMenu(c)) ? cx + M.MENU + 4 : cx + 4;
     const ty = cy + Math.min(ch / 2, 9);
     const tag = onColour(fill);
     if (waved || !M.isAudio(c)) {
@@ -648,7 +649,7 @@ function drawClip(i: number, pl: { p: number; len: number; row: number; clip: Cl
     ctx.restore();
   }
   ctx.globalAlpha = 1;
-  if (!ghost && M.hasMenu(cw, ch, M.isAudio(c))) {
+  if (!ghost && M.hasMenu(cw, ch, M.clipHasMenu(c))) {
     // the menu icon: three bars on a dark square at the top-left corner
     ctx.fillStyle = alpha(C.shade, 0.55);
     ctx.fillRect(cx + 1, cy + 1, M.MENU - 2, M.MENU - 2);
@@ -1162,7 +1163,7 @@ function hitAt(x: number, y: number): Hit {
   for (let k = shown.length - 1; k >= 0; k--) {
     const b = shown[k];
     if (b.row !== row) continue;
-    const part = M.clipPart(b.x, b.w, b.y, b.h, x, y, M.isAudio(song!.clips[b.i]));
+    const part = M.clipPart(b.x, b.w, b.y, b.h, x, y, M.isAudio(song!.clips[b.i]), M.clipHasMenu(song!.clips[b.i]));
     if (part) return { at: "clip", i: b.i, part, row };
   }
   return { at: "lane", row, p: beatAt(x) };
@@ -2088,7 +2089,7 @@ function menu(items: MItem[], x: number, y: number) {
       return `<div class="mitem${it.off ? " off" : ""}${it.on ? " on" : ""}" data-k="${k}"><span>${it.label}</span></div>`;
     })
     .join("");
-  document.body.append(m);
+  showOnTop(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
   m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
@@ -2187,7 +2188,7 @@ function addSection(at: number) {
   send([M.sectionLine(name, bars[0], bars[1])]).then((ok) => ok && setTimeout(() => renameSection(name, 0), 300));
 }
 
-/// The menu of an audio clip's top-left icon: every item is one batch (one undo step).
+/// The menu of an audio or pattern clip's top-left icon: every item is one batch (one undo step).
 function clipMenu(i: number, x: number, y: number) {
   if (!song || !song.clips[i]) return;
   sel.clear();
@@ -2395,7 +2396,7 @@ function addLaneMenu(track: string, x: number, y: number) {
     const t = it ? shown[Number(it.dataset.k)] : undefined;
     if (t) open(t);
   });
-  document.body.append(m);
+  showOnTop(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
   m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;
@@ -2483,7 +2484,7 @@ function lfoPanel(row: number, x: number, y: number) {
     cur = next;
     send([line]);
   }
-  document.body.append(m);
+  showOnTop(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 2))}px`;
   m.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 2))}px`;

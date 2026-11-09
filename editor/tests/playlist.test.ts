@@ -297,6 +297,28 @@ test("note previews", () => {
   assert.deepEqual(M.noteShapes("1 2 3 4 5"), [], "a bar of 5 steps does not read");
 });
 
+test("note previews read voices, marks and every step count", () => {
+  const t = (s: string) => M.noteShapes(s).map((x) => [x.at, x.len, x.pitch]);
+  // two voices play together; the chord is two notes at step 0
+  assert.deepEqual(t("1 - - - ; 3 - - -"), [[0, 12, 0], [0, 12, 2]]);
+  assert.deepEqual(t("1;3 - - -"), [[0, 48, 0], [0, 12, 2]], "each voice has its own step count");
+  assert.deepEqual(t("1 . . . | 5 . . - ; 3 . . . | 7 - - -"), [[0, 48, 0], [48, 36, 4], [0, 48, 2], [48, 12, 6]]);
+  // a note is held across a bar line by dots
+  assert.deepEqual(t("1 . . . | . . - -"), [[0, 72, 0]]);
+  // step counts that do not divide 48
+  assert.equal(M.noteShapes(Array.from({ length: 64 }, (_, i) => (i === 0 ? "1" : "-")).join(" ")).length, 1);
+  assert.deepEqual(t(Array.from({ length: 32 }, (_, i) => (i === 0 ? "2" : ".")).join(" ")), [[0, 48, 1]]);
+  assert.deepEqual(t("1 . 3"), [[0, 32, 0], [32, 16, 2]]);
+  assert.deepEqual(t(Array.from({ length: 192 }, (_, i) => (i === 191 ? "4" : "-")).join(" ")), [[47.75, 0.25, 3]]);
+  // marks, slides and accidentals
+  assert.deepEqual(t("1v100 ~b3p-20c5r9m #4 5'"), [[0, 12, 0], [12, 12, 1.5], [24, 12, 3.5], [36, 12, 11]]);
+  assert.deepEqual(t("n3 ## 5"), [[0, 16, 2], [32, 16, 4]], "a token that does not read is skipped");
+  assert.equal(M.noteSteps("1 - - - ; 3 - - - | 1 - - -"), 48);
+  assert.equal(M.noteSteps("1 - - - | 1 - - - ; 3 - - - | 3 - - -"), 96);
+  // a voice with a bad step count: nothing reads
+  assert.deepEqual(t("1 - - - ; 3 - -  - - "), []);
+});
+
 // ------------------------------------------------------------------ groups
 test("Group: the picked tracks in song order, into a group that feeds the group they shared", () => {
   const s: Song = {
