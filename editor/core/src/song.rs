@@ -85,6 +85,12 @@ pub struct Track {
     /// The song sample the track plays while frozen ("" = not frozen).
     #[serde(default)]
     pub frozen: String,
+    /// The swing of the track's note clips, 50 to 80; a clip's own swing comes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<f64>,
+    /// The velocity scales of the track's note clips, one a step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accent: Vec<f64>,
 }
 
 fn one() -> f64 {
