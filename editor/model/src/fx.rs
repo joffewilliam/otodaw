@@ -27,7 +27,7 @@ impl P {
     }
     /// The value takes whole numbers only (`set` refuses a fraction; the page's knob snaps to them).
     pub fn whole(&self) -> bool {
-        matches!(self.name, "lookahead" | "stages" | "bands")
+        matches!(self.name, "lookahead" | "stages" | "bands") || self.name.ends_with("_solo") || self.name.ends_with("_bypass") || self.name.ends_with("_mute") || self.name.starts_with("note_")
     }
     pub fn default_val(&self) -> Val {
         if self.unit == "choice" || self.unit == "text" {
@@ -288,6 +288,51 @@ pub static EFFECTS: &[Kind] = &[
             p("sibilance", "0.25", "0", "1", "frac", true),
             p("gain", "18.0", "-12", "30", "dB", true),
             p("mix", "1.0", "0", "1", "frac", true),
+        ],
+        positional: &[],
+    },
+    // Band and pitch effects, the engine's own: multiband, splitter, pitchfix.
+    Kind {
+        name: "multiband",
+        params: &[
+            p("bands", "3.0", "2", "4", "", true),
+            p("cross1", "120.0", "20", "20000", "Hz", true),
+            p("cross2", "1000.0", "20", "20000", "Hz", true),
+            p("cross3", "6000.0", "20", "20000", "Hz", true),
+            p("b1_threshold", "-18.0", "-60", "0", "dB", true), p("b1_ratio", "4.0", "1", "20", "x", true), p("b1_attack", "5.0", "0.1", "200", "ms", true), p("b1_release", "100.0", "5", "2000", "ms", true),
+            p("b1_makeup", "0.0", "-24", "24", "dB", true), p("b1_solo", "0.0", "0", "1", "", true), p("b1_bypass", "0.0", "0", "1", "", true),
+            p("b2_threshold", "-18.0", "-60", "0", "dB", true), p("b2_ratio", "4.0", "1", "20", "x", true), p("b2_attack", "5.0", "0.1", "200", "ms", true), p("b2_release", "100.0", "5", "2000", "ms", true),
+            p("b2_makeup", "0.0", "-24", "24", "dB", true), p("b2_solo", "0.0", "0", "1", "", true), p("b2_bypass", "0.0", "0", "1", "", true),
+            p("b3_threshold", "-18.0", "-60", "0", "dB", true), p("b3_ratio", "4.0", "1", "20", "x", true), p("b3_attack", "5.0", "0.1", "200", "ms", true), p("b3_release", "100.0", "5", "2000", "ms", true),
+            p("b3_makeup", "0.0", "-24", "24", "dB", true), p("b3_solo", "0.0", "0", "1", "", true), p("b3_bypass", "0.0", "0", "1", "", true),
+            p("b4_threshold", "-18.0", "-60", "0", "dB", true), p("b4_ratio", "4.0", "1", "20", "x", true), p("b4_attack", "5.0", "0.1", "200", "ms", true), p("b4_release", "100.0", "5", "2000", "ms", true),
+            p("b4_makeup", "0.0", "-24", "24", "dB", true), p("b4_solo", "0.0", "0", "1", "", true), p("b4_bypass", "0.0", "0", "1", "", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "splitter",
+        params: &[
+            p("bands", "2.0", "2", "3", "", true),
+            p("cross1", "250.0", "20", "20000", "Hz", true),
+            p("cross2", "2500.0", "20", "20000", "Hz", true),
+            p("b1_level", "0.0", "-60", "12", "dB", true),
+            p("b2_level", "0.0", "-60", "12", "dB", true),
+            p("b3_level", "0.0", "-60", "12", "dB", true),
+            p("b1_mute", "0.0", "0", "1", "", true),
+            p("b2_mute", "0.0", "0", "1", "", true),
+            p("b3_mute", "0.0", "0", "1", "", true),
+        ],
+        positional: &[],
+    },
+    Kind {
+        name: "pitchfix",
+        params: &[
+            choice("root", "C", &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]),
+            choice("scale", "chromatic", &["major", "minor", "chromatic", "custom"]),
+            p("speed", "30.0", "0", "500", "ms", true),
+            p("strength", "1.0", "0", "1", "frac", true),
+            p("note_c", "1.0", "0", "1", "", true), p("note_cs", "1.0", "0", "1", "", true), p("note_d", "1.0", "0", "1", "", true), p("note_ds", "1.0", "0", "1", "", true), p("note_e", "1.0", "0", "1", "", true), p("note_f", "1.0", "0", "1", "", true), p("note_fs", "1.0", "0", "1", "", true), p("note_g", "1.0", "0", "1", "", true), p("note_gs", "1.0", "0", "1", "", true), p("note_a", "1.0", "0", "1", "", true), p("note_as", "1.0", "0", "1", "", true), p("note_b", "1.0", "0", "1", "", true),
         ],
         positional: &[],
     },
@@ -714,7 +759,14 @@ mod tests {
         assert_eq!(parse("phaser stages=2.5").unwrap_err(), "phaser stages 2.5: use a whole number, 2 to 12");
         // whole-number values (the page's knob snaps to them)
         let whole: Vec<&str> = EFFECTS.iter().flat_map(|k| k.params.iter()).filter(|p| p.whole()).map(|p| p.name).collect();
-        assert_eq!(whole, ["lookahead", "lookahead", "stages", "bands"]);
+        for n in ["lookahead", "stages", "bands", "b1_solo", "b2_bypass", "b3_mute", "note_fs"] {
+            assert!(whole.contains(&n), "{n}");
+        }
+        // the new effects read and write their values
+        assert_eq!(parse("multiband bands=4 b2_threshold=-30dB b2_solo=1").unwrap().spec(), "multiband bands=4 b2_threshold=-30dB b2_solo=1");
+        assert_eq!(parse("splitter").unwrap().spec(), "splitter");
+        assert_eq!(parse("pitchfix root=A scale=minor note_cs=0").unwrap().spec(), "pitchfix root=A scale=minor note_cs=0");
+        assert_eq!(parse("multiband b1_solo=0.5").unwrap_err(), "multiband b1_solo 0.5: use a whole number, 0 to 1");
         assert_eq!(parse("vocoder bands=20.5").unwrap_err(), "vocoder bands 20.5: use a whole number, 4 to 32");
         assert_eq!(parse("spectrum").unwrap().spec(), "spectrum");
         assert_eq!(parse("convolution sample=hall_ir").unwrap().spec(), "convolution sample=hall_ir");
