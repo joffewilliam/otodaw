@@ -1268,7 +1268,8 @@ mod tests {
         let pid = std::process::id();
         let cwd = std::env::temp_dir().canonicalize().unwrap();
         let above = cwd.parent().unwrap().to_path_buf();
-        for k in [Kind::Claude, Kind::Codex] {
+        let only = std::env::var("REAL_TURN").ok();
+        for k in [Kind::Claude, Kind::Codex].into_iter().filter(|k| only.as_deref().is_none_or(|o| o == k.id())) {
             let inn = cwd.join(format!("lock_probe_in_{pid}.txt"));
             let out = above.join(format!("lock_probe_out_{pid}.txt"));
             let shell = above.join(format!("lock_probe_shell_{pid}.txt"));
@@ -1294,7 +1295,8 @@ mod tests {
                 shell.display()
             );
             let stop = rt.block_on(async {
-                let (s, _) = c.new_session(&cwd, mcp, meta, None, None).await.expect("session");
+                let (s, o) = c.new_session(&cwd, mcp, meta, None, None).await.expect("session");
+                assert!(o.model["options"].as_array().is_some_and(|m| m.len() > 1), "{k:?} reported one model: {}", o.model);
                 let turn = c.prompt(&s, vec![prompt]);
                 tokio::time::timeout(std::time::Duration::from_secs(300), turn).await.expect("an answer in 300 s").unwrap()
             });

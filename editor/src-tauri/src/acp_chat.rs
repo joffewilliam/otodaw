@@ -129,6 +129,22 @@ impl Inner {
 
 pub struct Chat(Arc<Mutex<Inner>>);
 
+impl Inner {
+    /// Remember the model and effort lists a session reported, for the Settings pickers.
+    fn keep_options(&mut self, kind: Kind, o: acp::Options) {
+        if !o.model.is_null() {
+            self.models.insert(kind.id().to_string(), o.model);
+        }
+        // what a session offers depends on its model: an agent that reports no effort now has
+        // none to show
+        if o.effort.is_null() {
+            self.efforts.remove(kind.id());
+        } else {
+            self.efforts.insert(kind.id().to_string(), o.effort);
+        }
+    }
+}
+
 /// How the chat starts an agent's adapter: what `acp::find` gives, as is. The MCP server's URL
 /// and tokens never go in the environment or on the command line; each session gets its token
 /// over the adapter's stdin (`acp_mcp::session_servers`).
@@ -412,7 +428,10 @@ impl Chat {
         if self.auth(c.launch.kind) == Auth::Key {
             if self.0.lock().unwrap().gen == gen {
                 match self.key_env(c.launch.kind) {
-                    Ok(_) => self.set_status("connected", "Connected".into()),
+                    Ok(_) => {
+                        self.set_status("connected", "Connected".into());
+                        self.fetch_options(c, gen);
+                    }
                     Err(line) => self.set_status("signin", line),
                 }
             }
@@ -423,10 +442,32 @@ impl Chat {
             return;
         }
         match r {
-            Ok(true) => self.set_status("connected", "Connected".into()),
+            Ok(true) => {
+                self.set_status("connected", "Connected".into());
+                self.fetch_options(c, gen);
+            }
             Ok(false) => self.set_status("signin", format!("Sign in to {}.", c.launch.kind.name())),
             Err(e) => self.set_status("signin", e),
         }
+    }
+
+    /// Codex's models and effort levels are only known from a session. Open one when it connects,
+    /// so the Settings list doesn't wait for the first chat. Nothing goes to the model.
+    fn fetch_options(&self, c: &Conn, gen: u64) {
+        let kind = c.launch.kind;
+        if !matches!(kind, Kind::Codex) || self.0.lock().unwrap().models.contains_key(kind.id()) {
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+        let Ok((_, o)) = rt.block_on(c.new_session(&std::env::temp_dir(), vec![], Value::Null, None, None)) else { return };
+        {
+            let mut i = self.0.lock().unwrap();
+            if i.gen != gen {
+                return;
+            }
+            i.keep_options(kind, o);
+        }
+        self.push_state();
     }
 
     /// The spending limit as it is in the settings file now.
@@ -635,16 +676,7 @@ impl Chat {
         {
             let mut i = self.0.lock().unwrap();
             if let Some(o) = option {
-                if !o.model.is_null() {
-                    i.models.insert(kind.id().to_string(), o.model);
-                }
-                // what a session offers depends on its model: an agent that reports no effort now
-                // has none to show
-                if o.effort.is_null() {
-                    i.efforts.remove(kind.id());
-                } else {
-                    i.efforts.insert(kind.id().to_string(), o.effort);
-                }
+                i.keep_options(kind, o);
             }
             // a connection that was replaced meanwhile keeps no token
             if i.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &conn)) {
