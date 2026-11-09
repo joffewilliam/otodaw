@@ -5,9 +5,11 @@
 //! dtype="float32", always_2d=True)`. Integer samples scale by 2^(bits-1), the same as
 //! libsndfile's float read, so WAV, AIFF and FLAC results are bit-identical to libsndfile.
 //!
-//! Formats: WAV (PCM 8/16/24/32 bit, float 32/64, WAVE_FORMAT_EXTENSIBLE, RF64), AIFF and AIFC
-//! (PCM 8/16/24/32 bit big-endian, `sowt` little-endian, `fl32`, `fl64`), FLAC (8 to 24 bit),
-//! MP3 (MPEG 1/2/2.5 Layer III, gapless trim from the LAME tag like libsndfile).
+//! Formats: WAV (PCM 8/16/24/32 bit, float 32/64, A-law, u-law, WAVE_FORMAT_EXTENSIBLE, RF64), AIFF
+//! and AIFC (PCM 8/16/24/32 bit big-endian, `sowt` little-endian, `fl32`, `fl64`, `alaw`, `ulaw`),
+//! FLAC (8 to 24 bit), MP3 (MPEG 1/2/2.5 Layer III, gapless trim from the LAME tag like libsndfile).
+//! The ADPCM and GSM codings libsndfile also reads are not here: those files are reported as
+//! unreadable and the scan goes on.
 //!
 //! WAV, AIFF and FLAC read only the header plus the first `max_frames` frames. MP3 scans the frame
 //! headers for the length and decodes only the frames it needs.
@@ -185,12 +187,16 @@ enum Enc {
     S32,
     F32,
     F64,
+    /// G.711 A-law, 8 bits a sample.
+    Alaw,
+    /// G.711 u-law, 8 bits a sample.
+    Ulaw,
 }
 
 impl Enc {
     fn width(self) -> usize {
         match self {
-            Enc::U8 | Enc::S8 => 1,
+            Enc::U8 | Enc::S8 | Enc::Alaw | Enc::Ulaw => 1,
             Enc::S16 => 2,
             Enc::S24 => 3,
             Enc::S32 | Enc::F32 => 4,
@@ -243,8 +249,31 @@ fn read_pcm(r: &mut Reader, spec: &PcmSpec, max_frames: u64, kind: Kind) -> Resu
     Ok(Decoded { sample_rate: spec.sample_rate, channels: ch, total_frames: spec.total_frames, samples })
 }
 
+/// One G.711 A-law byte as a 16-bit sample, as libsndfile's table has it.
+fn alaw(b: u8) -> i16 {
+    let a = b ^ 0x55;
+    let seg = (a & 0x70) >> 4;
+    let mant = ((a & 0x0F) as i32) << 4;
+    let v = match seg {
+        0 => mant + 8,
+        1 => mant + 0x108,
+        _ => (mant + 0x108) << (seg - 1),
+    };
+    (if a & 0x80 != 0 { v } else { -v }) as i16
+}
+
+/// One G.711 u-law byte as a 16-bit sample, as libsndfile's table has it.
+fn ulaw(b: u8) -> i16 {
+    let u = !b;
+    let seg = (u & 0x70) >> 4;
+    let v = ((((u & 0x0F) as i32) << 3) + 0x84 << seg) - 0x84;
+    (if u & 0x80 != 0 { -v } else { v }) as i16
+}
+
 fn convert(bytes: &[u8], enc: Enc, big: bool, out: &mut Vec<f32>) {
     match enc {
+        Enc::Alaw => out.extend(bytes.iter().map(|&b| alaw(b) as f32 / 32768.0)),
+        Enc::Ulaw => out.extend(bytes.iter().map(|&b| ulaw(b) as f32 / 32768.0)),
         Enc::U8 => out.extend(bytes.iter().map(|&b| (b as i32 - 128) as f32 / 128.0)),
         Enc::S8 => out.extend(bytes.iter().map(|&b| (b as i8) as f32 / 128.0)),
         Enc::S16 => out.extend(bytes.chunks_exact(2).map(|c| {
@@ -369,6 +398,8 @@ fn wav_encoding(tag: u16, bits: u16, block_align: u16, channels: usize) -> Resul
         (1, 4) => Ok(Enc::S32),
         (3, 4) => Ok(Enc::F32),
         (3, 8) => Ok(Enc::F64),
+        (6, 1) => Ok(Enc::Alaw),
+        (7, 1) => Ok(Enc::Ulaw),
         (1 | 3, _) => Err(err("UnsupportedFormat", format!("WAV sample size of {bits} bits in {bytes} bytes"))),
         _ => Err(err("UnsupportedFormat", format!("WAV format tag 0x{tag:04X}"))),
     }
@@ -466,6 +497,8 @@ fn aifc_encoding(tag: &[u8], bits: u16) -> Result<(Enc, bool), String> {
         b"raw " => Ok((Enc::U8, true)),
         b"fl32" | b"FL32" => Ok((Enc::F32, true)),
         b"fl64" | b"FL64" => Ok((Enc::F64, true)),
+        b"alaw" | b"ALAW" => Ok((Enc::Alaw, true)),
+        b"ulaw" | b"ULAW" => Ok((Enc::Ulaw, true)),
         _ => Err(err("UnsupportedFormat", format!("AIFC compression {:?}", String::from_utf8_lossy(tag)))),
     }
 }

@@ -7,7 +7,6 @@ use crate::{audio, App};
 use editor_core::settings::{self, Settings};
 use editor_core::{onboarding, repo};
 use serde_json::{json, Value};
-use std::process::Stdio;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 fn load(app: &App) -> Result<Settings, String> {
@@ -132,9 +131,9 @@ pub fn audio_test(b: State<crate::browser::Browser>) -> Result<(), String> {
 
 // ------------------------------------------------------------------ sample folders
 
-/// **Rescan**: the library indexer (`library.py index`) over the library folders and the sample
-/// folders of the settings. It measures only files that changed. Lines arrive as `samples-scan`
-/// events; the last one has `done`. The browser reads the new index afterwards.
+/// **Rescan**: the sample scan (`editor_core::samples_scan`) over the library folders and the
+/// sample folders of the settings. It measures only files that changed. Lines arrive as
+/// `samples-scan` events; the last one has `done`. The browser reads the new index afterwards.
 #[tauri::command]
 pub fn samples_rescan(handle: AppHandle) -> Result<(), String> {
     rescan_in(&handle)
@@ -156,73 +155,38 @@ pub fn scan_state() -> editor_core::mcp::Scan {
     }
 }
 
-/// Start the scan, the page's Rescan and the agent's `rescan_samples`.
+/// Start the scan, the page's Rescan and the agent's `rescan_samples`. It runs in this process on
+/// a thread of its own; a file it can't read is left out, and the last event counts those.
 pub fn rescan_in(handle: &AppHandle) -> Result<(), String> {
-    use std::io::{BufRead, BufReader};
+    use std::sync::atomic::Ordering::SeqCst;
     let handle = handle.clone();
-    let app = handle.state::<App>();
-    let s = load(&app)?;
-    let python = s.python();
-    if !python.exists() {
-        return Err(editor_core::session::no_python_text(&python));
-    }
-    if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    let s = load(&handle.state::<App>())?;
+    if RUNNING.swap(true, SeqCst) {
         return Err("A scan is running.".into());
     }
-    let script = s.code.join("tools").join("music").join("daw").join("library.py");
-    let mut cmd = std::process::Command::new(&python);
-    cmd.arg(&script)
-        .arg("index")
-        .current_dir(&s.code)
-        .env("MUSIC_SETTINGS", settings::settings_file())
-        .env("PYTHONIOENCODING", "utf-8")
-        .env("PYTHONUNBUFFERED", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(crate::acp::CREATE_NO_WINDOW);
-    }
     *LAST.lock().unwrap() = None;
-    let mut child = cmd.spawn().map_err(|e| {
-        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
-        format!("{}: {e}", python.display())
-    })?;
-    let job = crate::acp::Job::new();
-    job.add(child.id());
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
     let h = handle.clone();
-    let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let t2 = tail.clone();
-    let h2 = handle.clone();
-    std::thread::spawn(move || {
-        for line in BufReader::new(err).lines().map_while(Result::ok) {
-            let mut t = t2.lock().unwrap();
-            t.push(line.clone());
-            let n = t.len();
-            if n > 12 {
-                t.drain(..n - 12);
-            }
-            let _ = h2.emit("samples-scan", json!({ "line": line }));
-        }
-    });
-    std::thread::spawn(move || {
-        let _keep = job;
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
+    let scan = move || {
+        let lines = |line: &str| {
             let _ = h.emit("samples-scan", json!({ "line": line }));
-        }
-        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| editor_core::samples_scan::run(&s, &lines))).unwrap_or_else(|_| Err("The scan failed.".to_string()));
+        let (ok, error, unreadable) = match result {
+            Ok(report) => (true, String::new(), report.unreadable.len()),
+            Err(e) => (false, e, 0),
+        };
         if ok {
             h.state::<crate::browser::Browser>().forget_library();
         }
-        let error = if ok { String::new() } else { tail.lock().unwrap().iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_else(|| "The scan failed.".into()) };
         *LAST.lock().unwrap() = Some((ok, error.clone()));
-        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
-        let _ = h.emit("samples-scan", json!({ "done": true, "ok": ok, "error": error }));
-    });
+        RUNNING.store(false, SeqCst);
+        let note = editor_core::samples_scan::unreadable_text(unreadable);
+        let _ = h.emit("samples-scan", json!({ "done": true, "ok": ok, "error": error, "note": note }));
+    };
+    if let Err(e) = std::thread::Builder::new().name("samples-scan".into()).spawn(scan) {
+        RUNNING.store(false, SeqCst);
+        return Err(format!("The scan could not start: {e}"));
+    }
     Ok(())
 }
 

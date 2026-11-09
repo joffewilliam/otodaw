@@ -1658,8 +1658,13 @@ tests in `core/src/settings.rs`.
 
 The editor has no Paperwing paths or sounds built in.
 
-- The library (`library.py`) indexes any folder of samples you add in settings, beside the
-  default `TOOLS/libs`. Folder and file names give the first tags; the analysis gives the rest.
+- The library indexes any folder of samples you add in settings, beside the default `TOOLS/libs`.
+  Folder and file names give the first tags; the analysis gives the rest. **Rescan** and the
+  agent's `rescan_samples` run in the app (`editor/core/src/samples_scan.rs`, `music-library`) on
+  low-priority threads, with no Python. They write the index `library.py` reads, with the same
+  keys and ids. A file that can't be read is left out, named in the `samples-scan` lines and in
+  the index's `errors`, and counted under **Rescan** (`3 files could not be read.`). Unchanged
+  files are not measured again. `find` in an open song reads the index again after a scan.
 - Plugins: you add VST3 folders in settings. Surge XT is the first synth; any VST3 instrument or
   effect you add is listed for `synth` and `fx` after a scan measures it like the built-in
   effects.

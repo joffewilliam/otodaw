@@ -25,6 +25,7 @@ pub mod presets;
 pub mod project;
 pub mod recording;
 pub mod repo;
+pub mod samples_scan;
 pub mod session;
 pub mod settings;
 pub mod song;

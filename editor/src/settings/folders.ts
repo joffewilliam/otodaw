@@ -1,5 +1,5 @@
 // Sample folders and plugin folders: Settings > Sounds, Settings > Plugins and the wizard's Sounds
-// step. The index of samples is built by tools/music/daw/library.py (`samples_rescan` in Rust); the
+// step. The index of samples is built in Rust (`samples_rescan`, editor/core/src/samples_scan.rs); the
 // plugins are found by the scanner in editor/plughost (`browser_plugins`).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -81,7 +81,7 @@ export function mountSampleFolders(host: HTMLElement): Mounted {
       running = false;
       rescan.disabled = false;
       prog.hidden = true;
-      if (!p.ok) err.textContent = p.error || "The scan failed.";
+      err.textContent = p.ok ? (p.note ?? "") : p.error || "The scan failed.";
       loadCount();
     }
   });

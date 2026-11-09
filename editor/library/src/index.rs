@@ -9,6 +9,9 @@
 //! sample record (matched by file path) and unknown fields of a `files` entry survive a rebuild.
 //!
 //! Instrument records come from the catalogue (`catalogue.rs`, pure JSON) and are appended last.
+//!
+//! The hashing and measuring threads run at low priority (`lower_thread_priority`), so a scan
+//! leaves the app and the audio thread alone.
 use crate::{
     analysis, catalogue,
     discover::{self, file_fingerprint, file_hash, lock_flags, path_key, CANCELLED},
@@ -163,6 +166,7 @@ fn par_map<T: Sync, R: Send>(items: &[T], workers: usize, cancel: &AtomicBool, f
         let handles: Vec<_> = (0..n)
             .map(|_| {
                 s.spawn(|| {
+                    lower_thread_priority();
                     let mut got = Vec::new();
                     while !cancel.load(Ordering::Relaxed) {
                         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -184,6 +188,20 @@ fn par_map<T: Sync, R: Send>(items: &[T], workers: usize, cancel: &AtomicBool, f
     out
 }
 
+/// Run the calling thread below everything else in the process: Windows' lowest thread priority,
+/// the same base priority the Python build's below-normal worker processes had. Does nothing on
+/// other systems.
+pub fn lower_thread_priority() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST};
+        // SAFETY: the pseudo handle of the calling thread is always valid; a failure only leaves the priority as it was.
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+        }
+    }
+}
+
 fn default_workers() -> usize {
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     cpus.saturating_sub(4).clamp(1, 14)
@@ -198,6 +216,12 @@ pub fn build_index(config: &BuildConfig, index_path: &Path, cancel: &AtomicBool,
     build_index_with(config, index_path, cancel, progress, &analysis::measure_file)
 }
 
+/// `build_index` that writes the Python build's progress lines to `log`: what was found, what is
+/// left to measure, how far measuring is (at most every half second), and the result.
+pub fn build_index_logged(config: &BuildConfig, index_path: &Path, cancel: &AtomicBool, log: &(dyn Fn(&str) + Sync)) -> Result<BuildReport, String> {
+    build_inner(config, index_path, cancel, None, &analysis::measure_file, log)
+}
+
 /// `build_index` with the measuring step given. `measure` returns the `m` object of one file, or `{"error": ...}`.
 pub fn build_index_with(
     config: &BuildConfig,
@@ -205,6 +229,17 @@ pub fn build_index_with(
     cancel: &AtomicBool,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
     measure: &(dyn Fn(&Path) -> Value + Sync),
+) -> Result<BuildReport, String> {
+    build_inner(config, index_path, cancel, progress, measure, &|_| {})
+}
+
+fn build_inner(
+    config: &BuildConfig,
+    index_path: &Path,
+    cancel: &AtomicBool,
+    progress: Option<&(dyn Fn(usize, usize) + Sync)>,
+    measure: &(dyn Fn(&Path) -> Value + Sync),
+    log: &(dyn Fn(&str) + Sync),
 ) -> Result<BuildReport, String> {
     let t0 = Instant::now();
     cancelled(cancel)?;
@@ -231,6 +266,15 @@ pub fn build_index_with(
     let flags = lock_flags(config.lock_file.as_deref());
     report.unreadable.extend(disc.problems.iter().cloned());
     report.skipped_libs = disc.skipped.clone();
+    let packs: HashSet<&str> = disc.found.iter().map(|f| f.pack.as_str()).collect();
+    let mut skipped: Vec<&str> = disc.skipped.keys().map(String::as_str).collect();
+    skipped.sort_unstable();
+    log(&format!(
+        "found {} audio files in {} packs; skipped libraries: {}",
+        disc.found.len(),
+        packs.len(),
+        if skipped.is_empty() { "none".to_string() } else { skipped.join(", ") }
+    ));
     for (name, root) in &disc.unreadable_roots {
         let prefix = format!("{}/", path_key(root));
         let n = old_files.keys().filter(|k| k.starts_with(&prefix)).count();
@@ -323,15 +367,23 @@ pub fn build_index_with(
     }
     report.stats.reused = meas.len();
     report.stats.measured = need.len();
+    log(&format!("unchanged: {}, to measure: {}, identical copies dropped: {}, demos skipped: {}", meas.len(), need.len(), drop.len(), report.stats.demos_skipped));
     need.sort_by_key(|i| std::cmp::Reverse(items[*i].size)); // big files first balances the threads
     let total = need.len();
     let done = AtomicUsize::new(0);
+    let last_line = std::sync::Mutex::new(Instant::now());
     let measure_one = |i: &usize| -> Value {
         let f = &items[*i].file;
         let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| measure(f))).unwrap_or_else(|_| serde_json::json!({"error": "the analysis failed on this file"}));
         let d = done.fetch_add(1, Ordering::Relaxed) + 1;
         if let Some(p) = progress {
             p(d, total);
+        }
+        if let Ok(mut last) = last_line.try_lock() {
+            if last.elapsed() >= Duration::from_millis(500) || d == total {
+                *last = Instant::now();
+                log(&format!("  measured {d}/{total} ({} s)", t0.elapsed().as_secs()));
+            }
         }
         m
     };
@@ -444,6 +496,7 @@ pub fn build_index_with(
     }
     write_atomic(index_path, &Value::Object(doc), cancel)?;
     report.elapsed = t0.elapsed();
+    log(&format!("index written: {} entries, {} unreadable files, {} s -> {}", report.samples, report.unreadable.len(), report.elapsed.as_secs(), index_path.display()));
     Ok(report)
 }
 

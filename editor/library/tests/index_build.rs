@@ -1,5 +1,7 @@
 //! The Rust index build against synthetic folders (WAVs written here, never played) and against the
 //! real library and the index `library.py` wrote (skipped with a message when they are not there).
+mod common;
+
 use music_library::index::{build_index, build_index_with, default_index_path, BuildConfig, BuildReport};
 use music_library::{Library, Query};
 use serde_json::{json, Value};
@@ -215,11 +217,12 @@ fn a_missing_folder_is_reported_and_the_rest_is_kept() {
     let r = build_index(&cfg, &w.index, &cancel, None).unwrap();
     assert!(r.stats.removed >= 2);
     assert!(w.doc()["samples"].get("packa/loops/drum_loop_128_bpm").is_some());
-    // the libs folder itself missing is reported too, and a sample folder still indexes
+    // no libs folder at all, as in an installed app: nothing to report, and a sample folder still indexes
     wav(&extra.join("pop.wav"), 440.0, 0.2);
     std::fs::remove_dir_all(&w.libs).unwrap();
     let r = build_index(&cfg, &w.index, &cancel, None).unwrap();
-    assert!(!r.warnings.is_empty() && r.skipped_libs.contains_key(&posix(&w.libs)), "{:?}", r.skipped_libs);
+    assert!(!r.skipped_libs.contains_key(&posix(&w.libs)), "{:?}", r.skipped_libs);
+    assert!(!r.unreadable.iter().any(|(p, _)| p == &posix(&w.libs)), "{:?}", r.unreadable);
     assert_eq!(ids(&w.doc()), ["my_samples/pop"]);
 }
 
@@ -450,6 +453,7 @@ fn real_library_gives_the_python_ids_and_records() {
         })
     };
     let cfg = BuildConfig {
+        sample_folders: common::sample_folders_in(py_files.keys(), &libs),
         libs,
         lock_file: Some(repo.join("assets.lock.json")),
         catalogue: Some((repo.join("instruments.json"), repo.join("instruments.d"))),
