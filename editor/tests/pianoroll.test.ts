@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AMOUNTS, CHORDS, LANES, NOTE_TOOLS, followTool, SCALES, TPB, TPBAR, atText, auditionWay, beats, chordNotes, gestureLine, gridStep, hitNote, idsText, inScale, laneFrac,
-  laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
+  clipKey, laneValue, midiAt, midiOf, noteName, notesInBox, parseKey, parseNotes, parseToken, quantize, repeats, scaleStep, snapTick,
   snapToScale, sortNotes, tickAt, xOf, yOf, type Note, type View,
 } from "../src/pianoroll/model.ts";
 
@@ -369,4 +369,12 @@ test("note tools: the selection follows notes that keep their place", () => {
   assert.deepEqual(followTool(notes, [0, 1], { kind: "flip", ids: [0, 1], axis: "time" }), [{ start: 24, midi: 60 }, { start: 0, midi: 64 }]);
   assert.deepEqual(followTool(notes, [1], { kind: "legato", ids: [1] }), [{ start: 48, midi: 64 }]);
   assert.equal(followTool(notes, [0], { kind: "chop", ids: [0], parts: 2 }), null);
+});
+
+test("a clip reads its own key, else the section it starts in, else the song's", () => {
+  const song = { song: { key: "C minor", sections: [{ bars: [1, 4] as [number, number], key: "E major" }, { bars: [5, 8] as [number, number] }] } };
+  assert.equal(clipKey(song, { bars: [2, 3], key: "A minor" }), "A minor");
+  assert.equal(clipKey(song, { bars: [2, 3] }), "E major");
+  assert.equal(clipKey(song, { bars: [5, 6] }), "C minor");
+  assert.equal(clipKey(song, { bars: [9, 9] }), "C minor");
 });

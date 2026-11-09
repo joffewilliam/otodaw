@@ -13,12 +13,14 @@ import { barStarts, hitsOf, rowSteps, type Pattern } from "../rack/rack_model.ts
 export { timingOf, PLAIN };
 export type { Timing, TempoMark, SigMark, Marker };
 
-export type Section = { name: string; bars: [number, number] };
+export type Section = { name: string; bars: [number, number]; key?: string };
 export type Track = { name: string; kind: string; group: string; volume_db: number; pan: number; mute: boolean; color?: string; fx?: string[]; instrument?: string; frozen?: string };
 export type Clip = {
   track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
   start: number; loop: boolean; reverse: boolean; gain_db: number; fade_in_ms: number; fade_out_ms: number;
   octave?: number; glide_ms?: number; velocity?: number; release_ms?: number; mute?: boolean;
+  /** A note clip's swing (50 straight), velocity scales a step, and its own key. */
+  swing?: number; accent?: number[]; key?: string;
   /** An audio clip plays its sample this many times as long, pitch kept (none: 1). */
   stretch?: number;
   /** An audio clip's pitch shift in semitones, length kept (none: 0). */
@@ -712,6 +714,9 @@ export function addLine(c: Clip, track: string, p: number, t: Timing = PLAIN, le
     if (c.glide_ms) parts.push(`glide=${num(c.glide_ms)}ms`);
     if (c.velocity != null && c.velocity !== 127) parts.push(`vel=${c.velocity}`);
     if (c.release_ms != null && c.release_ms !== 30) parts.push(`release=${num(c.release_ms)}ms`);
+    if (c.swing != null) parts.push(`swing=${num(c.swing)}`);
+    if (c.accent?.length) parts.push(`accent=${quote(c.accent.map(num).join(" "))}`);
+    if (c.key) parts.push(`key=${quote(c.key)}`);
   } else {
     if (c.loop) parts.push("loop");
     if (c.reverse) parts.push("reverse");
@@ -921,7 +926,8 @@ export function freeName(song: Song, base = "track"): string {
 /// Move a section to start at bar `a`, keeping its length; or set its bars.
 export const sectionLine = (name: string, a: number, b: number) => `section ${quote(name)} ${a}-${b}`;
 export function renameSectionLines(s: Section, to: string): string[] {
-  return [`section remove ${quote(s.name)}`, sectionLine(to, s.bars[0], s.bars[1])];
+  const line = sectionLine(to, s.bars[0], s.bars[1]);
+  return [`section remove ${quote(s.name)}`, s.key ? `${line} key=${quote(s.key)}` : line];
 }
 
 /// Where a new section goes when you add one at bar `at`: up to 8 bars, not into the next section.

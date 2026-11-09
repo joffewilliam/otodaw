@@ -13,7 +13,7 @@ import { altUsedByMouse, showError } from "../shell";
 import { forgetSamples, playKey, playNote, prepare } from "./audition";
 import {
   AMOUNTS, CHORDS, LANES, NOTE_TOOLS, SNAPS, followTool, TPB, TPBAR, atText, auditionWay, chordNotes, gestureLine, gridStep, hitNote, inScale, isBlack, lane, laneFrac,
-  laneValue, midiAt, noteName, notesInBox, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
+  laneValue, midiAt, noteName, notesInBox, clipKey, parseKey, parseNotes, quantize, repeats, scaleStep, snapTick, snapToScale, sortNotes,
   bendAdd, bendAt, bendBeatAt, bendHit, bendMid, bendMidHit, bendMove, bendRangeOf, bendRemove, bendSame, bendSegAt, bendSetShape, bendShapeFor,
   bendToggleHold, bendValueAt, bendX, bendY, ctlChoices, ctlStroke, readBend, readCtl, BEND_RANGE_MAX,
   type BendLane, type BendPoint, type BendRaw, type CtlRaw,
@@ -28,11 +28,11 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { POP, popped } from "../popout";
 
 type SongClip = {
-  track: string; bars: [number, number]; sample: string; beat: number; beats: number | null; notes: string | null;
+  track: string; bars: [number, number]; key?: string; sample: string; beat: number; beats: number | null; notes: string | null;
   octave?: number; velocity?: number; bend?: BendRaw; bend_range?: number; controllers?: CtlRaw[];
 };
 type Song = {
-  song: { name: string; bpm: number; key: string; bars: number }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
+  song: { name: string; bpm: number; key: string; bars: number; sections: { bars: [number, number]; key?: string }[] }; tracks: { name: string; instrument?: string }[]; clips: SongClip[];
   patterns?: { name: string; bars: number; step: string; sig?: string[]; notes?: { track: string; sample?: string; notes: string; octave?: number }[] }[];
   tempo?: TempoMark[]; signature?: SigMark[];
 };
@@ -188,7 +188,7 @@ function readClip() {
     return;
   }
   const c = part ?? song.clips[i];
-  const key = parseKey(song.song.key);
+  const key = parseKey(part ? song.song.key : clipKey(song, c));
   const octave = c.octave ?? 1;
   const same = song.clips.filter((x) => x.track === c.track && x.bars[0] === c.bars[0]);
   const exact = same.filter((x) => Math.abs(x.beat - c.beat) < 1e-6);
@@ -700,24 +700,23 @@ let ghostCache: { version: number; index: number; notes: Note[] } | null = null;
 function ghostNotes(): Note[] {
   if (!song || !clip) return [];
   if (ghostCache && ghostCache.version === songVersion && ghostCache.index === clip.index) return ghostCache.notes;
-  const key = parseKey(song.song.key);
   const out: Note[] = [];
-  if (key) {
-    song.clips.forEach((c, i) => {
-      if (i === clip!.index || c.notes == null) return;
-      const s = Math.round(clipStartBeats(c) * TPB), len = Math.round(clipLenBeats(c) * TPB);
-      if (s >= clip!.start + clip!.len || s + len <= clip!.start) return;
-      try {
-        const r = parseNotes(c.notes, key, c.octave ?? 1);
-        for (const { note } of repeats(r, len)) {
-          const t = s + note.start - clip!.start;
-          if (t + note.len > 0 && t < clip!.len) out.push({ ...note, start: t });
-        }
-      } catch {
-        /* a clip whose text doesn't read shows no ghosts */
+  const all = song;
+  all.clips.forEach((c, i) => {
+    const key = parseKey(clipKey(all, c));
+    if (!key || i === clip!.index || c.notes == null) return;
+    const s = Math.round(clipStartBeats(c) * TPB), len = Math.round(clipLenBeats(c) * TPB);
+    if (s >= clip!.start + clip!.len || s + len <= clip!.start) return;
+    try {
+      const r = parseNotes(c.notes, key, c.octave ?? 1);
+      for (const { note } of repeats(r, len)) {
+        const t = s + note.start - clip!.start;
+        if (t + note.len > 0 && t < clip!.len) out.push({ ...note, start: t });
       }
-    });
-  }
+    } catch {
+      /* a clip whose text doesn't read shows no ghosts */
+    }
+  });
   ghostCache = { version: songVersion, index: clip.index, notes: out };
   return out;
 }
