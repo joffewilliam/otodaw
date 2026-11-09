@@ -252,26 +252,27 @@ export function chordNotes(c: { steps: number[] | null }, midi: number, key: Key
 // ------------------------------------------------------------------ the lane under the notes
 /** The lane under the notes edits one of these per note (a double-click sets the default), or
  * the clip's pitch bend curve ("bend": points of its own, see the bend lane below). */
-export type LaneId = "vel" | "pan" | "fine" | "rel" | "bend";
+export type LaneId = "vel" | "pan" | "fine" | "rel" | "bend" | "ctl";
 export const LANES: { id: LaneId; label: string; min: number; max: number; def: number }[] = [
   { id: "vel", label: "Velocity", min: 1, max: 127, def: 127 },
   { id: "pan", label: "Pan", min: -100, max: 100, def: 0 },
   { id: "fine", label: "Fine pitch", min: -100, max: 100, def: 0 },
   { id: "rel", label: "Release", min: 0, max: 127, def: 0 },
   { id: "bend", label: "Pitch bend", min: -2, max: 2, def: 0 },
+  { id: "ctl", label: "Controller", min: 0, max: 127, def: 0 },
 ];
 export const lane = (id: LaneId) => LANES.find((l) => l.id === id)!;
 
 /** A lane value as a height in the lane, 0 (bottom) to 1 (top). Velocity starts at the bottom;
  * pan and fine pitch have 0 in the middle. */
 export function laneFrac(id: LaneId, v: number): number {
-  return id === "vel" || id === "rel" ? v / 127 : (v + 100) / 200;
+  return id === "vel" || id === "rel" || id === "ctl" ? v / 127 : (v + 100) / 200;
 }
 
 /** The value at height `frac` (0 bottom, 1 top), whole and inside the lane's range. */
 export function laneValue(id: LaneId, frac: number): number {
   const l = lane(id);
-  const v = id === "vel" || id === "rel" ? frac * 127 : frac * 200 - 100;
+  const v = id === "vel" || id === "rel" || id === "ctl" ? frac * 127 : frac * 200 - 100;
   return Math.max(l.min, Math.min(l.max, Math.round(v)));
 }
 
@@ -335,6 +336,7 @@ export type Gesture =
   | { kind: "flip"; ids: number[] | "all"; axis: "pitch" | "time" }
   | { kind: "bars"; bars: number }
   | { kind: "bend"; points: BendPoint[] }
+  | { kind: "ctl"; lane: string; points: BendPoint[] }
   | { kind: "bendrange"; range: number };
 
 const list = (xs: (string | number)[]) => (xs.every((x) => x === xs[0]) ? String(xs[0]) : xs.join(","));
@@ -388,6 +390,8 @@ export function gestureLine(c: ClipAt, g: Gesture): string | null {
       return rollLine(c, `bars ${g.bars}`);
     case "bend":
       return bendLine(c, g.points);
+    case "ctl":
+      return ctlLine(c, g.lane, g.points);
     case "bendrange":
       return rollLine(c, `bend range=${g.range}`);
   }
@@ -412,8 +416,9 @@ export type BendPoint = { beat: number; semis: number; shape: BendShape };
 /** The bend as the song file has it. */
 export type BendRaw = [number, number, (number | "hold")?][];
 /** Where the bend lane is on screen: its top and height (the value runs 3 px in from each edge),
- * and the clip's bend range in semitones. */
-export type BendLane = { top: number; h: number; range: number };
+ * and the clip's bend range in semitones. `low`: a controller lane, values run from 0 to `range`
+ * in whole steps. */
+export type BendLane = { top: number; h: number; range: number; low?: boolean };
 
 /** The song file's points as bend points. */
 export function readBend(raw: BendRaw | undefined | null): BendPoint[] {
@@ -447,8 +452,12 @@ export function bendValue(frac: number, range: number, whole = false): number {
   return r === 0 ? 0 : r;
 }
 /** Screen y of a value, and the value at a screen y. */
-export const bendY = (l: BendLane, semis: number) => l.top + l.h - 3 - bendFrac(semis, l.range) * (l.h - 6);
-export const bendValueAt = (l: BendLane, y: number, whole = false) => bendValue((l.top + l.h - 3 - y) / (l.h - 6), l.range, whole);
+export const bendY = (l: BendLane, semis: number) => l.top + l.h - 3 - (l.low ? semis / l.range : bendFrac(semis, l.range)) * (l.h - 6);
+export function bendValueAt(l: BendLane, y: number, whole = false): number {
+  const frac = (l.top + l.h - 3 - y) / (l.h - 6);
+  if (l.low) return Math.max(0, Math.min(l.range, Math.round(frac * l.range)));
+  return bendValue(frac, l.range, whole);
+}
 /** Screen x of a beat from the clip start, and the beat at a screen x (ticks are 1/48 beat). */
 export const bendX = (v: View, beat: number) => xOf(v, beat * TPB);
 export const bendBeatAt = (v: View, x: number) => tickAt(v, x) / TPB;
@@ -546,12 +555,63 @@ const fixed = (x: number, d: number) => {
   return String(r === 0 ? 0 : r);
 };
 
+const pointsText = (points: BendPoint[]) =>
+  points.map((p) => `${fixed(p.beat, 1e6)},${fixed(p.semis, 1e4)}${p.shape === "line" ? "" : p.shape === "hold" ? ",hold" : `,${fixed(p.shape, 1e4)}`}`).join(" ");
+
 /** The whole curve as one command line (one undo step): `bend points ...` with beats from the
  * clip start, or `bend clear` when no point is left. */
 export function bendLine(c: ClipAt, points: BendPoint[]): string {
   if (!points.length) return rollLine(c, "bend clear");
-  const pts = points.map((p) => `${fixed(p.beat, 1e6)},${fixed(p.semis, 1e4)}${p.shape === "line" ? "" : p.shape === "hold" ? ",hold" : `,${fixed(p.shape, 1e4)}`}`);
-  return rollLine(c, `bend points ${pts.join(" ")}`);
+  return rollLine(c, `bend points ${pointsText(points)}`);
+}
+
+// ------------------------------------------------------------------ controller lanes
+// A note clip's controller lanes (song file `controllers`, editor/model/src/song.rs CtlLane):
+// points of beats from the clip start and values 0 to 127, drawn and edited like the bend curve.
+export type CtlRaw = { lane: string; points: BendRaw };
+
+/** The controllers with a name of their own, in the order the list shows them. */
+const CTL_NAMES: [number, string][] = [[1, "Mod wheel"], [2, "Breath"], [4, "Foot"], [7, "Volume"], [10, "Pan"], [11, "Expression"], [64, "Sustain"], [71, "Resonance"], [74, "Brightness"]];
+const PER_NOTE: [string, string][] = [["pressure", "Pressure"], ["expression", "Expression"], ["brightness", "Brightness"], ["vibrato", "Vibrato"]];
+
+/** What the list calls a lane. */
+export function ctlLabel(name: string): string {
+  if (name === "pressure") return "Pressure";
+  const [kind, key] = name.split(":");
+  if (key !== undefined) return `${PER_NOTE.find((p) => p[0] === kind)?.[1] ?? kind} ${noteName(Number(key))}`;
+  const cc = Number(name.slice(2));
+  return CTL_NAMES.find((c) => c[0] === cc)?.[1] ?? `CC ${cc}`;
+}
+
+/** The list of lanes: the named controllers and pressure; then lanes the clip has; then the
+ * per-note lanes of `key` (the selected note); then every other CC. `current` is always in it. */
+export function ctlChoices(lanes: string[], key: number | null, current: string): { name: string; label: string }[] {
+  const names = ["cc1", "pressure", ...CTL_NAMES.slice(1).map((c) => `cc${c[0]}`), ...lanes];
+  if (key != null) names.push(...PER_NOTE.map((p) => `${p[0]}:${key}`));
+  names.push(current);
+  for (let cc = 0; cc < 128; cc++) names.push(`cc${cc}`);
+  return [...new Set(names)].map((name) => ({ name, label: ctlLabel(name) }));
+}
+
+/** One lane's points from the clip's lanes (none: no points). */
+export const readCtl = (lanes: CtlRaw[] | undefined | null, name: string): BendPoint[] => readBend(lanes?.find((l) => l.lane === name)?.points);
+
+/** A drawn stroke over the points: what it passed over is replaced by the stroke's own points
+ * (for a beat passed twice, the last value). */
+export function ctlStroke(base: BendPoint[], stroke: { beat: number; semis: number }[]): BendPoint[] {
+  if (!stroke.length) return base;
+  const beats = stroke.map((s) => s.beat);
+  const lo = Math.min(...beats), hi = Math.max(...beats);
+  const by = new Map(stroke.map((s) => [s.beat, s.semis]));
+  const out = base.filter((p) => p.beat < lo || p.beat > hi);
+  for (const [beat, semis] of by) out.push({ beat, semis, shape: "line" });
+  return out.sort((a, b) => a.beat - b.beat);
+}
+
+/** One lane's whole curve as one command line (one undo step). */
+export function ctlLine(c: ClipAt, name: string, points: BendPoint[]): string {
+  if (!points.length) return rollLine(c, `lane ${name} clear`);
+  return rollLine(c, `lane ${name} points ${pointsText(points)}`);
 }
 
 // ------------------------------------------------------------------ the note tools
